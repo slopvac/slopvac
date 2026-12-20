@@ -22,6 +22,7 @@ import pytest
 import yaml
 
 from scripts.ci import plugins_check as pc
+from tests.workflow_expr import render
 
 ROOT = Path(__file__).resolve().parents[1]
 TEST = yaml.safe_load((ROOT / ".github" / "workflows" / "test.yml").read_text())
@@ -1044,11 +1045,14 @@ def test_the_job_routes_on_its_class_and_skips_drafts_and_pushes():
 
 
 def test_the_gate_needs_and_expects_the_job():
-    gate = JOBS["gate"]
-    assert "plugins" in gate["needs"]
-    step = gate["steps"][0]
-    assert step["env"]["PLUGINS"] == "${{ needs.changes.outputs.plugins }}"
-    assert '"plugins": force_all or plugins,' in step["run"]
+    assert "plugins" in JOBS["ci-gate"]["needs"]
+    plan_step = next(s for s in JOBS["changes"]["steps"] if s.get("id") == "plan")
+    assert plan_step["env"]["PLUGINS"] == "${{ steps.filter.outputs.plugins }}"
+    from tests.test_ci_routing import selected
+
+    assert "plugins" in selected({"plugins"})
+    assert "plugins" not in selected({"docs"})
+    assert "plugins" in selected({"force_all"}, "merge_group")
 
 
 def test_the_job_holds_read_only_permissions_and_no_other_secret():
@@ -1057,11 +1061,19 @@ def test_the_job_holds_read_only_permissions_and_no_other_secret():
     assert set(re.findall(r"secrets\.(\w+)", text)) <= {"GITHUB_TOKEN"}
 
 
+MIRROR_GATES = ("gate", "lint-gate-compat", "security-gate-compat")
+
+
 def test_the_required_check_names_are_unchanged():
-    names = {job: spec.get("name") for job, spec in JOBS.items()}
-    assert names["gate"] == "Tests gate"
-    assert names["lint-gate-compat"] == "gate"
-    assert names["security-gate-compat"] == "security-gate"
+    # The three mirror gates take another name for a run that ignores a label (test.yml),
+    # so read the name a normal pull request run renders.
+    context = {"github.event_name": "pull_request"}
+    names = {job: render(JOBS[job]["name"], context) for job in MIRROR_GATES}
+    assert names == {
+        "gate": "Tests gate",
+        "lint-gate-compat": "gate",
+        "security-gate-compat": "security-gate",
+    }
     assert JOB["name"] not in {"Tests gate", "gate", "security-gate", "license/cla"}
 
 

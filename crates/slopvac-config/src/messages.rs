@@ -424,6 +424,16 @@ pub(crate) enum ConfigText {
     #[code("config-explain-replaced")]
     #[text("replaced {value}  [{origin}]")]
     ExplainReplaced { value: String, origin: String },
+    /// The description the config schema publishes for `index.extra`.
+    #[code("config-schema-index-extra")]
+    #[text(
+        "Extra unsigned indexes, at most {limit}, read in this order after the default index. \
+         Each `name` appears once; the config validator checks that, because JSON Schema cannot."
+    )]
+    SchemaIndexExtra {
+        #[count]
+        limit: usize,
+    },
 }
 
 /// Fixed phrases: labels, help, kind names, reasons and command help. Each reads as a `&'static str`.
@@ -732,7 +742,7 @@ pub(crate) enum ConfigPhrase {
     /// Help for the `paths` argument.
     #[code("config-validate-paths")]
     #[text(
-        "Documents or directories to check; none checks the config alone. Front matter in an .html file is not read, but its directives are. A directory walk skips .htm files; an .htm file named here is checked in full"
+        "Documents or directories to check; none checks the config alone. Front matter in an .html file is not read, but its directives are. A directory walk skips .htm files, but an .htm file named here is checked. Any file that config excludes is skipped, even when named here"
     )]
     ValidatePaths,
     /// Help for the `--config` option.

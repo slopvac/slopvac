@@ -54,9 +54,8 @@ fn tags_that_fit_the_ceiling_but_split_into_pieces_past_it_are_not_checked() {
     let (kinds, lines) = (1_500, 60);
     let source = wrapped_table(lines);
     let limit = ceiling(source.len());
-    let engine = engine()
-        .with_rst(wrapped_rst(lines))
-        .with_taggers(cell_taggers(kinds));
+    let (rst, _dir) = wrapped_rst(lines);
+    let engine = engine().with_rst(rst).with_taggers(cell_taggers(kinds));
     let _ = (take_build_elements(), take_materialised_tags());
     let result = engine.lint(&Input::rst("t.rst", &source));
     assert_eq!(

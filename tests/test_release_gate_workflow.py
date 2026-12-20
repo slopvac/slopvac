@@ -11,10 +11,14 @@ no environment.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shlex
+import string
 import subprocess
+import sys
+import tomllib
 from copy import deepcopy
 from pathlib import Path
 
@@ -32,6 +36,10 @@ RELEASE_WORKFLOWS = ("publish-pypi.yml", "release.yml")
 # The 2.x path inside release.yml. It publishes a draft that release-please made and
 # never builds a 3.x artifact; the route job sends only tags before major 3 there.
 UNGATED_2X = {("release.yml", "publish-legacy-release")}
+
+# Shared reusable workflows from other repositories that read and never publish. A call
+# to any other remote workflow counts as publishing.
+READ_ONLY_SHARED = ("srobroek/ci-workflows/.github/workflows/select-runner.yml@",)
 
 # Actions whose steps upload, attest, mint a write token or publish.
 PUBLISHING_ACTIONS = (
@@ -66,6 +74,8 @@ def publishes(job: dict, docs: dict[str, dict]) -> bool:
         return True
     called = job.get("uses")
     if called:
+        if not called.startswith("./"):
+            return not called.startswith(READ_ONLY_SHARED)
         callee = Path(called).name
         if callee == GATE_WORKFLOW:
             return False
@@ -321,7 +331,38 @@ CANDIDATE_OUTPUTS = {
     }
 }
 STABLE_OUTPUTS = {"validate": {**CANDIDATE_OUTPUTS["validate"], "stable": "true"}}
-RELEASE_OUTPUTS = {"route": {"gated": "true"}, "plan": {"publishing": "true"}}
+
+
+def plan_outputs(*, prerelease: bool, publish_prereleases: bool) -> dict:
+    """The plan job's outputs on a tag push, with the manifest `dist plan` emits.
+
+    Only the fields release.yml reads are set. A release.yml expression that reads
+    another field raises in the simulator, so the fixture must grow with the workflow.
+    """
+    manifest = {
+        "announcement_tag": "v3.0.0-rc.1" if prerelease else "v3.0.0",
+        "announcement_tag_is_implicit": False,
+        "announcement_is_prerelease": prerelease,
+        "publish_prereleases": publish_prereleases,
+        "ci": {
+            "github": {
+                "pr_run_mode": "plan",
+                "artifacts_matrix": {
+                    "include": [
+                        {"targets": ["x86_64-unknown-linux-gnu"], "runner": "ubuntu"}
+                    ]
+                },
+            }
+        },
+    }
+    return {
+        "route": {"gated": "true"},
+        "plan": {"publishing": "true", "val": json.dumps(manifest)},
+    }
+
+
+RELEASE_OUTPUTS = plan_outputs(prerelease=False, publish_prereleases=False)
+RELEASE_PRERELEASE_OUTPUTS = plan_outputs(prerelease=True, publish_prereleases=False)
 TAG_PUSHES = [
     pytest.param(
         "publish-pypi.yml",
@@ -421,13 +462,10 @@ def running_publishers(
 ) -> set[str]:
     """The publishing jobs that still run on a tag push when the gate ends as `gate`.
 
-    The jobs run through tests/workflow_expr.py. A job whose `if:` calls fromJson, which the
-    evaluator does not read, is treated as always eligible: it is not what is being tested.
+    The jobs run through tests/workflow_expr.py, which reads each `fromJson(...)` from the
+    JSON in `outputs`.
     """
     jobs = deepcopy(docs[workflow]["jobs"])
-    for job in jobs.values():
-        if "fromJson" in str(job.get("if", "")):
-            job["if"] = "${{ true }}"
     if gate == "skipped":
         jobs[GATE]["if"] = "${{ false }}"
     failing = frozenset({GATE}) if gate == "failure" else frozenset()
@@ -438,6 +476,19 @@ def running_publishers(
 @pytest.mark.parametrize(("workflow", "outputs", "expected"), TAG_PUSHES)
 def test_with_a_passing_gate_the_publishing_jobs_run(docs, workflow, outputs, expected):
     assert running_publishers(docs, workflow, outputs, "success") >= expected
+
+
+def test_synthetic_prerelease_manifest_skips_homebrew_and_still_obeys_the_gate(docs):
+    """A synthetic manifest case: release.yml only triggers on stable tags, so no real
+    tag push carries a prerelease manifest. It checks the routing against one anyway."""
+    ran = running_publishers(docs, "release.yml", RELEASE_PRERELEASE_OUTPUTS, "success")
+    assert ran >= {"plan", "sign", "host", "announce"}
+    assert "publish-homebrew-formula" not in ran
+    for gate in ("failure", "skipped"):
+        assert (
+            running_publishers(docs, "release.yml", RELEASE_PRERELEASE_OUTPUTS, gate)
+            == set()
+        )
 
 
 @pytest.mark.parametrize(("workflow", "outputs", "expected"), TAG_PUSHES)
@@ -484,9 +535,7 @@ GATE_STEP_ENV = {"GATE_TAG": "${{ inputs.tag }}"}
 
 
 def gate_run_step(docs: dict[str, dict]) -> dict:
-    steps = [
-        s for s in gate_job(docs)["steps"] if "release_gate.py" in s.get("run", "")
-    ]
+    steps = [s for s in gate_job(docs)["steps"] if "release_gate.py" in s.get("run", "")]
     assert len(steps) == 1, [s.get("name") for s in steps]
     return steps[0]
 
@@ -531,16 +580,10 @@ def test_the_gate_step_runs_in_a_shell_that_stops_on_error(docs):
     assert shells <= {None, "bash", "bash -eo pipefail {0}"}
 
 
-@pytest.mark.parametrize(
-    "key", ["if", "env", "working-directory", "timeout-minutes", "shell", "id"]
-)
-def test_the_gate_step_sets_no_key_that_could_skip_or_reconfigure_it(docs, key):
-    step = gate_run_step(docs)
-    if key == "env":
-        # The step's only env is the tag the caller passes in.
-        assert step.get("env") == GATE_STEP_ENV
-    else:
-        assert key not in step
+def test_the_gate_step_env_is_only_the_tag(docs):
+    # The step's only env is the tag the caller passes in. Its other keys are pinned
+    # exactly by test_the_gate_step_is_last_and_the_job_has_no_other_skip.
+    assert gate_run_step(docs).get("env") == GATE_STEP_ENV
 
 
 def test_the_gate_step_is_last_and_the_job_has_no_other_skip(docs):
@@ -644,3 +687,234 @@ def test_no_workflow_points_the_gate_at_another_pending_list_or_config():
     ]
     assert runs
     assert [name for name, run in runs if re.search(r"--(pending|config)\b", run)] == []
+
+
+def rogue_from_json(condition: str, needs: list[str]) -> dict:
+    return {
+        "needs": [*needs, GATE],
+        "environment": "release",
+        "if": condition,
+        "runs-on": "ubuntu-24.04",
+        "steps": [{"run": "true"}],
+    }
+
+
+@pytest.mark.parametrize("gate", ["failure", "skipped"])
+def test_a_from_json_condition_with_an_always_branch_is_caught(docs, gate):
+    """`route` succeeds whatever the gate does, so its JSON is readable in both cases."""
+    broken = deepcopy(docs)
+    broken["release.yml"]["jobs"]["rogue"] = rogue_from_json(
+        "${{ fromJson(needs.route.outputs.val).publish || always() }}", ["route"]
+    )
+    outputs = {**RELEASE_OUTPUTS, "route": {"gated": "true", "val": '{"publish": false}'}}
+    assert "rogue" in running_publishers(broken, "release.yml", outputs, gate)
+
+
+@pytest.mark.parametrize("gate", ["failure", "skipped"])
+def test_a_from_json_condition_needing_different_fields_from_two_jobs_is_caught(
+    docs, gate
+):
+    """One job's field must be true and another's false, so no single true or false
+    stand-in for every `fromJson` reaches the publisher."""
+    broken = deepcopy(docs)
+    broken["release.yml"]["jobs"]["meta"] = {
+        "needs": ["route"],
+        "runs-on": "ubuntu-24.04",
+        "steps": [{"run": "true"}],
+    }
+    broken["release.yml"]["jobs"]["rogue"] = rogue_from_json(
+        "${{ always() && fromJson(needs.route.outputs.val).ready"
+        " && !fromJson(needs.meta.outputs.val).ready }}",
+        ["route", "meta"],
+    )
+    outputs = {
+        **RELEASE_OUTPUTS,
+        "route": {"gated": "true", "val": '{"ready": true}'},
+        "meta": {"val": '{"ready": false}'},
+    }
+    assert "rogue" in running_publishers(broken, "release.yml", outputs, gate)
+
+
+# --- the real entry point, under the job's own setup ---------------------------
+
+GATE_CONFIG = ROOT / "scripts" / "release-gate.toml"
+# `echo "<value>" >> "$GITHUB_ENV"` and `... >> "$GITHUB_PATH"`, the only forms the
+# job's setup steps may use to change what the gate step inherits.
+JOB_ENV_FOR_THE_GATE = {"SLOPVAC_REQUIRE_NEXTEST", "SLOPVAC_RST_LIVE"}
+GITHUB_FILE_WRITE = re.compile(
+    r'^echo\s+"(?P<value>[^"]*)"\s*>>\s*"\$GITHUB_(?P<file>ENV|PATH)"\s*(#.*)?$'
+)
+# What the stub tools record for every call: the argv and the environment they inherit.
+STUB = """#!/bin/sh
+{{
+  printf 'ARGV\\0%s\\0' "$0"
+  for arg in "$@"; do printf '%s\\0' "$arg"; done
+  printf 'ENV\\0'
+  /usr/bin/env -0
+  printf 'END\\0'
+}} >> "{log}"
+exit 0
+"""
+
+
+def job_setup(docs: dict[str, dict], scratch: Path) -> tuple[dict[str, str], list[str]]:
+    """The environment variables and PATH entries the job's steps before the gate step
+    leave for it: the job's `env`, then each `$GITHUB_ENV` and `$GITHUB_PATH` write.
+
+    A write in any form other than the `echo` one is an error, a step that writes and
+    carries an `if:` is an error, and so is a `PATH=` write through `$GITHUB_ENV`, so a
+    setup step cannot change the gate's environment in a way this test does not see.
+    Not modelled: writes made by scripts a step calls (for example
+    scripts/ci/install-rust-toolchain.sh writing `$GITHUB_PATH`), actions' own outputs,
+    and the runner's base environment.
+    """
+    job = gate_job(docs)
+    fill = {"HOME": str(scratch / "home"), "RUNNER_TEMP": str(scratch / "runner-temp")}
+    env: dict[str, str] = dict(job.get("env", {}))
+    path: list[str] = []
+    for step in job["steps"]:
+        if step is gate_run_step(docs):
+            break
+        assert not step.get("env"), f"step env of {step.get('name')} is not modelled"
+        for line in step.get("run", "").replace("\\\n", " ").splitlines():
+            if "GITHUB_ENV" not in line and "GITHUB_PATH" not in line:
+                continue
+            match = GITHUB_FILE_WRITE.match(line.strip())
+            assert match, f"{step.get('name')}: unmodelled write to the job: {line!r}"
+            assert "if" not in step, (
+                f"{step.get('name')}: conditional setup step not modelled"
+            )
+            value = string.Template(match["value"]).substitute(fill)
+            if match["file"] == "PATH":
+                path.insert(0, value)
+            else:
+                key, _, text = value.partition("=")
+                assert key != "PATH", (
+                    f"{step.get('name')}: a PATH= write through GITHUB_ENV is not modelled"
+                )
+                env[key] = text
+    return env, path
+
+
+def run_gate_step_for_real(docs: dict[str, dict], scratch: Path) -> tuple[list[dict], list]:
+    """Run scripts/release_gate.py as the gate step does, with the job's environment and
+    PATH. Returns the report rows and the calls the stub tools recorded.
+
+    Real cargo, nextest and pytest would build and test the whole workspace, so a stub
+    stands in for each tool the commands name; the script, its config, the PATH lookup
+    and the process environment are the real ones. `uv run` puts the dev environment's
+    `bin` ahead of everything, so the `python3` stub sits first; `cargo` and
+    `cargo-nextest` sit after the job's own PATH entries, as the installed ones do.
+    """
+    env, extra_path = job_setup(docs, scratch)
+    log = scratch / "calls.bin"
+    log.touch()
+    dev_bin, tool_bin = scratch / "dev-bin", scratch / "tool-bin"
+    for directory, names in ((dev_bin, ["python3"]), (tool_bin, ["cargo", "cargo-nextest"])):
+        directory.mkdir()
+        for name in names:
+            tool = directory / name
+            tool.write_text(STUB.format(log=log), encoding="utf-8")
+            tool.chmod(0o755)
+    for entry in extra_path:
+        Path(entry).mkdir(parents=True, exist_ok=True)
+    path = os.pathsep.join([str(dev_bin), *extra_path, str(tool_bin), "/usr/bin", "/bin"])
+    argv = [
+        sys.executable,
+        "scripts/release_gate.py",
+        *GATE_COMMAND[GATE_COMMAND.index("scripts/release_gate.py") + 1 :],
+        "--json",
+    ]
+    done = subprocess.run(
+        argv,
+        cwd=ROOT,
+        env={"HOME": str(scratch / "home"), **env, "PATH": path},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    calls = []
+    for record in log.read_bytes().split(b"END\0")[:-1]:
+        head, _, env_block = record.partition(b"ENV\0")
+        words = [w.decode() for w in head.split(b"\0")[1:-1]]
+        calls.append(
+            {
+                "tool": words[0],
+                "argv": words[1:],
+                "env": dict(
+                    w.decode().split("=", 1) for w in env_block.split(b"\0") if w
+                ),
+            }
+        )
+    return json.loads(done.stdout), calls
+
+
+def test_the_job_setup_puts_the_tool_and_docutils_directories_on_path(docs, tmp_path):
+    # The stubs resolve without these entries, so the gate step's own run cannot show a
+    # dropped write. The golden RST cases need the docutils venv on PATH whenever
+    # SLOPVAC_RST_LIVE is set (crates/slopvac-engine/tests/golden.rs).
+    env, path = job_setup(docs, tmp_path)
+    assert path == [
+        str(tmp_path / "runner-temp" / "rst-venv" / "bin"),
+        str(tmp_path / "home" / ".local" / "bin"),
+    ]
+    assert env.get("SLOPVAC_RST_LIVE") == "1"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'echo "SLOPVAC_RST_LIVE=1" >> "$GITHUB_ENV"',
+        'echo   "SLOPVAC_RST_LIVE=1"   >>   "$GITHUB_ENV"',
+        'echo\t"SLOPVAC_RST_LIVE=1" >> "$GITHUB_ENV"  # live RST cases',
+    ],
+)
+def test_a_setup_write_is_read_whatever_its_spacing(line):
+    match = GITHUB_FILE_WRITE.match(line)
+    assert match
+    assert (match["value"], match["file"]) == ("SLOPVAC_RST_LIVE=1", "ENV")
+
+
+def test_the_gate_step_reports_every_command_row_under_the_jobs_setup(docs, tmp_path):
+    configured = tomllib.loads(GATE_CONFIG.read_text(encoding="utf-8"))["command"]
+    rows, calls = run_gate_step_for_real(docs, tmp_path)
+    by_id = {row["id"]: row for row in rows}
+    assert len(by_id) == len(rows), "a row is reported twice"
+    assert "suites-configured" in by_id
+    # The configured-suites row, the compatibility row and one row per command, none
+    # skipped or incomplete.
+    assert set(by_id) == {"suites-configured", "compat-pending"} | {
+        entry["id"] for entry in configured
+    }
+    assert not [r for r in rows if r["status"] != "pass"], rows
+    # Each command ran once, through the stub, with exactly its configured argv; the
+    # tools inherit only the variables the job's setup adds.
+    ran = [[Path(c["tool"]).name, *c["argv"]] for c in calls]
+    expected = [[entry["run"][0], *entry["run"][1:]] for entry in configured]
+    assert sorted(ran) == sorted(expected)
+    # Any other variable (a pytest or nextest filter, a toolchain override) is a change
+    # to what a command runs, so a new one needs a deliberate edit here.
+    # The host's own variables (macOS adds __CF_USER_TEXT_ENCODING, Python sets LC_CTYPE
+    # under a C locale) are measured by starting the same stub from a Python process
+    # with no job setup, as the gate script starts its tools.
+    baseline_log = tmp_path / "baseline.bin"
+    baseline_log.touch()
+    baseline_stub = tmp_path / "baseline-stub"
+    baseline_stub.write_text(STUB.format(log=baseline_log), encoding="utf-8")
+    baseline_stub.chmod(0o755)
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import subprocess, sys; subprocess.run([sys.argv[1]], check=True)",
+            str(baseline_stub),
+        ],
+        env={"HOME": str(tmp_path / "home"), "PATH": "/usr/bin:/bin"},
+        check=True,
+    )
+    _, _, baseline_env = baseline_log.read_bytes().partition(b"ENV\0")
+    host = {w.decode().split("=", 1)[0] for w in baseline_env.split(b"\0") if w}
+    for call in calls:
+        assert call["tool"].startswith(str(tmp_path)), call["tool"]
+        assert set(call["env"]) - host <= JOB_ENV_FOR_THE_GATE

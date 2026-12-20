@@ -268,7 +268,13 @@ fn a_warning_that_part_of_the_check_did_not_run_fails_the_lint() {
 struct Declaring(Option<&'static str>);
 
 impl slopvac_migrate::Configure for Declaring {
-    fn check_root(&self, _root: &Path, _config: Option<&str>) -> Result<(), Error> {
+    fn check_root(
+        &self,
+        _root: &Path,
+        _config_dir: &Path,
+        _config: Option<&str>,
+        _layers: &mut slopvac_migrate::Layers<'_>,
+    ) -> Result<(), Error> {
         Ok(())
     }
 
@@ -276,6 +282,7 @@ impl slopvac_migrate::Configure for Declaring {
         &'a self,
         _dir: &Path,
         _config: Option<&str>,
+        _layers: &mut slopvac_migrate::Layers<'_>,
     ) -> Result<slopvac_migrate::SettingsOf<'a>, Error> {
         let declared = self.0.map(str::to_owned);
         Ok(Box::new(move |_, _| {
@@ -411,7 +418,13 @@ fn a_plan_that_lints_builds_the_rule_sets_once() {
 struct RootRecording(Arc<std::sync::Mutex<Vec<Option<String>>>>);
 
 impl slopvac_migrate::Configure for RootRecording {
-    fn check_root(&self, _root: &Path, config: Option<&str>) -> Result<(), Error> {
+    fn check_root(
+        &self,
+        _root: &Path,
+        _config_dir: &Path,
+        config: Option<&str>,
+        _layers: &mut slopvac_migrate::Layers<'_>,
+    ) -> Result<(), Error> {
         self.0.lock().unwrap().push(config.map(str::to_owned));
         if config == Some("refuse") {
             return Err(Error::Lint("root refused".into()));
@@ -423,8 +436,9 @@ impl slopvac_migrate::Configure for RootRecording {
         &'a self,
         dir: &Path,
         config: Option<&str>,
+        layers: &mut slopvac_migrate::Layers<'_>,
     ) -> Result<slopvac_migrate::SettingsOf<'a>, Error> {
-        support::NoConfig.load(dir, config.filter(|_| false))
+        support::NoConfig.load(dir, config.filter(|_| false), layers)
     }
 }
 
@@ -466,4 +480,147 @@ fn the_lint_checks_the_root_config_when_every_document_has_a_nearer_config() {
         *seen.lock().unwrap(),
         [Some("refuse".to_owned()), Some("accept".to_owned())]
     );
+}
+
+/// A dangling `slopvac.toml` above the root stops the comparison with the link's name, not a
+/// skip to the core defaults.
+#[cfg(unix)]
+#[test]
+fn the_comparison_refuses_a_dangling_config_symlink_above_the_root() {
+    let dir = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink("missing.toml", dir.path().join("slopvac.toml")).unwrap();
+    write(dir.path(), "sub/doc.md", "Plain text.\n");
+
+    let result = linter().lint(&dir.path().join("sub"), Phase::Before, &[]);
+
+    assert!(
+        matches!(&result, Err(e) if e.to_string().contains("<external>/slopvac.toml: this path is a symlink")),
+        "{result:?}"
+    );
+}
+
+/// The comparison lints the documents the plan selected and reads no other: an excluded
+/// document that is not UTF-8 does not stop a run whose plan has changes.
+#[test]
+fn the_comparison_never_reads_an_excluded_document() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    write(dir.path(), ".slopvac.toml", "exclude = [\"fixtures/**\"]\n");
+    write(dir.path(), "doc.md", "Please leverage it.\n");
+    fs::create_dir_all(dir.path().join("fixtures")).unwrap();
+    fs::write(dir.path().join("fixtures/bad.md"), b"\xff\xfe not UTF-8\n").unwrap();
+    let set = RuleSet::from_sources(
+        &PackId::new("core").unwrap(),
+        [(
+            PathBuf::from("orwell.json"),
+            json!({
+                "schema_version": 3, "id": "orwell", "title": "t", "description": "d",
+                "rules": [stale_figure()]
+            })
+            .to_string(),
+        )],
+        &CompileOptions::default(),
+    )
+    .unwrap();
+    let linter = EngineLinter::new(vec![set], Box::new(Declaring(None)));
+    let m = command().get_matches_from(["migrate", dir.path().to_str().unwrap()]);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+
+    let code = run(&m, &linter, "", cache.path(), &mut out, &mut err);
+
+    let out = String::from_utf8_lossy(&out);
+    assert_eq!(code, 0, "{out}{}", String::from_utf8_lossy(&err));
+    assert!(out.contains("slopvac.toml"), "{out}");
+}
+
+/// A [`slopvac_migrate::Configure`] double whose one settings group names the terms file
+/// `terms.toml` twice: as itself and through the link `alias.toml`. It records whether both
+/// names got the same shared text and how many times the file was parsed.
+#[cfg(unix)]
+#[derive(Clone, Default)]
+struct Aliasing {
+    shared: Arc<std::sync::atomic::AtomicBool>,
+    parses: Arc<AtomicUsize>,
+}
+
+#[cfg(unix)]
+impl slopvac_migrate::Configure for Aliasing {
+    fn check_root(
+        &self,
+        _root: &Path,
+        _config_dir: &Path,
+        _config: Option<&str>,
+        _layers: &mut slopvac_migrate::Layers<'_>,
+    ) -> Result<(), Error> {
+        Ok(())
+    }
+
+    fn load<'a>(
+        &'a self,
+        dir: &Path,
+        _config: Option<&str>,
+        layers: &mut slopvac_migrate::Layers<'_>,
+    ) -> Result<slopvac_migrate::SettingsOf<'a>, Error> {
+        support::NoConfig.load(dir, None, layers)
+    }
+
+    fn engine(
+        &self,
+        _key: &str,
+        _settings: &slopvac_engine::Settings,
+        root: &Path,
+        read: &dyn Fn(&Path) -> Result<std::rc::Rc<slopvac_migrate::TermsText>, Error>,
+    ) -> Result<Option<slopvac_engine::Engine>, Error> {
+        let names = [root.join("terms.toml"), root.join("alias.toml")];
+        let texts = names
+            .iter()
+            .map(|name| read(name))
+            .collect::<Result<Vec<_>, _>>()?;
+        self.shared
+            .store(std::rc::Rc::ptr_eq(&texts[0], &texts[1]), Ordering::SeqCst);
+        for (name, text) in names.iter().zip(&texts) {
+            text.terms(|text| {
+                self.parses.fetch_add(1, Ordering::SeqCst);
+                slopvac_terms::TermsFile::parse(&name.display().to_string(), text)
+            })
+            .map_err(|e| Error::Lint(e.to_string()))?;
+        }
+        Ok(None)
+    }
+}
+
+/// One settings group that names a terms file through two names shares one copy of its text
+/// and parses it once, so a name added through a link costs no second copy of the file.
+#[cfg(unix)]
+#[test]
+fn two_names_of_one_terms_file_in_a_group_share_its_text_and_parse() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "terms.toml",
+        "schema_version = 3\nterms = [{ term = \"Zorbfrob\" }]\n",
+    );
+    std::os::unix::fs::symlink("terms.toml", dir.path().join("alias.toml")).unwrap();
+    write(dir.path(), "doc.md", "Plain text.\n");
+    let category = json!({
+        "schema_version": 3, "id": "orwell", "title": "t", "description": "d",
+        "rules": [stale_figure()]
+    });
+    let set = RuleSet::from_sources(
+        &PackId::new("core").unwrap(),
+        [(PathBuf::from("orwell.json"), category.to_string())],
+        &CompileOptions::default(),
+    )
+    .unwrap();
+    let configure = Aliasing::default();
+
+    EngineLinter::new(vec![set], Box::new(configure.clone()))
+        .lint(dir.path(), Phase::After, &[])
+        .unwrap();
+
+    assert!(
+        configure.shared.load(Ordering::SeqCst),
+        "the two names got two copies of the text"
+    );
+    assert_eq!(configure.parses.load(Ordering::SeqCst), 1);
 }

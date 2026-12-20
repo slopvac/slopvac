@@ -27,20 +27,23 @@ Every scenario runs against the published candidate wheel `slopvac==3.0.0rcN`, n
 - kind: `cli`
 - exclusive: false
 
-Launch: run the recipe below in one `sh` session. It stops at the first failed command. It installs the candidate from PyPI and no other index, accepts only a wheel, and moves every directory that slopvac reads or writes into a scratch directory.
+Launch: run the recipe below in one `sh` session. It stops at the first failed command. It moves `HOME`, the `XDG_*` directories and `TMPDIR` into a scratch directory before its first `uv` call, so uv uses no cache or user-level configuration directory of the operator. `--no-config` skips `uv.toml` and `pyproject.toml` discovery. It then installs the candidate from PyPI and no other index, and accepts only a wheel.
 
 ```sh
 set -eu
 export SLOPVAC_RC=3.0.0rcN
-JROOT="$(mktemp -d)"
+case ${REPO:?set REPO to the slopvac checkout that holds docs/journeys} in /*) ;; *) REPO=./$REPO ;; esac
+REPO="$(CDPATH= cd -P -- "$REPO" && pwd -P)"
+JLIB="$REPO/docs/journeys/lib/sv.sh"
+JFIX="$REPO/docs/journeys/lib/jfixtures.py"
+JDIR="$REPO/docs/journeys/J09-lsp"
+for f in "$JLIB" "$JFIX" "$JDIR/lsp_client.py"; do
+  test -f "$f" || { echo "missing: $f" >&2; exit 1; }
+done
+JROOT="$(mktemp -d "${TMPDIR:-/tmp}/journey.XXXXXX")"
 VENV="$JROOT/venv"
 SLOPVAC="$VENV/bin/slopvac"
 for name in $(env | sed -n 's/^\(UV_[A-Z0-9_]*\)=.*/\1/p'); do unset "$name"; done
-uv venv --no-config --python 3.12 "$VENV"
-uv pip install --no-config --no-cache --default-index https://pypi.org/simple \
-  --only-binary :all: --python "$VENV/bin/python" "slopvac==$SLOPVAC_RC"
-export PATH="$VENV/bin:$PATH"
-test "$(command -v slopvac)" = "$SLOPVAC"
 export HOME="$JROOT/home"
 export XDG_CONFIG_HOME="$JROOT/xdg/config"
 export XDG_CACHE_HOME="$JROOT/xdg/cache"
@@ -52,6 +55,11 @@ export SLOPVAC_OFFLINE=1
 export SLOPVAC_NO_UPDATE_CHECK=1
 export TMPDIR="$JROOT/tmp"
 mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$TMPDIR" "$JROOT/bin" "$JROOT/work"
+uv venv --no-config --python 3.12 "$VENV"
+uv pip install --no-config --no-cache --default-index https://pypi.org/simple \
+  --only-binary :all: --python "$VENV/bin/python" "slopvac==$SLOPVAC_RC"
+export PATH="$VENV/bin:$PATH"
+test "$(command -v slopvac)" = "$SLOPVAC"
 export OPEN_RECORD="$JROOT/open.record"
 cat > "$JROOT/bin/open" <<'EOF'
 #!/bin/sh
@@ -62,25 +70,68 @@ chmod +x "$JROOT/bin/open"
 cp "$JROOT/bin/open" "$JROOT/bin/xdg-open"
 export PATH="$JROOT/bin:$PATH"
 export BROWSER="$JROOT/bin/open"
+cat > "$JROOT/bin/deny" <<'EOF'
+#!/bin/sh
+MARK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/deny.XXXXXX")" || exit 125
+trap 'rm -rf "$MARK_DIR"' EXIT
+MARK="$MARK_DIR/ran"
+INNER=': > "$0"; exec "$@"'
+case "$(uname -s)" in
+  Darwin) sandbox-exec -p '(version 1)(allow default)(deny network*)' sh -c "$INNER" "$MARK" "$@" ;;
+  Linux) unshare --map-root-user --net sh -c "$INNER" "$MARK" "$@" ;;
+  *) echo "deny: no egress denial for this host" >&2; exit 125 ;;
+esac
+STATUS=$?
+if [ ! -e "$MARK" ]; then echo "deny: sandbox setup failed" >&2; exit 125; fi
+exit "$STATUS"
+EOF
+chmod +x "$JROOT/bin/deny"
+export DENY="$JROOT/bin/deny"
+cat > "$JROOT/bin/probe.py" <<'EOF'
+import socket, subprocess, sys
+CHILD = (
+    "import socket, sys\nprint('ran')\n"
+    "try:\n socket.create_connection(('127.0.0.1', int(sys.argv[1])), 2).close()\n"
+    "except OSError:\n print('refused')\n"
+    "else:\n print('connected')\n"
+)
+def run(prefix, port):
+    done = subprocess.run(prefix + [sys.executable, "-c", CHILD, str(port)],
+                          capture_output=True, text=True, check=False)
+    return done.stdout.split()
+with socket.socket() as server:
+    server.bind(("127.0.0.1", 0))
+    server.listen(8)
+    port = server.getsockname()[1]
+    open_result = run([], port)
+    denied_result = run(sys.argv[1:], port)
+sys.exit(0 if open_result == ["ran", "connected"] and denied_result == ["ran", "refused"] else 1)
+EOF
+if ! "$VENV/bin/python" "$JROOT/bin/probe.py" "$DENY"; then
+  echo "egress denial not proven" >&2; exit 125
+fi
 cd "$JROOT/work"
 "$SLOPVAC" --version
 "$VENV/bin/python" -c 'import importlib.metadata as m; print(m.distribution("slopvac").read_text("WHEEL"))'
 shasum -a 256 "$SLOPVAC"
 ```
 
+- What the launch redirects: `HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `TMPDIR` point into `$JROOT`, and the loop strips every `UV_*` variable. What it still inherits, on purpose, because corporate networks need it: `SSL_CERT_FILE`, `SSL_CERT_DIR`, `REQUESTS_CA_BUNDLE`, and the proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` and their lower-case forms). `PIP_*` variables are inherited as well; uv does not read them. The launch does not strip them, so a validator who sets one of these records it as part of the environment.
+
+- The validator sets `REPO` to the checkout under test before the recipe runs, and the recipe stops with `REPO: set REPO ...` when it is unset. The recipe derives `JLIB` (`docs/journeys/lib/sv.sh`), `JFIX` (`docs/journeys/lib/jfixtures.py`) and `JDIR` (`docs/journeys/J09-lsp`) from it as absolute paths, and stops when one of those files is missing. A journey's Preconditions name these variables and do not set them.
 - The loop unsets every `UV_` variable, and `--no-config` makes uv ignore `uv.toml` and `pyproject.toml` settings. Together they keep a configured mirror or extra index out of the install. `--default-index` names PyPI as the only index. `--only-binary :all:` refuses an sdist, so uv never builds slopvac from source. `--no-cache` downloads the wheel again for each run.
 - Direct steps call the binary as `"$SLOPVAC"`, the absolute path in the scratch virtual environment. The virtual environment is first on `PATH` only so that tools which run a bare `slopvac` find the candidate: pre-commit and prek with `language: system` (`.pre-commit-hooks.yaml`), lefthook and hk as configured in `docs/hooks.md`, and editor clients. `test "$(command -v slopvac)" = "$SLOPVAC"` proves that lookup before any step runs. `set -eu` and that check guarantee that none of those tools runs another slopvac from `PATH`. Tools that install or select their own slopvac are outside that guarantee: the GitHub Action (`action.yml`, `binary` and `version` inputs), the MegaLinter descriptor (it pins `slopvac==3.0.0` in its image) and the Trunk plugin (`known_good_version: 3.0.0`). A step for one of them makes the tool run the exact candidate in its own environment and records that environment's `slopvac --version` as evidence. For the Action that means `binary: "$SLOPVAC"` on a self-hosted run or `version: 3.0.0rcN`. When the tool cannot run the candidate, the step is `blocked` with triage `environment`, never `pass`. A failed install or a mismatch ends the run as `blocked` with triage `environment`.
 - The run evidence records three outputs of the recipe. `"$SLOPVAC" --version` prints `slopvac 3.0.0-rc.N`. The wheel version `3.0.0rcN` is the PyPI spelling of the same version. The `WHEEL` metadata gives the `Tag` of the installed wheel, so its file name is `slopvac-3.0.0rcN-<Tag>.whl`. `shasum -a 256` gives the hash of the installed binary. If the version names another candidate, or the install fails, the run is `blocked` with triage `environment`.
 - slopvac finds its cache, configuration, plugin store and trust store through `XDG_CACHE_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME` (`crates/slopvac-fs/src/dirs.rs`). `SLOPVAC_CACHE_DIR` takes priority over `XDG_CACHE_HOME`, so the launch unsets it. The launch also unsets `SLOPVAC_TRUST`, the CI variable that names the code plugin hashes to trust.
 - `unset CI` keeps the run from inheriting the variable. A set `CI` makes a correct candidate skip the opener (`crates/slopvac/src/output.rs:176`), so a step that expects the opener call would fail for a reason that is not a candidate defect.
 - The recipe writes a stub opener, `open`, and a copy named `xdg-open`, into `$JROOT/bin`, puts that directory first on `PATH` and points `BROWSER` at the stub. The stub appends its first argument to the file that `OPEN_RECORD` names, `$JROOT/open.record`, and exits 0, so every `--open` call in every journey starts no browser. `TMPDIR` points at `$JROOT/tmp`, so a report that slopvac writes for `--open` stays in scratch. The directory `$JROOT/bin` has no `slopvac`, so the `command -v` check above still holds.
-- A step whose only protection from the network is the candidate's own offline guard (`--offline`, `SLOPVAC_OFFLINE`) stays an unconfirmed Known gap until the host can deny egress independently. If the guard regressed, such a step would reach a live service.
+- The recipe writes `$JROOT/bin/deny` and exports it as `DENY`. It runs its command with IP network egress (TCP and UDP) denied. It does not deny host Unix sockets: a pathname Unix socket stays reachable under `--net`. The denial comes from `sandbox-exec` with `(deny network*)` on macOS, and `unshare --map-root-user --net` on Linux, where the command also runs in an empty network namespace without loopback and as a mapped root user. On any other host it exits 125. It also exits 125 when the sandbox cannot be set up, for example when user namespaces are disabled. The wrapper makes one sandbox invocation. Inside the sandbox, `sh -c` first creates a marker file and then runs the payload with `exec`. When the marker never appeared, the sandbox failed before it ran the payload, and the wrapper exits 125. Otherwise the wrapper exits with the payload's own status, so a payload that exits 1 gives 1. The launch then runs `probe.py`, which listens on a loopback port and starts a probe once without and once with `"$DENY"`. The probe prints `ran`, then `connected` or `refused`. The launch continues only when the unwrapped probe printed `ran connected` and the wrapped one printed `ran refused`. Any other result, such as a probe that never ran, a pass-through wrapper or a Python startup error, stops the launch with exit 125. The denial starts after the install, because the install needs PyPI. A step that relies on it runs `"$DENY" "$SLOPVAC" ...`. Such a step does not depend on the candidate's own offline guard (`--offline`, `SLOPVAC_OFFLINE`) and its result can be confirmed. A step that runs the candidate without `"$DENY"` and relies only on that guard stays an unconfirmed Known gap. If the guard regressed, such a step would reach a live service.
 - `SLOPVAC_NO_UPDATE_CHECK=1` turns off the update notice (`crates/slopvac-update/src/notice.rs`), so a newer release on PyPI does not change the output of a run.
-- A journey that needs the network says so in its Preconditions and runs `unset SLOPVAC_OFFLINE`. Every other journey sets `SLOPVAC_OFFLINE=1` and `SLOPVAC_NO_UPDATE_CHECK=1`, which are guards of the candidate itself. A step guarded only by one of them stays an unconfirmed Known gap until there is host egress denial. [Network journeys](#network-journeys) lists them.
+- A journey that needs the network says so in its Preconditions and runs `unset SLOPVAC_OFFLINE`. Every other journey sets `SLOPVAC_OFFLINE=1` and `SLOPVAC_NO_UPDATE_CHECK=1`, which are guards of the candidate itself. A step guarded only by one of them and not run under `"$DENY"` stays an unconfirmed Known gap. [Network journeys](#network-journeys) lists them.
 - Fixtures: input files live under `$JROOT/work`. In a shared journey (see [Step state](#step-state)), fixtures come from the preconditions, from earlier steps or from the same step. In an independent journey, each step creates its own. A journey that needs a git repository runs `git init` there.
 - Leakage guard: before S1, the validator runs `case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac`. A failed check stops the run as `blocked`. No step writes into the slopvac checkout.
 - Commit: the run file's `commit` is the commit of the candidate tag, from `git rev-parse "rc/v3.0.0-rc.N^{commit}"` in a checkout with tags fetched.
-- Reset: `rm -rf "$JROOT"`, then launch again. Each run starts from a new `$JROOT`. The reset happens between runs, not between steps: the steps of a run share the one session and `$JROOT/work`, and each journey states in a `Step state` precondition whether its steps rely on that ([Step state](#step-state)).
+- Reset: in the launch shell, run `rm -rf "$JROOT"` and `exit`. Then launch again in a new `sh` session started from the original environment. Each run starts from a new `$JROOT`. A relaunch inside the old launch shell fails, because its `TMPDIR` still points into the removed `$JROOT`. The reset happens between runs, not between steps: the steps of a run share the one session and `$JROOT/work`, and each journey states in a `Step state` precondition whether its steps rely on that ([Step state](#step-state)).
 
 ### `lsp-stdio`
 

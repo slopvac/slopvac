@@ -472,38 +472,74 @@
       "note": "\\s and \\S: Python counts U+0085 as space and U+FEFF as not; ECMA the other way round"
     },
     {
-      "pattern": "^(?:[^%\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]|%[0-9A-F]{2})+(?![\\s\\S])",
+      "pattern": "^(?:[^%\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]|%[0-9A-F]{2})+(?![\\s\\S])",
       "input": "ppt/slides/slide1.xml%23p2",
       "python": true,
       "rust": true
     },
     {
-      "pattern": "^(?:[^%\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]|%[0-9A-F]{2})+(?![\\s\\S])",
+      "pattern": "^(?:[^%\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]|%[0-9A-F]{2})+(?![\\s\\S])",
       "input": "ppt/slides/slide1.xml\n",
       "python": false,
       "rust": false
     },
     {
-      "pattern": "^(?:[^%\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]|%[0-9A-F]{2})+(?![\\s\\S])",
+      "pattern": "^(?:[^%\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]|%[0-9A-F]{2})+(?![\\s\\S])",
       "input": "a%2fb",
       "python": false,
       "rust": false
     },
     {
-      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]+(?![\\s\\S])",
+      "pattern": "^(?:[^%\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]|%[0-9A-F]{2})+(?![\\s\\S])",
+      "input": "a\u200Eb",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^(?:[^%\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]|%[0-9A-F]{2})+(?![\\s\\S])",
+      "input": "a\u200Fb",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^(?:[^%\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]|%[0-9A-F]{2})+(?![\\s\\S])",
+      "input": "a\u061Cb",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]+(?![\\s\\S])",
       "input": "Slide 1 notes",
       "python": true,
       "rust": true
     },
     {
-      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]+(?![\\s\\S])",
+      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]+(?![\\s\\S])",
       "input": "Slide 1 notes\n",
       "python": false,
       "rust": false
     },
     {
-      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]+(?![\\s\\S])",
+      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]+(?![\\s\\S])",
       "input": "a‮b",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]+(?![\\s\\S])",
+      "input": "a\u200Eb",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]+(?![\\s\\S])",
+      "input": "a\u200Fb",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]+(?![\\s\\S])",
+      "input": "a\u061Cb",
       "python": false,
       "rust": false
     },
@@ -628,14 +664,56 @@
       "rust": false
     },
     {
-      "pattern": "^(oci|https)://[^\\s/?#@]+([/?#]\\S*)?(?![\\s\\S])",
+      "pattern": "^(oci|https)://[^\\x09-\\x0D\\x20\\x85\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000/?#@]+([/?#][^\\x09-\\x0D\\x20\\x85\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]*)?(?![\\s\\S])",
       "input": "https://plugins.acme.example/index.json",
       "python": true,
       "rust": true
     },
     {
-      "pattern": "^(oci|https)://[^\\s/?#@]+([/?#]\\S*)?(?![\\s\\S])",
+      "pattern": "^(oci|https)://[^\\x09-\\x0D\\x20\\x85\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000/?#@]+([/?#][^\\x09-\\x0D\\x20\\x85\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]*)?(?![\\s\\S])",
       "input": "https://plugins.acme.example/index.json\n",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^(oci|https)://[^\\x09-\\x0D\\x20\\x85\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000/?#@]+([/?#][^\\x09-\\x0D\\x20\\x85\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]*)?(?![\\s\\S])",
+      "input": "https://h/\u001c",
+      "python": true,
+      "rust": true
+    },
+    {
+      "pattern": "^(oci|https)://[^\\x09-\\x0D\\x20\\x85\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000/?#@]+([/?#][^\\x09-\\x0D\\x20\\x85\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]*)?(?![\\s\\S])",
+      "input": "https://h/\ufeff",
+      "python": true,
+      "rust": true
+    },
+    {
+      "pattern": "^(oci|https)://[^\\x09-\\x0D\\x20\\x85\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000/?#@]+([/?#][^\\x09-\\x0D\\x20\\x85\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]*)?(?![\\s\\S])",
+      "input": "https://h\u001c/",
+      "python": true,
+      "rust": true
+    },
+    {
+      "pattern": "^(oci|https)://[^\\x09-\\x0D\\x20\\x85\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000/?#@]+([/?#][^\\x09-\\x0D\\x20\\x85\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]*)?(?![\\s\\S])",
+      "input": "https://h/\u0085",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^(oci|https)://[^\\x09-\\x0D\\x20\\x85\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000/?#@]+([/?#][^\\x09-\\x0D\\x20\\x85\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]*)?(?![\\s\\S])",
+      "input": "https://h/\u2028",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^(oci|https)://[^\\x09-\\x0D\\x20\\x85\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000/?#@]+([/?#][^\\x09-\\x0D\\x20\\x85\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]*)?(?![\\s\\S])",
+      "input": "https://h/a b",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^(oci|https)://[^\\x09-\\x0D\\x20\\x85\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000/?#@]+([/?#][^\\x09-\\x0D\\x20\\x85\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]*)?(?![\\s\\S])",
+      "input": "https://h\u0085/",
       "python": false,
       "rust": false
     },
@@ -652,14 +730,32 @@
       "rust": false
     },
     {
-      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u202A-\\u202E\\u2066-\\u2069]{1,1024}(?![\\s\\S])",
+      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]{1,1024}(?![\\s\\S])",
       "input": "word/document.xml",
       "python": true,
       "rust": true
     },
     {
-      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u202A-\\u202E\\u2066-\\u2069]{1,1024}(?![\\s\\S])",
+      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]{1,1024}(?![\\s\\S])",
       "input": "word/document.xml\n",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]{1,1024}(?![\\s\\S])",
+      "input": "word/document.xml\u200E",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]{1,1024}(?![\\s\\S])",
+      "input": "word/document.xml\u200F",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]{1,1024}(?![\\s\\S])",
+      "input": "word/document.xml\u061C",
       "python": false,
       "rust": false
     },

@@ -41490,7 +41490,7 @@
    "origin": "model-twin",
    "format": "json",
    "license": "LicenseRef-model-output",
-   "date": "2026-12-12",
+   "date": "2026-12-20",
    "status": "generated",
    "source": {
     "type": "model-output",
@@ -41500,10 +41500,10 @@
     "prompt_version": "1",
     "model": "mistral-large-3"
    },
-   "sha256": "ad6a3c952634b967dd6edfafcd6557ced89455f4073ddc39ea6626987445baf5",
+   "sha256": "47bf0b304b08c970086c835be3bcfa7703258301c7c46dcdf50e9e5c56135932",
    "committed": false,
-   "bytes": 1760,
-   "words": 154
+   "bytes": 2048,
+   "words": 171
   },
   {
    "id": "twin.mistral.ui-strings.home-assistant-core.homeassistant-components-fritzbox-strings-json.228a52",
@@ -43831,11 +43831,12 @@
     "lines": [
      1,
      503
-    ]
+    ],
+    "close_json": true
    },
-   "sha256": "8e10a2b28cff28dd2f114f66643dbbf2c9300e606c0a7d794118a5d449e3a3ce",
-   "bytes": 29954,
-   "words": 3775,
+   "sha256": "3c3204e24197d8ce270f5f9e7a3806708e41c2eb33261415dcbf66bbde2abc83",
+   "bytes": 29955,
+   "words": 3776,
    "committed": true,
    "path": "corpus/ui-strings/ui-strings.element-hq-element-web.src-i18n-strings-en-en-json-1.afacca.corpus",
    "provenance": {

@@ -7,6 +7,7 @@ A queue entry runs on ``refs/heads/gh-readonly-queue/main/pr-N-<sha>`` with a
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import math
 import os
@@ -17,6 +18,9 @@ from pathlib import Path
 
 import pytest
 import yaml
+
+from tests.workflow_expr import evaluate as evaluate_expr
+from tests.workflow_expr import render
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 
@@ -46,7 +50,9 @@ def _tokens(text: str) -> list[tuple[str, str]]:
     out, pos, text = [], 0, text.strip()
     while pos < len(text):
         m = _TOKEN.match(text, pos)
-        assert m and m.end() > pos, f"unsupported expression at {text[pos:]!r}"
+        assert m and m.end() > pos and m.lastgroup, (
+            f"unsupported expression at {text[pos:]!r}"
+        )
         out.append((m.lastgroup, m.group(m.lastgroup)))
         pos = m.end()
     return out
@@ -139,7 +145,7 @@ def loose_equal(left, right) -> bool:
         and not isinstance(left, bool)
         and not isinstance(right, bool)
     ):
-        if isinstance(left, str):
+        if isinstance(left, str) and isinstance(right, str):
             return left.casefold() == right.casefold()
         if isinstance(left, (dict, list)):
             return left is right
@@ -232,6 +238,34 @@ def ctx(context: dict) -> dict:
     return {"github": context}
 
 
+def flat(context: dict) -> dict:
+    """The `github` context as the dotted keys that tests/workflow_expr.py reads."""
+    found: dict = {}
+
+    def walk(prefix: str, value: object) -> None:
+        found[prefix] = value
+        if isinstance(value, dict):
+            for key, inner in value.items():
+                walk(f"{prefix}.{key}", inner)
+
+    walk("github", context)
+    return found
+
+
+def gated(context: dict, verdict: str = "pass") -> dict:
+    """`flat(context)` plus what a job that needs `fast-gate` reads from it.
+
+    A push to main runs no gate, so `fast-gate` is skipped there and has no verdict.
+    """
+    if context["event_name"] == "push":
+        return {**flat(context), "needs.fast-gate.result": "skipped"}
+    return {
+        **flat(context),
+        "needs.fast-gate.result": "success",
+        "needs.fast-gate.outputs.verdict": verdict,
+    }
+
+
 def test_ci_runs_on_merge_group_checks_requested():
     assert load("test.yml")["on"]["merge_group"] == {"types": ["checks_requested"]}
 
@@ -245,7 +279,7 @@ MANUAL = {**NIGHTLY, "event_name": "workflow_dispatch"}
 def test_concurrency_group_is_unique_per_run():
     template = load("test.yml")["concurrency"]["group"]
     contexts = (PULL_REQUEST, MERGE_GROUP, OTHER_ENTRY, PUSH_MAIN, NEXT_PUSH, NIGHTLY)
-    groups = [evaluate(template, ctx(c)) for c in contexts]
+    groups = [render(template, flat(c)) for c in contexts]
     assert groups == [
         "ci-7",
         "ci-refs/heads/gh-readonly-queue/main/pr-7-aaaa",
@@ -254,6 +288,41 @@ def test_concurrency_group_is_unique_per_run():
         "ci-" + "2" * 40,
         "ci-refs/heads/main",
     ]
+
+
+def labelled(label: str, action: str = "labeled") -> dict:
+    """A pull request run that a `labeled` (or other) `action` started."""
+    event = {"action": action, "label": {"name": label}, "pull_request": {"number": 7}}
+    return {**PULL_REQUEST, "run_id": "9001", "event": event}
+
+
+# A run for a label other than `ci:heavy` does no work, and its group never meets the
+# real run's, so it cancels nothing.
+def test_a_run_for_an_ignored_label_takes_a_group_of_its_own():
+    template = load("test.yml")["concurrency"]["group"]
+    assert render(template, flat(labelled("documentation"))) == "ci-7-label-9001"
+
+
+@pytest.mark.parametrize(
+    "context",
+    [
+        labelled("ci:heavy"),
+        labelled("documentation", "opened"),
+        labelled("documentation", "synchronize"),
+        labelled("documentation", "ready_for_review"),
+    ],
+    ids=["heavy-label", "opened", "synchronize", "ready_for_review"],
+)
+def test_every_other_pull_request_run_keeps_the_group_of_its_pull_request(context):
+    template = load("test.yml")["concurrency"]["group"]
+    assert render(template, flat(context)) == "ci-7"
+
+
+def test_the_ignored_label_run_never_shares_a_group_with_another_run():
+    template = load("test.yml")["concurrency"]["group"]
+    first = render(template, flat(labelled("documentation")))
+    second = render(template, flat({**labelled("bug"), "run_id": "9002"}))
+    assert len({first, second, render(template, flat(READY_PR))}) == 3
 
 
 # A false expression yields the boolean false, which Actions renders as 'false'.
@@ -268,7 +337,7 @@ def test_only_pull_request_runs_cancel_a_superseded_run(context, cancels):
 
 def rust_cache_steps() -> dict[tuple[str, str], dict]:
     found = {}
-    for workflow in ("test.yml", "docs-site.yml", "action-test.yml"):
+    for workflow in ("test.yml", "heavy.yml", "docs-site.yml", "action-test.yml"):
         for name, job in load(workflow)["jobs"].items():
             for step in job.get("steps", []):
                 if step.get("uses", "").startswith("Swatinem/rust-cache@"):
@@ -280,6 +349,8 @@ def test_every_rust_cache_step_is_checked():
     assert set(rust_cache_steps()) == {
         ("test.yml", "rust-static"),
         ("test.yml", "rust"),
+        ("test.yml", "rust-musl-build"),
+        ("heavy.yml", "rust"),
         ("test.yml", "rust-msrv"),
         ("test.yml", "rust-macos-check"),
         ("test.yml", "test"),
@@ -307,13 +378,14 @@ TEST_JOBS = load("test.yml")["jobs"]
 
 def matrix_axis(job: str, axis: str, context: dict) -> list:
     template = " ".join(TEST_JOBS[job]["strategy"]["matrix"][axis].split())
-    inner = re.fullmatch(r"\$\{\{ fromJSON\((.*)\) \}\}", template).group(1)
+    found = re.fullmatch(r"\$\{\{ fromJSON\((.*)\) \}\}", template)
+    assert found, f"{job}.{axis} is not a fromJSON matrix: {template!r}"
+    inner = found.group(1)
     return json.loads(evaluate("${{ " + inner + " }}", ctx(context)))
 
 
 # Leg name -> (runner, cross target). Copied from the static matrix this replaced.
 EVERY_RUST_LEG = {
-    "linux-x64": ("ubuntu-latest", None),
     "linux-arm64": ("ubuntu-24.04-arm", None),
     "linux-x64-musl": ("ubuntu-latest", "x86_64-unknown-linux-musl"),
     "linux-arm64-musl": ("ubuntu-24.04-arm", "aarch64-unknown-linux-musl"),
@@ -321,12 +393,13 @@ EVERY_RUST_LEG = {
     "macos-x64": ("macos-15-intel", None),
 }
 EVERY_PYTHON = ["3.11", "3.12", "3.13", "3.14"]
+HEAVY_RUST = load("heavy.yml")["jobs"]["rust"]
 
 
-def test_pull_requests_test_rust_on_linux_x64_only():
-    assert matrix_axis("rust", "include", PULL_REQUEST) == [
-        {"name": "linux-x64", "os": "ubuntu-latest"}
-    ]
+def test_every_event_tests_rust_on_linux_x64_only():
+    # The other platform legs are the heavy tier, in heavy.yml.
+    assert "strategy" not in TEST_JOBS["rust"]
+    assert TEST_JOBS["rust"]["name"] == "Rust (linux-x64)"
 
 
 def rust_row(name, part=None):
@@ -335,9 +408,9 @@ def rust_row(name, part=None):
     row = {"name": name, "os": runner}
     if target:
         row["target"] = target
-        row["musl"] = True
-    if name == "macos-x64":
-        row["timeout"] = 75
+        row["musl"] = "true"
+    if name.startswith("macos-"):
+        row["timeout"] = "90"
     if part:
         row["part"], row["parts"] = part, "2"
     return row
@@ -347,82 +420,48 @@ def split(name):
     return [rust_row(name, "1"), rust_row(name, "2")]
 
 
-QUEUE_ROWS = [
-    rust_row("linux-x64"),
+HEAVY_ROWS = [
     rust_row("linux-arm64"),
     *split("linux-x64-musl"),
     rust_row("linux-arm64-musl"),
+    rust_row("macos-arm64"),
     *split("macos-x64"),
 ]
-NIGHTLY_ROWS = [
-    *QUEUE_ROWS[:-2],
-    rust_row("macos-arm64"),
-    *QUEUE_ROWS[-2:],
-]
-# A push builds each platform once, so the legs that the queue splits stay whole and
-# each platform's cache is saved by exactly one job.
-PUSH_ROWS = [
-    rust_row("linux-x64"),
-    rust_row("linux-arm64"),
-    rust_row("linux-x64-musl"),
-    rust_row("linux-arm64-musl"),
-    rust_row("macos-x64"),
-]
 
 
-@pytest.mark.parametrize(
-    ("context", "expected"),
-    [
-        (PUSH_MAIN, PUSH_ROWS),
-        (MERGE_GROUP, QUEUE_ROWS),
-        (NIGHTLY, NIGHTLY_ROWS),
-        (MANUAL, NIGHTLY_ROWS),
-    ],
-    ids=["main", "queue", "nightly", "manual"],
-)
-def test_rust_legs_per_event(context, expected):
+def test_the_heavy_tier_runs_every_platform_leg_but_linux_x64():
     # Every row is compared whole, so a partition cannot lose its runner, target or timeout.
-    assert matrix_axis("rust", "include", context) == expected
+    assert HEAVY_RUST["strategy"]["matrix"]["include"] == HEAVY_ROWS
+    assert HEAVY_RUST["strategy"]["fail-fast"] == "false"
 
 
-def test_macos_x64_gets_75_minutes_on_both_partitions_and_nothing_else_does():
-    legs = matrix_axis("rust", "include", MERGE_GROUP)
-    assert [leg.get("timeout") for leg in legs if leg["name"] == "macos-x64"] == [75, 75]
-    assert all("timeout" not in leg for leg in legs if leg["name"] != "macos-x64")
+def test_the_heavy_legs_get_60_minutes_and_macos_90():
+    template = HEAVY_RUST["timeout-minutes"]
+    assert evaluate(template, {"matrix": {"timeout": "90"}}) == "90"
+    assert evaluate(template, {"matrix": {}}) == "60"
 
 
-def rust_cache_save_if() -> str:
-    step = rust_cache_steps()[("test.yml", "rust")]
-    return step["with"]["save-if"]
+def rust_cache_save_if(where=("heavy.yml", "rust")) -> str:
+    return rust_cache_steps()[where]["with"]["save-if"]
 
 
-@pytest.mark.parametrize(
-    ("context", "rows"),
-    [(PUSH_MAIN, PUSH_ROWS), (NIGHTLY, NIGHTLY_ROWS), (MANUAL, NIGHTLY_ROWS)],
-    ids=["main", "nightly", "manual"],
-)
-def test_rust_cache_saved_by_one_row_per_platform(context, rows):
+@pytest.mark.parametrize("context", [NIGHTLY, MANUAL], ids=["nightly", "manual"])
+def test_heavy_rust_cache_saved_by_one_row_per_platform(context):
     # Both partitions of a split leg restore the cache; only partition 1 saves it.
     saved = [
         row
-        for row in rows
+        for row in HEAVY_ROWS
         if evaluate(rust_cache_save_if(), {**ctx(context), "matrix": row}) == "true"
     ]
-    assert sorted(r["name"] for r in saved) == sorted({r["name"] for r in rows})
+    assert sorted(r["name"] for r in saved) == sorted({r["name"] for r in HEAVY_ROWS})
     assert all(r.get("part", "1") == "1" for r in saved)
 
 
 @pytest.mark.parametrize("context", [PULL_REQUEST, MERGE_GROUP], ids=["pr", "queue"])
-def test_rust_cache_is_never_saved_off_main(context):
-    for row in NIGHTLY_ROWS:
+def test_heavy_rust_cache_is_never_saved_off_main(context):
+    for row in HEAVY_ROWS:
         got = evaluate(rust_cache_save_if(), {**ctx(context), "matrix": row})
         assert got == "false"
-
-
-def test_the_rust_timeout_is_read_per_leg_with_a_45_minute_default():
-    template = TEST_JOBS["rust"]["timeout-minutes"]
-    assert evaluate(template, {"matrix": {"timeout": 75}}) == "75"
-    assert evaluate(template, {"matrix": {}}) == "45"
 
 
 @pytest.mark.parametrize(
@@ -458,7 +497,7 @@ def test_rules_reference_check_runs_on_exactly_one_python_leg(context):
 
 
 @pytest.mark.parametrize(
-    "workflow", ["test.yml", "lint.yml", "security.yml", "cli-e2e.yml"]
+    "workflow", ["test.yml", "lint.yml", "nightly.yml", "cli-e2e.yml"]
 )
 def test_no_job_condition_excludes_merge_group_by_ref_or_pull_request_only(workflow):
     for name, job in load(workflow)["jobs"].items():
@@ -477,126 +516,6 @@ def test_agnix_diff_base_uses_the_merge_group_base():
     assert evaluate(base, ctx(MERGE_GROUP)) == "b" * 40
     pr = {**PULL_REQUEST, "event": {"pull_request": {"base": {"sha": "a" * 40}}}}
     assert evaluate(base, ctx(pr)) == "a" * 40
-
-
-def test_secret_scan_of_a_queue_entry_is_bounded_by_the_computed_range():
-    steps = load("security.yml")["jobs"]["trufflehog"]["steps"]
-    queue = next(s for s in steps if s["name"] == "Scan merge queue entry")
-    assert condition(queue["if"], ctx(MERGE_GROUP))
-    assert not condition(queue["if"], ctx(PULL_REQUEST))
-    assert queue["with"]["base"] == "${{ steps.range.outputs.base }}"
-    assert queue["with"]["head"] == "${{ steps.range.outputs.head }}"
-    pushed = next(s for s in steps if s["name"] == "Scan pushed commits")
-    assert not condition(pushed["if"], ctx(MERGE_GROUP))
-
-
-# --- dependency review -------------------------------------------------------
-
-REVIEW_JOB = load("security.yml")["jobs"]["dependency-review"]
-REVIEW_STEP = next(
-    s for s in REVIEW_JOB["steps"] if "dependency-review-action" in s.get("uses", "")
-)
-
-
-def test_dependency_review_receives_the_group_range_on_merge_group():
-    inputs = REVIEW_STEP["with"]
-    assert evaluate(inputs["base-ref"], ctx(MERGE_GROUP)) == "b" * 40
-    assert evaluate(inputs["head-ref"], ctx(MERGE_GROUP)) == "c" * 40
-
-
-def test_dependency_review_refs_stay_unset_on_pull_request():
-    inputs = REVIEW_STEP["with"]
-    assert evaluate(inputs["base-ref"], ctx(PULL_REQUEST)) == ""
-    assert evaluate(inputs["head-ref"], ctx(PULL_REQUEST)) == ""
-
-
-@pytest.mark.parametrize(
-    ("context", "dependencies", "runs"),
-    [
-        (PULL_REQUEST, True, True),
-        (MERGE_GROUP, True, True),
-        (MERGE_GROUP, False, False),
-        ({"event_name": "push"}, True, False),
-    ],
-)
-def test_dependency_review_job_condition(context, dependencies, runs):
-    # A boolean workflow_call input arrives as a boolean, not a string.
-    full = {**ctx(context), "inputs": {"dependencies": dependencies}}
-    assert condition(REVIEW_JOB["if"], full) is runs
-
-
-# --- security-gate script ----------------------------------------------------
-
-_GATE = load("security.yml")["jobs"]["security-gate"]["steps"][0]["run"]
-GATE_SCRIPT = re.search(r"python3 - <<'PY'\n(.*?)\n\s*PY\n", _GATE, re.DOTALL).group(1)
-GATE_SCRIPT = "\n".join(
-    line.removeprefix(" " * 10) for line in GATE_SCRIPT.splitlines()
-)
-
-
-def run_security_gate(
-    event: str,
-    dependencies: bool,
-    review: str,
-    secrets: bool = False,
-    secret_scan: str = "skipped",
-    trufflehog: str = "skipped",
-) -> int:
-    expected_osv = "success" if dependencies else "skipped"
-    needs = {
-        "dependency-review": {"result": review},
-        "trufflehog": {"result": trufflehog},
-        "codeql": {"result": "skipped"},
-        "osv": {"result": expected_osv},
-        "trivy": {"result": "skipped"},
-        "trivy-secret": {"result": secret_scan},
-    }
-    env = {
-        "RESULTS": json.dumps(needs),
-        "EVENT_NAME": event,
-        "CODE": "false",
-        "DEPENDENCIES": "true" if dependencies else "false",
-        "FILESYSTEM": "false",
-        "SECRETS": "true" if secrets else "false",
-    }
-    return subprocess.run(
-        [sys.executable, "-c", GATE_SCRIPT],
-        env={**os.environ, **env},
-        capture_output=True,
-        text=True,
-        check=False,
-    ).returncode
-
-
-@pytest.mark.parametrize("event", ["pull_request", "merge_group"])
-@pytest.mark.parametrize("dependencies", [True, False])
-@pytest.mark.parametrize("review", ["success", "skipped", "failure"])
-def test_security_gate_requires_dependency_review_exactly_when_classified(
-    event, dependencies, review
-):
-    accepted = review == ("success" if dependencies else "skipped")
-    assert (run_security_gate(event, dependencies, review) == 0) is accepted
-
-
-@pytest.mark.parametrize("event", ["pull_request", "merge_group"])
-@pytest.mark.parametrize("secret_scan", ["success", "skipped", "failure"])
-def test_security_gate_requires_the_trivy_secret_scan_when_secrets_are_classified(
-    event, secret_scan
-):
-    # trufflehog is skipped here (nightly only), so only the Trivy scan varies.
-    assert "trivy-secret" in load("security.yml")["jobs"]["security-gate"]["needs"]
-    accepted = secret_scan == "success"
-    gate = run_security_gate(event, False, "skipped", True, secret_scan)
-    assert (gate == 0) is accepted
-
-
-def test_security_gate_rejects_a_trivy_secret_scan_that_was_not_classified():
-    assert run_security_gate("pull_request", False, "skipped", False, "success") == 1
-
-
-def test_security_gate_expects_dependency_review_skipped_on_push():
-    assert run_security_gate("push", True, "skipped") == 0
-    assert run_security_gate("push", True, "success") == 1
 
 
 # --- draft pull requests -----------------------------------------------------
@@ -640,6 +559,8 @@ def test_every_pull_request_workflow_runs_when_a_draft_is_marked_ready():
         "test.yml",
         "wheels.yml",
     }
+    # test.yml also runs when a label is added, so the `ci:heavy` label starts the
+    # heavy tier.
     for name, workflow in workflows.items():
         assert workflow["on"]["pull_request"]["types"] == [
             "opened",
@@ -647,15 +568,22 @@ def test_every_pull_request_workflow_runs_when_a_draft_is_marked_ready():
             "reopened",
             "ready_for_review",
             "converted_to_draft",
+            *(["labeled"] if name == "test.yml" else []),
         ], name
 
 
+# The routers of the slow jobs need `fast-gate`, so they are no root: a draft fails
+# the gate, which skips them (tests/test_ci_routing.py).
 ROOT_JOBS = [
     ("release-gate.yml", "release-gate"),
     ("release-gate.yml", "a11y"),
     ("release.yml", "route"),
     ("test.yml", "changes"),
-    ("test.yml", "quick-lint"),
+    ("test.yml", "queue-trust"),
+    ("test.yml", "select-runner"),
+    ("test.yml", "select-rust-static"),
+    ("test.yml", "select-python"),
+    ("test.yml", "select-docs"),
     ("wheels.yml", "build"),
 ]
 
@@ -676,20 +604,63 @@ def test_root_jobs_skip_a_draft(workflow, job, context):
     assert not runs(load(workflow)["jobs"][job]["if"], context)
 
 
-# quick-lint skips on a push to main: the queue run already linted that commit.
-SKIPS_ON_PUSH = {("test.yml", "quick-lint")}
+# select-runner and select-docs skip on a push to main: the jobs they route skip there
+# because the queue run already linted that commit.
+SKIPS_ON_PUSH = {
+    ("test.yml", "select-runner"),
+    ("test.yml", "select-python"),
+    ("test.yml", "select-docs"),
+}
+# The pool trust check reads the merge queue, or checks the ref of a manual dispatch, so it
+# runs on those two events only.
+TRUST_ONLY = {("test.yml", "queue-trust")}
 
 
 @pytest.mark.parametrize("context", NOT_DRAFT, ids=NOT_DRAFT_IDS)
 @pytest.mark.parametrize(("workflow", "job"), ROOT_JOBS)
 def test_root_jobs_run_for_everything_but_a_draft(workflow, job, context):
-    expected = (
-        context["event_name"] != "push" if (workflow, job) in SKIPS_ON_PUSH else True
-    )
+    if (workflow, job) in TRUST_ONLY:
+        expected = context["event_name"] in ("merge_group", "workflow_dispatch")
+    elif (workflow, job) in SKIPS_ON_PUSH:
+        expected = context["event_name"] != "push"
+    else:
+        expected = True
     assert runs(load(workflow)["jobs"][job]["if"], context) is expected
 
 
-GATE_DRAFT = load("test.yml")["jobs"]["gate"]["steps"][0]["env"]["DRAFT"]
+# The heavy tier's routers run only when the plan calls heavy.yml, never on the schedule or
+# in the queue; tests/test_heavy_workflow.py covers them.
+HEAVY_TIER_ROUTERS = {"select-heavy-musl", "select-heavy-musl-2"}
+ROUTERS = {
+    name: job
+    for name, job in TEST_JOBS.items()
+    if job.get("uses", "").startswith("srobroek/ci-workflows/.github/workflows/select-runner.yml@")
+    and name not in HEAVY_TIER_ROUTERS
+}
+
+
+def router_runs(router: str, context: dict) -> bool:
+    """Whether the router runs, when `fast-gate` passed (a push has no gate)."""
+    return evaluate_expr(ROUTERS[router]["if"], gated(context))
+
+
+@pytest.mark.parametrize("router", sorted(ROUTERS))
+@pytest.mark.parametrize("context", [NIGHTLY, MANUAL], ids=["nightly", "manual"])
+def test_every_router_runs_on_the_nightly_and_manual_runs(router, context):
+    assert router_runs(router, context)
+
+
+# The merge queue routes to the pool like a pull request: the routers of every class
+# that runs in the queue run there, and none forces the hosted fallback.
+@pytest.mark.parametrize("router", sorted(ROUTERS))
+def test_the_merge_queue_runs_the_router_of_every_queue_class_with_no_force(router):
+    assert ROUTERS
+    assert router_runs(router, MERGE_GROUP)
+    assert "force" not in ROUTERS[router]["with"]
+
+
+# The shared ci-gate (ci-workflows v1.6.0, ci-gate.yml) reads a draft from this expression.
+GATE_DRAFT = "${{ github.event.pull_request.draft == true }}"
 
 
 def test_the_gate_sees_a_draft():
@@ -705,28 +676,18 @@ def literal_or_evaluated(value: str, context: dict) -> str:
     return evaluate(value, context) if "${{" in value else value
 
 
-_CI_GATE_RUN = load("test.yml")["jobs"]["gate"]["steps"][0]["run"]
-CI_GATE_SCRIPT = re.search(r"python3 - <<'PY'\n(.*?)\nPY\n", _CI_GATE_RUN, re.DOTALL)[1]
 
 
 def test_converting_to_draft_replaces_the_ready_run_with_a_failing_one():
     concurrency = load("test.yml")["concurrency"]
-    assert evaluate(concurrency["group"], ctx(CONVERTED)) == evaluate(
-        concurrency["group"], ctx(READY_PR)
+    assert render(concurrency["group"], flat(CONVERTED)) == render(
+        concurrency["group"], flat(READY_PR)
     )
     assert literal_or_evaluated(concurrency["cancel-in-progress"], ctx(CONVERTED)) == (
         "true"
     )
-    draft = evaluate(GATE_DRAFT, ctx(CONVERTED))
-    gate = subprocess.run(
-        [sys.executable, "-c", CI_GATE_SCRIPT],
-        env={**os.environ, "DRAFT": draft, "RESULTS": "{}"},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert gate.returncode == 1
-    assert "draft pull request" in gate.stdout
+    # The converted run sees a draft, so the shared ci-gate fails it.
+    assert evaluate(GATE_DRAFT, ctx(CONVERTED)) == "true"
 
 
 # --- reviewdog posts only for open, ready pull requests -----------------------
@@ -1166,99 +1127,47 @@ def test_the_changes_job_fetches_history_for_the_diff_base():
     assert SCOPE_STEP["env"]["BASE_REF"] == "${{ github.base_ref }}"
 
 
-# --- merge-group trim: fewer scans and one Python on the queue ----------------
+# --- dependency review ---------------------------------------------------------
 
-SECURITY_JOBS = load("security.yml")["jobs"]
-
-
-def security_condition(job: str, context: dict, **inputs) -> bool:
-    flags = {"code": False, "secrets": False, "dependencies": False, **inputs}
-    return condition(SECURITY_JOBS[job]["if"], {**ctx(context), "inputs": flags})
-
-
-@pytest.mark.parametrize("context", [PULL_REQUEST, MERGE_GROUP, PUSH_MAIN])
-def test_trufflehog_does_not_run_on_pull_requests_merge_groups_or_pushes(context):
-    assert security_condition("trufflehog", context, secrets=True) is False
+QUEUE_REVIEW = next(
+    step
+    for step in TEST_JOBS["queue-dependency-review"]["steps"]
+    if step.get("uses", "").startswith("actions/dependency-review-action@")
+)
 
 
-@pytest.mark.parametrize("context", [NIGHTLY, MANUAL], ids=["nightly", "manual"])
-def test_trufflehog_runs_nightly_and_on_manual_dispatch(context):
-    assert security_condition("trufflehog", context) is True
+def test_dependency_review_compares_the_group_base_with_the_group_head():
+    refs = QUEUE_REVIEW["with"]
+    assert evaluate(refs["base-ref"], ctx(MERGE_GROUP)) == "b" * 40
+    assert evaluate(refs["head-ref"], ctx(MERGE_GROUP)) == "c" * 40
 
 
-def test_codeql_runs_on_pull_requests_and_nightly_but_not_in_a_merge_group():
-    assert security_condition("codeql", PULL_REQUEST, code=True) is True
-    assert security_condition("codeql", NIGHTLY) is True
-    assert security_condition("codeql", MANUAL) is True
-    assert security_condition("codeql", MERGE_GROUP, code=True) is False
+@pytest.mark.parametrize(("workflow", "job"), [("test.yml", "supply-chain"), ("nightly.yml", "supply-chain")])
+def test_the_supply_chain_audit_reads_the_release_workflow(workflow, job):
+    # release.yml pins actions that dependency-review must attribute; an exclude that
+    # matches it would drop their advisories. ci-workflows matches a pattern against the
+    # path and, as a directory, against everything below it (scripts/ciwf/languages.py).
+    excluded = load(workflow)["jobs"][job].get("with", {}).get("exclude-paths", "")
+    patterns = [line.strip() for line in excluded.splitlines() if line.strip()]
+    path = ".github/workflows/release.yml"
+    assert not any(
+        fnmatch.fnmatchcase(path, p) or fnmatch.fnmatchcase(path, p.rstrip("/") + "/*")
+        for p in patterns
+    )
 
 
-def run_trim_gate(event: str, results: dict[str, str], **flags: str) -> int:
-    needs = {
-        name: {"result": "skipped"}
-        for name in (
-            "dependency-review",
-            "trufflehog",
-            "codeql",
-            "osv",
-            "trivy",
-            "trivy-secret",
-        )
-    }
-    for name, result in results.items():
-        needs[name] = {"result": result}
-    env = {
-        "RESULTS": json.dumps(needs),
-        "EVENT_NAME": event,
-        "CODE": flags.get("code", "false"),
-        "DEPENDENCIES": "false",
-        "FILESYSTEM": "false",
-        "SECRETS": flags.get("secrets", "false"),
-    }
-    return subprocess.run(
-        [sys.executable, "-c", GATE_SCRIPT],
-        env={**os.environ, **env},
-        capture_output=True,
-        text=True,
-        check=False,
-    ).returncode
+# --- the nightly scans ----------------------------------------------------------
 
 
-def test_security_gate_accepts_codeql_and_trufflehog_skipped_in_a_merge_group():
-    gate = run_trim_gate("merge_group", {"trivy-secret": "success"}, code="true", secrets="true")
-    assert gate == 0
-
-
-def test_security_gate_rejects_codeql_that_ran_in_a_merge_group_as_unclassified():
-    # Fail closed: the queue skips CodeQL, so a result there means the routing drifted.
-    assert run_trim_gate("merge_group", {"codeql": "success"}, code="true") == 1
-
-
-def test_security_gate_still_requires_codeql_on_a_pull_request():
-    assert run_trim_gate("pull_request", {"codeql": "success"}, code="true") == 0
-    assert run_trim_gate("pull_request", {"codeql": "failure"}, code="true") == 1
-    assert run_trim_gate("pull_request", {"codeql": "skipped"}, code="true") == 1
-
-
-@pytest.mark.parametrize("event", ["pull_request", "merge_group"])
-def test_security_gate_accepts_trufflehog_skipped_and_rejects_it_when_it_runs(event):
-    assert run_trim_gate(event, {"trivy-secret": "success"}, secrets="true") == 0
-    # The job is skipped here, so any result at all, a pass included, is unclassified.
-    for result in ("failure", "success", "cancelled"):
-        bad = {"trivy-secret": "success", "trufflehog": result}
-        assert run_trim_gate(event, bad, secrets="true") == 1, result
-
-
-@pytest.mark.parametrize("event", ["schedule", "workflow_dispatch"])
-def test_security_gate_requires_trufflehog_and_codeql_on_full_runs(event):
-    ok = {
-        "trufflehog": "success",
-        "codeql": "success",
-        "osv": "success",
-        "trivy": "success",
-    }
-    assert run_trim_gate(event, ok) == 0
-    assert run_trim_gate(event, {**ok, "trufflehog": "failure"}) == 1
-    assert run_trim_gate(event, {**ok, "trufflehog": "skipped"}) == 1
-    for result in ("failure", "skipped", "cancelled"):
-        assert run_trim_gate(event, {**ok, "codeql": result}) == 1, result
+def test_codeql_and_the_full_security_scans_run_nightly_and_on_manual_dispatch_only():
+    nightly = load("nightly.yml")
+    assert set(nightly["on"]) == {"schedule", "workflow_dispatch"}
+    assert "codeql" in nightly["jobs"]
+    # CI runs CodeQL on a manual dispatch only, never on a pull request or the queue.
+    # It is a slow job: it needs the fast gate, and a failed fast stage skips it.
+    codeql = TEST_JOBS["codeql"]
+    assert "fast-gate" in codeql["needs"]
+    for context in (PULL_REQUEST, MERGE_GROUP, PUSH_MAIN, NIGHTLY):
+        assert not evaluate_expr(codeql["if"], gated(context))
+    assert evaluate_expr(codeql["if"], gated(MANUAL))
+    assert not evaluate_expr(codeql["if"], gated(MANUAL, "fail"))

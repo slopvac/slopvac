@@ -1,4 +1,5 @@
-//! `JUnit` XML. The schema has no line or column attribute, so the position goes in the message.
+//! `JUnit` XML. The schema has no line or column attribute, so the position goes in the
+//! test case name (`<rule-id> <location>`) and at the start of its `system-out`.
 //!
 //! Failures follow the document gate. Each document has one `gate` test case that fails when
 //! the gate failed, with the reasons as its message. Findings are separate test cases that

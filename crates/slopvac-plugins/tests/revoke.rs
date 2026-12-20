@@ -17,6 +17,8 @@ mod support;
 use std::fs;
 use std::io::Write as _;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -856,7 +858,9 @@ fn a_root_signed_but_invalid_cache_reports_a_fixed_reason() {
         ),
         "{msg}"
     );
-    assert!(!msg.contains("extra"), "{msg}");
+    // The cache path is in `msg`, so check the hostile key's own markers, not the word "extra".
+    assert!(!msg.contains('\u{202e}'), "{msg}");
+    assert!(!msg.contains("##[x"), "{msg}");
 }
 
 #[test]
@@ -909,6 +913,7 @@ fn install(dir: &Path, manifest: &str, key_id: &str) -> VerifiedPlugin {
     )
     .unwrap();
     VerifiedPlugin {
+        exec: slopvac_plugins::extract::ExecSource::Listed,
         name: "fake".into(),
         version: Some("1.0.0".into()),
         source: "oci:ghcr.io/acme/fake".into(),
@@ -919,6 +924,7 @@ fn install(dir: &Path, manifest: &str, key_id: &str) -> VerifiedPlugin {
         key_fingerprint: Some("f".repeat(64)),
         key_id: Some(key_id.into()),
         runtime: Ok(None),
+        in_place: None,
     }
 }
 
@@ -1951,18 +1957,75 @@ struct LocksAtReads {
     cache_at_store: bool,
 }
 
-/// Rotate `r` from its files while the cached list (revoking `revoked`) and the store are
+/// How long a test waits for the whole FIFO rendezvous of a rotation before it gives up.
+const FIFO_DEADLINE: Duration = Duration::from_secs(10);
+
+/// How long a timed-out rendezvous keeps waking the rotation to learn how it ended.
+const WAKE_GRACE: Duration = Duration::from_secs(2);
+
+type RotationResult = Result<slopvac_plugins::trust::Rotated, TrustError>;
+
+/// Open the write end of the FIFO at `path` without blocking, retrying while no reader has
+/// it open (`ENXIO`). `Err` names the FIFO when `deadline` passes or `rotation_done` is set
+/// first; the clock is checked on every pass.
+fn open_fifo_writer(
+    path: &Path,
+    deadline: std::time::Instant,
+    rotation_done: &AtomicBool,
+) -> Result<fs::File, String> {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    loop {
+        if std::time::Instant::now() >= deadline {
+            return Err(format!(
+                "the rotation did not open the read end of {} before the deadline",
+                path.display()
+            ));
+        }
+        let opened = fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(i32::try_from(rustix::fs::OFlags::NONBLOCK.bits()).unwrap())
+            .open(path);
+        match opened {
+            Ok(file) => {
+                rustix::fs::fcntl_setfl(&file, rustix::fs::OFlags::empty()).unwrap();
+                return Ok(file);
+            }
+            Err(e) if e.raw_os_error() == Some(rustix::io::Errno::NXIO.raw_os_error()) => {
+                if rotation_done.load(Ordering::SeqCst) {
+                    return Err(format!(
+                        "the rotation finished without opening the read end of {}",
+                        path.display()
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Err(e) => return Err(format!("open {}: {e}", path.display())),
+        }
+    }
+}
+
+/// Run `rotate` on a thread while the cached list (revoking `revoked`) and the store are
 /// FIFOs. A read of a FIFO blocks until the test opens the other end, so each read is a
 /// rendezvous: there the test records which locks another holder has, then hands over the
-/// bytes. Nothing waits on a clock. The store is a regular file again afterwards, with its
-/// bytes before the rotation when the rotation wrote nothing.
-fn rotate_through_fifos(
-    r: &Rotation,
+/// bytes. The whole rendezvous, from the first open to the rotation's result, has one
+/// deadline of `limit`. On timeout `Err` says how far it got and, when the rotation had
+/// already returned, what it returned; a rotation that cannot be woken is left running on its
+/// own thread (it owns the fixture through the `Arc`), so the test fails and nothing else does.
+/// The store is a regular file again afterwards, with its bytes before the rotation when the
+/// rotation wrote nothing.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one rendezvous: the FIFO writes, the deadline and the wake-up share its locals"
+)]
+fn rendezvous<F>(
+    r: &Arc<Rotation>,
     revoked: &[&str],
-) -> (
-    Result<slopvac_plugins::trust::Rotated, TrustError>,
-    LocksAtReads,
-) {
+    limit: Duration,
+    rotate: F,
+) -> Result<(RotationResult, LocksAtReads), String>
+where
+    F: FnOnce(&Rotation, &Revocations) -> RotationResult + Send + 'static,
+{
     let revocations = r.cache(revoked);
     let (list_path, store_path) = (revocations.cache_file(), r.path("trust.json"));
     let (list, store) = (
@@ -1977,31 +2040,99 @@ fn rotate_through_fifos(
             .unwrap();
         assert!(made.success(), "mkfifo");
     }
+    let deadline = std::time::Instant::now() + limit;
+    let done = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = std::sync::mpsc::channel();
+    {
+        let (r, done) = (Arc::clone(r), Arc::clone(&done));
+        std::thread::spawn(move || {
+            let result = rotate(&r, &revocations);
+            done.store(true, Ordering::SeqCst);
+            let _ = tx.send(result);
+        });
+    }
     let state = r.state.path();
-    let (result, seen) = std::thread::scope(|scope| {
-        let rotation = scope.spawn(|| r.rotate(&new_fp(), &revocations));
-        // Each open of the write end returns once the rotation has opened the read end. Only
-        // facts are recorded here: a failed check inside the scope would leave the rotation
-        // blocked on the next FIFO.
-        let mut writer = fs::OpenOptions::new().write(true).open(&list_path).unwrap();
+    // Only facts are recorded here: a failed check would leave the rotation blocked on the
+    // next FIFO.
+    let seen: Result<LocksAtReads, String> = (|| {
+        let mut writer = open_fifo_writer(&list_path, deadline, &done)?;
         let trust_at_list = held_by_another(state, "trust.lock");
         let cache_at_list = held_by_another(state, "revocations.lock");
         writer.write_all(&list).unwrap();
         drop(writer);
-        let mut writer = fs::OpenOptions::new()
-            .write(true)
-            .open(&store_path)
-            .unwrap();
+        let mut writer = open_fifo_writer(&store_path, deadline, &done)?;
         let cache_at_store = held_by_another(state, "revocations.lock");
         writer.write_all(&store).unwrap();
         drop(writer);
-        let seen = LocksAtReads {
+        Ok(LocksAtReads {
             trust_at_list,
             cache_at_list,
             cache_at_store,
-        };
-        (rotation.join().unwrap(), seen)
-    });
+        })
+    })();
+    // The deadline stops a hang; it does not time the rotation, so a result queued just past
+    // it is still a correct result.
+    let result = match seen {
+        Ok(_) => rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())),
+        Err(_) => Err(std::sync::mpsc::RecvTimeoutError::Timeout),
+    };
+    // A worker that drops its sender without a result panicked; that is not a stall.
+    let panicked = |seen: &Result<LocksAtReads, String>| {
+        let before = seen
+            .as_ref()
+            .err()
+            .map(|e| format!("{e}; "))
+            .unwrap_or_default();
+        format!("{before}the rotation worker exited without a result, so it panicked")
+    };
+    let result = match (result, seen) {
+        (Ok(result), Ok(seen)) => (result, seen),
+        (Err(std::sync::mpsc::RecvTimeoutError::Disconnected), seen) => {
+            return Err(panicked(&seen));
+        }
+        (_, seen) => {
+            // A rotation that has already returned needs no wake-up.
+            let early = match rx.try_recv() {
+                Ok(result) => Some(result),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => return Err(panicked(&seen)),
+                Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            };
+            // Otherwise open both FIFOs read-write so a rotation blocked on one wakes and reads end of
+            // file, then say how it ended.
+            let grace = std::time::Instant::now() + WAKE_GRACE;
+            let ended = loop {
+                if early.is_some() {
+                    break None;
+                }
+                match rx.try_recv() {
+                    Ok(result) => break Some(result),
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        return Err(panicked(&seen));
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                }
+                if std::time::Instant::now() >= grace {
+                    break None;
+                }
+                for path in [&list_path, &store_path] {
+                    let _ = fs::OpenOptions::new().read(true).write(true).open(path);
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            };
+            let cause = seen
+                .err()
+                .unwrap_or_else(|| "the rotation did not finish before the deadline".to_owned());
+            return Err(match (early, ended) {
+                (Some(result), _) => {
+                    format!("{cause}; the rotation had already finished with {result:?}")
+                }
+                (None, Some(result)) => format!(
+                    "{cause}; the rotation returned {result:?} while the helper was timing out"
+                ),
+                (None, None) => format!("{cause}; the rotation is still running after the wake-up"),
+            });
+        }
+    };
     {
         use std::os::unix::fs::FileTypeExt;
         if fs::symlink_metadata(&store_path)
@@ -2013,7 +2144,77 @@ fn rotate_through_fifos(
             fs::write(&store_path, &store).unwrap();
         }
     }
-    (result, seen)
+    Ok(result)
+}
+
+/// Rotate `r` from its files through the FIFO rendezvous under [`FIFO_DEADLINE`].
+fn rotate_through_fifos(r: &Arc<Rotation>, revoked: &[&str]) -> (RotationResult, LocksAtReads) {
+    rendezvous(r, revoked, FIFO_DEADLINE, |r, revocations| {
+        r.rotate(&new_fp(), revocations)
+    })
+    .expect("the rotation completed the FIFO rendezvous before the deadline")
+}
+
+/// A rotation that stalls after it has read both FIFOs fails the test at the deadline
+/// instead of hanging it.
+#[test]
+fn k20_rendezvous_stalled_after_both_fifos_connect_times_out() {
+    let r = Arc::new(Rotation::new(&key(OLD_PUB)));
+    let started = std::time::Instant::now();
+    let release = Arc::new(AtomicBool::new(false));
+    let stall = Arc::clone(&release);
+    let why = rendezvous(
+        &r,
+        &[],
+        Duration::from_millis(500),
+        move |r, revocations| {
+            let result = r.rotate(&new_fp(), revocations);
+            // Stall until the test releases it, with a bounded fallback.
+            let give_up = std::time::Instant::now() + Duration::from_secs(30);
+            while !stall.load(Ordering::SeqCst) && std::time::Instant::now() < give_up {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            result
+        },
+    )
+    .unwrap_err();
+    assert!(why.contains("did not finish before the deadline"), "{why}");
+    assert!(why.contains("still running"), "{why}");
+    assert!(started.elapsed() < Duration::from_secs(8));
+    // Release the worker and wait for it to drop its fixture handle, so the `TempDir` is
+    // cleaned up when `r` drops.
+    release.store(true, Ordering::SeqCst);
+    let exit_by = std::time::Instant::now() + Duration::from_secs(10);
+    while Arc::strong_count(&r) > 1 && std::time::Instant::now() < exit_by {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(Arc::strong_count(&r), 1, "the stalled worker exited");
+}
+
+/// A rotation worker that panics after both FIFOs connect is reported as a panic, not a stall.
+#[test]
+fn k20_rendezvous_reports_a_worker_that_panicked_after_both_fifos_connect() {
+    let r = Arc::new(Rotation::new(&key(OLD_PUB)));
+    let why = rendezvous(&r, &[], Duration::from_secs(5), |r, revocations| {
+        let _ = r.rotate(&new_fp(), revocations);
+        panic!("a deliberate worker panic after the rendezvous");
+    })
+    .unwrap_err();
+    assert!(why.contains("panicked"), "{why}");
+    assert!(!why.contains("still running"), "{why}");
+}
+
+/// A rotation that fails before it opens a FIFO reports its own error, not a bare timeout.
+#[test]
+fn k20_rendezvous_reports_a_rotation_that_finished_first() {
+    let r = Arc::new(Rotation::new(&key(OLD_PUB)));
+    fs::remove_file(r.path("rotation.json")).unwrap();
+    let why = rendezvous(&r, &[], FIFO_DEADLINE, |r, revocations| {
+        r.rotate(&new_fp(), revocations)
+    })
+    .unwrap_err();
+    assert!(why.contains("finished without opening"), "{why}");
+    assert!(why.contains("had already finished with Err"), "{why}");
 }
 
 /// A rotation reads the revocation list while it holds the trust store lock and the cache
@@ -2022,7 +2223,7 @@ fn rotate_through_fifos(
 /// key, so the rotation is refused and the pin kept.
 #[test]
 fn k20_a_list_cached_while_the_rotation_waits_for_the_lock_refuses_it() {
-    let r = Rotation::new(&key(OLD_PUB));
+    let r = Arc::new(Rotation::new(&key(OLD_PUB)));
     let (result, seen) = rotate_through_fifos(&r, &[OLD_KEY_ID]);
     assert_eq!(
         seen,
@@ -2041,7 +2242,7 @@ fn k20_a_list_cached_while_the_rotation_waits_for_the_lock_refuses_it() {
 /// cache lock is still held when the store is read for the write that replaces the pin.
 #[test]
 fn k20_a_rotation_holds_the_cache_lock_from_the_list_read_to_the_pin_write() {
-    let r = Rotation::new(&key(OLD_PUB));
+    let r = Arc::new(Rotation::new(&key(OLD_PUB)));
     let (result, seen) = rotate_through_fifos(&r, &[]);
     assert_eq!(
         seen,

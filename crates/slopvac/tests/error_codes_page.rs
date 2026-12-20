@@ -2,7 +2,7 @@
 //! and keeps retired codes.
 #![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
-#[path = "../examples/reference.rs"]
+#[path = "../examples/slopvac_reference.rs"]
 #[allow(
     dead_code,
     reason = "test support: each test binary uses a subset of the helpers"

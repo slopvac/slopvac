@@ -247,11 +247,9 @@ fn styles_other_than_sentence_leave_the_check_incomplete() {
     let n = &doc.unchecked[0];
     assert_eq!(n.code.as_str(), "rule-style-not-implemented");
     assert_eq!(n.level, NoticeLevel::Warning);
-    assert!(
-        n.message
-            .as_str()
-            .starts_with("1 active capitalization rule(s) did not run")
-    );
+    assert!(n.message.as_str().starts_with(
+        "1 active capitalization rule(s) did not run: the engine runs only the sentence style"
+    ));
     assert_eq!(n.data["rules"], json!(["core:cat.title"]));
     assert!(!doc.gate.is_passed());
     assert_eq!(doc.gate.reasons().len(), 1);

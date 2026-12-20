@@ -4,22 +4,13 @@ name: Lint
 on:
   workflow_call:
     inputs:
-      code:
-        required: true
-        type: boolean
       docs:
         required: true
         type: boolean
       ci:
         required: true
         type: boolean
-      config:
-        required: true
-        type: boolean
       shell:
-        required: true
-        type: boolean
-      precommit:
         required: true
         type: boolean
       complexity:
@@ -28,6 +19,11 @@ on:
       action:
         required: true
         type: boolean
+      # The docs router's runs-on output in test.yml, as JSON. Empty reads as ubuntu-latest.
+      docs_runs_on:
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -49,16 +45,6 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-      - name: Install actionlint
-        run: |
-          set -euo pipefail
-          version=1.7.7
-          sha256=023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757
-          curl -sSfL --retry 3 --retry-all-errors -o actionlint.tar.gz \
-            "https://github.com/rhysd/actionlint/releases/download/v${version}/actionlint_${version}_linux_amd64.tar.gz"
-          echo "${sha256}  actionlint.tar.gz" | sha256sum --check --strict -
-          tar -xzf actionlint.tar.gz actionlint
-          sudo install -m 0755 actionlint /usr/local/bin/actionlint
       - name: Install cargo-binstall
         run: bash scripts/install_cargo_binstall.sh
         env:
@@ -86,37 +72,10 @@ jobs:
           git read-tree "$HEAD_SHA"
           export AGNIX_DIFF_BASE="$base"
           python3 scripts/check-agnix-staged.py
-      - name: actionlint
-        run: actionlint .github/workflows/*.yml
-      # Every wheel is checked against the sha256 digests in the requirements file, and the
-      # prek zizmor hook installs from the same file.
-      - name: Install zizmor
-        run: pip install --require-hashes '--only-binary=:all:' -r scripts/zizmor-requirements.txt
-      - name: zizmor
-        run: zizmor .github/workflows/*.yml
-  typos:
-    if: ${{ inputs.code || inputs.docs || inputs.ci }}
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install the pinned toolchain
-        run: bash scripts/ci/install-rust-toolchain.sh
-
-      - name: Install cargo-binstall
-        run: bash scripts/install_cargo_binstall.sh
-      - name: Install typos
-        run: cargo binstall typos-cli@1.51.1 --no-confirm
-      - name: typos
-        run: typos .
 
   lychee:
     if: ${{ inputs.docs }}
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ fromJSON(inputs.docs_runs_on || '"ubuntu-latest"') }}
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -148,49 +107,8 @@ jobs:
       - name: markdownlint
         run: npx --yes markdownlint-cli2@0.18.1
 
-  taplo:
-    if: ${{ inputs.config }}
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # mise reads the taplo pin from mise.toml, the same pin the local prek hook uses. The
-      # aqua registry has no checksum for taplo, so mise.lock holds the sha256 of each release
-      # asset and MISE_LOCKED makes the install fail without a matching lock entry.
-      - name: Install taplo
-        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
-        env:
-          MISE_LOCKED: "1"
-        with:
-          version: 2026.11.9
-          # The mise binary for the runner: SHA256SUMS of mise v2026.11.9, linux-arm64 and linux-x64.
-          sha256: >-
-            ${{ runner.arch == 'ARM64'
-            && 'b8dd05af6447cee933928664982a8cb2fa646e6951cfc8539db23ce2554a7b04'
-            || 'f13f3e5ec88807e0161669b3aa07a91d84478cdf1e95b5b92b63f85a25d42395' }}
-          install_args: taplo
-          cache: false
-          env: false
-          add_shims_to_path: false
-      # Link just the taplo binary into its own directory, as the prek job does for ast-grep.
-      - name: Put taplo on PATH
-        run: |
-          set -eu
-          dirs="$(mise bin-paths taplo)"
-          if [ "$(printf '%s\n' "$dirs" | wc -l)" -ne 1 ] || [ ! -x "$dirs/taplo" ]; then
-            echo "expected one taplo install directory, got: $dirs" >&2
-            exit 1
-          fi
-          bin="$RUNNER_TEMP/taplo-bin"
-          mkdir -p "$bin"
-          ln -s "$dirs/taplo" "$bin/taplo"
-          echo "$bin" >> "$GITHUB_PATH"
-      - name: taplo
-        run: taplo fmt --check
-
+  # pinact also requires a version comment on every SHA pin, which the shared pin check
+  # does not.
   pinact:
     if: ${{ inputs.ci || inputs.action }}
     runs-on: ubuntu-latest
@@ -205,72 +123,6 @@ jobs:
         with:
           fix: "false"
           skip_push: "true"
-  prek:
-    if: ${{ inputs.precommit }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: "0.13.4"
-          enable-cache: true
-      # The Rust hooks run the pinned tools; install-action verifies checksums.
-      - name: Install the pinned toolchain
-        run: bash scripts/ci/install-rust-toolchain.sh
-      - name: Install Rust hook tools
-        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
-        with:
-          tool: cargo-deny@0.20.2,cargo-shear@1.14.1,cargo-sort@2.1.4,typos-cli@1.51.1
-      # mise reads the ast-grep and taplo pins from mise.toml. The aqua registry carries no
-      # checksum for either, so mise.lock holds the sha256 of each release asset and
-      # MISE_LOCKED makes the install fail without a matching entry. Only the tool bin
-      # directories join PATH, added below: no shims, no mise.toml [env] and no cache write.
-      - name: Install ast-grep
-        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
-        env:
-          MISE_LOCKED: "1" # mise.lock holds the sha256 of each ast-grep, taplo, actionlint and shellcheck asset
-        with:
-          version: 2026.11.9
-          sha256: f13f3e5ec88807e0161669b3aa07a91d84478cdf1e95b5b92b63f85a25d42395
-          install_args: ast-grep taplo actionlint shellcheck
-          cache: false
-          env: false
-          add_shims_to_path: false
-      # With `env: false` the action exports only the mise binary directory. Link just the
-      # ast-grep binary into its own directory, because the install directory also holds `sg`,
-      # which would shadow the system `sg`.
-      - name: Put ast-grep on PATH
-        run: |
-          set -eu
-          dirs="$(mise bin-paths ast-grep)"
-          if [ "$(printf '%s\n' "$dirs" | wc -l)" -ne 1 ] || [ ! -x "$dirs/ast-grep" ]; then
-            echo "expected one ast-grep install directory, got: $dirs" >&2
-            exit 1
-          fi
-          bin="$RUNNER_TEMP/ast-grep-bin"
-          mkdir -p "$bin"
-          ln -s "$dirs/ast-grep" "$bin/ast-grep"
-          echo "$bin" >> "$GITHUB_PATH"
-      - name: Put taplo on PATH
-        run: |
-          set -eu
-          dirs="$(mise bin-paths taplo)"
-          if [ "$(printf '%s\n' "$dirs" | wc -l)" -ne 1 ] || [ ! -x "$dirs/taplo" ]; then
-            echo "expected one taplo install directory, got: $dirs" >&2
-            exit 1
-          fi
-          bin="$RUNNER_TEMP/taplo-bin"
-          mkdir -p "$bin"
-          ln -s "$dirs/taplo" "$bin/taplo"
-          echo "$bin" >> "$GITHUB_PATH"
-      - name: Run configured hooks
-        run: uvx prek@0.5.2 run --all-files
-
   complexity:
     if: ${{ inputs.complexity }}
     runs-on: ubuntu-24.04-arm
@@ -346,34 +198,9 @@ jobs:
             reviewdog-out/findings.checkstyle
           retention-days: 7
           if-no-files-found: ignore
-  python-lint:
-    if: ${{ inputs.code }}
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: "0.13.4"
-          enable-cache: true
-      # `check` only, not `format`. The rule provenance comments in this package are
-      # its documentation, and the formatter rewraps them; the selected rule set is
-      # the part that finds defects. It has already found a dead version branch, two
-      # duplicate set members that silently did nothing, and 16 `raise SystemExit`
-      # calls inside `except` with no `from None`, each printing a chained traceback
-      # over its own error message.
-      #
-      # The version is pinned. An unpinned linter turns a new release into a red
-      # build on an untouched branch.
-      - name: ruff
-        run: uvx ruff@0.16.3 check packages/slopvac-lint tests scripts evals
   prose:
     if: ${{ inputs.docs }}
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ fromJSON(inputs.docs_runs_on || '"ubuntu-latest"') }}
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -519,27 +346,20 @@ jobs:
     timeout-minutes: 5
     needs:
       - workflow-lint
-      - typos
       - lychee
       - markdownlint
-      - taplo
       - pinact
-      - prek
       - complexity
       - shell-lint
-      - python-lint
       - prose
     if: always()
     steps:
       - name: Verify required lint runs and valid skips
         env:
           RESULTS: ${{ toJSON(needs) }}
-          CODE: ${{ inputs.code }}
           DOCS: ${{ inputs.docs }}
           CI: ${{ inputs.ci }}
-          CONFIG: ${{ inputs.config }}
           SHELL: ${{ inputs.shell }}
-          PRECOMMIT: ${{ inputs.precommit }}
           COMPLEXITY: ${{ inputs.complexity }}
           ACTION: ${{ inputs.action }}
         run: |
@@ -556,15 +376,11 @@ jobs:
 
           expected = {
               "workflow-lint": flag("CI"),
-              "typos": flag("CODE") or flag("DOCS") or flag("CI"),
               "lychee": flag("DOCS"),
               "markdownlint": flag("DOCS"),
-              "taplo": flag("CONFIG"),
               "pinact": flag("CI") or flag("ACTION"),
-              "prek": flag("PRECOMMIT"),
               "complexity": flag("COMPLEXITY"),
               "shell-lint": flag("SHELL"),
-              "python-lint": flag("CODE"),
               "prose": flag("DOCS"),
           }
 

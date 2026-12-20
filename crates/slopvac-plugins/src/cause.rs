@@ -14,7 +14,8 @@ use crate::lock::LockDiff;
 use crate::messages::cli::{Reported, RunError};
 use crate::messages::host::HostMessage;
 use crate::messages::sync::{
-    cache_tampered, cache_unreadable, config_drift, store_moved, update_busy,
+    cache_tampered, cache_unreadable, candidate_manifest_mismatch, config_drift, store_moved,
+    update_busy,
 };
 use crate::messages::trust::{TrustPhrase, store_damaged, trust_env_invalid};
 use crate::revoke::RevocationError;
@@ -159,10 +160,52 @@ pub(crate) fn sync(root: &Path, e: &SyncError) -> Reported {
         | SyncError::ManifestNotUtf8 { .. }
         | SyncError::DigestMismatch { .. }
         | SyncError::Revoked { .. }
-        | SyncError::LockMismatch(_) => e.to_string(),
+        | SyncError::LockMismatch(_)
+        // The path is the source as the lock writes it, under the project root.
+        | SyncError::PathLink { .. } => e.to_string(),
         _ => withheld(e.code()),
     };
     Reported::new(e.code(), text)
+}
+
+/// The detail a refused `plugins update` line shows after the code: the catalog text of [`sync`]
+/// for a cause whose text names no path, not even one under the project root, and none for
+/// every other cause, whose line shows the code alone, as `update` printed before it forwarded
+/// text. The choice matches the typed cause, so a new variant shows its code alone until
+/// someone adds it here. A manifest mismatch names the verified candidate, not the lock,
+/// because update checks the candidate manifest against what it verified.
+pub(crate) fn update_refusal_detail(root: &Path, e: &SyncError) -> Option<String> {
+    let path_free = match e {
+        SyncError::ManifestMismatch { id, field } => {
+            return Some(candidate_manifest_mismatch(id, field));
+        }
+        SyncError::DownloadReplaced
+        | SyncError::OfflinePackMissing { .. }
+        | SyncError::ManifestNoKind { .. }
+        | SyncError::ManifestNotUtf8 { .. }
+        | SyncError::DigestMismatch { .. }
+        | SyncError::Revoked { .. }
+        | SyncError::LockMismatch(_)
+        | SyncError::Unsigned { .. } => true,
+        SyncError::Sign {
+            source: SignError::KeyReplaced { key_id, .. },
+            ..
+        } => is_key_id(key_id),
+        SyncError::Revocation(inner) => matches!(
+            inner,
+            RevocationError::FloorDamaged
+                | RevocationError::FloorNotRegular
+                | RevocationError::NoRootKey
+                | RevocationError::TooLarge
+                | RevocationError::BadSignature
+                | RevocationError::Expired { .. }
+                | RevocationError::Rollback { .. }
+                | RevocationError::Equivocation { .. }
+                | RevocationError::Clock(_)
+        ),
+        _ => false,
+    };
+    path_free.then(|| sync(root, e).to_string())
 }
 
 /// A refusal of the signature check. It names no path, so it needs no root. The text shows for
@@ -181,6 +224,28 @@ pub(crate) fn signature(e: &SyncError) -> Reported {
     Reported::new(e.code(), text)
 }
 
+/// A refusal of the signature check at load time, which `plugins trust` reports. As
+/// [`signature`], and it also shows a key that its pair never pinned when the key id is
+/// well formed and its namespace is one `plugins pin` accepts (valid and not reserved), because that key id comes from
+/// the lock and the text names the next step. Sync
+/// and add keep [`signature`], because the key id they can refuse comes from the statement.
+pub(crate) fn load_signature(e: &SyncError) -> Reported {
+    match e {
+        SyncError::Sign {
+            source: SignError::KeyNotPinned {
+                key_id, namespace, ..
+            },
+            ..
+        } if is_key_id(key_id)
+            && crate::cli::valid_namespace(namespace)
+            && !crate::sign::is_reserved_namespace(namespace) =>
+        {
+            Reported::new(e.code(), e.to_string())
+        }
+        _ => signature(e),
+    }
+}
+
 /// An update failure.
 pub(crate) fn update(root: &Path, e: &UpdateError) -> Reported {
     let text = match e {
@@ -189,6 +254,9 @@ pub(crate) fn update(root: &Path, e: &UpdateError) -> Reported {
             update_busy(&under(Path::new(path), root), timeout.as_secs_f32())
         }
         UpdateError::Offline | UpdateError::UnknownPlugin(_) => e.to_string(),
+        UpdateError::LockAcl(path) => {
+            crate::messages::transport::apply_acl_present(&under(Path::new(path), root))
+        }
         _ => withheld(e.code()),
     };
     Reported::new(e.code(), text)

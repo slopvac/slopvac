@@ -117,6 +117,11 @@ pub(crate) enum SyncText {
     #[code("plugins-sync-manifest-mismatch")]
     #[text("plugin `{id}`: the manifest has another {field} than the lock")]
     ManifestMismatch { id: String, field: String },
+    /// The manifest of an update candidate differs in `field` from the candidate that update
+    /// verified. The failure carries the code `plugin-manifest-mismatch`.
+    #[code("plugins-sync-candidate-manifest-mismatch")]
+    #[text("plugin `{id}`: the manifest has another {field} than the verified candidate")]
+    CandidateManifestMismatch { id: String, field: String },
     /// A field of the manifest of a new version cannot go in the lock. `reason` is a fixed
     /// phrase of this catalog, never manifest text. The failure carries the code `sync-failed`.
     #[code("plugins-sync-manifest-field")]
@@ -716,10 +721,6 @@ pub(crate) enum SyncPhrase {
     #[code("plugins-sync-layer-too-large")]
     #[text("the content layer exceeds the archive size limit")]
     LayerTooLarge,
-    /// The signature blob is not text.
-    #[code("plugins-sync-signature-not-text")]
-    #[text("the signature is not text")]
-    SignatureNotText,
     /// No git was found.
     #[code("plugins-sync-git-not-found")]
     #[text("git was not found in a trusted PATH directory")]
@@ -1020,6 +1021,16 @@ pub(crate) fn cache_unreadable(id: &PackId, path: &Path, cause: &CacheCause) -> 
 /// `plugin-manifest-mismatch` for a manifest that differs in `field`.
 pub(crate) fn manifest_mismatch(id: &PackId, field: &str) -> String {
     SyncText::ManifestMismatch {
+        id: esc(id.as_str()),
+        field: field.to_owned(),
+    }
+    .to_string()
+}
+
+/// `plugin-manifest-mismatch` for an update candidate whose manifest differs in `field` from
+/// the verified candidate.
+pub(crate) fn candidate_manifest_mismatch(id: &PackId, field: &str) -> String {
+    SyncText::CandidateManifestMismatch {
         id: esc(id.as_str()),
         field: field.to_owned(),
     }
@@ -1897,6 +1908,13 @@ mod tests {
                 "plugin `a`: the manifest has another kind than the lock",
             ),
             (
+                SyncText::CandidateManifestMismatch {
+                    id: s("a"),
+                    field: s("version"),
+                },
+                "plugin `a`: the manifest has another version than the verified candidate",
+            ),
+            (
                 SyncText::ManifestField {
                     id: s("a"),
                     field: s("requires"),
@@ -2363,7 +2381,6 @@ mod tests {
                 SyncPhrase::LayerTooLarge,
                 "the content layer exceeds the archive size limit",
             ),
-            (SyncPhrase::SignatureNotText, "the signature is not text"),
             (
                 SyncPhrase::GitNotFound,
                 "git was not found in a trusted PATH directory",

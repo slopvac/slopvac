@@ -33,7 +33,7 @@ pub struct PlanOptions {
     /// Check and report, and write nothing.
     pub dry_run: bool,
     /// Paths approved for writing although they are on the deny list
-    /// (`--allow-sensitive <path>`). Compared case-insensitively against the
+    /// (no CLI flag sets this yet). Compared case-insensitively against the
     /// path as the plan names it, and against the path after symlinked parents
     /// resolve when that differs.
     pub allow_sensitive: Vec<String>,

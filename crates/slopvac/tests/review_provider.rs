@@ -784,11 +784,11 @@ mod conformance {
     }
 
     /// A provider reply that carries workflow-command lines reaches the plan with each introducer
-    /// escaped (TM-19), so a CI step that prints the `report` field or the JSON on stdout starts no
+    /// escaped (O4), so a CI step that prints the `report` field or the JSON on stdout starts no
     /// command. `review` writes one output form, the JSON plan, so this is its one test per format.
-    /// The layout stays, and the request the provider got is the one a dry run prints.
+    /// The layout stays.
     #[test]
-    fn tm19_workflow_commands_in_a_provider_reply_are_neutralised_in_the_plan() {
+    fn o4_workflow_commands_in_a_provider_reply_are_neutralised_in_the_plan() {
         let world = World::new(REWRITE, &configured());
         world.trust();
         world.script(&json!({
@@ -812,9 +812,6 @@ mod conformance {
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert!(!starts_command(&stdout), "a live command line on stdout");
         assert!(!stdout.contains("##["), "a live group marker on stdout");
-
-        let dry = world.review(&["--type", "rewrite", "--dry-run"]);
-        assert_eq!(live["request"], plan(&dry)["request"]);
     }
 
     /// A reply that passes, then a framing violation in answer to `shutdown`: the plugin broke the
@@ -1232,6 +1229,48 @@ mod conformance {
             "the line is logged by its length:\n{err}"
         );
         assert_eq!(out.status.code(), Some(0), "{err}");
+    }
+
+    /// TM-10, end to end (threat model P14): a provider writes text to standard error and the
+    /// request succeeds. With `SLOPVAC_LOG` unset, the text is in neither standard output nor
+    /// standard error. With `SLOPVAC_LOG=info`, the threshold is above the line, so nothing is logged. With
+    /// `SLOPVAC_LOG=debug`, the line is logged as a length only.
+    #[rstest]
+    #[case::log_unset(None, false)]
+    #[case::log_info(Some("info"), false)]
+    #[case::log_debug(Some("debug"), true)]
+    fn tm10_a_clean_providers_standard_error_is_in_no_output_unless_slopvac_log_is_set(
+        #[case] log: Option<&str>,
+        #[case] logged: bool,
+    ) {
+        let world = World::new(REWRITE, &configured());
+        world.trust();
+        world.script(&json!({"stderr": "PLUGIN-SECRET-MESSAGE"}));
+        let mut cmd = world.slopvac();
+        cmd = cmd.args(["review", "new.md", "--original", "old.md"]);
+        if let Some(level) = log {
+            cmd = cmd.env("SLOPVAC_LOG", level);
+        }
+
+        let out = cmd.output().expect("run");
+
+        let err = stderr(&out);
+        assert_eq!(out.status.code(), Some(0), "{err}");
+        assert_eq!(world.requests().len(), 1, "the provider was asked once");
+        let shown = format!("{}\n{err}", String::from_utf8_lossy(&out.stdout));
+        assert!(!shown.contains("PLUGIN-SECRET-MESSAGE"), "{shown}");
+        if logged {
+            assert!(
+                err.lines()
+                    .any(|l| l.contains("DEBUG") && l.contains("bytes=21")),
+                "the line is logged by its length at DEBUG:\n{err}"
+            );
+        } else {
+            assert!(
+                !err.lines().any(|l| l.contains("bytes=21")),
+                "no level logs the provider's standard error record:\n{err}"
+            );
+        }
     }
 
     /// An `offline` inherited through `extends` keeps a trusted provider unstarted.

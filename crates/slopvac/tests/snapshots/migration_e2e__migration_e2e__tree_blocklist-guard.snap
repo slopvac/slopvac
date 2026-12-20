@@ -1,10 +1,10 @@
 ---
 source: crates/slopvac/tests/migration_e2e.rs
-assertion_line: 431
 expression: render(&project.files()?)?
 ---
 ==> deploy.toml <==
 schema_version = 3
+
 # Words this project refuses.
 [[entries]]
 word = "deploy"
@@ -20,6 +20,9 @@ The deploy failed.
 The deploy failed.
 
 ==> slopvac.toml <==
+# A word blocklist, a top-level level for its rule, and a docs override that turns
+# the vocabulary category off.
+
 profile = "normal"
 styles = ["core:legacy-normal", "core:legacy-normal-vocabulary"]
 schema_version = 3
@@ -38,6 +41,4 @@ files = ["docs/**"]
 "core:ste-words.word-outside-controlled-vocabulary" = "off"
 
 [terms]
-# A word blocklist, a top-level level for its rule, and a docs override that turns
-# the vocabulary category off.
 blocklists = ["deploy.toml"]

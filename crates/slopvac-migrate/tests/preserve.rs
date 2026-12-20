@@ -18,6 +18,14 @@ use serde_json::{Map, Value, json};
 use slopvac_migrate::overlap::build_regions;
 use slopvac_migrate::{Dropped, Error, Options, RenameTable, Rewrite, migrate_config};
 
+/// The pointer that each removal notice ends with: the table at the tag of this release.
+fn removed_pointer() -> String {
+    let tag = slopvac_migrate::release_tag();
+    format!(
+        "see removed-rules.toml at https://github.com/slopvac/slopvac/blob/{tag}/docs/contract/compat/removed-rules.toml"
+    )
+}
+
 fn crate_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -126,24 +134,34 @@ fn refused() -> BTreeSet<String> {
         .collect()
 }
 
-fn e3_layouts() -> Map<String, Value> {
+/// The scenarios whose layout `tests/contract/test_profile_mapping.py` pins by hand, from
+/// `tests/fixtures/preserve/layouts.json`.
+fn layouts() -> BTreeSet<String> {
     let text =
-        fs::read_to_string(crate_dir().join("tests/fixtures/preserve/e3-layout.json")).unwrap();
+        fs::read_to_string(crate_dir().join("tests/fixtures/preserve/layouts.json")).unwrap();
     let data: Value = serde_json::from_str(&text).unwrap();
-    data["layouts"].as_object().unwrap().clone()
+    data["layouts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn has_profile_override(input: &str) -> bool {
+    as_json(input)["overrides"]
+        .as_array()
+        .is_some_and(|b| b.iter().any(|b| b.get("profile").is_some()))
 }
 
 #[test]
 fn expansion_matches_the_reference_for_each_scenario() {
-    // STUB(slopvac-8l4.16.24): the reference still writes the old E3, so scenarios with
-    // a profile override are checked by `e3_puts_each_block_where_the_rule_says`.
-    let e3 = e3_layouts();
     let refused = refused();
     let cases = expansions();
     assert!(cases.len() >= 27);
     let wrong: Vec<String> = cases
         .iter()
-        .filter(|(name, _, _)| !e3.contains_key(name) && !refused.contains(name))
+        .filter(|(name, _, _)| !refused.contains(name))
         .filter(|(_, input, expected)| expansion_of(&preserve(input).unwrap().text) != *expected)
         .map(|(name, _, _)| name.clone())
         .collect();
@@ -151,41 +169,36 @@ fn expansion_matches_the_reference_for_each_scenario() {
 }
 
 #[test]
-fn e3_puts_each_block_where_the_rule_says() {
-    let e3 = e3_layouts();
-    let with_profile: BTreeSet<String> = expansions()
+fn refused_scenarios_are_exactly_the_profile_scenarios_the_limit_names() {
+    let cases: BTreeMap<String, String> = expansions()
         .into_iter()
-        .filter(|(_, input, _)| {
-            as_json(input)["overrides"]
-                .as_array()
-                .is_some_and(|b| b.iter().any(|b| b.get("profile").is_some()))
-        })
-        .map(|(name, _, _)| name)
+        .map(|(name, input, _)| (name, input))
         .collect();
     let refused = refused();
-    let laid_out: BTreeSet<String> = e3.keys().cloned().collect();
+    assert!(!refused.is_empty());
+    let laid_out = layouts();
     assert!(laid_out.is_disjoint(&refused), "{laid_out:?}");
+    for name in &refused {
+        let input = cases
+            .get(name)
+            .unwrap_or_else(|| panic!("refused scenario {name} has no expansion input"));
+        assert!(
+            has_profile_override(input),
+            "refused scenario {name} has no profile override"
+        );
+    }
+    let with_profile: BTreeSet<String> = cases
+        .iter()
+        .filter(|(_, input)| has_profile_override(input))
+        .map(|(name, _)| name.clone())
+        .collect();
     assert_eq!(
         laid_out.union(&refused).cloned().collect::<BTreeSet<_>>(),
         with_profile
     );
-    for (name, input, _) in expansions() {
-        if refused.contains(&name) {
-            let code = preserve(&input).err().as_ref().map(Error::code);
-            assert_eq!(code, Some("migrate-output-invalid"), "{name}");
-            continue;
-        }
-        let Some(want) = e3.get(&name) else {
-            continue;
-        };
-        let doc = as_json(&preserve(&input).unwrap().text);
-        let got: Vec<Value> = doc["overrides"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|b| json!({ "files": b["files"], "profile": b.get("profile") }))
-            .collect();
-        assert_eq!(Value::Array(got), *want, "{name}");
+    for name in &refused {
+        let code = preserve(&cases[name]).err().as_ref().map(Error::code);
+        assert_eq!(code, Some("migrate-output-invalid"), "{name}");
     }
 }
 
@@ -518,14 +531,15 @@ fn a_rule_less_category_is_dropped_with_one_notice_per_use(
         .iter()
         .map(Dropped::category_removed_notice)
         .collect();
+    let pointer = removed_pointer();
     assert_eq!(
         notices,
         [
             format!(
-                "migrate-category-removed: slopvac.toml:3: `categories.{name}`: category no longer exists in 3.0; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/main/docs/contract/compat/removed-rules.toml"
+                "migrate-category-removed: slopvac.toml:3: `categories.{name}`: category no longer exists in 3.0; {pointer}"
             ),
             format!(
-                "migrate-category-removed: slopvac.toml:8: `overrides[0].categories.{name}`: category no longer exists in 3.0; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/main/docs/contract/compat/removed-rules.toml"
+                "migrate-category-removed: slopvac.toml:8: `overrides[0].categories.{name}`: category no longer exists in 3.0; {pointer}"
             ),
         ]
     );

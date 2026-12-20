@@ -332,7 +332,7 @@ impl Catalog {
         reserved: &[String],
         purpose: Purpose,
     ) -> Result<Self, CliError> {
-        Self::load_with_typed(plugins, reserved, purpose).map_err(|r| r.error)
+        Self::load_with_typed(plugins, reserved, purpose).map_err(|r| *r.error)
     }
 
     /// As [`Catalog::load_with`], with the typed cause of a plugin refusal.
@@ -546,7 +546,7 @@ impl Catalog {
         settings: Settings,
         terms: &crate::lint_terms::TermInputs,
         cwd: &std::path::Path,
-        read_terms: &crate::lint_terms::ReadTerms,
+        read_terms: &crate::lint_terms::ReadTerms<'_>,
     ) -> Result<Engine, CliError> {
         // The terms are read first: the declared single-word spellings join the spelling rule.
         let (spelling, entries) =
@@ -701,7 +701,7 @@ mod tests {
     use rstest::rstest;
     use slopvac_plugin_loader::Packs;
 
-    use super::{Catalog, Purpose};
+    use super::{Catalog, MAX_BUILT_SPELLINGS, Purpose};
 
     /// Each rule of `set` as its category, its id and the file it was read from, in order.
     fn rule_rows(set: &slopvac_rules::RuleSet) -> Vec<(String, String, std::path::PathBuf)> {
@@ -713,6 +713,47 @@ mod tests {
                     .map(move |r| (c.id().to_string(), r.id().to_string(), r.file().to_owned()))
             })
             .collect()
+    }
+
+    /// A spelling choice that exempts the single word `word`.
+    fn allowing(word: &str) -> crate::spelling::Spelling {
+        let entry = slopvac_terms::TermEntry {
+            term: word.to_owned(),
+            variants: Vec::new(),
+            kind: None,
+            ignore_case: true,
+            case_sensitive: false,
+        };
+        crate::spelling::Spelling::default().with_terms(&slopvac_terms::TermSet::new([entry]))
+    }
+
+    /// Under cache pressure, a hot choice that is touched between cold misses is built once.
+    #[test]
+    fn a_hot_spelling_choice_is_not_rebuilt_after_cold_misses() {
+        let catalog = Catalog::load_for(Purpose::Match).expect("the rules load");
+        let hot = allowing("hotword");
+        let built_of = |sets: Vec<std::sync::Arc<slopvac_rules::RuleSet>>| {
+            sets.into_iter()
+                .find(|set| {
+                    !catalog
+                        .sets()
+                        .iter()
+                        .any(|own| std::sync::Arc::ptr_eq(set, own))
+                })
+                .expect("a built set")
+        };
+        // Holding the first `Arc` keeps its address from being reused by a rebuild.
+        let built = built_of(catalog.sets_for(&hot).expect("hot"));
+        for n in 0..(MAX_BUILT_SPELLINGS * 3) {
+            catalog
+                .sets_for(&allowing(&format!("cold{n}")))
+                .expect("cold");
+            let again = built_of(catalog.sets_for(&hot).expect("hot"));
+            assert!(
+                std::sync::Arc::ptr_eq(&again, &built),
+                "the hot set was rebuilt after miss {n}"
+            );
+        }
     }
 
     /// The catalogue's core rules are the loader's: the same categories and rules, in the same

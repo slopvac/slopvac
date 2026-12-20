@@ -19,17 +19,18 @@ use common::{engine, places, tokens, wrapped_rst, wrapped_table as table};
 use serde_json::json;
 use slopvac_engine::{Engine, Input, take_split_visits};
 
-fn wrapped_engine(lines: usize) -> Engine {
+/// The engine and the guard of the directory that holds its fake interpreter.
+fn wrapped_engine(lines: usize) -> (Engine, common::WrappedDir) {
     let gate = json!({"contexts": {"only": ["requirement"]}});
-    engine(&[tokens("dull", "Must", &gate)]).with_rst(wrapped_rst(lines))
+    let (rst, dir) = wrapped_rst(lines);
+    (engine(&[tokens("dull", "Must", &gate)]).with_rst(rst), dir)
 }
 
 #[test]
 fn each_line_of_a_wrapped_cell_is_checked_as_the_requirement_it_is() {
     let lines = 6;
-    let doc = wrapped_engine(lines)
-        .lint(&Input::rst("t.rst", &table(lines)))
-        .unwrap();
+    let (engine, _dir) = wrapped_engine(lines);
+    let doc = engine.lint(&Input::rst("t.rst", &table(lines))).unwrap();
     // The first word of the cell on each of its lines, after the border and the `| `.
     let want: Vec<_> = (0..lines)
         .map(|line| ("core:cat.dull".to_owned(), 2 + line, 3))
@@ -43,7 +44,7 @@ const STEPS_PER_LINE: usize = 8;
 #[test]
 fn splitting_the_tags_of_a_wrapped_cell_takes_steps_in_proportion_to_its_lines() {
     for lines in [200, 400, 800] {
-        let engine = wrapped_engine(lines);
+        let (engine, _dir) = wrapped_engine(lines);
         let source = table(lines);
         let _ = take_split_visits();
         engine.lint(&Input::rst("t.rst", &source)).unwrap();

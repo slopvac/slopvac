@@ -45,6 +45,7 @@ cases-rule-unchecked notice
 check-incomplete error
 claims-dropped-covered text
 claims-dropped-fact text
+claims-input-not-found text
 claims-json-failed text
 claims-line text
 claims-literal-added text
@@ -64,6 +65,7 @@ cli-agents-unclosed-fence text
 cli-agents-unsafe-target text
 cli-block-error text
 cli-block-error-limit text
+cli-dir-env-not-utf8 text
 cli-discover-glob-invalid text
 cli-discover-glob-too-many text
 cli-discover-not-found text
@@ -83,6 +85,7 @@ cli-doctor-line-plugin-item text
 cli-doctor-line-plugin-item-awaiting-trust text
 cli-doctor-line-plugin-item-loaded text
 cli-doctor-line-plugin-item-refused text
+cli-doctor-line-plugin-item-remedy text
 cli-doctor-line-plugins text
 cli-doctor-line-plugins-error text
 cli-doctor-line-problems text
@@ -239,7 +242,11 @@ cli-reference-write-failed text
 cli-reference-write-needs-file-name text
 cli-reference-wrote text
 cli-removed-binary text
+cli-removed-cache-option text
 cli-removed-comments text
+cli-removed-compile-option text
+cli-removed-compile-profile text
+cli-removed-compile-rules-dir text
 cli-removed-no-vale text
 cli-removed-profile text
 cli-removed-rules-dir text
@@ -474,6 +481,7 @@ config-rejected-one text
 config-renamed-rule notice
 config-renamed-rule-applied text
 config-renamed-rule-shadowed text
+config-schema-index-extra text
 config-schema-version-legacy text
 config-schema-version-newer text
 config-schema-version-newer-label text
@@ -845,6 +853,7 @@ lsp-hover-fix text
 lsp-hover-matched text
 lsp-hover-problem text
 lsp-initialize-invalid error
+lsp-initialize-result-failed error
 lsp-io-failed error
 lsp-lint-incomplete notice
 lsp-method-unsupported error
@@ -979,6 +988,7 @@ migrate-reason-expected-level text
 migrate-reason-expected-level-or-table text
 migrate-reason-expected-two text
 migrate-reason-guidance-override text
+migrate-reason-locale-unsupported text
 migrate-reason-no-equivalent text
 migrate-reason-no-equivalent-rewrite text
 migrate-reason-override-not-table text
@@ -1022,8 +1032,10 @@ migrate-why-empty-path text
 migrate-why-gained-files text
 migrate-why-hard-links text
 migrate-why-named-twice text
+migrate-why-nested-repository text
 migrate-why-not-directory text
 migrate-why-not-regular text
+migrate-why-outside-repository text
 migrate-why-path-leaves text
 migrate-why-path-newline text
 migrate-why-path-not-utf8 text
@@ -1141,6 +1153,7 @@ plugin-loader-not-code text
 plugin-loader-phrase-source-invalid text
 plugin-loader-phrase-source-unusable text
 plugin-manifest-mismatch error
+plugin-manifest-schema-version text
 plugin-name-ambiguous error
 plugin-not-code error
 plugin-not-installed error
@@ -1203,6 +1216,7 @@ plugins-api-binary-too-large text
 plugins-api-document-too-large text
 plugins-api-encode-document text
 plugins-api-format-not-declared text
+plugins-apply-acl-present text
 plugins-apply-case-collision text
 plugins-apply-ci-workflow text
 plugins-apply-content-missing text
@@ -1310,6 +1324,12 @@ plugins-extract-path-colon text
 plugins-extract-path-utf8 text
 plugins-extract-pax-record text
 plugins-extract-pax-utf8 text
+plugins-extract-quarantine-entry-unreadable text
+plugins-extract-quarantine-not-deleted text
+plugins-extract-quarantine-not-listed text
+plugins-extract-quarantine-staging-not-opened text
+plugins-extract-quarantine-store-not-opened text
+plugins-extract-quarantine-sweep-bound text
 plugins-extract-quarantining text
 plugins-extract-ratio text
 plugins-extract-read-directory text
@@ -1713,11 +1733,16 @@ plugins-provenance-add-downgrade text
 plugins-provenance-damaged text
 plugins-provenance-downgrade text
 plugins-provenance-downgrade-at-load text
+plugins-provenance-downgrade-at-load-invalid-reference text
+plugins-provenance-downgrade-at-load-unsigned text
+plugins-provenance-downgrade-at-sync-unsigned text
+plugins-provenance-downgrade-invalid-reference text
 plugins-provenance-io text
 plugins-provenance-kind-changed text
 plugins-provenance-origin-changed text
 plugins-provenance-phrase-create-dir text
 plugins-provenance-phrase-invalid text
+plugins-provenance-phrase-invalid-reference text
 plugins-provenance-phrase-lock text
 plugins-provenance-phrase-not-regular text
 plugins-provenance-phrase-over-cap text
@@ -1957,6 +1982,7 @@ plugins-sync-cache-io text
 plugins-sync-cache-not-regular text
 plugins-sync-cache-too-large text
 plugins-sync-cache-unreadable text
+plugins-sync-candidate-manifest-mismatch text
 plugins-sync-config-drift text
 plugins-sync-data-dir text
 plugins-sync-download-file text
@@ -2147,6 +2173,7 @@ plugins-update-lock-missing text
 plugins-update-lock-not-utf8 text
 plugins-update-outside-range text
 plugins-update-refused text
+plugins-update-refused-detail text
 plugins-update-unchanged text
 plugins-update-unknown-pack text
 plugins-update-unknown-plugin text

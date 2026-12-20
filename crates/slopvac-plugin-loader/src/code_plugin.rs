@@ -7,11 +7,13 @@
 
 use std::path::{Path, PathBuf};
 
+use slopvac_plugins::extract::ExecSource;
 use slopvac_plugins::extract::TreeHash;
 use slopvac_plugins::host::PluginSpec;
 use slopvac_plugins::lock::{LockedPack, PackKind as LockKind, SourceKind};
 use slopvac_plugins::protocol::{self, FeatureSet, PluginDeclaration};
 use slopvac_plugins::pyenv::{ManifestReader, PythonRuntime, RuntimeError, RuntimeResult};
+use slopvac_plugins::sync::InPlace;
 use slopvac_plugins::trust::VerifiedPlugin;
 
 use crate::messages::{PackMessage, code_of};
@@ -22,8 +24,10 @@ use crate::{Manifest, ManifestError, PackKind, PackPath, PluginRuntime, PluginTa
 #[derive(Debug, Clone)]
 pub struct CodePluginContext {
     tree: TreeHash,
+    exec: ExecSource,
     path_env: String,
     key_fingerprint: Option<String>,
+    in_place: Option<InPlace>,
 }
 
 impl CodePluginContext {
@@ -32,9 +36,27 @@ impl CodePluginContext {
     pub fn new(tree: TreeHash, path_env: impl Into<String>) -> Self {
         Self {
             tree,
+            exec: ExecSource::Listed,
             path_env: path_env.into(),
             key_fingerprint: None,
+            in_place: None,
         }
+    }
+
+    /// Say where the tree takes its execute bits from. A git or directory plugin keeps the
+    /// modes of its source ([`ExecSource::Modes`]); the default is the executable list only.
+    #[must_use]
+    pub const fn with_exec(mut self, exec: ExecSource) -> Self {
+        self.exec = exec;
+        self
+    }
+
+    /// Say that the tree is a project directory read in place. The spawn's snapshot then
+    /// resolves it again from the project root through directory handles.
+    #[must_use]
+    pub fn with_in_place(mut self, in_place: InPlace) -> Self {
+        self.in_place = Some(in_place);
+        self
     }
 
     /// Record the fingerprint of the key that signed the plugin.
@@ -209,7 +231,9 @@ pub fn load_code_plugin(
             .as_ref()
             .map(|s| s.key_id.as_str().to_owned()),
         manifest: bytes.to_vec(),
+        exec: context.exec,
         runtime,
+        in_place: context.in_place.clone(),
     };
     Ok((plugin, spec))
 }

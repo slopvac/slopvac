@@ -1,9 +1,8 @@
 """Find the relative links of a generated page the way a renderer reads them.
 
-A link is ``[text](target.md#fragment)`` outside fenced code blocks and outside
+A link is ``[text](target.md#fragment "title")`` outside fenced code blocks and outside
 inline code spans of any backtick length. An escaped bracket or backtick starts
-nothing. The destination never holds whitespace, so a link cannot run across a
-line. A code span may run over lines inside one paragraph, but never over a
+nothing. The destination never holds whitespace. Only an optional quoted title follows it. A code span may run over lines inside one paragraph, but never over a
 table row, because a table row ends every span in it.
 
 Page generators put untrusted text into code spans. Both consumers of links
@@ -18,20 +17,27 @@ from dataclasses import dataclass
 
 _FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _BACKTICKS = re.compile(r"`+")
-_DESTINATION = re.compile(r"\]\(([^)#:\s]+\.(?:md|json))(#[^)\s]*)?\)")
+# A destination is relative when it has no scheme and does not start with a slash.
+# A root-relative ``/v3/cli/`` names a route on the built site, so it is no link here.
+# An optional title follows the destination: ``](a.md#f "Title")``.
+_TAIL = r"""(#[^)\s]*)?(\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\)))?\s*\)"""
+_DESTINATION = re.compile(r"\]\((?!/)([^)#:\s]+\.(?:md|json))" + _TAIL)
+# Any relative destination, including directories and other file types.
+_ANY_DESTINATION = re.compile(r"\]\((?!/)([^)#:\s]+)" + _TAIL)
 
 
 @dataclass(frozen=True)
 class Link:
-    """A link destination. ``start:end`` spans ``](target#fragment)``."""
+    """A link destination. ``start:end`` spans ``](target#fragment "title")``."""
 
     start: int
     end: int
     target: str
     fragment: str
+    title: str = ""
 
 
-def _scan(unit: str, base: int) -> list[Link]:
+def _scan(unit: str, base: int, destination: re.Pattern[str]) -> list[Link]:
     links = []
     open_brackets = 0
     i = 0
@@ -48,7 +54,7 @@ def _scan(unit: str, base: int) -> list[Link]:
             i = closing.end() if closing else run.end()
         elif char == "]" and open_brackets:
             open_brackets -= 1
-            match = _DESTINATION.match(unit, i)
+            match = destination.match(unit, i)
             if match:
                 links.append(
                     Link(
@@ -56,6 +62,7 @@ def _scan(unit: str, base: int) -> list[Link]:
                         base + match.end(),
                         match[1],
                         match[2] or "",
+                        match[3] or "",
                     )
                 )
                 i = match.end()
@@ -67,8 +74,12 @@ def _scan(unit: str, base: int) -> list[Link]:
     return links
 
 
-def find_links(text: str) -> list[Link]:
-    """Every relative ``.md`` or ``.json`` link in ``text``, in order."""
+def find_links(text: str, *, any_target: bool = False) -> list[Link]:
+    """Every relative ``.md`` or ``.json`` link in ``text``, in order.
+
+    With ``any_target`` a relative link to any path counts, such as a directory.
+    """
+    destination = _ANY_DESTINATION if any_target else _DESTINATION
     links: list[Link] = []
     fence: tuple[str, int] | None = None
     unit_start = 0
@@ -77,7 +88,7 @@ def find_links(text: str) -> list[Link]:
     def flush() -> None:
         nonlocal unit, unit_start
         if unit:
-            links.extend(_scan(unit, unit_start))
+            links.extend(_scan(unit, unit_start, destination))
         unit = ""
 
     offset = 0
@@ -96,7 +107,7 @@ def find_links(text: str) -> list[Link]:
             flush()
         elif bare.lstrip().startswith("|"):
             flush()
-            links.extend(_scan(line, offset))
+            links.extend(_scan(line, offset, destination))
         else:
             if not unit:
                 unit_start = offset

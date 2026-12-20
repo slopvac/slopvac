@@ -6,6 +6,7 @@ tag, so a ``@v3`` reference would not resolve. See docs/release/distribution.md.
 
 from __future__ import annotations
 
+import fnmatch
 import re
 from pathlib import Path
 
@@ -24,20 +25,20 @@ _LEGACY = re.compile(r"v[12]\.\d+\.\d+")
 _SHA = re.compile(r"[0-9a-f]{40}")
 _VERSION_COMMENT = re.compile(r"\s+# v\d+\.\d+\.\d+\s*$")
 
-# Directories that hold generated output, fixtures or sample text, not docs.
-# "tests", "fixtures" and "action-fixtures" hold sample input text that may
-# quote a floating reference on purpose; "evals" holds labelled sample text.
-_EXCLUDED_PARTS = {
-    "golden",
-    "tests",
-    "fixtures",
-    "action-fixtures",
-    "evals",
-    "node_modules",
-    ".venv",
-    "target",
-    ".git",
-}
+# Repository-relative roots that hold generated output or sample input text,
+# which may quote a floating reference on purpose. A directory that merely has
+# one of these names elsewhere (docs/guide/fixtures) is still scanned.
+_EXCLUDED_ROOTS = (
+    "tests/fixtures",
+    "tests/golden",
+    "tests/a11y/fixtures",
+    "scripts/perf/fixtures",
+    "fuzz/fixtures",
+    ".github/action-fixtures",
+    "crates/*/tests/fixtures",
+    "packages/*/tests/fixtures",
+)
+_EXCLUDED_PARTS = {"node_modules", ".venv", "target", ".git"}
 
 
 def problems(text: str) -> list[str]:
@@ -55,12 +56,22 @@ def problems(text: str) -> list[str]:
     return found
 
 
-def doc_files() -> list[Path]:
+def _in_excluded_root(rel: Path) -> bool:
+    """True when a repository-relative path sits under one of the excluded roots."""
+    return any(
+        fnmatch.fnmatchcase(parent.as_posix(), pattern)
+        for parent in rel.parents
+        for pattern in _EXCLUDED_ROOTS
+    )
+
+
+def doc_files(root: Path = ROOT) -> list[Path]:
     return sorted(
         p
-        for p in ROOT.glob("**/*.md")
+        for p in root.glob("**/*.md")
         if not p.name.startswith("CHANGELOG")
-        and not _EXCLUDED_PARTS & set(p.relative_to(ROOT).parts)
+        and not _EXCLUDED_PARTS & set(p.relative_to(root).parts)
+        and not _in_excluded_root(p.relative_to(root))
     )
 
 
@@ -114,3 +125,25 @@ def test_repository_docs_pin_the_action() -> None:
         if (found := problems(path.read_text(encoding="utf-8")))
     }
     assert bad == {}
+
+
+def test_doc_files_skip_only_fixture_subtrees(tmp_path: Path) -> None:
+    scanned = [
+        "evals/README.md",
+        "docs/guide/tests/page.md",
+        "docs/guide/fixtures/page.md",
+        "docs/golden/page.md",
+        "tests/README.md",
+    ]
+    skipped = [
+        "tests/fixtures/sample.md",
+        "crates/x/tests/fixtures/sample.md",
+        ".github/action-fixtures/sample.md",
+        "tests/golden/sample.md",
+    ]
+    for name in [*scanned, *skipped]:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x\n", encoding="utf-8")
+    found = [str(p.relative_to(tmp_path)) for p in doc_files(tmp_path)]
+    assert found == sorted(scanned)

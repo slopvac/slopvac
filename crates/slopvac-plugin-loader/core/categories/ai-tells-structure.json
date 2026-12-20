@@ -215,7 +215,7 @@
       "citation": {
         "source": "AI tells catalog — structure.md (\"Staccato negative parallel\")",
         "url": "https://tropes.fyi/",
-        "note": "Mechanizable core. Upstream ai-tells.ParallelStaccato covers this and is DEMOTED to warning in .vale.ini because its own rule comments concede the pattern is over-broad; this port inherits that level. Judgement remainder in ai-tells-structure.staccato-negative-parallel-remainder."
+        "note": "Mechanizable core. Upstream ai-tells.ParallelStaccato covers this and is DEMOTED to warning in the retired 2.x .vale.ini because its own rule comments concede the pattern is over-broad; this port inherits that level. Judgement remainder in ai-tells-structure.staccato-negative-parallel-remainder."
       }
     },
     {
@@ -240,7 +240,7 @@
       "citation": {
         "source": "AI tells catalog — structure.md (\"Staccato negative parallel\", \"One-sentence emphasis paragraph\")",
         "url": "https://tropes.fyi/",
-        "note": "Judgement remainder of ai-tells-structure.staccato-negative-parallel-frames. Also covers register.md's \"Punchy-fragment cadence\" bullet at the paragraph level."
+        "note": "Judgement remainder of ai-tells-structure.staccato-negative-parallel-frames. Also covers the retired register.md's \"Punchy-fragment cadence\" bullet at the paragraph level."
       }
     },
     {
@@ -1103,7 +1103,7 @@
       "citation": {
         "source": "AI tells catalog — structure.md (\"Vague attribution\")",
         "url": "https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing",
-        "note": "Mechanizable core, enforced at every tier: an unsourced appeal to authority is a factual defect in any register, and .vale.ini already keeps upstream ai-tells.VagueAttributions at error even for source comments. Judgement remainder in ai-tells-structure.vague-attribution-remainder. This is the one structure rule the source config already trusted enough to gate code comments on."
+        "note": "Mechanizable core, enforced at every tier: an unsourced appeal to authority is a factual defect in any register, and the retired 2.x .vale.ini already keeps upstream ai-tells.VagueAttributions at error even for source comments. Judgement remainder in ai-tells-structure.vague-attribution-remainder. This is the one structure rule the source config already trusted enough to gate code comments on."
       }
     },
     {

@@ -77,6 +77,20 @@ fn dropped_text(error: &Error) -> String {
 }
 
 #[test]
+fn an_inline_entries_array_gets_the_version_first() {
+    let dir = project(
+        CONFIG,
+        "entries = [{ word = \"a\", pos = \"verb\", reason = \"x\" }]\n",
+    );
+    let p = plan_of(dir.path()).unwrap();
+    apply(dir.path(), &p).unwrap();
+    assert_eq!(
+        read(dir.path(), "words.toml"),
+        "schema_version = 3\n\nentries = [{ word = \"a\", pos = \"verb\", reason = \"x\" }]\n"
+    );
+}
+
+#[test]
 fn a_2x_blocklist_migrates_and_loads() {
     let dir = project(CONFIG, OLD);
     let p = plan_of(dir.path()).unwrap();
@@ -85,6 +99,7 @@ fn a_2x_blocklist_migrates_and_loads() {
         read(dir.path(), "words.toml"),
         "\
 schema_version = 3
+
 # Words we refuse
 [[entries]]
 word = \"utilize\"
@@ -178,7 +193,7 @@ fn a_pos_that_2x_normalised_becomes_its_long_form(
     assert_eq!(
         read(dir.path(), "words.toml"),
         format!(
-            "schema_version = 3\n[[entries]]\nword = \"use\"\n  pos = \"{long}\" # keep\nreason = \"Why.\"\n"
+            "schema_version = 3\n\n[[entries]]\nword = \"use\"\n  pos = \"{long}\" # keep\nreason = \"Why.\"\n"
         )
     );
     assert!(
@@ -206,7 +221,7 @@ fn a_pos_that_3_0_already_reads_stays_as_written(#[case] raw: &str) {
     apply(dir.path(), &plan_of(dir.path()).unwrap()).unwrap();
     assert_eq!(
         read(dir.path(), "words.toml"),
-        format!("schema_version = 3\n{old}")
+        format!("schema_version = 3\n\n{old}")
     );
 }
 
@@ -240,6 +255,21 @@ fn an_unknown_pos_is_reported_with_its_line_and_nothing_is_written(#[case] raw: 
     assert_eq!(read(dir.path(), "words.toml"), old);
     assert_eq!(read(dir.path(), "slopvac.toml"), CONFIG);
     assert!(!dir.path().join(".slopvac").exists());
+}
+
+#[rstest]
+#[case::array_of_tables(
+    "[[entries]]\nword = \"a\"\npos = \"verb\"\nreason = \"x\"\n\n[[entries]]\nword = \"b\"\npos = \"verb\"\nreason = 5\n",
+    "words.toml:9: `entries[1].reason`"
+)]
+#[case::inline_array(
+    "entries = [\n  { word = \"a\", pos = \"verb\", reason = \"x\" },\n  { word = \"b\", pos = \"verb\", reason = 5 },\n]\n",
+    "words.toml:3: `entries[1].reason`"
+)]
+fn a_wrong_typed_entry_field_is_reported_at_its_own_line(#[case] old: &str, #[case] start: &str) {
+    let dir = project(CONFIG, old);
+    let text = dropped_text(&plan_of(dir.path()).unwrap_err());
+    assert!(text.starts_with(start), "{text}");
 }
 
 #[test]

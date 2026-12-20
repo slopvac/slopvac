@@ -50,7 +50,7 @@ pub enum PluginError {
     /// The trust key file is not private to the user or does not hold a key. The run exits 2.
     #[error("{}", messages::trust_key_unusable(.0))]
     TrustKeyUnusable(String),
-    /// The installed bytes differ from the hash that trust recorded.
+    /// The installed tree hash, which covers paths and executable flags, differs from the hash that trust recorded. The same code covers a tree snapshot or verification that does not succeed (an unreadable root or directory, or a refused entry), a mismatched launch directory, and a failed managed Python environment check.
     #[error("{}", messages::hash_mismatch(.0))]
     HashMismatch(String),
     /// A timer in section 6.3 expired.
@@ -114,7 +114,7 @@ pub enum PluginError {
     /// The hook or document does not fit a message and cannot be split.
     #[error("{}", messages::message_too_large(.0))]
     MessageTooLarge(String),
-    /// The caller used the plugin wrongly, for example an undeclared hook.
+    /// The host refused a program file, an environment variable name, or an empty or relative PATH before spawn, or the caller used the plugin wrongly.
     #[error("{}", messages::plugin_usage(.0))]
     Usage(String),
     /// A message the host built could not be encoded.

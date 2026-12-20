@@ -1,6 +1,9 @@
 //! Inline directive ids: `<!-- slopvac-allow: rule=<id> reason=<name> -->`.
 
+use std::ops::Range;
+
 use frontmatter_spans::LineIndex;
+use slopvac_parse::code_ranges;
 
 use crate::RenameTable;
 
@@ -42,8 +45,10 @@ pub struct Found {
 /// Directives inside fenced code or inline code spans are documentation and stay as
 /// they are. The second value lists ids that the rename table does not know (those
 /// directives are left unchanged) and ids of removed rules (those directives are
-/// deleted). A deleted directive alone on its line leaves an empty comment there, so the
+/// deleted). A deleted directive that opens its line leaves an empty comment there, so the
 /// line still ends the block above it and no other directive covers more text.
+///
+/// A line ends with LF, CRLF or a lone CR, and a document reads the same with any of them.
 #[must_use]
 pub fn rewrite_directives(text: &str, renames: &RenameTable) -> (String, Found) {
     rewrite_with(text, renames, Removed::Delete)
@@ -62,7 +67,7 @@ pub(crate) fn before_directives(text: &str, renames: &RenameTable) -> String {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Removed {
     /// Delete it inside a line of text, and replace it with [`BLANK_COMMENT`] when it
-    /// stands alone on its line.
+    /// opens its line.
     Delete,
     /// Replace it with [`BLANK_COMMENT`].
     Blank,
@@ -72,72 +77,177 @@ enum Removed {
 const BLANK_COMMENT: &str = "<!-- -->";
 
 fn rewrite_with(text: &str, renames: &RenameTable, removed: Removed) -> (String, Found) {
-    let mut out = String::with_capacity(text.len());
     let mut found = Found::default();
-    let mut fence: Option<(char, usize)> = None;
-    let mut paragraph = String::new();
-    let lines = LineIndex::new(text);
-    // Byte offset of the first line in `paragraph`, and of the current line.
-    let mut start = 0;
-    let mut offset = 0;
-    for line in text.split_inclusive('\n') {
-        let in_fence = fence_step(&mut fence, line);
-        let blank = line.trim().is_empty();
-        let indented_code = paragraph.is_empty() && is_indented_code(line);
-        if in_fence || blank || indented_code {
-            out.push_str(&rewrite_paragraph(
-                &paragraph, start, &lines, renames, removed, &mut found,
-            ));
-            paragraph.clear();
-            out.push_str(line);
-        } else {
-            if paragraph.is_empty() {
-                start = offset;
-            }
-            paragraph.push_str(line);
+    let code = coalesced(code_ranges(text));
+    let spans = inline_spans(text, &code);
+    let index = LineIndex::new(text);
+    let mut out = String::with_capacity(text.len());
+    let mut consumed = 0;
+    let mut from = 0;
+    // Forward cursors into `code` and `spans`; openers ascend, so each moves one way.
+    let (mut in_code, mut in_span) = (0, 0);
+    while let Some(i) = text[from..].find("<!--") {
+        let start = from + i;
+        // Opened inside code: nothing in that code opens a comment, so resume after it.
+        // This test comes before the search for `-->`, so a quoted opener scans nothing.
+        let quoted = cursor_end(&code, &mut in_code, start, |r| (r.start, r.end))
+            .or_else(|| cursor_end(&spans, &mut in_span, start, |&(a, b)| (a, b)));
+        if let Some(quoted_end) = quoted {
+            from = quoted_end.max(start + "<!--".len());
+            continue;
         }
-        offset += line.len();
+        // A backslash escapes the `<`, so the text is prose and opens no comment.
+        if escaped(text, start) {
+            from = start + "<!--".len();
+            continue;
+        }
+        let found_end = text[start..].find("-->");
+        #[cfg(test)]
+        closer_scan::add(found_end.map_or(text.len() - start, |n| n + 3));
+        let Some(end_rel) = found_end else {
+            break;
+        };
+        let end = start + end_rel + 3;
+        let comment = &text[start..end];
+        // An ordinary comment runs to its first `-->`; a directive inside it is text.
+        if !is_directive(comment) {
+            from = end;
+            continue;
+        }
+        out.push_str(&text[consumed..start]);
+        consumed = end;
+        from = end;
+        let line = index.line_col(start).line;
+        if comment.contains(['\n', '\r']) {
+            found.invalid.push(line);
+            out.push_str(comment);
+        } else if let Some(new) = rewrite_comment(comment, line, renames, &mut found) {
+            out.push_str(&new);
+        } else {
+            let line_start = out.rfind(['\n', '\r']).map_or(0, |n| n + 1);
+            let opens_line = out[line_start..].trim().is_empty();
+            // A directive that opens its line starts an HTML block, and what follows it on
+            // the line belongs to that block. An empty comment in its place keeps the block
+            // boundaries, whether the directive is alone on the line or not.
+            if removed == Removed::Blank || opens_line {
+                out.push_str(BLANK_COMMENT);
+            }
+        }
     }
-    out.push_str(&rewrite_paragraph(
-        &paragraph, start, &lines, renames, removed, &mut found,
-    ));
+    out.push_str(&text[consumed..]);
     (out, found)
 }
 
-fn is_indented_code(line: &str) -> bool {
-    line.starts_with("    ") || line.starts_with('\t')
+/// Sort `ranges` and merge those that overlap or touch, so they ascend and are disjoint.
+fn coalesced(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    ranges.sort_by_key(|r| (r.start, r.end));
+    let mut merged: Vec<Range<usize>> = Vec::with_capacity(ranges.len());
+    for r in ranges {
+        match merged.last_mut() {
+            Some(last) if r.start <= last.end => last.end = last.end.max(r.end),
+            _ => merged.push(r),
+        }
+    }
+    merged
 }
 
-/// Advance the fenced-code state over `line`. Returns true when the line is a fence
-/// marker or sits inside a fence.
-pub(crate) fn fence_step(fence: &mut Option<(char, usize)>, line: &str) -> bool {
-    match (*fence, fence_marker(line)) {
-        (None, Some(marker)) => {
-            *fence = Some(marker);
-            true
-        }
-        (Some((c, n)), Some(marker)) if c == marker.0 && marker.1 >= n && is_closing(line) => {
-            *fence = None;
-            true
-        }
-        (Some(_), _) => true,
-        (None, None) => false,
+/// The end of the item that holds `at`, in ascending disjoint `items`; `bounds` gives
+/// an item's start and end. `cursor` skips the items that end at or before `at`, so
+/// calls with ascending `at` walk `items` once.
+fn cursor_end<T>(
+    items: &[T],
+    cursor: &mut usize,
+    at: usize,
+    bounds: impl Fn(&T) -> (usize, usize),
+) -> Option<usize> {
+    while items.get(*cursor).is_some_and(|item| bounds(item).1 <= at) {
+        *cursor += 1;
+    }
+    let (start, end) = bounds(items.get(*cursor)?);
+    (start <= at).then_some(end)
+}
+
+/// Whether an odd run of backslashes ends just before `at`.
+fn escaped(text: &str, at: usize) -> bool {
+    let run = text.as_bytes()[..at]
+        .iter()
+        .rev()
+        .take_while(|b| **b == b'\\')
+        .count();
+    run % 2 == 1
+}
+
+/// Bytes that the searches for `-->` scan, per thread, for the work-bound test.
+#[cfg(test)]
+mod closer_scan {
+    use std::cell::Cell;
+
+    thread_local! {
+        static BYTES: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub(super) fn add(n: usize) {
+        BYTES.with(|b| b.set(b.get() + n));
+    }
+
+    pub(super) fn take() -> usize {
+        BYTES.with(|b| b.replace(0))
     }
 }
 
-pub(crate) fn fence_marker(line: &str) -> Option<(char, usize)> {
-    let t = line.trim_start_matches(' ');
-    if line.len() - t.len() > 3 {
-        return None;
+/// Byte offset of every line start; a terminator is LF, CRLF or a lone CR.
+fn line_starts(text: &str) -> Vec<usize> {
+    let bytes = text.as_bytes();
+    let mut starts = vec![0];
+    for (i, b) in bytes.iter().enumerate() {
+        let ends = match b {
+            b'\n' => true,
+            b'\r' => bytes.get(i + 1) != Some(&b'\n'),
+            _ => false,
+        };
+        if ends {
+            starts.push(i + 1);
+        }
     }
-    let c = t.chars().next().filter(|c| *c == '`' || *c == '~')?;
-    let n = t.chars().take_while(|x| *x == c).count();
-    (n >= 3).then_some((c, n))
+    starts
 }
 
-fn is_closing(line: &str) -> bool {
-    let t = line.trim();
-    t.chars().all(|c| c == '`') || t.chars().all(|c| c == '~')
+/// Byte ranges of the inline code spans of every paragraph. A paragraph is a run of
+/// lines that are neither blank nor code, so a span never crosses a blank line. `code`
+/// ascends and is disjoint; one forward cursor walks it beside the lines.
+fn inline_spans(text: &str, code: &[Range<usize>]) -> Vec<(usize, usize)> {
+    let starts = line_starts(text);
+    let mut spans = Vec::new();
+    let mut para: Option<usize> = None;
+    let mut cursor = 0;
+    for (n, &s) in starts.iter().enumerate() {
+        let e = starts.get(n + 1).copied().unwrap_or(text.len());
+        while code.get(cursor).is_some_and(|r| r.end <= s) {
+            cursor += 1;
+        }
+        let is_code = code.get(cursor).is_some_and(|r| r.start < e);
+        let plain = !text[s..e].trim().is_empty() && !is_code;
+        match (plain, para) {
+            (true, None) => para = Some(s),
+            (false, Some(p)) => {
+                spans.extend(
+                    code_spans(&text[p..s])
+                        .into_iter()
+                        .map(|(a, b)| (a + p, b + p)),
+                );
+                para = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(p) = para {
+        spans.extend(
+            code_spans(&text[p..])
+                .into_iter()
+                .map(|(a, b)| (a + p, b + p)),
+        );
+    }
+    spans
 }
 
 /// Byte ranges of the code spans in a paragraph. A span opens at an unescaped
@@ -186,57 +296,6 @@ fn code_spans(text: &str) -> Vec<(usize, usize)> {
         }
     }
     spans
-}
-
-fn rewrite_paragraph(
-    text: &str,
-    base: usize,
-    lines: &LineIndex<'_>,
-    renames: &RenameTable,
-    removed: Removed,
-    found: &mut Found,
-) -> String {
-    if text.is_empty() {
-        return String::new();
-    }
-    let spans = code_spans(text);
-    let mut out = String::with_capacity(text.len());
-    let mut consumed = 0;
-    while let Some(i) = text[consumed..].find("<!--") {
-        let start = consumed + i;
-        let Some(end_rel) = text[start..].find("-->") else {
-            break;
-        };
-        let end = start + end_rel + 3;
-        out.push_str(&text[consumed..start]);
-        let comment = &text[start..end];
-        let quoted = spans.iter().any(|&(a, b)| a <= start && start < b);
-        if !quoted && is_directive(comment) {
-            let line = lines.line_col(base + start).line;
-            if comment.contains(['\n', '\r']) {
-                found.invalid.push(line);
-                out.push_str(comment);
-            } else if let Some(new) = rewrite_comment(comment, line, renames, found) {
-                out.push_str(&new);
-            } else {
-                let line_start = out.rfind(['\n', '\r']).map_or(0, |n| n + 1);
-                let rest = &text[end..];
-                let line_end = rest.find(['\n', '\r']).unwrap_or(rest.len());
-                let alone =
-                    out[line_start..].trim().is_empty() && rest[..line_end].trim().is_empty();
-                // A directive alone on its line leaves an empty comment, so the blocks
-                // around it stay apart.
-                if removed == Removed::Blank || alone {
-                    out.push_str(BLANK_COMMENT);
-                }
-            }
-        } else {
-            out.push_str(comment);
-        }
-        consumed = end;
-    }
-    out.push_str(&text[consumed..]);
-    out
 }
 
 /// The text after `slopvac-allow:` when the comment is a directive: it starts with
@@ -530,5 +589,37 @@ mod tests {
     fn disable_comments_have_no_id_and_stay() {
         let text = "<!-- slopvac-disable -->\ntext\n<!-- slopvac-enable -->\n";
         assert_eq!(run(text).0, text);
+    }
+
+    /// Each quoted opener is skipped before any search for `-->`, so the searches scan
+    /// each byte at most once.
+    #[test]
+    fn quoted_openers_cost_no_closer_search() {
+        let text = format!(
+            "{}<!-- slopvac-allow: rule=prose-format.no-unicode-dash reason=x -->\n",
+            "`<!--`\n\n".repeat(20_000)
+        );
+        closer_scan::take();
+        let (_, found) = rewrite(&text);
+        assert_eq!(found.renamed, vec![40_001]);
+        let scanned = closer_scan::take();
+        assert!(scanned <= text.len(), "{scanned} > {}", text.len());
+    }
+
+    #[test]
+    fn an_escaped_opener_does_not_hide_a_later_directive() {
+        let text = "Write \\<!-- here.\n\n<!-- slopvac-allow: rule=orwell.not-un reason=x -->\n";
+        let (out, found) = rewrite(text);
+        assert_eq!(
+            out,
+            "Write \\<!-- here.\n\n<!-- slopvac-allow: rule=core:orwell.not-un reason=x -->\n"
+        );
+        assert_eq!(found.renamed, vec![3]);
+        // Two backslashes escape each other, so the comment opens and ends at its
+        // first `-->`; the multiline warning still holds.
+        let text = "\\\\<!-- slopvac-allow: rule=orwell.not-un\nreason=x -->\n";
+        let (out, found) = rewrite(text);
+        assert_eq!(out, text);
+        assert_eq!(found.invalid, vec![1]);
     }
 }

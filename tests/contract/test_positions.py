@@ -224,6 +224,7 @@ def test_binary_host_location_is_segment_local(case: dict) -> None:
     assert got["local"] == case["local"]
     assert got["provenance"] == {"path": case["path"], "range": rng}
     assert got["text"] == case["text"]
+    assert isinstance(got["text"], str)
     start = case["local"]["start"]
     assert parse_binary_host(got["text"]) == (
         case["path"],
@@ -242,7 +243,9 @@ def test_binary_host_location_is_segment_local(case: dict) -> None:
         "properties": {"slopvac/local": case["local"]},
         "message": {"text": case["text"]},
     }
-    assert "region" not in got["sarif"]["physicalLocation"]
+    sarif = got["sarif"]
+    assert isinstance(sarif, dict)
+    assert "region" not in sarif["physicalLocation"]
 
 
 @pytest.mark.parametrize(

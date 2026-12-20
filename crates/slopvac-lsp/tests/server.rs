@@ -7,6 +7,7 @@
 )]
 
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -610,6 +611,30 @@ fn the_hover_escapes_controls_and_bidi_in_matched_text_and_message() {
     client.finish().unwrap();
 }
 
+/// A hover separates a literal `\u{202e}` in the matched text from a real U+202E: the literal
+/// backslash shows as `\u{5c}`, so the two outputs cannot read the same.
+#[rstest::rstest]
+#[case::a_literal_escape_text(r"\u{202e}", r"Matched: `GIZ\u{5c}u{202e}MO`")]
+#[case::a_real_bidi_override("\u{202e}", r"Matched: `GIZ\u{202e}MO`")]
+fn the_hover_tells_a_literal_escape_from_a_real_bidi_override(
+    #[case] middle: &str,
+    #[case] expected: &str,
+) {
+    let mut client = client_with_variant(&format!("Giz{middle}mo"), &format!("giz{middle}mo"));
+    client.open(&format!("We use GIZ{middle}MO here.\n"));
+    let over = client.request(
+        "textDocument/hover",
+        &json!({"textDocument": {"uri": URI}, "position": {"line": 0, "character": 9}}),
+    );
+    let value = over["contents"]["value"].as_str().unwrap();
+    let matched = value
+        .lines()
+        .find(|l| l.starts_with("Matched:"))
+        .unwrap_or_default();
+    assert_eq!(matched, expected, "{value}");
+    client.finish().unwrap();
+}
+
 /// A term with blank lines and Markdown in it, as a plugin's terms file can supply.
 const MULTILINE_TERM: &str = "*Giz*\n\n# [x](y)\n`z`";
 
@@ -1144,6 +1169,43 @@ fn a_root_notice_with_another_code_is_not_published() {
     let mut client = Client::start(Server::new(Arc::new(OtherRootNotice)), None);
     let published = client.open("Clean prose.\n");
     assert_eq!(published["diagnostics"], json!([]));
+    client.finish().unwrap();
+}
+
+/// A custom linter: the engine's findings, with allow reasons of its own choosing.
+struct CustomReasons(EngineLinter, Vec<String>);
+
+impl Linter for CustomReasons {
+    fn lint(&self, path: &str, text: &str) -> Result<Linted, LintError> {
+        self.0.lint(path, text)
+    }
+
+    fn allow_reasons(&self, _path: &str, _text: &str, _site: usize, _rule: &RuleId) -> Vec<String> {
+        self.1.clone()
+    }
+}
+
+#[test]
+fn a_reason_that_breaks_the_directive_limits_gets_no_allow_action() {
+    let reasons = ["two words", "a-->b", "", "ok_reason-1", "line\nbreak"];
+    let linter = CustomReasons(engine_linter(), reasons.map(str::to_owned).to_vec());
+    let mut client = Client::start(Server::new(Arc::new(linter)), None);
+    client.open("We utilize it.\n");
+    let at = json!({"start": {"line": 0, "character": 3}, "end": {"line": 0, "character": 3}});
+    let edits: Vec<String> = actions(&mut client, &at)
+        .iter()
+        .filter(|a| a["title"].as_str().unwrap().starts_with("Allow"))
+        .map(|a| {
+            a["edit"]["changes"][URI][0]["newText"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(
+        edits,
+        ["<!-- slopvac-allow: rule=core:cat.swap reason=ok_reason-1 -->\n"]
+    );
     client.finish().unwrap();
 }
 
@@ -1787,10 +1849,10 @@ impl Linter for Reloadable {
         )
     }
 
-    fn watched(&self) -> Vec<String> {
+    fn watched(&self) -> Vec<PathBuf> {
         vec![
-            "/work/slopvac.toml".to_owned(),
-            "/shared/base.toml".to_owned(),
+            PathBuf::from("/work/slopvac.toml"),
+            PathBuf::from("/shared/base.toml"),
         ]
     }
 }
@@ -2012,10 +2074,22 @@ fn a_client_that_can_watch_files_is_asked_to_watch_the_config() {
     let (linter, _) = Reloadable::new(Vec::new());
     let (conn, handle) = watching_session(linter);
     let register = next_request(&conn);
+    assert_eq!(
+        register.id,
+        RequestId::from("slopvac-watch-config-1".to_owned())
+    );
     assert_eq!(register.method, "client/registerCapability");
     assert_eq!(
-        globs_of(&register),
-        ["**/slopvac.toml", "/work/slopvac.toml", "/shared/base.toml"]
+        register.params,
+        json!({"registrations": [{
+            "id": "slopvac-watch-config-1",
+            "method": "workspace/didChangeWatchedFiles",
+            "registerOptions": {"watchers": [
+                {"globPattern": "**/slopvac.toml"},
+                {"globPattern": "/work/slopvac.toml"},
+                {"globPattern": "/shared/base.toml"},
+            ]},
+        }]})
     );
     end_session(&conn, handle);
 }
@@ -2050,8 +2124,13 @@ impl Linter for Growing {
         Reloaded::default()
     }
 
-    fn watched(&self) -> Vec<String> {
-        self.watched.lock().unwrap().clone()
+    fn watched(&self) -> Vec<PathBuf> {
+        self.watched
+            .lock()
+            .unwrap()
+            .iter()
+            .map(PathBuf::from)
+            .collect()
     }
 }
 
@@ -2083,20 +2162,6 @@ fn expect_new_registration(conn: &Connection, first: &Request, extra: &str) {
 }
 
 #[test]
-fn a_reload_that_adds_an_extended_file_registers_the_new_watch_list() {
-    let (conn, handle) = watching_session(growing(Some("/shared/new-base.toml"), None));
-    let first = next_request(&conn);
-    conn.sender
-        .send(Message::Notification(Notification::new(
-            "textDocument/didSave".to_owned(),
-            json!({"textDocument": {"uri": CONFIG_URI}}),
-        )))
-        .unwrap();
-    expect_new_registration(&conn, &first, "/shared/new-base.toml");
-    end_session(&conn, handle);
-}
-
-#[test]
 fn linting_a_buffer_that_finds_a_nested_config_registers_its_files() {
     let (conn, handle) = watching_session(growing(None, Some("/work/sub/base.toml")));
     let first = next_request(&conn);
@@ -2111,34 +2176,10 @@ fn linting_a_buffer_that_finds_a_nested_config_registers_its_files() {
 }
 
 #[test]
-fn the_watcher_registration_message_is_the_whole_register_request() {
-    let (linter, _) = Reloadable::new(Vec::new());
-    let (conn, handle) = watching_session(linter);
-    let register = next_request(&conn);
-    assert_eq!(
-        register.id,
-        RequestId::from("slopvac-watch-config-1".to_owned())
-    );
-    assert_eq!(register.method, "client/registerCapability");
-    assert_eq!(
-        register.params,
-        json!({"registrations": [{
-            "id": "slopvac-watch-config-1",
-            "method": "workspace/didChangeWatchedFiles",
-            "registerOptions": {"watchers": [
-                {"globPattern": "**/slopvac.toml"},
-                {"globPattern": "/work/slopvac.toml"},
-                {"globPattern": "/shared/base.toml"},
-            ]},
-        }]})
-    );
-    end_session(&conn, handle);
-}
-
-#[test]
-fn replacing_the_watch_list_sends_the_whole_unregister_then_register_request() {
+fn a_reload_that_adds_an_extended_file_replaces_the_watch_list_with_the_whole_request_pair() {
     let (conn, handle) = watching_session(growing(Some("/shared/new-base.toml"), None));
-    let _first = next_request(&conn);
+    let first = next_request(&conn);
+    let first_id = first.params["registrations"][0]["id"].clone();
     conn.sender
         .send(Message::Notification(Notification::new(
             "textDocument/didSave".to_owned(),
@@ -2151,6 +2192,7 @@ fn replacing_the_watch_list_sends_the_whole_unregister_then_register_request() {
         RequestId::from("slopvac-unwatch-config-1".to_owned())
     );
     assert_eq!(unregister.method, "client/unregisterCapability");
+    assert_eq!(unregister.params["unregisterations"][0]["id"], first_id);
     // `unregisterations` is the spelling the protocol itself uses.
     assert_eq!(
         unregister.params,
@@ -2164,6 +2206,8 @@ fn replacing_the_watch_list_sends_the_whole_unregister_then_register_request() {
         register.id,
         RequestId::from("slopvac-watch-config-2".to_owned())
     );
+    assert_eq!(register.method, "client/registerCapability");
+    assert_ne!(register.params["registrations"][0]["id"], first_id);
     assert_eq!(
         register.params,
         json!({"registrations": [{

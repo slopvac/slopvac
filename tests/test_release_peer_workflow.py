@@ -146,7 +146,9 @@ def test_the_peer_step_runs_only_for_a_stable_tag_that_names_a_peer(context, run
 
 
 def bare(condition: str) -> str:
-    return re.fullmatch(r"\$\{\{\s*(.*?)\s*\}\}", " ".join(condition.split()))[1]
+    match = re.fullmatch(r"\$\{\{\s*(.*?)\s*\}\}", " ".join(condition.split()))
+    assert match is not None
+    return match[1]
 
 
 def runs_after(step: dict, context: dict, job_status: str) -> bool:
@@ -209,9 +211,6 @@ def test_a_failed_provenance_job_stops_the_jobs_that_publish(
     workflow, outputs, provenance, stopped
 ):
     jobs = deepcopy(load(workflow)["jobs"])
-    for job in jobs.values():
-        if "fromJson" in str(job.get("if", "")):
-            job["if"] = "${{ true }}"
     assert stopped <= run_jobs(jobs, {}, outputs)
     after = run_jobs(jobs, {}, outputs, fail=frozenset({provenance}))
     assert stopped.isdisjoint(after)

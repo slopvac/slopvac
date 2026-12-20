@@ -205,18 +205,27 @@ def _expand_paths(
             fnmatch.fnmatch(path.name.lower(), pattern.lower()) for pattern in patterns
         )
     ]
-    skipped_rst = [path for path in kept if path.suffix.lower() == ".rst"]
+    skipped_rst = list(
+        {
+            path.resolve(strict=False): path
+            for path in reversed(kept)
+            if path.suffix.lower() == ".rst"
+        }.values()
+    )[::-1]
     if skipped_rst and rst_converter() is None:
         kept = [path for path in kept if path.suffix.lower() != ".rst"]
-        message = (
-            f"RST target(s) skipped: rst2html or rst2html.py not found on PATH "
-            f"({', '.join(str(path) for path in skipped_rst)}); install with `pip install docutils`."
-        )
+
+        def rst_message(paths: list[Path]) -> str:
+            return (
+                f"RST target(s) skipped: rst2html or rst2html.py not found on PATH "
+                f"({', '.join(str(path) for path in paths)}); install with `pip install docutils`."
+            )
+
         if skipped is not None:
             for path in skipped_rst:
-                skipped[path] = message
+                skipped[path] = rst_message([path])
         if notes is not None:
-            notes.append(message)
+            notes.append(rst_message(skipped_rst))
     seen: set[Path] = set()
     unique: list[Path] = []
     for path in kept:
@@ -682,7 +691,7 @@ def emit_report(
                 scores,
                 ruleset.rules,
                 version=__version__,
-                tool_uri="https://github.com/srobroek/slopvac",
+                tool_uri="https://github.com/slopvac/slopvac",
             ).emit()
         if out_path is not None:
             out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -728,8 +737,8 @@ def load_run_context(
         )
     except click.ClickException as exc:
         raise PipelineError(f"[red]{exc.message}[/]") from None
-    if diff_scope is not None:
-        allowed = diff_scope.paths()
+    allowed = diff_scope.paths() if diff_scope is not None else None
+    if allowed is not None:
         candidates = [path for path in candidates if path.resolve() in allowed]
 
     # Discovery can visit the same config for every file in a tree. Load each
@@ -870,6 +879,16 @@ def load_run_context(
         base = load_discovered(discovered)
         source = base.source.resolve() if base.source is not None else None
         config = effective_by_source[source]
+        if path.suffix.lower() == ".rst" and (
+            (allowed is not None and path.resolve() not in allowed)
+            or (
+                not stdin_input
+                and config.is_excluded(_relative_to_config(path, config))
+            )
+        ):
+            # An excluded or out-of-diff RST file is never linted, so a missing
+            # converter cannot leave it unchecked.
+            continue
         if message.startswith("unsupported source language skipped:"):
             if config.mode is Mode.CODE_COMMENTS and message not in informational:
                 informational.append(message)

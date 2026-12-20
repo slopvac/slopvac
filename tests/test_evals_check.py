@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -102,7 +103,7 @@ def labelled(tp: int, fp: int, *, severity: str = "warning"):
     """One human document whose findings carry `tp` true and `fp` false labels."""
     n = tp + fp
     manifest, results = package([doc("h")], {"h": result(n, severity=severity)})
-    labels = {("h", R, i + 1): "tp" if i < tp else "fp" for i in range(n)}
+    labels = {("h", R, i + 1, scoring.item_id("h", R, i + 1)): "tp" if i < tp else "fp" for i in range(n)}
     return manifest, results, labels, ck.RuleMeta(severity, "none")
 
 
@@ -650,7 +651,8 @@ class Env:
 
     @staticmethod
     def label_row(doc_id: str, line: int, verdict: str) -> str:
-        return json.dumps({"doc": doc_id, "rule": R, "line": line, "label": verdict}) + "\n"
+        row = {"doc": doc_id, "rule": R, "line": line, "item": scoring.item_id(doc_id, R, line), "label": verdict}
+        return json.dumps(row) + "\n"
 
     def build(self, found: dict, *, rules=None, engine=None, docs=None, unscored=()) -> None:
         """Write results, previous, baseline and claims for the same manifest."""
@@ -882,7 +884,7 @@ def test_a_label_on_a_document_the_baseline_did_not_score_is_left_out_of_the_rat
     baseline = {"documents": ["h1"]}
     seen: list = []
     monkeypatch.setattr(ck.gate, "compare", lambda b, cards, labels: seen.append(labels) or {"regressions": [], "uncertain": []})
-    labels = {("h1", R, 1): "tp", ("h99", R, 1): "fp", ("h99", R, 2): "fp"}
+    labels = {("h1", R, 1, "i1"): "tp", ("h99", R, 1, "i2"): "fp", ("h99", R, 2, "i3"): "fp"}
     ck._baseline_rows(manifest, results, labels, baseline, FAST)
     assert seen == [[{"rule": R, "label": "tp"}]]
 
@@ -969,6 +971,48 @@ def test_check_exits_2_when_an_engine_digest_is_missing(setup, capsys, path) -> 
     assert setup() == 2
     assert "engine sha256 is missing" in capsys.readouterr().err
 
+
+def _eval_config(env, monkeypatch) -> dict | None:
+    """An eval config with a blocklist in a stand-in `evals/`, and its record."""
+    evals_dir = env.dir / "evals"
+    evals_dir.mkdir()
+    (evals_dir / "words.toml").write_text("schema_version = 3\n")
+    (evals_dir / "eval.toml").write_text('schema_version = 3\n[terms]\nblocklists = ["words.toml"]\n')
+    monkeypatch.setattr(lib, "EVALS_DIR", evals_dir)
+    record = runner.config_record(evals_dir / "eval.toml")
+    (evals_dir / "words.toml").write_text("schema_version = 3\n# edited\n")
+    return record
+
+
+def test_check_exits_2_when_the_results_name_a_stale_blocklist(setup, capsys, monkeypatch) -> None:
+    stale = _eval_config(setup.env, monkeypatch)
+    setup.env.edit(setup.env.results_path, lambda r: r.update(config=stale))
+    assert setup() == 2
+    assert "blocklist digests differ" in capsys.readouterr().err
+
+
+def test_check_exits_2_when_the_results_config_is_not_an_object(setup, capsys) -> None:
+    setup.env.edit(setup.env.results_path, lambda r: r.update(config=[]))
+    assert setup() == 2
+    assert "config must be an object" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("which", ["results_path", "previous_path"])
+@pytest.mark.parametrize("text", ["[]", "null", '"x"', "3"])
+def test_check_exits_2_when_the_results_file_is_not_an_object(setup, capsys, text, which) -> None:
+    path = getattr(setup.env, which)
+    path.write_text(text)
+    assert setup() == 2
+    err = capsys.readouterr().err
+    assert "EvidenceError" in err
+    assert str(path) in err
+    assert "results must be a JSON object" in err
+
+
+def test_check_accepts_a_previous_run_with_a_stale_blocklist(setup, monkeypatch) -> None:
+    stale = _eval_config(setup.env, monkeypatch)
+    setup.env.edit(setup.env.previous_path, lambda r: r.update(config=stale))
+    assert setup() == 0
 
 def test_check_exits_1_when_a_rule_fails(setup) -> None:
     env = setup.env
@@ -1144,3 +1188,41 @@ def test_results_record_the_sha256_of_the_engine_binary(tmp_path: Path) -> None:
 def test_claims_without_an_engine_record_are_refused() -> None:
     with pytest.raises(runner.EngineError, match="both record the engine"):
         claims_mod.check_identity({}, {"engine": ENGINE})
+
+
+def _results_with(change) -> dict:
+    _, results = package([doc("h1")], {"h1": result(1)})
+    change(results["documents"]["h1"])
+    return results
+
+
+@pytest.mark.parametrize(
+    ("change", "field"),
+    [
+        (lambda e: e.update(words=True), "documents[h1].words"),
+        (lambda e: e["findings"][0].update(line=True), "documents[h1].findings[0]"),
+        (lambda e: e.update(unchecked=True), "documents[h1].unchecked"),
+    ],
+)
+def test_stored_results_reject_a_bool_where_an_integer_is_expected(change, field) -> None:
+    with pytest.raises(ck.EvidenceError, match=re.escape(f"field {field}")):
+        ck.validate_results(_results_with(change), "results.json")
+
+
+def test_stored_results_still_take_plain_integers() -> None:
+    ck.validate_results(_results_with(lambda e: e.update(unchecked=0)), "results.json")
+
+
+def test_a_label_row_with_a_bool_line_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "labels.jsonl"
+    path.write_text(json.dumps({"doc": "h1", "rule": R, "line": True, "label": "tp"}) + "\n")
+    with pytest.raises(ck.EvidenceError, match="field line"):
+        ck.validate_labels(path)
+
+
+def test_a_baseline_with_a_bool_human_words_is_rejected() -> None:
+    entry = {"rules": {R: {}}, "human_words": True}
+    with pytest.raises(ck.EvidenceError, match="human_words"):
+        ck.validate_baseline(
+            {"schema": 1, "splits": {s: dict(entry) for s in gate.SPLITS}}, "baseline.json"
+        )

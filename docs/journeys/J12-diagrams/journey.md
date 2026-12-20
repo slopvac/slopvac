@@ -222,28 +222,32 @@ grep -c 'seq.png' w.out || test "$?" -eq 1
 - **Expect (negative):** no finding names the message `Bob -> Alice`, whose label is `Output`. The directory run does not pick up a bare `.png` with no `.drawio` or `.excalidraw` part in its name.
 - **Trace:** `docs/guides/binary-inputs.md` (PlantUML: the `plantuml` text chunk; a walk does not pick a bare `.png`; to lint a PlantUML PNG, name it).
 
-### S10 — Run the diagram rules on a PNG source {#S10}
+### S10 — Lint the labels of a PNG source as prose {#S10}
 
-- **Do:** lint the three PNG files whose labels run long (`long.drawio.png`, `long.excalidraw.png`, `long.png`) with `on.toml`. Each holds the 12-word label from S2. `long.png` holds the PlantUML component and note of S3.
+- **Do:** lint the three PNG files with ordinary labels (`long.drawio.png`, `long.excalidraw.png`, `long.png`) with `on.toml`, which turns the `diagram` category on. Each holds the label `We leverage the incoming request from the user and then parse it carefully`. `long.png` holds it as a PlantUML component and as the start of a note.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j12"
 bad=0
 for f in long.drawio.png long.excalidraw.png long.png; do
-  sv_run "$f" r.out "$SLOPVAC" lint --config on.toml --json --out r.json "png/$f"
-  rep r.json
+  out="r-$f.json"
+  rm -f "$out" "$REP"
+  sv_run "$f" r.out "$SLOPVAC" lint --config on.toml --json --out "$out" "png/$f"
+  if test "$sv_rc" -ne 1; then echo "$f: exit $sv_rc, expected 1"; bad=1; fi
+  if ! test -s "$out"; then echo "$f: no report written"; bad=1; continue; fi
+  rep "$out"
   cut -d' ' -f1,2,3 "$REP"
-  grep -q 'core:diagram.label-run-on' "$REP" || { echo "$f: no label-run-on finding"; bad=1; }
+  grep -q 'core:prose-inflation.slop-lexicon' "$REP" || { echo "$f: no prose finding"; bad=1; }
+  if grep -q 'core:diagram\.' "$REP"; then echo "$f: unexpected diagram finding"; bad=1; fi
   if grep -q '^U ' "$REP"; then echo "$f: unexpected U line"; bad=1; fi
 done
-grep -q 'core:diagram.note-long' "$REP" || { echo "long.png: no note-long finding"; bad=1; }
 test "$bad" -eq 0
 ```
 
-- **Expect:** the runs of `long.drawio.png` and `long.excalidraw.png` each print `F core:diagram.label-run-on 1:1`. The run of `long.png` prints `F core:diagram.label-run-on 1:1` and `F core:diagram.note-long 1:1`. The diagram rules "run on Mermaid, PlantUML, Excalidraw and draw.io sources", and the long label is the one that S2 reports.
-- **Expect (negative):** no run prints a `U` line.
-- **Trace:** `docs/reference/rules.md` (Diagram labels), `docs/guides/binary-inputs.md` (slopvac lints the extracted labels with the same rules as a Markdown file).
+- **Expect:** each run prints at least one `F core:prose-inflation.slop-lexicon` line for `leverage`, and exits 1.
+- **Expect (negative):** no run prints a `core:diagram.` finding, and no run prints a `U` line, in particular no `diagram-unchecked`. The labels of a PNG are prose segments, and the `diagram` category reads fenced blocks only.
+- **Trace:** `docs/contract/policies.md` (Diagrams), `docs/guides/binary-inputs.md` (slopvac lints the extracted labels as prose, with the same rules as a Markdown file).
 
 ## Success criteria
 
@@ -252,14 +256,14 @@ test "$bad" -eq 0
 - SC3: S5 exits 0 for two unsupported fences with two `extract-unsupported` notices, and exits 2 for two broken fences with two `extract-malformed` entries.
 - SC4: S6 exits 2 for each of the 6 named diagram files and exits 0 for the directory with 1 document.
 - SC5: S7, S8 and S9 each report findings whose locator names the diagram element (`drawio/Page-1/node[n1]`, `excalidraw/text[t1]`, `plantuml.sequence/message[Alice -> Bob]`), with no finding for the `Output` label.
-- SC6: S10 reports the diagram rules on 3 PNG sources.
+- SC6: S10 reports prose findings for the labels of 3 PNG sources, with no diagram finding and no `diagram-unchecked` entry.
 
 ## Known gaps
 
 - G1: The directory-walk rule for a `.drawio.png` and a `.excalidraw.png` file is a step of J13, not of this journey. The maintainer has not confirmed this split.
 - G2: No step runs the judgement rules of `core:diagram` (`over-explained`, `note-needed`, `prose-restates`). They call a model provider, and this campaign makes no provider call. A maintainer has not confirmed this gap.
 - G3: Mermaid and PlantUML fences inside other host formats (MDX, reStructuredText, HTML) are not run. A maintainer has not confirmed this gap.
-- G4: The documents disagree on stand-alone diagram files. `docs/contract/policies.md` says a named diagram file is `input-unsupported` (step S6 asserts that). `docs/contract/lint-report.md` says a `.drawio.svg` file with no source is `extract-malformed`, `docs/contract/plugin-protocol.md` says the diagram checker reads a `.drawio.svg` file, and `docs/reference/rules.md` says the diagram rules run on Excalidraw and draw.io sources. A maintainer has to decide which text is right. The question is open and unconfirmed.
+- G4: The documents disagree on stand-alone diagram files. `docs/contract/policies.md` says a named diagram file is `input-unsupported` (step S6 asserts that). `docs/contract/lint-report.md` says a `.drawio.svg` file with no source is `extract-malformed`, and `docs/contract/plugin-protocol.md` says the diagram checker reads a `.drawio.svg` file. A maintainer has to decide which text is right. The question is open and unconfirmed.
 
 ## Delta log
 

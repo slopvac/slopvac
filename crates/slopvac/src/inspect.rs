@@ -126,6 +126,8 @@ struct Filter {
     categories: Vec<String>,
     kind: Option<MatchKind>,
     genre: Option<GenreRef>,
+    /// The keys of the genre and the genres it extends. `resolved` fills it in.
+    lineage: Vec<String>,
     include_excluded: bool,
 }
 
@@ -154,6 +156,7 @@ impl Filter {
                 .unwrap_or_default(),
             kind,
             genre,
+            lineage: Vec::new(),
             include_excluded: m.get_flag("include-excluded"),
         })
     }
@@ -188,6 +191,10 @@ impl Filter {
             {
                 *genre = key;
             }
+            self.lineage = genres.chain_keys(genre.as_str()).map_or_else(
+                |_| vec![genre.to_string()],
+                |keys| keys.into_iter().map(str::to_owned).collect(),
+            );
         }
         Ok(self)
     }
@@ -210,7 +217,13 @@ impl Filter {
         // A genre matches by its key, as lint matches `applies_to`: a plugin genre is
         // `<plugin>:<genre>`, which no bare entry names.
         let lists = |genres: &[GenreId]| genres.iter().any(|g| g.as_str() == genre.as_str());
-        if !lists(category.recommended_for()) {
+        // A genre inherits the recommendations of the genres it extends (`how-to` extends
+        // `consumer`), as it inherits their settings.
+        let recommended = category
+            .recommended_for()
+            .iter()
+            .any(|g| self.lineage.iter().any(|k| k == g.as_str()));
+        if !recommended {
             return false;
         }
         let excluded = rule
@@ -351,7 +364,16 @@ fn rules_json(
     Ok(RulesOutput::new(set, rules).render())
 }
 
+/// The Markdown form is the review checklist. It leaves out a judgement rule whose effective
+/// level is `off` (`docs/contract/profiles.md`, "Judgement rules"); the text and JSON listings
+/// keep every rule with its level.
 fn rules_md(picked: &[(&LoadedCategory, &LoadedRule)], sev: &Levels) -> String {
+    let listed: Vec<_> = picked
+        .iter()
+        .filter(|(_, r)| r.kind() != MatchKind::Judgement || effective(sev, r).level != "off")
+        .copied()
+        .collect();
+    let picked = listed.as_slice();
     let intro = if picked.len() == 1 {
         InspectMessage::MdCountOne
     } else {
@@ -708,6 +730,7 @@ mod tests {
             categories: vec![],
             kind: None,
             genre: Some(GenreRef::new("consumer").unwrap()),
+            lineage: vec!["consumer".to_owned()],
             include_excluded,
         };
         selected(&Catalog::from_sets(vec![set()]), &filter).len()

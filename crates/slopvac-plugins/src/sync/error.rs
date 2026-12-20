@@ -70,6 +70,28 @@ impl std::fmt::Display for CacheCause {
 /// A scrubbed cause: the kind and the OS code, never a path.
 impl std::error::Error for CacheCause {}
 
+impl SyncError {
+    /// A [`SyncError::Source`] with no I/O cause.
+    pub(crate) fn source_text(id: PackId, why: String) -> Self {
+        Self::Source {
+            id,
+            why,
+            cause: None,
+        }
+    }
+
+    /// A [`SyncError::Source`] that keeps `cause` as its typed source, scrubbed to its kind and
+    /// raw OS code by `scrub_io`, as the trust and Python environment stores do: the error can carry a path,
+    /// and the path may leave the root.
+    pub(crate) fn source_io(id: PackId, why: String, cause: &std::io::Error) -> Self {
+        Self::Source {
+            id,
+            why,
+            cause: Some(crate::error::scrub_io(cause)),
+        }
+    }
+}
+
 impl CacheCause {
     /// The cause of a failed open or read, scrubbed of whatever path the error carries.
     #[must_use]
@@ -103,6 +125,20 @@ pub enum SyncError {
         id: PackId,
         /// What is wrong.
         why: String,
+        /// The I/O failure behind `why`, when there is one, scrubbed to its kind and raw OS code
+        /// because the original can name a path outside the project root. The rendered text
+        /// does not change.
+        #[source]
+        cause: Option<std::io::Error>,
+    },
+    /// A path source goes through a symbolic link, so it may lead out of the project. The
+    /// path is the source as the lock writes it, relative to the project root.
+    #[error("{}", messages::source_failed(id, &messages::path_link(rel)))]
+    PathLink {
+        /// Pack id.
+        id: PackId,
+        /// The path source, relative to the project root.
+        rel: String,
     },
     /// Fetching or exporting a pinned git commit failed, or the commit holds
     /// something a pack may not (a link or a submodule).

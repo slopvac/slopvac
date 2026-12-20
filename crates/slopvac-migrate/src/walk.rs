@@ -51,8 +51,16 @@ fn is_candidate(name: &str) -> bool {
         )
 }
 
+/// Whether `dir` is the root of a repository: it holds `.git`, as a directory or as a file,
+/// such as a worktree or a submodule. The link itself is not followed.
+pub(crate) fn is_repository(dir: &Path) -> bool {
+    fs::symlink_metadata(dir.join(".git")).is_ok_and(|m| m.is_dir() || m.is_file())
+}
+
 /// Walk `root`. Every entry is charged to `budget` before it is stored. Symbolic links are
-/// never followed. A link, a special file or an unsupported prose file that migrate could
+/// never followed. A directory below `root` that is the root of a nested repository is not
+/// entered, so neither its configs nor its documents are read (`docs/contract/config.md`,
+/// section 5). A link, a special file or an unsupported prose file that migrate could
 /// have looked at goes to `warnings`.
 pub(crate) fn discover(
     root: &Path,
@@ -94,7 +102,7 @@ fn walk(
         if kind.is_dir() {
             // A backup directory, `.slopvac/migrate-backup`, at any depth.
             let backups = name == BACKUPS_NAME && dir.file_name().is_some_and(|n| n == PROJECT_DIR);
-            if !backups && !discover::SKIP_DIRS.contains(&name.as_ref()) {
+            if !backups && !discover::SKIP_DIRS.contains(&name.as_ref()) && !is_repository(&path) {
                 subdirs.push(path);
             }
         } else if kind.is_symlink() {

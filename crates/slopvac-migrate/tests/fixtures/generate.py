@@ -19,6 +19,8 @@ Every output comes from one snapshot of its source, so the crate cannot drift fr
 - `tests/fixtures/preserve/checklist-2x.json`: the review checklist that 2.x selects for
   each of its genres at each profile, as 2.x itself prints it for `slopvac rules --kind
   judgement --genre <genre> --profile <profile> --format json`.
+- `tests/fixtures/preserve/layouts.json`: the names of the scenarios whose block layout
+  `tests/contract/test_profile_mapping.py` pins by hand.
 - `tests/fixtures/preserve/refused-blocklist.json`: the word blocklist layouts that
   `--preserve-behavior` refuses, with the key each refusal names.
 - `tests/fixtures/preserve/vectors.json`: what `expand()` and `build_regions()` in
@@ -102,10 +104,6 @@ EXTRA_SCENARIOS = {
             }
         ],
     },
-    "profile-override-clears-a-budget-with-none": {
-        "profile": "normal",
-        "overrides": [{"files": ["docs/**"], "profile": "strict"}],
-    },
     # E3 folds a profile switch into its own block. An earlier block that holds the
     # switched files authored a category, and 2.x applied it under the new profile.
     "profile-override-inside-an-earlier-category-block": {
@@ -157,24 +155,6 @@ EXTRA_SCENARIOS = {
         "overrides": [
             {"files": ["docs/api/**"], "categories": {"ai-tells-agentic": "warning"}},
             {"files": ["docs/**"], "profile": "normal"},
-        ],
-    },
-    # Two enclosing profile switches move the first block twice, with rule entries only.
-    # The second block's entry beat the first block's in 2.x, and still does after the
-    # second move.
-    "block-moved-twice-keeps-a-rule-entry-it-lost": {
-        "profile": "strict",
-        "overrides": [
-            {
-                "files": ["docs/api/v1/**"],
-                "rules": {"prose-inflation.business-jargon": "suggestion"},
-            },
-            {
-                "files": ["docs/api/**"],
-                "profile": "normal",
-                "rules": {"prose-inflation.business-jargon": "error"},
-            },
-            {"files": ["docs/**"], "profile": "relaxed"},
         ],
     },
     # The relaxed style turns `ai-tells-formatting.bold-spray` off by rule. 2.x applied
@@ -342,8 +322,14 @@ BLOCKLIST_SCENARIOS = {
 # The fixture repositories of the migration end-to-end suite (crates/slopvac/tests/migration_e2e.rs),
 # and the ones whose 2.x levels it checks after `migrate --preserve-behavior`. The others are
 # refused by `--preserve-behavior` or migrate without it, so 2.x levels do not apply to them.
+# `refused-duplicate-guard` is refused, and its 2.x levels are recorded for the limit it pins.
 MIGRATION_E2E_DIR = ROOT / "crates" / "slopvac" / "tests" / "fixtures" / "migration_e2e"
-MIGRATION_E2E_MEASURED = ("blocklist-guard", "directives-steering", "pyproject")
+MIGRATION_E2E_MEASURED = (
+    "blocklist-guard",
+    "directives-steering",
+    "pyproject",
+    "refused-duplicate-guard",
+)
 
 
 def _load_converter():
@@ -599,6 +585,14 @@ def checklist_2x_json() -> str:
     return json.dumps(doc, indent=1, sort_keys=True) + "\n"
 
 
+def layouts_json() -> str:
+    doc = {
+        "_doc": "The names of the scenarios whose block layout tests/contract/test_profile_mapping.py pins by hand (LAYOUTS), which the reference must reproduce. tests/preserve.rs requires these, plus the names in refused.json, to be exactly the vectors that have a profile override.",
+        "layouts": sorted(scenarios.LAYOUTS),
+    }
+    return json.dumps(doc, indent=1, sort_keys=True) + "\n"
+
+
 def refused_blocklist_json() -> str:
     doc = {
         "_doc": "Configs that `migrate --preserve-behavior` refuses with migrate-output-invalid, because the vocabulary companion style cannot keep the 2.x levels for them (docs/contract/profiles.md, section 4, limit). `at` is the key that the refusal names. tests/preserve.rs reads this list.",
@@ -808,6 +802,7 @@ def vectors_json(ruleset, rules: dict[str, str], categories: dict[str, str]) -> 
     )
     configs = {name: config2 for name, (config2, _) in scenarios.SCENARIOS.items()}
     configs |= EXTRA_SCENARIOS
+    configs |= scenarios.LAYOUT_ONLY
     # The same choice as test_ignored_2x_rule_entry_is_dropped.
     configs["ignored-rule-entry-is-dropped"] = {
         "profile": "relaxed",
@@ -942,6 +937,7 @@ def outputs() -> dict[str, str]:
         "data/renames.toml": renames_toml(rules, categories, rule_less),
         "data/legacy/catalogue.toml": catalogue_toml(ruleset),
         "tests/fixtures/preserve/checklist-2x.json": checklist_2x_json(),
+        "tests/fixtures/preserve/layouts.json": layouts_json(),
         "tests/fixtures/preserve/migration-e2e.json": migration_e2e_json(rules),
         "tests/fixtures/preserve/refused-blocklist.json": refused_blocklist_json(),
         "tests/fixtures/preserve/vectors.json": vectors_json(

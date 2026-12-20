@@ -52,14 +52,18 @@ import random
 import re
 import shlex
 import subprocess
+import sys
+import threading
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from . import corpuslib as lib
 from . import models, procs, runner
-from .scoring import canonical_rule
+from .scoring import canonical_rule, finding_ids, match_items
 from .splits import split_of
 
 LABELS_DIR = lib.EVALS_DIR / "labels"
@@ -92,7 +96,7 @@ Document genre: {genre}
 Lines {first}-{last} of the document (the flagged line is marked with >>):
 {context}
 
-Flagged text: {text!r}
+Flagged text: {text!r}{where}
 
 Options:
 {options}
@@ -123,9 +127,7 @@ FAMILY_PATTERNS = {
 
 def model_family(model: str) -> str | None:
     """The one vendor family a model id names, or None when it names none or several."""
-    found = [
-        fam for fam, pat in FAMILY_PATTERNS.items() if re.search(pat, model.lower())
-    ]
+    found = [fam for fam, pat in FAMILY_PATTERNS.items() if re.search(pat, model.lower())]
     return found[0] if len(found) == 1 else None
 
 
@@ -147,7 +149,9 @@ def completed(
     return {
         (r["item"], r["order"])
         for r in rows
-        if r.get("model") == model and r.get("prompt_version") == version
+        if r.get("model") == model
+        and r.get("prompt_version") == version
+        and not is_failed(r)
     }
 
 
@@ -157,7 +161,10 @@ def usable_judgments(
     """Keep rows that merge may trust, in order, and count the rest.
 
     A row is usable with a model, the current prompt version and a family that
-    matches the model. Per family, only the newest row's model counts.
+    matches the model. Per family, only the newest row's model counts, and the
+    newest is chosen before failed rows are dropped: a replacement model that
+    produced only failures leaves its family without verdicts instead of
+    reviving the older model's.
     """
     fresh = [
         r for r in rows if r.get("model") and r.get("prompt_version") == PROMPT_VERSION
@@ -170,7 +177,9 @@ def usable_judgments(
             )
         check_identity(r["family"], r["model"])
     newest = {r["family"]: r["model"] for r in fresh}
-    usable = [r for r in fresh if r["model"] == newest[r["family"]]]
+    usable = [
+        r for r in fresh if r["model"] == newest[r["family"]] and not is_failed(r)
+    ]
     return usable, len(rows) - len(usable)
 
 
@@ -178,8 +187,19 @@ def today() -> str:
     return dt.date.today().isoformat()
 
 
-def item_id(doc: str, rule: str, line: int) -> str:
-    return hashlib.sha256(f"{doc}|{rule}|{line}".encode()).hexdigest()[:12]
+def check_unique_ids(items: Iterable[Mapping[str, Any]]) -> None:
+    """Raise ValueError naming every item id that more than one stored row carries.
+
+    One judgment per id cannot stand for several findings, so a file with
+    duplicate ids is refused before anything is written.
+    """
+    counts = Counter(i["id"] for i in items)
+    dup = sorted(i for i, n in counts.items() if n > 1)
+    if dup:
+        raise ValueError(
+            f"items.jsonl repeats {len(dup)} item id(s): {', '.join(dup)}; "
+            "see evals/labels/id-map.jsonl for the migration"
+        )
 
 
 # --- jsonl helpers -------------------------------------------------------------
@@ -193,9 +213,7 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
 
 def write_jsonl(path: Path, rows: Iterable[Mapping[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    body = "".join(
-        json.dumps(r, sort_keys=True, ensure_ascii=False) + "\n" for r in rows
-    )
+    body = "".join(json.dumps(r, sort_keys=True, ensure_ascii=False) + "\n" for r in rows)
     path.write_text(body, encoding="utf-8")
 
 
@@ -239,7 +257,9 @@ def rule_severities(
     The built-in 3.x packs (`builtin_pack_files`) win. The rule YAML under
     `rules_dir` fills in rules that only the Python engine ships.
     """
-    found = {key: rule["severity"] for key, rule in _rules(rules_dir) if "severity" in rule}
+    found = {
+        key: rule["severity"] for key, rule in _rules(rules_dir) if "severity" in rule
+    }
     for path in builtin_pack_files() if packs is None else packs:
         data = json.loads(path.read_text("utf-8"))
         for rule in data.get("rules", []):
@@ -276,28 +296,43 @@ def sample_items(
     per_rule: int = 40,
     origins: Sequence[str] = DEFAULT_ORIGINS,
     seed: str = SAMPLE_SEED,
-    existing: Iterable[str] = (),
+    existing: Iterable[str | Mapping[str, Any]] = (),
 ) -> list[dict[str, Any]]:
     """Pick up to `per_rule` unlabelled findings per rule, balanced across documents.
 
     Only findings on text with no inserted defects are sampled: a seeded
     sentence is a true positive by construction and says nothing about
     precision. Items already in `existing` are kept out, so reruns extend the
-    set instead of replacing it.
+    set instead of replacing it. An `existing` entry is an id or an items row;
+    rows also keep out the same occurrence under a changed id (`match_items`).
+    A new batch that repeats an id, or reuses one in `existing`, is refused.
     """
     docs = {d["id"]: d for d in manifest["documents"]}
-    have = set(existing)
+    rows = [e for e in existing if isinstance(e, Mapping)]
+    have = {e if isinstance(e, str) else e["id"] for e in existing}
     pool: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for doc_id, res in results["documents"].items():
         doc = docs[doc_id]
         if doc["origin"] not in origins:
             continue
-        for f in res["findings"]:
-            iid = item_id(doc_id, f["rule"], f["line"])
-            if iid in have:
+        matched = match_items(doc_id, res["findings"], rows, have)
+        found = zip(res["findings"], finding_ids(doc_id, res["findings"]), matched)
+        for f, iid, seen_item in found:
+            if iid is None:
+                raise ValueError(
+                    f"document {doc_id} line {f['line']} rule {f['rule']!r}: the same "
+                    "text repeats on the line and the report has no column; "
+                    "rerun `evals run` so findings carry columns"
+                )
+            if seen_item is not None or iid in have:
                 continue
             pool[f["rule"]].append(
                 {
+                    **(
+                        {"column": f["column"]}
+                        if isinstance(f.get("column"), int)
+                        else {}
+                    ),
                     "id": iid,
                     "doc": doc_id,
                     "genre": doc["genre"],
@@ -327,7 +362,151 @@ def sample_items(
                 if not q:
                     queues.remove(q)
         picked.extend(chosen)
+    counts = Counter(i["id"] for i in picked)
+    dup = sorted(i for i, n in counts.items() if n > 1 or i in have)
+    if dup:
+        raise ValueError(
+            f"the new batch repeats {len(dup)} item id(s): {', '.join(dup)}; "
+            "two findings share one document, rule, line, text and column, "
+            "so nothing was written"
+        )
     return picked
+
+
+def recover_items(
+    manifest: Mapping[str, Any],
+    results: Mapping[str, Any],
+    *,
+    lost: Mapping[str, tuple[str, str, int, int, str]],
+    existing: Iterable[Mapping[str, Any]] = (),
+) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
+    """Re-sample the findings whose old item id the id migration could not map.
+
+    `lost` maps an old id to `(doc, rule, line, count, text)`: the legacy item
+    sat on that document, rule and line with that text, and `count` items
+    shared its id. The legacy id hashed document, rule and line only, so the
+    findings it stood for are the repeats of that text on that line. Returns the new items, which origin
+    filters and the per-rule quota do not touch, and the new ids per old id.
+
+    Raises ValueError, writing nothing, when the report lacks a document, when
+    a repeat has no column, or when the report holds another number of repeats
+    than `count`: it is not the report the labels were drawn from. Also raises
+    when two candidates share one id (repeats at the same column).
+    """
+    docs = {d["id"]: d for d in manifest["documents"]}
+    rows = [e for e in existing if isinstance(e, Mapping)]
+    have = {e["id"] for e in rows}
+    new: list[dict[str, Any]] = []
+    mapping: dict[str, list[str]] = {}
+    seen: Counter[str] = Counter()
+    for old in sorted(lost):
+        doc_id, rule, line, count, text = lost[old]
+        res = results["documents"].get(doc_id)
+        if res is None or doc_id not in docs:
+            raise ValueError(f"old id {old}: the report has no document {doc_id}")
+        findings = res["findings"]
+        keys = [
+            (canonical_rule(f["rule"]), f["line"], f.get("text") or "") for f in findings
+        ]
+        repeats = Counter(keys)
+        ids = finding_ids(doc_id, findings)
+        stored = match_items(doc_id, findings, rows, have)
+        got = [
+            (f, iid, m)
+            for f, key, iid, m in zip(findings, keys, ids, stored)
+            if key == (canonical_rule(rule), line, text) and repeats[key] > 1
+        ]
+        if any(iid is None for _, iid, _ in got):
+            raise ValueError(
+                f"old id {old} ({doc_id} line {line}): the same text repeats and the "
+                "report has no column; rerun `evals run` so findings carry columns"
+            )
+        if len(got) != count:
+            raise ValueError(
+                f"old id {old} ({doc_id} line {line}): the labels held {count} "
+                f"repeated findings and the report has {len(got)}"
+            )
+        doc = docs[doc_id]
+        mapping[old] = []
+        for f, qualified, held in got:
+            assert qualified is not None  # the column check above
+            # An occurrence already stored, even under another id, keeps that item.
+            iid = held or qualified
+            seen[iid] += 1
+            mapping[old].append(iid)
+            if iid in have:
+                continue
+            have.add(iid)
+            new.append(
+                {
+                    **(
+                        {"column": f["column"]}
+                        if isinstance(f.get("column"), int)
+                        else {}
+                    ),
+                    "id": iid,
+                    "doc": doc_id,
+                    "genre": doc["genre"],
+                    "origin": doc["origin"],
+                    "rule": f["rule"],
+                    "line": f["line"],
+                    "text": f.get("text", ""),
+                    "split": split_of(doc),
+                }
+            )
+    dup = sorted(i for i, n in seen.items() if n > 1)
+    if dup:
+        raise ValueError(
+            f"the report repeats {len(dup)} candidate id(s): {', '.join(dup)}; "
+            "two repeats share one column, so nothing was written"
+        )
+    return new, mapping
+
+
+# The text of each legacy item the id migration could not map, from
+# `165a897850^:evals/labels/items.jsonl`. The archive keeps no text.
+LEGACY_TEXT = {
+    "51e9411e5bac": "ADRs",
+    "8fdb51a99584": "\u266b",
+    "ae289411f036": "ADRs",
+    "efb026517ae4": "master",
+}
+
+
+def lost_old_ids(labels_dir: Path) -> dict[str, tuple[str, str, int, int, str]]:
+    """The old ids the id map could not remap: document, rule, line, items and text.
+
+    Read from the map rows that are `ambiguous` with no new id, and from the
+    archived labels, which keep the old id, document, rule and line. The text
+    comes from `LEGACY_TEXT`. Raises ValueError when `id-map.jsonl` or the
+    archived labels are missing, when an unresolved id has no archived label,
+    or when the unresolved ids are not the ones `LEGACY_TEXT` names.
+    """
+    map_path = labels_dir / "id-map.jsonl"
+    archive = labels_dir / "archive" / "labels.jsonl"
+    for path in (map_path, archive):
+        if not path.is_file():
+            raise ValueError(f"{path} is missing: not a migrated labels directory")
+    ambiguous = {
+        r["old"]
+        for r in read_jsonl(map_path)
+        if r["status"] == "ambiguous" and not r["new"]
+    }
+    where: dict[str, tuple[str, str, int]] = {}
+    count: Counter[str] = Counter()
+    for r in read_jsonl(archive):
+        if r["item"] in ambiguous:
+            where[r["item"]] = (r["doc"], r["rule"], r["line"])
+            count[r["item"]] += 1
+    bare = sorted(ambiguous - set(where))
+    if bare:
+        raise ValueError(f"no archived label for unresolved old id(s): {', '.join(bare)}")
+    if ambiguous != set(LEGACY_TEXT):
+        raise ValueError(
+            f"the unresolved old ids {sorted(ambiguous)} are not the migration's "
+            f"{sorted(LEGACY_TEXT)}"
+        )
+    return {old: (*where[old], count[old], LEGACY_TEXT[old]) for old in sorted(where)}
 
 
 # --- prompts and judging -----------------------------------------------------------
@@ -351,9 +530,7 @@ def select_items(
     return list(out.values())
 
 
-def context_for(
-    text: str, line: int, width: int = CONTEXT_LINES
-) -> tuple[int, int, str]:
+def context_for(text: str, line: int, width: int = CONTEXT_LINES) -> tuple[int, int, str]:
     lines = text.splitlines()
     first = max(1, line - width)
     last = min(len(lines), line + width)
@@ -362,6 +539,15 @@ def context_for(
         for n in range(first, last + 1)
     )
     return first, last, body
+
+
+def _where(item: Mapping[str, Any]) -> str:
+    """Name the occurrence when the item carries a column, so repeats on one line differ."""
+    column = item.get("column")
+    if not isinstance(column, int):
+        return ""
+    line_text = f"line {item['line']}, column {column}"
+    return f"\nThis finding is the occurrence at {line_text}; the same text may repeat on that line."
 
 
 def build_prompt(
@@ -383,6 +569,7 @@ def build_prompt(
         last=last,
         context=context,
         text=item["text"],
+        where=_where(item),
         options=options,
     )
     return prompt, letters
@@ -394,9 +581,65 @@ def parse_answer(answer: str, letters: Mapping[str, str]) -> str:
     return letters.get(m.group(1), "unsure") if m else "unsure"
 
 
+MAX_ATTEMPTS = 3
+"""Provider calls one (item, order) pair gets, counted across runs from its failed rows."""
+
+
+class ProviderFailure(runner.EngineError):
+    """One provider call failed: it exited non-zero or ran past its timeout.
+
+    `kind` is `timeout`, `credential` (the command exited `procs.CREDENTIAL_EXIT`)
+    or `provider-exit`. `usage` is what the command reported before failing.
+    Only this error is recorded and skipped; any other error still stops the run.
+    """
+
+    def __init__(
+        self, kind: str, message: str, usage: dict[str, int] | None = None
+    ) -> None:
+        super().__init__(message)
+        self.kind = kind
+        self.usage = usage
+
+
+@dataclass(frozen=True)
+class Asked:
+    """A provider answer and the token usage its command reported (None when absent)."""
+
+    text: str
+    usage: dict[str, int] | None = None
+
+
+def is_failed(row: Mapping[str, Any]) -> bool:
+    return row.get("status") == "failed"
+
+
+def failed_attempts(
+    rows: Iterable[Mapping[str, Any]], model: str, prompt_version: str | None = None
+) -> Counter[tuple[str, str]]:
+    """Failed calls per (item, order) pair for this model and prompt version."""
+    version = PROMPT_VERSION if prompt_version is None else prompt_version
+    return Counter(
+        (r["item"], r["order"])
+        for r in rows
+        if is_failed(r) and r.get("model") == model and r.get("prompt_version") == version
+    )
+
+
+def skipped_pairs(
+    rows: Sequence[Mapping[str, Any]], model: str
+) -> list[tuple[str, str]]:
+    """Pairs with no judgment that used up their attempts, in file order."""
+    done = completed(rows, model)
+    seen = failed_attempts(rows, model)
+    return [pair for pair in seen if seen[pair] >= MAX_ATTEMPTS and pair not in done]
+
+
+Job = tuple[str, str, str, dict[str, str], int]
+
+
 def judge_items(
     items: Sequence[Mapping[str, Any]],
-    ask: Callable[[str], str],
+    ask: Callable[[str], str | Asked],
     *,
     family: str,
     model: str,
@@ -404,78 +647,234 @@ def judge_items(
     cache: Path,
     notes: Mapping[str, str],
     done: Iterable[tuple[str, str]] = (),
+    failed: Mapping[tuple[str, str], int] | None = None,
     sink: Callable[[dict[str, Any]], None] | None = None,
     budget: models.Budget | None = None,
+    workers: int = 1,
+    live: procs.LiveGroups | None = None,
 ) -> list[dict[str, Any]]:
     """Judge every pending (item, order) pair. `ask` maps a prompt to an answer.
+
+    An `ask` may return an `Asked` to report token usage, which each row and the
+    ledger's finish entry then carry (null when absent).
 
     With a `budget`, each call is charged before it runs. `models.BudgetExceeded`
     then stops the run, and the rows already passed to `sink` stay.
 
-    `sink` receives each judgment as soon as it exists, so a caller can persist it
-    before the next paid call. A run that stops half way then resumes without
-    asking the same question twice.
+    `sink` receives each row as soon as its call ends, before the pair is asked
+    again, so an interrupted run resumes without repeating a charged call. Calls
+    to `sink` never overlap. On an interrupt, `live` (the groups `ask` started)
+    is cancelled and no pair retries.
+
+    A `ProviderFailure` is written as a row with `status` `failed` and no verdict,
+    then the pair is asked again, up to `MAX_ATTEMPTS` calls in all, counting the
+    `failed` map from earlier runs. A pair that runs out of attempts is skipped.
+    A credential failure is recorded and then stops the run. Any other error stops
+    the run too, and `workers` calls run at once: after a stop no new call starts,
+    and the calls already running finish and are recorded.
     """
     check_identity(family, model)
+    if workers < 1:
+        raise ValueError("workers must be at least 1")
     docs = {d["id"]: d for d in manifest["documents"]}
     skip = set(done)
+    prior = failed or {}
     texts: dict[str, str] = {}
-    rows: list[dict[str, Any]] = []
+    specs: list[tuple[Mapping[str, Any], str, int]] = []
     for item in items:
         for order in ORDERS:
             if (item["id"], order) in skip:
                 continue
-            if item["doc"] not in texts:
-                texts[item["doc"]] = runner.text_path(
-                    docs[item["doc"]], cache
-                ).read_text("utf-8")
-            prompt, letters = build_prompt(item, order, texts[item["doc"]], notes)
-            row = {
-                "item": item["id"],
-                "family": family,
-                "model": model,
-                "order": order,
-                "prompt_version": PROMPT_VERSION,
-                "verdict": parse_answer(
-                    _charged_ask(ask, prompt, budget, model), letters
-                ),
-            }
+            attempts = MAX_ATTEMPTS - prior.get((item["id"], order), 0)
+            if attempts > 0:
+                specs.append((item, order, attempts))
+
+    def prepare(spec: tuple[Mapping[str, Any], str, int]) -> Job:
+        # Built when a worker slot opens, so a missing later document cannot
+        # block the calls before it.
+        item, order, attempts = spec
+        if item["doc"] not in texts:
+            texts[item["doc"]] = runner.text_path(
+                docs[item["doc"]], cache
+            ).read_text("utf-8")
+        prompt, letters = build_prompt(item, order, texts[item["doc"]], notes)
+        return (item["id"], order, prompt, letters, attempts)
+
+    stop = threading.Event()
+    # Admission and stopping share the budget lock, so a worker blocked in
+    # `reserve` cannot start a call after another worker's credential failure.
+    gate = budget if budget is not None else models.Budget(sys.maxsize)
+    rows: list[dict[str, Any]] = []
+    record_lock = threading.Lock()
+
+    def record(row: dict[str, Any]) -> None:
+        with record_lock:
             if sink:
                 sink(row)
             rows.append(row)
+
+    def base(item: str, order: str) -> dict[str, Any]:
+        return {
+            "item": item,
+            "family": family,
+            "model": model,
+            "order": order,
+            "prompt_version": PROMPT_VERSION,
+        }
+
+    def run(job: Job) -> None:
+        item, order, prompt, letters, attempts = job
+        for _ in range(attempts):
+            if stop.is_set():
+                return
+            try:
+                answer = _charged_ask(ask, prompt, gate, model, stop, budget is None)
+            except models.Stopped:
+                return
+            except ProviderFailure as exc:
+                if exc.kind == "credential":
+                    # Close admission before the checkpoint is written, so no
+                    # other worker can start a paid call while it is.
+                    gate.halt(stop)
+                try:
+                    record({**base(item, order), "status": "failed", "error": exc.kind})
+                except BaseException:
+                    gate.halt(stop)
+                    raise
+                # Diagnostic only, best effort: bounded and redacted, never
+                # written to the JSONL, and never allowed to mask the failure.
+                try:
+                    print(f"provider failure ({exc.kind}): {exc}", file=sys.stderr)
+                except (OSError, ValueError):
+                    pass
+                if exc.kind == "credential":
+                    raise
+                continue
+            except BaseException:
+                gate.halt(stop)
+                raise
+            try:
+                record(
+                    {
+                        **base(item, order),
+                        "verdict": parse_answer(answer.text, letters),
+                        "usage": answer.usage,
+                    }
+                )
+            except BaseException:
+                gate.halt(stop)
+                raise
+            return
+
+    fatal: BaseException | None = None
+    pending = iter(specs)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        running: set[Future[None]] = set()
+        try:
+            while True:
+                while not stop.is_set() and len(running) < workers:
+                    spec = next(pending, None)
+                    if spec is None:
+                        break
+                    try:
+                        job = prepare(spec)
+                    except Exception as exc:
+                        # Calls already running finish and are recorded.
+                        fatal = fatal or exc
+                        gate.halt(stop)
+                        break
+                    running.add(pool.submit(run, job))
+                if not running:
+                    break
+                finished, running = wait(running, return_when=FIRST_COMPLETED)
+                for future in finished:
+                    if (exc := future.exception()) is not None:
+                        fatal = fatal or exc
+        except BaseException:
+            # An interrupt: no pair retries, and the running provider groups
+            # die before the executor's shutdown waits on them.
+            gate.halt(stop)
+            if live is not None:
+                live.cancel()
+            raise
+    if fatal is not None:
+        raise fatal
     return rows
 
 
 def _charged_ask(
-    ask: Callable[[str], str],
+    ask: Callable[[str], str | Asked],
     prompt: str,
-    budget: models.Budget | None,
+    budget: models.Budget,
     model: str,
-) -> str:
-    if budget is None:
-        return ask(prompt)
-    number = budget.reserve(model)
+    stop: threading.Event,
+    unmetered: bool,
+) -> Asked:
+    """Reserve one call unless `stop` is set, then ask. `unmetered` skips the ledger.
+
+    A plain-string answer carries no usage.
+    """
+    number = budget.reserve(model, stop)
     try:
         answer = ask(prompt)
-    except BaseException:
-        budget.finish(number, "failed", model)
+    except BaseException as exc:
+        budget.finish(
+            number,
+            "failed",
+            model,
+            exc.usage if isinstance(exc, ProviderFailure) else None,
+        )
         raise
-    budget.finish(number, "ok", model)
+    if isinstance(answer, str):
+        answer = Asked(answer)
+    budget.finish(number, "ok", model, answer.usage)
     return answer
 
 
-def command_asker(command: str) -> Callable[[str], str]:
+def command_asker(
+    command: str,
+    timeout: float = procs.OUTER_TIMEOUT,
+    live: procs.LiveGroups | None = None,
+) -> Callable[[str], Asked]:
+    """Run `command` with the prompt on stdin; a call past `timeout` seconds fails.
+
+    The command runs in its own process group (`procs.run_group`), so a timeout
+    kills what it started too, and `live.cancel()` kills every call in flight.
+    An exit of `procs.CREDENTIAL_EXIT` is a credential failure. Usage the command
+    reports on stderr rides on the answer or on the failure.
+    """
     argv = shlex.split(command)
 
-    def ask(prompt: str) -> str:
-        proc = subprocess.run(
-            argv, input=prompt, capture_output=True, text=True, check=False
+    def fail(returncode: int, stderr: str) -> ProviderFailure:
+        usage = procs.parse_usage_line(stderr)
+        kind = "credential" if returncode == procs.CREDENTIAL_EXIT else "provider-exit"
+        detail = procs.redact(procs.strip_usage_lines(stderr))[:300]
+        return ProviderFailure(
+            kind, f"provider command exited {returncode}: {detail}", usage
         )
+
+    def ask(prompt: str) -> Asked:
+        try:
+            proc = procs.run_group(argv, input=prompt, timeout=timeout, live=live)
+        except subprocess.TimeoutExpired as exc:
+            stderr = exc.stderr if isinstance(exc.stderr, str) else ""
+            raise ProviderFailure(
+                "timeout",
+                f"provider command ran past {timeout:g} s",
+                procs.parse_usage_line(stderr),
+            ) from None
+        except procs.OutputDecodeError as exc:
+            if exc.returncode != 0:  # the exit status outranks the bad output
+                raise fail(exc.returncode, exc.stderr) from None
+            raise ProviderFailure(
+                "provider-exit",
+                "provider output was not valid UTF-8",
+                procs.parse_usage_line(exc.stderr),
+            ) from None
+        usage = procs.parse_usage_line(proc.stderr)
         if proc.returncode != 0:
-            raise runner.EngineError(
-                f"provider command exited {proc.returncode}: {procs.redact(proc.stderr)[:300]}"
-            )
-        return proc.stdout
+            raise fail(proc.returncode, proc.stderr)
+        return Asked(proc.stdout, usage)
 
     return ask
 
@@ -512,12 +911,13 @@ def primary_families(
 ) -> list[str]:
     """The two families whose agreement makes an automatic label.
 
-    Given families win; otherwise `PRIMARY_FAMILIES`, with or without a
-    tie-break. Raises ValueError when there are not two primaries, when the
+    Given families win, an empty selection included; `PRIMARY_FAMILIES` is the
+    default only when `primary` is None, with or without a tie-break. Raises
+    ValueError when there are not two primaries, when the
     tie-break family is a primary family, or when a judged family is neither a
     primary nor the tie-break, so a tie-break judge never counts as a primary.
     """
-    families = sorted(set(primary)) if primary else sorted(PRIMARY_FAMILIES)
+    families = sorted(PRIMARY_FAMILIES if primary is None else set(primary))
     if len(families) != 2:
         raise ValueError(f"name two primary families, not {len(families)}")
     if tiebreak is not None and tiebreak in families:
@@ -599,6 +999,7 @@ def merge(
     Raises ValueError when `tiebreak` and the primary families conflict
     (`primary_families`).
     """
+    check_unique_ids(items)
     families = primary_families(judgments, primary, tiebreak)
     by_item: dict[str, dict[str, list[Mapping[str, Any]]]] = defaultdict(
         lambda: defaultdict(list)
@@ -614,9 +1015,7 @@ def merge(
     # Exact model ids as recorded in the judgments, copied to automatic labels.
     recorded = {j["family"]: j.get("model") for j in judgments}
     judge_models = {f: m for f, m in recorded.items() if f in families}
-    tie_models = {
-        f: m for f, m in recorded.items() if f in families or f == tiebreak
-    }
+    tie_models = {f: m for f, m in recorded.items() if f in families or f == tiebreak}
     for item in items:
         verdicts = {
             fam: family_verdict(by_item[item["id"]].get(fam, [])) for fam in families
@@ -681,9 +1080,7 @@ def merge(
             for v in (family_verdict(by_item[it["id"]].get(f, [])) for f in families)
         ),
         "positives_by_rule": dict(
-            sorted(
-                Counter(lbl["rule"] for lbl in labels if lbl["label"] == "tp").items()
-            )
+            sorted(Counter(lbl["rule"] for lbl in labels if lbl["label"] == "tp").items())
         ),
     }
     return {
@@ -808,9 +1205,7 @@ def worksheet_verdicts(
     and reason.
     """
     known = set(known_items)
-    seen = {
-        (h["item"], h.get("reviewer"), h["label"], h.get("reason")) for h in existing
-    }
+    seen = {(h["item"], h.get("reviewer"), h["label"], h.get("reason")) for h in existing}
     with path.open(encoding="utf-8-sig", newline="") as fh:
         reader = csv.reader(fh, strict=True)
         number = 1

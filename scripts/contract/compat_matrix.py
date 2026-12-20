@@ -177,6 +177,85 @@ def _is_compat_mark(node: ast.AST) -> bool:
     )
 
 
+_SKIP_MARKS = ("skip", "skipif", "xfail")
+
+
+def _is_pytest_attr(node: ast.AST, *names: str) -> bool:
+    """True for `pytest.<names...>` read as a dotted attribute chain."""
+    for name in reversed(names):
+        if not (isinstance(node, ast.Attribute) and node.attr == name):
+            return False
+        node = node.value
+    return isinstance(node, ast.Name) and node.id == "pytest"
+
+
+def _skip_mark(node: ast.AST) -> str:
+    """The name of the skip mark in a decorator or `pytestmark` value, or an empty string."""
+    nodes = node.elts if isinstance(node, (ast.List, ast.Tuple)) else [node]
+    for item in nodes:
+        item = item.func if isinstance(item, ast.Call) else item
+        for mark in _SKIP_MARKS:
+            if _is_pytest_attr(item, "mark", mark):
+                return f"pytest.mark.{mark}"
+    return ""
+
+
+def _param_skip(decorators: list[ast.expr]) -> str:
+    """The skip mark on a `pytest.param(..., marks=...)` in the argvalues of a `parametrize`."""
+    for deco in decorators:
+        if not (isinstance(deco, ast.Call) and _is_pytest_attr(deco.func, "mark", "parametrize")):
+            continue
+        argvalues = deco.args[1:2] + [kw.value for kw in deco.keywords if kw.arg == "argvalues"]
+        for node in (n for value in argvalues for n in ast.walk(value)):
+            if isinstance(node, ast.Call) and _is_pytest_attr(node.func, "param"):
+                for kw in node.keywords:
+                    if kw.arg == "marks" and (found := _skip_mark(kw.value)):
+                        return f"{found} on a pytest.param"
+    return ""
+
+
+def _decorator_skip(decorators: list[ast.expr]) -> str:
+    """The skip a decorator list leaves: a skip mark, or a skipping `pytest.param`."""
+    return next(filter(None, map(_skip_mark, decorators)), "") or _param_skip(decorators)
+
+
+def _skip_call(func: ast.AST) -> str:
+    """The name of a `pytest.skip`-style call in a test body, or an empty string."""
+    for node in ast.walk(func):
+        if isinstance(node, ast.Call):
+            for name in ("skip", "xfail"):
+                if _is_pytest_attr(node.func, name):
+                    return f"pytest.{name}()"
+    return ""
+
+
+def _body_skip(body: list[ast.stmt]) -> str:
+    """The skip mark that the last `pytestmark` assignment in a module or class body leaves, or an empty string."""
+    found = ""
+    for node in body:
+        if isinstance(node, ast.Assign):
+            names, value = node.targets, node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            names, value = [node.target], node.value
+        else:
+            continue
+        if any(isinstance(t, ast.Name) and t.id == "pytestmark" for t in names):
+            found = _skip_mark(value)
+    return found
+
+
+def _inherited_skip(cls: ast.ClassDef, class_skips: dict[str, str]) -> str:
+    """The skip that a base of `cls` leaves, or an empty string.
+
+    pytest reads `pytestmark` through the class's MRO, so a skipping base skips its subclasses.
+    `class_skips` holds the module-level classes defined before `cls`, the latest definition of
+    each name. A base imported from another module or defined in a nested scope is not followed.
+    """
+    return next(
+        filter(None, (class_skips.get(b.id, "") for b in cls.bases if isinstance(b, ast.Name))), ""
+    )
+
+
 def _python_file_tags(path: Path, root: Path) -> list[Tagged]:
     """The tags of one file. A mark that pytest would not collect is an error at its line."""
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
@@ -186,8 +265,9 @@ def _python_file_tags(path: Path, root: Path) -> list[Tagged]:
     )
     tags: list[Tagged] = []
     seen = 0
+    class_skips: dict[str, str] = {}
 
-    def visit(node: ast.AST, scope: tuple[str, ...], reason: str) -> None:
+    def visit(node: ast.AST, scope: tuple[str, ...], reason: str, skip: str) -> None:
         nonlocal seen
         for child in ast.iter_child_nodes(node):
             if isinstance(child, ast.ClassDef):
@@ -198,7 +278,15 @@ def _python_file_tags(path: Path, root: Path) -> list[Tagged]:
                     isinstance(n, ast.FunctionDef) and n.name in ("__init__", "__new__") for n in child.body
                 ):
                     own = "pytest skips a class that defines __init__ or __new__"
-                visit(child, (*scope, child.name), own)
+                class_skip = (
+                    _decorator_skip(child.decorator_list)
+                    or _body_skip(child.body)
+                    or _inherited_skip(child, class_skips)
+                )
+                own_skip = skip or class_skip
+                if not scope:
+                    class_skips[child.name] = class_skip
+                visit(child, (*scope, child.name), own, own_skip)
             elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 for deco in child.decorator_list:
                     if not _is_compat_mark(deco):
@@ -216,9 +304,15 @@ def _python_file_tags(path: Path, root: Path) -> list[Tagged]:
                     if len(rows) != len(deco.args) or not rows or deco.keywords:
                         raise ValueError(f"{where}: compat takes row ids as string arguments")
                     test = "::".join([rel, *scope, child.name])
-                    tags.extend(Tagged(row, "python", test, True, where) for row in rows)
+                    skipped = (
+                        skip
+                        or _decorator_skip(child.decorator_list)
+                        or _skip_call(child)
+                    )
+                    note = f"the test can be skipped by {skipped}, and a skipped test proves nothing" if skipped else ""
+                    tags.extend(Tagged(row, "python", test, not skipped, where, note) for row in rows)
 
-    visit(tree, (), file_reason)
+    visit(tree, (), file_reason, _body_skip(tree.body))
     if seen != sum(1 for n in ast.walk(tree) if _is_compat_mark(n)):
         raise ValueError(f"{rel}: pytest.mark.compat must decorate a test function")
     return tags
@@ -276,9 +370,28 @@ def nested_rust_modules(root: Path = ROOT) -> list[str]:
     ]
 
 
+def _load_release_gate():
+    """`scripts/release_gate.py`, whose pending-list reader the matrix shares."""
+    if "release_gate" in sys.modules:
+        return sys.modules["release_gate"]
+    spec = importlib.util.spec_from_file_location(
+        "release_gate", ROOT / "scripts" / "release_gate.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["release_gate"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
 def load_pending(path: Path = PENDING) -> list[dict]:
-    """The entries of pending.toml. A file that holds only its comment header lists none."""
-    return tomllib.loads(path.read_text(encoding="utf-8")).get("row", [])
+    """The entries of pending.toml. A file that holds only its comment header lists none.
+
+    The release gate's reader parses the file, so a list the gate refuses fails here too.
+    Raises ValueError or TypeError for a file the gate reports as unusable.
+    """
+    rows = _load_release_gate().pending_rows(path)
+    return [{"id": row_id, "owner": owner} for row_id, owner in rows]
 
 
 def pending_problems(rows: list[dict], entries: list[dict]) -> list[str]:

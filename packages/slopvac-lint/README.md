@@ -87,6 +87,10 @@ Without Vale, only native findings are available. Missing or unsupported Vale,
 or `--no-vale`, leaves selected Vale-backed checks `UNCHECKED` and returns exit 2. Native findings
 remain in the report, but this is an incomplete check.
 
+### Unpinned 2.x root Action
+
+Old Action tags are immutable, so they cannot warn you. A 2.x root Action with an empty `version` and an empty `source` can resolve to 3.0.0 once it is published to PyPI. 3.0 removes `--no-vale`, `--profile` and `--rules-dir`, and refuses each with exit 2. A 2.x Action passes `--no-vale` when `vale` is false (v2.1.0 and later), `--profile` when `profile` is nonempty, and `--rules-dir` when `rules-dir` is nonempty. To stay on 2.x, set `version: 2.18.1` and leave `source` empty. To move to 3.0, follow the [migration guide](../../docs/migrate-2-to-3.md).
+
 ## Agent steering
 
 Slopvac installs a managed steering block that tells the agent to run
@@ -136,6 +140,19 @@ aliasing.
 
 `slopvac setup --list` prints each harness with its steering and skill paths. It
 adds the reviewer agent path where the harness has one.
+
+Setup writes the reviewer agent file only when you pass `--agent`, and only for
+the harnesses that have one, Claude Code and OpenCode. When you install for
+another harness, `--agent` is a usage error. `--list` ignores it.
+`--reviewer-model <model>` needs `--agent`. If you install again without
+`--agent`, setup deletes an existing Slopvac-managed reviewer agent file,
+including the model you set in it. Pass `--agent` again, with
+`--reviewer-model`, to keep it. `--check` deletes nothing.
+
+Before `setup` runs, the CLI strictly resolves the `slopvac.toml` it finds from
+the working directory, not from `--root`. A config there that does not resolve
+stops every mode of `setup`. Fix that config first. `init` reads no project
+config, so it still runs.
 
 ```sh
 slopvac init --harness claude --harness omp   # config plus Claude Code and Oh My Pi
@@ -265,7 +282,8 @@ Markdown, and that buffer can get a prose quick fix. Comment findings report
 only. The comment reader can mistake code for a comment, or the toolchain reads some
 comments as code:
 
-- Rust: `#! [` reads as a shebang.
+- Rust: `#!` followed only by whitespace and non-doc comments, then `[`, is an inner
+  attribute, not a shebang line.
 - Java: a `\u000a` escape ends a line comment.
 - C and C++: a backslash-newline splice joins lines.
 - Go: `//go:` directives and the cgo preamble are comments that the toolchain
@@ -679,7 +697,7 @@ provider when candidate volume is high. It is a recall-first prefilter, never
 the final judge, and filtered candidates must remain visible in coverage
 measurement. This work lives on the separate `feat/judgement-rewrite` branch.
 It is not part of the current CLI or deterministic exit status. See the
-[project overview](../../README.md#agentic-judgment)
+[project overview](../../README.md#what-it-checks)
 and [issue #162](https://github.com/slopvac/slopvac/issues/162).
 
 ## Sources

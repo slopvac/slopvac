@@ -7,6 +7,7 @@ touches the network. Expected values are worked out by hand from the fixture.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 
 import pytest
@@ -326,3 +327,144 @@ def test_an_invalid_manifest_is_not_written(monkeypatch, tmp_path):
     assert fake.tree
     assert curate.main([]) == 1
     assert sorted(p.name for p in tmp_path.iterdir()) == ["sources.toml"]
+
+
+# --- JSON line slices ------------------------------------------------------
+
+FLAT = (
+    "{\n" + "".join(f'    "k{i}": "{WORDS[:60]} {i}",\n' for i in range(40)) + '    "end": "x"\n}\n'
+)
+SPEC_JSON = {
+    "repo": REPO,
+    "genre": "ui-strings",
+    "format": "json",
+    "min_bytes": 1,
+    "min_words": 1,
+    "paths": ["i18n/en.json"],
+    "trunc_bytes": 1000,
+}
+
+
+def json_fixture(monkeypatch):
+    fake = FakeGitHub({PIN: "Apache-2.0"})
+    fake.tree = [{"path": "i18n/en.json", "type": "blob", "size": len(FLAT)}]
+    fake.raw[lib.raw_url(REPO, PIN, "i18n/en.json")] = FLAT.encode()
+    install(monkeypatch, fake)
+    return fake
+
+
+def test_a_truncated_json_slice_does_not_parse_without_close_json(monkeypatch):
+    json_fixture(monkeypatch)
+    [(doc, text)] = curate.curate_files(SPEC_JSON, {})
+    assert "close_json" not in doc["source"]
+    with pytest.raises(json.JSONDecodeError):
+        json.loads(text)
+
+
+def test_close_json_closes_the_slice_after_its_last_complete_entry(monkeypatch):
+    json_fixture(monkeypatch)
+    [(doc, text)] = curate.curate_files({**SPEC_JSON, "close_json": True}, {})
+    first, last = doc["source"]["lines"]
+    assert first == 1 and last < FLAT.count("\n")
+    assert doc["source"]["close_json"] is True
+    data = json.loads(text)
+    kept = FLAT.split("\n")[first - 1 : last]
+    # Only the last comma goes and one brace comes: every kept entry, nothing else.
+    assert len(data) == len(kept) - 1
+    assert text == "\n".join(kept)[:-1] + "\n}\n"
+    assert doc["sha256"] == lib.sha256_text(text)
+
+
+def test_fetch_cuts_the_recorded_close_json_text_from_upstream_bytes(
+    monkeypatch, tmp_path
+):
+    json_fixture(monkeypatch)
+    [(doc, text)] = curate.curate_files({**SPEC_JSON, "close_json": True}, {})
+    # Fake upstream bytes in the raw cache, keyed as `_cached_get` keys them.
+    url = doc["source"]["url"]
+    (tmp_path / hashlib.sha256(url.encode()).hexdigest()).write_bytes(FLAT.encode())
+    fetched = lib.fetch_text(doc, None, tmp_path)
+    assert lib.sha256_text(fetched) == doc["sha256"]
+
+
+def test_close_json_keeps_valid_trailing_whitespace_after_the_comma():
+    assert lib.close_json('{\n    "a": "b", \t\r\n') == '{\n    "a": "b"\n}\n'
+
+
+def test_close_json_refuses_a_non_breaking_space_after_the_comma():
+    with pytest.raises(lib.CloseJsonError):
+        lib.close_json('{\n    "a": "b",\u00a0\n')
+
+
+JSON_SOURCE = (
+    '[[source]]\nname = "j"\nrepo = "o/r"\ngenre = "ui-strings"\n'
+    'format = "json"\nmin_bytes = 1\nmin_words = 1\n'
+    'paths = ["i18n/en.json"]\n'
+)
+
+
+def run_main_untouched(monkeypatch, tmp_path, fake, toml):
+    """Run `curate.main` over `toml`; it must fail and leave the tree as it was."""
+    sources = tmp_path / "sources.toml"
+    sources.write_text(toml)
+    corpus = tmp_path / "corpus"
+    kept = corpus / "ui-strings" / "old.corpus"
+    kept.parent.mkdir(parents=True)
+    kept.write_text("old\n")
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text('{"documents": []}')
+    monkeypatch.setattr(curate, "SOURCES", sources)
+    monkeypatch.setattr(curate, "CORPUS", corpus)
+    monkeypatch.setattr(lib, "EVALS_DIR", tmp_path)
+    monkeypatch.setattr(lib, "MANIFEST_PATH", manifest)
+    monkeypatch.setattr(lib, "load_manifest", lambda *a: {"documents": []})
+    monkeypatch.setattr(lib, "dump_manifest", lambda m, *a: manifest.write_text("new"))
+    monkeypatch.setattr(lib, "github_token", lambda **k: "t")
+    assert curate.main([]) == 1
+    assert kept.read_text() == "old\n"
+    assert manifest.read_text() == '{"documents": []}'
+    assert sorted(p.name for p in corpus.rglob("*")) == ["old.corpus", "ui-strings"]
+
+
+def test_a_close_json_failure_stops_curation_before_any_write(monkeypatch, tmp_path):
+    fake = json_fixture(monkeypatch)
+    nested = "{\n" + '    "n": {\n' + FLAT[2:].replace("\n}\n", "\n    }\n}\n")
+    fake.raw[lib.raw_url(REPO, PIN, "i18n/en.json")] = nested.encode()
+    toml = JSON_SOURCE + "trunc_bytes = 1000\nclose_json = true\n"
+    run_main_untouched(monkeypatch, tmp_path, fake, toml)
+
+
+def test_an_integer_past_the_digit_limit_stops_curation(monkeypatch, tmp_path):
+    fake = json_fixture(monkeypatch)
+    huge = "{\n" + f'    "n": {"1" * 4301},\n' + FLAT[2:]
+    fake.raw[lib.raw_url(REPO, PIN, "i18n/en.json")] = huge.encode()
+    toml = JSON_SOURCE + "trunc_bytes = 6000\nclose_json = true\n"
+    run_main_untouched(monkeypatch, tmp_path, fake, toml)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        'trunc_bytes = 1000\nclose_json = "false"\n',
+        "close_json = true\n",
+        'trunc_bytes = "1000"\nclose_json = true\n',
+        "trunc_bytes = 1000\nmax_lines = 2\nclose_json = true\n",
+    ],
+    ids=["string-flag", "no-trunc-bytes", "string-trunc-bytes", "with-max-lines"],
+)
+def test_an_inapplicable_close_json_is_refused_before_any_fetch(
+    monkeypatch, tmp_path, extra
+):
+    fake = json_fixture(monkeypatch)
+    run_main_untouched(monkeypatch, tmp_path, fake, JSON_SOURCE + extra)
+    assert fake.calls == []
+
+
+def test_close_json_keeps_a_slice_without_a_trailing_comma_byte_for_byte():
+    text = '{\n    "a": "b"  \n\n'
+    assert lib.close_json(text) == text + "}\n"
+
+
+def test_close_json_refuses_a_slice_that_ends_inside_a_value():
+    with pytest.raises(lib.FetchError, match="close_json"):
+        lib.close_json('{\n    "a": {\n        "b": "c",\n')

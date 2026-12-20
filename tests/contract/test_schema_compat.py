@@ -782,6 +782,38 @@ def test_reordered_list_fails_closed(tmp_path, keyword, old, new, pointer):
     assert kinds(findings) == [(pointer, "list-reordered")]
 
 
+APPENDED_AFTER_REORDER = {
+    "prefixItems": (
+        "prefixItems",
+        [A, B],
+        [B, A, C],
+        "/prefixItems/2",
+        "narrowing-possible",
+    ),
+    "oneOf": ("oneOf", [A, B], [B, A, C], "/oneOf/2", "narrowing-possible"),
+}
+
+
+@pytest.mark.parametrize(
+    ("keyword", "old", "new", "pointer", "kind"),
+    APPENDED_AFTER_REORDER.values(),
+    ids=APPENDED_AFTER_REORDER.keys(),
+)
+def test_a_member_added_during_a_reorder_is_still_reported(
+    tmp_path, keyword, old, new, pointer, kind
+):
+    found = kinds(run(tmp_path, schema(**{keyword: old}), schema(**{keyword: new})))
+    assert (f"/{keyword}", "list-reordered") in found
+    assert (pointer, kind) in found
+
+
+def test_a_reorder_allowance_does_not_hide_a_member_added_with_it(tmp_path):
+    allow = entry(pointer="/prefixItems", kind="list-reordered")
+    old, new = schema(prefixItems=[A, B]), schema(prefixItems=[B, A, C])
+    found = kinds(run(tmp_path, old, new, allow=[allow]))
+    assert found == [("/prefixItems/2", "narrowing-possible")]
+
+
 def test_reordered_list_is_suppressed_by_an_allow_entry(tmp_path):
     allow = entry(pointer="/anyOf", kind="list-reordered")
     findings = run(tmp_path, schema(anyOf=[A, B]), schema(anyOf=[B, A]), allow=[allow])
@@ -1880,6 +1912,56 @@ def test_an_if_removed_through_a_ref_transition_is_reported(tmp_path, direction)
     new = _prop_schema({"then": {"minLength": 5}}, A=CONDITIONAL)
     findings = run(tmp_path, old, new, direction=direction)
     assert ("/properties/e/if", "if-changed") in kinds(findings)
+
+
+ENTRY_A = {"if": {"required": ["a"]}, "then": {"required": ["x"]}}
+ENTRY_B = {"if": {"required": ["b"]}, "then": {"required": ["y"]}}
+ENTRY_C = {"if": {"required": ["c"]}, "then": {"required": ["z"]}}
+
+
+@pytest.mark.parametrize("direction", ["input", "output", "both"])
+def test_an_appended_root_allof_conditional_is_reported_at_its_own_entry(
+    tmp_path, direction
+):
+    old = schema(allOf=[ENTRY_A])
+    new = schema(allOf=[ENTRY_A, ENTRY_B])
+    found = kinds(run(tmp_path, old, new, direction=direction))
+    assert ("/allOf/1/if", "if-changed") in found
+    assert not [p for p, _ in found if p == "/if"]
+
+
+def test_a_reordered_allof_still_reports_an_appended_conditional(tmp_path):
+    old = schema(allOf=[ENTRY_A, ENTRY_B])
+    new = schema(allOf=[ENTRY_B, ENTRY_A, ENTRY_C])
+    allow = entry(pointer="/allOf", kind="list-reordered")
+    found = kinds(run(tmp_path, old, new, allow=[allow]))
+    assert ("/if", "if-changed") in found
+    assert ("/allOf", "list-reordered") not in found
+
+
+@pytest.mark.parametrize("index", ["0", "%30"])
+def test_a_reorder_allowance_does_not_hide_a_changed_ref_target(tmp_path, index):
+    cond = {"$defs": {"D": {"if": {"required": ["a"]}, "then": {"required": ["x"]}}}}
+    plain = {"$defs": {"D": {}}}
+    ref = {"$ref": f"#/allOf/{index}/$defs/D"}
+    old = schema(allOf=[plain, cond], properties={"p": ref})
+    new = schema(allOf=[cond, plain], properties={"p": ref})
+    allow = entry(pointer="/allOf", kind="list-reordered")
+    assert kinds(run(tmp_path, old, new, allow=[allow]))
+
+
+def test_a_reorder_reports_only_the_reorder_when_nothing_else_changed(tmp_path):
+    old = schema(allOf=[ENTRY_A, ENTRY_B])
+    new = schema(allOf=[ENTRY_B, ENTRY_A])
+    assert kinds(run(tmp_path, old, new)) == [("/allOf", "list-reordered")]
+
+
+def test_a_changed_root_allof_conditional_is_reported_at_its_own_entry(tmp_path):
+    old = schema(allOf=[ENTRY_A, ENTRY_B])
+    new = schema(allOf=[ENTRY_A, {**ENTRY_B, "if": {"required": ["c"]}}])
+    found = kinds(run(tmp_path, old, new))
+    assert ("/allOf/1/if", "if-changed") in found
+    assert not [p for p, _ in found if p == "/if"]
 
 
 def test_an_if_without_branches_does_nothing_so_removing_it_is_silent(tmp_path):

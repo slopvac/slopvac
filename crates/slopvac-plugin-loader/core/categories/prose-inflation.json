@@ -43,7 +43,7 @@
       "citation": {
         "source": "Retired Vale style — prose-inflation/SlopLexicon.yml",
         "url": "https://github.com/srobroek/slopvac/blob/29d6a802562e6454bc2131e8ac7eb24eab72c1bf/packages/slopvac-lint/vale-styles/prose-inflation/SlopLexicon.yml",
-        "note": "E2 in the retired slop-lint.py. This is the maintained mechanical ban list, and it is why ai-tells.OverusedVocabulary ships disabled: that rule carries ~190 tokens of the retired 2023-mid-2024 era band plus a creative-writing tail and words with ordinary technical uses. Enforced at every tier and kept at error for source comments in .vale.ini -- a marketing adjective is a defect in any register."
+        "note": "E2 in the retired slop-lint.py. This is the maintained mechanical ban list, and it is why ai-tells.OverusedVocabulary ships disabled: that rule carries ~190 tokens of the retired 2023-mid-2024 era band plus a creative-writing tail and words with ordinary technical uses. Enforced at every tier and kept at error for source comments in the retired 2.x .vale.ini -- a marketing adjective is a defect in any register."
       }
     },
     {
@@ -79,7 +79,7 @@
       "citation": {
         "source": "Retired Vale style — prose-inflation/BusinessJargon.yml",
         "url": "https://github.com/srobroek/slopvac/blob/29d6a802562e6454bc2131e8ac7eb24eab72c1bf/packages/slopvac-lint/vale-styles/prose-inflation/BusinessJargon.yml",
-        "note": "Three bands: meeting-register verbs, idioms whose literal reading is not the intended one, and verbed nouns plus vision vocabulary. The idiom band is a second defect on top of the register one: a reader who learned English elsewhere has to look it up. Harvested from neighbor's EnglishIdiom, proselint's CorporateSpeak, and Joblint's Visionary, minus entries already present and minus `greenfield`, which names a real project condition. Enforced at every tier and kept at error for source comments in .vale.ini."
+        "note": "Three bands: meeting-register verbs, idioms whose literal reading is not the intended one, and verbed nouns plus vision vocabulary. The idiom band is a second defect on top of the register one: a reader who learned English elsewhere has to look it up. Harvested from neighbor's EnglishIdiom, proselint's CorporateSpeak, and Joblint's Visionary, minus entries already present and minus `greenfield`, which names a real project condition. Enforced at every tier and kept at error for source comments in the retired 2.x .vale.ini."
       }
     },
     {
@@ -111,7 +111,7 @@
       "citation": {
         "source": "Retired Vale style — prose-inflation/VagueDeclarative.yml",
         "url": "https://github.com/srobroek/slopvac/blob/29d6a802562e6454bc2131e8ac7eb24eab72c1bf/packages/slopvac-lint/vale-styles/prose-inflation/VagueDeclarative.yml",
-        "note": "The tell is an abstract plural subject plus a bare significance predicate. The closing `\\b` on each adjective keeps \"the implications are documented in ADR-4\" clean: a predicate that continues into a specific is not this tell. Kept at error for source comments in .vale.ini."
+        "note": "The tell is an abstract plural subject plus a bare significance predicate. The closing `\\b` on each adjective keeps \"the implications are documented in ADR-4\" clean: a predicate that continues into a specific is not this tell. Kept at error for source comments in the retired 2.x .vale.ini."
       }
     },
     {
@@ -137,7 +137,7 @@
       "citation": {
         "source": "Retired Vale style — prose-inflation/AdditiveHedge.yml",
         "url": "https://github.com/srobroek/slopvac/blob/29d6a802562e6454bc2131e8ac7eb24eab72c1bf/packages/slopvac-lint/vale-styles/prose-inflation/AdditiveHedge.yml",
-        "note": "Both halves are claimed, and the negation exists only to inflate the second. Kept at error for source comments in .vale.ini. This is the mechanised form of the structure catalog's \"Not-only-but-also\" tell; the broader contrastive-inversion family is ai-tells-structure.contrastive-inversion."
+        "note": "Both halves are claimed, and the negation exists only to inflate the second. Kept at error for source comments in the retired 2.x .vale.ini. This is the mechanised form of the structure catalog's \"Not-only-but-also\" tell; the broader contrastive-inversion family is ai-tells-structure.contrastive-inversion."
       }
     },
     {

@@ -1,6 +1,8 @@
 //! The workspace message registry as one unit: valid entries, a lock file that only grows,
 //! and a Fluent export that covers every code.
 
+use std::collections::BTreeSet;
+
 use slopvac_cli::messages::{ALL, RETIRED, Retired, catalogs, check_lock};
 use slopvac_messages::{Entry, Kind, audit, to_ftl};
 
@@ -86,17 +88,6 @@ fn a_pack_code_is_renamed_to_plugin_and_the_old_code_retired(
         retired.is_some_and(|r| r.note.contains(new)),
         "the note of `{old}` names `{new}`"
     );
-}
-
-#[test]
-fn the_registry_passes_the_audit() {
-    let problems: Vec<String> = audit(&catalogs()).iter().map(ToString::to_string).collect();
-    assert!(problems.is_empty(), "{problems:#?}");
-}
-
-#[test]
-fn the_committed_lock_matches_the_registry() {
-    assert_eq!(check_lock(LOCK, &catalogs(), RETIRED), Vec::<String>::new());
 }
 
 #[test]
@@ -289,4 +280,76 @@ mod lock_rules {
             ]
         );
     }
+}
+
+/// Tests toward row V6 of policies.md section 4: the codes are unique and kebab-case, and the
+/// committed lock keeps every shipped code. The row stays ungated: nothing compares the lock with
+/// the one of the previous release.
+mod conformance {
+    use super::*;
+
+    #[test]
+    fn the_registry_passes_the_audit() {
+        let problems: Vec<String> = audit(&catalogs()).iter().map(ToString::to_string).collect();
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    #[test]
+    fn every_code_is_kebab_case() {
+        let bad: Vec<&str> = ALL
+            .iter()
+            .flat_map(|(_, f)| f().iter().map(|e| e.code))
+            .filter(|code| {
+                code.is_empty()
+                    || code.split('-').any(|part| {
+                        part.is_empty()
+                            || !part
+                                .chars()
+                                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+                    })
+            })
+            .collect();
+        assert!(bad.is_empty(), "codes that are not kebab-case: {bad:?}");
+    }
+
+    #[test]
+    fn the_committed_lock_keeps_every_shipped_code() {
+        assert_eq!(check_lock(LOCK, &catalogs(), RETIRED), Vec::<String>::new());
+    }
+}
+
+/// The codes with a typed `data` shape, as the `allOf` conditions of the notice schema name them.
+fn typed_notice_codes() -> BTreeSet<String> {
+    let schema =
+        serde_json::to_value(schemars::schema_for!(slopvac_model::Notice)).unwrap_or_default();
+    schema["allOf"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c["if"]["properties"]["code"]["const"].as_str())
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn every_typed_notice_code_is_registered_by_a_catalog() {
+    let registered: BTreeSet<&str> = catalogs()
+        .into_iter()
+        .flat_map(|(_, entries)| entries.iter())
+        .filter(|e| e.kind != Kind::Text)
+        .map(|e| e.code)
+        .collect();
+    let typed = typed_notice_codes();
+    assert!(
+        typed.len() >= 19,
+        "the schema names its typed codes: {typed:?}"
+    );
+    let missing: Vec<&String> = typed
+        .iter()
+        .filter(|c| !registered.contains(c.as_str()))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "typed codes no catalog registers: {missing:?}"
+    );
 }

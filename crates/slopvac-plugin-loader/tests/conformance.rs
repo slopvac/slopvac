@@ -27,6 +27,7 @@ mod conformance {
         Manifest::from_reader(File::open(path).expect("open case"))
     }
 
+    /// Conformance: V1
     #[rstest]
     fn valid_case_is_accepted(
         #[files("../../schemas/v3/conformance/plugin-manifest/valid/*.toml")] path: PathBuf,
@@ -36,6 +37,7 @@ mod conformance {
         }
     }
 
+    /// Conformance: V1
     #[rstest]
     fn invalid_case_is_refused_at_its_pointer(
         #[files("../../schemas/v3/conformance/plugin-manifest/invalid/*.toml")]

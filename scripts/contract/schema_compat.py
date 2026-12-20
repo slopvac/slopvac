@@ -82,7 +82,7 @@ import sys
 import tomllib
 import urllib.parse
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -522,6 +522,18 @@ def _contains_group(node: dict) -> frozenset[str]:
     return frozenset({_canon(group)}) if group else frozenset()
 
 
+def _allof_moved(o: dict, n: dict) -> bool:
+    """True when the ``allOf`` members of ``o`` all survive in ``n`` at other positions.
+
+    Members are then not compared by position, so their conditionals are folded into
+    the parent, where a change reports ``if-changed``.
+    """
+    old_c = [_canon(m) for m in o.get("allOf", [])]
+    new_c = [_canon(m) for m in n.get("allOf", [])]
+    survive = not (Counter(old_c) - Counter(new_c))
+    return old_c != new_c[: len(old_c)] and survive
+
+
 def _own_eff(node: dict | bool) -> Eff:
     if node is False:
         return Eff(nothing=True)
@@ -880,7 +892,12 @@ class Comparer:
             yield replace(found, file=file, pointer=f"{ptr}{name}{found.pointer}")
 
     def _effective(
-        self, side: str, doc: str, node: Any, seen: frozenset = frozenset()
+        self,
+        side: str,
+        doc: str,
+        node: Any,
+        seen: frozenset = frozenset(),
+        fold: bool = False,
     ) -> Eff:
         """The restrictions of ``node`` with its ``$ref`` target and ``allOf`` members."""
         if not isinstance(node, dict):
@@ -896,7 +913,12 @@ class Comparer:
                 self._effective(side, target[0], target[2], seen | {target[:2]}),
             )
         for member in node.get("allOf", []):
-            eff = _meet(eff, self._effective(side, doc, member, seen))
+            part = self._effective(side, doc, member, seen)
+            if not fold:
+                # A member's conditional is compared at the member, by position, so
+                # it is not folded into this node's ``if``.
+                part.cond, part.branches = frozenset(), False
+            eff = _meet(eff, part)
         return eff
 
     def _marked(self, side: str, doc: str, node: Any, seen: frozenset = frozenset()):
@@ -921,12 +943,13 @@ class Comparer:
         When both sides reference the same target, the new side is read against the old
         target, so a change to the definition itself is reported once, at the definition.
         """
-        old_eff = self._effective("old", doc.old, o)
+        fold = _allof_moved(o, n)
+        old_eff = self._effective("old", doc.old, o, fold=fold)
         old_t = _resolve(self.old, self._old_uris, doc.old, o.get("$ref"))
         new_t = _resolve(self.new, self._new_uris, doc.new, n.get("$ref"))
         if old_t is not None and new_t is not None and old_t[:2] == new_t[:2]:
             rest = {k: v for k, v in n.items() if k != "$ref"}
-            rest_eff = self._effective("new", doc.new, rest)
+            rest_eff = self._effective("new", doc.new, rest, fold=fold)
             # The reference itself is an applicator of this object, as on the old side.
             rest_eff.applicators["$ref"] = frozenset({_canon(n["$ref"])})
             new_eff = _meet(rest_eff, self._effective("old", old_t[0], old_t[2]))
@@ -934,11 +957,11 @@ class Comparer:
                 # The referrer supplies the ``unevaluated*`` context, so a change that
                 # exists only in the target must show: read the applicators from the
                 # actual new target. Other changes stay with the definition.
-                actual = self._effective("new", doc.new, n)
+                actual = self._effective("new", doc.new, n, fold=fold)
                 new_eff.unevaluated = True
                 new_eff.applicators = actual.applicators
         else:
-            new_eff = self._effective("new", doc.new, n)
+            new_eff = self._effective("new", doc.new, n, fold=fold)
         marked = self._marked("new", doc.new, n)
         key = "enum"
         if (
@@ -1077,9 +1100,16 @@ class Comparer:
         old_c, new_c = [_canon(m) for m in old], [_canon(m) for m in new]
         if old_c != new_c[: len(old_c)] and not (Counter(old_c) - Counter(new_c)):
             # Every old member survives but at another position: fail closed.
-            yield Finding(
-                file, f"{ptr}/{key}", "list-reordered", _show(old), _show(new)
-            )
+            yield Finding(file, f"{ptr}/{key}", "list-reordered", _show(old), _show(new))
+            # A reorder allowance must not hide members that came with it.
+            remaining = Counter(old_c)
+            added = []
+            for i, canon in enumerate(new_c):
+                if remaining[canon] > 0:
+                    remaining[canon] -= 1
+                else:
+                    added.append(i)
+            yield from self._compare_added(file, doc, ptr, key, old, new, n, added)
             return
         if key == "allOf":
             # Every allOf member constrains, so an added member narrows.
@@ -1090,18 +1120,8 @@ class Comparer:
                 # A removed member: inspect what it described.
                 yield from self.compare(file, doc, f"{ptr}/allOf/{i}", old[i], {})
             return
-        if key in ("anyOf", "oneOf") and old:
-            for i in range(len(old), len(new)):
-                if not _extensible(n):
-                    yield Finding(
-                        file,
-                        f"{ptr}/{key}/{i}",
-                        "alternative-added",
-                        "(absent)",
-                        _show(new[i]),
-                    )
-        yield from self._narrowing_possible(
-            file, ptr, key, old, new, _extensible(n), _type_set(n)
+        yield from self._compare_added(
+            file, doc, ptr, key, old, new, n, range(len(old), len(new))
         )
         for i, member in enumerate(old):
             child = f"{ptr}/{key}/{i}"
@@ -1115,6 +1135,35 @@ class Comparer:
             else:
                 yield from self.compare(file, doc, child, member, new[i])
 
+    def _compare_added(
+        self,
+        file: str,
+        doc: Docs,
+        ptr: str,
+        key: str,
+        old: list,
+        new: list,
+        n: dict,
+        added: Iterable[int],
+    ) -> Iterator[Finding]:
+        """Report the members at the ``added`` positions of ``new``."""
+        if key == "allOf":
+            for i in added:
+                yield from self.compare(file, doc, f"{ptr}/allOf/{i}", {}, new[i])
+            return
+        if key in ("anyOf", "oneOf") and old and not _extensible(n):
+            for i in added:
+                yield Finding(
+                    file,
+                    f"{ptr}/{key}/{i}",
+                    "alternative-added",
+                    "(absent)",
+                    _show(new[i]),
+                )
+        yield from self._narrowing_possible(
+            file, ptr, key, old, new, _extensible(n), _type_set(n), added
+        )
+
     @staticmethod
     def _narrowing_possible(
         file: str,
@@ -1124,6 +1173,7 @@ class Comparer:
         new: list,
         marked: bool,
         parent: set[str] | None,
+        added: Iterable[int],
     ) -> Iterator[Finding]:
         """Fail closed on additions that can reject values that used to pass.
 
@@ -1137,7 +1187,7 @@ class Comparer:
                 file, f"{ptr}/{key}", "narrowing-possible", "(absent)", _show(new)
             )
         elif key in ("oneOf", "prefixItems"):
-            for i in range(len(old), len(new)):
+            for i in added:
                 if key == "oneOf" and (
                     marked or all(_disjoint(new[j], new[i], parent) for j in range(i))
                 ):

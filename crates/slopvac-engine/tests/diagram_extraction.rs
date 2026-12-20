@@ -54,74 +54,56 @@ fn too_many_nodes() -> String {
     )
 }
 
-#[test]
-fn a_diagram_that_cannot_be_read_is_an_incomplete_run() {
-    let nodes = too_many_nodes();
-    let cases: [(&str, &str, Format, &str, &str); 8] = [
-        (
-            "malformed excalidraw",
-            "{",
-            Format::Excalidraw,
-            "extract-malformed",
-            "invalid JSON",
-        ),
-        (
-            "malformed draw.io xml",
-            "<mxfile",
-            Format::Drawio,
-            "extract-malformed",
-            "invalid XML",
-        ),
-        (
-            "bad compressed draw.io page",
-            "<mxfile><diagram name=\"A\">!!!notbase64</diagram></mxfile>",
-            Format::Drawio,
-            "extract-malformed",
-            "invalid base64 page",
-        ),
-        (
-            "draw.io node budget",
-            &nodes,
-            Format::Drawio,
-            "extract-budget",
-            "the xml-nodes limit of 1000000 was reached",
-        ),
-        (
-            "mermaid front matter that never closes",
-            "---\ntitle: X\nflowchart TD\n  A[Label] --> B[End]\n",
-            Format::Mermaid,
-            "extract-malformed",
-            "front matter is not closed",
-        ),
-        (
-            "plantuml that never ends",
-            "@startuml\nAlice -> Bob : hello\n",
-            Format::PlantUml,
-            "extract-malformed",
-            "missing @enduml",
-        ),
-        (
-            "draw.io file with no pages",
-            "<mxfile><mxGraphModel/></mxfile>",
-            Format::Drawio,
-            "extract-malformed",
-            "no diagram pages",
-        ),
-        (
-            "draw.io page with unrecognised content",
-            "<mxfile><diagram name=\"A\"><unknown/></diagram></mxfile>",
-            Format::Drawio,
-            "extract-malformed",
-            "unrecognised page content",
-        ),
-    ];
-    for (name, source, format, code, reason) in cases {
-        let doc = engine()
-            .lint(&Input::diagram("d.file", source, format))
-            .unwrap();
-        assert!(doc.findings.is_empty(), "{name}");
-        assert_incomplete(&doc, code, reason);
-    }
+#[rstest]
+#[case::malformed_excalidraw("{".into(), Format::Excalidraw, "extract-malformed", "invalid JSON")]
+#[case::malformed_draw_io_xml("<mxfile".into(), Format::Drawio, "extract-malformed", "invalid XML")]
+#[case::bad_compressed_draw_io_page(
+    "<mxfile><diagram name=\"A\">!!!notbase64</diagram></mxfile>".into(),
+    Format::Drawio,
+    "extract-malformed",
+    "invalid base64 page"
+)]
+#[case::draw_io_node_budget(
+    too_many_nodes(),
+    Format::Drawio,
+    "extract-budget",
+    "the xml-nodes limit of 1000000 was reached"
+)]
+#[case::mermaid_front_matter_that_never_closes(
+    "---\ntitle: X\nflowchart TD\n  A[Label] --> B[End]\n".into(),
+    Format::Mermaid,
+    "extract-malformed",
+    "front matter is not closed"
+)]
+#[case::plantuml_that_never_ends(
+    "@startuml\nAlice -> Bob : hello\n".into(),
+    Format::PlantUml,
+    "extract-malformed",
+    "missing @enduml"
+)]
+#[case::draw_io_file_with_no_pages(
+    "<mxfile><mxGraphModel/></mxfile>".into(),
+    Format::Drawio,
+    "extract-malformed",
+    "no diagram pages"
+)]
+#[case::draw_io_page_with_unrecognised_content(
+    "<mxfile><diagram name=\"A\"><unknown/></diagram></mxfile>".into(),
+    Format::Drawio,
+    "extract-malformed",
+    "unrecognised page content"
+)]
+fn a_diagram_that_cannot_be_read_is_an_incomplete_run(
+    #[case] source: String,
+    #[case] format: Format,
+    #[case] code: &str,
+    #[case] reason: &str,
+) {
+    let doc = engine()
+        .lint(&Input::diagram("d.file", &source, format))
+        .unwrap();
+    assert_eq!(doc.findings, []);
+    assert_incomplete(&doc, code, reason);
 }
 
 #[test]
@@ -156,55 +138,52 @@ fn the_extract_code_family_is_final() {
     );
 }
 
-/// Each cap reports its name and value in the notice text.
-#[test]
-fn a_budget_notice_names_the_cap_and_its_limit() {
+/// A Mermaid source with more fragments than the cap allows.
+fn too_many_fragments() -> String {
     let mut fragments = String::from("flowchart TD\n");
     for i in 0..100_005 {
         writeln!(fragments, "  A{i}[L{i}]").unwrap();
     }
-    let nodes = too_many_nodes();
-    // 16 texts of 1 MiB converted bytes, each written as 2 MiB of `\n` escapes.
+    fragments
+}
+
+/// An Excalidraw scene of 16 texts of 1 MiB converted bytes, each written as 2 MiB of `\n`
+/// escapes, which is more than the retained-bytes cap allows.
+fn too_many_retained_bytes() -> String {
     let text = "\\n".repeat(1024 * 1024);
     let elements: Vec<String> = (0..16)
         .map(|i| format!("{{\"id\":\"e{i}\",\"type\":\"text\",\"text\":\"{text}\"}}"))
         .collect();
-    let scene = format!("{{\"elements\":[{}]}}", elements.join(","));
-    for (name, source, format, cap, limit) in [
-        (
-            "fragments",
-            &fragments,
-            Format::Mermaid,
-            "fragments",
-            "100000",
-        ),
-        (
-            "retained bytes",
-            &scene,
-            Format::Excalidraw,
-            "retained-bytes",
-            "16777216",
-        ),
-        ("xml nodes", &nodes, Format::Drawio, "xml-nodes", "1000000"),
-    ] {
-        let doc = engine()
-            .lint(&Input::diagram("d.file", source, format))
-            .unwrap();
-        assert_eq!(codes(&doc), ["extract-budget"], "{name}");
-        assert_eq!(
-            doc.unchecked[0].message.as_str(),
-            format!("the {cap} limit of {limit} was reached; the diagram was not fully checked"),
-            "{name}"
-        );
-        assert!(!doc.gate.is_passed(), "{name}");
-        let data = serde_json::Value::Object(doc.unchecked[0].data.clone());
-        let limit: u64 = limit.parse().unwrap();
-        assert_eq!(
-            data,
-            serde_json::json!({"budget": cap, "limit": limit}),
-            "{name}"
-        );
-    }
+    format!("{{\"elements\":[{}]}}", elements.join(","))
+}
+
+/// Each cap reports its name and value in the notice text.
+#[rstest]
+#[case::fragments(too_many_fragments(), Format::Mermaid, "fragments", 100_000)]
+#[case::retained_bytes(
+    too_many_retained_bytes(),
+    Format::Excalidraw,
+    "retained-bytes",
+    16_777_216
+)]
+#[case::xml_nodes(too_many_nodes(), Format::Drawio, "xml-nodes", 1_000_000)]
+fn a_budget_notice_names_the_cap_and_its_limit(
+    #[case] source: String,
+    #[case] format: Format,
+    #[case] cap: &str,
+    #[case] limit: u64,
+) {
+    let doc = engine()
+        .lint(&Input::diagram("d.file", &source, format))
+        .unwrap();
+    assert_eq!(codes(&doc), ["extract-budget"]);
+    assert_eq!(
+        doc.unchecked[0].message.as_str(),
+        format!("the {cap} limit of {limit} was reached; the diagram was not fully checked"),
+    );
+    assert!(!doc.gate.is_passed());
+    let data = serde_json::Value::Object(doc.unchecked[0].data.clone());
+    assert_eq!(data, serde_json::json!({"budget": cap, "limit": limit}));
 }
 
 #[test]
@@ -220,34 +199,19 @@ fn a_comment_only_mermaid_source_still_passes() {
     assert!(doc.gate.is_passed());
 }
 
-#[test]
-fn a_diagram_with_no_labels_still_passes() {
-    for (name, source, format) in [
-        ("mermaid header only", "flowchart TD\n", Format::Mermaid),
-        (
-            "closed plantuml without labels",
-            "@startuml\n@enduml\n",
-            Format::PlantUml,
-        ),
-        ("empty draw.io file", "<mxfile/>", Format::Drawio),
-        (
-            "empty draw.io page",
-            "<mxfile><diagram name=\"A\"/></mxfile>",
-            Format::Drawio,
-        ),
-        (
-            "empty excalidraw scene",
-            "{\"elements\":[]}",
-            Format::Excalidraw,
-        ),
-    ] {
-        let doc = engine()
-            .lint(&Input::diagram("d.file", source, format))
-            .unwrap();
-        assert!(doc.unchecked.is_empty(), "{name}: {:?}", codes(&doc));
-        assert!(doc.findings.is_empty(), "{name}");
-        assert!(doc.gate.is_passed(), "{name}: {:?}", doc.gate.reasons());
-    }
+#[rstest]
+#[case::mermaid_header_only("flowchart TD\n", Format::Mermaid)]
+#[case::closed_plantuml_without_labels("@startuml\n@enduml\n", Format::PlantUml)]
+#[case::empty_draw_io_file("<mxfile/>", Format::Drawio)]
+#[case::empty_draw_io_page("<mxfile><diagram name=\"A\"/></mxfile>", Format::Drawio)]
+#[case::empty_excalidraw_scene("{\"elements\":[]}", Format::Excalidraw)]
+fn a_diagram_with_no_labels_still_passes(#[case] source: &str, #[case] format: Format) {
+    let doc = engine()
+        .lint(&Input::diagram("d.file", source, format))
+        .unwrap();
+    assert!(doc.unchecked.is_empty(), "{:?}", codes(&doc));
+    assert_eq!(doc.findings, []);
+    assert!(doc.gate.is_passed(), "{:?}", doc.gate.reasons());
 }
 const LONG_LABEL: &str = "This label has far too many words in it";
 
@@ -296,35 +260,27 @@ fn an_unsupported_plantuml_block_after_a_supported_one_keeps_the_supported_findi
     );
 }
 
-#[test]
-fn a_start_marker_inside_a_plantuml_comment_is_not_a_block() {
-    for (name, comment) in [
-        ("inside a block", "/'\n@startmindmap\n'/\n"),
-        ("on one line", "/' @startmindmap '/\n"),
-    ] {
-        for (place, source) in [
-            (
-                "in",
-                format!("@startuml\n{comment}rectangle \"{LONG_LABEL}\" as R\n@enduml\n"),
-            ),
-            (
-                "after",
-                format!("@startuml\nrectangle \"{LONG_LABEL}\" as R\n@enduml\n{comment}"),
-            ),
-        ] {
-            let (doc, notices) = engine()
-                .lint_with_notices(&Input::diagram("d.puml", &source, Format::PlantUml))
-                .unwrap();
-            assert_eq!(doc.findings.len(), 1, "{name} {place}");
-            assert_eq!(doc.findings[0].matched_text(), LONG_LABEL, "{name} {place}");
-            assert!(notices.is_empty(), "{name} {place}: {notices:?}");
-            assert!(
-                doc.unchecked.is_empty(),
-                "{name} {place}: {:?}",
-                codes(&doc)
-            );
-        }
-    }
+#[rstest]
+#[case::block_comment_before("/'\n@startmindmap\n'/\n", true)]
+#[case::block_comment_after("/'\n@startmindmap\n'/\n", false)]
+#[case::one_line_comment_before("/' @startmindmap '/\n", true)]
+#[case::one_line_comment_after("/' @startmindmap '/\n", false)]
+fn a_start_marker_inside_a_plantuml_comment_is_not_a_block(
+    #[case] comment: &str,
+    #[case] comment_first: bool,
+) {
+    let source = if comment_first {
+        format!("@startuml\n{comment}rectangle \"{LONG_LABEL}\" as R\n@enduml\n")
+    } else {
+        format!("@startuml\nrectangle \"{LONG_LABEL}\" as R\n@enduml\n{comment}")
+    };
+    let (doc, notices) = engine()
+        .lint_with_notices(&Input::diagram("d.puml", &source, Format::PlantUml))
+        .unwrap();
+    assert_eq!(doc.findings.len(), 1);
+    assert_eq!(doc.findings[0].matched_text(), LONG_LABEL);
+    assert!(notices.is_empty(), "{notices:?}");
+    assert!(doc.unchecked.is_empty(), "{:?}", codes(&doc));
 }
 
 #[rstest]
@@ -344,15 +300,15 @@ fn a_start_marker_only_inside_a_comment_leaves_a_markerless_source_one_block(
     assert!(doc.gate.is_passed(), "{:?}", doc.gate.reasons());
 }
 
-#[test]
-fn a_mismatched_plantuml_terminator_is_malformed() {
-    for end in ["@endmindmap", "@endfoo"] {
-        let source = format!("@startuml\nA -> B : hi\n{end}\n");
-        let doc = engine()
-            .lint(&Input::diagram("d.puml", &source, Format::PlantUml))
-            .unwrap();
-        assert_incomplete(&doc, "extract-malformed", "mismatched terminator");
-    }
+#[rstest]
+#[case::another_diagram_type("@endmindmap")]
+#[case::unknown_terminator("@endfoo")]
+fn a_mismatched_plantuml_terminator_is_malformed(#[case] end: &str) {
+    let source = format!("@startuml\nA -> B : hi\n{end}\n");
+    let doc = engine()
+        .lint(&Input::diagram("d.puml", &source, Format::PlantUml))
+        .unwrap();
+    assert_incomplete(&doc, "extract-malformed", "mismatched terminator");
 }
 
 #[test]
@@ -375,50 +331,38 @@ fn a_second_plantuml_start_inside_an_open_block_is_malformed() {
     assert!(notices.is_empty(), "{notices:?}");
 }
 
-#[test]
-fn a_malformed_excalidraw_element_is_an_incomplete_run_that_keeps_earlier_findings() {
+#[rstest]
+#[case::non_object_entry("7", "element is not an object")]
+#[case::text_element_without_text("{\"id\":\"t2\",\"type\":\"text\"}", "text element has no text")]
+#[case::text_element_with_a_non_string_text(
+    "{\"id\":\"t2\",\"type\":\"text\",\"text\":5}",
+    "text element has no text"
+)]
+fn a_malformed_excalidraw_element_is_an_incomplete_run_that_keeps_earlier_findings(
+    #[case] bad: &str,
+    #[case] reason: &str,
+) {
     let first = format!(
         "{{\"id\":\"r1\",\"type\":\"rectangle\"}},\
          {{\"id\":\"t1\",\"type\":\"text\",\"containerId\":\"r1\",\"text\":\"{LONG_LABEL}\"}}"
     );
-    for (name, bad, reason) in [
-        ("non-object entry", "7", "element is not an object"),
-        (
-            "text element without text",
-            "{\"id\":\"t2\",\"type\":\"text\"}",
-            "text element has no text",
-        ),
-        (
-            "text element with a non-string text",
-            "{\"id\":\"t2\",\"type\":\"text\",\"text\":5}",
-            "text element has no text",
-        ),
-    ] {
-        let source = format!("{{\"elements\":[{first},{bad}]}}");
-        let doc = engine()
-            .lint(&Input::diagram("d.excalidraw", &source, Format::Excalidraw))
-            .unwrap();
-        assert_eq!(doc.findings.len(), 1, "{name}");
-        assert_incomplete(&doc, "extract-malformed", reason);
-    }
+    let source = format!("{{\"elements\":[{first},{bad}]}}");
+    let doc = engine()
+        .lint(&Input::diagram("d.excalidraw", &source, Format::Excalidraw))
+        .unwrap();
+    assert_eq!(doc.findings.len(), 1);
+    assert_incomplete(&doc, "extract-malformed", reason);
 }
-
-#[test]
-fn a_drawio_file_holding_only_comments_and_whitespace_stays_valid() {
-    for (name, source) in [
-        ("comment", "<mxfile><!-- nothing here --></mxfile>"),
-        (
-            "comment and whitespace",
-            "<mxfile>\n  <!-- note -->\n</mxfile>",
-        ),
-    ] {
-        let doc = engine()
-            .lint(&Input::diagram("d.drawio", source, Format::Drawio))
-            .unwrap();
-        assert!(doc.unchecked.is_empty(), "{name}: {:?}", codes(&doc));
-        assert_eq!(doc.findings, [], "{name}");
-        assert!(doc.gate.is_passed(), "{name}: {:?}", doc.gate.reasons());
-    }
+#[rstest]
+#[case::comment("<mxfile><!-- nothing here --></mxfile>")]
+#[case::comment_and_whitespace("<mxfile>\n  <!-- note -->\n</mxfile>")]
+fn a_drawio_file_holding_only_comments_and_whitespace_stays_valid(#[case] source: &str) {
+    let doc = engine()
+        .lint(&Input::diagram("d.drawio", source, Format::Drawio))
+        .unwrap();
+    assert!(doc.unchecked.is_empty(), "{:?}", codes(&doc));
+    assert_eq!(doc.findings, []);
+    assert!(doc.gate.is_passed(), "{:?}", doc.gate.reasons());
 }
 
 /// A draw.io page holding `This label has far too many words in it`, compressed the way
@@ -557,29 +501,29 @@ fn assert_unsupported_info(
     assert!(doc.gate.is_passed(), "{:?}", doc.gate.reasons());
 }
 
-#[test]
-fn unsupported_content_in_a_diagram_file_is_an_info_notice_and_a_complete_run() {
-    for (name, source, format, reason, kind) in [
-        (
-            "plantuml mind map",
-            "@startmindmap\n* root\n** child\n@endmindmap\n",
-            Format::PlantUml,
-            "unsupported PlantUML diagram type",
-            "plantuml",
-        ),
-        (
-            "mermaid gitGraph",
-            "gitGraph\n  commit\n  branch dev\n",
-            Format::Mermaid,
-            "unsupported Mermaid diagram type",
-            "mermaid",
-        ),
-    ] {
-        let (doc, notices) = engine()
-            .lint_with_notices(&Input::diagram("d.file", source, format))
-            .unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert_unsupported_info(&doc, &notices, "d.file", reason, kind);
-    }
+#[rstest]
+#[case::plantuml_mind_map(
+    "@startmindmap\n* root\n** child\n@endmindmap\n",
+    Format::PlantUml,
+    "unsupported PlantUML diagram type",
+    "plantuml"
+)]
+#[case::mermaid_git_graph(
+    "gitGraph\n  commit\n  branch dev\n",
+    Format::Mermaid,
+    "unsupported Mermaid diagram type",
+    "mermaid"
+)]
+fn unsupported_content_in_a_diagram_file_is_an_info_notice_and_a_complete_run(
+    #[case] source: &str,
+    #[case] format: Format,
+    #[case] reason: &str,
+    #[case] kind: &str,
+) {
+    let (doc, notices) = engine()
+        .lint_with_notices(&Input::diagram("d.file", source, format))
+        .unwrap();
+    assert_unsupported_info(&doc, &notices, "d.file", reason, kind);
 }
 
 #[test]
@@ -598,7 +542,7 @@ fn an_unsupported_fenced_diagram_is_an_info_notice_and_the_markdown_run_passes()
 }
 
 #[test]
-fn an_unsupported_fenced_plantuml_type_is_info_and_a_broken_supported_type_is_incomplete() {
+fn an_unsupported_fenced_plantuml_type_is_an_info_notice() {
     let (doc, notices) = engine()
         .lint_with_notices(&Input::markdown(
             "a.md",
@@ -612,26 +556,21 @@ fn an_unsupported_fenced_plantuml_type_is_info_and_a_broken_supported_type_is_in
         "unsupported PlantUML diagram type",
         "plantuml",
     );
+}
 
-    for (name, fence, reason) in [
-        (
-            "plantuml that never ends",
-            "```plantuml\n@startuml\nA -> B : hi\n```\n",
-            "missing @enduml",
-        ),
-        (
-            "mermaid front matter that never closes",
-            "```mermaid\n---\ntitle: X\nflowchart TD\n  A --> B\n```\n",
-            "front matter is not closed",
-        ),
-    ] {
-        let source = format!("Intro.\n\n{fence}");
-        let (doc, notices) = engine()
-            .lint_with_notices(&Input::markdown("a.md", &source))
-            .unwrap();
-        assert!(notices.is_empty(), "{name}: {notices:?}");
-        assert_incomplete(&doc, "extract-malformed", reason);
-    }
+#[rstest]
+#[case::plantuml_that_never_ends("```plantuml\n@startuml\nA -> B : hi\n```\n", "missing @enduml")]
+#[case::mermaid_front_matter_that_never_closes(
+    "```mermaid\n---\ntitle: X\nflowchart TD\n  A --> B\n```\n",
+    "front matter is not closed"
+)]
+fn a_broken_supported_fenced_diagram_type_is_incomplete(#[case] fence: &str, #[case] reason: &str) {
+    let source = format!("Intro.\n\n{fence}");
+    let (doc, notices) = engine()
+        .lint_with_notices(&Input::markdown("a.md", &source))
+        .unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_incomplete(&doc, "extract-malformed", reason);
 }
 
 #[test]
@@ -763,19 +702,18 @@ fn lint_leaves_the_run_notices_out_of_the_document() {
     assert!(doc.gate.is_passed());
 }
 
-#[test]
-fn malformed_and_over_budget_diagrams_give_no_run_notice_and_stay_incomplete() {
-    let nodes = too_many_nodes();
-    for (name, source, format) in [
-        ("malformed", "{", Format::Excalidraw),
-        ("over budget", nodes.as_str(), Format::Drawio),
-    ] {
-        let (doc, notices) = engine()
-            .lint_with_notices(&Input::diagram("d.file", source, format))
-            .unwrap();
-        assert!(notices.is_empty(), "{name}: {notices:?}");
-        assert!(!doc.gate.is_passed(), "{name}");
-        assert_eq!(doc.unchecked.len(), 1, "{name}");
-        assert_eq!(doc.unchecked[0].level, NoticeLevel::Warning, "{name}");
-    }
+#[rstest]
+#[case::malformed("{".into(), Format::Excalidraw)]
+#[case::over_budget(too_many_nodes(), Format::Drawio)]
+fn malformed_and_over_budget_diagrams_give_no_run_notice_and_stay_incomplete(
+    #[case] source: String,
+    #[case] format: Format,
+) {
+    let (doc, notices) = engine()
+        .lint_with_notices(&Input::diagram("d.file", &source, format))
+        .unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    assert!(!doc.gate.is_passed());
+    assert_eq!(doc.unchecked.len(), 1);
+    assert_eq!(doc.unchecked[0].level, NoticeLevel::Warning);
 }

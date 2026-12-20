@@ -278,6 +278,7 @@ def test_sarif_output_is_valid_shape(runner, tmp_path):
     assert payload["version"] == "2.1.0"
     run = payload["runs"][0]
     assert run["tool"]["driver"]["name"] == "slopvac"
+    assert run["tool"]["driver"]["informationUri"] == "https://github.com/slopvac/slopvac"
     assert run["tool"]["driver"]["rules"]
     assert run["results"]
     # Every result's ruleId must be declared in the driver, or GitHub drops it.
@@ -1991,6 +1992,82 @@ def test_stdin_skip_note_names_stdin_not_the_staged_file(runner, monkeypatch):
     assert "RST target(s) skipped" in notes
     assert "(<stdin>)" in notes
     assert "stdin.rst" not in notes and "slopvac-stdin-" not in notes
+
+
+def test_stdin_rst_ignores_excludes_and_keeps_the_install_hint(
+    runner, tmp_path, monkeypatch
+):
+    monkeypatch.setattr("slopvac.pipeline.rst_converter", lambda: None)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "slopvac.toml").write_text('exclude = ["*.rst"]\n')
+    result = runner.invoke(
+        main,
+        ["lint", "--stdin", "--language", "rst", "--no-vale", "--format", "json"],
+        input="A paragraph.\n",
+    )
+    assert result.exit_code == EXIT_ERROR
+    notes = " ".join(json.loads(result.output)["documents"][0]["unchecked"])
+    assert "pip install docutils" in notes
+
+
+def test_overlapping_rst_inputs_report_one_converter_note(
+    runner, tmp_path, monkeypatch
+):
+    monkeypatch.setattr("slopvac.pipeline.rst_converter", lambda: None)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "a.rst").write_text("Title\n=====\n\nHello.\n")
+    result = runner.invoke(
+        main,
+        ["lint", "*.rst", str(tmp_path / "a.rst"), "--no-vale", "--format", "json"],
+    )
+    assert result.exit_code == EXIT_ERROR, result.output
+    assert result.output.count("RST target(s) skipped") == 1
+
+
+def test_diff_scope_limits_the_missing_converter_note_to_changed_rst(
+    runner, tmp_path, monkeypatch
+):
+    monkeypatch.setattr("slopvac.pipeline.rst_converter", lambda: None)
+    monkeypatch.chdir(tmp_path)
+
+    def git(*args):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q")
+    git("config", "user.email", "test@example.com")
+    git("config", "user.name", "Slopvac Tests")
+    (tmp_path / "old.rst").write_text("Title\n=====\n\nHello.\n")
+    (tmp_path / "ok.md").write_text("Clean.\n")
+    git("add", "--all")
+    git("commit", "-qm", "base")
+    (tmp_path / "ok.md").write_text("Still clean.\n")
+    args = ["lint", ".", "--diff-working-tree", "--format", "json"]
+    outside = runner.invoke(main, args)
+    assert outside.exit_code == EXIT_OK, outside.output
+    assert "RST target(s) skipped" not in outside.output
+    (tmp_path / "new.rst").write_text("Title\n=====\n\nHello.\n")
+    git("add", "--all")
+    inside = runner.invoke(main, args)
+    assert inside.exit_code == EXIT_ERROR, inside.output
+    assert inside.output.count("RST target(s) skipped") == 1
+    assert "new.rst" in inside.output and "old.rst" not in inside.output
+
+
+def test_excluded_rst_does_not_need_a_converter(runner, tmp_path, monkeypatch):
+    monkeypatch.setattr("slopvac.pipeline.rst_converter", lambda: None)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "slopvac.toml").write_text('exclude = ["fixtures/**"]\n')
+    (tmp_path / "fixtures").mkdir()
+    (tmp_path / "fixtures" / "a.rst").write_text("Title\n=====\n\nHello.\n")
+    (tmp_path / "ok.md").write_text("Clean.\n")
+    excluded = runner.invoke(main, ["lint", ".", "--format", "json"])
+    assert excluded.exit_code == EXIT_OK, excluded.output
+    assert "RST target(s) skipped" not in excluded.output
+    # A selected RST file still makes the run incomplete.
+    (tmp_path / "b.rst").write_text("Title\n=====\n\nHello.\n")
+    selected = runner.invoke(main, ["lint", ".", "--format", "json"])
+    assert selected.exit_code == EXIT_ERROR
+    assert "b.rst" in selected.output and "fixtures/a.rst" not in selected.output
 
 
 def test_stdin_explicit_mode_wins_over_comments(runner):

@@ -17,7 +17,7 @@ A user runs any slopvac command with the global flags and the environment variab
 ## Preconditions
 
 - P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test. The steps use `$VENV` and `$SLOPVAC` from that recipe.
-- P2: The host is macOS, so the BSD `script` command gives a pseudo-terminal for the steps that need a terminal on standard output. The fixtures come from this block:
+- P2: The host is macOS, or Linux with util-linux `script` (BusyBox `script` rejects `-e`). The steps that need a terminal on standard output run through `lib/pty.sh` (`sh "$SV_PTY" CMD...`), which picks the BSD or util-linux form of `script` and keeps the exit status of `CMD` when it exits normally (BSD `script` reports a signal-killed child as 1). The fixtures come from this block:
 
 ```sh
 case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
@@ -28,7 +28,7 @@ printf 'schema_version = 3\n\n[network]\noffline = true\n' > offline.toml
 printf 'profile = "normal"\n' > legacy.toml
 ```
 
-- P3: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh` in the checkout under test. The steps source it. It defines `sv_run LABEL OUT CMD...`, which runs `CMD` with standard output and standard error in the file `OUT`, prints `LABEL exit=N` (`exit=N` for an empty label) and never stops the `set -e` session. A step filters `OUT` after it, so a pipe never hides the exit status of the CLI.
+- P3: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh` in the checkout under test. The steps source it. It defines `SV_PTY`, the path of `lib/pty.sh`, and `sv_run LABEL OUT CMD...`, which runs `CMD` with standard output and standard error in the file `OUT`, prints `LABEL exit=N` (`exit=N` for an empty label) and never stops the `set -e` session. A step filters `OUT` after it, so a pipe never hides the exit status of the CLI.
 
 - P4: Step state: shared. All steps of this journey run in one session, in the order of the step list, after the setup blocks of the preconditions. A step reads what the setup blocks and earlier steps created, so a step run alone in a new session can fail or give a wrong result. To re-check one step, run the journey again from S1.
 
@@ -106,10 +106,10 @@ sv_run "" rc.out "$SLOPVAC" lint slop.md --color sometimes; cat rc.out | head -1
 . "$JLIB"
 cd "$JROOT/work/j01"
 esc=$(printf '\033')
-sv_run "terminal default:" sv.out env TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md </dev/null; cat sv.out | grep -c "$esc" || true
-sv_run "terminal --color auto:" sv.out env TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md --color auto </dev/null; cat sv.out | grep -c "$esc" || true
-sv_run "terminal --color never:" sv.out env TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md --color never </dev/null; cat sv.out | grep -c "$esc" || true
-sv_run "terminal TERM=dumb:" sv.out env TERM=dumb script -q /dev/null "$SLOPVAC" lint slop.md </dev/null; cat sv.out | grep -c "$esc" || true
+sv_run "terminal default:" sv.out env TERM=xterm-256color sh "$SV_PTY" "$SLOPVAC" lint slop.md </dev/null; cat sv.out | grep -c "$esc" || true
+sv_run "terminal --color auto:" sv.out env TERM=xterm-256color sh "$SV_PTY" "$SLOPVAC" lint slop.md --color auto </dev/null; cat sv.out | grep -c "$esc" || true
+sv_run "terminal --color never:" sv.out env TERM=xterm-256color sh "$SV_PTY" "$SLOPVAC" lint slop.md --color never </dev/null; cat sv.out | grep -c "$esc" || true
+sv_run "terminal TERM=dumb:" sv.out env TERM=dumb sh "$SV_PTY" "$SLOPVAC" lint slop.md </dev/null; cat sv.out | grep -c "$esc" || true
 ```
 
 - **Expect:** each of the four runs prints `exit=1`. The count after the first two is above 0. The count after the third and the fourth is `0`.
@@ -127,7 +127,7 @@ esc=$(printf '\033')
 sv_run "--no-color" nc.txt "$SLOPVAC" lint slop.md --format pretty --no-color
 sv_run "--color never" cn.txt "$SLOPVAC" lint slop.md --format pretty --color never
 cmp nc.txt cn.txt && echo "same bytes"
-sv_run "terminal --no-color:" sv.out env TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md --no-color </dev/null; cat sv.out | grep -c "$esc" || true
+sv_run "terminal --no-color:" sv.out env TERM=xterm-256color sh "$SV_PTY" "$SLOPVAC" lint slop.md --no-color </dev/null; cat sv.out | grep -c "$esc" || true
 sv_run "both flags:" sv.out "$SLOPVAC" lint slop.md --format pretty --color always --no-color; cat sv.out | grep -c "$esc" || true
 ```
 
@@ -143,8 +143,8 @@ sv_run "both flags:" sv.out "$SLOPVAC" lint slop.md --format pretty --color alwa
 . "$JLIB"
 cd "$JROOT/work/j01"
 esc=$(printf '\033')
-sv_run "NO_COLOR=1 on a terminal:" sv.out env NO_COLOR=1 TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md </dev/null; cat sv.out | grep -c "$esc" || true
-sv_run "NO_COLOR empty on a terminal:" sv.out env NO_COLOR= TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md </dev/null; cat sv.out | grep -c "$esc" || true
+sv_run "NO_COLOR=1 on a terminal:" sv.out env NO_COLOR=1 TERM=xterm-256color sh "$SV_PTY" "$SLOPVAC" lint slop.md </dev/null; cat sv.out | grep -c "$esc" || true
+sv_run "NO_COLOR empty on a terminal:" sv.out env NO_COLOR= TERM=xterm-256color sh "$SV_PTY" "$SLOPVAC" lint slop.md </dev/null; cat sv.out | grep -c "$esc" || true
 sv_run "NO_COLOR=1 with --color always:" sv.out env NO_COLOR=1 "$SLOPVAC" lint slop.md --format pretty --color always; cat sv.out | grep -c "$esc" || true
 ```
 
@@ -242,21 +242,51 @@ rc=0; "$SLOPVAC" lint clean.md missing.md || rc=$?; echo "exit=$rc"
 - **Expect (negative):** the run does not exit 0, although the one file it read passed.
 - **Trace:** `docs/contract/lint-report.md` ("summary.passed ... true only when the run is complete").
 
+### S15 — Refuse a plugin search offline, with egress denied {#S15}
+
+- **Do:** run `plugins search` under `"$DENY"`, once with `--offline` and once with `SLOPVAC_OFFLINE=1`, with the other source of offline mode unset. The wrapper takes the network down, so a regressed offline guard cannot reach the live plugin registry.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j01"
+sv_run "flag" sv.out env -u SLOPVAC_OFFLINE "$DENY" "$SLOPVAC" --offline plugins search terms; head -1 sv.out
+sv_run "env" sv.out "$DENY" env SLOPVAC_OFFLINE=1 "$SLOPVAC" plugins search terms; head -1 sv.out
+```
+
+- **Expect:** each run prints `<label> exit=2`, and the first output line after it is `error[offline-network-needed]: offline: plugins search needs the network`. The label `flag` or `env` names the source. An exit of 125 means the sandbox failed, and the step is `blocked` with triage `environment`.
+- **Expect (negative):** neither run exits 0 or prints a search result. Without the offline guard, the same command under `"$DENY"` ends with another code, so the step fails when the guard regresses.
+- **Trace:** `docs/contract/policies.md` section 1.3 (a command that needs the network exits 2 with `offline-network-needed`, and `plugins search` opens no connection), `docs/contract/plugin-index.md` section 9.
+
+### S16 — Run doctor online, with egress denied {#S16}
+
+- **Do:** ask `doctor` for its JSON report with every offline source and the update guard removed, under `"$DENY"`. This is the online baseline: offline mode is off and the update check is enabled, and no run can reach live release metadata.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j01"
+sv_run "" sv.out env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK "$DENY" "$SLOPVAC" doctor --json; cat sv.out | "$VENV/bin/python" -c 'import json,sys; d=json.load(sys.stdin); print("baseline", d["offline"]["effective"], d["offline"]["sources"], d["update"]["checks"])'
+```
+
+- **Expect:** the helper line reads `exit=0`, and the report line is `baseline False [] enabled`.
+- **Expect (negative):** the run reports no source of offline mode and does not set `ok` to false because the network is down.
+- **Trace:** `docs/contract/policies.md` section 1.3, `docs/contract/doctor.md` sections 2.1 and 2.2.
+
 ## Success criteria
 
 - SC1: Steps S1 to S3 show `True` for offline mode with a flag, with the environment and with the config. `--online` exits 2.
 - SC2: Steps S5 to S9 give 0 escape bytes for every run on a pipe or with `--color never`, `--no-color` or a non-empty `NO_COLOR`, and a count above 0 for each run that forces color.
 - SC3: Step S10 gives 0 escape bytes for all ten machine formats.
 - SC4: Steps S11 to S14 end with exit code 0 once, 1 once and 2 for the five incomplete or invalid runs, and no step ends with another code.
+- SC5: Step S15 exits 2 with `offline-network-needed` for both sources of offline mode, and step S16 reports offline mode as off, both with egress denied.
 
 ## Known gaps
 
 - G1: No step observes network traffic. Steps S1 to S3 check the offline state that `doctor` reports, which stands in for "never use the network". Unconfirmed.
-- G2: The steps run on macOS only, because they use the BSD `script` command. Unconfirmed: the maintainer has not said whether the campaign needs a Linux pass.
+- G2: Resolved (R0J-001): the terminal steps use `lib/pty.sh`, so they run on macOS and on Linux with util-linux `script`.
 - G3: `TERM=dumb` is covered for escape bytes only (S6). The ASCII table borders of policies section 2.1 are not checked. Unconfirmed.
 - G4: The documents state no value for `SLOPVAC_OFFLINE` other than `1`, so no step checks `0`, `false` or an empty value as the only source. Unconfirmed.
-- G5: The retired step S4 ran `plugins search` with `--offline` and with `SLOPVAC_OFFLINE=1`, and expected `error[offline-network-needed]` and exit 2 (`docs/contract/policies.md` section 1.3). Its only protection from the network is the candidate's own offline guard. If the guard regressed, `plugins search` would reach the live plugin registry. The id S4 stays retired and is not reused. The refusal stays unconfirmed until the host can deny egress independently.
-- G6: The online baseline, a `doctor` run with offline mode off, is not run. Its only protection from the network is the candidate's own update guard (`SLOPVAC_NO_UPDATE_CHECK=1`). If that guard regressed, the run could fetch live release metadata. The step stays unconfirmed until the host can deny egress independently. The expectation `baseline False []` was dropped from S1.
+- G5: Resolved: the refusal of `plugins search` offline, which the retired step S4 checked, runs as step S15 under `"$DENY"`. The id S4 stays retired and is not reused.
+- G6: Resolved: the online baseline of `doctor` runs as step S16 under `"$DENY"`. It asserts `baseline False [] enabled`, the expectation that S1 dropped.
 
 ## Delta log
 

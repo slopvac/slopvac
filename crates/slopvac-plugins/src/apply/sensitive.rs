@@ -22,7 +22,9 @@ fn key_parts(path: &str) -> Vec<Vec<String>> {
 /// Why `path` is on the deny list, or `None`.
 ///
 /// The list is the one in threat O7: `.git/` and `.slopvac/` at any depth
-/// (hooks included), `.github/workflows/` at the root only, anything named
+/// (hooks included), CI configuration at the root only (`.github/workflows/`,
+/// `.github/actions/`, `.circleci/`, `.gitlab-ci.yml`, `azure-pipelines.yml`),
+/// `.husky/` and `.pre-commit-config.yaml` at any depth, anything named
 /// `.env*`, `.gitmodules`, `.gitattributes`, `slopvac.toml` and `.slopvac.toml`
 /// at any depth, `.mise.toml`, `.envrc` and `.vscode/tasks.json`. `mise.toml` is
 /// also listed, because mise reads it like `.mise.toml`.
@@ -43,8 +45,10 @@ fn classify(p: &[String]) -> Option<&'static str> {
         Some(TransportPhrase::ApplyGitDirectory.as_static())
     } else if p.iter().any(|c| c == ".slopvac") {
         Some(TransportPhrase::ApplyState.as_static())
-    } else if p.len() > 2 && p[0] == ".github" && p[1] == "workflows" {
+    } else if is_root_ci_config(p) {
         Some(TransportPhrase::ApplyCiWorkflow.as_static())
+    } else if p.iter().any(|c| c == ".husky") || name == ".pre-commit-config.yaml" {
+        Some(TransportPhrase::ApplyToolConfig.as_static())
     } else if p.iter().any(|c| c.starts_with(".env")) {
         Some(TransportPhrase::ApplyEnvironment.as_static())
     } else if matches!(name, ".gitmodules" | ".gitattributes") {
@@ -58,6 +62,24 @@ fn classify(p: &[String]) -> Option<&'static str> {
         Some(TransportPhrase::ApplyEditorTask.as_static())
     } else {
         None
+    }
+}
+
+/// The default CI configuration locations, matched at the project root only and
+/// in any letter case: `.github/workflows/` and `.github/actions/` (below the
+/// directory), `.circleci/` (below the directory), `.gitlab-ci.yml`,
+/// `.gitlab-ci.yaml`, `azure-pipelines.yml` and `azure-pipelines.yaml`. The
+/// list does not follow a workflow's `uses: ./dir` to a local action or a CI
+/// host's custom config path.
+fn is_root_ci_config(p: &[String]) -> bool {
+    let first = p.first().map_or("", String::as_str);
+    match first {
+        ".github" => p.len() > 2 && matches!(p[1].as_str(), "workflows" | "actions"),
+        ".circleci" => p.len() > 1,
+        ".gitlab-ci.yml" | ".gitlab-ci.yaml" | "azure-pipelines.yml" | "azure-pipelines.yaml" => {
+            p.len() == 1
+        }
+        _ => false,
     }
 }
 
@@ -93,43 +115,60 @@ const AGENT_DIRS: [&str; 6] = [
 
 /// Marks for writing `content` to `path`.
 ///
-/// The path decides whether the file is a harness file. Only then does the
-/// content get scanned for hook and MCP entries. The scan is a text match on
+/// The path decides whether the file is a harness file. Only then is the
+/// content lowercased, once, and scanned for hook and MCP entries. The scan is a text match on
 /// the usual key names. It is a warning for a person to read and not a boundary.
+///
+/// Names match through the same equivalence keys as the deny list, so a parent
+/// spelled with a default-ignorable code point or another case still marks.
 #[must_use]
 pub fn harness_warnings(path: &str, content: Option<&str>) -> Vec<HarnessWarning> {
-    let lower = path.to_lowercase();
-    let file = lower.rsplit('/').next().unwrap_or("");
-    let mut out = Vec::new();
-    let instruction = INSTRUCTION_FILES
-        .iter()
-        .any(|f| lower == *f || (!f.contains('/') && file == *f));
-    let in_dir = AGENT_DIRS.iter().any(|d| lower.starts_with(d));
-    let mcp_file = file == ".mcp.json" || (in_dir && file.starts_with("mcp"));
-    if instruction {
-        out.push(HarnessWarning::InstructionFile);
+    let mut harness = false;
+    let mut flags = [false; 4];
+    for parts in key_parts(path) {
+        let lower = parts.join("/");
+        let file = parts.last().map_or("", String::as_str);
+        let instruction = INSTRUCTION_FILES
+            .iter()
+            .any(|f| lower == *f || (!f.contains('/') && file == *f));
+        let in_dir = AGENT_DIRS.iter().any(|d| lower.starts_with(d));
+        let mcp_file = file == ".mcp.json" || (in_dir && file.starts_with("mcp"));
+        if !(instruction || in_dir || mcp_file) {
+            continue;
+        }
+        harness = true;
+        let hook = lower.contains("/hooks/") || lower.contains("/plugin");
+        for (flag, on) in flags
+            .iter_mut()
+            .zip([instruction, in_dir || mcp_file, hook, mcp_file])
+        {
+            *flag |= on;
+        }
     }
-    if in_dir || mcp_file {
-        out.push(HarnessWarning::AgentDirectory);
+    // Only a harness file needs its body read, and only for a mark the path
+    // has not already given. Lowercased once.
+    if harness && !(flags[2] && flags[3]) {
+        let body = content.unwrap_or("").to_lowercase();
+        flags[2] = flags[2]
+            || body.contains("\"hooks\"")
+            || body.contains("[hooks")
+            || body.contains("hooks:");
+        flags[3] = flags[3]
+            || body.contains("mcpservers")
+            || body.contains("mcp_servers")
+            || body.contains("\"mcp\"")
+            || body.contains("[mcp");
     }
-    if !(instruction || in_dir || mcp_file) {
-        return out;
-    }
-    let body = content.unwrap_or("").to_lowercase();
-    let hook_path = lower.contains("/hooks/") || lower.contains("/plugin");
-    if hook_path || body.contains("\"hooks\"") || body.contains("[hooks") || body.contains("hooks:")
-    {
-        out.push(HarnessWarning::Hook);
-    }
-    if mcp_file
-        || body.contains("mcpservers")
-        || body.contains("mcp_servers")
-        || body.contains("\"mcp\"")
-        || body.contains("[mcp")
-    {
-        out.push(HarnessWarning::McpServer);
-    }
-    out
+    [
+        HarnessWarning::InstructionFile,
+        HarnessWarning::AgentDirectory,
+        HarnessWarning::Hook,
+        HarnessWarning::McpServer,
+    ]
+    .into_iter()
+    .zip(flags)
+    .filter_map(|(w, on)| on.then_some(w))
+    .collect()
 }
 
 #[cfg(test)]
@@ -149,6 +188,15 @@ mod tests {
             "a/.SLOPVAC.TOML",
             ".github/workflows/ci.yml",
             ".GitHub/Workflows/ci.yml",
+            ".github/actions/setup/action.yml",
+            ".GitHub/Actions/setup/action.yml",
+            ".gitlab-ci.yml",
+            ".circleci/config.yml",
+            "azure-pipelines.yml",
+            ".pre-commit-config.yaml",
+            "pkg/.pre-commit-config.yaml",
+            ".husky/pre-commit",
+            "pkg/.husky/_/husky.sh",
             ".env",
             ".env.local",
             "app/.envrc",
@@ -170,6 +218,11 @@ mod tests {
             "README.md",
             "docs/git.md",
             ".github/CODEOWNERS",
+            ".github/actions",
+            "a/.github/actions/x/action.yml",
+            "a/.gitlab-ci.yml",
+            "a/.circleci/config.yml",
+            "docs/azure-pipelines.yml",
             ".github/workflows",
             ".vscode/settings.json",
             "src/environment.rs",

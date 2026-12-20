@@ -281,10 +281,10 @@ def test_report_topic_contains_workflow_commands_and_category_skeletons():
         output = _prime(runner, "report")
     for expected in (
         "uvx --from slopvac@latest slopvac --version",
-        "gh issue list -R srobroek/slopvac",
-        "gh label list -R srobroek/slopvac --json name",
-        "gh issue comment <N> -R srobroek/slopvac --body-file <file>",
-        "gh issue create -R srobroek/slopvac --title",
+        "gh issue list -R slopvac/slopvac",
+        "gh label list -R slopvac/slopvac --json name",
+        "gh issue comment <N> -R slopvac/slopvac --body-file <file>",
+        "gh issue create -R slopvac/slopvac --title",
         "When the latest version is not newer, do not rerun the command.",
         "When it is newer, rerun with `uvx --from slopvac@latest slopvac ...`.",
     ):

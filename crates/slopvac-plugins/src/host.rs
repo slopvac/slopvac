@@ -2214,10 +2214,7 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
+    crate::process::leader::lead(&mut cmd);
     let child = cmd.spawn().map_err(spawn_failed)?;
     let group = Group::register(child.id(), cfg.process_table.clone());
     let mut leader = Leader::new(child);

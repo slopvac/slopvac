@@ -920,6 +920,78 @@ fn a_malformed_clock_verifies_no_default_index(#[case] online: bool) {
     assert_eq!(switch.server.requests().len(), before, "no request");
 }
 
+#[test]
+fn a_counting_client_counts_every_default_index_request_that_completes() {
+    let plugins = Key::new();
+    let s = listing(&plugins, "1.0.7");
+    let server = public_registry(&s);
+    let spec = IndexSpec::default_index_at_for_tests(format!(
+        "oci://{}/slopvac/plugin-index",
+        server.registry()
+    ));
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let client = Client::counting_loopback_for_tests(Box::new(StaleLogin), Arc::clone(&attempts));
+    let read = IndexReader::new(
+        &cache,
+        Some(&plugins.index_key()),
+        Some(&signed_empty()),
+        NOW,
+    )
+    .read(&spec, &Network::Online(&client));
+    // The transport matches the plaintext listener, so every request completes, and the
+    // anonymous retry client shares the counter.
+    assert!(read.index().is_some());
+    let seen = server.requests().len();
+    assert!(seen > 0, "the listener saw no request");
+    assert_eq!(
+        attempts.load(std::sync::atomic::Ordering::SeqCst),
+        seen,
+        "the counter must advance once per completed request"
+    );
+}
+
+#[test]
+fn an_inherited_login_does_not_stop_a_fresh_machine_from_fetching_the_revocation_list() {
+    let plugins = Key::new();
+    let s = listing(&plugins, "1.0.7");
+    let server = public_registry(&s);
+    let spec = IndexSpec::default_index_at_for_tests(format!(
+        "oci://{}/slopvac/plugin-index",
+        server.registry()
+    ));
+    let root = revocations::Root::new();
+    let statement =
+        revocations::list_json("2026-11-20T00:00:00Z", "2026-12-19T00:00:00Z", &[], &[]);
+    let lists =
+        revocations::ListServer::start_public(Some(revocations::Signed::by(&root, statement)));
+    let state = private_dir();
+    let source =
+        Revocations::with_root_for_tests(state.path(), root.public(), lists.source(), NOW).unwrap();
+    let dir = private_dir();
+    let client = Client::with_loopback_http_for_tests(Box::new(StaleLogin));
+    let search = IndexSearch::new(
+        Network::Online(&client),
+        Some(&source),
+        Some(plugins.index_key()),
+        vec![spec],
+        Some(IndexCache::new(dir.path())),
+        NOW,
+    );
+    let mut out = Vec::new();
+    let code = search_indexes(&search, "acme", None, &mut out).unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert_eq!(code, 0, "{text}");
+    assert!(!text.contains("notice["), "{text}");
+    assert!(lists.fetches() > 0);
+    assert_eq!(
+        token_requests(&lists.server),
+        [true, false],
+        "a login token request, then one anonymous request"
+    );
+}
+
 // ---- what `plugins search` prints for the default index (plugin-index.md, section 9) ----
 
 /// A revocation source in `dir` that the search confirms, at the clock `now`. Its cache holds
@@ -1131,6 +1203,122 @@ impl FreshMachine {
     fn list_is_cached(&self) -> bool {
         self.revocations().cache_file().exists()
     }
+}
+
+/// Every file of the cache directory, by name, with its bytes.
+fn cache_files(dir: &std::path::Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| {
+            let e = e.unwrap();
+            (
+                e.file_name().into_string().unwrap(),
+                std::fs::read(e.path()).unwrap_or_default(),
+            )
+        })
+        .collect()
+}
+
+/// TM-64: a search, as the binary runs it, over a default index that went back to a lower
+/// version, and over one with an earlier `notBefore`. The rolled-back document lists another
+/// plugin (`acme-rogue`) than the cached one (`acme-style`). Each is refused with
+/// `index-rollback`, the search shows the cached listing and not the rejected one, it exits 2,
+/// and the cache directory is byte for byte what it was.
+#[rstest]
+#[case::lower_version("1.0.4", NOT_BEFORE)]
+#[case::earlier_not_before("1.0.6", "2026-10-01T00:00:00Z")]
+fn tm64_a_search_over_a_rolled_back_default_index_shows_the_cache_and_exits_2(
+    #[case] version: &str,
+    #[case] not_before: &str,
+) {
+    let m = FreshMachine::new();
+    m.switch.set(Some(listing(&m.plugins, "1.0.5")));
+    let client = online_client();
+    let (code, text, _) = m.search(Network::Online(&client), vec![m.switch.spec()], false);
+    assert_eq!(code, 0, "{text}");
+    let before = cache_files(m.cache.path());
+    assert!(!before.is_empty(), "the first search filled the cache");
+    let rogue = Index::parse(
+        listed()
+            .to_json()
+            .replace("acme-style", "acme-rogue")
+            .as_bytes(),
+    )
+    .unwrap();
+    m.switch.set(Some(publish(
+        &m.plugins,
+        &Spec {
+            not_before,
+            layers: vec![(MEDIA_PLUGIN_INDEX, rogue.to_json().into_bytes())],
+            ..Spec::index(version)
+        },
+    )));
+
+    let (code, text, notices) = m.search(Network::Online(&client), vec![m.switch.spec()], false);
+
+    assert_eq!(code, 2, "{text}{notices}");
+    assert!(
+        format!("{text}{notices}").contains("notice[index-rollback]"),
+        "{text}{notices}"
+    );
+    assert!(
+        text.contains("acme/acme-style 1.2.0"),
+        "the cache shows: {text}"
+    );
+    let cache = IndexCache::new(m.cache.path());
+    let kept = cache.read("slopvac", &m.switch.source(), true).unwrap();
+    assert_eq!(kept.floor(), Some(&IndexFloor::new("1.0.5", NOT_BEFORE)));
+    assert!(!text.contains("acme-rogue"), "the rejected one: {text}");
+    assert_eq!(kept.index().to_json(), listed().to_json());
+    assert_eq!(cache_files(m.cache.path()), before);
+}
+
+/// TM-64, the unsigned half: a default index at a higher version whose manifest carries no
+/// statement and no signature layer is refused with `index-signature-invalid`, the search shows
+/// the cache and exits 2, and the cache directory is byte for byte what it was.
+#[test]
+fn tm64_a_search_over_an_unsigned_replacement_index_shows_the_cache_and_exits_2() {
+    let m = FreshMachine::new();
+    m.switch.set(Some(listing(&m.plugins, "1.0.5")));
+    let client = online_client();
+    let (code, text, _) = m.search(Network::Online(&client), vec![m.switch.spec()], false);
+    assert_eq!(code, 0, "{text}");
+    let before = cache_files(m.cache.path());
+    assert!(!before.is_empty(), "the first search filled the cache");
+    let rogue = Index::parse(
+        listed()
+            .to_json()
+            .replace("acme-style", "acme-rogue")
+            .as_bytes(),
+    )
+    .unwrap();
+    let mut unsigned = publish(
+        &m.plugins,
+        &Spec {
+            layers: vec![(MEDIA_PLUGIN_INDEX, rogue.to_json().into_bytes())],
+            ..Spec::index("1.0.9")
+        },
+    );
+    unsigned
+        .manifest
+        .layers
+        .retain(|l| l.media_type != MEDIA_STATEMENT && l.media_type != MEDIA_MINISIG);
+    assert_eq!(unsigned.manifest.layers.len(), 1, "only the document stays");
+    m.switch.set(Some(unsigned));
+
+    let (code, text, notices) = m.search(Network::Online(&client), vec![m.switch.spec()], false);
+
+    assert_eq!(code, 2, "{text}{notices}");
+    assert!(
+        format!("{text}{notices}").contains("notice[index-signature-invalid]"),
+        "{text}{notices}"
+    );
+    assert!(
+        text.contains("acme/acme-style 1.2.0"),
+        "the cache shows: {text}"
+    );
+    assert!(!text.contains("acme-rogue"), "the rejected one: {text}");
+    assert_eq!(cache_files(m.cache.path()), before);
 }
 
 fn online_client() -> Client {
@@ -1560,4 +1748,228 @@ mod conformance {
         let floor = IndexFloor::new("1.0.6", NOT_BEFORE);
         assert_eq!((kept.floor(), kept.fetched_at()), (Some(&floor), EARLIER));
     }
+}
+
+// ---- an inherited registry login does not reach the default index ----
+
+/// A source that offers a login for every registry, as an inherited Docker config or
+/// `GITHUB_TOKEN` does.
+struct StaleLogin;
+
+impl slopvac_plugins::oci::CredentialSource for StaleLogin {
+    fn credential(
+        &self,
+        _: &str,
+    ) -> Result<Option<slopvac_plugins::oci::Credential>, slopvac_plugins::oci::OciError> {
+        Ok(Some(slopvac_plugins::oci::Credential {
+            username: "slopvac".into(),
+            secret: "stale".into(),
+        }))
+    }
+}
+
+/// A public registry that, like GHCR, denies a token request that carries a login it does
+/// not accept, and grants an anonymous one.
+fn public_registry(s: &Signed) -> Server {
+    let s = s.clone();
+    let inner = oci_server::with_auth("reg", None, move |req| respond(&s, req));
+    Server::start(move |req| {
+        if req.path.starts_with("/token?") && req.header("authorization").is_some() {
+            return Response::new(401);
+        }
+        inner(req)
+    })
+}
+
+/// For each token request that `server` saw, in order, whether it carried a login.
+fn token_requests(server: &Server) -> Vec<bool> {
+    server
+        .requests()
+        .iter()
+        .filter(|r| r.path.starts_with("/token?"))
+        .map(|r| r.header("authorization").is_some())
+        .collect()
+}
+
+/// A registry whose token endpoint fails with a 500 for a request that carries a login, and
+/// grants an anonymous one.
+fn failing_registry(s: &Signed) -> Server {
+    let s = s.clone();
+    let inner = oci_server::with_auth("reg", None, move |req| respond(&s, req));
+    Server::start(move |req| {
+        if req.path.starts_with("/token?") && req.header("authorization").is_some() {
+            return Response::new(500);
+        }
+        inner(req)
+    })
+}
+
+#[test]
+fn a_server_error_at_the_token_request_is_not_retried_without_the_login() {
+    let plugins = Key::new();
+    let s = listing(&plugins, "1.0.7");
+    let server = failing_registry(&s);
+    let spec = IndexSpec::default_index_at_for_tests(format!(
+        "oci://{}/slopvac/plugin-index",
+        server.registry()
+    ));
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    let client = Client::with_loopback_http_for_tests(Box::new(StaleLogin));
+    let read = IndexReader::new(
+        &cache,
+        Some(&plugins.index_key()),
+        Some(&signed_empty()),
+        NOW,
+    )
+    .read(&spec, &Network::Online(&client));
+    assert!(read.index().is_none());
+    assert_eq!(read.notice(), Some(IndexNotice::FetchFailed));
+    assert_eq!(
+        token_requests(&server),
+        [true],
+        "one login token request and no anonymous retry"
+    );
+}
+
+#[test]
+fn an_inherited_login_does_not_stop_the_default_index_from_being_read() {
+    let plugins = Key::new();
+    let s = listing(&plugins, "1.0.7");
+    let server = public_registry(&s);
+    let spec = IndexSpec::default_index_at_for_tests(format!(
+        "oci://{}/slopvac/plugin-index",
+        server.registry()
+    ));
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    let client = Client::with_loopback_http_for_tests(Box::new(StaleLogin));
+    let read = IndexReader::new(
+        &cache,
+        Some(&plugins.index_key()),
+        Some(&signed_empty()),
+        NOW,
+    )
+    .read(&spec, &Network::Online(&client));
+    assert_eq!((read.notice(), read.cached_at()), (None, None));
+    assert!(read.index().is_some());
+    assert_eq!(
+        token_requests(&server),
+        [true, false],
+        "a login token request, then one anonymous request"
+    );
+}
+
+// ---- a denial that is not a refused login is never retried ----
+
+/// A source that offers no login at all.
+struct NoLogin;
+
+impl slopvac_plugins::oci::CredentialSource for NoLogin {
+    fn credential(
+        &self,
+        _: &str,
+    ) -> Result<Option<slopvac_plugins::oci::Credential>, slopvac_plugins::oci::OciError> {
+        Ok(None)
+    }
+}
+
+/// A registry that, like [`public_registry`], serves the index, except that `tamper` may
+/// replace the answer to any request after the auth wrapper has run for it.
+fn tampered_registry(
+    s: &Signed,
+    tamper: impl Fn(&oci_server::Request) -> Option<Response> + Send + Sync + 'static,
+) -> Server {
+    let s = s.clone();
+    let inner = oci_server::with_auth("reg", None, move |req| {
+        tamper(req).unwrap_or_else(|| respond(&s, req))
+    });
+    Server::start(inner)
+}
+
+/// Read the default index from `server` with `login`, and give the notice and the token
+/// requests, each as whether it carried a login.
+fn read_default_with(
+    plugins: &Key,
+    server: &Server,
+    login: Box<dyn slopvac_plugins::oci::CredentialSource>,
+) -> (Option<IndexNotice>, Vec<bool>, usize) {
+    let spec = IndexSpec::default_index_at_for_tests(format!(
+        "oci://{}/slopvac/plugin-index",
+        server.registry()
+    ));
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    let client = Client::with_loopback_http_for_tests(login);
+    let read = IndexReader::new(
+        &cache,
+        Some(&plugins.index_key()),
+        Some(&signed_empty()),
+        NOW,
+    )
+    .read(&spec, &Network::Online(&client));
+    assert!(read.index().is_none());
+    (
+        read.notice(),
+        token_requests(server),
+        server.requests().len(),
+    )
+}
+
+#[test]
+fn a_manifest_401_after_a_granted_token_is_not_retried_without_the_login() {
+    let plugins = Key::new();
+    let s = listing(&plugins, "1.0.7");
+    let server = tampered_registry(&s, |req| {
+        req.path
+            .ends_with("/manifests/latest")
+            .then(|| Response::new(401))
+    });
+    let (notice, tokens, _) = read_default_with(&plugins, &server, Box::new(StaleLogin));
+    assert_eq!(notice, Some(IndexNotice::FetchFailed));
+    assert_eq!(tokens, [true], "one login token request and no retry");
+}
+
+#[test]
+fn a_blob_403_after_a_granted_token_is_not_retried_without_the_login() {
+    let plugins = Key::new();
+    let s = listing(&plugins, "1.0.7");
+    let server = tampered_registry(&s, |req| {
+        req.path.contains("/blobs/").then(|| Response::new(403))
+    });
+    let (notice, tokens, _) = read_default_with(&plugins, &server, Box::new(StaleLogin));
+    assert_eq!(notice, Some(IndexNotice::FetchFailed));
+    assert_eq!(tokens, [true], "one login token request and no retry");
+}
+
+#[test]
+fn a_token_200_without_a_token_is_not_retried_without_the_login() {
+    let plugins = Key::new();
+    let s = listing(&plugins, "1.0.7");
+    let inner = oci_server::with_auth("reg", None, move |req| respond(&s, req));
+    let server = Server::start(move |req| {
+        if req.path.starts_with("/token?") {
+            return Response::new(200).json(&serde_json::json!({}));
+        }
+        inner(req)
+    });
+    let (notice, tokens, _) = read_default_with(&plugins, &server, Box::new(StaleLogin));
+    assert_eq!(notice, Some(IndexNotice::FetchFailed));
+    assert_eq!(tokens, [true], "one login token request and no retry");
+}
+
+#[test]
+fn a_token_401_when_no_login_was_sent_is_not_retried() {
+    let plugins = Key::new();
+    let s = listing(&plugins, "1.0.7");
+    let inner = oci_server::with_auth("reg", None, move |req| respond(&s, req));
+    let server = Server::start(move |req| {
+        if req.path.starts_with("/token?") {
+            return Response::new(401);
+        }
+        inner(req)
+    });
+    let (notice, tokens, _) = read_default_with(&plugins, &server, Box::new(NoLogin));
+    assert_eq!(notice, Some(IndexNotice::FetchFailed));
+    assert_eq!(tokens, [false], "one anonymous token request and no retry");
 }

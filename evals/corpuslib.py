@@ -372,6 +372,16 @@ def _validate_source(
             errors.append(f"{ident}: source.number must be an integer")
         if stype == "json-field" and not isinstance(source.get("json_path"), list):
             errors.append(f"{ident}: source.json_path must be a list")
+    if "close_json" in source:
+        close = source["close_json"]
+        if not isinstance(close, bool):
+            errors.append(f"{ident}: source.close_json must be a bool")
+        elif close and not (
+            stype == "github-file" and doc.get("format") == "json" and source.get("lines")
+        ):
+            errors.append(
+                f"{ident}: source.close_json needs a json github-file with lines"
+            )
     if stype == "derived":
         parents = source.get("parents")
         if not (isinstance(parents, list) and parents):
@@ -406,6 +416,10 @@ USER_AGENT = "slopvac-evals-fetch/1"
 
 class FetchError(Exception):
     pass
+
+
+class CloseJsonError(FetchError):
+    """A `close_json` slice does not parse; curation stops before any write."""
 
 
 def github_token(allow_gh_cli: bool = False) -> str | None:
@@ -472,6 +486,39 @@ def extract_lines(text: str, lines: list[int] | None) -> str:
     return "\n".join(chunk) + "\n"
 
 
+def close_json(text: str) -> str:
+    """Close a line slice of one flat JSON object that ends at a complete entry.
+
+    The slice keeps the file's first lines, so it opens the object but does not
+    close it. This drops the last entry's trailing comma and appends the closing
+    brace on its own line: structure only, no text. A slice that still does not
+    parse, for example one that ends inside a value or a nested object, raises
+    `CloseJsonError`; the slice is never repaired beyond that. Only JSON
+    whitespace (space, tab, CR, LF) is dropped after the last comma; a slice
+    with no trailing comma is kept byte for byte.
+    """
+    body = text.rstrip(" \t\r\n")
+    if body.endswith(","):
+        closed = body[:-1] + "\n}\n"
+    else:
+        closed = text + "}\n"
+    try:
+        json.loads(closed)
+    except (ValueError, RecursionError) as exc:
+        # JSONDecodeError is a ValueError; so is an integer past Python's digit
+        # limit. Every decoder failure stops curation, never skips the source.
+        raise CloseJsonError(
+            f"close_json: the slice does not close as JSON: {exc}"
+        ) from exc
+    return closed
+
+
+def slice_text(text: str, source: dict[str, Any]) -> str:
+    """The `lines` slice of a whole file, closed as JSON when `close_json` is set."""
+    chunk = extract_lines(text, source.get("lines"))
+    return close_json(chunk) if source.get("close_json") else chunk
+
+
 def walk_json(data: Any, path: list[Any]) -> Any:
     for step in path:
         data = data[step]
@@ -488,7 +535,7 @@ def fetch_text(doc: dict[str, Any], token: str | None, raw_cache: Path) -> str:
     stype = source["type"]
     if stype == "github-file":
         body = _cached_get(source["url"], token, raw_cache)
-        return extract_lines(normalise(body.decode("utf-8")), source.get("lines"))
+        return slice_text(normalise(body.decode("utf-8")), source)
     if stype == "github-commit":
         data = json.loads(_cached_get(source["url"], token, raw_cache))
         return normalise(data["message"]).rstrip("\n") + "\n"

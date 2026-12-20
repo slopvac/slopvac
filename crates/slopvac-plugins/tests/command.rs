@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 
 use oci_server::{RefusedHelper, Response, Server};
 use revocations::{ListServer, Root, Signed, list_json};
-use slopvac_plugins::extract::tree_hash;
+use slopvac_plugins::extract::tree_hash_as;
 use slopvac_plugins::lock::{
     ConfiguredPack, ConfiguredSource, LockedPack, PackId, parse_version_req,
 };
@@ -406,16 +406,18 @@ impl PluginLoader for TreeLoader {
         }
         let manifest = common::manifest_of(&self.root);
         let vp = VerifiedPlugin {
+            exec: slopvac_plugins::extract::ExecSource::Listed,
             name: self.id.clone(),
             version: Some("1.0.0".into()),
             source: "test".into(),
             runtime: Ok(loaded_runtime(&manifest)?),
             manifest,
             root: self.root.clone(),
-            tree: tree_hash(&self.root).unwrap(),
+            tree: tree_hash_as(&self.root, slopvac_plugins::extract::ExecSource::Modes).unwrap(),
             manifest_digest: self.manifest_digest.clone(),
             key_fingerprint: None,
             key_id: None,
+            in_place: None,
         };
         let spec = PluginSpec {
             name: self.id.clone(),
@@ -521,7 +523,7 @@ fn the_group_lists_the_contract_subcommands() {
 fn the_help_names_every_subcommand_with_its_text() {
     let help = command().render_help().to_string();
     assert!(
-        help.contains("Record trust for the content hash of a code plugin."),
+        help.contains("Record trust for the trust hash of an installed code plugin, after checking it against the lock and its provenance."),
         "{help}"
     );
     assert!(help.contains("untrust"), "{help}");
@@ -1026,7 +1028,45 @@ fn status_names_an_unreadable_lock_and_keeps_the_cause() {
     assert!(err.source().is_some(), "{err:?}");
 }
 
+/// A path source below a linked ancestor is refused with the plugin and the path it names, so
+/// the user sees which path to fix.
+#[cfg(unix)]
+#[test]
+fn status_names_the_plugin_and_the_path_source_that_goes_through_a_link() {
+    let f = Fixture::new();
+    let outside = support::scratch();
+    std::os::unix::fs::symlink(outside.path(), f.project().join("plugins")).unwrap();
+    f.write_lock(&[path_entry("style", "1.0.0", "plugins/style", OTHER_HASH)]);
+    let err = f.run(&["status"], false, |s| s).result.unwrap_err();
+    assert_eq!(err.code(), "sync-failed");
+    assert_eq!(
+        err.to_string(),
+        "plugin `style`: path source `plugins/style` goes through a link"
+    );
+}
+
 // ---- list ---------------------------------------------------------------------------
+
+/// `list` refuses as `status` does when a locked plugin's in-place source goes through a link:
+/// the whole command exits 2 with `sync-failed`, which names the plugin and its source, and lists
+/// no plugin, so it never reports the state of the tree behind the link.
+#[cfg(unix)]
+#[test]
+fn list_refuses_a_locked_path_source_that_goes_through_a_link() {
+    let f = Fixture::new();
+    let outside = support::scratch();
+    std::os::unix::fs::symlink(outside.path(), f.project().join("plugins")).unwrap();
+    f.write_lock(&[path_entry("style", "1.0.0", "plugins/style", OTHER_HASH)]);
+    let ran = f.run(&["list"], false, |s| s.configured(&["style", "extra"]));
+    let err = ran.result.unwrap_err();
+    assert_eq!(err.code(), "sync-failed");
+    assert_eq!(err.exit_code(), 2);
+    assert_eq!(
+        err.to_string(),
+        "plugin `style`: path source `plugins/style` goes through a link"
+    );
+    assert_eq!(ran.out, "core 3.0.0: built in\n");
+}
 
 #[test]
 fn list_shows_the_core_each_locked_plugin_and_each_configured_one_not_locked() {
@@ -1053,7 +1093,9 @@ fn in_place_project(f: &Fixture) -> String {
     )
     .unwrap();
     fs::write(dir.join("rules.yml"), "a: b\n").unwrap();
-    tree_hash(&dir).unwrap().to_string()
+    tree_hash_as(&dir, slopvac_plugins::extract::ExecSource::Modes)
+        .unwrap()
+        .to_string()
 }
 
 #[test]
@@ -1668,10 +1710,8 @@ fn update_refuses_a_newer_version_it_cannot_fetch_and_exits_2() {
     assert!(ran.out.starts_with("style: refused: "), "{}", ran.out);
     // The line names the code of the retained cause and no free text.
     let reason = ran.out.trim_end().strip_prefix("style: refused: ").unwrap();
-    assert!(
-        reason.chars().all(|c| c.is_ascii_lowercase() || c == '-'),
-        "{reason}"
-    );
+    // The fixture answers 404 for the candidate manifest, so the retained cause is a failed fetch.
+    assert_eq!(reason, "sync-fetch");
 }
 
 #[test]
@@ -2148,7 +2188,7 @@ mod python_env {
         ] {
             fs::write(dir.join(name), text).unwrap();
         }
-        let digest = tree_hash(&dir).unwrap();
+        let digest = tree_hash_as(&dir, slopvac_plugins::extract::ExecSource::Modes).unwrap();
         f.write_lock(&[format!(
             "\n[[plugins]]\nid = \"py\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              source = \"plugins/py\"\ndigest = \"{digest}\"\n"
@@ -2182,16 +2222,19 @@ mod python_env {
         fn parts(&self) -> (VerifiedPlugin, PluginSpec) {
             let manifest = common::manifest_of(&self.root);
             let vp = VerifiedPlugin {
+                exec: slopvac_plugins::extract::ExecSource::Listed,
                 name: "py".into(),
                 version: Some("1.0.0".into()),
                 source: "test".into(),
                 runtime: Ok(super::loaded_runtime(&manifest).unwrap()),
                 manifest,
                 root: self.root.clone(),
-                tree: tree_hash(&self.root).unwrap(),
+                tree: tree_hash_as(&self.root, slopvac_plugins::extract::ExecSource::Modes)
+                    .unwrap(),
                 manifest_digest: None,
                 key_fingerprint: None,
                 key_id: None,
+                in_place: None,
             };
             let spec = PluginSpec {
                 name: "py".into(),
@@ -2333,7 +2376,11 @@ mod python_env {
         p.f.run(&["sync"], false, |s| s.python(p.build()))
             .result
             .unwrap();
-        let tree = tree_hash(&p.f.project().join("plugins/py")).unwrap();
+        let tree = tree_hash_as(
+            &p.f.project().join("plugins/py"),
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         let env = p
             .envs
             .load(&tree, "3.12")
@@ -3559,6 +3606,44 @@ fn trust_of_an_unsigned_path_or_git_plugin_succeeds_and_says_it_is_unsigned(
     assert!(line.starts_with(&format!("source: {kind} ")), "{line}");
     assert!(line.ends_with("; unsigned"), "{line}");
     assert_eq!(TrustStore::open(f.state()).records().unwrap().len(), 1);
+}
+
+/// The record is committed before the success output is written. A failed write exits 2 with
+/// `plugins-output-failed` and the record stays (plugins.md, section 6, `plugins trust`).
+#[test]
+fn trust_whose_success_output_fails_exits_2_and_keeps_the_record() {
+    let f = Fixture::new();
+    f.write_lock(&[code_path_entry("fake", "plugins/fake", OTHER_HASH)]);
+    let err = f
+        .run_into(
+            &["trust", "fake"],
+            false,
+            with_loader(&f),
+            &mut FailingWriter,
+        )
+        .unwrap_err();
+    assert_eq!(err.code(), "plugins-output-failed");
+    assert_eq!(err.exit_code(), 2);
+    assert_eq!(TrustStore::open(f.state()).records().unwrap().len(), 1);
+}
+
+/// With a missing revocation cache, `trust` writes a notice before it records. A failed write
+/// exits 2 with `plugins-output-failed` and records nothing (plugins.md, section 6).
+#[test]
+fn trust_whose_notice_output_fails_exits_2_and_records_nothing() {
+    let f = Fixture::uncached();
+    f.write_lock(&[code_path_entry("fake", "plugins/fake", OTHER_HASH)]);
+    let err = f
+        .run_into(
+            &["trust", "fake"],
+            false,
+            with_loader(&f),
+            &mut FailingWriter,
+        )
+        .unwrap_err();
+    assert_eq!(err.code(), "plugins-output-failed");
+    assert_eq!(err.exit_code(), 2);
+    assert_eq!(TrustStore::open(f.state()).records().unwrap().len(), 0);
 }
 
 #[test]

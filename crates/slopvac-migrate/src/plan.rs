@@ -1,22 +1,23 @@
 //! Planning and previewing a migration.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use similar::TextDiff;
+use slopvac_config::LoadedConfig;
 use slopvac_engine::discover::FileKind;
-use toml_edit::{DocumentMut, Item, Value};
+use toml_edit::{DocumentMut, Item, RawString, Table, Value};
 
 use crate::blocklist::{self, Planned};
 use crate::capped::{Blockers, Capped, Listed};
-use crate::config::{check_loads, migrate_config_in};
+use crate::config::{Bounds, check_loads, load_scope, load_scope_file, migrate_config_in};
 use crate::directives::before_directives;
 use crate::limits::{Budget, Kind, Limits};
 use crate::messages::{self, MigratePhrase, MigrateText};
 use crate::nesting::Refusal;
-use crate::provenance::{KeyLines, key_lines};
-use crate::walk::{Dir, discover};
+use crate::provenance::{KeyLines, KeyPath, key_lines};
+use crate::walk::{Dir, discover, is_repository};
 use crate::{Dropped, Error, Options, RenameTable, rewrite_directives, rewrite_steering};
 
 /// Where `apply` keeps backups, relative to the project root. Each run writes its own
@@ -77,6 +78,12 @@ pub struct Plan {
     /// The before side takes the plain rewrite for each, so the comparison is incomplete
     /// there, and [`Plan::warnings`] says why.
     pub approximate: Vec<String>,
+    /// The Markdown and MDX documents the migration reads, relative to the project root, in
+    /// walk order: every document of the walk that the `exclude` list of its nearest config
+    /// does not exclude, as `slopvac lint` selects them under the migrated configs. The plan
+    /// rewrites only these, and the comparison lints only these
+    /// ([`crate::Linter::lint_selected`]), so an excluded document is never read.
+    pub documents: Vec<PathBuf>,
 }
 
 impl Plan {
@@ -117,6 +124,12 @@ struct Sink {
     before: Vec<(PathBuf, String)>,
     /// The configs whose before side is approximate.
     approximate: Vec<String>,
+    /// The 3.0 config of each directory that holds a 2.x or 3.0 config, for its effective
+    /// `exclude` list: the migrated config for a 2.x one. `None` when no 3.0 config could be
+    /// built or loaded there, so nothing under it is excluded.
+    scopes: BTreeMap<PathBuf, Option<LoadedConfig>>,
+    /// The documents the plan reads.
+    documents: Vec<PathBuf>,
 }
 
 /// Plan the migration of the project under `root`.
@@ -156,21 +169,40 @@ pub fn plan_with_limits(
         blocklists: BTreeSet::new(),
         before: Vec::new(),
         approximate: Vec::new(),
+        scopes: BTreeMap::new(),
+        documents: Vec::new(),
     };
     let mut dropped = Blockers::default();
     let tree = discover(root, &mut budget, &mut sink.warnings)?;
+    let bounds = Bounds::of(std::fs::canonicalize(root).unwrap_or_else(|_| root.to_owned()));
     for dir in &tree.dirs {
         plan_dir(
             root,
             dir,
             renames,
             options,
+            &bounds,
             &mut budget,
             &mut sink,
             &mut dropped,
         )?;
     }
+    // The config above the root, loaded only when a document has no nearer config.
+    let mut above: Option<Option<LoadedConfig>> = None;
     for (doc, kind) in &tree.docs {
+        sink.refuse_linked_config(root, doc)?;
+        let nearest = if let Some(found) = sink.nearest(root, doc) {
+            found.as_ref()
+        } else {
+            if above.is_none() {
+                above = Some(scope_above(&bounds, &mut budget)?);
+            }
+            above.as_ref().and_then(Option::as_ref)
+        };
+        if is_excluded(root, &bounds.base, nearest, doc) {
+            continue;
+        }
+        sink.documents.push(rel(root, doc));
         plan_document(
             root,
             doc,
@@ -188,6 +220,7 @@ pub fn plan_with_limits(
         warnings: sink.warnings.finish(),
         before: sink.before,
         approximate: sink.approximate,
+        documents: sink.documents,
     };
     let dropped = dropped.finish();
     if dropped.is_empty() {
@@ -197,15 +230,83 @@ pub fn plan_with_limits(
     }
 }
 
+/// The config that `slopvac lint` finds for the root's own documents above the canonical
+/// migration root, when the root holds none: the nearest `slopvac.toml` of a parent
+/// directory. The search ends at a directory that holds `.git`, after its own `slopvac.toml`
+/// is checked, and does not start when the root itself is a repository root
+/// (`docs/contract/config.md`, section 2).
+///
+/// # Errors
+/// A `slopvac.toml` there that is a symlink, which lint follows and `migrate` does not
+/// (`docs/contract/config.md`, section 5), and the errors of [`load_scope_file`].
+fn scope_above(bounds: &Bounds, budget: &mut Budget) -> Result<Option<LoadedConfig>, Error> {
+    let base = &bounds.base;
+    if is_repository(base) {
+        return Ok(None);
+    }
+    for dir in base.ancestors().skip(1) {
+        let config = dir.join("slopvac.toml");
+        // The link comes first, so a dangling one is refused rather than skipped. A link to
+        // a directory or another non-file is no config, as for lint.
+        let target = std::fs::metadata(&config);
+        if std::fs::symlink_metadata(&config).is_ok_and(|m| m.file_type().is_symlink())
+            && target.as_ref().map_or(true, std::fs::Metadata::is_file)
+        {
+            return Err(crate::messages::config_symlink(
+                &slopvac_fs::display_under_root(&config, base),
+            ));
+        }
+        if target.is_ok_and(|m| m.is_file()) {
+            return load_scope_file(&config, bounds, budget);
+        }
+        if is_repository(dir) {
+            return Ok(None);
+        }
+    }
+    Ok(None)
+}
+
+/// Whether `nearest`, the nearest config of `doc`, excludes it, as `slopvac lint` decides
+/// under the migrated configs (`docs/contract/config.md`, sections 2 and 4). The nearest
+/// config is the one [`Sink::nearest`] finds, or else the one that lint finds above the root.
+/// `base` is the canonical form of `root`, the form the loader gives each config's directory.
+fn is_excluded(root: &Path, base: &Path, nearest: Option<&LoadedConfig>, doc: &Path) -> bool {
+    let path = base.join(doc.strip_prefix(root).unwrap_or(doc));
+    nearest.is_some_and(|config| {
+        path.strip_prefix(&config.root)
+            .is_ok_and(|rel| config.is_excluded(rel))
+    })
+}
+
 fn rel(root: &Path, path: &Path) -> PathBuf {
     path.strip_prefix(root).unwrap_or(path).to_owned()
 }
 
+/// Refuse a directory with more than one config source: `slopvac.toml`, `.slopvac.toml` and
+/// a `[tool.slopvac]` table, which `pyproject` says it holds.
+fn one_source(root: &Path, found: &Dir, pyproject: bool) -> Result<(), Error> {
+    let sources = usize::from(found.main) + usize::from(found.dot) + usize::from(pyproject);
+    if sources > 1 {
+        return Err(Error::Conflict(
+            MigrateText::ConfigSources {
+                directory: rel(root, &found.path).display().to_string(),
+            }
+            .to_string(),
+        ));
+    }
+    Ok(())
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one planning step; the arguments are its inputs"
+)]
 fn plan_dir(
     root: &Path,
     found: &Dir,
     renames: &RenameTable,
     options: Options,
+    bounds: &Bounds,
     budget: &mut Budget,
     plan: &mut Sink,
     dropped: &mut Blockers,
@@ -223,16 +324,7 @@ fn plan_dir(
         Some(text) => extract_tool_table(text, &rel(root, &pyproject).display().to_string())?,
         None => None,
     };
-    let sources =
-        usize::from(found.main) + usize::from(found.dot) + usize::from(py_table.is_some());
-    if sources > 1 {
-        return Err(Error::Conflict(
-            MigrateText::ConfigSources {
-                directory: rel(root, dir).display().to_string(),
-            }
-            .to_string(),
-        ));
-    }
+    one_source(root, found, py_table.is_some())?;
     let (source, origin, old) = if found.main {
         (
             main_cfg.clone(),
@@ -256,9 +348,18 @@ fn plan_dir(
     let migrate = |options| migrate_config_in(&old, &label, renames, options, outer.as_ref());
     let rewrite = match migrate(options) {
         Ok(rw) => rw,
-        Err(Error::AlreadyMigrated { .. }) => return Ok(()),
         Err(e) => {
+            // A migrated config passed the nesting check before the rewrite found it
+            // migrated. When the rewrite fails, the run fails, and the documents under this
+            // config are still read for their blockers, so the user sees all in one pass.
+            let scope = if matches!(e, Error::AlreadyMigrated { .. }) {
+                load_scope(&main_cfg, &label, &old, bounds, budget)?
+            } else {
+                None
+            };
+            plan.scopes.insert(dir.clone(), scope);
             return match pyproject_lines(e, py) {
+                Error::AlreadyMigrated { .. } => Ok(()),
                 Error::Dropped(d) => {
                     dropped.extend(d);
                     Ok(())
@@ -268,7 +369,8 @@ fn plan_dir(
         }
     };
     let target = rel(root, &main_cfg);
-    check_loads(&main_cfg, &target.display().to_string(), &rewrite.text)?;
+    let loaded = check_loads(&main_cfg, &target.display().to_string(), &rewrite.text)?;
+    plan.scopes.insert(dir.clone(), Some(loaded));
     plan.record_before(target, &label, options, &rewrite.text, migrate);
     for n in rewrite.notes {
         plan.notes.push(format!("{label}: {n}"));
@@ -312,6 +414,39 @@ fn plan_dir(
 }
 
 impl Sink {
+    /// Refuse the plan when the nearest config of `doc` is a `slopvac.toml` symlink. The walk
+    /// leaves it out of `scopes`, but lint follows it and takes it as the nearest config, so
+    /// falling back to a parent config would select documents that lint does not.
+    ///
+    /// # Errors
+    /// [`crate::messages::config_symlink`], naming the link.
+    fn refuse_linked_config(&self, root: &Path, doc: &Path) -> Result<(), Error> {
+        for dir in doc.ancestors().skip(1).take_while(|d| d.starts_with(root)) {
+            let config = dir.join("slopvac.toml");
+            if std::fs::symlink_metadata(&config).is_ok_and(|m| m.file_type().is_symlink())
+                && config.is_file()
+            {
+                return Err(crate::messages::config_symlink(
+                    &slopvac_fs::display_under_root(&config, root),
+                ));
+            }
+            if self.scopes.contains_key(dir) {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// The 3.0 config of the nearest directory of `doc` at or below `root` that holds a
+    /// config, or `None` when no directory there holds one. The walk never enters a nested
+    /// repository, so no repository root lies between.
+    fn nearest(&self, root: &Path, doc: &Path) -> Option<&Option<LoadedConfig>> {
+        doc.ancestors()
+            .skip(1)
+            .take_while(|dir| dir.starts_with(root))
+            .find_map(|dir| self.scopes.get(dir))
+    }
+
     /// Record what the 2.x config `label` meant, in 3.0 terms, for the before side of the
     /// lint at `path`: the `--preserve-behavior` rewrite from `migrate`, which reproduces
     /// the 2.x gates. When that rewrite cannot run on the config, such as on an override glob
@@ -395,8 +530,8 @@ fn plan_blocklists(
     for reference in from.references {
         let line = from
             .outer
-            .and_then(|o| o.line(&format!("tool.slopvac.{}", reference.key)))
-            .or_else(|| from.lines.line(&reference.key))
+            .and_then(|o| o.line(&KeyPath::parse(&reference.key).below(&["tool", "slopvac"])))
+            .or_else(|| from.lines.line(&KeyPath::parse(&reference.key)))
             .unwrap_or(1);
         let planned = blocklist::plan_reference(
             root,
@@ -418,6 +553,9 @@ fn plan_blocklists(
                 for note in notes {
                     plan.notes.push(note);
                 }
+                // The before side reads the blocklist in its 3.0 form too: the 2.x file has no
+                // `schema_version`, which 3.0 refuses to load.
+                plan.before.push((path.clone(), new.clone()));
                 plan.changes.push(Change {
                     path,
                     kind: ChangeKind::Write,
@@ -530,7 +668,7 @@ fn pyproject_lines(e: Error, py: Option<&str>) -> Error {
         } => {
             let line_of = py
                 .and_then(|t| key_lines(t).ok())
-                .and_then(|l| l.line(&format!("tool.slopvac.overrides[{block}]")));
+                .and_then(|l| l.line(&KeyPath::parse(&format!("tool.slopvac.overrides[{block}]"))));
             Error::OverrideOverlap {
                 line: line_of.unwrap_or(line),
                 file,
@@ -545,7 +683,7 @@ fn pyproject_lines(e: Error, py: Option<&str>) -> Error {
         } => {
             let line_of = py
                 .and_then(|t| key_lines(t).ok())
-                .and_then(|l| l.line("tool.slopvac.schema_version"));
+                .and_then(|l| l.line(&KeyPath::parse("tool.slopvac.schema_version")));
             Error::InvalidType {
                 line: line_of.unwrap_or(line),
                 file,
@@ -586,11 +724,30 @@ fn extract_tool_table(text: &str, file: &str) -> Result<Option<(String, String)>
     Ok(split_tool_table(&mut doc))
 }
 
+/// Drop the blank lines before the first comment of the table's header. They separated it from
+/// the `pyproject.toml` content above, and the standalone file would start with them.
+fn drop_leading_blank_lines(t: &mut Table) {
+    let Some(prefix) = t.decor().prefix().and_then(RawString::as_str) else {
+        return;
+    };
+    // Drop whole whitespace-only lines; the indentation of the comment line stays.
+    let mut rest = prefix;
+    while let Some((line, tail)) = rest.split_once('\n') {
+        if !line.trim().is_empty() {
+            break;
+        }
+        rest = tail;
+    }
+    let trimmed = rest.to_owned();
+    t.decor_mut().set_prefix(trimmed);
+}
+
 fn split_tool_table(doc: &mut DocumentMut) -> Option<(String, String)> {
     let table = match doc.get("tool")?.get("slopvac")? {
         Item::Table(t) => {
             let mut t = t.clone();
             t.set_dotted(false);
+            drop_leading_blank_lines(&mut t);
             t
         }
         Item::Value(Value::InlineTable(t)) => t.clone().into_table(),

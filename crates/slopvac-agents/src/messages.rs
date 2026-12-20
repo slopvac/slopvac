@@ -366,6 +366,11 @@ pub(crate) enum AgentsText {
     #[code("claims-json-failed")]
     #[text("claims json: {detail}")]
     ClaimsJsonFailed { detail: String },
+    /// A claims input that does not resolve: a missing file or a dangling link. The wording is
+    /// the capped reader's for a missing file, so both read alike.
+    #[code("claims-input-not-found")]
+    #[text("input refused: not found")]
+    ClaimsInputNotFound,
     /// A claims comparison would do more work than its size allows.
     #[code("claims-work-limit")]
     #[text("the comparison would take more than {limit} steps to align")]
@@ -539,7 +544,9 @@ pub(crate) enum AgentsPhrase {
     SetupBlock,
     /// Help for the setup --no-skill flag.
     #[code("agents-help-setup-no-skill")]
-    #[text("Install no slopvac-prose skill")]
+    #[text(
+        "Install no slopvac-prose skill; deletes a managed one unless another harness still uses it, and refuses before any write if that skill is the steering file"
+    )]
     SetupNoSkill,
     /// Help for the setup --agent flag.
     #[code("agents-help-setup-agent")]

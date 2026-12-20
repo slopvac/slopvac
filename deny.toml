@@ -1,5 +1,5 @@
 # cargo-deny policy: licences, advisories, bans and sources for the Rust workspace.
-# Run `cargo deny check`. Advisories also run nightly (see .github/workflows/rust-supply-chain.yml).
+# Run `cargo deny check`. Advisories also run nightly (see .github/workflows/nightly.yml).
 
 [graph]
 targets = [

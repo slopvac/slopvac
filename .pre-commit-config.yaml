@@ -21,7 +21,8 @@ repos:
       # missing, because actionlint skips its script checks without ShellCheck. zizmor installs from
       # scripts/zizmor-requirements.txt, which holds a sha256 for every wheel, because zizmor
       # 1.6.0 publishes no release binary for mise to checksum. actionlint reads
-      # .github/actionlint.yaml itself, and zizmor has no config file in this repository.
+      # .github/actionlint.yaml itself, and zizmor reads .github/zizmor.yml, which the shared
+      # supply-chain workflow's zizmor reads too.
       - id: actionlint
         name: actionlint workflows
         entry: scripts/actionlint-hook.sh

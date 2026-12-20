@@ -21,6 +21,31 @@ SCRIPT = (
 )
 
 
+_RUNNER = """
+import importlib.util, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("generate_under_test", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+sandbox = Path(sys.argv[2])
+module.CORE = sandbox / "default-categories"
+module.PARITY = sandbox / "default-parity.json"
+sys.argv = ["generate.py", *sys.argv[3:]]
+module.main()
+"""
+
+
+def _run_generator(sandbox, *args, cwd=None):
+    """Run generate.py with both default output paths redirected into ``sandbox``."""
+    return subprocess.run(
+        [sys.executable, "-c", _RUNNER, str(SCRIPT), str(sandbox), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=cwd,
+    )
+
+
 def test_rules_fixtures_are_current() -> None:
     result = subprocess.run(
         [sys.executable, str(SCRIPT), "--check"],
@@ -56,12 +81,7 @@ def test_refresh_keeps_a_stored_corpus_and_appends_the_new_rule_examples(tmp_pat
         json.dumps({"regex": "0", "unicode": "0", "texts": stored, "spans": {}, "inert": {}}),
         encoding="utf-8",
     )
-    result = subprocess.run(
-        [sys.executable, str(SCRIPT), "--refresh", "--out", str(tmp_path)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    result = _run_generator(tmp_path, "--refresh", "--out", str(tmp_path))
     assert result.returncode == 0, result.stderr or result.stdout
     texts = json.loads((tmp_path / "pattern-parity.json").read_text(encoding="utf-8"))[
         "texts"
@@ -73,12 +93,57 @@ def test_refresh_keeps_a_stored_corpus_and_appends_the_new_rule_examples(tmp_pat
 
 def test_output_paths_default_to_the_shipped_files_and_out_moves_both(tmp_path) -> None:
     module = _generate_module()
-    assert module.output_paths([]) == (module.CORE, module.PARITY)
-    assert module.output_paths(["--refresh"]) == (module.CORE, module.PARITY)
-    assert module.output_paths(["--out", str(tmp_path)]) == (
+    assert module.output_paths(None) == (module.CORE, module.PARITY)
+    assert module.output_paths(tmp_path) == (
         tmp_path / "categories",
         tmp_path / "pattern-parity.json",
     )
+
+
+def test_a_bare_out_is_a_usage_error_not_a_traceback(tmp_path) -> None:
+    result = _run_generator(tmp_path, "--out")
+    assert result.returncode == 2
+    assert "--out: expected one argument" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_a_repeated_out_is_a_usage_error_and_writes_nothing(tmp_path) -> None:
+    first, second = tmp_path / "sandbox", tmp_path / "existing"
+    first.mkdir()
+    (second / "categories").mkdir(parents=True)
+    keep = second / "categories" / "keep.json"
+    keep.write_text("{}", encoding="utf-8")
+    result = _run_generator(tmp_path, "--out", str(first), "--out", str(second))
+    assert result.returncode == 2
+    assert "--out" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert list(first.iterdir()) == []
+    assert keep.read_text(encoding="utf-8") == "{}"
+
+
+def test_an_empty_out_is_a_usage_error_and_writes_nothing(tmp_path) -> None:
+    (tmp_path / "categories").mkdir()
+    keep = tmp_path / "categories" / "keep.json"
+    keep.write_text("{}", encoding="utf-8")
+    result = _run_generator(tmp_path / "sandbox", "--out=", cwd=tmp_path)
+    assert result.returncode == 2
+    assert "--out" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert keep.read_text(encoding="utf-8") == "{}"
+
+
+def test_out_equals_form_selects_a_directory_that_starts_with_a_dash(tmp_path) -> None:
+    import json
+
+    (tmp_path / "-fixtures").mkdir()
+    (tmp_path / "-fixtures" / "pattern-parity.json").write_text(
+        json.dumps({"texts": ["stored"]}), encoding="utf-8"
+    )
+    result = _run_generator(tmp_path, "--refresh", "--out=-fixtures", cwd=tmp_path)
+    assert result.returncode == 0, result.stderr or result.stdout
+    assert (tmp_path / "-fixtures" / "categories").is_dir()
+    texts = json.loads((tmp_path / "-fixtures" / "pattern-parity.json").read_text())
+    assert texts["texts"][0] == "stored"
 
 
 def _run_check(module, monkeypatch, parity) -> None:
@@ -101,11 +166,11 @@ def test_check_fails_when_a_stored_span_drifts(tmp_path, monkeypatch) -> None:
         _run_check(module, monkeypatch, drifted)
 
 
-def test_check_does_not_read_the_docs_that_seeded_the_corpus(monkeypatch) -> None:
+def test_check_does_not_read_the_docs_that_seeded_the_corpus(tmp_path, monkeypatch) -> None:
+    """Run the real parser over a tree with none of the seed docs: --check must not open them."""
     module = _generate_module()
-
-    def refuse(path):
-        raise AssertionError(f"--check read {path}")
-
-    monkeypatch.setattr(module, "paragraphs", refuse)
+    monkeypatch.setattr(module, "ROOT", tmp_path)
+    assert not any((tmp_path / name).exists() for name in module.PROSE_SOURCES)
+    with pytest.raises(FileNotFoundError):
+        module.paragraphs(tmp_path / module.PROSE_SOURCES[0])
     _run_check(module, monkeypatch, module.PARITY)

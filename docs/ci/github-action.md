@@ -8,6 +8,7 @@ Pin the action to a full commit SHA, with the version as a trailing comment. The
 permissions:
   contents: read
   pull-requests: write # reviewdog review comments
+  checks: write # reviewdog check runs on pushes
   security-events: write # code scanning upload
 
 jobs:
@@ -22,6 +23,8 @@ jobs:
           paths: README.md docs/
           changed-files-only: true
 ```
+
+Protect `.github/workflows/` with code owners, so a code owner reviews every change to `SLOPVAC_TRUST`. Slopvac cannot enforce that review.
 
 ## Pull requests from forks
 

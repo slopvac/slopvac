@@ -27,6 +27,8 @@ thiserror.workspace = true
 cap.workspace = true
 proptest.workspace = true
 rstest.workspace = true
+# Turns the work counter on for this crate's own tests, so a plain `cargo nextest run` runs them.
+slopvac-diagrams = { workspace = true, features = ["test-counters"] }
 tempfile.workspace = true
 
 [lints]

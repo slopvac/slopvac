@@ -19,7 +19,7 @@ use crate::config::line_of;
 use crate::limits::{Budget, Kind, Refused};
 use crate::messages::{MigratePhrase, MigrateText};
 use crate::nesting::{self, Refusal};
-use crate::provenance::{KeyLines, key_lines};
+use crate::provenance::{KeyLines, KeyPath, key_lines};
 use crate::{Dropped, Error, overrides};
 
 /// A `vocabulary.path` in a 2.x config.
@@ -358,12 +358,31 @@ fn rewrite(
             .to_string(),
         ));
     }
-    let line = |key: &str| lines.line(key).unwrap_or(1);
+    let line = |key: &str| lines.line(&KeyPath::parse(key)).unwrap_or(1);
     let mut problems = Vec::new();
     let mut notes = Vec::new();
     match doc.get("schema_version") {
         None => {
-            doc.insert("schema_version", toml_edit::value(3));
+            // The version goes first. `Table::insert` appends, so lift the other root items out
+            // and put them back in their order.
+            let rest: Vec<_> = doc
+                .iter()
+                .map(|(k, _)| k.to_owned())
+                .collect::<Vec<_>>()
+                .into_iter()
+                .filter_map(|k| doc.as_table_mut().remove_entry(&k))
+                .collect();
+            let mut version = toml_edit::value(3);
+            // A blank line keeps the file's first comment with the entry it was written for.
+            if !rest.is_empty()
+                && let Some(v) = version.as_value_mut()
+            {
+                v.decor_mut().set_suffix("\n");
+            }
+            doc.insert("schema_version", version);
+            for (key, item) in rest {
+                doc.as_table_mut().insert_formatted(&key, item);
+            }
             notes.push(
                 MigrateText::NoteAddedBlocklistVersion {
                     label: label.to_owned(),
@@ -401,7 +420,7 @@ fn fix_positions(
     problems: &mut Vec<Dropped>,
     notes: &mut Vec<String>,
 ) {
-    let line = |key: &str| lines.line(key).unwrap_or(1);
+    let line = |key: &str| lines.line(&KeyPath::parse(key)).unwrap_or(1);
     let Some(entries) = doc.get_mut("entries") else {
         return;
     };
@@ -411,7 +430,7 @@ fn fix_positions(
         };
         let key = format!("entries[{index}]");
         let pos_line = lines
-            .line(&format!("{key}.pos"))
+            .line(&KeyPath::parse(&format!("{key}.pos")))
             .unwrap_or_else(|| line(&key));
         match fix_pos(&raw) {
             PosFix::Keep => {}
@@ -464,31 +483,49 @@ fn located(error: &TermsError, lines: &KeyLines) -> (String, usize) {
             number: Some(n), ..
         } => {
             let key = format!("entries[{}]", n.saturating_sub(1));
-            let line = lines.line(&key).unwrap_or(1);
+            let line = lines.line(&KeyPath::parse(&key)).unwrap_or(1);
             (key, line)
         }
         // The error holds a message and no position. The message can quote the file, so it is
         // never searched for one.
         TermsError::Parse { .. } => ("entries".to_owned(), 1),
-        _ => ("entries".to_owned(), lines.line("entries").unwrap_or(1)),
+        _ => (
+            "entries".to_owned(),
+            lines.line(&KeyPath::parse("entries")).unwrap_or(1),
+        ),
     }
 }
 
 /// The key and line of the first entry field that is not a string, in a TOML blocklist the
-/// loader refused for its types. Falls back to the `entries` key.
+/// loader refused for its types. Reads `[[entries]]` tables and an inline `entries` array
+/// alike. Falls back to the `entries` key.
 fn wrong_type_at(doc: &DocumentMut, lines: &KeyLines) -> (String, usize) {
-    if let Some(Item::ArrayOfTables(entries)) = doc.get("entries") {
-        for (index, table) in entries.iter().enumerate() {
-            for field in ["word", "pos", "reason", "replacement"] {
-                if table.get(field).is_some_and(|item| item.as_str().is_none()) {
-                    let key = format!("entries[{index}].{field}");
-                    let line = lines.line(&key).unwrap_or(1);
-                    return (key, line);
-                }
+    let tables: Vec<(usize, &dyn TableLike)> = match doc.get("entries") {
+        Some(Item::ArrayOfTables(aot)) => aot
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (i, t as &dyn TableLike))
+            .collect(),
+        Some(Item::Value(Value::Array(arr))) => arr
+            .iter()
+            .enumerate()
+            .filter_map(|(i, v)| Some((i, v.as_inline_table()? as &dyn TableLike)))
+            .collect(),
+        _ => Vec::new(),
+    };
+    for (index, table) in tables {
+        for field in ["word", "pos", "reason", "replacement"] {
+            if table.get(field).is_some_and(|item| item.as_str().is_none()) {
+                let key = format!("entries[{index}].{field}");
+                let line = lines.line(&KeyPath::parse(&key)).unwrap_or(1);
+                return (key, line);
             }
         }
     }
-    ("entries".to_owned(), lines.line("entries").unwrap_or(1))
+    (
+        "entries".to_owned(),
+        lines.line(&KeyPath::parse("entries")).unwrap_or(1),
+    )
 }
 
 /// A loader failure as a located record.

@@ -4,7 +4,7 @@
 
 3.0 has no 2.x compatibility mode: a 2.x config makes every command that reads config exit 2 with `config-legacy-version`. `slopvac migrate` is the only path.
 
-A config with no `schema_version`, or `schema_version = 2`, needs migrating. `schema_version = 3` is reported as already migrated.
+A config with no `schema_version`, or `schema_version = 2`, needs migrating. `schema_version = 3` alone prints `Nothing to migrate.`
 
 ## 1. Find the 2.x surfaces
 
@@ -21,7 +21,7 @@ Look for:
 slopvac migrate
 ```
 
-It prints a diff and the finding count of each rule that changed, from the 3.0 engine on your files before and after migration. On the before side, each 2.x config and `slopvac-allow` rule id reads in its 3.0 form. The counts do not come from 2.x and do not show that 2.x results stay the same. It exits 0 and writes nothing.
+It prints a diff and the finding count of each rule that changed, from the 3.0 engine on your files before and after migration. On the before side, each 2.x config and `slopvac-allow` rule id reads in its 3.0 form, and a document outside every config reads under the 2.x `normal` profile. Both sides load the terms files and word blocklists of their config and leave out the documents that its `exclude` list names. The counts do not come from 2.x and do not show that 2.x results stay the same. It exits 0 and writes nothing.
 
 ## 3. Resolve blockers
 
@@ -53,14 +53,14 @@ These also exit 2 and write nothing:
 slopvac migrate --write
 ```
 
-It copies each replaced file to a new backup directory, `.slopvac/migrate-backup/<UTC time>/`, then rewrites it. Config comments and key order stay. It:
+It copies each replaced file to a new backup directory, `.slopvac/migrate-backup/<UTC time>/`, then rewrites it. Config comments and key order stay. A comment above a first `[vocabulary]` table moves to the head of `slopvac.toml`. It:
 
 - Moves `.slopvac.toml` and `[tool.slopvac]` into `slopvac.toml` and adds `schema_version = 3`.
 - Renames categories and rules to 3.0 names. A rule with only a `severity` becomes a bare level.
 - Moves `locale.default` to `locale`, `locale.allow` to `terms.allow`, and `vocabulary.path` to `terms.blocklists`. The STE vocabulary rules that read a blocklist ship off, so it also turns them on with `rules` entries at `warning`.
 - Rewrites each TOML blocklist it names: adds `schema_version = 3` and long-form `pos` values (`Noun` to `noun`).
 - Deletes a `[vale]` table that has `enabled = false`.
-- Qualifies the rule id in each `slopvac-allow` comment, except in code fences and code spans. A comment that ends on a later line stays as written, whatever id it names. A comment for a removed rule on its own line becomes `<!-- -->`, so the paragraphs around it stay apart.
+- Qualifies the rule id in each `slopvac-allow` comment, except in code fences and code spans. A comment that ends on a later line stays as written, whatever id it names. A comment for a removed rule that opens its line becomes `<!-- -->`, so the blocks around it stay apart. Elsewhere in a line it is deleted.
 - Replaces each steering block with the 3.0 text, except markers that code shows: in a code fence or an indented code block, they stay as written.
 
 It stops if one directory holds more than one of `slopvac.toml`, `.slopvac.toml` and `[tool.slopvac]`. Remove the unused ones.
@@ -70,6 +70,8 @@ It stops, naming the file and line, for a blocklist that is outside the project,
 `--preserve-behavior` keeps the 2.x gates with the `core:legacy-<profile>` style. Each override then needs one pattern, such as `docs/api` or `docs/**`. Others fail with `migrate-override-overlap`. An override that sets a profile takes that profile's levels in its own block.
 
 Before it writes, the command loads each new config as 3.0 does. A config that 3.0 refuses stops it with exit 2 and `migrate-output-invalid`, and nothing is written. It also stops that way when an override sets a profile and a category applies above it. Such a category is set in that override, or in another override whose files meet its files, and a category that 3.0 removed does not count there. Any category named at the top level counts as well, even an empty entry or a category that 3.0 removed. The migrated config could not keep the 2.x levels there.
+
+It stops the same way when an override has a rule entry that 2.x ignored for some files, and the guard that turns the rule off for them repeats the `files` of an existing override but cannot merge into it. A guard with a `files` list of its own is added at the end instead. The refusal happens when an earlier override turns the rule's category off for the files of one document, and a later override that contains those files sets the rule. The guard would repeat the `files` of the earlier override, and 3.0 refuses two overrides with the same `files`, with `config-duplicate-scope`. Move the rule into an override that covers only the files where it applies.
 
 When the 2.x config sets `vocabulary.path`, `--preserve-behavior` also lists the companion style `core:legacy-<profile>-vocabulary`, so the word blocklist keeps reporting at the 2.x level. Two layouts stop with `migrate-output-invalid`, exit 2 and nothing written: a `vocabulary.path` that only an override sets, and a blocklist together with any profile switch in an override. A follow-up will support these layouts.
 
@@ -94,3 +96,9 @@ These 2.x surfaces fail with exit 2. Update scripts, CI and hooks by hand.
 | Action inputs `profile`, `vale`, `vale-version` and `rules-dir` | Delete the input. Set the style preset and plugins in `slopvac.toml`. |
 | Hook id `slopvac-no-vale` | Delete the hook. |
 | Hook id `slopvac-strict` | Use the `slopvac` hook with `profile = "strict"` and `styles = ["core:legacy-strict"]` in `slopvac.toml`. |
+
+Old Action tags are immutable, so they cannot warn you. For the root Action:
+
+- A 2.x root Action with an empty `version` and an empty `source` can resolve to 3.0.0 once it is published to PyPI.
+- 3.0 removes `--no-vale`, `--profile` and `--rules-dir`, and refuses each with exit 2. A 2.x Action passes `--no-vale` when `vale` is false (v2.1.0 and later), `--profile` when `profile` is nonempty, and `--rules-dir` when `rules-dir` is nonempty.
+- To stay on 2.x, set `version: 2.18.1` and leave `source` empty. To move to 3.0, follow the rest of this guide.

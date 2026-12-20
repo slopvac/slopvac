@@ -32,6 +32,7 @@ mod provenance;
 mod renames;
 mod report;
 mod steering;
+mod symlink;
 mod walk;
 
 use std::fmt;
@@ -42,11 +43,13 @@ use crate::messages::{MigrateMessage, MigrateText};
 
 pub use backup::{Point, Restored, apply, apply_hooked, restore, restore_hooked};
 pub use cli::{CliFailure, command, execute, run};
-pub use config::{LoadRefusal, Rewrite, migrate_config};
+pub use config::{Layers, LoadRefusal, Rewrite, migrate_config};
 pub use directives::{Found, RemovedId, UnknownId, rewrite_directives};
 pub use guide::{doc as guide_doc, prime_migrate};
 pub use limits::Limits;
-pub use lint::{Configure, DocumentSettings, EngineLinter, RuleLoader, SettingsOf};
+pub use lint::{
+    Configure, DocumentSettings, EngineLinter, ExcludeFn, RuleLoader, SettingsOf, TermsText,
+};
 pub use messages::{
     config_symlink, error_entries, io_failed, phrase_entries, plugins_not_loaded, text_entries,
 };
@@ -54,6 +57,7 @@ pub use plan::{BACKUP_DIR, Change, ChangeKind, Plan, plan, plan_with_limits, ren
 pub use renames::RenameTable;
 pub use report::{Finding, Linter, NullLinter, Phase, RuleDelta, compare};
 pub use steering::rewrite_steering;
+pub use symlink::symlink_on_path;
 
 /// Switches for a migration run.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -119,6 +123,7 @@ impl Dropped {
     pub fn category_removed_notice(&self) -> String {
         MigrateMessage::CategoryRemoved {
             setting: self.to_string(),
+            tag: release_tag(),
         }
         .to_string()
     }
@@ -129,8 +134,42 @@ impl Dropped {
     pub fn rule_removed_notice(&self) -> String {
         MigrateMessage::RuleRemoved {
             setting: self.to_string(),
+            tag: release_tag(),
         }
         .to_string()
+    }
+}
+
+/// The git tag of this release, for links that must match the installed version.
+///
+/// Not a stable API: it is public only so the integration tests can build the expected links.
+#[doc(hidden)]
+#[must_use]
+pub fn release_tag() -> String {
+    release_tag_for(env!("CARGO_PKG_VERSION"))
+}
+
+/// The git tag of a release `version`. A candidate `X.Y.Z-rc.N` is tagged `rc/vX.Y.Z-rc.N` and a
+/// final `X.Y.Z` is tagged `vX.Y.Z` (`docs/release/candidates.md`).
+#[must_use]
+fn release_tag_for(version: &str) -> String {
+    if version.contains('-') {
+        format!("rc/v{version}")
+    } else {
+        format!("v{version}")
+    }
+}
+
+#[cfg(test)]
+mod release_tag_tests {
+    use super::release_tag_for;
+    use rstest::rstest;
+
+    #[rstest]
+    #[case::candidate("3.0.0-rc.6", "rc/v3.0.0-rc.6")]
+    #[case::final_release("3.0.0", "v3.0.0")]
+    fn tag_follows_the_version_shape(#[case] version: &str, #[case] tag: &str) {
+        assert_eq!(release_tag_for(version), tag);
     }
 }
 
@@ -335,10 +374,6 @@ pub enum Error {
     },
 }
 
-/// The code of a blocklist over the terms file cap. The code belongs to `slopvac-terms`, which
-/// registers it and renders the text.
-const TERMS_FILE_TOO_LARGE: &str = "terms-file-too-large";
-
 impl Error {
     /// The stable error code (docs/contract/policies.md, section 3.5).
     ///
@@ -351,7 +386,8 @@ impl Error {
             Self::InvalidType { .. } => Code::InvalidType.as_str(),
             Self::DocumentTooLarge { .. } => Code::DocumentTooLarge.as_str(),
             Self::ConfigTooLarge { .. } => Code::TooLarge.as_str(),
-            other => messages::of(other).map_or(TERMS_FILE_TOO_LARGE, |message| message.code()),
+            other => messages::of(other)
+                .map_or_else(slopvac_terms::file_too_large_code, |message| message.code()),
         }
     }
 
@@ -377,7 +413,11 @@ impl Error {
                 cap,
             },
             Self::RunLimit { path, what, limit } => Self::RunLimit {
-                path: shown(&path, root),
+                path: if what == "files" {
+                    shown_entry(&path, root)
+                } else {
+                    shown(&path, root)
+                },
                 what,
                 limit,
             },
@@ -392,9 +432,16 @@ impl Error {
         }
     }
 
-    /// The same failure, reported for `shown`.
+    /// The same failure, reported for `shown`, a path as the caller can open it (absolute,
+    /// or relative to the working directory), so redaction classifies it against the root.
     pub(crate) fn at(self, shown: &std::path::Path) -> Self {
-        let path = shown.display().to_string();
+        self.labelled(ambient(shown))
+    }
+
+    /// The same failure, reported for `label`, which shows as it is: a name that is already
+    /// safe to show, such as a URL with its credentials redacted.
+    pub(crate) fn labelled(self, label: String) -> Self {
+        let path = label;
         match self {
             Self::DocumentTooLarge { cap, .. } => Self::DocumentTooLarge { path, cap },
             Self::ConfigTooLarge { cap, .. } => Self::ConfigTooLarge { path, cap },
@@ -409,30 +456,166 @@ impl Error {
 
     pub(crate) fn read(path: &std::path::Path, source: slopvac_fs::Error) -> Self {
         Self::Read {
-            path: path.display().to_string(),
+            path: ambient(path),
             source,
         }
     }
 
+    /// A failure on the file system at `path`, which may be relative to the working directory.
     pub(crate) fn io(path: &std::path::Path, source: std::io::Error) -> Self {
         Self::Io {
-            path: path.display().to_string(),
+            path: ambient(path),
+            source,
+        }
+    }
+
+    /// A failure at `label`, a path relative to the project root such as
+    /// `.slopvac/migrate-backup`. The label shows as it is.
+    pub(crate) fn io_in(label: &std::path::Path, source: std::io::Error) -> Self {
+        Self::Io {
+            path: label.display().to_string(),
             source,
         }
     }
 }
 
-/// `path` relative to `root`, or `<external>/<file name>` outside it.
+/// A filesystem path as an error carries it: absolute, resolved against the working directory.
+/// A relative string in an [`Error`] is therefore always a project-relative label (see
+/// [`Error::io_in`]); the path of a real file never is. Fails closed, to a path outside every
+/// project, when the working directory cannot be read.
+pub(crate) fn ambient(path: &std::path::Path) -> String {
+    match std::path::absolute(path) {
+        Ok(absolute) => absolute.display().to_string(),
+        Err(_) => std::path::Path::new("/")
+            .join(path.file_name().unwrap_or_default())
+            .display()
+            .to_string(),
+    }
+}
+
+/// A path as the message shows it. A relative string is a project-relative label and shows as
+/// it is, unless it climbs out with `..`. An absolute path is classified against the absolute
+/// `root` by where both really are, and shows relative to the root or as
+/// `<external>/<file name>`.
 fn shown(path: &str, root: &std::path::Path) -> String {
     let p = std::path::Path::new(path);
-    match p.strip_prefix(root) {
-        Ok(rel) if rel.as_os_str().is_empty() => ".".to_owned(),
-        Ok(rel) => rel.display().to_string(),
-        Err(_) => format!(
-            "<external>/{}",
-            p.file_name()
-                .map(|n| n.to_string_lossy())
-                .unwrap_or_default()
-        ),
+    if p.is_relative() {
+        let climbs = p
+            .components()
+            .any(|part| matches!(part, std::path::Component::ParentDir));
+        return if climbs || p.as_os_str().is_empty() {
+            slopvac_fs::display_external(p)
+        } else {
+            path.to_owned()
+        };
+    }
+    match std::path::absolute(root) {
+        Ok(root) => slopvac_fs::display_physical(p, &root),
+        Err(_) => slopvac_fs::display_external(p),
+    }
+}
+
+/// A directory entry as the message shows it. Only the parent is resolved, so a symlink entry
+/// keeps the name it was walked under instead of showing its target.
+fn shown_entry(path: &str, root: &std::path::Path) -> String {
+    let p = std::path::Path::new(path);
+    let (Some(parent), Some(name)) = (p.parent(), p.file_name()) else {
+        return shown(path, root);
+    };
+    if p.is_relative() {
+        return shown(path, root);
+    }
+    let parent = shown(&parent.display().to_string(), root);
+    let name = name.to_string_lossy();
+    if parent == "." {
+        name.into_owned()
+    } else if parent.starts_with("<external>") {
+        format!("<external>/{name}")
+    } else {
+        format!("{parent}/{name}")
+    }
+}
+
+#[cfg(test)]
+mod redaction_tests {
+    use std::path::Path;
+
+    use rstest::rstest;
+
+    use super::Error;
+
+    #[rstest]
+    #[case::backup_directory(".slopvac/migrate-backup", ".slopvac/migrate-backup")]
+    #[case::nested_label("a/b.md", "a/b.md")]
+    #[case::inside_root("/proj/a/b.md", "a/b.md")]
+    #[case::root_itself("/proj", ".")]
+    #[case::outside_root("/other/b.md", "<external>/b.md")]
+    #[case::label_above_root("../b.md", "<external>/b.md")]
+    #[case::absolute_climbing_out("/proj/../other/b.md", "<external>/b.md")]
+    #[case::absolute_climbing_to_sibling("/proj/../proj2/b.md", "<external>/b.md")]
+    fn a_path_shows_relative_to_the_project_root(#[case] given: &str, #[case] want: &str) {
+        let error = Error::io_in(Path::new(given), std::io::Error::other("boom"))
+            .redacted(Path::new("/proj"));
+        let Error::Io { path, .. } = error else {
+            unreachable!("redaction keeps the variant")
+        };
+        assert_eq!(path, want);
+    }
+
+    #[test]
+    fn a_relative_ambient_path_outside_the_project_shows_as_external() {
+        // Relative to the working directory, not to the project.
+        let cwd = std::env::current_dir().expect("cwd");
+        let error = Error::io(Path::new("cache/records/x"), std::io::Error::other("boom"))
+            .redacted(&cwd.join("elsewhere"));
+        let Error::Io { path, .. } = error else {
+            unreachable!("redaction keeps the variant")
+        };
+        assert_eq!(path, "<external>/x");
+    }
+
+    #[test]
+    fn a_relative_ambient_path_inside_the_project_shows_relative_to_it() {
+        let cwd = std::env::current_dir().expect("cwd");
+        let error = Error::io(Path::new("sub/x"), std::io::Error::other("boom")).redacted(&cwd);
+        let Error::Io { path, .. } = error else {
+            unreachable!("redaction keeps the variant")
+        };
+        assert_eq!(path, "sub/x");
+    }
+
+    /// The entry that crossed the entry budget, redacted for a project at `root`.
+    fn crossing_entry(root: &Path, max_files: usize) -> String {
+        use crate::capped::{Capped, Listed};
+        use crate::limits::{Budget, Limits};
+
+        let mut budget = Budget::new(Limits::new(max_files, u64::MAX));
+        let error = crate::walk::discover(root, &mut budget, &mut Capped::new(Listed::Warnings))
+            .expect_err("the walk crosses the limit");
+        error.redacted(root).to_string()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_entry_limit_names_a_symlink_entry_not_its_target() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("real.md"), "x\n").expect("write");
+        std::fs::create_dir(dir.path().join("a")).expect("mkdir");
+        std::os::unix::fs::symlink("../real.md", dir.path().join("a/alias.md")).expect("link");
+        // `a` and `real.md` are charged first, so `a/alias.md` crosses the limit.
+        let text = crossing_entry(dir.path(), 2);
+        assert!(text.starts_with("a/alias.md: run limit"), "{text}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_entry_limit_names_a_symlink_entry_that_points_outside_the_project() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let proj = dir.path().join("proj");
+        std::fs::create_dir(&proj).expect("mkdir");
+        std::fs::write(dir.path().join("outside.md"), "x\n").expect("write");
+        std::os::unix::fs::symlink("../outside.md", proj.join("alias.md")).expect("link");
+        let text = crossing_entry(&proj, 0);
+        assert!(text.starts_with("alias.md: run limit"), "{text}");
     }
 }

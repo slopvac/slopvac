@@ -28,7 +28,8 @@ printf '# Clean\n\nThe parser reads one file and prints a count.\n' > docs/b.md
 printf 'The parser reads one file.\n' > docs/c.txt
 printf 'def f(x):\n    # This seamless helper leverages a robust loop to delve into x.\n    return x\n' > src/m.py
 printf 'The behavior of the center is gray.\n' > us.md
-printf 'We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine.\n' > w.md
+printf 'We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine.\n' > w.md
+printf 'We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this fine.\n' > w59.md
 printf 'The cafe has a colour theme and an em dash \342\200\224 here.\n' > f.md
 git add -A; git -c user.email=a@b.c -c user.name=journey commit -qm base
 ```
@@ -169,18 +170,19 @@ sv_run "min 75" rc.out "$SLOPVAC" lint docs/a.md $D --min-score 75; cat rc.out |
 
 ### S9 — Fail above a density limit {#S9}
 
-- **Do:** lint a file with six warnings in 30 words. Set the score gate to 0 so that only the density gate can fail. Run once with a low limit and once with a high one.
+- **Do:** lint two files that carry the same warning (`We think`). `w.md` has 60 words, the density floor. `w59.md` has 59 words, one under it. Set the score gate to 0 so that only the density gate can fail. Run `w.md` with a low limit and with a high one, and run `w59.md` with the low limit.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j02"
-sv_run "limit 1" rc.out "$SLOPVAC" lint w.md --min-score 0 --max-per-100-words 1; cat rc.out | tail -3
-sv_run "limit 1000" rc.out "$SLOPVAC" lint w.md --min-score 0 --max-per-100-words 1000; cat rc.out | tail -2
+sv_run "w.md limit 1" rc.out "$SLOPVAC" lint w.md --min-score 0 --max-per-100-words 1; cat rc.out | tail -3
+sv_run "w.md limit 1000" rc.out "$SLOPVAC" lint w.md --min-score 0 --max-per-100-words 1000; cat rc.out | tail -2
+sv_run "w59.md limit 1" rc.out "$SLOPVAC" lint w59.md --min-score 0 --max-per-100-words 1; cat rc.out | tail -2
 ```
 
-- **Expect:** the weighted density is 6 warnings times 0.5, over 30 words, so about 10 per 100 words. The first run prints `w.md: FAIL`, a gate line that names the density limit, and exits 1. The second run prints `w.md: PASS` and exits 0.
-- **Expect (negative):** the second run prints no gate line.
-- **Trace:** `docs/reference/cli.md` (`--max-per-100-words`: fail above this severity-weighted density), `docs/contract/config.md` section 1.2 (`max_total_per_100_words`), `docs/contract/profiles.md` section 2.
+- **Expect:** `w.md` has 12 warnings in 60 words, a weighted density of 10 per 100 words. The first run prints `w.md: FAIL`, a gate line that names the density limit, and exits 1. The second run prints `w.md: PASS` and exits 0. The third run prints `w59.md: PASS` and exits 0, because a document under 60 words has no density.
+- **Expect (negative):** the second and third runs print no gate line.
+- **Trace:** `docs/reference/cli.md` (`--max-per-100-words`: fail above this severity-weighted density), `docs/contract/config.md` section 1.2 (`max_total_per_100_words`), `docs/contract/profiles.md` section 2, `docs/contract/lint-report.md` (documents under 60 words have no density).
 
 ### S10 — Pick the spelling locale {#S10}
 

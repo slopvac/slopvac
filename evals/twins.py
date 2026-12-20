@@ -88,14 +88,18 @@ def slots(manifest: dict[str, Any], family: str | None = None) -> list[dict[str,
 
 
 def run_provider(command: str, prompt: str, timeout: int) -> str:
-    done = subprocess.run(
-        shlex.split(command),
-        input=prompt,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        check=False,
-    )
+    # run_group kills the provider's whole process group on timeout or interrupt,
+    # so no paid descendant outlives a failed invocation.
+    try:
+        done = procs.run_group(shlex.split(command), input=prompt, timeout=timeout)
+    except procs.OutputDecodeError as exc:
+        if exc.returncode != 0:  # the exit status outranks the bad output
+            raise RuntimeError(
+                f"provider exited {exc.returncode}: "
+                f"{procs.redact(exc.stderr.strip())[:200]}"
+            ) from None
+        # A model error, so `generate` reports it and exits 2; the run resumes.
+        raise models.ModelEvalError("provider output was not valid UTF-8") from None
     if done.returncode != 0:
         raise RuntimeError(
             f"provider exited {done.returncode}: {procs.redact(done.stderr.strip())[:200]}"
@@ -186,6 +190,7 @@ class Fence(Enum):
     BARE = "bare"
     UNWRAPPED = "unwrapped"
     AMBIGUOUS = "ambiguous"
+    EMPTY = "empty"
 
 
 @dataclass(frozen=True)
@@ -268,13 +273,17 @@ def twin_fence(twin: Path, slot: dict[str, Any], parent: str) -> Fence | None:
     """The `Fence` of a cached twin, or None when its binding does not match."""
     if not binding_matches(twin, slot):
         return None
-    return classify(twin.read_text(encoding="utf-8"), parent).fence
+    text = twin.read_text(encoding="utf-8")
+    if not text.strip():
+        return Fence.EMPTY
+    return classify(text, parent).fence
 
 
 def bound(twin: Path, slot: dict[str, Any], parent: str) -> bool:
     """Whether a cached twin was written from the slot's outline and this prompt.
 
-    Only a BARE twin is bound: a wrapped one predates the unwrap.
+    Only a BARE twin is bound: a wrapped one predates the unwrap, and an empty
+    or whitespace-only one (blanked by hand) is never bound.
     """
     return twin_fence(twin, slot, parent) is Fence.BARE
 
@@ -317,7 +326,8 @@ def cmd_generate(
     """Write one twin per pending slot, each call reserved in the family ledger.
 
     Exits 2 at the invocation cap, keeping every twin already written, and
-    refuses to start when twins exist without their ledger. An unknown family
+    refuses to start when twins exist without their ledger. A provider call that
+    outlasts `timeout` is recorded as failed and also exits 2. An unknown family
     exits 2 before any ledger, lock or cache I/O.
     """
     known = sorted({s["source"]["family"] for s in slots(manifest)})
@@ -343,8 +353,16 @@ def cmd_generate(
             file=sys.stderr,
         )
         return 2
-    except models.ModelEvalError as exc:
+    except (models.ModelEvalError, procs.UnsupportedPlatform) as exc:
         print(f"evals.twins generate: {exc}", file=sys.stderr)
+        return 2
+    except subprocess.TimeoutExpired as exc:
+        # The ledger already holds the call as failed (`Budget.charged`).
+        print(
+            f"evals.twins generate: the provider call timed out after {exc.timeout}s "
+            f"and is recorded as failed; {cache / 'twins'} keeps the finished twins",
+            file=sys.stderr,
+        )
         return 2
     if done is None:
         return 1
@@ -387,6 +405,7 @@ def _generate(
         prompt = PROMPT.format(
             genre=parent["genre"], format=parent["format"], outline=outline
         )
+        procs.require_noreap_wait()  # refuse before a reservation is written
         # Reserved on disk before the provider starts.
         output = budget.charged(
             functools.partial(run_provider, provider, prompt, timeout), model
@@ -504,6 +523,11 @@ def cmd_record(
                 "the cached twin sits inside a code fence; "
                 "run python -m evals.twins unwrap (no provider call)"
             )
+        elif fence is Fence.EMPTY:
+            reason = (
+                "the cached twin is empty or whitespace only; "
+                "delete it and run generate again"
+            )
         elif fence is Fence.AMBIGUOUS:
             reason = (
                 "the cached twin is wrapped in more than one code fence, or in an "
@@ -551,7 +575,13 @@ def main(argv: list[str] | None = None) -> int:
         type=int,
         help="generate: hard cap on provider calls, counted in the family ledger across resumes",
     )
-    parser.add_argument("--timeout", type=int, default=300)
+    parser.add_argument(
+        "--timeout",
+        type=int,
+        default=procs.OUTER_TIMEOUT,
+        help="seconds for one provider call; the default covers the opencode_model "
+        "credential wait and its own call",
+    )
     args = parser.parse_args(argv)
     manifest = lib.load_manifest()
     if args.action == "outline":

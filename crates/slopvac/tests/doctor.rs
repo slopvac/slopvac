@@ -10,6 +10,8 @@
     reason = "test code: a panic is a failed test"
 )]
 
+mod support;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -175,27 +177,9 @@ impl World {
     }
 }
 
-fn schemas() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/v3")
-}
-
 /// The published schema, with its siblings registered for `$ref`.
 fn validator() -> jsonschema::Validator {
-    const BASE: &str = "https://slopvac.github.io/slopvac/schemas/v3";
-    let mut registry = jsonschema::Registry::new();
-    for entry in fs::read_dir(schemas()).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().is_some_and(|e| e == "json") {
-            let name = path.file_name().unwrap().to_string_lossy().into_owned();
-            let doc: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-            registry = registry.add(format!("{BASE}/{name}"), doc).unwrap();
-        }
-    }
-    let registry = registry.prepare().unwrap();
-    jsonschema::options()
-        .with_registry(&registry)
-        .build(&json!({ "$ref": format!("{BASE}/doctor-report.schema.json") }))
-        .unwrap()
+    support::published_validator("doctor-report.schema.json")
 }
 
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
@@ -839,6 +823,25 @@ fn without_a_home_the_directories_are_unresolved() {
     }
 }
 
+/// Doctor only reports: a state directory variable that is not UTF-8 leaves the directory
+/// unresolved, and the exit status is unchanged.
+#[cfg(unix)]
+#[test]
+fn a_non_utf8_state_home_is_unresolved() {
+    use std::os::unix::ffi::OsStringExt as _;
+    let w = World::new();
+    let (code, doc) = w.json(&[], |c| {
+        c.env(
+            "XDG_STATE_HOME",
+            std::ffi::OsString::from_vec(b"/tmp/\xff".to_vec()),
+        );
+    });
+    assert_eq!(code, 0);
+    let state = &doc["directories"]["state"];
+    assert_eq!(state["path"], "<unresolved>", "{state}");
+    assert_eq!(state["source"], "unresolved", "{state}");
+}
+
 #[test]
 fn doctor_changes_nothing_on_disk() {
     let w = World::new();
@@ -907,7 +910,7 @@ const ACME_DOCS_MANIFEST: &str = "schema_version = 3\nid = \"acme-docs\"\nversio
 /// named by its hash and a ref from the lock digest, which is that hash. Writes a lock with one data plugin `acme-docs` 1.2.0 from a git source pinned
 /// to that hash, so the entry needs no signature. Returns the tree directory.
 fn install_git_pack(w: &World, files: &[(&str, &str)]) -> PathBuf {
-    use slopvac_plugins::extract::tree_hash;
+    use slopvac_plugins::extract::tree_hash_as;
     use slopvac_plugins::sync::Store;
     let data_root = w.data_root();
     let store = Store::new(&data_root);
@@ -919,7 +922,7 @@ fn install_git_pack(w: &World, files: &[(&str, &str)]) -> PathBuf {
     for (name, body) in files {
         fs::write(scratch.join(name), body).unwrap();
     }
-    let hash = tree_hash(&scratch).unwrap();
+    let hash = tree_hash_as(&scratch, slopvac_plugins::extract::ExecSource::Modes).unwrap();
     let tree = store.tree_dir(&hash);
     fs::rename(&scratch, &tree).unwrap();
     fs::write(data_root.join("refs").join(hash.hex()), hash.hex()).unwrap();

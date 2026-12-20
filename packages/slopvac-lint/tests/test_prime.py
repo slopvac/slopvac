@@ -563,3 +563,8 @@ def test_the_verdict_lists_the_rules_asked_and_a_skipped_fetch_is_revise(outputs
     assert "Checked" in [line.split(":", 1)[0] for line in verdict[1:]]
     after = review.split("\n```\n", 1)[1].split("\n## ", 1)[0]
     assert any("`Checked`" in line and "REVISE" in line for line in after.splitlines())
+
+
+def test_doc_urls_point_at_the_slopvac_org():
+    for url in (SUPPRESSIONS_URL, RULES_OUTPUT_URL):
+        assert url.startswith("https://github.com/slopvac/slopvac/blob/v")

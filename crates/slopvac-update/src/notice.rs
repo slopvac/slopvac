@@ -172,15 +172,38 @@ impl Cache {
     }
 
     /// Store an entry, durably: the bytes are synced before the rename and the directory after
-    /// it. The caller may ignore the error.
+    /// it, and the parent of every directory on the path is synced too.
+    ///
+    /// Every directory on the cache path must therefore be readable, not only searchable, so
+    /// that it can be opened and synced; otherwise the write fails before it publishes. The
+    /// error names the failed operation, not the path. The callers ignore it, because the
+    /// notice cache is best-effort.
     pub fn write(&self, entry: &Entry) -> std::io::Result<()> {
+        self.write_with(entry, &slopvac_fs::sync_dir_at)
+    }
+
+    /// `write`, with the directory sync as a parameter so a test can fail one.
+    fn write_with(
+        &self,
+        entry: &Entry,
+        sync: &dyn Fn(&Path) -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
         let dir = self.path.parent().unwrap_or_else(|| Path::new("."));
         let name = self
             .path
             .file_name()
             .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
         std::fs::create_dir_all(dir)?;
-        let root = cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority())?;
+        // Resolve links first: the entries to flush are those of the directories that hold the
+        // cache, not of the lexical prefixes of an override that runs through a link.
+        let dir = std::fs::canonicalize(dir)?;
+        // Sync the parent of every component of the resolved `dir`, up to the root, whoever
+        // created it, so that no writer returns before every entry on the path is flushed.
+        for parent in dir.ancestors().skip(1) {
+            sync(parent)
+                .map_err(|source| std::io::Error::new(source.kind(), ParentSyncError { source }))?;
+        }
+        let root = cap_std::fs::Dir::open_ambient_dir(&dir, cap_std::ambient_authority())?;
         let bytes = serde_json::to_vec(entry).map_err(std::io::Error::other)?;
         slopvac_fs::write_atomic(
             &root,
@@ -196,6 +219,14 @@ impl Cache {
     pub fn path(&self) -> &Path {
         &self.path
     }
+}
+
+/// A parent directory could not be opened or synced. The OS error stays the source; the path is
+/// left out.
+#[derive(Debug, Error)]
+#[error("sync a parent directory of the cache: {source}")]
+struct ParentSyncError {
+    source: std::io::Error,
 }
 
 /// Largest cache file read. A real entry is a few dozen bytes.
@@ -219,6 +250,14 @@ pub fn silenced(var: VarFn<'_>, config: Option<bool>) -> bool {
         .iter()
         .any(|n| set(var, n))
         || config == Some(false)
+}
+
+/// Whether `current` is the placeholder version of a build from a checkout, `0.0.0`.
+///
+/// Every release is newer than it, so a notice would offer the newest release, with the migrate
+/// hint, to a build that no release produced.
+fn is_development_build(current: &str) -> bool {
+    Version::parse(current).is_ok_and(|v| v == Version::new(0, 0, 0))
 }
 
 /// Why asking a registry failed.
@@ -284,7 +323,7 @@ pub fn notice(
     fetcher: Option<Arc<dyn Fetcher + Send + Sync>>,
     deadline: Duration,
 ) -> Option<Notice> {
-    if silenced(ctx.var, ctx.config_update_check) {
+    if silenced(ctx.var, ctx.config_update_check) || is_development_build(ctx.current) {
         return None;
     }
     // Offline mode silences the check and its notice for every command. Only `--version --json`
@@ -377,6 +416,108 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let cache = Cache::at(dir.path().join("c/update-check.json"));
         (dir, cache)
+    }
+
+    /// A directory sync that fails with `ENOSPC` when asked to sync exactly `target`.
+    fn failing_sync(target: PathBuf) -> impl Fn(&Path) -> std::io::Result<()> {
+        move |dir| {
+            if dir == target {
+                return Err(std::io::Error::from_raw_os_error(28));
+            }
+            slopvac_fs::sync_dir_at(dir)
+        }
+    }
+
+    #[rstest::rstest]
+    #[case::cache_directory_parent("a/b")]
+    #[case::middle_directory("a")]
+    #[case::top_created_directory("")]
+    fn a_failed_parent_sync_stops_the_first_write(#[case] failing: &str) {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = std::fs::canonicalize(tmp.path()).unwrap();
+        let cache = Cache::at(dir.join("a/b/c/update-check.json"));
+        let err = cache
+            .write_with(&entry(1, "9.9.9"), &failing_sync(dir.join(failing)))
+            .unwrap_err();
+        let source = err
+            .get_ref()
+            .and_then(|e| e.downcast_ref::<ParentSyncError>())
+            .expect("the error names the operation");
+        assert_eq!(source.source.raw_os_error(), Some(28));
+        assert!(cache.read().is_none(), "nothing was published");
+    }
+
+    #[test]
+    fn an_existing_directory_still_syncs_every_parent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = std::fs::canonicalize(tmp.path()).unwrap();
+        let cache = Cache::at(dir.join("a/b/c/update-check.json"));
+        cache.write(&entry(1, "1.0.0")).unwrap();
+        let synced = std::cell::RefCell::new(Vec::new());
+        cache
+            .write_with(&entry(2, "2.0.0"), &|p| {
+                synced.borrow_mut().push(p.to_path_buf());
+                slopvac_fs::sync_dir_at(p)
+            })
+            .unwrap();
+        let synced = synced.into_inner();
+        for want in ["a/b", "a", ""] {
+            assert!(synced.contains(&dir.join(want)), "{want:?} synced");
+        }
+        assert_eq!(cache.read().unwrap().latest, "2.0.0");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_cache_directory_syncs_the_ancestry_of_its_target() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(tmp.path()).unwrap();
+        std::fs::create_dir_all(root.join("real/cache")).unwrap();
+        std::fs::create_dir(root.join("via")).unwrap();
+        std::os::unix::fs::symlink(root.join("real/cache"), root.join("via/link")).unwrap();
+        let cache = Cache::at(root.join("via/link/update-check.json"));
+        let synced = std::cell::RefCell::new(Vec::new());
+        cache
+            .write_with(&entry(1, "1.0.0"), &|p| {
+                synced.borrow_mut().push(p.to_path_buf());
+                slopvac_fs::sync_dir_at(p)
+            })
+            .unwrap();
+        let synced = synced.into_inner();
+        assert!(
+            synced.contains(&root.join("real")),
+            "the target's parent is synced"
+        );
+        assert!(
+            !synced.contains(&root.join("via")),
+            "the link's own parent is not"
+        );
+        assert_eq!(cache.read().unwrap().latest, "1.0.0");
+    }
+
+    #[test]
+    fn first_write_creates_every_missing_ancestor() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = Cache::at(dir.path().join("a/b/c/update-check.json"));
+        cache.write(&entry(1, "9.9.9")).unwrap();
+        assert_eq!(cache.read().unwrap().latest, "9.9.9");
+    }
+
+    #[test]
+    fn a_file_in_the_middle_of_the_path_keeps_its_os_error() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a"), b"x").unwrap();
+        let cache = Cache::at(dir.path().join("a/b/update-check.json"));
+        let err = cache.write(&entry(1, "9.9.9")).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::NotADirectory);
+    }
+
+    #[test]
+    fn a_cold_override_with_a_parent_component_still_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = Cache::at(dir.path().join("a/../b/update-check.json"));
+        cache.write(&entry(1, "9.9.9")).unwrap();
+        assert_eq!(cache.read().unwrap().latest, "9.9.9");
     }
 
     fn entry(checked_at: u64, latest: &str) -> Entry {
@@ -572,6 +713,35 @@ mod tests {
         let c = ctx(Some("lint"), NO_ENV, T0);
         let n = notice(&c, &cache, Some(Arc::new(Slow)), Duration::from_millis(50));
         assert_eq!(n, None);
+    }
+
+    #[rstest::rstest]
+    #[case::fresh_cache(Some(entry(T0, "2.18.1")), 0)]
+    #[case::stale_cache(Some(entry(T0 - CACHE_TTL_SECS, "2.18.1")), 0)]
+    #[case::no_cache(None, 0)]
+    fn a_development_build_gets_no_notice_and_no_refresh(
+        #[case] cached: Option<Entry>,
+        #[case] calls: usize,
+    ) {
+        let (_d, cache) = cache();
+        if let Some(cached) = &cached {
+            cache.write(cached).unwrap();
+        }
+        let f = Canned::new(r#"{"tag_name":"v2.18.1"}"#);
+        let mut c = ctx(Some("lint"), NO_ENV, T0);
+        c.current = "0.0.0";
+        assert_eq!(run(&c, &cache, &f), None);
+        assert_eq!(f.calls(), calls);
+    }
+
+    #[test]
+    fn a_zero_prerelease_build_still_refreshes_and_gets_a_notice() {
+        let (_d, cache) = cache();
+        let f = Canned::new(GH);
+        let mut c = ctx(Some("lint"), NO_ENV, T0);
+        c.current = "0.0.0-rc.1";
+        assert_eq!(run(&c, &cache, &f).unwrap().latest, "3.1.0");
+        assert_eq!(f.calls(), 1);
     }
 
     #[test]

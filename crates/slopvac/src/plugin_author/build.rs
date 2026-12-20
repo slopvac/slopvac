@@ -40,7 +40,7 @@ impl Destination {
         let (namespace, _) = repository.split_once('/')?;
         // The verifier refuses a statement whose namespace is not a name, so build refuses one
         // that OCI allows and the verifier does not, such as `acme_tools`.
-        let signable = slopvac_plugins::sign::is_name(namespace) && namespace != RESERVED_ID;
+        let signable = slopvac_model::is_slug(namespace) && namespace != RESERVED_ID;
         (target.is_none() && signable).then_some(Self {
             registry,
             repository,
@@ -108,21 +108,9 @@ fn refuse_missing_inputs(
     let Some(table) = &manifest.plugin else {
         return Ok(());
     };
-    let missing = |path: &str| {
-        // A file that the build leaves out is missing from the captured files too.
-        refusal(&if slopvac_plugin_loader::is_excluded(path) {
-            AuthorText::InputExcluded {
-                path: path.to_owned(),
-            }
-        } else {
-            AuthorText::InputMissing {
-                path: path.to_owned(),
-            }
-        })
-    };
-    if !files.contains_key(&table.command) {
-        return Err(missing(&table.command));
-    }
+    let missing = super::missing_input;
+    let names: Vec<String> = files.keys().cloned().collect();
+    super::require_command(&table.command, &names)?;
     if table.runtime != slopvac_plugin_loader::PluginRuntime::Python {
         return Ok(());
     }

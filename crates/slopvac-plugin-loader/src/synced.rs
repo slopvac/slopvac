@@ -18,13 +18,13 @@ use semver::Version;
 use slopvac_model::{ApiVersion, PackId};
 #[cfg(feature = "test-support")]
 use slopvac_plugins::extract::tree_hash_capturing_files_observed;
-use slopvac_plugins::extract::{
-    ExtractError, Limits as ExtractLimits, TreeHash, tree_hash_capturing_files,
-};
+use slopvac_plugins::extract::{ExecSource, ExtractError, Limits as ExtractLimits, TreeHash};
 use slopvac_plugins::lock::{LockedPack, Lockfile, PackId as LockPackId, PackKind as LockKind};
 use slopvac_plugins::provenance::{ProvenanceError, ProvenanceStore};
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PublicKey, RESERVED_ID};
+#[cfg(feature = "test-support")]
+use slopvac_plugins::sync::OpenedDir;
 use slopvac_plugins::sync::{Store, SyncError};
 use slopvac_plugins::{PluginError, Reported, RunError};
 use slopvac_rules::{CompileOptions, RuleSet};
@@ -99,7 +99,7 @@ pub enum SyncedError {
         source: Box<SyncError>,
     },
     /// The plugin targets an extension API this build does not implement.
-    #[error("{}", PackMessage::ApiUnsupported { id: String::from(.id), api: *.api })]
+    #[error("{}", PackMessage::ApiUnsupported { id: String::from(.id), api: *.api, supported: crate::messages::supported_apis() })]
     ApiUnsupported {
         /// The plugin id.
         id: String,
@@ -230,6 +230,8 @@ pub struct TrustSubject<'a> {
     pub root: &'a Path,
     /// The tree hash that the load verified the root against.
     pub tree: &'a TreeHash,
+    /// Where the tree takes its execute bits from, as the source of the plugin decides.
+    pub exec: ExecSource,
     /// The bytes of `slopvac-plugin.toml` that the integrity pass captured under that hash.
     pub manifest_bytes: &'a [u8],
     /// The manifest, parsed from `manifest_bytes`.
@@ -256,10 +258,18 @@ impl<'a> TrustSubject<'a> {
             locked,
             root,
             tree,
+            exec: ExecSource::Listed,
             manifest_bytes,
             manifest,
             signer,
         }
+    }
+
+    /// The same installation, whose tree takes its execute bits from `exec`.
+    #[must_use]
+    pub const fn with_exec(mut self, exec: ExecSource) -> Self {
+        self.exec = exec;
+        self
     }
 }
 
@@ -316,7 +326,7 @@ impl SyncedError {
             Self::Tampered { .. } => code_of!(Tampered { id }),
             Self::TooLarge { .. } => code_of!(TooLarge { id, part, cap }),
             Self::StoreUnreadable { .. } => code_of!(StoreUnreadable { id }),
-            Self::ApiUnsupported { .. } => code_of!(ApiUnsupported { id, api }),
+            Self::ApiUnsupported { .. } => code_of!(ApiUnsupported { id, api, supported }),
             Self::ManifestMismatch { .. } => code_of!(ManifestMismatch { id, field }),
             Self::RequiresCycle { .. } => code_of!(RequiresCycle { cycle }),
             Self::RequirementUnmet { .. } => {
@@ -795,13 +805,17 @@ fn load_inner(
         // bytes the hash covers and no file is opened a second time.
         #[cfg(feature = "test-support")]
         let hashed = match after_hash.as_deref_mut() {
-            Some(observer) => {
-                tree_hash_capturing_files_observed(&tree.dir, PLUGIN_TREE_CAP, observer)
-            }
-            None => tree_hash_capturing_files(&tree.dir, PLUGIN_TREE_CAP),
+            Some(observer) => tree_hash_capturing_files_observed(
+                &tree.dir,
+                tree.opened.as_ref().map(OpenedDir::dir),
+                PLUGIN_TREE_CAP,
+                tree.exec,
+                observer,
+            ),
+            None => tree.hash_capturing_files(PLUGIN_TREE_CAP),
         };
         #[cfg(not(feature = "test-support"))]
-        let hashed = tree_hash_capturing_files(&tree.dir, PLUGIN_TREE_CAP);
+        let hashed = tree.hash_capturing_files(PLUGIN_TREE_CAP);
         let files = match hashed {
             Ok((hash, files)) if hash == tree.hash => files,
             // Only a hash that was computed and differs is tampering.
@@ -845,7 +859,8 @@ fn load_inner(
         let pack = LoadedPack::load_checked(&source, origin, budget, pack_for, |m| {
             check_manifest(&locked, m)?;
             check_trust(
-                &TrustSubject::new(&locked, &tree.dir, &tree.hash, manifest_bytes, m, signer),
+                &TrustSubject::new(&locked, &tree.dir, &tree.hash, manifest_bytes, m, signer)
+                    .with_exec(tree.exec),
                 trust,
                 load_for,
             )

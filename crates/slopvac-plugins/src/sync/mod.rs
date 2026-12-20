@@ -70,11 +70,11 @@ use cache::{Accepted, Download, Lookup};
 pub use cache::{Store, StoreLock, TreeState};
 pub use error::{CacheCause, FieldFault, NoKind, SyncError};
 use verified::Cached;
-pub use verified::{VerifiedTree, in_place_dir};
+pub use verified::{InPlace, OpenedDir, VerifiedTree, exec_source_of, in_place_dir};
 
 use crate::extract::{
-    ExtractError, Limits, StagedTree, TreeHash, extract_targz_accepting, tree_hash_capturing,
-    verify_tree_capturing,
+    ExecSource, ExtractError, Limits, StagedTree, TreeHash, extract_targz_accepting,
+    open_regular_at, tree_hash_capturing_in, verify_tree_capturing,
 };
 use crate::launch::Launcher;
 use crate::lock::{
@@ -385,10 +385,11 @@ pub(crate) fn payload_layer<'m>(
 
 /// A private copy of the pack layer `layer` of plugin `id`: the cached blob when the store holds
 /// it, else the blob pulled from `reference` through the client that `client` gives, committed
-/// to the store under its digest and copied from there. Sync and `plugins update` both get the
-/// layer this way. The caller holds the store lock, and calls this only after the signature and
-/// revocation checks of the manifest that names `layer` have passed, so the store never holds a
-/// layer that no verified manifest names. The copy is made through the staging handle of `lock`.
+/// to the store under its digest and copied from there. `plugins sync` gets the layer this way.
+/// `plugins update` uses [`update_layer`], which keeps a damaged cached copy in place. The
+/// caller holds the store lock, and calls this only after the signature and revocation checks
+/// of the manifest that names `layer` have passed, so the store never holds a layer that no
+/// verified manifest names. The copy is made through the staging handle of `lock`.
 pub(crate) fn cached_layer<'c>(
     store: &Store,
     lock: &StoreLock,
@@ -541,10 +542,6 @@ impl<'a> Gate<'a> {
         lock: Option<&StoreLock>,
     ) -> Result<String, SyncError> {
         let id = &pack.id;
-        let layout = |why: &str| SyncError::Layout {
-            id: id.clone(),
-            why: why.to_owned(),
-        };
         let lock_signature = pack
             .signature
             .as_ref()
@@ -570,8 +567,12 @@ impl<'a> Gate<'a> {
             SyncPhrase::WhatSignature.as_static(),
             lock,
         )?;
-        let minisig_text = String::from_utf8(minisig_bytes)
-            .map_err(|_| layout(SyncPhrase::SignatureNotText.as_static()))?;
+        // A signature that is not text was read and is invalid: `signature-invalid`, not a
+        // damaged store.
+        let minisig_text = String::from_utf8(minisig_bytes).map_err(|_| SyncError::Sign {
+            id: id.clone(),
+            source: SignError::BadSignature,
+        })?;
         let version = pack.version.to_string();
         // The signed type carries the kind, so an artifact of another kind than the lock fails
         // here, before anything is extracted.
@@ -928,7 +929,9 @@ impl<'a> Syncer<'a> {
         let mut states = Vec::with_capacity(acquired.len());
         for (pack, how) in &acquired {
             if matches!(how, Acquired::Archive(..) | Acquired::Staged(..)) {
-                let state = self.store.inspect(&pack.digest)?;
+                let state = self
+                    .store
+                    .inspect_as(&pack.digest, exec_source_of(pack.source.kind(), false))?;
                 let mut set_aside = None;
                 if let TreeState::Tampered(dir) = &state {
                     self.store.locked_trees(&store_lock)?;
@@ -952,8 +955,12 @@ impl<'a> Syncer<'a> {
             ..SyncReport::default()
         };
         for ((pack, how), (before, aside)) in acquired.into_iter().zip(states) {
+            // The execute-bit source follows the acquisition that sync accepted: a path source is
+            // read in place only when sync accepted it in place, so a swap after that cannot
+            // change what the environment build verifies.
+            let exec = exec_source_of(pack.source.kind(), matches!(how, Acquired::InPlace(..)));
             let (mut outcome, accepted) = self.install(&store_lock, pack, how, &before)?;
-            outcome.python_env = self.python_env(pack, &outcome.tree, &accepted)?;
+            outcome.python_env = self.python_env(pack, &outcome.tree, &accepted, exec)?;
             outcome.repaired = self.store.take_repaired(&pack.id);
             // A modified tree too large to delete was moved aside; keep reporting it.
             outcome.quarantined = outcome.quarantined.or(aside);
@@ -995,6 +1002,7 @@ impl<'a> Syncer<'a> {
         pack: &LockedPack,
         tree: &Path,
         accepted: &Accepted,
+        exec: ExecSource,
     ) -> Result<Option<String>, SyncError> {
         let Some(build) = self.python else {
             return Ok(None);
@@ -1022,7 +1030,10 @@ impl<'a> Syncer<'a> {
                 Network::Online(_) => InstallNetwork::Online,
             },
         };
-        build.envs.ensure(&installer, tree, hash).map_err(fail)?;
+        build
+            .envs
+            .ensure_as(&installer, tree, hash, exec)
+            .map_err(fail)?;
         Ok(Some(EnvStore::key(hash, &installer.python)))
     }
 
@@ -1087,9 +1098,13 @@ impl<'a> Syncer<'a> {
         // when this function returns.
         let file = archive.open()?;
         let trees = self.store.locked_trees(lock)?;
-        let done = extract_targz_accepting(&file, &trees, self.limits, |manifest| {
-            Self::check_manifest(pack, manifest)
-        })
+        let done = extract_targz_accepting(
+            &file,
+            &trees,
+            Some(lock.trees_dir()),
+            self.limits,
+            |manifest| Self::check_manifest(pack, manifest),
+        )
         .map_err(extract)??;
         drop(file);
         drop(archive);
@@ -1139,10 +1154,8 @@ impl<'a> Syncer<'a> {
     }
 
     fn locked_digest(pack: &LockedPack) -> Result<Digest, SyncError> {
-        Digest::parse_raw(pack.digest.as_str()).map_err(|why| SyncError::Source {
-            id: pack.id.clone(),
-            why,
-        })
+        Digest::parse_raw(pack.digest.as_str())
+            .map_err(|why| SyncError::source_text(pack.id.clone(), why))
     }
 
     /// Check the signature of a cached OCI entry again. The cache is not trusted (threat model
@@ -1205,10 +1218,8 @@ impl<'a> Syncer<'a> {
     }
 
     fn locked_tree_hash(pack: &LockedPack) -> Result<TreeHash, SyncError> {
-        TreeHash::parse(pack.digest.as_str()).map_err(|e| SyncError::Source {
-            id: pack.id.clone(),
-            why: e.to_string(),
-        })
+        TreeHash::parse(pack.digest.as_str())
+            .map_err(|e| SyncError::source_text(pack.id.clone(), e.to_string()))
     }
 
     /// The launcher path for a git fetch of plugin `id`.
@@ -1260,7 +1271,7 @@ impl<'a> Syncer<'a> {
         let expected = Self::locked_tree_hash(pack)?;
         let dir = self.store.tree_dir(&expected);
         if fs::symlink_metadata(&dir).is_ok() {
-            let verified = verify_tree_capturing(&dir, &expected);
+            let verified = verify_tree_capturing(&dir, &expected, ExecSource::Modes);
             #[cfg(feature = "test-support")]
             self.store.observe(&dir);
             match verified {
@@ -1325,8 +1336,12 @@ impl<'a> Syncer<'a> {
         let program = git::find_git(self.project_root)
             .ok_or_else(|| git_failed(SyncPhrase::GitNotFound.as_static().into()))?;
         let scratch = self.store.scratch_dir()?;
-        let mut staged =
-            StagedTree::new(&self.store.locked_trees(lock)?, self.limits).map_err(extract)?;
+        let mut staged = StagedTree::new_in(
+            &self.store.locked_trees(lock)?,
+            Some(lock.trees_dir()),
+            self.limits,
+        )
+        .map_err(extract)?;
         let request = git::Request {
             git: &program,
             url: &url,
@@ -1392,42 +1407,55 @@ impl<'a> Syncer<'a> {
         rel: &str,
     ) -> Result<Acquired, SyncError> {
         let id = &pack.id;
-        let source = |why: String| SyncError::Source {
-            id: id.clone(),
-            why,
-        };
-        let path = confined_path(self.project_root, id, rel)?;
+        let io_source =
+            |e: &io::Error| SyncError::source_io(id.clone(), messages::path_reading(rel, e), e);
         let mismatch = |actual: &str| SyncError::DigestMismatch {
             id: id.clone(),
             expected: pack.digest.to_string(),
             actual: actual.to_owned(),
         };
-        if fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()) {
-            let (hash, manifest) =
-                tree_hash_capturing(&path, MANIFEST_FILE).map_err(|source| SyncError::Extract {
-                    id: id.clone(),
-                    source,
-                })?;
-            if hash.as_str() != pack.digest.as_str() {
-                return Err(mismatch(hash.as_str()));
+        let (parent, name) = match confined(self.project_root, id, rel)? {
+            Confined::Dir(path, dir) => {
+                #[cfg(feature = "test-support")]
+                self.store.resolved(&path);
+                let (hash, manifest) =
+                    tree_hash_capturing_in(&dir, &path, MANIFEST_FILE, ExecSource::Modes).map_err(
+                        |source| SyncError::Extract {
+                            id: id.clone(),
+                            source,
+                        },
+                    )?;
+                if hash.as_str() != pack.digest.as_str() {
+                    return Err(mismatch(hash.as_str()));
+                }
+                #[cfg(feature = "test-support")]
+                self.store.observe(&path);
+                return Ok(Acquired::InPlace(path, manifest));
             }
-            #[cfg(feature = "test-support")]
-            self.store.observe(&path);
-            return Ok(Acquired::InPlace(path, manifest));
-        }
+            Confined::Other { path, parent, name } => {
+                // The test seam sees the path; every read below opens the file from `parent`.
+                #[cfg(feature = "test-support")]
+                self.store.resolved(&path);
+                drop(path);
+                (parent, name)
+            }
+        };
         let locked = Self::locked_digest(pack)?;
         if let Some(staged) =
             self.store
                 .blob(lock, &pack.id, &locked, self.limits.compressed_bytes)?
         {
-            // Still check the file in the project: it is what the lock names.
-            let actual = cache_hash(&path).map_err(|e| source(messages::path_reading(rel, &e)))?;
+            // Still check the file in the project: it is what the lock names. It is opened from
+            // the handle of its directory, which the resolve opened.
+            let actual = open_regular_at(&parent, &name)
+                .and_then(|mut file| cache_hash(&mut file))
+                .map_err(|e| io_source(&e))?;
             if actual != locked {
                 return Err(mismatch(actual.as_str()));
             }
             return Ok(Acquired::Archive(staged));
         }
-        let mut tmp = self.copy_path(lock, id, rel, &path)?;
+        let mut tmp = self.copy_path(lock, id, rel, &parent, &name)?;
         let actual = tmp
             .digest()
             .map_err(|e| SyncError::Store(messages::hashing(&e)))?;
@@ -1462,24 +1490,25 @@ impl<'a> Syncer<'a> {
         Ok(tmp)
     }
 
-    /// Copy the archive file at `path`, the path source `rel` of plugin `id`, into a private
-    /// file of the store, up to the download limit.
+    /// Copy the archive file `name` of the directory `parent`, the path source `rel` of plugin
+    /// `id`, into a private file of the store, up to the download limit. The file is
+    /// opened from the handle that resolved its directory, without following a link, so an
+    /// ancestor swapped after the resolve cannot point the copy out of the project.
     fn copy_path(
         &self,
         lock: &StoreLock,
         id: &PackId,
         rel: &str,
-        path: &Path,
+        parent: &cap_std::fs::Dir,
+        name: &str,
     ) -> Result<Download, SyncError> {
-        let source = |why: String| SyncError::Source {
-            id: id.clone(),
-            why,
-        };
+        let source = |why: String| SyncError::source_text(id.clone(), why);
+        let io_source =
+            |e: &io::Error| SyncError::source_io(id.clone(), messages::path_reading(rel, e), e);
         let mut tmp = Store::blob_tempfile(lock)?;
-        let mut file = File::open(path).map_err(|e| source(messages::path_reading(rel, &e)))?;
+        let mut file = open_regular_at(parent, name).map_err(|e| io_source(&e))?;
         let mut limited = (&mut file).take(self.limits.compressed_bytes + 1);
-        let copied = io::copy(&mut limited, tmp.as_file_mut())
-            .map_err(|e| source(messages::path_reading(rel, &e)))?;
+        let copied = io::copy(&mut limited, tmp.as_file_mut()).map_err(|e| io_source(&e))?;
         if copied > self.limits.compressed_bytes {
             return Err(source(messages::path_too_large(rel)));
         }
@@ -1491,17 +1520,29 @@ impl<'a> Syncer<'a> {
     /// file, which the store keeps once the entry is accepted ([`Syncer::keep`]). With the
     /// manifest that the same pass read.
     pub(crate) fn path_content(&self, id: &PackId, rel: &str) -> Result<Content, SyncError> {
-        let path = confined_path(self.project_root, id, rel)?;
-        if fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()) {
-            let (hash, manifest) =
-                tree_hash_capturing(&path, MANIFEST_FILE).map_err(|source| SyncError::Extract {
-                    id: id.clone(),
-                    source,
-                })?;
-            return Content::new(id, hash.as_str(), manifest, Held::Nothing);
-        }
+        let (parent, name) = match confined(self.project_root, id, rel)? {
+            Confined::Dir(path, dir) => {
+                #[cfg(feature = "test-support")]
+                self.store.resolved(&path);
+                let (hash, manifest) =
+                    tree_hash_capturing_in(&dir, &path, MANIFEST_FILE, ExecSource::Modes).map_err(
+                        |source| SyncError::Extract {
+                            id: id.clone(),
+                            source,
+                        },
+                    )?;
+                return Content::new(id, hash.as_str(), manifest, Held::Nothing);
+            }
+            Confined::Other { path, parent, name } => {
+                // The test seam sees the path; every read below opens the file from `parent`.
+                #[cfg(feature = "test-support")]
+                self.store.resolved(&path);
+                drop(path);
+                (parent, name)
+            }
+        };
         let lock = self.store.lock()?;
-        let tmp = self.copy_path(&lock, id, rel, &path)?;
+        let tmp = self.copy_path(&lock, id, rel, &parent, &name)?;
         self.archive_content(&lock, id, tmp)
     }
 
@@ -1559,14 +1600,15 @@ impl<'a> Syncer<'a> {
         let mut manifest = None;
         // The pass refuses its own tree once it has the manifest, so nothing is published.
         let trees = self.store.locked_trees(lock)?;
-        let staged = extract_targz_accepting(file, &trees, self.limits, |read| {
-            manifest = read.map(<[u8]>::to_vec);
-            Err(())
-        })
-        .map_err(|source| SyncError::Extract {
-            id: id.clone(),
-            source,
-        })?;
+        let staged =
+            extract_targz_accepting(file, &trees, Some(lock.trees_dir()), self.limits, |read| {
+                manifest = read.map(<[u8]>::to_vec);
+                Err(())
+            })
+            .map_err(|source| SyncError::Extract {
+                id: id.clone(),
+                source,
+            })?;
         debug_assert!(staged.is_err(), "the staging pass publishes no tree");
         Content::new(
             id,
@@ -1626,12 +1668,9 @@ impl Content {
         manifest: Option<Vec<u8>>,
         held: Held,
     ) -> Result<Self, SyncError> {
-        let digest = digest
-            .parse()
-            .map_err(|e: crate::lock::ValueError| SyncError::Source {
-                id: id.clone(),
-                why: e.to_string(),
-            })?;
+        let digest = digest.parse().map_err(|e: crate::lock::ValueError| {
+            SyncError::source_text(id.clone(), e.to_string())
+        })?;
         Ok(Self {
             digest,
             manifest,
@@ -1640,8 +1679,8 @@ impl Content {
     }
 }
 
-fn cache_hash(path: &Path) -> io::Result<Digest> {
-    cache::hash_file(path)
+fn cache_hash(file: &mut File) -> io::Result<Digest> {
+    cache::hash_reader(file)
 }
 
 /// How one locked pack stands in the store.
@@ -1701,11 +1740,13 @@ impl PackStatus {
     }
 }
 
-/// What is installed against `lock`, sorted by id. Reads trees; never writes.
+/// What is installed against `lock`, sorted by id. Reads trees; never writes. An in-place
+/// directory is resolved from `project_root` through handles, as sync resolves it.
 ///
 /// # Errors
-/// [`SyncError::Extract`] with the typed cause when a tree cannot be read or hashed: a walk that
-/// is refused, a manifest over the capture limit or a failed read. A tree whose finished hash
+/// [`SyncError::PathLink`] when an in-place path source has a link, and [`SyncError::Source`]
+/// when it cannot be read or leaves the root. [`SyncError::Extract`] with the typed cause when a tree cannot be read or hashed: a walk
+/// that is refused, a manifest over the capture limit or a failed read. A tree whose finished hash
 /// differs from the lock or its record is reported in the state, not as an error.
 pub fn status(
     store: &Store,
@@ -1773,10 +1814,18 @@ fn status_in(
         .iter()
         .map(|pack| {
             let mut accepted = None;
-            let state = match pack.source.kind() {
-                SourceKind::Path(rel) if project_root.join(rel).is_dir() => {
-                    let dir = project_root.join(rel);
-                    let passed = tree_hash_capturing(&dir, MANIFEST_FILE);
+            // An in-place directory is resolved from the project root through handles, as sync
+            // resolves it, and hashed from the last one, so a linked ancestor is refused.
+            let in_place = match pack.source.kind() {
+                SourceKind::Path(rel) => verified::in_place_tree(project_root, &pack.id, rel)?,
+                _ => None,
+            };
+            let state = match in_place {
+                Some((dir, opened)) => {
+                    #[cfg(feature = "test-support")]
+                    store.resolved(&dir);
+                    let passed =
+                        tree_hash_capturing_in(&opened, &dir, MANIFEST_FILE, ExecSource::Modes);
                     #[cfg(feature = "test-support")]
                     store.observe(&dir);
                     // Only a hash that differs from the lock is a change. A pass that could not
@@ -1792,12 +1841,12 @@ fn status_in(
                         PackState::InPlaceChanged(dir)
                     }
                 }
-                _ => match store.inspect_accepted(&pack.digest).map_err(|source| {
-                    SyncError::Extract {
+                None => match store
+                    .inspect_accepted(&pack.digest, exec_source_of(pack.source.kind(), false))
+                    .map_err(|source| SyncError::Extract {
                         id: pack.id.clone(),
                         source,
-                    }
-                })? {
+                    })? {
                     (TreeState::Absent, _) => PackState::NotInstalled,
                     (TreeState::Intact(dir), seen) => {
                         accepted = seen;
@@ -1906,31 +1955,90 @@ pub fn available_versions(
     Ok(versions)
 }
 
-/// The project path `rel` of plugin `id` under `project_root`. No segment may be a symbolic
-/// link, and the resolved path must stay inside the root.
+/// What the path source `rel` of a plugin names under the project root, resolved through
+/// directory handles.
+pub(super) enum Confined {
+    /// A directory: its path, and its handle, which every read of the tree starts from.
+    Dir(PathBuf, cap_std::fs::Dir),
+    /// Something other than a directory, such as an archive file: its path, the handle of the
+    /// directory that holds it, and its name in that directory. A read opens it from the handle.
+    Other {
+        path: PathBuf,
+        parent: cap_std::fs::Dir,
+        name: String,
+    },
+}
+
+/// Resolve the project path `rel` of plugin `id` under `project_root`. The root is opened once,
+/// and each directory of `rel` is opened from the handle of the one above it without following
+/// a link, so no segment may be a symbolic link and the result stays inside the root. A
+/// directory that `rel` names is returned with its handle: a tree hashed from that handle is the
+/// one that was checked, even when an ancestor is renamed or replaced afterwards.
 ///
 /// # Errors
-/// [`SyncError::Source`] when a segment cannot be read, is a link, or the path leaves the root.
-fn confined_path(project_root: &Path, id: &PackId, rel: &str) -> Result<PathBuf, SyncError> {
-    let source = |why: String| SyncError::Source {
+/// [`SyncError::PathLink`] when a segment is a link, and [`SyncError::Source`] when a segment
+/// cannot be read or the path leaves the root.
+pub(super) fn confined(project_root: &Path, id: &PackId, rel: &str) -> Result<Confined, SyncError> {
+    let source = |why: String| SyncError::source_text(id.clone(), why);
+    let link = || SyncError::PathLink {
         id: id.clone(),
-        why,
+        rel: rel.to_owned(),
     };
+    let io_source = |e: &io::Error| SyncError::source_io(id.clone(), messages::path_io(rel, e), e);
+    // Each directory on the way is opened search-only where the platform allows it, so it needs
+    // the search permission a lookup by path needs, and no read permission.
+    let mut dir = crate::extract::open_search_root(project_root).map_err(|e| io_source(&e))?;
     let mut path = project_root.to_path_buf();
-    for part in rel.split('/') {
-        path.push(part);
-        let meta = fs::symlink_metadata(&path).map_err(|e| source(messages::path_io(rel, &e)))?;
-        if meta.file_type().is_symlink() {
-            return Err(source(messages::path_link(rel)));
+    // A terminal `/.` or `/` names a directory, as the lookup by path requires, so the last
+    // segment must be one even though the walk skips empty and `.` segments.
+    let names_dir = rel.contains('/') && matches!(rel.rsplit('/').next(), Some("" | "."));
+    let mut parts = rel
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+        .peekable();
+    while let Some(part) = parts.next() {
+        if part == ".." {
+            // The lock refuses `..`; the handle walk refuses it too, as a path out of the root.
+            return Err(source(messages::path_outside(rel)));
         }
+        path.push(part);
+        let meta = dir.symlink_metadata(part).map_err(|e| io_source(&e))?;
+        if meta.file_type().is_symlink() {
+            return Err(link());
+        }
+        if !meta.is_dir() {
+            if parts.peek().is_none() && !names_dir {
+                return Ok(Confined::Other {
+                    path,
+                    parent: dir,
+                    name: part.to_owned(),
+                });
+            }
+            // A file on the way: refused with the native `ENOTDIR` that a lookup by path gives,
+            // built here without a second lookup, so nothing below this segment is followed.
+            return Err(io_source(&not_a_directory()));
+        }
+        dir = crate::extract::open_search_dir_at(&dir, part).map_err(|e| {
+            if e.kind() == io::ErrorKind::InvalidInput {
+                // Replaced by a link, or by something other than a directory, since the check.
+                link()
+            } else {
+                io_source(&e)
+            }
+        })?;
     }
-    // Defence in depth after the segment walk: the resolved path must stay inside
-    // the project root, whatever the platform makes of the segments.
-    let inside = fs::canonicalize(project_root)
-        .and_then(|root| fs::canonicalize(&path).map(|p| p.starts_with(root)))
-        .map_err(|e| source(messages::path_io(rel, &e)))?;
-    if !inside {
-        return Err(source(messages::path_outside(rel)));
+    Ok(Confined::Dir(path, dir))
+}
+
+/// The error a lookup by path gives when a segment on the way is not a directory: `ENOTDIR`
+/// with its OS code where the platform has one.
+fn not_a_directory() -> io::Error {
+    #[cfg(unix)]
+    {
+        io::Error::from(rustix::io::Errno::NOTDIR)
     }
-    Ok(path)
+    #[cfg(not(unix))]
+    {
+        io::Error::from(io::ErrorKind::NotADirectory)
+    }
 }

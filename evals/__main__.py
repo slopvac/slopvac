@@ -10,10 +10,15 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import math
 import os
+import shutil
 import sys
+import tempfile
 from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 from . import ab as ab_mod
 from . import check as check_mod
@@ -43,12 +48,35 @@ def cmd_run(args: argparse.Namespace) -> int:
         engine = dataclasses.replace(
             engine, unsupported=engine.unsupported | frozenset(args.skip_format)
         )
-    base = (
-        runner.available_selector(_cache(args))
-        if args.available
-        else runner.default_selector
-    )
     wanted = set(args.only or ())
+    if args.available:
+        base = runner.available_selector(_cache(args))
+    else:
+        by_id = {d["id"]: d for d in manifest["documents"]}
+        missing = set(runner.missing_twins(manifest, _cache(args)))
+        # Only a twin the engine can lint is excluded here; an unsupported one
+        # stays for staging, which records its documented skip reason.
+        skipped = {
+            i for i in missing if isinstance(runner.classify(by_id[i], engine), tuple)
+        }
+        # Only a twin this run would stage counts: selected by --only and lintable.
+        counted = {
+            i for i in skipped if not wanted or by_id[i]["origin"] in wanted
+        }
+        if counted:
+            shown = ", ".join(sorted(counted)[:3])
+            print(
+                f"evals run: skipping {len(counted)} generated twins with no text in "
+                f"the cache (for example {shown}); restore the recorded twin cache "
+                "to run them, or pass `--available` to skip every missing text",
+                file=sys.stderr,
+            )
+
+        def without_skipped(doc: Mapping[str, Any]) -> bool:
+            return runner.default_selector(doc) and doc["id"] not in skipped
+
+        base = without_skipped
+
     config = Path(args.config) if args.config else None
 
     def select(doc):
@@ -73,12 +101,17 @@ def cmd_score(args: argparse.Namespace) -> int:
     except runner.EngineError as exc:
         print(f"evals score: {exc}", file=sys.stderr)
         return 2
-    labels = scoring.load_verdicts(Path(args.labels)) if args.labels else None
     try:
+        labels = scoring.load_verdicts(Path(args.labels)) if args.labels else None
         card = scoring.score(
-            manifest, results, split=args.split, labels=labels, resamples=args.resamples
+            manifest,
+            results,
+            split=args.split,
+            labels=labels,
+            items=scoring.load_items(Path(args.labels)) if args.labels else (),
+            resamples=args.resamples,
         )
-    except scoring.RuleAliasConflict as exc:
+    except (ValueError, OSError) as exc:  # RuleAliasConflict and LabelsNeedMigration
         print(f"evals score: {exc}", file=sys.stderr)
         return 2
     _emit(card, args.out)
@@ -89,8 +122,9 @@ def _split_cards(args: argparse.Namespace, manifest: dict) -> dict[str, dict]:
     results = runner.load_results(Path(args.results))
     runner.check_corpus(results, manifest)
     labels = scoring.load_verdicts(Path(args.labels)) if args.labels else None
+    items = scoring.load_items(Path(args.labels)) if args.labels else ()
     return {
-        split: scoring.score(manifest, results, split=split, labels=labels)
+        split: scoring.score(manifest, results, split=split, labels=labels, items=items)
         for split in gate.SPLITS
     }
 
@@ -99,7 +133,7 @@ def cmd_baseline(args: argparse.Namespace) -> int:
     manifest = lib.load_manifest()
     try:
         cards = _split_cards(args, manifest)
-    except (runner.EngineError, scoring.RuleAliasConflict) as exc:
+    except (runner.EngineError, ValueError, OSError) as exc:
         print(f"evals baseline: {exc}", file=sys.stderr)
         return 2
     scored = runner.load_results(Path(args.results))["documents"]
@@ -171,9 +205,10 @@ def cmd_check(args: argparse.Namespace) -> int:
         ):
             if not value:
                 return _incomplete(f"{flag} is required")
-        results = runner.load_results(Path(args.results))
+        results = check_mod.load_results(Path(args.results))
         check_mod.validate_results(results, args.results)
         runner.check_corpus(results, manifest)
+        runner.check_config_current(results, args.results)
         labels_path = Path(args.labels)
         check_mod.validate_labels(labels_path)
         labels = scoring.canonical_labels(scoring.load_verdicts(labels_path))
@@ -195,7 +230,7 @@ def cmd_check(args: argparse.Namespace) -> int:
             runner.strings_staging(shared, manifest),
             what="baseline and the run's shared population",
         )
-        previous = runner.load_results(Path(args.previous))
+        previous = check_mod.load_results(Path(args.previous))
         check_mod.validate_results(previous, args.previous)
         runner.check_corpus(previous, manifest)
         problems = check_mod.coverage_problems(manifest, results, thresholds["allow"])
@@ -214,6 +249,7 @@ def cmd_check(args: argparse.Namespace) -> int:
             claims,
             baseline=baseline,
             previous=previous,
+            items=scoring.load_items(labels_path),
         )
     except (
         OSError,
@@ -231,6 +267,7 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 
 def _model_tasks(args: argparse.Namespace) -> tuple[list[dict], list[dict]]:
+    models.select_tasks([], args.task or [])  # a typo is named before the corpus is read
     notes = {}
     rules_dir = Path(args.rules_dir)
     if rules_dir.is_dir():
@@ -238,6 +275,7 @@ def _model_tasks(args: argparse.Namespace) -> tuple[list[dict], list[dict]]:
     tasks = models.build_tasks(
         lib.load_manifest(), _cache(args), per_type=args.per_type, notes=notes
     )
+    tasks = models.select_tasks(tasks, args.task or [])
     return tasks, models.load_models(Path(args.models))
 
 
@@ -270,12 +308,21 @@ def cmd_models(args: argparse.Namespace) -> int:
             models.Journal(Path(args.candidates_from)) if args.candidates_from else None
         )
         counted = models.plan(tasks, roster, args.repeats, args.only_model)
+        if args.task:
+            counted["task_filter"] = sorted(set(args.task))
         models.frozen_candidates(  # fail before any call if a candidate is missing
             tasks, roster, args.repeats, args.only_model, candidates
         )
         if args.models_command == "plan":
             _emit(counted, None)
             return 0
+        if args.task and not args.out:
+            print(
+                "evals models run: --task needs --out, so a filtered run cannot "
+                "reuse the dated output of a full run",
+                file=sys.stderr,
+            )
+            return 2
         if args.confirm_calls != counted["total_calls"]:
             print(
                 f"evals models run: the plan is {counted['total_calls']} calls; "
@@ -283,7 +330,6 @@ def cmd_models(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 2
-        engine = runner.Engine.parse(args.engine)
         out = Path(args.out) if args.out else models.default_output(models.today())
         journal_path = out.with_suffix(".journal.jsonl")
         ledger_path = out.with_suffix(".ledger.jsonl")
@@ -296,6 +342,21 @@ def cmd_models(args: argparse.Namespace) -> int:
                 lock=Path(str(ledger_path) + ".lock"),
             )
         if (
+            args.task
+            and not (journal_path.is_file() and journal_path.stat().st_size)
+            and (
+                out.exists()
+                or (ledger_path.is_file() and ledger_path.stat().st_size)
+            )
+        ):
+            print(
+                f"evals models run: {out.name} or {ledger_path.name} exists without "
+                f"{journal_path.name}, so a filtered run could overwrite an earlier run; "
+                "choose a fresh --out path",
+                file=sys.stderr,
+            )
+            return 2
+        if (
             journal_path.is_file()
             and journal_path.stat().st_size
             and not ledger_path.is_file()
@@ -306,9 +367,18 @@ def cmd_models(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 2
-        journal = models.Journal(journal_path)
+        # Refuse before any model call: the engine, the journal's identity and the
+        # baseline's identity.
+        engine, fingerprint = models.memory_engine(args.engine)
+        if candidates is not None:
+            candidates.require_baseline(models.SCORER_VERSION, fingerprint)
         try:
             with models.Budget(args.max_invocations, ledger_path) as budget:
+                journal = models.Journal(
+                    journal_path,
+                    task_filter=sorted(set(args.task)) if args.task else None,
+                )
+                journal.require_identity(models.SCORER_VERSION, fingerprint)
                 results = models.execute(
                     tasks,
                     roster,
@@ -319,14 +389,20 @@ def cmd_models(args: argparse.Namespace) -> int:
                     journal=journal,
                     only_model=args.only_model,
                     candidates=candidates,
+                    engine=fingerprint,
+                )
+                models.dump(
+                    {**results, "task_filter": sorted(set(args.task))}
+                    if args.task
+                    else results,
+                    out,
                 )
         except models.BudgetExceeded as exc:
             print(
-                f"evals models run: {exc}; {journal.path} keeps the finished calls",
+                f"evals models run: {exc}; {journal_path} keeps the finished calls",
                 file=sys.stderr,
             )
             return 2
-        models.dump(results, out)
         return 0
     except (
         models.ModelEvalError,
@@ -362,6 +438,7 @@ def _paths(args: argparse.Namespace) -> dict[str, Path]:
     d = Path(args.dir)
     return {
         "items": d / "items.jsonl",
+        "resampled": d / "resampled.jsonl",
         "judgments": d / "judgments",
         "human": d / "human.jsonl",
         "labels": d / "labels.jsonl",
@@ -378,17 +455,22 @@ def cmd_label_sample(args: argparse.Namespace) -> int:
     manifest = lib.load_manifest()
     results = runner.load_results(Path(args.results))
     try:
+        labelling.check_unique_ids(existing)
         runner.check_corpus(results, manifest)
-    except runner.EngineError as exc:
+    except (runner.EngineError, ValueError) as exc:
         print(f"evals label sample: {exc}", file=sys.stderr)
         return 2
-    new = labelling.sample_items(
-        manifest,
-        results,
-        per_rule=args.per_rule,
-        origins=args.origins,
-        existing=[i["id"] for i in existing],
-    )
+    try:
+        new = labelling.sample_items(
+            manifest,
+            results,
+            per_rule=args.per_rule,
+            origins=args.origins,
+            existing=existing,
+        )
+    except ValueError as exc:
+        print(f"evals label sample: {exc}", file=sys.stderr)
+        return 2
     if args.dry_run:
         per_rule = Counter(i["rule"] for i in new)
         for rule in sorted(per_rule):
@@ -397,6 +479,107 @@ def cmd_label_sample(args: argparse.Namespace) -> int:
         return 0
     labelling.write_jsonl(p["items"], [*existing, *new])
     print(f"{len(new)} new items, {len(existing) + len(new)} total")
+    return 0
+
+
+def _replace_pair(first: tuple[Path, list], second: tuple[Path, list]) -> None:
+    """Write both files to temporaries, then rename both; a failure changes neither.
+
+    A rename that fails after the first one restores the first file from a copy
+    of its original (or removes it when there was none) before the error rises.
+    """
+    staged: list[tuple[Path, Path]] = []
+    backups: list[tuple[Path, Path | None]] = []
+    created: list[Path] = []
+
+    def reserve(path: Path, tag: str) -> Path:
+        """Exclusively create a uniquely named sibling; only this call's files are cleaned up."""
+        fd, name = tempfile.mkstemp(dir=path.parent, prefix=f"{path.name}.", suffix=f".{tag}")
+        os.close(fd)
+        made = Path(name)
+        created.append(made)
+        return made
+
+    try:
+        for path, rows in (first, second):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = reserve(path, "tmp")
+            labelling.write_jsonl(tmp, rows)
+            os.chmod(tmp, path.stat().st_mode & 0o7777 if path.exists() else 0o644)
+            staged.append((tmp, path))
+        for _, path in staged:
+            if path.exists():
+                bak = reserve(path, "bak")
+                shutil.copy2(path, bak)
+                backups.append((path, bak))
+            else:
+                backups.append((path, None))
+        done = []
+        try:
+            for tmp, path in staged:
+                os.replace(tmp, path)
+                done.append(path)
+        except BaseException:
+            for path, bak in backups:
+                if path in done:
+                    if bak is None:
+                        path.unlink(missing_ok=True)
+                    else:
+                        os.replace(bak, path)
+            raise
+    finally:
+        for made in created:
+            made.unlink(missing_ok=True)
+
+
+def _canonical(rows: list[dict]) -> dict[str, list[str]]:
+    """Old id to its sorted new ids: row order and id order carry no meaning."""
+    return {r["old"]: sorted(r["new"]) for r in rows}
+
+
+def cmd_label_resample(args: argparse.Namespace) -> int:
+    p = _paths(args)
+    existing = labelling.read_jsonl(p["items"])
+    recorded = labelling.read_jsonl(p["resampled"])
+    try:
+        labelling.check_unique_ids(existing)
+        results = runner.load_results(Path(args.results))
+        runner.check_corpus(results, lib.load_manifest())
+        new, mapping = labelling.recover_items(
+            lib.load_manifest(),
+            results,
+            lost=labelling.lost_old_ids(Path(args.dir)),
+            existing=existing,
+        )
+        done: dict[str, list[str]] = {}
+        for n, row in enumerate(recorded, 1):
+            old, ids = row.get("old"), row.get("new")
+            if (
+                set(row) != {"old", "new"}
+                or not isinstance(old, str)
+                or not isinstance(ids, list)
+                or not all(isinstance(i, str) for i in ids)
+                or old not in mapping
+                or old in done
+            ):
+                raise ValueError(f"resampled.jsonl row {n} is not a mapping of a lost id")
+            if sorted(ids) != sorted(mapping[old]):
+                raise ValueError(
+                    f"resampled.jsonl already maps {old} to {ids}; this report gives "
+                    f"{mapping[old]}, and a recorded id is never remapped"
+                )
+            done[old] = ids
+    except (runner.EngineError, ValueError) as exc:
+        print(f"evals label resample: {exc}", file=sys.stderr)
+        return 2
+    rows = [{"old": old, "new": mapping[old]} for old in sorted(mapping)]
+    changed = bool(new) or _canonical(rows) != _canonical(recorded)
+    if args.dry_run:
+        print(f"{len(new)} new items for {len(mapping)} old ids")
+        return 0
+    if changed:
+        _replace_pair((p["items"], [*existing, *new]), (p["resampled"], rows))
+    print(f"{len(new)} new items for {len(mapping)} old ids")
     return 0
 
 
@@ -430,6 +613,29 @@ def _judge_start_refusal(judgments: Path, out: Path, ledger: Path) -> str | None
     return None
 
 
+MAX_WORKERS = 32
+
+
+def _positive_seconds(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        value = math.nan
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a finite number above zero")
+    return value
+
+
+def _worker_count(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        value = 0
+    if not 1 <= value <= MAX_WORKERS:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a whole number from 1 to {MAX_WORKERS}")
+    return value
+
+
 def cmd_label_judge(args: argparse.Namespace) -> int:
     p = _paths(args)
     out = p["judgments"] / f"{args.family}.jsonl"
@@ -441,6 +647,7 @@ def cmd_label_judge(args: argparse.Namespace) -> int:
     ledger = out.with_suffix(".ledger.jsonl")
     try:
         items = labelling.read_jsonl(p["items"])
+        labelling.check_unique_ids(items)
         if args.items:
             chosen = Path(args.items)
             if not chosen.is_file():
@@ -450,34 +657,52 @@ def cmd_label_judge(args: argparse.Namespace) -> int:
         print(f"evals label judge: {exc}", file=sys.stderr)
         return 2
     try:
+        procs.require_noreap_wait()
         refusal = _judge_start_refusal(p["judgments"], out, ledger)
         if refusal:
             print(f"evals label judge: {refusal}", file=sys.stderr)
             return 2
-        done = labelling.completed(labelling.read_jsonl(out), args.model)
+        live = procs.LiveGroups()
         with models.Budget(args.max_invocations, ledger) as budget:
+            # Read the file only once the ledger lock is held, so the attempt counts are current.
+            saved = labelling.read_jsonl(out)
             rows = labelling.judge_items(
                 items,
-                labelling.command_asker(args.provider_cmd),
+                labelling.command_asker(args.provider_cmd, args.timeout, live),
                 family=args.family,
                 model=args.model,
                 manifest=lib.load_manifest(),
                 cache=_cache(args),
                 notes=labelling.rule_notes(Path(args.rules_dir)),
-                done=done,
+                done=labelling.completed(saved, args.model),
+                failed=labelling.failed_attempts(saved, args.model),
                 sink=lambda row: labelling.append_jsonl(out, [row]),
                 budget=budget,
+                workers=args.workers,
+                live=live,
             )
+        skipped = labelling.skipped_pairs(labelling.read_jsonl(out), args.model)
     except models.BudgetExceeded as exc:
         print(
             f"evals label judge: {exc}; {out} keeps the finished judgments",
             file=sys.stderr,
         )
         return 2
-    except (models.ModelEvalError, runner.EngineError, OSError) as exc:
+    except (
+        models.ModelEvalError,
+        runner.EngineError,
+        procs.UnsupportedPlatform,
+        OSError,
+    ) as exc:
         print(f"evals label judge: {exc}", file=sys.stderr)
         return 2
-    print(f"{len(rows)} judgments written to {out}")
+    failed = sum(1 for r in rows if labelling.is_failed(r))
+    print(f"{len(rows) - failed} judgments and {failed} failed calls written to {out}")
+    for item, order in skipped:
+        print(
+            f"skipped {item} {order}: {labelling.MAX_ATTEMPTS} provider calls failed",
+            file=sys.stderr,
+        )
     return 0
 
 
@@ -671,8 +896,7 @@ def _add_merge_options(parser: argparse.ArgumentParser) -> None:
         "--primary",
         type=_families,
         help="comma-separated primary families (default: "
-        f"{','.join(labelling.PRIMARY_FAMILIES)} with --tiebreak, "
-        "else every judged family)",
+        f"{','.join(labelling.PRIMARY_FAMILIES)})",
     )
     parser.add_argument(
         "--spot-cap",
@@ -761,6 +985,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ls.set_defaults(func=cmd_label_sample)
 
+    lr = lsub.add_parser(
+        "resample",
+        help="re-sample the findings the id migration removed, from a report with columns",
+    )
+    lr.add_argument("results")
+    lr.add_argument(
+        "--dry-run", action="store_true", help="print the new item count; write nothing"
+    )
+    lr.set_defaults(func=cmd_label_resample)
+
     lj = lsub.add_parser("judge", help="ask one model family about every pending item")
     lj.add_argument("--family", required=True)
     lj.add_argument("--model", required=True)
@@ -770,6 +1004,19 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         required=True,
         help="hard cap on provider calls, counted in the family ledger across resumes",
+    )
+    lj.add_argument(
+        "--timeout",
+        type=_positive_seconds,
+        default=procs.OUTER_TIMEOUT,
+        help="seconds one provider call may run before it counts as failed "
+        f"(default {procs.OUTER_TIMEOUT}, above the adapter's credential wait)",
+    )
+    lj.add_argument(
+        "--workers",
+        type=_worker_count,
+        default=1,
+        help=f"provider calls to run at once, 1 to {MAX_WORKERS} (default 1)",
     )
     lj.add_argument("--rules-dir", default=str(DEFAULT_RULES_DIR))
     lj.add_argument("--cache")
@@ -850,9 +1097,20 @@ def build_parser() -> argparse.ArgumentParser:
             "models' rewrites for --only-model",
         )
         sp.add_argument("--rules-dir", default=str(DEFAULT_RULES_DIR))
+        sp.add_argument(
+            "--task",
+            action="append",
+            metavar="TYPE:ROLE",
+            help="run only these tasks, for example mechanical:reviewer; "
+            "repeatable; rewrite:reviewer selects the planted rewrite reviews",
+        )
         sp.set_defaults(func=cmd_models)
     run_parser = msub.choices["run"]
-    run_parser.add_argument("--engine", default="python")
+    run_parser.add_argument(
+        "--engine",
+        help="a 3.x slopvac command that reads stdin in memory; defaults to "
+        "target/release/slopvac. The python engine is refused.",
+    )
     run_parser.add_argument("--confirm-calls", type=int, required=True)
     run_parser.add_argument("--workers", type=int, default=4)
     run_parser.add_argument(

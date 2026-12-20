@@ -38,17 +38,61 @@ pub const REMOVED_LINT_OPTIONS: [(&str, &str); 5] = [
     ("binary", CliPhrase::RemovedBinary.as_static()),
 ];
 
-/// The names in [`REMOVED_LINT_OPTIONS`].
-pub const REMOVED_LINT_NAMES: [&str; 4] = ["profile", "rules-dir", "no-vale", "comments"];
+/// The removed 2.x options each command no longer takes, by command name.
+///
+/// This table is the one place that names them: the parser declares them from it so that using
+/// one gets the pointer, the refusal reads it, and the completion scripts leave them out.
+pub const REMOVED_BY_COMMAND: [(&str, &[&str]); 7] = [
+    ("lint", &["profile", "rules-dir", "no-vale", "comments"]),
+    ("rules", &["profile", "rules-dir"]),
+    ("explain", &["profile", "rules-dir"]),
+    ("init", &["profile"]),
+    ("prime", &["rules-dir"]),
+    ("doctor", &["binary"]),
+    ("reference", &["rules-dir"]),
+];
 
-/// 2.x options that `rules` and `explain` no longer take.
-pub const REMOVED_INSPECT_OPTIONS: [&str; 2] = ["profile", "rules-dir"];
+/// The 2.x commands that 3.0 dropped, with the options each one took.
+///
+/// 3.0 reads the name of a dropped command as a lint path, so these options would reach `lint`:
+/// some as lint options of the same name (`--format`, `--config`), the rest as usage errors.
+/// [`removed_command_option`] refuses them first. Options that `lint` itself removed are not
+/// listed here: [`REMOVED_BY_COMMAND`] covers them. Each option takes a value unless
+/// it is a flag (`--all`, `--no-validate`, `--prune`).
+pub const REMOVED_COMMANDS: [(&str, &[&str]); 2] = [
+    ("cache", &["all", "prune"]),
+    (
+        "compile",
+        &[
+            "config",
+            "format",
+            "no-validate",
+            "outdir",
+            "profile",
+            "rules-dir",
+        ],
+    ),
+];
 
-/// The 2.x option that `prime` no longer takes.
-pub const REMOVED_PRIME_OPTIONS: [&str; 1] = ["rules-dir"];
+/// The options in [`REMOVED_COMMANDS`] that take no value.
+const REMOVED_COMMAND_FLAGS: [&str; 3] = ["all", "no-validate", "prune"];
 
-/// The 2.x option that `doctor` no longer takes.
-pub const REMOVED_DOCTOR_OPTIONS: [&str; 1] = ["binary"];
+/// The removed options of the command `command`, empty when it has none.
+#[must_use]
+pub fn removed_names(command: &str) -> &'static [&'static str] {
+    REMOVED_BY_COMMAND
+        .iter()
+        .find(|(name, _)| *name == command)
+        .map_or(&[], |(_, names)| *names)
+}
+
+/// Whether the tree declares the removed options. The parser does, so that using one gets the
+/// pointer; the completion scripts do not, because clap lists hidden long options.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Removed {
+    Declare,
+    Omit,
+}
 
 /// The pointer printed for a removed option.
 #[must_use]
@@ -59,9 +103,13 @@ pub fn removed_message(name: &str) -> Option<&'static str> {
         .map(|(_, message)| *message)
 }
 
-/// Declare removed options hidden, so using one gets the pointer.
-pub(crate) fn with_removed(mut cmd: Command, names: &[&'static str]) -> Command {
-    for name in names {
+/// Declare the removed options of `cmd` hidden, so using one gets the pointer. `Omit` leaves
+/// them out.
+pub(crate) fn with_removed(mut cmd: Command, removed: Removed) -> Command {
+    if removed == Removed::Omit {
+        return cmd;
+    }
+    for name in removed_names(cmd.get_name()) {
         cmd = cmd.arg(
             Arg::new(*name)
                 .long(*name)
@@ -128,7 +176,7 @@ fn config_arg() -> Arg {
         .help(CliPhrase::HelpConfig.as_static())
 }
 
-fn lint() -> Command {
+fn lint(removed: Removed) -> Command {
     let cmd = Command::new("lint")
         .about(CliPhrase::HelpLintAbout.as_static())
         .arg(
@@ -187,10 +235,10 @@ fn lint() -> Command {
                 .action(ArgAction::SetTrue)
                 .help(CliPhrase::HelpLintOpen.as_static()),
         );
-    lint_run_args(with_shorthands(cmd, lint_shorthands()))
+    lint_run_args(with_shorthands(cmd, lint_shorthands()), removed)
 }
 
-fn lint_run_args(cmd: Command) -> Command {
+fn lint_run_args(cmd: Command, removed: Removed) -> Command {
     let cmd = cmd
         .arg(
             Arg::new("min-score")
@@ -247,10 +295,10 @@ fn lint_run_args(cmd: Command) -> Command {
                 .action(ArgAction::SetTrue)
                 .help(CliPhrase::HelpLintExplainConfig.as_static()),
         );
-    with_removed(cmd, &REMOVED_LINT_NAMES)
+    with_removed(cmd, removed)
 }
 
-fn explain() -> Command {
+fn explain(removed: Removed) -> Command {
     let cmd = Command::new("explain")
         .about(CliPhrase::HelpExplainAbout.as_static())
         .arg(
@@ -264,13 +312,10 @@ fn explain() -> Command {
                 .default_value("text"),
         )
         .arg(config_arg());
-    with_removed(
-        with_shorthands(cmd, INSPECT_SHORTHANDS),
-        &REMOVED_INSPECT_OPTIONS,
-    )
+    with_removed(with_shorthands(cmd, INSPECT_SHORTHANDS), removed)
 }
 
-fn rules() -> Command {
+fn rules(removed: Removed) -> Command {
     let cmd = Command::new("rules")
         .about(CliPhrase::HelpRulesAbout.as_static())
         .arg(
@@ -303,13 +348,10 @@ fn rules() -> Command {
                 .default_value("text"),
         )
         .arg(config_arg());
-    with_removed(
-        with_shorthands(cmd, INSPECT_SHORTHANDS),
-        &REMOVED_INSPECT_OPTIONS,
-    )
+    with_removed(with_shorthands(cmd, INSPECT_SHORTHANDS), removed)
 }
 
-fn init() -> Command {
+fn init(removed: Removed) -> Command {
     let cmd = Command::new("init")
         .about(CliPhrase::HelpInitAbout.as_static())
         .arg(
@@ -347,10 +389,10 @@ fn init() -> Command {
                 .help(CliPhrase::HelpInitNoSkills.as_static()),
         );
     // Removed in 3.0; `init::run` prints the pointer.
-    with_removed(cmd, &["profile"])
+    with_removed(cmd, removed)
 }
 
-fn doctor() -> Command {
+fn doctor(removed: Removed) -> Command {
     let cmd = Command::new("doctor")
         .about(CliPhrase::HelpDoctorAbout.as_static())
         .arg(
@@ -359,7 +401,7 @@ fn doctor() -> Command {
         )
         .arg(config_arg());
     // Removed in 3.0; `run` prints the pointer.
-    with_removed(with_shorthands(cmd, ["json"]), &REMOVED_DOCTOR_OPTIONS)
+    with_removed(with_shorthands(cmd, ["json"]), removed)
 }
 
 fn self_cmd() -> Command {
@@ -404,6 +446,16 @@ fn man() -> Command {
 /// Build the full command tree.
 #[must_use]
 pub fn command() -> Command {
+    command_with(Removed::Declare)
+}
+
+/// The command tree for the completion scripts: without the removed 2.x options.
+#[must_use]
+pub(crate) fn completion_command() -> Command {
+    command_with(Removed::Omit)
+}
+
+fn command_with(removed: Removed) -> Command {
     Command::new("slopvac")
         .version(env!("CARGO_PKG_VERSION"))
         .about(CliPhrase::HelpRootAbout.as_static())
@@ -431,11 +483,11 @@ pub fn command() -> Command {
                 .action(ArgAction::SetTrue)
                 .help(CliPhrase::HelpNoColor.as_static()),
         )
-        .subcommand(lint())
-        .subcommand(explain())
-        .subcommand(rules())
-        .subcommand(init())
-        .subcommand(doctor())
+        .subcommand(lint(removed))
+        .subcommand(explain(removed))
+        .subcommand(rules(removed))
+        .subcommand(init(removed))
+        .subcommand(doctor(removed))
         .subcommand(self_cmd())
         .subcommand(slopvac_lsp::command())
         .subcommand(slopvac_migrate::command())
@@ -444,10 +496,7 @@ pub fn command() -> Command {
         .subcommand(slopvac_context::command())
         .subcommand(slopvac_config::validate::command())
         .subcommand(slopvac_agents::setup::command())
-        .subcommand(with_removed(
-            slopvac_agents::prime::command(),
-            &REMOVED_PRIME_OPTIONS,
-        ))
+        .subcommand(with_removed(slopvac_agents::prime::command(), removed))
         .subcommand(slopvac_agents::review::command())
         .subcommand(slopvac_agents::claims::command())
         .subcommand(plugins())
@@ -459,7 +508,7 @@ pub fn command() -> Command {
                 .hide(true),
         )
         .subcommand(crate::onboard::command())
-        .subcommand(crate::reference::command())
+        .subcommand(crate::reference::command(removed))
 }
 
 /// Options that take a value before the subcommand and so must be skipped
@@ -467,12 +516,8 @@ pub fn command() -> Command {
 const GLOBAL_WITH_VALUE: [&str; 1] = ["--color"];
 const GLOBAL_FLAGS: [&str; 2] = ["--offline", "--no-color"];
 
-/// Insert `lint` when the invocation starts with a path or a lint option.
-#[must_use]
-pub fn insert_default_command(
-    args: Vec<std::ffi::OsString>,
-    cmd: &Command,
-) -> Vec<std::ffi::OsString> {
+/// The index of the first argument that is not a global option, if there is one.
+fn command_index(args: &[std::ffi::OsString]) -> Option<usize> {
     let mut i = 1;
     while let Some(arg) = args.get(i).and_then(|a| a.to_str()) {
         if GLOBAL_FLAGS.contains(&arg) || (arg.starts_with("--color=")) {
@@ -483,10 +528,63 @@ pub fn insert_default_command(
             break;
         }
     }
-    let Some(first) = args.get(i) else {
+    (i < args.len()).then_some(i)
+}
+
+/// The removed option that an invocation of a dropped 2.x command carries, as
+/// `(command, option)` with `option` as written (`--format`).
+///
+/// The decision reads the command line only, never the file system. `Some` when the first word
+/// is a command in [`REMOVED_COMMANDS`] that 3.0 does not have and every later word is one of
+/// that command's options, alone, as `--option=value` or followed by its value. Any other word,
+/// including a target after `--`, makes the invocation a lint of that target: `None`.
+#[must_use]
+pub fn removed_command_option(
+    args: &[std::ffi::OsString],
+    cmd: &Command,
+) -> Option<(&'static str, String)> {
+    let i = command_index(args)?;
+    let first = args[i].to_str()?;
+    if cmd.get_subcommands().any(|s| s.get_name() == first) {
+        return None;
+    }
+    let (command, options) = REMOVED_COMMANDS.iter().find(|(name, _)| *name == first)?;
+    let mut found = None;
+    let mut rest = args[i + 1..].iter().peekable();
+    while let Some(arg) = rest.next() {
+        let name = arg.to_str()?.strip_prefix("--")?;
+        if name.is_empty() {
+            // Everything after `--` is a target.
+            return rest.next().map_or(found, |_| None);
+        }
+        let (name, value) = name
+            .split_once('=')
+            .map_or((name, None), |(n, v)| (n, Some(v)));
+        if !options.contains(&name) {
+            return None;
+        }
+        // A value never consumes `--`: it stays the separator before targets.
+        if value.is_none()
+            && !REMOVED_COMMAND_FLAGS.contains(&name)
+            && rest.peek().is_some_and(|next| next.as_os_str() != "--")
+        {
+            rest.next();
+        }
+        found.get_or_insert_with(|| (*command, format!("--{name}")));
+    }
+    found
+}
+
+/// Insert `lint` when the invocation starts with a path or a lint option.
+#[must_use]
+pub fn insert_default_command(
+    args: Vec<std::ffi::OsString>,
+    cmd: &Command,
+) -> Vec<std::ffi::OsString> {
+    let Some(i) = command_index(&args) else {
         return args;
     };
-    let first = first.to_string_lossy();
+    let first = args[i].to_string_lossy();
     let known = first == "help"
         || matches!(first.as_ref(), "-h" | "--help" | "-V" | "--version")
         || cmd.get_subcommands().any(|s| s.get_name() == first);

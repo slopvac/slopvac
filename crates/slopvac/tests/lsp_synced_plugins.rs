@@ -12,13 +12,15 @@
 mod signed_fixture;
 
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::process::Command;
 use std::time::Duration;
 
 use serde_json::{Value, json};
+
+mod support;
+use support::archive::targz;
+use support::lsp::Server;
 
 /// A word no core rule matches, so a finding on it comes from the plugin.
 const WORD: &str = "zorbleflux";
@@ -35,21 +37,6 @@ fn category() -> String {
     format!(
         r#"{{"schema_version":3,"id":"c","title":"T","description":"D","rules":[{{"id":"hit","name":"N","message":"Found {{match}}.","severity":"warning","match":{{"kind":"tokens","tokens":["{WORD}"]}},"citation":{{"source":"s"}}}}]}}"#
     )
-}
-
-/// A `.tar.gz` of `files`.
-fn targz<T: AsRef<[u8]>>(files: &[(&str, T)]) -> Vec<u8> {
-    let mut tar = tar::Builder::new(Vec::new());
-    for (name, data) in files {
-        let data = data.as_ref();
-        let mut header = tar::Header::new_gnu();
-        header.set_size(data.len() as u64);
-        header.set_mode(0o644);
-        tar.append_data(&mut header, name, data).unwrap();
-    }
-    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    gz.write_all(&tar.into_inner().unwrap()).unwrap();
-    gz.finish().unwrap()
 }
 
 /// A canonical project directory and per-user directories that belong to one test.
@@ -219,10 +206,7 @@ impl Sandbox {
 
 /// A running `slopvac lsp` in the sandbox's project.
 struct Session {
-    child: Child,
-    stdin: ChildStdin,
-    frames: Receiver<Value>,
-    next_id: u64,
+    server: Server,
 }
 
 impl Session {
@@ -238,91 +222,20 @@ impl Session {
     /// A running `slopvac lsp` whose working directory is `dir`, started by a client that
     /// advertises `capabilities`.
     fn start_with(sandbox: &Sandbox, dir: &Path, capabilities: &Value) -> Self {
-        let mut child = sandbox
-            .command()
-            .current_dir(dir)
-            .arg("lsp")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let stdin = child.stdin.take().unwrap();
-        let stdout = child.stdout.take().unwrap();
-        let (tx, frames) = channel();
-        // A frame that cannot be read ends the thread, which closes the channel, and the
-        // waiting test then fails with "the server closed its output".
-        std::thread::spawn(move || {
-            let mut reader = BufReader::new(stdout);
-            loop {
-                let mut length = None;
-                loop {
-                    let mut line = String::new();
-                    if reader.read_line(&mut line).unwrap_or(0) == 0 {
-                        return;
-                    }
-                    let line = line.trim_end();
-                    if line.is_empty() {
-                        break;
-                    }
-                    if let Some(n) = line.strip_prefix("Content-Length: ") {
-                        length = n.parse::<usize>().ok();
-                    }
-                }
-                let Some(length) = length else { return };
-                let mut body = vec![0; length];
-                if reader.read_exact(&mut body).is_err() {
-                    return;
-                }
-                let Ok(value) = serde_json::from_slice(&body) else {
-                    return;
-                };
-                if tx.send(value).is_err() {
-                    return;
-                }
-            }
-        });
-        let mut session = Self {
-            child,
-            stdin,
-            frames,
-            next_id: 0,
-        };
-        session.request(
-            "initialize",
-            &json!({"processId": null, "rootUri": null, "capabilities": capabilities}),
-        );
-        session.notify("initialized", &json!({}));
-        session
-    }
-
-    fn send(&mut self, body: &Value) {
-        let text = body.to_string();
-        write!(self.stdin, "Content-Length: {}\r\n\r\n{text}", text.len()).unwrap();
-        self.stdin.flush().unwrap();
+        let mut cmd = sandbox.command();
+        cmd.current_dir(dir).arg("lsp");
+        Self {
+            server: Server::spawn(cmd, capabilities, WAIT).unwrap(),
+        }
     }
 
     fn notify(&mut self, method: &str, params: &Value) {
-        self.send(&json!({"jsonrpc": "2.0", "method": method, "params": params}));
-    }
-
-    fn request(&mut self, method: &str, params: &Value) {
-        self.next_id += 1;
-        let id = self.next_id;
-        self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
-        self.wait_for(|m| m["id"] == id);
+        self.server.notify(method, params).unwrap();
     }
 
     /// The next frame that satisfies `pred`; earlier frames are dropped.
     fn wait_for(&self, pred: impl Fn(&Value) -> bool) -> Value {
-        loop {
-            match self.frames.recv_timeout(WAIT) {
-                Ok(frame) if pred(&frame) => return frame,
-                Ok(_) => {}
-                Err(RecvTimeoutError::Timeout) => panic!("no matching message in {WAIT:?}"),
-                Err(RecvTimeoutError::Disconnected) => panic!("the server closed its output"),
-            }
-        }
+        self.server.wait_for(pred).unwrap()
     }
 
     fn open(&mut self, uri: &str, text: &str) {
@@ -362,10 +275,8 @@ impl Session {
         }
     }
 
-    fn finish(mut self) {
-        self.request("shutdown", &Value::Null);
-        self.notify("exit", &Value::Null);
-        assert!(self.child.wait().unwrap().success());
+    fn finish(self) {
+        self.server.finish().unwrap();
     }
 }
 

@@ -47,6 +47,9 @@ An integer field of a report, such as a line, a column or a count, follows the [
   byte range, from [`Span`](../../schemas/v3/common.schema.json#/$defs/Span). A finding
   with no source range, such as a document-wide metric, omits `span`, `end_line` and
   `end_column` together.
+  When such a finding also has no origin, it has column 1 in json, and other formats follow
+  [the rule for a finding without a span](positions.md#a-finding-without-a-span). A
+  binary-extracted finding follows the [binary-host rules](positions.md#binary-hosts).
 - `fix.edits` hold [`Edit`](../../schemas/v3/common.schema.json#/$defs/Edit) values.
   Their byte ranges address the original text and never overlap.
 - `gate` is the verdict for one document under its profile. Exit codes still come from
@@ -56,6 +59,9 @@ An integer field of a report, such as a line, a column or a count, follows the [
   The findings of a category with weight 0 stay in the report and count toward none of
   them. When no category has a positive weight, every finding counts, as in 2.x, so the
   gates fail closed.
+- A document of fewer than 60 words has no density, as in 2.x. The `max_total_per_100_words`
+  gate and the category density budgets never fail it, and its score counts findings, not
+  density. The other gates still apply.
 - `summary.passed` is the verdict for the run. It is true only when the run is complete
   and every document passed its gate, so it is true exactly when `lint` exits 0. An
   incomplete run, which exits 2, reports `false`, also when it linted no document.
@@ -237,6 +243,23 @@ A report that `--out` writes never has color or terminal padding, because a file
 
 With `--verbose`, `text`, `pretty` and `full` print a category table for each document, after its findings and the checks that did not run and before its verdict line (`text`) or its gate reasons (`pretty`, `full`). The table has one row for every entry in the document's `categories` array, sorted by category name, with the findings, errors, warnings, findings per 100 words and score of that category. A category with no findings gets a row too. A document of fewer than 60 words has no density, so its rows show `-` in place of the findings per 100 words. A document that the run skipped or did not finish prints the rows its `categories` array holds, and none when the array is empty. Without `--verbose` no row prints and the output does not change. `json`, `sarif` and the other machine formats do not change. In 2.x `--verbose` listed the zero rows in one table for the whole run, and the 3.x human formats have no such table, so the rows are per document.
 
+## Finding severity in other formats
+
+A finding has one of three severities: `error`, `warning` and `suggestion`. Each format maps them to its own vocabulary. The mapping is fixed, so a consumer that reads two formats sees the same ranking. The `Where` column names the place that carries the value.
+
+| Format | `error` | `warning` | `suggestion` | Where |
+| --- | --- | --- | --- | --- |
+| json | `error` | `warning` | `suggestion` | `severity` of the finding. |
+| text | `error` | `warning` | `suggestion` | The word right after the location in the finding line. |
+| sarif | `error` | `warning` | `note` | `level` of the result. |
+| rdjsonl | `ERROR` | `WARNING` | `INFO` | `severity` of the diagnostic. |
+| codeclimate | `major` | `minor` | `info` | `severity` of the issue. |
+| junit | `error` | `warning` | `suggestion` | The word right after the location in the test case's `system-out`. The case passes at every severity; only the document's `gate` case fails. |
+| checkstyle | `error` | `warning` | `info` | `severity` of the `<error>`. |
+| github | `error` | `warning` | `notice` | The workflow command name, as in `::error`. |
+
+The `pretty`, `full`, `markdown` and `html` formats print the words of the `text` row.
+
 ## Root notices in other formats
 
 Each format maps a root notice to its lowest severity, or to an informational form, with its code and its level. A `warning` notice takes the next level up. What a notice does to the outcome of a run:
@@ -297,8 +320,9 @@ the original file bytes, and a segment range does not. `SegmentRange` takes no `
 - A locator is opaque. A consumer compares two locators byte for byte after JSON
   decoding, and treats each as a whole string without parsing, normalizing or case-folding.
 - Escaping: these characters are written as `%XX` for each of their UTF-8 bytes, with
-  uppercase hex: `%`, controls (U+0000 to U+001F, U+007F to U+009F), U+2028, U+2029 and
-  bidirectional overrides (U+202A to U+202E, U+2066 to U+2069). Every other character,
+  uppercase hex: `%`, controls (U+0000 to U+001F, U+007F to U+009F), U+2028, U+2029,
+  bidirectional marks (U+061C, U+200E, U+200F) and bidirectional overrides (U+202A to U+202E,
+  U+2066 to U+2069). Every other character,
   including `/`, `#`, `[`, `]`, `@` and non-ASCII text, appears as is. A `%` in a locator
   is always the start of a `%XX` escape, so the schema rejects `%zz` and `%0a`.
 - Length: at most 3072 code points of the escaped form. A binary extractor sends at most

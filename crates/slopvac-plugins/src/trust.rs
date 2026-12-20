@@ -49,7 +49,7 @@ use thiserror::Error;
 
 use crate::error::PluginError;
 use crate::error::scrub_io as scrubbed;
-use crate::extract::{ExtractError, TreeHash, tree_snapshot, verify_tree};
+use crate::extract::{ExecSource, ExtractError, Snapshot, TreeHash, tree_snapshot, verify_tree_as};
 use crate::host::{Launch, PluginSpec, SpawnGate};
 use crate::messages::trust::{self as messages, TrustPhrase, codes};
 use crate::oci::Digest;
@@ -1338,12 +1338,20 @@ pub struct VerifiedPlugin {
     /// Content of `slopvac-plugin.toml` as the pass that hashed the tree read it. Every verified
     /// plugin is a code plugin, and a code plugin has a manifest, so the field is not optional.
     pub manifest: Vec<u8>,
+    /// Where the tree takes its execute bits from: a git or directory plugin keeps the modes of
+    /// its source, an archive or OCI plugin only the list (plugins.md, section 2).
+    pub exec: ExecSource,
     /// The managed Python runtime that the manifest selects, `Ok(None)` for a native plugin, or
     /// the reason a valid request has no Python form. The pack loader reads it from
     /// [`Self::manifest`] when it builds the plugin, so the gate parses nothing and never opens
     /// the file again. Only the selection of a managed launch enforces the reason: a trust answer
     /// and the plugin's data files need no Python.
     pub runtime: RuntimeResult<Option<PythonRuntime>>,
+    /// The project directory that the plugin is read from in place, or `None` for a tree of the
+    /// store. The snapshot that a spawn takes resolves it again from the project root through
+    /// directory handles and hashes the tree from the last one, so a swapped ancestor is refused,
+    /// not followed out of the project.
+    pub in_place: Option<crate::sync::InPlace>,
 }
 
 /// Whether `name` may not be passed to a plugin: it loads code into the child
@@ -1574,7 +1582,15 @@ pub struct TrustGate {
     plugins: HashMap<String, VerifiedPlugin>,
     /// The absolute run directory, or the reason it could not be resolved.
     run_dir: Result<PathBuf, Cause>,
+    /// What a test runs after a spawn resolved a tree read in place and before it takes the
+    /// snapshot.
+    #[cfg(feature = "test-support")]
+    resolve_hook: Option<ResolveHook>,
 }
+
+/// What a test runs at the resolve boundary of a spawn.
+#[cfg(feature = "test-support")]
+type ResolveHook = std::sync::Arc<dyn Fn(&Path) + Send + Sync>;
 
 impl TrustGate {
     /// A gate over `plugins`, the verified plugins of this run.
@@ -1597,7 +1613,20 @@ impl TrustGate {
                     .map(|cache| cache.join(RUN_DIR))
                     .map_err(|e| cache_dir_cause(&e)),
             ),
+            #[cfg(feature = "test-support")]
+            resolve_hook: None,
         }
+    }
+
+    /// Call `hook` with the verified root of a tree read in place once a spawn has resolved it
+    /// to a handle, right before the snapshot reads the tree, so a test can change the project
+    /// at that boundary.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_resolve_hook(mut self, hook: ResolveHook) -> Self {
+        self.resolve_hook = Some(hook);
+        self
     }
 
     /// Make the private copy of each tree that a spawn runs from in `dir`, in place of
@@ -1774,7 +1803,7 @@ impl TrustGate {
         spec: &PluginSpec,
         now: &str,
     ) -> Result<TrustRecord, TrustError> {
-        verify_tree(&vp.root, &vp.tree)?;
+        verify_tree_as(&vp.root, &vp.tree, vp.exec)?;
         let python = self.python.get(&vp.name);
         if let Some(env) = python {
             env.verify_full()?;
@@ -1810,12 +1839,32 @@ impl SpawnGate for TrustGate {
         // Spawning recomputes the tree hash: a cached tree is untrusted input (E8, P10). The same
         // pass keeps every file's bytes, and the private copy the plugin runs from is written
         // from them, so nothing read after the comparison reaches the spawn.
-        let files = match tree_snapshot(&vp.root) {
-            Ok((actual, files)) if actual == vp.tree => files,
-            Ok((actual, _)) => {
+        // A directory used in place is resolved from the project root through handles, and the
+        // snapshot walks the tree from the last one. A refused resolve is a refused tree.
+        let opened = match vp.in_place.as_ref().map(crate::sync::InPlace::open) {
+            None => None,
+            // The walk names the tree it opened: it must be the verified root, so the tree read is
+            // the one the trust answer names.
+            Some(Ok((path, dir))) if path == vp.root => Some(dir),
+            Some(Ok(_)) => return Err(PluginError::HashMismatch(messages::mismatch_cwd(name))),
+            Some(Err(why)) => {
+                return Err(PluginError::HashMismatch(messages::mismatch_tree_refused(
+                    name, &why,
+                )));
+            }
+        };
+        #[cfg(feature = "test-support")]
+        if opened.is_some()
+            && let Some(hook) = &self.resolve_hook
+        {
+            hook(&vp.root);
+        }
+        let snapshot = match tree_snapshot(&vp.root, opened.as_ref(), vp.exec) {
+            Ok(snapshot) if snapshot.hash == vp.tree => snapshot,
+            Ok(snapshot) => {
                 return Err(PluginError::HashMismatch(messages::mismatch_tree_changed(
                     name,
-                    &actual.to_string(),
+                    &snapshot.hash.to_string(),
                     &vp.tree.to_string(),
                 )));
             }
@@ -1868,7 +1917,7 @@ impl SpawnGate for TrustGate {
             Err(_) => return Err(PluginError::Untrusted(name.clone())),
         };
         match state {
-            TrustState::Trusted | TrustState::TrustedByEnv => self.launch(vp, spec, &files),
+            TrustState::Trusted | TrustState::TrustedByEnv => self.launch(vp, spec, &snapshot),
             TrustState::Revoked | TrustState::Untrusted { .. } => Err(PluginError::Untrusted(
                 messages::name_with(name, &hash.to_string()),
             )),
@@ -1884,7 +1933,7 @@ impl TrustGate {
         &self,
         vp: &VerifiedPlugin,
         spec: &PluginSpec,
-        files: &BTreeMap<String, Vec<u8>>,
+        snapshot: &Snapshot,
     ) -> Result<Launch, PluginError> {
         let failed = |f: CopyFailure| {
             let cause = match f.cause {
@@ -1904,7 +1953,7 @@ impl TrustGate {
                 cause,
             })
         })?;
-        let copy = RunCopy::make(run_dir, files).map_err(failed)?;
+        let copy = RunCopy::make(run_dir, &snapshot.files, &snapshot.executable).map_err(failed)?;
         let program = match spec.program.strip_prefix(&vp.root) {
             Ok(rel) => copy.tree().join(rel),
             Err(_) => spec.program.clone(),
@@ -1919,24 +1968,30 @@ mod launch_tests {
     use crate::protocol::FeatureSet;
 
     /// The copy a spawn runs from holds the bytes that the hash pass kept, never what the store
-    /// holds when the copy is written (threat model P10).
+    /// holds when the copy is written (threat model P10). This holds for every file of the tree, not
+    /// only the program.
     #[test]
     fn the_copy_holds_the_snapshot_bytes_not_the_store_bytes() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("store");
         fs::create_dir(&root).unwrap();
         fs::write(root.join("plugin.py"), b"store bytes").unwrap();
+        fs::create_dir(root.join("lib")).unwrap();
+        fs::write(root.join("data.txt"), b"store data").unwrap();
+        fs::write(root.join("lib").join("helper.py"), b"store helper").unwrap();
         let vp = VerifiedPlugin {
+            exec: crate::extract::ExecSource::Listed,
             name: "fake".into(),
             version: None,
             source: "test".into(),
-            tree: crate::extract::tree_hash(&root).unwrap(),
+            tree: crate::extract::tree_hash_as(&root, crate::extract::ExecSource::Listed).unwrap(),
             root: root.clone(),
             manifest_digest: None,
             key_fingerprint: None,
             key_id: None,
             manifest: Vec::new(),
             runtime: Ok(None),
+            in_place: None,
         };
         let spec = PluginSpec {
             name: "fake".into(),
@@ -1954,12 +2009,27 @@ mod launch_tests {
         let store = TrustStore::open(tmp.path().join("state"));
         let gate =
             TrustGate::new(store, vec![], vec![vp.clone()]).with_run_dir(tmp.path().join("runs"));
-        let snapshot = BTreeMap::from([("plugin.py".to_owned(), b"snapshot bytes".to_vec())]);
+        let snapshot = Snapshot {
+            hash: vp.tree.clone(),
+            files: BTreeMap::from([
+                ("plugin.py".to_owned(), b"snapshot bytes".to_vec()),
+                ("data.txt".to_owned(), b"snapshot data".to_vec()),
+                ("lib/helper.py".to_owned(), b"snapshot helper".to_vec()),
+            ]),
+            executable: std::collections::HashSet::new(),
+        };
         let launch = gate.launch(&vp, &spec, &snapshot).unwrap();
         assert_eq!(
             fs::read(launch.cwd().join("plugin.py")).unwrap(),
             b"snapshot bytes"
         );
+        // Every other file of the tree, nested ones too, comes from the snapshot as well.
+        for (rel, want) in [
+            ("data.txt", &b"snapshot data"[..]),
+            ("lib/helper.py", &b"snapshot helper"[..]),
+        ] {
+            assert_eq!(fs::read(launch.cwd().join(rel)).unwrap(), want, "{rel}");
+        }
     }
 
     /// A missing home directory, which the per-user cache directory needs, is reported as its own
@@ -1971,16 +2041,18 @@ mod launch_tests {
         fs::create_dir(&root).unwrap();
         fs::write(root.join("plugin.py"), b"pass").unwrap();
         let vp = VerifiedPlugin {
+            exec: crate::extract::ExecSource::Listed,
             name: "fake".into(),
             version: None,
             source: "test".into(),
-            tree: crate::extract::tree_hash(&root).unwrap(),
+            tree: crate::extract::tree_hash_as(&root, crate::extract::ExecSource::Listed).unwrap(),
             root: root.clone(),
             manifest_digest: None,
             key_fingerprint: None,
             key_id: None,
             manifest: Vec::new(),
             runtime: Ok(None),
+            in_place: None,
         };
         let spec = PluginSpec {
             name: "fake".into(),
@@ -1998,7 +2070,17 @@ mod launch_tests {
         let store = TrustStore::open(tmp.path().join("state"));
         let mut gate = TrustGate::new(store, vec![], vec![vp.clone()]);
         gate.run_dir = absolute_run_dir(Err(cache_dir_cause(&slopvac_fs::Error::NoHomeDir)));
-        let refused = gate.launch(&vp, &spec, &BTreeMap::new()).unwrap_err();
+        let refused = gate
+            .launch(
+                &vp,
+                &spec,
+                &Snapshot {
+                    hash: vp.tree.clone(),
+                    files: BTreeMap::new(),
+                    executable: std::collections::HashSet::new(),
+                },
+            )
+            .unwrap_err();
         assert_eq!(
             refused.to_string(),
             "plugin failed to start: fake (preparing the plugin run directory: the home directory is not known)"

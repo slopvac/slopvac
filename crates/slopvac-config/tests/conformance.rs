@@ -62,6 +62,28 @@ mod conformance {
         }
     }
 
+    /// Case id -> the pointer the Rust reader reports where it is a child of
+    /// the schema pointer in the published corpus. Other cases match the corpus.
+    const READER_POINTERS: &[(&str, &str)] = &[
+        ("legacy-vale-table.toml", "/vale"),
+        ("unknown-top-key.toml", "/profil"),
+        ("profile-unknown-key.toml", "/profile/thresholds"),
+        ("rule-key-uppercase-pack.toml", "/rules/Core:no-dash"),
+        ("category-unknown-field.toml", "/categories/ste-words/tier"),
+        ("override-guidance.toml", "/overrides/0/guidance"),
+        ("override-vale.toml", "/overrides/0/vale"),
+        ("network-unknown-key.toml", "/network/telemetry"),
+        ("rule-key-trailing-newline.toml", "/rules/core:no-dash\n"),
+        ("packs-list-retired.toml", "/packs"),
+        ("index-in-override.toml", "/overrides/0/index"),
+        ("index-unknown-key.toml", "/index/mirror"),
+        ("formats-unknown-id.toml", "/formats/pdf"),
+        ("formats-in-override.toml", "/overrides/0/formats"),
+        ("unknown-key.yaml", "/slopvac/gnre"),
+        ("guidance-not-allowed.yaml", "/slopvac/guidance"),
+        ("terms-files.yaml", "/slopvac/terms/files"),
+    ];
+
     fn check_invalid(kind: &str) {
         let dir = corpus(kind).join("invalid");
         let expected = cases(&dir);
@@ -71,35 +93,40 @@ mod conformance {
             expected.len(),
             "cases.toml lists every invalid file"
         );
+        let mut misses = Vec::new();
         for path in found {
             let name = path.file_name().unwrap().to_str().unwrap().to_owned();
-            let pointer = &expected[&name];
-            let diags = run(kind, &path);
-            assert!(
-                diags
-                    .iter()
-                    .any(|d| d.pointer().starts_with(pointer.as_str())),
-                "{name}: expected a diagnostic at `{pointer}`, got {:?}",
-                diags.iter().map(Diagnostic::pointer).collect::<Vec<_>>()
-            );
+            let pointer = READER_POINTERS
+                .iter()
+                .find(|(id, _)| *id == name)
+                .map_or(expected[&name].as_str(), |(_, p)| *p);
+            let got: Vec<String> = run(kind, &path).iter().map(Diagnostic::pointer).collect();
+            if !got.iter().any(|g| g == pointer) {
+                misses.push(format!("{name}: expected `{pointer}`, got {got:?}"));
+            }
         }
+        assert!(misses.is_empty(), "{misses:#?}");
     }
 
+    /// Conformance: V1
     #[test]
     fn valid_configs_pass() {
         check_valid("config");
     }
 
+    /// Conformance: V1
     #[test]
     fn invalid_configs_fail_at_the_listed_pointer() {
         check_invalid("config");
     }
 
+    /// Conformance: V1
     #[test]
     fn valid_front_matter_passes() {
         check_valid("frontmatter");
     }
 
+    /// Conformance: V1
     #[test]
     fn invalid_front_matter_fails_at_the_listed_pointer() {
         check_invalid("frontmatter");

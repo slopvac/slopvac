@@ -1,0 +1,360 @@
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 1}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 2}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 3}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 4}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 3, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 5}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 4, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 6}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 1, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 7}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 2, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 8}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 5, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 9}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 6, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 10}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 7, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 11}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 8, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 12}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 9, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 13}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 10, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 14}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 11, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 15}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 12, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 16}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 13, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 17}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 14, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 18}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 15, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 19}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 16, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 20}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 17, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 21}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 18, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 22}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 20, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 23}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 19, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 24}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 21, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 25}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 22, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 26}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 23, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 27}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 25, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 28}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 24, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 29}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 26, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 30}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 27, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 31}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 28, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 32}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 29, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 33}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 30, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 34}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 31, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 35}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 32, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-sonnet-5-5", "n": 36}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 33, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 37}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 34, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 38}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 35, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 39}
+{"event": "finish", "model": "claude-sonnet-5-5", "n": 36, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 40}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 37, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 41}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 38, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 42}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 39, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 43}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 40, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 44}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 41, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 45}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 42, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 46}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 43, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 47}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 44, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 48}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 45, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 49}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 46, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 50}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 47, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 51}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 48, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 52}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 49, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 53}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 50, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 54}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 51, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 55}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 52, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 56}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 53, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 57}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 54, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 58}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 55, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 59}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 56, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 60}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 57, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 61}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 58, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 62}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 59, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 63}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 60, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 64}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 61, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 65}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 62, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 66}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 63, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 67}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 64, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 68}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 65, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 69}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 67, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 70}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 66, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 71}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 68, "status": "ok", "usage": null}
+{"event": "reserve", "model": "claude-haiku-5-5", "n": 72}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 69, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 73}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 70, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 74}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 71, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 75}
+{"event": "finish", "model": "claude-haiku-5-5", "n": 72, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 76}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 73, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 77}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 74, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 78}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 75, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 79}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 76, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 80}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 77, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 81}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 79, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 82}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 78, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 83}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 80, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 84}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 81, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 85}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 82, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 86}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 83, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 87}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 84, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 88}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 85, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 89}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 86, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 90}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 87, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 91}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 88, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 92}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 89, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 93}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 90, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 94}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 91, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 95}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 92, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 96}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 93, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 97}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 94, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 98}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 95, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 99}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 96, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 100}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 97, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 101}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 98, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 102}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 99, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 103}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 101, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 104}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 100, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 105}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 102, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 106}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 103, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 107}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 104, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6.1-sol", "n": 108}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 106, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 109}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 105, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 110}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 107, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 111}
+{"event": "finish", "model": "gpt-6.1-sol", "n": 108, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 112}
+{"event": "finish", "model": "gpt-6-luna", "n": 110, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 113}
+{"event": "finish", "model": "gpt-6-luna", "n": 109, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 114}
+{"event": "finish", "model": "gpt-6-luna", "n": 111, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 115}
+{"event": "finish", "model": "gpt-6-luna", "n": 112, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 116}
+{"event": "finish", "model": "gpt-6-luna", "n": 113, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 117}
+{"event": "finish", "model": "gpt-6-luna", "n": 115, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 118}
+{"event": "finish", "model": "gpt-6-luna", "n": 114, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 119}
+{"event": "finish", "model": "gpt-6-luna", "n": 116, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 120}
+{"event": "finish", "model": "gpt-6-luna", "n": 117, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 121}
+{"event": "finish", "model": "gpt-6-luna", "n": 118, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 122}
+{"event": "finish", "model": "gpt-6-luna", "n": 119, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 123}
+{"event": "finish", "model": "gpt-6-luna", "n": 120, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 124}
+{"event": "finish", "model": "gpt-6-luna", "n": 121, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 125}
+{"event": "finish", "model": "gpt-6-luna", "n": 122, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 126}
+{"event": "finish", "model": "gpt-6-luna", "n": 123, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 127}
+{"event": "finish", "model": "gpt-6-luna", "n": 124, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 128}
+{"event": "finish", "model": "gpt-6-luna", "n": 125, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 129}
+{"event": "finish", "model": "gpt-6-luna", "n": 126, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 130}
+{"event": "finish", "model": "gpt-6-luna", "n": 127, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 131}
+{"event": "finish", "model": "gpt-6-luna", "n": 128, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 132}
+{"event": "finish", "model": "gpt-6-luna", "n": 129, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 133}
+{"event": "finish", "model": "gpt-6-luna", "n": 130, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 134}
+{"event": "finish", "model": "gpt-6-luna", "n": 131, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 135}
+{"event": "finish", "model": "gpt-6-luna", "n": 132, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 136}
+{"event": "finish", "model": "gpt-6-luna", "n": 133, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 137}
+{"event": "finish", "model": "gpt-6-luna", "n": 134, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 138}
+{"event": "finish", "model": "gpt-6-luna", "n": 135, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 139}
+{"event": "finish", "model": "gpt-6-luna", "n": 136, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 140}
+{"event": "finish", "model": "gpt-6-luna", "n": 137, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 141}
+{"event": "finish", "model": "gpt-6-luna", "n": 138, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 142}
+{"event": "finish", "model": "gpt-6-luna", "n": 139, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 143}
+{"event": "finish", "model": "gpt-6-luna", "n": 140, "status": "ok", "usage": null}
+{"event": "reserve", "model": "gpt-6-luna", "n": 144}
+{"event": "finish", "model": "gpt-6-luna", "n": 141, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 145}
+{"event": "finish", "model": "gpt-6-luna", "n": 142, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 146}
+{"event": "finish", "model": "gpt-6-luna", "n": 143, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 147}
+{"event": "finish", "model": "gpt-6-luna", "n": 144, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 148}
+{"event": "finish", "model": "mistral-large-3", "n": 145, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 149}
+{"event": "finish", "model": "mistral-large-3", "n": 146, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 150}
+{"event": "finish", "model": "mistral-large-3", "n": 147, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 151}
+{"event": "finish", "model": "mistral-large-3", "n": 148, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 152}
+{"event": "finish", "model": "mistral-large-3", "n": 149, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 153}
+{"event": "finish", "model": "mistral-large-3", "n": 150, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 154}
+{"event": "finish", "model": "mistral-large-3", "n": 151, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 155}
+{"event": "finish", "model": "mistral-large-3", "n": 153, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 156}
+{"event": "finish", "model": "mistral-large-3", "n": 154, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 157}
+{"event": "finish", "model": "mistral-large-3", "n": 155, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 158}
+{"event": "finish", "model": "mistral-large-3", "n": 156, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 159}
+{"event": "finish", "model": "mistral-large-3", "n": 157, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 160}
+{"event": "finish", "model": "mistral-large-3", "n": 158, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 161}
+{"event": "finish", "model": "mistral-large-3", "n": 159, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 162}
+{"event": "finish", "model": "mistral-large-3", "n": 152, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 163}
+{"event": "finish", "model": "mistral-large-3", "n": 160, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 164}
+{"event": "finish", "model": "mistral-large-3", "n": 161, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 165}
+{"event": "finish", "model": "mistral-large-3", "n": 162, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 166}
+{"event": "finish", "model": "mistral-large-3", "n": 163, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 167}
+{"event": "finish", "model": "mistral-large-3", "n": 164, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 168}
+{"event": "finish", "model": "mistral-large-3", "n": 165, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 169}
+{"event": "finish", "model": "mistral-large-3", "n": 166, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 170}
+{"event": "finish", "model": "mistral-large-3", "n": 167, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 171}
+{"event": "finish", "model": "mistral-large-3", "n": 168, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 172}
+{"event": "finish", "model": "mistral-large-3", "n": 169, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 173}
+{"event": "finish", "model": "mistral-large-3", "n": 170, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 174}
+{"event": "finish", "model": "mistral-large-3", "n": 171, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 175}
+{"event": "finish", "model": "mistral-large-3", "n": 172, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 176}
+{"event": "finish", "model": "mistral-large-3", "n": 173, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 177}
+{"event": "finish", "model": "mistral-large-3", "n": 174, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 178}
+{"event": "finish", "model": "mistral-large-3", "n": 175, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 179}
+{"event": "finish", "model": "mistral-large-3", "n": 176, "status": "ok", "usage": null}
+{"event": "reserve", "model": "mistral-large-3", "n": 180}
+{"event": "finish", "model": "mistral-large-3", "n": 177, "status": "ok", "usage": null}
+{"event": "finish", "model": "mistral-large-3", "n": 178, "status": "ok", "usage": null}
+{"event": "finish", "model": "mistral-large-3", "n": 180, "status": "ok", "usage": null}
+{"event": "finish", "model": "mistral-large-3", "n": 179, "status": "ok", "usage": null}

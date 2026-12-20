@@ -1,7 +1,6 @@
 //! Messages of the `slopvac plugins` command group: help text, the lines the commands print and
 //! the failures of the group itself.
 
-use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 
 use slopvac_messages::{Arg, Catalog, Entry, Kind, Param, ParamKind, Value};
@@ -110,7 +109,7 @@ pub(crate) enum CliText {
     /// Help for `plugins trust`.
     #[code("plugins-help-trust")]
     #[text(
-        "Record trust for the content hash of a code plugin. This build cannot load plugin files yet, so it refuses."
+        "Record trust for the trust hash of an installed code plugin, after checking it against the lock and its provenance. Refuse an entry below its provenance floor with `lock-provenance-downgrade` unless `--allow-provenance-downgrade` is passed. Exit 2 and record no trust when the plugin, the lock or a check is not valid."
     )]
     HelpTrust,
     /// Help for `plugins untrust`.
@@ -432,10 +431,20 @@ pub(crate) enum CliText {
     #[code("plugins-update-unchanged")]
     #[text("{id}: unchanged at {version}")]
     UpdateUnchanged { id: String, version: String },
-    /// `update` found a newer version and refused it.
+    /// `update` found a newer version and refused it, for a cause whose text names a path. It
+    /// shows the stable code alone.
     #[code("plugins-update-refused")]
-    #[text("{id}: refused: {reason}")]
-    UpdateRefused { id: String, reason: String },
+    #[text("{id}: refused: {code}")]
+    UpdateRefused { id: String, code: String },
+    /// `update` found a newer version and refused it, for a cause whose text names no path. It
+    /// shows the stable code and the text of the refusal.
+    #[code("plugins-update-refused-detail")]
+    #[text("{id}: refused: {code}: {detail}")]
+    UpdateRefusedDetail {
+        id: String,
+        code: String,
+        detail: String,
+    },
     /// A newer version exists outside the configured range.
     #[code("plugins-update-outside-range")]
     #[text("{id}: {version} is newer than the range allows")]
@@ -851,22 +860,26 @@ impl Reported {
     }
 }
 
-/// The entry that renders the sentence under `code`. One is made for each distinct code, once.
+/// The entry that renders the sentence under `code`, built once per distinct code. A code is
+/// always a `&'static str`, so the set is bounded by the codes that the sources name, and a code
+/// that the caller passes comes back unchanged, whichever catalog publishes it.
 fn entry_for(code: &'static str) -> &'static Entry {
-    static MADE: Mutex<BTreeMap<&'static str, &'static Entry>> = Mutex::new(BTreeMap::new());
+    static TABLE: Mutex<Vec<&'static Entry>> = Mutex::new(Vec::new());
     const PARAMS: &[Param] = &[Param::new("detail", ParamKind::Text)];
-    let mut made = MADE.lock().unwrap_or_else(PoisonError::into_inner);
-    made.entry(code).or_insert_with(|| {
-        // The codes are a closed set of static strings, so the leak is bounded.
-        Box::leak(Box::new(Entry::new(
-            code,
-            Kind::Error,
-            "RunError::Failed",
-            "{detail}",
-            PARAMS,
-            "A failed library operation, reported with the code of the failure.",
-        )))
-    })
+    let mut table = TABLE.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(entry) = table.iter().find(|entry| entry.code == code) {
+        return entry;
+    }
+    let entry: &'static Entry = Box::leak(Box::new(Entry::new(
+        code,
+        Kind::Error,
+        "RunError::Failed",
+        "{detail}",
+        PARAMS,
+        "A failed library operation, reported with the code of the failure.",
+    )));
+    table.push(entry);
+    entry
 }
 
 impl Catalog for Reported {
@@ -901,4 +914,32 @@ pub(super) fn entries() -> Vec<Entry> {
         crate::cause::entries(),
     ]
     .concat()
+}
+
+#[cfg(test)]
+mod reported_tests {
+    use super::*;
+
+    #[test]
+    fn a_reported_failure_keeps_each_code_it_is_given() {
+        for entry in super::super::message_entries() {
+            let reported = Reported::new(entry.code, "text".to_owned());
+            assert_eq!(Catalog::code(&reported), entry.code);
+        }
+        let stray = Reported::new("not-a-published-code", "text".to_owned());
+        assert_eq!(Catalog::code(&stray), "not-a-published-code");
+        assert_eq!(stray.to_string(), "text");
+    }
+
+    #[test]
+    fn a_reported_failure_keeps_each_code_the_host_maps_from_a_plugin() {
+        let rpc = crate::error_codes::RPC_CODES
+            .iter()
+            .filter(|row| row.host_maps)
+            .map(|row| row.name);
+        let host = crate::error_codes::HOST_CODES.iter().map(|row| row.name);
+        for code in rpc.chain(host) {
+            assert_eq!(Catalog::code(&Reported::new(code, "t".to_owned())), code);
+        }
+    }
 }

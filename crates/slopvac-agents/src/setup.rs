@@ -276,16 +276,39 @@ fn notices(p: &Plan) -> Result<Vec<Notice>, AgentsError> {
     )?])
 }
 
+/// The skill path setup writes (or deletes) under `unrequested`, and the skill it leaves
+/// in place because another harness that shares it still uses it.
+fn skill_split(
+    p: &Plan,
+    unrequested: Unrequested,
+) -> Result<(Option<&PathBuf>, Option<&PathBuf>), AgentsError> {
+    let Some(skill) = p.skill.as_ref() else {
+        return Ok((None, None));
+    };
+    if p.skill_text.is_some() {
+        return Ok((Some(skill), None));
+    }
+    if unrequested == Unrequested::Keep || skill_in_use_elsewhere(p)? {
+        return Ok((None, Some(skill)));
+    }
+    Ok((Some(skill), None))
+}
+
 fn check(p: &Plan) -> Result<Outcome, AgentsError> {
     let mut states = vec![(
         block::block_state(&p.project, &p.steering, &p.block_text),
         &p.steering,
     )];
-    if let Some(s) = &p.skill {
+    let (skill, retained) = skill_split(p, Unrequested::Remove)?;
+    if let Some(s) = skill {
         states.push((managed::state(&p.project, s, p.skill_text.as_deref()), s));
     }
     if let Some(a) = &p.agent {
         states.push((managed::state(&p.project, a, p.agent_text.as_deref()), a));
+    }
+    if let Some(kept) = retained {
+        let targets: Vec<&Path> = states.iter().map(|(_, path)| path.as_path()).collect();
+        retained_is_distinct(&p.project, kept, &targets)?;
     }
     let exit = if states.iter().any(|(s, _)| *s == State::Malformed) {
         EXIT_INCOMPLETE
@@ -381,7 +404,7 @@ fn skill_in_use_elsewhere(p: &Plan) -> Result<bool, AgentsError> {
             }
             Err(e) => return Err(e),
         };
-        if !same && block::block_state(&p.project, &steering, &p.block_text) != State::Missing {
+        if !same && block::may_hold_block(&p.project, &steering) {
             return Ok(true);
         }
     }
@@ -464,10 +487,8 @@ enum Unrequested {
 
 fn install(p: &Plan, unrequested: Unrequested) -> Result<Outcome, AgentsError> {
     let project = &p.project;
-    let skill = p
-        .skill
-        .as_ref()
-        .filter(|_| p.skill_text.is_some() || unrequested == Unrequested::Remove);
+    // An unrequested skill goes only when no other harness that shares it still uses it.
+    let (skill, retained) = skill_split(p, unrequested)?;
     let agent = p
         .agent
         .as_ref()
@@ -477,6 +498,9 @@ fn install(p: &Plan, unrequested: Unrequested) -> Result<Outcome, AgentsError> {
     let mut all = vec![p.steering.as_path()];
     all.extend(skill.into_iter().chain(agent).map(PathBuf::as_path));
     distinct_destinations(project, &all)?;
+    if let Some(kept) = retained {
+        retained_is_distinct(project, kept, &all)?;
+    }
     block::preflight(project, &p.steering, &p.block_text)?;
     for path in skill.into_iter().chain(agent) {
         managed::preflight(project, path)?;
@@ -554,7 +578,10 @@ pub fn execute(opts: &Options) -> Result<Outcome, AgentsError> {
 ///
 /// `--no-skill` leaves an existing managed skill in place, and an options set
 /// without `agent` leaves an existing managed reviewer file in place. `execute`
-/// deletes both. `slopvac init` uses this form so a re-run never removes files.
+/// deletes an unrequested reviewer file, and an unrequested skill unless another harness
+/// that shares it still keeps a steering block (the skill then stays, and a layout where
+/// that skill is the steering file or another target is refused before any write).
+/// `slopvac init` uses this form so a re-run never removes files.
 ///
 /// # Errors
 /// As [`execute`]; also a usage error when `list`, `remove` or `check` is set.

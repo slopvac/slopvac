@@ -84,15 +84,15 @@ pub(crate) enum MigrateMessage {
     /// A rule that 3.0 no longer has was dropped. The run goes on.
     #[code("migrate-rule-removed")]
     #[notice(
-        "migrate-rule-removed: {setting}; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/main/docs/contract/compat/removed-rules.toml"
+        "migrate-rule-removed: {setting}; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/{tag}/docs/contract/compat/removed-rules.toml"
     )]
-    RuleRemoved { setting: String },
+    RuleRemoved { setting: String, tag: String },
     /// A category that 3.0 no longer has was dropped. The run goes on.
     #[code("migrate-category-removed")]
     #[notice(
-        "migrate-category-removed: {setting}; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/main/docs/contract/compat/removed-rules.toml"
+        "migrate-category-removed: {setting}; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/{tag}/docs/contract/compat/removed-rules.toml"
     )]
-    CategoryRemoved { setting: String },
+    CategoryRemoved { setting: String, tag: String },
 }
 
 /// Sentences with parameters: failures that carry a published code from another catalog,
@@ -212,11 +212,11 @@ pub(crate) enum MigrateText {
     )]
     LintPluginsNotLoaded { file: String },
     /// A config that the comparison would read for the whole run, the root config or a file
-    /// it extends, is a symlink. Migrate does not follow symlinks, so it cannot read the run
-    /// as lint does. `file` is the symlink.
+    /// it extends, is a symlink or sits under one. Migrate refuses to compare through a
+    /// symlink, so it cannot read the run as lint does. `file` is the symlink.
     #[code("migrate-lint-config-symlink")]
     #[text(
-        "{file}: this config is a symlink, which migrate does not follow, so the comparison is \
+        "{file}: this path is a symlink, and migrate refuses the comparison through one, so it is \
          incomplete"
     )]
     LintConfigSymlink { file: String },
@@ -466,6 +466,10 @@ pub(crate) enum MigrateText {
     #[code("migrate-reason-does-not-load")]
     #[text("it does not load in 3.0: {problems}")]
     ReasonDoesNotLoad { problems: String },
+    /// A `locale.default` value that 3.0 does not support.
+    #[code("migrate-reason-locale-unsupported")]
+    #[text("not a 3.0 locale; expected one of {allowed}")]
+    ReasonLocaleUnsupported { allowed: String },
     /// Why a migrated config is refused: a category entry applies above a profile switch.
     #[code("migrate-reason-category-under-switch")]
     #[text(
@@ -831,6 +835,14 @@ pub(crate) enum MigratePhrase {
     #[code("migrate-why-component-not-dir")]
     #[text("a path component is not a directory")]
     WhyComponentNotDir,
+    /// A file that an `extends` entry names lies in a repository nested below the project's.
+    #[code("migrate-why-nested-repository")]
+    #[text("lies in a nested repository, which migrate does not enter")]
+    WhyNestedRepository,
+    /// A file that an `extends` entry names lies outside the project's repository.
+    #[code("migrate-why-outside-repository")]
+    #[text("lies outside the repository of the project root")]
+    WhyOutsideRepository,
     /// The file is a symbolic link.
     #[code("migrate-why-symlink")]
     #[text("is a symbolic link")]
@@ -972,7 +984,7 @@ pub fn plugins_not_loaded(file: &str) -> Error {
 }
 
 /// The lint failure for a comparison whose root config, or a file that it extends, is a
-/// symlink. Migrate does not follow symlinks, and lint does, so the comparison cannot read the
+/// symlink. Migrate refuses to compare through a symlink, and lint follows it, so the comparison cannot read the
 /// run as `slopvac lint` does. `file` names the symlink. The text is not escaped, so migrate
 /// escapes it at output.
 #[must_use]
@@ -1143,7 +1155,7 @@ pub(crate) fn of(error: &Error) -> Option<Box<dyn Catalog>> {
 pub(crate) fn text(error: &Error) -> String {
     if let Error::TermsFileTooLarge { path, cap } = error {
         return TermsError::TooLarge {
-            code: crate::TERMS_FILE_TOO_LARGE,
+            code: slopvac_terms::file_too_large_code(),
             path: path.clone(),
             cap: *cap,
         }

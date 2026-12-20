@@ -21,6 +21,7 @@
 
 mod migration_e2e {
     use std::collections::{BTreeMap, BTreeSet};
+    use std::ffi::OsString;
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::process::Output;
@@ -39,7 +40,12 @@ mod migration_e2e {
     const RECORD_DIR: &str = "migrate-backups";
 
     /// The fixtures that `migration-e2e.json` measures: the cases of the level test.
-    const MEASURED: &[&str] = &["blocklist-guard", "directives-steering", "pyproject"];
+    const MEASURED: &[&str] = &[
+        "blocklist-guard",
+        "directives-steering",
+        "pyproject",
+        "refused-duplicate-guard",
+    ];
 
     /// One rule in one document whose 3.0 level after `migrate --preserve-behavior` differs from
     /// the level 2.x measured. Each entry is an rc.1 blocker that its bead tracks. The test fails
@@ -209,7 +215,7 @@ mod migration_e2e {
         }
 
         /// Every file of the project, keyed by its path relative to the root.
-        fn files(&self) -> TestResult<BTreeMap<String, Vec<u8>>> {
+        fn files(&self) -> TestResult<BTreeMap<PathBuf, Vec<u8>>> {
             let mut out = BTreeMap::new();
             collect(self.path(), self.path(), &mut out)?;
             Ok(out)
@@ -234,8 +240,8 @@ mod migration_e2e {
     /// The two roots that `migrate` writes to: the project, and the per-user cache directory
     /// (`SLOPVAC_CACHE_DIR`) that holds the restore record.
     struct Roots {
-        project: BTreeMap<String, Entry>,
-        cache: BTreeMap<String, Entry>,
+        project: BTreeMap<PathBuf, Entry>,
+        cache: BTreeMap<PathBuf, Entry>,
     }
 
     impl Roots {
@@ -243,12 +249,12 @@ mod migration_e2e {
         fn diff(&self, other: &Self) -> Vec<String> {
             let mut out = diff(&self.project, &other.project, |_| true)
                 .into_iter()
-                .map(|path| format!("project: {path}"))
+                .map(|path| format!("project: {}", path.display()))
                 .collect::<Vec<_>>();
             out.extend(
                 diff(&self.cache, &other.cache, |_| true)
                     .into_iter()
-                    .map(|path| format!("cache: {path}")),
+                    .map(|path| format!("cache: {}", path.display())),
             );
             out
         }
@@ -256,10 +262,10 @@ mod migration_e2e {
 
     /// Each path that `keep` accepts whose entry differs between `a` and `b`.
     fn diff(
-        a: &BTreeMap<String, Entry>,
-        b: &BTreeMap<String, Entry>,
-        keep: impl Fn(&str) -> bool,
-    ) -> Vec<String> {
+        a: &BTreeMap<PathBuf, Entry>,
+        b: &BTreeMap<PathBuf, Entry>,
+        keep: impl Fn(&Path) -> bool,
+    ) -> Vec<PathBuf> {
         a.keys()
             .chain(b.keys())
             .filter(|path| keep(path) && a.get(*path) != b.get(*path))
@@ -270,25 +276,24 @@ mod migration_e2e {
     }
 
     /// Whether `path` lies outside the backup that `migrate --write` makes.
-    fn outside_backup(path: &str) -> bool {
-        path != BACKUP && path != BACKUP_TREE && !path.starts_with(&format!("{BACKUP_TREE}/"))
+    fn outside_backup(path: &Path) -> bool {
+        path != Path::new(BACKUP)
+            && path != Path::new(BACKUP_TREE)
+            && !path.starts_with(BACKUP_TREE)
     }
 
     /// Every entry below `root`, keyed by its path relative to `root`.
-    fn entries(root: &Path) -> TestResult<BTreeMap<String, Entry>> {
+    fn entries(root: &Path) -> TestResult<BTreeMap<PathBuf, Entry>> {
         let mut out = BTreeMap::new();
         walk(root, root, &mut out)?;
         Ok(out)
     }
 
-    fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, Entry>) -> TestResult {
+    fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<PathBuf, Entry>) -> TestResult {
         for entry in fs::read_dir(dir)? {
             let entry = entry?;
             let path = entry.path();
-            let rel = path
-                .strip_prefix(root)?
-                .to_string_lossy()
-                .replace('\\', "/");
+            let rel = path.strip_prefix(root)?.to_path_buf();
             if entry.file_type()?.is_dir() {
                 out.insert(rel, Entry::Dir);
                 walk(root, &path, out)?;
@@ -299,18 +304,14 @@ mod migration_e2e {
         Ok(())
     }
 
-    fn collect(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) -> TestResult {
+    fn collect(root: &Path, dir: &Path, out: &mut BTreeMap<PathBuf, Vec<u8>>) -> TestResult {
         for entry in fs::read_dir(dir)? {
             let entry = entry?;
             let path = entry.path();
             if entry.file_type()?.is_dir() {
                 collect(root, &path, out)?;
             } else {
-                let rel = path
-                    .strip_prefix(root)?
-                    .to_string_lossy()
-                    .replace('\\', "/");
-                out.insert(rel, fs::read(&path)?);
+                out.insert(path.strip_prefix(root)?.to_path_buf(), fs::read(&path)?);
             }
         }
         Ok(())
@@ -319,15 +320,14 @@ mod migration_e2e {
     /// The files of a tree as one text, each under a `==> <path> <==` heading. The files below
     /// `backup`, the directory that the run made for its backup, are left out, because its name
     /// holds the time of the run; every other file below [`BACKUP`] shows.
-    fn render_tree(files: &BTreeMap<String, Vec<u8>>, backup: &str) -> TestResult<String> {
-        let skip = format!("{backup}/");
+    fn render_tree(files: &BTreeMap<PathBuf, Vec<u8>>, backup: &Path) -> TestResult<String> {
         let mut out = String::new();
         for (path, bytes) in files {
-            if path.starts_with(&skip) {
+            if path.starts_with(backup) {
                 continue;
             }
             out.push_str("==> ");
-            out.push_str(path);
+            out.push_str(&path.to_string_lossy().replace('\\', "/"));
             out.push_str(" <==\n");
             out.push_str(std::str::from_utf8(bytes)?);
             out.push('\n');
@@ -336,20 +336,22 @@ mod migration_e2e {
     }
 
     /// The names of the direct children of [`BACKUP_TREE`] in `root`, none when it is absent.
-    fn backup_children(root: &Path) -> TestResult<BTreeSet<String>> {
+    fn backup_children(root: &Path) -> TestResult<BTreeSet<OsString>> {
         let dir = root.join(BACKUP_TREE);
         if !dir.exists() {
             return Ok(BTreeSet::new());
         }
         fs::read_dir(dir)?
-            .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
+            .map(|entry| Ok(entry?.file_name()))
             .collect()
     }
 
     /// The backup directory that one `migrate --write` made: the one new direct child of
-    /// [`BACKUP_TREE`] between `before` and now, which must be a directory and not a link.
-    fn made_backup(root: &Path, before: &BTreeSet<String>, what: &str) -> TestResult<String> {
-        let new: Vec<String> = backup_children(root)?.difference(before).cloned().collect();
+    /// [`BACKUP_TREE`] between `before` and now, which must be a directory and not a link. The
+    /// names stay as the file system gives them, so a name that is not valid text never merges
+    /// with another; they become text only in a message. The result is the path below `root`.
+    fn made_backup(root: &Path, before: &BTreeSet<OsString>, what: &str) -> TestResult<PathBuf> {
+        let new: Vec<OsString> = backup_children(root)?.difference(before).cloned().collect();
         let [name] = new.as_slice() else {
             return Err(format!(
                 "{what}: the write made {} entries below {BACKUP_TREE}, not one: {new:?}",
@@ -357,9 +359,9 @@ mod migration_e2e {
             )
             .into());
         };
-        let path = format!("{BACKUP_TREE}/{name}");
+        let path = Path::new(BACKUP_TREE).join(name);
         if !fs::symlink_metadata(root.join(&path))?.file_type().is_dir() {
-            return Err(format!("{what}: {path} is not a directory").into());
+            return Err(format!("{what}: {} is not a directory", path.display()).into());
         }
         Ok(path)
     }
@@ -427,7 +429,7 @@ mod migration_e2e {
         expect_success(&project.migrate(mode.args())?, name);
         let backup = made_backup(project.path(), &before, name)?;
         // The expression text stays as the reviewed snapshots record it.
-        let render = |files: &BTreeMap<String, Vec<u8>>| render_tree(files, &backup);
+        let render = |files: &BTreeMap<PathBuf, Vec<u8>>| render_tree(files, &backup);
         insta::assert_snapshot!(format!("tree_{name}"), render(&project.files()?)?);
         Ok(())
     }
@@ -625,14 +627,14 @@ mod migration_e2e {
         let mut after = project.roots()?;
         // Restore leaves an empty record directory in the cache: removing it could race the
         // write of another project that shares the cache. Only that directory, only empty.
-        if !before.cache.contains_key(RECORD_DIR)
-            && after.cache.get(RECORD_DIR) == Some(&Entry::Dir)
+        if !before.cache.contains_key(Path::new(RECORD_DIR))
+            && after.cache.get(Path::new(RECORD_DIR)) == Some(&Entry::Dir)
             && !after
                 .cache
                 .keys()
-                .any(|path| path.starts_with(&format!("{RECORD_DIR}/")))
+                .any(|path| path.starts_with(RECORD_DIR) && path != Path::new(RECORD_DIR))
         {
-            after.cache.remove(RECORD_DIR);
+            after.cache.remove(Path::new(RECORD_DIR));
         }
         let differ = before.diff(&after);
         assert!(
@@ -654,7 +656,8 @@ mod migration_e2e {
         assert!(
             with_first
                 .iter()
-                .any(|(path, entry)| path.contains('/') && matches!(entry, Entry::File(_))),
+                .any(|(path, entry)| path.components().count() > 1
+                    && matches!(entry, Entry::File(_))),
             "the first write left no record: {:?}",
             with_first.keys().collect::<Vec<_>>()
         );
@@ -681,12 +684,24 @@ mod migration_e2e {
     /// or record.
     #[rstest]
     // A word blocklist with a profile switch in an override (docs/contract/profiles.md, section 4).
-    #[case::blocklist_with_a_profile_switch("refused-blocklist-switch", "migrate-output-invalid")]
+    #[case::blocklist_with_a_profile_switch(
+        "refused-blocklist-switch",
+        "migrate-output-invalid",
+        ""
+    )]
+    // An E4 guard for `docs/guide.md` cannot merge into the earlier block with those files,
+    // because a later `docs/**` block sets the guarded rule (docs/contract/profiles.md, E4).
+    #[case::guard_repeating_the_files_of_a_block(
+        "refused-duplicate-guard",
+        "migrate-output-invalid",
+        "config-duplicate-scope"
+    )]
     // This repository's 2.x config: `**/README.md` is outside the override glob grammar.
-    #[case::repo_config_override_glob("repo-config", "migrate-override-overlap")]
+    #[case::repo_config_override_glob("repo-config", "migrate-override-overlap", "")]
     fn a_refused_layout_exits_2_and_writes_nothing(
         #[case] name: &str,
         #[case] code: &str,
+        #[case] cause: &str,
     ) -> TestResult {
         let project = Project::of(name)?;
         let before = project.roots()?;
@@ -697,8 +712,79 @@ mod migration_e2e {
             stderr.contains(&format!("error[{code}]")),
             "{name}: {stderr}"
         );
+        assert!(stderr.contains(cause), "{name}: {stderr}");
         let differ = before.diff(&project.roots()?);
         assert!(differ.is_empty(), "{name}: the refusal wrote: {differ:?}");
+        Ok(())
+    }
+
+    /// Two entry names that differ only in a byte that is not valid text stay two keys, so a change
+    /// to one of them shows in the comparison.
+    // Linux only: macOS APFS refuses a directory name that is not valid UTF-8.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_walk_keeps_names_that_differ_only_in_an_invalid_byte_apart() -> TestResult {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let root = tempfile::tempdir()?;
+        fs::write(root.path().join("\u{FFFD}"), b"a")?;
+        fs::write(root.path().join(OsStr::from_bytes(b"\xff")), b"b")?;
+        let before = entries(root.path())?;
+        assert_eq!(before.len(), 2, "the walk merged two names: {before:?}");
+        fs::write(root.path().join(OsStr::from_bytes(b"\xff")), b"c")?;
+        let changed = diff(&before, &entries(root.path())?, |_| true);
+        assert_eq!(changed, [PathBuf::from(OsStr::from_bytes(b"\xff"))]);
+        Ok(())
+    }
+
+    /// A new backup name that is not valid text still counts as one new entry, even when an old
+    /// name holds the replacement character: the two names differ, so the set difference keeps
+    /// both apart.
+    // Linux only: macOS APFS refuses a directory name that is not valid UTF-8.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_backup_name_with_an_invalid_byte_is_not_merged_with_a_replacement_character_name()
+    -> TestResult {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let root = tempfile::tempdir()?;
+        let tree = root.path().join(BACKUP_TREE);
+        fs::create_dir_all(tree.join("\u{FFFD}"))?;
+        let before = backup_children(root.path())?;
+        fs::create_dir(tree.join(OsStr::from_bytes(b"\xff")))?;
+        let made = made_backup(root.path(), &before, "bytes")?;
+        assert_eq!(
+            made,
+            Path::new(BACKUP_TREE).join(OsStr::from_bytes(b"\xff"))
+        );
+        Ok(())
+    }
+
+    /// The migration guide says what `slopvac migrate` prints for a 3.0 config, so a reader
+    /// expecting "already migrated" is not misled.
+    #[test]
+    fn the_guide_states_what_migrate_prints_for_a_schema_version_3_config() -> TestResult {
+        const NOTHING: &str = "Nothing to migrate.";
+        let root = tempfile::tempdir()?;
+        fs::write(root.path().join("slopvac.toml"), "schema_version = 3\n")?;
+        let cache = tempfile::tempdir()?;
+        slopvac(cache.path())
+            .arg("migrate")
+            .arg(root.path())
+            .assert()
+            .success()
+            .stdout_eq(format!("{NOTHING}\n"));
+        let guide = slopvac_migrate::guide_doc();
+        assert!(
+            guide.contains(&format!("`schema_version = 3` alone prints `{NOTHING}`")),
+            "the guide does not quote the printed message"
+        );
+        assert!(
+            !guide.to_lowercase().contains("already migrated"),
+            "the CLI never says `already migrated` for this case"
+        );
         Ok(())
     }
 }

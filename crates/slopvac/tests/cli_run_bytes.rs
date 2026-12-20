@@ -81,6 +81,12 @@ fn a_removed_option_gets_its_pointer(#[case] args: &[&str], #[case] stderr: &str
 /// The removed-option pointer comes before the config preflight, so a config that does not
 /// parse cannot replace it.
 #[rstest::rstest]
+#[case::lint_rules_dir(&["lint", "--rules-dir", "old", "doc.md"], RULES_DIR)]
+#[case::lint_no_vale(&["lint", "--no-vale", "doc.md"], NO_VALE)]
+#[case::rules_rules_dir(&["rules", "--rules-dir", "old"], RULES_DIR)]
+#[case::explain_profile(&["explain", "--profile", "strict", "x:y"], PROFILE)]
+#[case::reference_rules_dir(&["reference", "--rules-dir", "old"], RULES_DIR)]
+#[case::init_profile(&["init", "--profile", "strict"], PROFILE)]
 #[case::prime_rules_dir(&["prime", "--rules-dir", "x"], RULES_DIR)]
 #[case::doctor_binary(&["doctor", "--binary", "vale"], BINARY)]
 fn a_removed_option_beats_a_broken_config(#[case] args: &[&str], #[case] stderr: &str) {
@@ -88,6 +94,78 @@ fn a_removed_option_beats_a_broken_config(#[case] args: &[&str], #[case] stderr:
     std::fs::write(dir.path().join("slopvac.toml"), "schema_version = [\n").expect("config");
     let got = run(slopvac(dir.path()).args(args));
     assert_eq!(got, (Some(2), String::new(), stderr.to_owned()));
+}
+
+/// The `--out` collision check comes before the removed-option refusal (lint-report.md): the
+/// refused JSON report goes to stdout and the input stays as it was.
+#[test]
+fn an_out_collision_beats_a_removed_option() {
+    let dir = project();
+    let got = run(slopvac(dir.path()).args([
+        "lint",
+        "--rules-dir",
+        "old",
+        "--format",
+        "json",
+        "--out",
+        "doc.md",
+        "doc.md",
+    ]));
+    assert_eq!(got.0, Some(2), "{got:?}");
+    let report: serde_json::Value = serde_json::from_str(&got.1).expect("a JSON report");
+    assert_eq!(report["notices"][0]["code"], "out-names-input", "{report}");
+    assert!(got.2.starts_with("error[out-names-input]"), "{got:?}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("doc.md")).expect("doc"),
+        "x\n"
+    );
+}
+
+/// A `--out` probe that fails for another reason is no collision: the removed-option pointer
+/// still comes first. Here `doc.md` is a file, so `doc.md/report.json` cannot be probed.
+#[test]
+fn a_failed_out_probe_does_not_hide_a_removed_option() {
+    let dir = project();
+    let got = run(slopvac(dir.path()).args([
+        "lint",
+        "--rules-dir",
+        "old",
+        "--out",
+        "doc.md/report.json",
+        "doc.md",
+    ]));
+    assert_eq!(got, (Some(2), String::new(), RULES_DIR.to_owned()));
+}
+
+/// Usage errors of `--stdin` come before the removed-option pointer (lint-report.md).
+#[test]
+fn a_stdin_usage_error_beats_a_removed_option() {
+    let dir = project();
+    let got = run(slopvac(dir.path()).args(["lint", "--stdin", "--fix", "--no-vale"]));
+    assert_eq!(
+        got,
+        (
+            Some(2),
+            String::new(),
+            "error[usage]: --fix is not supported with --stdin because stdin has no file to write back to.\n"
+                .to_owned()
+        )
+    );
+}
+
+/// A confirmed collision in the text format reports `out-names-input`, not the pointer.
+#[test]
+fn a_confirmed_out_collision_in_text_format_beats_a_removed_option() {
+    let dir = project();
+    let got =
+        run(slopvac(dir.path()).args(["lint", "--rules-dir", "old", "--out", "doc.md", "doc.md"]));
+    assert_eq!(got.0, Some(2), "{got:?}");
+    assert_eq!(got.1, "");
+    assert!(got.2.starts_with("error[out-names-input]"), "{got:?}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("doc.md")).expect("doc"),
+        "x\n"
+    );
 }
 
 #[rstest::rstest]
@@ -215,6 +293,17 @@ fn a_malformed_frame_after_the_handshake_is_an_io_failure() {
     use std::process::{Child, Command as Std, Stdio};
     use std::sync::mpsc;
 
+    /// A child that is killed and reaped when dropped, so a failing `expect` leaks no process.
+    struct Reaper(Child);
+
+    impl Drop for Reaper {
+        fn drop(&mut self) {
+            // The child may already be reaped; both calls then fail harmlessly.
+            self.0.kill().ok();
+            self.0.wait().ok();
+        }
+    }
+
     /// Run `f` on a thread and wait for its result; on timeout kill and reap `child`, then fail.
     fn within<T: Send + 'static>(
         child: &mut Child,
@@ -236,26 +325,28 @@ fn a_malformed_frame_after_the_handshake_is_an_io_failure() {
     }
 
     let dir = project();
-    let mut child = Std::new(cargo_bin!("slopvac"))
-        .arg("lsp")
-        .env("NO_COLOR", "1")
-        .env_remove("SLOPVAC_LOG")
-        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
-        .current_dir(dir.path())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn");
-    let mut stdin = child.stdin.take().expect("stdin");
-    let mut stdout = child.stdout.take().expect("stdout");
-    let mut stderr = child.stderr.take().expect("stderr");
+    let mut child = Reaper(
+        Std::new(cargo_bin!("slopvac"))
+            .arg("lsp")
+            .env("NO_COLOR", "1")
+            .env_remove("SLOPVAC_LOG")
+            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+            .current_dir(dir.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn"),
+    );
+    let mut stdin = child.0.stdin.take().expect("stdin");
+    let mut stdout = child.0.stdout.take().expect("stdout");
+    let mut stderr = child.0.stderr.take().expect("stderr");
     stdin
         .write_all(frame(INITIALIZE).as_bytes())
         .expect("initialize");
     stdin.flush().expect("flush");
     // Read one frame: headers up to the blank line, then the body.
-    let body = within(&mut child, "the initialize response", move || {
+    let body = within(&mut child.0, "the initialize response", move || {
         let mut head = Vec::new();
         let mut byte = [0_u8; 1];
         while !head.ends_with(b"\r\n\r\n") {
@@ -278,12 +369,12 @@ fn a_malformed_frame_after_the_handshake_is_an_io_failure() {
         .write_all(format!("{}Content-Length: nope\r\n\r\n", frame(INITIALIZED)).as_bytes())
         .expect("malformed frame");
     drop(stdin);
-    let err = within(&mut child, "the server to exit", move || {
+    let err = within(&mut child.0, "the server to exit", move || {
         let mut err = String::new();
         stderr.read_to_string(&mut err).expect("stderr");
         err
     });
-    let status = child.wait().expect("wait");
+    let status = child.0.wait().expect("wait");
     assert_eq!(status.code(), Some(2), "{err}");
     assert_eq!(
         err,
@@ -299,6 +390,6 @@ fn the_hidden_cli_reference_command_keeps_its_help() {
 \n\
 Usage: slopvac cli-reference [OPTIONS]\n\
 \n\
-Options:\n      --offline       Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off.\n      --color <WHEN>  Colour output. NO_COLOR is honoured. [possible values: auto, always, never]\n      --no-color      Alias for --color never.\n  -h, --help          Print help\n";
+Options:\n      --offline       Slopvac opens no network connection. A plugin that declares network use does not start, and a plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off.\n      --color <WHEN>  Colour output. NO_COLOR is honoured. [possible values: auto, always, never]\n      --no-color      Alias for --color never.\n  -h, --help          Print help\n";
     assert_eq!(got, (Some(0), help.to_owned(), String::new()));
 }

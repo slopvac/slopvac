@@ -7,6 +7,14 @@
 
 use slopvac_migrate::{Error, Options, RenameTable, migrate_config};
 
+/// The pointer that each removal notice ends with: the table at the tag of this release.
+fn removed_pointer() -> String {
+    let tag = slopvac_migrate::release_tag();
+    format!(
+        "see removed-rules.toml at https://github.com/slopvac/slopvac/blob/{tag}/docs/contract/compat/removed-rules.toml"
+    )
+}
+
 fn migrate(text: &str) -> Result<String, Error> {
     migrate_config(
         text,
@@ -244,6 +252,40 @@ fn other_schema_versions_are_not_a_2x_config() {
 }
 
 #[test]
+fn a_vocabulary_comment_below_other_tables_stays_above_the_terms_key() {
+    let out = migrate(
+        "[thresholds]\nmax_errors = 2\n\n# Our word list\n[vocabulary]\npath = \"words.toml\"\n",
+    )
+    .unwrap();
+    assert!(
+        out.contains("[terms]\n# Our word list\nblocklists = "),
+        "{out}"
+    );
+    assert!(!out.starts_with('#'), "{out}");
+}
+
+#[test]
+fn a_vocabulary_comment_after_a_disabled_vale_table_stays_above_the_terms_key() {
+    let out = migrate(
+        "[vale]\nenabled = false\n\n# Our word list\n[vocabulary]\npath = \"words.toml\"\n",
+    )
+    .unwrap();
+    assert!(
+        out.contains("[terms]\n# Our word list\nblocklists = "),
+        "{out}"
+    );
+    assert!(!out.starts_with('#'), "{out}");
+}
+
+#[test]
+fn a_vocabulary_comment_after_schema_version_leads_the_file() {
+    let out = migrate("schema_version = 2\n# Our word list\n[vocabulary]\npath = \"words.toml\"\n")
+        .unwrap();
+    assert!(out.starts_with("# Our word list\n"), "{out}");
+    assert!(out.contains("[terms]\nblocklists = "), "{out}");
+}
+
+#[test]
 fn vocabulary_comments_follow_the_path_to_blocklists() {
     let out =
         migrate("# Our word list\n[vocabulary]\n# the file\npath = \"words.toml\" # relative\n")
@@ -251,7 +293,7 @@ fn vocabulary_comments_follow_the_path_to_blocklists() {
     assert_eq!(
         out,
         format!(
-            "schema_version = 3\n\n[terms]\n# Our word list\n# the file\nblocklists = [\"words.toml\"] # relative\n{VOCABULARY_ON}"
+            "# Our word list\n\nschema_version = 3\n\n[terms]\n# the file\nblocklists = [\"words.toml\"] # relative\n{VOCABULARY_ON}"
         )
     );
 }
@@ -328,14 +370,15 @@ fn each_removed_rule_gives_one_migrate_rule_removed_notice_per_use(
             .iter()
             .map(slopvac_migrate::Dropped::rule_removed_notice)
             .collect();
+        let pointer = removed_pointer();
         assert_eq!(
             notices,
             [
                 format!(
-                    "migrate-rule-removed: slopvac.toml:2: `rules.{id}`: rule no longer exists in 3.0; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/main/docs/contract/compat/removed-rules.toml"
+                    "migrate-rule-removed: slopvac.toml:2: `rules.{id}`: rule no longer exists in 3.0; {pointer}"
                 ),
                 format!(
-                    "migrate-rule-removed: slopvac.toml:7: `overrides[0].rules.{id}`: rule no longer exists in 3.0; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/main/docs/contract/compat/removed-rules.toml"
+                    "migrate-rule-removed: slopvac.toml:7: `overrides[0].rules.{id}`: rule no longer exists in 3.0; {pointer}"
                 ),
             ],
             "{id}"
@@ -448,6 +491,35 @@ fn a_preserved_blocklist_adds_no_vocabulary_rule_entry() {
     .text;
     assert!(out.contains("core:legacy-normal-vocabulary"), "{out}");
     assert!(!out.contains("[rules]"), "{out}");
+}
+
+/// A dotted key and a quoted key that spells the same dotted path are two keys. A located
+/// error names the line of the key it is about, not the line of the other one.
+#[test]
+fn a_nested_key_and_a_literal_dotted_key_keep_their_own_lines() {
+    let text = "profile = \"strict\"\nlocale.bogus = 1\n\"locale.bogus\" = 2\n";
+    assert_eq!(
+        dropped(text),
+        [
+            ("locale.bogus".to_owned(), 2),
+            ("locale.bogus".to_owned(), 3)
+        ]
+    );
+}
+
+#[test]
+fn a_rejected_locale_value_is_in_neither_display_nor_debug() {
+    let url = "https://user:s3cret@example.com/x";
+    let err = migrate(&format!("[locale]\ndefault = \"{url}\"\n")).unwrap_err();
+    for text in [err.to_string(), format!("{err:?}")] {
+        assert!(!text.contains(url), "{text}");
+        assert!(!text.contains("s3cret"), "{text}");
+    }
+    assert!(
+        err.to_string()
+            .contains("expected one of en-US, en-GB, und"),
+        "{err}"
+    );
 }
 
 /// The 2.x rule catalogue that `--preserve-behavior` expands against.

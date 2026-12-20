@@ -55,7 +55,11 @@ impl Sandbox {
             &plugin.join("genres/g.yaml"),
             "schema_version: 3\nid: security\n",
         );
-        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         write(
             &project.join(".slopvac/plugins.lock"),
             &format!(
@@ -263,6 +267,74 @@ fn migrate_stops_on_an_inherited_plugin_list_and_names_its_file() {
     assert_stops_naming(&sandbox, "shared/plugins.toml");
 }
 
+/// The project has no root config, and a config above it lists the plugin. Lint takes that
+/// config for the run, so the comparison stops and names it, as `config.md` section 5 promises
+/// for a config above the project root. The file lies outside the project, so its label is
+/// `<external>/slopvac.toml`, not a `slopvac.toml` of the project, which does not exist.
+#[test]
+fn migrate_stops_on_a_plugin_list_in_a_config_above_the_project() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    fs::remove_file(project.join("slopvac.toml")).unwrap();
+    write(&sandbox.dir.path().join("slopvac.toml"), PLUGINS_ONLY);
+
+    assert_stops_naming(&sandbox, "<external>/slopvac.toml");
+}
+
+/// A root config replaces the config above it, so a plugin list above does not stop a project
+/// whose own root config lists none.
+#[test]
+fn a_plugin_list_above_does_not_stop_a_project_with_its_own_root_config() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    write(&project.join("slopvac.toml"), "schema_version = 3\n");
+    write(&sandbox.dir.path().join("slopvac.toml"), PLUGINS_ONLY);
+
+    let out = sandbox.run(&["migrate", "."]);
+
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+}
+
+/// The project has no root config and a nested config covers every document, so only the
+/// check of the run's root config reads the config above the project. That config extends a
+/// file outside the checkout, given relative to the config's own directory. Migrate refuses
+/// the file before it opens it (`config.md`, section 5): the file has no read permission, so
+/// an open would fail with another error.
+#[cfg(unix)]
+#[test]
+fn migrate_refuses_an_extends_file_outside_the_checkout_of_a_config_above_the_project() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let sandbox = Sandbox::new();
+    let checkout = sandbox.dir.path();
+    fs::create_dir(checkout.join(".git")).unwrap();
+    let project = sandbox.project();
+    fs::remove_file(project.join("slopvac.toml")).unwrap();
+    fs::remove_file(project.join("doc.md")).unwrap();
+    let outside = tempfile::tempdir_in(checkout.parent().unwrap()).unwrap();
+    let layer = outside.path().join("layer.toml");
+    write(&layer, PLUGINS_ONLY);
+    fs::set_permissions(&layer, fs::Permissions::from_mode(0o000)).unwrap();
+    let name = outside.path().file_name().unwrap().to_str().unwrap();
+    write(
+        &checkout.join("slopvac.toml"),
+        &format!("schema_version = 3\nextends = [\"../{name}/layer.toml\"]\n"),
+    );
+
+    let before = snapshot(&project);
+    for args in [&["migrate", "."][..], &["migrate", "--write", "."]] {
+        let out = sandbox.run(args);
+
+        let shown = text(&out);
+        assert_eq!(out.status.code(), Some(2), "{shown}");
+        assert!(shown.contains("error[migrate-unsafe-path]"), "{shown}");
+        assert!(shown.contains("layer.toml"), "{shown}");
+        assert!(!shown.contains("Findings:"), "{shown}");
+    }
+    assert_eq!(snapshot(&project), before);
+    fs::set_permissions(&layer, fs::Permissions::from_mode(0o600)).unwrap();
+}
+
 /// Each file and symlink under `dir`: a file's bytes, or a symlink's target, so a change to
 /// either shows.
 #[cfg(unix)]
@@ -297,7 +369,9 @@ fn assert_stops_on_symlink(sandbox: &Sandbox, link: &str) {
         let shown = text(&out);
         assert_eq!(out.status.code(), Some(2), "{shown}");
         assert!(shown.contains("error[migrate-lint-failed]"), "{shown}");
-        let message = format!("{link}: this config is a symlink, which migrate does not follow");
+        let message = format!(
+            "{link}: this path is a symlink, and migrate refuses the comparison through one"
+        );
         assert!(
             shown.contains(&message) && !shown.contains(&format!("/{message}")),
             "{shown}"
@@ -308,7 +382,7 @@ fn assert_stops_on_symlink(sandbox: &Sandbox, link: &str) {
 }
 
 /// The root `slopvac.toml` is a symlink to a config that lists the plugin. Lint follows the
-/// link and loads the plugin. Migrate does not follow it, so its comparison stops as
+/// link and loads the plugin. Migrate refuses it, so its comparison stops as
 /// incomplete instead of reading the project with the core packs alone, and `--write`, with
 /// a 2.x config to migrate, changes nothing.
 #[cfg(unix)]
@@ -331,7 +405,7 @@ fn migrate_stops_on_a_symlinked_root_config() {
     assert_stops_on_symlink(&sandbox, "slopvac.toml");
 }
 
-/// A file that the root config extends is a symlink. Migrate does not follow symlinks, so the
+/// A file that the root config extends is a symlink. Migrate refuses to compare through a symlink, so the
 /// comparison stops on that file as incomplete, whatever the file lists.
 #[cfg(unix)]
 #[test]
@@ -346,4 +420,152 @@ fn migrate_stops_on_a_symlinked_extends_file() {
     std::os::unix::fs::symlink("real.toml", project.join("shared/base.toml")).unwrap();
 
     assert_stops_on_symlink(&sandbox, "shared/base.toml");
+}
+
+/// A directory on the way to an extended file is a symlink. Lint follows it, so the comparison
+/// stops as incomplete and names the directory.
+#[cfg(unix)]
+#[test]
+fn migrate_stops_on_an_extends_path_through_a_symlinked_directory() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    write(
+        &project.join("slopvac.toml"),
+        "schema_version = 3\nextends = [\"shared/base.toml\"]\n",
+    );
+    write(&project.join("real/base.toml"), "schema_version = 3\n");
+    std::os::unix::fs::symlink("real", project.join("shared")).unwrap();
+
+    assert_stops_on_symlink(&sandbox, "shared");
+}
+
+/// An extended file is a dangling symlink. The comparison names the link, not a read error.
+#[cfg(unix)]
+#[test]
+fn migrate_stops_on_a_dangling_extends_symlink() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    write(
+        &project.join("slopvac.toml"),
+        "schema_version = 3\nextends = [\"base.toml\"]\n",
+    );
+    std::os::unix::fs::symlink("missing.toml", project.join("base.toml")).unwrap();
+
+    assert_stops_on_symlink(&sandbox, "base.toml");
+}
+
+/// The root config is a dangling symlink. The comparison names the link, not a read error.
+#[cfg(unix)]
+#[test]
+fn migrate_stops_on_a_dangling_root_config_symlink() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    fs::remove_file(project.join("slopvac.toml")).unwrap();
+    std::os::unix::fs::symlink("missing.toml", project.join("slopvac.toml")).unwrap();
+
+    assert_stops_on_symlink(&sandbox, "slopvac.toml");
+}
+
+/// An absolute `extends` path reaches the project through an accepted ancestor alias and then
+/// meets a link inside the project. The message names the link under the project, not
+/// `<external>/shared`.
+#[cfg(unix)]
+#[test]
+fn migrate_names_an_in_project_link_reached_through_an_ancestor_alias() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    let alias = sandbox.dir.path().join("alias");
+    std::os::unix::fs::symlink(sandbox.dir.path(), &alias).unwrap();
+    let base = alias.join("project/config/shared/base.toml");
+    write(
+        &project.join("slopvac.toml"),
+        &format!(
+            "schema_version = 3\nextends = [{:?}]\n",
+            base.to_str().unwrap()
+        ),
+    );
+    write(
+        &project.join("config/real/base.toml"),
+        "schema_version = 3\n",
+    );
+    std::os::unix::fs::symlink("real", project.join("config/shared")).unwrap();
+
+    let out = sandbox
+        .slopvac()
+        .args(["migrate"])
+        .arg(alias.join("project"))
+        .output()
+        .unwrap();
+    let shown = text(&out);
+    assert_eq!(out.status.code(), Some(2), "{shown}");
+    assert!(
+        shown.contains(
+            "config/shared: this path is a symlink, and migrate refuses the comparison through one"
+        ),
+        "{shown}"
+    );
+}
+
+/// The project root sits under a symlinked ancestor (as `/tmp` does on macOS), and the root
+/// config extends a regular file through that ancestor. A link above the project root is not
+/// a link in the project, so migrate does not stop on it.
+#[cfg(unix)]
+#[test]
+fn migrate_ignores_a_symlink_above_the_project_root() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    let alias = sandbox.dir.path().join("alias");
+    std::os::unix::fs::symlink(sandbox.dir.path(), &alias).unwrap();
+    let base = alias.join("project/shared/base.toml");
+    write(
+        &project.join("slopvac.toml"),
+        &format!(
+            "schema_version = 3\nextends = [{:?}]\n",
+            base.to_str().unwrap()
+        ),
+    );
+    write(&project.join("shared/base.toml"), "schema_version = 3\n");
+    let through = alias.join("project");
+
+    let out = sandbox
+        .slopvac()
+        .args(["migrate"])
+        .arg(&through)
+        .output()
+        .unwrap();
+    let shown = text(&out);
+    assert_eq!(out.status.code(), Some(0), "{shown}");
+    assert!(!shown.contains("is a symlink"), "{shown}");
+}
+
+/// An alias in a sibling directory that points to an ancestor of the project does not count,
+/// even though the path reaches it through a regular directory outside the project's ancestry.
+#[cfg(unix)]
+#[test]
+fn migrate_ignores_an_ancestor_alias_in_a_sibling_directory() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    let aliases = sandbox.dir.path().join("aliases");
+    std::fs::create_dir(&aliases).unwrap();
+    let alias = aliases.join("top");
+    std::os::unix::fs::symlink(sandbox.dir.path(), &alias).unwrap();
+    let base = alias.join("project/shared/base.toml");
+    write(
+        &project.join("slopvac.toml"),
+        &format!(
+            "schema_version = 3\nextends = [{:?}]\n",
+            base.to_str().unwrap()
+        ),
+    );
+    write(&project.join("shared/base.toml"), "schema_version = 3\n");
+
+    let out = sandbox
+        .slopvac()
+        .args(["migrate"])
+        .arg(&project)
+        .output()
+        .unwrap();
+    let shown = text(&out);
+    assert_eq!(out.status.code(), Some(0), "{shown}");
+    assert!(!shown.contains("is a symlink"), "{shown}");
 }

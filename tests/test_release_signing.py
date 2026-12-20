@@ -179,7 +179,64 @@ def test_require_key_exits_nonzero_without_the_public_key(tmp_path):
 
 # --- the real minisign binary ------------------------------------------------
 
-MINISIGN = shutil.which(os.environ.get("MINISIGN_REAL", "minisign"))
+def _usable_minisign() -> str | None:
+    """The minisign on PATH, or None when it is missing or cannot run.
+
+    A mise shim for a tool disabled on this host stays on PATH and fails when run,
+    so `shutil.which` alone is not enough: `minisign -v` must exit 0.
+    """
+    found = shutil.which(os.environ.get("MINISIGN_REAL", "minisign"))
+    if found is None:
+        return None
+    try:
+        probe = subprocess.run(
+            [found, "-v"],
+            check=False,
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return found if probe.returncode == 0 else None
+
+
+MINISIGN = _usable_minisign()
+
+
+def _fake_minisign_on_path(monkeypatch, tmp_path: Path, exit_code: int) -> None:
+    bin_dir = tmp_path / "shim-bin"
+    bin_dir.mkdir()
+    shim = bin_dir / "minisign"
+    shim.write_text(f"#!/bin/sh\nexit {exit_code}\n", encoding="utf-8")
+    shim.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_dir))
+    monkeypatch.delenv("MINISIGN_REAL", raising=False)
+
+
+def test_a_minisign_that_fails_to_run_counts_as_missing(monkeypatch, tmp_path):
+    _fake_minisign_on_path(monkeypatch, tmp_path, 1)
+    assert _usable_minisign() is None
+
+
+def test_a_minisign_that_hangs_counts_as_missing(monkeypatch, tmp_path):
+    _fake_minisign_on_path(monkeypatch, tmp_path, 0)
+    calls = []
+
+    def hang(argv, **kwargs):
+        calls.append((argv, kwargs))
+        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+
+    monkeypatch.setattr(subprocess, "run", hang)
+    assert _usable_minisign() is None
+    [(argv, kwargs)] = calls
+    assert argv[1:] == ["-v"]
+    assert kwargs["timeout"] == 10
+
+
+def test_a_minisign_that_runs_is_used(monkeypatch, tmp_path):
+    _fake_minisign_on_path(monkeypatch, tmp_path, 0)
+    assert _usable_minisign() == str(tmp_path / "shim-bin" / "minisign")
 
 
 def generate_key(tmp_path: Path) -> tuple[Path, Path]:
@@ -234,14 +291,14 @@ def test_the_documented_user_command_verifies_a_signed_file(real, tmp_path, rele
     signing.sign(directory, pub, {"MINISIGN_SECRET_KEY": sec.read_text()}, VERSION)
     artifact = directory / "slopvac-x86_64.tar.gz"
     ok = subprocess.run(
-        [MINISIGN, "-Vm", str(artifact), "-p", str(pub)],
+        [MINISIGN or "minisign", "-Vm", str(artifact), "-p", str(pub)],
         capture_output=True,
         check=False,
     )
     assert ok.returncode == 0
     artifact.write_bytes(b"evil")
     bad = subprocess.run(
-        [MINISIGN, "-Vm", str(artifact), "-p", str(pub)],
+        [MINISIGN or "minisign", "-Vm", str(artifact), "-p", str(pub)],
         capture_output=True,
         check=False,
     )
@@ -274,7 +331,7 @@ def test_every_signature_carries_the_trusted_comment_for_its_file(
         )
         # minisign prints the trusted comment only after the global signature verified.
         out = subprocess.run(
-            [MINISIGN, "-Vm", str(directory / name), "-p", str(pub)],
+            [MINISIGN or "minisign", "-Vm", str(directory / name), "-p", str(pub)],
             capture_output=True,
             text=True,
             check=True,

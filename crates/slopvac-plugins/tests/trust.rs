@@ -109,6 +109,7 @@ fn install_in(store: &std::path::Path, version: &str, extra: &str) -> VerifiedPl
     ]);
     let out = extract_targz(archive.as_slice(), store, Limits::default()).unwrap();
     VerifiedPlugin {
+        exec: slopvac_plugins::extract::ExecSource::Listed,
         name: "fake".into(),
         version: Some(version.into()),
         source: "oci:ghcr.io/acme/fake".into(),
@@ -119,6 +120,7 @@ fn install_in(store: &std::path::Path, version: &str, extra: &str) -> VerifiedPl
         key_fingerprint: Some("f".repeat(64)),
         key_id: Some("ABCDEF0123456789".into()),
         runtime: Ok(None),
+        in_place: None,
     }
 }
 
@@ -1833,7 +1835,7 @@ mod unix_only {
 
     use super::*;
     use crate::common::{cfg, docs, python};
-    use slopvac_plugins::extract::tree_hash;
+    use slopvac_plugins::extract::tree_hash_as;
     use slopvac_plugins::{Plugin, StartError};
 
     /// A spec that starts the fake plugin through the interpreter, which sits
@@ -1849,6 +1851,183 @@ mod unix_only {
 
     fn spawn_gate(s: &Scratch, vp: &VerifiedPlugin) -> TrustGate {
         gate(s, vp).with_external_programs([python()])
+    }
+
+    /// The snapshot that a spawn takes of a plugin read in place resolves the project directory
+    /// again from the project root through handles, as sync does. An ancestor swapped after the
+    /// load for a link to an identical tree outside the project is refused at the snapshot, so
+    /// no file outside is read (threat model E8, bead slopvac-8l4.9.211).
+    #[test]
+    fn the_snapshot_refuses_an_in_place_tree_whose_ancestor_was_linked_out_of_the_project() {
+        let s = Scratch::new("in-place-link");
+        let project = s.dir("project");
+        let outside = s.dir("outside");
+        for root in [&project, &outside] {
+            let dir = root.join("packs/fake");
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("plugin.py"), PLUGIN_PY).unwrap();
+            fs::write(dir.join("slopvac-plugin.toml"), b"id = \"fake\"\n").unwrap();
+        }
+        let root = project.join("packs/fake");
+        let vp = VerifiedPlugin {
+            exec: slopvac_plugins::extract::ExecSource::Modes,
+            name: "fake".into(),
+            version: None,
+            source: "packs/fake".into(),
+            manifest: fs::read(root.join("slopvac-plugin.toml")).unwrap(),
+            tree: tree_hash_as(&root, slopvac_plugins::extract::ExecSource::Modes).unwrap(),
+            root,
+            manifest_digest: None,
+            key_fingerprint: None,
+            key_id: None,
+            runtime: Ok(None),
+            in_place: Some(slopvac_plugins::sync::InPlace {
+                project_root: project.clone(),
+                id: "fake".parse().unwrap(),
+                rel: "packs/fake".into(),
+            }),
+        };
+        let spec = spec_for(&vp, decl());
+        let g = gate(&s, &vp);
+        trust(&g, &vp, &spec);
+        assert!(
+            g.check(&spec).is_ok(),
+            "the trusted tree in the project launches"
+        );
+        fs::rename(project.join("packs"), project.join("packs.real")).unwrap();
+        std::os::unix::fs::symlink(outside.join("packs"), project.join("packs")).unwrap();
+
+        let got = g.check(&spec);
+
+        match got {
+            Err(PluginError::HashMismatch(why)) => {
+                assert!(why.contains("goes through a link"), "{why}");
+            }
+            Err(other) => panic!("refused at the snapshot, not with {other:?}"),
+            Ok(_) => panic!("the linked ancestor is refused"),
+        }
+    }
+
+    /// A same-user process swaps an ancestor of a tree read in place for a link to a different
+    /// tree outside the project, after the spawn resolved the tree and before the snapshot reads
+    /// it. The snapshot walks the tree from the handle that the resolve opened, so it reads the
+    /// trusted tree in the project, not the different one outside, and the tree check passes.
+    /// The trust hash covers the path of the root, which now resolves outside, so the spawn is
+    /// refused as untrusted (threat model E8).
+    #[test]
+    fn the_snapshot_reads_an_in_place_tree_from_its_handle_after_an_ancestor_is_linked_out() {
+        let s = Scratch::new("in-place-swap");
+        let project = s.dir("project");
+        let outside = s.dir("outside");
+        for (root, body) in [(&project, PLUGIN_PY), (&outside, "# outside\n")] {
+            let dir = root.join("packs/fake");
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("plugin.py"), body).unwrap();
+            fs::write(dir.join("slopvac-plugin.toml"), b"id = \"fake\"\n").unwrap();
+        }
+        let root = project.join("packs/fake");
+        let vp = VerifiedPlugin {
+            exec: slopvac_plugins::extract::ExecSource::Modes,
+            name: "fake".into(),
+            version: None,
+            source: "packs/fake".into(),
+            manifest: fs::read(root.join("slopvac-plugin.toml")).unwrap(),
+            tree: tree_hash_as(&root, slopvac_plugins::extract::ExecSource::Modes).unwrap(),
+            root,
+            manifest_digest: None,
+            key_fingerprint: None,
+            key_id: None,
+            runtime: Ok(None),
+            in_place: Some(slopvac_plugins::sync::InPlace {
+                project_root: project.clone(),
+                id: "fake".parse().unwrap(),
+                rel: "packs/fake".into(),
+            }),
+        };
+        let spec = spec_for(&vp, decl());
+        let hooked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let g = gate(&s, &vp).with_resolve_hook({
+            let hooked = std::sync::Arc::clone(&hooked);
+            let packs = project.join("packs");
+            let real = project.join("packs.real");
+            let target = outside.join("packs");
+            std::sync::Arc::new(move |_: &Path| {
+                if hooked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                    fs::rename(&packs, &real).unwrap();
+                    std::os::unix::fs::symlink(&target, &packs).unwrap();
+                }
+            })
+        });
+        trust(&g, &vp, &spec);
+
+        let got = g.check(&spec);
+
+        assert_eq!(
+            hooked.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "the hook ran once, between the resolve and the snapshot"
+        );
+        assert!(
+            fs::symlink_metadata(project.join("packs"))
+                .unwrap()
+                .file_type()
+                .is_symlink(),
+            "the ancestor was swapped before the snapshot"
+        );
+        // The snapshot matched the trusted tree; the trust hash covers the root's path, which
+        // now resolves outside, so the plugin is untrusted, never refused as a changed tree.
+        match got {
+            Err(PluginError::Untrusted(_)) => {}
+            Err(other) => panic!("the snapshot reads the tree in the project, not {other:?}"),
+            Ok(_) => panic!("the root that resolves outside is not trusted"),
+        }
+    }
+
+    /// The snapshot hashes the tree that the in-place walk opened, and the trust answer names the
+    /// verified root. A pair whose walk opens another directory than that root, even one with the
+    /// same bytes, is refused, so the other tree never runs under the root's identity.
+    #[test]
+    fn the_snapshot_refuses_an_in_place_source_that_is_not_the_verified_root() {
+        let s = Scratch::new("in-place-pair");
+        let project = s.dir("project");
+        for rel in ["packs/fake", "packs/other"] {
+            let dir = project.join(rel);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("plugin.py"), PLUGIN_PY).unwrap();
+            fs::write(dir.join("slopvac-plugin.toml"), b"id = \"fake\"\n").unwrap();
+        }
+        let root = project.join("packs/fake");
+        let vp = VerifiedPlugin {
+            exec: slopvac_plugins::extract::ExecSource::Modes,
+            name: "fake".into(),
+            version: None,
+            source: "packs/fake".into(),
+            manifest: fs::read(root.join("slopvac-plugin.toml")).unwrap(),
+            tree: tree_hash_as(&root, slopvac_plugins::extract::ExecSource::Modes).unwrap(),
+            root,
+            manifest_digest: None,
+            key_fingerprint: None,
+            key_id: None,
+            runtime: Ok(None),
+            in_place: Some(slopvac_plugins::sync::InPlace {
+                project_root: project.clone(),
+                id: "fake".parse().unwrap(),
+                rel: "packs/other".into(),
+            }),
+        };
+        let spec = spec_for(&vp, decl());
+        let g = gate(&s, &vp);
+        trust(&g, &vp, &spec);
+
+        let got = g.check(&spec);
+
+        match got {
+            Err(PluginError::HashMismatch(why)) => {
+                assert!(why.contains("does not run from its verified tree"), "{why}");
+            }
+            Err(other) => panic!("refused at the snapshot, not with {other:?}"),
+            Ok(_) => panic!("the pair that disagrees is refused"),
+        }
     }
 
     /// The same installed tree twice: reached through a symlinked store parent, and by its
@@ -2064,7 +2243,7 @@ mod unix_only {
         let file = vp.root.join("extra");
         fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
         fs::write(&file, "y").unwrap();
-        let now = tree_hash(&vp.root).unwrap();
+        let now = tree_hash_as(&vp.root, slopvac_plugins::extract::ExecSource::Modes).unwrap();
         assert_ne!(now, vp.tree);
         let err = Plugin::start(&spec, &cfg(), &g).unwrap_err().error;
         assert!(matches!(err, PluginError::HashMismatch(_)), "{err:?}");
@@ -2185,6 +2364,7 @@ mod unix_only {
         let out =
             extract_targz(targz(&refs).as_slice(), &s.dir("cache"), Limits::default()).unwrap();
         VerifiedPlugin {
+            exec: slopvac_plugins::extract::ExecSource::Listed,
             name: "fence-tagger".into(),
             version: Some("0.1.0".into()),
             source: "oci:ghcr.io/acme/fence-tagger".into(),
@@ -2195,6 +2375,7 @@ mod unix_only {
             key_fingerprint: Some("e".repeat(64)),
             key_id: None,
             runtime: Ok(None),
+            in_place: None,
         }
     }
 
@@ -2620,6 +2801,7 @@ mod unix_only {
         ]);
         let out = extract_targz(archive.as_slice(), &s.dir("cache"), Limits::default()).unwrap();
         VerifiedPlugin {
+            exec: slopvac_plugins::extract::ExecSource::Listed,
             name: "fake".into(),
             version: Some("1.0.0".into()),
             source: "oci:ghcr.io/acme/fake".into(),
@@ -2630,6 +2812,7 @@ mod unix_only {
             key_fingerprint: None,
             key_id: None,
             runtime: Ok(None),
+            in_place: None,
         }
     }
 

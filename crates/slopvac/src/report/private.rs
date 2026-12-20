@@ -9,6 +9,8 @@ use std::io::Write as _;
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
+use slopvac_messages::Catalog as _;
+
 use super::messages::{ReportError, ReportPhrase, phrase};
 use crate::env::Env;
 use crate::errors::CliError;
@@ -31,9 +33,19 @@ impl PrivateBody {
                 reason: phrase(why),
             })
         };
-        let lookup = |name: &str| env.var(name).ok_or(std::env::VarError::NotPresent);
-        let base = slopvac_fs::cache_dir_with(&lookup, &std::env::home_dir)
-            .map_err(|e| fail(ReportPhrase::BodyFileCreate, &e))?;
+        let lookup = |name: &str| env.lookup(name);
+        let base =
+            slopvac_fs::cache_dir_with(&lookup, &std::env::home_dir).map_err(|e| match e {
+                // The variable is named, so the user can fix it; its value never is.
+                slopvac_fs::Error::NotUtf8Env { .. } => {
+                    tracing::debug!(error = %e, "the private body file cannot be made");
+                    let error = ReportError::BodyFile {
+                        reason: crate::cli_messages::IoMessage::dir_failed(&e),
+                    };
+                    CliError::escaping(error.code(), &slopvac_messages::render(&error))
+                }
+                _ => fail(ReportPhrase::BodyFileCreate, &e),
+            })?;
         DirBuilder::new()
             .recursive(true)
             .mode(0o700)

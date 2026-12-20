@@ -90,7 +90,8 @@ pub use diagrams::{
     DiagramChecker, DiagramHit, DiagramInput, DiagramRule, SignalChecker, diagram_rule_set,
 };
 pub use directives::{
-    allow_directive, disable_directive, disable_next_line_directive, enable_directive,
+    allow_directive, checked_allow_directive, disable_directive, disable_next_line_directive,
+    enable_directive,
 };
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
@@ -102,7 +103,8 @@ pub use lint::{Engine, EngineError, Input, Kind, LintOutcome, Preparsed, extract
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
 pub use lint::{
-    heading_type_visits, nearby_block_visits, prose_finding_bytes, sentence_probes, term_probes,
+    heading_type_visits, nearby_block_visits, preparse_reads, prose_finding_bytes, sentence_probes,
+    term_probes,
 };
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]

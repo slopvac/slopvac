@@ -119,7 +119,9 @@ def test_split_filter_keeps_only_that_side():
 
 
 def test_wilson_interval_matches_a_hand_computed_value():
-    low, high = metrics.wilson(8, 10)
+    interval = metrics.wilson(8, 10)
+    assert interval is not None
+    low, high = interval
     assert low == pytest.approx(0.4902, abs=1e-3)
     assert high == pytest.approx(0.9433, abs=1e-3)
 
@@ -248,3 +250,39 @@ def test_ab_bootstrap_clusters_variants_by_root_parent():
     # Five variants of each parent are five copies of one cluster, not five clusters.
     assert five["n"] == one["n"] == 10
     assert (five["low"], five["high"]) == (one["low"], one["high"])
+
+
+def _precision_interval(parents, per_parent, *, merged=False):
+    """Bootstrap interval of R1 labelled precision; even parents are all tp, odd all fp."""
+    docs, found, labels = [], {}, {}
+    for p in range(parents):
+        verdict = "tp" if p % 2 == 0 else "fp"
+        names = [f"h{p}"] if merged else [f"h{p}", *(f"t{p}.{k}" for k in range(1, per_parent))]
+        for k, name in enumerate(names):
+            if k == 0:
+                docs.append(doc(name, "human"))
+            else:
+                twin = doc(name, "model-twin")
+                twin["source"]["outline_of"] = f"h{p}"
+                docs.append(twin)
+            count = per_parent if merged else 1
+            fs = []
+            for n in range(count):
+                line = n + 1
+                fs.append({**finding(R1, line), "text": "t"})
+                labels[(name, R1, line, scoring.item_id(name, R1, line, "t"))] = verdict
+            found[name] = result(100, *fs)
+    card = scoring.score(
+        {"documents": docs}, {"documents": found}, labels=labels, resamples=400
+    )
+    stat = card["rules"][R1]["precision"]
+    return stat, stat["bootstrap"][1] - stat["bootstrap"][0]
+
+
+def test_precision_bootstrap_clusters_twins_by_root_parent():
+    stat, width = _precision_interval(10, 5)
+    assert (stat["n"], stat["tp"], stat["documents"]) == (50, 25, 50)
+    _, merged_width = _precision_interval(10, 5, merged=True)
+    assert width == merged_width
+    _, per_doc_width = _precision_interval(50, 1)
+    assert width > per_doc_width * 1.5

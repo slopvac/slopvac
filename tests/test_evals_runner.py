@@ -192,6 +192,95 @@ def test_run_skip_format_skips_that_format_and_still_runs_the_other_documents(
     assert [Path(p).suffix for p in linted] == [".txt"]
 
 
+def test_run_skips_a_generated_twin_with_no_text_and_names_it(
+    tmp_path, fake, monkeypatch, capsys
+):
+    engine, _ = fake
+    cache = tmp_path / "cache"
+    human = make_doc("a", "markdown")
+    twin = make_doc("t-missing", "markdown", origin="model-twin")
+    twin["status"] = "generated"
+    write_cache(cache, human)
+    manifest = {"documents": [human, twin]}
+    monkeypatch.setattr(cli.lib, "load_manifest", lambda: manifest)
+    out = tmp_path / "out.json"
+    code = cli.main(
+        [
+            "run",
+            "--engine",
+            " ".join(engine.command),
+            "--cache",
+            str(cache),
+            "--out",
+            str(out),
+        ]
+    )
+    assert code == 0
+    assert sorted(json.loads(out.read_text())["documents"]) == ["a"]
+    err = capsys.readouterr().err
+    assert "skipping 1 generated twins" in err and "t-missing" in err
+    # `twins generate` only visits pending slots, so it must not be the advice.
+    assert "twins generate" not in err and "restore the recorded twin cache" in err
+
+
+def _run_cli(tmp_path, monkeypatch, engine, docs, extra):
+    cache = tmp_path / "cache"
+    cache.mkdir(exist_ok=True)
+    monkeypatch.setattr(cli.lib, "load_manifest", lambda: {"documents": docs})
+    argv = ["run", "--engine", " ".join(engine.command), "--cache", str(cache)]
+    argv += ["--out", str(tmp_path / "out.json"), *extra]
+    return cli.main(argv)
+
+
+def _missing_twin(name, fmt="markdown"):
+    twin = make_doc(name, fmt, origin="model-twin")
+    twin["status"] = "generated"
+    return twin
+
+
+def test_only_suppresses_the_warning_for_twins_it_does_not_select(
+    tmp_path, fake, monkeypatch, capsys
+):
+    human = make_doc("a", "markdown")
+    write_cache(tmp_path / "cache", human)
+    docs = [human, _missing_twin("t-missing")]
+    assert _run_cli(tmp_path, monkeypatch, fake[0], docs, ["--only", human["origin"]]) == 0
+    assert "skipping" not in capsys.readouterr().err
+
+
+def test_a_twin_the_engine_cannot_read_is_not_counted(
+    tmp_path, fake, monkeypatch, capsys
+):
+    human = make_doc("a", "markdown")
+    write_cache(tmp_path / "cache", human)
+    docs = [human, _missing_twin("t-skip")]
+    extra = ["--skip-format", "markdown", "--only", "model-twin"]
+    _run_cli(tmp_path, monkeypatch, fake[0], docs, extra)
+    assert "skipping" not in capsys.readouterr().err
+
+
+def test_an_unsupported_missing_twin_keeps_its_recorded_skip_reason(
+    tmp_path, fake, monkeypatch
+):
+    human = make_doc("a", "markdown")
+    write_cache(tmp_path / "cache", human)
+    docs = [human, _missing_twin("t-skip")]
+    extra = ["--skip-format", "markdown", "--only", "model-twin"]
+    assert _run_cli(tmp_path, monkeypatch, fake[0], docs, extra) == 0
+    saved = json.loads((tmp_path / "out.json").read_text())
+    assert "has no extractor" in saved["skipped"][docs[1]["id"]]
+
+
+def test_available_stays_quiet_about_missing_twins(
+    tmp_path, fake, monkeypatch, capsys
+):
+    human = make_doc("a", "markdown")
+    write_cache(tmp_path / "cache", human)
+    docs = [human, _missing_twin("t-missing")]
+    assert _run_cli(tmp_path, monkeypatch, fake[0], docs, ["--available"]) == 0
+    assert "skipping" not in capsys.readouterr().err
+
+
 def test_an_incomplete_run_with_a_report_keeps_its_findings(tmp_path):
     script = tmp_path / "inc.py"
     script.write_text(
@@ -272,10 +361,10 @@ def test_adjudicated_positives_the_engine_misses_lower_recall_and_precision_uses
     # Labelled false positive: h1 line 8 (found). Hand counts:
     #   recall = 2 of 3; precision = 2 of 3 (tp lines 3 and 2, fp line 8).
     labels = {
-        ("h1", R, 3): "tp",
-        ("h1", R, 20): "tp",
-        ("h2", R, 2): "tp",
-        ("h1", R, 8): "fp",
+        ("h1", R, 3, scoring.item_id("h1", R, 3)): "tp",
+        ("h1", R, 20, scoring.item_id("h1", R, 20)): "tp",
+        ("h2", R, 2, scoring.item_id("h2", R, 2)): "tp",
+        ("h1", R, 8, scoring.item_id("h1", R, 8)): "fp",
     }
     card = scoring.score(manifest, results, labels=labels, resamples=20)["rules"][R]
     assert (card["adjudicated_recall"]["hits"], card["adjudicated_recall"]["n"]) == (
@@ -304,7 +393,7 @@ def test_score_command_reads_labels_from_a_file(tmp_path, monkeypatch):
     labels = tmp_path / "labels.jsonl"
     labels.write_text(
         "\n".join(
-            json.dumps({"doc": "h1", "rule": R, "line": line, "label": label})
+            json.dumps({"doc": "h1", "rule": R, "line": line, "item": scoring.item_id("h1", R, line), "label": label})
             for line, label in ((3, "tp"), (8, "fp"))
         )
         + "\n"
@@ -389,8 +478,8 @@ def test_precision_interval_resamples_documents_not_findings():
     )
     # h1: all 10 findings true, h2: all 10 false. Pooled precision is 10/20, but the
     # two documents are perfectly opposed, so resampling documents gives 0, 0.5 or 1.
-    labels = {("h1", R, n): "tp" for n in range(1, 11)} | {
-        ("h2", R, n): "fp" for n in range(1, 11)
+    labels = {("h1", R, n, scoring.item_id("h1", R, n)): "tp" for n in range(1, 11)} | {
+        ("h2", R, n, scoring.item_id("h2", R, n)): "fp" for n in range(1, 11)
     }
     card = scoring.score(manifest, results, labels=labels, resamples=400)["rules"][R]
     precision = card["precision"]
@@ -524,10 +613,159 @@ def test_config_is_passed_to_lint_and_recorded(tmp_path, monkeypatch):
     out = runner.run_engine(engine, {"documents": [d]}, cache, config=config)
     argv = json.loads(log.read_text().splitlines()[0])["argv"]
     assert argv[argv.index("--config") + 1] == str(config.resolve())
-    assert out["config"]["name"] == "eval.toml"
+    assert out["config"] == {
+        "name": "eval.toml",
+        "sha256": runner.lib.sha256_text("schema_version = 3\n"),
+        "blocklists": [],
+    }
     plain = runner.run_engine(engine, {"documents": [d]}, cache)
     assert plain["config"] is None
     assert "--config" not in json.loads(log.read_text().splitlines()[-1])["argv"]
+
+
+def test_the_config_record_gives_the_digest_of_each_blocklist(tmp_path):
+    words = "schema_version = 3\n[[entries]]\nword = \"commence\"\npos = \"verb\"\nreason = \"r\"\n"
+    (tmp_path / "lists").mkdir()
+    (tmp_path / "lists" / "words.toml").write_text(words)
+    config = tmp_path / "eval.toml"
+    config.write_text('schema_version = 3\n[terms]\nblocklists = ["lists/words.toml"]\n')
+    record = runner.config_record(config)
+    assert record is not None
+    assert record["blocklists"] == [
+        {"name": "lists/words.toml", "sha256": runner.lib.sha256_text(words)}
+    ]
+
+
+def _symlinked_config(tmp_path):
+    """A config in `real/` with a blocklist beside it, reached through a symlink."""
+    real = tmp_path / "real"
+    real.mkdir()
+    (real / "words.toml").write_text("schema_version = 3\n")
+    (real / "eval.toml").write_text('schema_version = 3\n[terms]\nblocklists = ["words.toml"]\n')
+    (tmp_path / "link").mkdir()
+    link = tmp_path / "link" / "eval.toml"
+    link.symlink_to(real / "eval.toml")
+    return link, real
+
+
+def test_a_symlinked_config_is_resolved_for_lint_and_the_record(tmp_path, monkeypatch):
+    engine, log = coverage_engine(tmp_path, monkeypatch)
+    cache = tmp_path / "cache"
+    d = make_doc("a", "markdown")
+    write_cache(cache, d)
+    link, real = _symlinked_config(tmp_path)
+    out = runner.run_engine(engine, {"documents": [d]}, cache, config=link)
+    argv = json.loads(log.read_text().splitlines()[0])["argv"]
+    assert argv[argv.index("--config") + 1] == str((real / "eval.toml").resolve())
+    assert out["config"]["blocklists"] == [
+        {"name": "words.toml", "sha256": runner.lib.sha256_text("schema_version = 3\n")}
+    ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'schema_version = 3\nextends = ["base.toml"]\n',
+        'schema_version = 3\n[terms]\nblocklists = ["missing.toml"]\n',
+        'schema_version = 3\n[[overrides]]\nfiles = ["*.md"]\nterms.blocklists = ["w.toml"]\n',
+        'schema_version = 3\n[[genres]]\nfiles = ["**"]\ngenre = "internal"\n'
+        '[genres.terms]\nblocklists = ["w.toml"]\n',
+    ],
+    ids=["extends", "missing-list", "override-list", "genre-list"],
+)
+def test_a_config_that_is_not_self_contained_is_refused(tmp_path, text):
+    config = tmp_path / "eval.toml"
+    config.write_text(text)
+    with pytest.raises(runner.EngineError, match="self-contained"):
+        runner.config_record(config)
+
+
+def test_a_blocklist_edited_during_the_run_fails_it(tmp_path, monkeypatch):
+    engine, _ = coverage_engine(tmp_path, monkeypatch)
+    cache = tmp_path / "cache"
+    d = make_doc("a", "markdown")
+    write_cache(cache, d)
+    link, real = _symlinked_config(tmp_path)
+    lint_run = runner.Engine.lint_run
+
+    def edit_then_lint(self, *args, **kwargs):
+        (real / "words.toml").write_text("schema_version = 3\n# edited\n")
+        return lint_run(self, *args, **kwargs)
+
+    monkeypatch.setattr(runner.Engine, "lint_run", edit_then_lint)
+    with pytest.raises(runner.EngineError, match="changed during the run"):
+        runner.run_engine(engine, {"documents": [d]}, cache, config=link)
+
+
+def test_the_gate_checks_a_stored_config_record_against_the_current_files(
+    tmp_path, monkeypatch
+):
+    link, real = _symlinked_config(tmp_path)
+    monkeypatch.setattr(runner.lib, "EVALS_DIR", real)
+    results = {"config": runner.config_record(real / "eval.toml")}
+    runner.check_config_current(results, "r.json")
+    runner.check_config_current({"config": None}, "r.json")
+    (real / "words.toml").write_text("schema_version = 3\n# edited\n")
+    with pytest.raises(runner.EngineError, match="r.json"):
+        runner.check_config_current(results, "r.json")
+
+
+def _cmd_run_with_config(tmp_path, monkeypatch, config):
+    """Run `evals run` with the coverage engine on one cached document."""
+    engine, _ = coverage_engine(tmp_path, monkeypatch)
+    cache = tmp_path / "cache"
+    d = make_doc("a", "markdown")
+    write_cache(cache, d)
+    monkeypatch.setattr(runner.lib, "load_manifest", lambda: {"documents": [d]})
+    out = tmp_path / "o.json"
+    out.write_text("old\n")
+    argv = ["run", "--engine", " ".join(engine.command), "--cache", str(cache)]
+    code = cli.main([*argv, "--available", "--config", str(config), "--out", str(out)])
+    return code, out
+
+
+def test_cmd_run_exits_2_for_a_config_that_does_not_parse(tmp_path, monkeypatch, capsys):
+    config = tmp_path / "eval.toml"
+    config.write_text("schema_version = \n")
+    code, out = _cmd_run_with_config(tmp_path, monkeypatch, config)
+    assert code == 2
+    assert "cannot be read" in capsys.readouterr().err
+    assert out.read_text() == "old\n"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "schema_version = 3\nterms = false\n",
+        'schema_version = 3\n[terms]\nblocklists = "words.toml"\n',
+        "schema_version = 3\noverrides = 1\n",
+    ],
+    ids=["terms-not-table", "blocklists-not-array", "overrides-not-array"],
+)
+def test_cmd_run_exits_2_for_a_config_of_the_wrong_shape(tmp_path, monkeypatch, capsys, text):
+    config = tmp_path / "eval.toml"
+    config.write_text(text)
+    code, out = _cmd_run_with_config(tmp_path, monkeypatch, config)
+    assert code == 2
+    assert "must be" in capsys.readouterr().err
+    assert out.read_text() == "old\n"
+
+
+def test_cmd_run_leaves_out_untouched_after_a_mid_run_blocklist_edit(
+    tmp_path, monkeypatch, capsys
+):
+    link, real = _symlinked_config(tmp_path)
+    lint_run = runner.Engine.lint_run
+
+    def edit_then_lint(self, *args, **kwargs):
+        (real / "words.toml").write_text("schema_version = 3\n# edited\n")
+        return lint_run(self, *args, **kwargs)
+
+    monkeypatch.setattr(runner.Engine, "lint_run", edit_then_lint)
+    code, out = _cmd_run_with_config(tmp_path, monkeypatch, link)
+    assert code == 2
+    assert "changed during the run" in capsys.readouterr().err
+    assert out.read_text() == "old\n"
 
 
 def test_the_python_engine_refuses_a_config(tmp_path):

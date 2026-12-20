@@ -21,7 +21,7 @@ use slopvac_plugin_loader::{
     SyncedError, TooLargePart, Trust, TrustQuery, TrustQueryError, TrustSubject, core_source,
     load_synced, load_synced_within,
 };
-use slopvac_plugins::extract::{TreeHash, tree_hash};
+use slopvac_plugins::extract::{TreeHash, tree_hash_as};
 use slopvac_plugins::lock::Lockfile;
 use slopvac_plugins::provenance::{ProvenanceError, ProvenanceStore};
 use slopvac_plugins::revoke::Revocations;
@@ -276,7 +276,7 @@ impl World {
         fs::write(blobs.join(digest.hex()), &archive).unwrap();
         self.count += 1;
         self.lock_entry_with(spec, digest.hex());
-        let hash = tree_hash(&tree).unwrap();
+        let hash = tree_hash_as(&tree, slopvac_plugins::extract::ExecSource::Modes).unwrap();
         let dest = self
             .tmp
             .path()
@@ -705,24 +705,6 @@ fn a_pack_that_requires_itself_is_a_cycle() {
     );
 }
 
-#[rstest]
-#[case::locked_entry(2, 1)]
-#[case::installed_manifest(1, 2)]
-fn a_pack_for_a_newer_api_is_refused(#[case] locked_api: u32, #[case] manifest_api: u32) {
-    let mut w = World::new();
-    let spec = Spec {
-        locked_api,
-        api: manifest_api,
-        ..Spec::new("acme")
-    };
-    w.install(&spec);
-
-    let err = w.load(&["acme"]).unwrap_err();
-
-    assert!(matches!(err, SyncedError::ApiUnsupported { .. }), "{err}");
-    assert_eq!(err.code(), Some("plugin-api-unsupported"));
-}
-
 #[test]
 fn a_manifest_that_differs_from_its_lock_entry_is_refused() {
     // The lock pins 1.0.0; the tree behind its digest says 1.1.0.
@@ -1013,7 +995,11 @@ fn a_code_plugin_without_trust_charges_nothing_to_the_run_budget(
 fn a_code_plugin_trusted_at_its_tree_hash_loads_its_rules() {
     let mut w = World::new();
     let tree = w.install(&code_plugin(&["a", "b"]));
-    let record = Recorded::trusting("acme", &tree, tree_hash(&tree).unwrap());
+    let record = Recorded::trusting(
+        "acme",
+        &tree,
+        tree_hash_as(&tree, slopvac_plugins::extract::ExecSource::Modes).unwrap(),
+    );
 
     let sets = Packs::with_synced(
         &ids(&["acme"]),
@@ -1044,7 +1030,11 @@ fn a_native_code_plugin_that_sync_extracted_loads() {
     let mut spec = code_plugin(&["a"]);
     spec.files.push(("bin/acme", "#!/bin/sh\n".to_owned()));
     let tree = w.install_extracted(&spec);
-    let record = Recorded::trusting("acme", &tree, tree_hash(&tree).unwrap());
+    let record = Recorded::trusting(
+        "acme",
+        &tree,
+        tree_hash_as(&tree, slopvac_plugins::extract::ExecSource::Modes).unwrap(),
+    );
 
     let loaded = w.load_trusting(&["acme"], &record).unwrap();
 
@@ -1058,7 +1048,11 @@ fn trust_for_one_installation_does_not_cover_the_same_content_at_another_root() 
     let mut second = World::new();
     let other_root = second.install(&code_plugin(&["a"]));
     assert_ne!(trusted_root, other_root);
-    let record = Recorded::trusting("acme", &trusted_root, tree_hash(&trusted_root).unwrap());
+    let record = Recorded::trusting(
+        "acme",
+        &trusted_root,
+        tree_hash_as(&trusted_root, slopvac_plugins::extract::ExecSource::Modes).unwrap(),
+    );
 
     let err = second.load_trusting(&["acme"], &record).unwrap_err();
 
@@ -1196,7 +1190,11 @@ fn code_plugin_with_unparseable_rules() -> Spec {
 fn an_unparseable_rule_file_in_a_trusted_code_plugin_is_a_file_error() {
     let mut w = World::new();
     let root = w.install(&code_plugin_with_unparseable_rules());
-    let record = Recorded::trusting("acme", &root, tree_hash(&root).unwrap());
+    let record = Recorded::trusting(
+        "acme",
+        &root,
+        tree_hash_as(&root, slopvac_plugins::extract::ExecSource::Modes).unwrap(),
+    );
 
     let err = w.load_trusting(&["acme"], &record).unwrap_err();
 
@@ -1225,7 +1223,11 @@ fn a_misspelled_rule_key_in_a_plugin_keeps_its_column_and_the_nearest_key() {
             .to_owned(),
     )];
     let root = w.install(&spec);
-    let record = Recorded::trusting("acme", &root, tree_hash(&root).unwrap());
+    let record = Recorded::trusting(
+        "acme",
+        &root,
+        tree_hash_as(&root, slopvac_plugins::extract::ExecSource::Modes).unwrap(),
+    );
 
     let err = w.load_trusting(&["acme"], &record).unwrap_err();
 
@@ -3137,7 +3139,8 @@ fn a_forged_record_and_a_swapped_tree_do_not_load_a_data_plugin() {
     let w = World::new();
     let honest_dir = w.write_tree(&Spec::new("acme"));
     let honest_manifest = fs::read(honest_dir.join("slopvac-plugin.toml")).unwrap();
-    let honest_hash = tree_hash(&honest_dir).unwrap();
+    let honest_hash =
+        tree_hash_as(&honest_dir, slopvac_plugins::extract::ExecSource::Modes).unwrap();
     let archive = targz_of("slopvac-plugin.toml", &honest_manifest);
     let digest = slopvac_plugins::oci::Digest::of(&archive);
 
@@ -3151,7 +3154,7 @@ fn a_forged_record_and_a_swapped_tree_do_not_load_a_data_plugin() {
         let dir = w.tmp.path().join("stage").join(name);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("slopvac-plugin.toml"), &evil_manifest).unwrap();
-        let hash = tree_hash(&dir).unwrap();
+        let hash = tree_hash_as(&dir, slopvac_plugins::extract::ExecSource::Modes).unwrap();
         let place = if i == 0 { &honest_hash } else { &hash };
         fs::rename(&dir, trees.join(format!("tree-{}", place.hex()))).unwrap();
         evil_hash = Some(hash);
@@ -3231,7 +3234,7 @@ fn signed_world_from(source: &str) -> (World, Lockfile) {
     fs::create_dir_all(&blobs).unwrap();
     fs::write(blobs.join(layer.hex()), &archive).unwrap();
     fs::write(blobs.join(manifest_digest.hex()), &manifest).unwrap();
-    let hash = tree_hash(&tree).unwrap();
+    let hash = tree_hash_as(&tree, slopvac_plugins::extract::ExecSource::Modes).unwrap();
     let trees = w.tmp.path().join("store/trees");
     fs::rename(&tree, trees.join(format!("tree-{}", hash.hex()))).unwrap();
     let lock = Lockfile::parse(&format!(
@@ -3584,7 +3587,11 @@ fn the_prime_load_reads_the_snippets_of_a_trusted_code_plugin() {
         "\"prime/a.md\"",
         vec![("prime/a.md", "A\n".to_owned())],
     ));
-    let record = Recorded::trusting("acme", &tree, tree_hash(&tree).unwrap());
+    let record = Recorded::trusting(
+        "acme",
+        &tree,
+        tree_hash_as(&tree, slopvac_plugins::extract::ExecSource::Modes).unwrap(),
+    );
 
     let packs = prime_load(&w, &record).unwrap();
 
@@ -3974,4 +3981,36 @@ fn an_installed_rule_of_the_wrong_scope_keeps_the_refusal_code() {
         "{err}"
     );
     assert_eq!(err.code(), Some("rules-prose-check-scope"), "{err}");
+}
+
+/// Conformance test V5 (policies.md section 4): a pack for an unsupported extension API stays
+/// unloaded, and the refusal names the rejected and the supported API.
+mod conformance {
+    use super::*;
+
+    /// Conformance: V5
+    #[rstest]
+    #[case::locked_entry(2, 1)]
+    #[case::installed_manifest(1, 2)]
+    fn a_pack_for_a_newer_api_is_refused(#[case] locked_api: u32, #[case] manifest_api: u32) {
+        let mut w = World::new();
+        let spec = Spec {
+            locked_api,
+            api: manifest_api,
+            ..Spec::new("acme")
+        };
+        w.install(&spec);
+
+        let err = w.load(&["acme"]).unwrap_err();
+
+        assert!(matches!(err, SyncedError::ApiUnsupported { .. }), "{err}");
+        assert_eq!(err.code(), Some("plugin-api-unsupported"));
+        // The supported side is written out, not read from `ApiVersion::SUPPORTED`, so a
+        // change to what this build implements has to change this expectation too.
+        assert_eq!(
+            err.to_string(),
+            "plugin `acme` targets extension API 2, which this slopvac does not implement; \
+             it implements extension API 1"
+        );
+    }
 }

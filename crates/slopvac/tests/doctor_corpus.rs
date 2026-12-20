@@ -4,6 +4,8 @@
 //! shared definitions in `common.schema.json`, which the test resolves from the published file.
 #![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
+mod support;
+
 use std::fs;
 use std::path::PathBuf;
 
@@ -22,22 +24,7 @@ fn valid_report_fits_the_derived_schema(
         .into_root_schema_for::<Report>()
         .to_value();
     schema["$id"] = json!(schema_id("doctor-report.schema.json"));
-    let common: Value = serde_json::from_str(
-        &fs::read_to_string(
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../schemas/v3/common.schema.json"),
-        )
-        .expect("read common"),
-    )
-    .expect("common parses");
-    let registry = jsonschema::Registry::new()
-        .add(schema_id("common.schema.json"), common)
-        .expect("register common")
-        .prepare()
-        .expect("registry builds");
-    let validator = jsonschema::options()
-        .with_registry(&registry)
-        .build(&schema)
-        .expect("the derived schema compiles");
+    let validator = support::derived_validator(&schema);
     let document: Value =
         serde_json::from_str(&fs::read_to_string(&path).expect("read case")).expect("case parses");
     let errors: Vec<String> = validator
@@ -45,4 +32,16 @@ fn valid_report_fits_the_derived_schema(
         .map(|e| format!("{}: {e}", e.instance_path()))
         .collect();
     assert!(errors.is_empty(), "{}: {errors:#?}", path.display());
+}
+
+#[rstest]
+fn samples_name_the_current_homebrew_tap(
+    #[files("../../schemas/v3/conformance/doctor-report/*/*.json")] path: PathBuf,
+) {
+    let text = fs::read_to_string(&path).expect("read case");
+    assert!(
+        !text.contains("srobroek/tap"),
+        "{}: the doctor emits slopvac/tap/slopvac",
+        path.display()
+    );
 }

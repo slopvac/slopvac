@@ -7,14 +7,16 @@ fn s(text: &str) -> String {
     text.to_owned()
 }
 
-const POINTER: &str = "see removed-rules.toml at https://github.com/slopvac/slopvac/blob/main/docs/contract/compat/removed-rules.toml";
-
+fn pointer() -> &'static str {
+    "see removed-rules.toml at https://github.com/slopvac/slopvac/blob/rc/v3.0.0-rc.6/docs/contract/compat/removed-rules.toml"
+}
 #[test]
 fn a_blocklist_over_the_terms_cap_reads_with_the_terms_wording_and_code() {
     let error = Error::TermsFileTooLarge {
         path: s("t.toml"),
         cap: 1_048_576,
     };
+    assert_eq!(error.code(), slopvac_terms::file_too_large_code());
     assert_eq!(error.code(), "terms-file-too-large");
     assert_eq!(
         error.to_string(),
@@ -97,12 +99,18 @@ fn every_code_keeps_its_published_text_and_is_registered() {
             s("a.md: denied"),
         ),
         (
-            MigrateMessage::RuleRemoved { setting: s("x") },
-            format!("migrate-rule-removed: x; {POINTER}"),
+            MigrateMessage::RuleRemoved {
+                setting: s("x"),
+                tag: s("rc/v3.0.0-rc.6"),
+            },
+            format!("migrate-rule-removed: x; {}", pointer()),
         ),
         (
-            MigrateMessage::CategoryRemoved { setting: s("x") },
-            format!("migrate-category-removed: x; {POINTER}"),
+            MigrateMessage::CategoryRemoved {
+                setting: s("x"),
+                tag: s("rc/v3.0.0-rc.6"),
+            },
+            format!("migrate-category-removed: x; {}", pointer()),
         ),
     ];
     let registered = error_entries();
@@ -234,8 +242,8 @@ fn every_sentence_keeps_its_published_text_and_is_registered() {
             MigrateText::LintConfigSymlink {
                 file: s("slopvac.toml"),
             },
-            "slopvac.toml: this config is a symlink, which migrate does not follow, so the \
-             comparison is incomplete",
+            "slopvac.toml: this path is a symlink, and migrate refuses the comparison through one, so \
+             it is incomplete",
         ),
         (
             MigrateText::RenameRemovedNotArray { key: s("rules") },
@@ -581,6 +589,12 @@ fn every_sentence_keeps_its_published_text_and_is_registered() {
             "it does not load in 3.0: p",
         ),
         (
+            MigrateText::ReasonLocaleUnsupported {
+                allowed: s("en-US, und"),
+            },
+            "not a 3.0 locale; expected one of en-US, und",
+        ),
+        (
             MigrateText::ReasonCategoryUnderSwitch {
                 at: s("overrides[0].categories"),
                 line: s("4"),
@@ -752,6 +766,14 @@ fn every_phrase_keeps_its_published_text_and_is_registered() {
             "a path component is a symbolic link",
         ),
         (P::WhyComponentNotDir, "a path component is not a directory"),
+        (
+            P::WhyNestedRepository,
+            "lies in a nested repository, which migrate does not enter",
+        ),
+        (
+            P::WhyOutsideRepository,
+            "lies outside the repository of the project root",
+        ),
         (P::WhySymlink, "is a symbolic link"),
         (P::WhyNotDirectory, "is not a directory"),
         (P::WhyChangedWhileCreated, "changed while it was created"),

@@ -24,7 +24,6 @@ mod common;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 
 use common::{engine, places, rule, tokens};
 use serde_json::json;
@@ -34,12 +33,19 @@ use slopvac_model::NoticeLevel;
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/rst");
 
-/// The fake interpreter, written once before any test starts a process.
-fn interpreter() -> &'static Path {
-    static PATH: OnceLock<PathBuf> = OnceLock::new();
-    PATH.get_or_init(|| {
+/// The fake interpreters of one test, in a directory that goes with it.
+struct Fakes {
+    /// Shared for the life of the test, so no other test writes a script during a launch.
+    _launching: std::sync::RwLockReadGuard<'static, ()>,
+    dir: tempfile::TempDir,
+}
+
+impl Fakes {
+    /// Builds the fixture scripts. A test keeps one live `Fakes`: it holds the read side
+    /// of the script lock, so a second one on the same thread would wait forever.
+    fn new() -> Self {
         let dir = common::private_dir("rst-engine-fakes");
-        let path = dir.join("fake-python");
+        let writing = common::script_writing();
         let write = |path: &Path, body: String| {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, body).unwrap();
@@ -47,19 +53,30 @@ fn interpreter() -> &'static Path {
         };
         let json =
             |name: &str| format!("#!/bin/sh\ncat >/dev/null\ncat '{FIXTURES}/{name}.json'\n");
-        write(&path, json("sections"));
-        write(&dir.join("tables-python"), json("table-repeat"));
-        write(&dir.join("wrap-python"), json("table-wrap"));
-        write(&dir.join("normative-python"), json("table-normative"));
-        write(&dir.join("list-python"), json("table-list"));
-        write(&dir.join("section-python"), json("table-section"));
-        write(&dir.join("quote-python"), json("table-quote"));
+        write(&dir.path().join("fake-python"), json("sections"));
+        write(&dir.path().join("tables-python"), json("table-repeat"));
+        write(&dir.path().join("wrap-python"), json("table-wrap"));
         write(
-            &dir.join("planted/python3"),
+            &dir.path().join("normative-python"),
+            json("table-normative"),
+        );
+        write(&dir.path().join("list-python"), json("table-list"));
+        write(&dir.path().join("section-python"), json("table-section"));
+        write(&dir.path().join("quote-python"), json("table-quote"));
+        write(
+            &dir.path().join("planted/python3"),
             "#!/bin/sh\ntouch \"$(dirname \"$0\")/ran\"\nexit 0\n".to_owned(),
         );
-        path
-    })
+        drop(writing);
+        Self {
+            _launching: common::process_launching(),
+            dir,
+        }
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
 }
 
 fn with_rst(engine: Engine, options: RstOptions) -> Engine {
@@ -72,8 +89,9 @@ fn sections() -> String {
 
 #[test]
 fn an_rst_file_is_linted_in_its_own_coordinates() {
+    let fakes = Fakes::new();
     let mut options = RstOptions::default();
-    options.interpreter = Some(interpreter().to_owned());
+    options.interpreter = Some(fakes.path("fake-python"));
     let e = with_rst(engine(&[tokens("dull", "installer", &json!({}))]), options);
     let doc = e
         .lint(&Input::rst("notes.rst", &sections()))
@@ -114,9 +132,9 @@ fn a_missing_interpreter_makes_the_document_incomplete() {
     assert!(!doc.gate.is_passed());
 }
 
-fn tables_engine(rules: &[serde_json::Value]) -> Engine {
+fn tables_engine(fakes: &Fakes, rules: &[serde_json::Value]) -> Engine {
     let mut options = RstOptions::default();
-    options.interpreter = Some(interpreter().with_file_name("tables-python"));
+    options.interpreter = Some(fakes.path("tables-python"));
     engine(rules).with_rst(options)
 }
 
@@ -126,21 +144,26 @@ fn tables() -> String {
 
 #[test]
 fn a_rule_that_excludes_tables_is_silent_in_an_rst_table() {
-    let open = tables_engine(&[tokens("dull", "Alpha", &json!({}))]);
+    let fakes = Fakes::new();
+    let open = tables_engine(&fakes, &[tokens("dull", "Alpha", &json!({}))]);
     let doc = open.lint(&Input::rst("t.rst", &tables())).unwrap();
     assert_eq!(doc.findings.len(), 1);
-    let closed = tables_engine(&[tokens(
-        "dull",
-        "Alpha",
-        &json!({"exclude_blocks": ["table"]}),
-    )]);
+    let closed = tables_engine(
+        &fakes,
+        &[tokens(
+            "dull",
+            "Alpha",
+            &json!({"exclude_blocks": ["table"]}),
+        )],
+    );
     let doc = closed.lint(&Input::rst("t.rst", &tables())).unwrap();
     assert_eq!(doc.findings.len(), 0);
 }
 
 #[test]
 fn an_engine_without_project_boundaries_runs_nothing_from_the_path() {
-    let planted = interpreter().with_file_name("planted");
+    let fakes = Fakes::new();
+    let planted = fakes.path("planted");
     let marker = planted.join("ran");
     let _ = fs::remove_file(&marker);
     let mut options = RstOptions::default();
@@ -160,7 +183,8 @@ fn an_engine_without_project_boundaries_runs_nothing_from_the_path() {
 
 #[test]
 fn project_roots_given_to_the_engine_reach_the_search() {
-    let planted = interpreter().with_file_name("planted");
+    let fakes = Fakes::new();
+    let planted = fakes.path("planted");
     let mut options = RstOptions::default();
     options.search_path = Some(planted.clone().into_os_string());
     let e = engine(&[tokens("dull", "installer", &json!({}))])
@@ -178,8 +202,9 @@ fn project_roots_given_to_the_engine_reach_the_search() {
 
 #[test]
 fn a_wrapped_left_cell_does_not_hide_the_right_cell_from_document_rules() {
+    let fakes = Fakes::new();
     let mut options = RstOptions::default();
-    options.interpreter = Some(interpreter().with_file_name("wrap-python"));
+    options.interpreter = Some(fakes.path("wrap-python"));
     let e = engine(&[tokens("dull", "Rightonly", &json!({"scope": "document"}))]).with_rst(options);
     let source = fs::read_to_string(format!("{FIXTURES}/table-wrap.rst.in")).unwrap();
     let doc = e.lint(&Input::rst("t.rst", &source)).unwrap();
@@ -187,9 +212,9 @@ fn a_wrapped_left_cell_does_not_hide_the_right_cell_from_document_rules() {
     assert_eq!(places(&doc), [("core:cat.dull".to_owned(), 2, 15)]);
 }
 
-fn wrap_engine(pattern: &str) -> Engine {
+fn wrap_engine(fakes: &Fakes, pattern: &str) -> Engine {
     let mut options = RstOptions::default();
-    options.interpreter = Some(interpreter().with_file_name("wrap-python"));
+    options.interpreter = Some(fakes.path("wrap-python"));
     engine(&[rule(
         "pat",
         &json!({"kind": "pattern", "pattern": pattern}),
@@ -204,13 +229,14 @@ fn wrap_source() -> String {
 
 #[test]
 fn a_document_start_anchor_matches_only_the_first_cell_of_an_interleaved_table() {
+    let fakes = Fakes::new();
     let source = wrap_source();
-    let first = wrap_engine("^Left")
+    let first = wrap_engine(&fakes, "^Left")
         .lint(&Input::rst("t.rst", &source))
         .unwrap();
     assert_eq!(first.findings.len(), 1);
     // "Rightonly" is not at the start of the document, whatever its position in the file.
-    let right = wrap_engine("^Rightonly")
+    let right = wrap_engine(&fakes, "^Rightonly")
         .lint(&Input::rst("t.rst", &source))
         .unwrap();
     assert_eq!(right.findings.len(), 0);
@@ -218,8 +244,9 @@ fn a_document_start_anchor_matches_only_the_first_cell_of_an_interleaved_table()
 
 #[test]
 fn a_match_across_interleaved_cells_maps_to_the_hull_of_its_tokens() {
+    let fakes = Fakes::new();
     let source = wrap_source();
-    let doc = wrap_engine(r"here Rightonly")
+    let doc = wrap_engine(&fakes, r"here Rightonly")
         .lint(&Input::rst("t.rst", &source))
         .unwrap();
     assert_eq!(doc.findings.len(), 1);
@@ -233,11 +260,12 @@ fn a_match_across_interleaved_cells_maps_to_the_hull_of_its_tokens() {
 
 #[test]
 fn a_requirement_in_a_wrapped_cell_does_not_reach_the_cell_beside_it() {
+    let fakes = Fakes::new();
     let source = fs::read_to_string(format!("{FIXTURES}/table-normative.rst.in")).unwrap();
     let skip = json!({"contexts": {"skip": ["requirement"]}});
     let run = |token: &str| {
         let mut options = RstOptions::default();
-        options.interpreter = Some(interpreter().with_file_name("normative-python"));
+        options.interpreter = Some(fakes.path("normative-python"));
         engine(&[tokens("dull", token, &skip)])
             .with_rst(options)
             .lint(&Input::rst("t.rst", &source))
@@ -251,10 +279,10 @@ fn a_requirement_in_a_wrapped_cell_does_not_reach_the_cell_beside_it() {
 }
 
 /// Findings of `token` in the fixture `name` when the rule excludes `block`.
-fn excluded_findings(name: &str, python: &str, block: &str, token: &str) -> usize {
+fn excluded_findings(fakes: &Fakes, name: &str, python: &str, block: &str, token: &str) -> usize {
     let source = fs::read_to_string(format!("{FIXTURES}/{name}.rst.in")).unwrap();
     let mut options = RstOptions::default();
-    options.interpreter = Some(interpreter().with_file_name(python));
+    options.interpreter = Some(fakes.path(python));
     engine(&[tokens("dull", token, &json!({"exclude_blocks": [block]}))])
         .with_rst(options)
         .lint(&Input::rst("t.rst", &source))
@@ -265,34 +293,43 @@ fn excluded_findings(name: &str, python: &str, block: &str, token: &str) -> usiz
 
 #[test]
 fn a_list_item_in_a_wrapped_cell_does_not_hide_the_cell_beside_it() {
+    let fakes = Fakes::new();
     // The item's lines enclose the right cell's text, but the item is not the right cell.
     assert_eq!(
-        excluded_findings("table-list", "list-python", "list-item", "Item"),
+        excluded_findings(&fakes, "table-list", "list-python", "list-item", "Item"),
         0
     );
     assert_eq!(
-        excluded_findings("table-list", "list-python", "list-item", "Rightonly"),
+        excluded_findings(
+            &fakes,
+            "table-list",
+            "list-python",
+            "list-item",
+            "Rightonly"
+        ),
         1
     );
 }
 
 #[test]
 fn a_quote_in_a_wrapped_cell_does_not_hide_the_cell_beside_it() {
+    let fakes = Fakes::new();
     assert_eq!(
-        excluded_findings("table-quote", "quote-python", "quote", "Quoted"),
+        excluded_findings(&fakes, "table-quote", "quote-python", "quote", "Quoted"),
         0
     );
     assert_eq!(
-        excluded_findings("table-quote", "quote-python", "quote", "Rightonly"),
+        excluded_findings(&fakes, "table-quote", "quote-python", "quote", "Rightonly"),
         1
     );
 }
 
 #[test]
 fn a_match_across_the_line_break_of_a_wrapped_requirement_keeps_its_context() {
+    let fakes = Fakes::new();
     let source = fs::read_to_string(format!("{FIXTURES}/table-normative.rst.in")).unwrap();
     let mut options = RstOptions::default();
-    options.interpreter = Some(interpreter().with_file_name("normative-python"));
+    options.interpreter = Some(fakes.path("normative-python"));
     let e = engine(&[rule(
         "pat",
         &json!({"kind": "pattern", "pattern": "must continue"}),
@@ -315,9 +352,10 @@ fn a_match_across_the_line_break_of_a_wrapped_requirement_keeps_its_context() {
 
 #[test]
 fn a_document_scope_match_across_a_wrapped_cell_break_keeps_its_requirement_context() {
+    let fakes = Fakes::new();
     let source = fs::read_to_string(format!("{FIXTURES}/table-normative.rst.in")).unwrap();
     let mut options = RstOptions::default();
-    options.interpreter = Some(interpreter().with_file_name("normative-python"));
+    options.interpreter = Some(fakes.path("normative-python"));
     let e = engine(&[rule(
         "pat",
         &json!({"kind": "pattern", "pattern": "must continue"}),
@@ -340,10 +378,11 @@ fn a_document_scope_match_across_a_wrapped_cell_break_keeps_its_requirement_cont
 
 #[test]
 fn a_section_context_reaches_the_continuation_lines_of_a_wrapped_cell() {
+    let fakes = Fakes::new();
     let source = fs::read_to_string(format!("{FIXTURES}/table-section.rst.in")).unwrap();
     let run = |token: &str| {
         let mut options = RstOptions::default();
-        options.interpreter = Some(interpreter().with_file_name("section-python"));
+        options.interpreter = Some(fakes.path("section-python"));
         engine(&[tokens(
             "dull",
             token,
@@ -362,8 +401,9 @@ fn a_section_context_reaches_the_continuation_lines_of_a_wrapped_cell() {
 
 #[test]
 fn an_rst_fix_edits_prose_through_the_engine_adapter() {
+    let fakes = Fakes::new();
     let mut options = RstOptions::default();
-    options.interpreter = Some(interpreter().with_file_name("fake-python"));
+    options.interpreter = Some(fakes.path("fake-python"));
     let e = engine(&[rule(
         "swap",
         &json!({"kind": "substitution", "substitutions": {"installer": "tool"}}),

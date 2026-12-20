@@ -69,7 +69,7 @@ grep '^  core:prose-craft.wordiness' s2.out
 
 - **Expect:** `client exit=0`. The client prints one line `diagnostics a.md count=4` with four codes, then one line per diagnostic. `lint exit=1`, because two of its findings are errors, and `same rule ids` prints only when the client exited 0, `lint` exited 1 and the two id lists are equal: the language server and `lint` give the same four rule ids. The CLI position `a.md:1:4` for the wordiness finding is the LSP range `0:3-0:10`: lines and columns count from 0 in LSP and from 1 in the CLI. The two warning rules (`first-person-plural` and `wordiness`) have severity 2, and the two rules for `seamless` have severity 1, an error.
 - **Expect (negative):** no diagnostic carries a code that `lint` did not report.
-- **Trace:** `docs/reference/cli.md` (`slopvac lsp`), `docs/drafts/README-3.0.md` (the language server reports the same findings as `lint`), `docs/contract/positions.md` (LSP positions are 0-based).
+- **Trace:** `docs/reference/cli.md` (`slopvac lsp`), `README.md` (the language server reports the same findings as `lint`), `docs/contract/positions.md` (LSP positions are 0-based).
 
 ### S3 — Follow the edits of the editor {#S3}
 
@@ -197,6 +197,20 @@ grep -E '^(server-exit|stderr)' o.out
 - **Expect:** `client exit=0`. The server follows the LSP specification for `exit` without a prior `shutdown`: the client prints `server-exit=1` and `stderr (empty)`, with no error line.
 - **Trace:** the LSP specification (`exit`: the server exits with code 1 when `shutdown` was not received), `crates/slopvac/tests/cli.rs:1097` (`lsp_exit_without_shutdown_exits_1`). `docs/contract/policies.md` does not name this case (G3).
 
+### S11 — Serve a session with egress denied {#S11}
+
+- **Do:** run the client under `"$DENY"`, with `SLOPVAC_OFFLINE` and the update guard unset, open `a.md`, ask for a hover and shut down. The server talks to the client over standard input and output, so the sandbox needs no loopback.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j09/p"
+sv_run "" d.out env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK "$DENY" "$VENV/bin/python" "$JDIR/lsp_client.py" . init initialized open=a.md wait=3 hover=a.md:0:3 shutdown exit; cat d.out | cut -c1-60
+```
+
+- **Expect:** the run prints `exit=0`. The client prints `initialize ok server=slopvac`, a line `diagnostics a.md count=4`, a line that starts with `hover **core:`, `shutdown result=null`, `server-exit=0` and `stderr (empty)`.
+- **Expect (negative):** the session needs no network: no reply is missing, late or an error, and the server writes nothing to standard error. An exit of 125 means the sandbox failed, and the step is `blocked` with triage `environment`.
+- **Trace:** `docs/contract/policies.md` (`slopvac lsp` opens no connection), `docs/reference/cli.md` (`slopvac lsp`).
+
 ## Success criteria
 
 - SC1: In S2 the rule ids of the language server equal the rule ids of `lint` for the same file: 4 of 4, and 0 extra.
@@ -204,13 +218,14 @@ grep -E '^(server-exit|stderr)' o.out
 - SC3: In S6 a broken config gives 1 error diagnostic on `slopvac.toml` and 0 findings on `a.md`, and the fixed config brings 4 findings back.
 - SC4: In S9 4 of 4 broken sessions exit 2 with their documented code, and no session hangs: the client never reaches its 30 second limit.
 - SC5: No session leaves a server process running: each step ends with `server-exit` printed or with the client killing the server.
+- SC6: Step S11 gives the same session as S2 with egress denied, and exits 0.
 
 ## Known gaps
 
 - G1: The stub scenario "exit 2 with `lsp-failed`" is stale: `docs/contract/policies.md` retires `lsp-failed`. S9 covers its replacements `lsp-protocol-error`, `lsp-initialize-invalid` and `lsp-io-failed`. `lsp-connection-closed` and `lsp-worker-panicked` are not reachable from a client. Unconfirmed.
 - G2: `workspace/didChangeWatchedFiles` is sent by the client script whether or not the server registered a watcher. The dynamic registration request of the server is not checked. A change to a terms file that the config names, a plugin that fails to load, a document over 64 MiB (`document-too-large`) and the Information diagnostic for `extract-unsupported` are not covered. Unconfirmed.
 - G3: `docs/contract/policies.md` lists a broken `shutdown` sequence under `lsp-protocol-error` and does not say that `exit` without `shutdown` exits 1 with no error. S10 asserts the LSP specification and the CLI test. Whether the policy page should name the case is open. Unconfirmed.
-- G4: `policies.md` says that `slopvac lsp` opens no connection. No step proves it, because the host cannot deny egress. Unconfirmed.
+- G4: Resolved in part: step S11 runs a full session under `"$DENY"` and shows that the server needs no network. An attempt to connect that the server drops without a trace is not observable, so no step proves that the server opens no connection. Unconfirmed.
 
 ## Delta log
 

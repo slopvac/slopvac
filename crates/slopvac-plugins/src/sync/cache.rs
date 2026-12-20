@@ -11,7 +11,7 @@ use sha2::{Digest as _, Sha256};
 use super::error::{CacheCause, SyncError};
 use super::verified::cause_of;
 use crate::extract::{
-    Evicted, ExtractError, TreeHash, ensure_private_child, ensure_private_dir, evict,
+    Evicted, ExecSource, ExtractError, TreeHash, ensure_private_child, ensure_private_dir, evict,
     verify_tree_capturing,
 };
 use crate::lock::{Digest as LockDigest, PackId};
@@ -170,8 +170,18 @@ pub struct StoreLock {
     staging: Arc<Dir>,
     blobs: Dir,
     refs: Dir,
+    /// The `trees` directory of the locked root, opened once the lock is held.
+    trees_dir: Dir,
     /// The device and inode of `trees` in the locked root.
     trees: (u64, u64),
+}
+
+impl StoreLock {
+    /// The `trees` directory of the locked root, through the handle opened with the lock, so work
+    /// on it never reopens `trees` by path.
+    pub(super) fn trees_dir(&self) -> &Dir {
+        &self.trees_dir
+    }
 }
 
 /// A download file in the staging area of the store, created through the staging handle of a
@@ -267,6 +277,10 @@ pub struct Store {
     /// file is open, right before the call that can block.
     #[cfg(feature = "test-support")]
     lock_hook: Option<LockHook>,
+    /// Called with the path of a path source once sync has resolved it to a handle, right
+    /// before the tree is hashed or the archive is read from that handle.
+    #[cfg(feature = "test-support")]
+    resolve_hook: Option<ReadObserver>,
     /// An OS error code that every write to a staged copy fails with.
     #[cfg(feature = "test-support")]
     staging_fault: Option<i32>,
@@ -314,6 +328,8 @@ impl Store {
             #[cfg(feature = "test-support")]
             lock_hook: None,
             #[cfg(feature = "test-support")]
+            resolve_hook: None,
+            #[cfg(feature = "test-support")]
             staging_fault: None,
             #[cfg(feature = "test-support")]
             staging_seek_fault: None,
@@ -354,6 +370,17 @@ impl Store {
     #[cfg(feature = "test-support")]
     pub fn with_lock_hook(mut self, hook: std::sync::Arc<dyn Fn() + Send + Sync>) -> Self {
         self.lock_hook = Some(LockHook(hook));
+        self
+    }
+
+    /// Call `hook` with the path of each path source once sync or status has resolved it to a
+    /// handle, right before it hashes the tree or reads the archive from that handle, so a test
+    /// can change the project at that boundary.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_resolve_hook(mut self, hook: std::sync::Arc<dyn Fn(&Path) + Send + Sync>) -> Self {
+        self.resolve_hook = Some(ReadObserver(hook));
         self
     }
 
@@ -405,6 +432,15 @@ impl Store {
     pub(super) fn observe(&self, path: &Path) {
         if let Some(observer) = &self.observer {
             (observer.0)(path);
+        }
+    }
+
+    /// Tell the resolve hook, if a test set one, that the path source `path` was just resolved
+    /// to a handle.
+    #[cfg(feature = "test-support")]
+    pub(super) fn resolved(&self, path: &Path) {
+        if let Some(hook) = &self.resolve_hook {
+            (hook.0)(path);
         }
     }
 
@@ -590,9 +626,8 @@ impl Store {
         let opened = |e: io::Error| SyncError::Store(messages::store_lock_open(&e));
         let blobs = Self::open_private(&root, "blobs").map_err(opened)?;
         let refs = Self::open_private(&root, "refs").map_err(opened)?;
-        let trees = Self::open_private(&root, "trees")
-            .and_then(|trees| trees.dir_metadata())
-            .map_err(opened)?;
+        let trees_dir = Self::open_private(&root, "trees").map_err(opened)?;
+        let trees = trees_dir.dir_metadata().map_err(opened)?;
         let staging = Self::open_private(&blobs, STAGING)
             .map_err(|e| SyncError::Store(messages::download_file(&e)))?;
         Ok(StoreLock {
@@ -600,6 +635,7 @@ impl Store {
             staging: Arc::new(staging),
             blobs,
             refs,
+            trees_dir,
             trees: (trees.dev(), trees.ino()),
         })
     }
@@ -861,10 +897,16 @@ impl Store {
     /// A private scratch directory for work that must not outlive the sync
     /// (a git fetch). It sits beside the download files, in the checked store.
     pub(super) fn scratch_dir(&self) -> Result<tempfile::TempDir, SyncError> {
-        tempfile::Builder::new()
+        // `tempfile` 3.27 makes the directory with mode 0777 less the umask, so on Unix it is set to
+        // 0700: a umask such as 0177 would leave it without owner search permission.
+        let dir = tempfile::Builder::new()
             .prefix("work-")
             .tempdir_in(self.blobs().join(STAGING))
-            .map_err(|e| SyncError::Store(messages::scratch_dir(&e)))
+            .map_err(|e| SyncError::Store(messages::scratch_dir(&e)))?;
+        #[cfg(unix)]
+        crate::extract::set_mode(dir.path(), 0o700)
+            .map_err(|e| SyncError::Store(messages::scratch_dir(&e)))?;
+        Ok(dir)
     }
 
     /// Move a finished download into the `blobs` directory of `lock`, after hashing it once more
@@ -956,12 +998,16 @@ impl Store {
     }
 
     /// What the store holds for a locked digest, judged against its own record, which is a hint.
-    /// Reads the tree again.
+    /// Reads the tree again, with the execute bits from `exec`.
     ///
     /// # Errors
     /// [`SyncError::Store`] when the tree cannot be read.
-    pub fn inspect(&self, locked: &LockDigest) -> Result<TreeState, SyncError> {
-        match self.inspect_accepted(locked) {
+    pub fn inspect_as(
+        &self,
+        locked: &LockDigest,
+        exec: ExecSource,
+    ) -> Result<TreeState, SyncError> {
+        match self.inspect_accepted(locked, exec) {
             Ok((state, _)) => Ok(state),
             // Sync repairs a recorded tree that the walk refuses as it repairs one that changed.
             Err(ExtractError::Refused(_)) => {
@@ -975,7 +1021,7 @@ impl Store {
         }
     }
 
-    /// [`Self::inspect`], and for an intact tree the hash the pass accepted and the manifest as
+    /// [`Self::inspect_as`], and for an intact tree the hash the pass accepted and the manifest as
     /// that same pass read it. A caller that acts on the tree uses these and never reads the
     /// manifest again.
     ///
@@ -985,6 +1031,7 @@ impl Store {
     pub(super) fn inspect_accepted(
         &self,
         locked: &LockDigest,
+        exec: ExecSource,
     ) -> Result<(TreeState, Option<Accepted>), ExtractError> {
         let Some(hash) = self.recorded(locked) else {
             return Ok((TreeState::Absent, None));
@@ -1004,7 +1051,7 @@ impl Store {
                 });
             }
         }
-        let verified = verify_tree_capturing(&dir, &hash);
+        let verified = verify_tree_capturing(&dir, &hash, exec);
         #[cfg(feature = "test-support")]
         self.observe(&dir);
         match verified {
@@ -1023,13 +1070,8 @@ pub(super) fn evict_tree(dir: &Path) -> Result<Option<PathBuf>, SyncError> {
     }
 }
 
-/// `sha256` of a file, streamed.
-pub(super) fn hash_file(path: &Path) -> io::Result<Digest> {
-    hash_reader(&mut File::open(path)?)
-}
-
 /// `sha256` of everything `f` yields, streamed.
-fn hash_reader(f: &mut impl Read) -> io::Result<Digest> {
+pub(super) fn hash_reader(f: &mut impl Read) -> io::Result<Digest> {
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 64 * 1024];
     loop {

@@ -8,11 +8,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sys
+import tomllib
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from typing import Any
 
 import pytest
+from jsonschema import Draft202012Validator
 
 from evals import differential, runner
 
@@ -36,7 +40,7 @@ while i < len(argv):
     a = argv[i]
     if a == "--format":
         fmt = argv[i + 1]; i += 2
-    elif a in ("--mode", "--config"):
+    elif a in ("--mode", "--config", "--disable"):
         if a == "--mode":
             mode = argv[i + 1]
         i += 2
@@ -148,9 +152,12 @@ elif fmt == "sarif":
             results.append({"ruleId": "core:t.extra", "level": "note", "message": {"text": "m"},
                 "locations": [{"physicalLocation": {"artifactLocation": {"uri": n},
                 "region": {"startLine": 1, "startColumn": 1, "endLine": 1, "endColumn": 2}}}]})
-    print(json.dumps({"version": "2.1.0", "runs": [{
-        "columnKind": env("STUB_COLUMN_KIND", "utf16CodeUnits"),
-        "tool": {"driver": {"name": "slopvac"}}, "results": results}]}))
+    for r in results:
+        r.update(json.loads(env("STUB_SARIF_RESULT") or "{}"))
+    run = {"columnKind": env("STUB_COLUMN_KIND", "utf16CodeUnits"),
+        "tool": {"driver": {"name": "slopvac"}}, "results": results}
+    run.update(json.loads(env("STUB_SARIF_RUN") or "{}"))
+    print(json.dumps({"version": "2.1.0", "runs": [run]}))
 elif fmt == "rdjsonl":
     for n in names:
         for ln, p in found[n]:
@@ -216,6 +223,8 @@ def stub(tmp_path, monkeypatch):
         "STUB_COMMENT_FIX",
         "STUB_SARIF",
         "STUB_SARIF_LEVEL",
+        "STUB_SARIF_RESULT",
+        "STUB_SARIF_RUN",
         "STUB_TEXT_SEV",
         "STUB_BATCH_FAIL",
         "STUB_EXIT2",
@@ -296,14 +305,16 @@ def test_a_format_that_adds_a_finding_disagrees(stub, tmp_path, monkeypatch):
     assert [r[0] for r in sarif["only_in_format"]] == ["core:t.extra"]
 
 
-def test_severity_is_compared_for_text_and_not_for_sarif(stub, tmp_path, monkeypatch):
+def test_severity_is_compared_for_text_and_for_sarif(stub, tmp_path, monkeypatch):
     monkeypatch.setenv("STUB_TEXT_SEV", "error")
     monkeypatch.setenv("STUB_SARIF_LEVEL", "note")
     report = run(stub, tmp_path, [doc("a")])
     formats = report["corpus"]["a"]["formats"]
     assert not formats["text"]["agree"]
-    assert formats["sarif"]["agree"]
-    assert report["formats"]["sarif"]["severity_compared"] is False
+    # note maps to suggestion (lint-report.md, "Finding severity in other formats"), and
+    # the json finding is a warning.
+    assert not formats["sarif"]["agree"]
+    assert all(s["severity_compared"] for s in report["formats"].values())
 
 
 def test_a_crash_is_a_finding_for_the_input_that_caused_it_only(
@@ -474,6 +485,45 @@ def test_a_sarif_run_with_another_column_kind_is_rejected(stub, tmp_path, monkey
     assert any("columnKind" in e for e in report["corpus"]["a"]["errors"])
 
 
+def test_a_sarif_level_outside_the_schema_enum_is_rejected(stub, tmp_path, monkeypatch):
+    monkeypatch.setenv("STUB_SARIF_LEVEL", "loud")
+    report = run(stub, tmp_path, [doc("a")])
+    assert differential.exit_code(report) == 2
+    errors = report["corpus"]["a"]["errors"]
+    assert any("SARIF 2.1.0 schema at $.runs[0].results[0].level" in e for e in errors)
+    assert "loud" not in json.dumps(report)
+
+
+def test_a_map_key_from_the_sarif_report_never_reaches_the_report(
+    stub, tmp_path, monkeypatch
+):
+    seeded = {"artifacts": [{"location": {"uri": "a"}, "hashes": {"SEEDEDKEY": 5}}]}
+    monkeypatch.setenv("STUB_SARIF_RUN", json.dumps(seeded))
+    report = run(stub, tmp_path, [doc("a")])
+    assert differential.exit_code(report) == 2
+    errors = report["corpus"]["a"]["errors"]
+    assert any("SARIF 2.1.0 schema at $.runs[0].artifacts[0].hashes.<key>" in e for e in errors)
+    assert "SEEDEDKEY" not in json.dumps(report)
+
+
+def test_error_path_keeps_defined_properties_and_hides_map_keys():
+    schema = {
+        "type": "object",
+        "properties": {"m": {"type": "object", "additionalProperties": {"type": "string"}}},
+    }
+    (error,) = Draft202012Validator(schema).iter_errors({"m": {"zz": 1}})
+    assert differential.error_path(error) == "$.m.<key>"
+
+
+def test_sarif_is_checked_with_the_draft_its_schema_declares(stub, tmp_path, monkeypatch):
+    # `ruleIndex` is an integer that the comparison does not read. Draft 4 rejects 1.0.
+    monkeypatch.setenv("STUB_SARIF_RESULT", '{"ruleIndex": 1.0}')
+    report = run(stub, tmp_path, [doc("a")])
+    assert differential.exit_code(report) == 2
+    errors = report["corpus"]["a"]["errors"]
+    assert any("SARIF 2.1.0 schema at $.runs[0].results[0].ruleIndex" in e for e in errors)
+
+
 def test_rule_text_from_the_engine_is_rejected_and_never_reaches_the_report(
     stub, tmp_path, monkeypatch
 ):
@@ -515,20 +565,9 @@ def test_a_ranged_row_with_no_column_is_a_disagreement(stub, tmp_path, monkeypat
     assert not sarif["agree"] and sarif["spanless_column_omitted"] == 0
 
 
-def test_the_report_names_the_severity_coverage_gap(stub, tmp_path):
+def test_the_report_names_the_spanless_coverage_gap(stub, tmp_path):
     report = run(stub, tmp_path, [doc("a")])
-    gap = report["coverage_gaps"]["severity_not_compared"]
-    assert gap["formats"] == [
-        "sarif",
-        "rdjsonl",
-        "codeclimate",
-        "junit",
-        "checkstyle",
-        "github",
-    ]
-    assert gap["reason"] == (
-        "severity not compared: finding-severity mapping unpublished (slopvac-8l4.23.49)"
-    )
+    assert "severity_not_compared" not in report["coverage_gaps"]
     assert "slopvac-8l4.23.50" in report["coverage_gaps"]["spanless_column_omitted"]
 
 
@@ -547,6 +586,93 @@ def test_engine_arguments_and_the_config_reach_every_invocation(
     calls = [json.loads(line) for line in log.read_text().splitlines()]
     assert len(calls) == len(differential.FORMATS) + 2  # eight formats, two fix runs
     assert all("--marker" in c and "--config" in c for c in calls)
+
+
+def test_the_checked_in_config_names_only_rules_that_comment_mode_is_known_to_skip():
+    named = set(
+        tomllib.loads((runner.lib.EVALS_DIR / "eval.toml").read_text())["rules"]
+    )
+    assert named == {"ste-words.word-outside-controlled-vocabulary"}, (
+        "evals/eval.toml names a rule the test does not know: check it against "
+        "code-comments mode and add it to COMMENT_UNRUN_RULES if comment mode "
+        "does not run it"
+    )
+    assert runner.COMMENT_UNRUN_RULES == (
+        "core:ste-words.word-outside-controlled-vocabulary",
+    )
+
+
+def _code_and_prose_calls(log):
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    code = [c for c in calls if "code-comments" in c]
+    prose = [c for c in calls if "code-comments" not in c]
+    assert code and prose
+    return code, prose
+
+
+def _assert_qualified_disable_on_code_only(code, prose):
+    flags = ["--disable", "core:ste-words.word-outside-controlled-vocabulary"]
+    for c in code:
+        i = c.index("--disable")
+        assert c[i : i + 2] == flags
+    assert not any("--disable" in c for c in prose)
+
+
+def test_differential_code_comment_runs_disable_the_qualified_unrun_rule(
+    stub, tmp_path, monkeypatch
+):
+    # slopvac-8l4.23.133: code-comment linting does not run the vocabulary sweep owner
+    # eval.toml enables by name, so the engine exited 2 on every code document.
+    log = tmp_path / "calls.jsonl"
+    monkeypatch.setenv("STUB_LOG", str(log))
+    config = tmp_path / "eval.toml"
+    config.write_text("schema_version = 3\n")
+    engine = runner.Engine(stub.name, stub.command, reads_config=True)
+    run(engine, tmp_path, [doc("c", "python"), doc("p")], config=config)
+    _assert_qualified_disable_on_code_only(*_code_and_prose_calls(log))
+
+
+def test_evals_run_code_comment_runs_disable_the_qualified_unrun_rule(
+    stub, tmp_path, monkeypatch
+):
+    log = tmp_path / "calls.jsonl"
+    monkeypatch.setenv("STUB_LOG", str(log))
+    cache = tmp_path / "cache"
+    (cache / "docs").mkdir(parents=True)
+    for name in ("c", "p"):
+        (cache / "docs" / f"{name}.txt").write_text(TEXT, encoding="utf-8")
+    config = tmp_path / "eval.toml"
+    config.write_text("schema_version = 3\n")
+    engine = runner.Engine(stub.name, stub.command, reads_config=True)
+    manifest = {"documents": [doc("c", "python"), doc("p")]}
+    runner.run_engine(engine, manifest, cache, config=config)
+    _assert_qualified_disable_on_code_only(*_code_and_prose_calls(log))
+
+
+def test_code_comment_runs_without_a_config_get_only_the_mode():
+    assert runner.code_comment_args(None) == ("--mode", "code-comments")
+
+
+def test_a_symlinked_config_is_resolved_for_lint_and_the_report(
+    stub, tmp_path, monkeypatch
+):
+    log = tmp_path / "calls.jsonl"
+    monkeypatch.setenv("STUB_LOG", str(log))
+    real = tmp_path / "real"
+    real.mkdir()
+    (real / "words.toml").write_text("schema_version = 3\n")
+    (real / "eval.toml").write_text('schema_version = 3\n[terms]\nblocklists = ["words.toml"]\n')
+    (tmp_path / "link").mkdir()
+    link = tmp_path / "link" / "eval.toml"
+    link.symlink_to(real / "eval.toml")
+    engine = runner.Engine(stub.name, stub.command, reads_config=True)
+    report = run(engine, tmp_path, [doc("a")], config=link)
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    target = str((real / "eval.toml").resolve())
+    assert all(c[c.index("--config") + 1] == target for c in calls)
+    assert report["config"]["blocklists"] == [
+        {"name": "words.toml", "sha256": runner.lib.sha256_text("schema_version = 3\n")}
+    ]
 
 
 def test_golden_inputs_get_the_engine_arguments_and_no_config(
@@ -700,6 +826,12 @@ SARIF_MUTATIONS = {
     "no message": lambda d: first_result(d).pop("message"),
     "no locations": lambda d: set_item(first_result(d), "locations", []),
     "no level": lambda d: first_result(d).pop("level"),
+    "level outside the documented words": lambda d: set_item(
+        first_result(d), "level", "none"
+    ),
+    "json word for the suggestion level": lambda d: set_item(
+        first_result(d), "level", "suggestion"
+    ),
     "unqualified rule": lambda d: set_item(first_result(d), "ruleId", "slop"),
     "no end line": lambda d: first_result(d)["locations"][0]["physicalLocation"][
         "region"
@@ -712,16 +844,32 @@ SARIF_MUTATIONS = {
     ].pop("startLine"),
 }
 
+def same_line_reversed(rng):
+    # Keep the start line and put the end column below the start column.
+    rng["end"]["line"] = rng["start"]["line"]
+    rng["start"]["column"] = rng["end"]["column"] + 1
+
+
 RDJSONL_MUTATIONS = {
     "no message": lambda rows: rows[0].pop("message"),
     "no source": lambda rows: rows[0].pop("source"),
     "no code": lambda rows: rows[0].pop("code"),
     "no severity": lambda rows: rows[0].pop("severity"),
+    "lower-case severity": lambda rows: set_item(rows[0], "severity", "warning"),
+    "severity outside the documented words": lambda rows: set_item(
+        rows[0], "severity", "FATAL"
+    ),
     "no end": lambda rows: rows[0]["location"]["range"].pop("end"),
     "no range": lambda rows: rows[0]["location"].pop("range"),
     "unqualified rule": lambda rows: set_item(rows[0]["code"], "value", "slop"),
     "notice that is not at column 1": lambda rows: rows[0]["code"].update(
         value="some-notice"
+    ),
+    "range that ends before it begins": lambda rows: rows[0]["location"][
+        "range"
+    ]["end"].update(line=1, column=1),
+    "range that ends before it begins on the same line": lambda rows: same_line_reversed(
+        rows[0]["location"]["range"]
     ),
 }
 
@@ -732,6 +880,13 @@ CODECLIMATE_MUTATIONS = {
     "no fingerprint": lambda rows: rows[0].pop("fingerprint"),
     "no categories": lambda rows: rows[0].pop("categories"),
     "no lines": lambda rows: rows[0]["location"].pop("lines"),
+    "range that ends before it begins": lambda rows: rows[0]["location"][
+        "lines"
+    ].update(begin=3, end=2),
+    "upper-case severity": lambda rows: set_item(rows[0], "severity", "MINOR"),
+    "severity outside the documented words": lambda rows: set_item(
+        rows[0], "severity", "blocker"
+    ),
     "unqualified rule": lambda rows: set_item(rows[0], "check_name", "slop"),
     "notice that is not on line 1": lambda rows: rows[0].update(
         check_name="some-notice", severity="info"
@@ -755,6 +910,18 @@ JUNIT_MUTATIONS = {
     "name and system-out contradict": lambda r: junit_case(r).set(
         "name", "core:t.slop 2:9"
     ),
+    "severity outside the documented words": lambda r: junit_case(r)
+    .find("system-out")
+    .__setattr__("text", "2:7 fatal core:t.slop: m"),
+    "severity word of another format": lambda r: junit_case(r)
+    .find("system-out")
+    .__setattr__("text", "2:7 minor core:t.slop: m"),
+    "failure on a finding case": lambda r: ET.SubElement(
+        junit_case(r), "failure", {"message": "m"}
+    ),
+    "error on a finding case": lambda r: ET.SubElement(
+        junit_case(r), "error", {"message": "m"}
+    ),
     "no gate case": lambda r: r.find("testsuite").remove(
         r.find("testsuite").findall("testcase")[-1]
     ),
@@ -764,11 +931,45 @@ JUNIT_MUTATIONS = {
 }
 
 
-def first_error_less(root):
+def add_notice_case(root, child=None):
+    suite = ET.SubElement(root, "testsuite", {"name": "slopvac"})
+    case = ET.SubElement(
+        suite, "testcase", {"classname": "a.md", "name": "extract-unsupported 1"}
+    )
+    ET.SubElement(case, "system-out").text = "info extract-unsupported: m"
+    if child is not None:
+        ET.SubElement(case, child, {"message": "m"})
+
+
+def test_a_passing_junit_notice_case_is_accepted(tmp_path, monkeypatch):
+    root = ET.fromstring(valid_output(tmp_path, monkeypatch, "junit"))
+    add_notice_case(root)
+    rows = differential.FORMATS["junit"].read(ET.tostring(root, encoding="unicode"), ["a.md"])
+    assert [(r.rule, r.line) for r in rows["a.md"]] == [("core:t.slop", 2)]
+
+
+@pytest.mark.parametrize("child", ["failure", "error"])
+def test_a_junit_notice_case_that_fails_is_rejected(child, tmp_path, monkeypatch):
+    root = ET.fromstring(valid_output(tmp_path, monkeypatch, "junit"))
+    add_notice_case(root, child)
+    with pytest.raises(differential.ParseError, match="notice case fails"):
+        differential.FORMATS["junit"].read(ET.tostring(root, encoding="unicode"), ["a.md"])
+
+
+def test_an_rdjsonl_range_with_equal_endpoints_is_accepted(tmp_path, monkeypatch):
+    rows = [json.loads(x) for x in valid_output(tmp_path, monkeypatch, "rdjsonl").splitlines()]
+    rng = rows[0]["location"]["range"]
+    rng["end"] = dict(rng["start"])
+    out = "\n".join(json.dumps(x) for x in rows) + "\n"
+    found = differential.FORMATS["rdjsonl"].read(out, ["a.md"])["a.md"]
+    assert [(r.rule, r.line) for r in found] == [("core:t.slop", 2)]
+
+
+def first_error_less(root, severity="info"):
     ET.SubElement(
         root.find("file"),
         "error",
-        {"source": "extract-unsupported", "severity": "info", "message": "m"},
+        {"source": "extract-unsupported", "severity": severity, "message": "m"},
     )
 
 
@@ -782,10 +983,18 @@ CHECKSTYLE_MUTATIONS = {
     "child that is not a file": lambda r: setattr(r.find("file"), "tag", "dir"),
     "child that is not an error": lambda r: setattr(first_error(r), "tag", "warning"),
     "no column": lambda r: first_error(r).attrib.pop("column"),
+    "severity outside the documented words": lambda r: first_error(r).set(
+        "severity", "fatal"
+    ),
+    "severity word of another format": lambda r: first_error(r).set(
+        "severity", "suggestion"
+    ),
     "no message": lambda r: first_error(r).attrib.pop("message"),
     "no line on a qualified rule": lambda r: first_error(r).attrib.pop("line"),
     "unqualified rule": lambda r: first_error(r).set("source", "slop"),
     "no file element": lambda r: r.remove(r.find("file")),
+    "notice at the fatal severity": lambda r: first_error_less(r, "fatal"),
+    "notice at the error severity": lambda r: first_error_less(r, "error"),
     "only a notice file": lambda r: [
         r.find("file").remove(first_error(r)),
         first_error_less(r),
@@ -802,6 +1011,9 @@ GITHUB_MUTATIONS = {
         out + "::notice file=a.md,line=1,col=1,title=extract-unsupported::m\n"
     ),
     "unknown level": lambda out: out.replace("::warning", "::fatal"),
+    "level word of another format": lambda out: out.replace(
+        "::warning", "::suggestion"
+    ),
     "notice at an error level": lambda out: out.replace(
         "core%3At.slop", "some-notice"
     ).replace("::warning", "::error"),
@@ -855,6 +1067,58 @@ def test_a_report_with_one_field_changed_is_rejected_and_never_read_as_empty(
     assert "plain" not in str(err.value) and "slop here" not in str(err.value)
 
 
+SEVERITY_EDITS = {
+    "json": lambda out, w: re.sub(r'"severity": "warning"', f'"severity": "{w}"', out),
+    "text": lambda out, w: out.replace(" warning core:t.slop", f" {w} core:t.slop", 1),
+    "sarif": lambda out, w: out.replace('"level": "warning"', f'"level": "{w}"'),
+    "rdjsonl": lambda out, w: out.replace('"severity": "WARNING"', f'"severity": "{w}"'),
+    "codeclimate": lambda out, w: out.replace('"severity": "minor"', f'"severity": "{w}"'),
+    "junit": lambda out, w: out.replace(" warning core:t.slop", f" {w} core:t.slop"),
+    "checkstyle": lambda out, w: out.replace('severity="warning"', f'severity="{w}"'),
+    "github": lambda out, w: out.replace("::warning ", f"::{w} "),
+}
+# docs/contract/lint-report.md, "Finding severity in other formats": the word for
+# error, warning and suggestion.
+SEVERITY_TABLE = {
+    "json": ("error", "warning", "suggestion"),
+    "text": ("error", "warning", "suggestion"),
+    "sarif": ("error", "warning", "note"),
+    "rdjsonl": ("ERROR", "WARNING", "INFO"),
+    "codeclimate": ("major", "minor", "info"),
+    "junit": ("error", "warning", "suggestion"),
+    "checkstyle": ("error", "warning", "info"),
+    "github": ("error", "warning", "notice"),
+}
+
+
+@pytest.mark.parametrize(
+    ("fmt", "word", "expected"),
+    [
+        pytest.param(fmt, word, norm, id=f"{fmt}-{word}")
+        for fmt, words in SEVERITY_TABLE.items()
+        for word, norm in zip(words, ("error", "warning", "suggestion"), strict=True)
+    ],
+)
+def test_each_documented_severity_word_reads_as_its_normalized_severity(
+    fmt, word, expected, tmp_path, monkeypatch
+):
+    out = SEVERITY_EDITS[fmt](valid_output(tmp_path, monkeypatch, fmt), word)
+    rows = differential.FORMATS[fmt].read(out, ["a.md"])["a.md"]
+    assert [r.severity for r in rows] == [expected]
+
+
+@pytest.mark.parametrize(
+    ("level", "agrees"), [("error", False), ("warning", True), ("note", False)]
+)
+def test_a_sarif_level_other_than_the_json_severity_is_a_disagreement(
+    level, agrees, stub, tmp_path, monkeypatch
+):
+    # The json finding is a warning, so only `warning` agrees; `note` is a suggestion.
+    monkeypatch.setenv("STUB_SARIF_LEVEL", level)
+    report = run(stub, tmp_path, [doc("a")])
+    assert report["corpus"]["a"]["formats"]["sarif"]["agree"] is agrees
+
+
 def test_a_notice_row_is_skipped_only_when_it_has_the_documented_shape(
     tmp_path, monkeypatch
 ):
@@ -873,7 +1137,7 @@ def test_a_notice_row_is_skipped_only_when_it_has_the_documented_shape(
 # --- exit precedence ------------------------------------------------------------------
 
 
-def batch(*, crashed, attributed, exit=101):
+def batch(*, crashed, attributed, exit: int | None = 101):
     return {"crashed": crashed, "attributed": attributed, "exit": exit}
 
 
@@ -887,6 +1151,17 @@ def batch(*, crashed, attributed, exit=101):
         (dict(undocumented_skips=1), 2),
         (dict(inputs=0), 2),
         (dict(engine_error=True), 2),
+        (dict(engine_error=True, failed=4), 2),
+        (dict(inputs=0, failed=1), 2),
+        (dict(undocumented_skips=2, failed=1), 2),
+        (dict(errors=2, undocumented_skips=1, inputs=0, engine_error=True), 2),
+        # A timed-out batch has no exit status; a rerun crash does not explain it.
+        (dict(batches=[batch(crashed=True, attributed=True, exit=None)], failed=1), 2),
+        (dict(batches=[batch(crashed=True, attributed=True, exit=None)], failed=0), 2),
+        # A batch that exited 1 or 101 and crashed, with a crash finding, is exit 1.
+        (dict(batches=[batch(crashed=True, attributed=True, exit=1)], failed=1), 1),
+        # An explained batch never lowers an error elsewhere in the run.
+        (dict(batches=[batch(crashed=True, attributed=True)], errors=1, failed=1), 2),
         # A batch that exited 2 stays incomplete when a rerun crashes (the review probe).
         (dict(batches=[batch(crashed=False, attributed=True)], failed=1), 2),
         (dict(batches=[batch(crashed=False, attributed=False)], failed=0), 2),
@@ -908,7 +1183,7 @@ def batch(*, crashed, attributed, exit=101):
     ],
 )
 def test_exit_precedence(case, expected):
-    args = dict(failed=0, errors=0, undocumented_skips=0, inputs=3, batches=[])
+    args: dict[str, Any] = dict(failed=0, errors=0, undocumented_skips=0, inputs=3, batches=[])
     args.update(case)
     assert differential.exit_status(**args) == expected
 
@@ -1070,3 +1345,112 @@ def test_a_fifo_left_by_the_engine_is_rejected_without_blocking(
         signal.alarm(0)
     assert any("regular file" in e for e in report["corpus"]["a"]["errors"])
     assert differential.exit_code(report) == 2
+
+
+def _schema_formats(node) -> set[str]:
+    found: set[str] = set()
+    if isinstance(node, dict):
+        if isinstance(node.get("format"), str):
+            found.add(node["format"])
+        for value in node.values():
+            found |= _schema_formats(value)
+    elif isinstance(node, list):
+        for value in node:
+            found |= _schema_formats(value)
+    return found
+
+
+def test_every_format_in_the_pinned_sarif_schema_has_a_checker():
+    schema = json.loads(differential.SARIF_SCHEMA.read_text(encoding="utf-8"))
+    used = _schema_formats(schema)
+    assert used, "the pinned schema declares no format"
+    missing = used - set(differential.sarif_format_checker().checkers)
+    assert not missing, f"unregistered formats would be skipped silently: {sorted(missing)}"
+
+
+@pytest.mark.parametrize(
+    ("fmt", "good", "bad"),
+    [
+        ("date-time", ["2024-02-29T10:00:00Z", "2024-01-01T00:00:00.5+02:00",
+                       "2016-12-31T23:59:60Z", "2024-01-01T00:00:00+23:59"],
+         ["not-a-timestamp", "2024-01-01T00:00:00", "2024-02-30T00:00:00Z", "2024-01-01",
+          "2024-05-01T12:00:00+00:60", "2024-05-01T12:00:00+24:00", "2024-05-01T12:00:61Z"]),
+        ("uri", ["https://example.com/x", "file:///a/b", "https://example.com/%2Fx"],
+         ["a/b", "https://exa mple.com", "http://[::1", "https://a\nb",
+          "https://example.com/%zz", "https://example.com/%2"]),
+        ("uri-reference", ["a/b", "#frag", "https://example.com", "docs/a%20b.md"],
+         ["a b", "http://[::1", "a\tb", "docs/bad%zz.md"]),
+    ],
+)
+def test_the_sarif_format_checker_accepts_and_rejects(fmt, good, bad):
+    checker = differential.sarif_format_checker()
+    assert all(checker.conforms(v, fmt) for v in good)
+    assert not any(checker.conforms(v, fmt) for v in bad)
+
+
+def test_a_sarif_timestamp_that_is_not_a_timestamp_is_rejected(stub, tmp_path, monkeypatch):
+    seeded = {"artifacts": [{"location": {"uri": "a"}, "lastModifiedTimeUtc": "not-a-timestamp"}]}
+    monkeypatch.setenv("STUB_SARIF_RUN", json.dumps(seeded))
+    report = run(stub, tmp_path, [doc("a")])
+    assert differential.exit_code(report) == 2
+    errors = report["corpus"]["a"]["errors"]
+    assert any("SARIF 2.1.0 schema at $.runs[0].artifacts[0].lastModifiedTimeUtc" in e for e in errors)
+    assert "not-a-timestamp" not in json.dumps(report)
+
+
+def test_a_sarif_timestamp_with_a_zone_passes(stub, tmp_path, monkeypatch):
+    seeded = {"artifacts": [{"location": {"uri": "a"}, "lastModifiedTimeUtc": "2024-05-01T12:00:00Z"}]}
+    monkeypatch.setenv("STUB_SARIF_RUN", json.dumps(seeded))
+    assert differential.exit_code(run(stub, tmp_path, [doc("a")])) == 0
+
+
+def test_a_sarif_uri_without_a_scheme_is_rejected(stub, tmp_path, monkeypatch):
+    seeded = {"tool": {"driver": {"name": "slopvac", "informationUri": "no scheme here"}}}
+    monkeypatch.setenv("STUB_SARIF_RUN", json.dumps(seeded))
+    report = run(stub, tmp_path, [doc("a")])
+    assert differential.exit_code(report) == 2
+    errors = report["corpus"]["a"]["errors"]
+    assert any("SARIF 2.1.0 schema at $.runs[0].tool.driver.informationUri" in e for e in errors)
+    assert "no scheme here" not in json.dumps(report)
+
+
+def test_a_sarif_uri_with_a_scheme_passes(stub, tmp_path, monkeypatch):
+    seeded = {"tool": {"driver": {"name": "slopvac", "informationUri": "https://example.com/x"}}}
+    monkeypatch.setenv("STUB_SARIF_RUN", json.dumps(seeded))
+    assert differential.exit_code(run(stub, tmp_path, [doc("a")])) == 0
+
+
+@pytest.mark.parametrize(
+    ("seeded", "where"),
+    [
+        pytest.param(
+            {"tool": {"driver": {"name": "slopvac", "informationUri": "https://example.com/%zz"}}},
+            "$.runs[0].tool.driver.informationUri",
+            id="information-uri-bad-escape",
+        ),
+        pytest.param(
+            {"artifacts": [{"location": {"uri": "docs/bad%zz.md"}}]},
+            "$.runs[0].artifacts[0].location.uri",
+            id="artifact-uri-bad-escape",
+        ),
+        pytest.param(
+            {"artifacts": [{"location": {"uri": "a"}, "lastModifiedTimeUtc": "2024-05-01T12:00:00+00:60"}]},
+            "$.runs[0].artifacts[0].lastModifiedTimeUtc",
+            id="offset-minutes-out-of-range",
+        ),
+    ],
+)
+def test_a_sarif_value_outside_its_format_is_rejected_by_the_reader(
+    stub, tmp_path, monkeypatch, seeded, where
+):
+    monkeypatch.setenv("STUB_SARIF_RUN", json.dumps(seeded))
+    report = run(stub, tmp_path, [doc("a")])
+    assert differential.exit_code(report) == 2
+    errors = report["corpus"]["a"]["errors"]
+    assert any(f"SARIF 2.1.0 schema at {where}" in e for e in errors), errors
+
+
+def test_a_sarif_leap_second_passes_the_reader(stub, tmp_path, monkeypatch):
+    seeded = {"artifacts": [{"location": {"uri": "a"}, "lastModifiedTimeUtc": "2016-12-31T23:59:60Z"}]}
+    monkeypatch.setenv("STUB_SARIF_RUN", json.dumps(seeded))
+    assert differential.exit_code(run(stub, tmp_path, [doc("a")])) == 0

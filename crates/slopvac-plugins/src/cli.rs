@@ -26,13 +26,13 @@ use crate::lock::{
 };
 use crate::messages::cli::{AddNotice, CliText, Redacted, Reported, RunError, SearchNotice};
 use crate::messages::trust::TrustPhrase;
-use crate::oci::{Client, Digest, HelperFallback};
+use crate::oci::{Client, Digest, HelperFallback, OciError};
 use crate::output::{
     self, AddResult, CommandName, CommandResult, DeclarationChange, ListedBy, ListedKey,
     OutdatedFailure, OutdatedPlugin, OutdatedResult, PluginsOutput, PublishResult, SearchListing,
     SearchResult, SyncChange, SyncResult, SyncedPlugin, UpdateOutcome, UpdateResult, UpdatedPlugin,
 };
-use crate::provenance::{HeldRecord, ProvenanceError, ProvenanceStore};
+use crate::provenance::{DowngradeCause, HeldRecord, ProvenanceError, ProvenanceStore};
 use crate::publish::{PushError, Pushed, Verified, VerifyError};
 use crate::pyenv::{EnvStore, ManifestReader};
 use crate::revoke::{RevocationError, RevocationNotice, Revocations};
@@ -217,7 +217,7 @@ impl LoadError {
             SyncError::Unsigned { .. }
             | SyncError::Sign { .. }
             | SyncError::SignatureDiffersFromLock { .. } => Self::KeyRefused {
-                refusal: cause::signature(e),
+                refusal: cause::load_signature(e),
             },
             _ => Self::Refused,
         }
@@ -279,7 +279,15 @@ pub struct Runner<'a> {
     /// git sources with, when a test sets them.
     #[cfg(feature = "test-support")]
     git: Option<(PathBuf, String, String)>,
+    /// The hook that `add` gives its store, called once it resolved a path source, when a test
+    /// sets one.
+    #[cfg(feature = "test-support")]
+    resolve_hook: Option<StoreResolveHook>,
 }
+
+/// What a test runs once the store of `add` resolved a path source.
+#[cfg(feature = "test-support")]
+type StoreResolveHook = std::sync::Arc<dyn Fn(&Path) + Send + Sync>;
 
 impl<'a> Runner<'a> {
     /// A runner over `dirs` and the network mode, with the keys and the revocation source.
@@ -318,6 +326,8 @@ impl<'a> Runner<'a> {
             index_key: None,
             #[cfg(feature = "test-support")]
             git: None,
+            #[cfg(feature = "test-support")]
+            resolve_hook: None,
         }
     }
 
@@ -486,6 +496,16 @@ impl<'a> Runner<'a> {
         self
     }
 
+    /// Test seam: the store of `add` calls `hook` once it resolved a path source
+    /// ([`Store::with_resolve_hook`]). Not part of the supported API.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_resolve_hook_for_tests(mut self, hook: StoreResolveHook) -> Self {
+        self.resolve_hook = Some(hook);
+        self
+    }
+
     /// Test seam: `sync` and `add` run `git` through the program `launcher` and fetch a git
     /// source whose URL starts with `from` from `to` instead
     /// ([`Syncer::with_git_rewrite_for_tests`]). Not part of the supported API.
@@ -646,14 +666,19 @@ fn registry() -> Arg {
         .help(render(&CliText::ArgRegistry))
 }
 
-/// A namespace: a lowercase letter, then up to 63 lowercase letters, digits or hyphens.
+/// Whether `v` is a namespace `plugins pin` accepts: a lowercase letter, then up to 63
+/// lowercase letters, digits or hyphens.
+pub(crate) fn valid_namespace(v: &str) -> bool {
+    let mut chars = v.chars();
+    v.len() <= 64
+        && chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// A namespace, as [`valid_namespace`].
 fn namespace_arg() -> Arg {
     arg("namespace", &CliText::ArgNamespace).value_parser(|v: &str| {
-        let mut chars = v.chars();
-        let ok = v.len() <= 64
-            && chars.next().is_some_and(|c| c.is_ascii_lowercase())
-            && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-        if ok {
+        if valid_namespace(v) {
             Ok(v.to_owned())
         } else {
             Err(render(&CliText::BadNamespace))
@@ -1371,8 +1396,30 @@ fn kind_name(kind: PackKind) -> String {
 fn provenance_failed(e: &ProvenanceError) -> RunError {
     let detail = line(&e.to_string());
     match e {
+        ProvenanceError::Downgrade {
+            id,
+            origin,
+            cause: DowngradeCause::InvalidReference,
+            ..
+        } => RunError::ProvenanceDowngrade {
+            detail: line(&crate::messages::provenance::downgrade_invalid_reference(
+                id.as_str(),
+                origin,
+            )),
+        },
         ProvenanceError::Downgrade { .. } => RunError::ProvenanceDowngrade { detail },
         _ => RunError::store_failed(detail),
+    }
+}
+
+/// [`provenance_failed`] for `plugins sync`, whose refusal of a dropped signature or an invalid
+/// reference names no flag because the flag cannot accept either.
+fn sync_provenance_failed(e: &ProvenanceError) -> RunError {
+    match e {
+        ProvenanceError::Downgrade { .. } => RunError::ProvenanceDowngrade {
+            detail: line(&e.at_sync()),
+        },
+        _ => provenance_failed(e),
     }
 }
 
@@ -1665,7 +1712,7 @@ fn search_into(
     let selected = select_indexes(&search.indexes, index)?;
     if let Some(revocations) = search.revocations
         && selected.iter().any(IndexSpec::is_default)
-        && let Err(e) = refresh_revocations(search.network, revocations)
+        && let Err(e) = refresh_default_revocations(search.network, revocations)
     {
         tracing::warn!(
             code = e.code(),
@@ -2113,7 +2160,7 @@ fn resolve_source(
     // The default index verifies only against a verified revocation list, so the list is
     // refreshed first, as `plugins update` refreshes it, and a fresh machine needs no earlier
     // `plugins sync` (plugins.md, section 8).
-    refresh_revocations(runner.network, runner.revocations)?;
+    refresh_default_revocations(runner.network, runner.revocations)?;
     let search = IndexSearch::new(
         runner.network,
         Some(runner.revocations),
@@ -2187,19 +2234,28 @@ fn resolve_source(
     Ok(hit.entry.source.clone())
 }
 
-/// Online, fetch, verify and cache the revocation list, as `plugins update` and `plugins sync`
-/// do before they check anything against it, so that [`Revocations::verified_cached`] then
-/// gives the fresh list. Offline it does nothing.
+/// Online, fetch, verify and cache the revocation list for the commands that read the default
+/// index (`plugins search` and `plugins add`); offline it does nothing. The list is public and signed like the index, so the login goes first, and
+/// only a 401 or 403 answer to a token request that carried the login earns one anonymous retry. If the retry
+/// fails too, the original failure is reported.
 ///
 /// # Errors
 /// A refresh failure, under the code that `plugins update` reports for it.
-fn refresh_revocations(network: Network<'_>, revocations: &Revocations) -> Result<(), RunError> {
-    if let Network::Online(client) = network {
-        revocations
-            .refresh(client)
-            .map_err(|e| revocation_failed(&e))?;
+fn refresh_default_revocations(
+    network: Network<'_>,
+    revocations: &Revocations,
+) -> Result<(), RunError> {
+    let Network::Online(client) = network else {
+        return Ok(());
+    };
+    match revocations.refresh(client) {
+        Ok(_) => Ok(()),
+        Err(first @ RevocationError::Fetch(OciError::LoginDenied(_))) => revocations
+            .refresh(&client.without_login())
+            .map(drop)
+            .map_err(|_| revocation_failed(&first)),
+        Err(e) => Err(revocation_failed(&e)),
     }
-    Ok(())
 }
 
 /// `plugins add`: append one `[[plugins]]` entry to the project config, lock the newest version
@@ -2248,6 +2304,11 @@ fn run_add(
     append(version.as_deref())?;
 
     let store = Store::new(&runner.dirs.cache_dir);
+    #[cfg(feature = "test-support")]
+    let store = match &runner.resolve_hook {
+        Some(hook) => store.with_resolve_hook(std::sync::Arc::clone(hook)),
+        None => store,
+    };
     let mut written: Option<(String, String)> = None;
     let provenance = runner.provenance_store();
     let mut raised = Vec::new();
@@ -2313,7 +2374,10 @@ fn add_failed(root: &Path, e: AddError<RunError>, shown: String) -> RunError {
     match e {
         AddError::Commit(e) => e,
         AddError::Run(UpdateError::Provenance(ProvenanceError::Downgrade {
-            id, origin, ..
+            id,
+            origin,
+            cause: DowngradeCause::Changed | DowngradeCause::SignatureDropped,
+            ..
         })) => RunError::ProvenanceDowngrade {
             detail: line(&crate::messages::provenance::add_downgrade(
                 id.as_str(),
@@ -2503,9 +2567,9 @@ fn run_sync(
     let mut held = runner
         .provenance_store()
         .hold()
-        .map_err(|e| provenance_failed(&e))?;
+        .map_err(|e| sync_provenance_failed(&e))?;
     held.check(root, lock.packs(), allow_downgrade)
-        .map_err(|e| provenance_failed(&e))?;
+        .map_err(|e| sync_provenance_failed(&e))?;
     let store = Store::new(&runner.dirs.cache_dir);
     // The revocation notices, once the sync has collected them, for a failure after that.
     let mut raised = Vec::new();
@@ -2520,7 +2584,7 @@ fn run_sync(
     // Sync verified the signature of every OCI entry, so each one sets its floor.
     if let Err(e) = held.record(root, lock.packs(), allow_downgrade, false) {
         sink.revocation_notices_of_a_failure(&report.notices);
-        return Err(provenance_failed(&e));
+        return Err(sync_provenance_failed(&e));
     }
     drop(held);
     let result = say_sync(sink, &report)?;
@@ -2632,7 +2696,7 @@ fn run_update(
         }
     };
     for p in &report.packs {
-        let entry = say_update(sink, p)?;
+        let entry = say_update(sink, &runner.dirs.project_root, p)?;
         result.updates.push(entry);
     }
     sink.revocation_notices(&report.notices)?;
@@ -2642,6 +2706,7 @@ fn run_update(
 /// The lines of one plugin that `update` considered. Returns the same facts.
 fn say_update(
     sink: &mut Sink<'_>,
+    project_root: &Path,
     p: &crate::update::PackUpdate,
 ) -> Result<UpdatedPlugin, RunError> {
     let id = line(p.id.as_str());
@@ -2674,9 +2739,19 @@ fn say_update(
         Outcome::Refused(e) => {
             entry.outcome = UpdateOutcome::Refused;
             entry.refused = Some(e.code().to_owned());
-            CliText::UpdateRefused {
-                id: id.clone(),
-                reason: e.code().to_owned(),
+            // A refusal keeps its stable code. The catalog text follows it when the typed cause
+            // names no path, so a field-named mismatch keeps its field.
+            let code = e.code().to_owned();
+            match cause::update_refusal_detail(project_root, e) {
+                Some(detail) => CliText::UpdateRefusedDetail {
+                    id: id.clone(),
+                    code,
+                    detail,
+                },
+                None => CliText::UpdateRefused {
+                    id: id.clone(),
+                    code,
+                },
             }
         }
     };

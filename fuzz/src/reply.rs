@@ -142,11 +142,18 @@ fn read<'a>(outcome: ReadOutcome, lines: impl Iterator<Item = &'a str>) -> Reply
 }
 
 /// `docs/contract/plugin-protocol.md:272`: a control character (U+0000 to U+001F, U+007F to
-/// U+009F) or a bidirectional control (U+202A to U+202E, U+2066 to U+2069).
+/// U+009F) or a bidirectional control (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to
+/// U+2069).
 const fn forbidden(c: char) -> bool {
     matches!(
         c,
-        '\u{0}'..='\u{1F}' | '\u{7F}'..='\u{9F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+        '\u{0}'..='\u{1F}'
+            | '\u{7F}'..='\u{9F}'
+            | '\u{61C}'
+            | '\u{200E}'
+            | '\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
     )
 }
 
@@ -460,6 +467,13 @@ mod tests {
             // Fields.
             (break_one("word/document.xml", ""), CODE_INVALID_BUILT_IN),
             (break_one("w:p[1]", "w:\u{1}p"), CODE_INVALID_BUILT_IN),
+            (break_one("w:p[1]", "w:\u{61C}p"), CODE_INVALID_BUILT_IN),
+            (break_one("w:p[1]", "w:\u{200E}p"), CODE_INVALID_BUILT_IN),
+            (break_one("w:p[1]", "w:\u{200F}p"), CODE_INVALID_BUILT_IN),
+            (
+                break_one("word/document.xml", "word/\u{200E}document.xml"),
+                CODE_INVALID_BUILT_IN,
+            ),
             (
                 break_one("\t0\t8\tHello", "\t9\t8\tHello"),
                 CODE_INVALID_BUILT_IN,
@@ -576,6 +590,22 @@ mod tests {
         ] {
             assert_eq!(judge(&format!("builtin {kind} 0")), Ok(()), "{kind}");
         }
+    }
+
+    #[test]
+    fn a_locator_with_a_bidirectional_mark_is_refused_by_both_sides() {
+        // The nightly crash of slopvac-8l4.23.121: line separators around one U+200E.
+        let path = format!(
+            "{}/seeds/extract_reply/regression-slopvac-8l4.23.121",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains('\u{200E}'));
+        assert_eq!(
+            code(check(&text)),
+            (Some(CODE_INVALID_BUILT_IN), Some(CODE_INVALID_BUILT_IN))
+        );
+        assert_eq!(judge(&text), Ok(()));
     }
 
     #[test]

@@ -14,7 +14,7 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use slopvac_plugins::extract::{
     Evicted, ExtractError, Limits, StagedTree, TreeHash, clean_staging, evict, extract_targz,
-    tree_hash, verify_tree,
+    sweep_quarantines_at, tree_hash_as, verify_tree_as,
 };
 mod support;
 
@@ -193,8 +193,16 @@ fn a_good_archive_is_stored_under_its_hash_and_matches_a_recomputation() {
         store.path().join(format!("tree-{}", out.hash.hex()))
     );
     assert_eq!(fs::read(out.root.join("docs/readme.md")).unwrap(), b"hi");
-    assert_eq!(tree_hash(&out.root).unwrap(), out.hash);
-    verify_tree(&out.root, &out.hash).unwrap();
+    assert_eq!(
+        tree_hash_as(&out.root, slopvac_plugins::extract::ExecSource::Listed).unwrap(),
+        out.hash
+    );
+    verify_tree_as(
+        &out.root,
+        &out.hash,
+        slopvac_plugins::extract::ExecSource::Listed,
+    )
+    .unwrap();
 }
 
 #[test]
@@ -437,7 +445,11 @@ fn tm46_any_change_to_a_stored_tree_fails_verification() {
     unlock(&out.root.join("a"));
     fs::write(out.root.join("a"), b"changed").unwrap();
     assert!(matches!(
-        verify_tree(&out.root, &out.hash),
+        verify_tree_as(
+            &out.root,
+            &out.hash,
+            slopvac_plugins::extract::ExecSource::Listed
+        ),
         Err(ExtractError::Tampered { .. })
     ));
 
@@ -445,7 +457,11 @@ fn tm46_any_change_to_a_stored_tree_fails_verification() {
     unlock(&out.root);
     fs::write(out.root.join("extra"), b"x").unwrap();
     assert!(matches!(
-        verify_tree(&out.root, &out.hash),
+        verify_tree_as(
+            &out.root,
+            &out.hash,
+            slopvac_plugins::extract::ExecSource::Listed
+        ),
         Err(ExtractError::Tampered { .. })
     ));
 
@@ -453,7 +469,11 @@ fn tm46_any_change_to_a_stored_tree_fails_verification() {
     unlock(&out.root);
     fs::remove_file(out.root.join("a")).unwrap();
     assert!(matches!(
-        verify_tree(&out.root, &out.hash),
+        verify_tree_as(
+            &out.root,
+            &out.hash,
+            slopvac_plugins::extract::ExecSource::Listed
+        ),
         Err(ExtractError::Tampered { .. })
     ));
 
@@ -463,12 +483,21 @@ fn tm46_any_change_to_a_stored_tree_fails_verification() {
     fs::remove_dir_all(out.root.join("d")).unwrap();
     std::os::unix::fs::symlink("/etc", out.root.join("d")).unwrap();
     assert!(matches!(
-        verify_tree(&out.root, &out.hash),
+        verify_tree_as(
+            &out.root,
+            &out.hash,
+            slopvac_plugins::extract::ExecSource::Listed
+        ),
         Err(ExtractError::Tampered { .. })
     ));
 
     let (_s, out) = make("tamper-none");
-    verify_tree(&out.root, &out.hash).unwrap();
+    verify_tree_as(
+        &out.root,
+        &out.hash,
+        slopvac_plugins::extract::ExecSource::Listed,
+    )
+    .unwrap();
     evict(&out.root).unwrap();
     assert!(!out.root.exists(), "a read-only tree can still be evicted");
 }
@@ -510,6 +539,55 @@ fn the_tree_hash_is_a_fixed_value_on_every_platform() {
     assert_eq!(tree.hash().unwrap().as_str(), GOLDEN);
 }
 
+/// The child half of the test below. It does nothing unless that test runs it. It sets a umask
+/// that masks the owner execute bit for its own process only.
+#[cfg(unix)]
+#[test]
+fn restrictive_umask_child() {
+    use std::os::unix::fs::PermissionsExt;
+    if std::env::var_os("SLOPVAC_TEST_RESTRICTIVE_UMASK_CHILD").is_none() {
+        return;
+    }
+    let store = Store::new("umask");
+    let mut tree = StagedTree::new(store.path(), Limits::default()).unwrap();
+    // Made before the umask, so that the directory stays usable.
+    let plain = support::scratch();
+    rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o177));
+    tree.write_file("run.sh", &mut &b"#!/bin/sh\n"[..], true)
+        .unwrap();
+    let staged = tree.hash().unwrap();
+
+    let run = plain.path().join("run.sh");
+    fs::write(&run, b"#!/bin/sh\n").unwrap();
+    fs::set_permissions(&run, fs::Permissions::from_mode(0o755)).unwrap();
+    let (expected, _) = slopvac_plugins::extract::tree_hash_capturing_as(
+        plain.path(),
+        "slopvac-plugin.toml",
+        slopvac_plugins::extract::ExecSource::Modes,
+    )
+    .unwrap();
+    assert_eq!(staged, expected);
+}
+
+/// JV-0007: a git file recorded as executable keeps its owner execute bit when the umask
+/// masks it, so the digest the lock pins still matches.
+#[cfg(unix)]
+#[test]
+fn a_git_file_staged_under_a_restrictive_umask_keeps_its_execute_bit() {
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "restrictive_umask_child", "--nocapture"])
+        .env("SLOPVAC_TEST_RESTRICTIVE_UMASK_CHILD", "1")
+        .output()
+        .unwrap();
+    let shown = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "{shown}");
+    assert!(shown.contains("1 passed"), "the child ran: {shown}");
+}
+
 #[cfg(unix)]
 #[test]
 fn tm46_flipping_the_executable_bit_on_disk_fails_verification() {
@@ -519,7 +597,11 @@ fn tm46_flipping_the_executable_bit_on_disk_fails_verification() {
     fs::set_permissions(&out.root, fs::Permissions::from_mode(0o755)).unwrap();
     fs::set_permissions(out.root.join("a"), fs::Permissions::from_mode(0o555)).unwrap();
     assert!(matches!(
-        verify_tree(&out.root, &out.hash),
+        verify_tree_as(
+            &out.root,
+            &out.hash,
+            slopvac_plugins::extract::ExecSource::Listed
+        ),
         Err(ExtractError::Tampered { .. })
     ));
 }
@@ -538,11 +620,15 @@ fn tm46_names_that_alias_in_the_hash_are_refused_during_verification() {
     fs::remove_dir_all(out.root.join("d")).unwrap();
     fs::write(out.root.join("d\\b"), b"2").unwrap();
     assert!(matches!(
-        tree_hash(&out.root),
+        tree_hash_as(&out.root, slopvac_plugins::extract::ExecSource::Listed),
         Err(ExtractError::Refused(_))
     ));
     assert!(matches!(
-        verify_tree(&out.root, &honest),
+        verify_tree_as(
+            &out.root,
+            &honest,
+            slopvac_plugins::extract::ExecSource::Listed
+        ),
         Err(ExtractError::Tampered { .. })
     ));
     fs::remove_file(out.root.join("d\\b")).unwrap();
@@ -550,14 +636,14 @@ fn tm46_names_that_alias_in_the_hash_are_refused_during_verification() {
     // Some file systems (APFS) refuse non-UTF-8 names outright.
     if fs::write(out.root.join(bad), b"2").is_ok() {
         assert!(matches!(
-            tree_hash(&out.root),
+            tree_hash_as(&out.root, slopvac_plugins::extract::ExecSource::Listed),
             Err(ExtractError::Refused(_))
         ));
         fs::remove_file(out.root.join(bad)).unwrap();
     }
     fs::write(out.root.join("s:t"), b"2").unwrap();
     assert!(matches!(
-        tree_hash(&out.root),
+        tree_hash_as(&out.root, slopvac_plugins::extract::ExecSource::Listed),
         Err(ExtractError::Refused(_))
     ));
 }
@@ -569,9 +655,16 @@ fn tm46_a_root_that_is_a_symlink_is_refused() {
     let out = put(&store, &[file("a", b"1")]);
     let link = store.path().join("link");
     std::os::unix::fs::symlink(&out.root, &link).unwrap();
-    assert!(matches!(tree_hash(&link), Err(ExtractError::Refused(_))));
     assert!(matches!(
-        verify_tree(&link, &out.hash),
+        tree_hash_as(&link, slopvac_plugins::extract::ExecSource::Listed),
+        Err(ExtractError::Refused(_))
+    ));
+    assert!(matches!(
+        verify_tree_as(
+            &link,
+            &out.hash,
+            slopvac_plugins::extract::ExecSource::Listed
+        ),
         Err(ExtractError::Tampered { .. })
     ));
     // A trailing separator must not make the lstat follow the link.
@@ -581,7 +674,10 @@ fn tm46_a_root_that_is_a_symlink_is_refused() {
     ] {
         assert!(
             matches!(
-                tree_hash(Path::new(&spelling)),
+                tree_hash_as(
+                    Path::new(&spelling),
+                    slopvac_plugins::extract::ExecSource::Listed
+                ),
                 Err(ExtractError::Refused(_))
             ),
             "{spelling}"
@@ -600,7 +696,10 @@ fn tm46_verification_bounds_depth_and_size() {
     }
     fs::create_dir_all(&p).unwrap();
     fs::write(p.join("f"), b"x").unwrap();
-    assert!(matches!(tree_hash(&deep), Err(ExtractError::Refused(_))));
+    assert!(matches!(
+        tree_hash_as(&deep, slopvac_plugins::extract::ExecSource::Listed),
+        Err(ExtractError::Refused(_))
+    ));
 
     let big = store.path().join("big");
     fs::create_dir_all(&big).unwrap();
@@ -608,7 +707,10 @@ fn tm46_verification_bounds_depth_and_size() {
         .unwrap()
         .set_len(300 << 20)
         .unwrap();
-    assert!(matches!(tree_hash(&big), Err(ExtractError::Refused(_))));
+    assert!(matches!(
+        tree_hash_as(&big, slopvac_plugins::extract::ExecSource::Listed),
+        Err(ExtractError::Refused(_))
+    ));
 }
 
 #[test]
@@ -777,7 +879,12 @@ fn a_corrupted_cached_tree_is_replaced_on_reinstall() {
     fs::write(first.root.join("a"), b"evil").unwrap();
     let second = extract(&store, &a).unwrap();
     assert_eq!(fs::read(second.root.join("a")).unwrap(), b"good");
-    verify_tree(&second.root, &second.hash).unwrap();
+    verify_tree_as(
+        &second.root,
+        &second.hash,
+        slopvac_plugins::extract::ExecSource::Listed,
+    )
+    .unwrap();
     assert_eq!(store.staging_entries(), 0);
 }
 
@@ -802,7 +909,12 @@ fn a_tree_at_the_node_limit_extracts_and_verifies() {
     // Worked out by hand: a/b/c/f (4 nodes) + d/g (2) + h (1) = 7 nodes.
     let store = Store::new("nodes-ok");
     let out = extract_with(&store, &["a/b/c/f", "d/g", "h"], nodes(7)).unwrap();
-    verify_tree(&out.root, &out.hash).unwrap();
+    verify_tree_as(
+        &out.root,
+        &out.hash,
+        slopvac_plugins::extract::ExecSource::Listed,
+    )
+    .unwrap();
 }
 
 #[test]
@@ -821,7 +933,12 @@ fn shared_parents_are_counted_once() {
     // a, a/b, a/b/f, a/b/g: four nodes.
     let store = Store::new("nodes-shared");
     let out = extract_with(&store, &["a/b/f", "a/b/g"], nodes(4)).unwrap();
-    verify_tree(&out.root, &out.hash).unwrap();
+    verify_tree_as(
+        &out.root,
+        &out.hash,
+        slopvac_plugins::extract::ExecSource::Listed,
+    )
+    .unwrap();
 }
 
 #[test]
@@ -835,7 +952,12 @@ fn the_sidecar_counts_as_a_node() {
     ];
     let store = Store::new("nodes-sidecar");
     let out = extract_targz(archive(&entries).as_slice(), store.path(), nodes(4)).unwrap();
-    verify_tree(&out.root, &out.hash).unwrap();
+    verify_tree_as(
+        &out.root,
+        &out.hash,
+        slopvac_plugins::extract::ExecSource::Listed,
+    )
+    .unwrap();
     let store = Store::new("nodes-sidecar-over");
     let err =
         extract_targz(archive(&entries).as_slice(), store.path(), nodes(3)).expect_err("4 > 3");
@@ -877,7 +999,10 @@ mod hostile_cache {
         for (name, content) in cases {
             let (_store, root) = with_sidecar(&format!("hostile-{name}"), content);
             assert!(
-                matches!(tree_hash(&root), Err(ExtractError::Refused(_))),
+                matches!(
+                    tree_hash_as(&root, slopvac_plugins::extract::ExecSource::Listed),
+                    Err(ExtractError::Refused(_))
+                ),
                 "{name}"
             );
         }
@@ -888,7 +1013,10 @@ mod hostile_cache {
         for (name, content) in [("missing", "ghost\n"), ("self", ".slopvac-exec\n")] {
             let (_store, root) = with_sidecar(&format!("names-{name}"), content.as_bytes());
             assert!(
-                matches!(tree_hash(&root), Err(ExtractError::Refused(_))),
+                matches!(
+                    tree_hash_as(&root, slopvac_plugins::extract::ExecSource::Listed),
+                    Err(ExtractError::Refused(_))
+                ),
                 "{name}"
             );
         }
@@ -907,7 +1035,11 @@ mod hostile_cache {
         );
         fs::set_permissions(out.root.join("run"), fs::Permissions::from_mode(0o444)).unwrap();
         assert!(matches!(
-            verify_tree(&out.root, &out.hash),
+            verify_tree_as(
+                &out.root,
+                &out.hash,
+                slopvac_plugins::extract::ExecSource::Listed
+            ),
             Err(ExtractError::Tampered { .. })
         ));
     }
@@ -1184,7 +1316,12 @@ mod hostile_store {
         }
         let second = extract(&store, &a).unwrap();
         assert_eq!(second.root, first.root);
-        verify_tree(&second.root, &second.hash).unwrap();
+        verify_tree_as(
+            &second.root,
+            &second.hash,
+            slopvac_plugins::extract::ExecSource::Listed,
+        )
+        .unwrap();
         assert_eq!(fs::read(second.root.join("a")).unwrap(), b"good");
         // The hostile tree was renamed aside whole, not deleted entry by entry.
         let aside: Vec<_> = fs::read_dir(store.path())
@@ -1262,4 +1399,403 @@ fn a_staged_tree_refuses_a_name_that_collides_with_a_parent_before_creating_it()
 
     assert_eq!(names_in(tree.root()), ["Dir"]);
     assert_eq!(names_in(&tree.root().join("Dir")), ["x"]);
+}
+
+#[cfg(unix)]
+const UMASK_CHILD: &str = "SLOPVAC_TEST_EXTRACT_UMASK_CHILD";
+
+/// The child half of the test below. It does nothing unless that test runs it. It takes its
+/// scratch directory, then sets the umask named in the environment for its own process, extracts
+/// a nested archive into a store created beforehand and prints the hash of the stored tree.
+#[cfg(unix)]
+#[test]
+fn umask_extract_child() {
+    let Some(umask) = std::env::var_os(UMASK_CHILD) else {
+        return;
+    };
+    let umask = rustix::fs::RawMode::from_str_radix(&umask.to_string_lossy(), 8).unwrap();
+    let scratch = support::scratch();
+    let store_dir = scratch.path().join("store");
+    std::fs::create_dir(&store_dir).unwrap();
+    rustix::process::umask(rustix::fs::Mode::from_raw_mode(umask));
+    let store = Store(store_dir);
+    let a = archive(&[
+        kind("rules/", b'5', ""),
+        file("rules/deep/a.yml", b"rule: a\n"),
+        file("pack.toml", b"name = 'x'\n"),
+    ]);
+    let out = extract(&store, &a).unwrap();
+    println!("HASH={}", out.hash.as_str());
+}
+
+#[cfg(unix)]
+fn umask_extract_hash(umask: &str) -> Result<String, String> {
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "umask_extract_child", "--nocapture"])
+        .env(UMASK_CHILD, umask)
+        .output()
+        .unwrap();
+    let shown = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let hash = shown
+        .lines()
+        .find_map(|l| l.strip_prefix("HASH="))
+        .map(str::to_owned);
+    match hash {
+        Some(h) if out.status.success() => Ok(h),
+        _ => Err(shown),
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_archive_extracted_under_umask_0177_has_the_hash_it_has_under_umask_0022() {
+    let normal = umask_extract_hash("022").unwrap_or_else(|e| panic!("umask 022: {e}"));
+    let strict = umask_extract_hash("177").unwrap_or_else(|e| panic!("umask 177: {e}"));
+    assert_eq!(strict, normal);
+}
+
+/// A quarantine name in the form `evict` writes, stamped `age` ago.
+fn quarantine_name(tree: &str, age: Duration) -> String {
+    let at = std::time::SystemTime::now().checked_sub(age).unwrap();
+    let nanos = at.duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    format!(".quarantine-{tree}-4242-7-{nanos}")
+}
+
+/// A private store in `scratch`, with a private `.staging` when `staging` is set.
+#[cfg(unix)]
+fn private_store(scratch: &support::Scratch, staging: bool) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let store = scratch.path().join("store");
+    fs::create_dir(&store).unwrap();
+    fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
+    if staging {
+        let staging = store.join(".staging");
+        fs::create_dir(&staging).unwrap();
+        fs::set_permissions(&staging, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    store
+}
+
+/// A tree `depth` directories deep at `dir/name`, sealed like an evicted store tree.
+#[cfg(unix)]
+fn sealed_quarantine(dir: &Path, name: &str, depth: usize) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let top = nested(dir, name, depth);
+    fs::write(top.join("file"), b"x").unwrap();
+    let mut p = top.clone();
+    for _ in 0..=depth {
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o500)).unwrap();
+        p.push("d");
+    }
+    top
+}
+
+const MINUTE: Duration = Duration::from_secs(60);
+
+/// How long a quarantine is kept, as promised: seven days, written apart from the constant.
+const RETENTION: Duration = Duration::from_hours(7 * 24);
+
+/// The work one sweep does, as promised: 20,000 entries, written apart from the constant.
+const SWEEP_ENTRIES: usize = 20_000;
+
+/// The entries one sweep lists at most, as promised: 10,000, written apart from the constant.
+const SWEEP_LISTED: usize = 10_000;
+
+/// A quarantine is kept until exactly seven days have passed since the time in its name, read on
+/// a fixed clock (#1408 review, round 3).
+#[cfg(unix)]
+#[test]
+fn a_quarantine_is_kept_until_exactly_seven_days_have_passed() {
+    let scratch = support::scratch();
+    let store = private_store(&scratch, false);
+    let at = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let nanos = at.duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let name = format!(".quarantine-tree-a-4242-7-{nanos}");
+    sealed_quarantine(&store, &name, 1);
+
+    let early = sweep_quarantines_at(&store, at + RETENTION - Duration::from_nanos(1));
+
+    assert_eq!(early, 0);
+    assert_eq!(quarantined_in(&store), vec![name]);
+
+    let due = sweep_quarantines_at(&store, at + RETENTION);
+
+    assert_eq!(due, 1);
+    assert_eq!(quarantined_in(&store), Vec::<String>::new());
+}
+
+#[cfg(unix)]
+#[test]
+fn clean_staging_deletes_quarantines_past_the_retention_and_keeps_younger_ones() {
+    let scratch = support::scratch();
+    let store = private_store(&scratch, true);
+    let staging = store.join(".staging");
+    sealed_quarantine(&store, &quarantine_name("tree-a", RETENTION + MINUTE), 33);
+    sealed_quarantine(&staging, &quarantine_name("x", RETENTION + MINUTE), 33);
+    let young = quarantine_name("tree-b", RETENTION.checked_sub(60 * MINUTE).unwrap());
+    sealed_quarantine(&store, &young, 33);
+
+    let report = clean_staging(&store, Duration::from_secs(3600)).unwrap();
+
+    assert_eq!(report.swept, 2);
+    assert_eq!(quarantined_in(&store), vec![young]);
+    assert_eq!(quarantined_in(&staging), Vec::<String>::new());
+}
+
+#[cfg(unix)]
+#[test]
+fn clean_staging_sweeps_the_store_when_staging_is_absent() {
+    let scratch = support::scratch();
+    let store = private_store(&scratch, false);
+    sealed_quarantine(&store, &quarantine_name("tree-a", RETENTION + MINUTE), 3);
+
+    let report = clean_staging(&store, Duration::from_secs(3600)).unwrap();
+
+    assert_eq!(report.swept, 1);
+    assert_eq!(quarantined_in(&store), Vec::<String>::new());
+}
+
+#[cfg(unix)]
+#[test]
+fn clean_staging_refuses_a_linked_staging_and_sweeps_nothing() {
+    let scratch = support::scratch();
+    let store = private_store(&scratch, false);
+    let elsewhere = scratch.path().join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, store.join(".staging")).unwrap();
+    let old = quarantine_name("tree-a", RETENTION + MINUTE);
+    sealed_quarantine(&store, &old, 3);
+
+    let err = clean_staging(&store, Duration::from_secs(3600)).unwrap_err();
+
+    assert!(matches!(err, ExtractError::Refused(_)), "{err:?}");
+    assert_eq!(quarantined_in(&store), vec![old]);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_install_deletes_expired_quarantines_in_its_store() {
+    let scratch = support::scratch();
+    let store = private_store(&scratch, false);
+    sealed_quarantine(&store, &quarantine_name("tree-a", RETENTION + MINUTE), 33);
+
+    let _ = extract_targz(&b"not a gzip stream"[..], &store, Limits::default());
+
+    assert_eq!(quarantined_in(&store), Vec::<String>::new());
+}
+
+#[cfg(unix)]
+#[test]
+fn only_a_quarantine_name_in_the_form_evict_writes_is_swept() {
+    let scratch = support::scratch();
+    let store = private_store(&scratch, true);
+    // Each of these is old by its suffix or its modification time, and none is in the form
+    // `.quarantine-<name>-<pid>-<serial>-<nanos>`.
+    let kept = [
+        ".quarantine-4242-7-1000",
+        ".quarantine-plain",
+        ".quarantine-tree-a-1000",
+        ".quarantine-tree-a-pid-7-1000",
+        ".quarantine-tree-a-4242-+7-1000",
+        ".quarantine-tree-a-4242-7-",
+    ];
+    for name in kept {
+        let top = nested(&store, name, 1);
+        fs::File::open(&top)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1000))
+            .unwrap();
+    }
+    sealed_quarantine(&store, &quarantine_name("tree-a", RETENTION + MINUTE), 1);
+
+    let report = clean_staging(&store, Duration::from_secs(3600)).unwrap();
+
+    assert_eq!(report.swept, 1);
+    let mut kept: Vec<String> = kept.iter().map(|n| (*n).to_owned()).collect();
+    kept.sort();
+    assert_eq!(quarantined_in(&store), kept);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_sweep_removes_a_bounded_number_of_entries_and_the_next_one_goes_on() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = support::scratch();
+    let store = private_store(&scratch, false);
+    let name = quarantine_name("tree-a", RETENTION + MINUTE);
+    let top = store.join(&name);
+    fs::create_dir(&top).unwrap();
+    for i in 0..SWEEP_ENTRIES + 10 {
+        fs::File::create(top.join(i.to_string())).unwrap();
+    }
+    fs::set_permissions(&top, fs::Permissions::from_mode(0o500)).unwrap();
+
+    let first = clean_staging(&store, Duration::from_secs(3600)).unwrap();
+    let left = fs::read_dir(&top).unwrap().count();
+
+    assert_eq!(first.swept, 0);
+    assert_eq!(quarantined_in(&store), vec![name]);
+    // Listing the quarantine and starting its deletion cost two of the budget, and each file
+    // removed one, so 10 + 2 files are left.
+    assert_eq!(left, 12);
+
+    let second = clean_staging(&store, Duration::from_secs(3600)).unwrap();
+
+    assert_eq!(second.swept, 1);
+    assert_eq!(quarantined_in(&store), Vec::<String>::new());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_quarantine_far_past_the_depth_bound_is_deleted() {
+    let scratch = support::scratch();
+    let store = private_store(&scratch, false);
+    sealed_quarantine(&store, &quarantine_name("tree-a", RETENTION + MINUTE), 200);
+
+    let report = clean_staging(&store, Duration::from_secs(3600)).unwrap();
+
+    assert_eq!(report.swept, 1);
+    assert_eq!(quarantined_in(&store), Vec::<String>::new());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_sweep_follows_no_link_out_of_the_store() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = support::scratch();
+    let store = private_store(&scratch, false);
+    let outside = scratch.path().join("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("keep"), b"x").unwrap();
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o500)).unwrap();
+    // A link in the form of an expired quarantine, and a link inside one.
+    let linked = quarantine_name("linked", RETENTION + MINUTE);
+    std::os::unix::fs::symlink(&outside, store.join(&linked)).unwrap();
+    let top = nested(&store, &quarantine_name("tree-a", RETENTION + MINUTE), 1);
+    std::os::unix::fs::symlink(&outside, top.join("d").join("out")).unwrap();
+
+    let report = clean_staging(&store, Duration::from_secs(3600)).unwrap();
+
+    assert_eq!(report.swept, 1);
+    assert_eq!(quarantined_in(&store), vec![linked]);
+    assert!(outside.join("keep").exists());
+    let mode = fs::metadata(&outside).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o500);
+}
+
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::empty_name(".quarantine--4242-7-1000")]
+#[case::leading_zero_pid(".quarantine-tree-a-04242-7-1000")]
+#[case::leading_zero_serial(".quarantine-tree-a-4242-07-1000")]
+#[case::leading_zero_nanos(".quarantine-tree-a-4242-7-01000")]
+fn a_quarantine_name_evict_never_writes_is_kept(#[case] name: &str) {
+    let scratch = support::scratch();
+    let store = private_store(&scratch, false);
+    nested(&store, name, 1);
+    sealed_quarantine(&store, &quarantine_name("tree-b", RETENTION + MINUTE), 1);
+
+    let report = clean_staging(&store, Duration::from_secs(3600)).unwrap();
+
+    assert_eq!(report.swept, 1);
+    assert_eq!(quarantined_in(&store), vec![name.to_owned()]);
+}
+
+#[cfg(unix)]
+#[test]
+fn entries_a_sweep_lists_and_skips_use_up_its_listing_bound() {
+    let scratch = support::scratch();
+    let store = private_store(&scratch, true);
+    // `.staging` is listed first, and its entries use up the listing bound, so the sweep never
+    // lists the store.
+    let staging = store.join(".staging");
+    for i in 0..SWEEP_LISTED {
+        fs::File::create(staging.join(format!("keep-{i}"))).unwrap();
+    }
+    let old = quarantine_name("tree-a", RETENTION + MINUTE);
+    sealed_quarantine(&store, &old, 1);
+
+    let report = clean_staging(&store, Duration::from_secs(3600)).unwrap();
+
+    assert_eq!(report.swept, 0);
+    assert_eq!(quarantined_in(&store), vec![old]);
+}
+
+/// A store whose top level nearly fills the work of a sweep still leaves deletion its share, so
+/// each sweep removes part of an expired quarantine in `.staging` (#1408 review, round 3).
+#[cfg(unix)]
+#[test]
+fn repeated_sweeps_make_progress_on_a_staging_quarantine_in_a_full_store() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = support::scratch();
+    let store = private_store(&scratch, true);
+    for i in 0..SWEEP_ENTRIES - 2 {
+        fs::File::create(store.join(format!("keep-{i}"))).unwrap();
+    }
+    let staging = store.join(".staging");
+    let top = staging.join(quarantine_name("x", RETENTION + MINUTE));
+    fs::create_dir(&top).unwrap();
+    for i in 0..SWEEP_ENTRIES {
+        fs::File::create(top.join(i.to_string())).unwrap();
+    }
+    fs::set_permissions(&top, fs::Permissions::from_mode(0o500)).unwrap();
+    let count = || fs::read_dir(&top).unwrap().count();
+
+    clean_staging(&store, Duration::from_secs(3600)).unwrap();
+    let after_first = count();
+    clean_staging(&store, Duration::from_secs(3600)).unwrap();
+    let after_second = count();
+
+    // Each sweep lists its bound and spends the rest, less one to start the deletion, on files.
+    let removed = SWEEP_ENTRIES - SWEEP_LISTED - 1;
+    assert_eq!(after_first, SWEEP_ENTRIES - removed);
+    assert_eq!(after_second, SWEEP_ENTRIES - 2 * removed);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_empty_quarantine_uses_up_budget() {
+    let scratch = support::scratch();
+    let store = private_store(&scratch, false);
+    // A sweep lists its bound of them, and deleting each costs one of the rest.
+    let count = SWEEP_ENTRIES * 3 / 4;
+    for i in 0..count {
+        fs::create_dir(store.join(quarantine_name(&format!("t{i}"), RETENTION + MINUTE))).unwrap();
+    }
+
+    let report = clean_staging(&store, Duration::from_secs(3600)).unwrap();
+
+    assert_eq!(report.swept, SWEEP_LISTED);
+    assert_eq!(quarantined_in(&store).len(), count - SWEEP_LISTED);
+}
+
+/// A bounded evict can quarantine a tree while a directory below the bound is still closed to
+/// its owner. The sweep restores owner access to that directory through a handle that follows no
+/// link before it lists it, so every later sweep no longer stops there (#1408 review, round 3).
+/// Root reads any directory, so only a run as another user exercises the recovery.
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::nested_closed(&["d"], 0o000)]
+#[case::nested_search_only(&["d"], 0o100)]
+#[case::nested_write_and_search(&["d", "d"], 0o300)]
+#[case::quarantine_itself_closed(&[], 0o000)]
+fn a_quarantine_with_a_directory_closed_to_its_owner_is_deleted(
+    #[case] below: &[&str],
+    #[case] mode: u32,
+) {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = support::scratch();
+    let store = private_store(&scratch, false);
+    let top = sealed_quarantine(&store, &quarantine_name("tree-a", RETENTION + MINUTE), 3);
+    let closed = below.iter().fold(top, |p, n| p.join(n));
+    fs::set_permissions(&closed, fs::Permissions::from_mode(mode)).unwrap();
+
+    let swept = sweep_quarantines_at(&store, std::time::SystemTime::now());
+
+    assert_eq!(swept, 1);
+    assert_eq!(quarantined_in(&store), Vec::<String>::new());
 }

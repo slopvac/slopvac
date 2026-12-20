@@ -75,16 +75,18 @@ def _audit_stdout() -> str:
             (root / "a\r\nb").write_text("x")
         except OSError as err:
             pytest.skip(f"the filesystem refuses a name with CR and LF: {err}")
-        done = run_audit(root, CASE)
-        assert done.returncode == 0, done.stdout
-        assert done.stderr == ""
-        return done.stdout
+        # Bytes, decoded without newline translation, so a raw CR stays visible.
+        done = run_audit(root, CASE, raw=True)
+        stdout = done.stdout.decode("utf-8")
+        assert done.returncode == 0, stdout
+        assert done.stderr == b""
+        return stdout
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
 
 def _value(key: str) -> tuple[str, object]:
-    (line,) = [ln for ln in _audit_stdout().splitlines() if ln.startswith(key + " ")]
+    (line,) = [ln for ln in _audit_stdout().split("\n") if ln.startswith(key + " ")]
     return line, json.loads(_unescape(line[len(key) + 1 :]))
 
 
@@ -100,10 +102,9 @@ _PRINTS = {
         ["::excluded::"],
         "docs/%3A%3Aexcluded%3A%3A.md",
     ),
-    # A document missing from or unexpected in the full scan stops the audit before it
-    # reaches these lines with a name in them, so a name cannot land in either list.
-    "MISSING_FROM_FULL_AUDIT": ([], [], None),
-    "UNEXPECTED_DOCUMENTS": ([], [], None),
+    # MISSING_FROM_FULL_AUDIT and UNEXPECTED_DOCUMENTS have no case: the audit stops on a
+    # document set that differs from the expected one (`document_set_problems`) before it
+    # prints either line, so both always print `[]` and a name cannot reach them.
     "LOCAL_LINK_AUDIT": (
         {
             "checked": 2,
@@ -132,14 +133,24 @@ _PRINTS = {
 
 
 @pytest.mark.parametrize("key", list(_PRINTS))
-def test_a_printed_line_starts_no_workflow_command(key) -> None:
+def test_a_printed_line_holds_the_escaped_payload(key) -> None:
     line, _ = _value(key)
     _, raw, escaped = _PRINTS[key]
-    assert not line.lstrip().startswith(("::", "##["))
     for payload in raw:
         assert payload not in line
     if escaped:
         assert escaped in line
+
+
+def test_no_output_line_holds_a_workflow_command() -> None:
+    stdout = _audit_stdout()
+    for line in stdout.split("\n"):
+        # Split on LF only: a CR inside a line stays in it and fails here.
+        assert "\r" not in line, repr(line)
+        # The runner acts on `::` only at the start of the trimmed line and on `##[`
+        # anywhere in it. Neither appears in any printed line, whatever its first word.
+        assert not line.lstrip().startswith("::"), line
+        assert "##[" not in line, line
 
 
 @pytest.mark.parametrize("key", list(_PRINTS))

@@ -3,15 +3,17 @@
 //! The input is TOML text. The output keeps comments and key order. Settings with no
 //! 3.0 equivalent are collected as [`Dropped`] and block the rewrite.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use slopvac_config::{Code, ConfigError, PackFile, Presets, Setting};
+use slopvac_config::{Code, ConfigError, LoadedConfig, PackFile, Presets, Setting};
 use toml_edit::{Array, DocumentMut, Item, RawString, Table, TableLike, Value, value};
 
 use crate::capped::Blockers;
-use crate::messages::{MigratePhrase, MigrateText};
+use crate::limits::{Budget, Kind};
+use crate::messages::{MigratePhrase, MigrateText, path_reason};
 use crate::nesting::{self, Refusal, TABLES_KEY};
-use crate::provenance::{KeyLines, key_lines};
+use crate::provenance::{KeyLines, KeyPath, key_lines};
+use crate::walk::is_repository;
 use crate::{Dropped, Error, Options, RenameTable, overrides, preserve_doc};
 
 const THRESHOLD_KEYS: &[&str] = &[
@@ -127,8 +129,14 @@ pub(crate) fn migrate_config_in(
         removed_rules: Vec::new(),
         preserve: options.preserve_behavior,
         project_levels: Vec::new(),
+        head_comment: String::new(),
     };
-    migrate_scope(doc.as_table_mut(), "", Scope::Project, &mut cx);
+    migrate_scope(
+        doc.as_table_mut(),
+        &KeyPath::default(),
+        Scope::Project,
+        &mut cx,
+    );
     if cx.dropped.is_empty() && options.preserve_behavior {
         preserve_doc::apply(
             &original,
@@ -145,8 +153,14 @@ pub(crate) fn migrate_config_in(
     }
     if cx.dropped.is_empty() {
         doc.insert("schema_version", value(3));
+        let body = doc.to_string();
+        let text = if cx.head_comment.is_empty() {
+            body
+        } else {
+            format!("{}\n{body}", cx.head_comment)
+        };
         Ok(Rewrite {
-            text: doc.to_string(),
+            text,
             notes: cx.notes,
             removed_categories: cx.removed_categories,
             removed_rules: cx.removed_rules,
@@ -165,13 +179,258 @@ pub(crate) fn migrate_config_in(
 ///
 /// # Errors
 /// [`Error::InvalidOutput`], with every problem the loader names as its [`LoadRefusal`].
-pub(crate) fn check_loads(path: &Path, label: &str, text: &str) -> Result<(), Error> {
-    slopvac_config::load_text(path, label, text.to_owned(), &NoPacks)
-        .map(drop)
-        .map_err(|e| Error::InvalidOutput {
+pub(crate) fn check_loads(path: &Path, label: &str, text: &str) -> Result<LoadedConfig, Error> {
+    slopvac_config::load_text(path, label, text.to_owned(), &NoPacks).map_err(|e| {
+        Error::InvalidOutput {
             file: label.to_owned(),
             cause: LoadRefusal::new(e),
-        })
+        }
+    })
+}
+
+/// Where the planner may read a config: the canonical migration root and the repository that
+/// holds it (`docs/contract/config.md`, sections 2 and 5).
+#[derive(Debug, Clone)]
+pub(crate) struct Bounds {
+    /// The canonical migration root.
+    pub(crate) base: PathBuf,
+    /// The nearest directory at or above `base` that holds `.git`, or `None` when no
+    /// repository holds the root.
+    pub(crate) repository: Option<PathBuf>,
+}
+
+impl Bounds {
+    /// The bounds of the migration root `base`, which is canonical.
+    pub(crate) fn of(base: PathBuf) -> Self {
+        let repository = base
+            .ancestors()
+            .find(|dir| is_repository(dir))
+            .map(Path::to_owned);
+        Self { base, repository }
+    }
+
+    /// `path` for a message: relative to the migration root, or `<external>/<file name>`.
+    fn shown(&self, path: &Path) -> String {
+        slopvac_fs::display_under_root(path, &self.base)
+    }
+
+    /// Refuse a file that an `extends` entry names before it is read: one that is a symlink or
+    /// sits below one that counts ([`crate::symlink::resolve`]), one that resolves into a
+    /// repository nested below the project's, and one that resolves outside the project's
+    /// repository. With no repository around the root, a file in a repository below the root
+    /// is in a nested one, and a file in any other repository is outside. The bounds apply to
+    /// the resolved path, not to its spelling.
+    ///
+    /// `Ok` is the resolved path, which is the one to read.
+    fn check_layer(&self, file: &Path) -> Result<PathBuf, Error> {
+        let resolved = crate::symlink::resolve(file, &self.base)
+            .map_err(|link| crate::messages::config_symlink(&self.shown(&link)))?;
+        self.check_resolved(file, &resolved)
+    }
+
+    /// The bounds part of [`Bounds::check_layer`], for `resolved`, the path that `file`
+    /// resolves to with every link on it checked. The part of `resolved` that exists is
+    /// canonicalized first, so the bounds, which are canonical, compare the path on disk and
+    /// not a spelling of it, such as one in another case on a case-insensitive volume.
+    fn check_resolved(&self, file: &Path, resolved: &Path) -> Result<PathBuf, Error> {
+        let resolved = crate::symlink::canonical_prefix(resolved);
+        let refuse = |why: MigratePhrase| {
+            Err(Error::Unsafe(path_reason(
+                &self.shown(file),
+                why.as_static(),
+            )))
+        };
+        if let Some(repository) = &self.repository
+            && !resolved.starts_with(repository)
+        {
+            return refuse(MigratePhrase::WhyOutsideRepository);
+        }
+        for dir in resolved.ancestors().skip(1) {
+            if self.repository.as_deref() == Some(dir) {
+                break;
+            }
+            if is_repository(dir) {
+                return refuse(
+                    if self.repository.is_some() || dir.starts_with(&self.base) {
+                        MigratePhrase::WhyNestedRepository
+                    } else {
+                        MigratePhrase::WhyOutsideRepository
+                    },
+                );
+            }
+        }
+        Ok(resolved)
+    }
+
+    /// Read a file that an `extends` entry names as one more layer of a config: refused by
+    /// [`Bounds::check_layer`] before any read, charged to `budget`, and passed through
+    /// [`nesting::check`] before the loader parses it. The read takes the resolved path, which
+    /// the check bounded.
+    ///
+    /// `Err(Ok(e))` is a read that the loader reports as it does its own failed read, such as
+    /// a missing file. `Err(Err(e))` is a refusal that stops the plan.
+    fn read_layer(
+        &self,
+        file: &Path,
+        budget: &mut Budget,
+    ) -> Result<String, Result<std::io::Error, Error>> {
+        let resolved = self.check_layer(file).map_err(Err)?;
+        let text = budget
+            .read_regular(&resolved, &self.shown(file), Kind::Config)
+            .map_err(|e| match e {
+                Error::Io { source, .. } => Ok(source),
+                e @ (Error::RunLimit { .. } | Error::Unsafe(_)) => Err(e),
+                other => Ok(std::io::Error::other(other.to_string())),
+            })?;
+        match nesting::check(&text) {
+            Ok(()) => Ok(text),
+            Err(Refusal::TooDeep(e)) => Err(Err(Error::Dropped(vec![
+                e.dropped(&self.shown(file), TABLES_KEY),
+            ]))),
+            // The loader would parse what `toml_edit` refused, so it gets no text.
+            Err(Refusal::Invalid(e)) => Err(Ok(std::io::Error::other(e.to_string()))),
+        }
+    }
+}
+
+/// Load `text`, a 3.0 config that would sit at `path`, with everything it extends, through
+/// the 3.0 config loader, for the `exclude` list that `slopvac lint` applies under it.
+///
+/// The caller has passed `text` through [`nesting::check`]. Each file it extends is read
+/// through [`Bounds`]: it is checked for its place and its nesting and charged to `budget`
+/// before the loader parses it.
+///
+/// `Ok(None)` when the loader refuses the config for another reason than an `extends` budget.
+/// Lint then refuses the config, and so does the comparison, so the excludes do not matter
+/// there.
+///
+/// # Errors
+/// A file it extends that [`Bounds`] refuses, or that passes the run's [`Limits`](crate::Limits)
+/// or nests too deep. An `extends` graph over a budget of the loader, such as a chain deeper
+/// than [`slopvac_config::MAX_EXTENDS_DEPTH`], is [`Error::Lint`], as the comparison would
+/// report it.
+pub(crate) fn load_scope(
+    path: &Path,
+    label: &str,
+    text: &str,
+    bounds: &Bounds,
+    budget: &mut Budget,
+) -> Result<Option<LoadedConfig>, Error> {
+    match load_bounded(path, label, text.to_owned(), &NoPacks, bounds, budget)? {
+        Ok(config) => Ok(Some(config)),
+        Err(ConfigError::Rejected(rejected))
+            if rejected
+                .diagnostics
+                .iter()
+                .any(|d| d.code == Code::BudgetExceeded) =>
+        {
+            let cause = LoadRefusal::new(ConfigError::Rejected(rejected));
+            Err(Error::Lint(path_reason(label, &cause.to_string())))
+        }
+        Err(_) => Ok(None),
+    }
+}
+
+/// Load `text`, the config at `path`, through the 3.0 config loader, with each file it extends
+/// read by [`Bounds::read_layer`].
+///
+/// The outer `Err` is a refusal of a file it extends that stops the run. The inner result is
+/// the loader's own.
+fn load_bounded(
+    path: &Path,
+    label: &str,
+    text: String,
+    presets: &dyn Presets,
+    bounds: &Bounds,
+    budget: &mut Budget,
+) -> Result<Result<LoadedConfig, ConfigError>, Error> {
+    let mut refused = None;
+    let loaded = {
+        let mut read = |file: &Path| {
+            bounds.read_layer(file, budget).map_err(|e| match e {
+                Ok(io) => io,
+                Err(e) => {
+                    refused = Some(e);
+                    // The loader reports this error, and the caller gets `refused` instead.
+                    std::io::Error::from(std::io::ErrorKind::Other)
+                }
+            })
+        };
+        slopvac_config::load_text_reading(path, label, text, presets, &mut read)
+    };
+    match refused {
+        Some(e) => Err(e),
+        None => Ok(loaded),
+    }
+}
+
+/// The loader that the comparison loads each config with, so every file an `extends` entry
+/// names is checked and read as the planner reads it: refused by its resolved place before any
+/// read, charged to the run's budget, and checked for nesting (`docs/contract/config.md`,
+/// section 5). The comparison opens no `extends` file any other way.
+pub struct Layers<'a> {
+    bounds: &'a Bounds,
+    budget: &'a mut Budget,
+}
+
+impl<'a> Layers<'a> {
+    pub(crate) fn new(bounds: &'a Bounds, budget: &'a mut Budget) -> Self {
+        Self { bounds, budget }
+    }
+
+    /// Load `text`, the config at `path` that `label` names, with everything it extends.
+    ///
+    /// The inner result is the loader's own, as [`slopvac_config::load_text`] gives it.
+    ///
+    /// # Errors
+    /// A file it extends that the bounds refuse, such as a symlink or a file outside the
+    /// project's repository, one that passes the run's [`Limits`](crate::Limits), or one that
+    /// nests too deep. Nothing is read from a refused file.
+    pub fn load_text(
+        &mut self,
+        path: &Path,
+        label: &str,
+        text: String,
+        presets: &dyn Presets,
+    ) -> Result<Result<LoadedConfig, ConfigError>, Error> {
+        load_bounded(path, label, text, presets, self.bounds, self.budget)
+    }
+}
+
+impl std::fmt::Debug for Layers<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Layers").finish_non_exhaustive()
+    }
+}
+
+/// Load the config at `path`, which lies above the migration root, as [`load_scope`] does.
+/// The read is charged to `budget`, and the text passes [`nesting::check`] before the loader
+/// parses it.
+///
+/// `Ok(None)` when the file cannot be read, is not UTF-8 or is over a cap, or when the loader
+/// refuses it as [`load_scope`] says. Lint refuses such a config too, but it does not stop
+/// `migrate`, which skips the command preflight (`docs/contract/config.md`, section 2.2). No
+/// document is excluded then.
+///
+/// # Errors
+/// As [`load_scope`], and a read that passes the run's [`Limits`](crate::Limits) or text that
+/// nests too deep.
+pub(crate) fn load_scope_file(
+    path: &Path,
+    bounds: &Bounds,
+    budget: &mut Budget,
+) -> Result<Option<LoadedConfig>, Error> {
+    let text = match budget.read(path, Kind::Config) {
+        Ok(text) => text,
+        Err(e @ Error::RunLimit { .. }) => return Err(e),
+        Err(_) => return Ok(None),
+    };
+    let label = bounds.shown(path);
+    match nesting::check(&text) {
+        Ok(()) => load_scope(path, &label, &text, bounds, budget),
+        Err(Refusal::TooDeep(e)) => Err(Error::Dropped(vec![e.dropped(&label, TABLES_KEY)])),
+        Err(Refusal::Invalid(_)) => Ok(None),
+    }
 }
 
 /// Why the 3.0 loader refused a config that `migrate` produced, by the loader's codes.
@@ -295,10 +554,10 @@ pub(crate) struct Lines<'a> {
 
 impl Lines<'_> {
     /// The line of the key at `path`, or 1 when the config has no such key.
-    pub(crate) fn of(&self, path: &str) -> usize {
+    pub(crate) fn of(&self, path: &KeyPath) -> usize {
         self.own.line(path).map_or(1, |own| {
             self.outer
-                .and_then(|o| o.line(&format!("tool.slopvac.{path}")))
+                .and_then(|o| o.line(&path.below(&["tool", "slopvac"])))
                 .unwrap_or(own)
         })
     }
@@ -318,36 +577,39 @@ struct Cx<'a> {
     /// Rule and category keys the project layer gives a level, which beat a rule entry that an
     /// override synthesizes.
     project_levels: Vec<String>,
+    /// The 2.x comment before a first-in-file `[vocabulary]` table. It described the file, so
+    /// the new file keeps it at the head, not under the `[terms]` table that took the key.
+    head_comment: String,
 }
 
 impl Cx<'_> {
     /// Drop a category that 3.0 no longer has and go on, with a
     /// `migrate-category-removed` notice and no exit 2.
-    fn drop_category_note(&mut self, path: &str, reason: &str) {
-        self.removed_categories
-            .push(Dropped::new(self.file, path, self.lines.of(path), reason));
+    fn drop_category_note(&mut self, path: &KeyPath, reason: &str) {
+        self.removed_categories.push(Dropped::new(
+            self.file,
+            path.to_string(),
+            self.lines.of(path),
+            reason,
+        ));
     }
     /// Drop a rule that 3.0 no longer has and go on, with a `migrate-rule-removed`
     /// notice and no exit 2.
-    fn drop_rule_note(&mut self, path: &str) {
+    fn drop_rule_note(&mut self, path: &KeyPath) {
         self.removed_rules.push(Dropped::new(
             self.file,
-            path,
+            path.to_string(),
             self.lines.of(path),
             MigratePhrase::ReasonRuleGone.as_static(),
         ));
     }
-    fn drop_key(&mut self, path: &str, reason: impl AsRef<str>) {
-        self.dropped
-            .record(self.file, path, self.lines.of(path), reason.as_ref());
-    }
-}
-
-fn join(prefix: &str, key: &str) -> String {
-    if prefix.is_empty() {
-        key.to_owned()
-    } else {
-        format!("{prefix}.{key}")
+    fn drop_key(&mut self, path: &KeyPath, reason: impl AsRef<str>) {
+        self.dropped.record(
+            self.file,
+            &path.to_string(),
+            self.lines.of(path),
+            reason.as_ref(),
+        );
     }
 }
 
@@ -355,7 +617,7 @@ fn keys_of(t: &dyn TableLike) -> Vec<String> {
     t.iter().map(|(k, _)| k.to_owned()).collect()
 }
 
-fn migrate_scope(t: &mut dyn TableLike, path: &str, scope: Scope, cx: &mut Cx<'_>) {
+fn migrate_scope(t: &mut dyn TableLike, path: &KeyPath, scope: Scope, cx: &mut Cx<'_>) {
     let allowed = if scope == Scope::Project {
         TOP_KEYS
     } else {
@@ -366,8 +628,9 @@ fn migrate_scope(t: &mut dyn TableLike, path: &str, scope: Scope, cx: &mut Cx<'_
         cx.project_levels = level_keys(t, "rules");
         cx.project_levels.extend(level_keys(t, "categories"));
     }
-    for key in keys_of(t) {
-        let kp = join(path, &key);
+    let original_keys = keys_of(t);
+    for key in original_keys.iter().cloned() {
+        let kp = path.key(&key);
         if scope == Scope::Project && key == "schema_version" {
             if t.get("schema_version").and_then(Item::as_integer) != Some(2) {
                 cx.drop_key(&kp, MigratePhrase::ReasonExpectedTwo.as_static());
@@ -383,7 +646,14 @@ fn migrate_scope(t: &mut dyn TableLike, path: &str, scope: Scope, cx: &mut Cx<'_
             "rules" => migrate_rules(t, &key, &kp, cx),
             "thresholds" => check_keys(t, &key, &kp, THRESHOLD_KEYS, cx),
             "locale" => migrate_locale(t, &kp, cx),
-            "vocabulary" => moved_blocklist = migrate_vocabulary(t, &kp, cx),
+            "vocabulary" => {
+                let first = path.to_string().is_empty()
+                    && original_keys
+                        .iter()
+                        .find(|k| *k != "schema_version")
+                        .is_some_and(|k| *k == key);
+                moved_blocklist = migrate_vocabulary(t, &kp, first, cx);
+            }
             "vale" => migrate_vale(t, &kp, cx),
             "guidance" => {
                 if scope == Scope::Override {
@@ -457,23 +727,20 @@ fn level_keys(t: &dyn TableLike, key: &str) -> Vec<String> {
 }
 
 /// Flag keys of a sub-table that 3.0 does not know. Known keys copy as they are.
-fn check_keys(t: &mut dyn TableLike, key: &str, path: &str, known: &[&str], cx: &mut Cx<'_>) {
+fn check_keys(t: &mut dyn TableLike, key: &str, path: &KeyPath, known: &[&str], cx: &mut Cx<'_>) {
     let Some(sub) = t.get_mut(key).and_then(Item::as_table_like_mut) else {
         return;
     };
     for k in keys_of(sub) {
         if !known.contains(&k.as_str()) {
-            cx.drop_key(
-                &join(path, &k),
-                MigratePhrase::ReasonNoEquivalent.as_static(),
-            );
+            cx.drop_key(&path.key(&k), MigratePhrase::ReasonNoEquivalent.as_static());
         }
     }
 }
 
-fn migrate_overrides(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) {
+fn migrate_overrides(t: &mut dyn TableLike, path: &KeyPath, cx: &mut Cx<'_>) {
     for (i, table) in overrides::tables_mut(cx.checked, t).into_iter().enumerate() {
-        migrate_scope(table, &format!("{path}[{i}]"), Scope::Override, cx);
+        migrate_scope(table, &path.index(i), Scope::Override, cx);
     }
 }
 
@@ -553,7 +820,12 @@ fn collapse_severity(item: &Item) -> Option<(Item, String)> {
     Some((sev, carried))
 }
 
-fn level_only(item: Item, path: &str, allowed: &[&str], cx: &mut Cx<'_>) -> Option<(Item, String)> {
+fn level_only(
+    item: Item,
+    path: &KeyPath,
+    allowed: &[&str],
+    cx: &mut Cx<'_>,
+) -> Option<(Item, String)> {
     if item.is_str() {
         return Some((item, String::new()));
     }
@@ -564,10 +836,7 @@ fn level_only(item: Item, path: &str, allowed: &[&str], cx: &mut Cx<'_>) -> Opti
     let mut ok = true;
     for (k, _) in tl.iter() {
         if !allowed.contains(&k) {
-            cx.drop_key(
-                &join(path, k),
-                MigratePhrase::ReasonNoEquivalent.as_static(),
-            );
+            cx.drop_key(&path.key(k), MigratePhrase::ReasonNoEquivalent.as_static());
             ok = false;
         }
     }
@@ -580,11 +849,11 @@ fn level_only(item: Item, path: &str, allowed: &[&str], cx: &mut Cx<'_>) -> Opti
     Some((item, String::new()))
 }
 
-fn migrate_categories(t: &mut dyn TableLike, key: &str, path: &str, cx: &mut Cx<'_>) {
+fn migrate_categories(t: &mut dyn TableLike, key: &str, path: &KeyPath, cx: &mut Cx<'_>) {
     let Some(entries) = drain(t, key) else { return };
     let mut out = Vec::new();
     for (k, item) in entries {
-        let kp = join(path, k.get());
+        let kp = path.key(k.get());
         if cx.renames.is_removed_category(k.get()) {
             cx.drop_category_note(&kp, MigratePhrase::ReasonCategoryGone.as_static());
             continue;
@@ -609,11 +878,11 @@ fn migrate_categories(t: &mut dyn TableLike, key: &str, path: &str, cx: &mut Cx<
     restore(t, key, out);
 }
 
-fn migrate_rules(t: &mut dyn TableLike, key: &str, path: &str, cx: &mut Cx<'_>) {
+fn migrate_rules(t: &mut dyn TableLike, key: &str, path: &KeyPath, cx: &mut Cx<'_>) {
     let Some(entries) = drain(t, key) else { return };
     let mut out = Vec::new();
     for (k, item) in entries {
-        let kp = join(path, k.get());
+        let kp = path.key(k.get());
         if cx.renames.is_removed(k.get()) {
             cx.drop_rule_note(&kp);
             continue;
@@ -694,7 +963,7 @@ fn set_leading(t: &mut dyn TableLike, name: &str, prefix: &str) {
     }
 }
 
-fn migrate_locale(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) {
+fn migrate_locale(t: &mut dyn TableLike, path: &KeyPath, cx: &mut Cx<'_>) {
     let Some(item) = t.get("locale") else { return };
     let Some(tl) = item.as_table_like() else {
         return;
@@ -702,15 +971,26 @@ fn migrate_locale(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) {
     let mut ok = true;
     for (k, _) in tl.iter() {
         if k.starts_with("x-") {
-            cx.notes
-                .push(MigrateText::NoteDroppedExtensionKey { key: join(path, k) }.to_string());
-        } else if k != "default" && k != "allow" {
-            cx.drop_key(
-                &join(path, k),
-                MigratePhrase::ReasonNoEquivalent.as_static(),
+            cx.notes.push(
+                MigrateText::NoteDroppedExtensionKey {
+                    key: path.key(k).to_string(),
+                }
+                .to_string(),
             );
+        } else if k != "default" && k != "allow" {
+            cx.drop_key(&path.key(k), MigratePhrase::ReasonNoEquivalent.as_static());
             ok = false;
         }
+    }
+    if let Some(value) = tl.get("default").and_then(Item::as_str)
+        && !slopvac_config::supported_locales().contains(&value)
+    {
+        let reason = MigrateText::ReasonLocaleUnsupported {
+            allowed: slopvac_config::supported_locales().join(", "),
+        }
+        .to_string();
+        cx.drop_key(&path.key("default"), reason);
+        ok = false;
     }
     if !ok {
         return;
@@ -730,7 +1010,7 @@ fn migrate_locale(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) {
         set_leading(t, "locale", &default_lead);
         cx.notes.push(
             MigrateText::NoteMovedDefault {
-                path: path.to_owned(),
+                path: path.to_string(),
             }
             .to_string(),
         );
@@ -742,7 +1022,7 @@ fn migrate_locale(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) {
         }
         cx.notes.push(
             MigrateText::NoteMovedAllow {
-                path: path.to_owned(),
+                path: path.to_string(),
             }
             .to_string(),
         );
@@ -750,7 +1030,10 @@ fn migrate_locale(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) {
 }
 
 /// Move `vocabulary.path` to `terms.blocklists`. Returns whether it moved a blocklist.
-fn migrate_vocabulary(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) -> bool {
+///
+/// `first` says the `vocabulary` entry opens the document. Its leading comment then moves to
+/// the head of the new file; otherwise it goes with the key it was written above.
+fn migrate_vocabulary(t: &mut dyn TableLike, path: &KeyPath, first: bool, cx: &mut Cx<'_>) -> bool {
     let Some(item) = t.get("vocabulary") else {
         return false;
     };
@@ -760,20 +1043,27 @@ fn migrate_vocabulary(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) -> boo
     let mut ok = true;
     for (k, _) in tl.iter() {
         if k.starts_with("x-") {
-            cx.notes
-                .push(MigrateText::NoteDroppedExtensionKey { key: join(path, k) }.to_string());
-        } else if k != "path" {
-            cx.drop_key(
-                &join(path, k),
-                MigratePhrase::ReasonNoEquivalent.as_static(),
+            cx.notes.push(
+                MigrateText::NoteDroppedExtensionKey {
+                    key: path.key(k).to_string(),
+                }
+                .to_string(),
             );
+        } else if k != "path" {
+            cx.drop_key(&path.key(k), MigratePhrase::ReasonNoEquivalent.as_static());
             ok = false;
         }
     }
     if !ok {
         return false;
     }
-    let lead = format!("{}{}", leading(t, "vocabulary"), leading(tl, "path"));
+    let above = leading(t, "vocabulary");
+    let lead = if first {
+        cx.head_comment = above;
+        leading(tl, "path")
+    } else {
+        format!("{above}{}", leading(tl, "path"))
+    };
     let file = tl.get("path").and_then(Item::as_value).cloned();
     t.remove("vocabulary");
     let Some(mut file) = file else {
@@ -797,21 +1087,21 @@ fn migrate_vocabulary(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) -> boo
     }
     cx.notes.push(
         MigrateText::NoteMovedBlocklistPath {
-            path: path.to_owned(),
+            path: path.to_string(),
         }
         .to_string(),
     );
     true
 }
 
-fn migrate_vale(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) {
+fn migrate_vale(t: &mut dyn TableLike, path: &KeyPath, cx: &mut Cx<'_>) {
     let Some(tl) = t.get("vale").and_then(Item::as_table_like) else {
         return;
     };
     let enabled = tl.get("enabled").and_then(Item::as_bool);
     let mut ok = true;
     for (k, _) in tl.iter() {
-        let kp = join(path, k);
+        let kp = path.key(k);
         match (k, enabled) {
             ("enabled", Some(true)) => {
                 cx.drop_key(&kp, MigratePhrase::ReasonValeEnabled.as_static());
@@ -836,7 +1126,7 @@ fn migrate_vale(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) {
         t.remove("vale");
         cx.notes.push(
             MigrateText::NoteDeletedVale {
-                path: path.to_owned(),
+                path: path.to_string(),
             }
             .to_string(),
         );
@@ -853,3 +1143,7 @@ pub(crate) fn line_of(text: &str, offset: usize) -> usize {
         .count()
         + 1
 }
+
+#[cfg(test)]
+#[path = "config_tests.rs"]
+mod tests;

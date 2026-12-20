@@ -1,6 +1,6 @@
 {
  "corpus": {
-  "manifest_sha256": "ee57ca9fa8211489e400e04e033b3471d011a5170985b2cd3c62201fa6cc18b9"
+  "manifest_sha256": "d90a7cbe73384fad113ff7b2460fd8888f5700bd9625f186bca775ccbbb79571"
  },
  "documents": [
   "adrs.adr-madr.docs-decisions-0010-support-categories-md.3047de",

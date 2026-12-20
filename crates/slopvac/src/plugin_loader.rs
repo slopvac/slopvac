@@ -17,12 +17,12 @@ use slopvac_plugin_loader::{
     CodePluginContext, CodePluginError, SourceCause, SyncedError, TooLargePart, Trust, TrustQuery,
     TrustQueryError, TrustSubject, load_code_plugin,
 };
-use slopvac_plugins::extract::{ExtractError, Limits, TreeHash, tree_hash_capturing};
+use slopvac_plugins::extract::{ExtractError, Limits};
 use slopvac_plugins::host::PluginSpec;
-use slopvac_plugins::lock::LockedPack;
+use slopvac_plugins::lock::{LockedPack, SourceKind};
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PublicKey};
-use slopvac_plugins::sync::{Store, SyncError, verified_signer};
+use slopvac_plugins::sync::{InPlace, Store, SyncError, VerifiedTree, verified_signer};
 use slopvac_plugins::trust::{
     TrustEnv, TrustError, TrustGate, TrustState, TrustStore, VerifiedPlugin,
 };
@@ -134,13 +134,13 @@ impl<'a> InstalledPlugins<'a> {
 
     /// The directory sync left for `locked` and the tree hash the lock pins for it, as the
     /// synced load resolves them ([`Store::installed_tree`]).
-    fn synced_tree(&self, locked: &LockedPack) -> Result<(PathBuf, TreeHash), LoadRefusal> {
+    fn synced_tree(&self, locked: &LockedPack) -> Result<VerifiedTree, LoadRefusal> {
         let id = locked.id.to_string();
         match self
             .store
             .installed_tree(&self.project_root, locked, Limits::default())
         {
-            Ok(Some(tree)) => Ok((tree.dir, tree.hash)),
+            Ok(Some(tree)) => Ok(tree),
             Ok(None) => Err(SyncedError::NotInstalled { id }.into()),
             Err(SyncError::DigestMismatch { .. }) => Err(SyncedError::Tampered { id }.into()),
             Err(source) => Err(SyncedError::StoreUnreadable {
@@ -159,11 +159,12 @@ impl<'a> InstalledPlugins<'a> {
         let name = locked.id.to_string();
         // A tree that sync did not install is reported first. The pin check then runs before
         // the load reads a file of the tree.
-        let (root, expected) = self.synced_tree(locked)?;
+        let tree = self.synced_tree(locked)?;
         let fingerprint = self.fingerprint(locked)?;
         // One pass hashes the tree and keeps the manifest bytes it read. The hash is checked
-        // before anything is parsed, and the parse reads only the kept bytes.
-        let (hash, manifest) = match tree_hash_capturing(&root, "slopvac-plugin.toml") {
+        // before anything is parsed, and the parse reads only the kept bytes. A directory used
+        // in place is hashed from the handle that resolved it.
+        let (hash, manifest) = match tree.hash_capturing("slopvac-plugin.toml") {
             Ok(done) => done,
             Err(ExtractError::CaptureLimit { cap, .. }) => {
                 return Err(SyncedError::TooLarge {
@@ -186,10 +187,25 @@ impl<'a> InstalledPlugins<'a> {
                 .into());
             }
         };
+        let VerifiedTree {
+            dir: root,
+            hash: expected,
+            exec,
+            opened,
+            ..
+        } = tree;
         if hash != expected {
             return Err(SyncedError::Tampered { id: name }.into());
         }
-        let mut context = CodePluginContext::new(expected, PLUGIN_PATH);
+        let mut context = CodePluginContext::new(expected, PLUGIN_PATH).with_exec(exec);
+        // A directory used in place is resolved again through handles when a spawn snapshots it.
+        if let (Some(_), SourceKind::Path(rel)) = (opened, locked.source.kind()) {
+            context = context.with_in_place(InPlace {
+                project_root: self.project_root.clone(),
+                id: locked.id.clone(),
+                rel: rel.clone(),
+            });
+        }
         if let Some(fingerprint) = fingerprint {
             context = context.with_key_fingerprint(fingerprint);
         }
@@ -231,7 +247,8 @@ impl TrustQuery for RecordedTrust {
         let Ok(trusted_env) = self.trusted_env.hashes() else {
             return Err(TrustQueryError::StoreUnreadable);
         };
-        let mut context = CodePluginContext::new(subject.tree.clone(), PLUGIN_PATH);
+        let mut context =
+            CodePluginContext::new(subject.tree.clone(), PLUGIN_PATH).with_exec(subject.exec);
         // The key that the load's pin check verified, as `plugins trust` takes it.
         if let Some(key) = subject.signer {
             context = context.with_key_fingerprint(key.fingerprint());
@@ -336,6 +353,7 @@ mod trust_conformance;
 )]
 mod tests {
     use super::*;
+    use slopvac_plugins::extract::TreeHash;
     use std::fs;
     use std::io::Write as _;
     use std::os::unix::fs::PermissionsExt;
@@ -373,7 +391,8 @@ mod tests {
         /// Record trust for `subject` through the gate, for the plugin and the launch that the
         /// load builds and the key that signed it, as `plugins trust` records it.
         fn record(&self, subject: &TrustSubject<'_>) {
-            let mut context = CodePluginContext::new(subject.tree.clone(), PLUGIN_PATH);
+            let mut context =
+                CodePluginContext::new(subject.tree.clone(), PLUGIN_PATH).with_exec(subject.exec);
             if let Some(key) = subject.signer {
                 context = context.with_key_fingerprint(key.fingerprint());
             }
@@ -467,7 +486,11 @@ mod tests {
         fs::create_dir_all(root.join("bin")).unwrap();
         fs::write(root.join("slopvac-plugin.toml"), PLUGIN_TOML).unwrap();
         fs::write(root.join("bin/fmt"), "").unwrap();
-        let tree = slopvac_plugins::extract::tree_hash(&root).unwrap();
+        let tree = slopvac_plugins::extract::tree_hash_as(
+            &root,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         let key_id = super::signed_fixture::Key::primary().public().key_id();
         let digest = format!("sha256:{}", "1".repeat(64));
         let lock = slopvac_plugins::lock::Lockfile::parse(&format!(
@@ -534,7 +557,11 @@ mod tests {
         fs::write(root.join("slopvac-plugin.toml"), TOML).unwrap();
         fs::write(root.join("fmt.py"), "").unwrap();
         fs::write(root.join("categories/c.json"), "{}").unwrap();
-        let tree = slopvac_plugins::extract::tree_hash(&root).unwrap();
+        let tree = slopvac_plugins::extract::tree_hash_as(
+            &root,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         let lock = slopvac_plugins::lock::Lockfile::parse(&format!(
             "schema_version = 3\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\n\
              slopvac_api = 1\nsource = \"plugins/fmt\"\ndigest = \"sha256:{}\"\n",
@@ -1393,6 +1420,12 @@ mod tests {
         let digest = world.path_plugin();
         let (plugin, _) = world.loader().try_load(&world.fmt()).unwrap();
         assert_eq!(plugin.tree.as_str(), digest);
+        // The spawn's snapshot resolves the directory again from the project root.
+        let Some(in_place) = plugin.in_place else {
+            panic!("an in-place plugin names its source");
+        };
+        assert_eq!(in_place.project_root, world.project());
+        assert_eq!(in_place.rel, "plugins/fmt");
     }
 
     #[test]

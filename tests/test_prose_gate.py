@@ -621,7 +621,10 @@ def _result_problems(where: str, result: dict) -> list[str]:
         locations = []
     # reviewdog reads every entry of `locations`, and carries `relatedLocations` into
     # the diagnostic with their paths, so both lists get the same checks.
-    related = result.get("relatedLocations") or []
+    related = result.get("relatedLocations", [])
+    if not isinstance(related, list):
+        problems.append(f"{where}: relatedLocations is not a list")
+        related = []
     for kind, entries in (("locations", locations), ("relatedLocations", related)):
         for n, entry in enumerate(entries):
             problems.extend(_location_problems(f"{where} {kind}[{n}]", entry))
@@ -791,6 +794,10 @@ _MISSING = object()
             lambda s: _result_with(s, relatedLocations=[_location("/abs/x.md")]),
             id="related-location-absolute",
         ),
+        pytest.param(
+            lambda s: _result_with(s, relatedLocations=False),
+            id="related-locations-not-a-list",
+        ),
     ],
 )
 def test_a_result_with_a_bad_or_missing_location_is_reported(
@@ -951,21 +958,31 @@ def _upload_condition() -> str:
     return _step(job, UPLOAD)["if"]
 
 
+def _conjuncts(condition: str) -> list[str]:
+    """The operands of a condition that is a plain `&&` chain wrapped in `${{ }}`."""
+    match = re.fullmatch(r"\$\{\{\s*(.*?)\s*\}\}", condition.strip(), flags=re.S)
+    assert match, f"not a single ${{{{ }}}} expression: {condition!r}"
+    body = match.group(1)
+    assert "||" not in body and "(" not in body.replace("!cancelled()", ""), body
+    return [clause.strip() for clause in body.split("&&")]
+
+
 def test_the_upload_runs_only_after_a_successful_export() -> None:
-    condition = _upload_condition()
-    assert "steps.export-prose.outcome == 'success'" in condition
-    assert "github.event_name == 'pull_request'" in condition
-
-
-def test_the_upload_still_runs_after_a_failed_gate() -> None:
     # The export runs under !cancelled(), so its outcome can be success after the gate
-    # failed; the upload must not depend on the gate step, only on the export.
+    # failed; the upload must depend on the export alone, never on the gate step.
+    assert _conjuncts(_upload_condition()) == [
+        "!cancelled()",
+        "github.event_name == 'pull_request'",
+        "steps.export-prose.outcome == 'success'",
+    ]
+
+
+def test_the_export_runs_under_cancelled_on_pull_requests_only() -> None:
     job = _prose_job()
-    condition = _upload_condition()
-    assert "!cancelled()" in condition
-    assert "success()" not in condition
-    assert "steps." not in condition.replace("steps.export-prose.outcome", "")
-    assert _step(job, EXPORT)["if"].startswith("${{ !cancelled()")
+    assert _conjuncts(_step(job, EXPORT)["if"]) == [
+        "!cancelled()",
+        "github.event_name == 'pull_request'",
+    ]
 
 
 def test_the_artifact_is_uploaded_from_the_directory_the_export_writes() -> None:

@@ -209,16 +209,18 @@ jobs:
       # The home snapshot leaves out work/, which holds $GITHUB_WORKSPACE, recorded by the
       # checkout snapshot, and $RUNNER_TEMP (work/_temp), where the case directories live.
       # The runner lives under runners/<version>/ on older images, then under
-      # actions-runner/cached/, with a <version>/ level from runner 2.334.0, and writes its
-      # logs to _diag there while the job runs (actions/runner-images issues 9494, 10699,
-      # 13263 and 13367). Only those _diag directories are left out, so any other write
-      # under the runner is still seen.
+      # actions-runner/cached/ (with a <version>/ level from runner 2.334.0) or directly
+      # under actions-runner/extracted/, and writes its logs to _diag there while the job runs
+      # (actions/runner-images issues 9494, 10699, 13263 and 13367). Only the _diag
+      # directories of those known layouts are left out, so any other write under the
+      # runner, such as one under actions-runner/extracted/bin/, is still seen.
       HOME_EXCLUDE: >-
         work
         runners/*/_diag
         actions-runner/_diag
         actions-runner/cached/_diag
         actions-runner/cached/*/_diag
+        actions-runner/extracted/_diag
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

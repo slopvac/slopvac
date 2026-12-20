@@ -58,6 +58,37 @@ pub(crate) enum IoMessage {
         detail: String,
     },
 
+    /// An option of the dropped 2.x `compile` command, which has no lint counterpart.
+    #[code("cli-removed-compile-option")]
+    #[text(
+        "{option} is removed in 3.0 with `slopvac compile`: Vale styles are gone. Delete the compile call."
+    )]
+    RemovedCompileOption {
+        /// The option as written, one of a fixed list.
+        option: String,
+    },
+    /// `--profile` of the dropped 2.x `compile` command.
+    #[code("cli-removed-compile-profile")]
+    #[text(
+        "--profile is removed in 3.0 with `slopvac compile`: Vale styles are gone. Delete the compile call. To pick a style preset for lint, set it in slopvac.toml."
+    )]
+    RemovedCompileProfile,
+    /// `--rules-dir` of the dropped 2.x `compile` command.
+    #[code("cli-removed-compile-rules-dir")]
+    #[text(
+        "--rules-dir is removed in 3.0 with `slopvac compile`: Vale styles are gone. Delete the compile call. To lint with your own rules, declare the directory as a local plugin in slopvac.toml."
+    )]
+    RemovedCompileRulesDir,
+    /// An option of the dropped 2.x `cache` command.
+    #[code("cli-removed-cache-option")]
+    #[text(
+        "{option} is removed in 3.0 with `slopvac cache`: the Vale cache is gone. Delete the cache call."
+    )]
+    RemovedCacheOption {
+        /// The option as written, one of a fixed list.
+        option: String,
+    },
+
     /// A rule's effective level is none of the levels, so its `rules` or `explain` entry
     /// cannot be written.
     #[code("cli-rule-level-invalid")]
@@ -180,7 +211,7 @@ pub(crate) enum IoMessage {
     #[code("cli-output-report-path")]
     #[text("report: {path}")]
     OutputReportPath {
-        /// The report file, as the user gave it.
+        /// The report file: the `--out` spelling when it reaches the file, else the resolved path.
         #[display_path]
         path: PathBuf,
     },
@@ -256,12 +287,33 @@ pub(crate) enum IoMessage {
         /// The name of the parse failure kind.
         kind: String,
     },
+    /// A variable that names a per-user directory is not valid UTF-8. The text names the
+    /// variable and never its value.
+    #[code("cli-dir-env-not-utf8")]
+    #[text("environment variable {var} is not valid UTF-8")]
+    DirEnvNotUtf8 {
+        /// The variable name, one of a fixed list.
+        var: String,
+    },
 }
 
 impl IoMessage {
     /// The rendered sentence, for the `detail` of an error.
     pub(crate) fn text(&self) -> String {
         slopvac_messages::render(self)
+    }
+
+    /// The detail of a per-user directory that cannot be resolved: the text of
+    /// `cli-dir-env-not-utf8` for a variable that is not UTF-8, the error's own text otherwise.
+    /// It is not escaped, so the caller escapes it at its output.
+    pub(crate) fn dir_failed(err: &slopvac_fs::Error) -> String {
+        match err {
+            slopvac_fs::Error::NotUtf8Env { var } => Self::DirEnvNotUtf8 {
+                var: (*var).to_owned(),
+            }
+            .text(),
+            other => other.to_string(),
+        }
     }
 
     /// An error with this entry's code and its text.
@@ -317,6 +369,18 @@ impl IoMessage {
             detail: pointer.to_owned(),
         }
         .into_error()
+    }
+
+    /// A `removed-option` error for `option` of the dropped 2.x command `command`.
+    pub(crate) fn removed_command_option(command: &str, option: &str) -> CliError {
+        let option = option.to_owned();
+        let message = match (command, option.as_str()) {
+            ("cache", _) => Self::RemovedCacheOption { option },
+            (_, "--profile") => Self::RemovedCompileProfile,
+            (_, "--rules-dir") => Self::RemovedCompileRulesDir,
+            _ => Self::RemovedCompileOption { option },
+        };
+        Self::removed_option(&message.text())
     }
 
     /// The `no-input` error.
@@ -455,7 +519,9 @@ pub(crate) enum CliPhrase {
     HelpLintLocale,
     /// Help for `lint --max-per-100-words`.
     #[code("cli-help-lint-max-per-100-words")]
-    #[text("Fail above this severity-weighted density.")]
+    #[text(
+        "Fail above this severity-weighted density. A document under 60 words has no density and never fails it."
+    )]
     HelpLintMaxPer100Words,
     /// Help for `lint --min-score`.
     #[code("cli-help-lint-min-score")]
@@ -502,7 +568,7 @@ pub(crate) enum CliPhrase {
     /// Help for `--offline`.
     #[code("cli-help-offline")]
     #[text(
-        "Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off."
+        "Slopvac opens no network connection. A plugin that declares network use does not start, and a plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off."
     )]
     HelpOffline,
     /// Command help for `onboard`.
@@ -546,7 +612,7 @@ pub(crate) enum CliPhrase {
     HelpRulesCategory,
     /// Help for `rules --genre`.
     #[code("cli-help-rules-genre")]
-    #[text("Only rules in categories recommended for this genre.")]
+    #[text("Only rules in categories recommended for this genre or a genre it extends.")]
     HelpRulesGenre,
     /// Help for `rules --include-excluded`.
     #[code("cli-help-rules-include-excluded")]

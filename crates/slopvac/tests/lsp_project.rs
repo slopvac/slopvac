@@ -1,14 +1,21 @@
 //! `slopvac lsp` with a real project config: per-document `[[overrides]]` and `[[genres]]`
 //! settings, and a reload when a config file is saved or changes on disk.
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "TEMPORARY (slopvac-8l4.12.138): the shared support modules call expect() and panic on a broken fixture"
+)]
 
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::process::Command;
 use std::time::Duration;
 
 use serde_json::{Value, json};
+
+mod support;
+use support::lsp::{Server, TestResult};
 
 const SLOPPY: &str = "# Title\n\nWe leverage a robust, seamless solution to delve into the data.\n";
 const HISTORY: &str = "# Notes\n\nWe refactored the parser.\n";
@@ -18,15 +25,9 @@ const WAIT: Duration = Duration::from_secs(20);
 
 const OVERRIDE_OFF: &str = "schema_version = 3\n\n[[overrides]]\nfiles = [\"docs/**\"]\n\n[overrides.rules]\n\"prose-inflation.slop-lexicon\" = \"off\"\n";
 
-/// What a test body and its helpers return, so a failure is an `Err` and not a panic.
-type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
-
 /// A running `slopvac lsp` in a project directory.
 struct Session {
-    child: Child,
-    stdin: ChildStdin,
-    frames: Receiver<Value>,
-    next_id: u64,
+    server: Server,
 }
 
 impl Session {
@@ -36,100 +37,22 @@ impl Session {
 
     /// A session whose server runs with `envs` set.
     fn start_with(dir: &Path, envs: &[(&str, &str)]) -> TestResult<Self> {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_slopvac"))
-            .arg("lsp")
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_slopvac"));
+        cmd.arg("lsp")
             .current_dir(dir)
             .envs(envs.iter().copied())
             .env_remove("SLOPVAC_LOG")
-            .env_remove("SLOPVAC_RST_CONVERTER")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
-        let stdin = child.stdin.take().ok_or("the child has no stdin")?;
-        let stdout = child.stdout.take().ok_or("the child has no stdout")?;
-        let (tx, frames) = channel();
-        // A frame that cannot be read ends the thread, which closes the channel, and the
-        // waiting test then fails with "the server closed its output".
-        std::thread::spawn(move || {
-            let mut reader = BufReader::new(stdout);
-            loop {
-                let mut length = None;
-                loop {
-                    let mut line = String::new();
-                    if reader.read_line(&mut line).unwrap_or(0) == 0 {
-                        return;
-                    }
-                    let line = line.trim_end();
-                    if line.is_empty() {
-                        break;
-                    }
-                    if let Some(n) = line.strip_prefix("Content-Length: ") {
-                        length = n.parse::<usize>().ok();
-                    }
-                }
-                let Some(length) = length else {
-                    return;
-                };
-                let mut body = vec![0; length];
-                if reader.read_exact(&mut body).is_err() {
-                    return;
-                }
-                let Ok(value) = serde_json::from_slice(&body) else {
-                    return;
-                };
-                if tx.send(value).is_err() {
-                    return;
-                }
-            }
-        });
-        let mut session = Self {
-            child,
-            stdin,
-            frames,
-            next_id: 0,
-        };
-        session.request(
-            "initialize",
-            &json!({"processId": null, "rootUri": null, "capabilities": {}}),
-        )?;
-        session.notify("initialized", &json!({}))?;
-        Ok(session)
-    }
-
-    fn send(&mut self, body: &Value) -> TestResult {
-        let text = body.to_string();
-        write!(self.stdin, "Content-Length: {}\r\n\r\n{text}", text.len())?;
-        self.stdin.flush()?;
-        Ok(())
+            .env_remove("SLOPVAC_RST_CONVERTER");
+        let server = Server::spawn(cmd, &json!({}), WAIT)?;
+        Ok(Self { server })
     }
 
     fn notify(&mut self, method: &str, params: &Value) -> TestResult {
-        self.send(&json!({"jsonrpc": "2.0", "method": method, "params": params}))
+        self.server.notify(method, params)
     }
 
-    fn request(&mut self, method: &str, params: &Value) -> TestResult {
-        self.next_id += 1;
-        let id = self.next_id;
-        self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))?;
-        self.wait_for(|m| m["id"] == id)?;
-        Ok(())
-    }
-
-    /// The next frame that satisfies `pred`; earlier frames are dropped.
     fn wait_for(&self, pred: impl Fn(&Value) -> bool) -> TestResult<Value> {
-        loop {
-            match self.frames.recv_timeout(WAIT) {
-                Ok(frame) if pred(&frame) => return Ok(frame),
-                Ok(_) => {}
-                Err(RecvTimeoutError::Timeout) => {
-                    return Err(format!("no matching message in {WAIT:?}").into());
-                }
-                Err(RecvTimeoutError::Disconnected) => {
-                    return Err("the server closed its output".into());
-                }
-            }
-        }
+        self.server.wait_for(pred)
     }
 
     fn open(&mut self, dir: &Path, rel: &str, text: &str) -> TestResult {
@@ -149,13 +72,8 @@ impl Session {
         codes_of(&published["params"]["diagnostics"])
     }
 
-    fn finish(mut self) -> TestResult {
-        self.request("shutdown", &Value::Null)?;
-        self.notify("exit", &Value::Null)?;
-        if !self.child.wait()?.success() {
-            return Err("the server exited with a failure".into());
-        }
-        Ok(())
+    fn finish(self) -> TestResult {
+        self.server.finish()
     }
 }
 
@@ -265,6 +183,46 @@ fn a_watched_change_of_an_extended_file_lints_an_open_document_under_the_new_set
     session.notify(
         "workspace/didChangeWatchedFiles",
         &json!({"changes": [{"uri": uri_of(&root, "base.toml"), "type": 2}]}),
+    )?;
+    let after = session.codes(&root, "a.md")?;
+    assert!(!after.iter().any(|c| c == LEXICON), "{after:?}");
+    session.finish()?;
+    Ok(())
+}
+
+/// A change reported under the name of an extended file that is not UTF-8 reloads the config.
+/// The file is reached through a link, as an editor reports a change under either name.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_watched_change_of_an_extended_file_with_a_non_utf_8_name_reloads_the_config() -> TestResult {
+    use std::ffi::OsStr;
+    use std::fmt::Write as _;
+    use std::os::unix::ffi::OsStrExt;
+
+    let dir = project("schema_version = 3\nextends = [\"base.toml\"]\n", &[])?;
+    let root = dir.path().canonicalize().expect("canonical");
+    let target = root.join(OsStr::from_bytes(b"base-\xff.toml"));
+    fs::write(&target, "schema_version = 3\n").expect("base");
+    std::os::unix::fs::symlink(&target, root.join("base.toml")).expect("link");
+    let mut session = Session::start(&root)?;
+    session.open(&root, "a.md", SLOPPY)?;
+    assert!(session.codes(&root, "a.md")?.iter().any(|c| c == LEXICON));
+    fs::write(
+        &target,
+        "schema_version = 3\n\n[rules]\n\"prose-inflation.slop-lexicon\" = \"off\"\n",
+    )
+    .expect("edit base");
+    let mut uri = String::from("file://");
+    for byte in target.as_os_str().as_bytes() {
+        if byte.is_ascii_alphanumeric() || b"/-._".contains(byte) {
+            uri.push(char::from(*byte));
+        } else {
+            write!(uri, "%{byte:02X}")?;
+        }
+    }
+    session.notify(
+        "workspace/didChangeWatchedFiles",
+        &json!({"changes": [{"uri": uri, "type": 2}]}),
     )?;
     let after = session.codes(&root, "a.md")?;
     assert!(!after.iter().any(|c| c == LEXICON), "{after:?}");

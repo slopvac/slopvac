@@ -3,6 +3,12 @@
 //! and H22 (`docs/contract/plugin-protocol.md` section 12.1).
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
+#[expect(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "shared test support: a panic is a failed test"
+)]
+mod common;
 mod support;
 
 use std::fs;
@@ -15,7 +21,14 @@ use slopvac_plugins::apply::{
 };
 #[cfg(unix)]
 use slopvac_plugins::apply::{SeamStage, WriteOutcome};
+use slopvac_plugins::hooks::{Document, Finding, FindingsDocument, MAX_EDITS_PER_DOCUMENT};
 use slopvac_plugins::hooks::{FixEdit, MAX_INSERTED_BYTES, RecipeAction, RecipeFile, Span};
+
+/// The boundaries `docs/contract/threat-model.md` publishes: 1,000 edits and 1 MiB
+/// per document. The tests below use these literals, not the constants the
+/// validators read, so a changed constant turns them red.
+const LIMIT_EDITS: usize = 1_000;
+const LIMIT_BYTES: usize = 1_048_576;
 use support::Scratch;
 
 fn edit(start: u64, end: u64, text: &str) -> FixEdit {
@@ -235,6 +248,22 @@ fn tm15_edits_are_refused_when_the_file_was_deleted() {
     let got = apply_edits(&s.root, "gone.md", b"x", &[edit(0, 1, "y")]);
     assert_eq!(got, Err(ApplyError::SourceChanged("gone.md".into())));
     assert_eq!(names(&s.root), Vec::<String>::new());
+}
+
+// Writes: Windows refuses these (see the native Windows tests below).
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[test]
+fn tm15_a_target_with_an_access_acl_is_refused_and_keeps_its_bytes_and_acl() {
+    let s = sandbox();
+    let target = s.root.join("a.md");
+    fs::write(&target, "ab").unwrap();
+    support::give_access_acl(&target);
+    let before = support::access_acl(&target);
+    let got = apply_edits(&s.root, "a.md", b"ab", &[edit(0, 2, "xy")]);
+    assert_eq!(got, Err(ApplyError::AclPresent("a.md".into())));
+    assert_eq!(fs::read_to_string(&target).unwrap(), "ab");
+    assert_eq!(support::access_acl(&target), before);
+    assert_eq!(names(&s.root), ["a.md"]);
 }
 
 // Writes: Windows refuses these (see the native Windows tests below).
@@ -589,27 +618,51 @@ fn tm16_slopvac_state_and_config_are_refused_at_any_depth(#[case] denied: &str) 
     assert!(names(&s.root).is_empty(), "{denied}: {:?}", names(&s.root));
 }
 
-#[test]
-fn tm16_workflows_are_refused_at_the_root_only() {
+#[rstest::rstest]
+#[case::workflow_yaml(".github/workflows/ci.yaml")]
+#[case::composite_action(".github/actions/setup/action.yml")]
+#[case::composite_action_yaml(".github/actions/setup/action.yaml")]
+#[case::circleci(".circleci/config.yml")]
+#[case::gitlab_yml(".gitlab-ci.yml")]
+#[case::gitlab_yaml(".gitlab-ci.yaml")]
+#[case::azure_yml("azure-pipelines.yml")]
+#[case::azure_yaml("azure-pipelines.yaml")]
+#[case::mixed_case_gitlab(".GitLab-CI.YAML")]
+#[case::mixed_case_azure("Azure-Pipelines.yml")]
+#[case::mixed_case_circleci(".CircleCI/Config.yml")]
+#[case::mixed_case_action(".GitHub/Actions/Setup/Action.YAML")]
+#[case::root_husky(".husky/pre-commit")]
+#[case::nested_husky("a/b/.husky/pre-commit")]
+#[case::root_pre_commit_config(".pre-commit-config.yaml")]
+#[case::nested_pre_commit_config("a/b/.pre-commit-config.yaml")]
+#[case::mixed_case_pre_commit_config("a/.Pre-Commit-Config.YAML")]
+fn tm16_ci_and_hook_configs_are_refused_without_approval_and_nothing_is_written(
+    #[case] denied: &str,
+) {
     let s = sandbox();
-    let root = apply_plan(
-        &s.root,
-        &[write_file(".github/workflows/ci.yml", "x")],
-        &dry(),
+    let plan = [write_file(denied, "x"), write_file("fine.md", "ok")];
+    let report = apply_plan(&s.root, &plan, &PlanOptions::default());
+    let status = only_status(&report, 0);
+    assert!(
+        matches!(status, EntryStatus::Refused(ApplyError::Sensitive { .. })),
+        "{denied}: {status:?}"
     );
-    assert!(matches!(
-        only_status(&root, 0),
-        EntryStatus::Refused(ApplyError::Sensitive { .. })
-    ));
-    let nested = apply_plan(
-        &s.root,
-        &[write_file("a/.github/workflows/ci.yml", "x")],
-        &dry(),
-    );
-    assert_eq!(
-        *only_status(&nested, 0),
-        ok_status("a/.github/workflows/ci.yml")
-    );
+    assert!(report.entries[0].sensitive.is_some(), "{denied}");
+    assert!(!report.wrote, "{denied}");
+    assert!(names(&s.root).is_empty(), "{denied}: {:?}", names(&s.root));
+}
+
+#[rstest::rstest]
+#[case::nested_workflow("a/.github/workflows/ci.yml")]
+#[case::nested_workflow_yaml("a/.github/workflows/ci.yaml")]
+#[case::nested_action("a/.github/actions/x/action.yml")]
+#[case::nested_circleci("a/.circleci/config.yml")]
+#[case::nested_gitlab("a/.gitlab-ci.yml")]
+#[case::nested_azure("a/azure-pipelines.yml")]
+fn tm16_non_root_ci_configs_are_allowed(#[case] allowed: &str) {
+    let s = sandbox();
+    let report = apply_plan(&s.root, &[write_file(allowed, "x")], &dry());
+    assert_eq!(*only_status(&report, 0), ok_status(allowed));
 }
 
 #[test]
@@ -731,6 +784,26 @@ fn tm17_a_plan_marks_hook_and_mcp_entries_and_a_dry_run_writes_nothing() {
     assert_eq!(w(4), Vec::<HarnessWarning>::new());
     assert!(!report.wrote);
     assert_eq!(names(&s.root), Vec::<String>::new());
+}
+
+#[rstest::rstest]
+#[case::plain_name(".claude/settings.json", &[HarnessWarning::AgentDirectory, HarnessWarning::Hook])]
+#[case::default_ignorable_in_directory(".clau\u{200c}de/settings.json", &[HarnessWarning::AgentDirectory, HarnessWarning::Hook])]
+#[case::default_ignorable_in_instruction_file("sub/AGEN\u{200b}TS.md", &[HarnessWarning::InstructionFile, HarnessWarning::Hook])]
+// U+FB05 casefolds to `st` but NTFS keeps it, so only the canonical key marks.
+#[case::canonical_key_only(".github/copilot-in\u{fb05}ructions.md", &[HarnessWarning::InstructionFile, HarnessWarning::Hook])]
+// U+0131 uppercases to `I` but casefold keeps it, so only the NTFS key marks.
+#[case::ntfs_key_only("sub/gem\u{131}n\u{131}.md", &[HarnessWarning::InstructionFile, HarnessWarning::Hook])]
+#[case::lookalike_directory_is_not_marked(".cl\u{200c}aude-notes/x.md", &[])]
+fn tm17_harness_names_are_marked_through_the_shared_collision_keys(
+    #[case] path: &str,
+    #[case] marks: &[HarnessWarning],
+) {
+    let s = sandbox();
+    let plan = [write_file(path, r#"{"hooks": {}}"#)];
+    let report = apply_plan(&s.root, &plan, &dry());
+    assert_eq!(report.entries[0].warnings, marks);
+    assert_eq!(report.entries[0].status, EntryStatus::Planned);
 }
 
 // Writes: Windows refuses these (see the native Windows tests below).
@@ -936,13 +1009,16 @@ fn seam(
 }
 
 #[test]
+fn tm14_the_validators_hold_the_published_limits() {
+    assert_eq!(MAX_EDITS_PER_DOCUMENT, LIMIT_EDITS);
+    assert_eq!(MAX_INSERTED_BYTES, LIMIT_BYTES);
+}
+
+#[test]
 fn tm14_inserted_bytes_are_capped_at_the_limit_and_one_more_is_refused() {
-    let at_cap = edit(0, 0, &"x".repeat(MAX_INSERTED_BYTES));
-    assert_eq!(
-        edited_bytes(b"", &[at_cap]).unwrap().len(),
-        MAX_INSERTED_BYTES
-    );
-    let over = edit(0, 0, &"x".repeat(MAX_INSERTED_BYTES + 1));
+    let at_cap = edit(0, 0, &"x".repeat(LIMIT_BYTES));
+    assert_eq!(edited_bytes(b"", &[at_cap]).unwrap().len(), LIMIT_BYTES);
+    let over = edit(0, 0, &"x".repeat(LIMIT_BYTES + 1));
     assert!(matches!(
         edited_bytes(b"", std::slice::from_ref(&over)),
         Err(ApplyError::InvalidEdits(_))
@@ -956,7 +1032,7 @@ fn tm14_inserted_bytes_are_capped_at_the_limit_and_one_more_is_refused() {
 /// The cap counts the bytes of all edits together, not each edit alone.
 #[test]
 fn tm14_inserted_bytes_summed_over_several_edits_pass_the_cap_and_apply_nothing() {
-    let half = MAX_INSERTED_BYTES / 2;
+    let half = LIMIT_BYTES / 2;
     let s = sandbox();
     fs::write(s.root.join("a.md"), "ab").unwrap();
     let over = [
@@ -969,10 +1045,7 @@ fn tm14_inserted_bytes_summed_over_several_edits_pass_the_cap_and_apply_nothing(
     ));
     assert_eq!(fs::read_to_string(s.root.join("a.md")).unwrap(), "ab");
     let at_cap = [edit(0, 0, &"x".repeat(half)), edit(1, 1, &"y".repeat(half))];
-    assert_eq!(
-        edited_bytes(b"ab", &at_cap).unwrap().len(),
-        2 + MAX_INSERTED_BYTES
-    );
+    assert_eq!(edited_bytes(b"ab", &at_cap).unwrap().len(), 2 + LIMIT_BYTES);
 }
 
 /// The wire path: a fixer reply past either cap is `plugin-output-invalid`.
@@ -981,7 +1054,7 @@ fn tm14_inserted_bytes_summed_over_several_edits_pass_the_cap_and_apply_nothing(
 #[test]
 fn tm14_a_fixer_reply_past_either_cap_is_plugin_output_invalid() {
     use serde_json::json;
-    use slopvac_plugins::hooks::{Finding, MAX_EDITS_PER_DOCUMENT, parse_edits};
+    use slopvac_plugins::hooks::{Finding, parse_edits};
 
     let text = "a".repeat(300_000);
     let findings = [Finding {
@@ -1000,12 +1073,133 @@ fn tm14_a_fixer_reply_past_either_cap_is_plugin_output_invalid() {
             .slopvac_code()
             .to_owned()
     };
-    let at_cap = json!({"edits": [one(&"y".repeat(MAX_INSERTED_BYTES))]});
+    let at_cap = json!({"edits": [one(&"y".repeat(LIMIT_BYTES))]});
     assert!(parse_edits(&at_cap, &text, &findings).is_ok());
-    let over = json!({"edits": [one(&"y".repeat(MAX_INSERTED_BYTES + 1))]});
+    let over = json!({"edits": [one(&"y".repeat(LIMIT_BYTES + 1))]});
     assert_eq!(code(over), "plugin-output-invalid");
-    let many: Vec<Value> = (0..=MAX_EDITS_PER_DOCUMENT).map(|_| one("")).collect();
+    let many: Vec<Value> = (0..=LIMIT_EDITS).map(|_| one("")).collect();
     assert_eq!(code(json!({ "edits": many })), "plugin-output-invalid");
+}
+
+/// Runs a real fixer plugin in `mode` over a 300,000-byte document and returns the outcome of its one `fixer/fix` call. The finding spans the whole text, so the reply
+/// cap is the 1 MiB ceiling. Nothing is written: the callers decide what to do with the edits.
+fn fixer_outcome(mode: &str) -> Result<Vec<FixEdit>, String> {
+    let text = "a".repeat(300_000);
+    let doc = FindingsDocument {
+        document: Document {
+            id: "a.md".into(),
+            text: text.clone(),
+            media_type: None,
+            path: None,
+        },
+        findings: vec![Finding {
+            rule: "core:x".into(),
+            severity: "warning".into(),
+            span: Span {
+                start: 0,
+                end: 300_000,
+            },
+            message: "m".into(),
+        }],
+    };
+    let plugin = slopvac_plugins::Plugin::start(
+        &common::spec_with(
+            mode,
+            &serde_json::json!({"limits": {"maxMessageBytes": 4 << 20}}),
+            None,
+            common::decl(),
+        ),
+        &common::cfg(),
+        &common::Allow,
+    )
+    .unwrap();
+    let mut outcomes = plugin.fix("main", &[doc]).unwrap();
+    assert!(plugin.shutdown().clean());
+    outcomes
+        .remove(0)
+        .outcome
+        .map_err(|e| e.slopvac_code().to_string())
+}
+
+/// The wire half of TM-14 (threat model O5), on every platform: a real plugin process answers
+/// `fixer/fix` over the wire with edits at or past a cap. A reply within the cap is accepted,
+/// and one past it fails the document with `plugin-output-invalid`. No file is written, because
+/// native Windows refuses every write. No `slopvac` command starts a fixer plugin today, so the
+/// host runs it.
+#[rstest::rstest]
+#[case::exactly_the_edit_count_limit(format!("fix-edits:{LIMIT_EDITS}"), None)]
+#[case::one_more_than_the_edit_count_limit(
+    format!("fix-edits:{}", LIMIT_EDITS + 1),
+    Some("plugin-output-invalid")
+)]
+#[case::exactly_the_byte_limit_in_one_edit(format!("fix-bytes:{LIMIT_BYTES}:1"), None)]
+#[case::one_byte_past_the_limit_in_one_edit(
+    format!("fix-bytes:{}:1", LIMIT_BYTES + 1),
+    Some("plugin-output-invalid")
+)]
+#[case::exactly_the_byte_limit_split_in_two(
+    format!("fix-sizes:{},{}", LIMIT_BYTES / 2, LIMIT_BYTES / 2),
+    None
+)]
+#[case::a_split_reply_one_byte_past_the_limit(
+    format!("fix-sizes:{},{}", LIMIT_BYTES / 2, LIMIT_BYTES / 2 + 1),
+    Some("plugin-output-invalid")
+)]
+fn tm14_a_fixer_reply_at_a_cap_is_accepted_and_past_it_fails_the_document(
+    #[case] mode: String,
+    #[case] expected: Option<&str>,
+) {
+    let outcome = fixer_outcome(&mode);
+
+    match (outcome, expected) {
+        (Ok(_), None) => {}
+        (Err(code), Some(want)) => assert_eq!(code, want),
+        (other, want) => panic!("expected {want:?}, got {:?}", other.map(|e| e.len())),
+    }
+}
+
+/// The write half of TM-14 (threat model O5), where the host can write (not native Windows).
+/// The caller applies a document's edits only when its outcome is `Ok`. A reply within the cap
+/// changes the file, and a reply past it leaves the file as it was.
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::exactly_the_edit_count_limit(format!("fix-edits:{LIMIT_EDITS}"), Some(LIMIT_EDITS))]
+#[case::one_more_than_the_edit_count_limit(format!("fix-edits:{}", LIMIT_EDITS + 1), None)]
+#[case::exactly_the_byte_limit_in_one_edit(format!("fix-bytes:{LIMIT_BYTES}:1"), Some(LIMIT_BYTES))]
+#[case::one_byte_past_the_limit_in_one_edit(format!("fix-bytes:{}:1", LIMIT_BYTES + 1), None)]
+#[case::exactly_the_byte_limit_split_in_two(
+    format!("fix-sizes:{},{}", LIMIT_BYTES / 2, LIMIT_BYTES / 2),
+    Some(LIMIT_BYTES / 2 * 2)
+)]
+#[case::a_split_reply_one_byte_past_the_limit(
+    format!("fix-sizes:{},{}", LIMIT_BYTES / 2, LIMIT_BYTES / 2 + 1),
+    None
+)]
+fn tm14_the_caller_writes_a_fixer_reply_within_a_cap_and_leaves_the_file_after_a_refusal(
+    #[case] mode: String,
+    #[case] growth: Option<usize>,
+) {
+    let s = sandbox();
+    let text = "a".repeat(300_000);
+    fs::write(s.root.join("a.md"), &text).unwrap();
+
+    let outcome = fixer_outcome(&mode);
+
+    if let Ok(edits) = &outcome {
+        apply_edits(&s.root, "a.md", text.as_bytes(), edits).unwrap();
+    }
+    let after = fs::read_to_string(s.root.join("a.md")).unwrap();
+    assert_eq!(outcome.is_ok(), growth.is_some());
+    if let Some(growth) = growth {
+        // Every accepted edit is a zero-width insert, so the growth is the sum of their sizes.
+        assert_eq!(
+            after.len() - text.len(),
+            growth,
+            "every edit of an accepted reply is written"
+        );
+    } else {
+        assert_eq!(after, text, "a refused reply leaves the file as it was");
+    }
 }
 
 #[cfg(unix)]
@@ -1133,6 +1327,31 @@ fn tm15_a_remove_of_an_absent_file_does_not_delete_one_created_after_the_check()
         fs::read_to_string(s.root.join("late.md")).unwrap(),
         "precious"
     );
+}
+
+/// An ACL that appears after the first read, with the bytes unchanged, is caught by the
+/// final check of the target just before the rename.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[test]
+fn tm15_an_access_acl_added_before_the_rename_is_refused_and_kept() {
+    let s = sandbox();
+    let target = s.root.join("a.md");
+    fs::write(&target, "old").unwrap();
+    let plan = [write_file("a.md", "new")];
+    let mut given = None;
+    let report = seam(&s, &plan, &PlanOptions::default(), |_, stage| {
+        if stage == SeamStage::BeforeCommit {
+            support::give_access_acl(&target);
+            given = Some(support::access_acl(&target));
+        }
+    });
+    assert_eq!(
+        *only_status(&report, 0),
+        EntryStatus::Failed(ApplyError::AclPresent("a.md".into()))
+    );
+    assert_eq!(fs::read_to_string(&target).unwrap(), "old");
+    assert_eq!(Some(support::access_acl(&target)), given);
+    assert_eq!(names(&s.root), ["a.md"]);
 }
 
 // Writes: Windows refuses these (see the native Windows tests below).

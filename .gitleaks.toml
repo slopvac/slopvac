@@ -1,0 +1,31 @@
+# gitleaks policy for the secrets scans in .github/workflows/test.yml (the shared
+# secrets-scan range scan and the secrets-tree job) and .github/workflows/nightly.yml
+# (the full-history scan). The default rules apply everywhere except the paths and
+# commits below, which hold fake test tokens, eval corpora and model-manifest hashes.
+# A change here changes what every secret scan checks: CODEOWNERS lists this file.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fake tokens in the redaction and model-safety tests"
+paths = [
+  '''^tests/test_evals_model_safety\.py$''',
+  '''^tests/test_evals_output_redaction\.py$''',
+]
+
+[[allowlists]]
+description = "Rust test sources and fixtures that assert on token-shaped values"
+paths = ['''^crates/[^/]+/tests/''']
+
+[[allowlists]]
+description = "Eval corpora: third-party documentation and model output kept verbatim"
+paths = ['''^evals/(audit-[^/]+/)?corpus/''']
+
+[[allowlists]]
+description = "Model manifests: file hashes such as tokenizer.json, not credentials"
+paths = ['''^scripts/judge-sagemaker/results/.*/manifest\.json$''']
+
+[[allowlists]]
+description = "A placeholder key in an earlier revision of docs/contract/policies.md"
+commits = ["e402ca8a0c155c5529413e12b0acc0c91ce0d449"]

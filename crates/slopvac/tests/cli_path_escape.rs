@@ -120,6 +120,24 @@ fn prime_names_a_missing_config_escaped() {
     );
 }
 
+/// `link/../x.toml` reads the parent of the link's target, outside the project. The error names
+/// the file the read reached, so a missing external file is not labelled as a project file.
+#[cfg(unix)]
+#[test]
+fn prime_labels_a_config_behind_a_link_by_where_the_read_lands() {
+    let top = tempfile::tempdir().expect("dir");
+    let project = top.path().join("project");
+    std::fs::create_dir_all(&project).expect("project");
+    std::fs::create_dir_all(top.path().join("outside/inner")).expect("outside");
+    std::os::unix::fs::symlink(top.path().join("outside/inner"), project.join("link"))
+        .expect("link");
+    let (_, err) = slopvac(&project, &["prime", "--config", "link/../x.toml"]);
+    assert_eq!(
+        err,
+        "error[config-io]: cannot read <external>/x.toml: no such file\n"
+    );
+}
+
 #[test]
 fn a_backslash_in_a_name_is_escaped_once() {
     let dir = tempfile::tempdir().expect("dir");
@@ -159,6 +177,21 @@ fn plugins_validate_escapes_a_backslash_once() {
     let (out, err) = slopvac(dir.path(), &["plugins", "validate", "a\\b"]);
     let both = format!("{out}{err}");
     assert!(both.contains("error[plugin-invalid]: a\\\\b: "), "{both}");
+}
+
+/// `rules --config` refuses a missing file under its escaped name: the severity loader builds
+/// this message, apart from the lint engine.
+#[test]
+fn rules_refuses_a_missing_config_with_an_escaped_name() {
+    let dir = tempfile::tempdir().expect("dir");
+    let file = format!("{ESC_RAW}.toml");
+    let (_, err) = slopvac(dir.path(), &["rules", "--config", &file]);
+    assert!(
+        err.contains(&format!(
+            "error[config-not-found]: --config {ESC_SAFE}.toml"
+        )),
+        "{err}"
+    );
 }
 
 #[test]

@@ -1,3 +1,4 @@
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
 name: CI
 
 # One always-triggered workflow owns pull-request CI. Individual jobs are skipped
@@ -7,19 +8,49 @@ name: CI
 # queue restore: rust-cache and the docs-site build save on main only. Each of
 # those jobs builds and skips its checks, because the commit already passed the
 # full suite in its merge-group run. Every other job and the gates skip on push.
-# A nightly schedule, and a manual dispatch, run every suite on main, including
-# the full Rust matrix with macos-arm64 and the security scans of main itself.
-# Jobs that need no x64-only tool, image or target run on ubuntu-24.04-arm, which
-# keeps the x64 runner pool for the x64 Rust legs and x64-only tools. rust-cache
+# A nightly schedule, and a manual dispatch, run every suite on main. The full security
+# scans of main and CodeQL run in nightly.yml.
+# The heavy test tier, the Rust suite on every platform leg but linux-x64, lives in
+# heavy.yml. This workflow calls it on a manual dispatch and on a pull request with the
+# `ci:heavy` label; nightly.yml calls it every night main moved, and publish-pypi.yml on
+# every release candidate. The routers, the scanners, the hooks and the required gate
+# are shared workflows from srobroek/ci-workflows; the other jobs stay local because
+# they run this repository's own steps (see each job).
+# Jobs that need no x64-only tool, image or target and stay hosted run on
+# ubuntu-24.04-arm. Classify changes and the gates run on ubuntu-latest, as the
+# planner and gate jobs of the shared standard do. The heavy Linux jobs go through
+# select-runner routers on every
+# event, the merge queue included. Each heavy job has a router of its own, which picks
+# the org's self-hosted x64 pool when it sees one idle runner and the hosted x64
+# fallback otherwise; the light classes share one router per class. The repository
+# variable POOL_FORCE='true' skips every router and sends the routed jobs to the pool.
+# The count is this org's idle registrations, not free host slots: other orgs share
+# the heavy slots, so a router can pick the pool and the job then waits for a slot.
+# The Full test suite runs in the pool too: the pool image runs jobs as a non-root user,
+# so its permission tests run. Only the automatic routing is best-effort: a router that
+# sees no idle runner, or fails, sends its job to the hosted fallback. With POOL_FORCE
+# set to 'true' there is no fallback for a trusted run: its routed jobs wait for a pool
+# runner. Setting the variable to anything else restores the routers and the fallback.
+# A merge group uses the pool, in either mode, only when the queue-trust job finds that
+# every PR in the group comes from this repository. A manual dispatch uses the pool, in
+# either mode, only when the same job finds that it runs on the default branch: a
+# dispatch on another branch takes the hosted runners.
+# rust-cache
 # keys include the runner architecture. Each cache is saved on push by the same
 # job that restores it, so the save and the restore always run on the same arch.
+# A routed job runs on x64 on the pool and on the fallback alike.
 on:
   # Draft pull requests do no work: the root jobs below skip, and the gate fails
   # so no required check turns green. Marking the PR ready starts the real run.
   # Converting a PR to a draft starts a draft run, which cancels the ready run in
-  # the same concurrency group.
+  # the same concurrency group. Adding a label starts a new run too, so that the
+  # `ci:heavy` label turns the heavy tier on (srobroek/ci-workflows docs/test-tiers.md).
+  # A run for any other label does no work: `changes`, the routers, Quick lint and the
+  # gates skip, and the run takes a concurrency group of its own, so it never cancels the
+  # real run. Its gate jobs skip under other names, so the required `Tests gate`, `gate`
+  # and `security-gate` keep the result of the real run.
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled]
   push:
     branches: [main]
   # The merge queue builds each entry on gh-readonly-queue/main/pr-N-<sha>. The
@@ -40,17 +71,23 @@ permissions:
 # the PR number and head SHA. Those runs therefore never share a group, and they
 # are never cancelled: a shared group would still drop a pending run. Scheduled
 # and dispatched runs key on their ref, so two full runs on main never overlap.
+# A run for a label other than `ci:heavy` keys on its own run id, so it cancels nothing.
 concurrency:
   group: >-
     ci-${{ github.event.pull_request.number ||
-    (github.event_name == 'push' && github.sha) || github.ref }}
+    (github.event_name == 'push' && github.sha) || github.ref }}${{
+    (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy')
+    && format('-label-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
     name: Classify changes
-    if: github.event.pull_request.draft != true
-    runs-on: ubuntu-24.04-arm
+    # A `labeled` run goes on only for the `ci:heavy` label (see `on:` above).
+    if: >-
+      github.event.pull_request.draft != true &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy')
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
       code: ${{ steps.filter.outputs.code }}
@@ -64,14 +101,9 @@ jobs:
       action: ${{ steps.filter.outputs.action }}
       docs: ${{ steps.filter.outputs.docs }}
       ci: ${{ steps.filter.outputs.ci }}
-      config: ${{ steps.filter.outputs.config }}
       shell: ${{ steps.filter.outputs.shell }}
-      precommit: ${{ steps.filter.outputs.precommit }}
       complexity: ${{ steps.filter.outputs.complexity }}
       lint: ${{ steps.filter.outputs.lint }}
-      dependencies: ${{ steps.filter.outputs.dependencies }}
-      filesystem: ${{ steps.filter.outputs.filesystem }}
-      secrets: ${{ steps.filter.outputs.secrets }}
       plugins: ${{ steps.filter.outputs.plugins }}
       force_all: ${{ steps.force.outputs.force_all }}
       # How far the Rust jobs reach. `all` or `scoped`, and the cargo arguments for the
@@ -79,6 +111,13 @@ jobs:
       rust_scope: ${{ steps.scope.outputs.rust_scope }}
       rust_modified: ${{ steps.scope.outputs.rust_modified }}
       rust_affected: ${{ steps.scope.outputs.rust_affected }}
+      # One boolean per gated job, for ci-gate (scripts/ci/ci_plan.py).
+      plan: ${{ steps.plan.outputs.plan }}
+      # `fast` or `slow` per plan key, for fast-gate and ci-gate (scripts/ci/ci_plan.py).
+      stages: ${{ steps.plan.outputs.stages }}
+      # `true` when this run calls heavy.yml: a manual dispatch, or a pull request with the
+      # `ci:heavy` label. The plan's `heavy` entry, written apart for the job condition.
+      heavy: ${{ steps.plan.outputs.heavy }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -103,6 +142,7 @@ jobs:
             force_all:
               - '.github/ci-paths.yml'
               - '.github/workflows/test.yml'
+              - 'scripts/ci/ci_plan.py'
 
       # Every event but a pull request is an authoritative backstop: the merge queue,
       # pushes to main, and the nightly or manual full run select every suite whatever
@@ -159,12 +199,409 @@ jobs:
             echo "\`$MATCHED\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # The plan ci-gate checks the gated jobs against. A push to main runs no gate, so it
+      # needs no plan. The script also fails a Rust scope that narrows a run which must
+      # cover the whole workspace.
+      - name: Plan the gated jobs
+        id: plan
+        if: github.event_name != 'push'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          FORCE_ALL: ${{ steps.force.outputs.force_all }}
+          HEAVY_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:heavy') }}
+          RUST_SCOPE: ${{ steps.scope.outputs.rust_scope }}
+          RUST_MODIFIED: ${{ steps.scope.outputs.rust_modified }}
+          RUST_AFFECTED: ${{ steps.scope.outputs.rust_affected }}
+          CODE: ${{ steps.filter.outputs.code }}
+          PACKAGE: ${{ steps.filter.outputs.package }}
+          RUST: ${{ steps.filter.outputs.rust }}
+          FUZZ_LOCKS: ${{ steps.filter.outputs.fuzz-locks }}
+          ACTION: ${{ steps.filter.outputs.action }}
+          LINT: ${{ steps.filter.outputs.lint }}
+          DOCS: ${{ steps.filter.outputs.docs }}
+          EVALS: ${{ steps.filter.outputs.evals }}
+          DIAGRAM_ADAPTER: ${{ steps.filter.outputs.diagram-adapter }}
+          A11Y: ${{ steps.filter.outputs.a11y }}
+          DOCS_SITE: ${{ steps.filter.outputs.docs-site }}
+          PLUGINS: ${{ steps.filter.outputs.plugins }}
+        run: python3 scripts/ci/ci_plan.py
+
+  # A merge group builds its own PR together with every PR queued ahead of it, and the
+  # merge_group event names no head repository. This job decides whether the group may use
+  # the self-hosted pool: only when every PR in it comes from this repository. It reads the
+  # queue through the read-only token and finds this group's entry by its PR number (from
+  # the queue ref) and its head commit. That entry and every entry ahead of it must be
+  # same-repository. Any error, a missing or ambiguous entry, or a fork PR answers
+  # trusted=false, and the routed jobs then take the hosted runner in both routing modes.
+  # The script runs inline, so no code from the queued tree runs here.
+  # A manual dispatch can run on any branch, and a branch can hold changes staged from a
+  # fork. For a dispatch this job answers trusted=true only when github.ref is exactly the
+  # default branch. Python compares the strings case-sensitively, as Git compares refs; an
+  # Actions expression compares them in any case, so the routed jobs cannot do this check.
+  # Other events skip this job: their routing keeps its own guards.
+  queue-trust:
+    name: Pool trust
+    if: github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      trusted: ${{ steps.trust.outputs.trusted }}
+    steps:
+      - name: Check that the run may use the pool
+        id: trust
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          REPO: ${{ github.repository }}
+          BASE_REF: ${{ github.event.merge_group.base_ref }}
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+
+          QUERY = """
+          query($owner: String!, $name: String!, $branch: String!) {
+            repository(owner: $owner, name: $name) {
+              mergeQueue(branch: $branch) {
+                entries(first: 100) {
+                  pageInfo { hasNextPage }
+                  nodes {
+                    position
+                    headCommit { oid }
+                    pullRequest { number isCrossRepository }
+                  }
+                }
+              }
+            }
+          }
+          """
+
+
+          def decide():
+              if os.environ["EVENT_NAME"] == "workflow_dispatch":
+                  ref, default = os.environ["REF"], os.environ["DEFAULT_BRANCH"]
+                  if default and ref == f"refs/heads/{default}":
+                      return True, f"the dispatch runs on the default branch {default}"
+                  return False, f"the dispatch runs on {ref!r}, not the default branch"
+              base = os.environ["BASE_REF"].removeprefix("refs/heads/")
+              head_ref = os.environ["HEAD_REF"].removeprefix("refs/heads/")
+              head_sha = os.environ["HEAD_SHA"]
+              found = re.fullmatch(r"gh-readonly-queue/(.+)/pr-(\d+)-[0-9a-f]{40}", head_ref)
+              if not found or found.group(1) != base or not re.fullmatch(r"[0-9a-f]{40}", head_sha):
+                  return False, f"unexpected queue ref {head_ref!r}"
+              number = int(found.group(2))
+              owner, _, name = os.environ["REPO"].partition("/")
+              proc = subprocess.run(
+                  ["gh", "api", "graphql", "-f", f"query={QUERY}",
+                   "-f", f"owner={owner}", "-f", f"name={name}", "-f", f"branch={base}"],
+                  capture_output=True, text=True, timeout=120, check=False,
+              )
+              if proc.returncode != 0:
+                  return False, f"the merge queue query failed with exit {proc.returncode}"
+              entries = json.loads(proc.stdout)["data"]["repository"]["mergeQueue"]["entries"]
+              if entries["pageInfo"]["hasNextPage"] is not False:
+                  return False, "the merge queue has more entries than one page"
+              nodes = entries["nodes"]
+              mine = [
+                  node for node in nodes
+                  if node["pullRequest"]["number"] == number
+                  and node["headCommit"]["oid"] == head_sha
+              ]
+              if len(mine) != 1:
+                  return False, f"found {len(mine)} queue entries for PR #{number} at {head_sha}"
+              if any(type(node["position"]) is not int for node in nodes):
+                  return False, "a queue entry has no position"
+              position = mine[0]["position"]
+              group = [node for node in nodes if node["position"] <= position]
+              for node in group:
+                  pull = node["pullRequest"]
+                  if pull["isCrossRepository"] is not False:
+                      return False, f"PR #{pull['number']} in the group is not from this repository"
+              numbers = ", ".join(f"#{node['pullRequest']['number']}" for node in group)
+              return True, f"every PR in the group is from this repository: {numbers}"
+
+
+          try:
+              trusted, reason = decide()
+          except Exception as error:  # fail closed: any surprise keeps the hosted runner
+              trusted, reason = False, f"the trust check failed: {type(error).__name__}"
+          print(f"trusted={str(trusted).lower()}: {reason}")
+          if not trusted:
+              print(f"::notice::the run takes the hosted runners: {reason}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"trusted={str(trusted).lower()}\n")
+          PY
+
+  # gh-runner-pool routing, best-effort. The org's self-hosted x64 pool has light runners
+  # (label pool-x86, 2 CPU and 4 GB) and heavy ones (label pool-x86-large, 4 CPU and 6 GB;
+  # they carry pool-x86 as well). Each router below asks select-runner for one idle runner
+  # of its size (min-idle 1). It picks the pool when it sees one and the hosted ubuntu-latest
+  # fallback otherwise, so the save and the restore of each rust-cache stay on x64.
+  # Each heavy job has a router of its own. A router that sees an idle runner sends its job
+  # to the pool. Once that job holds the runner, a router that looks later sees one idle
+  # runner fewer, and with none left it sends its job to the hosted fallback. Routers that
+  # look before that can all see the same idle runner, the routers of one run included,
+  # since they start together; their jobs then wait in the pool for a slot. That race is
+  # accepted. The light classes (lint,
+  # Python, docs) keep one router per class: one idle light runner sends the whole
+  # class to the pool, and its jobs share the light slots.
+  # min-idle counts this org's idle registrations, not free host slots, and other orgs share
+  # the heavy slots. A job the router sends to the pool can still wait for a slot.
+  # Fork pull requests and Dependabot always get the fallback, with no API call and no key.
+  # Each router grants the shared selector contents: read and pull-requests: read. Since
+  # v1.3.0 the selector reads the merge queue itself to check that a group holds only PRs
+  # from this repository, and without the grant every group would take the fallback.
+  # The shared select step sets continue-on-error, so its job succeeds even when the API call
+  # fails, and an empty output reads as the fallback. Each consumer sets `!cancelled()`, so
+  # it runs on the fallback when its router failed or was skipped. The gate needs no
+  # router, so a router's result never decides it. The routers run on ubuntu-latest, beside
+  # `changes`, so their queue wait overlaps the classification.
+  # POOL_FORCE: when the repository variable POOL_FORCE is 'true', every router skips and
+  # each routed job names its pool labels directly. No router then waits for hosted
+  # capacity while that is saturated, and every routed job waits for a pool slot instead:
+  # the hosted fallback is gone until the variable changes.
+  # The switch never applies to an untrusted run: Dependabot, pull_request_target and a
+  # pull request whose head is not this repository keep the hosted fallback.
+  # Merge groups: each routed job takes ubuntu-latest, in both modes, unless queue-trust
+  # answered trusted=true. A router can still pick the pool for an untrusted group; the
+  # routed job ignores that answer.
+  # Manual dispatches: a maintainer can dispatch CI on any branch, and that branch can hold
+  # changes staged from a fork. Each routed job takes ubuntu-latest, in both modes, unless
+  # queue-trust found that github.ref is exactly the default branch. A router can still
+  # pick the pool for it; the routed job ignores that answer, as it does for an untrusted
+  # merge group.
+  # The other events need no ref check. The nightly schedule always runs on the default
+  # branch. This workflow takes pushes to main only, and a same-repository pull request head
+  # is a branch that only an account with write access can push.
+
+  # The light class: Quick lint (stdlib Python, uv-installed tools and a pytest subset in
+  # the slopvac-lint project, none of them architecture-specific) and the Golden check.
+  select-runner:
+    name: Select runner
+    if: >-
+      vars.POOL_FORCE != 'true' && github.event_name != 'push' &&
+      github.event.pull_request.draft != true &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy')
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      class: light
+      min-idle: 1
+    secrets:
+      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+
+  # The heavy Rust checks, one router each: Rust static checks, Rust MSRV and the macOS
+  # cross-check. A push to main runs them too, to save the x64 caches.
+  select-rust-static:
+    name: Select runner (Rust static checks)
+    if: >-
+      vars.POOL_FORCE != 'true' && github.event.pull_request.draft != true &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy')
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      class: heavy
+      min-idle: 1
+    secrets:
+      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+
+  # The routers of the slow jobs need fast-gate, so each checks the pool just before its
+  # job starts, and skips when the fast stage failed. A push to main runs no gate: there
+  # they run once the fast jobs end.
+  select-rust-msrv:
+    name: Select runner (Rust MSRV)
+    needs: fast-gate
+    if: >-
+      ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
+      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') }}
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      class: heavy
+      min-idle: 1
+    secrets:
+      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+
+  select-rust-macos-check:
+    name: Select runner (Rust macOS cross-check)
+    needs: fast-gate
+    if: >-
+      ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
+      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') }}
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      class: heavy
+      min-idle: 1
+    secrets:
+      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+
+  # The x64 Linux legs of the Rust matrix, on the heavy runners, one router per leg. The
+  # network-sandbox test needs `unshare --user --map-root-user --net`, which works in a
+  # heavy pool container, and the leg proves it before the tests run. The arm64 and macOS
+  # legs keep their hosted runners, which are not x64 Linux. linux-x64 runs on every event.
+  select-rust-x64:
+    name: Select runner (Rust linux-x64)
+    needs: fast-gate
+    if: >-
+      ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
+      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') }}
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      class: heavy
+      min-idle: 1
+    secrets:
+      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+
+  # The musl build check, on every event the other Rust checks run on. The linux-x64-musl
+  # test legs moved to heavy.yml, which routes them itself.
+  select-rust-musl-build:
+    name: Select runner (Rust musl build)
+    needs: fast-gate
+    if: >-
+      ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
+      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') }}
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      class: heavy
+      min-idle: 1
+    secrets:
+      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+
+  # The two linux-x64-musl partitions of the heavy tier (heavy.yml), one router each. They
+  # run only when this run calls heavy.yml.
+  select-heavy-musl:
+    name: Select runner (heavy linux-x64-musl 1/2)
+    needs: [changes, fast-gate]
+    if: >-
+      ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
+      needs.fast-gate.outputs.verdict == 'pass' && needs.changes.outputs.heavy == 'true' }}
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      class: heavy
+      min-idle: 1
+    secrets:
+      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+
+  select-heavy-musl-2:
+    name: Select runner (heavy linux-x64-musl 2/2)
+    needs: [changes, fast-gate]
+    if: >-
+      ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
+      needs.fast-gate.outputs.verdict == 'pass' && needs.changes.outputs.heavy == 'true' }}
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      class: heavy
+      min-idle: 1
+    secrets:
+      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+
+  # The Full test suite, on the heavy runners: one job. It builds the slopvac binary and runs
+  # pytest and nextest checks, which needs the 4 CPUs. The pool now runs jobs as the non-root
+  # `runner` user, so the permission-refusal tests run instead of skipping.
+  select-test:
+    name: Select runner (Full test suite)
+    needs: fast-gate
+    if: >-
+      ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
+      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') }}
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      class: heavy
+      min-idle: 1
+    secrets:
+      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+
+  # The Python class: the slopvac (py) legs. A push to main runs none of the class, so the
+  # router skips there.
+  select-python:
+    name: Select runner (Python)
+    if: >-
+      vars.POOL_FORCE != 'true' && github.event_name != 'push' &&
+      github.event.pull_request.draft != true &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy')
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      class: light
+      min-idle: 1
+    secrets:
+      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+
+  # The docs and prose class: lychee and prose in lint.yml, and the Markdown audit.
+  # markdownlint runs npx and stays hosted.
+  select-docs:
+    name: Select runner (docs)
+    if: >-
+      vars.POOL_FORCE != 'true' && github.event_name != 'push' &&
+      github.event.pull_request.draft != true &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy')
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      class: light
+      min-idle: 1
+    secrets:
+      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+
   # Deliberately small and always on. This catches basic Python regressions and
   # malformed hook manifests even for docs/config-only changes.
   quick-lint:
     name: Quick lint
-    if: github.event_name != 'push' && github.event.pull_request.draft != true
-    runs-on: ubuntu-24.04-arm
+    # Runs on the fallback when select-runner failed or timed out, so a broken
+    # selection never skips the check.
+    needs: [queue-trust, select-runner]
+    if: >-
+      ${{ !cancelled() && github.event_name != 'push' &&
+      github.event.pull_request.draft != true &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy') }}
+    runs-on: >-
+      ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+      && needs.queue-trust.outputs.trusted != 'true'
+      && 'ubuntu-latest'
+      || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
+      && github.event_name != 'pull_request_target'
+      && (!startsWith(github.event_name, 'pull_request')
+      || github.event.pull_request.head.repo.full_name == github.repository)
+      && fromJSON('["self-hosted","linux","x64","pool-x86"]')
+      || fromJSON(needs.select-runner.outputs.runs-on || '"ubuntu-latest"') }}
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -216,11 +653,22 @@ jobs:
   # builds) differs. nextest does not run doctests, so they get their own step.
   rust-static:
     name: Rust static checks
-    needs: changes
+    needs: [changes, queue-trust, select-rust-static]
     if: >-
-      needs.changes.outputs.force_all == 'true' ||
-      needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-24.04-arm
+      !cancelled() && (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.rust == 'true'
+      )
+    runs-on: >-
+      ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+      && needs.queue-trust.outputs.trusted != 'true'
+      && 'ubuntu-latest'
+      || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
+      && github.event_name != 'pull_request_target'
+      && (!startsWith(github.event_name, 'pull_request')
+      || github.event.pull_request.head.repo.full_name == github.repository)
+      && fromJSON('["self-hosted","linux","x64","pool-x86-large"]')
+      || fromJSON(needs.select-rust-static.outputs.runs-on || '"ubuntu-latest"') }}
     timeout-minutes: 20
     env:
       RUSTDOCFLAGS: -D warnings
@@ -424,77 +872,37 @@ jobs:
             cargo metadata --locked --format-version 1 --manifest-path "$manifest/Cargo.toml" > /dev/null
           done
 
+  # The Rust suite on linux-x64, on every event. The other platform legs (linux-arm64, the
+  # musl targets and macOS) are the heavy tier in heavy.yml: they left pull requests, the
+  # merge queue and pushes to main, and run on a dispatch, the `ci:heavy` label, the
+  # nightly run and every release candidate. rust-musl-build and the macOS cross-check stay
+  # here as the cheap stand-ins that catch a musl or macOS build break on each change.
   rust:
-    name: Rust (${{ matrix.name }}${{ matrix.parts && format(' {0}/{1}', matrix.part, matrix.parts) || '' }})
-    needs: changes
+    name: Rust (linux-x64)
+    needs: [changes, queue-trust, fast-gate, select-rust-x64]
     if: >-
-      needs.changes.outputs.force_all == 'true' ||
-      needs.changes.outputs.rust == 'true'
-    runs-on: ${{ matrix.os }}
-    # The limit is per leg: 45 minutes, and 75 for macos-x64. linux-x64-musl builds and
-    # runs the whole suite in up to about 32 minutes. macos-x64 runs slower: merge-group run
-    # 47102483563 was killed at 46 minutes with nextest at 10,221 of 10,657 tests and
-    # nothing hung. The limit only catches a stuck build or runner. nextest's ci profile
-    # ends a hung test on its own (slow-timeout 60s, terminate-after 5, so 5 minutes per
-    # test), so the higher limit does not hide a hang.
-    timeout-minutes: ${{ matrix.timeout || 45 }}
+      !cancelled() &&
+      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') && (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.rust == 'true'
+      )
+    # Through its own router, best-effort. An empty output reads as ubuntu-latest, and
+    # POOL_FORCE names the heavy pool labels directly.
+    runs-on: >-
+      ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+      && needs.queue-trust.outputs.trusted != 'true'
+      && 'ubuntu-latest'
+      || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
+      && github.event_name != 'pull_request_target'
+      && (!startsWith(github.event_name, 'pull_request')
+      || github.event.pull_request.head.repo.full_name == github.repository)
+      && fromJSON('["self-hosted","linux","x64","pool-x86-large"]')
+      || fromJSON(needs.select-rust-x64.outputs.runs-on || '"ubuntu-latest"') }}
+    # The limit only catches a stuck build or runner. nextest's ci profile ends a hung test
+    # on its own (slow-timeout 60s, terminate-after 5, so 5 minutes per test).
+    timeout-minutes: 45
     env:
       RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # Pull requests test linux-x64 only. The merge queue runs every leg except
-        # macos-arm64: GitHub often cannot acquire a hosted arm64 macOS runner, which
-        # ejects the merge group. See bead slopvac-8l4.14.36; revisit once arm64
-        # not-acquired cancellations on the nightly run are zero for 7 days. A push to
-        # main runs the queue's legs and only builds the tests, so each leg saves the
-        # cache the queue restores. The nightly schedule and a manual dispatch test
-        # every leg, so a platform break, Apple Silicon included, shows up within a
-        # day. Each event gets a
-        # complete list: GitHub turns an `include` entry that matches no
-        # combination into a new one, so legs cannot be filtered out of one list.
-        # linux-x64-musl and macos-x64 are the slowest legs, so each is split across two
-        # runners with nextest's hash partitions (`part` of `parts`) in the queue and the
-        # nightly run. Each partition builds the test binaries itself. Legs without `part`
-        # run the whole suite, and a push to main never splits a leg.
-        # Native Windows CI returns with 3.x epic slopvac-8l4.18.8 (3.0 supports Windows via WSL).
-        include: >-
-          ${{ fromJSON(github.event_name == 'pull_request'
-          && '[{"name": "linux-x64", "os": "ubuntu-latest"}]'
-          || github.event_name == 'merge_group'
-          && '[{"name": "linux-x64", "os": "ubuntu-latest"},
-          {"name": "linux-arm64", "os": "ubuntu-24.04-arm"},
-          {"name": "linux-x64-musl", "os": "ubuntu-latest",
-          "target": "x86_64-unknown-linux-musl", "musl": true, "part": "1", "parts": "2"},
-          {"name": "linux-x64-musl", "os": "ubuntu-latest",
-          "target": "x86_64-unknown-linux-musl", "musl": true, "part": "2", "parts": "2"},
-          {"name": "linux-arm64-musl", "os": "ubuntu-24.04-arm",
-          "target": "aarch64-unknown-linux-musl", "musl": true},
-          {"name": "macos-x64", "os": "macos-15-intel", "timeout": 75,
-          "part": "1", "parts": "2"},
-          {"name": "macos-x64", "os": "macos-15-intel", "timeout": 75,
-          "part": "2", "parts": "2"}]'
-          || github.event_name == 'push'
-          && '[{"name": "linux-x64", "os": "ubuntu-latest"},
-          {"name": "linux-arm64", "os": "ubuntu-24.04-arm"},
-          {"name": "linux-x64-musl", "os": "ubuntu-latest",
-          "target": "x86_64-unknown-linux-musl", "musl": true},
-          {"name": "linux-arm64-musl", "os": "ubuntu-24.04-arm",
-          "target": "aarch64-unknown-linux-musl", "musl": true},
-          {"name": "macos-x64", "os": "macos-15-intel", "timeout": 75}]'
-          || '[{"name": "linux-x64", "os": "ubuntu-latest"},
-          {"name": "linux-arm64", "os": "ubuntu-24.04-arm"},
-          {"name": "linux-x64-musl", "os": "ubuntu-latest",
-          "target": "x86_64-unknown-linux-musl", "musl": true, "part": "1", "parts": "2"},
-          {"name": "linux-x64-musl", "os": "ubuntu-latest",
-          "target": "x86_64-unknown-linux-musl", "musl": true, "part": "2", "parts": "2"},
-          {"name": "linux-arm64-musl", "os": "ubuntu-24.04-arm",
-          "target": "aarch64-unknown-linux-musl", "musl": true},
-          {"name": "macos-arm64", "os": "macos-latest"},
-          {"name": "macos-x64", "os": "macos-15-intel", "timeout": 75,
-          "part": "1", "parts": "2"},
-          {"name": "macos-x64", "os": "macos-15-intel", "timeout": 75,
-          "part": "2", "parts": "2"}]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -505,21 +913,11 @@ jobs:
       - name: Install the pinned toolchain
         run: bash scripts/ci/install-rust-toolchain.sh
 
-      - name: Add the musl target
-        if: matrix.musl
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends musl-tools
-          rustup target add "$TARGET"
-          echo "CARGO_BUILD_TARGET=$TARGET" >> "$GITHUB_ENV"
-        env:
-          TARGET: ${{ matrix.target }}
-
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: ${{ matrix.name }}
-          save-if: ${{ github.ref == 'refs/heads/main' && (!matrix.parts || matrix.part == '1') }}
+          key: linux-x64
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install cargo-nextest
         uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
@@ -530,7 +928,6 @@ jobs:
       # instead of skipping when docutils is missing, and the recorded driver output in the
       # fixtures must equal what the pinned docutils writes now.
       - name: Install the pinned docutils for the RST tests
-        if: matrix.name == 'linux-x64'
         run: |
           python3 -m venv "$RUNNER_TEMP/rst-venv"
           "$RUNNER_TEMP/rst-venv/bin/python" -m pip install --quiet --require-hashes \
@@ -540,11 +937,10 @@ jobs:
           echo "SLOPVAC_RST_LIVE=1" >> "$GITHUB_ENV"
 
       # The managed-Python plugin tests build real uv environments. With SLOPVAC_PYENV_LIVE
-      # set, they fail instead of skipping when uv is missing. Managed environments are
-      # needs the Linux toolchain, so only linux-x64 runs them. The cache holds uv's downloaded
-      # CPython builds, scoped to the ref by GitHub's standard cache rules.
+      # set, they fail instead of skipping when uv is missing. Managed environments need
+      # the Linux toolchain, so only this job runs them, not the heavy legs. The cache holds
+      # uv's downloaded CPython builds, scoped to the ref by GitHub's standard cache rules.
       - name: Install uv for the managed-Python tests
-        if: matrix.name == 'linux-x64'
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: "0.13.4"
@@ -554,23 +950,38 @@ jobs:
           ignore-nothing-to-cache: true
 
       - name: Require the managed-Python tests
-        if: matrix.name == 'linux-x64'
         run: echo "SLOPVAC_PYENV_LIVE=1" >> "$GITHUB_ENV"
 
       # The N1 network-sandbox test (crates/slopvac/tests/network_sandbox.rs) runs the
       # offline commands under an unprivileged user and network namespace. Ubuntu 24.04
       # runners restrict unprivileged user namespaces through AppArmor, so the test could
-      # not build its sandbox and would fail in CI. Lift the restriction for this job only,
-      # and prove a namespace can be created before the tests run.
+      # not build its sandbox and would fail in CI. Lift the restriction for this job only
+      # when a namespace cannot be created, and prove one can be before the tests run. A
+      # self-hosted pool container has read-only sysctls, so the fallback would fail
+      # there; a heavy pool container allows the namespace, so the first check passes.
       - name: Allow unprivileged user namespaces for the network-sandbox test
         if: runner.os == 'Linux'
         run: |
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          unshare --user --map-root-user --net true
+          if ! unshare --user --map-root-user --net true; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            unshare --user --map-root-user --net true
+          fi
+
+      # Temporary: the pool image does not ship `acl` yet (gh-runner-pool 334c917 adds it,
+      # not deployed). The ACL refusal test in fix_file.rs needs setfacl and fails without
+      # it, so install the package when it is missing. Hosted images have it, so this is a
+      # no-op there. Remove this step once the pool image ships `acl`.
+      - name: Install acl for the ACL refusal tests
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v setfacl >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends acl
+          fi
 
       # RUST_AFFECTED is `--workspace` or a checked list of `-p NAME` pairs; see rust-static.
-      # A push to main builds the test binaries to warm this leg's cache and to catch a
-      # platform build break, but does not run them: the merge-group run already did.
+      # A push to main builds the test binaries to warm the cache and to catch a build
+      # break, but does not run them: the merge-group run already did.
       - name: Build the tests
         if: github.event_name == 'push'
         run: |
@@ -579,15 +990,12 @@ jobs:
 
       - name: Test
         if: github.event_name != 'push'
-        env:
-          PARTITION: ${{ matrix.parts && format('--partition hash:{0}/{1}', matrix.part, matrix.parts) || '' }}
         run: |
           # shellcheck disable=SC2086
-          cargo nextest run $RUST_AFFECTED --locked --profile ci --no-tests=pass $PARTITION
+          cargo nextest run $RUST_AFFECTED --locked --profile ci --no-tests=pass
 
-      # Doctests are not partitioned; the first partition of a split leg runs them.
       - name: Doctests
-        if: github.event_name != 'push' && (!matrix.parts || matrix.part == '1')
+        if: github.event_name != 'push'
         run: |
           # shellcheck disable=SC2086
           cargo test $RUST_AFFECTED --doc --locked
@@ -596,18 +1004,120 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: junit-${{ matrix.name }}${{ matrix.parts && format('-{0}of{1}', matrix.part, matrix.parts) || '' }}
+          name: junit-linux-x64
           path: target/nextest/ci/junit.xml
           if-no-files-found: ignore
+
+  # A static musl build on every event the other Rust checks run on. The musl test legs are
+  # in heavy.yml, so this job is what catches a musl link or static-build break on a pull
+  # request and in the merge queue. It builds the libraries and binaries for
+  # x86_64-unknown-linux-musl, which links each binary statically, and runs no test: `cargo
+  # check` would not link. A push to main builds too, to save the cache.
+  rust-musl-build:
+    name: Rust musl build
+    needs: [changes, queue-trust, fast-gate, select-rust-musl-build]
+    if: >-
+      !cancelled() &&
+      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') && (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.rust == 'true'
+      )
+    runs-on: >-
+      ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+      && needs.queue-trust.outputs.trusted != 'true'
+      && 'ubuntu-latest'
+      || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
+      && github.event_name != 'pull_request_target'
+      && (!startsWith(github.event_name, 'pull_request')
+      || github.event.pull_request.head.repo.full_name == github.repository)
+      && fromJSON('["self-hosted","linux","x64","pool-x86-large"]')
+      || fromJSON(needs.select-rust-musl-build.outputs.runs-on || '"ubuntu-latest"') }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Add the musl target
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends musl-tools
+          rustup target add x86_64-unknown-linux-musl
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: musl-build
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Build
+        # RUST_AFFECTED is `--workspace` or a checked list of `-p NAME` pairs; see rust-static.
+        run: |
+          # shellcheck disable=SC2086
+          cargo build $RUST_AFFECTED --locked --target x86_64-unknown-linux-musl
+        env:
+          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
+
+  # The heavy test tier (heavy.yml) on a manual dispatch and on a pull request with the
+  # `ci:heavy` label. Every other run skips it, the merge queue included, and ci-gate counts
+  # that skip as a pass. The job id is `heavy`, so its gate is `heavy / heavy-gate`.
+  # The musl partitions take their router's pick, best-effort, as the other routed jobs do.
+  heavy:
+    needs: [changes, queue-trust, fast-gate, select-heavy-musl, select-heavy-musl-2]
+    if: >-
+      ${{ !cancelled() && needs.fast-gate.outputs.verdict == 'pass' &&
+      needs.changes.outputs.heavy == 'true' }}
+    uses: ./.github/workflows/heavy.yml
+    permissions:
+      contents: read
+    with:
+      runs-on-musl: >-
+        ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+        && needs.queue-trust.outputs.trusted != 'true'
+        && '"ubuntu-latest"'
+        || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
+        && github.event_name != 'pull_request_target'
+        && (!startsWith(github.event_name, 'pull_request')
+        || github.event.pull_request.head.repo.full_name == github.repository)
+        && '["self-hosted","linux","x64","pool-x86-large"]'
+        || needs.select-heavy-musl.outputs.runs-on || '"ubuntu-latest"' }}
+      runs-on-musl-2: >-
+        ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+        && needs.queue-trust.outputs.trusted != 'true'
+        && '"ubuntu-latest"'
+        || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
+        && github.event_name != 'pull_request_target'
+        && (!startsWith(github.event_name, 'pull_request')
+        || github.event.pull_request.head.repo.full_name == github.repository)
+        && '["self-hosted","linux","x64","pool-x86-large"]'
+        || needs.select-heavy-musl-2.outputs.runs-on || '"ubuntu-latest"' }}
 
   # The declared rust-version is a promise; build with exactly that toolchain.
   rust-msrv:
     name: Rust MSRV
-    needs: changes
+    needs: [changes, queue-trust, fast-gate, select-rust-msrv]
     if: >-
-      needs.changes.outputs.force_all == 'true' ||
-      needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-24.04-arm
+      !cancelled() &&
+      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') && (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.rust == 'true'
+      )
+    runs-on: >-
+      ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+      && needs.queue-trust.outputs.trusted != 'true'
+      && 'ubuntu-latest'
+      || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
+      && github.event_name != 'pull_request_target'
+      && (!startsWith(github.event_name, 'pull_request')
+      || github.event.pull_request.head.repo.full_name == github.repository)
+      && fromJSON('["self-hosted","linux","x64","pool-x86-large"]')
+      || fromJSON(needs.select-rust-msrv.outputs.runs-on || '"ubuntu-latest"') }}
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -653,11 +1163,23 @@ jobs:
   # the queue, which tests macos-x64 but not macos-arm64, and on main to save its cache.
   rust-macos-check:
     name: Rust macOS cross-check
-    needs: changes
+    needs: [changes, queue-trust, fast-gate, select-rust-macos-check]
     if: >-
-      needs.changes.outputs.force_all == 'true' ||
-      needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-24.04-arm
+      !cancelled() &&
+      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') && (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.rust == 'true'
+      )
+    runs-on: >-
+      ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+      && needs.queue-trust.outputs.trusted != 'true'
+      && 'ubuntu-latest'
+      || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
+      && github.event_name != 'pull_request_target'
+      && (!startsWith(github.event_name, 'pull_request')
+      || github.event.pull_request.head.repo.full_name == github.repository)
+      && fromJSON('["self-hosted","linux","x64","pool-x86-large"]')
+      || fromJSON(needs.select-rust-macos-check.outputs.runs-on || '"ubuntu-latest"') }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -695,30 +1217,58 @@ jobs:
         env:
           RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
 
-  rust-supply-chain:
-    name: Rust supply chain
+  # The repository's prek hooks (.pre-commit-config.yaml) through the shared lint block:
+  # ruff, yamllint, actionlint, zizmor, cargo fmt, cargo-sort, cargo-shear, cargo-deny
+  # (licenses, bans, sources), typos, taplo and the ast-grep message-registry checks. A pull
+  # request runs the hooks on its changed files, every other event on all files. mise
+  # installs the hook tools from mise.toml and mise.lock; install-args leaves out the test
+  # and docs tools. It stays hosted: the pool image's global mise config makes sccache an
+  # install dependency of every cargo: tool, and `mise install --locked` then refuses
+  # cargo-sort, because sccache is not in this repository's lock file.
+  hooks:
+    name: Hooks
     needs: changes
-    if: >-
-      github.event_name != 'push' &&
-      (
-        needs.changes.outputs.force_all == 'true' ||
-        needs.changes.outputs.rust == 'true'
-      )
-    uses: ./.github/workflows/rust-supply-chain.yml
+    if: github.event_name != 'push'
+    uses: srobroek/ci-workflows/.github/workflows/lint.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions:
       contents: read
+    with:
+      parts: '["prek"]'
+      toolchain: mise
+      install-args: >-
+        python uv rust actionlint shellcheck typos taplo ast-grep
+        aqua:EmbarkStudios/cargo-deny github:Boshen/cargo-shear cargo:cargo-sort
 
   # Full repository test discovery on the newest supported Python. The root
   # pytest configuration includes both package tests and any repository-level
   # tests, so new test directories cannot silently sit outside CI.
   test:
     name: Full test suite
-    needs: changes
+    needs: [changes, queue-trust, fast-gate, select-test]
     if: >-
-      needs.changes.outputs.force_all == 'true' ||
-      needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+      !cancelled() &&
+      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') && (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.code == 'true'
+      )
+    # Routed to the heavy pool, best-effort; an empty output reads as ubuntu-latest. The pool
+    # runs jobs as the non-root `runner` user, so the permission-refusal tests
+    # (tests/test_prime_prose_gate.py, tests/test_tree_snapshot.py) run instead of skipping
+    # as they do under root.
+    runs-on: >-
+      ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+      && needs.queue-trust.outputs.trusted != 'true'
+      && 'ubuntu-latest'
+      || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
+      && github.event_name != 'pull_request_target'
+      && (!startsWith(github.event_name, 'pull_request')
+      || github.event.pull_request.head.repo.full_name == github.repository)
+      && fromJSON('["self-hosted","linux","x64","pool-x86-large"]')
+      || fromJSON(needs.select-test.outputs.runs-on || '"ubuntu-latest"') }}
+    # The suite takes 19 to 27 minutes on a hosted runner. A pool runner can spend up to 8
+    # minutes in `Set up runner` when it starts several jobs at once (run 50368048432: the
+    # job hit the old 30-minute limit with pytest at 17 minutes). The limit covers both.
+    timeout-minutes: 45
     env:
       # The Action and fork-review tests run this binary. They fail in CI when it is missing.
       SLOPVAC_BIN: ${{ github.workspace }}/target/debug/slopvac
@@ -779,8 +1329,9 @@ jobs:
         with:
           node-version: "24.22.3"
 
-      # A push to main still downloads Vale: this job runs on ubuntu-24.04-arm, so the push
-      # saves the vale-Linux-ARM64 cache that this job, lint-package and evals-ratchet restore.
+      # A push to main still downloads Vale: this job runs on x64, so the push saves the
+      # vale-Linux-X64 cache that this job and lint-package restore. evals-ratchet runs on
+      # ubuntu-24.04-arm, and its nightly run on main saves the ARM64 cache.
       - name: Cache Vale download
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -817,6 +1368,14 @@ jobs:
         # tests/test_pre_commit_hooks.py runs the published hook through both.
         run: python3 -m pip install --quiet pre-commit==4.7.0 prek==0.5.11
 
+      # The permission-refusal tests skip under root, and a skip passes. Fail here instead, so
+      # that a runner image that runs as root again cannot hide them.
+      - name: Check that the job does not run as root
+        if: github.event_name != 'push'
+        run: |
+          echo "uid=$(id -u) user=$(id -un)"
+          test "$(id -u)" -ne 0
+
       - name: Run every discovered pytest suite
         if: github.event_name != 'push'
         run: python3 -m pytest
@@ -845,9 +1404,11 @@ jobs:
 
   diagram-adapter:
     name: Live diagram adapter
-    needs: changes
+    needs: [changes, fast-gate]
     if: >-
+      !cancelled() &&
       github.event_name != 'push' &&
+      needs.fast-gate.outputs.verdict == 'pass' &&
       (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs['diagram-adapter'] == 'true'
@@ -880,10 +1441,12 @@ jobs:
   # which release-gate.yml calls too, so a tag run enforces the same check.
   a11y:
     name: HTML report accessibility
-    needs: changes
+    needs: [changes, fast-gate]
     if: >-
+      !cancelled() &&
       github.event_name != 'push' &&
       github.event.pull_request.draft != true &&
+      needs.fast-gate.outputs.verdict == 'pass' &&
       (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.a11y == 'true'
@@ -896,14 +1459,24 @@ jobs:
   # project metadata. This is intentionally separate from the full-suite job.
   lint-package:
     name: slopvac (py${{ matrix.python }})
-    needs: changes
+    needs: [changes, queue-trust, select-python]
     if: >-
+      !cancelled() &&
       github.event_name != 'push' &&
       (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.package == 'true'
       )
-    runs-on: ubuntu-24.04-arm
+    runs-on: >-
+      ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+      && needs.queue-trust.outputs.trusted != 'true'
+      && 'ubuntu-latest'
+      || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
+      && github.event_name != 'pull_request_target'
+      && (!startsWith(github.event_name, 'pull_request')
+      || github.event.pull_request.head.repo.full_name == github.repository)
+      && fromJSON('["self-hosted","linux","x64","pool-x86"]')
+      || fromJSON(needs.select-python.outputs.runs-on || '"ubuntu-latest"') }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -1005,9 +1578,11 @@ jobs:
 
   cli-e2e:
     name: CLI contract
-    needs: changes
+    needs: [changes, fast-gate]
     if: >-
+      !cancelled() &&
       github.event_name != 'push' &&
+      needs.fast-gate.outputs.verdict == 'pass' &&
       (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.package == 'true' ||
@@ -1022,18 +1597,27 @@ jobs:
 
   action-contract:
     name: Composite action contract
-    needs: changes
+    needs: [changes, fast-gate]
+    # A push runs no gate, so it tests `changes` itself.
     if: >-
-      needs.changes.outputs.force_all == 'true' ||
-      needs.changes.outputs.action == 'true'
+      !cancelled() && needs.changes.result == 'success' &&
+      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') && (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.action == 'true'
+      )
     uses: ./.github/workflows/action-test.yml
     permissions:
       contents: read
 
+  # Repository-specific lint suites that no shared block covers: the agnix steering gate,
+  # markdownlint, lychee, pinact's version-comment check, the complexity budget,
+  # shellcheck on every script and this repository's own prose gate. The shared blocks
+  # cover the hooks, actionlint, zizmor and the SHA-pin check.
   lint:
     name: Relevant lint suites
-    needs: changes
+    needs: [changes, queue-trust, select-docs]
     if: >-
+      !cancelled() &&
       github.event_name != 'push' &&
       (
         needs.changes.outputs.force_all == 'true' ||
@@ -1043,20 +1627,29 @@ jobs:
     permissions:
       contents: read
     with:
-      code: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.code == 'true' }}
+      docs_runs_on: >-
+        ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+        && needs.queue-trust.outputs.trusted != 'true'
+        && '"ubuntu-latest"'
+        || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
+        && github.event_name != 'pull_request_target'
+        && (!startsWith(github.event_name, 'pull_request')
+        || github.event.pull_request.head.repo.full_name == github.repository)
+        && '["self-hosted","linux","x64","pool-x86"]'
+        || needs.select-docs.outputs.runs-on }}
       docs: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.docs == 'true' }}
       ci: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.ci == 'true' }}
-      config: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.config == 'true' }}
       shell: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.shell == 'true' }}
-      precommit: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.precommit == 'true' }}
       complexity: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.complexity == 'true' }}
       action: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.action == 'true' }}
 
   markdown-audit:
     name: Markdown audit
-    needs: changes
+    needs: [changes, queue-trust, fast-gate, select-docs]
     if: >-
+      !cancelled() &&
       github.event_name != 'push' &&
+      needs.fast-gate.outputs.verdict == 'pass' &&
       (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.docs == 'true'
@@ -1064,37 +1657,158 @@ jobs:
     uses: ./.github/workflows/markdown-audit.yml
     permissions:
       contents: read
+    with:
+      runs_on: >-
+        ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+        && needs.queue-trust.outputs.trusted != 'true'
+        && '"ubuntu-latest"'
+        || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
+        && github.event_name != 'pull_request_target'
+        && (!startsWith(github.event_name, 'pull_request')
+        || github.event.pull_request.head.repo.full_name == github.repository)
+        && '["self-hosted","linux","x64","pool-x86"]'
+        || needs.select-docs.outputs.runs-on }}
 
-  # A push to main skips the scans: the merge-group run scanned the same tree, and
-  # the nightly run scans main itself, which uploads the default-branch CodeQL and
-  # SARIF results that code scanning compares pull requests against.
-  security:
-    name: Relevant security suites
+  # Shared security blocks (srobroek/ci-workflows). They run on every pull request,
+  # merge-group entry and manual dispatch; a push to main skips them, because the merge
+  # group scanned the same tree. The nightly full scans, the SARIF uploads and CodeQL live
+  # in nightly.yml, so these skip on the schedule. They stay on hosted runners: short jobs
+  # that would only add light-pool demand.
+  # supply-chain: osv-scanner on every lockfile, dependency-review on pull requests,
+  # cargo-deny (deny.toml: advisories, licenses, bans, sources), pip-audit and zizmor
+  # (.github/zizmor.yml). osv-scanner reads every lockfile on every run, so a lockfile
+  # with a known advisory blocks even a docs-only pull request. On a pull request the
+  # ecosystem auditors run when the diff touches their files; a merge group and a dispatch
+  # run all of them. Every severity fails, as the old osv, Trivy and dependency-review
+  # gates did.
+  # cargo-deny only reports here: an advisory published overnight must not block an
+  # unrelated change. The prek cargo-deny hook blocks on licenses, bans and sources, and
+  # nightly.yml blocks on advisories.
+  supply-chain:
+    name: Supply chain
     needs: changes
+    if: github.event_name != 'push' && github.event_name != 'schedule'
+    uses: srobroek/ci-workflows/.github/workflows/supply-chain.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    permissions:
+      contents: read
+    with:
+      mode: ${{ github.event_name == 'pull_request' && 'auto' || 'full' }}
+      severity: low
+      report-only: cargo-deny
+
+  # workflow-security: actionlint with shellcheck and the SHA-pin check on every `uses:`.
+  workflow-security:
+    name: Workflow security
+    needs: changes
+    if: github.event_name != 'push' && github.event_name != 'schedule'
+    uses: srobroek/ci-workflows/.github/workflows/security.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    # The shared scan job asks for actions: read; a call must grant it.
+    permissions:
+      contents: read
+      actions: read
+    with:
+      scorecard: false
+
+  # secrets-scan: gitleaks over the commits of the pull request or merge-group range.
+  secrets-scan:
+    name: Secrets scan
+    needs: changes
+    if: github.event_name != 'push' && github.event_name != 'schedule'
+    uses: srobroek/ci-workflows/.github/workflows/secrets-scan.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    permissions:
+      contents: read
+
+  # The shared supply-chain block runs dependency-review on pull requests only. A merge
+  # group compares its own base and head here, as the old security.yml did, so an
+  # advisory against a dependency the group brings in still blocks it. That includes the
+  # pinned actions, which no lockfile scan reads.
+  queue-dependency-review:
+    name: Dependency review (merge group)
+    needs: changes
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+        with:
+          base-ref: ${{ github.event.merge_group.base_sha }}
+          head-ref: ${{ github.event.merge_group.head_sha }}
+
+  # A manual dispatch of CI runs CodeQL too, as the old security.yml did; nightly.yml runs
+  # it on the schedule. The shared codeql.yml runs on dispatch and the schedule only.
+  codeql:
+    name: CodeQL
+    needs: [changes, fast-gate]
     if: >-
-      github.event_name != 'push' &&
-      (
-        needs.changes.outputs.force_all == 'true' ||
-        needs.changes.outputs.secrets == 'true' ||
-        needs.changes.outputs.code == 'true' ||
-        needs.changes.outputs.dependencies == 'true' ||
-        needs.changes.outputs.filesystem == 'true'
-      )
-    uses: ./.github/workflows/security.yml
+      ${{ !cancelled() && github.event_name == 'workflow_dispatch' &&
+      needs.fast-gate.outputs.verdict == 'pass' }}
+    uses: srobroek/ci-workflows/.github/workflows/codeql.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions:
       contents: read
       security-events: write
+      actions: read
     with:
-      code: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.code == 'true' }}
-      dependencies: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.dependencies == 'true' }}
-      filesystem: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.filesystem == 'true' }}
-      secrets: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.secrets == 'true' }}
+      languages: '["actions", "python", "rust"]'
+
+  # The range scan reads each commit's patch, which leaves out what a merge commit
+  # resolves. This job scans the checked-out tree itself (on a pull request, its merge
+  # result) with the same pinned gitleaks and the same .gitleaks.toml policy. The shared
+  # secrets-scan has no tree mode, so it stays local. Its ignore list is an empty file on
+  # the runner, so a .gitleaksignore in the change cannot hide a finding from it.
+  secrets-tree:
+    name: Secrets in the tree
+    needs: changes
+    if: github.event_name != 'push' && github.event_name != 'schedule'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256_X64: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      GITLEAKS_SHA256_ARM64: e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
+    steps:
+      # Installed before the checkout, so no file in the checkout reaches the install.
+      - name: Install gitleaks
+        run: |
+          set -euo pipefail
+          case "$(uname -m)" in
+            x86_64) arch=x64; sum="$GITLEAKS_SHA256_X64" ;;
+            aarch64 | arm64) arch=arm64; sum="$GITLEAKS_SHA256_ARM64" ;;
+            *) echo "::error::no pinned gitleaks build for $(uname -m)"; exit 1 ;;
+          esac
+          dir="$RUNNER_TEMP/gitleaks"
+          mkdir -p "$dir"
+          cd "$dir"
+          file="gitleaks_${GITLEAKS_VERSION}_linux_${arch}.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-all-errors -o "$file" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$file"
+          echo "$sum  $file" | sha256sum --check --strict -
+          tar -xzf "$file" gitleaks
+          : > "$dir/ignore"
+          echo "$dir" >> "$GITHUB_PATH"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Scan the tree
+        run: |
+          gitleaks dir . --redact --no-banner --exit-code 1 \
+            --config .gitleaks.toml \
+            --gitleaks-ignore-path "$RUNNER_TEMP/gitleaks/ignore"
 
   evals-ratchet:
     name: Eval ratchet
-    needs: changes
+    needs: [changes, fast-gate]
     if: >-
+      !cancelled() &&
       github.event_name != 'push' &&
+      needs.fast-gate.outputs.verdict == 'pass' &&
       (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.evals == 'true'
@@ -1105,10 +1819,14 @@ jobs:
 
   docs-site:
     name: Docs site build
-    needs: changes
+    needs: [changes, fast-gate]
+    # A push runs no gate, so it tests `changes` itself.
     if: >-
-      needs.changes.outputs.force_all == 'true' ||
-      needs.changes.outputs['docs-site'] == 'true'
+      !cancelled() && needs.changes.result == 'success' &&
+      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') && (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs['docs-site'] == 'true'
+      )
     uses: ./.github/workflows/docs-site.yml
     permissions:
       contents: read
@@ -1230,14 +1948,25 @@ jobs:
   # Full test suite is near its time limit. Policy mode joins with slopvac-8l4.2.21.
   golden:
     name: Golden check
-    needs: changes
+    needs: [changes, queue-trust, fast-gate, select-runner]
     if: >-
+      !cancelled() &&
       github.event_name != 'push' &&
+      needs.fast-gate.outputs.verdict == 'pass' &&
       (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.code == 'true'
       )
-    runs-on: ubuntu-24.04-arm
+    runs-on: >-
+      ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+      && needs.queue-trust.outputs.trusted != 'true'
+      && 'ubuntu-latest'
+      || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
+      && github.event_name != 'pull_request_target'
+      && (!startsWith(github.event_name, 'pull_request')
+      || github.event.pull_request.head.repo.full_name == github.repository)
+      && fromJSON('["self-hosted","linux","x64","pool-x86"]')
+      || fromJSON(needs.select-runner.outputs.runs-on || '"ubuntu-latest"') }}
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -1268,181 +1997,143 @@ jobs:
       - name: Golden check (policy)
         run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode policy
 
-  # Keep the established required-check name, but make it the single source of
-  # truth for the whole CI graph. It enforces exact skip semantics: a suite must
-  # succeed when its path class matched and must be skipped when it did not.
-  gate:
-    name: Tests gate
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 5
+  # The fast gate: the shared ci-gate with stage fast (srobroek/ci-workflows
+  # docs/test-tiers.md#stages). It judges the fast jobs only, the plan keys that
+  # scripts/ci/ci_plan.py marks fast, and needs `changes` and those jobs, never a router.
+  # Each slow job, and each slow job's router, needs it and runs only when its verdict is
+  # `pass`, so a failed fast job skips the slow stage and ci-gate reports within minutes. It
+  # is not a required check. A push to main runs no gate; there the slow jobs run once the
+  # fast jobs end.
+  fast-gate:
     needs:
       - changes
       - quick-lint
+      - hooks
+      - lint
+      - lint-package
+      - rust-static
+      - fuzz-locks
+      - supply-chain
+      - workflow-security
+      - secrets-scan
+      - secrets-tree
+      - queue-dependency-review
+      - plugins
+    if: >-
+      ${{ always() && github.event_name != 'push' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy') }}
+    uses: srobroek/ci-workflows/.github/workflows/ci-gate.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    permissions: {}
+    with:
+      needs: ${{ toJSON(needs) }}
+      plan: ${{ needs.changes.outputs.plan }}
+      planner: changes
+      stage: fast
+      stages: ${{ needs.changes.outputs.stages }}
+
+  # The required gate: the shared ci-gate (srobroek/ci-workflows). It passes only when
+  # `changes` succeeded with its plan, `fast-gate` passed, every job the plan selected
+  # succeeded, and every other gated job skipped; a draft pull request fails it. After a
+  # failed fast stage it names each skipped slow job. Its needs are `changes`, `fast-gate`
+  # and every gated job, never a router or the queue-trust check, and must equal the plan's
+  # keys (scripts/ci/ci_plan.py) plus `fast-gate`. Its context is `ci-gate / verdict`.
+  ci-gate:
+    needs:
+      - changes
+      - fast-gate
+      - quick-lint
+      - hooks
+      - supply-chain
+      - workflow-security
+      - secrets-scan
+      - secrets-tree
+      - queue-dependency-review
+      - codeql
       - test
       - diagram-adapter
       - a11y
       - rust-static
       - fuzz-locks
       - rust
+      - rust-musl-build
+      - heavy
       - rust-msrv
       - rust-macos-check
-      - rust-supply-chain
       - lint-package
       - cli-e2e
       - action-contract
       - lint
       - markdown-audit
-      - security
       - evals-ratchet
       - docs-site
       - plugins
       - golden
-    if: always() && github.event_name != 'push'
-    steps:
-      - name: Verify required runs and valid skips
-        env:
-          RESULTS: ${{ toJSON(needs) }}
-          DRAFT: ${{ github.event.pull_request.draft == true }}
-          FORCE_ALL: ${{ needs.changes.outputs.force_all }}
-          EVENT_NAME: ${{ github.event_name }}
-          RUST_SCOPE: ${{ needs.changes.outputs.rust_scope }}
-          RUST_MODIFIED: ${{ needs.changes.outputs.rust_modified }}
-          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
-          CODE: ${{ needs.changes.outputs.code }}
-          PACKAGE: ${{ needs.changes.outputs.package }}
-          RUST: ${{ needs.changes.outputs.rust }}
-          FUZZ_LOCKS: ${{ needs.changes.outputs['fuzz-locks'] }}
-          ACTION: ${{ needs.changes.outputs.action }}
-          LINT: ${{ needs.changes.outputs.lint }}
-          DOCS: ${{ needs.changes.outputs.docs }}
-          SECRETS: ${{ needs.changes.outputs.secrets }}
-          DEPENDENCIES: ${{ needs.changes.outputs.dependencies }}
-          FILESYSTEM: ${{ needs.changes.outputs.filesystem }}
-          EVALS: ${{ needs.changes.outputs.evals }}
-          DIAGRAM_ADAPTER: ${{ needs.changes.outputs['diagram-adapter'] }}
-          A11Y: ${{ needs.changes.outputs.a11y }}
-          DOCS_SITE: ${{ needs.changes.outputs['docs-site'] }}
-          PLUGINS: ${{ needs.changes.outputs.plugins }}
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import json
-          import os
-          import sys
+    if: >-
+      ${{ always() && github.event_name != 'push' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy') }}
+    uses: srobroek/ci-workflows/.github/workflows/ci-gate.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    permissions: {}
+    with:
+      needs: ${{ toJSON(needs) }}
+      plan: ${{ needs.changes.outputs.plan }}
+      planner: changes
+      stage-gate: fast-gate
+      stages: ${{ needs.changes.outputs.stages }}
 
-          # A skipped job reports success to branch protection, so a draft must
-          # fail here rather than pass with nothing run.
-          if os.environ["DRAFT"] == "true":
-              print("::error::draft pull request: CI runs once it is marked ready for review")
-              sys.exit(1)
-
-          needs = json.loads(os.environ["RESULTS"])
-          problems = []
-
-          if needs["changes"]["result"] != "success":
-              problems.append(
-                  f"change classification was {needs['changes']['result']}, expected success"
-              )
-
-          force_all = os.environ["FORCE_ALL"] == "true"
-          code = os.environ["CODE"] == "true"
-          package = os.environ["PACKAGE"] == "true"
-          rust = os.environ["RUST"] == "true"
-          fuzz_locks = os.environ["FUZZ_LOCKS"] == "true"
-          action = os.environ["ACTION"] == "true"
-          lint = os.environ["LINT"] == "true"
-          docs = os.environ["DOCS"] == "true"
-          secrets = os.environ["SECRETS"] == "true"
-          dependencies = os.environ["DEPENDENCIES"] == "true"
-          filesystem = os.environ["FILESYSTEM"] == "true"
-          evals = os.environ["EVALS"] == "true"
-          diagram_adapter = os.environ["DIAGRAM_ADAPTER"] == "true"
-          a11y = os.environ["A11Y"] == "true"
-          docs_site = os.environ["DOCS_SITE"] == "true"
-          plugins = os.environ["PLUGINS"] == "true"
-
-          expected = {
-              "quick-lint": True,
-              "test": force_all or code,
-              "diagram-adapter": force_all or diagram_adapter,
-              "a11y": force_all or a11y,
-              "rust-static": force_all or rust,
-              "fuzz-locks": force_all or fuzz_locks,
-              "rust": force_all or rust,
-              "rust-msrv": force_all or rust,
-              "rust-macos-check": force_all or rust,
-              "rust-supply-chain": force_all or rust,
-              "lint-package": force_all or package,
-              "cli-e2e": force_all or package or docs,
-              "action-contract": force_all or action,
-              "lint": force_all or lint,
-              "markdown-audit": force_all or docs,
-              "security": force_all or secrets or code or dependencies or filesystem,
-              "evals-ratchet": force_all or evals,
-              "docs-site": force_all or docs_site,
-              "plugins": force_all or plugins,
-              "golden": force_all or code,
-          }
-
-          # The Rust scope only narrows a pull request. The queue and main, and any run
-          # whose routing was edited, must cover the whole workspace.
-          scope = os.environ["RUST_SCOPE"]
-          if rust or force_all:
-              modified = os.environ["RUST_MODIFIED"]
-              affected = os.environ["RUST_AFFECTED"]
-              if scope not in ("all", "scoped"):
-                  problems.append(f"rust scope was {scope!r}, expected all or scoped")
-              elif scope == "all" and (modified != "--workspace" or affected != "--workspace"):
-                  problems.append("rust scope is all but the cargo arguments are not --workspace")
-              elif scope == "scoped" and (
-                  force_all
-                  or os.environ["EVENT_NAME"] != "pull_request"
-                  or "--workspace" in (modified, affected)
-                  or not modified.startswith("-p ")
-                  or not affected.startswith("-p ")
-              ):
-                  problems.append("rust scope is scoped where the whole workspace must run")
-
-          for name, should_run in expected.items():
-              actual = needs[name]["result"]
-              wanted = "success" if should_run else "skipped"
-              if actual != wanted:
-                  problems.append(f"{name}: got {actual}, expected {wanted}")
-              else:
-                  print(f"{name}: {actual} (expected)")
-
-          if problems:
-              for problem in problems:
-                  print(f"::error::{problem}")
-              sys.exit(1)
-
-          print("all CI suites ran or skipped exactly as classified")
-          PY
-
-  # Compatibility shims for repositories that still require the old lint/security
-  # gate names. They contain no independent policy; Tests gate is authoritative.
-  lint-gate-compat:
-    name: gate
-    needs: gate
-    if: always() && github.event_name != 'push'
-    runs-on: ubuntu-24.04-arm
+  # The contexts the main ruleset requires today: `Tests gate`, `gate` and `security-gate`.
+  # Each mirrors ci-gate and holds no policy of its own. Once the ruleset requires
+  # `ci-gate / verdict` instead, these three go.
+  # A run for a label other than `ci:heavy` skips them under other names: a skipped check
+  # counts as a pass, and the newest check of a name wins, so a skipped `Tests gate` would
+  # hide the result of the real run. GitHub does not evaluate the `name:` of a skipped job:
+  # the check shows the expression text, which is not a required name either.
+  gate:
+    name: >-
+      ${{ (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy')
+      && 'Tests gate (label ignored)' || 'Tests gate' }}
+    needs: ci-gate
+    if: >-
+      ${{ always() && github.event_name != 'push' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions: {}
     steps:
-      - name: Mirror central gate
+      - name: Mirror ci-gate
         env:
-          RESULT: ${{ needs.gate.result }}
+          RESULT: ${{ needs.ci-gate.result }}
+        run: test "$RESULT" = "success"
+
+  lint-gate-compat:
+    name: >-
+      ${{ (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy')
+      && 'gate (label ignored)' || 'gate' }}
+    needs: ci-gate
+    if: >-
+      ${{ always() && github.event_name != 'push' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Mirror ci-gate
+        env:
+          RESULT: ${{ needs.ci-gate.result }}
         run: test "$RESULT" = "success"
 
   security-gate-compat:
-    name: security-gate
-    needs: gate
-    if: always() && github.event_name != 'push'
-    runs-on: ubuntu-24.04-arm
+    name: >-
+      ${{ (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy')
+      && 'security-gate (label ignored)' || 'security-gate' }}
+    needs: ci-gate
+    if: >-
+      ${{ always() && github.event_name != 'push' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions: {}
     steps:
-      - name: Mirror central gate
+      - name: Mirror ci-gate
         env:
-          RESULT: ${{ needs.gate.result }}
+          RESULT: ${{ needs.ci-gate.result }}
         run: test "$RESULT" = "success"

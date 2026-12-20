@@ -53,8 +53,8 @@ fn assert_registered(owner: &str, codes: Vec<(String, &'static str)>) {
     }
 }
 
-const SYNC_VARIANTS: usize = 26;
-const UPDATE_VARIANTS: usize = 8;
+const SYNC_VARIANTS: usize = 27;
+const UPDATE_VARIANTS: usize = 9;
 const LOCK_READ_VARIANTS: usize = 2;
 
 /// The position of a variant. No wildcard arm: a new variant does not compile until it is here.
@@ -86,6 +86,7 @@ fn sync_index(e: &SyncError) -> usize {
         SyncError::Revoked { .. } => 23,
         SyncError::Revocation(_) => 24,
         SyncError::LockMismatch(_) => 25,
+        SyncError::PathLink { .. } => 26,
     }
 }
 
@@ -99,6 +100,7 @@ fn update_index(e: &UpdateError) -> usize {
         UpdateError::Revocation(_) => 5,
         UpdateError::Write { .. } => 6,
         UpdateError::Provenance(_) => 7,
+        UpdateError::LockAcl(_) => 8,
     }
 }
 
@@ -132,6 +134,14 @@ fn fetch_cases() -> Vec<(&'static str, SyncError)> {
             SyncError::Source {
                 id: id(),
                 why: "w".into(),
+                cause: None,
+            },
+        ),
+        (
+            "PathLink",
+            SyncError::PathLink {
+                id: id(),
+                rel: "r".into(),
             },
         ),
         (
@@ -340,12 +350,14 @@ fn every_update_error_variant_has_a_registered_code() {
                 source: std::io::Error::other("x"),
             },
         ),
+        ("LockAcl", UpdateError::LockAcl("p".into())),
         (
             "Provenance(Downgrade)",
             UpdateError::Provenance(ProvenanceError::Downgrade {
                 id: id(),
                 origin: "o".into(),
                 change: "c".into(),
+                cause: crate::provenance::DowngradeCause::Changed,
             }),
         ),
         (
@@ -431,6 +443,7 @@ fn the_variants_that_hold_library_errors_report_their_own_code() {
         id: id(),
         origin: "o".into(),
         change: "c".into(),
+        cause: crate::provenance::DowngradeCause::Changed,
     });
     assert_eq!(downgrade.code(), "lock-provenance-downgrade");
     let damaged = UpdateError::Provenance(ProvenanceError::Damaged {

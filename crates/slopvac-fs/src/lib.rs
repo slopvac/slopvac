@@ -30,6 +30,7 @@ mod io;
 mod path;
 mod read;
 mod trusted_path;
+mod walk;
 
 pub use dirs::{
     CACHE_DIR_VAR, DirKind, HomeFallback, Lookup, ResolvedDir, cache_dir, cache_dir_with,
@@ -39,7 +40,7 @@ pub use dirs::{
 pub use error::{Error, InputKind, Op, Reason, Result};
 pub use io::{
     FileIdentity, MAX_DOCUMENT_BYTES, WriteOptions, is_symlink_loop, read_capped, read_text_capped,
-    same_file, write_atomic, write_atomic_if,
+    same_file, sync_dir_at, write_atomic, write_atomic_if, write_atomic_with,
 };
 pub use path::{
     EXTERNAL, MAX_LINKS, Stepwise, display_external, display_physical, display_under_root,
@@ -50,3 +51,4 @@ pub use read::{
     read_capped_regular_to_string, read_capped_regular_to_string_in, read_regular_prefix,
 };
 pub use trusted_path::{find_trusted, find_trusted_outside};
+pub use walk::{ProseKind, SKIP_DIRS, walk_admits};

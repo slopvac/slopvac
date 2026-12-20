@@ -4,7 +4,7 @@
 
 This page lists the rules that ship with slopvac: **171 checked rules** in **29 categories**, and **72 judgement rules**.
 
-Checked rules run in the lint engine and can change the lint result. Judgement rules need a reader, so lint never reports them. `slopvac rules --kind judgement --format md` prints each one in full, and `slopvac prime write` tells an agent when to read them.
+Checked rules run in the lint engine and can change the lint result. Judgement rules need a reader, so lint never reports them. `slopvac rules --kind judgement --format md` prints a checklist of the judgement rules that are not off, and `slopvac prime write` tells an agent when to read them. `slopvac rules --kind judgement` and `--format json` list every judgement rule with its level.
 
 The spelling rule `core:spelling.locale-variant` appears here as slopvac builds it for the default locale, `en-US`, with no `terms.allow` words. A lint run builds it from each document's locale and the project's `terms.allow` words instead, and the locale `und` turns it off.
 
@@ -671,7 +671,7 @@ Name the source or own the claim
 
 ### Diagram labels (`core:diagram`)
 
-Experimental rules for the text inside diagrams: labels that read as sentences, notes that run long, and prose that points at a diagram or walks through its labels. They run on Mermaid, PlantUML, Excalidraw and draw.io sources and on fenced Mermaid and PlantUML blocks.
+Experimental rules for the text inside diagrams: labels that read as sentences, notes that run long, and prose that points at a diagram or walks through its labels. They run on fenced Mermaid and PlantUML blocks. The embedded source of a PNG is not checked as a diagram: its extracted label text is linted under the normal Markdown rules, a fenced block inside a label included, and findings appear only for the active rules that match.
 
 Weight **1.0**. Recommended for `consumer`.
 
@@ -2632,7 +2632,7 @@ Judge whether a cited source is checkable
 
 ### Diagram labels (`core:diagram`)
 
-Experimental rules for the text inside diagrams: labels that read as sentences, notes that run long, and prose that points at a diagram or walks through its labels. They run on Mermaid, PlantUML, Excalidraw and draw.io sources and on fenced Mermaid and PlantUML blocks.
+Experimental rules for the text inside diagrams: labels that read as sentences, notes that run long, and prose that points at a diagram or walks through its labels. They run on fenced Mermaid and PlantUML blocks. The embedded source of a PNG is not checked as a diagram: its extracted label text is linted under the normal Markdown rules, a fenced block inside a label included, and findings appear only for the active rules that match.
 
 Weight **1.0**. Recommended for `consumer`.
 

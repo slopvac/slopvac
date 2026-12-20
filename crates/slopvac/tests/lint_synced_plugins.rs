@@ -23,6 +23,7 @@ mod binary_run;
 #[path = "../../slopvac-plugins/tests/support/mod.rs"]
 mod scratch;
 mod support;
+use support::archive::targz;
 
 /// A word no core rule matches, so a finding on it comes from the plugin.
 const WORD: &str = "zorbleflux";
@@ -206,7 +207,11 @@ impl Sandbox {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, text).unwrap();
         }
-        let digest = slopvac_plugins::extract::tree_hash(&dir).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &dir,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         fs::write(
             self.project().join("slopvac.toml"),
             "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"plugins/acme\"\n",
@@ -322,9 +327,19 @@ impl Sandbox {
     }
 }
 
+/// The first word of `out` that is an absolute path: a word that starts with `/` at the start
+/// of a line or after a space, once leading quotes and brackets are trimmed.
+fn first_absolute_word(out: &str) -> Option<&str> {
+    out.lines()
+        .flat_map(|line| line.split(' '))
+        .map(|word| word.trim_start_matches(['`', '\'', '"', '(']))
+        .find(|word| word.starts_with('/'))
+}
+
 /// Assert that `out` names no absolute path (policies.md, section 1.7): neither the plugin
-/// store, nor the test's temporary directory, nor any word that starts with `/` at the start
-/// of a line or after a space and is not under the project root.
+/// store, nor the test's temporary directory (which holds the project), nor any word that
+/// starts with `/`. Paths under the project root are shown relative to it, so they get no
+/// exemption.
 fn assert_no_absolute_path(sandbox: &Sandbox, out: &str) {
     let store = sandbox.home().join("data/slopvac");
     let temp = sandbox.dir.path().to_path_buf();
@@ -335,21 +350,21 @@ fn assert_no_absolute_path(sandbox: &Sandbox, out: &str) {
             assert!(!out.contains(text), "names {text}: {out}");
         }
     }
-    let project = fs::canonicalize(sandbox.project()).unwrap();
-    let project = [sandbox.project(), project];
-    for line in out.lines() {
-        for word in line.split(' ') {
-            let word = word.trim_start_matches(['`', '\'', '"', '(']);
-            if word.starts_with('/') {
-                assert!(
-                    project
-                        .iter()
-                        .any(|root| word.starts_with(root.to_str().unwrap())),
-                    "names the absolute path {word}: {out}"
-                );
-            }
-        }
+    if let Some(word) = first_absolute_word(out) {
+        panic!("names the absolute path {word}: {out}");
     }
+}
+
+#[test]
+fn absolute_word_finder_flags_project_root_paths() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    let out = format!("error: `{}/doc.md` is bad", project.display());
+    assert_eq!(
+        first_absolute_word(&out),
+        Some(format!("{}/doc.md`", project.display()).as_str())
+    );
+    assert_eq!(first_absolute_word("doc.md:1:2 warning (a/b)"), None);
 }
 
 /// A category file `id` with one rule `rule` that matches [`WORD`].
@@ -357,21 +372,6 @@ fn category_with(id: &str, rule: &str) -> String {
     format!(
         r#"{{"schema_version":3,"id":"{id}","title":"T","description":"D","rules":[{{"id":"{rule}","name":"N","message":"Found {{match}}.","severity":"warning","match":{{"kind":"tokens","tokens":["{WORD}"]}},"citation":{{"source":"s"}}}}]}}"#
     )
-}
-
-/// A `.tar.gz` of `files`.
-fn targz<T: AsRef<[u8]>>(files: &[(&str, T)]) -> Vec<u8> {
-    let mut tar = tar::Builder::new(Vec::new());
-    for (name, data) in files {
-        let data = data.as_ref();
-        let mut header = tar::Header::new_gnu();
-        header.set_size(data.len() as u64);
-        header.set_mode(0o644);
-        tar.append_data(&mut header, name, data).unwrap();
-    }
-    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    gz.write_all(&tar.into_inner().unwrap()).unwrap();
-    gz.finish().unwrap()
 }
 
 /// The rule id of every finding in `report`.
@@ -892,10 +892,42 @@ fn a_locked_plugin_without_its_store_tree_is_not_installed_and_names_no_absolute
     assert_no_absolute_path(&sandbox, &report.to_string());
 }
 
-/// Set the permission bits of `path` to `mode`.
-fn chmod(path: &std::path::Path, mode: u32) {
+/// A path whose mode bits the guard restores when it drops, so a failed assertion cannot leave
+/// an unreadable entry in the temporary directory.
+struct ModeGuard {
+    path: PathBuf,
+    mode: u32,
+}
+
+impl Drop for ModeGuard {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt as _;
+        // Best effort: drop may run while a failed assertion unwinds, so it must not panic, and
+        // the sandbox's scratch guard makes the tree removable whatever mode is left.
+        let _ = fs::set_permissions(&self.path, fs::Permissions::from_mode(self.mode));
+    }
+}
+
+/// Remove every permission bit of `path`. Returns the guard that restores its mode, or `None`
+/// when a child process can still read `probe`, a file at or below `path`. The probe runs in a
+/// child because the CLI does: a harness can hold `CAP_DAC_OVERRIDE` that `exec` drops, and only
+/// a child sees what the CLI sees. Where the child still reads it (root, or a runner with
+/// `CAP_DAC_OVERRIDE`), the case cannot observe the refusal and is skipped.
+fn lock_out(path: &std::path::Path, probe: &std::path::Path) -> Option<ModeGuard> {
     use std::os::unix::fs::PermissionsExt as _;
-    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    let mode = fs::metadata(path).unwrap().permissions().mode();
+    let guard = ModeGuard {
+        path: path.to_path_buf(),
+        mode,
+    };
+    fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
+    let readable = std::process::Command::new("sh")
+        .args(["-c", r#"test -r "$1""#, "sh"])
+        .arg(probe)
+        .status()
+        .unwrap()
+        .success();
+    (!readable).then_some(guard)
 }
 
 /// An in-place directory plugin that the run cannot read is not taken for one that sync never
@@ -911,10 +943,13 @@ fn an_unreadable_in_place_directory_plugin_exits_2_with_plugin_store_unreadable(
     let sandbox = Sandbox::new();
     sandbox.install_dir(&[("categories/c.json", category())]);
     let locked = sandbox.project().join(locked);
-    chmod(&locked, 0o000);
+    let probe = sandbox.project().join("plugins/acme/categories/c.json");
+    assert!(probe.is_file(), "the fixture holds {}", probe.display());
+    let Some(_restore) = lock_out(&locked, &probe) else {
+        return;
+    };
 
     let (code, report, stderr) = sandbox.lint();
-    chmod(&locked, 0o755);
 
     assert_eq!(code, Some(2), "{stderr}");
     assert!(
@@ -971,10 +1006,11 @@ fn an_unreadable_cache_entry_exits_2_with_plugin_store_unreadable_and_names_no_a
             }
         })
         .expect("the store holds the entry");
-    chmod(&entry, 0o000);
+    let Some(_restore) = lock_out(&entry, &entry) else {
+        return;
+    };
 
     let (code, report, stderr) = sandbox.lint();
-    chmod(&entry, 0o444);
 
     assert_eq!(code, Some(2), "{stderr}");
     assert!(
@@ -2013,6 +2049,55 @@ fn a_damaged_cached_revocation_list_exits_2_with_revocation_cache_invalid(
     assert_no_absolute_path(&sandbox, &stdout);
 }
 
+/// The revocation check decides from the lock entry alone, so it runs before the load looks at
+/// the installed tree: with a damaged cached list and a changed cached archive, the run exits 2 with
+/// `revocation-cache-invalid`, and the same run without the damaged list reports the archive
+/// (`docs/contract/policies.md`, the `plugin-tampered` and `revocation-cache-invalid` codes).
+#[rstest]
+#[case::an_unverified_list(Damage::Unverified)]
+#[case::an_unreadable_list(Damage::Unreadable)]
+fn a_damaged_cached_revocation_list_is_reported_before_the_tree_lookup(#[case] damage: Damage) {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/c.json\"]",
+        &[("categories/c.json", category())],
+    );
+    // The tree lookup hashes the cached archive against the lock, so a changed archive fails it.
+    let bytes = fs::read(sandbox.project().join("dist/acme.tar.gz")).unwrap();
+    let store = sandbox.home().join("data/slopvac");
+    let archive = files_under(&store)
+        .into_iter()
+        .find(|path| fs::read(path).is_ok_and(|b| b == bytes))
+        .expect("the store holds the archive");
+    fs::write(&archive, b"not the archive").unwrap();
+    let (tree_code, _, tree_only) = sandbox.lint();
+    assert_eq!(tree_code, Some(2), "{tree_only}");
+    assert!(
+        tree_only.starts_with("error[plugin-tampered]: "),
+        "a readable archive with changed bytes is tampered: {tree_only}"
+    );
+
+    let cache = sandbox.home().join("state/slopvac/revocations.json");
+    fs::create_dir_all(cache.parent().unwrap()).unwrap();
+    match damage {
+        Damage::Unverified => fs::write(
+            &cache,
+            r#"{"schema_version":1,"fetched_at":"2026-11-10T00:00:00Z","statement":"{}","minisig":"x"}"#,
+        )
+        .unwrap(),
+        Damage::Unreadable => fs::create_dir(&cache).unwrap(),
+    }
+
+    let (code, _, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.starts_with("error[revocation-cache-invalid]: "),
+        "{stderr}"
+    );
+}
+
 /// A category with `rules`, already-built JSON rule entries, joined by commas.
 fn category_with_rules(id: &str, rules: &str) -> String {
     format!(r#"{{"schema_version":3,"id":"{id}","title":"T","description":"D","rules":[{rules}]}}"#)
@@ -2145,7 +2230,7 @@ fn plugin_dir(sandbox: &Sandbox, id: &str, provides: &str, files: &[(String, Str
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
     }
-    slopvac_plugins::extract::tree_hash(&dir)
+    slopvac_plugins::extract::tree_hash_as(&dir, slopvac_plugins::extract::ExecSource::Modes)
         .unwrap()
         .to_string()
 }
@@ -2807,8 +2892,9 @@ fn a_bad_slopvac_trust_entry_comes_before_the_plugin_files_are_parsed_in_lint() 
 
 /// The `lint` command asks a code plugin's trust answer after the checks of its installed files,
 /// so a damaged install reports its own code before a bad entry (policies.md:161, section 1.6).
-/// A file of the store tree that the run cannot read stops `lint` with
-/// `plugin-store-unreadable`, not `trust-env-invalid`, and the output shows no byte of the entry.
+/// A symlink in the store tree, a break that holds for any runner, privileged or not, stops
+/// `lint` with `plugin-store-unreadable`, not `trust-env-invalid`, and the output shows no byte of
+/// the entry.
 #[test]
 fn a_damaged_code_plugin_install_reports_plugin_store_unreadable_before_a_bad_slopvac_trust_entry()
 {
@@ -2821,12 +2907,7 @@ fn a_damaged_code_plugin_install_reports_plugin_store_unreadable_before_a_bad_sl
             ("bin/acme", String::new()),
         ],
     );
-    let store = sandbox.home().join("data/slopvac");
-    let entry = files_under(&store)
-        .into_iter()
-        .find(|path| path.starts_with(store.join("trees")) && path.ends_with("categories/c.json"))
-        .expect("the store holds the category file");
-    chmod(&entry, 0o000);
+    sandbox.break_the_installed_tree();
 
     let out = sandbox
         .slopvac()
@@ -2834,7 +2915,6 @@ fn a_damaged_code_plugin_install_reports_plugin_store_unreadable_before_a_bad_sl
         .args(["lint", "--format", "json", "doc.md"])
         .output()
         .unwrap();
-    chmod(&entry, 0o444);
 
     let stdout = String::from_utf8(out.stdout).unwrap();
     let stderr = String::from_utf8(out.stderr).unwrap();
@@ -3203,6 +3283,33 @@ fn rules_genre_lists_a_rule_that_names_the_core_genre(#[case] restricted: bool) 
     assert!(listed_rules(&sandbox, "consumer").contains(&"acme:c.hit".to_owned()));
 }
 
+/// A recommendation inherits through `extends`, but `applies_to.genres` matches only the
+/// requested genre. The category recommends `consumer` and its rule is restricted to `consumer`,
+/// so `how-to` (which extends `consumer`) inherits the category and still drops the rule until
+/// `--include-excluded` is given.
+#[test]
+fn rules_genre_inherits_the_category_but_not_a_parent_only_rule_restriction() {
+    let category = recommended_for_category(&["consumer"]).replacen(
+        r#""severity":"warning","#,
+        r#""severity":"warning","applies_to":{"genres":["consumer"]},"#,
+        1,
+    );
+    let sandbox = acme_with(
+        "",
+        &[
+            ("categories/c.json", category),
+            ("genres/g.yaml", "schema_version: 3\nid: g\n".to_owned()),
+        ],
+    );
+
+    let consumer = snap_rule_ids(&sandbox, &["--genre", "consumer"]);
+    let how_to = snap_rule_ids(&sandbox, &["--genre", "how-to"]);
+    let included = snap_rule_ids(&sandbox, &["--genre", "how-to", "--include-excluded"]);
+    assert!(consumer.iter().any(|id| id == "acme:c.hit"), "{consumer:?}");
+    assert!(!how_to.iter().any(|id| id == "acme:c.hit"), "{how_to:?}");
+    assert!(included.iter().any(|id| id == "acme:c.hit"), "{included:?}");
+}
+
 /// The plugin category `c` with `recommended_for` set and no `applies_to` on its rule.
 fn recommended_for_category(genres: &[&str]) -> String {
     let list = genres
@@ -3215,6 +3322,38 @@ fn recommended_for_category(genres: &[&str]) -> String {
         &format!(r#""description":"D","recommended_for":[{list}],"#),
         1,
     )
+}
+
+/// The `rules[].id` array of `slopvac rules <args> --format json`, run with snapbox in the
+/// sandbox, which must exit 0.
+fn snap_rule_ids(sandbox: &Sandbox, args: &[&str]) -> Vec<String> {
+    let home = sandbox.home();
+    let out = snapbox::cmd::Command::new(snapbox::cmd::cargo_bin!("slopvac"))
+        .current_dir(sandbox.project())
+        .env_clear()
+        .env("PATH", std::env::var("PATH").unwrap_or_default())
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .env("HOME", &home)
+        .env("XDG_CACHE_HOME", home.join("cache"))
+        .env("XDG_CONFIG_HOME", home.join("config"))
+        .env("XDG_DATA_HOME", home.join("data"))
+        .env("XDG_STATE_HOME", home.join("state"))
+        .env("NO_COLOR", "1")
+        .arg("rules")
+        .args(args)
+        .args(["--format", "json"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let doc: Value = serde_json::from_slice(&out).expect("one JSON document");
+    doc["rules"]
+        .as_array()
+        .expect("rules array")
+        .iter()
+        .filter_map(|r| r["id"].as_str().map(str::to_owned))
+        .collect()
 }
 
 /// The ids that `rules --genre <genre>` lists, which must exit 0.

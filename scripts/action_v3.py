@@ -49,9 +49,7 @@ def _read_paths(paths_file: Path) -> list[str]:
     try:
         content = paths_file.read_bytes()
     except OSError as exc:
-        raise ActionError(
-            f"could not read target path list {paths_file}: {exc}"
-        ) from exc
+        raise ActionError(f"could not read target path list {paths_file}: {exc}") from exc
     if not content:
         return []
     if not content.endswith(b"\0"):
@@ -222,7 +220,10 @@ def _diff_range(env: Mapping[str, str], base_sha: str) -> str | None:
             _git_ok("fetch", "--no-tags", "--no-recurse-submodules", "origin", snapshot)
         tip = _git_out("rev-parse", "--verify", "--quiet", f"{snapshot}^1") or ""
         if not tip:
-            emit("error", f"could not read the pull request snapshot {snapshot}. {_HISTORY_HINT}")
+            emit(
+                "error",
+                f"could not read the pull request snapshot {snapshot}. {_HISTORY_HINT}",
+            )
             return None
     if not _git_ok("merge-base", tip, "HEAD"):
         emit("error", f"the merge base is not in this clone. {_HISTORY_HINT}")
@@ -498,7 +499,33 @@ def sync(env: Mapping[str, str] = os.environ) -> int:
     return OK
 
 
+def _write_failed_gate(env: Mapping[str, str], **outputs: object) -> None:
+    """Write ``passed=false`` with any other outputs; a broken sink is reported, not raised.
+
+    The incomplete result is already decided, so an output sink that cannot be written
+    must not replace the exit 2 with an ``OSError``.
+    """
+    try:
+        _write_outputs(env, {**outputs, "passed": "false"})
+    except OSError as err:
+        print(f"could not write passed=false ({type(err).__name__})", file=sys.stderr)
+
+
 def lint(env: Mapping[str, str] = os.environ) -> int:
+    """Run the lint step; a refusal that ends it incomplete also writes ``passed=false``.
+
+    When ``GITHUB_OUTPUT`` is writable, every exit 2 from this step reports a failed gate.
+    When it is not, ``passed`` stays absent, the refusal is still reported and the step
+    still exits 2.
+    """
+    try:
+        return _lint(env)
+    except ActionError:
+        _write_failed_gate(env)
+        raise
+
+
+def _lint(env: Mapping[str, str]) -> int:
     """Run the gate (JSON) first, then each report the caller asked for.
 
     The JSON run decides the findings verdict, so the binary alone is the gate.
@@ -553,11 +580,9 @@ def lint(env: Mapping[str, str] = os.environ) -> int:
         }
     if incomplete:
         # A step that ends incomplete never reports a pass, whatever the JSON summary says.
-        outputs["passed"] = "false"
-    _write_outputs(env, outputs)
-
-    if incomplete:
+        _write_failed_gate(env, **outputs)
         return INCOMPLETE
+    _write_outputs(env, outputs)
     if verdict == FINDINGS and env.get("FAIL_ON_FINDINGS", "true") != "false":
         return FINDINGS
     return OK

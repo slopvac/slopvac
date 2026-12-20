@@ -3,13 +3,14 @@
 `scripts/release_gate.py` runs the checklist for the 3.0.0 release (bead `slopvac-8l4.13.9`) and prints one row of evidence per item. A candidate is promoted to stable only when the script exits 0 in full mode, the default.
 
 ```sh
-python3 scripts/release_gate.py                   # Markdown table
-python3 scripts/release_gate.py --json            # machine-readable
-python3 scripts/release_gate.py --evidence PATH   # other evidence file
-python3 scripts/release_gate.py --commands-only   # pinned commands only
-python3 scripts/release_gate.py --tag TAG         # rc/vX.Y.Z-rc.N or vX.Y.Z
-python3 scripts/release_gate.py --candidate TAG   # rc/vX.Y.Z-rc.N, the final candidate
+python3 scripts/release_gate.py --candidate TAG                    # Markdown table
+python3 scripts/release_gate.py --candidate TAG --json             # machine-readable
+python3 scripts/release_gate.py --candidate TAG --evidence PATH    # other evidence file
+python3 scripts/release_gate.py --commands-only                    # pinned commands only
+python3 scripts/release_gate.py --candidate TAG --tag TAG2         # TAG2 is rc/vX.Y.Z-rc.N or vX.Y.Z
 ```
+
+`--tag` selects the compatibility checks for a tag. `--candidate TAG` names the `rc/vX.Y.Z-rc.N` tag of the final candidate. Full mode needs it: without it the `release-validation` approval is tied to no commit, so the run cannot pass. It exits 2 if no item fails. `--commands-only` skips that item.
 
 | Exit | Meaning |
 | --- | --- |
@@ -60,7 +61,7 @@ Full mode stays the promotion check. Before a candidate is promoted to stable, t
 
 The tracker queries need `bd list --json` to print a JSON array whose records carry `id`, `status`, and `labels`. Empty output, a non-array, or a record without those keys makes the item incomplete (exit 2), never a pass.
 
-On Linux, `perf-installed-binary` needs a C compiler on `PATH` as `cc`. The harness builds `scripts/perf/maxrss.c`, a small parent process, so the peak RSS it reads belongs to the binary and not to the Python interpreter. Without `cc` the harness exits 2, and the gate reports the item as failed.
+On Linux, `perf-installed-binary` needs a C compiler on `PATH` as `cc`. The harness builds `scripts/perf/maxrss.c`, a small parent process, so the peak RSS it reads belongs to the binary and not to the Python interpreter. Without `cc` the harness exits 3, and the gate reports the item as incomplete. A target that cannot start (a missing or non-executable file, or one the kernel rejects, such as a script with no interpreter line) takes precedence over a missing `cc`: the harness launches the target once, exits 2, and the gate fails the item.
 
 ## Pinned runners
 
@@ -71,33 +72,33 @@ Each item runs one trusted command. The `run` array of its entry in `scripts/rel
 | `golden` | `cargo nextest run --workspace --no-tests=fail -E 'test(/^golden::/)'` | Runs the six tests in `mod golden` of `crates/slopvac-engine/tests/golden.rs`. Five of them lint the v3 golden inputs with the engine at the three profiles. A run passes only when its difference from the golden equals the one recorded, with a reason, in `golden-divergences.json`. The sixth checks that every recorded difference belongs to a run of the suite and has a reason. The item does not run the built binary: binary parity is `slopvac-8l4.3.72`. |
 | `accuracy` | the same, with `test(/^accuracy::/)` | Runs. It is a ratchet: it fails when a rule gets worse than `evals/baselines/rust.json`. See [The accuracy ratchet](#the-accuracy-ratchet). |
 | `compat-preserve` | the same, with `test(/^compat::preserve/)` | Runs the Rust tests in each `mod compat { mod preserve { … } }` block. Each carries `/// Compat: <row id>` for the preserve rows of `docs/contract/compat/matrix.md` that it proves. |
-| `compat-preserve-python` | `python3 -m pytest -q -m compat` | Runs the Python tests that carry the `compat` marker, which names the preserve rows the test proves. A run that selects no test passes before a stable tag and fails on one. |
+| `compat-preserve-python` | `python3 -m pytest -q -m compat` | Runs the Python tests that carry the `compat` marker, which names the preserve rows the test proves. On a stable tag the run also writes a JUnit report, and the item passes only when at least one compat test ran and passed. A skipped test does not count. Before a stable tag, a run that selects no test passes, and so does one that skips every test. |
 | `conformance` | the same, with `test(/^conformance::/)` | Runs the tests inside each `mod conformance` block, in library and binary test files alike. |
 | `html-snapshots` | the same, with `package(slopvac-report) & binary(snapshots_all_formats) & test(/^(binary_)?html$/)` | Runs the two tests that compare the HTML report snapshots with the current renderer output (`html` and `binary_html`). The axe job scans those snapshots, so this item makes the scanned files the ones the tagged code renders. It has its own item because the fixture workspace of the conformance gate test has no `slopvac-report` package. |
 | `conformance-contract` | `python3 -m pytest -q tests/contract` | Runs today. |
 | `migration-e2e` | the same nextest form, with `test(/^migration_e2e::/)` | Runs the tests in `crates/slopvac/tests/migration_e2e.rs`. |
 | `perf-budgets` | the same nextest form, with `test(/^perf_budget::/)` | Runs the tests in `mod perf_budget` of `crates/slopvac/tests/perf_budget.rs` one at a time. Nextest builds a debug binary for them. Each test compares two runs of that binary and sets no absolute number. See [Performance budget tests](#performance-budget-tests). |
-| `perf-installed-binary` | `python3 scripts/perf/binary_bench.py run --binary target/release/slopvac --budgets scripts/perf/binary-budgets.toml --enforce` | Measures the release binary that the job builds. It fails when a value is over its budget, or when a scenario's command exits with a code that the scenario does not accept, because that scenario then has no measurement. It also fails when a measured scenario or the binary size has no entry in the budgets file, or when a value with a budget is missing from the result. A missing binary, or a measuring program that cannot be built or started or that fails, exits 2. |
+| `perf-installed-binary` | `python3 scripts/perf/binary_bench.py run --binary target/release/slopvac --budgets scripts/perf/binary-budgets.toml --enforce` | Measures the release binary that the job builds. It fails when a value is over its budget, or when a scenario's command exits with a code that the scenario does not accept, because that scenario then has no measurement. It also fails when a measured scenario or the binary size has no entry in the budgets file, or when a value with a budget is missing from the result. A missing binary exits 2, which the gate reports as failed. A measuring program that cannot be built or started exits 3, which the gate reports as incomplete. |
 
 `compat_matrix.py` writes each preserve row's Test cell from both tags. A row with neither reads `pending`. `docs/contract/compat/pending.toml` lists the pending rows, each with its owner bead. A repository test keeps the list equal to the matrix.
 
-The nextest items pass `--no-tests=fail`, so a suite with no tests fails instead of passing with zero tests. Run the script where `python3` has the dev dependencies, for example `uv run --extra dev python scripts/release_gate.py`.
+The nextest items pass `--no-tests=fail`, so a suite with no tests fails instead of passing with zero tests. Run the script where `python3` has the dev dependencies, for example `uv run --extra dev python scripts/release_gate.py --candidate rc/vX.Y.Z-rc.N`.
 
 ## The tag of a run
 
 `--tag` names the tag the run is for. The tag forms are the ones the release workflows parse, through `tag_kind` in `scripts/release_provenance.py`. Two items read the tag:
 
 - `compat-pending` reads `docs/contract/compat/pending.toml`.
-- `compat-preserve-python` runs the Python preserve tests. Only a run that selects no test depends on the tag. A failing test fails on every tag.
+- `compat-preserve-python` runs the Python preserve tests. A failing test fails on every tag. On a stable tag the run also needs a readable JUnit report, so a pytest run that succeeds without one fails. Only a run that selects no test, and a run in which no test passed, otherwise depend on the tag.
 
-| Tag | `compat-pending` | `compat-preserve-python` selects no test |
+| Tag | `compat-pending` | `compat-preserve-python` selects no test, or no test passed |
 | --- | --- | --- |
-| Release candidate, `rc/vX.Y.Z-rc.N` | Passes, and lists each pending row with its owner bead. | Passes, with a notice. |
-| Stable, `vX.Y.Z` | Fails while any row is pending. | Fails. |
-| No `--tag` | Passes as on a release candidate, and says that the run has no tag. | Passes, with a notice. |
+| Release candidate, `rc/vX.Y.Z-rc.N` | Passes, and lists each pending row with its owner bead. | Passes. A run that selects no test, and a run that skips every test, pass. |
+| Stable, `vX.Y.Z` | Fails while any row is pending. | Fails. A run that selects no test (pytest exit 5) fails before the report is read. A run that selects tests but passes none fails when the report shows them skipped, and the evidence gives the skipped count. |
+| No `--tag` | Passes as on a release candidate, and says that the run has no tag. | Passes. A run that selects no test, and a run that skips every test, pass. |
 | Any other tag | Incomplete. | Fails. |
 
-A missing or unreadable `pending.toml`, or an entry without a string `id` and `owner`, makes `compat-pending` incomplete on every tag. An incomplete item makes the run exit 2 unless another item fails. On a tag of neither form, the run therefore exits 2 only once a Python test carries the `compat` marker. Until then, `compat-preserve-python` fails and the run exits 1.
+A missing or unreadable `pending.toml`, a top-level key other than `row` (a misspelled `rows`, say), or an entry without a string `id` and `owner`, makes `compat-pending` incomplete on every tag. The compatibility matrix test, `tests/contract/test_compat_matrix.py`, reads the list with the same reader, so a list that makes `compat-pending` incomplete fails that test too. An incomplete item makes the run exit 2 unless another item fails. On a tag of neither form, the run therefore exits 2 only once `compat-preserve-python` passes, which needs a compat-tagged Python test that the report shows as passed. Until then, including when every compat test is skipped, `compat-preserve-python` fails and the run exits 1.
 
 ## Installed binary budgets
 
@@ -161,6 +162,8 @@ date = 2026-11-14
 
 An item passes only when `status` is `pass`, `evidence` holds at least one link and every link starts with `https://`, `approver` is not empty, and `date` is a TOML date. The script rejects unknown keys, unknown item ids, and duplicate items, and reports them in an `evidence-file` row.
 
+The script parses `release-gate.toml`, the evidence file and `pending.toml` from their bytes, as UTF-8. A bare carriage return, which TOML forbids, is therefore refused and not read as a line break. An evidence file that is missing, is not UTF-8 or does not parse fails every approval.
+
 Only `release-validation` takes one more key, `candidate`, the full 40-hex commit SHA of the final candidate. Every other item rejects it as an unknown key. The item passes only when all of these hold:
 
 - The record passes the checks above, and `candidate` is a 40-hex SHA.
@@ -199,7 +202,7 @@ The Rust suite items select tests by module path prefix. An epic that owns a sui
 - `golden::` for golden corpus tests.
 - `accuracy::` for the precision and recall ratchet.
 - `compat::preserve` for compatibility matrix rows with the `preserve` disposition.
-- `conformance::` for the tests described in `docs/contract/*.md`. Put them in a `mod conformance { ... }` block in the test file, which gives the test the path prefix. A test that covers a row of the policies.md section 4 table carries the doc line `/// Conformance: <ID>`, with several IDs separated by commas when one test serves several rows. `tests/contract/test_policies_section4_rows.py` reads the row IDs from the table and fails when an N or H row has no marked test, when a marker names an ID that the table lacks, or when a marked test sits outside the module.
+- `conformance::` for the tests described in `docs/contract/*.md`. Put them in a `mod conformance { ... }` block in the test file, which gives the test the path prefix. A test that covers a row of the policies.md section 4 table carries the doc line `/// Conformance: <ID>`, with several IDs separated by commas when one test serves several rows. `tests/contract/test_policies_section4_rows.py` reads the row IDs from the table and fails when a row has no marked test and is not on its ungated list, when an ungated row carries a marker, when a marker names an ID that the table lacks, or when a marked test sits outside the module.
 - `migration_e2e::` for migration end-to-end tests on fixture repositories.
 - `perf_budget::` for budget measurements. These tests run the installed CLI.
 

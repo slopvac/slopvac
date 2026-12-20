@@ -315,6 +315,11 @@ pub static RETIRED: &[Retired] = &[
         kind: Kind::Text,
         note: "Every PNG source format is read now: a PlantUML PNG is read like a draw.io or Excalidraw PNG.",
     },
+    Retired {
+        code: "plugins-sync-signature-not-text",
+        kind: Kind::Text,
+        note: "A cached signature blob that is not UTF-8 is now reported as signature-invalid, not as a layout error.",
+    },
 ];
 
 /// The entries of [`ALL`], paired with their catalog names.

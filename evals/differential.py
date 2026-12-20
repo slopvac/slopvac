@@ -48,11 +48,15 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any, NamedTuple
-from urllib.parse import unquote
+from urllib.parse import SplitResult, unquote, urlsplit
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, FormatChecker
+from jsonschema.exceptions import ValidationError
+from jsonschema.protocols import Validator
+from jsonschema.validators import validator_for
 from referencing import Registry, Resource
 
 from . import corpuslib as lib
@@ -127,9 +131,16 @@ SEVERITIES = frozenset({"error", "warning", "suggestion"})  # rules.md:33
 RULE_ID = re.compile(r"[a-z][a-z0-9-]*:[A-Za-z0-9][A-Za-z0-9._-]*")
 SCHEMA_DIR = REPO_ROOT / "schemas/v3"
 MAX_RULE_ID = 128
-OTHER_SEVERITY = re.compile(
-    r"[A-Za-z]{1,16}"
-)  # a vocabulary no document maps; not compared
+# Each format's word for a finding severity, mapped to the json word.
+# docs/contract/lint-report.md, "Finding severity in other formats".
+SEVERITY_WORDS: dict[str, dict[str, str]] = {
+    "sarif": {"error": "error", "warning": "warning", "note": "suggestion"},
+    "rdjsonl": {"ERROR": "error", "WARNING": "warning", "INFO": "suggestion"},
+    "codeclimate": {"major": "error", "minor": "warning", "info": "suggestion"},
+    "junit": {"error": "error", "warning": "warning", "suggestion": "suggestion"},
+    "checkstyle": {"error": "error", "warning": "warning", "info": "suggestion"},
+    "github": {"error": "error", "warning": "warning", "notice": "suggestion"},
+}
 # positions.md:301, 315: slopvac declares UTF-16 code units, so a SARIF run must say so.
 SARIF_COLUMN_KIND = "utf16CodeUnits"
 
@@ -158,14 +169,17 @@ def _rule(value: Any, field_name: str) -> str:
     return rule
 
 
-def _severity(value: Any, field_name: str, *, compared: bool) -> str:
+def _severity(value: Any, field_name: str, fmt: str | None = None) -> str:
+    """The json severity for a format's word; `fmt` None means json or text."""
     sev = _str(value, field_name)
-    if compared:
+    if fmt is None:
         if sev not in SEVERITIES:
             raise ParseError(f"{field_name} is not a documented severity")
-    elif not OTHER_SEVERITY.fullmatch(sev):
-        raise ParseError(f"{field_name} is not a severity word")
-    return sev
+        return sev
+    mapped = SEVERITY_WORDS[fmt].get(sev)
+    if mapped is None:
+        raise ParseError(f"{field_name} is not a severity word that {fmt} documents")
+    return mapped
 
 
 def _mapping(value: Any, field_name: str) -> dict[str, Any]:
@@ -213,7 +227,109 @@ def _schema_validator() -> Draft202012Validator:
 
 
 _VALIDATOR: Draft202012Validator | None = None
-SAFE_PATH = re.compile(r"\$[A-Za-z0-9_.\[\]]{0,120}")
+# The OASIS SARIF 2.1.0 schema, pinned by crates/slopvac-report/tests/fixtures/README.md.
+SARIF_SCHEMA = REPO_ROOT / "crates/slopvac-report/tests/fixtures/sarif-schema-2.1.0.json"
+_SARIF_VALIDATOR: Validator | None = None
+_RFC3339 = re.compile(
+    r"\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:(?P<sec>\d{2})(?:\.\d+)?"
+    r"(?:[Zz]|[+-](?:[01]\d|2[0-3]):[0-5]\d)"
+)
+# A control character, a space, or a `%` without two hex digits after it.
+_UNSAFE_URI = re.compile(r"[\x00-\x20\x7f]|%(?![0-9A-Fa-f]{2})")
+
+
+def _is_date_time(value: object) -> bool:
+    """RFC 3339 with a required zone: a strict shape, then a real calendar value."""
+    match = _RFC3339.fullmatch(value) if isinstance(value, str) else None
+    if match is None:
+        return False
+    text = match.string.upper()
+    if match.group("sec") == "60":  # a leap second: check the rest of the value as :59
+        start, end = match.span("sec")
+        text = text[:start] + "59" + text[end:]
+    fraction = re.search(r"\.(\d+)", text)
+    if fraction:  # `fromisoformat` takes at most six digits on older Pythons
+        text = text.replace(fraction.group(0), "." + fraction.group(1)[:6].ljust(6, "0"))
+    try:
+        datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return True
+
+
+def _split_uri(value: object) -> SplitResult | None:
+    if not isinstance(value, str) or _UNSAFE_URI.search(value):
+        return None
+    try:
+        return urlsplit(value)
+    except ValueError:
+        return None
+
+
+def _is_uri(value: object) -> bool:
+    parts = _split_uri(value)
+    return parts is not None and bool(parts.scheme)
+
+
+def _is_uri_reference(value: object) -> bool:
+    return _split_uri(value) is not None
+
+
+# The formats the pinned SARIF schema uses, each checked with the standard library only.
+SARIF_FORMATS = {
+    "date-time": _is_date_time,
+    "uri": _is_uri,
+    "uri-reference": _is_uri_reference,
+}
+
+
+def sarif_format_checker() -> FormatChecker:
+    """A checker that knows only `SARIF_FORMATS`, so no format is skipped by omission."""
+    checker = FormatChecker(formats=())
+    for name, check in SARIF_FORMATS.items():
+        checker.checks(name)(check)
+    return checker
+
+
+SAFE_NAME = re.compile(r"[A-Za-z0-9_]{1,60}")
+_KEYED = {"additionalProperties": "<key>", "patternProperties": "<key>"}
+
+
+def error_path(error: ValidationError) -> str:
+    """The location of a validation error, with no key that the document chose.
+
+    Array indexes stay. A property name stays only when the schema defines it at that point
+    (`properties`); any other key, such as an `additionalProperties` map key, is `<key>`.
+    """
+    path = list(error.absolute_path)
+    tokens = list(error.schema_path)
+    defined: dict[int, str] = {}
+    j = i = 0
+    while i < len(tokens) and j < len(path):
+        token = tokens[i]
+        if token == "properties" and i + 1 < len(tokens):
+            defined[j] = str(tokens[i + 1])
+            j += 1
+            i += 2
+        elif token in _KEYED and i + 1 < len(tokens):
+            if token == "patternProperties":
+                i += 1
+            j += 1
+            i += 1
+        elif token in ("items", "additionalItems") and i + 1 < len(tokens):
+            j += 1
+            i += 2 if isinstance(tokens[i + 1], int) else 1
+        else:
+            i += 1
+    out = "$"
+    for index, part in enumerate(path):
+        if isinstance(part, int):
+            out += f"[{part}]"
+        elif index in defined and defined[index] == part and SAFE_NAME.fullmatch(part):
+            out += f".{part}"
+        else:
+            out += ".<key>"
+    return out
 
 
 def read_json(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
@@ -223,9 +339,8 @@ def read_json(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
     report = _mapping(json.loads(out), "the json report")
     _VALIDATOR = _VALIDATOR or _schema_validator()
     for error in _VALIDATOR.iter_errors(report):
-        # The location is a path of keys and indexes. It never holds the value, and a key
-        # that is not safe to print is not printed.
-        where = error.json_path if SAFE_PATH.fullmatch(error.json_path) else "$"
+        # The location never holds the value or a key that the document chose.
+        where = error_path(error)
         raise ParseError(
             f"the json report does not match schemas/v3/lint-report.schema.json at {where}"
         )
@@ -243,7 +358,7 @@ def read_json(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
                     _rule(f["rule_id"], "rule_id"),
                     _int(f["line"], "line"),
                     _int(f["column"], "column"),
-                    _severity(f["severity"], "severity", compared=True),
+                    _severity(f["severity"], "severity"),
                     "span" not in f,
                 )
             )
@@ -269,7 +384,7 @@ def read_text(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
                 _rule(m["rule"], "rule id"),
                 _int(int(m["line"]), "line"),
                 _int(int(m["col"]), "column"),
-                _severity(m["sev"], "severity", compared=True),
+                _severity(m["sev"], "severity"),
             )
         )
     # The summary line ends the output (lint-report.md:221). Its counts check that no
@@ -286,8 +401,21 @@ def read_sarif(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
     # SARIF 2.1.0: `version`, one run with `tool.driver.name` and `results`, and for each
     # result `ruleId`, `level`, `message.text` and a location with a region. positions.md:315
     # requires `columnKind`.
+    global _SARIF_VALIDATOR
     found = _empty(names)
     report = _mapping(json.loads(out), "the sarif report")
+    # The whole document must satisfy the SARIF 2.1.0 schema, not only the fields compared.
+    if _SARIF_VALIDATOR is None:
+        # The pinned schema declares Draft 4, so its `$schema` picks the validator.
+        sarif_schema = json.loads(SARIF_SCHEMA.read_text(encoding="utf-8"))
+        sarif_class = validator_for(sarif_schema)
+        sarif_class.check_schema(sarif_schema)
+        _SARIF_VALIDATOR = sarif_class(sarif_schema, format_checker=sarif_format_checker())
+    for error in _SARIF_VALIDATOR.iter_errors(report):
+        where = error_path(error)
+        raise ParseError(
+            f"the sarif report does not match the SARIF 2.1.0 schema at {where}"
+        )
     if _need(report, "version", "the sarif report") != "2.1.0":
         raise ParseError("the sarif version is not 2.1.0")
     runs = _list(_need(report, "runs", "the sarif report"), "runs")
@@ -328,7 +456,7 @@ def read_sarif(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
                 _rule(_need(r, "ruleId", "a sarif result"), "ruleId"),
                 _int(_need(region, "startLine", "region"), "startLine"),
                 None if col is None else _int(col, "startColumn"),
-                _severity(_need(r, "level", "a sarif result"), "level", compared=False),
+                _severity(_need(r, "level", "a sarif result"), "level", "sarif"),
             )
         )
     return found
@@ -372,8 +500,11 @@ def read_rdjsonl(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
         col = start.get("column")
         if col is not None and not _is_notice(value):  # positions.md:335-336
             end = _mapping(_need(rng, "end", "range"), "end")
-            _int(_need(end, "line", "end"), "end line")
-            _int(_need(end, "column", "end"), "end column")
+            end_line = _int(_need(end, "line", "end"), "end line")
+            end_col = _int(_need(end, "column", "end"), "end column")
+            # positions.md:302,310: the end is exclusive, and equal to the start when empty.
+            if (end_line, end_col) < (line, _int(col, "column")):
+                raise ParseError("an rdjsonl range ends before it begins")
         if _is_notice(value):
             _notice_row(severity, {"INFO", "WARNING"}, line, None if col is None else col)
             _slot(found, path)
@@ -383,7 +514,7 @@ def read_rdjsonl(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
                 _rule(value, "code.value"),
                 line,
                 None if col is None else _int(col, "column"),
-                _severity(severity, "severity", compared=False),
+                _severity(severity, "severity", "rdjsonl"),
             )
         )
     return found
@@ -405,7 +536,8 @@ def read_codeclimate(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
         loc = _mapping(_need(d, "location", "a codeclimate issue"), "location")
         lines = _mapping(_need(loc, "lines", "location"), "lines")
         begin = _int(_need(lines, "begin", "lines"), "begin")
-        _int(_need(lines, "end", "lines"), "end")
+        if _int(_need(lines, "end", "lines"), "end") < begin:  # inclusive range
+            raise ParseError("a codeclimate range ends before it begins")
         path = _str(_need(loc, "path", "location"), "path")
         if _is_notice(check):
             _notice_row(severity, {"info", "minor"}, begin)
@@ -416,7 +548,7 @@ def read_codeclimate(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
                 _rule(check, "check_name"),
                 begin,
                 None,
-                _severity(severity, "severity", compared=False),
+                _severity(severity, "severity", "codeclimate"),
             )
         )
     return found
@@ -425,6 +557,10 @@ def read_codeclimate(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
 JUNIT_CASE = re.compile(r"(\S+) (\d+):(\d+)")
 JUNIT_OUT = re.compile(r"(\d+):(\d+) (\S+) ")
 JUNIT_NOTICE_CASE = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*( \d+)?")
+
+
+def _junit_fails(case: ET.Element) -> bool:
+    return any(case.find(tag) is not None for tag in ("failure", "error"))
 
 
 def read_junit(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
@@ -446,6 +582,8 @@ def read_junit(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
                     raise ParseError(
                         "a junit notice case does not have the documented name"
                     )
+                if _junit_fails(case):
+                    raise ParseError("a junit notice case fails")
             continue
         _slot(found, name)
         if name in seen:
@@ -463,6 +601,9 @@ def read_junit(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
             out_m = JUNIT_OUT.match(case.findtext("system-out", ""))
             if m is None or out_m is None:
                 raise ParseError("a junit case is neither a finding nor the gate case")
+            if _junit_fails(case):
+                # Only the gate case fails; a finding case passes at every severity.
+                raise ParseError("a junit finding case fails")
             if (m[2], m[3]) != (out_m[1], out_m[2]):
                 raise ParseError("a junit case name and its system-out disagree")
             found[name].append(
@@ -470,7 +611,7 @@ def read_junit(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
                     _rule(m[1], "case name"),
                     _int(int(m[2]), "line"),
                     _int(int(m[3]), "column"),
-                    _severity(out_m[3], "severity", compared=False),
+                    _severity(out_m[3], "severity", "junit"),
                 )
             )
         if gates != 1:
@@ -505,6 +646,9 @@ def read_checkstyle(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
             if err.get("line") is None:
                 if not _is_notice(source) or err.get("column") is not None:
                     raise ParseError("a checkstyle error has no line and is not a notice")
+                # A notice takes `info` or `warning` (lint-report.md, root notices).
+                if _severity(err.get("severity"), "severity", "checkstyle") == "error":
+                    raise ParseError("a checkstyle notice has a finding severity")
                 continue
             _str(err.get("message"), "message")
             slot.append(
@@ -512,7 +656,7 @@ def read_checkstyle(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
                     _rule(source, "source"),
                     _xml_int(err.get("line"), "line"),
                     _xml_int(err.get("column"), "column"),
-                    _severity(err.get("severity"), "severity", compared=False),
+                    _severity(err.get("severity"), "severity", "checkstyle"),
                 )
             )
     if covered != set(names):
@@ -549,7 +693,7 @@ def read_github(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
                 _rule(rule, "title"),
                 _int(int(m["line"]), "line"),
                 _int(int(m["col"]), "column"),
-                _severity(m["level"], "level", compared=False),
+                _severity(m["level"], "level", "github"),
             )
         )
     return found
@@ -564,46 +708,39 @@ class FormatSpec:
 
 
 _POS = "docs/contract/positions.md"
+_MAP = "docs/contract/lint-report.md:246-259"
 _SEV = "docs/contract/rules.md:33, docs/contract/lint-report.md:221"
-# Severity is compared where a documented table exists. `json` carries the `Severity`
-# values (rules.md:33, lint-report.md:429) and `text` prints them (lint-report.md:221).
-# For the other formats the documentation maps only root notices (lint-report.md:238-244),
-# never a finding, so their severity is not compared. The report lists each of them under
-# `coverage_gaps.severity_not_compared`, so no reader takes the gap for agreement.
+# Severity is compared for every format. `json` carries the `Severity` values
+# (rules.md:33, lint-report.md:429), `text` prints them (lint-report.md:221), and each
+# other reader maps its own words back with the table in lint-report.md:246-258.
 FORMATS: dict[str, FormatSpec] = {
     "json": FormatSpec(read_json, "code-point", True, f"{_POS}:300; {_SEV}"),
     "text": FormatSpec(read_text, "code-point", True, f"{_POS}:299; {_SEV}"),
-    "sarif": FormatSpec(read_sarif, "utf-16", False, f"{_POS}:301"),
-    "rdjsonl": FormatSpec(read_rdjsonl, "utf-8", False, f"{_POS}:302"),
-    "codeclimate": FormatSpec(read_codeclimate, None, False, f"{_POS}:303"),
-    "junit": FormatSpec(read_junit, "code-point", False, f"{_POS}:304"),
-    "checkstyle": FormatSpec(read_checkstyle, "code-point", False, f"{_POS}:305"),
-    "github": FormatSpec(read_github, "code-point", False, f"{_POS}:307"),
+    "sarif": FormatSpec(read_sarif, "utf-16", True, f"{_POS}:301; {_MAP}"),
+    "rdjsonl": FormatSpec(read_rdjsonl, "utf-8", True, f"{_POS}:302; {_MAP}"),
+    "codeclimate": FormatSpec(read_codeclimate, None, True, f"{_POS}:303; {_MAP}"),
+    "junit": FormatSpec(read_junit, "code-point", True, f"{_POS}:304; {_MAP}"),
+    "checkstyle": FormatSpec(read_checkstyle, "code-point", True, f"{_POS}:305; {_MAP}"),
+    "github": FormatSpec(read_github, "code-point", True, f"{_POS}:307; {_MAP}"),
 }
-SEVERITY_GAP = (
-    "severity not compared: finding-severity mapping unpublished (slopvac-8l4.23.49)"
-)
 SPANLESS_NOTE = (
-    "sarif and rdjsonl may omit the column of a finding with no span, one spanless "
-    "json row for one missing column; the contract is open (slopvac-8l4.23.50)"
+    "sarif and rdjsonl omit the column of a finding with no span and no origin, one "
+    "spanless json row for one missing column; docs/contract/positions.md, "
+    '"A finding without a span" (slopvac-8l4.23.50)'
 )
 UNCONFINED_NOTE = (
     "the engine runs unconfined in a scratch cwd; engine writes outside scratch are "
     "tracked in slopvac-8l4.23.32"
 )
-# The formats that omit the column of a finding with no span. No contract page says what
-# the column of such a finding means, so only these two may omit it (lead ruling pending).
+# The formats that omit the column of a finding with no span. docs/contract/positions.md,
+# "A finding without a span", lists which formats omit it, so only these two may.
 SPANLESS_COLUMN_OMITTED = frozenset({"sarif", "rdjsonl"})
 
 # Skipped inputs that were reviewed and are expected, with the exact reason the harness
 # gives. The source is j2/skipped-triage.md: each is a corpus or harness defect that the
 # engine never sees, and `evals run` skips it the same way. Any other skip, or a listed id
 # with another reason, makes the run incomplete.
-ALLOWED_SKIPS: dict[str, str] = {
-    "ui-strings.element-hq-element-web.src-i18n-strings-en-en-json-1.afacca": "not valid JSON",
-    "ui-strings.go-gitea-gitea.options-locale-locale-en-us-ini-1.216cc5": "not valid INI",
-    "twin.mistral.ui-strings.home-assistant-core.homeassistant-components-awair-strings-json.741735": "not valid JSON",
-}
+ALLOWED_SKIPS: dict[str, str] = {}
 
 
 # --- inputs ------------------------------------------------------------------------------
@@ -683,7 +820,7 @@ def stage_items(
                     doc["id"],
                     Path(path).name,
                     Path(path),
-                    CODE_COMMENTS if kind == "code" else (),
+                    runner.code_comment_args(config) if kind == "code" else (),
                     staged_engine.extra_args,
                     Path(path).read_bytes(),
                 )
@@ -749,8 +886,9 @@ def _call(argv: Sequence[str], names: Sequence[str], cwd: Path, timeout: float) 
     except subprocess.TimeoutExpired:
         return Run(tuple(names), None, "", "", cwd)
     except (
-        OSError
-    ) as exc:  # FileNotFoundError, PermissionError and the other spawn errors
+        OSError,
+        UnicodeDecodeError,
+    ) as exc:  # spawn errors (FileNotFoundError, PermissionError, ...) and bad stdout
         return Run(tuple(names), None, "", "", cwd, type(exc).__name__)
     return Run(tuple(names), proc.returncode, proc.stdout, proc.stderr, cwd)
 
@@ -914,8 +1052,8 @@ def compare(
     """Compare a format's findings with the json findings, on the fields the format carries.
 
     A json finding with no `span` still has a `column`. sarif and rdjsonl leave the
-    column out of such a finding, and no contract page says what it stands for. Those two
-    formats may omit it, one spanless row for one missing column: a row with a span never
+    column out of such a finding, as docs/contract/positions.md ("A finding without a
+    span") describes. Those two formats may omit it, one spanless row for one missing column: a row with a span never
     matches, and a second missing column has no spanless row to excuse it. The count is
     `spanless_column_omitted`.
     """
@@ -1077,6 +1215,9 @@ def run_differential(
         raise runner.EngineError(f"{engine.name} cannot read a 3.x config")
     if config is not None and not config.is_file():
         raise runner.EngineError(f"config {config} is not a file")
+    if config is not None:
+        config = config.resolve()
+    recorded_config = runner.config_record(config)
     with tempfile.TemporaryDirectory(prefix="slopvac-differential-") as tmp:
         stage, work = Path(tmp, "stage"), Path(tmp, "work")
         stage.mkdir()
@@ -1086,7 +1227,7 @@ def run_differential(
             # No input can run. The report names the engine and the error class, and the
             # run is incomplete.
             engine_error = {"path": engine.command[0], "error": spawn_error}
-            return build_report(engine, [], {}, config, [], engine_error)
+            return build_report(engine, [], {}, recorded_config, [], engine_error)
         items, skipped, staged_engine = stage_items(
             engine, manifest, cache, golden, golden_root, stage, config
         )
@@ -1102,7 +1243,8 @@ def run_differential(
                 chunk = members[start : start + batch]
                 check_formats(ctx, chunk, args, stage)
                 check_fix(ctx, chunk, args, scratch)
-    return build_report(engine, results, skipped, config, ctx.batches, None)
+    runner.check_config_unchanged(config, recorded_config)
+    return build_report(engine, results, skipped, recorded_config, ctx.batches, None)
 
 
 def _unexplained(b: Mapping[str, Any]) -> bool:
@@ -1138,7 +1280,7 @@ def build_report(
     engine: runner.Engine,
     results: Sequence[Result],
     skipped: Mapping[str, Skip],
-    config: Path | None,
+    config: Mapping[str, Any] | None,
     batches: Sequence[Mapping[str, Any]],
     engine_error: Mapping[str, str] | None,
 ) -> dict[str, Any]:
@@ -1176,7 +1318,7 @@ def build_report(
         "schema": REPORT_SCHEMA,
         "engine": {"name": engine.name, "command": list(engine.command)},
         "engine_error": dict(engine_error) if engine_error else None,
-        "config": runner.config_record(config),
+        "config": dict(config) if config is not None else None,
         "formats": {
             f: {
                 "unit": s.unit,
@@ -1186,10 +1328,6 @@ def build_report(
             for f, s in FORMATS.items()
         },
         "coverage_gaps": {
-            "severity_not_compared": {
-                "formats": [f for f, s in FORMATS.items() if not s.severity],
-                "reason": SEVERITY_GAP,
-            },
             "spanless_column_omitted": SPANLESS_NOTE,
             "engine_unconfined": UNCONFINED_NOTE,
         },

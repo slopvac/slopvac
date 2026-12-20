@@ -5,13 +5,17 @@ No model is called. Fake models answer from the prompt.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import random
 import re
+import shlex
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -21,6 +25,7 @@ import pytest
 from evals import __main__ as cli
 from evals import build_derived, facts, models, runner, textops
 from evals import corpuslib as lib
+from tests.sigint import sigint_raises  # noqa: F401  (the fixture)
 
 # --- facts --------------------------------------------------------------------------
 
@@ -130,7 +135,9 @@ def test_planted_review_tasks_of_the_author_types_plant_damage_the_candidate_lac
 )
 def test_damage_sentence_plants_the_named_kind(damage, kind):
     sentence = "The queue holds 63 jobs."
-    kept, detail = build_derived.damage_sentence(sentence, kind, [], random.Random("x"))
+    damaged = build_derived.damage_sentence(sentence, kind, [], random.Random("x"))
+    assert damaged is not None
+    kept, detail = damaged
     if kind == "drop":
         assert (kept, detail) == (None, "dropped")
     else:
@@ -146,9 +153,11 @@ def test_damage_sentence_plants_the_named_kind(damage, kind):
     ],
 )
 def test_damage_sentence_rewrites_one_fact(sentence, kind, expected):
-    kept, _ = build_derived.damage_sentence(
+    damaged = build_derived.damage_sentence(
         sentence, kind, ["aa", "bb"], random.Random("x")
     )
+    assert damaged is not None
+    kept, _ = damaged
     assert kept == expected
 
 
@@ -1455,6 +1464,141 @@ def test_the_cli_never_starts_a_model_for_plan(tmp_path, monkeypatch, capsys):
     assert calls == [] and json.loads(capsys.readouterr().out)["total_calls"] == 0
 
 
+def kinds_tasks():
+    def task(i, kind, role):
+        return {"id": f"{kind}-{role}-{i}", "type": kind, "role": role, "prompt": "p"}
+
+    return [
+        task(i, kind, role)
+        for kind in models.TYPES
+        for role in models.ROLES
+        for i in range(2)
+    ]
+
+
+def test_select_tasks_keeps_only_the_named_type_and_role_pairs():
+    picked = models.select_tasks(
+        kinds_tasks(), ["mechanical:reviewer", "update:reviewer"]
+    )
+    assert {(t["type"], t["role"]) for t in picked} == {
+        ("mechanical", "reviewer"),
+        ("update", "reviewer"),
+    }
+    assert len(picked) == 4
+    assert models.select_tasks(kinds_tasks(), []) == kinds_tasks()
+
+
+@pytest.mark.parametrize(
+    "kind", ["mechanical", "mechanical:", "typo:reviewer", "update:judge", ""]
+)
+def test_select_tasks_refuses_an_unknown_type_or_role(kind):
+    with pytest.raises(models.ModelEvalError, match="TYPE:ROLE"):
+        models.select_tasks(kinds_tasks(), [kind])
+
+
+def test_the_plan_counts_only_the_selected_tasks(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "models.json"
+    path.write_text(json.dumps({"models": roster("a", "b")}))
+    monkeypatch.setattr(cli.lib, "load_manifest", lambda: {"documents": []})
+    monkeypatch.setattr(models, "build_tasks", lambda *a, **k: kinds_tasks())
+    argv = ["models", "plan", "--models", str(path), "--cache", str(tmp_path)]
+    argv += ["--task", "update:reviewer", "--task", "mechanical:reviewer"]
+    assert cli.main(argv) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["tasks"] == 4
+    assert out["task_filter"] == ["mechanical:reviewer", "update:reviewer"]
+    assert out["authored_review_calls"] == 0
+    assert out["total_calls"] == 4 * 2 * models.MIN_REPEATS
+    assert {v["author_calls"] for v in out["per_model"].values()} == {0}
+
+
+def test_the_cli_names_a_task_typo_before_it_reads_the_corpus(
+    tmp_path, monkeypatch, capsys
+):
+    path = tmp_path / "models.json"
+    path.write_text(json.dumps({"models": roster("a")}))
+    argv = ["models", "plan", "--models", str(path), "--cache", str(tmp_path / "nope")]
+    assert cli.main([*argv, "--task", "mechanic:reviewer"]) == 2
+    err = capsys.readouterr().err
+    assert "TYPE:ROLE" in err and "materialize" not in err
+
+
+def filtered_run(tmp_path, monkeypatch, *tasks, out=None):
+    path = tmp_path / "models.json"
+    path.write_text(json.dumps({"models": roster("a")}))
+    monkeypatch.setattr(cli.lib, "load_manifest", lambda: {"documents": []})
+    monkeypatch.setattr(models, "build_tasks", lambda *a, **k: kinds_tasks())
+    monkeypatch.setattr(models, "memory_engine", lambda _e: (object(), "fp"))
+    monkeypatch.setattr(models, "make_linter", lambda _e: None)
+    monkeypatch.setattr(models, "execute", lambda *a, **k: {"runs": []})
+    monkeypatch.chdir(tmp_path)
+    argv = ["models", "run", "--models", str(path), "--cache", str(tmp_path)]
+    for task in tasks:
+        argv += ["--task", task]
+    if out:
+        argv += ["--out", str(out)]
+    n = models.plan(
+        models.select_tasks(kinds_tasks(), list(tasks)), roster("a"), models.MIN_REPEATS
+    )["total_calls"]
+    return [*argv, "--confirm-calls", str(n), "--max-invocations", "999"]
+
+
+def test_a_filtered_run_without_out_is_refused(tmp_path, monkeypatch, capsys):
+    argv = filtered_run(tmp_path, monkeypatch, "update:reviewer")
+    assert cli.main(argv) == 2
+    assert "--task needs --out" in capsys.readouterr().err
+    assert list(tmp_path.glob("*.ledger.jsonl")) == []
+
+
+def test_a_filtered_run_into_a_full_runs_output_is_refused(tmp_path, monkeypatch):
+    out = tmp_path / "full.json"
+    files = {
+        out: '{"runs": []}',
+        out.with_suffix(".journal.jsonl"): json.dumps(
+            {
+                "kind": "scorer",
+                "scorer_version": models.SCORER_VERSION,
+                "engine": "fp",
+            }
+        )
+        + "\n",
+        out.with_suffix(".ledger.jsonl"): "",
+    }
+    for path, text in files.items():
+        path.write_text(text)
+    before = {path: path.read_bytes() for path in files}
+    argv = filtered_run(tmp_path, monkeypatch, "update:reviewer", out=out)
+    assert cli.main(argv) == 2
+    assert {path: path.read_bytes() for path in files} == before
+
+
+def test_a_filtered_resume_with_the_same_task_set_still_runs(tmp_path, monkeypatch):
+    out = tmp_path / "part.json"
+    argv = filtered_run(tmp_path, monkeypatch, "update:reviewer", out=out)
+    journal = models.Journal(
+        out.with_suffix(".journal.jsonl"), task_filter=["update:reviewer"]
+    )
+    journal.claim_identity(models.SCORER_VERSION, "fp")
+    out.with_suffix(".ledger.jsonl").write_text("")
+    assert cli.main(argv) == 0
+    assert json.loads(out.read_text())["task_filter"] == ["update:reviewer"]
+
+
+def test_the_cli_refuses_an_unknown_task_kind_before_any_call(
+    tmp_path, monkeypatch, capsys
+):
+    path = tmp_path / "models.json"
+    path.write_text(json.dumps({"models": roster("a", "b")}))
+    monkeypatch.setattr(cli.lib, "load_manifest", lambda: {"documents": []})
+    monkeypatch.setattr(models, "build_tasks", lambda *a, **k: kinds_tasks())
+    calls = []
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: calls.append(a))
+    argv = ["models", "run", "--models", str(path), "--cache", str(tmp_path)]
+    argv += ["--task", "mechanical:judge", "--confirm-calls", "0"]
+    assert cli.main([*argv, "--max-invocations", "1"]) == 2
+    assert calls == [] and "TYPE:ROLE" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     ("reply", "found"),
     [
@@ -1558,6 +1702,350 @@ def test_a_complete_lint_still_returns_its_findings(tmp_path):
     assert models.make_linter(fake_engine(tmp_path, unchecked=[]))("text") == []
 
 
+def test_the_linter_never_stages_the_text_in_a_file(tmp_path, monkeypatch):
+    """A raw answer can hold a credential, so a killed run must leave no copy of it."""
+    secret = "answer holding sk-test-0123456789abcdef"
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setenv("TMPDIR", str(scratch))
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    script = tmp_path / "engine.py"
+    script.write_text(
+        f"SECRET = {secret!r}\n"
+        "import json, os, sys\n"
+        "roots = [os.getcwd(), os.environ['TMPDIR']]\n"
+        "staged = [os.path.join(d, f) for r in roots for d, _, fs in os.walk(r)\n"
+        "          for f in fs if os.path.join(d, f) != os.path.abspath(sys.argv[0])]\n"
+        "holds = [f for f in staged if SECRET in open(f, errors='replace').read()]\n"
+        "paths = [a for a in sys.argv[2:] if not a.startswith('--')]\n"
+        "bad = bool(holds or [p for p in paths if os.path.exists(p)])\n"
+        "ok = '--stdin' in sys.argv and sys.stdin.read() == SECRET\n"
+        "rule = 'staged' if bad else ('ok' if ok else 'no-stdin')\n"
+        "print(json.dumps({'documents': [{'path': '<stdin>', 'unchecked': [],\n"
+        "  'findings': [{'rule_id': rule, 'line': 1}]}]}))\n"
+    )
+    engine = runner.Engine("fake", (sys.executable, str(script)))
+    found = models.make_linter(engine)(secret)
+    assert [f.get("rule") for f in found] == ["ok"]
+
+
+def test_the_linter_sends_non_ascii_answers_as_utf8_under_an_ascii_locale(tmp_path):
+    """The pipe must not use the host locale; the old file write used UTF-8."""
+    script = tmp_path / "engine.py"
+    script.write_text(
+        "import json, sys\n"
+        "text = sys.stdin.buffer.read().decode('utf-8')\n"
+        "rule = 'ok' if text == 'caf\\u00e9 \\u2192 \\u65e5\\u672c' else 'garbled'\n"
+        "print(json.dumps({'documents': [{'path': '<stdin>', 'unchecked': [],\n"
+        "  'findings': [{'rule_id': rule, 'line': 1}]}]}))\n"
+    )
+    driver = (
+        "import sys\n"
+        "from evals import models, runner\n"
+        "engine = runner.Engine('fake', (sys.executable, sys.argv[1]))\n"
+        "found = models.make_linter(engine)('caf\\u00e9 \\u2192 \\u65e5\\u672c')\n"
+        "print([f['rule'] for f in found])\n"
+    )
+    env = {
+        **os.environ,
+        "LC_ALL": "C",
+        "LANG": "C",
+        "PYTHONUTF8": "0",
+        "PYTHONCOERCE_CLOCALE": "0",
+        "PYTHONIOENCODING": "ascii",
+    }
+    proc = subprocess.run(
+        [sys.executable, "-c", driver, str(script)],
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=Path(models.__file__).resolve().parent.parent,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == "['ok']"
+
+
+# --- the engine for model answers reads stdin in memory --------------------------------
+
+
+def versioned_engine(tmp_path, version):
+    script = tmp_path / "slopvac-fake"
+    script.write_text(f"#!{sys.executable}\nprint('slopvac {version}')\n")
+    script.chmod(0o755)
+    return script
+
+
+def run_models_cli(monkeypatch, tmp_path, *extra):
+    """Drive `models run` and fail the test if it reaches a model call."""
+    monkeypatch.setattr(
+        cli, "_model_tasks", lambda args: (tiny_tasks(), roster("a", "b"))
+    )
+
+    def no_call(*args, **kwargs):
+        raise AssertionError("a model was called before the engine was checked")
+
+    monkeypatch.setattr(models, "execute", no_call)
+    argv = ["models", "run", "--models", "unused", "--confirm-calls", "24"]
+    argv += ["--max-invocations", "30", "--out", str(tmp_path / "r.json"), *extra]
+    return cli.main(argv)
+
+
+def banner_engine(tmp_path, banner):
+    script = tmp_path / "other-tool"
+    script.write_text(f"#!{sys.executable}\nprint({banner!r})\n")
+    script.chmod(0o755)
+    return script
+
+
+@pytest.mark.parametrize("spec", ["python", "old", "unrelated", "interpreter"])
+def test_a_staging_engine_is_refused_before_any_model_call(
+    spec, tmp_path, monkeypatch, capsys
+):
+    if spec == "old":
+        spec = str(versioned_engine(tmp_path, "2.9.0"))
+    elif spec == "unrelated":
+        spec = str(banner_engine(tmp_path, "tool 3.1.4"))
+    elif spec == "interpreter":
+        spec = sys.executable  # prints "Python 3.x", which holds a number above 3
+    assert run_models_cli(monkeypatch, tmp_path, "--engine", spec) == 2
+    err = capsys.readouterr().err
+    assert "refused for model answers" in err and "--engine" in err
+    assert Path(spec).name in err or "python" in err
+    assert not (tmp_path / "r.journal.jsonl").exists()
+
+
+def test_with_no_engine_flag_the_default_is_the_3x_engine(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setattr(models, "DEFAULT_ENGINE", versioned_engine(tmp_path, "3.0.0"))
+    seen = {}
+
+    def spy(tasks, roster_, repeats, lint, **kwargs):
+        seen["engine"] = lint.__closure__ and [
+            c.cell_contents
+            for c in lint.__closure__
+            if isinstance(c.cell_contents, runner.Engine)
+        ]
+        return {"runs": []}
+
+    monkeypatch.setattr(
+        cli, "_model_tasks", lambda args: (tiny_tasks(), roster("a", "b"))
+    )
+    monkeypatch.setattr(models, "execute", spy)
+    monkeypatch.setattr(models, "dump", lambda results, out: None)
+    argv = ["models", "run", "--models", "unused", "--confirm-calls", "24"]
+    argv += ["--max-invocations", "30", "--out", str(tmp_path / "r.json")]
+    assert cli.main(argv) == 0
+    assert [e.name for e in seen["engine"]] == ["slopvac-fake"]
+
+
+def test_the_engine_is_resolved_to_an_absolute_path_once(
+    tmp_path, monkeypatch
+):
+    versioned_engine(tmp_path, "3.0.0")
+    monkeypatch.chdir(tmp_path)
+    engine, _ = models.memory_engine("./slopvac-fake")
+    assert Path(engine.command[0]).is_absolute()
+    monkeypatch.setenv("PATH", str(tmp_path))
+    engine, _ = models.memory_engine("slopvac-fake")
+    assert engine.command[0] == str(tmp_path / "slopvac-fake")
+
+
+def test_a_journal_scored_by_another_scorer_is_refused_before_any_model_call(
+    tmp_path, monkeypatch, capsys
+):
+    engine = versioned_engine(tmp_path, "3.0.0")
+    journal = tmp_path / "r.journal.jsonl"
+    journal.write_text(
+        json.dumps(
+            {"kind": "score", "job": "j", "scorer_version": "15.18", "score": {}}
+        )
+        + "\n"
+    )
+    (tmp_path / "r.ledger.jsonl").write_text("")
+    assert run_models_cli(monkeypatch, tmp_path, "--engine", str(engine)) == 2
+    assert "scorer version 15.18" in capsys.readouterr().err
+
+
+def test_results_of_the_previous_scorer_do_not_merge_with_current_ones():
+    current = results_file("a", scorer=models.SCORER_VERSION)
+    with pytest.raises(models.ModelEvalError, match="scorer versions differ"):
+        models.merge_results(current, results_file("b", scorer="15.18"))
+
+
+def test_a_missing_default_engine_is_refused_with_the_safe_form(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setattr(models, "DEFAULT_ENGINE", tmp_path / "absent")
+    assert run_models_cli(monkeypatch, tmp_path) == 2
+    assert "--engine" in capsys.readouterr().err
+
+
+def test_an_explicit_missing_engine_is_refused_with_the_safe_form(
+    tmp_path, monkeypatch, capsys
+):
+    spec = str(tmp_path / "absent")
+    assert run_models_cli(monkeypatch, tmp_path, "--engine", spec) == 2
+    err = capsys.readouterr().err
+    assert "cannot run" in err and "--engine ./target/release/slopvac" in err
+
+
+def test_a_version_banner_with_a_blank_first_line_is_refused(
+    tmp_path, monkeypatch, capsys
+):
+    spec = str(banner_engine(tmp_path, "\nslopvac 3.0.0"))
+    assert run_models_cli(monkeypatch, tmp_path, "--engine", spec) == 2
+    assert "refused for model answers" in capsys.readouterr().err
+
+
+def test_the_engine_fingerprint_is_its_version_line_and_binary_hash(tmp_path):
+    script = versioned_engine(tmp_path, "3.0.0")
+    _, fingerprint = models.memory_engine(str(script))
+    digest = hashlib.sha256(script.read_bytes()).hexdigest()
+    assert fingerprint == f"slopvac 3.0.0 sha256:{digest}"
+
+
+def test_a_core_qualified_finding_does_not_clear_the_manifest_rule():
+    # The manifest holds the unqualified id; the 3.x engine reports `core:<id>`.
+    task = {
+        "type": "mechanical",
+        "source": "The result is not unexpected.",
+        "rule": "orwell.not-un",
+    }
+
+    def rust_lint(text):
+        return [{"rule": "core:orwell.not-un", "line": 1, "severity": "warning"}]
+
+    unchanged = models.score_author(task, task["source"], rust_lint)
+    assert (unchanged["rule_cleared"], unchanged["success"]) == (False, False)
+
+
+def no_model(model):
+    def ask(prompt):
+        raise AssertionError("a model was called before the journal was checked")
+
+    return ask
+
+
+ENGINE_A = "slopvac 3.0.0 sha256:aa"
+ENGINE_B = "slopvac 3.0.0 sha256:bb"
+
+
+def test_the_scorer_identity_is_journaled_before_the_first_model_call(tmp_path):
+    path = tmp_path / "r.journal.jsonl"
+    seen = []
+
+    def ask_for(model):
+        def ask(prompt):
+            seen.append(json.loads(path.read_text().splitlines()[0]))
+            return fake_ask(model)(prompt)
+
+        return ask
+
+    journal = models.Journal(path)
+    out = models.execute(
+        tiny_tasks(),
+        roster("a", "b"),
+        3,
+        NO_FINDINGS,
+        ask_for=ask_for,
+        journal=journal,
+        engine=ENGINE_A,
+    )
+    assert seen[0] == {
+        "kind": "scorer",
+        "scorer_version": models.SCORER_VERSION,
+        "engine": ENGINE_A,
+    }
+    assert out["engine"] == ENGINE_A
+
+
+def test_a_journal_of_another_engine_is_refused_on_resume(tmp_path):
+    path = tmp_path / "r.journal.jsonl"
+    models.execute(
+        tiny_tasks(),
+        roster("a", "b"),
+        3,
+        NO_FINDINGS,
+        ask_for=fake_ask,
+        journal=models.Journal(path),
+        engine=ENGINE_A,
+    )
+    with pytest.raises(models.ModelEvalError, match="sha256:aa"):
+        models.execute(
+            tiny_tasks(),
+            roster("a", "b"),
+            3,
+            NO_FINDINGS,
+            ask_for=no_model,
+            journal=models.Journal(path),
+            engine=ENGINE_B,
+        )
+
+
+def test_a_journal_with_answers_but_no_scorer_identity_is_refused_before_any_call(
+    tmp_path, monkeypatch, capsys
+):
+    # An older run journaled an answer, then stopped before its first score line.
+    engine = versioned_engine(tmp_path, "3.0.0")
+    journal = tmp_path / "r.journal.jsonl"
+    line = {"job": "j", "model": "a", "answer": "x", "error": None, "attempts": 1}
+    journal.write_text(json.dumps(line) + "\n")
+    (tmp_path / "r.ledger.jsonl").write_text("")
+    with pytest.raises(models.ModelEvalError, match="names no scorer identity"):
+        models.execute(
+            tiny_tasks(),
+            roster("a", "b"),
+            3,
+            NO_FINDINGS,
+            ask_for=no_model,
+            journal=models.Journal(journal),
+            engine=ENGINE_A,
+        )
+    assert run_models_cli(monkeypatch, tmp_path, "--engine", str(engine)) == 2
+    assert "names no scorer identity" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("baseline", ["other-engine", "unversioned"])
+def test_a_candidate_baseline_of_another_identity_is_refused_before_any_call(
+    baseline, tmp_path
+):
+    path = tmp_path / "earlier.journal.jsonl"
+    models.execute(
+        tiny_tasks(),
+        roster("a", "b"),
+        3,
+        NO_FINDINGS,
+        ask_for=fake_ask,
+        journal=models.Journal(path),
+        engine=ENGINE_A,
+    )
+    if baseline == "unversioned":
+        lines = path.read_text().splitlines()
+        path.write_text("".join(x + "\n" for x in lines if '"scorer"' not in x))
+    with pytest.raises(models.ModelEvalError, match="--candidates-from"):
+        models.execute(
+            tiny_tasks(),
+            roster("a", "b", "c"),
+            3,
+            NO_FINDINGS,
+            ask_for=no_model,
+            only_model="c",
+            candidates=models.Journal(path),
+            engine=ENGINE_A if baseline == "unversioned" else ENGINE_B,
+        )
+
+
+def test_results_of_two_engines_do_not_merge():
+    scorer = models.SCORER_VERSION
+    a = results_file("a", scorer=scorer, engine=ENGINE_A)
+    with pytest.raises(models.ModelEvalError, match="engines differ"):
+        models.merge_results(a, results_file("b", scorer=scorer, engine=ENGINE_B))
+    merged = models.merge_results(a, results_file("b", scorer=scorer, engine=ENGINE_A))
+    assert merged["engine"] == ENGINE_A
+
+
 def test_a_run_whose_lint_was_incomplete_is_unscored_and_left_out_of_the_summary():
     def lint(text):
         raise models.LintIncomplete("vale: not installed")
@@ -1578,13 +2066,22 @@ def test_a_run_whose_lint_was_incomplete_is_unscored_and_left_out_of_the_summary
 # --- Ctrl-C stops the run -----------------------------------------------------------------
 
 
+# A running command sleeps this long unless the interrupt kills it. The interrupt must
+# return well inside it, so a slow machine cannot turn a prompt kill into a failure.
+COMMAND_SLEEP = 120
+# The commands report ready by writing their pid files; a loaded machine may need
+# this long to start two interpreters. The wait ends as soon as both have.
+READY_SECONDS = 120
+
+
+@pytest.mark.usefixtures("sigint_raises")
 def test_ctrl_c_kills_running_model_commands_and_starts_no_more(tmp_path):
     script = tmp_path / "slow.py"
     script.write_text(
         "import os, sys, time, pathlib\n"
         f"pathlib.Path({str(tmp_path)!r}, f'pid-{{os.getpid()}}').write_text('x')\n"
         "sys.stdin.read()\n"
-        "time.sleep(60)\n"
+        f"time.sleep({COMMAND_SLEEP})\n"
     )
     roster_ = [
         {
@@ -1598,7 +2095,7 @@ def test_ctrl_c_kills_running_model_commands_and_starts_no_more(tmp_path):
     signalled: list[float] = []
 
     def interrupt_once_two_commands_run():
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + READY_SECONDS
         while len(list(tmp_path.glob("pid-*"))) < 2 and time.monotonic() < deadline:
             time.sleep(0.02)
         signalled.append(time.monotonic())
@@ -1615,7 +2112,7 @@ def test_ctrl_c_kills_running_model_commands_and_starts_no_more(tmp_path):
             workers=2,
             budget=budget,
         )
-    assert time.monotonic() - signalled[0] < 15
+    assert time.monotonic() - signalled[0] < COMMAND_SLEEP / 2
     pids = [int(p.name.removeprefix("pid-")) for p in tmp_path.glob("pid-*")]
     assert len(pids) == 2 and budget.spent == 2
     for pid in pids:
@@ -1708,7 +2205,7 @@ def slow_command(tmp_path):
         "import os, sys, time, pathlib\n"
         f"pathlib.Path({str(tmp_path)!r}, f'pid-{{os.getpid()}}').write_text('x')\n"
         "sys.stdin.read()\n"
-        "time.sleep(60)\n"
+        f"time.sleep({COMMAND_SLEEP})\n"
     )
     return f"{sys.executable} {script}"
 
@@ -1723,7 +2220,7 @@ def test_ctrl_c_during_job_submission_still_kills_started_commands_and_keeps_the
         def submit(self, fn, *args, **kwargs):
             if len(submitted) == 2:
                 # The first two jobs have started their commands by now.
-                deadline = time.monotonic() + 20
+                deadline = time.monotonic() + READY_SECONDS
                 while (
                     len(list(tmp_path.glob("pid-*"))) < 2
                     and time.monotonic() < deadline
@@ -1749,7 +2246,7 @@ def test_ctrl_c_during_job_submission_still_kills_started_commands_and_keeps_the
             workers=2,
             budget=budget,
         )
-    assert time.monotonic() - signalled[0] < 15
+    assert time.monotonic() - signalled[0] < COMMAND_SLEEP / 2
     pids = [int(p.name.removeprefix("pid-")) for p in tmp_path.glob("pid-*")]
     assert len(pids) == 2
     for pid in pids:
@@ -2310,3 +2807,29 @@ def test_the_summary_ranks_planted_reviewers_for_every_review_type(kind):
     )
     ranking = models.summarize(out, resamples=1)["ranking"]
     assert set(ranking[f"{kind}/reviewer"]) == {"a", "b"}
+
+
+def test_models_run_survives_malformed_stderr_and_stdout(tmp_path):
+    good = "import sys; sys.stderr.buffer.write(b'x\\xff'); print('ok')"
+    ask = models.command_ask(shlex.join([sys.executable, "-c", good]))
+    assert ask("x").text.strip() == "ok"
+    bad = "import sys; sys.stdout.buffer.write(b'\\xff')"
+    dead = models.command_ask(shlex.join([sys.executable, "-c", bad]))
+    with pytest.raises(models.ModelEvalError, match="UTF-8"):
+        dead("x")
+
+
+def test_a_filtered_run_refuses_an_existing_result_without_a_journal(
+    tmp_path, monkeypatch, capsys
+):
+    src = Path(__file__).parent.parent / "evals" / "results" / "models"
+    out = tmp_path / "2026-11-14.json"
+    ledger = tmp_path / "2026-11-14.ledger.jsonl"
+    shutil.copy(src / "2026-11-14.json", out)
+    shutil.copy(src / "2026-11-14.ledger.jsonl", ledger)
+    before = (out.read_bytes(), ledger.read_bytes())
+    argv = filtered_run(tmp_path, monkeypatch, "update:reviewer", out=out)
+    monkeypatch.setattr(models, "Budget", lambda *a, **k: pytest.fail("reserved"))
+    assert cli.main(argv) == 2
+    assert "choose a fresh --out" in capsys.readouterr().err
+    assert (out.read_bytes(), ledger.read_bytes()) == before

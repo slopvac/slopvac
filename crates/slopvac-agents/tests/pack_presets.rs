@@ -62,7 +62,7 @@ fn core() -> Packs {
 }
 
 #[test]
-fn a_project_rule_beats_the_core_genre_which_beats_the_core_style() {
+fn a_project_rule_beats_the_core_genre_when_a_style_is_also_present() {
     let project = Project::new(&format!(
         "schema_version = 3\nstyles = [\"ste\"]\n\n[rules]\n\"{FUTURE_TENSE}\" = \"warning\"\n\n[[genres]]\ngenre = \"tutorial\"\nfiles = [\"**\"]\n"
     ));

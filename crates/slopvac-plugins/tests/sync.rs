@@ -292,6 +292,59 @@ fn sync_installs_a_code_artifact_for_a_plugin_locked_as_code() {
     assert_eq!(env.trees(), vec![report.packs[0].tree.clone()]);
 }
 
+/// JV-0007: an OCI plugin gets the execute bit on the manifest's `command` only. A file that
+/// the layer marks 0755 gets none. The loader reads the installed tree's execute bits as
+/// `ExecSource::Listed`.
+#[cfg(unix)]
+#[test]
+fn sync_installs_an_oci_plugin_with_the_execute_bit_on_its_command_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let key = Key::primary();
+    let manifest = common::plugin_manifest("style", "1.2.0", "code");
+    let p = signed_fixture::publish_code_with_modes(
+        &key,
+        "acme",
+        NOT_BEFORE,
+        &[
+            ("slopvac-plugin.toml", manifest.as_bytes()),
+            ("plugin", b"#!/bin/sh\n"),
+            ("extra", b"#!/bin/sh\n"),
+        ],
+        &["plugin", "extra"],
+    );
+    let server = registry(&[&p]);
+    let env = Env::new();
+    let c = client();
+    let lock = lock_text(&[oci_entry_of_kind("code", &server.registry(), &p)]);
+    let report = run(
+        &env,
+        Network::Online(&c),
+        &policy(&server.registry(), "acme", &[&key]),
+        &lock,
+    )
+    .unwrap();
+
+    let verified = env
+        .store()
+        .verified_tree(
+            &lock.packs()[0],
+            slopvac_plugins::extract::Limits::default(),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(verified.exec, slopvac_plugins::extract::ExecSource::Listed);
+
+    let mode = |name: &str| {
+        fs::metadata(report.packs[0].tree.join(name))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o7777
+    };
+    assert_eq!(mode("plugin"), 0o555);
+    assert_eq!(mode("extra"), 0o444);
+}
+
 /// The content layer of a plugin has the media type
 /// `application/vnd.slopvac.plugin.layer.v1.tar+gzip`. A layer of the 3.0 pre-release type
 /// `application/vnd.slopvac.pack.layer.v1.tar+gzip`, signed or not, is refused.
@@ -584,6 +637,58 @@ fn an_artifact_without_the_signature_its_lock_entry_records_reports_signature_in
             err,
             SyncError::Sign {
                 source: SignError::MissingSignature,
+                ..
+            }
+        ),
+        "{err:?}"
+    );
+    assert_eq!(err.code(), "signature-invalid");
+    env.assert_no_trees();
+}
+
+/// The artifact of [`publish`] whose signature layer holds `bytes`, with the descriptor that
+/// matches them, so the blob passes its digest check.
+fn publish_with_signature_bytes(
+    key: &Key,
+    namespace: &str,
+    files: &[(&str, &[u8])],
+    bytes: &[u8],
+) -> Published {
+    let mut p = publish(key, namespace, files);
+    let mut manifest: Manifest = serde_json::from_slice(&p.manifest).unwrap();
+    let layer = manifest
+        .layers
+        .iter_mut()
+        .find(|l| l.media_type == MEDIA_MINISIG)
+        .unwrap();
+    p.blobs.remove(&layer.digest.to_string());
+    *layer = slopvac_plugins::oci::Descriptor::for_bytes(MEDIA_MINISIG, bytes);
+    p.blobs.insert(layer.digest.to_string(), bytes.to_vec());
+    p.manifest = serde_json::to_vec(&manifest).unwrap();
+    p.digest = Digest::of(&p.manifest).to_string();
+    p
+}
+
+#[test]
+fn a_signature_blob_that_is_not_utf_8_reports_signature_invalid_not_a_layout_error() {
+    let key = Key::primary();
+    let bad = publish_with_signature_bytes(&key, "acme", FILES, &[0xff, 0xfe, 0x00, 0xc3]);
+    let server = registry(&[&bad]);
+    let env = Env::new();
+    let c = client();
+    let lock = oci_lock(&server.registry(), &bad);
+    let err = run(
+        &env,
+        Network::Online(&c),
+        &policy(&server.registry(), "acme", &[&key]),
+        &lock,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            SyncError::Sign {
+                source: SignError::BadSignature,
                 ..
             }
         ),
@@ -1071,7 +1176,9 @@ fn a_path_source_directory_is_checked_by_tree_hash_and_used_in_place() {
     .unwrap();
     fs::write(dir.join("pack.toml"), b"id = \"local\"\n").unwrap();
     fs::write(dir.join("rules/a.yml"), b"rule: a\n").unwrap();
-    let hash = slopvac_plugins::extract::tree_hash(&dir).unwrap();
+    let hash =
+        slopvac_plugins::extract::tree_hash_as(&dir, slopvac_plugins::extract::ExecSource::Modes)
+            .unwrap();
     let entry = |digest: &str| {
         format!(
             "\n[[plugins]]\nid = \"local\"\nkind = \"data\"\nversion = \"0.0.1\"\nslopvac_api = 1\n\
@@ -1091,6 +1198,399 @@ fn a_path_source_directory_is_checked_by_tree_hash_and_used_in_place() {
     assert_eq!(err.code(), "digest-mismatch");
     let states = status(&env.store(), env.project.path(), &lock).unwrap();
     assert_eq!(states[0].state, PackState::InPlaceChanged(dir));
+}
+
+/// A same-user process swaps an ancestor of an in-place directory for a link out of the project
+/// after sync resolved the directory and before it hashes the tree. Sync resolves the directory
+/// through handles and hashes from the last one, so it accepts the tree it opened in the project
+/// and never hashes the tree outside, which would differ from the lock (threat model R6, bead
+/// slopvac-8l4.9.134). The swap runs on its own thread at the hook between the two steps, and
+/// each wait is bounded, so the test fails instead of hanging.
+#[cfg(unix)]
+#[test]
+fn a_swapped_ancestor_of_an_in_place_directory_never_points_sync_out_of_the_project() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+    let write_tree = |dir: &Path, rule: &[u8]| {
+        fs::create_dir_all(dir.join("rules")).unwrap();
+        fs::write(
+            dir.join("slopvac-plugin.toml"),
+            common::plugin_manifest("local", "0.0.1", "data"),
+        )
+        .unwrap();
+        fs::write(dir.join("pack.toml"), b"id = \"local\"\n").unwrap();
+        fs::write(dir.join("rules/a.yml"), rule).unwrap();
+    };
+    let env = Env::new();
+    let outside = support::scratch();
+    let packs = env.project.path().join("packs");
+    write_tree(&packs.join("local"), b"rule: inside\n");
+    write_tree(&outside.path().join("packs/local"), b"rule: outside\n");
+    let hash = slopvac_plugins::extract::tree_hash_as(
+        &packs.join("local"),
+        slopvac_plugins::extract::ExecSource::Modes,
+    )
+    .unwrap();
+    let lock = lock_text(&[format!(
+        "\n[[plugins]]\nid = \"local\"\nkind = \"data\"\nversion = \"0.0.1\"\nslopvac_api = 1\n\
+         source = \"packs/local\"\ndigest = \"{}\"\n",
+        hash.as_str()
+    )]);
+    // The swapper replaces `packs` with a link to the copy outside when the hook asks, and
+    // acknowledges once the link is in place.
+    let (request, requested) = mpsc::channel::<()>();
+    let (done, acknowledged) = mpsc::channel::<()>();
+    let swapper = {
+        let packs = packs.clone();
+        let real = env.project.path().join("packs.real");
+        let target = outside.path().join("packs");
+        std::thread::spawn(move || {
+            if requested.recv_timeout(Duration::from_secs(30)).is_ok() {
+                fs::rename(&packs, &real).unwrap();
+                std::os::unix::fs::symlink(&target, &packs).unwrap();
+                done.send(()).unwrap();
+            }
+        })
+    };
+    let handshake = std::sync::Mutex::new(Some((request, acknowledged)));
+    let hooked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let store = env.store().with_resolve_hook({
+        let hooked = std::sync::Arc::clone(&hooked);
+        std::sync::Arc::new(move |_: &Path| {
+            hooked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if let Some((request, acknowledged)) = handshake.lock().unwrap().take() {
+                request.send(()).unwrap();
+                acknowledged
+                    .recv_timeout(Duration::from_secs(10))
+                    .expect("the swap is done before the hash");
+            }
+        })
+    });
+    // Sync runs on a thread of its own, so a sync that hangs fails the test at the deadline.
+    let (result, synced) = mpsc::channel();
+    {
+        let project = env.project.path().to_path_buf();
+        let revs = env.revocations(NOW);
+        let lock = lock.clone();
+        std::thread::spawn(move || {
+            let got = Syncer::new(
+                &store,
+                Network::Offline,
+                &KeyPolicy::default(),
+                &project,
+                &revs,
+            )
+            .sync(&lock)
+            .map(|_| ())
+            .map_err(|e| e.code().to_owned());
+            let _ = result.send(got);
+        });
+    }
+    let got = synced
+        .recv_timeout(Duration::from_secs(60))
+        .expect("sync finished within its deadline");
+    assert_eq!(
+        got,
+        Ok(()),
+        "sync accepts the tree it opened in the project"
+    );
+    swapper.join().unwrap();
+    assert_eq!(
+        hooked.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "the hook ran once, between the resolve and the hash"
+    );
+    assert!(
+        fs::symlink_metadata(&packs)
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "the ancestor was swapped before the hash"
+    );
+}
+
+/// `plugins status` resolves an in-place directory from the project root through handles, as
+/// sync does. An ancestor swapped for a link to a directory outside the project, which holds a
+/// tree with the locked hash, is refused, not hashed and reported as in place (threat model E8,
+/// bead slopvac-8l4.9.211).
+#[cfg(unix)]
+#[test]
+fn status_refuses_an_in_place_directory_below_an_ancestor_linked_out_of_the_project() {
+    let env = Env::new();
+    let outside = support::scratch();
+    let dir = outside.path().join("packs/local");
+    fs::create_dir_all(dir.join("rules")).unwrap();
+    fs::write(
+        dir.join("slopvac-plugin.toml"),
+        common::plugin_manifest("local", "0.0.1", "data"),
+    )
+    .unwrap();
+    fs::write(dir.join("pack.toml"), b"id = \"local\"\n").unwrap();
+    fs::write(dir.join("rules/a.yml"), b"rule: a\n").unwrap();
+    let hash =
+        slopvac_plugins::extract::tree_hash_as(&dir, slopvac_plugins::extract::ExecSource::Modes)
+            .unwrap();
+    std::os::unix::fs::symlink(
+        outside.path().join("packs"),
+        env.project.path().join("packs"),
+    )
+    .unwrap();
+    let lock = lock_text(&[format!(
+        "\n[[plugins]]\nid = \"local\"\nkind = \"data\"\nversion = \"0.0.1\"\nslopvac_api = 1\n\
+         source = \"packs/local\"\ndigest = \"{}\"\n",
+        hash.as_str()
+    )]);
+
+    let got = status(&env.store(), env.project.path(), &lock);
+
+    let err = got.expect_err("status refuses the linked ancestor");
+    assert!(matches!(&err, SyncError::PathLink { .. }), "{err:?}");
+    assert!(err.to_string().contains("goes through a link"), "{err}");
+}
+
+/// A linked ancestor is refused even when the directory it leads to does not hold the source:
+/// status classifies the source by the walk that follows no link, so it reports the link, not a
+/// plugin that is not installed in place.
+#[cfg(unix)]
+#[test]
+fn status_refuses_a_linked_ancestor_that_leads_to_a_missing_source() {
+    let env = Env::new();
+    let outside = support::scratch();
+    std::os::unix::fs::symlink(outside.path(), env.project.path().join("packs")).unwrap();
+    let lock = lock_text(&[format!(
+        "\n[[plugins]]\nid = \"local\"\nkind = \"data\"\nversion = \"0.0.1\"\nslopvac_api = 1\n\
+         source = \"packs/local\"\ndigest = \"sha256:{}\"\n",
+        "00".repeat(32)
+    )]);
+
+    let got = status(&env.store(), env.project.path(), &lock);
+
+    let err = got.expect_err("status refuses the linked ancestor");
+    assert!(matches!(&err, SyncError::PathLink { .. }), "{err:?}");
+    assert!(
+        err.to_string()
+            .contains("`packs/local` goes through a link"),
+        "{err}"
+    );
+}
+
+/// A same-user process swaps an ancestor of an in-place directory for a link out of the project
+/// after status resolved the directory and before it hashes the tree. Status hashes from the
+/// handle that the resolve opened, so it reports the tree in the project as in place and never
+/// hashes the different tree outside (threat model E8).
+#[cfg(unix)]
+#[test]
+fn status_hashes_an_in_place_directory_from_its_handle_after_an_ancestor_is_linked_out() {
+    let write_tree = |dir: &Path, rule: &[u8]| {
+        fs::create_dir_all(dir.join("rules")).unwrap();
+        fs::write(
+            dir.join("slopvac-plugin.toml"),
+            common::plugin_manifest("local", "0.0.1", "data"),
+        )
+        .unwrap();
+        fs::write(dir.join("pack.toml"), b"id = \"local\"\n").unwrap();
+        fs::write(dir.join("rules/a.yml"), rule).unwrap();
+    };
+    let env = Env::new();
+    let outside = support::scratch();
+    let packs = env.project.path().join("packs");
+    write_tree(&packs.join("local"), b"rule: inside\n");
+    write_tree(&outside.path().join("packs/local"), b"rule: outside\n");
+    let hash = slopvac_plugins::extract::tree_hash_as(
+        &packs.join("local"),
+        slopvac_plugins::extract::ExecSource::Modes,
+    )
+    .unwrap();
+    let lock = lock_text(&[format!(
+        "\n[[plugins]]\nid = \"local\"\nkind = \"data\"\nversion = \"0.0.1\"\nslopvac_api = 1\n\
+         source = \"packs/local\"\ndigest = \"{}\"\n",
+        hash.as_str()
+    )]);
+    let hooked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let store = env.store().with_resolve_hook({
+        let hooked = std::sync::Arc::clone(&hooked);
+        let packs = packs.clone();
+        let real = env.project.path().join("packs.real");
+        let target = outside.path().join("packs");
+        std::sync::Arc::new(move |_: &Path| {
+            if hooked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                fs::rename(&packs, &real).unwrap();
+                std::os::unix::fs::symlink(&target, &packs).unwrap();
+            }
+        })
+    });
+
+    let states = status(&store, env.project.path(), &lock).expect("status");
+
+    assert_eq!(
+        hooked.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "the hook ran once, between the resolve and the hash"
+    );
+    assert!(
+        matches!(&states[0].state, PackState::InPlace(_)),
+        "status hashes the tree it opened in the project: {:?}",
+        states[0].state
+    );
+}
+
+/// A same-user process swaps the directory that holds a path archive for a link to a directory
+/// outside the project, after sync resolved the source and before it copies the archive. The
+/// copy opens the file from the handle that the resolve opened, so sync installs the archive it
+/// checked in the project and never reads the one outside, which differs from the lock (threat
+/// model E8, bead slopvac-8l4.9.211).
+#[cfg(unix)]
+#[test]
+fn a_path_archive_is_copied_from_its_handle_after_an_ancestor_is_linked_out_of_the_project() {
+    path_archive_ancestor_swap(false);
+}
+
+/// As above, with the archive already in the cache, so sync takes the cached blob and only checks
+/// the file in the project. That check opens the file from the resolve's handle as well, so it
+/// reads the archive in the project, not the different one outside.
+#[cfg(unix)]
+#[test]
+fn a_cached_path_archive_is_checked_from_its_handle_after_an_ancestor_is_linked_out() {
+    path_archive_ancestor_swap(true);
+}
+
+/// Sync a path archive while its directory is swapped for a link out of the project between the
+/// resolve and the read. With `cached`, a first sync has put the archive in the cache.
+#[cfg(unix)]
+fn path_archive_ancestor_swap(cached: bool) {
+    let env = Env::new();
+    let outside = support::scratch();
+    let archive = targz(FILES);
+    let other = targz(&[
+        FILES[0],
+        FILES[1],
+        ("rules/a.yml", b"rule: outside\n" as &[u8]),
+    ]);
+    let dist = env.project.path().join("dist");
+    fs::create_dir_all(&dist).unwrap();
+    fs::write(dist.join("style.tar.gz"), &archive).unwrap();
+    fs::create_dir_all(outside.path().join("dist")).unwrap();
+    fs::write(outside.path().join("dist/style.tar.gz"), &other).unwrap();
+    let lock = lock_text(&[path_archive_entry(&Digest::of(&archive).to_string())]);
+    if cached {
+        run(&env, Network::Offline, &KeyPolicy::default(), &lock).expect("the first sync");
+    }
+    let hooked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let store = env.store().with_resolve_hook({
+        let hooked = std::sync::Arc::clone(&hooked);
+        let real = env.project.path().join("dist.real");
+        let target = outside.path().join("dist");
+        std::sync::Arc::new(move |_: &Path| {
+            if hooked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                fs::rename(&dist, &real).unwrap();
+                std::os::unix::fs::symlink(&target, &dist).unwrap();
+            }
+        })
+    });
+    let revs = env.revocations(NOW);
+
+    let got = Syncer::new(
+        &store,
+        Network::Offline,
+        &KeyPolicy::default(),
+        env.project.path(),
+        &revs,
+    )
+    .sync(&lock)
+    .map(|_| ())
+    .map_err(|e| e.code().to_owned());
+
+    assert_eq!(got, Ok(()), "sync installs the archive it checked");
+    assert_eq!(
+        hooked.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "the hook ran once, between the resolve and the copy"
+    );
+    assert!(
+        fs::symlink_metadata(env.project.path().join("dist"))
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "the ancestor was swapped before the copy"
+    );
+}
+
+/// An in-place directory below an ancestor that can be searched but not listed syncs: a lookup
+/// by path needs only search permission on each ancestor, and so does the handle walk that
+/// resolves it (bead slopvac-8l4.9.134). Only the targets with a search-only directory open run
+/// it; elsewhere the walk needs listable ancestors, as `docs/engineering.md` records.
+#[cfg(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "freebsd",
+    target_os = "macos"
+))]
+#[test]
+fn an_in_place_directory_below_a_searchable_unlistable_ancestor_syncs() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let env = Env::new();
+    let packs = env.project.path().join("packs");
+    let dir = packs.join("local");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("slopvac-plugin.toml"),
+        common::plugin_manifest("local", "0.0.1", "data"),
+    )
+    .unwrap();
+    fs::write(dir.join("pack.toml"), b"id = \"local\"\n").unwrap();
+    fs::write(dir.join("rule.yml"), b"rule: a\n").unwrap();
+    let hash =
+        slopvac_plugins::extract::tree_hash_as(&dir, slopvac_plugins::extract::ExecSource::Modes)
+            .unwrap();
+    let lock = lock_text(&[format!(
+        "\n[[plugins]]\nid = \"local\"\nkind = \"data\"\nversion = \"0.0.1\"\nslopvac_api = 1\n\
+         source = \"packs/local\"\ndigest = \"{}\"\n",
+        hash.as_str()
+    )]);
+    fs::set_permissions(&packs, fs::Permissions::from_mode(0o111)).unwrap();
+    let listable = fs::read_dir(&packs).is_ok();
+    let result = run(&env, Network::Offline, &KeyPolicy::default(), &lock);
+    fs::set_permissions(&packs, fs::Permissions::from_mode(0o755)).unwrap();
+    if listable {
+        // Root lists a directory whatever its mode, so the case cannot be provoked.
+        return;
+    }
+    result.expect("a searchable ancestor is enough");
+}
+
+/// A regular file in an intermediate segment of a path source is reported as not a directory, as
+/// the lookup by path reports it, and never as a link (bead slopvac-8l4.9.134).
+#[test]
+fn a_path_source_below_a_regular_file_reports_not_a_directory() {
+    let env = Env::new();
+    fs::write(env.project.path().join("packs"), b"a file\n").unwrap();
+    let lock = lock_text(&[format!(
+        "\n[[plugins]]\nid = \"local\"\nkind = \"data\"\nversion = \"0.0.1\"\nslopvac_api = 1\n\
+         source = \"packs/local\"\ndigest = \"sha256:{}\"\n",
+        "ab".repeat(32)
+    )]);
+    let err = run(&env, Network::Offline, &KeyPolicy::default(), &lock).unwrap_err();
+    let shown = err.to_string();
+    assert!(!shown.contains("link"), "{shown}");
+    assert!(shown.to_lowercase().contains("not a directory"), "{shown}");
+}
+
+/// A path source spelled with a terminal `/.` or `/` names a directory, so a valid archive at that
+/// path is refused as not a directory, as the lookup by path refuses it (bead slopvac-8l4.9.134).
+#[rstest]
+#[case::a_terminal_dot("dist/style.tar.gz/.")]
+#[case::a_terminal_slash("dist/style.tar.gz/")]
+fn a_path_source_that_names_a_directory_refuses_an_archive(#[case] source: &str) {
+    let env = Env::new();
+    let archive = targz(FILES);
+    fs::create_dir_all(env.project.path().join("dist")).unwrap();
+    fs::write(env.project.path().join("dist/style.tar.gz"), &archive).unwrap();
+    let lock = lock_text(&[path_archive_entry(&Digest::of(&archive).to_string())
+        .replace("\"dist/style.tar.gz\"", &format!("\"{source}\""))]);
+    let err = run(&env, Network::Offline, &KeyPolicy::default(), &lock).unwrap_err();
+    let shown = err.to_string();
+    assert!(!shown.contains("link"), "{shown}");
+    assert!(shown.to_lowercase().contains("not a directory"), "{shown}");
 }
 
 fn resolved(id: &str, version: &str, digest: &str) -> ResolvedPack {
@@ -1247,7 +1747,7 @@ fn a_path_source_through_a_link_is_refused() {
         "00".repeat(32)
     )]);
     let err = run(&env, Network::Offline, &KeyPolicy::default(), &lock).unwrap_err();
-    assert!(matches!(err, SyncError::Source { .. }), "{err:?}");
+    assert!(matches!(err, SyncError::PathLink { .. }), "{err:?}");
 }
 
 #[test]
@@ -1305,6 +1805,144 @@ fn callers_that_race_to_create_the_lock_file_of_a_new_store_all_take_the_lock() 
         });
         assert!(errors.is_empty(), "round {round}: {errors:?}");
     }
+}
+
+/// The environment variable that makes [`umask_child`] do its work. Its value is
+/// `<umask>:<mode of the existing parent>[:tree]`, octal. With `tree` the ancestors of the
+/// store exist already.
+#[cfg(unix)]
+const UMASK_CHILD: &str = "SLOPVAC_TEST_SYNC_UMASK_CHILD";
+
+/// The child half of the tests below. It does nothing unless one of them runs it. It sets the
+/// umask for its own process only, then syncs into a store whose parents are missing and sit
+/// under an existing directory.
+#[cfg(unix)]
+#[test]
+fn umask_child() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let Some(spec) = std::env::var_os(UMASK_CHILD) else {
+        return;
+    };
+    let spec = spec.to_string_lossy().into_owned();
+    let mut parts = spec.split(':');
+    let umask = rustix::fs::RawMode::from_str_radix(parts.next().unwrap(), 8).unwrap();
+    let parent = u32::from_str_radix(parts.next().unwrap(), 8).unwrap();
+    let env = Env::new();
+    let lock = lock_text(&[local_archive(&env, "style", FILES)]);
+    let existing = env.data.path().join("existing");
+    fs::create_dir(&existing).unwrap();
+    fs::set_permissions(&existing, fs::Permissions::from_mode(parent)).unwrap();
+    let root = existing.join("xdg/share/slopvac");
+    let tree = parts.next() == Some("tree");
+    if tree {
+        fs::create_dir_all(existing.join("xdg/share")).unwrap();
+    }
+    let store = Store::new(root.clone());
+    let pol = KeyPolicy::default();
+    let revs = env.revocations(NOW);
+    rustix::process::umask(rustix::fs::Mode::from_raw_mode(umask));
+    let synced = Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs).sync(&lock);
+    let mode_of = |dir: &Path| fs::metadata(dir).unwrap().permissions().mode() & 0o777;
+    // The parent is never chmodded. A runner with DAC override can traverse it, so its mode
+    // is asserted whatever the sync did.
+    assert_eq!(
+        mode_of(&existing),
+        0o755,
+        "an existing ancestor is untouched"
+    );
+    if tree {
+        // The store root itself is made and restricted even when the sync cannot finish.
+        assert_eq!(mode_of(&root), 0o700, "the store root is private");
+        return;
+    }
+    // `xdg` was made 0600 by the umask and is never chmodded, whatever the sync did.
+    assert_eq!(mode_of(&existing.join("xdg")), 0o600, "ancestor unchanged");
+    // A runner with DAC override (root) can create entries inside a 0600 directory, so the
+    // sync can finish there; the refusal is only required where that is not possible.
+    let probe = env.data.path().join("probe");
+    fs::create_dir(&probe).unwrap();
+    fs::set_permissions(&probe, fs::Permissions::from_mode(0o600)).unwrap();
+    let overrides = fs::create_dir(probe.join("x")).is_ok();
+    fs::set_permissions(&probe, fs::Permissions::from_mode(0o700)).unwrap();
+    if overrides {
+        return;
+    }
+    let err = synced.expect_err("a hostile umask leaves the ancestors unusable");
+    assert_eq!(err.exit_code(), 2);
+    let shown = err.to_string();
+    assert!(shown.contains("share"), "the error names the path: {shown}");
+    assert!(!existing.join("xdg/share").exists());
+}
+
+/// Run [`umask_child`] with `spec` and require that it passed.
+#[cfg(unix)]
+fn run_umask_child(spec: &str) {
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "umask_child", "--nocapture"])
+        .env(UMASK_CHILD, spec)
+        .output()
+        .unwrap();
+    let shown = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "{shown}");
+    assert!(shown.contains("1 passed"), "the child ran: {shown}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_fresh_store_under_umask_0177_with_missing_ancestors_is_refused_and_leaves_them_unchanged() {
+    run_umask_child("177:755");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_store_root_under_existing_ancestors_is_created_private_under_umask_0177() {
+    run_umask_child("177:755:tree");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_regular_file_at_the_store_path_is_refused_and_keeps_its_mode() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let env = Env::new();
+    let lock = lock_text(&[local_archive(&env, "style", FILES)]);
+    let path = env.data.path().join("store-file");
+    fs::write(&path, b"x").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    let store = Store::new(path.clone());
+    let pol = KeyPolicy::default();
+    let revs = env.revocations(NOW);
+
+    let synced = Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs).sync(&lock);
+
+    assert!(synced.is_err(), "a file is not a store");
+    let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o644, "the refused file keeps its mode");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_to_a_directory_is_still_a_usable_store_path() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let env = Env::new();
+    let lock = lock_text(&[local_archive(&env, "style", FILES)]);
+    let target = env.data.path().join("real");
+    fs::create_dir(&target).unwrap();
+    let link = env.data.path().join("link");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let store = Store::new(link);
+    let pol = KeyPolicy::default();
+    let revs = env.revocations(NOW);
+
+    Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs)
+        .sync(&lock)
+        .unwrap();
+
+    let mode = fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o700);
 }
 
 #[test]
@@ -1821,7 +2459,13 @@ mod io_boundary {
         }
         let want =
             "data directory: reading `a\\u{ad}b\\u{23}#[x]`: Permission denied (os error 13)";
-        let direct = i.store.inspect(&i.lock.packs()[0].digest).unwrap_err();
+        let direct = i
+            .store
+            .inspect_as(
+                &i.lock.packs()[0].digest,
+                slopvac_plugins::extract::ExecSource::Listed,
+            )
+            .unwrap_err();
         assert_eq!(direct.to_string(), want);
         assert_eq!(sync_offline(&i).to_string(), want);
     }
@@ -1854,7 +2498,7 @@ mod python {
 
     use super::*;
     use crate::common::fake_uv::{Fake, fake_uv};
-    use slopvac_plugins::extract::{TreeHash, tree_hash};
+    use slopvac_plugins::extract::{TreeHash, tree_hash_as};
     use slopvac_plugins::pyenv::{EnvStore, PyEnvError};
     use slopvac_plugins::sync::{PythonBuild, PythonState, status_with_python};
 
@@ -1878,7 +2522,7 @@ mod python {
             for (name, text) in files {
                 fs::write(dir.join(name), text).unwrap();
             }
-            let hash = tree_hash(&dir).unwrap();
+            let hash = tree_hash_as(&dir, slopvac_plugins::extract::ExecSource::Modes).unwrap();
             let lock = lock_text(&[format!(
                 "\n[[plugins]]\nid = \"py\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
                  source = \"packs/py\"\ndigest = \"{hash}\"\n"
@@ -2109,6 +2753,65 @@ mod python {
         assert_ne!(after_first, "");
         t.sync(Network::Offline, true).unwrap();
         assert_eq!(t.uv_log(), after_first, "uv ran again");
+    }
+
+    /// Reads the manifest as the fixture reader does, then swaps the archive that sync accepted
+    /// for a directory symlink, as another process could once sync accepted and installed it.
+    #[cfg(unix)]
+    #[derive(Debug)]
+    struct SwapAfterAccept {
+        path: PathBuf,
+    }
+
+    #[cfg(unix)]
+    impl slopvac_plugins::pyenv::ManifestReader for SwapAfterAccept {
+        fn python_runtime(
+            &self,
+            manifest: &[u8],
+        ) -> slopvac_plugins::pyenv::RuntimeResult<Option<slopvac_plugins::pyenv::PythonRuntime>>
+        {
+            let dir = self.path.with_file_name("elsewhere");
+            fs::create_dir_all(&dir).unwrap();
+            fs::remove_file(&self.path).unwrap();
+            std::os::unix::fs::symlink(&dir, &self.path).unwrap();
+            crate::common::FixtureManifests.python_runtime(manifest)
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_archive_swapped_for_a_directory_link_after_sync_accepted_it_still_builds() {
+        let env = Env::new();
+        let files: Vec<(&str, &[u8])> = PLUGIN_FILES
+            .iter()
+            .map(|(name, text)| (*name, text.as_bytes()))
+            .collect();
+        let archive = targz(&files);
+        fs::create_dir_all(env.project.path().join("dist")).unwrap();
+        let path = env.project.path().join("dist/py.tar.gz");
+        fs::write(&path, &archive).unwrap();
+        let lock = lock_text(&[format!(
+            "\n[[plugins]]\nid = \"py\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"dist/py.tar.gz\"\ndigest = \"{}\"\n",
+            Digest::of(&archive)
+        )]);
+        let uv = fake_uv(&env.data.path().join("uv-bin"), &Fake::real());
+        let envs = EnvStore::open(env.data.path().join("envs"), env.project.path());
+        let swap = SwapAfterAccept { path };
+        let (store, revs) = (env.store(), env.revocations(NOW));
+        let pol = KeyPolicy::default();
+
+        let report = Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs)
+            .with_python(PythonBuild {
+                envs: &envs,
+                uv: &uv,
+                python_install_dir: Path::new("/nonexistent/uv-python"),
+                manifests: &swap,
+            })
+            .sync(&lock)
+            .unwrap();
+
+        assert!(report.packs[0].python_env.is_some());
     }
 
     #[test]
@@ -3202,7 +3905,10 @@ mod cache_reads {
         let guard = NoAccess::new(&trees);
         let blocked = fs::read_dir(&trees).is_err();
 
-        let result = c.env.store().inspect(&c.lock.packs()[0].digest);
+        let result = c.env.store().inspect_as(
+            &c.lock.packs()[0].digest,
+            slopvac_plugins::extract::ExecSource::Listed,
+        );
 
         guard
             .restore()
@@ -3269,7 +3975,13 @@ mod cache_reads {
 
         match result {
             Err(_) => {
-                let state = env.store().inspect(&both.packs()[0].digest).unwrap();
+                let state = env
+                    .store()
+                    .inspect_as(
+                        &both.packs()[0].digest,
+                        slopvac_plugins::extract::ExecSource::Listed,
+                    )
+                    .unwrap();
                 assert_eq!(
                     state,
                     slopvac_plugins::sync::TreeState::Absent,
@@ -3991,4 +4703,99 @@ mod executable_set {
 
         assert_eq!(err.code(), "cache-tampered", "{err:?}");
     }
+}
+
+#[test]
+fn a_path_source_that_cannot_be_read_keeps_a_scrubbed_io_cause() {
+    // The rendered text stays; the typed source is the I/O kind and raw OS code, never a path.
+    let env = Env::new();
+    let lock = lock_text(&[format!(
+        "\n[[plugins]]\nid = \"local\"\nkind = \"data\"\nversion = \"0.0.1\"\nslopvac_api = 1\n\
+         source = \"plugins/missing\"\ndigest = \"sha256:{}\"\n",
+        "00".repeat(32)
+    )]);
+    let err = run(&env, Network::Offline, &KeyPolicy::default(), &lock).unwrap_err();
+    assert!(matches!(err, SyncError::Source { .. }), "{err:?}");
+    let cause = std::error::Error::source(&err)
+        .and_then(|s| s.downcast_ref::<std::io::Error>())
+        .expect("Source keeps an io::Error cause");
+    assert_eq!(cause.kind(), std::io::ErrorKind::NotFound);
+    assert_eq!(cause.raw_os_error(), Some(2));
+    assert!(!cause.to_string().contains("plugins"), "{cause}");
+}
+
+#[test]
+#[cfg(unix)]
+fn an_in_place_path_that_cannot_be_inspected_keeps_a_scrubbed_io_cause() {
+    // A regular file stands where a parent directory should be, so the metadata read of the
+    // in-place check fails with ENOTDIR, not NotFound.
+    let env = Env::new();
+    fs::write(env.project.path().join("plugins"), b"not a directory").unwrap();
+    let lock = lock_text(&[format!(
+        "\n[[plugins]]\nid = \"local\"\nkind = \"data\"\nversion = \"0.0.1\"\nslopvac_api = 1\n\
+         source = \"plugins/x\"\ndigest = \"sha256:{}\"\n",
+        "00".repeat(32)
+    )]);
+    let pack = lock.packs().first().expect("one pack");
+    let err = env
+        .store()
+        .installed_tree(
+            env.project.path(),
+            pack,
+            slopvac_plugins::extract::Limits::default(),
+        )
+        .unwrap_err();
+    assert!(matches!(err, SyncError::Source { .. }), "{err:?}");
+    let cause = std::error::Error::source(&err)
+        .and_then(|s| s.downcast_ref::<std::io::Error>())
+        .expect("Source keeps an io::Error cause");
+    assert_eq!(cause.kind(), std::io::ErrorKind::NotADirectory);
+    assert_eq!(cause.raw_os_error(), Some(20));
+    assert!(!cause.to_string().contains("plugins"), "{cause}");
+}
+
+/// The tree that a load reads in place is hashed from the handle that resolved it, so an
+/// ancestor swapped for a link out of the project after the resolve is not followed (bead
+/// slopvac-8l4.9.134).
+#[test]
+#[cfg(unix)]
+fn an_in_place_tree_is_hashed_from_its_handle_after_an_ancestor_is_swapped() {
+    let env = Env::new();
+    let outside = support::scratch();
+    let packs = env.project.path().join("packs");
+    for (dir, rule) in [
+        (packs.join("local"), "inside"),
+        (outside.path().join("packs/local"), "outside"),
+    ] {
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("rule.yml"), rule).unwrap();
+    }
+    let hash = slopvac_plugins::extract::tree_hash_as(
+        &packs.join("local"),
+        slopvac_plugins::extract::ExecSource::Modes,
+    )
+    .unwrap();
+    let lock = lock_text(&[format!(
+        "\n[[plugins]]\nid = \"local\"\nkind = \"data\"\nversion = \"0.0.1\"\nslopvac_api = 1\n\
+         source = \"packs/local\"\ndigest = \"{}\"\n",
+        hash.as_str()
+    )]);
+    let pack = lock.packs().first().expect("one pack");
+    let tree = env
+        .store()
+        .installed_tree(
+            env.project.path(),
+            pack,
+            slopvac_plugins::extract::Limits::default(),
+        )
+        .unwrap()
+        .expect("an in-place tree");
+    assert!(tree.opened.is_some());
+    fs::rename(&packs, env.project.path().join("packs.real")).unwrap();
+    std::os::unix::fs::symlink(outside.path().join("packs"), &packs).unwrap();
+    let (seen, files) = tree.hash_capturing_files(1 << 20).unwrap();
+    assert_eq!(seen, hash);
+    assert_eq!(files["rule.yml"], b"inside");
+    let (seen, _) = tree.hash_capturing("rule.yml").unwrap();
+    assert_eq!(seen, hash);
 }

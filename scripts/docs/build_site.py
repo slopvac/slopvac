@@ -13,6 +13,9 @@ author-side ``$id`` prefix. Publishing rewrites that prefix to the configured
 site URL, so changing ``site_url`` (for example for a custom domain) needs no
 edit to the committed schemas.
 
+The hand-written guides in ``docs/guides/`` publish as ``guides/<slug>/`` with an index
+page; ``guide_pages`` rewrites their links.
+
 Rules, schemas, the plugin protocol and plugin manifest references, the plugin
 pages, styles, terms and genres come from real data. The rule pages come from the
 typed output of ``slopvac rules --format json``, run on the binary that cargo builds
@@ -40,6 +43,7 @@ from functools import cache
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import guide_pages
 import mdlinks
 import plugin_pages
 import starlight
@@ -52,10 +56,22 @@ ROOT = Path(__file__).resolve().parents[2]
 SCHEMAS_DIR = ROOT / "schemas" / "v3"
 REMOVED_RULES_FILE = ROOT / "docs" / "contract" / "compat" / "removed-rules.toml"
 DEFAULT_OUT = ROOT / "build" / "site-src"
-# Plugin manifests to document. The example plugin is the only committed one
-# until the plugin loader and the bundled core plugin exist.
-PACKS_DIR = ROOT / "packages" / "slopvac-plugin" / "examples"
+# Plugin manifests to document: the example plugin and the first-party data
+# plugins, plus the core pack the binary embeds. The binary takes the style,
+# genre and tagger files of the core pack from other crates, so the page reads
+# them there.
+PACKS_DIRS = [ROOT / "packages" / "slopvac-plugin" / "examples", ROOT / "plugins"]
+# The loader gives the core pack the version of the binary, the workspace version.
+CORE_VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+CORE_DIR = ROOT / "crates" / "slopvac-plugin-loader" / "core"
+CORE_ROOTS = {
+    "styles": ROOT / "crates" / "slopvac-styles" / "presets",
+    "genres": ROOT / "crates" / "slopvac-context" / "src" / "builtin" / "genres",
+    "taggers": ROOT / "crates" / "slopvac-context" / "src" / "builtin" / "taggers",
+}
 REFERENCE_DIR = ROOT / "docs" / "reference"
+GUIDES_DIR = ROOT / "docs" / "guides"
+REPO_URL = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["repository"]
 SITE_CONFIG = ROOT / "docs" / "site.toml"
 CARGO = "cargo"
 LISTING_TIMEOUT = 60  # seconds the `rules` command may run
@@ -175,6 +191,12 @@ def _rule_page(category: dict, rule: dict) -> str:
         lines += [_exception(item) for item in rule["exceptions"]]
     citation = rule["citation"]
     lines += ["", "## Provenance", "", _text(citation["source"])]
+    if citation.get("note"):
+        # The note quotes slop phrases, so it sits in a fence the prose gate skips.
+        # Unicode dashes become ASCII, as `text` does for other prose, because the page
+        # gate counts them even inside a fence.
+        note = _one_line(citation["note"]).replace("\u2014", "--").replace("\u2013", "--")
+        lines += ["", "Note:", "", *_fenced(note)]
     if citation.get("url"):
         lines += ["", f"<{citation['url']}>"]
     for key, label in (("ste_ref", "STE reference"), ("orwell_ref", "Orwell reference")):
@@ -271,17 +293,11 @@ def _check_against_schema(listing: dict) -> None:
     and the field names a ``required`` error lists. It repeats no value of the document.
     """
     from jsonschema import Draft202012Validator
-    from referencing import Registry, Resource
-    from referencing.jsonschema import DRAFT202012
 
-    docs = {
-        path.name: json.loads(path.read_text())
-        for path in sorted(SCHEMAS_DIR.glob("*.schema.json"))
-    }
-    registry = Registry().with_resources(
-        [(doc["$id"], Resource.from_contents(doc, DRAFT202012)) for doc in docs.values()]
+    schemas = plugin_pages.SchemaSet(SCHEMAS_DIR)
+    validator = Draft202012Validator(
+        schemas.raw[RULES_OUTPUT_SCHEMA], registry=schemas.registry()
     )
-    validator = Draft202012Validator(docs[RULES_OUTPUT_SCHEMA], registry=registry)
     errors = sorted(
         validator.iter_errors(listing), key=lambda e: [str(p) for p in e.absolute_path]
     )
@@ -341,7 +357,12 @@ def _check_rule_url(rule: dict, page: str, site: Site) -> None:
     if not url:
         raise RulesListingError(f"rule {rule['id']} has no `url`")
     want = f"/{site.api_version}/{page.removesuffix('.md')}/"
-    if not urlsplit(url).path.endswith(want):
+    try:
+        path = urlsplit(url).path
+    except ValueError:
+        # The message names no part of the URL: it is untrusted binary output.
+        raise RulesListingError(f"the `url` of rule {rule['id']} is not a valid URL") from None
+    if not path.endswith(want):
         raise RulesListingError(f"the `url` of rule {rule['id']} does not end with {want}")
 
 
@@ -430,7 +451,7 @@ def generate_schemas(site: Site, schemas_dir: Path = SCHEMAS_DIR) -> Pages:
 
 
 @cache
-def rust_reference(crate: str, example: str = "reference") -> Pages:
+def rust_reference(crate: str, example: str) -> Pages:
     """Pages printed by a crate's reference example, keyed by site path."""
     with tempfile.TemporaryDirectory() as tmp:
         command = [CARGO, "run", "--quiet", "-p", crate, "--example", example]
@@ -446,15 +467,15 @@ def rust_reference(crate: str, example: str = "reference") -> Pages:
 
 
 def generate_styles() -> Pages:
-    return rust_reference("slopvac-styles")
+    return rust_reference("slopvac-styles", "slopvac_styles_reference")
 
 
 def generate_terms() -> Pages:
-    return rust_reference("slopvac-terms")
+    return rust_reference("slopvac-terms", "slopvac_terms_reference")
 
 
 def generate_genres() -> Pages:
-    return rust_reference("slopvac-context")
+    return rust_reference("slopvac-context", "slopvac_context_reference")
 
 
 def generate_cli() -> Pages:
@@ -462,7 +483,7 @@ def generate_cli() -> Pages:
 
 
 def generate_error_codes() -> Pages:
-    return rust_reference("slopvac")
+    return rust_reference("slopvac", "slopvac_reference")
 
 
 class _ConfigSchema:
@@ -610,9 +631,11 @@ SECTIONS = (
 )
 
 
-def index_page() -> str:
+def index_page(guides: bool = True) -> str:
+    """The reference index. It links the guide index only when guides exist."""
     lines = ["# slopvac reference", ""]
-    lines += [f"- [{title}]({path})" for title, path in SECTIONS]
+    sections = (("Guides", "guides/index.md"),) * guides + SECTIONS
+    lines += [f"- [{title}]({path})" for title, path in sections]
     return "\n".join(lines) + "\n"
 
 
@@ -620,24 +643,36 @@ def build(
     site: Site,
     rules: dict | None = None,
     schemas_dir: Path = SCHEMAS_DIR,
-    packs_dir: Path = PACKS_DIR,
+    packs_dir: Path | Sequence[Path] = PACKS_DIRS,
     reference_dir: Path = REFERENCE_DIR,
+    core: tuple[Path, dict[str, Path]] | None = (CORE_DIR, CORE_ROOTS),
+    guides_dir: Path = GUIDES_DIR,
 ) -> Pages:
     pages: Pages = {}
     schemas = plugin_pages.SchemaSet(schemas_dir)
+    rule_pages = generate_rules(rules if rules is not None else rules_listing(), site)
+
+    def rule_link(category: str, rule: str) -> str | None:
+        path = rule_page_path(category, f"{category}.{rule_name(category, rule)}")
+        return path if path in rule_pages else None
+
+    guides = guide_pages.generate_guides(guides_dir, REPO_URL)
     generated = (
-        generate_rules(rules if rules is not None else rules_listing(), site),
+        rule_pages,
         generate_schemas(site, schemas_dir),
         plugin_pages.generate_protocol(schemas, reference_dir),
         plugin_pages.generate_manifest(schemas),
         generate_styles(),
         generate_terms(),
         generate_genres(),
-        plugin_pages.generate_packs(schemas, packs_dir),
+        plugin_pages.generate_packs(
+            schemas, packs_dir, core=core, core_version=CORE_VERSION, rule_link=rule_link
+        ),
         generate_cli(),
         generate_error_codes(),
         generate_config(schemas_dir),
-        {"index.md": index_page()},
+        guides,
+        {"index.md": index_page(bool(guides))},
     )
     for group in generated:
         for path, text in group.items():
@@ -705,8 +740,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--config", type=Path, default=SITE_CONFIG)
     parser.add_argument("--schemas-dir", type=Path, default=SCHEMAS_DIR)
-    parser.add_argument("--plugins-dir", type=Path, default=PACKS_DIR)
+    parser.add_argument("--plugins-dir", type=Path, action="append", default=None)
     parser.add_argument("--reference-dir", type=Path, default=REFERENCE_DIR)
+    parser.add_argument("--guides-dir", type=Path, default=GUIDES_DIR)
     parser.add_argument(
         "--check",
         action="store_true",
@@ -720,9 +756,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     site = load_site(args.config)
-    pages = build(
-        site, None, args.schemas_dir, args.plugins_dir, args.reference_dir
-    )
+    # --plugins-dir selects the whole pack set, so it leaves out the core pack of this checkout.
+    if args.plugins_dir:
+        pages = build(site, None, args.schemas_dir, args.plugins_dir, args.reference_dir, core=None, guides_dir=args.guides_dir)
+    else:
+        pages = build(
+            site, None, args.schemas_dir, PACKS_DIRS, args.reference_dir, guides_dir=args.guides_dir
+        )
     problems = broken_links(pages) + schema_id_problems(pages, site)
     if args.check:
         problems += stale_problems(pages, args.out)

@@ -9,8 +9,8 @@ approvals (security review, signed artifacts, Action and hook contracts, the
 policies document) pass only when `release-evidence.toml` records them.
 
 `--tag` names the tag the run is for. The compatibility items read it: on a stable
-`vX.Y.Z` tag no preserve row may be pending and the Python preserve tests must select
-at least one test, while an `rc/vX.Y.Z-rc.N` tag, or no `--tag`, only reports both.
+`vX.Y.Z` tag no preserve row may be pending and the Python preserve tests must run at
+least one test that passes (a skipped test does not count), while an `rc/vX.Y.Z-rc.N` tag, or no `--tag`, only reports both.
 Any other tag makes the run incomplete.
 
 `--candidate` names the `rc/vX.Y.Z-rc.N` tag of the final candidate. The
@@ -26,7 +26,9 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import tomllib
+import xml.etree.ElementTree as ET
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import date
@@ -90,6 +92,11 @@ TRUSTED_COMMANDS: dict[str, tuple[str, ...]] = {
     ),
 }
 MANDATORY_SUITES = tuple(TRUSTED_COMMANDS)
+
+# binary_bench.py exits 3 when its measuring tool (cc or the shim) is missing or
+# unusable. That is incomplete evidence; its exit 2 (no binary, bad target) fails.
+_PERF_INSTALLED = "perf-installed-binary"
+_BENCH_TOOLING_EXIT = 3
 
 # Installed artifacts must be signed and verified on each of these targets.
 TARGET_TRIPLES = (
@@ -257,16 +264,30 @@ def _run_kind(tag: str | None) -> str | None:
     return _UNTAGGED if tag is None else tag_kind(tag)
 
 
-def _pending_rows(path: Path) -> list[tuple[str, str]]:
-    """The (id, owner) pairs of the pending list.
+def load_toml(path: Path) -> dict:
+    """Parse a TOML file from its bytes.
 
-    Raises ValueError when the file cannot be read or parsed, and TypeError when an
-    entry has the wrong shape.
+    Text-mode reading would turn a bare carriage return, which TOML forbids, into a
+    newline, so a malformed file could parse. Raises OSError, UnicodeDecodeError or
+    tomllib.TOMLDecodeError.
+    """
+    return tomllib.loads(path.read_bytes().decode("utf-8"))
+
+
+def pending_rows(path: Path) -> list[tuple[str, str]]:
+    """The (id, owner) pairs of the pending list, in file order.
+
+    The compatibility matrix reads the list through this function too, so the gate and
+    the matrix test accept the same files. Raises ValueError when the file cannot be
+    read or parsed or has a top-level key other than `row`, and TypeError when an entry has the wrong shape.
     """
     try:
-        data = tomllib.loads(path.read_bytes().decode("utf-8"))
+        data = load_toml(path)
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as err:
         raise ValueError(f"{path.name} unusable: {err}") from err
+    unknown = sorted(set(data) - {"row"})
+    if unknown:
+        raise ValueError(f"{path.name}: unknown top-level key {', '.join(map(repr, unknown))}; only `row` is read")
     rows = data.get("row", [])
     if not isinstance(rows, list):
         raise TypeError(f"{path.name}: `row` must be an array of tables")
@@ -298,7 +319,7 @@ def check_compat_pending(path: Path, tag: str | None) -> Result:
             f"tag {tag!r} is neither rc/vX.Y.Z-rc.N nor vX.Y.Z",
         )
     try:
-        pairs = _pending_rows(path)
+        pairs = pending_rows(path)
     except (TypeError, ValueError) as err:
         return Result(result_id, title, INCOMPLETE, str(err))
     listing = ", ".join(f"{row_id} ({owner})" for row_id, owner in pairs)
@@ -316,22 +337,77 @@ def check_compat_pending(path: Path, tag: str | None) -> Result:
     )
 
 
-def check_command(runner: Runner, entry: dict, kind: str | None = None) -> Result:
-    """Run one pinned command. `kind` is the run's tag kind; with no kind given, an
-    empty Python preserve selection fails as on a stable tag.
+def _junit_counts(report: Path) -> tuple[int, int]:
+    """The (passed, skipped) test counts of a pytest JUnit report.
+
+    A test counts as passed only when both views agree: the `testcase` outcomes and the
+    `testsuite` totals (tests minus skipped, failures and errors). Pytest in `--setup-only`
+    mode exits 0 and writes an outcome-less `testcase` while its totals say `tests="0"`.
+
+    Raises ValueError when the report is missing or is not JUnit XML.
     """
-    argv = entry["run"]
-    tool = "cargo-nextest" if argv[:2] == ["cargo", "nextest"] else argv[0]
-    if shutil.which(argv[0]) is None or shutil.which(tool) is None:
-        missing = argv[0] if shutil.which(argv[0]) is None else tool
-        return Result(
-            entry["id"], entry["title"], INCOMPLETE, f"{missing} is not installed"
+    try:
+        root = ET.parse(report).getroot()
+    except (OSError, ET.ParseError) as err:
+        raise ValueError(f"no usable junit report: {err}") from err
+    suites = list(root.iter("testsuite"))
+    try:
+        totals = sum(
+            int(s.get("tests", 0))
+            - int(s.get("skipped", 0))
+            - int(s.get("failures", 0))
+            - int(s.get("errors", 0))
+            for s in suites
         )
-    done = runner(argv)
-    command = f"`{' '.join(argv)}` exit {done.returncode}"
+    except ValueError as err:
+        raise ValueError(f"no usable junit report: {err}") from err
+    passed = skipped = 0
+    for case in root.iter("testcase"):
+        tags = {child.tag for child in case}
+        if tags & {"failure", "error"}:
+            continue
+        if "skipped" in tags:
+            skipped += 1
+        else:
+            passed += 1
+    return max(0, min(passed, totals)), skipped
+
+
+def _check_compat_python(runner: Runner, entry: dict, kind: str | None) -> Result:
+    """The Python preserve tests. On a stable tag a test must have run and passed."""
+    argv = entry["run"]
+    command = f"`{' '.join(argv)}`"
+    if kind in ("rc", _UNTAGGED):
+        done = runner(argv)
+        return _compat_python_exit(entry, command, done, kind)
+    with tempfile.TemporaryDirectory(prefix="release-gate-") as tmp:
+        report = Path(tmp) / "compat.xml"
+        done = runner([*argv, f"--junitxml={report}"])
+        result = _compat_python_exit(entry, command, done, kind)
+        if result.status != PASS:
+            return result
+        try:
+            passed, skipped = _junit_counts(report)
+        except ValueError as err:
+            return Result(entry["id"], entry["title"], FAIL, f"{result.evidence}: {err}")
+    if passed == 0:
+        notice = f"no compat test ran and passed ({skipped} skipped)"
+        return Result(entry["id"], entry["title"], FAIL, f"{result.evidence}: {notice}")
+    return Result(
+        entry["id"],
+        entry["title"],
+        PASS,
+        f"{result.evidence}: {passed} passed, {skipped} skipped",
+    )
+
+
+def _compat_python_exit(
+    entry: dict, command: str, done: subprocess.CompletedProcess[str], kind: str | None
+) -> Result:
+    command = f"{command} exit {done.returncode}"
     if done.returncode == 0:
         return Result(entry["id"], entry["title"], PASS, command)
-    if entry["id"] == _COMPAT_PYTHON and done.returncode == _PYTEST_NO_TESTS:
+    if done.returncode == _PYTEST_NO_TESTS:
         notice = f"{command}: no Python test carries the compat marker yet"
         if kind in ("rc", _UNTAGGED):
             return Result(
@@ -340,6 +416,31 @@ def check_command(runner: Runner, entry: dict, kind: str | None = None) -> Resul
         return Result(entry["id"], entry["title"], FAIL, notice)
     tail = (done.stdout + done.stderr).strip().splitlines()[-3:]
     return Result(entry["id"], entry["title"], FAIL, f"{command}: {' / '.join(tail)}")
+
+
+def check_command(runner: Runner, entry: dict, kind: str | None = None) -> Result:
+    """Run one pinned command. `kind` is the run's tag kind; with no kind given, the
+    Python preserve tests are held to the stable-tag rules: at least one must run and
+    pass, and an empty selection fails.
+    """
+    argv = entry["run"]
+    tool = "cargo-nextest" if argv[:2] == ["cargo", "nextest"] else argv[0]
+    if shutil.which(argv[0]) is None or shutil.which(tool) is None:
+        missing = argv[0] if shutil.which(argv[0]) is None else tool
+        return Result(
+            entry["id"], entry["title"], INCOMPLETE, f"{missing} is not installed"
+        )
+    if entry["id"] == _COMPAT_PYTHON:
+        return _check_compat_python(runner, entry, kind)
+    done = runner(argv)
+    command = f"`{' '.join(argv)}` exit {done.returncode}"
+    if done.returncode == 0:
+        return Result(entry["id"], entry["title"], PASS, command)
+    tail = (done.stdout + done.stderr).strip().splitlines()[-3:]
+    detail = f"{command}: {' / '.join(tail)}"
+    if entry["id"] == _PERF_INSTALLED and done.returncode == _BENCH_TOOLING_EXIT:
+        return Result(entry["id"], entry["title"], INCOMPLETE, detail)
+    return Result(entry["id"], entry["title"], FAIL, detail)
 
 
 def _evidence_problem(item: dict) -> str | None:
@@ -414,8 +515,8 @@ def check_evidence(
     given) decides whether that SHA is the selected candidate.
     """
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError) as err:
+        data = load_toml(path)
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as err:
         reason = f"evidence file {path.name} unusable: {err}"
         return [
             Result(f"evidence:{key}", title, FAIL, reason)
@@ -581,7 +682,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "approval passes only when it covers that tag's commit and HEAD",
     )
     args = parser.parse_args(argv)
-    config = tomllib.loads(args.config.read_text(encoding="utf-8"))
+    config = load_toml(args.config)
     results = run_gate(
         config,
         run_process,

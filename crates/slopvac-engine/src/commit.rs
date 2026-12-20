@@ -82,7 +82,8 @@ impl Refusal {
 pub enum Step {
     /// Creating the temporary file.
     Create,
-    /// Writing the fixed text to it.
+    /// Writing the fixed text. It runs before the temporary file is created, so the hook
+    /// sees no temporary file at this step.
     Write,
     /// Giving it the original's group. An error here fails the assignment.
     Group,
@@ -373,19 +374,16 @@ mod other {
 
 #[cfg(unix)]
 mod unix {
-    use std::ffi::{OsStr, OsString};
-    use std::hash::{BuildHasher, Hasher};
-    use std::io::{Seek, Write};
+    use std::cell::RefCell;
+    use std::ffi::OsString;
+    use std::io::Seek;
     use std::path::Path;
     use std::time::SystemTime;
 
-    use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
-    use cap_std::fs::{Dir, File, Metadata, MetadataExt, OpenOptions, OpenOptionsExt, Permissions};
-    use rustix::io::Errno;
+    use cap_std::fs::{Dir, File, Metadata, MetadataExt};
+    use slopvac_fs::WriteOptions;
 
-    use super::{
-        Hook, Refusal, Root, Step, checked_len, fits, max_bytes, nonblocking, open_file, read_all,
-    };
+    use super::{Hook, Refusal, Root, Step, checked_len, fits, max_bytes, open_file, read_all};
 
     /// What names a file: device and inode, size and modification time.
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -418,17 +416,10 @@ mod unix {
         owner == effective_user
     }
 
-    /// Whether reading an ACL attribute says there is one: a value means yes, no attribute
-    /// or no ACL support means no, and a value too big for the buffer means yes.
-    #[cfg_attr(not(any(target_os = "linux", target_os = "android")), allow(dead_code))]
-    pub(super) fn acl_decision(read: Result<usize, Errno>) -> std::io::Result<bool> {
-        match read {
-            Ok(len) => Ok(len > 0),
-            Err(Errno::RANGE) => Ok(true),
-            Err(Errno::NODATA | Errno::NOTSUP) => Ok(false),
-            Err(e) => Err(e.into()),
-        }
-    }
+    // The tests below pin the shared Linux probe's reading of an ACL attribute read for this
+    // check.
+    #[cfg(test)]
+    use slopvac_fs::acl::posix_acl_decision as acl_decision;
 
     /// Which ACL a check looks for.
     #[derive(Clone, Copy)]
@@ -441,15 +432,18 @@ mod unix {
         Directory,
     }
 
-    /// Whether `fd` carries the ACL. Linux keeps ACLs in extended attributes.
+    /// Whether `fd` carries the ACL. Linux keeps ACLs in extended attributes, which the shared
+    /// probe reads.
     #[cfg(any(target_os = "linux", target_os = "android"))]
     fn has_acl(fd: impl std::os::fd::AsFd, which: Acl) -> std::io::Result<bool> {
-        let name = match which {
-            Acl::Access => "system.posix_acl_access",
-            Acl::Directory => "system.posix_acl_default",
-        };
-        let mut buffer = [0u8; 4096];
-        acl_decision(rustix::fs::fgetxattr(fd, name, &mut buffer[..]))
+        use slopvac_fs::acl::{PosixAcl, has_posix_acl};
+        has_posix_acl(
+            fd,
+            match which {
+                Acl::Access => PosixAcl::Access,
+                Acl::Directory => PosixAcl::Default,
+            },
+        )
     }
 
     /// Whether `fd` carries the ACL. macOS hides its ACL attribute from the extended
@@ -458,6 +452,7 @@ mod unix {
     /// the descriptor names. An error fails the check instead of passing the file.
     #[cfg(target_os = "macos")]
     fn has_acl(fd: impl std::os::fd::AsFd, which: Acl) -> std::io::Result<bool> {
+        use std::ffi::OsStr;
         use std::os::unix::ffi::OsStrExt;
         let path = rustix::fs::getpath(fd)?;
         // `ls` prints the name unescaped, so a newline in it would split the first line and
@@ -577,7 +572,8 @@ mod unix {
         name: OsString,
         file: File,
         before: Identity,
-        permissions: Permissions,
+        /// The permission bits of the original, which the replacement gets.
+        mode: u32,
         group: u32,
     }
 
@@ -613,42 +609,19 @@ mod unix {
                 name,
                 file,
                 before,
-                permissions: held.permissions(),
+                mode: held.mode() & 0o7777,
                 group: held.gid(),
             },
             bytes,
         )))
     }
 
-    /// A temporary entry that is removed on drop unless it was handed over.
-    struct Temp {
-        parent: Dir,
-        name: OsString,
-        armed: bool,
-    }
-
-    impl Drop for Temp {
-        fn drop(&mut self) {
-            if self.armed {
-                let _ = self.parent.remove_file(&self.name);
-            }
-        }
-    }
-
-    fn temp_name(name: &OsStr) -> OsString {
-        let random = std::collections::hash_map::RandomState::new()
-            .build_hasher()
-            .finish();
-        let mut out = OsString::from(".");
-        if name.len() <= 200 {
-            out.push(name);
-        }
-        out.push(format!(".slopvac-{random:016x}"));
-        out
-    }
-
     impl Handle {
         /// Replace the file with `text`, or say why not. `original` is what was read.
+        ///
+        /// The write goes through [`slopvac_fs::write_atomic_with`] on the directory handle
+        /// the file was found in. Its two checks give the staged file the original's group
+        /// and, right before the rename, compare the original with what was read.
         pub(crate) fn commit(
             &mut self,
             text: &str,
@@ -676,59 +649,49 @@ mod unix {
                 return Ok(Some(Refusal::AclPresent));
             }
             hook(Step::Create)?;
-            // Duplicate the directory handle first, so a failure cannot leave the temp file.
-            let guard_dir = self.parent.try_clone()?;
-            let (mut temp_file, mut temp) = self.create_temp(guard_dir)?;
             hook(Step::Write)?;
-            temp_file.write_all(text.as_bytes())?;
-            if !self.match_group(&temp_file, hook)? {
-                return Ok(Some(Refusal::GroupMismatch));
+            let parent = self.parent.try_clone()?;
+            let name = self.name.clone();
+            let options = WriteOptions::new().forced_mode(self.mode);
+            let steps = RefCell::new(Steps {
+                handle: self,
+                original,
+                hook,
+                failed: None,
+                refusal: None,
+            });
+            let written = slopvac_fs::write_atomic_with(
+                &parent,
+                Path::new(&name),
+                text.as_bytes(),
+                options,
+                |file| steps.borrow_mut().staged(file),
+                |_, _| steps.borrow_mut().guard(),
+            );
+            let steps = steps.into_inner();
+            if let Some(error) = steps.failed {
+                return Err(error);
             }
-            hook(Step::Flush)?;
-            temp_file.set_permissions(self.permissions.clone())?;
-            temp_file.sync_all()?;
-            let staged = identity(&temp_file.metadata()?);
-            hook(Step::Verify)?;
-            if !self.unchanged(original)? {
-                return Ok(Some(Refusal::Changed));
-            }
-            hook(Step::Rename)?;
-            if !self.staged_is_ours(&temp.name, &staged, text)? {
-                // Someone put something else under our name: leave it, and write nothing.
-                temp.armed = false;
-                return Ok(Some(Refusal::Changed));
-            }
-            self.parent.rename(&temp.name, &self.parent, &self.name)?;
-            temp.armed = false;
-            if let Ok(dir) = self.parent.open(".") {
-                let _ = dir.sync_all();
-            }
-            Ok(None)
-        }
-
-        fn create_temp(&self, guard_dir: Dir) -> std::io::Result<(File, Temp)> {
-            let mut options = OpenOptions::new();
-            options
-                .write(true)
-                .create_new(true)
-                .follow(FollowSymlinks::No)
-                .mode(0o600);
-            for _ in 0..16 {
-                let name = temp_name(&self.name);
-                match self.parent.open_with(&name, &options) {
-                    Ok(file) => {
-                        let temp = Temp {
-                            parent: guard_dir,
-                            name,
-                            armed: true,
-                        };
-                        return Ok((file, temp));
-                    }
-                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-                    Err(e) => return Err(e),
+            match written {
+                Ok(()) => Ok(None),
+                Err(slopvac_fs::Error::Precondition { .. }) => {
+                    Ok(Some(steps.refusal.unwrap_or(Refusal::Changed)))
                 }
+                // The name became a link or a directory after the open, or the temporary name
+                // no longer holds the staged file as it was written. A verification that
+                // failed to run is an I/O error, below.
+                Err(
+                    slopvac_fs::Error::UnsafeTarget { .. }
+                    | slopvac_fs::Error::StagedChanged { .. },
+                ) => Ok(Some(Refusal::Changed)),
+                Err(slopvac_fs::Error::Io { op, source, .. }) => match op {
+                    // The file is replaced; only that the rename survives a crash is not
+                    // confirmed, which a fix does not wait for.
+                    slopvac_fs::Op::SyncDirectory => Ok(None),
+                    _ => Err(source),
+                },
+                Err(other) => Err(std::io::Error::other(other.to_string())),
             }
-            Err(std::io::Error::other("no free temporary name"))
         }
 
         /// Give the replacement the original's group, or report that it cannot. A group
@@ -764,26 +727,53 @@ mod unix {
             self.file.rewind()?;
             Ok(read_all(&mut self.file)?.is_some_and(|b| b == original))
         }
+    }
 
-        /// Whether the temporary name still holds the file we staged: the same file, with
-        /// the same bytes.
-        fn staged_is_ours(
-            &self,
-            name: &OsStr,
-            staged: &Identity,
-            text: &str,
-        ) -> std::io::Result<bool> {
-            let mut options = OpenOptions::new();
-            options.read(true).follow(FollowSymlinks::No);
-            nonblocking(&mut options)?;
-            let Ok(mut file) = self.parent.open_with(name, &options) else {
-                return Ok(false);
-            };
-            let meta = file.metadata()?;
-            if !meta.is_file() || identity(&meta) != *staged {
-                return Ok(false);
+    /// The engine's checks inside [`slopvac_fs::write_atomic_with`], with the hook steps they
+    /// run. A hook error is kept here and returned as it is, and so is the reason for a
+    /// refusal.
+    struct Steps<'h, 'a> {
+        handle: &'h mut Handle,
+        original: &'h [u8],
+        hook: Hook<'a>,
+        failed: Option<std::io::Error>,
+        refusal: Option<Refusal>,
+    }
+
+    impl Steps<'_, '_> {
+        /// Run the hook at `step`, and keep its error.
+        fn step(&mut self, step: Step) -> std::io::Result<()> {
+            (self.hook)(step).map_err(|error| {
+                self.failed = Some(error);
+                std::io::Error::other("a write step failed")
+            })
+        }
+
+        /// Refuse the write with `refusal`.
+        fn refuse(&mut self, refusal: Refusal) -> bool {
+            self.refusal = Some(refusal);
+            false
+        }
+    }
+
+    impl Steps<'_, '_> {
+        /// The check on the staged file: give it the original's group.
+        fn staged(&mut self, file: &File) -> std::io::Result<bool> {
+            if !self.handle.match_group(file, self.hook)? {
+                return Ok(self.refuse(Refusal::GroupMismatch));
             }
-            Ok(read_all(&mut file)?.is_some_and(|b| b == text.as_bytes()))
+            self.step(Step::Flush)?;
+            Ok(true)
+        }
+
+        /// The guard right before the rename: the original must be as it was read.
+        fn guard(&mut self) -> std::io::Result<bool> {
+            self.step(Step::Verify)?;
+            if !self.handle.unchanged(self.original)? {
+                return Ok(self.refuse(Refusal::Changed));
+            }
+            self.step(Step::Rename)?;
+            Ok(true)
         }
     }
 

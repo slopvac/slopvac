@@ -124,8 +124,8 @@ PR workflows generally use read-only contents permission and checkout with
 `persist-credentials: false`. Several jobs execute code from the PR checkout,
 including `uses: ./`; their token/secrets boundary is therefore important.
 
-Third-party Actions are pinned by commit SHA. Security CI includes CodeQL, Trivy,
-OSV, TruffleHog, dependency review, and pin checks.
+Third-party Actions are pinned by commit SHA. Security CI includes CodeQL, OSV,
+cargo-deny, pip-audit, zizmor, gitleaks, dependency review, and pin checks.
 
 Publishing uses PyPI Trusted Publishing/OIDC. `release-please.yml` may use a
 GitHub App private key to mint a repository-write token, falling back to

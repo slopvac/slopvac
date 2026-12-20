@@ -17,11 +17,13 @@ import textwrap
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from evals import __main__ as cli
 from evals import models, opencode_model, procs
+from tests.sigint import sigint_raises  # noqa: F401  (the fixture)
 
 
 def script(directory, name, body):
@@ -252,7 +254,9 @@ def test_failed_jobs_are_asked_again_on_resume(tmp_path):
     journal.record("a", "", "boom", 3)
     journal.record("b", "text", None, 1)
     again = models.Journal(tmp_path / "j.jsonl")
-    assert again.done("a") is None and again.done("b")["answer"] == "text"
+    done_b = again.done("b")
+    assert done_b is not None
+    assert again.done("a") is None and done_b["answer"] == "text"
 
 
 def test_journal_lines_survive_concurrent_writers(tmp_path):
@@ -409,6 +413,7 @@ import json, os, sys
 here = os.path.dirname(os.path.abspath(__file__))
 open(json.load(open(os.path.join(here, "fake.json"))).get("aws_log", os.devnull), "w").write(json.dumps({{"argv": sys.argv[1:], "home": os.environ.get("HOME")}}))
 plan = json.load(open(os.path.join(here, "fake.json")))
+n = 0
 if plan.get("aws_count"):
     count_path = plan["aws_count"]
     n = int(open(count_path).read()) if os.path.exists(count_path) else 0
@@ -422,6 +427,8 @@ if plan.get("aws_child_pidfile"):
 if plan.get("aws_hang"):
     import time
     time.sleep(60)
+if plan.get("aws_fail_first") and n < plan["aws_fail_first"]:
+    sys.exit(255)
 if "--profile" in sys.argv and sys.argv[sys.argv.index("--profile") + 1] == "good":
     print(json.dumps({{"Version": 1, "AccessKeyId": "AKIAFAKEFAKEFAKEFAKE", "SecretAccessKey": "s3cret-value", "SessionToken": "tok-value"}}))
 else:
@@ -585,8 +592,11 @@ def test_credentials_are_resolved_with_the_real_home_and_never_reach_a_file(
     assert "s3cret-value" not in on_disk and "tok-value" not in on_disk
 
 
-def test_an_unresolvable_profile_fails_without_echoing_anything(fake_opencode):
+def test_an_unresolvable_profile_fails_without_echoing_anything(
+    fake_opencode, monkeypatch
+):
     _, _, parent = fake_opencode
+    monkeypatch.setattr(opencode_model, "CREDENTIAL_RETRY_DELAYS", ())
     with pytest.raises(
         opencode_model.ModelCallError, match="could not resolve credentials"
     ):
@@ -604,7 +614,15 @@ def tree_plan(tmp_path, set_plan):
 
 
 def adapter_command():
-    return [sys.executable, "-m", "evals.opencode_model", "--model", "amazon-bedrock/m"]
+    return [
+        sys.executable,
+        "-m",
+        "evals.opencode_model",
+        "--model",
+        "amazon-bedrock/m",
+        "--aws-region",
+        "us-east-1",
+    ]
 
 
 def adapter_env(parent):
@@ -869,6 +887,12 @@ def test_facts_match_only_as_complete_tokens(fact, text, expected):
     assert models._mentions(fact, text) is expected
 
 
+def journal_lines(path):
+    """The journal's job and score lines, without its scorer identity line."""
+    lines = (json.loads(x) for x in path.read_text().splitlines() if x)
+    return [e for e in lines if e.get("kind") != "scorer"]
+
+
 # --- the command line -----------------------------------------------------------------------------------
 
 
@@ -877,6 +901,12 @@ def run_cli(tmp_path, monkeypatch, execute, extra=()):
     models_file.write_text(json.dumps({"models": roster("true")}))
     monkeypatch.setattr(cli.lib, "load_manifest", lambda: {"documents": []})
     monkeypatch.setattr(cli.models, "execute", execute)
+    # The engine boundary has its own tests; here no engine binary is built.
+    monkeypatch.setattr(
+        cli.models,
+        "memory_engine",
+        lambda spec: (models.runner.Engine("fake", ("x",)), "slopvac 3.0.0 sha256:0"),
+    )
     return cli.main(
         [
             "models",
@@ -949,6 +979,22 @@ def test_region_defaults_to_the_parent_environment(fake_opencode):
     seen = json.loads(log.read_text())
     options = json.loads(seen["config"])["provider"]["amazon-bedrock"]["options"]
     assert options == {"region": "us-east-1"}
+
+
+def test_no_profile_and_no_region_refuses_before_opencode_starts(
+    fake_opencode, capsys, monkeypatch
+):
+    log, _, parent = fake_opencode
+    with pytest.raises(opencode_model.ModelCallError, match="--aws-profile"):
+        opencode_model.call("m", "x", parent_env=parent)
+    assert not log.exists()  # opencode never started
+    monkeypatch.setattr(sys, "stdin", io.StringIO("x"))
+    monkeypatch.setattr(os, "environ", parent)
+    code = opencode_model.main(["--model", "m"])
+    err = capsys.readouterr().err
+    assert code == 2  # a usage error, not a failed model call
+    assert "--aws-profile" in err and "--aws-region" in err
+    assert not log.exists()  # no child was launched
 
 
 def test_a_journal_without_a_ledger_is_refused(tmp_path, monkeypatch, capsys):
@@ -1067,6 +1113,111 @@ def test_an_attempt_is_refused_after_a_bounded_wait_when_credentials_stay_short(
     assert len(calls) == len(clock.slept) + 1
 
 
+def test_a_timed_out_credential_export_is_retried_like_a_failed_one(monkeypatch):
+    results = [
+        subprocess.TimeoutExpired("aws", 60),
+        subprocess.TimeoutExpired("aws", 60),
+        subprocess.CompletedProcess(
+            "aws",
+            0,
+            json.dumps(
+                {"AccessKeyId": "a", "SecretAccessKey": "s", "SessionToken": "t"}
+            ),
+            "",
+        ),
+    ]
+
+    def run_group(*_args, **_kwargs):
+        result = results.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    monkeypatch.setattr(opencode_model.procs, "run_group", run_group)
+    slept = []
+    creds = opencode_model.fresh_credentials("p", {}, sleep=slept.append)
+    assert creds and not results
+    assert slept == [30, 60]
+
+
+def test_a_retry_pause_that_does_not_fit_before_the_deadline_is_not_taken(
+    monkeypatch,
+):
+    short = NOW + dt.timedelta(minutes=3)
+    outcomes = [short] * 16 + [opencode_model.CredentialResolutionError("down")] * 5
+    calls = []
+
+    def export(profile, parent):
+        calls.append(profile)
+        out = outcomes.pop(0)
+        if isinstance(out, Exception):
+            raise out
+        return dict(CREDS), out
+
+    monkeypatch.setattr(opencode_model, "export_credentials", export)
+    clock = FakeClock()
+    # 16 polls of 20 s reach 320 s; the failing 17th export leaves 10 s, under the 30 s pause.
+    with pytest.raises(opencode_model.CredentialResolutionError):
+        opencode_model.fresh_credentials(
+            "p", {}, now=lambda: NOW, sleep=clock.sleep, clock=clock
+        )
+    assert clock.t == 320 and len(calls) == 17
+    assert set(clock.slept) == {opencode_model.CREDENTIAL_POLL}
+
+
+def test_a_late_wakeup_past_the_deadline_does_not_start_another_export(monkeypatch):
+    short = NOW + dt.timedelta(minutes=3)
+    outcomes = [short] * 15 + [opencode_model.CredentialResolutionError("down")] * 5
+    calls = []
+
+    def export(profile, parent):
+        calls.append(profile)
+        out = outcomes.pop(0)
+        if isinstance(out, Exception):
+            raise out
+        return dict(CREDS), out
+
+    monkeypatch.setattr(opencode_model, "export_credentials", export)
+    monkeypatch.setattr(opencode_model, "CREDENTIAL_POLL", 19.999)
+    clock = FakeClock()
+
+    def late_sleep(seconds):
+        clock.sleep(seconds)
+        if seconds == 30:
+            clock.t += 0.02  # the pause wakes 20 ms late, past the deadline
+
+    # 15 polls reach 299.985 s, leaving 30.015 s: the 30 s pause fits, then
+    # wakes at 330.005 s, after the 330 s deadline.
+    with pytest.raises(opencode_model.CredentialResolutionError):
+        opencode_model.fresh_credentials(
+            "p", {}, now=lambda: NOW, sleep=late_sleep, clock=clock
+        )
+    assert len(calls) == 16
+    assert clock.t > opencode_model.CREDENTIAL_WAIT
+
+
+def test_a_failing_credential_process_is_retried_with_backoff(
+    fake_opencode, tmp_path
+):
+    _, set_plan, parent = fake_opencode
+    set_plan(aws_count=str(tmp_path / "aws.count"), aws_fail_first=2)
+    slept = []
+    creds = opencode_model.fresh_credentials("good", parent, sleep=slept.append)
+    assert creds == CREDS
+    assert (tmp_path / "aws.count").read_text() == "3"
+    assert slept == [30, 60]
+
+
+def test_a_credential_process_that_keeps_failing_gives_up_after_three_tries(
+    fake_opencode, tmp_path
+):
+    _, set_plan, parent = fake_opencode
+    set_plan(aws_count=str(tmp_path / "aws.count"))
+    with pytest.raises(opencode_model.ModelCallError, match="could not resolve"):
+        opencode_model.fresh_credentials("bad", parent, sleep=lambda _s: None)
+    assert (tmp_path / "aws.count").read_text() == "3"
+
+
 def test_the_credential_wait_and_the_model_call_fit_inside_the_harness_timeout():
     total = (
         opencode_model.CREDENTIAL_WAIT
@@ -1132,6 +1283,7 @@ def test_the_adapter_keeps_stdout_for_the_answer_and_ends_stderr_with_the_usage(
     set_plan(events=[step_finish(input=9, output=4, cache={"read": 2, "write": 1})])
     monkeypatch.setenv("PATH", parent["PATH"])
     monkeypatch.setenv("HOME", parent["HOME"])
+    monkeypatch.setenv("AWS_REGION", "us-east-1")
     monkeypatch.setattr(sys, "stdin", io.StringIO("question"))
     assert opencode_model.main(["--model", "m"]) == 0
     out, err = capsys.readouterr()
@@ -1222,7 +1374,9 @@ def test_a_journal_from_before_usage_was_recorded_still_loads(tmp_path):
     path = tmp_path / "j.jsonl"
     path.write_text('{"job": "a", "answer": "text", "error": null, "attempts": 2}\n')
     journal = models.Journal(path)
-    assert journal.done("a")["answer"] == "text" and journal.attempts == 2
+    done_a = journal.done("a")
+    assert done_a is not None
+    assert done_a["answer"] == "text" and journal.attempts == 2
 
 
 def test_a_run_journals_the_model_and_usage_and_a_resume_reuses_them(
@@ -1237,7 +1391,7 @@ def test_a_run_journals_the_model_and_usage_and_a_resume_reuses_them(
     results = models.execute(
         author_tasks(1), roster(cmd), 3, no_findings, journal=models.Journal(path)
     )
-    entry = json.loads(path.read_text().splitlines()[0])
+    entry = journal_lines(path)[0]
     assert (entry["model"], entry["usage"]) == ("m", {"input": 7, "output": 2})
     assert results["runs"][0]["usage"] == {"input": 7, "output": 2}
     again = models.execute(
@@ -1253,7 +1407,7 @@ def test_a_run_without_reported_usage_journals_null(tmp_path, spawn_log):
     results = models.execute(
         author_tasks(1), roster(cmd), 3, no_findings, journal=models.Journal(path)
     )
-    assert json.loads(path.read_text().splitlines()[0])["usage"] is None
+    assert journal_lines(path)[0]["usage"] is None
     assert results["runs"][0]["usage"] is None
 
 
@@ -1262,6 +1416,7 @@ def adapter_stderr(fake_opencode, monkeypatch, capsys, events):
     set_plan(events=events)
     monkeypatch.setenv("PATH", parent["PATH"])
     monkeypatch.setenv("HOME", parent["HOME"])
+    monkeypatch.setenv("AWS_REGION", "us-east-1")
     monkeypatch.setattr(sys, "stdin", io.StringIO("question"))
     code = opencode_model.main(["--model", "m"])
     out, err = capsys.readouterr()
@@ -1321,7 +1476,7 @@ def test_the_harness_journals_the_usage_of_a_failed_call(tmp_path):
         no_findings,
         journal=models.Journal(path),
     )
-    entries = [json.loads(line) for line in path.read_text().splitlines()]
+    entries = journal_lines(path)
     assert [e["usage"] for e in entries] == [{"input": 18}] * 3
     assert results["runs"][0]["usage"] == {"input": 18}
 
@@ -1391,7 +1546,7 @@ def test_spend_of_attempts_made_before_the_ceiling_is_journaled_and_kept(tmp_pat
             budget=budget,
             journal=models.Journal(journal_path),
         )
-    partial = [json.loads(line) for line in journal_path.read_text().splitlines()]
+    partial = journal_lines(journal_path)
     assert [(e["attempts"], e["usage"]) for e in partial] == [(2, {"input": 10})]
     assert partial[0]["error"]  # so the job is asked again on resume
     with models.Budget(100, ledger) as budget:  # raise the ceiling and resume
@@ -1456,6 +1611,7 @@ def test_a_superseded_review_is_still_charged_and_both_cost_views_agree(tmp_path
         {"name": "b", "family": "fb", "tier": "t", "command": b},
     ]
     journal_path, out = tmp_path / "j.jsonl", tmp_path / "r.json"
+    results: dict[str, Any] = {}
     for _ in range(2):
         results = models.execute(
             [rewrite_task()],
@@ -1512,6 +1668,7 @@ print("[]")
 """
 
 
+@pytest.mark.usefixtures("sigint_raises")
 def test_cost_after_ctrl_c_and_resume_counts_the_reservation_with_no_journal_line(
     tmp_path, monkeypatch
 ):
@@ -1556,6 +1713,32 @@ def test_cost_after_ctrl_c_and_resume_counts_the_reservation_with_no_journal_lin
     assert cost_of(scratch) == from_journal
 
 
+# A shell starts a background job with SIGINT ignored, and Python keeps it ignored.
+# Run that way, the test above once sent its Ctrl-C into nothing and failed with
+# "DID NOT RAISE KeyboardInterrupt" after the command's 60-second sleep.
+IGNORE_SIGINT_THEN_PYTEST = (
+    "import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_IGN); "
+    "os.execv(sys.executable, [sys.executable, '-m', 'pytest', *sys.argv[1:]])"
+)
+
+
+def test_the_ctrl_c_cost_test_passes_when_pytest_starts_with_sigint_ignored(tmp_path):
+    node = (
+        f"tests/{Path(__file__).name}::"
+        "test_cost_after_ctrl_c_and_resume_counts_the_reservation_with_no_journal_line"
+    )
+    run = subprocess.run(
+        [sys.executable, "-c", IGNORE_SIGINT_THEN_PYTEST, node]
+        + ["-p", "no:cacheprovider", "--basetemp", str(tmp_path / "inner")],
+        cwd=Path(__file__).parents[1],
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+    assert run.returncode == 0, run.stdout[-2000:]
+
+
 # --- a Python without os.waitid is refused before anything spawns ------------------------
 
 
@@ -1587,6 +1770,11 @@ def test_models_run_without_os_waitid_exits_2_and_spawns_and_reserves_nothing(
     command = f"{sys.executable} {script(tmp_path, 'touch.py', body)}"
     tasks, roster_ = author_tasks(2), roster(command)
     monkeypatch.setattr(cli, "_model_tasks", lambda args: (tasks, roster_))
+    monkeypatch.setattr(
+        cli.models,
+        "memory_engine",
+        lambda spec: (models.runner.Engine("fake", ("x",)), "slopvac 3.0.0 sha256:0"),
+    )
     out = tmp_path / "r.json"
     code = cli.main(
         [

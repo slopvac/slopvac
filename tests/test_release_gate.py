@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -91,6 +94,9 @@ def fake_runner(beads: dict[str, list[dict]], command_exit: int = 0, git=None):
             return subprocess.CompletedProcess(
                 argv, 0, json.dumps(beads.get(label, [])), ""
             )
+        target = junit_path(argv)
+        if target is not None and command_exit == 0:
+            target.write_text(junit("pass"), encoding="utf-8")
         return subprocess.CompletedProcess(argv, command_exit, "", "boom")
 
     return runner
@@ -549,6 +555,29 @@ def test_a_malformed_evidence_file_fails_every_item(tmp_path):
     assert {r.status for r in results} == {"fail"}
 
 
+def _bare_cr(path: Path) -> Path:
+    """End every line with a bare carriage return, which TOML forbids.
+
+    Text-mode reading would turn each one into a newline, so the file would parse.
+    """
+    path.write_bytes(path.read_bytes().replace(b"\n", b"\r"))
+    return path
+
+
+def _latin1_approver(path: Path) -> Path:
+    path.write_bytes(path.read_bytes().replace(b'"lead"', b'"l\xe9ad"', 1))
+    return path
+
+
+@pytest.mark.parametrize("spoil", [_bare_cr, _latin1_approver], ids=["bare-cr", "not-utf8"])
+def test_an_evidence_file_read_as_bytes_fails_every_item_when_unusable(tmp_path, spoil):
+    path = spoil(write_evidence(tmp_path / "e.toml"))
+    results = gate.check_evidence(path)
+    assert len(results) == len(EVIDENCE_IDS)
+    assert {r.status for r in results} == {"fail"}
+    assert all("unusable" in r.evidence for r in results)
+
+
 @pytest.mark.parametrize("bad_id", ['["security-review"]', "7"])
 def test_a_non_string_evidence_id_is_an_evidence_file_failure(tmp_path, bad_id):
     path = write_evidence(tmp_path / "e.toml")
@@ -680,7 +709,10 @@ def test_commands_only_never_runs_the_tracker_or_reads_the_evidence(commands_onl
 def test_commands_only_exits_one_when_an_item_fails(commands_only_cli):
     code, rows, _ = commands_only_cli(runner=fake_runner({}, command_exit=3))
     assert code == 1
-    assert {r["status"] for r in rows if r["id"] in COMMANDS} == {"fail"}
+    assert {r["status"] for r in rows if r["id"] in COMMANDS} == {"fail", "incomplete"}
+    assert {r["id"] for r in rows if r["status"] == "incomplete"} == {
+        "perf-installed-binary"
+    }
 
 
 def test_commands_only_exits_two_when_a_tool_is_missing(commands_only_cli, monkeypatch):
@@ -705,6 +737,18 @@ def test_commands_only_still_rejects_a_tampered_command(commands_only_cli):
     assert statuses["suites-configured"] == "fail"
     assert "golden" not in statuses
     assert not any("test(/^nothing::/)" in c for c in calls)
+
+
+def test_a_config_with_a_bare_carriage_return_is_refused(monkeypatch, tmp_path):
+    """The config is read as bytes, like the pending list and the evidence file."""
+    calls: list[list[str]] = []
+    monkeypatch.setattr(gate, "run_process", lambda argv: calls.append(list(argv)))
+    shipped = (gate.REPO_ROOT / "scripts" / "release-gate.toml").read_bytes()
+    config = tmp_path / "gate.toml"
+    config.write_bytes(shipped.replace(b"\n", b"\r"))
+    with pytest.raises(tomllib.TOMLDecodeError):
+        gate.main(["--commands-only", "--config", str(config)])
+    assert calls == []
 
 
 def test_the_help_text_names_the_commands_only_flag(capsys):
@@ -799,14 +843,52 @@ def run_main(monkeypatch, capsys, tmp_path):
     return run
 
 
-def compat_python_exits(code: int):
+def junit(*cases: str) -> str:
+    """A pytest JUnit report. Each case is `pass`, `skip`, `fail` or `error`."""
+    child = {
+        "pass": "",
+        "skip": '<skipped type="pytest.skip" message="skipped"/>',
+        "fail": '<failure message="boom"/>',
+        "error": '<error message="boom"/>',
+    }
+    body = "".join(
+        f'<testcase classname="tests.test_x" name="test_{i}">{child[c]}</testcase>'
+        for i, c in enumerate(cases)
+    )
+    totals = (
+        f'tests="{len(cases)}" skipped="{cases.count("skip")}" '
+        f'failures="{cases.count("fail")}" errors="{cases.count("error")}"'
+    )
+    return (
+        '<?xml version="1.0"?><testsuites>'
+        f'<testsuite name="pytest" {totals}>{body}</testsuite></testsuites>'
+    )
+
+
+def junit_path(argv) -> Path | None:
+    for arg in argv:
+        if arg.startswith("--junitxml="):
+            return Path(arg.removeprefix("--junitxml="))
+    return None
+
+
+def compat_python_exits(code: int, report: str | None = None):
+    """Run every command with exit 0 except the compat pytest, which exits `code`.
+
+    The compat pytest writes `report` (one passed test by default) where it is asked to.
+    """
+
     def runner(argv):
         if argv[0] == "git":
             return fake_git()(argv)
         if argv[0] == "bd":
             return subprocess.CompletedProcess(argv, 0, "[]", "")
-        done = code if list(argv) == COMPAT_PYTHON else 0
-        return subprocess.CompletedProcess(argv, done, "", "")
+        if list(argv[: len(COMPAT_PYTHON)]) != COMPAT_PYTHON:
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        target = junit_path(argv)
+        if target is not None and report != "":
+            target.write_text(report or junit("pass"), encoding="utf-8")
+        return subprocess.CompletedProcess(argv, code, "", "")
 
     return runner
 
@@ -819,7 +901,10 @@ def test_both_modes_check_the_pending_list_and_run_the_python_preserve_tests(
         mode, tag=STABLE_TAG, pending=write_pending(tmp_path / "p.toml", [])
     )
     assert {"compat-pending", "compat-preserve-python"} <= set(rows)
-    assert COMPAT_PYTHON in calls
+    compat = [c for c in calls if c[: len(COMPAT_PYTHON)] == COMPAT_PYTHON]
+    assert len(compat) == 1
+    appended = compat[0][len(COMPAT_PYTHON) :]
+    assert len(appended) == 1 and appended[0].startswith("--junitxml=")
 
 
 @pytest.mark.parametrize("mode", MODES)
@@ -932,6 +1017,9 @@ def _bytes(data: bytes):
         _text("row = 1\n"),
         _text('[[row]]\nid = "hook:slopvac"\n'),
         _text('[[row]]\nid = 7\nowner = "slopvac-8l4.12.1"\n'),
+        # A misspelled top-level key must not read as an empty list.
+        _text("rows = []\n"),
+        _text('[[rows]]\nid = "hook:slopvac"\nowner = "slopvac-8l4.12.1"\n'),
     ],
     ids=[
         "missing",
@@ -942,12 +1030,37 @@ def _bytes(data: bytes):
         "row-not-a-table",
         "row-without-owner",
         "non-string-id",
+        "rows-key",
+        "rows-table",
     ],
 )
 def test_an_unusable_pending_list_is_incomplete(run_main, tmp_path, mode, tag, make):
     pending = make(tmp_path / "pending.toml")
     code, rows, _ = run_main(mode, tag=tag, pending=pending)
     assert (code, rows["compat-pending"]["status"]) == (2, "incomplete")
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize(
+    ("tag", "make"),
+    [("main", lambda p: write_pending(p, [])), (STABLE_TAG, _missing)],
+    ids=["tag-of-neither-form", "missing-pending-list"],
+)
+def test_a_compat_input_error_does_not_outrank_an_unrelated_failure(
+    run_main, tmp_path, mode, tag, make
+):
+    """A failed item exits 1 whatever else is incomplete, the compat inputs included.
+
+    Both exits block publishing, and the evidence row still names the input error.
+    """
+    code, rows, _ = run_main(
+        mode,
+        tag=tag,
+        pending=make(tmp_path / "pending.toml"),
+        runner=compat_python_exits(1),
+    )
+    assert rows["compat-pending"]["status"] == "incomplete"
+    assert (code, rows["compat-preserve-python"]["status"]) == (1, "fail")
 
 
 def test_main_reads_the_contract_pending_list_by_default(run_main):
@@ -1014,6 +1127,135 @@ def test_passing_python_preserve_tests_pass(run_main, tmp_path, mode, tag):
         runner=compat_python_exits(0),
     )
     assert (code, rows["compat-preserve-python"]["status"]) == (0, "pass")
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize(
+    "report",
+    [
+        junit("skip"),
+        junit("skip", "skip"),
+        junit(),
+        junit("fail"),
+        junit("error", "skip"),
+        "",
+        "<not xml",
+    ],
+    ids=["one-skipped", "all-skipped", "no-tests", "failed", "error-and-skip", "no-report", "bad-xml"],
+)
+def test_a_stable_tag_needs_a_compat_test_that_ran_and_passed(
+    run_main, tmp_path, mode, report
+):
+    code, rows, _ = run_main(
+        mode,
+        tag=STABLE_TAG,
+        pending=write_pending(tmp_path / "p.toml", []),
+        runner=compat_python_exits(0, report),
+    )
+    assert (code, rows["compat-preserve-python"]["status"]) == (1, "fail")
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_stable_tag_passes_when_one_compat_test_passed_and_others_skipped(
+    run_main, tmp_path, mode
+):
+    code, rows, _ = run_main(
+        mode,
+        tag=STABLE_TAG,
+        pending=write_pending(tmp_path / "p.toml", []),
+        runner=compat_python_exits(0, junit("skip", "pass")),
+    )
+    row = rows["compat-preserve-python"]
+    assert (code, row["status"]) == (0, "pass")
+    assert "python3 -m pytest -q -m compat" in row["evidence"]
+
+
+def test_a_stable_tag_says_how_many_compat_tests_were_skipped(run_main, tmp_path):
+    _, rows, _ = run_main(
+        "commands-only",
+        tag=STABLE_TAG,
+        pending=write_pending(tmp_path / "p.toml", []),
+        runner=compat_python_exits(0, junit("skip", "skip")),
+    )
+    assert "2 skipped" in rows["compat-preserve-python"]["evidence"]
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("tag", [RC_TAG, None], ids=["rc", "none"])
+def test_an_rc_or_untagged_run_keeps_counting_skipped_compat_tests_as_a_pass(
+    run_main, tmp_path, mode, tag
+):
+    code, rows, calls = run_main(
+        mode,
+        tag=tag,
+        pending=write_pending(tmp_path / "p.toml", []),
+        runner=compat_python_exits(0, junit("skip")),
+    )
+    assert (code, rows["compat-preserve-python"]["status"]) == (0, "pass")
+    assert COMPAT_PYTHON in calls
+
+
+def test_the_shipped_pytest_command_exits_zero_when_every_compat_test_skips(tmp_path):
+    """The finding, run for real: pytest exits 0 and the stable gate must still fail."""
+    (tmp_path / "test_skipped.py").write_text(
+        "import pytest\n\n@pytest.mark.compat('x')\n@pytest.mark.skip\n"
+        "def test_skipped():\n    pass\n"
+    )
+    entry = {
+        "id": "compat-preserve-python",
+        "title": "t",
+        "run": COMPAT_PYTHON,
+    }
+
+    def in_tmp(argv):
+        return subprocess.run(
+            [sys.executable if a == "python3" else a for a in argv],
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=tmp_path,
+        )
+
+    assert in_tmp(COMPAT_PYTHON).returncode == 0
+    assert gate.check_command(in_tmp, entry, "stable").status == "fail"
+    assert gate.check_command(in_tmp, entry, "rc").status == "pass"
+
+
+def test_a_report_whose_totals_show_no_executed_test_fails_a_stable_tag(run_main, tmp_path):
+    report = (
+        '<testsuites><testsuite name="pytest" tests="0" skipped="0" failures="0" errors="0">'
+        '<testcase classname="t" name="test_a"/></testsuite></testsuites>'
+    )
+    code, rows, _ = run_main(
+        "commands-only",
+        tag=STABLE_TAG,
+        pending=write_pending(tmp_path / "p.toml", []),
+        runner=compat_python_exits(0, report),
+    )
+    assert (code, rows["compat-preserve-python"]["status"]) == (1, "fail")
+
+
+def test_pytest_setup_only_run_of_a_compat_test_fails_a_stable_tag(tmp_path):
+    """Run for real: `--setup-only` exits 0 and writes an outcome-less testcase."""
+    (tmp_path / "test_setup.py").write_text(
+        "import pytest\n\n@pytest.mark.compat('x')\ndef test_a():\n    raise SystemExit(9)\n"
+    )
+    entry = {"id": "compat-preserve-python", "title": "t", "run": COMPAT_PYTHON}
+
+    def in_tmp(argv):
+        return subprocess.run(
+            [sys.executable if a == "python3" else a for a in argv],
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=tmp_path,
+            env={**os.environ, "PYTEST_ADDOPTS": "--setup-only"},
+        )
+
+    assert in_tmp(COMPAT_PYTHON).returncode == 0
+    result = gate.check_command(in_tmp, entry, "stable")
+    assert result.status == "fail"
+    assert "no compat test ran and passed" in result.evidence
 
 
 def test_exit_five_from_another_pytest_item_still_fails(run_main, tmp_path):
@@ -1252,3 +1494,101 @@ def test_a_real_repository_peels_an_annotated_tag(tmp_path):
     assert gate.check_candidate(in_repo, CANDIDATE_TAG, tag_object)[0] == "fail"
     run("commit", "-q", "--allow-empty", "-m", "two")
     assert gate.check_candidate(in_repo, CANDIDATE_TAG, commit)[0] == "fail"
+
+
+def test_readiness_doc_full_mode_examples_pass_candidate() -> None:
+    """Full mode cannot pass without --candidate VALUE, so every example of it must pass it."""
+    text = (SCRIPT.parents[1] / "docs" / "release" / "readiness-gate.md").read_text(
+        encoding="utf-8"
+    )
+    fenced = re.findall(r"^```[^\n]*\n(.*?)^```", text, flags=re.S | re.M)
+    prose = re.sub(r"^```[^\n]*\n.*?^```", "", text, flags=re.S | re.M)
+    snippets = [line for block in fenced for line in block.splitlines()]
+    snippets += re.findall(r"`([^`\n]+)`", prose)
+    examples = []
+    for snippet in snippets:
+        argv = shlex.split(snippet, comments=True)
+        if argv and argv[0] in {"python3", "python", "uv"} and any(
+            a.endswith("release_gate.py") for a in argv
+        ):
+            examples.append(argv)
+    assert len(examples) >= 6, examples
+    for argv in examples:
+        if "--commands-only" in argv:
+            continue
+        assert "--candidate" in argv, argv
+        value = argv[argv.index("--candidate") + 1 :][:1]
+        assert value and not value[0].startswith("-"), argv
+
+
+def _pinned_bench(tmp_path, binary, path):
+    """Run the pinned perf-installed-binary command with `binary` and a PATH of `path`."""
+    argv = list(gate.TRUSTED_COMMANDS["perf-installed-binary"])
+    argv[argv.index("target/release/slopvac")] = str(binary)
+    entry = {"id": "perf-installed-binary", "title": "t", "run": argv}
+
+    def run(command):
+        return subprocess.run(
+            [sys.executable if a == "python3" else a for a in command],
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=gate.REPO_ROOT,
+            env={**os.environ, "PATH": str(path)},
+        )
+
+    return gate.check_command(run, entry)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux builds the shim")
+def test_pinned_bench_without_cc_is_incomplete_not_fail(tmp_path):
+    empty = tmp_path / "empty-path"
+    empty.mkdir()
+    binary = tmp_path / "slopvac"
+    binary.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    binary.chmod(0o755)
+    result = _pinned_bench(tmp_path, binary, empty)
+    assert "exit 3" in result.evidence
+    assert result.status == "incomplete"
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux builds the shim")
+def test_pinned_bench_with_a_non_executable_binary_and_no_cc_fails(tmp_path):
+    empty = tmp_path / "empty-path"
+    empty.mkdir()
+    binary = tmp_path / "slopvac"
+    binary.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    binary.chmod(0o644)
+    result = _pinned_bench(tmp_path, binary, empty)
+    assert "exit 2" in result.evidence
+    assert result.status == "fail"
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux builds the shim")
+def test_pinned_bench_with_an_unlaunchable_binary_and_no_cc_fails(tmp_path):
+    empty = tmp_path / "empty-path"
+    empty.mkdir()
+    binary = tmp_path / "slopvac"
+    binary.write_text("exit 0\n", encoding="utf-8")  # executable, no interpreter line
+    binary.chmod(0o755)
+    result = _pinned_bench(tmp_path, binary, empty)
+    assert "exit 2" in result.evidence
+    assert result.status == "fail"
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux builds the shim")
+def test_pinned_bench_with_a_binary_whose_version_check_fails_and_no_cc_fails(tmp_path):
+    empty = tmp_path / "empty-path"
+    empty.mkdir()
+    binary = tmp_path / "slopvac"
+    binary.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    binary.chmod(0o755)
+    result = _pinned_bench(tmp_path, binary, empty)
+    assert "exit 2" in result.evidence
+    assert result.status == "fail"
+
+
+def test_pinned_bench_with_a_missing_binary_still_fails(tmp_path):
+    result = _pinned_bench(tmp_path, tmp_path / "absent", os.environ["PATH"])
+    assert "exit 2" in result.evidence
+    assert result.status == "fail"

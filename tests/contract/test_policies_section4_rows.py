@@ -3,7 +3,8 @@
 The release gate's `conformance` item runs `test(/^conformance::/)`. A row counts only when a
 test inside a `mod conformance { ... }` block carries the doc line `/// Conformance: <ID>`. The
 row IDs come from the section 4 table itself, so a new row needs a marked test at once, and a
-marker that names an ID the table does not have is stale.
+marker that names an ID the table does not have is stale. A row that no test proves yet is on
+the `UNGATED` list instead, with a reason and a bead, and must carry no marker.
 
 A marker counts only on a runnable test: a `#[test]` or `#[rstest]` function with no `#[ignore]`.
 A test limited with `#[cfg(...)]` counts only when the cfg admits Linux, the OS of the gate. The
@@ -41,16 +42,68 @@ if "rust_markers" not in sys.modules:
     _spec = importlib.util.spec_from_file_location(
         "rust_markers", REPO / "scripts" / "contract" / "rust_markers.py"
     )
+    assert _spec is not None and _spec.loader is not None
     _module = importlib.util.module_from_spec(_spec)
     sys.modules["rust_markers"] = _module
     _spec.loader.exec_module(_module)
 rust_markers = sys.modules["rust_markers"]
 Marked = rust_markers.Marked
 
-# Row families whose tests are Rust tests that run under the gate. For now only the N and H rows
-# are gated. The R, C and V rows have no marked Rust test yet, so they need no marker until a
-# later change maps them.
-GATED_FAMILIES = frozenset("NH")
+# Row families whose tests run under the gate. Every family of the section 4 table is gated: the
+# N, R, C, H and V rows. A row has a marked Rust test, or an entry in `UNGATED`.
+GATED_FAMILIES = frozenset("NRCHV")
+
+
+@dataclass(frozen=True)
+class Ungated:
+    """A row that no gated test proves yet: the reason in one line, and the bead that tracks it."""
+
+    row: str
+    reason: str
+    bead: str
+
+
+# The rows the gate does not cover. A row here must carry no marker, because a marker would
+# claim coverage that the marked test does not prove. Each entry names the work that gates it.
+UNGATED = (
+    Ungated(
+        "V2",
+        "the upgrade diagnostic names no install-specific command",
+        "slopvac-8l4.13.138",
+    ),
+    Ungated(
+        "V6",
+        "no test compares the code lock with the previous release's lock",
+        "slopvac-8l4.13.140",
+    ),
+    Ungated(
+        "V9",
+        "the release gate does not run the Python SDK conformance test",
+        "slopvac-8l4.13.141",
+    ),
+    Ungated(
+        "V10",
+        "the row needs the section 5.2 mapping correction",
+        "slopvac-8l4.13.142",
+    ),
+    Ungated(
+        "C5",
+        "the pretty renderer is borderless, so the row text needs a decision before a test can prove it",
+        "slopvac-8l4.13.143",
+    ),
+    Ungated(
+        "R2",
+        "no test checks the document name in the trace records",
+        "slopvac-8l4.13.145",
+    ),
+    Ungated(
+        "R3",
+        "no test checks the required path labels in the trace records",
+        "slopvac-8l4.13.146",
+    ),
+)
+
+_BEAD = re.compile(r"^(?:TBD-[A-Z]+[0-9]+|slopvac-[a-z0-9]+(?:\.[0-9]+)*)$")
 
 _SECTION = re.compile(r"^## 4\. Conformance tests$", re.MULTILINE)
 _ROW = re.compile(r"^\|\s*([A-Z]+[0-9]+)\s*\|", re.MULTILINE)
@@ -81,6 +134,8 @@ class Problems:
     markers_naming_an_unknown_row: list[str] = field(default_factory=list)
     tests_outside_the_module: list[str] = field(default_factory=list)
     markers_that_do_not_count: list[str] = field(default_factory=list)
+    ungated_rows_with_a_marker: list[str] = field(default_factory=list)
+    bad_ungated_entries: list[str] = field(default_factory=list)
     table_without_gated_rows: bool = False
 
     def any(self) -> bool:
@@ -89,19 +144,49 @@ class Problems:
             or self.markers_naming_an_unknown_row
             or self.tests_outside_the_module
             or self.markers_that_do_not_count
+            or self.ungated_rows_with_a_marker
+            or self.bad_ungated_entries
             or self.table_without_gated_rows
         )
 
 
-def check(root: Path, families: frozenset[str] = GATED_FAMILIES) -> Problems:
+def _entry_problem(entry: Ungated, rows: list[str], families: frozenset[str]) -> str | None:
+    """Why `entry` is not a valid ungated entry, or None."""
+    if entry.row not in rows:
+        return "the table has no such row"
+    if _family(entry.row) not in families:
+        return "the row is outside the gated families"
+    if not entry.reason.strip() or "\n" in entry.reason:
+        return "the reason must be one non-empty line"
+    if not _BEAD.fullmatch(entry.bead):
+        return f"`{entry.bead}` is not a bead id"
+    return None
+
+
+def check(
+    root: Path,
+    families: frozenset[str] = GATED_FAMILIES,
+    ungated: tuple[Ungated, ...] = (),
+) -> Problems:
     """Compare the table in `root/docs/contract/policies.md` with the markers under `root`."""
     rows = table_rows(root / "docs/contract/policies.md")
     found = markers(root)
     problems = Problems()
     covered = {i for m in found if m.counts for i in m.ids}
     problems.table_without_gated_rows = not any(_family(r) in families for r in rows)
+    seen: set[str] = set()
+    for entry in ungated:
+        why = "the row is listed twice" if entry.row in seen else _entry_problem(entry, rows, families)
+        seen.add(entry.row)
+        if why:
+            problems.bad_ungated_entries.append(f"{entry.row}: {why}")
     for row in rows:
-        if _family(row) in families and row not in covered:
+        if _family(row) not in families:
+            continue
+        if row in seen:
+            if row in covered:
+                problems.ungated_rows_with_a_marker.append(row)
+        elif row not in covered:
             problems.rows_without_a_test.append(row)
     for m in found:
         where = f"{m.path.relative_to(root)}:{m.line} {m.test}"
@@ -124,22 +209,22 @@ _REAL_ROWS = [
 
 def test_the_table_parsed_into_gated_rows() -> None:
     assert _REAL_ROWS, "the section 4 table gave no N rows"
-    assert not check(REPO).table_without_gated_rows
+    assert not check(REPO, ungated=UNGATED).table_without_gated_rows
 
 
 @pytest.mark.parametrize("row", _REAL_ROWS)
 def test_the_row_has_a_test_marked_under_the_conformance_module(row: str) -> None:
-    assert row not in check(REPO).rows_without_a_test, (
+    assert row not in check(REPO, ungated=UNGATED).rows_without_a_test, (
         f"no test under `mod conformance` carries `/// Conformance: {row}`"
     )
 
 
 def test_every_marker_names_a_row_of_the_table() -> None:
-    assert check(REPO).markers_naming_an_unknown_row == []
+    assert check(REPO, ungated=UNGATED).markers_naming_an_unknown_row == []
 
 
 def test_every_marked_test_sits_in_the_conformance_module() -> None:
-    assert check(REPO).tests_outside_the_module == []
+    assert check(REPO, ungated=UNGATED).tests_outside_the_module == []
 
 
 def _binary(path: Path, root: Path) -> str:
@@ -305,7 +390,7 @@ def test_a_marked_test_outside_the_conformance_module_is_reported(tmp_path: Path
 
 
 def test_a_row_outside_the_gated_families_needs_no_test(tmp_path: Path) -> None:
-    root = _tree(tmp_path, ["N1", "N2", "N3", "R1"], _MARKED)
+    root = _tree(tmp_path, ["N1", "N2", "N3", "Z1"], _MARKED)
     assert not check(root).any()
 
 
@@ -387,6 +472,140 @@ def test_a_cfg_the_checker_cannot_read_exactly_does_not_count(tmp_path: Path, cf
     assert _one_test(attrs, tmp=tmp_path).rows_without_a_test == ["N1"]
 
 
+@pytest.mark.parametrize(
+    "attrs",
+    [
+        '    #[cfg (target_os = "macos")]\n    #[test]\n',
+        '    #[ cfg ( not(unix) ) ]\n    #[test]\n',
+        '    #[cfg_attr(unix, cfg(windows))]\n    #[test]\n',
+        '    #[cfg_attr(feature = "x", ignore)]\n    #[test]\n',
+        '    #[cfg_attr (unix, ignore)]\n    #[test]\n',
+    ],
+    ids=["spaced-cfg", "spaced-inside", "cfg-attr-cfg", "cfg-attr-feature", "spaced-cfg-attr"],
+)
+def test_a_spaced_cfg_or_a_cfg_attr_the_checker_cannot_read_does_not_count(
+    tmp_path: Path, attrs: str
+) -> None:
+    assert _one_test(attrs, tmp=tmp_path).rows_without_a_test == ["N1"]
+
+
+@pytest.mark.parametrize(
+    "attrs",
+    [
+        "    #[cfg ( unix )]\n    #[test]\n",
+        '    #[cfg_attr(windows, ignore = "no")]\n    #[test]\n',
+        '    #[cfg_attr( target_os = "macos" , ignore)]\n    #[test]\n',
+    ],
+    ids=["spaced-linux", "cfg-attr-windows", "cfg-attr-macos"],
+)
+def test_a_spaced_linux_cfg_or_an_inert_cfg_attr_counts(tmp_path: Path, attrs: str) -> None:
+    assert not _one_test(attrs, tmp=tmp_path).any()
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        '#![ cfg ( target_os = "macos" ) ]\n\nmod conformance {\n    /// Conformance: N1\n    #[test]\n    fn t() {}\n}\n',
+        '#![cfg_attr(unix, cfg(windows))]\n\nmod conformance {\n    /// Conformance: N1\n    #[test]\n    fn t() {}\n}\n',
+        '#[cfg_attr(unix, cfg(windows))]\nmod conformance {\n    /// Conformance: N1\n    #[test]\n    fn t() {}\n}\n',
+    ],
+    ids=["file-spaced", "file-cfg-attr", "module-cfg-attr"],
+)
+def test_a_scope_with_a_spaced_cfg_or_a_cfg_attr_does_not_count(tmp_path: Path, source: str) -> None:
+    assert _tree_with(tmp_path, source).rows_without_a_test == ["N1"]
+
+
+def test_an_attribute_written_inside_a_string_is_not_read_as_a_cfg(tmp_path: Path) -> None:
+    attrs = '    #[doc = "See #[cfg_attr(unix, ignore)]"]\n    #[test]\n'
+    assert not _one_test(attrs, tmp=tmp_path).any()
+
+
+@pytest.mark.parametrize(
+    "attrs",
+    [
+        '    #[cfg_attr(target_os = "\\x6cinux", ignore)]\n    #[test]\n',
+        '    #[cfg_attr(target_os = "mac\\x6fs", ignore)]\n    #[test]\n',
+        '    #[cfg_attr(windows, ignore)]\n    #[cfg(windows)]\n    #[test]\n',
+        '    #[cfg(windows)]\n    #[cfg_attr(windows, ignore)]\n    #[test]\n',
+    ],
+    ids=["escaped-linux", "escaped-macos", "inert-then-cfg", "cfg-then-inert"],
+)
+def test_an_escaped_value_or_a_later_linux_excluding_cfg_does_not_count(
+    tmp_path: Path, attrs: str
+) -> None:
+    assert _one_test(attrs, tmp=tmp_path).rows_without_a_test == ["N1"]
+
+
+_CONFORMANCE_T = "mod conformance {\n    /// Conformance: N1\n    #[test]\n    fn t() {}\n}\n"
+
+
+def test_a_multiline_inert_file_attribute_counts(tmp_path: Path) -> None:
+    source = "#![cfg_attr(\n    windows,\n    allow(dead_code)\n)]\n\n" + _CONFORMANCE_T
+    assert not _tree_with(tmp_path, source).any()
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "#![cfg(\n    windows\n)]\n\n" + _CONFORMANCE_T,
+        "#[cfg(\n    windows\n)]\n" + _CONFORMANCE_T,
+        "#[cfg_attr(\n    unix,\n    cfg(windows)\n)]\n" + _CONFORMANCE_T,
+    ],
+    ids=["file-multiline", "module-multiline", "module-cfg-attr-multiline"],
+)
+def test_a_multiline_linux_excluding_scope_attribute_does_not_count(
+    tmp_path: Path, source: str
+) -> None:
+    assert _tree_with(tmp_path, source).rows_without_a_test == ["N1"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        '#![cfg_attr(windows, doc = r#"\n]\n"#)]\n#![cfg(windows)]\n\n' + _CONFORMANCE_T,
+        '#![cfg_attr(windows, doc = "\n]\n")]\n#![cfg(windows)]\n\n' + _CONFORMANCE_T,
+    ],
+    ids=["raw-string", "string"],
+)
+def test_a_bracket_inside_a_scope_attribute_value_does_not_hide_a_later_cfg(
+    tmp_path: Path, source: str
+) -> None:
+    assert _tree_with(tmp_path, source).rows_without_a_test == ["N1"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "/*\n#![cfg_attr(unix, cfg(windows))]\n*/\n" + _CONFORMANCE_T,
+        "/* outer /*\n#![cfg(windows)]\n*/ */\n" + _CONFORMANCE_T,
+        "// #![cfg(windows)]\n" + _CONFORMANCE_T,
+        'const NOTE: &str = r#"\n#![cfg_attr(unix, cfg(windows))]\n"#;\n\n' + _CONFORMANCE_T,
+        'const NOTE: &str = "\n#[cfg(windows)]\n";\n' + _CONFORMANCE_T,
+    ],
+    ids=["block-comment", "nested-block-comment", "line-comment", "raw-string", "string"],
+)
+def test_a_scope_attribute_inside_a_comment_or_string_is_not_read(
+    tmp_path: Path, source: str
+) -> None:
+    assert not _tree_with(tmp_path, source).any()
+
+
+@pytest.mark.parametrize(
+    "between",
+    ["\n", "\n// a comment\n\n", "/* a block\n   comment */\n", "#[allow(dead_code)]\n\n"],
+    ids=["a-blank-line", "a-comment", "a-block-comment", "another-attribute"],
+)
+def test_a_module_attribute_across_trivia_does_not_count(tmp_path: Path, between: str) -> None:
+    # Rust attaches an outer attribute to the next item across blank lines and comments.
+    source = "#[cfg_attr(unix, cfg(windows))]\n" + between + _CONFORMANCE_T
+    assert _tree_with(tmp_path, source).rows_without_a_test == ["N1"]
+
+
+def test_a_module_attribute_of_an_earlier_item_does_not_count(tmp_path: Path) -> None:
+    source = "#[cfg(windows)]\nfn helper() {}\n\n" + _CONFORMANCE_T
+    assert not _tree_with(tmp_path, source).any()
+
+
 def test_a_module_that_is_not_linux_does_not_count(tmp_path: Path) -> None:
     source = (
         '#[cfg(not(target_os = "linux"))]\n'
@@ -395,10 +614,53 @@ def test_a_module_that_is_not_linux_does_not_count(tmp_path: Path) -> None:
     assert _tree_with(tmp_path, source).rows_without_a_test == ["N1"]
 
 
+def test_an_inner_attribute_of_a_sibling_module_does_not_reach_the_test(
+    tmp_path: Path,
+) -> None:
+    source = "mod platform {\n    #![cfg(windows)]\n}\n\n" + _CONFORMANCE_T
+    assert not _tree_with(tmp_path, source).any()
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "mod conformance {\n    #![cfg(windows)]\n\n    /// Conformance: N1\n    #[test]\n    fn t() {}\n}\n",
+        "mod outer {\n    #![cfg(windows)]\n}\n\n#![cfg(windows)]\n\n" + _CONFORMANCE_T,
+        "mod conformance {\n    /// Conformance: N1\n    #[test]\n    fn t() {\n        #![cfg(windows)]\n    }\n}\n",
+    ],
+    ids=["enclosing-module", "file-beside-a-sibling", "the-test-body"],
+)
+def test_an_inner_attribute_of_an_enclosing_scope_does_not_count(
+    tmp_path: Path, source: str
+) -> None:
+    assert _tree_with(tmp_path, source).rows_without_a_test == ["N1"]
+
+
 # --- the item a tag documents -----------------------------------------------------------------
 
 
 _NOT_RUNNABLE = "the item is not a runnable test (it needs #[test] or #[rstest] and no #[ignore])"
+
+
+@pytest.mark.parametrize(
+    "holder",
+    [
+        ("    /*\n", "    */\n"),
+        ("    /* /*\n", "    */ */\n"),
+        ('    #[doc = r#"\n', '    "#]\n'),
+        ('    #[doc = "\n', '    "]\n'),
+    ],
+    ids=["block-comment", "nested-block-comment", "raw-string", "string"],
+)
+def test_a_tag_inside_a_comment_or_string_is_not_a_tag(
+    tmp_path: Path, holder: tuple[str, str]
+) -> None:
+    opening, closing = holder
+    source = (
+        f"mod conformance {{\n{opening}    /// Conformance: N1\n{closing}"
+        "    #[test]\n    fn t() {}\n}\n"
+    )
+    assert _tree_with(tmp_path, source) == Problems(rows_without_a_test=["N1"])
 
 
 @pytest.mark.parametrize(
@@ -571,7 +833,7 @@ def test_a_tag_in_a_crate_without_test_discovery_does_not_count(tmp_path: Path) 
 
 
 def test_every_marker_in_the_repository_counts() -> None:
-    assert check(REPO).markers_that_do_not_count == []
+    assert check(REPO, ungated=UNGATED).markers_that_do_not_count == []
 
 
 # --- the nextest inventory --------------------------------------------------------------------
@@ -612,4 +874,46 @@ def test_a_table_with_no_rows_is_a_problem(tmp_path: Path) -> None:
 
 
 def test_a_table_with_no_gated_rows_is_a_problem(tmp_path: Path) -> None:
-    assert check(_tree(tmp_path, ["R1"], "")).any()
+    assert check(_tree(tmp_path, ["Z1"], "")).any()
+
+
+def test_an_ungated_row_needs_no_test(tmp_path: Path) -> None:
+    root = _tree(tmp_path, ["N1", "N2", "N3", "V9"], _MARKED)
+    assert check(root, ungated=()).rows_without_a_test == ["V9"]
+    assert not check(root, ungated=(Ungated("V9", "not run yet", "TBD-V9"),)).any()
+
+
+def test_an_ungated_row_with_a_marker_is_reported(tmp_path: Path) -> None:
+    root = _tree(tmp_path, ["N1", "N2", "N3"], _MARKED)
+    problems = check(root, ungated=(Ungated("N1", "not proven", "TBD-N1"),))
+    assert problems.ungated_rows_with_a_marker == ["N1"]
+
+
+@pytest.mark.parametrize(
+    ("entry", "why"),
+    [
+        (Ungated("N9", "a reason", "TBD-N9"), "the table has no such row"),
+        (Ungated("Z1", "a reason", "TBD-Z1"), "the row is outside the gated families"),
+        (Ungated("N4", "", "TBD-N4"), "the reason must be one non-empty line"),
+        (Ungated("N4", "two\nlines", "TBD-N4"), "the reason must be one non-empty line"),
+        (Ungated("N4", "a reason", "soon"), "`soon` is not a bead id"),
+    ],
+    ids=["unknown-row", "ungated-family", "no-reason", "two-lines", "no-bead"],
+)
+def test_a_bad_ungated_entry_is_reported(tmp_path: Path, entry: Ungated, why: str) -> None:
+    root = _tree(tmp_path, ["N1", "N2", "N3", "N4", "Z1"], _MARKED)
+    assert check(root, ungated=(entry,)).bad_ungated_entries == [f"{entry.row}: {why}"]
+
+
+def test_a_row_listed_twice_as_ungated_is_reported(tmp_path: Path) -> None:
+    root = _tree(tmp_path, ["N1", "N2", "N3", "N4"], _MARKED)
+    entry = Ungated("N4", "a reason", "slopvac-8l4.13.94")
+    assert check(root, ungated=(entry, entry)).bad_ungated_entries == [
+        "N4: the row is listed twice"
+    ]
+
+
+def test_the_repository_ungated_list_is_valid_and_unmarked() -> None:
+    problems = check(REPO, ungated=UNGATED)
+    assert problems.bad_ungated_entries == []
+    assert problems.ungated_rows_with_a_marker == []

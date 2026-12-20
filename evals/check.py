@@ -21,13 +21,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import best_match
+
 from . import ab as ab_mod
 from . import claims as claims_mod
 from . import corpuslib as lib
-from . import gate, labelling, metrics, pairs, scoring
+from . import gate, labelling, metrics, pairs, runner, scoring
 from .scoring import canonical_rule
 
 THRESHOLDS_PATH = lib.EVALS_DIR / "thresholds.json"
+SCHEMAS_DIR = Path(__file__).resolve().parent / "schemas"
 THRESHOLDS_SCHEMA = 1
 CLASSES = ("error", "warning", "suggestion")
 AI_SIGNALS = ("strong", "weak", "none")
@@ -218,30 +222,58 @@ class EvidenceError(ValueError):
     """A label-side input is malformed; the message names the file and line or field."""
 
 
+def load_results(path: Path) -> dict[str, Any]:
+    """Read a results file, raising EvidenceError naming it unless it holds a JSON object."""
+    if not isinstance(json.loads(path.read_text(encoding="utf-8")), dict):
+        raise EvidenceError(f"{path}: results must be a JSON object")
+    return runner.load_results(path)
+
+
 def _need(ok: bool, where: str, field: str, what: str) -> None:
     if not ok:
         raise EvidenceError(f"{where}: field {field} must be {what}")
+
+
+def _is_int(value: Any) -> bool:
+    """An integer that is not a bool (`bool` subclasses `int`, and JSON true is not a count)."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _schema_check(instance: Any, name: str, where: str) -> None:
+    """Raise EvidenceError naming the file and field when `instance` breaks `evals/schemas/<name>.schema.json`."""
+    schema = json.loads((SCHEMAS_DIR / f"{name}.schema.json").read_text("utf-8"))
+    error = best_match(Draft202012Validator(schema).iter_errors(instance))
+    if error is None:
+        return
+    field = "".join(f"[{p}]" if isinstance(p, int) else f".{p}" for p in error.absolute_path).lstrip(".")
+    raise EvidenceError(f"{where}: field {field or 'root'} breaks the {name} schema: {error.message}")
 
 
 def validate_results(results: Mapping[str, Any], where: str) -> None:
     """Raise EvidenceError naming the file and field when stored results are malformed.
 
     Coverage and scoring read these fields directly, so a missing field must not
-    default away scan evidence.
+    default away scan evidence. The field checks give the targeted messages; the
+    schema file `evals/schemas/results.schema.json` is the final gate.
     """
+    _results_fields(results, where)
+    _schema_check(results, "results", where)
+
+
+def _results_fields(results: Mapping[str, Any], where: str) -> None:
     docs = results.get("documents")
     if not isinstance(docs, dict):
         raise EvidenceError(f"{where}: field documents must be an object")
     for doc_id, entry in docs.items():
         at = f"documents[{doc_id}]"
         _need(isinstance(entry, dict), where, at, "an object")
-        _need(isinstance(entry.get("words"), int), where, f"{at}.words", "an integer")
+        _need(_is_int(entry.get("words")), where, f"{at}.words", "an integer")
         _need(isinstance(entry.get("findings"), list), where, f"{at}.findings", "an array")
         for i, f in enumerate(entry["findings"]):
-            ok = isinstance(f, dict) and isinstance(f.get("rule"), str) and isinstance(f.get("line"), int)
+            ok = isinstance(f, dict) and isinstance(f.get("rule"), str) and _is_int(f.get("line"))
             _need(ok, where, f"{at}.findings[{i}]", "an object with a string rule and an integer line")
         count, details = entry.get("unchecked", 0), entry.get("unchecked_entries")
-        _need(isinstance(count, int) and count >= 0, where, f"{at}.unchecked", "a non-negative integer")
+        _need(_is_int(count) and count >= 0, where, f"{at}.unchecked", "a non-negative integer")
         if details is not None:
             _need(isinstance(details, list), where, f"{at}.unchecked_entries", "an array")
             _need(len(details) == count, where, f"{at}.unchecked", f"equal to the {len(details)} unchecked_entries")
@@ -296,20 +328,22 @@ def validate_labels(path: Path) -> None:
         _need(isinstance(row, dict), where, "row", "an object")
         _need(isinstance(row.get("doc"), str), where, "doc", "a string")
         _need(isinstance(row.get("rule"), str), where, "rule", "a string")
-        _need(isinstance(row.get("line"), int), where, "line", "an integer")
+        _need(_is_int(row.get("line")), where, "line", "an integer")
         _need(row.get("label") in LABEL_VERDICTS, where, "label", f"one of {', '.join(LABEL_VERDICTS)}")
+        _schema_check(row, "labels", where)
 
 
 def validate_baseline(baseline: Mapping[str, Any], where: str) -> None:
     """Raise EvidenceError unless the baseline holds every split with its rules."""
-    splits = baseline.get("splits")
-    if not isinstance(splits, dict):
-        raise EvidenceError(f"{where}: field splits must be an object")
-    for split in gate.SPLITS:
-        entry = splits.get(split)
-        if not (isinstance(entry, dict) and isinstance(entry.get("rules"), dict) and entry["rules"]):
-            raise EvidenceError(f"{where}: field splits.{split}.rules must be a non-empty object")
-        _need(isinstance(entry.get("human_words"), int), where, f"splits.{split}.human_words", "an integer")
+    _schema_check(baseline, "baseline", where)
+    for split, card in baseline["splits"].items():
+        for rule, entry in card["rules"].items():
+            for metric in ("recall", "control_fpr", "precision"):
+                count = entry.get(metric)
+                if count is not None and count["hits"] > count["n"]:
+                    raise EvidenceError(
+                        f"{where}: field splits.{split}.rules.{rule}.{metric} has hits {count['hits']} above n {count['n']}"
+                    )
 
 
 # --- coverage --------------------------------------------------------------------
@@ -565,13 +599,14 @@ def evaluate(
     baseline: Mapping[str, Any],
     previous: Mapping[str, Any],
     resamples: int | None = None,
+    items: Sequence[Mapping[str, Any]] = (),
 ) -> list[Row]:
     """Apply every threshold rule to a complete run and return the rows."""
     runs: int = (
         int(thresholds["bootstrap"]["resamples"]) if resamples is None else resamples
     )
     floors = thresholds["floors"]
-    card = scoring.score(manifest, results, labels=labels, resamples=runs)
+    card = scoring.score(manifest, results, labels=labels, items=items, resamples=runs)
     check_rule_metadata(
         [f["rule"] for d in results["documents"].values() for f in d["findings"]], meta
     )
@@ -594,7 +629,7 @@ def evaluate(
         rows += _twin_rows(rule, signalled[rule], deltas[rule], card["rules"].get(rule, {}), thresholds)
     rows += _density_rows(manifest, results, thresholds)
     rows += _claims_rows(manifest, claims, thresholds)
-    rows += _baseline_rows(manifest, results, labels, baseline, runs)
+    rows += _baseline_rows(manifest, results, labels, baseline, runs, items)
     rows += _previous_rows(manifest, previous, results, runs)
     return rows
 
@@ -667,11 +702,11 @@ def ratchet_population(
 
 def _baseline_rows(
     manifest: Mapping[str, Any], results: Mapping[str, Any], labels: Mapping[scoring.LabelKey, str],
-    baseline: Mapping[str, Any], resamples: int,
+    baseline: Mapping[str, Any], resamples: int, items: Sequence[Mapping[str, Any]] = (),
 ) -> list[Row]:
     shared, left_out = ratchet_population(manifest, results, baseline)
     labels = {k: v for k, v in labels.items() if k[0] in shared["documents"]}
-    cards = {s: scoring.score(manifest, shared, split=s, labels=labels, resamples=resamples) for s in gate.SPLITS}
+    cards = {s: scoring.score(manifest, shared, split=s, labels=labels, items=items, resamples=resamples) for s in gate.SPLITS}
     rows_in = [{"rule": k[1], "label": v} for k, v in labels.items()]
     result = gate.compare(baseline, cards, labels=rows_in)
     rows = [

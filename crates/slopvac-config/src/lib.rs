@@ -39,7 +39,9 @@ pub use error::{ConfigError, Rejected};
 pub use files::{FilesError, FilesMatcher};
 pub use flatten::rename_rules;
 pub use level::Level;
-pub use load::{LoadedConfig, check_text, load, load_labeled, load_text};
+pub use load::{
+    LoadedConfig, ReadExtended, check_text, load, load_labeled, load_text, load_text_reading,
+};
 pub use messages::{
     config_size_message, document_size_message, error_entries, help_migrate, phrase_entries,
     text_entries,
@@ -70,6 +72,13 @@ pub const RULE_LEVELS: &[&str] = level::NAMES;
 /// The category density budget that clears a budget a lower layer set. This is the one source
 /// for the config and style readers and for the budget definition in the schemas.
 pub const BUDGET_NONE: &str = schema::BUDGET_NONE;
+
+/// The spelling targets 3.0 accepts for `locale`, in schema order. The `Locale` definition in the
+/// schemas reads the same list.
+#[must_use]
+pub fn supported_locales() -> &'static [&'static str] {
+    schema::LOCALES
+}
 
 /// The default of a style's `genre_settings`: the genre chain adds its settings. The style
 /// reader and the `default` keyword of the style schema both read this constant.

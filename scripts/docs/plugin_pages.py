@@ -5,22 +5,30 @@ plus the error-code tables of the protocol contract, which the schema cannot
 express. A plugin page comes from one ``slopvac-plugin.toml`` manifest, checked
 against the manifest schema first.
 
-STUB(slopvac-8l4.9.1): no plugin loader exists yet, so plugin pages list the files
-a manifest declares under ``provides``. They do not open those files to list
-the rules, styles, genres and terms inside. Swap this for the loader's registry
-when it lands.
+STUB(slopvac-8l4.19.16): the pack loader is a Rust crate, so this module reads the
+files a manifest declares under ``provides`` itself, to list the rules, styles,
+genres, taggers and terms inside. It does not apply the loader's checks (name
+rules, size budgets, rule-id uniqueness) or the glob limits. Swap this for the
+loader's registry once the binary can print a pack's contents.
 """
 
 from __future__ import annotations
 
 import json
+import posixpath
 import re
 import tomllib
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
+import yaml
 from mdtext import cell, code, text, untrusted, untrusted_cell
+
+if TYPE_CHECKING:
+    from referencing import Registry
 
 Pages = dict[str, str]
 
@@ -63,6 +71,15 @@ class SchemaSet:
             doc = json.loads(path.read_text())
             self.raw[path.name] = doc
             self.docs[path.name] = _qualify(doc, path.name)  # type: ignore[assignment]
+
+    def registry(self) -> Registry:
+        """A ``referencing`` registry that holds every committed schema at its ``$id``."""
+        from referencing import Registry, Resource
+        from referencing.jsonschema import DRAFT202012
+
+        return Registry().with_resources(
+            [(doc["$id"], Resource.from_contents(doc, DRAFT202012)) for doc in self.raw.values()]
+        )
 
     def doc(self, name: str) -> dict:
         if name not in self.docs:
@@ -479,10 +496,15 @@ def generate_manifest(schemas: SchemaSet) -> Pages:
 # Plugin pages
 
 
-def load_manifests(packs_dir: Path) -> dict[str, tuple[Path, dict]]:
-    """Every ``<packs_dir>/*/slopvac-plugin.toml``, keyed by pack id."""
+def load_manifests(
+    packs_dirs: Path | Sequence[Path], extra: Sequence[Path] = ()
+) -> dict[str, tuple[Path, dict]]:
+    """Every ``<packs_dir>/*/slopvac-plugin.toml`` and every manifest in ``extra``,
+    keyed by pack id."""
+    dirs = [packs_dirs] if isinstance(packs_dirs, Path) else list(packs_dirs)
+    paths = [m for d in dirs for m in sorted(d.glob(f"*/{MANIFEST_FILE}"))] + list(extra)
     manifests: dict[str, tuple[Path, dict]] = {}
-    for path in sorted(packs_dir.glob(f"*/{MANIFEST_FILE}")):
+    for path in paths:
         data = tomllib.loads(path.read_text())
         pack_id = data.get("id")
         if not isinstance(pack_id, str):
@@ -497,16 +519,10 @@ def load_manifests(packs_dir: Path) -> dict[str, tuple[Path, dict]]:
 
 def _validate(schemas: SchemaSet, path: Path, manifest: dict) -> None:
     from jsonschema import Draft202012Validator
-    from referencing import Registry, Resource
-    from referencing.jsonschema import DRAFT202012
 
-    registry = Registry().with_resources(
-        [
-            (doc["$id"], Resource.from_contents(doc, DRAFT202012))
-            for doc in schemas.raw.values()
-        ]
+    validator = Draft202012Validator(
+        schemas.raw[MANIFEST_SCHEMA], registry=schemas.registry()
     )
-    validator = Draft202012Validator(schemas.raw[MANIFEST_SCHEMA], registry=registry)
     errors = sorted(
         validator.iter_errors(manifest), key=lambda e: list(e.absolute_path)
     )
@@ -542,7 +558,247 @@ def free(value: object) -> str | None:
     return None if value is None else code(value, in_table=True)
 
 
-def _pack_page(manifest: dict, known: set[str], artifact_keys: list[str]) -> str:
+def _expand_braces(pattern: str) -> list[str]:
+    """``a/{b,c}.toml`` as ``a/b.toml`` and ``a/c.toml``; the first group, then the rest."""
+    match = re.search(r"\{([^{}]*)\}", pattern)
+    if not match:
+        return [pattern]
+    head, tail = pattern[: match.start()], pattern[match.end() :]
+    return [
+        out for part in match.group(1).split(",") for out in _expand_braces(head + part + tail)
+    ]
+
+
+# Characters that make a `provides` entry a glob (expand.rs, `META`).
+GLOB_META = "*?[{"
+
+
+def _class_negation(pattern: str) -> str:
+    """Spell a leading ``^`` in a character class as ``!``, which ``Path.glob`` reads.
+
+    ``globset`` (``expand.rs:298``) negates a class with ``[^x]`` as well as ``[!x]``;
+    ``Path.glob`` treats ``^`` as a literal there and would drop the match.
+    """
+    return pattern.replace("[^", "[!")
+
+
+def _provided_files(base: Path, pattern: str, pack: str) -> list[Path]:
+    """The files one ``provides`` entry names, all inside ``base``.
+
+    This follows ``expand`` in ``crates/slopvac-plugin-loader/src/expand.rs``
+    (lines 63-70 and 103-117): a glob adds the files it matches, sorted, and adds
+    nothing when it matches no file; an entry without a glob stays as written, so a
+    missing file fails when the page reads it. The caller drops a file that an
+    earlier entry of the same kind already named, so the first entry wins.
+    """
+    if pattern.startswith("/") or ".." in pattern.split("/") or "\\" in pattern:
+        raise SystemExit(f"{pack}: provides path leaves the pack: {pattern!r}")
+    if not any(c in pattern for c in GLOB_META):
+        return [base / pattern]
+    found: set[Path] = set()
+    for expanded in _expand_braces(pattern):
+        found.update(p for p in base.glob(_class_negation(expanded)) if p.is_file())
+    return sorted(found, key=lambda p: p.relative_to(base).as_posix())
+
+
+# The format of each kind of file, which the kind fixes. Categories are the exception:
+# the loader picks their format by suffix (``pack.rs:514``, ``ruleset.rs:795``).
+FORMATS = {
+    "categories": "suffix",
+    "styles": "toml",
+    "terms": "toml",
+    "genres": "yaml",
+    "taggers": "yaml",
+}
+
+
+CATEGORY_SUFFIXES = {
+    ".json": "json",
+    ".yaml": "yaml",
+    ".yml": "yaml",
+    ".toml": "toml",
+}
+
+
+def _read_data(path: Path, key: str) -> dict:
+    try:
+        raw = path.read_text(encoding="utf-8")
+        fmt = FORMATS[key]
+        if fmt == "suffix":
+            fmt = CATEGORY_SUFFIXES.get(path.suffix)
+            if fmt is None:
+                raise ValueError("category files end in .json, .yaml, .yml or .toml")
+        if fmt == "json":
+            data = json.loads(raw)
+        elif fmt == "toml":
+            data = tomllib.loads(raw)
+        else:
+            data = yaml.safe_load(raw)
+    except (OSError, ValueError, yaml.YAMLError) as err:
+        raise SystemExit(f"{path}: cannot read pack file: {err}") from err
+    if not isinstance(data, dict):
+        raise SystemExit(f"{path}: pack file is not a mapping")
+    return data
+
+
+# The kinds whose files a pack page opens, with the list each one shows.
+CONTENT_KEYS = ("categories", "styles", "genres", "taggers", "terms")
+
+
+@dataclass(frozen=True)
+class PackFiles:
+    """Where a pack's files are. ``roots`` maps a ``provides`` key to the directory
+    that holds the files of that kind, with the leading ``<key>/`` of each path
+    dropped. A key not in ``roots`` reads under ``root``."""
+
+    root: Path
+    roots: dict[str, Path] | None = None
+
+    def files(self, key: str, pattern: str, pack: str) -> list[Path]:
+        override = (self.roots or {}).get(key)
+        if override is None:
+            return _provided_files(self.root, pattern, pack)
+        _, _, rest = pattern.partition("/")
+        return _provided_files(override, rest, pack)
+
+
+@dataclass
+class PackContents:
+    categories: list[dict]
+    styles: list[tuple[str, dict]]
+    genres: list[dict]
+    taggers: list[dict]
+    terms: list[dict]
+
+
+def load_contents(manifest: dict, files: PackFiles) -> PackContents:
+    """Open every data file a manifest provides, for the kinds a page lists."""
+    pack = str(manifest["id"])
+    provides = manifest.get("provides", {})
+    loaded: dict[str, list[tuple[Path, dict]]] = {}
+    for key in CONTENT_KEYS:
+        # A file that an earlier entry of this kind named is read once (expand.rs:103-117).
+        paths: list[Path] = []
+        for pattern in provides.get(key, []):
+            paths += [p for p in files.files(key, pattern, pack) if p not in paths]
+        loaded[key] = [(path, _read_data(path, key)) for path in paths]
+    terms = []
+    for path, data in loaded["terms"]:
+        entries = data.get("terms", [])
+        if not isinstance(entries, list):
+            raise SystemExit(f"{path}: `terms` is not a list")
+        terms += [t for t in entries if isinstance(t, dict)]
+    return PackContents(
+        categories=[d for _, d in loaded["categories"]],
+        styles=[(p.stem, d) for p, d in loaded["styles"]],
+        genres=[d for _, d in loaded["genres"]],
+        taggers=[d for _, d in loaded["taggers"]],
+        terms=terms,
+    )
+
+
+RuleLink = Callable[[str, str], "str | None"]
+
+
+def _tagger_scope(tagger: dict) -> str:
+    """The scope a structural tagger tags at: ``sentence`` unless it sets one.
+
+    A lexical tagger (``match``) has no scope, so its cell stays empty
+    (``declarative.rs:230``, ``docs/contract/plugins.md:84``).
+    """
+    if "when" not in tagger:
+        return ""
+    return str(tagger.get("scope") or "sentence")
+
+
+SEVERITIES = ("error", "warning", "suggestion")
+
+
+def _severity(category: str, rule: dict) -> str:
+    """The level the loader gives `rule`, or a refusal of a level outside the contract.
+
+    A rule that omits `severity` gets `suggestion` when it is a judgement rule and
+    `warning` otherwise (`crates/slopvac-rules/src/model.rs:1439-1444`). The contract
+    has three levels (`docs/contract/rules.md`, "Severity").
+    """
+    value = rule.get("severity")
+    if value is None:
+        match = rule.get("match")
+        judgement = isinstance(match, dict) and match.get("kind") == "judgement"
+        return "suggestion" if judgement else "warning"
+    if value not in SEVERITIES:
+        raise SystemExit(
+            f"category {category!r}, rule {rule.get('id', '')!r}: severity {value!r} "
+            f"is not one of {', '.join(SEVERITIES)}"
+        )
+    return value
+
+
+def _content_lines(contents: PackContents, page: str, rule_link: RuleLink | None) -> list[str]:
+    """The sections that list what a pack provides. Every value is untrusted."""
+    lines: list[str] = []
+    if contents.categories:
+        total = sum(len(c.get("rules", [])) for c in contents.categories)
+        lines += ["", "## Rules", "", f"{total} rules in {len(contents.categories)} categories."]
+        for category in contents.categories:
+            cid = str(category.get("id", ""))
+            lines += ["", f"### {code(cid)}", ""]
+            title = category.get("title")
+            if title:
+                lines += [untrusted(title), ""]
+            if category.get("description"):
+                lines += [untrusted(category["description"]), ""]
+            lines += ["| Rule | Name | Severity |", "| --- | --- | --- |"]
+            for rule in category.get("rules", []):
+                rid = str(rule.get("id", ""))
+                target = rule_link(cid, rid) if rule_link else None
+                label = code(rid, in_table=True)
+                if target:
+                    label = f"[{label}]({posixpath.relpath(target, posixpath.dirname(page))})"
+                lines.append(
+                    f"| {label} | {untrusted_cell(rule.get('name', ''))} "
+                    f"| {code(_severity(cid, rule), in_table=True)} |"
+                )
+    if contents.styles:
+        lines += ["", "## Styles", "", "| Style | Description |", "| --- | --- |"]
+        lines += [
+            f"| {code(name, in_table=True)} | {untrusted_cell(data.get('description', ''))} |"
+            for name, data in contents.styles
+        ]
+    if contents.genres:
+        lines += ["", "## Genres", "", "| Genre | Extends | Description |", "| --- | --- | --- |"]
+        lines += [
+            f"| {code(g.get('id', ''), in_table=True)} "
+            f"| {', '.join(code(e, in_table=True) for e in g.get('extends', [])) or ''} "
+            f"| {untrusted_cell(g.get('description', ''))} |"
+            for g in contents.genres
+        ]
+    if contents.taggers:
+        lines += ["", "## Taggers", "", "| Tagger | Tag | Scope |", "| --- | --- | --- |"]
+        lines += [
+            f"| {code(t.get('id', ''), in_table=True)} "
+            f"| {code(t.get('tag', ''), in_table=True)} "
+            f"| {code(_tagger_scope(t), in_table=True) if 'when' in t else ''} |"
+            for t in contents.taggers
+        ]
+    if contents.terms:
+        lines += ["", "## Terms", "", "| Term | Kind | Case sensitive |", "| --- | --- | --- |"]
+        lines += [
+            f"| {code(t.get('term', ''), in_table=True)} "
+            f"| {untrusted_cell(t.get('kind', ''))} "
+            f"| {'yes' if t.get('case_sensitive') else 'no'} |"
+            for t in contents.terms
+        ]
+    return lines
+
+
+def _pack_page(
+    manifest: dict,
+    known: set[str],
+    artifact_keys: list[str],
+    contents: PackContents | None = None,
+    rule_link: RuleLink | None = None,
+) -> str:
     """One pack's page. Every manifest value is untrusted, so none is written raw."""
     plugin = manifest.get("plugin")
     # The schema pins version, kind and API to safe forms. License and homepage are free text.
@@ -567,6 +823,9 @@ def _pack_page(manifest: dict, known: set[str], artifact_keys: list[str]) -> str
             lines.append(f"- {kind}: " + ", ".join(code(p) for p in paths))
     else:
         lines.append("This plugin declares no data files.")
+    if contents is not None:
+        page = f"plugins/bundled/{manifest['id']}/index.md"
+        lines += _content_lines(contents, page, rule_link)
 
     requires = manifest.get("requires", [])
     if requires:
@@ -616,10 +875,36 @@ def _pack_page(manifest: dict, known: set[str], artifact_keys: list[str]) -> str
     return "\n".join(lines) + "\n"
 
 
-def generate_packs(schemas: SchemaSet, packs_dir: Path) -> Pages:
-    manifests = load_manifests(packs_dir)
+def generate_packs(
+    schemas: SchemaSet,
+    packs_dir: Path | Sequence[Path],
+    *,
+    core: tuple[Path, dict[str, Path]] | None = None,
+    core_version: str | None = None,
+    rule_link: RuleLink | None = None,
+) -> Pages:
+    """One page per pack, listing the rules, styles, genres, taggers and terms it provides.
+
+    ``core`` is the core pack: its ``slopvac-plugin.toml`` and the directories that
+    hold the style, genre and tagger files, which the binary embeds from other
+    crates. ``rule_link`` maps a category id and rule id to the page of that rule,
+    or None when the rule has no page. Only the core pack links its rules.
+    ``core_version`` is the binary's version, which the loader writes over the
+    ``version`` of the core manifest (pack.rs:445-447, contract plugins.md section 9).
+    """
+    if core and not core_version:
+        raise SystemExit("the core pack needs the binary's version")
+    core_manifest = core[0] / MANIFEST_FILE if core else None
+    manifests = load_manifests(packs_dir, [core_manifest] if core_manifest else [])
+    # The loader accepts the reserved id `core` for the built-in pack alone
+    # (manifest.rs:585-594, `parse_allowing_core`). Every other rule of the schema
+    # applies to it, so check it under a stand-in id.
     for path, data in manifests.values():
-        _validate(schemas, path, data)
+        if path == core_manifest:
+            _validate(schemas, path, {**data, "id": "core-pack"})
+            data["version"] = core_version
+        else:
+            _validate(schemas, path, data)
     # The artifact kinds a manifest may list, in schema order. Extension keys
     # (x-) are not file lists and never reach the page.
     provides_schema = schemas.defs(MANIFEST_SCHEMA)["Provides"]
@@ -629,18 +914,21 @@ def generate_packs(schemas: SchemaSet, packs_dir: Path) -> Pages:
     index = ["# Bundled plugins", ""]
     if manifests:
         index += [
-            "One page per bundled plugin, generated from its manifest.",
+            "One page per bundled plugin, generated from its manifest and the files it provides.",
             "",
             "| Plugin | Version | Kind | Description |",
             "| --- | --- | --- | --- |",
         ]
     else:
         index.append("No plugins are bundled with this build.")
-    for pack_id, (_, data) in sorted(manifests.items()):
+    for pack_id, (path, data) in sorted(manifests.items()):
+        is_core = core is not None and path == core_manifest
+        files = PackFiles(path.parent, core[1] if is_core and core else None)
+        contents = load_contents(data, files)
         # A folder per plugin keeps the page clear of bundled/index.md, whatever the
         # id, and the public route stays /plugins/bundled/<id>/.
         pages[f"plugins/bundled/{pack_id}/index.md"] = _pack_page(
-            data, known, artifact_keys
+            data, known, artifact_keys, contents, rule_link if is_core else None
         )
         index.append(
             f"| [{pack_id}]({pack_id}/index.md) | {cell(data['version'])} "

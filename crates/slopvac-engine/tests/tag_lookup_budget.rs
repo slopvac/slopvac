@@ -38,7 +38,12 @@ fn taggers(kinds: usize) -> TagRegistry {
 /// `rules` document-scope rules that each match the break between two lines of the cell, with
 /// the context gate `gate`. A gate on `k0`, a kind the cell has, makes each lookup reach a real
 /// kind.
-fn engine(kinds: usize, rules: usize, lines: usize, gate: &serde_json::Value) -> Engine {
+fn engine(
+    kinds: usize,
+    rules: usize,
+    lines: usize,
+    gate: &serde_json::Value,
+) -> (Engine, common::WrappedDir) {
     let rules: Vec<_> = (0..rules)
         .map(|i| {
             common::rule(
@@ -48,9 +53,11 @@ fn engine(kinds: usize, rules: usize, lines: usize, gate: &serde_json::Value) ->
             )
         })
         .collect();
-    common::engine(&rules)
-        .with_rst(wrapped_rst(lines))
-        .with_taggers(taggers(kinds))
+    let (rst, dir) = wrapped_rst(lines);
+    let engine = common::engine(&rules)
+        .with_rst(rst)
+        .with_taggers(taggers(kinds));
+    (engine, dir)
 }
 
 /// The looks one run makes, and whether it finished. The gate skips `k0`, so the rules have no
@@ -65,7 +72,7 @@ fn run_gated(
     lines: usize,
     gate: &serde_json::Value,
 ) -> (usize, Result<usize, EngineError>) {
-    let engine = engine(kinds, rules, lines, gate);
+    let (engine, _dir) = engine(kinds, rules, lines, gate);
     let source = wrapped_table(lines);
     let _ = take_lookup_steps();
     let result = engine
@@ -148,8 +155,9 @@ fn recorded(kinds: usize, rules: usize) -> (usize, Result<Vec<Vec<String>>, Engi
             )
         })
         .collect();
+    let (rst, _dir) = wrapped_rst(60);
     let engine = common::engine(&rules)
-        .with_rst(wrapped_rst(60))
+        .with_rst(rst)
         .with_taggers(taggers(kinds));
     let source = wrapped_table(60);
     let _ = take_lookup_steps();

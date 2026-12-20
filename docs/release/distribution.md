@@ -28,7 +28,7 @@ Release-please owns the version, the tag, and the release notes. dist owns the a
 
 1. A maintainer merges the release PR. Release-please creates the `vX.Y.Z` tag and an unpublished GitHub release for it (`"draft": true` and `"force-tag-creation": true` in `release-please-config.json`). Without `force-tag-creation`, GitHub creates no tag until a release is published.
 2. The tag push starts `release.yml`. The `route` job reads the major version. From major 3 on, the dist pipeline runs; earlier tags take the 2.x path below.
-3. The pipeline builds the artifacts and, in parallel, runs the provenance gate and the tag ruleset check (`release-provenance.yml`).
+3. The pipeline runs the provenance gate and the tag ruleset check (`release-provenance.yml`), and builds the artifacts only after both pass.
 4. The `host` job checks every signature against the committed key. It then mints the release token and uploads the verified artifacts and signatures to the unpublished release. It runs no dist. Right before it publishes, it checks again that the tag still points at the workflow commit. Then it publishes the release (`create-release = false` in `dist-workspace.toml`, so the release stays the one release-please made).
 5. Last, the Homebrew job mints a short-lived token from the release App, pushes the formula to the tap with it, and the smoke test installs the result.
 
@@ -72,7 +72,7 @@ A plugin tag does not start `release.yml`, because `plugin-*` does not match `v*
 
 #### Pull request checks
 
-The `Plugins` job in `test.yml` checks each plugin directory that a pull request or merge-queue entry changes. A scheduled or manual run checks every plugin. The job reports through `Tests gate`, and it builds nothing when no plugin changed. `scripts/ci/plugins_check.py` holds the checks:
+The `Plugins` job in `test.yml` checks each plugin directory that a pull request or merge-queue entry changes. A scheduled or manual run checks every plugin. The job reports through `ci-gate`, which the required `Tests gate` context mirrors, and it builds nothing when no plugin changed. `scripts/ci/plugins_check.py` holds the checks:
 
 - `slopvac plugins validate` and `slopvac plugins test` must exit 0 with the binary built from the PR head. Exit 2, incomplete, fails too.
 - The same two commands must pass with the latest stable v3 release. The job downloads the `aarch64-unknown-linux-gnu` archive and checks its published sha256. It then checks the minisign signature against `keys/slopvac-release.pub`, and the trusted comment must name that archive and release. While GitHub lists no v3 release, the job skips this step with a notice. A release listing that is not well-formed fails the job, and so does an API, download or verification error.
@@ -153,7 +153,7 @@ Create a repository ruleset with these settings:
 - Target: tags, matching `refs/tags/v*`.
 - Enforcement: active. A ruleset in `evaluate` or `disabled` mode does not count.
 - Rules: restrict updates, restrict deletions, and block force pushes. In the API these are `update`, `deletion`, and `non_fast_forward`.
-- Bypass list: empty, or only the repository admin role. Any other bypass actor (a write role, a team, an app, a user, or a deploy key) lets that actor move the tag, so the check rejects the ruleset whatever the bypass mode.
+- Bypass list: empty, or only the repository admin role or an organization admin. Any other bypass actor (a write role, a team, an app, a user, or a deploy key) lets that actor move the tag, so the check rejects the ruleset whatever the bypass mode.
 
 The release flow creates only immutable `vX.Y.Z` tags, plus the release candidate and plugin tags, and never creates or moves a major tag such as `v3`. The ruleset would block moving one anyway. Documentation therefore pins the Action to a full commit SHA with the version as a trailing comment, for example `slopvac/slopvac@<SHA> # v3.0.0`. Before the `v3.0.0` tag exists, the docs show a placeholder in place of the SHA, and `tests/test_action_pin_docs.py` checks both forms.
 
@@ -168,7 +168,7 @@ Plugin releases use `plugin-<name>-vX.Y.Z` tags, and they need their own ruleset
 - Target: tags, matching `refs/tags/plugin-*`.
 - Enforcement: active.
 - Rules: `update`, `deletion` and `non_fast_forward`.
-- Bypass list: empty, or only the repository admin role.
+- Bypass list: empty, or only the repository admin role or an organization admin.
 
 `scripts/release_ruleset.py` holds one spec for each tag family: the `v*` release tags and the `plugin-*` plugin tags. `check` picks the spec from the tag. A `vX.Y.Z` tag needs a trusted ruleset that covers `refs/tags/v<semver>`, and a `plugin-<name>-vX.Y.Z` tag needs one that covers its own ref. A ruleset on `refs/tags/v*` never counts for a plugin tag, and one on `refs/tags/plugin-*` never counts for a release tag. For a plugin tag the script counts an include only if it is `~ALL`, `refs/tags/*`, `refs/tags/**`, `refs/tags/**/*`, `refs/tags/plugin-*`, or the exact tag ref. No workflow calls the check for plugin tags yet; the plugin release workflow will.
 
@@ -177,7 +177,7 @@ GitHub can restrict who creates a matching tag. The `creation` rule allows only 
 - Target: tags, with exactly one include, `refs/tags/plugin-*`, and no exclude. A wider target such as `~ALL` would also stop maintainers from pushing the `rc/v*` candidate tags.
 - Enforcement: active.
 - Rules: `creation` and no other rule.
-- Bypass list: the release App with the bypass mode "always". You may add the repository admin role. Add no other actor.
+- Bypass list: the release App with the bypass mode "always". You may add the repository admin role or an organization admin. Add no other actor.
 
 Then pin the rulesets again with `--release-app` (see [pin the tag rulesets](maintainer-setup.md#pin-the-tag-rulesets)). `update-pins` reads the bypass lists with your admin token and refuses to pin when:
 

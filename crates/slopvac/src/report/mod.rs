@@ -301,7 +301,9 @@ pub fn run(
         armed.refuse_state_file(path)?;
     }
     let run_gh = m.get_flag("yes") || armed.is_some();
-    if run_gh && deps.offline {
+    // An armed run was refused offline by `unattended::gate`, in the contract's order, so only
+    // `--yes` is left to check here.
+    if m.get_flag("yes") && deps.offline {
         // The code has one home, in the `slopvac-update` catalog, with the command as a parameter.
         let message = UpdateMessage::OfflineNetworkNeeded {
             command: "report --gh --yes".to_owned(),

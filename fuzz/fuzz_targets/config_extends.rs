@@ -15,6 +15,12 @@
 //! and the renaming of the first file to `slopvac.toml`, because a fill can turn a file that
 //! does not parse (a bare trailing CR) into one that does. `slopvac_fuzz::extends` holds it.
 //!
+//! The scratch directory must be case-sensitive: the target probes it at startup, in the
+//! `init` hook, and exits 2 with a message otherwise (`slopvac_fuzz::extends::private_scratch`).
+//! `fuzz/check_case_folding.sh` runs the built target to prove the exit is no crash. The probe
+//! cannot see APFS folding NFC and NFD names together, so the target writes only ASCII names
+//! (`slopvac_fuzz::extends::writable`).
+//!
 //! The expected refusal of a valid graph (only `schema_version` and `extends` in each file)
 //! comes from `slopvac_fuzz::budget`, which counts as the loader does and holds the limits of
 //! `docs/contract/policies.md` as literals: `config-budget-exceeded` for over 32 levels, over
@@ -25,14 +31,14 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use libfuzzer_sys::fuzz_target;
 use slopvac_config::{Code, ConfigError, PackFile, Presets, Setting, load};
 use slopvac_fuzz::budget::{CONFIG_FILE_BYTES, Expect, Shape, survey};
 use slopvac_fuzz::bundle::Bundle;
-use slopvac_fuzz::extends::{Fill, pad};
+use slopvac_fuzz::extends::{Fill, pad, writable};
 
 /// No packs behind the loader: the target fuzzes the file graph alone.
 struct NoPresets;
@@ -51,31 +57,29 @@ impl Presets for NoPresets {
     }
 }
 
-/// The private directory of this process, made as in `config_load.rs`. The project sits in
-/// `proj/` below it. `proj/` is the root of the escape check, and each input removes and
-/// rebuilds it, so the check and the tree always agree.
-fn scratch() -> &'static Path {
-    static DIR: OnceLock<PathBuf> = OnceLock::new();
-    DIR.get_or_init(|| {
-        let mut builder = tempfile::Builder::new();
-        builder.prefix("slopvac-fuzz-extends-");
-        #[cfg(unix)]
-        builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
-        builder
-            .tempdir()
-            .expect("create the private scratch directory")
-            .keep()
-    })
+/// The private directory of this process. The project sits in `proj/` below it. `proj/` is
+/// the root of the escape check, and each input removes and rebuilds it, so the check and the
+/// tree always agree.
+static SCRATCH: OnceLock<PathBuf> = OnceLock::new();
+
+/// Make and probe the scratch directory. It runs in `fuzz_target!(init: ...)`, before libFuzzer
+/// installs its exit handler: an `exit` in the input callback is a crash to libFuzzer (it
+/// writes a `crash-*` artifact and overrides the status), and an `exit` here is not. The oracle
+/// matches file names exactly, so a case-folding volume gives false panics.
+fn init_scratch() {
+    match slopvac_fuzz::extends::private_scratch("slopvac-fuzz-extends-") {
+        Ok(dir) => {
+            let _ = SCRATCH.set(dir);
+        }
+        Err(e) => {
+            eprintln!("config_extends: {e}");
+            std::process::exit(2);
+        }
+    }
 }
 
-/// A relative path with plain components only, which is safe to create under the scratch
-/// directory. The target only filters what it writes. What an `extends` entry names is the
-/// loader's business.
-fn writable(name: &str) -> Option<PathBuf> {
-    let path = Path::new(name);
-    let plain = path.components().all(|c| matches!(c, Component::Normal(_)))
-        && path.components().next().is_some();
-    plain.then(|| path.to_path_buf())
+fn scratch() -> &'static Path {
+    SCRATCH.get().expect("init_scratch ran in the init hook")
 }
 
 /// The codes of a refusal, as text.
@@ -88,7 +92,10 @@ fn codes(err: &ConfigError) -> Vec<&'static str> {
     }
 }
 
-fuzz_target!(init: slopvac_fuzz::known_panics::install(), |data: &[u8]| {
+fuzz_target!(init: {
+    slopvac_fuzz::known_panics::install();
+    init_scratch();
+}, |data: &[u8]| {
     slopvac_fuzz::budget::check_pins();
     let Some((&first, rest)) = data.split_first() else {
         return;

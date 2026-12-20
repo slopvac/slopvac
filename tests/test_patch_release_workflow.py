@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 import yaml
@@ -1275,8 +1276,26 @@ INJECTED_STEPS = [
 ]
 
 
+def _assert_pins_hold(text):
+    """Assert that ``text`` matches the committed pins, naming each drifted region."""
+    try:
+        patcher.check_pins(text, PIN_FILE)
+    except ValueError as err:
+        raise AssertionError(f"release.yml drifted from its pins: {err}") from None
+
+
 def test_the_committed_workflow_passes_with_the_committed_pins(committed):
-    patcher.check_pins(committed, PIN_FILE)
+    _assert_pins_hold(committed)
+
+
+def test_a_drifted_job_fails_the_pin_check_as_an_assertion_naming_the_job(committed):
+    drifted = committed.replace("peer-workflow: publish-pypi.yml", "peer-workflow: x.yml", 1)
+    assert drifted != committed
+    with pytest.raises(AssertionError) as caught:
+        _assert_pins_hold(drifted)
+    message = str(caught.value)
+    assert "job custom-release-provenance changed" in message
+    assert "scripts/dist_generate.sh --update-pins" in message
 
 
 def test_the_pin_table_is_sorted_and_stable(committed):
@@ -1299,7 +1318,7 @@ def generate(tmp_path, monkeypatch, capsys):
         code = patcher.main([])
         return code, capsys.readouterr().err
 
-    run.target = target
+    cast(Any, run).target = target
     return run
 
 

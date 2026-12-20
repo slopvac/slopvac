@@ -896,13 +896,6 @@ approved_by = "contract owner (slopvac-8l4.2)"
 
 [[allow]]
 file = "review-plan.schema.json"
-pointer = "/if"
-kind = "if-changed"
-reason = "Output schema: the review plan states that `request` is absent when `uses_provider` is false. The condition narrows what slopvac writes and loosens nothing a reader relies on. Approved in https://github.com/slopvac/slopvac/pull/793#issuecomment-7235778377."
-approved_by = "contract (8l4.2), #793"
-
-[[allow]]
-file = "review-plan.schema.json"
 pointer = "/allOf/4/if"
 kind = "if-changed"
 reason = "Output schema: the review plan states that `request` is absent when `uses_provider` is false. The condition narrows what slopvac writes and loosens nothing a reader relies on. Approved in https://github.com/slopvac/slopvac/pull/793#issuecomment-7235778377."
@@ -3313,3 +3306,143 @@ pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)
 kind = "if-changed"
 reason = "config-renamed-rule now has a typed data shape (RenamedRuleNoticeData, slopvac-model): rule, renamed_to, and an optional line and column. It is a new code, so slopvac wrote no other data for it. Unknown keys stay allowed."
 approved_by = "lead, rc.7 contract sign-off (PR body)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/documents/items/$ref(lint-report.schema.json#/$defs/Document)/properties/findings/items/$ref(lint-report.schema.json#/$defs/Finding)/properties/origin/$ref(lint-report.schema.json#/$defs/Origin)/properties/label/pattern"
+kind = "pattern-changed"
+reason = "slopvac-8l4.2.120 intentionally forbids U+200E, U+200F and U+061C in origin labels, locators and binary-extract parts, so the pattern rejects three more characters. Plugins that emit these marks now fail validation; the marks are bidi controls that reorder displayed text."
+approved_by = "lead, slopvac-8l4.2.120 contract sign-off (PR body)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/documents/items/$ref(lint-report.schema.json#/$defs/Document)/properties/findings/items/$ref(lint-report.schema.json#/$defs/Finding)/properties/origin/$ref(lint-report.schema.json#/$defs/Origin)/properties/locator/pattern"
+kind = "pattern-changed"
+reason = "slopvac-8l4.2.120 intentionally forbids U+200E, U+200F and U+061C in origin labels, locators and binary-extract parts, so the pattern rejects three more characters. Plugins that emit these marks now fail validation; the marks are bidi controls that reorder displayed text."
+approved_by = "lead, slopvac-8l4.2.120 contract sign-off (PR body)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Document/properties/findings/items/$ref(lint-report.schema.json#/$defs/Finding)/properties/origin/$ref(lint-report.schema.json#/$defs/Origin)/properties/label/pattern"
+kind = "pattern-changed"
+reason = "slopvac-8l4.2.120 intentionally forbids U+200E, U+200F and U+061C in origin labels, locators and binary-extract parts, so the pattern rejects three more characters. Plugins that emit these marks now fail validation; the marks are bidi controls that reorder displayed text."
+approved_by = "lead, slopvac-8l4.2.120 contract sign-off (PR body)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Document/properties/findings/items/$ref(lint-report.schema.json#/$defs/Finding)/properties/origin/$ref(lint-report.schema.json#/$defs/Origin)/properties/locator/pattern"
+kind = "pattern-changed"
+reason = "slopvac-8l4.2.120 intentionally forbids U+200E, U+200F and U+061C in origin labels, locators and binary-extract parts, so the pattern rejects three more characters. Plugins that emit these marks now fail validation; the marks are bidi controls that reorder displayed text."
+approved_by = "lead, slopvac-8l4.2.120 contract sign-off (PR body)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Finding/properties/origin/$ref(lint-report.schema.json#/$defs/Origin)/properties/label/pattern"
+kind = "pattern-changed"
+reason = "slopvac-8l4.2.120 intentionally forbids U+200E, U+200F and U+061C in origin labels, locators and binary-extract parts, so the pattern rejects three more characters. Plugins that emit these marks now fail validation; the marks are bidi controls that reorder displayed text."
+approved_by = "lead, slopvac-8l4.2.120 contract sign-off (PR body)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Finding/properties/origin/$ref(lint-report.schema.json#/$defs/Origin)/properties/locator/pattern"
+kind = "pattern-changed"
+reason = "slopvac-8l4.2.120 intentionally forbids U+200E, U+200F and U+061C in origin labels, locators and binary-extract parts, so the pattern rejects three more characters. Plugins that emit these marks now fail validation; the marks are bidi controls that reorder displayed text."
+approved_by = "lead, slopvac-8l4.2.120 contract sign-off (PR body)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Origin/properties/label/pattern"
+kind = "pattern-changed"
+reason = "slopvac-8l4.2.120 intentionally forbids U+200E, U+200F and U+061C in origin labels, locators and binary-extract parts, so the pattern rejects three more characters. Plugins that emit these marks now fail validation; the marks are bidi controls that reorder displayed text."
+approved_by = "lead, slopvac-8l4.2.120 contract sign-off (PR body)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Origin/properties/locator/pattern"
+kind = "pattern-changed"
+reason = "slopvac-8l4.2.120 intentionally forbids U+200E, U+200F and U+061C in origin labels, locators and binary-extract parts, so the pattern rejects three more characters. Plugins that emit these marks now fail validation; the marks are bidi controls that reorder displayed text."
+approved_by = "lead, slopvac-8l4.2.120 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/BinaryExtractResult/properties/results/items/allOf/1/properties/segments/items/$ref(plugin-protocol.schema.json#/$defs/BinarySegment)/properties/locator/pattern"
+kind = "pattern-changed"
+reason = "slopvac-8l4.2.120 intentionally forbids U+200E, U+200F and U+061C in origin labels, locators and binary-extract parts, so the pattern rejects three more characters. Plugins that emit these marks now fail validation; the marks are bidi controls that reorder displayed text."
+approved_by = "lead, slopvac-8l4.2.120 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/BinaryExtractResult/properties/results/items/allOf/1/properties/segments/items/$ref(plugin-protocol.schema.json#/$defs/BinarySegment)/properties/part/pattern"
+kind = "pattern-changed"
+reason = "slopvac-8l4.2.120 intentionally forbids U+200E, U+200F and U+061C in origin labels, locators and binary-extract parts, so the pattern rejects three more characters. Plugins that emit these marks now fail validation; the marks are bidi controls that reorder displayed text."
+approved_by = "lead, slopvac-8l4.2.120 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/BinaryExtractResult/properties/results/items/allOf/1/properties/unsupported/items/$ref(plugin-protocol.schema.json#/$defs/BinaryUnsupported)/properties/locator/pattern"
+kind = "pattern-changed"
+reason = "slopvac-8l4.2.120 intentionally forbids U+200E, U+200F and U+061C in origin labels, locators and binary-extract parts, so the pattern rejects three more characters. Plugins that emit these marks now fail validation; the marks are bidi controls that reorder displayed text."
+approved_by = "lead, slopvac-8l4.2.120 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/BinaryExtractResult/properties/results/items/allOf/1/properties/unsupported/items/$ref(plugin-protocol.schema.json#/$defs/BinaryUnsupported)/properties/part/pattern"
+kind = "pattern-changed"
+reason = "slopvac-8l4.2.120 intentionally forbids U+200E, U+200F and U+061C in origin labels, locators and binary-extract parts, so the pattern rejects three more characters. Plugins that emit these marks now fail validation; the marks are bidi controls that reorder displayed text."
+approved_by = "lead, slopvac-8l4.2.120 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/BinarySegment/properties/locator/pattern"
+kind = "pattern-changed"
+reason = "slopvac-8l4.2.120 intentionally forbids U+200E, U+200F and U+061C in origin labels, locators and binary-extract parts, so the pattern rejects three more characters. Plugins that emit these marks now fail validation; the marks are bidi controls that reorder displayed text."
+approved_by = "lead, slopvac-8l4.2.120 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/BinarySegment/properties/part/pattern"
+kind = "pattern-changed"
+reason = "slopvac-8l4.2.120 intentionally forbids U+200E, U+200F and U+061C in origin labels, locators and binary-extract parts, so the pattern rejects three more characters. Plugins that emit these marks now fail validation; the marks are bidi controls that reorder displayed text."
+approved_by = "lead, slopvac-8l4.2.120 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/BinaryUnsupported/properties/locator/pattern"
+kind = "pattern-changed"
+reason = "slopvac-8l4.2.120 intentionally forbids U+200E, U+200F and U+061C in origin labels, locators and binary-extract parts, so the pattern rejects three more characters. Plugins that emit these marks now fail validation; the marks are bidi controls that reorder displayed text."
+approved_by = "lead, slopvac-8l4.2.120 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/BinaryUnsupported/properties/part/pattern"
+kind = "pattern-changed"
+reason = "slopvac-8l4.2.120 intentionally forbids U+200E, U+200F and U+061C in origin labels, locators and binary-extract parts, so the pattern rejects three more characters. Plugins that emit these marks now fail validation; the marks are bidi controls that reorder displayed text."
+approved_by = "lead, slopvac-8l4.2.120 contract sign-off (PR body)"
+
+[[allow]]
+file = "config.schema.json"
+pointer = "/properties/index/$ref(config.schema.json#/$defs/IndexConfig)/properties/extra/items/$ref(config.schema.json#/$defs/IndexExtra)/properties/source/$ref(config.schema.json#/$defs/IndexExtraSource)/pattern"
+kind = "pattern-changed"
+reason = "slopvac-8l4.4.19 replaces `\\s` and `\\S` in the extra-index source pattern with an explicit class that equals the reader's `char::is_whitespace` (Unicode White_Space). Python and ECMA-262 read `\\s` differently from the reader on U+001C to U+001F and U+FEFF; the class makes the pattern agree with the reader in every engine. The published pattern changes in both directions. Python now accepts U+001C to U+001F and refuses nothing new. ECMA-262 now accepts U+FEFF and now refuses U+0085, so a source with U+0085 in its host or suffix that an ECMA-262 schema consumer accepted is now refused. The reader already refused U+0085, so no source the reader takes is newly refused, and the reader agrees with the new pattern on every changed case."
+approved_by = "lead, slopvac-8l4.4.19 contract sign-off (PR body)"
+
+[[allow]]
+file = "config.schema.json"
+pointer = "/$defs/IndexConfig/properties/extra/items/$ref(config.schema.json#/$defs/IndexExtra)/properties/source/$ref(config.schema.json#/$defs/IndexExtraSource)/pattern"
+kind = "pattern-changed"
+reason = "slopvac-8l4.4.19 replaces `\\s` and `\\S` in the extra-index source pattern with an explicit class that equals the reader's `char::is_whitespace` (Unicode White_Space). Python and ECMA-262 read `\\s` differently from the reader on U+001C to U+001F and U+FEFF; the class makes the pattern agree with the reader in every engine. The published pattern changes in both directions. Python now accepts U+001C to U+001F and refuses nothing new. ECMA-262 now accepts U+FEFF and now refuses U+0085, so a source with U+0085 in its host or suffix that an ECMA-262 schema consumer accepted is now refused. The reader already refused U+0085, so no source the reader takes is newly refused, and the reader agrees with the new pattern on every changed case."
+approved_by = "lead, slopvac-8l4.4.19 contract sign-off (PR body)"
+
+[[allow]]
+file = "config.schema.json"
+pointer = "/$defs/IndexExtra/properties/source/$ref(config.schema.json#/$defs/IndexExtraSource)/pattern"
+kind = "pattern-changed"
+reason = "slopvac-8l4.4.19 replaces `\\s` and `\\S` in the extra-index source pattern with an explicit class that equals the reader's `char::is_whitespace` (Unicode White_Space). Python and ECMA-262 read `\\s` differently from the reader on U+001C to U+001F and U+FEFF; the class makes the pattern agree with the reader in every engine. The published pattern changes in both directions. Python now accepts U+001C to U+001F and refuses nothing new. ECMA-262 now accepts U+FEFF and now refuses U+0085, so a source with U+0085 in its host or suffix that an ECMA-262 schema consumer accepted is now refused. The reader already refused U+0085, so no source the reader takes is newly refused, and the reader agrees with the new pattern on every changed case."
+approved_by = "lead, slopvac-8l4.4.19 contract sign-off (PR body)"
+
+[[allow]]
+file = "config.schema.json"
+pointer = "/$defs/IndexExtraSource/pattern"
+kind = "pattern-changed"
+reason = "slopvac-8l4.4.19 replaces `\\s` and `\\S` in the extra-index source pattern with an explicit class that equals the reader's `char::is_whitespace` (Unicode White_Space). Python and ECMA-262 read `\\s` differently from the reader on U+001C to U+001F and U+FEFF; the class makes the pattern agree with the reader in every engine. The published pattern changes in both directions. Python now accepts U+001C to U+001F and refuses nothing new. ECMA-262 now accepts U+FEFF and now refuses U+0085, so a source with U+0085 in its host or suffix that an ECMA-262 schema consumer accepted is now refused. The reader already refused U+0085, so no source the reader takes is newly refused, and the reader agrees with the new pattern on every changed case."
+approved_by = "lead, slopvac-8l4.4.19 contract sign-off (PR body)"

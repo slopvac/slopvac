@@ -49,6 +49,13 @@ profile = [
   "viztracer>=1.1.1",
 ]
 
+# Pyright reads the uv environment (`uv sync --extra dev`) and resolves the docs build
+# scripts that the docs tests import by path.
+[tool.pyright]
+venvPath = "."
+venv = ".venv"
+extraPaths = ["scripts/docs", "scripts", "scripts/ci"]
+
 # Ruff for the repo-root Python: tests/, scripts/ and evals/. packages/slopvac-lint has
 # its own [tool.ruff] and ruff uses the nearest config, so that package is unaffected.
 # CI, the prek hook and the quick lint all pin the same ruff version.

@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 
 use crate::messages::DiagramPhrase;
+use crate::scan::colon_outside_quotes;
 use crate::sink::{Gather, Sink, clip};
 use crate::{Extraction, ExtractionStatus, Fragment, Role, line_iter, line_iter_from};
 
@@ -117,7 +118,9 @@ fn unwrap_label(s: &str, a: usize, b: usize) -> (usize, usize) {
 }
 
 pub(crate) fn extract(src: &str, base: usize) -> Extraction {
-    extract_counted(src, base).0
+    let (extraction, work) = extract_counted(src, base);
+    crate::note_work(work.searched, work.statements);
+    extraction
 }
 
 /// What an extraction did, kept apart so a test can see which loop kept running.
@@ -610,18 +613,6 @@ fn sequence(em: &mut Emitter<'_>, off: usize, t: &str) {
     }
 }
 
-fn colon_outside_quotes(t: &str) -> Option<usize> {
-    let mut quoted = false;
-    for (i, c) in t.char_indices() {
-        match c {
-            '"' => quoted = !quoted,
-            ':' if !quoted => return Some(i),
-            _ => {}
-        }
-    }
-    None
-}
-
 fn is_relation(t: &str) -> bool {
     t.contains("--") || t.contains("..") || t.contains("<|") || t.contains("|>")
 }
@@ -964,78 +955,6 @@ mod tests {
         let ex = run(Format::Mermaid, src, 0);
         assert_eq!(ex.fragments[0].text.as_deref(), Some("say \"hi\""));
         assert!(!ex.fragments[0].fixable());
-    }
-
-    #[test]
-    fn reading_stops_at_the_fragment_cap_instead_of_scanning_the_tail() {
-        use std::fmt::Write as _;
-        let mut head = String::from("flowchart TD\n");
-        for i in 0..=crate::MAX_FRAGMENTS {
-            writeln!(head, "  A{i}[L{i}]").unwrap();
-        }
-        let mut full = head.clone();
-        full.push_str(&"  B[tail]\n".repeat(50_000));
-        let (full, head) = (extract_counted(&full, 0).1, extract_counted(&head, 0).1);
-        assert_eq!(full.statements, head.statements);
-        assert_eq!(full, head);
-    }
-
-    #[test]
-    fn a_single_line_of_nodes_stops_at_the_fragment_cap() {
-        let head = format!("flowchart TD\n{}", "A[x] ".repeat(crate::MAX_FRAGMENTS + 1));
-        let full = format!("{head}{}", "B[y] ".repeat(50_000));
-        assert_eq!(extract_counted(&full, 0).1, extract_counted(&head, 0).1);
-    }
-
-    #[test]
-    fn repeated_front_matter_titles_stop_at_the_fragment_cap() {
-        let titles = |n: usize| format!("---\n{}---\nflowchart TD\n", "title: t\n".repeat(n));
-        let head = titles(crate::MAX_FRAGMENTS + 1);
-        let full = titles(crate::MAX_FRAGMENTS + 1 + 50_000);
-        assert_eq!(extract_counted(&full, 0).1, extract_counted(&head, 0).1);
-    }
-
-    /// A quoted label that fills the sink ends the line: its closer is not searched for. The
-    /// unclosed tail is long, so a search that ran on would add its length to the work.
-    #[test]
-    fn a_quoted_label_that_fills_the_sink_does_not_search_the_rest_of_the_line() {
-        let head = format!(
-            "flowchart TD\n{}A[\"x\"",
-            "A[\"x\"] ".repeat(crate::MAX_FRAGMENTS)
-        );
-        let full = format!("{head}{}", "z".repeat(50_000));
-        let (head, full) = (extract_counted(&head, 0).1, extract_counted(&full, 0).1);
-        assert_eq!(full, head);
-    }
-
-    /// Once the front-matter titles fill the sink, the header tail is not dispatched.
-    #[test]
-    fn a_header_tail_is_not_dispatched_after_the_front_matter_fills_the_sink() {
-        let src = |tail: &str| {
-            format!(
-                "---\n{}---\nflowchart TD{tail}\n",
-                "title: t\n".repeat(crate::MAX_FRAGMENTS + 1)
-            )
-        };
-        let (bare, tailed) = (
-            extract_counted(&src(""), 0).1,
-            extract_counted(&src("; A[x] --> B[y]"), 0).1,
-        );
-        assert_eq!(tailed, bare);
-    }
-
-    #[test]
-    fn malformed_repeated_openers_examine_a_linear_number_of_bytes() {
-        for unit in ["A[ ", "A@{ ", "A-- ", "A[\"", "A-->|", "A[/ ", "A(("] {
-            let src = format!("flowchart LR\n{}\n", unit.repeat(5_000));
-            let (_, work) = extract_counted(&src, 0);
-            let work = work.searched;
-            assert!(
-                work <= 4 * src.len(),
-                "{unit:?}: examined {work} bytes of {}",
-                src.len()
-            );
-        }
     }
 
     #[test]

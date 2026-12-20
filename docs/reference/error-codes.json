@@ -745,6 +745,14 @@
     },
     {
       "catalog": "slopvac-lsp",
+      "code": "lsp-initialize-result-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "ServerError",
+      "summary": "The server could not serialize its own `initialize` result. The value is server-built, so unlike [`Self::Protocol`] it holds no client text and the cause stays attached."
+    },
+    {
+      "catalog": "slopvac-lsp",
       "code": "lsp-io-failed",
       "kind": "error",
       "retired": false,
@@ -1119,7 +1127,7 @@
       "kind": "error",
       "retired": false,
       "source": "HostMessage",
-      "summary": "The installed bytes differ from the hash that trust recorded."
+      "summary": "The installed tree hash, which covers paths and executable flags, differs from the hash that trust recorded. The same code covers a tree snapshot or verification that does not succeed (an unreadable root or directory, or a refused entry), a mismatched launch directory, and a failed managed Python environment check."
     },
     {
       "catalog": "plugin authoring",
@@ -1391,7 +1399,7 @@
       "kind": "error",
       "retired": false,
       "source": "HostMessage",
-      "summary": "The caller used the plugin wrongly, for example an undeclared hook."
+      "summary": "The host refused a program file, an environment variable name, or an empty or relative PATH before spawn, or the caller used the plugin wrongly."
     },
     {
       "catalog": "plugin authoring",

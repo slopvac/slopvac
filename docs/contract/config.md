@@ -173,6 +173,8 @@ Resolution is cached per directory, so a run over many files reads each config o
 
 A resolution that fails stops the command with exit 2. Standard error holds `error[<code>]: <message>`, the line that `lint` prints for the same failure, and standard output stays empty. `lint`, with `--explain-config` too, reports the failure as section 1.4.1 says, so `--format json` still prints the lint report.
 
+A removed 2.x option on the command line is refused with `removed-option` and its migration pointer before the config is read, so a broken or unmigrated `slopvac.toml` never masks it. For `lint`, the `--out` collision check in [lint-report.md](lint-report.md) comes first.
+
 These invocations skip the preflight:
 
 - help, for any command: `--help`, `-h`, `help`, and `slopvac` with no arguments
@@ -219,8 +221,11 @@ The block is the mapping under the `slopvac:` key of a document's front matter. 
 - A config with no `schema_version`, or with 2, makes every command that reads config exit 2 with `config-legacy-version`. The error names the file and points to `slopvac migrate`. Nothing is linted.
 - Discovery treats a `.slopvac.toml` file and a `[tool.slopvac]` table as 2.x configs and fails the same way.
 - `slopvac migrate` is the only path. It previews every change and then rewrites the file with comments kept. It compares findings before and after.
-- The comparison loads no synced plugin. When the effective config of the comparison root, `extends` included, lists `[[plugins]]`, `migrate` exits 2 with `migrate-lint-failed` and writes nothing. The message names the file that supplied the list. A nested config's list does not stop it, because lint takes plugins from the run root only (section 1.3.1). Lint follows a symlinked config and `migrate` does not, so a root config or `extends` file that is a symlink stops `migrate` the same way, with a message that names the symlink.
-- A setting with no 3.0 equivalent stops the migration with `config-legacy-dropped`. The error names the key, the file, the line and the reason. `migrate` writes nothing until the user removes or rewrites that setting. It reports every such setting in one run.
+- `migrate` reads the Markdown and MDX documents under the project root that `lint` would select under the migrated configs. It leaves out a document that the `exclude` list of its nearest config excludes (sections 2 and 4). The list includes what that config inherits through `extends`, and a 2.x config counts in its migrated form. The nearest config can lie above the project root, as section 2 finds it. `migrate` neither reads nor rewrites an excluded document, its directives cannot stop the migration, and the comparison does not lint it.
+- `migrate` does not enter a nested repository: a directory below the project root that holds `.git`, as a directory or a file. It neither reads nor migrates a config there, and it neither reads nor rewrites a document there. To migrate that repository, run `migrate` on its root.
+- `migrate` checks each file that an `extends` entry names before it reads the file. It reads a file only when the file lies in the repository that holds the project root and in none of its nested repositories. Any other file stops the migration with `migrate-unsafe-path`. With no repository around the root, a file in any repository stops it the same way. Each file counts toward the byte budget of the run, and a file that nests too deep stops the migration with `config-legacy-dropped`. An `extends` graph over one of the budgets in [policies.md](policies.md), section 1.9, such as `extends-depth`, stops the migration with `migrate-lint-failed`.
+- The comparison loads no synced plugin. When the effective config of the comparison root, `extends` included, lists `[[plugins]]`, `migrate` exits 2 with `migrate-lint-failed` and writes nothing. The message names the file that supplied the list. A nested config's list does not stop it, because lint takes plugins from the run root only (section 1.3.1). Lint follows a symlinked config, and `migrate` refuses one. It stops the same way, with a message that names the link, on a root config, a config above the project root that section 2 finds, or an `extends` file that is a symlink, on an `extends` path that passes through a symlinked directory, and on a dangling link. A link that resolves to a proper ancestor of the canonical project root is not refused: on macOS, `/tmp` -> `/private/tmp` is one. A link inside the project stays refused, however the path reaches it.
+- A setting with no 3.0 equivalent stops the migration with `config-legacy-dropped`. The error names the key, the file, the line and the reason. `migrate` writes nothing until the user removes or rewrites that setting. It reports every such setting in one run, up to the 100-record cap per list.
 
 ### 5.1 Dispositions
 
@@ -241,7 +246,7 @@ Rule and category names change with the plugin model. `migrate` maps a 2.x name 
 | `mode` | preserve | `mode` | Copies it. |
 | `profile` | preserve | `profile`, as a name | Copies the name. What a tier does changes: it sets thresholds and a severity shift only. The rule defaults it carried move to styles and rule definitions. |
 | `exclude` | preserve | `exclude` | Copies the patterns in order. A list replaces the default, as in 2.x. The excluded files can differ: for `["*.md", "!keep/"]`, 2.x lints `keep/a.md` and 3.0 excludes it. |
-| Negated globs in `exclude` | preserve | `!pattern` | Copies them in order. 3.0 stops at the first path or directory that a pattern matches, so a negated directory does not bring back a file that a pattern matches itself. |
+| Negated globs in `exclude` | preserve | `!pattern` | Copies them in order. 3.0 stops at the first path or directory that a pattern matches, so a negated directory does not bring back a file that a pattern matches itself. For `["build/**", "!build/api/"]`, 2.x lints the files under `build/api/` and 3.0 excludes every file under `build/`. |
 | `categories.<name>` as a bare level | preserve | `categories.<name>` | Renames the category. |
 | `categories.<name>.severity` | preserve | `categories.<name>.severity`, or a bare level when it is the only field | Renames the category. |
 | `categories.<name>.minimum_severity` | preserve | same key, `off` included | Renames the category. In 2.x, `off` sets no floor (`engine.py`, the rank test skips it), and 3.0 gives it the same meaning. |
@@ -255,7 +260,7 @@ Rule and category names change with the plugin model. `migrate` maps a 2.x name 
 | `thresholds.max_warnings` | preserve | same key | Copies it. |
 | `thresholds.min_score` | preserve | same key | Copies it. |
 | `thresholds.max_unicode_dashes` | preserve | same key | Copies it. |
-| `locale.default` | migrate | `locale` | Moves the value up one level. |
+| `locale.default` | migrate | `locale` | Moves the value up one level. A value other than `en-US`, `en-GB` or `und` has no 3.0 equivalent: the migration stops with `config-legacy-dropped`. |
 | `locale.allow` | migrate | `terms.allow` | Moves the list. The words still skip the spelling check. |
 | `vocabulary.path` | migrate | `terms.blocklists = [<path>]` | Keeps the path and rewrites each 2.x blocklist: it adds `schema_version = 3` and normalises `pos` values that 3.0 does not accept to their long form. The entries keep `word`, `pos` and `reason`. It rewrites TOML blocklists inside the project only. For any other blocklist it names what to change by hand. Only the four STE vocabulary rules read a blocklist, and they ship off, so the same scope also gets a `rules` entry at `warning` for each one that its `rules` or `categories` do not already name. `--preserve-behavior` sets them through the vocabulary companion style instead. |
 | `vale.enabled = false` | remove, lossless | none | Deletes the table and lists the deletion in the summary. Vale is gone in 3.0 (architecture record 0001, decision 2). |
@@ -273,7 +278,7 @@ Rule and category names change with the plugin model. `migrate` maps a 2.x name 
 | `overrides[].categories` | preserve | same key | Renames the categories. |
 | `overrides[].rules` | preserve | same key | Renames the rules and writes bare levels. |
 | `overrides[].thresholds` | preserve | same key | Copies it. |
-| `overrides[].locale.default` | migrate | `overrides[].locale` | Moves the value up one level. |
+| `overrides[].locale.default` | migrate | `overrides[].locale` | Moves the value up one level. A value other than `en-US`, `en-GB` or `und` has no 3.0 equivalent: the migration stops with `config-legacy-dropped`. |
 | `overrides[].locale.allow` | migrate | `overrides[].terms.allow` | Moves the list. |
 | `overrides[].vocabulary.path` | migrate | `overrides[].terms.blocklists` | Same as the project-level row. |
 | `overrides[].vale` | remove | none | Same rules as the project-level `vale` rows. |

@@ -177,7 +177,7 @@ pub(crate) const HOST_CODES: &[HostCode] = &[
     ),
     HostCode::new(
         "plugin-hash-mismatch",
-        "The installed bytes differ from the hash that trust recorded.",
+        "The installed tree hash, which covers paths and executable flags, differs from the hash that trust recorded. The same code covers a tree snapshot or verification that does not succeed (an unreadable root or directory, or a refused entry), a mismatched launch directory, and a failed managed Python environment check.",
     ),
     HostCode::new(
         "plugin-not-code",
@@ -212,7 +212,7 @@ pub(crate) const HOST_CODES: &[HostCode] = &[
     ),
     HostCode::new(
         "plugin-usage",
-        "The plugin host refused to start the plugin, or the caller used it wrongly. Before spawn, the host refuses a program file that is missing, is a symlink or is not a file in the plugin tree. It also refuses an environment variable name that is empty, repeated or can load code into the plugin. After start, the code covers wrong use of an open plugin, such as an undeclared hook or a request to a plugin that has shut down.",
+        "The plugin host refused to start the plugin, or the caller used it wrongly. A program file that the tree snapshot rejects, such as a symlink, reports `plugin-hash-mismatch` instead. Once the snapshot passes, the launch spec can still refuse a program file that is missing, is a symlink or is not a file in the plugin tree. It also refuses an environment variable name that is empty, repeated or can load code into the plugin, and a `PATH` that is empty or holds a relative entry. These refusals report this code before spawn. After start, the code covers wrong use of an open plugin, such as an undeclared hook or a request to a plugin that has shut down.",
     ),
     HostCode::new(
         "binary-format-mismatch",

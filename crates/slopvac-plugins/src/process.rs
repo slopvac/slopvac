@@ -441,10 +441,10 @@ impl Leader {
 
 #[cfg(unix)]
 fn stop_group(leader: u32) {
-    use rustix::process::{Signal, kill_process, kill_process_group};
+    use rustix::process::{Signal, kill_process};
     if let Some(pid) = unix::pid(leader) {
         // An error means the group is already gone, or the leader left it.
-        let _ = kill_process_group(pid, Signal::STOP);
+        leader::signal_group(pid, Signal::STOP);
         let _ = kill_process(pid, Signal::STOP);
     }
 }
@@ -457,13 +457,13 @@ fn stop_group(leader: u32) {
 /// ever signalled.
 #[cfg(unix)]
 fn tear_down(leader: u32, table: Option<&TableSource>, then: Then) -> Teardown {
-    use rustix::process::{Signal, kill_process, kill_process_group};
+    use rustix::process::{Signal, kill_process};
 
     /// Signals the group and the leader last, even if the walk unwinds.
     struct Last(rustix::process::Pid, Signal);
     impl Drop for Last {
         fn drop(&mut self) {
-            let _ = kill_process_group(self.0, self.1);
+            leader::signal_group(self.0, self.1);
             let _ = kill_process(self.0, self.1);
         }
     }
@@ -573,6 +573,9 @@ fn windows_teardown(graceful: bool, taskkill: impl FnOnce() -> Option<i32>) -> T
         incomplete: !graceful && taskkill() != Some(0),
     }
 }
+
+#[cfg(unix)]
+pub mod leader;
 
 #[cfg(unix)]
 mod unix {
@@ -1046,18 +1049,16 @@ mod unix {
 
     /// Start the helper as [`run_bounded`] describes, without a deadline.
     pub(super) fn spawn_bounded<S: AsRef<OsStr>>(program: &Path, args: &[S]) -> Option<Child> {
-        use std::os::unix::process::CommandExt;
-        Command::new(program)
+        let mut command = Command::new(program);
+        command
             .args(args)
             .env_clear()
             .env("LC_ALL", "C")
             .env("PATH", "/usr/bin:/bin")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .process_group(0)
-            .spawn()
-            .ok()
+            .stderr(Stdio::null());
+        super::leader::lead(&mut command).spawn().ok()
     }
 
     /// Collect the output of a helper from [`spawn_bounded`] by `deadline`,
@@ -1069,7 +1070,7 @@ mod unix {
         // is killed too, in case it moved to another group.
         let _ = child.kill();
         if let Some(g) = pid(child.id()) {
-            let _ = rustix::process::kill_process_group(g, Signal::KILL);
+            super::leader::signal_group(g, Signal::KILL);
         }
         let ok = child.wait().is_ok_and(|s| s.success());
         out.filter(|_| exited && ok)
@@ -1486,13 +1487,14 @@ mod tests {
 
         #[test]
         fn output_up_to_the_limit_is_kept_and_one_byte_more_is_refused() {
-            let at = sh(
-                &format!("head -c {TABLE_MAX_BYTES} /dev/zero"),
-                Duration::from_secs(20),
+            let within = Duration::from_secs(20);
+            let (at, _, _) = from_ready(
+                &format!("{READY}exec head -c {TABLE_MAX_BYTES} /dev/zero"),
+                within,
             );
-            let over = sh(
-                &format!("head -c {} /dev/zero", TABLE_MAX_BYTES + 1),
-                Duration::from_secs(20),
+            let (over, _, _) = from_ready(
+                &format!("{READY}exec head -c {} /dev/zero", TABLE_MAX_BYTES + 1),
+                within,
             );
             assert_eq!(at.map(|b| b.len()), Some(TABLE_MAX_BYTES));
             assert_eq!(over, None);
@@ -1500,14 +1502,13 @@ mod tests {
 
         #[test]
         fn endless_output_is_cut_off_at_the_limit_before_the_deadline() {
-            let started = Instant::now();
-            let got = sh("exec yes", Duration::from_secs(60));
+            // The read's own deadline comes after the cutoff budget, so only
+            // the cap can end it within the budget.
+            let cutoff = Duration::from_secs(30);
+            let drain = Duration::from_secs(60);
+            let (got, took, _) = from_ready(&format!("{READY}exec yes"), drain);
             assert_eq!(got, None);
-            assert!(
-                started.elapsed() < Duration::from_secs(30),
-                "{:?}",
-                started.elapsed()
-            );
+            assert!(took < cutoff, "{took:?}");
         }
 
         #[test]
@@ -1550,7 +1551,7 @@ mod tests {
         ) -> Result<String, String> {
             read_pid(child, fifo, limit).inspect_err(|_| {
                 if let Some(g) = pid(child.id()) {
-                    let _ = rustix::process::kill_process_group(g, Signal::KILL);
+                    crate::process::leader::signal_group(g, Signal::KILL);
                 }
                 let _ = child.kill();
                 let _ = child.wait();
@@ -1626,17 +1627,28 @@ mod tests {
         /// Run `script` with a 500 ms deadline; it writes a pid and a newline
         /// to the FIFO named by `$0`. Returns the output, the time taken and
         /// that pid.
-        ///
-        /// The deadline starts once the script has reported its pid, so a
-        /// slow shell start cannot leave the pid missing or half written.
         fn hung(script: &str) -> (Option<Vec<u8>>, Duration, String) {
+            from_ready(script, Duration::from_millis(500))
+        }
+
+        /// The prefix that reports the shell's pid, which `exec` keeps, so a
+        /// script is ready once the command after it starts.
+        const READY: &str = r#"echo $$ > "$0"; "#;
+
+        /// Run `script`, which writes a pid and a newline to the FIFO named by
+        /// `$0`, with a deadline of `within` from that report. Returns the
+        /// output, the time taken from the report and the pid.
+        ///
+        /// The deadline starts once the script has reported, so a slow shell
+        /// start cannot spend it or leave the pid missing or half written.
+        fn from_ready(script: &str, within: Duration) -> (Option<Vec<u8>>, Duration, String) {
             let dir = tempfile::tempdir().unwrap();
             let fifo = make_fifo(dir.path());
             let mut child = spawn_reporting(script, &fifo);
             let pid =
                 await_pid(&mut child, &fifo, READY_LIMIT).unwrap_or_else(|why| panic!("{why}"));
             let started = Instant::now();
-            let got = drain_bounded(child, started + Duration::from_millis(500));
+            let got = drain_bounded(child, started + within);
             let took = started.elapsed();
             (got, took, pid)
         }
@@ -1665,9 +1677,23 @@ mod tests {
         }
 
         /// A failed wait leaves the helper dead and reaped, killed by a signal
-        /// rather than exited on its own.
+        /// rather than exited on its own. `try_wait` reaps an exited child, so
+        /// first probe with `waitid(WNOWAIT)`, which never reaps: `ECHILD`
+        /// shows `await_pid` already reaped the helper.
         fn assert_killed_and_reaped(child: &mut std::process::Child) {
+            use rustix::io::Errno;
+            use rustix::process::{WaitId, WaitIdOptions, waitid};
             use std::os::unix::process::ExitStatusExt;
+            let target = pid(child.id()).expect("the helper has a pid");
+            let probe = waitid(
+                WaitId::Pid(target),
+                WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT,
+            );
+            assert_eq!(
+                probe.err(),
+                Some(Errno::CHILD),
+                "await_pid did not reap the helper: {probe:?}"
+            );
             let status = child
                 .try_wait()
                 .unwrap()

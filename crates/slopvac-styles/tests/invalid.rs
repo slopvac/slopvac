@@ -20,13 +20,13 @@ const REJECTED: &[(&str, &str, &str, &str)] = &[
         "duplicate extends",
         "extends = [\"a\", \"a\"]",
         "config-invalid-value",
-        "/extends",
+        "/extends/1",
     ),
     (
         "duplicate conflicts",
         "conflicts = [\"a\", \"a\"]",
         "config-invalid-value",
-        "/conflicts",
+        "/conflicts/1",
     ),
     (
         "malformed rule key",
@@ -50,9 +50,7 @@ fn the_loader_rejects_each_case_at_its_pointer() {
             panic!("{what}: expected an invalid-style error");
         };
         assert!(
-            problems
-                .iter()
-                .any(|(c, p)| c == code && p.starts_with(pointer)),
+            problems.iter().any(|(c, p)| c == code && p == pointer),
             "{what}: expected {code} at `{pointer}`, got {problems:?}"
         );
     }

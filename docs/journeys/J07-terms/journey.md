@@ -7,7 +7,7 @@ last_reviewed: 2026-12-13
 actors: [cli-user]
 surfaces: [terms]
 interfaces: [cli-rc-wheel]
-trace: [docs/design/0003-release-validation.md#inventory, docs/reference/cli.md, docs/contract/plugins.md, docs/drafts/README-3.0.md, CHANGELOG.md]
+trace: [docs/design/0003-release-validation.md#inventory, docs/reference/cli.md, docs/contract/plugins.md, README.md, CHANGELOG.md]
 ---
 
 ## Goal
@@ -115,7 +115,7 @@ sv_run "missing" rc.out "$SLOPVAC" terms check missing.md; cat rc.out | head -1
 
 - **Expect:** the first run prints four lines and exits 1: `doc.md:1:5: github -> GitHub`, `doc.md:1:16: GITHUB -> GitHub`, `doc.md:1:39: kubernetes -> Kubernetes` and `doc.md:1:54: k8s -> Kubernetes`. It prints no line for the accepted variant `K8s` and none for `Seamless` or `seamless`, because the term ignores case. The second run prints nothing and exits 0. The line count of the third run is `4`, the line count of the first. The last run prints `error[terms-io]` and exits 2. The count run prints `exit=1`.
 - **Expect (negative):** the check run does not change any file.
-- **Trace:** `docs/reference/cli.md` (`terms check`: report wrong-case terms in files; exit 1 when any are found), `docs/drafts/README-3.0.md` (terms).
+- **Trace:** `docs/reference/cli.md` (`terms check`: report wrong-case terms in files; exit 1 when any are found), `README.md` (terms).
 
 ### S6 — Lint with the same terms {#S6}
 
@@ -132,7 +132,7 @@ diff check.pos lint.pos && echo "same positions"
 
 - **Expect:** the lint run lists findings of `core:terms.casing` at the same positions as the `terms check` lines, and exits 1. `same positions` prints. Both helper lines print `exit=1`.
 - **Expect (negative):** the lint run lists no finding for `K8s`, `Seamless` or `seamless`.
-- **Trace:** `docs/drafts/README-3.0.md` ("A term sets the spelling that the casing rule checks"), `docs/reference/cli.md`.
+- **Trace:** `README.md` ("A term sets the spelling that the casing rule checks"), `docs/reference/cli.md`.
 
 ### S7 — Remove a term {#S7}
 

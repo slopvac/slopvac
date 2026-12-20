@@ -20,7 +20,60 @@ pub struct CliError {
     /// same text before its untrusted parts (file names, config values) were escaped for
     /// stderr. Each report format escapes the notice for its own output.
     pub report_message: Option<String>,
+    /// What failed underneath, reduced to what policies 1.7 allows in an error chain. Read it
+    /// through [`std::error::Error::source`]. It never changes the text of the error.
+    pub cause: Option<Box<Cause>>,
 }
+
+/// The safe cause of a [`CliError`]: the kind and raw OS code of an I/O error, or the code of a
+/// renderer failure. It holds no path and no document text, because the source errors it
+/// replaces can carry both.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Cause {
+    /// An I/O error, reduced to its kind and raw OS code.
+    Io {
+        /// The kind of the error.
+        kind: std::io::ErrorKind,
+        /// The raw OS code, when the error came from the operating system.
+        os_code: Option<i32>,
+    },
+    /// A renderer refused: the catalog code of its error.
+    Render {
+        /// The code of the renderer's error.
+        code: &'static str,
+    },
+}
+
+impl Cause {
+    /// The cause of an I/O error: its kind and raw OS code, never its message.
+    #[must_use]
+    pub fn io(err: &std::io::Error) -> Self {
+        Self::Io {
+            kind: err.kind(),
+            os_code: err.raw_os_error(),
+        }
+    }
+}
+
+impl fmt::Display for Cause {
+    /// The system's own words for the OS code or the kind, or the renderer's code. It never
+    /// holds a path, because it is built from the code or the kind alone.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io {
+                os_code: Some(code),
+                ..
+            } => fmt::Display::fmt(&std::io::Error::from_raw_os_error(*code), f),
+            Self::Io {
+                kind,
+                os_code: None,
+            } => fmt::Display::fmt(kind, f),
+            Self::Render { code } => f.write_str(code),
+        }
+    }
+}
+
+impl std::error::Error for Cause {}
 
 impl CliError {
     /// Build an error. Credentials in URLs are stripped from the message.
@@ -31,7 +84,15 @@ impl CliError {
             message: crate::redact::strip_url_userinfo(&message.into()),
             data: None,
             report_message: None,
+            cause: None,
         }
+    }
+
+    /// Keep `cause` as the source of this error.
+    #[must_use]
+    pub fn with_cause(mut self, cause: Cause) -> Self {
+        self.cause = Some(Box::new(cause));
+        self
     }
 
     /// Build an error whose `raw` message holds untrusted text. The error text is `raw`
@@ -79,7 +140,13 @@ impl fmt::Display for CliError {
     }
 }
 
-impl std::error::Error for CliError {}
+impl std::error::Error for CliError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.cause
+            .as_ref()
+            .map(|cause| &**cause as &(dyn std::error::Error + 'static))
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -124,5 +191,30 @@ mod tests {
             serde_json::json!({"budget": "tags", "limit": 9, "path": "docs/a.md"})
         );
         Ok(())
+    }
+
+    /// The cause of an error is its source, and it never changes the error text.
+    #[test]
+    fn the_cause_is_the_source_and_leaves_the_text_alone() {
+        let plain = CliError::new("output-failed", "cannot write the report");
+        assert!(std::error::Error::source(&plain).is_none());
+        let io = std::io::Error::from_raw_os_error(28);
+        let with =
+            CliError::new("output-failed", "cannot write the report").with_cause(Cause::io(&io));
+        assert_eq!(with.to_string(), plain.to_string());
+        let source = std::error::Error::source(&with).expect("a source");
+        assert_eq!(source.to_string(), io.to_string());
+    }
+
+    /// A cause built from an error that holds a path shows neither the path nor the message.
+    #[test]
+    fn an_io_cause_drops_a_custom_message() {
+        let io = std::io::Error::new(std::io::ErrorKind::NotFound, "/home/u/secret.md");
+        let shown = Cause::io(&io).to_string();
+        assert!(!shown.contains("secret"), "{shown}");
+        assert_eq!(
+            shown,
+            std::io::Error::from(std::io::ErrorKind::NotFound).to_string()
+        );
     }
 }
