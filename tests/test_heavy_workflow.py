@@ -21,7 +21,7 @@ from tests.workflow_expr import value as expression_value
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 SELECT = "srobroek/ci-workflows/.github/workflows/select-runner.yml@"
-V1_4_0 = "4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b"
+V1_5_1 = "08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4"
 POOL_LARGE = '["self-hosted","linux","x64","pool-x86-large"]'
 
 
@@ -79,11 +79,11 @@ def test_no_other_workflow_calls_heavy_yml():
 @pytest.mark.parametrize("workflow", ["nightly.yml", "publish-pypi.yml"])
 @pytest.mark.parametrize("router", sorted(ROUTERS.values()))
 def test_the_nightly_and_candidate_routers_are_v1_4_0_heavy_selectors(workflow, router):
-    # The v1.4.0 selector checks trust and POOL_FORCE itself, and reads the merge queue
+    # The v1.5.1 selector checks trust and POOL_FORCE itself, and reads the merge queue
     # with pull-requests: read.
     jobs = load(workflow)["jobs"]
     job = jobs[router]
-    assert job["uses"] == SELECT + V1_4_0
+    assert job["uses"] == SELECT + V1_5_1
     assert job["permissions"] == {"contents": "read", "pull-requests": "read"}
     # No force, no untrusted, no Blacksmith: this is a public repository.
     assert job["with"] == {"class": "heavy", "min-idle": "1"}
@@ -279,7 +279,7 @@ NIGHTLY = load("nightly.yml")["jobs"]
 def test_the_nightly_run_reads_the_last_green_nightly_first():
     since = NIGHTLY["since"]
     assert since["uses"] == (
-        "srobroek/ci-workflows/.github/workflows/nightly-since.yml@" + V1_4_0
+        "srobroek/ci-workflows/.github/workflows/nightly-since.yml@" + V1_5_1
     )
     assert since["permissions"] == {"contents": "read", "actions": "read"}
     assert "since" in NIGHTLY["heavy"]["needs"]

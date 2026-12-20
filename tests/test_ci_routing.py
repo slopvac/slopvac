@@ -971,7 +971,7 @@ def test_every_router_calls_the_shared_selector_with_no_grant_and_the_app_key(se
     # The shared select-runner.yml runs its one job on ubuntu-latest for 5 minutes with
     # `permissions: {}`, sets continue-on-error on the select step and exports `runs-on`.
     job = SELECTORS[selector]
-    assert job["uses"] == SELECT_WORKFLOW + "27d979ef9ecb8f83dadc5ff693a66b48b36ec86d"
+    assert job["uses"] == SELECT_WORKFLOW + "08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4"
     assert job["permissions"] == {}
     assert job["secrets"] == {"app-private-key": "${{ secrets.RUNNER_SELECT_APP_KEY }}"}
     heavy = selector in HEAVY_SELECTORS
