@@ -74,12 +74,7 @@ impl Severities {
         let config = if let Some(path) = m.get_one::<std::path::PathBuf>("config") {
             let shown = redact::shown_path(path, &cwd);
             if !path.is_file() {
-                // Not escaped, as before: slopvac-8l4.21.26 tracks the fix.
-                let refusal = SeverityMessage::ConfigNotFound { shown };
-                return Err(CliError::new(
-                    refusal.code(),
-                    slopvac_messages::render(&refusal),
-                ));
+                return Err(crate::engine::config_not_found(path, &cwd));
             }
             Some(
                 load_labeled(path, &shown, presets)
