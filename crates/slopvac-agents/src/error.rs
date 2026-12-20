@@ -151,7 +151,10 @@ impl ConfigFailure {
         if let (Some(root), ConfigError::Io { path, .. } | ConfigError::TooLarge { path, .. }) =
             (root, &mut error)
         {
-            *path = AgentsError::named_label_in(Path::new(path.as_str()), root);
+            // The read resolves a relative path from the process directory, so label that
+            // path, classified against the project root made absolute the same way.
+            let base = std::env::current_dir().unwrap_or_default();
+            *path = AgentsError::named_label_in(&base.join(path.as_str()), &base.join(root));
             labelled = true;
         }
         Self { error, labelled }
@@ -485,5 +488,30 @@ mod tests {
         let (root, outside) = dirs();
         let shown = label(&root, outside.path().join("a.md").to_str().unwrap());
         assert_eq!(shown, "<external>/a.md");
+    }
+
+    fn config_label(root: &Path, path: &str) -> String {
+        let missing = std::io::Error::from(std::io::ErrorKind::NotFound);
+        let failure = ConfigFailure::new(ConfigError::io(path, missing), Some(root));
+        failure.to_string()
+    }
+
+    #[test]
+    fn a_relative_config_is_labelled_from_the_process_directory_with_a_dot_root() {
+        // The read opens `x.toml` in the process directory, which is inside root ".".
+        let shown = config_label(Path::new("."), "x.toml");
+        assert!(shown.contains("cannot read x.toml"), "{shown}");
+        assert!(!shown.contains("<external>"), "{shown}");
+    }
+
+    #[test]
+    fn a_relative_config_behind_a_link_is_external_with_a_dot_root() {
+        let (outside, _) = dirs();
+        let name = format!("link-{}", std::process::id());
+        let link = std::env::current_dir().unwrap().join(&name);
+        symlink(outside.path(), &link).unwrap();
+        let shown = config_label(Path::new("."), &format!("{name}/../x.toml"));
+        std::fs::remove_file(&link).unwrap();
+        assert!(shown.contains("cannot read <external>/x.toml"), "{shown}");
     }
 }

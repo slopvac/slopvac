@@ -258,6 +258,7 @@ def test_invalid_arguments_stop_the_run_before_any_request(gh_env, args):
     [
         pytest.param(["--now", "0001-01-01T00:00:00+00:00"], id="minimum-clock"),
         pytest.param(["--days", str(10**9)], id="huge-age"),
+        pytest.param(["--days", "9" * 4301], id="4301-digit-age"),
     ],
 )
 def test_a_cutoff_that_underflows_stops_the_run_before_any_request(gh_env, args):

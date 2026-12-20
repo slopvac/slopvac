@@ -28,8 +28,10 @@ use slopvac_cli::env::MapEnv;
 use slopvac_cli::errors::CliError;
 use slopvac_cli::report::gh::{Found, Gh, GhError, SystemGh};
 use slopvac_cli::report::github::Opener;
+use slopvac_cli::report::messages::ReportError;
 use slopvac_cli::report::unattended::Channel;
 use slopvac_cli::report::{Deps, run};
+use slopvac_messages::Catalog;
 
 /// The fixed time of every library test, in Unix seconds.
 const NOW: u64 = 1_800_000_000;
@@ -836,6 +838,12 @@ fn a_slot_that_cannot_be_restored_refuses_with_an_unknown_state_and_files_nothin
         shown.starts_with("error[report-state-unknown]: "),
         "{shown}"
     );
+    // `main_with_io` prints this error as `{err}` and a newline, the whole of standard error.
+    let expected = ReportError::StateUnknown;
+    assert_eq!(
+        format!("{err}\n"),
+        format!("error[{}]: {}\n", expected.code(), expected)
+    );
     assert!(shown.contains("no issue was filed"), "{shown}");
     assert!(shown.contains("out of date"), "{shown}");
     assert!(
@@ -866,16 +874,12 @@ fn a_refused_run_reaches_standard_error_through_main_with_io_and_exits_2() {
     let (mut out, mut stderr) = (Vec::new(), Vec::new());
     let code = slopvac_cli::main_with_io(args, &env, &mut out, &mut stderr);
     let stderr = String::from_utf8(stderr).unwrap();
-    assert!(
-        stderr.starts_with("error[report-unattended-stable]: ")
-            || stderr.starts_with("error[report-consent-missing]: "),
-        "{stderr}"
-    );
-    assert_eq!(
-        stderr.lines().count(),
-        stderr.matches('\n').count(),
-        "{stderr}"
-    );
+    let refusal = if env!("CARGO_PKG_VERSION").contains("-rc") {
+        ReportError::ConsentMissing
+    } else {
+        ReportError::UnattendedStable
+    };
+    assert_eq!(stderr, format!("error[{}]: {}\n", refusal.code(), refusal));
     assert!(out.is_empty(), "nothing on standard output");
     assert_eq!(
         format!("{code:?}"),

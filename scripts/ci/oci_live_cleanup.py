@@ -140,10 +140,17 @@ def list_versions(base: str) -> list[Version]:
     return versions
 
 
+def days_arg(text: str) -> int:
+    """`--days` as an int; a long digit string is clamped before `int()` can reject it."""
+    if len(text) > 20 and text.lstrip("+-").isdigit():
+        return 0 if text.startswith("-") else 10**9
+    return int(text)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--package", default=PACKAGE)
-    parser.add_argument("--days", type=int, default=DEFAULT_DAYS)
+    parser.add_argument("--days", type=days_arg, default=DEFAULT_DAYS)
     parser.add_argument(
         "--keep-prefix",
         required=True,
