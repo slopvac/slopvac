@@ -1058,8 +1058,9 @@ impl std::io::Write for LogBuffer {
     }
 }
 
-#[test]
-fn both_recovery_logs_name_the_failure_without_a_path() {
+/// Run a refusal whose directory syncs fail twice, under a subscriber of its own, and return
+/// the world and what the subscriber printed.
+fn refusal_with_failed_syncs() -> (World, String) {
     let w = World::candidate();
     w.seed("on", &[NOW - HOUR]);
     let log = LogBuffer::default();
@@ -1078,6 +1079,26 @@ fn both_recovery_logs_name_the_failure_without_a_path() {
         assert_eq!(err.code, "report-state-unknown", "{err}");
     });
     let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    (w, logged)
+}
+
+/// A callsite that two threads reach for the first time while a subscriber is set on one of them
+/// can end up disabled for good: `tracing-core` computes its interest from the dispatchers it
+/// saw before the new one registered, and stores it after the new one's rebuild
+/// (`DefaultCallsite::register` in `tracing-core/src/callsite.rs`). Other tests in this file
+/// reach the same two `debug!` callsites without a subscriber, so a run that logged fewer than two lines
+/// is repeated with a new subscriber, whose registration rebuilds every callsite. A log that is
+/// really missing stays missing, and the assertions below fail on the last run.
+#[test]
+fn both_recovery_logs_name_the_failure_without_a_path() {
+    let mut run = refusal_with_failed_syncs();
+    for _ in 1..5 {
+        if run.1.lines().count() >= 2 {
+            break;
+        }
+        run = refusal_with_failed_syncs();
+    }
+    let (w, logged) = run;
     let lines: Vec<&str> = logged.lines().collect();
     assert_eq!(lines.len(), 2, "{logged}");
     assert!(
