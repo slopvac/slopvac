@@ -1,0 +1,7249 @@
+{
+ "date": "2026-12-20",
+ "engine": "slopvac 3.0.0-rc.6 sha256:7d483325aa972817b207bc7af77ee3ee7944714126eb41f66c39266fb8f9125d",
+ "executions": [
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "493f244dcf5cf579",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1137,
+    "input": 4,
+    "output": 82,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "c34c1f43eae77d90",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1134,
+    "input": 4,
+    "output": 87,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "b7fe18c84deb294d",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1134,
+    "input": 4,
+    "output": 107,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "ecd5cf3181a67f90",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1176,
+    "input": 4,
+    "output": 178,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "f2c1a50933dc7af8",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1173,
+    "input": 4,
+    "output": 165,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "b6e582a3386ee8a9",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1170,
+    "input": 4,
+    "output": 140,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "385044977d5f1fe9",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1476,
+    "input": 4,
+    "output": 154,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "67df0546921e65f6",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1476,
+    "input": 4,
+    "output": 165,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "1ccc9ca0ade0d855",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1473,
+    "input": 4,
+    "output": 163,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "a096e74b7fabb560",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1078,
+    "input": 4,
+    "output": 80,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "6f263e3cce030834",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1078,
+    "input": 4,
+    "output": 94,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "856db52acd29c6e8",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1081,
+    "input": 4,
+    "output": 79,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "f2613410b910bc42",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1104,
+    "input": 4,
+    "output": 98,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "25353be6fc1d4590",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1107,
+    "input": 4,
+    "output": 134,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "6fb92cb5d6a30494",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1104,
+    "input": 4,
+    "output": 121,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "e0dd0f6d2748c91c",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1224,
+    "input": 4,
+    "output": 56,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "d9d0cc274c6a223a",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1230,
+    "input": 4,
+    "output": 55,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "9d874e9f907c72a6",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1233,
+    "input": 4,
+    "output": 65,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "e8c675026625b1e2",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1199,
+    "input": 4,
+    "output": 106,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "c5637a4092a6736c",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 1205,
+    "cache_write": 1314,
+    "input": 6,
+    "output": 166,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "575533326b161997",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1202,
+    "input": 4,
+    "output": 74,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "353ef3eaba71de13",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1175,
+    "input": 4,
+    "output": 289,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "ec7627ffdb47b94e",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1175,
+    "input": 4,
+    "output": 440,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "b9da6aec1e763cc0",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1139,
+    "input": 4,
+    "output": 131,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "df19f4eb57e3e31e",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1175,
+    "input": 4,
+    "output": 220,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "63ae8e9142975761",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1142,
+    "input": 4,
+    "output": 132,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "4ffe188993e9fa82",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1142,
+    "input": 4,
+    "output": 137,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "688cbc4b9148c824",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 1185,
+    "cache_write": 1294,
+    "input": 6,
+    "output": 221,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "d5c7fca6280f6d44",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 1182,
+    "cache_write": 1291,
+    "input": 6,
+    "output": 301,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "4cc645345a085eff",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 1185,
+    "cache_write": 1294,
+    "input": 6,
+    "output": 207,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "7272660250168074",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1106,
+    "input": 4,
+    "output": 130,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "2cdf2f41ce508d38",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1109,
+    "input": 4,
+    "output": 130,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "87fe776f859c3cfe",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1109,
+    "input": 4,
+    "output": 130,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "994c43e7b6cb84a0",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1172,
+    "input": 4,
+    "output": 77,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "11b7db20579976d3",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1172,
+    "input": 4,
+    "output": 77,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "468de17bf8947c54",
+   "model": "claude-sonnet-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1172,
+    "input": 4,
+    "output": 75,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "42cd15e157096447",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1132,
+    "input": 4,
+    "output": 204,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "da7b03709a67b4c0",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1129,
+    "input": 4,
+    "output": 307,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "9928373822f411ce",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1123,
+    "input": 4,
+    "output": 232,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "eae86000614a272c",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1177,
+    "input": 4,
+    "output": 348,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "e180e9756844387c",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1174,
+    "input": 4,
+    "output": 314,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "ead745bc8cd63a73",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1177,
+    "input": 4,
+    "output": 290,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "dc9648e44b5b503d",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1471,
+    "input": 4,
+    "output": 251,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "2858867509a2febf",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1474,
+    "input": 4,
+    "output": 397,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "1cea2218cedcfb81",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1468,
+    "input": 4,
+    "output": 322,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "1fb2a338ee20f51b",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1076,
+    "input": 4,
+    "output": 166,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "af65d12ad42ed1a4",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1079,
+    "input": 4,
+    "output": 245,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "cf5ed92955b3da4c",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1073,
+    "input": 4,
+    "output": 250,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "2412a3ee96bb0499",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1105,
+    "input": 4,
+    "output": 246,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "ebcbe450f1463f86",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1108,
+    "input": 4,
+    "output": 239,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "790600614754d5d3",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1105,
+    "input": 4,
+    "output": 273,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "7274af0b209e3a72",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1231,
+    "input": 4,
+    "output": 217,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "ebf759e0f10a6c1a",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1231,
+    "input": 4,
+    "output": 255,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "66dec144b46f9ff7",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1231,
+    "input": 4,
+    "output": 246,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "8ab3bb074e33f9ad",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1200,
+    "input": 4,
+    "output": 423,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "85f7bab6a5c910f9",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1200,
+    "input": 4,
+    "output": 517,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "60adac1de5c226c2",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1197,
+    "input": 4,
+    "output": 346,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "bf00b943c82f10fc",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1170,
+    "input": 4,
+    "output": 464,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "557a79e9f62d09e0",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1167,
+    "input": 4,
+    "output": 550,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "77357b901ba54a57",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1176,
+    "input": 4,
+    "output": 454,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "f66a766b605b9134",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1140,
+    "input": 4,
+    "output": 386,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "77573d2130e18f7f",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1140,
+    "input": 4,
+    "output": 383,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "c04020b3fcf925c2",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1140,
+    "input": 4,
+    "output": 478,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "c7f70263caca46db",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1183,
+    "input": 4,
+    "output": 456,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "252b5d47916e51b4",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1183,
+    "input": 4,
+    "output": 598,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "443bdec648a7d875",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1107,
+    "input": 4,
+    "output": 320,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "2aa800c6eff2a14b",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1183,
+    "input": 4,
+    "output": 496,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "de67baf26ce7a482",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1104,
+    "input": 4,
+    "output": 490,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "a74c9d61890a4f8a",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1107,
+    "input": 4,
+    "output": 405,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "18ae8e55ecf5df2c",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1167,
+    "input": 4,
+    "output": 283,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "064388b4a8cdf106",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1167,
+    "input": 4,
+    "output": 250,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "2253e6c5c046205e",
+   "model": "claude-haiku-5-5",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1173,
+    "input": 4,
+    "output": 285,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "0a7c97e07a164d48",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 561,
+    "output": 31,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "da4962f898ae9937",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 564,
+    "output": 31,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "8de55bf7344f0758",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 558,
+    "output": 31,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "6a34ba884876c46e",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 576,
+    "output": 42,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "0414dfd8986a8ea1",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 576,
+    "output": 43,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "5e824821a43a2495",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 763,
+    "output": 68,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "da990b0fb3362446",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 576,
+    "output": 54,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "3ce8f4708a285bc3",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 760,
+    "output": 62,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "b8fc3b6f465f6c0b",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 760,
+    "output": 68,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "e4f6e9b5517664c8",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 509,
+    "output": 30,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "7ed24304dc985ef3",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 506,
+    "output": 30,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "30eeafc30cedf23f",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 509,
+    "output": 32,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "8cbed0070dcf4d39",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 520,
+    "output": 58,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "ef952e88251fe155",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 526,
+    "output": 48,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "dd0d60568d67a7ea",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 523,
+    "output": 50,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "ded8e61770495902",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 628,
+    "output": 26,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "66a0823e05a3bfcb",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 628,
+    "output": 27,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "22ee4bb44f26dae4",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 631,
+    "output": 27,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "d7995fe4e652cd5c",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 607,
+    "output": 57,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "603a11fdaba0ec17",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 607,
+    "output": 45,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "661598676030e967",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 601,
+    "output": 50,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "f31da6a8df2dc0e5",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 598,
+    "output": 112,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "59247b3dab8af48f",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 592,
+    "output": 113,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "d211bda79a33e2f5",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 592,
+    "output": 111,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "3f0663b0480d1e11",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 547,
+    "output": 93,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "ed84ddf76eb7d79e",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 550,
+    "output": 93,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "9d78b09b3d7f73d7",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 553,
+    "output": 136,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "e0cf0efb11c3ad6c",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 593,
+    "output": 92,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "1423a77fbd6eb208",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 593,
+    "output": 207,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "b653b210aaeb0c87",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 590,
+    "output": 92,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "7051a9fe6734244a",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 539,
+    "output": 126,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "8006c101b5507faa",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 533,
+    "output": 166,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "7f6d1dc0ebf3d593",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 582,
+    "output": 30,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "e1fe872bdd8c7bdc",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 536,
+    "output": 174,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "e8a2849faf26ab20",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 582,
+    "output": 30,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "0cfbbb509a3aed15",
+   "model": "gpt-6.1-sol",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 579,
+    "output": 30,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "dde67560b09787c8",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 558,
+    "output": 64,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "89510c92d629d39e",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 558,
+    "output": 66,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "18d4fe17418cdc2c",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 555,
+    "output": 75,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "57d23b136b3cda6b",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 570,
+    "output": 92,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "f0052ae3c471d963",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 567,
+    "output": 145,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "86c6ece1c949acfa",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 757,
+    "output": 96,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "9459420b0c947d37",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 573,
+    "output": 264,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "6eb849d818254d0b",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 763,
+    "output": 110,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "6248f2f2702eb1b9",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 760,
+    "output": 125,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "69329d1c8b4960e0",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 509,
+    "output": 47,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "b0fa7297663c6866",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 503,
+    "output": 76,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "787ec74d4d7683de",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 506,
+    "output": 54,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "72b071067182f997",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 520,
+    "output": 99,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "91baf8c34d6cf8b4",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 523,
+    "output": 68,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "e961f7098aae998e",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 520,
+    "output": 87,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "2c4b33d5f0afd6d1",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 622,
+    "output": 89,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "37cbea70f5401fce",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 622,
+    "output": 87,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "4b747ef3c99e66e4",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 622,
+    "output": 95,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "86fe127539932f18",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 601,
+    "output": 82,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "db1e8c0529cbbbd6",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 598,
+    "output": 94,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "c122e45f7e69eaf5",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 598,
+    "output": 75,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "2bcd395e75493997",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 592,
+    "output": 150,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "e8095f0068f7dd79",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 592,
+    "output": 284,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "3297631cb3dab3f3",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 595,
+    "output": 261,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "a57f9f2096c96cf6",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 547,
+    "output": 306,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "e7cc78c7fb12c24c",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 541,
+    "output": 221,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "4d2003b31be98081",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 547,
+    "output": 187,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "2ebead8537aa93d5",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 590,
+    "output": 255,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "fbc98a6975934e9c",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 584,
+    "output": 244,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "6b40d9faf094c60d",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 587,
+    "output": 293,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "6546f9f79c8f4d9b",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 530,
+    "output": 111,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "6f16c38b2d785aba",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 530,
+    "output": 164,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "9ea37415a59891e5",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 530,
+    "output": 173,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "2e16db5d87433ec4",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 585,
+    "output": 105,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "70b4bf2ff568e08e",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 576,
+    "output": 91,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "2167c9fe71ea8114",
+   "model": "gpt-6-luna",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 579,
+    "output": 87,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "b486d32c29995864",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 616,
+    "output": 43,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "6039c88f8c2f061d",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 613,
+    "output": 42,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "72c428b040b3efc8",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 622,
+    "output": 46,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "b28cdd69a9633f03",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 637,
+    "output": 97,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "67a9d7b057ae4220",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 631,
+    "output": 76,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "e682281a87e5ca80",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 634,
+    "output": 46,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "c27b9fef1c8e6df5",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 830,
+    "output": 79,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "bfe2037738f4dbc0",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 830,
+    "output": 110,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "cf2256e2cb6d51ba",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 559,
+    "output": 45,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "3b2a86747d451fd5",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 568,
+    "output": 35,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "bbd773d193dc8d40",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 568,
+    "output": 37,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "ce4a7abfb010e686",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 575,
+    "output": 56,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "a7ee89a84cee84b5",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 575,
+    "output": 54,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "4f5251896a8f52cd",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 584,
+    "output": 63,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "e9ce50e86d9d694a",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 836,
+    "output": 164,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "0357e0a117b0e1a3",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 695,
+    "output": 101,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "186c4dcbc4b71385",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 692,
+    "output": 84,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "bb96697323ca2ea9",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 692,
+    "output": 91,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "719ef5369a87cffe",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 660,
+    "output": 87,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "308a08aaf880f61c",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 663,
+    "output": 103,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "6fc07fa49d98f90e",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 666,
+    "output": 90,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "d7225dd1ef44bc45",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 664,
+    "output": 83,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "9500aebac4e54ea5",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 664,
+    "output": 83,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "a70e20f286098f88",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 670,
+    "output": 95,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "72e5f67d262cbc6c",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 610,
+    "output": 114,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "203c42cb18d22c39",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 607,
+    "output": 106,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "381533805a90e8d8",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 607,
+    "output": 117,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "235aaca65eb6b604",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 663,
+    "output": 180,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "5c9417d0d18a36f0",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 651,
+    "output": 215,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "ab8982f0f0686030",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 657,
+    "output": 134,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "2f0dcb5c96060cf8",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 603,
+    "output": 65,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "7278592e2bf63de1",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 603,
+    "output": 83,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "18c4a668736f2cf1",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 594,
+    "output": 78,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "128f17b1d57c6041",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 639,
+    "output": 40,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "12c3ea2259642333",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 642,
+    "output": 44,
+    "reasoning": 0
+   }
+  },
+  {
+   "attempts": 1,
+   "error": null,
+   "job": "536aa96698662207",
+   "model": "mistral-large-3",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 633,
+    "output": 41,
+    "reasoning": 0
+   }
+  }
+ ],
+ "failed_calls": 0,
+ "invocations": 180,
+ "models": [
+  {
+   "family": "anthropic",
+   "name": "claude-sonnet-5-5",
+   "tier": "frontier"
+  },
+  {
+   "family": "anthropic",
+   "name": "claude-haiku-5-5",
+   "tier": "fast"
+  },
+  {
+   "family": "openai",
+   "name": "gpt-6.1-sol",
+   "tier": "frontier"
+  },
+  {
+   "family": "openai",
+   "name": "gpt-6-luna",
+   "tier": "fast"
+  },
+  {
+   "family": "mistral",
+   "name": "mistral-large-3",
+   "tier": "frontier"
+  }
+ ],
+ "only_model": null,
+ "planned_calls": 180,
+ "prompt_version": "1",
+ "repeats": 3,
+ "runs": [
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "382a439c87f2657717ac4da77cbeb1cfdb06d68e01a49cf61aa50a800a0f3900",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "9c9cd5155e30",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1134,
+    "input": 4,
+    "output": 107,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "11624374d818fa9a0dd528493ccb1758383e598d7f009eeb23185fba98335c5f",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "9c9cd5155e30",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1134,
+    "input": 4,
+    "output": 87,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "ddcc086c29462f7dce6ad9c62aa76f1e36e3a47f8b07dc2218aa49d8ce14a488",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "9c9cd5155e30",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1137,
+    "input": 4,
+    "output": 82,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "55b5077d101cca790825818fcd20d6021e1c7c1f94ebf7be2462b66d9bc56038",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "886caa369411",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1176,
+    "input": 4,
+    "output": 178,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "2b023fa746e03c00115879a76e90f2d42000036b17d4c9038f8c0123165e2eda",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "886caa369411",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1173,
+    "input": 4,
+    "output": 165,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "189ef693232723a2bf1b2b00a4065207df891f67f12b817a87e463a77b2d78e9",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "886caa369411",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1170,
+    "input": 4,
+    "output": 140,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "d5afb269e874f099894e80e35d460794d8696ad065d699cc5925e6ab5e327481",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "b2e61293f1a5",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1476,
+    "input": 4,
+    "output": 154,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "8fa735b7336c3f1292f7bc06f5ec4169ba21bea6edc5b4b3839d9dbd71306193",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "b2e61293f1a5",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1476,
+    "input": 4,
+    "output": 165,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "ce8ee4203a1d2afb379a0c2bc65a702ed931c298557961b23ed33652d6e15da4",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "b2e61293f1a5",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1473,
+    "input": 4,
+    "output": 163,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "b30deccb5d035c8b15b58c5b731c09d5796fb35a003c830efa8165bbc5eccab7",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "6b47fe0805cd",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1078,
+    "input": 4,
+    "output": 80,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "e784a93119fc98eb7c763437a0a4ff7cb29fc2ea756879aa54d70f224a8df3e4",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "6b47fe0805cd",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1078,
+    "input": 4,
+    "output": 94,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "88e711611678be1a4ad0adde78ca31a48dc916f845b7561ff4cdc7315ebf04b3",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "6b47fe0805cd",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1081,
+    "input": 4,
+    "output": 79,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "03538def57044c000ba1d87a41be6ef97f114bc2df9ff3e057d07692c007e823",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "dc7dc2b9bfdc",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1104,
+    "input": 4,
+    "output": 98,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "8e0ab6b4f459ef3c65c8e491588cc7d4cbfa2a5c57cfabeb93e1a611fe882fe3",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "dc7dc2b9bfdc",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1107,
+    "input": 4,
+    "output": 134,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "2312d079d90e347887de8c04ad11b3af198e17029f626d62f666cb289a3c9604",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "dc7dc2b9bfdc",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1104,
+    "input": 4,
+    "output": 121,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "906289895c7fd959261bda34cc542c8f512819f55d2f817fe170ebe0a89d9524",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2c4337ba19e2",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1224,
+    "input": 4,
+    "output": 56,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "d60a3461789fa142815d6f1451ae836ec141a254fcb9b19ae045313d7ab81344",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2c4337ba19e2",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1230,
+    "input": 4,
+    "output": 55,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "8b322072b98882398d2ffc7fa55e902394048176c21d7efb09d151071b0be5cf",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2c4337ba19e2",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1233,
+    "input": 4,
+    "output": 65,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "b0213af6b66cff73d7b34602c5dba01f33b20d1da89807023a52ab7e7551f6e8",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "bb6b72c7cc6b",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 1205,
+    "cache_write": 1314,
+    "input": 6,
+    "output": 166,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "1dfd2ec86587dd8ec9149fcbcfc2e8a021ad437562a93fcad3cdae6559dfc542",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "bb6b72c7cc6b",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1199,
+    "input": 4,
+    "output": 106,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "6b3b9024176da3e24778fa46318a39ffb3d71859d973d92e3a33d41b6a2a4c8d",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "bb6b72c7cc6b",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1202,
+    "input": 4,
+    "output": 74,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "016896289dd5b0ce569fa27110e4476150b63458bdb39e60e2aa032ca7987331",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "1fd742757d5c",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1175,
+    "input": 4,
+    "output": 289,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "9bf475a16b1e5f9253d62214eadfa27e4a588b5eb21715f9467013785bfe776a",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 0,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 0.0,
+    "success": false
+   },
+   "scorer_version": "15.19",
+   "task": "1fd742757d5c",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1175,
+    "input": 4,
+    "output": 440,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "8549fa7d3f72c180f304cc00584624525e7d07245da4d6cbe87b45c48ee3edcd",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "1fd742757d5c",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1175,
+    "input": 4,
+    "output": 220,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "eb7d1de7374184dec98de682dd5a450632ae9a7e3f4c5ebfb37bdff37256fd6c",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "0f98e2f1e849",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1139,
+    "input": 4,
+    "output": 131,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "812b331079068917619a70b153687eaa8482bb69af0bcb2da8e7c383c2be7686",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "0f98e2f1e849",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1142,
+    "input": 4,
+    "output": 132,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "31d4da654321a3d05958fa3e153b535cc0d91b3546b947750b6ddae9669e9720",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "0f98e2f1e849",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1142,
+    "input": 4,
+    "output": 137,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "cb313e9e1a1a57ba20b6648b93d0275ef6e01ff626fd724ee132cf5220bb30ff",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "290d4892f7a8",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 1185,
+    "cache_write": 1294,
+    "input": 6,
+    "output": 221,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "00e429cb2edfd6cb2faf0617e3bd76366a963c3b8392e622d97c77d746582735",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "290d4892f7a8",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 1182,
+    "cache_write": 1291,
+    "input": 6,
+    "output": 301,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "54afcdc6f61d922d0af7cfcd16ee9bd643f98b808110f955aeb037bd14312c92",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "290d4892f7a8",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 1185,
+    "cache_write": 1294,
+    "input": 6,
+    "output": 207,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "1a5d9d977608dcdd8d884831dab2c7a7625ac9ab469b862ac30079ac0ae2b148",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "732f309c3617",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1106,
+    "input": 4,
+    "output": 130,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "4e8dae7c0f55249a96cd1206f95e21bd6f60c68634329cb7d3224e901a6ae8ee",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "732f309c3617",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1109,
+    "input": 4,
+    "output": 130,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "4e8dae7c0f55249a96cd1206f95e21bd6f60c68634329cb7d3224e901a6ae8ee",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "732f309c3617",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1109,
+    "input": 4,
+    "output": 130,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "1b631bc7956289584b7572de9564999c91a10071dd382dbd83b21e8157302d21",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2f9889d2ffa9",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1172,
+    "input": 4,
+    "output": 77,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "1b631bc7956289584b7572de9564999c91a10071dd382dbd83b21e8157302d21",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2f9889d2ffa9",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1172,
+    "input": 4,
+    "output": 77,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "output_sha256": "c48b6bb58370127de871febb8acf81a560530592716f697412e5f06e7042a629",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2f9889d2ffa9",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1172,
+    "input": 4,
+    "output": 75,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "7431548d1d0a8fbca5c21077ba0241c673463005341a43085584e6e73de89333",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "9c9cd5155e30",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1132,
+    "input": 4,
+    "output": 204,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "3b5b23833341c5ebdc2a619126e69c96ed1dc4c4aa3d16f1020ede89a3bad610",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "9c9cd5155e30",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1129,
+    "input": 4,
+    "output": 307,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "1b9fa8fa1056a21ac4fbe72e3376f19668ad13748e0fe90aab6db0dd44021e08",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "9c9cd5155e30",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1123,
+    "input": 4,
+    "output": 232,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "ac5712505cd2bca3633d26ed9dae7ce794e07def2741161ed94bc7fe6391eb7a",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "886caa369411",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1177,
+    "input": 4,
+    "output": 348,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "8e9e6de6aa3509a950c8f2b50eac96bd3d091031fff194b349e3f597927fec31",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "886caa369411",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1174,
+    "input": 4,
+    "output": 314,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "43b4193e32928d2dd8b9043570036b163b451840c9308d64728c3441fd3c9491",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "886caa369411",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1177,
+    "input": 4,
+    "output": 290,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "73fb1dfdb80c556adbee90e201d8785e6487c1aa7922c2cb4968ea9a2be55a57",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "b2e61293f1a5",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1471,
+    "input": 4,
+    "output": 251,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "0b024e4c151f8b6319b6c2a580027ef95412b03a10b78b2dca43fe4df2e61c0b",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "b2e61293f1a5",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1474,
+    "input": 4,
+    "output": 397,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "2a0fb38b2237e1c7b63b2af41c32b17ee3a720f9251960e126579377be9f8cd6",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "b2e61293f1a5",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1468,
+    "input": 4,
+    "output": 322,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "9d5bab6b80f3a63df2f267141bf46fb14114e81440775e7742591960ea48ea8d",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "6b47fe0805cd",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1076,
+    "input": 4,
+    "output": 166,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "44037c204bd2ebbc7a21676a2685418ee1a9b573166935e99b687612e381b685",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "6b47fe0805cd",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1079,
+    "input": 4,
+    "output": 245,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "2e020986d2f58f1366a0c68100e1919006376fc0bba83893227b647b004864b7",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "6b47fe0805cd",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1073,
+    "input": 4,
+    "output": 250,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "f082f8e82eae9bb6fc30979201072a75e93d84ce0db29ac376564ab27c2c6b3b",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "dc7dc2b9bfdc",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1105,
+    "input": 4,
+    "output": 246,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "dd5b77b95926b4485f1b35bee9ad45bb967b999481e5ef60c43b91852bf7de0f",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "dc7dc2b9bfdc",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1108,
+    "input": 4,
+    "output": 239,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "fbffa27d0db64968b81adac1d76b0d44320406ea32b8f97701b034da8fb76ce9",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "dc7dc2b9bfdc",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1105,
+    "input": 4,
+    "output": 273,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "b572613dcac8f722f3393ce484bd6cbc91ea0d30aa4e7b48d28b84dfcb1c5589",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2c4337ba19e2",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1231,
+    "input": 4,
+    "output": 217,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "5514de7827e47f0491ba492a28f4bfe11e24c1ab52663b90c34b9627adbf81e8",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2c4337ba19e2",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1231,
+    "input": 4,
+    "output": 255,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "b41d21ab89242754c3c1b8fab7dbcd24faab889023a2495467e01789695d0e56",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2c4337ba19e2",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1231,
+    "input": 4,
+    "output": 246,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "3eb3bf9cddde7e82f1bfecc091c19e12c41a9e4bca0234041744034bfde3078e",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "bb6b72c7cc6b",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1200,
+    "input": 4,
+    "output": 423,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "6591188c3a451439086448774fe779ade29831a9a705d8b9ce113f3a69d48e09",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "bb6b72c7cc6b",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1200,
+    "input": 4,
+    "output": 517,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "eceac1fe6a99fbbe88c630887099a64246d8f973a6a6648c2b5473353043ecd6",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "bb6b72c7cc6b",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1197,
+    "input": 4,
+    "output": 346,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "f16a61761d54812df41669505b99617143b5d7f132aa50ce1ad342149036212d",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "1fd742757d5c",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1170,
+    "input": 4,
+    "output": 464,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "bb75b4f7a0e3d286ab70e23da737ed577a06442bc7731f4f5c013f1686d0ce2d",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "1fd742757d5c",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1167,
+    "input": 4,
+    "output": 550,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "7e5ddcd5429a6943f3924f6aae5cbb1f4dfd3adeed7d6b7f9e9bdb7aa6d161c4",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "1fd742757d5c",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1176,
+    "input": 4,
+    "output": 454,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "c0dcb365e5a72702627117ff1a2614b18bb8ae7d2ef8bb429e703cc237d52afb",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "0f98e2f1e849",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1140,
+    "input": 4,
+    "output": 386,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "06c566bedcf08c10cf6f9edb258099d1e5ce741c5b28cc5747dab18442deb1fc",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "0f98e2f1e849",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1140,
+    "input": 4,
+    "output": 383,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "1e94ac646c249c4cbcafe4ed49043b5b646de6f7b19798125b4a2b3e517f9de9",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "0f98e2f1e849",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1140,
+    "input": 4,
+    "output": 478,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "6638975b42eb24f77dccbd9f1e45ac455f74689c6c1295cd54eeee6ef05fbdc1",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "290d4892f7a8",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1183,
+    "input": 4,
+    "output": 456,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "c694c870f9be33e97fe66e974ef0abb7cf1b19d9676a79c6a24d515640e495b0",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "290d4892f7a8",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1183,
+    "input": 4,
+    "output": 598,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "67dc8fc131a76913197f58e14eaf86c8e030ba78b1b4c960e4cf9e27ef5f084d",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "290d4892f7a8",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1183,
+    "input": 4,
+    "output": 496,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "38f4e0e76680c49f8d1fba9bd20d4781fada788fbe4d6e85ffced25f498dac20",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "732f309c3617",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1107,
+    "input": 4,
+    "output": 320,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "041767ca2bebbe64ffc83dc527aebc392201b07f18b3f501eaf6453a5ce45f88",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "732f309c3617",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1104,
+    "input": 4,
+    "output": 490,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "4aa6d8d535bc04a37717fd477cb1aef15cc5f4f81a6447e1684b07e623d7c47e",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "732f309c3617",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1107,
+    "input": 4,
+    "output": 405,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "6fa1bce4a8c84faed51c0c434edf3748137e26204d4399e7c1c44f007b16d045",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2f9889d2ffa9",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1167,
+    "input": 4,
+    "output": 283,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "1b36ab3a2347862ebbb09c227c3555b0904f0fee58be96e6f7427e4896121dbc",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2f9889d2ffa9",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1167,
+    "input": 4,
+    "output": 250,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "output_sha256": "3e2f3ac2839add67c114b1ed6b3de88f558b6fc33cf30305fbd03fbb82f78686",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2f9889d2ffa9",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 1173,
+    "input": 4,
+    "output": 285,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "563ee98380d3066771f13433627e19d5c26b25de8c4962674fe33519e96f2cf3",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "9c9cd5155e30",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 561,
+    "output": 31,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "18ee2fb7f5e19586985bfa384540064d0bc55514d32b563cdd1d87ef438c4e64",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "9c9cd5155e30",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 564,
+    "output": 31,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "18ee2fb7f5e19586985bfa384540064d0bc55514d32b563cdd1d87ef438c4e64",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "9c9cd5155e30",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 558,
+    "output": 31,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "6fd9aaf0b3c8fd92e672b407e8946e827a82c4194fad12151fe9b421a351e64a",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "886caa369411",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 576,
+    "output": 42,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "5620c758bcdc953c66a48c15cc06db42959bb8f4bc95abed3199bcc3fa058f92",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "886caa369411",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 576,
+    "output": 43,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "b7f5b5044a04bb180629f692a09b314881a66d74b64789564c355c52626bb432",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "886caa369411",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 576,
+    "output": 54,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "7ed97ba29f38a74ec3430efb66ed36fa0fd98f60d5a713aa34aaa9465c5d103d",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "b2e61293f1a5",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 763,
+    "output": 68,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "cbfb628b2f8f5f4e4383ecb46d60eb946c25f2f8438fc2a09e74bdb4403c8549",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "b2e61293f1a5",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 760,
+    "output": 62,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "a0dbdf59587f8e359ff139c34a8580e3c943d1ec2c75001733914dfd5b5194f3",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "b2e61293f1a5",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 760,
+    "output": 68,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "175c4974e22d5701ccfd7da2986fa26be93e74e5c47f52000cb8833324018055",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "6b47fe0805cd",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 509,
+    "output": 30,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "175c4974e22d5701ccfd7da2986fa26be93e74e5c47f52000cb8833324018055",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "6b47fe0805cd",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 506,
+    "output": 30,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "80674dd20edc5fc5cea36cc86e0aabc2280c1dbfb095327c9d5d6ff5928f2676",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "6b47fe0805cd",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 509,
+    "output": 32,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "93bdb30199e4142b5dafedf826353c84acb5e91a93a4ef160ed850da3851dfde",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "dc7dc2b9bfdc",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 520,
+    "output": 58,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "0dbd61cba445967ef93eafb7da1b71fbcf30d5496914accedd51205dc1c4f2bd",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "dc7dc2b9bfdc",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 526,
+    "output": 48,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "8c3d547c7e25ebe91455ce3916f851cd76a01562f6185fc614a6e0c14724baf3",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "dc7dc2b9bfdc",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 523,
+    "output": 50,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "aa1db3fb5f931a390d164fb239880cda287bcc46ce540fd73eadfa050c4230cb",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2c4337ba19e2",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 628,
+    "output": 26,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "3cf52682b5a4d8af6deabdb3d661a41990bf1f07356c6da0510dc747b8b7d097",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2c4337ba19e2",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 628,
+    "output": 27,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "3cf52682b5a4d8af6deabdb3d661a41990bf1f07356c6da0510dc747b8b7d097",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2c4337ba19e2",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 631,
+    "output": 27,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "8b069638cd4f10bec5f6f3788539f441884a3b1c0d18654d8724487422d72347",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "bb6b72c7cc6b",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 607,
+    "output": 57,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "4dd4d87254b2914d05eb53b95d6eb04b08e1752e0c955f832f27978d8d4eeb86",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "bb6b72c7cc6b",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 607,
+    "output": 45,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "dfff388835e402b3e8ca278b1d7aa0401547fd53fe193fa8548958aff8097509",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "bb6b72c7cc6b",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 601,
+    "output": 50,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "fd3c0b890aa5c46cbeeee562d783988f7644ec9f6ac431ffa01e2c9186d515d4",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "1fd742757d5c",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 598,
+    "output": 112,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "cf2aa86ddab9f9563dbf5bc142f07378b2045ccbe2316ec113ca6420125c5278",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "1fd742757d5c",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 592,
+    "output": 113,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "551046bb150b95f310ccd06e421468d8c61ae9f8ca9aedcf0d669b07b148c187",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "1fd742757d5c",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 592,
+    "output": 111,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "5ffd61695459a22a15f61eea1ce06c8feac9d6a47206022d1e204b50e47e1748",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "0f98e2f1e849",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 547,
+    "output": 93,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "5ffd61695459a22a15f61eea1ce06c8feac9d6a47206022d1e204b50e47e1748",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "0f98e2f1e849",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 550,
+    "output": 93,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "ae0f77680cc70065401ed6d6a2e084e6840cbc1ba54250930332870ff77b2103",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "0f98e2f1e849",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 553,
+    "output": 136,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "2290c752157c53ee6f63cd481d290fa1541e076473dd1854ff4d4033bb5162c7",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "290d4892f7a8",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 593,
+    "output": 207,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "f1f46d0b618d77354d7d7d08cc0472f3518f770802dbab71174c57870a313705",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "290d4892f7a8",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 593,
+    "output": 92,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "2e0b6a68a1329f6fd50ceca73f3cd0a313b2aeefcafb49ff820071bbccf2985b",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "290d4892f7a8",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 590,
+    "output": 92,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "7d7d0f2e4be878c36e3e59ec50bd7b85517d1128d15942921ed8753e73196b5e",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "732f309c3617",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 539,
+    "output": 126,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "ff7a891dc67608e37152a01939aa266bd4df7997ec666f82da79a147c9e5823d",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "732f309c3617",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 533,
+    "output": 166,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "e24cd1e3bef325da5f3c6d9237d28894465dbc14fba7b8ed0af6b60233feda53",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "732f309c3617",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 536,
+    "output": 174,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "10a8f86a55f97efcf2fc32f7e9975b0811cde5e9aaab0837a4dca2ad721b96b5",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2f9889d2ffa9",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 582,
+    "output": 30,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "10a8f86a55f97efcf2fc32f7e9975b0811cde5e9aaab0837a4dca2ad721b96b5",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2f9889d2ffa9",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 582,
+    "output": 30,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "output_sha256": "10a8f86a55f97efcf2fc32f7e9975b0811cde5e9aaab0837a4dca2ad721b96b5",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2f9889d2ffa9",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 579,
+    "output": 30,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "c44069559c59d894ee6a1064dc58faef61ef64a8676bbbb7dc32d3b2c42b5e8f",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "9c9cd5155e30",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 558,
+    "output": 66,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "c44069559c59d894ee6a1064dc58faef61ef64a8676bbbb7dc32d3b2c42b5e8f",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "9c9cd5155e30",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 558,
+    "output": 64,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "af07012474bd594725cb6a934895d1aa2fd18e901dd07a8e5089c6b136b03fb0",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "9c9cd5155e30",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 555,
+    "output": 75,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "f8559347d4fa7a1b659fc9d6212b2d34b9d266154bf3f09ac2ef7f9025f3930a",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "886caa369411",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 570,
+    "output": 92,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "ed0d2ba5b800241880362bee30585d50d28fbdc46d0eac6608786ef782013b04",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "886caa369411",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 567,
+    "output": 145,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "329eb3e26d2e17743e1e90b3b85d30161096f84ad39788c73c65d80d66f05138",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "886caa369411",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 573,
+    "output": 264,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "f06d2cfd16c75c04e574c054e18dff6093e31bafaf1665d24ff9236e46e2c06f",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "b2e61293f1a5",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 757,
+    "output": 96,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "0797ffafa79ed67b38345ea73ef3a5bc02bf39d14f3899205a8cb83c7ae6fddf",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "b2e61293f1a5",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 763,
+    "output": 110,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "d65a431d51b07d435e0b27020fa8d283e0cfb5b400936f10ced65f4ee77ef6ca",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "b2e61293f1a5",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 760,
+    "output": 125,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "be96bc15f06d78483303efc31db57dd5f082ab527f5554e89791f9575d60fcab",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "6b47fe0805cd",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 509,
+    "output": 47,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "616c562fdd34e6b02899dbbcb8c128d572882f83dd24321c80e7150ff00500e4",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "6b47fe0805cd",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 503,
+    "output": 76,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "1f510d7a0e2eab73170243157f6204da39755ebba0fa5af00e300e7ce99f6a50",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "6b47fe0805cd",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 506,
+    "output": 54,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "e128ede5dbbd9ad5ed5d26d1ea79ddc6bacd6f1d8ed41f77d757320028e5a202",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "dc7dc2b9bfdc",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 520,
+    "output": 99,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "8f5a78e1f8a0f457f4d4199d14b4141140c3370dc892cd679d0ec431673bf905",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "dc7dc2b9bfdc",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 523,
+    "output": 68,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "8a86dd72c311144e42a9f76e286ba7d67b3867ef81e32109ad5fef44b9a591af",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "dc7dc2b9bfdc",
+   "tier": "fast",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 520,
+    "output": 87,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "d6c562cb7920e0f3e093549e12d06dd2213ddaf3aedb4771b86b798525d59459",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2c4337ba19e2",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 622,
+    "output": 89,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "ad8337ad3e80e3613cbf4f84629094918ae9e70e32fa87b7b7c7777f4e510531",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2c4337ba19e2",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 622,
+    "output": 87,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "52c316eee072919f366e993a8ca3d8b0ed20f7fd6151a736cd4070a58d68de13",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2c4337ba19e2",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 622,
+    "output": 95,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "29e6af33991d80e598848272f528e8c3adb5130c486bf4ccc22e260daaa2eed6",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "bb6b72c7cc6b",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 601,
+    "output": 82,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "29e6af33991d80e598848272f528e8c3adb5130c486bf4ccc22e260daaa2eed6",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "bb6b72c7cc6b",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 598,
+    "output": 94,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "fa8b021b85ed9fec58679d4a7fc5abfb3ffe0b8edcda9f9a01d00a283d39f8ec",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "bb6b72c7cc6b",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 598,
+    "output": 75,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "2dafd51f4bd794c5100bb7c0ceb581d0adf114f0ca8d46decdc1b0ec91c44f06",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "1fd742757d5c",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 592,
+    "output": 150,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "d4a2db55ae6c913c982725a061ca5f6613ea4c95ad256f53f0d2d2e5c7bec113",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "1fd742757d5c",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 592,
+    "output": 284,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "6604a935c0745bf5dbdc6029e3d5e824e22afb7af25834649a96684b072117fb",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "1fd742757d5c",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 595,
+    "output": 261,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "7a45d6b30cba1146f4522f04a7cf7466775f3e992d689d872174ac958655a698",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "0f98e2f1e849",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 547,
+    "output": 306,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "ee5b504f2b6415d8f9ff4f212327d6bef641da0d31595215a1063f6b4cb70ba3",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "0f98e2f1e849",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 541,
+    "output": 221,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "7e432095d5f1d659d83ca422f888299ebb8222e3a3f5c038e849276449eb784b",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "0f98e2f1e849",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 547,
+    "output": 187,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "832ab3646348691c9b58f29ab09a167b23c48901f8e4a6840c797652a367b673",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "290d4892f7a8",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 590,
+    "output": 255,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "93c1627dbd3c661189d3aa696996a168e825b12ccbb66310a6528ebc42b5b8bf",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "290d4892f7a8",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 584,
+    "output": 244,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "e382f422ce214863180a24372e87836ada7c7a4e059bfd60ae394fb6edb5aef1",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "290d4892f7a8",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 587,
+    "output": 293,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "a821d6ac46b9eb3f1eae670dd8575f360867f55b2e262bb8ae91353cc3663cf0",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "732f309c3617",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 530,
+    "output": 111,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "5dfbe10daddc43af15dfd2cdfa20192e600918de262bb7792d0269f87d8c884d",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "732f309c3617",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 530,
+    "output": 164,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "18289da0a65958aad7057f12bb3a0dceaad11bdd63de6b78852f877a83440ae2",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "732f309c3617",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 530,
+    "output": 173,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "3382b1bad36e20b393aa07a0de83c9eb0f301f4cd08acd0a27ff03b2013494bb",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2f9889d2ffa9",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 585,
+    "output": 105,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "9f9039075c270d431f82da4af2f27841c1c9ab244f5887da60ed70f2c4573289",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2f9889d2ffa9",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 576,
+    "output": 91,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "output_sha256": "dccb67e977a90256c9df6dcee0ab0621017064876a7fef1b874b85a0151604c3",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2f9889d2ffa9",
+   "tier": "fast",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 579,
+    "output": 87,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "acc1decb2cf6ef914c60b765cee5f6d40efe8edd141a377866a572a6f5f63989",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "9c9cd5155e30",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 616,
+    "output": 43,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "e2aa5d5a47742a8c39385712c49d0a3f1be1d81810aed73c15b621a478e961a1",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "9c9cd5155e30",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 613,
+    "output": 42,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "a762f7f4a9ac57dcf61140d6ef70ece0748384038b0b85f0e9b369b0e8a3cef9",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "9c9cd5155e30",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 622,
+    "output": 46,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "5e91388a3d4c5ef3e51d8b9cfc929207ff9cbc02595d2e42060a9e7efdac4872",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "886caa369411",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 637,
+    "output": 97,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "cbcf94aedb6b9389a2ef54c352b25a718cac42e182cf241a170ccca3adcad1de",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "886caa369411",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 631,
+    "output": 76,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "12318c0549fbae9a8b2781ee9d6c370d8b1852d6ab76db5c19c15378e323416c",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "886caa369411",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 634,
+    "output": 46,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "d4ebea0594d4964707e40e24c8047feccdb1d3419654525670be9c24426ce669",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 1,
+    "found": 0,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 0.0,
+    "success": false
+   },
+   "scorer_version": "15.19",
+   "task": "b2e61293f1a5",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 830,
+    "output": 79,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "8a808515961e05ac903c7112f56e305ee4b3ef6e769a163d96b49383d42e5f95",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 1,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "b2e61293f1a5",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 836,
+    "output": 164,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "e80a11ecec63b52c5e4a75350d578602fd5758cc0a315872ce8ec52a7b53aed9",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 1,
+    "found": 0,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 0.0,
+    "success": false
+   },
+   "scorer_version": "15.19",
+   "task": "b2e61293f1a5",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 830,
+    "output": 110,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "5b6687580198fe13b3de7f0f3ebbae820569057f9e34fbb456e0bcb188012a98",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "6b47fe0805cd",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 559,
+    "output": 45,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "b903baf7b5b8139db5171f954c0919c9fcddfc4355699877ec978ad466825776",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "6b47fe0805cd",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 568,
+    "output": 35,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "bb66201cbcb3dcdfbb60a943027e434ca994dd0b7ad085ac07373de6e0e636ea",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "6b47fe0805cd",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 568,
+    "output": 37,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "2409d7a4018e397bc3965982141fe53211229f24bc0471811640f7c7c0d0f640",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "dc7dc2b9bfdc",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 575,
+    "output": 56,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "1d6ddb2350493b96500fd654c2b74b144dfd9c042b73a63aa5ec37939e15cd83",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "dc7dc2b9bfdc",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 575,
+    "output": 54,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "42a8f3556d52b6d18b94b82c739f7f54f8c7f30747d14b958314908436604a81",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "dc7dc2b9bfdc",
+   "tier": "frontier",
+   "type": "mechanical",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 584,
+    "output": 63,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "d32626e977251f9b901d50d77635db18847218f4947320c35d498bf91ca34a5d",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2c4337ba19e2",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 695,
+    "output": 101,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "5006acecb163eec2e410ae5557e732f7b1eaa625e60725b66cc6c6e9934022b4",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2c4337ba19e2",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 692,
+    "output": 84,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "2810c825c5c80c5a3bb2fdf19bdb2a037d185129bbb8bca28f5305f1c88e08a3",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2c4337ba19e2",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 692,
+    "output": 91,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "26570e3515c56c28f6ee7e8939e29303340f5ea5ab5a738bba1bd14dd5f19183",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "bb6b72c7cc6b",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 660,
+    "output": 87,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "00ff7b16852b2cc2cb00aa8802fe661ab73c5298bc0ca5a8ceb4dd906edf4299",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "bb6b72c7cc6b",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 663,
+    "output": 103,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "d940af366dedebb68a998a8f82949c7b232df2fe98863a93210c8d3652177874",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "bb6b72c7cc6b",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 666,
+    "output": 90,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "f6f9976898e51ed305b1296b4ea484a17d6be7aa7d0fb57cca691e75d6f12980",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "1fd742757d5c",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 664,
+    "output": 83,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "2e46adfc3be2a73d3a2fc0db187de46b8c070468b27ad45900c8d8e1986d061f",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "1fd742757d5c",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 664,
+    "output": 83,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "f71e69acaf383b3c033084746e063ef8fe4d54e6643db09615667db3c2c77fc1",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "1fd742757d5c",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 670,
+    "output": 95,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "fb386805727d812d7deb742ee18eee13cb13fff74bfa232f5e07efac13856bba",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "0f98e2f1e849",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 610,
+    "output": 114,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "f301cdefb1bc62856bed5b5d4a7e8fc01095ef2837bc132134343f2d0789fe82",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "0f98e2f1e849",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 607,
+    "output": 106,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "09d6acdb0112d298f12d9401642ed7093c4a382b1e7b6922ab019303efd25147",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "0f98e2f1e849",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 607,
+    "output": 117,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "c61b648fa9f09d681437342c30811d6104679d2ebbbf78f8d545730c99921c58",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "290d4892f7a8",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 663,
+    "output": 180,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "18cffaaf434df9d7efbe0d01ecd558aefdca237a9990b2506887481b532503cf",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "290d4892f7a8",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 651,
+    "output": 215,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "0ef956804cfe04ea4dde3152a348316c3bba138117637b3a1461b845c48312a0",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "290d4892f7a8",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 657,
+    "output": 134,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "10db3f341407e2292c8a139c016ec95f43b7584171269b61ebe8a45245872b6e",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "732f309c3617",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 603,
+    "output": 65,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "2b4fc8f23db3641764af3c35d62f30689b407cd044192b3bfdc65cb6e2ba2248",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "732f309c3617",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 603,
+    "output": 83,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "e5d7d19b0ffaaed95064205bfe02985911033fe63665c63b400b42c2116d5f6d",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "732f309c3617",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 594,
+    "output": 78,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "cb7b60cf049b1988d052441f60342fc42b8ba806b0ec32d5f3bcc63a80ae7f8e",
+   "repeat": 0,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2f9889d2ffa9",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 639,
+    "output": 40,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "f708a9a14cfde07bc5590b1c9968f0c47624a5a80510e53f6de6679fd4ed1336",
+   "repeat": 1,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2f9889d2ffa9",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 633,
+    "output": 41,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "output_sha256": "8f01966058ce6ae7875dcb685a8e9741f06e3b77bce4d89c1214dcb8421d7758",
+   "repeat": 2,
+   "role": "reviewer",
+   "score": {
+    "false_alarms": 0,
+    "found": 1,
+    "metric": "detection by quotation",
+    "planted": 1,
+    "recall": 1.0,
+    "success": true
+   },
+   "scorer_version": "15.19",
+   "task": "2f9889d2ffa9",
+   "tier": "frontier",
+   "type": "update",
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 642,
+    "output": 44,
+    "reasoning": 0
+   },
+   "variant": "planted"
+  }
+ ],
+ "schema": 1,
+ "scorer_version": "15.19",
+ "task_filter": [
+  "mechanical:reviewer",
+  "update:reviewer"
+ ],
+ "tasks_sha256": "e558e23956ec16f12731e3b715d2a47167a3765b9488d7ce3e657442c24d9065",
+ "unscored_runs": 0
+}
