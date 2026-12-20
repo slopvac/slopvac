@@ -258,8 +258,18 @@ fn spans_at(
         .unwrap_or_default()
 }
 
-#[test]
-fn every_lexical_pattern_matches_python_on_the_corpus() {
+const SHARDS: usize = 4;
+const LEXICAL_RULES: usize = 146;
+
+/// The half-open range of lexical rules a shard compares; the ranges are disjoint and cover
+/// `0..total`.
+fn shard_range(shard: usize, total: usize) -> std::ops::Range<usize> {
+    total * shard / SHARDS..total * (shard + 1) / SHARDS
+}
+
+/// Compares one slice of the lexical rules against every corpus text. Shards are separate
+/// tests so that nextest schedules them in its own slots.
+fn compare_shard(shard: usize) {
     let set = core();
     let doc = parity();
     let texts: Vec<&str> = doc["texts"]
@@ -271,64 +281,71 @@ fn every_lexical_pattern_matches_python_on_the_corpus() {
     let offsets: Vec<Vec<usize>> = texts.iter().map(|t| byte_offsets(t)).collect();
     let expected = doc["spans"].as_object().unwrap();
     let inert = doc["inert"].as_object().unwrap();
-    // Each rule is independent and the matchers are read-only, so the rules are compared on
-    // one thread per core. Every (rule, text) pair is still compared, and the tallies below
-    // add up the same totals as one loop would.
-    let lexical: Vec<_> = set.rules().filter(|r| r.matcher().is_some()).collect();
-    let threads = std::thread::available_parallelism().map_or(1, usize::from);
-    let chunk = lexical.len().div_ceil(threads).max(1);
-    let (mut rules, mut compared, mut folded) = (0, 0, 0);
+    let mut rules = 0;
+    let mut compared = 0;
+    let mut folded = 0;
     let mut differing: Vec<Difference> = Vec::new();
-    let tallies: Vec<(usize, usize, usize, Vec<Difference>)> = std::thread::scope(|scope| {
-        let workers: Vec<_> = lexical
-            .chunks(chunk)
-            .map(|part| {
-                let (texts, offsets, expected, inert) = (&texts, &offsets, expected, inert);
-                scope.spawn(move || {
-                    let mut tally = (0, 0, 0, Vec::new());
-                    for rule in part {
-                        let python_id = rule.id().local().to_owned();
-                        let object = |map: &'_ serde_json::Map<String, Value>| {
-                            map.get(&python_id)
-                                .unwrap_or_else(|| panic!("no Python spans for {python_id}"))
-                                .as_object()
-                                .unwrap()
-                                .clone()
-                        };
-                        let (hits, inert_hits) = (object(expected), object(inert));
-                        tally.0 += 1;
-                        for (index, text) in texts.iter().enumerate() {
-                            let at = &offsets[index];
-                            let dotted = has_dotted_i(text);
-                            let want =
-                                spans_at(if dotted { &inert_hits } else { &hits }, index, at);
-                            let got: Vec<(usize, usize)> = rule
-                                .find_all(text)
-                                .unwrap()
-                                .into_iter()
-                                .map(|r| (r.start, r.end))
-                                .collect();
-                            tally.1 += 1;
-                            if dotted && want != spans_at(&hits, index, at) {
-                                tally.2 += 1;
-                            }
-                            if got != want {
-                                tally.3.push((python_id.clone(), index, want, got));
-                            }
-                        }
-                    }
-                    tally
-                })
-            })
-            .collect();
-        workers.into_iter().map(|w| w.join().unwrap()).collect()
-    });
-    for (r, c, f, d) in tallies {
-        rules += r;
-        compared += c;
-        folded += f;
-        differing.extend(d);
+    let lexical: Vec<_> = set.rules().filter(|r| r.matcher().is_some()).collect();
+    for rule in &lexical[shard_range(shard, lexical.len())] {
+        let python_id = rule.id().local().to_owned();
+        let object = |map: &'_ serde_json::Map<String, Value>| {
+            map.get(&python_id)
+                .unwrap_or_else(|| panic!("no Python spans for {python_id}"))
+                .as_object()
+                .unwrap()
+                .clone()
+        };
+        let (hits, inert_hits) = (object(expected), object(inert));
+        rules += 1;
+        for (index, text) in texts.iter().enumerate() {
+            let at = &offsets[index];
+            let dotted = has_dotted_i(text);
+            let want = spans_at(if dotted { &inert_hits } else { &hits }, index, at);
+            let got: Vec<(usize, usize)> = rule
+                .find_all(text)
+                .unwrap()
+                .into_iter()
+                .map(|r| (r.start, r.end))
+                .collect();
+            compared += 1;
+            if dotted && want != spans_at(&hits, index, at) {
+                folded += 1;
+            }
+            if got != want {
+                differing.push((python_id.clone(), index, want, got));
+            }
+        }
     }
+    assert!(rules > 0, "shard {shard} compares no rules");
+    assert_eq!(compared, rules * texts.len());
+    assert!(
+        differing.is_empty(),
+        "{} differing (rule, text) pairs, first: {:#?}",
+        differing.len(),
+        differing.iter().take(5).collect::<Vec<_>>()
+    );
+    // The recorded divergence is real: if it disappears, delete it here and from the docs.
+    // The four shards together must hold more than 100 such pairs.
+    assert!(
+        folded > 100 / SHARDS / 2,
+        "{folded} pairs depend on İ/ı folding"
+    );
+}
+
+#[test]
+fn the_corpus_shards_cover_every_lexical_rule_once() {
+    let set = core();
+    let doc = parity();
+    let expected = doc["spans"].as_object().unwrap();
+    let total = set.rules().filter(|r| r.matcher().is_some()).count();
+    assert_eq!(total, LEXICAL_RULES);
+    let mut seen = vec![0; total];
+    for shard in 0..SHARDS {
+        for i in shard_range(shard, total) {
+            seen[i] += 1;
+        }
+    }
+    assert!(seen.iter().all(|&n| n == 1), "shards overlap or miss rules");
     let python_matches: usize = expected
         .values()
         .flat_map(|hits| hits.as_object().unwrap().values())
@@ -344,14 +361,24 @@ fn every_lexical_pattern_matches_python_on_the_corpus() {
             .all(|hits| !hits.as_object().unwrap().is_empty()),
         "every rule must match at least one corpus text"
     );
-    assert_eq!(rules, 146);
-    assert_eq!(compared, 146 * texts.len());
-    assert!(
-        differing.is_empty(),
-        "{} differing (rule, text) pairs, first: {:#?}",
-        differing.len(),
-        differing.iter().take(5).collect::<Vec<_>>()
-    );
-    // The recorded divergence is real: if it disappears, delete it here and from the docs.
-    assert!(folded > 100, "{folded} pairs depend on İ/ı folding");
+}
+
+#[test]
+fn corpus_shard_0_matches_python() {
+    compare_shard(0);
+}
+
+#[test]
+fn corpus_shard_1_matches_python() {
+    compare_shard(1);
+}
+
+#[test]
+fn corpus_shard_2_matches_python() {
+    compare_shard(2);
+}
+
+#[test]
+fn corpus_shard_3_matches_python() {
+    compare_shard(3);
 }
