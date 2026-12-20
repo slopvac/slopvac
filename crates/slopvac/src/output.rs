@@ -6,13 +6,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use clap::{ArgMatches, parser::ValueSource};
+use slopvac_messages::Catalog as _;
 use slopvac_fs::WriteOptions;
 use slopvac_report::{Format, HumanStyle, RenderOptions, render_human};
 
 use crate::cli_messages::IoMessage;
 use crate::engine::RunOutcome;
 use crate::env::Env;
-use crate::errors::CliError;
+use crate::errors::{Cause, CliError};
 use crate::guarded_write::write_out;
 
 /// Shows a written report to the user.
@@ -224,7 +225,9 @@ pub fn deliver_with(
         &RenderOptions::default(),
         style,
     )
-    .map_err(|err| IoMessage::render_failed(err.to_string()))?;
+    .map_err(|err| {
+        IoMessage::render_failed(err.to_string()).with_cause(Cause::Render { code: err.code() })
+    })?;
     let Some(path) = target else {
         let bytes = if format.is_styled() {
             styled(&rendered, console.color).map_err(failed)?
@@ -251,8 +254,15 @@ pub fn deliver_with(
     let line = IoMessage::OutputReportPath { path: shown };
     writeln!(out, "{}", line.text()).map_err(failed)?;
     out.flush().map_err(failed)?;
-    if open {
-        show(&path, opener, ci, err_out);
+    if open && let Err(err) = show(&path, opener, ci, err_out) {
+        // The report is written and the run's outcome stays as it is. Standard error is the
+        // only place for the warning, so the failure goes to the debug log with its kind and
+        // OS code, never its message.
+        tracing::debug!(
+            kind = %err.kind(),
+            os_code = ?err.raw_os_error(),
+            "the warning for --open could not be written"
+        );
     }
     Ok(())
 }
@@ -278,14 +288,24 @@ fn styled(rendered: &str, color: bool) -> std::io::Result<Vec<u8>> {
 
 /// Open the report unless CI is on. A refusal or a failure is a warning: the report is
 /// already written, so the run's outcome does not change.
-fn show(path: &Path, opener: &dyn Opener, ci: bool, err_out: &mut dyn std::io::Write) {
+///
+/// # Errors
+/// When the warning cannot be written to `err_out`. The caller decides what that means.
+fn show(
+    path: &Path,
+    opener: &dyn Opener,
+    ci: bool,
+    err_out: &mut dyn std::io::Write,
+) -> std::io::Result<()> {
     if ci {
-        let _ = writeln!(err_out, "{}", IoMessage::OpenSkippedCi.text());
+        writeln!(err_out, "{}", IoMessage::OpenSkippedCi.text())
     } else if let Err(err) = opener.open(&absolute(path)) {
         let warning = IoMessage::OpenFailed {
             detail: err.to_string(),
         };
-        let _ = writeln!(err_out, "{}", warning.text());
+        writeln!(err_out, "{}", warning.text())
+    } else {
+        Ok(())
     }
 }
 
@@ -321,4 +341,49 @@ fn write_file(path: &Path, text: &str) -> std::io::Result<()> {
     file.write_all(text.as_bytes())?;
     file.persist(path).map_err(|err| err.error)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A standard error that refuses every write, as a full disk or a closed pipe does.
+    struct Refusing;
+
+    impl std::io::Write for Refusing {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::from_raw_os_error(28))
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    struct NeverOpens;
+
+    impl Opener for NeverOpens {
+        fn open(&self, _: &Path) -> std::io::Result<()> {
+            Err(std::io::Error::other("no opener"))
+        }
+    }
+
+    /// A warning that cannot be written is reported to the caller, with the OS code, instead
+    /// of dropped.
+    #[rstest::rstest]
+    #[case::ci_skip(true)]
+    #[case::open_failed(false)]
+    fn a_warning_that_cannot_be_written_is_returned(#[case] ci: bool) {
+        let err = show(Path::new("report.html"), &NeverOpens, ci, &mut Refusing)
+            .expect_err("the write is refused");
+        assert_eq!(err.raw_os_error(), Some(28));
+    }
+
+    /// A warning that is written leaves nothing to report.
+    #[test]
+    fn a_warning_that_is_written_is_ok() {
+        let mut sink = Vec::new();
+        show(Path::new("report.html"), &NeverOpens, true, &mut sink).expect("written");
+        assert!(!sink.is_empty());
+    }
 }
