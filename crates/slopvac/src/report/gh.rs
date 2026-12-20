@@ -729,7 +729,7 @@ head -c 70000 /dev/zero | tr '\0' ' '";
     /// is gone.
     #[cfg(unix)]
     fn look(pid: &str) -> Result<Option<(String, String)>, String> {
-        if FAIL_PROBE.with(std::cell::Cell::get) {
+        if FAIL_PROBE.with(std::cell::Cell::get) && MARKERS_SEEN.with(std::cell::Cell::get) {
             return Err("probe: failure injected into ps".into());
         }
         let out = Command::new("ps")
@@ -765,11 +765,18 @@ head -c 70000 /dev/zero | tr '\0' ' '";
     #[cfg(unix)]
     fn gone_now(pid: &str, marker: &str) -> bool {
         // Callers run after their cleanup, so a probe that cannot run may fail the test here.
-        match look(pid).unwrap_or_else(|why| panic!("{why}")) {
+        judge(look(pid), marker).unwrap_or_else(|why| panic!("{why}"))
+    }
+
+    /// `gone_now`'s verdict on one `look`. A probe that could not run stays an `Err`, so a
+    /// caller with a live process can clean it up before it fails.
+    #[cfg(unix)]
+    fn judge(seen: Result<Option<(String, String)>, String>, marker: &str) -> Result<bool, String> {
+        Ok(match seen? {
             None => true,
             Some((state, _)) if state.starts_with('Z') => true,
             Some((_, args)) => !args.contains(marker),
-        }
+        })
     }
 
     /// Whether the test process has reaped its child `pid`: the kernel knows no such child any
@@ -809,8 +816,11 @@ head -c 70000 /dev/zero | tr '\0' ' '";
             const { std::cell::RefCell::new(Vec::new()) };
         /// Make `await_ready` fail once the ready file exists, as a setup failure would.
         static INJECT_FAILURE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-        /// Make `look` fail as if `ps` could not be spawned.
+        /// Make `look` fail as if `ps` could not be spawned, once `await_ready` has seen every
+        /// marker, so the failure never fires before the fixture is known to be what it claims.
         static FAIL_PROBE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        /// Set by `await_ready` when `ps` has shown every watched marker.
+        static MARKERS_SEEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         /// When `await_ready` last returned, which is when `run` arms its deadline.
         static ARMED_AT: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
     }
@@ -826,6 +836,7 @@ head -c 70000 /dev/zero | tr '\0' ' '";
         let Some(file) = READY_FILE.with(|f| f.borrow().clone()) else {
             return Ok(());
         };
+        MARKERS_SEEN.with(|m| m.set(false));
         let give_up = Instant::now() + SETUP_BOUND;
         while !file.exists() {
             if Instant::now() >= give_up {
@@ -849,6 +860,13 @@ head -c 70000 /dev/zero | tr '\0' ' '";
                 }
                 std::thread::sleep(Duration::from_millis(5));
             }
+        }
+        MARKERS_SEEN.with(|m| m.set(true));
+        // One more look at the processes, now that their markers are known to show: an
+        // injected probe failure fires here.
+        for (pid_file, _) in WATCHED.with(|w| w.borrow().clone()) {
+            let pid = std::fs::read_to_string(&pid_file).unwrap_or_default();
+            look(pid.trim())?;
         }
         if INJECT_FAILURE.with(std::cell::Cell::get) {
             return Err("setup: failure injected after the fake gh was running".into());
@@ -1003,12 +1021,14 @@ head -c 70000 /dev/zero | tr '\0' ' '";
         let pid = live.id().to_string();
         // Same pid, other arguments: what a reused pid looks like.
         let seen = look(&pid);
-        let other = gone_now(&pid, "no-such-marker-in-any-argument");
+        let other = judge(look(&pid), "no-such-marker-in-any-argument");
         // The marker is there, so the process is still the one that was started.
-        let same = gone_now(&pid, &marker);
-        // Kill and reap before any assertion, so a failed one leaves no sleep behind.
+        let same = judge(look(&pid), &marker);
+        // Kill and reap before any unwrap or assertion, so a probe that could not run, or a
+        // failed assertion, leaves no sleep behind.
         live.kill().unwrap();
         live.wait().unwrap();
+        let (other, same) = (other.unwrap(), same.unwrap());
         let (_, args) = seen.unwrap().unwrap();
         assert!(args.contains(&marker), "ps cut the marker: {args:?}");
         assert!(
