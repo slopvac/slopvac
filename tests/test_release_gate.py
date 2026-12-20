@@ -555,6 +555,29 @@ def test_a_malformed_evidence_file_fails_every_item(tmp_path):
     assert {r.status for r in results} == {"fail"}
 
 
+def _bare_cr(path: Path) -> Path:
+    """End every line with a bare carriage return, which TOML forbids.
+
+    Text-mode reading would turn each one into a newline, so the file would parse.
+    """
+    path.write_bytes(path.read_bytes().replace(b"\n", b"\r"))
+    return path
+
+
+def _latin1_approver(path: Path) -> Path:
+    path.write_bytes(path.read_bytes().replace(b'"lead"', b'"l\xe9ad"', 1))
+    return path
+
+
+@pytest.mark.parametrize("spoil", [_bare_cr, _latin1_approver], ids=["bare-cr", "not-utf8"])
+def test_an_evidence_file_read_as_bytes_fails_every_item_when_unusable(tmp_path, spoil):
+    path = spoil(write_evidence(tmp_path / "e.toml"))
+    results = gate.check_evidence(path)
+    assert len(results) == len(EVIDENCE_IDS)
+    assert {r.status for r in results} == {"fail"}
+    assert all("unusable" in r.evidence for r in results)
+
+
 @pytest.mark.parametrize("bad_id", ['["security-review"]', "7"])
 def test_a_non_string_evidence_id_is_an_evidence_file_failure(tmp_path, bad_id):
     path = write_evidence(tmp_path / "e.toml")
@@ -714,6 +737,18 @@ def test_commands_only_still_rejects_a_tampered_command(commands_only_cli):
     assert statuses["suites-configured"] == "fail"
     assert "golden" not in statuses
     assert not any("test(/^nothing::/)" in c for c in calls)
+
+
+def test_a_config_with_a_bare_carriage_return_is_refused(monkeypatch, tmp_path):
+    """The config is read as bytes, like the pending list and the evidence file."""
+    calls: list[list[str]] = []
+    monkeypatch.setattr(gate, "run_process", lambda argv: calls.append(list(argv)))
+    shipped = (gate.REPO_ROOT / "scripts" / "release-gate.toml").read_bytes()
+    config = tmp_path / "gate.toml"
+    config.write_bytes(shipped.replace(b"\n", b"\r"))
+    with pytest.raises(tomllib.TOMLDecodeError):
+        gate.main(["--commands-only", "--config", str(config)])
+    assert calls == []
 
 
 def test_the_help_text_names_the_commands_only_flag(capsys):
@@ -998,6 +1033,29 @@ def test_an_unusable_pending_list_is_incomplete(run_main, tmp_path, mode, tag, m
     pending = make(tmp_path / "pending.toml")
     code, rows, _ = run_main(mode, tag=tag, pending=pending)
     assert (code, rows["compat-pending"]["status"]) == (2, "incomplete")
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize(
+    ("tag", "make"),
+    [("main", lambda p: write_pending(p, [])), (STABLE_TAG, _missing)],
+    ids=["tag-of-neither-form", "missing-pending-list"],
+)
+def test_a_compat_input_error_does_not_outrank_an_unrelated_failure(
+    run_main, tmp_path, mode, tag, make
+):
+    """A failed item exits 1 whatever else is incomplete, the compat inputs included.
+
+    Both exits block publishing, and the evidence row still names the input error.
+    """
+    code, rows, _ = run_main(
+        mode,
+        tag=tag,
+        pending=make(tmp_path / "pending.toml"),
+        runner=compat_python_exits(1),
+    )
+    assert rows["compat-pending"]["status"] == "incomplete"
+    assert (code, rows["compat-preserve-python"]["status"]) == (1, "fail")
 
 
 def test_main_reads_the_contract_pending_list_by_default(run_main):
