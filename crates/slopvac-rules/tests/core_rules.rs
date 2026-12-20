@@ -258,8 +258,20 @@ fn spans_at(
         .unwrap_or_default()
 }
 
-#[test]
-fn every_lexical_pattern_matches_python_on_the_corpus() {
+const SHARDS: usize = 4;
+const LEXICAL_RULES: usize = 146;
+/// Per-shard floor of pairs that depend on İ/ı folding (measured 33, 27, 44, 48; sum 140).
+const FOLDED_FLOOR: [usize; SHARDS] = [30, 25, 40, 45];
+
+/// The half-open range of lexical rules a shard compares; the ranges are disjoint and cover
+/// `0..total`.
+fn shard_range(shard: usize, total: usize) -> std::ops::Range<usize> {
+    total * shard / SHARDS..total * (shard + 1) / SHARDS
+}
+
+/// Compares one slice of the lexical rules against every corpus text. Shards are separate
+/// tests so that nextest schedules them in its own slots.
+fn compare_shard(shard: usize) {
     let set = core();
     let doc = parity();
     let texts: Vec<&str> = doc["texts"]
@@ -275,7 +287,8 @@ fn every_lexical_pattern_matches_python_on_the_corpus() {
     let mut compared = 0;
     let mut folded = 0;
     let mut differing: Vec<Difference> = Vec::new();
-    for rule in set.rules().filter(|r| r.matcher().is_some()) {
+    let lexical: Vec<_> = set.rules().filter(|r| r.matcher().is_some()).collect();
+    for rule in &lexical[shard_range(shard, lexical.len())] {
         let python_id = rule.id().local().to_owned();
         let object = |map: &'_ serde_json::Map<String, Value>| {
             map.get(&python_id)
@@ -305,6 +318,37 @@ fn every_lexical_pattern_matches_python_on_the_corpus() {
             }
         }
     }
+    assert!(rules > 0, "shard {shard} compares no rules");
+    assert_eq!(compared, rules * texts.len());
+    assert!(
+        differing.is_empty(),
+        "{} differing (rule, text) pairs, first: {:#?}",
+        differing.len(),
+        differing.iter().take(5).collect::<Vec<_>>()
+    );
+    // The recorded divergence is real: if it disappears, delete it here and from the docs.
+    // Each shard keeps its own floor, so the four together hold at least 100 such pairs.
+    assert!(
+        folded >= FOLDED_FLOOR[shard],
+        "shard {shard}: {folded} pairs depend on İ/ı folding, floor {}",
+        FOLDED_FLOOR[shard]
+    );
+}
+
+#[test]
+fn the_corpus_shards_cover_every_lexical_rule_once() {
+    let set = core();
+    let doc = parity();
+    let expected = doc["spans"].as_object().unwrap();
+    let total = set.rules().filter(|r| r.matcher().is_some()).count();
+    assert_eq!(total, LEXICAL_RULES);
+    let mut seen = vec![0; total];
+    for &shard in REGISTERED {
+        for i in shard_range(shard, total) {
+            seen[i] += 1;
+        }
+    }
+    assert!(seen.iter().all(|&n| n == 1), "shards overlap or miss rules");
     let python_matches: usize = expected
         .values()
         .flat_map(|hits| hits.as_object().unwrap().values())
@@ -320,14 +364,21 @@ fn every_lexical_pattern_matches_python_on_the_corpus() {
             .all(|hits| !hits.as_object().unwrap().is_empty()),
         "every rule must match at least one corpus text"
     );
-    assert_eq!(rules, 146);
-    assert_eq!(compared, 146 * texts.len());
-    assert!(
-        differing.is_empty(),
-        "{} differing (rule, text) pairs, first: {:#?}",
-        differing.len(),
-        differing.iter().take(5).collect::<Vec<_>>()
-    );
-    // The recorded divergence is real: if it disappears, delete it here and from the docs.
-    assert!(folded > 100, "{folded} pairs depend on İ/ı folding");
 }
+
+/// One declaration registers each `corpus_shard_matches_python` case and the `REGISTERED`
+/// list the coverage test reads, so a scheduled shard is always counted: a repeated or missing
+/// index fails the coverage test.
+macro_rules! corpus_shards {
+    ($($name:ident = $shard:literal),+ $(,)?) => {
+        const REGISTERED: &[usize] = &[$($shard),+];
+
+        #[rstest::rstest]
+        $(#[case::$name($shard)])+
+        fn corpus_shard_matches_python(#[case] shard: usize) {
+            compare_shard(shard);
+        }
+    };
+}
+
+corpus_shards!(shard_0 = 0, shard_1 = 1, shard_2 = 2, shard_3 = 3);
