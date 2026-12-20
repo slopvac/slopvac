@@ -600,10 +600,13 @@ mod tests {
                 Ok(()) => panic!("the worker ended without a result"),
             },
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                let _ = std::fs::OpenOptions::new()
+                // Held until the panic below: a worker that reaches its blocking open late still finds
+                // a peer, so release does not depend on scheduling.
+                let _rescue = std::fs::OpenOptions::new()
                     .read(true)
                     .write(true)
-                    .open(fifo);
+                    .open(fifo)
+                    .expect("open the FIFO read-write");
                 let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
                 while !handle.is_finished() && std::time::Instant::now() < deadline {
                     std::thread::sleep(std::time::Duration::from_millis(10));
@@ -634,6 +637,55 @@ mod tests {
                 .success()
         );
         run_bounded(&fifo, "hung", || -> () { panic!("worker boom") });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hung_worker_is_released_and_still_fails_even_when_its_result_arrives_late() {
+        let tmp = tempfile::tempdir().unwrap();
+        let fifo = tmp.path().join("fifo");
+        assert!(
+            std::process::Command::new("mkfifo")
+                .arg(&fifo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let released = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel::<()>();
+        let flag = std::sync::Arc::clone(&released);
+        let worker_fifo = fifo.clone();
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            run_bounded(&fifo, "detection hung", move || {
+                let _ = ready_tx.send(());
+                // A write-only open blocks until a reader appears: the helper's timeout branch
+                // opens the FIFO read-write, which releases this worker.
+                let _end = std::fs::OpenOptions::new()
+                    .write(true)
+                    .open(&worker_fifo)
+                    .expect("open the FIFO for writing");
+                flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                "late result"
+            })
+        }));
+        let panic = outcome.expect_err("a late result must not turn the timeout into success");
+        let message = panic
+            .downcast_ref::<&str>()
+            .map(|s| (*s).to_owned())
+            .or_else(|| panic.downcast_ref::<String>().cloned())
+            .unwrap_or_default();
+        assert!(
+            message.contains("detection hung"),
+            "wrong failure: {message}"
+        );
+        assert!(
+            ready_rx.try_recv().is_ok(),
+            "the worker never reached its open"
+        );
+        assert!(
+            released.load(std::sync::atomic::Ordering::SeqCst),
+            "the timeout branch left the worker stuck on the FIFO"
+        );
     }
 
     // One metadata file is special, the other is valid. A special `RECORD` hides the binary, so
