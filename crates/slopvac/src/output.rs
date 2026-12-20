@@ -7,7 +7,6 @@ use std::process::{Command, Stdio};
 
 use clap::{ArgMatches, parser::ValueSource};
 use slopvac_fs::WriteOptions;
-use slopvac_messages::Catalog as _;
 use slopvac_report::{Format, HumanStyle, RenderOptions, render_human};
 
 use crate::cli_messages::IoMessage;
