@@ -986,6 +986,289 @@ jobs:
           path: target/nextest/ci/junit.xml
           if-no-files-found: ignore
 
+  # CI speed-up pilots (test audit 2026-12-20, P2 to P4). They run beside `rust` and are
+  # not gated: `rust` stays the required Rust suite until a cut-over PR gates the pilots,
+  # once their runs on CI select the same tests and report the same results. The three
+  # jobs build with the `ci-test` cargo profile (Cargo.toml: optimized, with debug
+  # assertions and overflow checks). The partitions split the suite without the accuracy
+  # ratchet, which runs in its own job; together they cover the `ci` selection of `rust`.
+  # The pilots run hosted (4 vCPU x64) with no router, so they take no pool slot; the
+  # cut-over decides pool or hosted.
+  rust-ci-test-pilot:
+    name: Rust (linux-x64, ci-test profile pilot)
+    needs: [changes, fast-gate]
+    if: >-
+      !cancelled() &&
+      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') && (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.rust == 'true'
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      # The only writer of the ci-test cache: the push to main (and the nightly run) builds the
+      # whole workspace here, and the partitions and the ratchet only restore it. The scope
+      # variable stays out of the cache steps: rust-cache hashes RUST_* variables into its keys,
+      # so a scoped `-p` pull request could not restore what main saved.
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: linux-x64-ci-test
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with:
+          tool: nextest@0.9.152
+
+      - name: Install the pinned docutils for the RST tests
+        run: |
+          python3 -m venv "$RUNNER_TEMP/rst-venv"
+          "$RUNNER_TEMP/rst-venv/bin/python" -m pip install --quiet --require-hashes \
+            -r crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip
+          "$RUNNER_TEMP/rst-venv/bin/python" crates/slopvac-engine/tests/fixtures/rst/generate.py --check
+          echo "$RUNNER_TEMP/rst-venv/bin" >> "$GITHUB_PATH"
+          echo "SLOPVAC_RST_LIVE=1" >> "$GITHUB_ENV"
+
+      - name: Install uv for the managed-Python tests
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.4"
+          enable-cache: true
+          cache-python: true
+          cache-suffix: rust-pyenv
+          ignore-nothing-to-cache: true
+
+      - name: Require the managed-Python tests
+        run: echo "SLOPVAC_PYENV_LIVE=1" >> "$GITHUB_ENV"
+
+      - name: Allow unprivileged user namespaces for the network-sandbox test
+        if: runner.os == 'Linux'
+        run: |
+          if ! unshare --user --map-root-user --net true; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            unshare --user --map-root-user --net true
+          fi
+
+      - name: Install acl for the ACL refusal tests
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v setfacl >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends acl
+          fi
+
+      - name: Build the tests
+        if: github.event_name == 'push'
+        env:
+          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
+        run: |
+          # shellcheck disable=SC2086
+          cargo nextest run $RUST_AFFECTED --locked --cargo-profile ci-test --profile ci --no-run
+
+      - name: Test
+        if: github.event_name != 'push'
+        env:
+          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
+        run: |
+          # shellcheck disable=SC2086
+          cargo nextest run $RUST_AFFECTED --locked --cargo-profile ci-test --profile ci --no-tests=pass
+
+      - name: Doctests
+        if: github.event_name != 'push'
+        env:
+          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
+        run: |
+          # shellcheck disable=SC2086
+          cargo test $RUST_AFFECTED --doc --locked --profile ci-test
+
+      - name: Upload JUnit report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-linux-x64-ci-test-pilot
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: ignore
+
+  # Two hash partitions of the `ci` selection, the accuracy ratchet left out. Each partition
+  # builds the tests itself from the ci-test cache: an archive job would add a build, an
+  # upload and a second queue wait before either partition starts.
+  rust-partition-pilot:
+    name: Rust (linux-x64, partition ${{ matrix.partition }}/2 pilot)
+    needs: [changes, fast-gate]
+    if: >-
+      !cancelled() && github.event_name != 'push' &&
+      needs.fast-gate.outputs.verdict == 'pass' && (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.rust == 'true'
+      )
+    strategy:
+      fail-fast: false
+      matrix:
+        partition: [1, 2]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PARTITION: ${{ matrix.partition }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: linux-x64-ci-test
+          save-if: false
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with:
+          tool: nextest@0.9.152
+
+      - name: Install the pinned docutils for the RST tests
+        run: |
+          python3 -m venv "$RUNNER_TEMP/rst-venv"
+          "$RUNNER_TEMP/rst-venv/bin/python" -m pip install --quiet --require-hashes \
+            -r crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip
+          "$RUNNER_TEMP/rst-venv/bin/python" crates/slopvac-engine/tests/fixtures/rst/generate.py --check
+          echo "$RUNNER_TEMP/rst-venv/bin" >> "$GITHUB_PATH"
+          echo "SLOPVAC_RST_LIVE=1" >> "$GITHUB_ENV"
+
+      - name: Install uv for the managed-Python tests
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.4"
+          enable-cache: true
+          cache-python: true
+          cache-suffix: rust-pyenv
+          ignore-nothing-to-cache: true
+
+      - name: Require the managed-Python tests
+        run: echo "SLOPVAC_PYENV_LIVE=1" >> "$GITHUB_ENV"
+
+      - name: Allow unprivileged user namespaces for the network-sandbox test
+        if: runner.os == 'Linux'
+        run: |
+          if ! unshare --user --map-root-user --net true; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            unshare --user --map-root-user --net true
+          fi
+
+      - name: Install acl for the ACL refusal tests
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v setfacl >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends acl
+          fi
+
+      - name: Test
+        env:
+          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
+        run: |
+          # shellcheck disable=SC2086
+          cargo nextest run $RUST_AFFECTED --locked --cargo-profile ci-test --profile ci \
+            --no-tests=pass --partition "hash:$PARTITION/2" \
+            -E 'not (binary_id(slopvac-engine::accuracy) & test(=accuracy::no_rule_regressed_against_the_baseline))'
+
+      - name: Doctests
+        if: matrix.partition == 1
+        env:
+          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
+        run: |
+          # shellcheck disable=SC2086
+          cargo test $RUST_AFFECTED --doc --locked --profile ci-test
+
+      - name: Upload JUnit report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-linux-x64-partition-${{ matrix.partition }}-pilot
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: ignore
+
+  # The accuracy ratchet alone, under the same scope as `rust`: it runs when the scope
+  # holds slopvac-engine, and the job fails unless it ran exactly that one test.
+  accuracy-ratchet-pilot:
+    name: Accuracy ratchet (pilot)
+    needs: [changes, fast-gate]
+    if: >-
+      !cancelled() && github.event_name != 'push' &&
+      needs.fast-gate.outputs.verdict == 'pass' && (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.rust == 'true'
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: linux-x64-ci-test
+          save-if: false
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with:
+          tool: nextest@0.9.152
+
+      - name: Install the pinned docutils for the RST tests
+        run: |
+          python3 -m venv "$RUNNER_TEMP/rst-venv"
+          "$RUNNER_TEMP/rst-venv/bin/python" -m pip install --quiet --require-hashes \
+            -r crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip
+          echo "$RUNNER_TEMP/rst-venv/bin" >> "$GITHUB_PATH"
+          echo "SLOPVAC_RST_LIVE=1" >> "$GITHUB_ENV"
+
+      - name: Run the accuracy ratchet
+        env:
+          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
+        run: |
+          case " $RUST_AFFECTED " in
+            *" --workspace "* | *" -p slopvac-engine "*) ;;
+            *)
+              echo "The scope leaves out slopvac-engine, so rust runs no ratchet either."
+              exit 0
+              ;;
+          esac
+          cargo nextest run -p slopvac-engine --test accuracy --locked \
+            --cargo-profile ci-test --profile ci \
+            -E 'binary_id(slopvac-engine::accuracy) & test(=accuracy::no_rule_regressed_against_the_baseline)'
+          python3 - <<'EOF'
+          import xml.etree.ElementTree as ET
+          ran = int(ET.parse("target/nextest/ci/junit.xml").getroot().get("tests"))
+          assert ran == 1, f"the ratchet job ran {ran} tests, not 1"
+          EOF
+
+      - name: Upload JUnit report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-accuracy-ratchet-pilot
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: ignore
+
   # A static musl build on every event the other Rust checks run on. The musl test legs are
   # in heavy.yml, so this job is what catches a musl link or static-build break on a pull
   # request and in the merge queue. It builds the libraries and binaries for

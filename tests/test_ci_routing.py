@@ -61,11 +61,26 @@ def test_every_path_class_is_a_changes_output_and_vice_versa():
     assert set(JOBS["changes"]["outputs"]) - scope_outputs == set(CLASSES)
 
 
+# The CI speed-up pilots of the test audit (2026-12-20). They run hosted beside the jobs
+# they would replace and are ungated until a cut-over PR gates them, so ci-gate does not
+# need them and the plan has no key for them.
+PILOTS = {
+    "rust-ci-test-pilot",
+    "rust-partition-pilot",
+    "accuracy-ratchet-pilot",
+}
+
+
 def test_gate_needs_every_job_except_the_routers_and_the_required_context_shims():
     # ci-gate needs the planner and every gated job, never a router or the trust check.
     shims = {"gate", "lint-gate-compat", "security-gate-compat"}
     routers = {name for name in JOBS if name in SELECTORS or name == TRUST}
-    assert set(GATE_NEEDS) == set(JOBS) - {"ci-gate"} - shims - routers
+    assert set(GATE_NEEDS) == set(JOBS) - {"ci-gate"} - shims - routers - PILOTS
+
+
+def test_every_pilot_is_a_job_that_says_it_is_a_pilot():
+    for name in PILOTS:
+        assert "pilot" in JOBS[name]["name"]
 
 
 # --- path classes -----------------------------------------------------------
