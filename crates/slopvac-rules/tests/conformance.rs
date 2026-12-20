@@ -248,10 +248,8 @@ mod conformance {
             .expect_err(name);
             let codes: Vec<_> = errors.errors().iter().map(|e| e.kind.code()).collect();
             assert_eq!(codes, [Some(*code)], "{name}: {errors}");
-            assert!(
-                errors.to_string().contains(&format!("[{code}] ")),
-                "{errors}"
-            );
+            // The code is a field of the error: the text does not repeat it.
+            assert!(!errors.to_string().contains(code), "{errors}");
         }
     }
 

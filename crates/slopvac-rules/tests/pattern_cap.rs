@@ -77,7 +77,7 @@ fn an_authored_pattern_over_8192_bytes_is_refused_at_its_rule(
     assert_eq!(e.rule.as_deref(), Some("cat.r"));
     assert_eq!(e.kind, LoadErrorKind::PatternTooLong { len, limit: 8192 });
     let shown = errors.to_string();
-    assert!(shown.contains("[rules-pattern-too-long]"), "{shown}");
+    assert!(shown.contains("bytes, over the"), "{shown}");
     assert!(shown.contains("rules/cat.json"), "{shown}");
     assert!(!shown.contains("qqqq") && !shown.contains("éé"), "{shown}");
 }

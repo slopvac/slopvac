@@ -84,7 +84,7 @@ fn each_bead_example_is_refused_in_a_plugin_pattern(
             error
                 .kind
                 .to_string()
-                .starts_with("[rules-pattern-unbounded-scan] "),
+                .starts_with("a pattern repeats one item without a bound"),
             "{}",
             error.kind
         );

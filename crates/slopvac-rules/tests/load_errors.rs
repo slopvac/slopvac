@@ -855,7 +855,7 @@ fn a_rule_file_one_byte_over_the_cap_is_refused_with_its_code() {
         e.errors()[0].kind,
         LoadErrorKind::TooLarge(slopvac_rules::MAX_RULE_FILE_BYTES)
     );
-    assert!(e.to_string().contains("[rules-file-too-large]"), "{e}");
+    assert!(e.to_string().contains("file is larger than"), "{e}");
 }
 
 fn one_rule_category(id: &str) -> String {
@@ -911,7 +911,10 @@ fn a_pack_one_file_past_the_limit_is_refused_with_its_budget() {
     assert_eq!(budget, "plugin-files");
     assert_eq!(limit, slopvac_rules::MAX_PACK_FILES as u64);
     assert!(!path.starts_with('/'), "{path}");
-    assert!(e.to_string().contains("[rules-budget-exceeded]"), "{e}");
+    assert!(
+        e.to_string().contains("the input passes the limit of"),
+        "{e}"
+    );
 }
 
 /// Sixteen valid category files of exactly the per-file cap, so the pack holds the byte limit.
@@ -1063,7 +1066,10 @@ fn a_rule_listing_one_entry_past_the_limit_is_refused_with_its_budget() {
     assert_eq!(limit, slopvac_rules::MAX_RULE_ENTRIES as u64);
     assert!(path.ends_with("a.json") && !path.starts_with('/'), "{path}");
     assert_eq!(e.errors()[0].rule.as_deref(), Some("cat.r"));
-    assert!(e.to_string().contains("[rules-budget-exceeded]"), "{e}");
+    assert!(
+        e.to_string().contains("the input passes the limit of"),
+        "{e}"
+    );
 }
 
 /// A category whose one substitution rule maps `count` distinct patterns (`s1`, `s2`, ...) to a
@@ -1101,7 +1107,10 @@ fn a_rule_with_one_substitution_past_the_limit_is_refused_with_its_budget() {
     assert_eq!(limit, slopvac_rules::MAX_RULE_ENTRIES as u64);
     assert!(path.ends_with("a.json") && !path.starts_with('/'), "{path}");
     assert_eq!(e.errors()[0].rule.as_deref(), Some("cat.r"));
-    assert!(e.to_string().contains("[rules-budget-exceeded]"), "{e}");
+    assert!(
+        e.to_string().contains("the input passes the limit of"),
+        "{e}"
+    );
 }
 
 /// The budget is checked before any pattern compiles, so the bad pattern is never reported.

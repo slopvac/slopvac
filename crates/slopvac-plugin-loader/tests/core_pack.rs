@@ -121,7 +121,7 @@ fn an_on_disk_copy_of_the_core_is_checked_for_unbounded_scans() {
             panic!("a core fault: {problem:?}");
         };
         assert!(
-            detail.contains("[rules-pattern-unbounded-scan]"),
+            detail.contains("repeats one item without a bound"),
             "{detail}"
         );
     }
@@ -229,7 +229,7 @@ fn an_outside_source_that_serves_the_core_files_is_checked_for_unbounded_scans()
             panic!("a core fault: {problem:?}");
         };
         assert!(
-            detail.contains("[rules-pattern-unbounded-scan]"),
+            detail.contains("repeats one item without a bound"),
             "{detail}"
         );
     }
