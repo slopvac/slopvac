@@ -94,6 +94,25 @@ def test_a_pending_file_that_holds_only_its_header_is_an_empty_list(tmp_path):
     assert compat.load_pending(path) == []
 
 
+@pytest.mark.parametrize(
+    "data",
+    [
+        # Text-mode reading would turn the bare carriage return into a newline.
+        b"row = []\r",
+        b'[[row]]\nid = "opt:a"\n',
+        b'[[row]]\nid = 7\nowner = "slopvac-8l4.1"\n',
+        b"row = 1\n",
+        b'[[row]]\nid = "\xff"\nowner = "x"\n',
+    ],
+    ids=["bare-cr", "row-without-owner", "non-string-id", "row-not-a-table", "not-utf8"],
+)
+def test_a_pending_list_the_release_gate_refuses_is_refused_here_too(tmp_path, data):
+    path = tmp_path / "pending.toml"
+    path.write_bytes(data)
+    with pytest.raises((TypeError, ValueError)):
+        compat.load_pending(path)
+
+
 def test_an_empty_pending_list_is_valid_when_no_row_is_pending():
     tagged = [r for r in _PENDING_ROWS if r["test"] != "pending"]
     assert compat.pending_problems(tagged, []) == []
