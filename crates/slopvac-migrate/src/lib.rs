@@ -374,10 +374,6 @@ pub enum Error {
     },
 }
 
-/// The code of a blocklist over the terms file cap. The code belongs to `slopvac-terms`, which
-/// registers it and renders the text.
-const TERMS_FILE_TOO_LARGE: &str = "terms-file-too-large";
-
 impl Error {
     /// The stable error code (docs/contract/policies.md, section 3.5).
     ///
@@ -390,7 +386,8 @@ impl Error {
             Self::InvalidType { .. } => Code::InvalidType.as_str(),
             Self::DocumentTooLarge { .. } => Code::DocumentTooLarge.as_str(),
             Self::ConfigTooLarge { .. } => Code::TooLarge.as_str(),
-            other => messages::of(other).map_or(TERMS_FILE_TOO_LARGE, |message| message.code()),
+            other => messages::of(other)
+                .map_or_else(slopvac_terms::file_too_large_code, |message| message.code()),
         }
     }
 
