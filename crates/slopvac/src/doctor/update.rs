@@ -5,7 +5,8 @@
 
 use std::path::{Path, PathBuf};
 
-use slopvac_update::install::{InstallMethod, detect};
+use slopvac_config::version::UpgradePath;
+use slopvac_update::install::{InstallMethod, RELEASES_URL, detect};
 use slopvac_update::notice::Cache;
 
 use super::{UpdateFacts, UpdateProbe};
@@ -34,6 +35,21 @@ impl InstalledUpdateProbe {
         exe.map_or(InstallMethod::Unknown, |exe| {
             detect(&exe, &|name| env.var(name))
         })
+    }
+}
+
+/// How the running binary upgrades, for the help of a `schema_version` above the supported one.
+///
+/// The install channel comes from the running executable and the process environment, the way
+/// [`InstalledUpdateProbe`] reads it. The binary registers this with
+/// `slopvac_config::version::register_upgrade_path`.
+#[must_use]
+pub fn upgrade_path() -> UpgradePath {
+    UpgradePath {
+        command: InstalledUpdateProbe::new()
+            .method(&crate::env::SystemEnv)
+            .upgrade_command(),
+        releases: RELEASES_URL,
     }
 }
 

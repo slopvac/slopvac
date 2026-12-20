@@ -1,8 +1,5 @@
-//! Conformance tests V3, V7 and V8 (policies.md section 4): unknown keys, the 2.x config
-//! refusal and the removed 2.x surfaces, through the installed binary. The version-gate test
-//! below carries no row marker: row V2 also asks for the upgrade command of the install
-//! method, which the binary does not print yet, so that row is on the ungated list of
-//! `tests/contract/test_policies_section4_rows.py`.
+//! Conformance tests V2, V3, V7 and V8 (policies.md section 4): unknown keys, the 2.x config
+//! refusal, the newer-version refusal and the removed 2.x surfaces, through the installed binary.
 //!
 //! Each test runs the built binary with an isolated home and cache directory, the update check
 //! off, and no colour, logging or CI variable.
@@ -19,7 +16,15 @@ use std::fs;
 use std::path::Path;
 
 fn slopvac(dir: &Path) -> Command {
-    let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
+    configure(Command::cargo_bin("slopvac").expect("binary builds"), dir)
+}
+
+/// The same isolated run for the binary at `program`.
+fn slopvac_at(program: &Path, dir: &Path) -> Command {
+    configure(Command::new(program), dir)
+}
+
+fn configure(mut cmd: Command, dir: &Path) -> Command {
     cmd.current_dir(dir)
         .env("HOME", dir)
         .env("SLOPVAC_CACHE_DIR", dir.join("cache"))
@@ -67,32 +72,93 @@ mod conformance {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
     }
 
-    /// Toward row V2, which stays ungated.
+    /// Conformance: V2
     ///
-    /// The refusal names the code, the version found and the version this build reads, and
-    /// carries an upgrade help line. The text of that line is `upgrade slopvac`; the contract
-    /// also asks for the upgrade command of the install method, which this test does not cover.
-    #[rstest]
-    #[case::config("slopvac.toml", "schema_version = 4\n")]
-    fn an_artifact_above_the_supported_range_is_refused_with_its_versions(
-        #[case] name: &str,
-        #[case] body: &str,
-    ) {
-        let dir = project("schema_version = 3\n");
-        fs::write(dir.path().join(name), body).expect("artifact");
-        let out = slopvac(dir.path())
-            .args(["validate", name])
-            .output()
-            .expect("run");
-        let shown = stderr(&out) + &String::from_utf8_lossy(&out.stdout);
-        assert!(matches!(out.status.code(), Some(1 | 2)), "{shown}");
-        assert!(
-            shown.contains("error[config-unsupported-version]"),
-            "{shown}"
-        );
-        assert!(shown.contains("`schema_version = 4`"), "{shown}");
-        assert!(shown.contains("this build reads version 3"), "{shown}");
-        assert!(shown.contains("help: upgrade slopvac"), "{shown}");
+    /// The refusal names the code, the version found, the version this build reads and the
+    /// upgrade command of the install channel. Each channel runs a copy of the binary placed in
+    /// the directory layout that channel leaves, so the channel detection sees that layout. A
+    /// channel with no safe command points to the signed releases page.
+    #[cfg(unix)]
+    #[test]
+    fn an_artifact_above_the_supported_range_names_the_upgrade_command_of_its_install_channel() {
+        let channels: [(&str, &str, &str); 7] = [
+            (
+                "homebrew",
+                "Cellar/slopvac/3.0.0/bin",
+                "upgrade slopvac with `brew upgrade slopvac/tap/slopvac`",
+            ),
+            (
+                "mise",
+                "mise/installs/slopvac/3.0.0/bin",
+                "upgrade slopvac with `mise upgrade slopvac`",
+            ),
+            (
+                "uv tool",
+                "uv/tools/slopvac/bin",
+                "upgrade slopvac with `uv tool upgrade slopvac`",
+            ),
+            (
+                "uvx",
+                "uv/archive-v0/abc/bin",
+                "upgrade slopvac with `uvx slopvac@latest`",
+            ),
+            (
+                "pip",
+                "venv/bin",
+                "upgrade slopvac with `python -m pip install --upgrade slopvac`",
+            ),
+            (
+                "installer",
+                "home/.cargo/bin",
+                "upgrade slopvac with `slopvac self update`",
+            ),
+            (
+                "unknown",
+                "elsewhere/bin",
+                "download the latest slopvac release from https://github.com/slopvac/slopvac/releases",
+            ),
+        ];
+        let program = Command::cargo_bin("slopvac")
+            .expect("binary builds")
+            .get_program()
+            .to_owned();
+        let dir = project("schema_version = 4\n");
+        for (channel, layout, help) in channels {
+            let bin_dir = dir.path().join("channels").join(channel).join(layout);
+            fs::create_dir_all(&bin_dir).expect("layout");
+            let exe = bin_dir.join("slopvac");
+            fs::copy(&program, &exe).expect("copy the binary");
+            if channel == "pip" {
+                fs::write(bin_dir.join("../pyvenv.cfg"), "home = /usr/bin\n").expect("venv");
+            }
+            let mut cmd = slopvac_at(&exe, dir.path());
+            if channel == "installer" {
+                let config_home = dir.path().join("cfg");
+                fs::create_dir_all(config_home.join("slopvac")).expect("receipt dir");
+                let prefix = dir.path().join("channels/installer/home/.cargo");
+                let receipt = format!(
+                    r#"{{"install_prefix": {prefix:?}, "source": {{"app_name": "slopvac"}}}}"#,
+                );
+                fs::write(config_home.join("slopvac/slopvac-receipt.json"), receipt)
+                    .expect("receipt");
+                cmd.env("XDG_CONFIG_HOME", &config_home);
+            }
+            let out = cmd
+                .env("CARGO_HOME", dir.path().join("no-cargo"))
+                .args(["validate", "slopvac.toml"])
+                
+                .output()
+                .expect("run");
+            let shown = stderr(&out) + &String::from_utf8_lossy(&out.stdout);
+            assert!(matches!(out.status.code(), Some(1 | 2)), "{channel}: {shown}");
+            assert!(
+                shown.contains("error[config-unsupported-version]"),
+                "{channel}: {shown}"
+            );
+            assert!(shown.contains("`schema_version = 4`"), "{channel}: {shown}");
+            assert!(shown.contains("this build reads version 3"), "{channel}: {shown}");
+            assert!(shown.contains(&format!("help: {help}")), "{channel}: {shown}");
+        }
         // A lint run stops on the same refusal with exit 2.
         let lint = slopvac(dir.path())
             .args(["lint", "doc.md"])
