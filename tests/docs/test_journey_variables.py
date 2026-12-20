@@ -111,7 +111,7 @@ def test_recipe_stops_when_repo_is_unset() -> None:
     script = "\n".join(ln for ln in recipe().splitlines() if ln.startswith(("set -eu", "case ", "REPO=")))
     done = subprocess.run(["sh", "-c", script], env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True, check=False)
     assert done.returncode != 0
-    assert "REPO" in done.stderr
+    assert "REPO: set REPO to the slopvac checkout that holds docs/journeys" in done.stderr
 
 
 LIB_FILES = ["docs/journeys/lib/sv.sh", "docs/journeys/lib/jfixtures.py", "docs/journeys/J09-lsp/lsp_client.py"]
