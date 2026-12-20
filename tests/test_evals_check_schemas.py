@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from jsonschema import Draft202012Validator
 
 from evals import check as ck
+from evals import gate
 from tests.test_evals_check import setup  # noqa: F401  (the fixture)
 
 SCHEMAS = Path(ck.__file__).resolve().parent / "schemas"
@@ -89,13 +91,31 @@ def test_check_refuses_a_baseline_staging_that_is_not_an_object(setup, capsys) -
     assert "baseline.json" in err and "field staging" in err
 
 
-def test_check_refuses_a_baseline_count_with_more_hits_than_n(setup, capsys) -> None:  # noqa: F811
-    def change(data: dict) -> None:
-        for split in data["splits"].values():
-            for entry in split["rules"].values():
-                entry["recall"] = {"hits": 1, "n": 0}
+def _set_count(split: str | None, metric: str, count: dict) -> Callable[[dict], None]:
+    """Set `metric` on every rule of `split`, or of every split when `split` is None."""
 
-    setup.env.edit(setup.env.baseline_path, change)
+    def change(data: dict) -> None:
+        for name, entry in data["splits"].items():
+            if split in (None, name):
+                for rule in entry["rules"].values():
+                    rule[metric] = count
+
+    return change
+
+
+@pytest.mark.parametrize("split", gate.SPLITS)
+@pytest.mark.parametrize("metric", ["recall", "control_fpr", "precision"])
+def test_check_refuses_a_baseline_count_with_more_hits_than_n(setup, capsys, split, metric) -> None:  # noqa: F811
+    setup.env.edit(setup.env.baseline_path, _set_count(split, metric, {"hits": 1, "n": 0}))
     assert setup() == 2
     err = capsys.readouterr().err
-    assert "baseline.json" in err and "recall" in err and "above n" in err
+    assert "baseline.json" in err and f"field splits.{split}.rules." in err
+    assert f".{metric} has hits 1 above n 0" in err
+
+
+@pytest.mark.parametrize("metric", ["recall", "control_fpr", "precision"])
+def test_check_accepts_a_baseline_count_of_zero_over_zero(setup, capsys, metric) -> None:  # noqa: F811
+    setup.env.edit(setup.env.baseline_path, _set_count(None, metric, {"hits": 0, "n": 0}))
+    setup()
+    err = capsys.readouterr().err
+    assert "above n" not in err and "breaks the baseline schema" not in err
