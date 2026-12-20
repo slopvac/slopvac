@@ -1006,8 +1006,20 @@ fn an_unreadable_cache_entry_exits_2_with_plugin_store_unreadable_and_names_no_a
             }
         })
         .expect("the store holds the entry");
-    let Some(_restore) = lock_out(&entry, &entry) else {
-        return;
+    let _restore = if archive {
+        // A directory where the archive was: reading it fails whoever runs the test, where a
+        // mode of 000 does not stop root or a runner with `CAP_DAC_OVERRIDE`.
+        fs::remove_file(&entry).unwrap();
+        fs::create_dir(&entry).unwrap();
+        None
+    } else {
+        // A directory in place of a tree file changes the tree digest, so the run reports
+        // `plugin-tampered` before any read fails: only a mode of 000 reaches the read error,
+        // and a privileged runner reads through it, so there the case skips.
+        let Some(restore) = lock_out(&entry, &entry) else {
+            return;
+        };
+        Some(restore)
     };
 
     let (code, report, stderr) = sandbox.lint();
