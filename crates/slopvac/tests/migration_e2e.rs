@@ -240,8 +240,8 @@ mod migration_e2e {
     /// The two roots that `migrate` writes to: the project, and the per-user cache directory
     /// (`SLOPVAC_CACHE_DIR`) that holds the restore record.
     struct Roots {
-        project: BTreeMap<String, Entry>,
-        cache: BTreeMap<String, Entry>,
+        project: BTreeMap<PathBuf, Entry>,
+        cache: BTreeMap<PathBuf, Entry>,
     }
 
     impl Roots {
@@ -249,12 +249,12 @@ mod migration_e2e {
         fn diff(&self, other: &Self) -> Vec<String> {
             let mut out = diff(&self.project, &other.project, |_| true)
                 .into_iter()
-                .map(|path| format!("project: {path}"))
+                .map(|path| format!("project: {}", path.display()))
                 .collect::<Vec<_>>();
             out.extend(
                 diff(&self.cache, &other.cache, |_| true)
                     .into_iter()
-                    .map(|path| format!("cache: {path}")),
+                    .map(|path| format!("cache: {}", path.display())),
             );
             out
         }
@@ -262,10 +262,10 @@ mod migration_e2e {
 
     /// Each path that `keep` accepts whose entry differs between `a` and `b`.
     fn diff(
-        a: &BTreeMap<String, Entry>,
-        b: &BTreeMap<String, Entry>,
-        keep: impl Fn(&str) -> bool,
-    ) -> Vec<String> {
+        a: &BTreeMap<PathBuf, Entry>,
+        b: &BTreeMap<PathBuf, Entry>,
+        keep: impl Fn(&Path) -> bool,
+    ) -> Vec<PathBuf> {
         a.keys()
             .chain(b.keys())
             .filter(|path| keep(path) && a.get(*path) != b.get(*path))
@@ -276,25 +276,24 @@ mod migration_e2e {
     }
 
     /// Whether `path` lies outside the backup that `migrate --write` makes.
-    fn outside_backup(path: &str) -> bool {
-        path != BACKUP && path != BACKUP_TREE && !path.starts_with(&format!("{BACKUP_TREE}/"))
+    fn outside_backup(path: &Path) -> bool {
+        path != Path::new(BACKUP)
+            && path != Path::new(BACKUP_TREE)
+            && !path.starts_with(BACKUP_TREE)
     }
 
     /// Every entry below `root`, keyed by its path relative to `root`.
-    fn entries(root: &Path) -> TestResult<BTreeMap<String, Entry>> {
+    fn entries(root: &Path) -> TestResult<BTreeMap<PathBuf, Entry>> {
         let mut out = BTreeMap::new();
         walk(root, root, &mut out)?;
         Ok(out)
     }
 
-    fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, Entry>) -> TestResult {
+    fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<PathBuf, Entry>) -> TestResult {
         for entry in fs::read_dir(dir)? {
             let entry = entry?;
             let path = entry.path();
-            let rel = path
-                .strip_prefix(root)?
-                .to_string_lossy()
-                .replace('\\', "/");
+            let rel = path.strip_prefix(root)?.to_path_buf();
             if entry.file_type()?.is_dir() {
                 out.insert(rel, Entry::Dir);
                 walk(root, &path, out)?;
@@ -628,14 +627,14 @@ mod migration_e2e {
         let mut after = project.roots()?;
         // Restore leaves an empty record directory in the cache: removing it could race the
         // write of another project that shares the cache. Only that directory, only empty.
-        if !before.cache.contains_key(RECORD_DIR)
-            && after.cache.get(RECORD_DIR) == Some(&Entry::Dir)
+        if !before.cache.contains_key(Path::new(RECORD_DIR))
+            && after.cache.get(Path::new(RECORD_DIR)) == Some(&Entry::Dir)
             && !after
                 .cache
                 .keys()
-                .any(|path| path.starts_with(&format!("{RECORD_DIR}/")))
+                .any(|path| path.starts_with(RECORD_DIR) && path != Path::new(RECORD_DIR))
         {
-            after.cache.remove(RECORD_DIR);
+            after.cache.remove(Path::new(RECORD_DIR));
         }
         let differ = before.diff(&after);
         assert!(
@@ -657,7 +656,8 @@ mod migration_e2e {
         assert!(
             with_first
                 .iter()
-                .any(|(path, entry)| path.contains('/') && matches!(entry, Entry::File(_))),
+                .any(|(path, entry)| path.components().count() > 1
+                    && matches!(entry, Entry::File(_))),
             "the first write left no record: {:?}",
             with_first.keys().collect::<Vec<_>>()
         );
@@ -715,6 +715,26 @@ mod migration_e2e {
         assert!(stderr.contains(cause), "{name}: {stderr}");
         let differ = before.diff(&project.roots()?);
         assert!(differ.is_empty(), "{name}: the refusal wrote: {differ:?}");
+        Ok(())
+    }
+
+    /// Two entry names that differ only in a byte that is not valid text stay two keys, so a change
+    /// to one of them shows in the comparison.
+    // Linux only: macOS APFS refuses a directory name that is not valid UTF-8.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_walk_keeps_names_that_differ_only_in_an_invalid_byte_apart() -> TestResult {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let root = tempfile::tempdir()?;
+        fs::write(root.path().join("\u{FFFD}"), b"a")?;
+        fs::write(root.path().join(OsStr::from_bytes(b"\xff")), b"b")?;
+        let before = entries(root.path())?;
+        assert_eq!(before.len(), 2, "the walk merged two names: {before:?}");
+        fs::write(root.path().join(OsStr::from_bytes(b"\xff")), b"c")?;
+        let changed = diff(&before, &entries(root.path())?, |_| true);
+        assert_eq!(changed, [PathBuf::from(OsStr::from_bytes(b"\xff"))]);
         Ok(())
     }
 
