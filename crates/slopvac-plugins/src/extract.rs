@@ -160,7 +160,7 @@ impl ExtractError {
             Self::Refused(m) => TransportText::ExtractRefused { detail: m.clone() }.to_string(),
             Self::Malformed(m) => TransportText::ExtractMalformed { detail: m.clone() }.to_string(),
             Self::Tampered { path } => TransportText::ExtractTampered {
-                path: slopvac_fs::display_under_root(path, Path::new(".")),
+                path: slopvac_fs::display_external(path),
             }
             .to_string(),
             Self::CaptureLimit { path, cap } => TransportText::ExtractCaptureLimit {
@@ -3611,6 +3611,19 @@ mod single_read_tests {
 
         assert!(text.contains("<external>/abc"), "{text}");
         assert!(!text.contains("/home/u"), "{text}");
+    }
+
+    /// A relative tree path (a relative store root) is still external: no private parent shows.
+    #[test]
+    fn a_tampered_tree_text_redacts_a_relative_path() {
+        let err = ExtractError::Tampered {
+            path: Path::new("private-home/trees/abc").into(),
+        };
+
+        let text = err.to_string();
+
+        assert!(text.contains("<external>/abc"), "{text}");
+        assert!(!text.contains("private-home"), "{text}");
     }
 
     /// A tree that changed after it was hashed fails verification with the directory held as an

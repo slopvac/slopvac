@@ -1504,7 +1504,7 @@ pub(crate) fn revoke_equivocation(issued: &str) -> String {
 pub(crate) fn revoke_cache_damaged(path: &Path, why: &str) -> String {
     TrustMessage::CacheInvalid {
         detail: RevokeText::CacheDamaged {
-            path: esc(&shown(path)),
+            path: esc(&slopvac_fs::display_external(path)),
             why: esc(why),
         }
         .to_string(),
@@ -1613,6 +1613,14 @@ mod tests {
 
         assert!(text.contains("<external>/revoke.json"), "{text}");
         assert!(!text.contains("/home/u"), "{text}");
+    }
+
+    #[test]
+    fn the_revocation_cache_damaged_text_redacts_a_relative_path() {
+        let text = revoke_cache_damaged(Path::new("private-home/revoke.json"), "w");
+
+        assert!(text.contains("<external>/revoke.json"), "{text}");
+        assert!(!text.contains("private-home"), "{text}");
     }
 
     #[test]
