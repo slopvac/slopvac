@@ -28,6 +28,9 @@ Restart the worker if the queue depth is above one thousand.
 <!-- silent: a Note that sentence -->
 Note that the cache expires when the import completes.
 
+<!-- fires: or joins two nouns after a determiner, without either -->
+Archive the lint or test if it is no longer needed.
+
 <!-- silent: after with only a noun phrase -->
 Verify the checksum after each download.
 
@@ -36,3 +39,6 @@ Check if the worker is running.
 
 <!-- silent: when as a complementizer -->
 Select when you want the status to expire.
+
+<!-- silent: and joins two verbs, and the second is check -->
+Run the build and check if it passes.
