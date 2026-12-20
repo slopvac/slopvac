@@ -1488,12 +1488,20 @@ fn offered_hooks(
     cfg: &HostConfig,
     decl: &PluginDeclaration,
 ) -> Result<Vec<HookDecl>, String> {
+    // The declarations by (kind, id), built once: `within` still decides the format subset.
+    let mut declared: HashMap<(&str, &str), Vec<&HookDecl>> = HashMap::new();
+    for d in &decl.hooks {
+        declared.entry((&d.kind, &d.id)).or_default().push(d);
+    }
     let mut hooks = Vec::new();
     for h in reply {
         let Some(kind) = HookKind::parse(&h.kind) else {
             continue;
         };
-        if !decl.hooks.iter().any(|d| h.within(d)) {
+        let allowed = declared
+            .get(&(h.kind.as_str(), h.id.as_str()))
+            .is_some_and(|ds| ds.iter().any(|d| h.within(d)));
+        if !allowed {
             return Err(HostText::HookNotInManifest {
                 kind: h.kind.clone(),
                 id: h.id.clone(),

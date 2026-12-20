@@ -259,6 +259,32 @@ fn archive_modes_are_ignored_and_the_tree_is_read_only() {
     assert_eq!(mode("g"), 0o555);
 }
 
+/// The manifest cap (`MAX_PLUGIN_MANIFEST_BYTES`) applies where a plugin is accepted, not to raw
+/// extraction: a 262145-byte manifest still marks its native command executable, and the tree
+/// hash is the one that `origin/main` gives.
+#[cfg(unix)]
+#[test]
+fn a_manifest_over_the_cap_still_selects_its_command_at_extraction() {
+    use std::os::unix::fs::PermissionsExt;
+    let store = Store::new("over-cap");
+    let mut manifest = native("g");
+    manifest.push_str("# ");
+    manifest.push_str(&"x".repeat(262_145 - manifest.len()));
+    assert_eq!(manifest.len(), 262_145);
+    let a = archive(&[file("g", b"y"), file(MANIFEST, manifest.as_bytes())]);
+    let out = extract_targz(a.as_slice(), store.path(), Limits::default()).unwrap();
+    let mode = fs::metadata(out.root.join("g"))
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o7777;
+    assert_eq!(mode, 0o555, "the command stays executable");
+    assert_eq!(
+        out.hash.as_str(),
+        "sha256:ccdafe4bdd98c5d809ec4c4be61635bacb3807b1bb58b00ea38ea4279f908037"
+    );
+}
+
 #[test]
 fn tm43_paths_that_escape_or_hide_are_refused() {
     let long = "a".repeat(1025);

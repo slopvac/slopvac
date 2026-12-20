@@ -555,6 +555,25 @@ mod conformance {
             self.seen.load(Ordering::Acquire)
         }
 
+        /// Route every request of a snapbox `cmd` through this proxy.
+        fn route_snap(&self, mut cmd: snapbox::cmd::Command) -> snapbox::cmd::Command {
+            let url = format!("http://127.0.0.1:{}", self.port);
+            for var in [
+                "HTTP_PROXY",
+                "HTTPS_PROXY",
+                "ALL_PROXY",
+                "http_proxy",
+                "https_proxy",
+                "all_proxy",
+            ] {
+                cmd = cmd.env(var, &url);
+            }
+            for var in ["NO_PROXY", "no_proxy"] {
+                cmd = cmd.env_remove(var);
+            }
+            cmd
+        }
+
         /// Route every request of `cmd` through this proxy.
         fn route(&self, cmd: &mut Command) {
             let url = format!("http://127.0.0.1:{}", self.port);
@@ -1425,6 +1444,7 @@ mod conformance {
             );
     }
 
+    /// Contract case I13 (docs/contract/plugin-index.md).
     #[test]
     fn i13_a_search_reads_the_extra_indexes_in_config_order_and_not_the_default() {
         let sandbox = Sandbox::new();
@@ -1439,6 +1459,7 @@ mod conformance {
             .stdout(predicate::str::contains("notice[").not());
     }
 
+    /// Contract case I14 (docs/contract/plugin-index.md).
     #[test]
     fn i14_index_reads_only_the_named_index_and_an_unknown_name_is_refused() {
         let sandbox = Sandbox::new();
@@ -1456,6 +1477,7 @@ mod conformance {
             .stderr(predicate::str::starts_with("error[index-unknown]: "));
     }
 
+    /// Contract case I21 (docs/contract/plugin-index.md).
     #[test]
     fn i21_offline_an_index_without_a_cache_adds_a_notice_and_exits_2() {
         let sandbox = Sandbox::new();
@@ -1588,6 +1610,7 @@ mod conformance {
             .stderr("");
     }
 
+    /// Contract case I21 (docs/contract/plugin-index.md).
     #[test]
     fn i21_offline_with_no_cache_at_all_is_offline_network_needed() {
         let sandbox = Sandbox::new();
@@ -1597,6 +1620,49 @@ mod conformance {
             .stderr(predicate::str::starts_with(
                 "error[offline-network-needed]: ",
             ));
+    }
+
+    /// `[network] offline = true` in the project config, with no flag and no environment
+    /// variable, makes `plugins search` send no revocation request: it reads the cache of the
+    /// default index, and the revocation list that its signature needs is unavailable.
+    #[test]
+    fn a_config_offline_search_sends_no_revocation_request_and_uses_the_cache() {
+        let sandbox = Sandbox::new();
+        cache_unverifiable_default(&sandbox);
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n[network]\noffline = true\n",
+        )
+        .unwrap();
+        let tally = NetworkTally::start();
+        let out = tally
+            .route_snap(sandbox.snap())
+            .args(["plugins", "search", "acme"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2));
+        assert!(
+            String::from_utf8_lossy(&out.stdout)
+                .contains("notice[index-revocations-unavailable]: ")
+        );
+        assert!(!String::from_utf8_lossy(&out.stderr).contains("offline-network-needed"));
+        assert_eq!(tally.requests(), 0, "an offline search opened a connection");
+    }
+
+    /// The control for the test above: the same search without the config reaches the tally.
+    #[test]
+    fn an_online_search_reaches_the_network_tally() {
+        let sandbox = Sandbox::new();
+        cache_unverifiable_default(&sandbox);
+        let tally = NetworkTally::start();
+        let _ = tally
+            .route_snap(sandbox.snap())
+            .args(["plugins", "search", "acme"])
+            .output();
+        assert!(
+            tally.requests() > 0,
+            "the tally saw no connection from an online search"
+        );
     }
 
     /// A code plugin in the project at `plugins/fmt`, locked by its tree hash.
@@ -4421,6 +4487,76 @@ mod conformance {
         let config = sandbox.project().join("slopvac.toml");
         fs::write(&config, "schema_version = 3\n").unwrap();
         (plugin, config)
+    }
+
+    /// `manifest` padded with a trailing comment to exactly `total` bytes.
+    fn padded_manifest(manifest: &str, total: usize) -> String {
+        let fill = total - manifest.len() - 2;
+        format!("{manifest}#{}\n", "x".repeat(fill))
+    }
+
+    /// The stderr that a manifest over the size limit gives `add` and `update`.
+    const TOO_LARGE: &str = "error[plugin-manifest-mismatch]: plugin `democode`: the installed manifest is over the 262144 byte limit, so it cannot match the lock\n";
+
+    /// `plugins add` takes a manifest of exactly 262144 bytes, refuses one of 262145 with the
+    /// size-limit text, and leaves the lock byte for byte as it was.
+    #[cfg(unix)]
+    #[rstest::rstest]
+    #[case::at_the_limit(262_144, true)]
+    #[case::over_the_limit(262_145, false)]
+    fn add_applies_the_manifest_size_limit(#[case] total: usize, #[case] accepted: bool) {
+        let sandbox = Sandbox::new();
+        let (plugin, _) = executable_path_plugin(&sandbox);
+        let manifest_path = plugin.join("slopvac-plugin.toml");
+        let manifest = fs::read_to_string(&manifest_path).unwrap();
+        fs::write(&manifest_path, padded_manifest(&manifest, total)).unwrap();
+        lock_code_plugin(&sandbox);
+        let lock_path = sandbox.project().join(".slopvac/plugins.lock");
+        let lock = fs::read(&lock_path).unwrap();
+
+        let assert = sandbox
+            .snap()
+            .env("SLOPVAC_OFFLINE", "1")
+            .args(["plugins", "add", "democode", "--source", "plug/democode"])
+            .assert();
+        if accepted {
+            assert.code(0);
+            assert_ne!(fs::read(&lock_path).unwrap(), lock);
+        } else {
+            assert.code(2).stdout_eq("").stderr_eq(TOO_LARGE);
+            assert_eq!(fs::read(&lock_path).unwrap(), lock);
+        }
+    }
+
+    /// A path plugin that an earlier version locked with a manifest of 262145 bytes: `plugins
+    /// sync` now refuses it with the size-limit text and leaves the lock byte for byte as it was.
+    #[test]
+    fn sync_refuses_a_path_plugin_locked_with_a_manifest_over_the_limit() {
+        let sandbox = Sandbox::new();
+        let plugin = sandbox.project().join("plugins/style");
+        fs::create_dir_all(&plugin).unwrap();
+        let manifest = padded_manifest(&data_manifest("style", "1.0.0"), 262_145);
+        fs::write(plugin.join("slopvac-plugin.toml"), manifest).unwrap();
+        fs::write(plugin.join("rules.yml"), "a: b\n").unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"plugins/style\"\ndigest = \"{digest}\"\n"
+        ));
+        let lock_path = sandbox.project().join(".slopvac/plugins.lock");
+        let lock = fs::read(&lock_path).unwrap();
+        sandbox
+            .snap()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .code(2)
+            .stdout_eq("")
+            .stderr_eq("error[plugin-manifest-mismatch]: plugin `style`: the installed manifest is over the 262144 byte limit, so it cannot match the lock\n");
+        assert_eq!(fs::read(&lock_path).unwrap(), lock);
     }
 
     /// J08 S11 (JV-0007): a path code plugin whose command has mode 0755 and that has no
