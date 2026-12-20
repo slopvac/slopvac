@@ -58,6 +58,37 @@ pub(crate) enum IoMessage {
         detail: String,
     },
 
+    /// An option of the dropped 2.x `compile` command, which has no lint counterpart.
+    #[code("cli-removed-compile-option")]
+    #[text(
+        "{option} is removed in 3.0 with `slopvac compile`: Vale styles are gone. Delete the compile call."
+    )]
+    RemovedCompileOption {
+        /// The option as written, one of a fixed list.
+        option: String,
+    },
+    /// `--profile` of the dropped 2.x `compile` command.
+    #[code("cli-removed-compile-profile")]
+    #[text(
+        "--profile is removed in 3.0 with `slopvac compile`: Vale styles are gone. Delete the compile call. To pick a style preset for lint, set it in slopvac.toml."
+    )]
+    RemovedCompileProfile,
+    /// `--rules-dir` of the dropped 2.x `compile` command.
+    #[code("cli-removed-compile-rules-dir")]
+    #[text(
+        "--rules-dir is removed in 3.0 with `slopvac compile`: Vale styles are gone. Delete the compile call. To lint with your own rules, declare the directory as a local plugin in slopvac.toml."
+    )]
+    RemovedCompileRulesDir,
+    /// An option of the dropped 2.x `cache` command.
+    #[code("cli-removed-cache-option")]
+    #[text(
+        "{option} is removed in 3.0 with `slopvac cache`: the Vale cache is gone. Delete the cache call."
+    )]
+    RemovedCacheOption {
+        /// The option as written, one of a fixed list.
+        option: String,
+    },
+
     /// A rule's effective level is none of the levels, so its `rules` or `explain` entry
     /// cannot be written.
     #[code("cli-rule-level-invalid")]
@@ -317,6 +348,18 @@ impl IoMessage {
             detail: pointer.to_owned(),
         }
         .into_error()
+    }
+
+    /// A `removed-option` error for `option` of the dropped 2.x command `command`.
+    pub(crate) fn removed_command_option(command: &str, option: &str) -> CliError {
+        let option = option.to_owned();
+        let message = match (command, option.as_str()) {
+            ("cache", _) => Self::RemovedCacheOption { option },
+            (_, "--profile") => Self::RemovedCompileProfile,
+            (_, "--rules-dir") => Self::RemovedCompileRulesDir,
+            _ => Self::RemovedCompileOption { option },
+        };
+        Self::removed_option(&message.text())
     }
 
     /// The `no-input` error.

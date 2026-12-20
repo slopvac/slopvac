@@ -478,16 +478,28 @@ fn located(error: &TermsError, lines: &KeyLines) -> (String, usize) {
 }
 
 /// The key and line of the first entry field that is not a string, in a TOML blocklist the
-/// loader refused for its types. Falls back to the `entries` key.
+/// loader refused for its types. Reads `[[entries]]` tables and an inline `entries` array
+/// alike. Falls back to the `entries` key.
 fn wrong_type_at(doc: &DocumentMut, lines: &KeyLines) -> (String, usize) {
-    if let Some(Item::ArrayOfTables(entries)) = doc.get("entries") {
-        for (index, table) in entries.iter().enumerate() {
-            for field in ["word", "pos", "reason", "replacement"] {
-                if table.get(field).is_some_and(|item| item.as_str().is_none()) {
-                    let key = format!("entries[{index}].{field}");
-                    let line = lines.line(&KeyPath::parse(&key)).unwrap_or(1);
-                    return (key, line);
-                }
+    let tables: Vec<(usize, &dyn TableLike)> = match doc.get("entries") {
+        Some(Item::ArrayOfTables(aot)) => aot
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (i, t as &dyn TableLike))
+            .collect(),
+        Some(Item::Value(Value::Array(arr))) => arr
+            .iter()
+            .enumerate()
+            .filter_map(|(i, v)| Some((i, v.as_inline_table()? as &dyn TableLike)))
+            .collect(),
+        _ => Vec::new(),
+    };
+    for (index, table) in tables {
+        for field in ["word", "pos", "reason", "replacement"] {
+            if table.get(field).is_some_and(|item| item.as_str().is_none()) {
+                let key = format!("entries[{index}].{field}");
+                let line = lines.line(&KeyPath::parse(&key)).unwrap_or(1);
+                return (key, line);
             }
         }
     }
