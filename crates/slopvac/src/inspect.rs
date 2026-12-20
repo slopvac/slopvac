@@ -100,6 +100,7 @@ fn load(m: &ArgMatches, err: &mut dyn std::io::Write) -> Result<(Catalog, Levels
         &terms,
         severities.cwd(),
         &slopvac_terms::TermsFile::load,
+        &slopvac_config::UpgradeHelp::default(),
     )?;
     let catalog = catalog.with_spelling(&choice)?;
     let levels = Levels {

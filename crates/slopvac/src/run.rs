@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::ArgMatches;
+use slopvac_config::UpgradeHelp;
 use slopvac_report::Format;
 
 use crate::cli;
@@ -160,11 +161,14 @@ where
         Ok(scope) => scope,
         Err(err) => return finish_failed(&err, err_out),
     };
+    // How a refusal of a file newer than this build says to upgrade, looked up once per run.
+    let upgrade = crate::upgrade_help::lookup(env, &cwd);
     // One resolution of the configuration for the working directory (config.md, section 2.2).
     let preflight = Preflight::run(
         invocation.preflight_mode(),
         &cwd,
         invocation.explicit_config(),
+        &upgrade,
     );
     let refusal = preflight.refusal(&cwd);
     // `lint` reports the failure in its own form, so `--format json` still prints the report.
@@ -223,6 +227,7 @@ where
     let offline = globals.offline;
     let context = Context {
         preflight: &preflight,
+        upgrade: &upgrade,
         refusal,
         diff_scope,
         out_check,
@@ -284,6 +289,8 @@ impl Invocation {
 struct Context<'a> {
     /// The resolution, with its network settings.
     preflight: &'a Preflight,
+    /// The help of a refusal for a file newer than this build.
+    upgrade: &'a UpgradeHelp,
     /// The failure that stops `lint`, which reports it in its own form.
     refusal: Option<CliError>,
     /// The changed-line scope of a `lint` run, resolved before the preflight.
@@ -298,6 +305,8 @@ struct Resolved {
     offline: bool,
     /// The changed-line scope, if the command line asks for one.
     diff_scope: Option<crate::diff_scope::Scope>,
+    /// The help of a refusal for a file newer than this build.
+    upgrade: UpgradeHelp,
 }
 
 /// The changed-line scope of a `lint` invocation that asks for one, resolved from `cwd`.
@@ -457,9 +466,9 @@ fn dispatch(
         Some(("init", m)) => init::run(m, out),
         Some(("rules", m)) => inspect::rules(m, out, err_out),
         Some(("explain", m)) => inspect::explain(m, out, err_out),
-        Some(("terms", m)) => owners::terms(m, out),
+        Some(("terms", m)) => owners::terms(m, context.upgrade, out),
         Some(("genre", m)) => owners::genre(m, out, err_out),
-        Some(("validate", m)) => owners::validate(m, out),
+        Some(("validate", m)) => owners::validate(m, context.upgrade, out),
         Some(("setup", m)) => owners::setup(m, out),
         Some(("prime", m)) => {
             owners::prime(m, strict_config(context.preflight).as_deref(), env, out)
@@ -1339,6 +1348,7 @@ fn lint(
         Resolved {
             offline: globals.offline,
             diff_scope: context.diff_scope.clone(),
+            upgrade: context.upgrade.clone(),
         },
         &mut std::io::stdin().lock(),
         &EngineLinter,
@@ -1507,6 +1517,7 @@ fn lint_with(
     let Resolved {
         offline,
         diff_scope,
+        upgrade,
     } = resolved;
     reject_removed(m, cli::removed_names("lint"))?;
     reject_explain_config_options(m)?;
@@ -1557,6 +1568,7 @@ fn lint_with(
         },
         binary_clock: Some(console.env.clock()),
         diff_scope,
+        upgrade,
     };
     if m.get_flag("explain-config") {
         let explained = linter.explain_config(&request);
@@ -1707,6 +1719,7 @@ mod tests {
             Resolved {
                 offline: crate::resolve_globals(m, env).offline,
                 diff_scope: None,
+                upgrade: UpgradeHelp::default(),
             },
             &mut &*input,
             &recorder,
@@ -1865,7 +1878,8 @@ mod plugin_dir_tests {
         std::fs::write(&file, "schema_version = 3\n").unwrap();
         let sub = project.join("sub");
         std::fs::create_dir(&sub).unwrap();
-        let preflight = Preflight::run(preflight::Mode::Strict, &sub, None);
+        let preflight =
+            Preflight::run(preflight::Mode::Strict, &sub, None, &UpgradeHelp::default());
         std::fs::remove_file(&file).unwrap();
         let config = strict_config(&preflight);
         assert_eq!(project_root(&sub, config.as_deref()), project);

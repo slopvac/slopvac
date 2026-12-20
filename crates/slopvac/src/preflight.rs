@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use clap::ArgMatches;
-use slopvac_config::{ConfigError, Discovery, LoadedConfig};
+use slopvac_config::{ConfigError, Discovery, LoadedConfig, UpgradeHelp};
 
 use crate::errors::CliError;
 
@@ -116,8 +116,14 @@ pub(crate) struct Preflight {
 }
 
 impl Preflight {
-    /// Resolve the configuration of `cwd` for an invocation in `mode`.
-    pub(crate) fn run(mode: Mode, cwd: &Path, explicit: Option<PathBuf>) -> Self {
+    /// Resolve the configuration of `cwd` for an invocation in `mode`. A config newer than this
+    /// build is refused with `upgrade` as its help.
+    pub(crate) fn run(
+        mode: Mode,
+        cwd: &Path,
+        explicit: Option<PathBuf>,
+        upgrade: &UpgradeHelp,
+    ) -> Self {
         if mode == Mode::Skip {
             return Self {
                 mode,
@@ -126,7 +132,8 @@ impl Preflight {
                 network: Network::default(),
             };
         }
-        let discovery = Discovery::new(crate::lint_settings::presets());
+        let discovery =
+            Discovery::new(crate::lint_settings::presets()).with_upgrade(upgrade.clone());
         let outcome = match &explicit {
             Some(given) => discovery.explicit_in(cwd, given).map(Some),
             None => discovery.nearest(cwd),

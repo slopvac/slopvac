@@ -71,6 +71,9 @@ pub struct LintRequest {
     /// `--diff-base` or `--diff-working-tree`: lint only the targets with changed lines, and
     /// report only the findings on them.
     pub diff_scope: Option<crate::diff_scope::Scope>,
+    /// The help of a refusal for a config, terms file or blocklist newer than this build: the
+    /// upgrade command of the install channel, looked up once per run.
+    pub upgrade: slopvac_config::UpgradeHelp,
 }
 
 /// The result of one run.
@@ -768,7 +771,7 @@ fn prepare(
     purpose: Purpose,
 ) -> Result<(Catalog, Vec<Item>), CliError> {
     let mut configs = Configs {
-        discovery: Discovery::new(lint_settings::presets()),
+        discovery: Discovery::new(lint_settings::presets()).with_upgrade(request.upgrade.clone()),
         explicit: None,
     };
     if let Some(given) = &request.config {
@@ -2135,10 +2138,11 @@ fn lint_items(
     for (settings, terms, spelling, indexes) in groups.into_values() {
         // Every group's engine shares the run's one catalogue, with the spelling rule of the
         // group's locale and `terms.allow` words, and the genres and taggers of its plugins.
-        let engine = match rules.engine_for(&spelling, settings, &terms, &request.root) {
-            Ok(engine) => engine.with_project_roots(project_roots(request, &items)),
-            Err(err) => return failed(request, run, &err),
-        };
+        let engine =
+            match rules.engine_for(&spelling, settings, &terms, &request.root, &request.upgrade) {
+                Ok(engine) => engine.with_project_roots(project_roots(request, &items)),
+                Err(err) => return failed(request, run, &err),
+            };
         refused_terms.extend(engine.refused_terms().iter().cloned());
         let relatives: Vec<Option<String>> = indexes
             .iter()
@@ -2909,6 +2913,7 @@ mod read_tests {
             offline: false,
             binary_clock: None,
             diff_scope: None,
+            upgrade: slopvac_config::UpgradeHelp::default(),
         }
     }
 
@@ -3335,6 +3340,7 @@ mod fix_tests {
             offline: false,
             binary_clock: None,
             diff_scope: None,
+            upgrade: slopvac_config::UpgradeHelp::default(),
         };
         let engine = Engine::new(
             Vec::new(),

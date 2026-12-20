@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::Value as Json;
-use slopvac_config::{ConfigLayer, Resolved};
+use slopvac_config::{ConfigLayer, Resolved, UpgradeHelp};
 use slopvac_engine::{CORE_PACK, Engine, Settings, terms_rule_set};
 use slopvac_messages::Catalog as _;
 use slopvac_model::{PackId, SchemaVersion};
@@ -104,9 +104,10 @@ pub(crate) fn plugin_terms(
                     path: shown.clone(),
                     cap: MAX_TERMS_FILE_BYTES,
                 };
-                return Err(failed_as(shown, &what, &error));
+                return Err(failed_as(shown, &what, &error, &UpgradeHelp::default()));
             }
-            let file = TermsFile::parse(&shown, text).map_err(|e| failed_as(shown, &what, &e))?;
+            let file = TermsFile::parse(&shown, text)
+                .map_err(|e| failed_as(shown, &what, &e, &UpgradeHelp::default()))?;
             entries.extend(file.terms);
         }
     }
@@ -165,10 +166,17 @@ pub fn inputs(resolved: &Resolved, root: &Path) -> TermInputs {
 /// the entry number and the kind of failure do.
 /// A URL named as a file shows as its redacted URL, kept out of the path form that would fold
 /// its `://` to `:/`. Any other file resolves physically, so a link out of the root shows as
-/// `<external>/<file name>` (config.md, 1.4.1).
-fn failed(path: &Path, what: &TermsMessage, error: &TermsError, cwd: &Path) -> CliError {
+/// `<external>/<file name>` (config.md, 1.4.1). A file newer than this build is refused with
+/// `upgrade` as the help.
+fn failed(
+    path: &Path,
+    what: &TermsMessage,
+    error: &TermsError,
+    cwd: &Path,
+    upgrade: &UpgradeHelp,
+) -> CliError {
     let shown = url_label(path).unwrap_or_else(|| crate::redact::shown_path(path, cwd));
-    failed_as(shown, what, error)
+    failed_as(shown, what, error, upgrade)
 }
 
 /// A URL that a config named as a terms file or blocklist, as it shows: redacted, and kept
@@ -183,7 +191,12 @@ pub fn url_label(path: &Path) -> Option<String> {
 }
 
 /// [`failed`] for a file shown as `shown`.
-fn failed_as(shown: String, what: &TermsMessage, error: &TermsError) -> CliError {
+fn failed_as(
+    shown: String,
+    what: &TermsMessage,
+    error: &TermsError,
+    upgrade: &UpgradeHelp,
+) -> CliError {
     let version = || SchemaVersion::VALUE.to_string();
     let say = slopvac_messages::render;
     let detail = match error {
@@ -192,6 +205,12 @@ fn failed_as(shown: String, what: &TermsMessage, error: &TermsError) -> CliError
         TermsError::Parse { .. } => say(&TermsMessage::Malformed),
         TermsError::MissingSchemaVersion { .. } => {
             say(&TermsMessage::NoSchemaVersion { version: version() })
+        }
+        TermsError::SchemaVersion { found, .. } if error.is_newer_version() => {
+            say(&TermsMessage::SchemaVersionNewer {
+                found: found.clone(),
+                help: upgrade.text().to_owned(),
+            })
         }
         TermsError::SchemaVersion { .. } => {
             say(&TermsMessage::SchemaVersionUnsupported { version: version() })
@@ -243,8 +262,14 @@ fn refused_as(shown: String, what: &TermsMessage, detail: &str, error: &TermsErr
 /// # Errors
 /// For a file that could not be read, the read refusal under the code that the contract and
 /// `slopvac terms` give it, `terms-io` or `terms-file-too-large`, with `true`. For a malformed
-/// file, the `terms-invalid` refusal that a run gives it, with `false`.
-pub(crate) fn check_file(path: &Path, blocklist: bool, cwd: &Path) -> Result<(), (CliError, bool)> {
+/// file, the `terms-invalid` refusal that a run gives it, with `false`; a file newer than this
+/// build has `upgrade` as its help.
+pub(crate) fn check_file(
+    path: &Path,
+    blocklist: bool,
+    cwd: &Path,
+    upgrade: &UpgradeHelp,
+) -> Result<(), (CliError, bool)> {
     let (what, loaded) = if blocklist {
         (TermsMessage::LoadBlocklist, Blocklist::load(path).map(drop))
     } else {
@@ -252,9 +277,9 @@ pub(crate) fn check_file(path: &Path, blocklist: bool, cwd: &Path) -> Result<(),
     };
     loaded.map_err(|e| {
         if read_refused(&e) {
-            (crate::owners::terms_error(&e), true)
+            (crate::owners::terms_error(&e, upgrade), true)
         } else {
-            (failed(path, &what, &e, cwd), false)
+            (failed(path, &what, &e, cwd, upgrade), false)
         }
     })
 }
@@ -289,11 +314,12 @@ pub(crate) fn read_entries(
     terms: &TermInputs,
     cwd: &Path,
     read_terms: &ReadTerms<'_>,
+    upgrade: &UpgradeHelp,
 ) -> Result<Vec<TermEntry>, CliError> {
     let mut entries = Vec::new();
     for file in &terms.files {
-        let loaded =
-            read_terms(file).map_err(|e| failed(file, &TermsMessage::LoadTermsFile, &e, cwd))?;
+        let loaded = read_terms(file)
+            .map_err(|e| failed(file, &TermsMessage::LoadTermsFile, &e, cwd, upgrade))?;
         entries.extend(loaded.terms);
     }
     // The plugins' entries come after the project's, so a project term wins over a plugin term
@@ -314,8 +340,9 @@ pub(crate) fn spelling_with_terms(
     terms: &TermInputs,
     cwd: &Path,
     read_terms: &ReadTerms<'_>,
+    upgrade: &UpgradeHelp,
 ) -> Result<(Spelling, Vec<TermEntry>), CliError> {
-    let entries = read_entries(terms, cwd, read_terms)?;
+    let entries = read_entries(terms, cwd, read_terms, upgrade)?;
     let spelling = spelling.with_terms(&TermSet::new(entries.iter().cloned()));
     Ok((spelling, entries))
 }
@@ -329,10 +356,18 @@ pub(crate) fn build_with_entries(
     terms: &TermInputs,
     entries: Vec<TermEntry>,
     cwd: &Path,
+    upgrade: &UpgradeHelp,
 ) -> Result<Engine, CliError> {
-    build_reading(context, sets, settings, terms, entries, cwd, &|file| {
-        Blocklist::load(file)
-    })
+    build_reading(
+        context,
+        sets,
+        settings,
+        terms,
+        entries,
+        cwd,
+        &|file| Blocklist::load(file),
+        upgrade,
+    )
 }
 
 /// How a blocklist is read. A run passes [`Blocklist::load`]; `slopvac migrate` passes a reader
@@ -348,11 +383,12 @@ pub(crate) fn build_reading(
     entries: Vec<TermEntry>,
     cwd: &Path,
     read_blocklist: &ReadBlocklist<'_>,
+    upgrade: &UpgradeHelp,
 ) -> Result<Engine, CliError> {
     let mut blocklist = Blocklist::default();
     for file in &terms.blocklists {
         let loaded = read_blocklist(file)
-            .map_err(|e| failed(file, &TermsMessage::LoadBlocklist, &e, cwd))?;
+            .map_err(|e| failed(file, &TermsMessage::LoadBlocklist, &e, cwd, upgrade))?;
         blocklist.merge(loaded);
     }
     let unavailable = |e: slopvac_engine::EngineError| engine_unavailable(e.to_string());
@@ -526,6 +562,7 @@ mod tests {
                 &inputs,
                 dir.path(),
                 &read_once,
+                &UpgradeHelp::default(),
             )
             .unwrap_or_else(|e| panic!("the validated entries govern the engine: {e}"));
         let doc = engine

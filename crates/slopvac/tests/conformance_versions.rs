@@ -1,8 +1,6 @@
-//! Conformance tests V3, V7 and V8 (policies.md section 4): unknown keys, the 2.x config
-//! refusal and the removed 2.x surfaces, through the installed binary. The version-gate test
-//! below carries no row marker: row V2 also asks for the upgrade command of the install
-//! method, which the binary does not print yet, so that row is on the ungated list of
-//! `tests/contract/test_policies_section4_rows.py`.
+//! Conformance tests V2, V3, V7 and V8 (policies.md section 4): the refusal of a file newer
+//! than this build, unknown keys, the 2.x config refusal and the removed 2.x surfaces, through
+//! the installed binary.
 //!
 //! Each test runs the built binary with an isolated home and cache directory, the update check
 //! off, and no colour, logging or CI variable.
@@ -19,7 +17,12 @@ use std::fs;
 use std::path::Path;
 
 fn slopvac(dir: &Path) -> Command {
-    let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
+    slopvac_at(&assert_cmd::cargo::cargo_bin("slopvac"), dir)
+}
+
+/// The binary at `exe`, run in `dir` as [`slopvac`] runs the build.
+fn slopvac_at(exe: &Path, dir: &Path) -> Command {
+    let mut cmd = Command::new(exe);
     cmd.current_dir(dir)
         .env("HOME", dir)
         .env("SLOPVAC_CACHE_DIR", dir.join("cache"))
@@ -67,39 +70,208 @@ mod conformance {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
     }
 
-    /// Toward row V2, which stays ungated.
+    /// How a channel lays out an install of the binary under a directory.
+    #[derive(Debug, Clone, Copy)]
+    enum Channel {
+        /// The cargo-dist installer, with its receipt in the config directory.
+        Installer,
+        /// A keg that Homebrew installed from the slopvac tap.
+        Homebrew,
+        /// A directory named `Cellar` with no install receipt: no proof of Homebrew.
+        CellarWithoutReceipt,
+        /// `uv tool install`: the wheel's `RECORD` and uv's tool receipt.
+        UvTool,
+        /// A pip virtual environment in the project that is not the active one.
+        InactiveVenv,
+        /// A pip virtual environment outside the project, whose interpreter no message may name.
+        VenvOutsideProject,
+        /// The build itself, which no channel owns.
+        Unowned,
+    }
+
+    const RECORD: &str = "../../../bin/slopvac,sha256=x,1\n";
+
+    /// Place the built binary as `channel` installs it under `root`, and return its path. The
+    /// binary is hard-linked where it can be, so the copy costs nothing on the same disk.
+    fn install(channel: Channel, root: &Path) -> std::path::PathBuf {
+        let built = assert_cmd::cargo::cargo_bin("slopvac");
+        let wheel = |env: &Path, installer: &str| {
+            let info = env.join("lib/python3.13/site-packages/slopvac-3.0.0.dist-info");
+            fs::create_dir_all(&info).unwrap();
+            fs::write(info.join("RECORD"), RECORD).unwrap();
+            fs::write(info.join("INSTALLER"), installer).unwrap();
+            env.join("bin")
+        };
+        let bin = match channel {
+            Channel::Installer => {
+                let prefix = root.join("installer");
+                let receipt = serde_json::json!({
+                    "install_prefix": prefix,
+                    "source": {"app_name": "slopvac"},
+                });
+                fs::create_dir_all(root.join("config/slopvac")).unwrap();
+                fs::write(
+                    root.join("config/slopvac/slopvac-receipt.json"),
+                    receipt.to_string(),
+                )
+                .unwrap();
+                prefix.join("bin")
+            }
+            Channel::Homebrew | Channel::CellarWithoutReceipt => {
+                let keg = root.join("Cellar/slopvac/3.0.0");
+                fs::create_dir_all(&keg).unwrap();
+                if matches!(channel, Channel::Homebrew) {
+                    fs::write(
+                        keg.join("INSTALL_RECEIPT.json"),
+                        r#"{"source":{"tap":"slopvac/tap"}}"#,
+                    )
+                    .unwrap();
+                }
+                keg.join("bin")
+            }
+            Channel::UvTool => {
+                let env = root.join("uv/tools/slopvac");
+                let bin = wheel(&env, "uv\n");
+                fs::write(env.join("uv-receipt.toml"), "[tool]\n").unwrap();
+                bin
+            }
+            Channel::InactiveVenv | Channel::VenvOutsideProject => {
+                let env = if matches!(channel, Channel::InactiveVenv) {
+                    root.join("project/venv")
+                } else {
+                    root.join("venv")
+                };
+                let bin = wheel(&env, "pip\n");
+                fs::create_dir_all(&bin).unwrap();
+                fs::write(bin.join("python"), "").unwrap();
+                bin
+            }
+            Channel::Unowned => return built,
+        };
+        fs::create_dir_all(&bin).unwrap();
+        let exe = bin.join("slopvac");
+        if fs::hard_link(&built, &exe).is_err() {
+            fs::copy(&built, &exe).unwrap();
+        }
+        exe
+    }
+
+    /// The advice that `channel` gives for an install, to a run in the project.
+    fn advice(channel: Channel) -> String {
+        let command = |command: &str| format!("upgrade slopvac with `{command}`");
+        match channel {
+            Channel::Installer => command("slopvac self update"),
+            Channel::Homebrew => command("brew upgrade slopvac/tap/slopvac"),
+            Channel::UvTool => command("uv tool upgrade slopvac"),
+            Channel::InactiveVenv => command("./venv/bin/python -m pip install --upgrade slopvac"),
+            Channel::CellarWithoutReceipt | Channel::VenvOutsideProject | Channel::Unowned => {
+                "download the latest slopvac release from https://github.com/slopvac/slopvac/releases"
+                    .to_owned()
+            }
+        }
+    }
+
+    /// A refusal of a file newer than this build: the project config, the file it names, and
+    /// the command that reads it.
+    #[derive(Debug, Clone, Copy)]
+    struct Refusal {
+        config: &'static str,
+        newer: &'static str,
+        args: &'static [&'static str],
+        code: &'static str,
+    }
+
+    const NEWER_CONFIG: &str = "schema_version = 4\n";
+    const NAMES_BLOCKLIST: &str = "schema_version = 3\n[terms]\nblocklists = [\"b.toml\"]\n";
+    const NAMES_TERMS: &str = "schema_version = 3\n[terms]\nfiles = [\"b.toml\"]\n";
+
+    const REFUSALS: [Refusal; 5] = [
+        Refusal {
+            config: NEWER_CONFIG,
+            newer: "slopvac.toml",
+            args: &["lint", "doc.md"],
+            code: "config-unsupported-version",
+        },
+        Refusal {
+            config: NEWER_CONFIG,
+            newer: "slopvac.toml",
+            args: &["validate", "slopvac.toml"],
+            code: "config-unsupported-version",
+        },
+        Refusal {
+            config: NAMES_BLOCKLIST,
+            newer: "b.toml",
+            args: &["lint", "doc.md"],
+            code: "terms-invalid",
+        },
+        Refusal {
+            config: NAMES_BLOCKLIST,
+            newer: "b.toml",
+            args: &["validate"],
+            code: "terms-invalid",
+        },
+        Refusal {
+            config: NAMES_TERMS,
+            newer: "b.toml",
+            args: &["lint", "doc.md"],
+            code: "terms-invalid",
+        },
+    ];
+
+    /// Conformance: V2
     ///
-    /// The refusal names the code, the version found and the version this build reads, and
-    /// carries an upgrade help line. The text of that line is `upgrade slopvac`; the contract
-    /// also asks for the upgrade command of the install method, which this test does not cover.
+    /// A config, blocklist or terms file above the supported range fails with its code, the
+    /// version found, and the upgrade advice of the channel that owns the running binary: its
+    /// command only when that channel's own record of the install is there, and the releases
+    /// page otherwise. A binary in a virtual environment that is not the active one names its
+    /// own interpreter, by its path from the project; an interpreter outside the project cannot
+    /// be named, because no message shows an absolute path outside it.
     #[rstest]
-    #[case::config("slopvac.toml", "schema_version = 4\n")]
-    fn an_artifact_above_the_supported_range_is_refused_with_its_versions(
-        #[case] name: &str,
-        #[case] body: &str,
+    #[case::installer(Channel::Installer)]
+    #[case::homebrew(Channel::Homebrew)]
+    #[case::cellar_without_receipt(Channel::CellarWithoutReceipt)]
+    #[case::uv_tool(Channel::UvTool)]
+    #[case::inactive_venv(Channel::InactiveVenv)]
+    #[case::venv_outside_project(Channel::VenvOutsideProject)]
+    #[case::unowned(Channel::Unowned)]
+    fn an_artifact_above_the_supported_range_is_refused_with_the_upgrade_advice(
+        #[case] channel: Channel,
     ) {
-        let dir = project("schema_version = 3\n");
-        fs::write(dir.path().join(name), body).expect("artifact");
-        let out = slopvac(dir.path())
-            .args(["validate", name])
-            .output()
-            .expect("run");
-        let shown = stderr(&out) + &String::from_utf8_lossy(&out.stdout);
-        assert!(matches!(out.status.code(), Some(1 | 2)), "{shown}");
-        assert!(
-            shown.contains("error[config-unsupported-version]"),
-            "{shown}"
-        );
-        assert!(shown.contains("`schema_version = 4`"), "{shown}");
-        assert!(shown.contains("this build reads version 3"), "{shown}");
-        assert!(shown.contains("help: upgrade slopvac"), "{shown}");
-        // A lint run stops on the same refusal with exit 2.
-        let lint = slopvac(dir.path())
-            .args(["lint", "doc.md"])
-            .output()
-            .expect("run");
-        assert_eq!(lint.status.code(), Some(2));
-        assert!(stderr(&lint).contains("error[config-unsupported-version]"));
+        let installs = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+        let root = fs::canonicalize(installs.path()).unwrap();
+        let dir = root.join("project");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("doc.md"), "# Title\n\nWe leverage the tools.\n").unwrap();
+        let exe = install(channel, &root);
+        let expected = advice(channel);
+        for refusal in REFUSALS {
+            fs::write(dir.join("slopvac.toml"), refusal.config).unwrap();
+            fs::write(dir.join("b.toml"), NEWER_CONFIG).unwrap();
+            let out = slopvac_at(&exe, &dir)
+                .env("XDG_CONFIG_HOME", root.join("config"))
+                .env("VIRTUAL_ENV", root.join("active-venv"))
+                .args(refusal.args)
+                .output()
+                .expect("run");
+            let shown = stderr(&out) + &String::from_utf8_lossy(&out.stdout);
+            assert!(
+                matches!(out.status.code(), Some(1 | 2)),
+                "{refusal:?}: {shown}"
+            );
+            assert!(
+                shown.contains(&format!("error[{}]", refusal.code)),
+                "{refusal:?}: {shown}"
+            );
+            assert!(shown.contains("schema_version = 4"), "{refusal:?}: {shown}");
+            assert!(
+                shown.contains(&expected),
+                "{refusal:?}: {expected}\n{shown}"
+            );
+            assert!(
+                !shown.contains("set `schema_version = 3`"),
+                "{refusal:?}: {shown}"
+            );
+        }
     }
 
     /// Conformance: V3

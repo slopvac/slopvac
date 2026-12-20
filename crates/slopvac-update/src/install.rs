@@ -6,6 +6,9 @@ use serde::Deserialize;
 
 use slopvac_fs::{ReadOptions, read_capped_regular_to_string};
 
+mod advice;
+pub use advice::{UpgradeAdvice, upgrade_advice};
+
 /// The text of a regular file of at most `cap` bytes, else `None`: a missing, special, oversized
 /// or non-UTF-8 file all read as absent.
 fn read_text(path: &Path, cap: u64) -> Option<String> {
@@ -315,7 +318,7 @@ mod tests {
         "XDG_CONFIG_HOME"
     };
 
-    fn write_receipt(dir: &Path, prefix: &Path, app: &str) {
+    pub(super) fn write_receipt(dir: &Path, prefix: &Path, app: &str) {
         std::fs::create_dir_all(dir).unwrap();
         let json = serde_json::json!({
             "binaries": ["slopvac"],

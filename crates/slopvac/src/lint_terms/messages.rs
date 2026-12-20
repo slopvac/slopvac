@@ -62,6 +62,15 @@ pub(crate) enum TermsMessage {
         /// The schema version the file must declare.
         version: String,
     },
+    /// The file declares a `schema_version` newer than this build reads.
+    #[code("cli-terms-schema-version-newer")]
+    #[text("has `schema_version = {found}`, which is newer than this slopvac reads; {help}")]
+    SchemaVersionNewer {
+        /// The version the file declares.
+        found: String,
+        /// How to upgrade slopvac.
+        help: String,
+    },
     /// The file has a key that is not known.
     #[code("cli-terms-unknown-key")]
     #[text("has an unknown key")]

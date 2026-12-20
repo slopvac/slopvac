@@ -8,9 +8,9 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::path::{Path, PathBuf};
 
 use serde_json::Value as Json;
-use slopvac_config::LoadedConfig;
 use slopvac_config::frontmatter::Read;
 use slopvac_config::validate::{ContentChecks, Finding, TermList};
+use slopvac_config::{LoadedConfig, UpgradeHelp};
 use slopvac_plugins::lock::{ConfiguredSource, SourceKind};
 
 use slopvac_plugin_loader::SyncedError;
@@ -35,6 +35,8 @@ pub(crate) struct RunLoaders {
     /// The unreadable plugin stores that the config check reported already. The catalogue loads
     /// the same plugins, so it can fail with one of them again; a refusal is reported once.
     reported: RefCell<Vec<Unreadable>>,
+    /// The help of a refusal for a file newer than this build.
+    upgrade: UpgradeHelp,
 }
 
 /// A plugin store that could not be read: the plugin `id` that the config rooted at `root`
@@ -54,13 +56,15 @@ struct CatalogFailure {
 }
 
 impl RunLoaders {
-    /// The loaders of a run in `cwd`.
-    pub(crate) fn new(cwd: std::path::PathBuf) -> Self {
+    /// The loaders of a run in `cwd`, which refuse a file newer than this build with `upgrade`
+    /// as the help.
+    pub(crate) fn new(cwd: std::path::PathBuf, upgrade: UpgradeHelp) -> Self {
         Self {
             cwd,
             catalog: OnceCell::new(),
             refusal_reported: Cell::new(false),
             reported: RefCell::new(Vec::new()),
+            upgrade,
         }
     }
 }
@@ -77,7 +81,8 @@ fn finding(file: String, error: &CliError, unreadable: bool) -> Finding {
 impl ContentChecks for RunLoaders {
     fn terms_file(&self, list: TermList, path: &Path, cwd: &Path) -> Option<Finding> {
         let blocklist = list == TermList::Blocklists;
-        let (error, unreadable) = crate::lint_terms::check_file(path, blocklist, cwd).err()?;
+        let (error, unreadable) =
+            crate::lint_terms::check_file(path, blocklist, cwd, &self.upgrade).err()?;
         Some(finding(
             crate::redact::shown_path(path, cwd),
             &error,
@@ -157,6 +162,10 @@ impl ContentChecks for RunLoaders {
 
     /// Whether `file` has front matter in the format `lint` gives it: the engine's file kind of
     /// its name, as written. A standalone HTML document has none.
+    fn upgrade(&self) -> UpgradeHelp {
+        self.upgrade.clone()
+    }
+
     fn has_front_matter(&self, file: &Path) -> bool {
         let name = file
             .file_name()

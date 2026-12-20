@@ -163,7 +163,12 @@ mod tests {
 
         /// The preflight snapshot of the project, as a `report` invocation takes it.
         fn snapshot(&self) -> Preflight {
-            Preflight::run(Mode::Tolerant, self.work.path(), None)
+            Preflight::run(
+                Mode::Tolerant,
+                self.work.path(),
+                None,
+                &slopvac_config::UpgradeHelp::default(),
+            )
         }
 
         /// `report bug ... --gh --unattended` as a release candidate, through the dispatch.
