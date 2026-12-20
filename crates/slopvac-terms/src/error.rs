@@ -117,7 +117,7 @@ fn io_text(path: &str, message: &str) -> String {
 }
 
 fn too_large_text(code: &str, path: &str, cap: u64) -> String {
-    if code == "terms-file-too-large" {
+    if code == crate::file_too_large_code() {
         return TermsMessage::FileTooLarge {
             path: path.to_owned(),
             cap,

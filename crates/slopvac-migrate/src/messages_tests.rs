@@ -16,6 +16,7 @@ fn a_blocklist_over_the_terms_cap_reads_with_the_terms_wording_and_code() {
         path: s("t.toml"),
         cap: 1_048_576,
     };
+    assert_eq!(error.code(), slopvac_terms::file_too_large_code());
     assert_eq!(error.code(), "terms-file-too-large");
     assert_eq!(
         error.to_string(),
