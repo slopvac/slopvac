@@ -62,7 +62,14 @@ impl Sandbox {
             .env("XDG_STATE_HOME", home.join("state"))
             .env("NO_COLOR", "1")
             .timeout(Duration::from_secs(60));
-        for var in ["SLOPVAC_OFFLINE", "SLOPVAC_LOG", "SLOPVAC_TRUST", "CI"] {
+        // `GITHUB_ACTIONS` would escape stderr for the job log, so a CI runner keeps it out too.
+        for var in [
+            "SLOPVAC_OFFLINE",
+            "SLOPVAC_LOG",
+            "SLOPVAC_TRUST",
+            "CI",
+            "GITHUB_ACTIONS",
+        ] {
             cmd = cmd.env_remove(var);
         }
         let assert = cmd.arg("plugins").args(args).assert();
@@ -719,6 +726,84 @@ fn validate_refuses_a_plugin_file_over_its_cap_and_exits_2(
     fs::write(plugin.join(rel), vec![byte; len]).unwrap();
     let ran = sandbox.plugins(&["validate", "acme"]).code(2);
     assert!(ran.err.contains(&format!("error[{code}]")), "{}", ran.err);
+}
+
+/// A tab in the name of a file that `validate` refuses reaches the terminal escaped once, as
+/// `\u{9}`, not twice as `\\u{9}`: the loader escapes the name in its error text, and the
+/// command must not escape that text again. The control character stays a visible escape in
+/// every case.
+#[rstest::rstest]
+#[case::style_cap("styles", "styles/a\tb", 1024 * 1024 + 1, b' ', 2, "style-too-large", "a\\u{9}b")]
+#[case::config_cap("configs", "configs/a\tb.toml", 1024 * 1024 + 1, b' ', 2, "config-too-large", "configs/a\\u{9}b.toml")]
+#[case::not_text(
+    "categories",
+    "categories/a\tb.json",
+    16,
+    0xff,
+    1,
+    "plugin-file-not-text",
+    "categories/a\\u{9}b.json"
+)]
+fn validate_escapes_a_tab_in_a_file_name_once(
+    #[case] kind: &str,
+    #[case] rel: &str,
+    #[case] len: usize,
+    #[case] byte: u8,
+    #[case] exit: i32,
+    #[case] code: &str,
+    #[case] shown: &str,
+) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    if kind == "categories" {
+        edit(
+            &plugin.join("slopvac-plugin.toml"),
+            "categories = [\"categories/*.json\"]",
+            &format!("categories = [\"categories/words.json\", \"{rel}\"]"),
+        );
+        fs::write(plugin.join(rel), vec![byte; len]).unwrap();
+    } else {
+        provide(&plugin, kind, rel, "");
+        fs::write(plugin.join(rel), vec![byte; len]).unwrap();
+    }
+    let ran = sandbox.plugins(&["validate", "acme"]).code(exit);
+    let text = if exit == 2 { &ran.err } else { &ran.out };
+    assert!(text.contains(&format!("error[{code}]")), "{text}");
+    assert!(text.contains(shown), "{text}");
+    assert!(!text.contains('\t'), "{text:?}");
+    assert!(!text.contains("\\\\u{9}"), "{text}");
+}
+
+/// A tab in the name of a provided file that breaks its schema reaches the terminal escaped
+/// once, as `\u{9}`: the parser's error text is raw, and the command escapes it. `validate`
+/// prints the problem on stdout; `test` refuses the plugin on stderr.
+#[rstest::rstest]
+#[case::terms_validate("terms", "terms/a\tb.toml", "schema_version = 0\n", "validate")]
+#[case::terms_test("terms", "terms/a\tb.toml", "schema_version = 0\n", "test")]
+#[case::blocklist_validate("blocklists", "lists/a\tb.toml", "schema_version = 0\n", "validate")]
+#[case::blocklist_test("blocklists", "lists/a\tb.toml", "schema_version = 0\n", "test")]
+#[case::config_validate("configs", "configs/a\tb.toml", "schema_version = 0\n", "validate")]
+#[case::config_test("configs", "configs/a\tb.toml", "schema_version = 0\n", "test")]
+fn a_malformed_provided_file_shows_a_tab_in_its_name_escaped_once(
+    #[case] kind: &str,
+    #[case] rel: &str,
+    #[case] text: &str,
+    #[case] command: &str,
+) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    provide(&plugin, kind, rel, text);
+    let (exit, stdout) = if command == "validate" {
+        (1, true)
+    } else {
+        (2, false)
+    };
+    let ran = sandbox.plugins(&[command, "acme"]).code(exit);
+    let text = if stdout { &ran.out } else { &ran.err };
+    assert!(text.starts_with("error["), "{text}");
+    assert!(text.contains("a\\u{9}b.toml"), "{text}");
+    assert!(!text.contains('\t'), "{text:?}");
+    assert!(!text.contains("\\\\u{9}"), "{text}");
 }
 
 /// The files that `plugins new acme` writes, under the plugin directory.

@@ -372,7 +372,7 @@ fn missing_command(
             return Ok(Loaded::Invalid(invalid_error(
                 dir,
                 cwd,
-                e.to_string(),
+                &e.to_string(),
                 e.code(),
             )));
         }
@@ -446,14 +446,21 @@ fn load_captured(
 }
 
 /// The error that reports `reason` about the plugin in `dir`, with `code` when it has one. The
-/// directory and the reason are escaped once.
-fn invalid_error(dir: &Path, cwd: &Path, reason: String, code: Option<&'static str>) -> CliError {
-    let raw = AuthorText::Invalid {
-        path: shown(dir, cwd),
-        reason,
+/// directory is escaped here, once. The `reason` is already escaped: the loader's error text
+/// passes every name from the plugin through `slopvac_sanitize::line`, and [`deferred`] escapes
+/// a parser's raw text once, so escaping it again would print `\u{9}` as `\\u{9}`. The report
+/// notice keeps the raw directory.
+fn invalid_error(dir: &Path, cwd: &Path, reason: &str, code: Option<&'static str>) -> CliError {
+    let text = |path: String| AuthorText::Invalid {
+        path,
+        reason: reason.to_owned(),
     };
-    let code = code.unwrap_or_else(|| raw.code());
-    CliError::escaping(code, &slopvac_messages::render(&raw))
+    let code = code.unwrap_or_else(|| text(String::new()).code());
+    CliError::new(
+        code,
+        slopvac_messages::render(&text(shown_escaped(dir, cwd))),
+    )
+    .with_report_message(&slopvac_messages::render(&text(shown(dir, cwd))))
 }
 
 /// The outcome of a load of the plugin in `dir` from `source`, with the deferred checks run on
@@ -471,7 +478,7 @@ fn settle(
         })
     };
     let invalid_error =
-        |reason: String, code: Option<&'static str>| invalid_error(dir, cwd, reason, code);
+        |reason: String, code: Option<&'static str>| invalid_error(dir, cwd, &reason, code);
     let invalid =
         |reason: String, code: Option<&'static str>| Loaded::Invalid(invalid_error(reason, code));
     let packs = match loaded {
@@ -506,7 +513,9 @@ const fn is_cap(e: &SourceError) -> bool {
     )
 }
 
-/// Why a file that a load reads only when a run needs it did not check.
+/// Why a file that a load reads only when a run needs it did not check. Every reason is escaped
+/// once: the loader's text and the source caps' text arrive escaped, and the raw text of a
+/// style, terms, blocklist or config parser goes through [`raw`].
 enum Deferred {
     /// The file exists and cannot be read.
     Unreadable(String),
@@ -520,6 +529,11 @@ enum Deferred {
         reason: String,
         code: Option<&'static str>,
     },
+}
+
+/// The display of a parser error, which holds the plugin's names raw, escaped once.
+fn raw(e: &dyn std::fmt::Display) -> String {
+    slopvac_sanitize::line(&e.to_string())
 }
 
 /// Check the files that a run reads only when it needs them: the plugin's styles, configs,
@@ -554,7 +568,7 @@ fn deferred(source: &dyn PackSource, packs: &Packs) -> Result<(), Deferred> {
         }
     };
     let invalid = |e: &dyn std::fmt::Display| Deferred::Invalid {
-        reason: e.to_string(),
+        reason: raw(e),
         code: None,
     };
     for path in &provides.styles {
@@ -572,7 +586,7 @@ fn deferred(source: &dyn PackSource, packs: &Packs) -> Result<(), Deferred> {
         .map_err(|e| match e {
             // A file over its cap makes the run incomplete: it exits 2 (policies.md §1.9).
             slopvac_styles::StyleError::TooLarge { .. } => Deferred::Capped {
-                reason: e.to_string(),
+                reason: raw(&e),
                 code: Some(slopvac_config::Code::StyleTooLarge.as_str()),
             },
             e => invalid(&e),
@@ -598,10 +612,11 @@ fn deferred(source: &dyn PackSource, packs: &Packs) -> Result<(), Deferred> {
         let name = slopvac_plugin_loader::stem(path);
         if let Some(first) = names.insert(name, path) {
             return Err(Deferred::Invalid {
+                // The reason reaches `invalid_error` already escaped, like the loader's text.
                 reason: slopvac_messages::render(&AuthorText::ConfigNameTaken {
-                    first: first.as_str().to_owned(),
-                    second: path.as_str().to_owned(),
-                    name: format!("{id}:{name}"),
+                    first: slopvac_sanitize::line(first.as_str()),
+                    second: slopvac_sanitize::line(path.as_str()),
+                    name: slopvac_sanitize::line(&format!("{id}:{name}")),
                 }),
                 code: None,
             });
@@ -617,7 +632,7 @@ fn deferred(source: &dyn PackSource, packs: &Packs) -> Result<(), Deferred> {
         )
         .map_err(|e| {
             let code = Some(e.code().as_str());
-            let reason = e.to_string();
+            let reason = raw(&e);
             if e.code() == slopvac_config::Code::TooLarge {
                 Deferred::Capped { reason, code }
             } else {

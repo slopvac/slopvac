@@ -161,6 +161,21 @@ fn plugins_validate_escapes_a_backslash_once() {
     assert!(both.contains("error[plugin-invalid]: a\\\\b: "), "{both}");
 }
 
+/// `rules --config` refuses a missing file under its escaped name: the severity loader builds
+/// this message, apart from the lint engine.
+#[test]
+fn rules_refuses_a_missing_config_with_an_escaped_name() {
+    let dir = tempfile::tempdir().expect("dir");
+    let file = format!("{ESC_RAW}.toml");
+    let (_, err) = slopvac(dir.path(), &["rules", "--config", &file]);
+    assert!(
+        err.contains(&format!(
+            "error[config-not-found]: --config {ESC_SAFE}.toml"
+        )),
+        "{err}"
+    );
+}
+
 #[test]
 fn setup_status_lines_escape_the_root() {
     let dir = tempfile::tempdir().expect("dir");
