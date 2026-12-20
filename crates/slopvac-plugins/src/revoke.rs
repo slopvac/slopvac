@@ -198,8 +198,11 @@ pub enum RevocationError {
         source: io::Error,
     },
     /// The caller's clock is not a `YYYY-MM-DDTHH:MM:SSZ` time.
-    #[error("{}", messages::revoke_clock(.0))]
-    Clock(String),
+    ///
+    /// The variant keeps no copy of the string: it came from the caller and can hold a path or a
+    /// secret, so no message and no `Debug` output repeats it.
+    #[error("{}", messages::revoke_clock())]
+    Clock,
 }
 
 impl RevocationError {
@@ -223,7 +226,7 @@ impl RevocationError {
             | Self::FloorDamaged
             | Self::FloorNotRegular
             | Self::Io { .. } => codes::CACHE_INVALID,
-            Self::Clock(_) => codes::CLOCK_INVALID,
+            Self::Clock => codes::CLOCK_INVALID,
         }
     }
 }
@@ -588,7 +591,7 @@ impl Revocations {
         source: Reference,
         now: &str,
     ) -> Result<Self, RevocationError> {
-        let now_at = utc_seconds(now).ok_or_else(|| RevocationError::Clock(now.to_owned()))?;
+        let now_at = utc_seconds(now).ok_or(RevocationError::Clock)?;
         Ok(Self {
             dir: dir.into(),
             roots,

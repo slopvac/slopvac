@@ -315,7 +315,6 @@ fn revocation_errors_and_notices_escape_their_fields() {
         ),
         ("Invalid", RevocationError::Invalid(h()).to_string()),
         ("Layout", RevocationError::Layout(h()).to_string()),
-        ("Clock", RevocationError::Clock(h()).to_string()),
         (
             "CacheInvalid",
             RevocationError::CacheInvalid {

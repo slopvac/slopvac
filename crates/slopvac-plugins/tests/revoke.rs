@@ -869,7 +869,23 @@ fn an_invalid_clock_is_refused() {
     let err = Revocations::new(env.state.path(), vec![], offline_source(), "yesterday")
         .err()
         .unwrap();
-    assert!(matches!(err, RevocationError::Clock(_)), "{err:?}");
+    assert!(matches!(err, RevocationError::Clock), "{err:?}");
+}
+
+#[test]
+fn an_invalid_clock_never_echoes_the_caller_string() {
+    let env = Env::new();
+    let err = Revocations::new(
+        env.state.path(),
+        vec![],
+        offline_source(),
+        "/home/someone/secret-token",
+    )
+    .err()
+    .unwrap();
+    for shown in [err.to_string(), format!("{err:?}")] {
+        assert!(!shown.contains("secret-token"), "{shown}");
+    }
 }
 
 #[cfg(unix)]

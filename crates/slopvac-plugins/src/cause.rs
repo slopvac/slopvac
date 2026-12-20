@@ -125,7 +125,7 @@ pub(crate) fn revocation(e: &RevocationError) -> Reported {
         | RevocationError::Expired { .. }
         | RevocationError::Rollback { .. }
         | RevocationError::Equivocation { .. }
-        | RevocationError::Clock(_) => e.to_string(),
+        | RevocationError::Clock => e.to_string(),
         _ => withheld(e.code()),
     };
     Reported::new(e.code(), text)
@@ -201,7 +201,7 @@ pub(crate) fn update_refusal_detail(root: &Path, e: &SyncError) -> Option<String
                 | RevocationError::Expired { .. }
                 | RevocationError::Rollback { .. }
                 | RevocationError::Equivocation { .. }
-                | RevocationError::Clock(_)
+                | RevocationError::Clock
         ),
         _ => false,
     };
