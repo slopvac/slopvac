@@ -282,7 +282,7 @@ sv_run "config" "$JROOT/sv.out" env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHEC
 - G2: `doctor` states for plugins and trust (`recorded`, `changed`, `tampered`, `awaiting trust`, pinned keys) need synced plugins and belong to J08. Unconfirmed.
 - G3: `update.state` values `available` and `current` need a cached release answer. No step writes that cache. Unconfirmed.
 - G4: `init` house-style detection (`.vale.ini`, `STYLE.md`, `CONTRIBUTING.md`, policies section 1.9) is not exercised. Unconfirmed.
-- G5: Resolved (slopvac-8l4.23.113): the reasons `ci`, `env` and `config` of `update.disabled_by` run as step S13 under `"$DENY"`, which keeps a started update check from reaching the network.
+- G5: Resolved: the reasons `ci`, `env` and `config` of `update.disabled_by` run as step S13 under `"$DENY"`, which keeps a started update check from reaching the network.
 
 ## Delta log
 

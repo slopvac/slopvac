@@ -223,7 +223,7 @@ sv_run "" d.out env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK "$DENY" "$VENV
 - G1: The stub scenario "exit 2 with `lsp-failed`" is stale: `docs/contract/policies.md` retires `lsp-failed`. S9 covers its replacements `lsp-protocol-error`, `lsp-initialize-invalid` and `lsp-io-failed`. `lsp-connection-closed` and `lsp-worker-panicked` are not reachable from a client. Unconfirmed.
 - G2: `workspace/didChangeWatchedFiles` is sent by the client script whether or not the server registered a watcher. The dynamic registration request of the server is not checked. A change to a terms file that the config names, a plugin that fails to load, a document over 64 MiB (`document-too-large`) and the Information diagnostic for `extract-unsupported` are not covered. Unconfirmed.
 - G3: `docs/contract/policies.md` lists a broken `shutdown` sequence under `lsp-protocol-error` and does not say that `exit` without `shutdown` exits 1 with no error. S10 asserts the LSP specification and the CLI test. Whether the policy page should name the case is open. Unconfirmed.
-- G4: Resolved in part (slopvac-8l4.23.113): step S11 runs a full session under `"$DENY"` and shows that the server needs no network. An attempt to connect that the server drops without a trace is not observable, so no step proves that the server opens no connection. Unconfirmed.
+- G4: Resolved in part: step S11 runs a full session under `"$DENY"` and shows that the server needs no network. An attempt to connect that the server drops without a trace is not observable, so no step proves that the server opens no connection. Unconfirmed.
 
 ## Delta log
 

@@ -283,8 +283,8 @@ sv_run "" sv.out env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK "$DENY" "$SLO
 - G2: Resolved (R0J-001): the terminal steps use `lib/pty.sh`, so they run on macOS and on Linux with util-linux `script`.
 - G3: `TERM=dumb` is covered for escape bytes only (S6). The ASCII table borders of policies section 2.1 are not checked. Unconfirmed.
 - G4: The documents state no value for `SLOPVAC_OFFLINE` other than `1`, so no step checks `0`, `false` or an empty value as the only source. Unconfirmed.
-- G5: Resolved (slopvac-8l4.23.113): the refusal of `plugins search` offline, which the retired step S4 checked, runs as step S15 under `"$DENY"`. The id S4 stays retired and is not reused.
-- G6: Resolved (slopvac-8l4.23.113): the online baseline of `doctor` runs as step S16 under `"$DENY"`. It asserts `baseline False [] enabled`, the expectation that S1 dropped.
+- G5: Resolved: the refusal of `plugins search` offline, which the retired step S4 checked, runs as step S15 under `"$DENY"`. The id S4 stays retired and is not reused.
+- G6: Resolved: the online baseline of `doctor` runs as step S16 under `"$DENY"`. It asserts `baseline False [] enabled`, the expectation that S1 dropped.
 
 ## Delta log
 
