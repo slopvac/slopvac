@@ -11,6 +11,7 @@ import os
 import random
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -2814,3 +2815,19 @@ def test_models_run_survives_malformed_stderr_and_stdout(tmp_path):
     dead = models.command_ask(shlex.join([sys.executable, "-c", bad]))
     with pytest.raises(models.ModelEvalError, match="UTF-8"):
         dead("x")
+
+
+def test_a_filtered_run_refuses_an_existing_result_without_a_journal(
+    tmp_path, monkeypatch, capsys
+):
+    src = Path(__file__).parent.parent / "evals" / "results" / "models"
+    out = tmp_path / "2026-11-14.json"
+    ledger = tmp_path / "2026-11-14.ledger.jsonl"
+    shutil.copy(src / "2026-11-14.json", out)
+    shutil.copy(src / "2026-11-14.ledger.jsonl", ledger)
+    before = (out.read_bytes(), ledger.read_bytes())
+    argv = filtered_run(tmp_path, monkeypatch, "update:reviewer", out=out)
+    monkeypatch.setattr(models, "Budget", lambda *a, **k: pytest.fail("reserved"))
+    assert cli.main(argv) == 2
+    assert "choose a fresh --out" in capsys.readouterr().err
+    assert (out.read_bytes(), ledger.read_bytes()) == before

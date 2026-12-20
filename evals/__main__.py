@@ -338,6 +338,21 @@ def cmd_models(args: argparse.Namespace) -> int:
                 lock=Path(str(ledger_path) + ".lock"),
             )
         if (
+            args.task
+            and not (journal_path.is_file() and journal_path.stat().st_size)
+            and (
+                out.exists()
+                or (ledger_path.is_file() and ledger_path.stat().st_size)
+            )
+        ):
+            print(
+                f"evals models run: {out.name} or {ledger_path.name} exists without "
+                f"{journal_path.name}, so a filtered run could overwrite an earlier run; "
+                "choose a fresh --out path",
+                file=sys.stderr,
+            )
+            return 2
+        if (
             journal_path.is_file()
             and journal_path.stat().st_size
             and not ledger_path.is_file()
@@ -351,14 +366,15 @@ def cmd_models(args: argparse.Namespace) -> int:
         # Refuse before any model call: the engine, the journal's identity and the
         # baseline's identity.
         engine, fingerprint = models.memory_engine(args.engine)
-        journal = models.Journal(
-            journal_path, task_filter=sorted(set(args.task)) if args.task else None
-        )
-        journal.require_identity(models.SCORER_VERSION, fingerprint)
         if candidates is not None:
             candidates.require_baseline(models.SCORER_VERSION, fingerprint)
         try:
             with models.Budget(args.max_invocations, ledger_path) as budget:
+                journal = models.Journal(
+                    journal_path,
+                    task_filter=sorted(set(args.task)) if args.task else None,
+                )
+                journal.require_identity(models.SCORER_VERSION, fingerprint)
                 results = models.execute(
                     tasks,
                     roster,
@@ -371,18 +387,18 @@ def cmd_models(args: argparse.Namespace) -> int:
                     candidates=candidates,
                     engine=fingerprint,
                 )
+                models.dump(
+                    {**results, "task_filter": sorted(set(args.task))}
+                    if args.task
+                    else results,
+                    out,
+                )
         except models.BudgetExceeded as exc:
             print(
-                f"evals models run: {exc}; {journal.path} keeps the finished calls",
+                f"evals models run: {exc}; {journal_path} keeps the finished calls",
                 file=sys.stderr,
             )
             return 2
-        models.dump(
-            {**results, "task_filter": sorted(set(args.task))}
-            if args.task
-            else results,
-            out,
-        )
         return 0
     except (
         models.ModelEvalError,
