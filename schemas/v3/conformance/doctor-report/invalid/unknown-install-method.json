@@ -4,7 +4,7 @@
   "slopvac": {
     "version": "3.0.0",
     "install_method": "snap",
-    "upgrade_command": "brew upgrade srobroek/tap/slopvac"
+    "upgrade_command": "brew upgrade slopvac/tap/slopvac"
   },
   "platform": {
     "os": "macos",

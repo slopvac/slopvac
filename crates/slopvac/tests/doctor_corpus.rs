@@ -33,3 +33,15 @@ fn valid_report_fits_the_derived_schema(
         .collect();
     assert!(errors.is_empty(), "{}: {errors:#?}", path.display());
 }
+
+#[rstest]
+fn samples_name_the_current_homebrew_tap(
+    #[files("../../schemas/v3/conformance/doctor-report/*/*.json")] path: PathBuf,
+) {
+    let text = fs::read_to_string(&path).expect("read case");
+    assert!(
+        !text.contains("srobroek/tap"),
+        "{}: the doctor emits slopvac/tap/slopvac",
+        path.display()
+    );
+}
