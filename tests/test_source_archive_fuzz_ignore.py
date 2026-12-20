@@ -25,9 +25,10 @@ def _tracked(prefix: str) -> str:
 
 @pytest.mark.parametrize("prefix", ["fuzz/fixtures", "fuzz/seeds"])
 def test_fuzz_data_is_export_ignored(prefix: str) -> None:
-    path = _tracked(prefix)
+    _tracked(prefix)
+    # export-ignore on a directory drops its whole subtree from the archive.
     out = subprocess.run(
-        ["git", "check-attr", "export-ignore", "--", path],
+        ["git", "check-attr", "export-ignore", "--", prefix],
         cwd=ROOT,
         check=True,
         capture_output=True,
