@@ -25,6 +25,7 @@ import pytest
 from evals import __main__ as cli
 from evals import build_derived, facts, models, runner, textops
 from evals import corpuslib as lib
+from tests.sigint import sigint_raises  # noqa: F401  (the fixture)
 
 # --- facts --------------------------------------------------------------------------
 
@@ -2073,6 +2074,7 @@ COMMAND_SLEEP = 120
 READY_SECONDS = 120
 
 
+@pytest.mark.usefixtures("sigint_raises")
 def test_ctrl_c_kills_running_model_commands_and_starts_no_more(tmp_path):
     script = tmp_path / "slow.py"
     script.write_text(
