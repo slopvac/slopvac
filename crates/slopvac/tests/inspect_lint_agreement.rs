@@ -23,6 +23,7 @@ const DOC: &str = "# Setup\n\nPick a short name, e.g. the file stem. We read one
 
 fn slopvac(dir: &Path) -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
+    cmd.env("SLOPVAC_NO_UPDATE_CHECK", "1");
     for var in [
         "SLOPVAC_OFFLINE",
         "SLOPVAC_LOG",

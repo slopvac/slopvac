@@ -29,6 +29,7 @@ fn run(args: &[&str]) -> (i32, String, String) {
     }
     let assert = cmd
         .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .current_dir("/")
         .timeout(Duration::from_secs(30))
         .args(args)

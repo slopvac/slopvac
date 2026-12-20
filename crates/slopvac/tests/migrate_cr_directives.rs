@@ -11,6 +11,7 @@ const NEW: &str = "<!-- slopvac-allow: rule=core:prose-format.no-unicode-dash re
 fn migrate(dir: &std::path::Path, args: &[&str]) -> String {
     let assert = Command::new(cargo_bin!("slopvac"))
         .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .arg("migrate")
         .arg(dir)
         .args(args)

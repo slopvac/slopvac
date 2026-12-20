@@ -11,6 +11,7 @@ use snapbox::cmd::{Command, cargo_bin};
 fn slopvac(dir: &Path) -> Command {
     Command::new(cargo_bin!("slopvac"))
         .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .env("USER", "tester")
         .env("LOGNAME", "tester")
         .env("USERNAME", "tester")

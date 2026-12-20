@@ -23,6 +23,7 @@ fn a_default_prose_run_reports_no_rule_kind_the_engine_lacks() {
     }
     let out = cmd
         .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .current_dir(dir.path())
         .args(["lint", "--format", "json", "a.md"])
         .output()

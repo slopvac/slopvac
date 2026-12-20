@@ -23,6 +23,7 @@ fn raw(args: &[&str]) -> String {
         cmd = cmd.env_remove(var);
     }
     let out = cmd
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .env("NO_COLOR", "1")
         .current_dir("/")
         .args(args)

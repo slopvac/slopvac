@@ -62,6 +62,7 @@ fn run_lint(config: &str, file: &str, source: &str, format: &str) -> std::proces
         cmd = cmd.env_remove(var);
     }
     cmd.env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .current_dir(dir.path())
         .args(["lint", "--mode", "code-comments", "--format", format, file])
         .output()
@@ -131,6 +132,7 @@ fn a_category_option_alone_names_no_rule() {
     fs::write(dir.path().join("src/a.rs"), CLEAN).expect("write source");
     let out = Command::new(cargo_bin!("slopvac"))
         .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .current_dir(dir.path())
         .args([
             "lint",
@@ -217,6 +219,7 @@ fn the_same_prose_in_markdown_carries_a_suggestion() {
     fs::write(dir.path().join("a.md"), "We utilize it.\n").expect("write");
     let out = Command::new(cargo_bin!("slopvac"))
         .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .current_dir(dir.path())
         .args(["lint", "--format", "rdjsonl", "a.md"])
         .output()

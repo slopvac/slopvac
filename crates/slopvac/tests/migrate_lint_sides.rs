@@ -299,6 +299,7 @@ fn a_terms_url_with_credentials_is_redacted_when_it_fails_to_read() -> Result<()
     write(root, "sub/doc.md", HYPHEN)?;
     let out = snapbox::cmd::Command::new(snapbox::cmd::cargo_bin!("slopvac"))
         .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .env_remove("SLOPVAC_LOG")
         .arg("migrate")
         .arg(root)

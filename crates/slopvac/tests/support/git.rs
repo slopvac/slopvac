@@ -125,6 +125,7 @@ impl Repo {
         let mut cmd = assert_cmd::Command::cargo_bin("slopvac").expect("binary builds");
         cmd.current_dir(&self.root)
             .env("NO_COLOR", "1")
+            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
             .env("GIT_CONFIG_GLOBAL", &self.config)
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("HOME", self.private("home"))

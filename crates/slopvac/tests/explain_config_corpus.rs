@@ -55,6 +55,7 @@ fn the_document_the_binary_prints_fits_the_derived_schema() {
     fs::write(dir.path().join("docs/a.md"), "# Title\n\nText.\n").expect("write document");
     let assert = Command::new(cargo_bin!("slopvac"))
         .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .current_dir(dir.path())
         .args(["lint", "--explain-config", "--format", "json", "docs/a.md"])
         .assert()

@@ -58,6 +58,7 @@ fn migrated(profile: &str) -> tempfile::TempDir {
 fn rules_output(root: &Path, genre: &str, format: &str) -> Vec<u8> {
     let mut cmd = Command::new(cargo_bin!("slopvac"))
         .current_dir(root)
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .env("NO_COLOR", "1");
     for var in [
         "SLOPVAC_OFFLINE",

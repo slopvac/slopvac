@@ -55,6 +55,7 @@ impl World {
             cmd = cmd.env_remove(var);
         }
         cmd.env("NO_COLOR", "1")
+            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
             .env("USER", "zz-fixture-user")
             .env("LOGNAME", "zz-fixture-login")
             .env("USERNAME", "zz-fixture-name")

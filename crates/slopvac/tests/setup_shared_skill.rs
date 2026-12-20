@@ -12,6 +12,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 fn slopvac(dir: &Path) -> Command {
     Command::new(cargo_bin!("slopvac"))
         .env_remove("SLOPVAC_OFFLINE")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .env("NO_COLOR", "1")
         .current_dir(dir)
 }

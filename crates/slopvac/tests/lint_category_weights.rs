@@ -59,6 +59,7 @@ impl Project {
             .env("XDG_DATA_HOME", root.join("data"))
             .env("XDG_CACHE_HOME", root.join("cache"))
             .env("SLOPVAC_CACHE_DIR", root.join("cache"))
+            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
             .env("NO_COLOR", "1")
             .env_remove("SLOPVAC_OFFLINE")
             .env_remove("SLOPVAC_LOG")

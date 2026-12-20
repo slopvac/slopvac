@@ -23,6 +23,7 @@ fn slopvac(dir: &Path) -> Command {
     Command::new(cargo_bin!("slopvac"))
         .env("NO_COLOR", "1")
         .env_remove("SLOPVAC_LOG")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .current_dir(dir)
         .timeout(Duration::from_secs(60))
 }
@@ -329,6 +330,7 @@ fn a_malformed_frame_after_the_handshake_is_an_io_failure() {
             .arg("lsp")
             .env("NO_COLOR", "1")
             .env_remove("SLOPVAC_LOG")
+            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
             .current_dir(dir.path())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

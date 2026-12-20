@@ -50,6 +50,7 @@ fn slopvac(dir: &Path, args: &[&str]) -> Output {
         cmd = cmd.env_remove(var);
     }
     cmd.env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .current_dir(dir)
         .args(args)
         .output()

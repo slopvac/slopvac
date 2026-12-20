@@ -82,6 +82,7 @@ mod perf_budget {
             .args(args)
             .current_dir(project)
             .env("NO_COLOR", "1")
+            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
             .env_remove("SLOPVAC_LOG")
             .output()
             .expect("run the shim");

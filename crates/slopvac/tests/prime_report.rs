@@ -63,6 +63,7 @@ impl Dirs {
         }
         let out = cmd
             .env("NO_COLOR", "1")
+            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
             .env("XDG_STATE_HOME", self.state.path())
             .env("XDG_CACHE_HOME", self.cache.path())
             .current_dir(self.project.path())

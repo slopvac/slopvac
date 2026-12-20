@@ -48,6 +48,7 @@ impl Sandbox {
         let home = self.dir.path().join("home");
         let mut cmd = snapbox::cmd::Command::new(snapbox::cmd::cargo_bin!("slopvac"))
             .current_dir(self.project())
+            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
             .env("HOME", &home)
             .env("XDG_CACHE_HOME", home.join("cache"))
             .env("XDG_CONFIG_HOME", home.join("config"))
@@ -72,6 +73,7 @@ impl Sandbox {
         let home = self.dir.path().join("home");
         let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
         cmd.current_dir(self.project())
+            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
             .env("HOME", &home)
             .env("XDG_CACHE_HOME", home.join("cache"))
             .env("XDG_CONFIG_HOME", home.join("config"))

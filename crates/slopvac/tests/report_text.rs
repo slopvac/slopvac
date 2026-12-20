@@ -74,6 +74,7 @@ fn command(dir: &Path) -> Command {
     }
     cmd.env("PATH", dir)
         .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .env("USER", "zz-fixture-user")
         .env("LOGNAME", "zz-fixture-login")
         .env("USERNAME", "zz-fixture-name")

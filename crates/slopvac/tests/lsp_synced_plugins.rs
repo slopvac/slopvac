@@ -67,6 +67,7 @@ impl Sandbox {
         let home = self.home();
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_slopvac"));
         cmd.current_dir(self.project())
+            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
             .env("XDG_CACHE_HOME", home.join("cache"))
             .env("XDG_CONFIG_HOME", home.join("config"))
             .env("XDG_DATA_HOME", home.join("data"))

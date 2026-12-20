@@ -1171,6 +1171,7 @@ mod binary {
             cmd = cmd.env_remove(var);
         }
         cmd.env("NO_COLOR", "1")
+            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
             .env("PATH", bin_dir)
             .env("XDG_STATE_HOME", state)
             .current_dir(cwd)

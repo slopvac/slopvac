@@ -600,10 +600,13 @@ mod tests {
                 Ok(()) => panic!("the worker ended without a result"),
             },
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                let _ = std::fs::OpenOptions::new()
+                // Held until the panic below: a worker that reaches its blocking open late still finds
+                // a peer, so release does not depend on scheduling.
+                let _rescue = std::fs::OpenOptions::new()
                     .read(true)
                     .write(true)
-                    .open(fifo);
+                    .open(fifo)
+                    .expect("open the FIFO read-write");
                 let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
                 while !handle.is_finished() && std::time::Instant::now() < deadline {
                     std::thread::sleep(std::time::Duration::from_millis(10));
@@ -649,10 +652,12 @@ mod tests {
                 .success()
         );
         let released = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel::<()>();
         let flag = std::sync::Arc::clone(&released);
         let worker_fifo = fifo.clone();
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             run_bounded(&fifo, "detection hung", move || {
+                let _ = ready_tx.send(());
                 // A write-only open blocks until a reader appears: the helper's timeout branch
                 // opens the FIFO read-write, which releases this worker.
                 let _end = std::fs::OpenOptions::new()
@@ -672,6 +677,10 @@ mod tests {
         assert!(
             message.contains("detection hung"),
             "wrong failure: {message}"
+        );
+        assert!(
+            ready_rx.try_recv().is_ok(),
+            "the worker never reached its open"
         );
         assert!(
             released.load(std::sync::atomic::Ordering::SeqCst),

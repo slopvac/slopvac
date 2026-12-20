@@ -225,6 +225,7 @@ fn the_code_comments_invocation_a_form_documents_runs_and_reports()
             .args(&tokens[1..])
             .env_remove("SLOPVAC_OFFLINE")
             .env("NO_COLOR", "1")
+            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
             .current_dir(dir.path())
             .stdin("# Parse the input.\nvalue = 1\n")
             .output()?;

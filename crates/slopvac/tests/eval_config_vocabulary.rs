@@ -30,6 +30,7 @@ fn owner_hits(doc: &str) -> Vec<String> {
     fs::write(dir.path().join("doc.md"), doc).expect("doc");
     let out = Command::new(cargo_bin!("slopvac"))
         .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .current_dir(dir.path())
         .args([
             "lint",
