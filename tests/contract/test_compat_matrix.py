@@ -524,6 +524,15 @@ def test_a_python_test_with_a_skipped_parameter_does_not_count(tmp_path, param):
     assert [t.counts for t in _python(tmp_path, source)] == [False]
 
 
+def test_a_skipped_parameter_in_an_unrelated_marker_does_not_skip_the_test(tmp_path):
+    source = (
+        f"import pytest\n\n{_MARK}\n"
+        "@pytest.mark.other(pytest.param(1, marks=pytest.mark.skip))\n"
+        "def test_a():\n    pass\n"
+    )
+    assert [t.counts for t in _python(tmp_path, source)] == [True]
+
+
 def test_a_python_test_with_an_unskipped_parameter_still_counts(tmp_path):
     source = (
         f"import pytest\n\n{_MARK}\n"
@@ -546,6 +555,24 @@ def test_a_python_test_in_a_class_that_inherits_a_skip_does_not_count(tmp_path, 
     source = (
         f"import pytest\n\n{base}\nclass TestX(Base):\n"
         f"    {_MARK}\n    def test_m(self):\n        pass\n"
+    )
+    assert [t.counts for t in _python(tmp_path, source)] == [False]
+
+
+def test_a_nested_skipped_class_is_not_the_imported_base_of_a_test_class(tmp_path):
+    source = (
+        "import pytest\nfrom helpers import Base\n\nclass Helpers:\n"
+        "    @pytest.mark.skip\n    class Base:\n        pass\n\n"
+        f"class TestX(Base):\n    {_MARK}\n    def test_m(self):\n        pass\n"
+    )
+    assert [t.counts for t in _python(tmp_path, source)] == [True]
+
+
+def test_a_later_redefinition_of_a_skipped_base_does_not_hide_the_skip(tmp_path):
+    source = (
+        "import pytest\n\n@pytest.mark.skip\nclass Base:\n    pass\n\n"
+        f"class TestX(Base):\n    {_MARK}\n    def test_m(self):\n        pass\n\n"
+        "class Base:\n    pass\n"
     )
     assert [t.counts for t in _python(tmp_path, source)] == [False]
 

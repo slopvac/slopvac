@@ -201,9 +201,12 @@ def _skip_mark(node: ast.AST) -> str:
 
 
 def _param_skip(decorators: list[ast.expr]) -> str:
-    """The skip mark on a `pytest.param(..., marks=...)` inside a decorator, or an empty string."""
+    """The skip mark on a `pytest.param(..., marks=...)` in the argvalues of a `parametrize`."""
     for deco in decorators:
-        for node in ast.walk(deco):
+        if not (isinstance(deco, ast.Call) and _is_pytest_attr(deco.func, "mark", "parametrize")):
+            continue
+        argvalues = deco.args[1:2] + [kw.value for kw in deco.keywords if kw.arg == "argvalues"]
+        for node in (n for value in argvalues for n in ast.walk(value)):
             if isinstance(node, ast.Call) and _is_pytest_attr(node.func, "param"):
                 for kw in node.keywords:
                     if kw.arg == "marks" and (found := _skip_mark(kw.value)):
@@ -241,24 +244,16 @@ def _body_skip(body: list[ast.stmt]) -> str:
     return found
 
 
-def _inherited_skip(cls: ast.ClassDef, classes: dict[str, ast.ClassDef], seen: tuple[str, ...]) -> str:
-    """The skip that a base class of `cls` defined in the same file leaves, or an empty string.
+def _inherited_skip(cls: ast.ClassDef, class_skips: dict[str, str]) -> str:
+    """The skip that a base of `cls` leaves, or an empty string.
 
     pytest reads `pytestmark` through the class's MRO, so a skipping base skips its subclasses.
-    A base imported from another module is not followed.
+    `class_skips` holds the module-level classes defined before `cls`, the latest definition of
+    each name. A base imported from another module or defined in a nested scope is not followed.
     """
-    for base in cls.bases:
-        parent = classes.get(base.id) if isinstance(base, ast.Name) else None
-        if parent is None or parent.name in seen:
-            continue
-        found = (
-            _decorator_skip(parent.decorator_list)
-            or _body_skip(parent.body)
-            or _inherited_skip(parent, classes, (*seen, cls.name))
-        )
-        if found:
-            return found
-    return ""
+    return next(
+        filter(None, (class_skips.get(b.id, "") for b in cls.bases if isinstance(b, ast.Name))), ""
+    )
 
 
 def _python_file_tags(path: Path, root: Path) -> list[Tagged]:
@@ -270,7 +265,7 @@ def _python_file_tags(path: Path, root: Path) -> list[Tagged]:
     )
     tags: list[Tagged] = []
     seen = 0
-    classes = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)}
+    class_skips: dict[str, str] = {}
 
     def visit(node: ast.AST, scope: tuple[str, ...], reason: str, skip: str) -> None:
         nonlocal seen
@@ -283,12 +278,14 @@ def _python_file_tags(path: Path, root: Path) -> list[Tagged]:
                     isinstance(n, ast.FunctionDef) and n.name in ("__init__", "__new__") for n in child.body
                 ):
                     own = "pytest skips a class that defines __init__ or __new__"
-                own_skip = (
-                    skip
-                    or _decorator_skip(child.decorator_list)
+                class_skip = (
+                    _decorator_skip(child.decorator_list)
                     or _body_skip(child.body)
-                    or _inherited_skip(child, classes, ())
+                    or _inherited_skip(child, class_skips)
                 )
+                own_skip = skip or class_skip
+                if not scope:
+                    class_skips[child.name] = class_skip
                 visit(child, (*scope, child.name), own, own_skip)
             elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 for deco in child.decorator_list:
