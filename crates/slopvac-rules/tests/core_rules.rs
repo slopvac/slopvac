@@ -259,9 +259,6 @@ fn spans_at(
 }
 
 const SHARDS: usize = 4;
-/// The shard indices the `corpus_shard_matches_python` cases run; the coverage test reads the
-/// same list, so a wrong or missing index fails it.
-const REGISTERED: [usize; SHARDS] = [0, 1, 2, 3];
 const LEXICAL_RULES: usize = 146;
 /// Per-shard floor of pairs that depend on İ/ı folding (measured 33, 27, 44, 48; sum 140).
 const FOLDED_FLOOR: [usize; SHARDS] = [30, 25, 40, 45];
@@ -346,7 +343,7 @@ fn the_corpus_shards_cover_every_lexical_rule_once() {
     let total = set.rules().filter(|r| r.matcher().is_some()).count();
     assert_eq!(total, LEXICAL_RULES);
     let mut seen = vec![0; total];
-    for shard in REGISTERED {
+    for &shard in REGISTERED {
         for i in shard_range(shard, total) {
             seen[i] += 1;
         }
@@ -369,11 +366,19 @@ fn the_corpus_shards_cover_every_lexical_rule_once() {
     );
 }
 
-#[rstest::rstest]
-#[case::shard_0(REGISTERED[0])]
-#[case::shard_1(REGISTERED[1])]
-#[case::shard_2(REGISTERED[2])]
-#[case::shard_3(REGISTERED[3])]
-fn corpus_shard_matches_python(#[case] shard: usize) {
-    compare_shard(shard);
+/// One declaration registers each `corpus_shard_matches_python` case and the `REGISTERED`
+/// list the coverage test reads, so a scheduled shard is always counted: a repeated or missing
+/// index fails the coverage test.
+macro_rules! corpus_shards {
+    ($($name:ident = $shard:literal),+ $(,)?) => {
+        const REGISTERED: &[usize] = &[$($shard),+];
+
+        #[rstest::rstest]
+        $(#[case::$name($shard)])+
+        fn corpus_shard_matches_python(#[case] shard: usize) {
+            compare_shard(shard);
+        }
+    };
 }
+
+corpus_shards!(shard_0 = 0, shard_1 = 1, shard_2 = 2, shard_3 = 3);
