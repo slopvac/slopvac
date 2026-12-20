@@ -1734,6 +1734,7 @@ plugins-provenance-downgrade text
 plugins-provenance-downgrade-at-load text
 plugins-provenance-downgrade-at-load-invalid-reference text
 plugins-provenance-downgrade-at-load-unsigned text
+plugins-provenance-downgrade-at-sync-unsigned text
 plugins-provenance-downgrade-invalid-reference text
 plugins-provenance-io text
 plugins-provenance-kind-changed text

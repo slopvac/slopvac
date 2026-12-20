@@ -721,10 +721,6 @@ pub(crate) enum SyncPhrase {
     #[code("plugins-sync-layer-too-large")]
     #[text("the content layer exceeds the archive size limit")]
     LayerTooLarge,
-    /// The signature blob is not text.
-    #[code("plugins-sync-signature-not-text")]
-    #[text("the signature is not text")]
-    SignatureNotText,
     /// No git was found.
     #[code("plugins-sync-git-not-found")]
     #[text("git was not found in a trusted PATH directory")]
@@ -2385,7 +2381,6 @@ mod tests {
                 SyncPhrase::LayerTooLarge,
                 "the content layer exceeds the archive size limit",
             ),
-            (SyncPhrase::SignatureNotText, "the signature is not text"),
             (
                 SyncPhrase::GitNotFound,
                 "git was not found in a trusted PATH directory",

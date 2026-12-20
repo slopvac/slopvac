@@ -542,10 +542,6 @@ impl<'a> Gate<'a> {
         lock: Option<&StoreLock>,
     ) -> Result<String, SyncError> {
         let id = &pack.id;
-        let layout = |why: &str| SyncError::Layout {
-            id: id.clone(),
-            why: why.to_owned(),
-        };
         let lock_signature = pack
             .signature
             .as_ref()
@@ -571,8 +567,12 @@ impl<'a> Gate<'a> {
             SyncPhrase::WhatSignature.as_static(),
             lock,
         )?;
-        let minisig_text = String::from_utf8(minisig_bytes)
-            .map_err(|_| layout(SyncPhrase::SignatureNotText.as_static()))?;
+        // A signature that is not text was read and is invalid: `signature-invalid`, not a
+        // damaged store.
+        let minisig_text = String::from_utf8(minisig_bytes).map_err(|_| SyncError::Sign {
+            id: id.clone(),
+            source: SignError::BadSignature,
+        })?;
         let version = pack.version.to_string();
         // The signed type carries the kind, so an artifact of another kind than the lock fails
         // here, before anything is extracted.
