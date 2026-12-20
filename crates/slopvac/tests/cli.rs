@@ -498,29 +498,29 @@ fn cache_with_newer_release() -> tempfile::TempDir {
     dir
 }
 
-/// The binary under test, copied once into a UTF-8 directory of the test run and left there.
+/// Copy the binary under test into `bin`, and return the copy once it runs.
 ///
 /// The copy is probed until it runs: a thread that forks while the copy is open for writing makes
-/// an early `exec` fail with `ETXTBSY`, and once the copy is closed that cannot recur.
-fn copied_binary() -> &'static Path {
-    static COPY: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
-    COPY.get_or_init(|| {
-        let bin = tempfile::tempdir().unwrap().keep();
-        let exe = bin.join("slopvac");
-        fs::copy(Command::cargo_bin("slopvac").unwrap().get_program(), &exe).unwrap();
-        for _ in 0..100 {
-            match std::process::Command::new(&exe).arg("--version").output() {
-                Err(e) if e.raw_os_error() == Some(26) => {
-                    std::thread::sleep(std::time::Duration::from_millis(50));
-                }
-                out => {
-                    out.unwrap();
-                    break;
-                }
-            }
+/// an early `exec` fail with `ETXTBSY` (raw os error 26), and once the copy is closed that cannot
+/// recur. Only that error is retried; the probe panics on any other failure, a nonzero exit, or
+/// when the deadline passes.
+fn copy_binary_into(bin: &Path) -> std::path::PathBuf {
+    let exe = bin.join("slopvac");
+    fs::copy(Command::cargo_bin("slopvac").unwrap().get_program(), &exe).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let res = std::process::Command::new(&exe).arg("--version").output();
+        if !matches!(&res, Err(e) if e.raw_os_error() == Some(26)) {
+            let out = res.expect("the copied binary did not run");
+            assert!(out.status.success(), "the copied binary failed: {out:?}");
+            return exe;
         }
-        exe
-    })
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the copied binary is still busy after 5s"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
 }
 
 /// Run the copy of the binary under test, so the path install detection sees is ours.
@@ -532,8 +532,10 @@ fn copied_binary() -> &'static Path {
 /// home point inside `base` as well. With `receipt`, a receipt for the copy's directory makes the method
 /// `installer`, which upgrades with `slopvac self update`; without it no rule matches.
 fn installed_copy(base: &Path, receipt: bool) -> Command {
-    let exe = copied_binary();
-    let bin = exe.parent().unwrap();
+    // The CLI canonicalizes its executable, so the receipt prefix must be canonical too.
+    let bin = fs::canonicalize(base).unwrap().join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let exe = copy_binary_into(&bin);
     let receipts = base.join("receipts");
     fs::create_dir_all(&receipts).unwrap();
     if receipt {
@@ -542,7 +544,7 @@ fn installed_copy(base: &Path, receipt: bool) -> Command {
             serde_json::json!({
                 "binaries": ["slopvac"],
                 "install_layout": "flat",
-                "install_prefix": bin.to_str().expect("the tempdir path is UTF-8"),
+                "install_prefix": bin.to_str().expect("the canonical tempdir path is not UTF-8"),
                 "provider": {"source": "cargo-dist", "version": "0.34.0"},
                 "source": {"app_name": "slopvac", "name": "slopvac", "owner": "slopvac", "release_type": "github"},
                 "version": env!("CARGO_PKG_VERSION"),
@@ -551,10 +553,30 @@ fn installed_copy(base: &Path, receipt: bool) -> Command {
         )
         .unwrap();
     }
-    let mut cmd = slopvac_at(exe);
+    let mut cmd = slopvac_at(&exe);
     cmd.env("AXOUPDATER_CONFIG_PATH", receipts)
         .env("CARGO_HOME", base.join("no-cargo-home"));
     cmd
+}
+
+/// A temp root reached through a symlink still reads as an `installer` install.
+#[cfg(unix)]
+#[test]
+fn install_method_survives_a_symlinked_temp_root() {
+    let real = tempfile::tempdir().unwrap();
+    let links = tempfile::tempdir().unwrap();
+    let link = links.path().join("root");
+    std::os::unix::fs::symlink(real.path(), &link).unwrap();
+    let out = installed_copy(&link, true)
+        .env("SLOPVAC_CACHE_DIR", real.path())
+        .args(["--offline", "--version", "--json"])
+        .assert()
+        .code(0)
+        .get_output()
+        .stdout
+        .clone();
+    let doc: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(doc["install_method"], "installer");
 }
 
 /// The `--offline --version --json` document, parsed.
