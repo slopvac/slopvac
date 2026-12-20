@@ -372,7 +372,7 @@ fn missing_command(
             return Ok(Loaded::Invalid(invalid_error(
                 dir,
                 cwd,
-                e.to_string(),
+                &e.to_string(),
                 e.code(),
             )));
         }
@@ -449,10 +449,10 @@ fn load_captured(
 /// directory is escaped here, once. The `reason` is already escaped: the loader's error text
 /// passes every name from the plugin through `slopvac_sanitize::line`, so escaping it again
 /// would print `\u{9}` as `\\u{9}`. The report notice keeps the raw directory.
-fn invalid_error(dir: &Path, cwd: &Path, reason: String, code: Option<&'static str>) -> CliError {
+fn invalid_error(dir: &Path, cwd: &Path, reason: &str, code: Option<&'static str>) -> CliError {
     let text = |path: String| AuthorText::Invalid {
         path,
-        reason: reason.clone(),
+        reason: reason.to_owned(),
     };
     let code = code.unwrap_or_else(|| text(String::new()).code());
     CliError::new(
@@ -477,7 +477,7 @@ fn settle(
         })
     };
     let invalid_error =
-        |reason: String, code: Option<&'static str>| invalid_error(dir, cwd, reason, code);
+        |reason: String, code: Option<&'static str>| invalid_error(dir, cwd, &reason, code);
     let invalid =
         |reason: String, code: Option<&'static str>| Loaded::Invalid(invalid_error(reason, code));
     let packs = match loaded {
