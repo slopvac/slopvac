@@ -48,6 +48,15 @@ pub(crate) enum ProvenanceText {
         "`{id}` was locked from `{origin}` with a verified signature, and the lock entry's source is no longer a valid OCI reference with a tag or digest; lint and doctor do not accept a lower provenance, and `slopvac plugins sync` rejects that source too. Check who changed the lock, then correct or restore the lock entry's source."
     )]
     DowngradeAtLoadInvalidReference { id: String, origin: String },
+    /// `plugins sync`, `plugins trust` or an online `plugins update` refused a signed OCI lock
+    /// entry whose source is no longer a valid reference with a tag or digest. The flag skips the
+    /// floor check but cannot make the reference parse, so the text names no flag and sends the
+    /// user to correct or restore the lock entry.
+    #[code("plugins-provenance-downgrade-invalid-reference")]
+    #[text(
+        "`{id}` was locked from `{origin}` with a verified signature, and the lock entry's source is no longer a valid OCI reference with a tag or digest; check who changed the lock, then correct or restore the lock entry's source"
+    )]
+    DowngradeInvalidReference { id: String, origin: String },
     /// `plugins add` resolved a version below the floor of its id. `add` takes no flag that
     /// accepts it.
     #[code("plugins-provenance-add-downgrade")]
@@ -168,6 +177,16 @@ pub(crate) fn downgrade_at_load_invalid_reference(id: &str, origin: &str) -> Str
     .to_string()
 }
 
+/// The refusal sentence of `plugins sync`, `plugins trust` and `plugins add` for plugin `id`,
+/// locked from `origin`, whose entry kept its signature but lost a valid OCI reference.
+pub(crate) fn downgrade_invalid_reference(id: &str, origin: &str) -> String {
+    ProvenanceText::DowngradeInvalidReference {
+        id: line(id),
+        origin: line(origin),
+    }
+    .to_string()
+}
+
 /// The refusal sentence of `plugins add` for plugin `id`, whose floor names `origin`.
 pub(crate) fn add_downgrade(id: &str, origin: &str) -> String {
     ProvenanceText::AddDowngrade {
@@ -244,6 +263,10 @@ mod tests {
             (
                 downgrade_at_load_invalid_reference("fake", "ghcr.io/slopvac"),
                 "`fake` was locked from `ghcr.io/slopvac` with a verified signature, and the lock entry's source is no longer a valid OCI reference with a tag or digest; lint and doctor do not accept a lower provenance, and `slopvac plugins sync` rejects that source too. Check who changed the lock, then correct or restore the lock entry's source.",
+            ),
+            (
+                downgrade_invalid_reference("fake", "ghcr.io/slopvac"),
+                "`fake` was locked from `ghcr.io/slopvac` with a verified signature, and the lock entry's source is no longer a valid OCI reference with a tag or digest; check who changed the lock, then correct or restore the lock entry's source",
             ),
             (
                 add_downgrade("fake", "ghcr.io/slopvac"),

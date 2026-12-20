@@ -60,6 +60,7 @@ RESULTS_SCHEMA = 1
 RESULTS_DIR = lib.EVALS_DIR / "results" / "models"
 MIN_REPEATS = 3
 TYPES = ("mechanical", "update", "rewrite")
+ROLES = ("author", "reviewer")
 SEED = "slopvac-evals-models-1"
 PLANT_KINDS = ("drop", "number", "negation", "entity")
 PLANT_MIN_WORDS = 6
@@ -881,6 +882,29 @@ def load_models(path: Path) -> list[dict[str, Any]]:
     return models
 
 
+def select_tasks(
+    tasks: Sequence[dict[str, Any]], kinds: Sequence[str]
+) -> list[dict[str, Any]]:
+    """The tasks whose `TYPE:ROLE` is in `kinds`; every task when `kinds` is empty.
+
+    A selected author rewrite still gets its authored reviews in `execute`, and
+    `rewrite:reviewer` selects the planted rewrite reviews only. An unknown type or
+    role is refused, so a typo cannot select nothing and plan zero calls.
+    """
+    wanted = set()
+    for kind in kinds:
+        rtype, sep, role = kind.partition(":")
+        if not sep or rtype not in TYPES or role not in ROLES:
+            raise ModelEvalError(
+                f"--task {kind!r} is not TYPE:ROLE with a type of "
+                f"{', '.join(TYPES)} and a role of {', '.join(ROLES)}"
+            )
+        wanted.add((rtype, role))
+    if not wanted:
+        return list(tasks)
+    return [t for t in tasks if (t["type"], t["role"]) in wanted]
+
+
 def plan(
     tasks: Sequence[Mapping[str, Any]],
     models: Sequence[Mapping[str, Any]],
@@ -1148,8 +1172,9 @@ class Journal:
     of one engine next to scores of another.
     """
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, task_filter: list[str] | None = None) -> None:
         self.path = path
+        self.task_filter = task_filter
         self._lock = threading.Lock()
         self._entries: dict[str, dict[str, Any]] = {}
         self._lines: list[dict[str, Any]] = []
@@ -1288,6 +1313,12 @@ class Journal:
         if self.identity is None and not (self._lines or self._scores):
             return
         why = self.identity_mismatch(scorer_version, engine)
+        recorded = (self.identity or {}).get("task_filter")
+        if why is None and recorded != self.task_filter:
+            why = (
+                f"it was run with task set {recorded}, "
+                f"not {self.task_filter} (None is every task)"
+            )
         if why:
             raise ModelEvalError(
                 f"{self.path} cannot be resumed: {why}; the scores are not "
@@ -1303,6 +1334,8 @@ class Journal:
                 "scorer_version": scorer_version,
                 "engine": engine,
             }
+            if self.task_filter:
+                line["task_filter"] = self.task_filter
             self._append(line)
             self.identity = line
 

@@ -1211,4 +1211,6 @@ def test_a_label_row_with_a_bool_line_is_rejected(tmp_path: Path) -> None:
 def test_a_baseline_with_a_bool_human_words_is_rejected() -> None:
     entry = {"rules": {R: {}}, "human_words": True}
     with pytest.raises(ck.EvidenceError, match="human_words"):
-        ck.validate_baseline({"splits": {s: dict(entry) for s in gate.SPLITS}}, "baseline.json")
+        ck.validate_baseline(
+            {"schema": 1, "splits": {s: dict(entry) for s in gate.SPLITS}}, "baseline.json"
+        )
