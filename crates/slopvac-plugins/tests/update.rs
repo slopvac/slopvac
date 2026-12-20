@@ -1960,6 +1960,36 @@ fn a_manifest_update_cannot_record_refuses_the_plugin(
     assert_eq!(fs::read_to_string(env.lock_path()).unwrap(), before);
 }
 
+/// A manifest of 262144 bytes is taken; one of 262145 is refused with the size-limit text, and
+/// the lock stays byte for byte.
+#[rstest::rstest]
+#[case::at_the_limit(262_144, true)]
+#[case::over_the_limit(262_145, false)]
+fn update_applies_the_manifest_size_limit(#[case] total: usize, #[case] accepted: bool) {
+    let key = Key::new();
+    let manifest = data_manifest("style", "1.3.0", "");
+    let fill = "x".repeat(total - manifest.len() - 2);
+    let v130 = style_130(&key, &format!("{manifest}#{fill}\n"));
+
+    let (env, before, report) = update_style(&v130, &key, 1);
+
+    if accepted {
+        assert_eq!(report.exit_code(), 0, "{:?}", report.packs);
+        assert_ne!(fs::read_to_string(env.lock_path()).unwrap(), before);
+    } else {
+        assert_eq!(report.exit_code(), 2);
+        let Outcome::Refused(e) = &report.packs[0].outcome else {
+            panic!("{:?}", report.packs[0]);
+        };
+        assert_eq!(e.code(), "plugin-manifest-mismatch");
+        assert_eq!(
+            e.to_string(),
+            "plugin `style`: the installed manifest is over the 262144 byte limit, so it cannot match the lock"
+        );
+        assert_eq!(fs::read_to_string(env.lock_path()).unwrap(), before);
+    }
+}
+
 /// Run `plugins update` for `style` at `^1.2` against `server`, with `key` pinned. Returns the
 /// exit status and the standard output.
 fn update_command_line(env: &Env, server: &Server, key: &Key) -> (u8, String) {

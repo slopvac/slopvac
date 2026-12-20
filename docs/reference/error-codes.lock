@@ -2031,6 +2031,7 @@ plugins-sync-manifest-mismatch text
 plugins-sync-manifest-no-kind text
 plugins-sync-manifest-not-image text
 plugins-sync-manifest-parse text
+plugins-sync-manifest-too-large text
 plugins-sync-not-plain-file text
 plugins-sync-notice-outside notice
 plugins-sync-notice-update notice

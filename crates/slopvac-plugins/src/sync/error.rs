@@ -282,7 +282,10 @@ pub enum SyncError {
     /// lock. The code is `plugin-manifest-mismatch`, as for a manifest of another kind. It shares
     /// its text with [`Self::ManifestNotUtf8`]; the two are split so that a source, when there is
     /// one, sits in one field. This variant has none: the TOML error can quote the manifest.
-    #[error("{}", messages::manifest_no_kind(id))]
+    #[error("{}", match reason {
+        NoKind::TooLarge => messages::manifest_too_large(id, crate::MAX_PLUGIN_MANIFEST_BYTES),
+        _ => messages::manifest_no_kind(id),
+    })]
     ManifestNoKind {
         /// Pack id.
         id: PackId,

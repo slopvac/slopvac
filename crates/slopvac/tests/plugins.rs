@@ -555,6 +555,25 @@ mod conformance {
             self.seen.load(Ordering::Acquire)
         }
 
+        /// Route every request of a snapbox `cmd` through this proxy.
+        fn route_snap(&self, mut cmd: snapbox::cmd::Command) -> snapbox::cmd::Command {
+            let url = format!("http://127.0.0.1:{}", self.port);
+            for var in [
+                "HTTP_PROXY",
+                "HTTPS_PROXY",
+                "ALL_PROXY",
+                "http_proxy",
+                "https_proxy",
+                "all_proxy",
+            ] {
+                cmd = cmd.env(var, &url);
+            }
+            for var in ["NO_PROXY", "no_proxy"] {
+                cmd = cmd.env_remove(var);
+            }
+            cmd
+        }
+
         /// Route every request of `cmd` through this proxy.
         fn route(&self, cmd: &mut Command) {
             let url = format!("http://127.0.0.1:{}", self.port);
@@ -1616,15 +1635,17 @@ mod conformance {
         )
         .unwrap();
         let tally = NetworkTally::start();
-        let mut cmd = sandbox.slopvac();
-        tally.route(&mut cmd);
-        cmd.args(["plugins", "search", "acme"])
-            .assert()
-            .code(2)
-            .stdout(predicate::str::contains(
-                "notice[index-revocations-unavailable]: ",
-            ))
-            .stderr(predicate::str::contains("offline-network-needed").not());
+        let out = tally
+            .route_snap(sandbox.snap())
+            .args(["plugins", "search", "acme"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2));
+        assert!(
+            String::from_utf8_lossy(&out.stdout)
+                .contains("notice[index-revocations-unavailable]: ")
+        );
+        assert!(!String::from_utf8_lossy(&out.stderr).contains("offline-network-needed"));
         assert_eq!(tally.requests(), 0, "an offline search opened a connection");
     }
 
@@ -1634,9 +1655,10 @@ mod conformance {
         let sandbox = Sandbox::new();
         cache_unverifiable_default(&sandbox);
         let tally = NetworkTally::start();
-        let mut cmd = sandbox.slopvac();
-        tally.route(&mut cmd);
-        let _ = cmd.args(["plugins", "search", "acme"]).assert();
+        let _ = tally
+            .route_snap(sandbox.snap())
+            .args(["plugins", "search", "acme"])
+            .output();
         assert!(
             tally.requests() > 0,
             "the tally saw no connection from an online search"
@@ -4465,6 +4487,45 @@ mod conformance {
         let config = sandbox.project().join("slopvac.toml");
         fs::write(&config, "schema_version = 3\n").unwrap();
         (plugin, config)
+    }
+
+    /// `manifest` padded with a trailing comment to exactly `total` bytes.
+    fn padded_manifest(manifest: &str, total: usize) -> String {
+        let fill = total - manifest.len() - 2;
+        format!("{manifest}#{}\n", "x".repeat(fill))
+    }
+
+    /// The stderr that a manifest over the size limit gives `add` and `update`.
+    const TOO_LARGE: &str = "error[plugin-manifest-mismatch]: plugin `democode`: the installed manifest is over the 262144 byte limit, so it cannot match the lock\n";
+
+    /// `plugins add` takes a manifest of exactly 262144 bytes, refuses one of 262145 with the
+    /// size-limit text, and leaves the lock byte for byte as it was.
+    #[cfg(unix)]
+    #[rstest::rstest]
+    #[case::at_the_limit(262_144, true)]
+    #[case::over_the_limit(262_145, false)]
+    fn add_applies_the_manifest_size_limit(#[case] total: usize, #[case] accepted: bool) {
+        let sandbox = Sandbox::new();
+        let (plugin, _) = executable_path_plugin(&sandbox);
+        let manifest_path = plugin.join("slopvac-plugin.toml");
+        let manifest = fs::read_to_string(&manifest_path).unwrap();
+        fs::write(&manifest_path, padded_manifest(&manifest, total)).unwrap();
+        lock_code_plugin(&sandbox);
+        let lock_path = sandbox.project().join(".slopvac/plugins.lock");
+        let lock = fs::read(&lock_path).unwrap();
+
+        let assert = sandbox
+            .snap()
+            .env("SLOPVAC_OFFLINE", "1")
+            .args(["plugins", "add", "democode", "--source", "plug/democode"])
+            .assert();
+        if accepted {
+            assert.code(0);
+            assert_ne!(fs::read(&lock_path).unwrap(), lock);
+        } else {
+            assert.code(2).stdout_eq("").stderr_eq(TOO_LARGE);
+            assert_eq!(fs::read(&lock_path).unwrap(), lock);
+        }
     }
 
     /// J08 S11 (JV-0007): a path code plugin whose command has mode 0755 and that has no
