@@ -160,7 +160,9 @@ pub(crate) fn sync(root: &Path, e: &SyncError) -> Reported {
         | SyncError::ManifestNotUtf8 { .. }
         | SyncError::DigestMismatch { .. }
         | SyncError::Revoked { .. }
-        | SyncError::LockMismatch(_) => e.to_string(),
+        | SyncError::LockMismatch(_)
+        // The path is the source as the lock writes it, under the project root.
+        | SyncError::PathLink { .. } => e.to_string(),
         _ => withheld(e.code()),
     };
     Reported::new(e.code(), text)

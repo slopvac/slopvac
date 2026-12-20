@@ -277,8 +277,8 @@ pub struct Store {
     /// file is open, right before the call that can block.
     #[cfg(feature = "test-support")]
     lock_hook: Option<LockHook>,
-    /// Called with the path of an in-place directory once sync has resolved it to a handle,
-    /// right before the tree is hashed from that handle.
+    /// Called with the path of a path source once sync has resolved it to a handle, right
+    /// before the tree is hashed or the archive is read from that handle.
     #[cfg(feature = "test-support")]
     resolve_hook: Option<ReadObserver>,
     /// An OS error code that every write to a staged copy fails with.
@@ -373,9 +373,9 @@ impl Store {
         self
     }
 
-    /// Call `hook` with the path of each in-place directory once sync has resolved it to a
-    /// handle, right before it hashes the tree from that handle, so a test can change the
-    /// project at that boundary.
+    /// Call `hook` with the path of each path source once sync or status has resolved it to a
+    /// handle, right before it hashes the tree or reads the archive from that handle, so a test
+    /// can change the project at that boundary.
     #[doc(hidden)]
     #[must_use]
     #[cfg(feature = "test-support")]
@@ -435,8 +435,8 @@ impl Store {
         }
     }
 
-    /// Tell the resolve hook, if a test set one, that the in-place directory `path` was just
-    /// resolved to a handle.
+    /// Tell the resolve hook, if a test set one, that the path source `path` was just resolved
+    /// to a handle.
     #[cfg(feature = "test-support")]
     pub(super) fn resolved(&self, path: &Path) {
         if let Some(hook) = &self.resolve_hook {
@@ -1070,13 +1070,8 @@ pub(super) fn evict_tree(dir: &Path) -> Result<Option<PathBuf>, SyncError> {
     }
 }
 
-/// `sha256` of a file, streamed.
-pub(super) fn hash_file(path: &Path) -> io::Result<Digest> {
-    hash_reader(&mut File::open(path)?)
-}
-
 /// `sha256` of everything `f` yields, streamed.
-fn hash_reader(f: &mut impl Read) -> io::Result<Digest> {
+pub(super) fn hash_reader(f: &mut impl Read) -> io::Result<Digest> {
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 64 * 1024];
     loop {

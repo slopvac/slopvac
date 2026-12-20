@@ -19,10 +19,10 @@ use slopvac_plugin_loader::{
 };
 use slopvac_plugins::extract::{ExtractError, Limits};
 use slopvac_plugins::host::PluginSpec;
-use slopvac_plugins::lock::LockedPack;
+use slopvac_plugins::lock::{LockedPack, SourceKind};
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PublicKey};
-use slopvac_plugins::sync::{Store, SyncError, VerifiedTree, verified_signer};
+use slopvac_plugins::sync::{InPlace, Store, SyncError, VerifiedTree, verified_signer};
 use slopvac_plugins::trust::{
     TrustEnv, TrustError, TrustGate, TrustState, TrustStore, VerifiedPlugin,
 };
@@ -191,12 +191,21 @@ impl<'a> InstalledPlugins<'a> {
             dir: root,
             hash: expected,
             exec,
+            opened,
             ..
         } = tree;
         if hash != expected {
             return Err(SyncedError::Tampered { id: name }.into());
         }
         let mut context = CodePluginContext::new(expected, PLUGIN_PATH).with_exec(exec);
+        // A directory used in place is resolved again through handles when a spawn snapshots it.
+        if let (Some(_), SourceKind::Path(rel)) = (opened, locked.source.kind()) {
+            context = context.with_in_place(InPlace {
+                project_root: self.project_root.clone(),
+                id: locked.id.clone(),
+                rel: rel.clone(),
+            });
+        }
         if let Some(fingerprint) = fingerprint {
             context = context.with_key_fingerprint(fingerprint);
         }
@@ -1411,6 +1420,12 @@ mod tests {
         let digest = world.path_plugin();
         let (plugin, _) = world.loader().try_load(&world.fmt()).unwrap();
         assert_eq!(plugin.tree.as_str(), digest);
+        // The spawn's snapshot resolves the directory again from the project root.
+        let Some(in_place) = plugin.in_place else {
+            panic!("an in-place plugin names its source");
+        };
+        assert_eq!(in_place.project_root, world.project());
+        assert_eq!(in_place.rel, "plugins/fmt");
     }
 
     #[test]

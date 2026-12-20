@@ -1347,6 +1347,11 @@ pub struct VerifiedPlugin {
     /// the file again. Only the selection of a managed launch enforces the reason: a trust answer
     /// and the plugin's data files need no Python.
     pub runtime: RuntimeResult<Option<PythonRuntime>>,
+    /// The project directory that the plugin is read from in place, or `None` for a tree of the
+    /// store. The snapshot that a spawn takes resolves it again from the project root through
+    /// directory handles and hashes the tree from the last one, so a swapped ancestor is refused,
+    /// not followed out of the project.
+    pub in_place: Option<crate::sync::InPlace>,
 }
 
 /// Whether `name` may not be passed to a plugin: it loads code into the child
@@ -1577,7 +1582,15 @@ pub struct TrustGate {
     plugins: HashMap<String, VerifiedPlugin>,
     /// The absolute run directory, or the reason it could not be resolved.
     run_dir: Result<PathBuf, Cause>,
+    /// What a test runs after a spawn resolved a tree read in place and before it takes the
+    /// snapshot.
+    #[cfg(feature = "test-support")]
+    resolve_hook: Option<ResolveHook>,
 }
+
+/// What a test runs at the resolve boundary of a spawn.
+#[cfg(feature = "test-support")]
+type ResolveHook = std::sync::Arc<dyn Fn(&Path) + Send + Sync>;
 
 impl TrustGate {
     /// A gate over `plugins`, the verified plugins of this run.
@@ -1600,7 +1613,20 @@ impl TrustGate {
                     .map(|cache| cache.join(RUN_DIR))
                     .map_err(|e| cache_dir_cause(&e)),
             ),
+            #[cfg(feature = "test-support")]
+            resolve_hook: None,
         }
+    }
+
+    /// Call `hook` with the verified root of a tree read in place once a spawn has resolved it
+    /// to a handle, right before the snapshot reads the tree, so a test can change the project
+    /// at that boundary.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_resolve_hook(mut self, hook: ResolveHook) -> Self {
+        self.resolve_hook = Some(hook);
+        self
     }
 
     /// Make the private copy of each tree that a spawn runs from in `dir`, in place of
@@ -1813,7 +1839,27 @@ impl SpawnGate for TrustGate {
         // Spawning recomputes the tree hash: a cached tree is untrusted input (E8, P10). The same
         // pass keeps every file's bytes, and the private copy the plugin runs from is written
         // from them, so nothing read after the comparison reaches the spawn.
-        let snapshot = match tree_snapshot(&vp.root, vp.exec) {
+        // A directory used in place is resolved from the project root through handles, and the
+        // snapshot walks the tree from the last one. A refused resolve is a refused tree.
+        let opened = match vp.in_place.as_ref().map(crate::sync::InPlace::open) {
+            None => None,
+            // The walk names the tree it opened: it must be the verified root, so the tree read is
+            // the one the trust answer names.
+            Some(Ok((path, dir))) if path == vp.root => Some(dir),
+            Some(Ok(_)) => return Err(PluginError::HashMismatch(messages::mismatch_cwd(name))),
+            Some(Err(why)) => {
+                return Err(PluginError::HashMismatch(messages::mismatch_tree_refused(
+                    name, &why,
+                )));
+            }
+        };
+        #[cfg(feature = "test-support")]
+        if opened.is_some()
+            && let Some(hook) = &self.resolve_hook
+        {
+            hook(&vp.root);
+        }
+        let snapshot = match tree_snapshot(&vp.root, opened.as_ref(), vp.exec) {
             Ok(snapshot) if snapshot.hash == vp.tree => snapshot,
             Ok(snapshot) => {
                 return Err(PluginError::HashMismatch(messages::mismatch_tree_changed(
@@ -1945,6 +1991,7 @@ mod launch_tests {
             key_id: None,
             manifest: Vec::new(),
             runtime: Ok(None),
+            in_place: None,
         };
         let spec = PluginSpec {
             name: "fake".into(),
@@ -2005,6 +2052,7 @@ mod launch_tests {
             key_id: None,
             manifest: Vec::new(),
             runtime: Ok(None),
+            in_place: None,
         };
         let spec = PluginSpec {
             name: "fake".into(),

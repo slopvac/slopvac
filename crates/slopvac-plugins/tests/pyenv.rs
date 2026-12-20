@@ -201,6 +201,7 @@ fn install_with(
         key_fingerprint: Some("f".repeat(64)),
         key_id: None,
         runtime: Ok(None),
+        in_place: None,
     }
 }
 

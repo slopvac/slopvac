@@ -1257,6 +1257,212 @@ fn a_swapped_ancestor_of_an_in_place_directory_never_points_sync_out_of_the_proj
     );
 }
 
+/// `plugins status` resolves an in-place directory from the project root through handles, as
+/// sync does. An ancestor swapped for a link to a directory outside the project, which holds a
+/// tree with the locked hash, is refused, not hashed and reported as in place (threat model E8,
+/// bead slopvac-8l4.9.211).
+#[cfg(unix)]
+#[test]
+fn status_refuses_an_in_place_directory_below_an_ancestor_linked_out_of_the_project() {
+    let env = Env::new();
+    let outside = support::scratch();
+    let dir = outside.path().join("packs/local");
+    fs::create_dir_all(dir.join("rules")).unwrap();
+    fs::write(
+        dir.join("slopvac-plugin.toml"),
+        common::plugin_manifest("local", "0.0.1", "data"),
+    )
+    .unwrap();
+    fs::write(dir.join("pack.toml"), b"id = \"local\"\n").unwrap();
+    fs::write(dir.join("rules/a.yml"), b"rule: a\n").unwrap();
+    let hash =
+        slopvac_plugins::extract::tree_hash_as(&dir, slopvac_plugins::extract::ExecSource::Modes)
+            .unwrap();
+    std::os::unix::fs::symlink(
+        outside.path().join("packs"),
+        env.project.path().join("packs"),
+    )
+    .unwrap();
+    let lock = lock_text(&[format!(
+        "\n[[plugins]]\nid = \"local\"\nkind = \"data\"\nversion = \"0.0.1\"\nslopvac_api = 1\n\
+         source = \"packs/local\"\ndigest = \"{}\"\n",
+        hash.as_str()
+    )]);
+
+    let got = status(&env.store(), env.project.path(), &lock);
+
+    let err = got.expect_err("status refuses the linked ancestor");
+    assert!(matches!(&err, SyncError::PathLink { .. }), "{err:?}");
+    assert!(err.to_string().contains("goes through a link"), "{err}");
+}
+
+/// A linked ancestor is refused even when the directory it leads to does not hold the source:
+/// status classifies the source by the walk that follows no link, so it reports the link, not a
+/// plugin that is not installed in place.
+#[cfg(unix)]
+#[test]
+fn status_refuses_a_linked_ancestor_that_leads_to_a_missing_source() {
+    let env = Env::new();
+    let outside = support::scratch();
+    std::os::unix::fs::symlink(outside.path(), env.project.path().join("packs")).unwrap();
+    let lock = lock_text(&[format!(
+        "\n[[plugins]]\nid = \"local\"\nkind = \"data\"\nversion = \"0.0.1\"\nslopvac_api = 1\n\
+         source = \"packs/local\"\ndigest = \"sha256:{}\"\n",
+        "00".repeat(32)
+    )]);
+
+    let got = status(&env.store(), env.project.path(), &lock);
+
+    let err = got.expect_err("status refuses the linked ancestor");
+    assert!(matches!(&err, SyncError::PathLink { .. }), "{err:?}");
+    assert!(
+        err.to_string()
+            .contains("`packs/local` goes through a link"),
+        "{err}"
+    );
+}
+
+/// A same-user process swaps an ancestor of an in-place directory for a link out of the project
+/// after status resolved the directory and before it hashes the tree. Status hashes from the
+/// handle that the resolve opened, so it reports the tree in the project as in place and never
+/// hashes the different tree outside (threat model E8).
+#[cfg(unix)]
+#[test]
+fn status_hashes_an_in_place_directory_from_its_handle_after_an_ancestor_is_linked_out() {
+    let write_tree = |dir: &Path, rule: &[u8]| {
+        fs::create_dir_all(dir.join("rules")).unwrap();
+        fs::write(
+            dir.join("slopvac-plugin.toml"),
+            common::plugin_manifest("local", "0.0.1", "data"),
+        )
+        .unwrap();
+        fs::write(dir.join("pack.toml"), b"id = \"local\"\n").unwrap();
+        fs::write(dir.join("rules/a.yml"), rule).unwrap();
+    };
+    let env = Env::new();
+    let outside = support::scratch();
+    let packs = env.project.path().join("packs");
+    write_tree(&packs.join("local"), b"rule: inside\n");
+    write_tree(&outside.path().join("packs/local"), b"rule: outside\n");
+    let hash = slopvac_plugins::extract::tree_hash_as(
+        &packs.join("local"),
+        slopvac_plugins::extract::ExecSource::Modes,
+    )
+    .unwrap();
+    let lock = lock_text(&[format!(
+        "\n[[plugins]]\nid = \"local\"\nkind = \"data\"\nversion = \"0.0.1\"\nslopvac_api = 1\n\
+         source = \"packs/local\"\ndigest = \"{}\"\n",
+        hash.as_str()
+    )]);
+    let hooked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let store = env.store().with_resolve_hook({
+        let hooked = std::sync::Arc::clone(&hooked);
+        let packs = packs.clone();
+        let real = env.project.path().join("packs.real");
+        let target = outside.path().join("packs");
+        std::sync::Arc::new(move |_: &Path| {
+            if hooked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                fs::rename(&packs, &real).unwrap();
+                std::os::unix::fs::symlink(&target, &packs).unwrap();
+            }
+        })
+    });
+
+    let states = status(&store, env.project.path(), &lock).expect("status");
+
+    assert_eq!(
+        hooked.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "the hook ran once, between the resolve and the hash"
+    );
+    assert!(
+        matches!(&states[0].state, PackState::InPlace(_)),
+        "status hashes the tree it opened in the project: {:?}",
+        states[0].state
+    );
+}
+
+/// A same-user process swaps the directory that holds a path archive for a link to a directory
+/// outside the project, after sync resolved the source and before it copies the archive. The
+/// copy opens the file from the handle that the resolve opened, so sync installs the archive it
+/// checked in the project and never reads the one outside, which differs from the lock (threat
+/// model E8, bead slopvac-8l4.9.211).
+#[cfg(unix)]
+#[test]
+fn a_path_archive_is_copied_from_its_handle_after_an_ancestor_is_linked_out_of_the_project() {
+    path_archive_ancestor_swap(false);
+}
+
+/// As above, with the archive already in the cache, so sync takes the cached blob and only checks
+/// the file in the project. That check opens the file from the resolve's handle as well, so it
+/// reads the archive in the project, not the different one outside.
+#[cfg(unix)]
+#[test]
+fn a_cached_path_archive_is_checked_from_its_handle_after_an_ancestor_is_linked_out() {
+    path_archive_ancestor_swap(true);
+}
+
+/// Sync a path archive while its directory is swapped for a link out of the project between the
+/// resolve and the read. With `cached`, a first sync has put the archive in the cache.
+#[cfg(unix)]
+fn path_archive_ancestor_swap(cached: bool) {
+    let env = Env::new();
+    let outside = support::scratch();
+    let archive = targz(FILES);
+    let other = targz(&[
+        FILES[0],
+        FILES[1],
+        ("rules/a.yml", b"rule: outside\n" as &[u8]),
+    ]);
+    let dist = env.project.path().join("dist");
+    fs::create_dir_all(&dist).unwrap();
+    fs::write(dist.join("style.tar.gz"), &archive).unwrap();
+    fs::create_dir_all(outside.path().join("dist")).unwrap();
+    fs::write(outside.path().join("dist/style.tar.gz"), &other).unwrap();
+    let lock = lock_text(&[path_archive_entry(&Digest::of(&archive).to_string())]);
+    if cached {
+        run(&env, Network::Offline, &KeyPolicy::default(), &lock).expect("the first sync");
+    }
+    let hooked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let store = env.store().with_resolve_hook({
+        let hooked = std::sync::Arc::clone(&hooked);
+        let real = env.project.path().join("dist.real");
+        let target = outside.path().join("dist");
+        std::sync::Arc::new(move |_: &Path| {
+            if hooked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                fs::rename(&dist, &real).unwrap();
+                std::os::unix::fs::symlink(&target, &dist).unwrap();
+            }
+        })
+    });
+    let revs = env.revocations(NOW);
+
+    let got = Syncer::new(
+        &store,
+        Network::Offline,
+        &KeyPolicy::default(),
+        env.project.path(),
+        &revs,
+    )
+    .sync(&lock)
+    .map(|_| ())
+    .map_err(|e| e.code().to_owned());
+
+    assert_eq!(got, Ok(()), "sync installs the archive it checked");
+    assert_eq!(
+        hooked.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "the hook ran once, between the resolve and the copy"
+    );
+    assert!(
+        fs::symlink_metadata(env.project.path().join("dist"))
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "the ancestor was swapped before the copy"
+    );
+}
+
 /// An in-place directory below an ancestor that can be searched but not listed syncs: a lookup
 /// by path needs only search permission on each ancestor, and so does the handle walk that
 /// resolves it (bead slopvac-8l4.9.134). Only the targets with a search-only directory open run
@@ -1489,7 +1695,7 @@ fn a_path_source_through_a_link_is_refused() {
         "00".repeat(32)
     )]);
     let err = run(&env, Network::Offline, &KeyPolicy::default(), &lock).unwrap_err();
-    assert!(matches!(err, SyncError::Source { .. }), "{err:?}");
+    assert!(matches!(err, SyncError::PathLink { .. }), "{err:?}");
 }
 
 #[test]

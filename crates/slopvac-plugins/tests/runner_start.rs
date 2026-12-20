@@ -44,6 +44,7 @@ fn start_code(numeric: i64, label: &str) -> String {
         manifest_digest: None,
         key_fingerprint: None,
         key_id: None,
+        in_place: None,
     };
     let spec = PluginSpec {
         name: "fake".into(),

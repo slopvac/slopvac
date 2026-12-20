@@ -53,7 +53,7 @@ fn assert_registered(owner: &str, codes: Vec<(String, &'static str)>) {
     }
 }
 
-const SYNC_VARIANTS: usize = 26;
+const SYNC_VARIANTS: usize = 27;
 const UPDATE_VARIANTS: usize = 9;
 const LOCK_READ_VARIANTS: usize = 2;
 
@@ -86,6 +86,7 @@ fn sync_index(e: &SyncError) -> usize {
         SyncError::Revoked { .. } => 23,
         SyncError::Revocation(_) => 24,
         SyncError::LockMismatch(_) => 25,
+        SyncError::PathLink { .. } => 26,
     }
 }
 
@@ -134,6 +135,13 @@ fn fetch_cases() -> Vec<(&'static str, SyncError)> {
                 id: id(),
                 why: "w".into(),
                 cause: None,
+            },
+        ),
+        (
+            "PathLink",
+            SyncError::PathLink {
+                id: id(),
+                rel: "r".into(),
             },
         ),
         (
