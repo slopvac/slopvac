@@ -1540,7 +1540,7 @@ def test_save_raw_refuses_a_symlink_to_the_pin_file(tmp_path):
 def test_the_wrapper_sets_the_update_variable_only_for_update_pins(
     tmp_path, args, ambient, seen
 ):
-    """Run the wrapper in a scratch repo, with `dist` and `python3` replaced by shims."""
+    """Run the wrapper in a scratch repo, with `dist` and `uv` replaced by shims."""
     repo = tmp_path / "repo"
     (repo / "scripts").mkdir(parents=True)
     (repo / ".github" / "workflows").mkdir(parents=True)
@@ -1554,8 +1554,12 @@ def test_the_wrapper_sets_the_update_variable_only_for_update_pins(
     (shims / "dist").write_text(
         "#!/usr/bin/env bash\ntouch .github/workflows/release.yml\n"
     )
-    (shims / "python3").write_text(
-        '#!/usr/bin/env bash\nprintf %s "${SLOPVAC_UPDATE_PINS-unset}" > "$RECORD"\n'
+    # The patcher runs through `uv run`, so the shim records the update variable and the
+    # command line that uv receives.
+    (shims / "uv").write_text(
+        "#!/usr/bin/env bash\n"
+        'printf %s "${SLOPVAC_UPDATE_PINS-unset}" > "$RECORD"\n'
+        'printf %s "$*" > "$RECORD.argv"\n'
     )
     for shim in shims.iterdir():
         shim.chmod(0o755)
@@ -1577,6 +1581,9 @@ def test_the_wrapper_sets_the_update_variable_only_for_update_pins(
     )
     assert result.returncode == 0, result.stderr
     assert record.read_text() == seen
+    assert Path(f"{record}.argv").read_text() == (
+        "run --locked --extra dev python scripts/patch_release_workflow.py"
+    )
 
 
 def test_the_patcher_script_takes_no_arguments_and_has_no_pin_writing_flag():
@@ -1827,6 +1834,17 @@ def _append_job(path: Path, job: str) -> None:
     )
 
 
+def _drop_release_gate_a11y_call(directory: Path) -> None:
+    """Remove release-gate.yml's own call of a11y.yml, its only route to that callee."""
+    path = directory / "release-gate.yml"
+    text = path.read_text(encoding="utf-8")
+    start = text.index("  a11y:\n    name: HTML report accessibility")
+    call = "    uses: ./.github/workflows/a11y.yml\n"
+    end = text.index(call, start) + len(call)
+    path.write_text(text[:start].rstrip("\n") + "\n" + text[end:], encoding="utf-8")
+    assert "a11y.yml" not in path.read_text(encoding="utf-8").split("jobs:")[1]
+
+
 # A reusable-workflow call, as GitHub Actions allows it: `uses` and `with`/`secrets`,
 # no runner. Each spelling is the same YAML.
 _CALL = "  extra:\n    uses: {path}\n{secrets}"
@@ -1854,13 +1872,22 @@ def test_a_valid_reusable_call_in_a_callee_passes(tree):
     ids=["plain", "double-quoted", "single-quoted", "comment"],
 )
 def test_every_spelling_of_a_local_call_reaches_the_nested_callee(tree, path):
+    _drop_release_gate_a11y_call(tree.directory)
     _append_job(
         tree.directory / "release-provenance.yml", _CALL.format(path=path, secrets="")
     )
+    assert tree() == (0, "")  # the callee is sound: the call is accepted
     _edit(tree.directory / "a11y.yml", "permissions:", "x-permissions:")
     code, err = tree()
     assert code == 1
     assert "a11y.yml has no workflow-level permissions block" in err
+
+
+def test_without_the_extra_call_the_dropped_a11y_callee_is_never_audited(tree):
+    """Control: with release-gate.yml's call gone, only `extra` can reach a11y.yml."""
+    _drop_release_gate_a11y_call(tree.directory)
+    _edit(tree.directory / "a11y.yml", "permissions:", "x-permissions:")
+    assert tree() == (0, "")
 
 
 @pytest.mark.parametrize(

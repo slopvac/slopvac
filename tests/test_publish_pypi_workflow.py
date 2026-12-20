@@ -108,6 +108,7 @@ def test_each_job_asks_for_the_least_it_needs():
         "archives": {"contents": "read"},
         "sign": {"contents": "read"},
         "sign-stable": {"contents": "read"},
+        "stable-signatures": {"contents": "read"},
         "provenance": {"contents": "read", "actions": "read"},
         "publish": {"contents": "read", "id-token": "write"},
         "prerelease": {
@@ -171,7 +172,7 @@ CANDIDATE_ALL = {
 }  # fmt: skip
 STABLE_ALL = {
     "validate", "release-gate", "evals", "wheels", "provenance", "sign-stable",
-    "publish",
+    "stable-signatures", "publish",
 }  # fmt: skip
 
 
@@ -635,18 +636,27 @@ def test_stable_wheels_are_signed_before_the_pypi_upload():
     assert "needs.sign-stable.result == 'success'" in JOBS["publish"]["if"]
 
 
-def test_the_stable_signatures_stay_in_a_run_artifact_only():
+def test_the_stable_signatures_become_assets_of_the_draft_release():
     upload = step("sign-stable", "Upload signatures")
     assert upload["with"]["name"] == "signatures-stable"
     assert upload["with"]["path"] == "artifacts/*.minisig"
-    # The `publish` job waits for the job that makes the artifact; no job downloads it,
-    # because PyPI and the stable GitHub release host no signatures.
-    assert "sign-stable" in JOBS["publish"]["needs"]
-    for name, job in JOBS.items():
-        for s in job.get("steps", []):
+    job = JOBS["stable-signatures"]
+    assert job["environment"] == "release-app"
+    assert {"release-gate", "sign-stable"} <= set(job["needs"])
+    download = step("stable-signatures", "Download the signatures")
+    assert download["with"]["name"] == "signatures-stable"
+    attach = step("stable-signatures", "Upload the signatures to the draft release")
+    assert 'gh release upload "$TAG"' in attach["run"]
+    assert "artifacts/*.minisig" in attach["run"]
+    # Only a draft takes assets: any other state fails the job instead of publishing.
+    assert '"$draft" != true' in attach["run"]
+    assert "--draft=false" not in attach["run"]
+    # Nothing but the prerelease job and this one downloads a signature artifact.
+    for name, other in JOBS.items():
+        for s in other.get("steps", []):
             pattern = str(s.get("with", {}).get("pattern", ""))
-            assert "signatures-stable" not in pattern, name
             assert pattern != "signatures-*" or name == "prerelease", name
+
 
 
 def test_the_prerelease_attaches_the_signatures_without_the_secret():

@@ -51,13 +51,16 @@ trap 'cp "$backup" "$config"; rm -f "$backup"' EXIT
 sed -i.bak '/^allow-dirty = /d' "$config" && rm -f "$config.bak"
 rm -f .github/workflows/release.yml
 dist generate --mode ci
+# The patcher parses the callee workflows with PyYAML, which a bare system python3 may
+# lack. The locked dev environment has it, so run the patcher there.
+patcher=(uv run --locked --extra dev python scripts/patch_release_workflow.py)
 if [[ -n "$save_raw" ]]; then
 	# Keep dist's unpatched output: the patcher tests use it as their input.
 	cp .github/workflows/release.yml "$save_raw"
 fi
 if [[ "$update_pins" == 1 ]]; then
-	SLOPVAC_UPDATE_PINS=1 python3 scripts/patch_release_workflow.py
+	SLOPVAC_UPDATE_PINS=1 "${patcher[@]}"
 else
 	# An ambient SLOPVAC_UPDATE_PINS must not switch a normal run into write mode.
-	env -u SLOPVAC_UPDATE_PINS python3 scripts/patch_release_workflow.py
+	env -u SLOPVAC_UPDATE_PINS "${patcher[@]}"
 fi
