@@ -1358,8 +1358,15 @@ jobs:
           echo "uid=$(id -u) user=$(id -un)"
           test "$(id -u)" -ne 0
 
+      # Four workers, one per CPU of the heavy class (the pool image has 4 CPUs, a hosted
+      # runner has 4 vCPUs). `loadfile` keeps each file on one worker, so a session fixture or
+      # a module import runs once per file. Pinned to 4 cores on a shared host, with the same
+      # tests passing and failing: 16.0 minutes serial, 5.3 with `loadfile`, 7.4 with the
+      # default distribution, and 2 GB peak memory for the whole process tree.
       - name: Run every discovered pytest suite
         if: github.event_name != 'push'
+        env:
+          PYTEST_ADDOPTS: -n 4 --dist loadfile
         run: python3 -m pytest
 
       # Needs history for the baseline, so this step alone fetches in full. A pull
