@@ -406,6 +406,19 @@ pub fn pad(files: BTreeMap<PathBuf, Vec<u8>>, fill: Fill) -> BTreeMap<PathBuf, V
     files
 }
 
+/// A relative path that is safe to create under the scratch directory: plain components only,
+/// and ASCII only. The ASCII rule is deliberate. APFS aliases NFC and NFD spellings of a name,
+/// even on a case-sensitive volume, and the case probe cannot see that, so the oracle's exact
+/// name match would disagree with the loader. An ASCII name has one spelling.
+#[must_use]
+pub fn writable(name: &str) -> Option<PathBuf> {
+    let path = Path::new(name);
+    let plain = name.is_ascii()
+        && path.components().all(|c| matches!(c, Component::Normal(_)))
+        && path.components().next().is_some();
+    plain.then(|| path.to_path_buf())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -480,6 +493,16 @@ mod tests {
             }
             Err(_) => Err(vec!["other"]),
         }
+    }
+
+    #[test]
+    fn a_generated_name_is_ascii_only() {
+        assert_eq!(writable("a/b.toml"), Some(PathBuf::from("a/b.toml")));
+        // NFC and NFD spellings of one name, which APFS treats as the same file.
+        assert_eq!(writable("caf\u{e9}.toml"), None);
+        assert_eq!(writable("cafe\u{301}.toml"), None);
+        assert_eq!(writable("../a.toml"), None);
+        assert_eq!(writable(""), None);
     }
 
     #[test]
