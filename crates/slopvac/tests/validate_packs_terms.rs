@@ -440,3 +440,29 @@ fn validate_refuses_a_plugin_file_over_its_cap_and_exits_2(
     assert_eq!(exit, 2, "{out}");
     assert!(out.contains(&format!("error[{code}]")), "{out}");
 }
+
+/// The `style-too-large` line names its code once: the registry text holds no code of its own.
+#[test]
+fn the_style_too_large_line_names_its_code_once() {
+    let dir = project();
+    let plugin = dir.path().join("plugins/acme");
+    let manifest = plugin.join("slopvac-plugin.toml");
+    let text = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        &manifest,
+        text.replace("[provides]\n", "[provides]\nstyles = [\"styles/house\"]\n"),
+    )
+    .unwrap();
+    fs::create_dir_all(plugin.join("styles")).unwrap();
+    fs::write(plugin.join("styles/house"), vec![b' '; 1024 * 1024 + 1]).unwrap();
+    let (exit, out) = validate(dir.path());
+    assert_eq!(exit, 2, "{out}");
+    let line = out
+        .lines()
+        .find(|l| l.starts_with("error[style-too-large]"))
+        .unwrap_or_else(|| panic!("no style-too-large line: {out}"));
+    assert_eq!(
+        line,
+        "error[style-too-large]: plugins/acme: style `house` is larger than 1048576 bytes"
+    );
+}

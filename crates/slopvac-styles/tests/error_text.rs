@@ -28,7 +28,7 @@ fn s(text: &str) -> String {
 )]
 #[case::too_large(
     StyleError::TooLarge { style: s("calm"), cap: 1_048_576 },
-    "[style-too-large] style `calm` is larger than 1048576 bytes"
+    "style `calm` is larger than 1048576 bytes"
 )]
 #[case::io(
     StyleError::Io { style: s("calm"), message: s("denied") },

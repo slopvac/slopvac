@@ -4,10 +4,9 @@
 //! [`StyleMessage`] holds the text of each [`crate::StyleError`] variant, the conflict
 //! warning, the detection lines `slopvac init` prints and the sentences a preset file reports
 //! while it parses. The detection notice for an oversized file carries its stable code
-//! `style-detect-file-too-large`. The code `style-too-large` belongs to the config catalog,
-//! so [`StyleMessage::TooLarge`] takes it as a parameter.
+//! `style-detect-file-too-large`. The code `style-too-large` belongs to the config catalog:
+//! the report prints it, so [`StyleMessage::TooLarge`] holds no code in its text.
 
-use slopvac_config::Code;
 use slopvac_messages::{Catalog, Entry};
 
 /// Every sentence `slopvac-styles` produces for a user.
@@ -45,11 +44,10 @@ pub(crate) enum StyleMessage {
         winner: String,
         keys: String,
     },
-    /// A style file is larger than the style size cap. The code is the config catalog's.
+    /// A style file is larger than the style size cap.
     #[code("style-error-too-large")]
-    #[text("[{code}] style `{style}` is larger than {cap} bytes")]
+    #[text("style `{style}` is larger than {cap} bytes")]
     TooLarge {
-        code: String,
         style: String,
         #[count]
         cap: u64,
@@ -158,7 +156,6 @@ pub(crate) fn conflict_warning(loser: &str, winner: &str, keys: &[String]) -> St
 
 pub(crate) fn too_large(style: &str, cap: u64) -> StyleMessage {
     StyleMessage::TooLarge {
-        code: Code::StyleTooLarge.as_str().to_owned(),
         style: style.to_owned(),
         cap,
     }
@@ -212,8 +209,8 @@ mod tests {
         "style `a` conflicts with `b`; `b` wins on x, y"
     )]
     #[case::too_large(
-        StyleMessage::TooLarge { code: s("style-too-large"), style: s("calm"), cap: 1_048_576 },
-        "[style-too-large] style `calm` is larger than 1048576 bytes"
+        StyleMessage::TooLarge { style: s("calm"), cap: 1_048_576 },
+        "style `calm` is larger than 1048576 bytes"
     )]
     #[case::io(
         StyleMessage::Io { style: s("calm"), message: s("denied") },
