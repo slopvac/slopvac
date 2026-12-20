@@ -2297,3 +2297,439 @@
 {"date": "2026-12-14", "from": null, "item": "f032ffb5d982", "source": "judges", "to": "tp"}
 {"date": "2026-12-14", "from": null, "item": "3049f3c49b4b", "source": "tiebreak", "to": "tp"}
 {"date": "2026-12-14", "from": null, "item": "1a3f844f72eb", "source": "judges", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "6b8e620b3b9f", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "fp", "item": "7745e7d41944", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "78859bf4b922", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "17fcb501039d", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "c1dc3661a697", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "0387b11648c3", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "c7d7a8c9c85d", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "ba8c1b77de11", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "b56e1bffd7df", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "306a95a18a37", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "d384cf72dd6a", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "7b74e151001d", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "4fdc8e5e20be", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "b48ca5459817", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "7e5b6fb88151", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "8d93dd6e4f9e", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "c96e117b2e33", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "6e65ebd03d37", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "5a11cc4972e1", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "767fb34779de", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "36f4d54bce66", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "fdccd9b06f1a", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "5ba820cdb49d", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "294f8d4f9344", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "ed7db10ffbc4", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "80b298304562", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "9702f05e8832", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "6c65a1403fbc", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "1b7687faf210", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "f29e7f415546", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "1b2f8bfdf0c6", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "9b2dcf1773db", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "07785b1934b5", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "d0ce6dcfd031", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "668f0ee3de7a", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "bdab04ce24df", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "36465a00bab1", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "309652f87ad2", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "fc012719fbaf", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "8c3f28c40fc7", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "445e64edefd0", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "6c495528af63", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "6969e5a3f893", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "1a8adcb3c969", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "dcb33a912514", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "cda3921624ca", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "e27022bad39a", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "c1d03e490067", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "tp", "item": "b581f12f4dc9", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "30efb71f6c11", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "fde1ce843e7d", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "c60562bab453", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "a6cead3da9ef", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "909dbe7ad5be", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "tp", "item": "0aa775642d74", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "fp", "item": "9b9b3d4b4c32", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "0e977121fe3b", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "f805c268e239", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "fp", "item": "9a1511e26fab", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "40c883de5bdd", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "19ba4baffb27", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "f686f030a4d6", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "a9cd3c722f13", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "f7bdc20cebe2", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "ee4bfeefef9a", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "d4c91a0f6c15", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "ff049e6454bc", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "01bdd6a14c11", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "522fbe0b928d", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "fp", "item": "3e4c24472bb6", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "5a1bb39beb55", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "7a0208e99b0e", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "b2de7e7b73b3", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "c470ed851b00", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "tp", "item": "c5509532704e", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "6ce3d8b7a482", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "70dcb5355828", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "tp", "item": "7bfb7f72c82a", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "fp", "item": "034426dfcfe3", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "1e285d64ee86", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "b31d1f5c3fab", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "34981cf62fb6", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "e2cad3fbe909", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "68a3460eb7d1", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "1394128a998e", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "f249b2b98125", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "eb12e0dd1f59", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "e69c3be1d118", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "6ec6882df1e1", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "0278a69c936f", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "c5a4f03f440e", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "b3bfc292b35f", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "ba8694df58a5", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "fp", "item": "3917dfbd503b", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "ee06d09e11d6", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "199150b3bf7d", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "f33f353d1373", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "tp", "item": "29aaf4b15838", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "20bdd4ea15c4", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "b93bc681ff10", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "fdabd2b7cca6", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "ce8e2102d562", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "7aa462473a29", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "81cf60ae0648", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "e0a8431b26c7", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "ce0f30e7e659", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "3b2abfc27af7", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "b4278502f049", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "d0576570259c", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "7475d0623af7", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "5af984e14220", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "c43c552d2116", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "eb55108a338d", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "1607118ef360", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "181d0cf4fa85", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "02e5095fe6a7", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "9daa9db26447", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "b0212be672dc", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "687576d87501", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "b7861ee1a31e", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "1d816183451b", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "d34e8aa05e4f", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "b74b9e6fd78b", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "tp", "item": "31a63c450ccd", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "e1416220c5f2", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "cbe776b7303a", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "tp", "item": "a64383068aa2", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "8b96fa241ca4", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "6a5e11ff51cb", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "c73af7d6c52e", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "2fb41dc55a90", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "70141063f4b4", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "68334c8ba2a9", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "46dae77a00ed", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "f5b4393fea80", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "0f8c9a3c23ba", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "tp", "item": "848a06c428c5", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "fp", "item": "e8d12689efd9", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "9131028f679e", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "77e7636acb89", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "a0a6d95ead4d", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "52d581a483cd", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "646e14ff19cb", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "tp", "item": "8ef846df40f8", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "f0f3899a01b5", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "be74f063574f", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "34e3a6d6708b", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "9345d9f21ca6", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "2a9a799592b1", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "6b8d7713e0d9", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "de87dfa2a891", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "5148fb4ef23b", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "6f7cd7d943c0", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "666e88d1f03f", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "f72ae5708a4f", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "5100502d97e2", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "ba9866a1a1ff", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "6da8e095d15f", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "55b21ce455a1", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "fa13626cb3b8", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "4b0f28e20f4f", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "fp", "item": "870befaf997b", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "acfc86411203", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "9b2adb63770c", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "050236f6655c", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "0dcb73cb6b79", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "a5a7921d8300", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "701e2ad56c9a", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "fp", "item": "bcb8e9628524", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "dc59a84cdf5e", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "f12f837b5f66", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "272499b20b30", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "d184b319ae9e", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "971fa74d9243", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "4d43d777f5fa", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "dc4141edf461", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "6082954ebcca", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "78569e6ca362", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "84fd71267ea9", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "49ec76575699", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "9e03fb0a6c11", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "tp", "item": "5fdfdfce2a94", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "eb219c3bb73c", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "c0c1d7b7d626", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "1fdde88237d8", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "b0a67d272a20", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "9a1838999476", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "13c88d692b34", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "3a23bb978f71", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "tp", "item": "409e0ff87141", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "bdbcd8932e31", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "51b961a39f3c", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "c323bb7aace8", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "a6119dccb370", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "8d8e56c25ea4", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "0a931d824128", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "11f165e8bace", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "384c25c18bff", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "23319feb16ae", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "22d2c75b5d4a", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "f7ac33114595", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "b92242a6c1cd", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "b349d090a87a", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "ab80257a4e01", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "d18cee648173", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "dba371a45c3c", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "799d1747ecad", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "6825fa57127d", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "fp", "item": "d29fb703fd2b", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "9d518d4a90b3", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "80c187cf1e19", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "c2a1412884bb", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "3ede0a95269f", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "dcf3553052c4", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "bd22d2737c2c", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "df49435a02a9", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "f3c731a4abb4", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "fp", "item": "a1dc7c0eef1c", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "ad0a2fe73a98", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "01150ab7e7b4", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "fda79ffee131", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "68b8790baff5", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "89f0bef9dd40", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "ab25dd65130f", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "32995f4f7f61", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "ab01ac626a65", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "34eb57f6c984", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "5cd367a6df9d", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "8fe8627ff048", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "9dbf1916a949", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "9bd6040052e2", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "dc96f66c31d5", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "b759898febed", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "04bc82d9c096", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "43a1a34ebc94", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "d66eb9fff98b", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "c2bd00a53026", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "ca2741463b2e", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "a4fd05cf6846", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "2f9958caed7c", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "tp", "item": "99f2107ffcd0", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "712fe3bccc04", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "e6e8acf9afeb", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "67c0b160df50", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "fp", "item": "7a793afc39c5", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "ac8111acc903", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "6d1ed14306ab", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "5ca291eeb16a", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "fp", "item": "63bc92feac9c", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "tp", "item": "2147da070957", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "cff4bbb9e9d0", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "5cb423201602", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "7a5c5245e3b4", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "566a298436eb", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "c70af40ade25", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "a9433fd1aece", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "68ba426e41a6", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "87edb14fd4e8", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "5fc858c96506", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "61e5ff14da63", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "88f071d0f050", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "6832a8e737b0", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "300a2903e885", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "9d179dc46529", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "ee0bd79f22ea", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "efcb42801922", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "b62dacee71e5", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "2f1442ccf0d9", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "5ccf4f93426f", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "4d696adb81ce", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "38f266fb98c8", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "fd8a0126d903", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "85e4638b547b", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "19b314a687c9", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "d095daaa627f", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "b2eae2f0f80f", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "b22d1d6b3401", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "8b13ef011649", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "4801afedf1fe", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "0b9441c3c63a", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "537dfa4e658d", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "47e0a6b47e8d", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "5e6bc18babe0", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "cc5615c195db", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "0ccfb8083846", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "f61d104ca21b", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "fp", "item": "738945488a84", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "7bc27570ca83", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "49c89c2d20b7", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "cd86c5a2180e", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "57c7f365b657", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "37b737757f97", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "fp", "item": "67ff0f32da98", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "6a0e5bb338a2", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "9e9e1ed7567d", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "249ac1c1cd1d", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "2c108807e6c7", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "de4caecd82c7", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "b2c7c4ce7249", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "aa09fa4d2f84", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "tp", "item": "05347bd5de4f", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "c80f559281d5", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "f2e8e02ec356", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "58402cc5b5bb", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "adfbfd5d3a14", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "87126fc42ae7", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "381d6c49d691", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "cdfde1016d5b", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "fp", "item": "dd7d30f419a7", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "13d6f73f847b", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "47fb13201388", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "tp", "item": "42e81e426812", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "ff7d277dc010", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "af8c1951487d", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "dfffdb206203", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "178c936b2c65", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "180a97a27673", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "b08c242aaba2", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "1b0e8688570d", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "aa78290ef302", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "1dfcf480c81f", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "b525903a5802", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "de6f224cbb21", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "b906599b3768", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "a90dac20c2bb", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "fp", "item": "edc881faa693", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": null, "item": "41899e15c90d", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "1f0192233a29", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "81868b9f29d9", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "26cb915778e5", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "296b76a7c0b3", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "item": "ea5039cedebb", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "e3475ab296da", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "088b093dbb63", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": null, "item": "d738fce4f107", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "fp", "item": "996597638595", "source": "tiebreak", "to": "tp"}
+{"date": "2026-12-20", "from": "tp", "item": "4d77b30af7bf", "source": "tiebreak", "to": "fp"}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "002e458c8816", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "043e7be516e2", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "0656ab0b7920", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "078c4af75dfb", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "084401f8fddf", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "09c146e880d9", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "0c8f85776b86", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "0ec7f3c4d79a", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "fp", "from_source": "tiebreak", "item": "1020431c759e", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "10c4366cca9a", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "10f1838403d4", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "17c84f16f3c0", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "18441b3e79e7", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "1909868fc786", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "1ee001c3dbf1", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "1f3a0580bd08", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "22870ec055a5", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "fp", "from_source": "tiebreak", "item": "23c6d623729c", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "251245c5d677", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "2cfba80a7419", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "2f956b8049ae", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "fp", "from_source": "tiebreak", "item": "2fb3bf7d8bb1", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "fp", "from_source": "tiebreak", "item": "3530554e2a37", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "3890113a6e1f", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "39111f30f165", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "fp", "from_source": "tiebreak", "item": "3b72fa68f846", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "fp", "from_source": "tiebreak", "item": "3d9f42288535", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "3fd06998ff15", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "3fe76d4e07a7", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "40f9166688ec", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "455a1109f389", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "472a4182405e", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "5207a6f7f32b", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "549bc2f2ed6b", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "563a5b996d19", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "fp", "from_source": "tiebreak", "item": "5b2e17302019", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "fp", "from_source": "tiebreak", "item": "60775d359ef1", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "63386b54eeda", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "64c5d794da2a", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "659e880e3bef", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "6ab79d7654f2", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "fp", "from_source": "tiebreak", "item": "6ae3895e0d60", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "6b0496e8746f", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "6beaaa951a7c", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "6d2d91a6e66e", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "6d8fea03bc6e", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "6d952bd60548", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "71fb274692ba", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "fp", "from_source": "tiebreak", "item": "72578bdc7270", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "fp", "from_source": "tiebreak", "item": "73bbc5cf14b0", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "7c2c9cb3f849", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "7cd6197ce0c9", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "7fef696a279f", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "80892b563153", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "fp", "from_source": "tiebreak", "item": "83ae2e6c1550", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "8e64d9254193", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "fp", "from_source": "tiebreak", "item": "929ffd7f0531", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "948ed39c95d9", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "fp", "from_source": "tiebreak", "item": "94b1e09dd9a9", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "99828d6eca64", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "fp", "from_source": "tiebreak", "item": "9a934c034234", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "9b76fd294a41", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "9c2bff3f9208", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "9f62837f1a10", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "a056b0794ed2", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "fp", "from_source": "tiebreak", "item": "a18376a81e00", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "aed8718f2707", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "b74c5aade503", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "b8fc33dd0d8f", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "c1dbc84acddf", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "c7df14ef177d", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "cda725b4208c", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "ced691e22755", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "cf9d572d038d", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "d1a96a896469", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "d29939537cff", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "fp", "from_source": "tiebreak", "item": "d4cc650ce632", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "d6b146da486b", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "fp", "from_source": "tiebreak", "item": "daea6fda12cb", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "dcc4916e1c40", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "df50db59f2e1", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "e08ced21ce76", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "fp", "from_source": "tiebreak", "item": "e5606b275158", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "e688a5243acf", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "e97a100a5237", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "e9f80c6dca7a", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "ea8a82bada8a", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "eabb5524b075", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "ec6b45ab8ddd", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "ee52ead7879f", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "efe4c2c2d87b", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "f0dee8fa7bc1", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "fp", "from_source": "tiebreak", "item": "f2c2c8347579", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "f2e7e329f242", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "fp", "from_source": "tiebreak", "item": "f31b8809ae10", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "f84ad2f5662d", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "fb43d5773c23", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "fc3e6e66ee0c", "source": "removed", "to": null}
+{"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "ff805314ee8f", "source": "removed", "to": null}
