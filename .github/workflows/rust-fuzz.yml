@@ -88,6 +88,9 @@ jobs:
     timeout-minutes: 360
     strategy:
       fail-fast: false
+      # One full fuzz run held 19 of the organization's 20 hosted-job slots on GitHub Free
+      # and starved pull request CI. Four at a time leaves the other slots to it.
+      max-parallel: 4
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       FUZZ_DIR: ${{ matrix.dir }}
