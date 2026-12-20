@@ -1822,6 +1822,8 @@ fn status_in(
             };
             let state = match in_place {
                 Some((dir, opened)) => {
+                    #[cfg(feature = "test-support")]
+                    store.resolved(&dir);
                     let passed =
                         tree_hash_capturing_in(&opened, &dir, MANIFEST_FILE, ExecSource::Modes);
                     #[cfg(feature = "test-support")]
@@ -2012,14 +2014,9 @@ pub(super) fn confined(project_root: &Path, id: &PackId, rel: &str) -> Result<Co
                     name: part.to_owned(),
                 });
             }
-            // A file on the way: the lookup of the next segment by path fails with this error,
-            // which the lookup below it returns with its OS code.
-            let next = Path::new(part).join(parts.peek().copied().unwrap_or("."));
-            let e = dir
-                .symlink_metadata(next)
-                .err()
-                .unwrap_or_else(|| io::Error::from(io::ErrorKind::NotADirectory));
-            return Err(io_source(&e));
+            // A file on the way: refused with the native `ENOTDIR` that a lookup by path gives,
+            // built here without a second lookup, so nothing below this segment is followed.
+            return Err(io_source(&not_a_directory()));
         }
         dir = crate::extract::open_search_dir_at(&dir, part).map_err(|e| {
             if e.kind() == io::ErrorKind::InvalidInput {
@@ -2031,4 +2028,17 @@ pub(super) fn confined(project_root: &Path, id: &PackId, rel: &str) -> Result<Co
         })?;
     }
     Ok(Confined::Dir(path, dir))
+}
+
+/// The error a lookup by path gives when a segment on the way is not a directory: `ENOTDIR`
+/// with its OS code where the platform has one.
+fn not_a_directory() -> io::Error {
+    #[cfg(unix)]
+    {
+        io::Error::from(rustix::io::Errno::NOTDIR)
+    }
+    #[cfg(not(unix))]
+    {
+        io::Error::from(io::ErrorKind::NotADirectory)
+    }
 }

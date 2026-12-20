@@ -373,9 +373,9 @@ impl Store {
         self
     }
 
-    /// Call `hook` with the path of each path source once sync has resolved it to a handle,
-    /// right before it hashes the tree or reads the archive from that handle, so a test can
-    /// change the project at that boundary.
+    /// Call `hook` with the path of each path source once sync or status has resolved it to a
+    /// handle, right before it hashes the tree or reads the archive from that handle, so a test
+    /// can change the project at that boundary.
     #[doc(hidden)]
     #[must_use]
     #[cfg(feature = "test-support")]

@@ -1908,6 +1908,81 @@ mod unix_only {
         }
     }
 
+    /// A same-user process swaps an ancestor of a tree read in place for a link to a different
+    /// tree outside the project, after the spawn resolved the tree and before the snapshot reads
+    /// it. The snapshot walks the tree from the handle that the resolve opened, so it reads the
+    /// trusted tree in the project, not the different one outside, and the tree check passes.
+    /// The trust hash covers the path of the root, which now resolves outside, so the spawn is
+    /// refused as untrusted (threat model E8).
+    #[test]
+    fn the_snapshot_reads_an_in_place_tree_from_its_handle_after_an_ancestor_is_linked_out() {
+        let s = Scratch::new("in-place-swap");
+        let project = s.dir("project");
+        let outside = s.dir("outside");
+        for (root, body) in [(&project, PLUGIN_PY), (&outside, "# outside\n")] {
+            let dir = root.join("packs/fake");
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("plugin.py"), body).unwrap();
+            fs::write(dir.join("slopvac-plugin.toml"), b"id = \"fake\"\n").unwrap();
+        }
+        let root = project.join("packs/fake");
+        let vp = VerifiedPlugin {
+            exec: slopvac_plugins::extract::ExecSource::Modes,
+            name: "fake".into(),
+            version: None,
+            source: "packs/fake".into(),
+            manifest: fs::read(root.join("slopvac-plugin.toml")).unwrap(),
+            tree: tree_hash_as(&root, slopvac_plugins::extract::ExecSource::Modes).unwrap(),
+            root,
+            manifest_digest: None,
+            key_fingerprint: None,
+            key_id: None,
+            runtime: Ok(None),
+            in_place: Some(slopvac_plugins::sync::InPlace {
+                project_root: project.clone(),
+                id: "fake".parse().unwrap(),
+                rel: "packs/fake".into(),
+            }),
+        };
+        let spec = spec_for(&vp, decl());
+        let hooked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let g = gate(&s, &vp).with_resolve_hook({
+            let hooked = std::sync::Arc::clone(&hooked);
+            let packs = project.join("packs");
+            let real = project.join("packs.real");
+            let target = outside.join("packs");
+            std::sync::Arc::new(move |_: &Path| {
+                if hooked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                    fs::rename(&packs, &real).unwrap();
+                    std::os::unix::fs::symlink(&target, &packs).unwrap();
+                }
+            })
+        });
+        trust(&g, &vp, &spec);
+
+        let got = g.check(&spec);
+
+        assert_eq!(
+            hooked.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "the hook ran once, between the resolve and the snapshot"
+        );
+        assert!(
+            fs::symlink_metadata(project.join("packs"))
+                .unwrap()
+                .file_type()
+                .is_symlink(),
+            "the ancestor was swapped before the snapshot"
+        );
+        // The snapshot matched the trusted tree; the trust hash covers the root's path, which
+        // now resolves outside, so the plugin is untrusted, never refused as a changed tree.
+        match got {
+            Err(PluginError::Untrusted(_)) => {}
+            Err(other) => panic!("the snapshot reads the tree in the project, not {other:?}"),
+            Ok(_) => panic!("the root that resolves outside is not trusted"),
+        }
+    }
+
     /// The snapshot hashes the tree that the in-place walk opened, and the trust answer names the
     /// verified root. A pair whose walk opens another directory than that root, even one with the
     /// same bytes, is refused, so the other tree never runs under the root's identity.
