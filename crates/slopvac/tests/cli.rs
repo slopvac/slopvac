@@ -490,19 +490,41 @@ fn cache_with_newer_release() -> tempfile::TempDir {
     dir
 }
 
-/// Point the inputs that install detection reads at empty directories under `base`: the receipt
-/// directory and the cargo home. Without them a receipt or a cargo layout on the host decides
-/// `install_method` and the upgrade text, and a byte pin then fails on some machines only. The
-/// executable path is the one input left alone: it is the test binary in the target directory.
-fn without_host_install_evidence<'a>(cmd: &'a mut Command, base: &Path) -> &'a mut Command {
-    cmd.env("AXOUPDATER_CONFIG_PATH", base.join("no-receipts"))
+/// Fix the `install_method` of the binary under test, whatever directory the target dir is in.
+///
+/// Install detection reads the install receipt first (`slopvac-update` `install::detect`), then
+/// the Homebrew and mise layouts of the executable path, then wheel environments and the cargo
+/// bin directory. A target dir under `Cellar`, `mise/installs` or a virtual environment would
+/// report another method, so a byte pin on the path alone passes on some machines only. This
+/// writes a receipt under `base` for the directory of the resolved binary and points the receipt
+/// directory at it, so the receipt decides: the method is always `installer`, which upgrades
+/// with `slopvac self update`. The cargo home points at an empty directory as well.
+fn with_installer_receipt<'a>(cmd: &'a mut Command, base: &Path) -> &'a mut Command {
+    let binary = fs::canonicalize(Command::cargo_bin("slopvac").unwrap().get_program())
+        .expect("the binary under test resolves");
+    let receipts = base.join("receipts");
+    fs::create_dir_all(&receipts).unwrap();
+    fs::write(
+        receipts.join("slopvac-receipt.json"),
+        serde_json::json!({
+            "binaries": ["slopvac"],
+            "install_layout": "flat",
+            "install_prefix": binary.parent().expect("the binary has a directory"),
+            "provider": {"source": "cargo-dist", "version": "0.34.0"},
+            "source": {"app_name": "slopvac", "name": "slopvac", "owner": "slopvac", "release_type": "github"},
+            "version": env!("CARGO_PKG_VERSION"),
+        })
+        .to_string(),
+    )
+    .unwrap();
+    cmd.env("AXOUPDATER_CONFIG_PATH", receipts)
         .env("CARGO_HOME", base.join("no-cargo-home"))
 }
 
 /// The `--offline --version --json` document, parsed.
 fn offline_version_document() -> serde_json::Value {
     let cache = tempfile::tempdir().unwrap();
-    let out = without_host_install_evidence(&mut slopvac(), cache.path())
+    let out = with_installer_receipt(&mut slopvac(), cache.path())
         .env("SLOPVAC_CACHE_DIR", cache.path())
         .args(["--offline", "--version", "--json"])
         .assert()
@@ -556,11 +578,12 @@ const SCHEMA_VERSIONS: &str = concat!(
 );
 
 /// The raw bytes of `--version --json` with the notice array and the build version filled in.
-/// An unmanaged test binary has no upgrade command and so no `x-upgrade-command`.
+/// The receipt of [`with_installer_receipt`] makes the method `installer`, whose upgrade command
+/// is `slopvac self update`, so the notice names it and carries `x-upgrade-command`.
 fn expected_version_bytes(notices: &str) -> String {
     format!(
         concat!(
-            r#"{{"install_method":"unknown","name":"slopvac","notices":{notices},{versions},"#,
+            r#"{{"install_method":"installer","name":"slopvac","notices":{notices},{versions},"#,
             r#""slopvac_api":[1],"version":"{version}"}}"#,
             "\n"
         ),
@@ -571,7 +594,7 @@ fn expected_version_bytes(notices: &str) -> String {
 }
 
 fn raw_version_output(cmd: &mut Command, cache: &std::path::Path, args: &[&str]) -> String {
-    let out = without_host_install_evidence(cmd, cache)
+    let out = with_installer_receipt(cmd, cache)
         .env("SLOPVAC_CACHE_DIR", cache)
         .args(args)
         .assert()
@@ -603,10 +626,11 @@ fn version_json_bytes_online_with_a_cached_newer_release() {
     );
     let notice = concat!(
         r#"[{"code":"update-available","level":"info","message":"slopvac 99.0.0 is available "#,
-        r#"(you have CURRENT). See https://github.com/slopvac/slopvac/releases. This is a new "#,
+        r#"(you have CURRENT). Upgrade with `slopvac self update`. This is a new "#,
         r#"major version. Run `slopvac migrate` to update your configuration.","#,
         r#""x-current":"CURRENT","x-latest":"99.0.0","x-migrate-hint":"This is a new major "#,
-        r#"version. Run `slopvac migrate` to update your configuration."}]"#
+        r#"version. Run `slopvac migrate` to update your configuration.","#,
+        r#""x-upgrade-command":"slopvac self update"}]"#
     )
     .replace("CURRENT", env!("CARGO_PKG_VERSION"));
     assert_eq!(raw, expected_version_bytes(&notice));
