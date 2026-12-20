@@ -41500,10 +41500,10 @@
     "prompt_version": "1",
     "model": "mistral-large-3"
    },
-   "sha256": "65d75cf40caaa1cb85cceb9da31b31fd2e4557906b3bb3548f08b03f700c5809",
+   "sha256": "47bf0b304b08c970086c835be3bcfa7703258301c7c46dcdf50e9e5c56135932",
    "committed": false,
-   "bytes": 1717,
-   "words": 156
+   "bytes": 2048,
+   "words": 171
   },
   {
    "id": "twin.mistral.ui-strings.home-assistant-core.homeassistant-components-fritzbox-strings-json.228a52",
