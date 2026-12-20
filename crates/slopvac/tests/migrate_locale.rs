@@ -15,6 +15,8 @@ fn migrate(config: &str) -> (tempfile::TempDir, snapbox::cmd::OutputAssert) {
         .env_remove("NO_COLOR")
         .env_remove("FORCE_COLOR")
         .env_remove("CLICOLOR_FORCE")
+        // The binary logs to stderr under `SLOPVAC_LOG`, and these tests compare stderr bytes.
+        .env_remove("SLOPVAC_LOG")
         .arg("migrate")
         .arg(dir.path())
         .arg("--write")

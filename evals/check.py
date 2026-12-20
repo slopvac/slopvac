@@ -27,7 +27,7 @@ from jsonschema.exceptions import best_match
 from . import ab as ab_mod
 from . import claims as claims_mod
 from . import corpuslib as lib
-from . import gate, labelling, metrics, pairs, scoring
+from . import gate, labelling, metrics, pairs, runner, scoring
 from .scoring import canonical_rule
 
 THRESHOLDS_PATH = lib.EVALS_DIR / "thresholds.json"
@@ -220,6 +220,13 @@ def check_rule_metadata(rules: Iterable[str], meta: Mapping[str, RuleMeta]) -> N
 
 class EvidenceError(ValueError):
     """A label-side input is malformed; the message names the file and line or field."""
+
+
+def load_results(path: Path) -> dict[str, Any]:
+    """Read a results file, raising EvidenceError naming it unless it holds a JSON object."""
+    if not isinstance(json.loads(path.read_text(encoding="utf-8")), dict):
+        raise EvidenceError(f"{path}: results must be a JSON object")
+    return runner.load_results(path)
 
 
 def _need(ok: bool, where: str, field: str, what: str) -> None:
