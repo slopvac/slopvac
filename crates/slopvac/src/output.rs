@@ -458,4 +458,54 @@ mod tests {
         );
         assert!(logged.contains("os_code=Some(28)"), "{logged}");
     }
+
+    /// A renderer that refuses keeps its safe catalog code as the cause of `render-failed`.
+    #[test]
+    fn a_render_failure_keeps_the_renderer_code_as_its_cause() {
+        use std::error::Error as _;
+        let schemas = concat!(env!("CARGO_MANIFEST_DIR"), "/../../schemas/v3");
+        let mut base: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(format!(
+                "{schemas}/conformance/lint-report/valid/multi-document.json"
+            ))
+            .expect("fixture"),
+        )
+        .expect("fixture JSON");
+        let mut doc = base["documents"][0].clone();
+        doc["path"] = serde_json::json!("t.txt");
+        doc["findings"] = serde_json::json!([{
+            "rule_id": "core:test.rule", "plugin": "core", "category": "orwell",
+            "severity": "warning", "message": "msg", "line": 1, "column": 1,
+            "contexts": ["prose"], "ai_signal": "none", "matched_text": "x",
+            "provenance": {"plugin": "core", "version": "3.0.0"},
+            "span": {"start": 0, "end": 1}, "end_line": 1, "end_column": 2,
+        }]);
+        doc["unchecked"] = serde_json::json!([]);
+        doc["gate"] = serde_json::json!({"passed": true, "reasons": []});
+        base["documents"] = serde_json::json!([doc]);
+        let outcome = RunOutcome {
+            report: serde_json::from_value(base).expect("report"),
+            ..RunOutcome::default()
+        };
+        let matches = crate::cli::command()
+            .try_get_matches_from(["slopvac", "lint", "--format", "sarif"])
+            .expect("arguments parse");
+        let (_, lint) = matches.subcommand().expect("lint");
+        let err = deliver_with(
+            lint,
+            &outcome,
+            Console {
+                env: &crate::env::SystemEnv,
+                color: false,
+            },
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &NeverOpens,
+            true,
+        )
+        .expect_err("SARIF needs the source text");
+        assert!(err.to_string().contains("render-failed"), "{err}");
+        let cause = err.source().expect("a render cause");
+        assert_eq!(cause.to_string(), "render-missing-source");
+    }
 }
