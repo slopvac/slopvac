@@ -544,7 +544,9 @@ pub(crate) enum AgentsPhrase {
     SetupBlock,
     /// Help for the setup --no-skill flag.
     #[code("agents-help-setup-no-skill")]
-    #[text("Install no slopvac-prose skill")]
+    #[text(
+        "Install no slopvac-prose skill; deletes a managed one unless another harness still uses it, and refuses before any write if that skill is the steering file"
+    )]
     SetupNoSkill,
     /// Help for the setup --agent flag.
     #[code("agents-help-setup-agent")]

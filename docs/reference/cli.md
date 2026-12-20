@@ -354,7 +354,7 @@ Install or remove project-local steering for a harness
 | `--check` | Report whether the managed files are current without changing them |
 | `--root` | Project directory that holds the steering files |
 | `--block` | Size of the steering block |
-| `--no-skill` | Install no slopvac-prose skill |
+| `--no-skill` | Install no slopvac-prose skill; deletes a managed one unless another harness still uses it, and refuses before any write if that skill is the steering file |
 | `--agent` | Install the reviewer agent file, which runs only when `slopvac prime review` calls it |
 | `--reviewer-model` | Model for the reviewer agent; use one from a different family than the author's model |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start, and a plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |

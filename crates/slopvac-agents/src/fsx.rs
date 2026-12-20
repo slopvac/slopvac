@@ -208,7 +208,7 @@ impl Project {
     /// deep project reached by a short root stays within `PATH_MAX`. Only after an `ELOOP`
     /// is it looked up again from the physical root, so links in the `--root` spelling do
     /// not count against the OS link limit. `None` means no file: the path is missing or a
-    /// link dangles. Any other failure is an error, never a sign that the path lies
+    /// link dangles, or an ancestor is not a directory. Any other failure is an error, never a sign that the path lies
     /// elsewhere. Without inodes, the joined path stands in for the identity.
     pub(crate) fn retained_identity(&self, rel: &Path) -> Result<Option<Identity>, AgentsError> {
         let full = self.root.join(rel);
@@ -229,7 +229,10 @@ impl Project {
             }
             #[cfg(not(unix))]
             Ok((_, full)) => Ok(Some(Identity::Path(full))),
-            Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+            // A file where a directory should be cannot hold `rel`, so it aliases nothing.
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+                Ok(None)
+            }
             Err(e) => Err(AgentsError::io(rel, e)),
         }
     }
