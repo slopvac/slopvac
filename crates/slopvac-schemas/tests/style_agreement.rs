@@ -7,7 +7,6 @@
     clippy::unwrap_used,
     reason = "clippy.toml exempts only code inside a test function, and the helpers here sit outside one"
 )]
-#![allow(missing_docs, reason = "an integration test crate has no public API")]
 
 use std::fs;
 use std::path::{Path, PathBuf};

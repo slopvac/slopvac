@@ -8,7 +8,6 @@
     clippy::panic,
     reason = "test code: a panic is a failed test"
 )]
-#![allow(missing_docs, reason = "test crate: nothing public to document")]
 
 use std::path::PathBuf;
 

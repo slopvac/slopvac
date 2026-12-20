@@ -1,6 +1,5 @@
 //! Typed notice data: the JSON a notice writes stays the shape the contract documents.
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
-#![allow(missing_docs, reason = "an integration test crate has no public API")]
 
 use rstest::rstest;
 use serde_json::json;

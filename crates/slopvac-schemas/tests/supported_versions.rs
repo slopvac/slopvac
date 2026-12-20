@@ -4,7 +4,6 @@
 //! each such schema is listed unless it is named here as not yet listed. A schema counts
 //! whether it is generated or hand-written.
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
-#![allow(missing_docs, reason = "an integration test crate has no public API")]
 
 use std::collections::BTreeSet;
 use std::fs;

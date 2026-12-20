@@ -9,7 +9,6 @@
     clippy::print_stderr,
     reason = "test code: it prints diagnostics to the test log"
 )]
-#![allow(missing_docs, reason = "test crate: nothing public to document")]
 
 mod common;
 

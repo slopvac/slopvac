@@ -5,7 +5,6 @@
     clippy::unwrap_used,
     reason = "test code: a panic is a failed test"
 )]
-#![allow(missing_docs, reason = "an integration test crate has no public API")]
 
 mod common;
 

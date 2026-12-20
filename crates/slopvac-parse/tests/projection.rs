@@ -1,3 +1,4 @@
+//! The shared projection conformance vectors, checked against `slopvac-parse` projections.
 #![allow(
     clippy::panic,
     clippy::unwrap_used,
@@ -7,7 +8,7 @@
     clippy::allow_attributes_without_reason,
     reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
 )]
-#![allow(missing_docs, clippy::cast_possible_truncation)]
+#![allow(clippy::cast_possible_truncation)]
 
 use serde_json::Value;
 use slopvac_model::Span;

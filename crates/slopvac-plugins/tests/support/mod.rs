@@ -7,7 +7,6 @@
 #![allow(
     dead_code,
     unreachable_pub,
-    missing_docs,
     reason = "shared across test binaries"
 )]
 

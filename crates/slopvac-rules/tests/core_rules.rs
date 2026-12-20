@@ -11,7 +11,6 @@
     reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
 )]
 #![allow(
-    missing_docs,
     clippy::single_range_in_vec_init,
     clippy::cast_possible_truncation
 )]

@@ -11,7 +11,6 @@
     reason = "test code: a panic is a failed test"
 )]
 #![cfg(unix)]
-#![allow(missing_docs, reason = "test crate: nothing public to document")]
 
 mod common;
 

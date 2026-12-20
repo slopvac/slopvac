@@ -1,7 +1,6 @@
 //! The length floor of a genre file's text fields, read through `GenreSpec::from_yaml` and
 //! `validate`. One character is enough and none is refused, whichever field holds the text.
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
-#![allow(missing_docs, reason = "an integration test crate has no public API")]
 
 use rstest::rstest;
 use serde_json::Value;

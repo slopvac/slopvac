@@ -14,7 +14,6 @@
 )]
 #![cfg(unix)]
 #![allow(
-    missing_docs,
     clippy::assert_is_empty,
     clippy::cloned_ref_to_slice_refs
 )]
