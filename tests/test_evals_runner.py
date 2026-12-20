@@ -667,8 +667,9 @@ def test_a_symlinked_config_is_resolved_for_lint_and_the_record(tmp_path, monkey
     [
         'schema_version = 3\nextends = ["base.toml"]\n',
         'schema_version = 3\n[terms]\nblocklists = ["missing.toml"]\n',
+        'schema_version = 3\n[[overrides]]\nfiles = ["*.md"]\nterms.blocklists = ["w.toml"]\n',
     ],
-    ids=["extends", "missing-list"],
+    ids=["extends", "missing-list", "override-list"],
 )
 def test_a_config_that_is_not_self_contained_is_refused(tmp_path, text):
     config = tmp_path / "eval.toml"
@@ -699,12 +700,52 @@ def test_the_gate_checks_a_stored_config_record_against_the_current_files(
 ):
     link, real = _symlinked_config(tmp_path)
     monkeypatch.setattr(runner.lib, "EVALS_DIR", real)
-    results = {"config": runner.config_record(link)}
+    results = {"config": runner.config_record(real / "eval.toml")}
     runner.check_config_current(results, "r.json")
     runner.check_config_current({"config": None}, "r.json")
     (real / "words.toml").write_text("schema_version = 3\n# edited\n")
     with pytest.raises(runner.EngineError, match="r.json"):
         runner.check_config_current(results, "r.json")
+
+
+def _cmd_run_with_config(tmp_path, monkeypatch, config):
+    """Run `evals run` with the coverage engine on one cached document."""
+    engine, _ = coverage_engine(tmp_path, monkeypatch)
+    cache = tmp_path / "cache"
+    d = make_doc("a", "markdown")
+    write_cache(cache, d)
+    monkeypatch.setattr(runner.lib, "load_manifest", lambda: {"documents": [d]})
+    out = tmp_path / "o.json"
+    out.write_text("old\n")
+    argv = ["run", "--engine", " ".join(engine.command), "--cache", str(cache)]
+    code = cli.main([*argv, "--available", "--config", str(config), "--out", str(out)])
+    return code, out
+
+
+def test_cmd_run_exits_2_for_a_config_that_does_not_parse(tmp_path, monkeypatch, capsys):
+    config = tmp_path / "eval.toml"
+    config.write_text("schema_version = \n")
+    code, out = _cmd_run_with_config(tmp_path, monkeypatch, config)
+    assert code == 2
+    assert "cannot be read" in capsys.readouterr().err
+    assert out.read_text() == "old\n"
+
+
+def test_cmd_run_leaves_out_untouched_after_a_mid_run_blocklist_edit(
+    tmp_path, monkeypatch, capsys
+):
+    link, real = _symlinked_config(tmp_path)
+    lint_run = runner.Engine.lint_run
+
+    def edit_then_lint(self, *args, **kwargs):
+        (real / "words.toml").write_text("schema_version = 3\n# edited\n")
+        return lint_run(self, *args, **kwargs)
+
+    monkeypatch.setattr(runner.Engine, "lint_run", edit_then_lint)
+    code, out = _cmd_run_with_config(tmp_path, monkeypatch, link)
+    assert code == 2
+    assert "changed during the run" in capsys.readouterr().err
+    assert out.read_text() == "old\n"
 
 
 def test_the_python_engine_refuses_a_config(tmp_path):

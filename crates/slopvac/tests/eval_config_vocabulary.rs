@@ -3,11 +3,6 @@
 //!
 //! The positive and control pair below is written for this test. It is not the defect
 //! bank's example, and only the blocklisted verbs differ between the two documents.
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    reason = "test code: a panic is a failed test"
-)]
 
 use std::fs;
 use std::path::Path;
@@ -21,6 +16,11 @@ const CONTROL: &str = "# Backups\n\nThe operators start the backup and then make
 
 /// The matched text of each finding of the owner rule when `slopvac lint` checks `doc`
 /// with a copy of the eval config and its blocklist, as the eval runner stages them.
+#[expect(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test helper: a panic is a failed test"
+)]
 fn owner_hits(doc: &str) -> Vec<String> {
     let evals = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../evals");
     let dir = tempfile::tempdir().expect("tempdir");

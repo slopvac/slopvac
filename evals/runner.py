@@ -313,17 +313,26 @@ def config_record(config: Path | None) -> dict[str, Any] | None:
     `blocklists` gives the name and digest of each file in the config's
     `terms.blocklists`, resolved against the directory of the canonical config path,
     as lint resolves them, in config order. The runner does not reimplement config
-    inheritance, so a config with `extends`, or one that names a list that is not a
-    file, raises EngineError.
+    inheritance, so a config with `extends`, one whose overrides set
+    `terms.blocklists`, or one that names a list that is not a file, raises
+    EngineError, as does a config that cannot be read or parsed. The caller passes
+    the canonical path it gives lint.
     """
     if config is None:
         return None
-    config = config.resolve()
-    text = config.read_text("utf-8")
-    data = tomllib.loads(text)
+    try:
+        text = config.read_text("utf-8")
+        data = tomllib.loads(text)
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        raise EngineError(f"config {config} cannot be read: {exc}") from exc
     if "extends" in data:
         raise EngineError(
             f"config {config.name} uses extends; the eval runner supports only a self-contained config"
+        )
+    if any("blocklists" in (o.get("terms") or {}) for o in data.get("overrides", [])):
+        raise EngineError(
+            f"config {config.name} sets terms.blocklists in an override; the eval runner"
+            " supports only a self-contained config with no per-path blocklists"
         )
     blocklists = []
     for name in data.get("terms", {}).get("blocklists", []):
@@ -333,7 +342,11 @@ def config_record(config: Path | None) -> dict[str, Any] | None:
                 f"config {config.name} names blocklist {name}, which is not a file beside it;"
                 " the eval runner supports only a self-contained config"
             )
-        blocklists.append({"name": name, "sha256": lib.sha256_text(path.read_text("utf-8"))})
+        try:
+            list_text = path.read_text("utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise EngineError(f"blocklist {path} cannot be read: {exc}") from exc
+        blocklists.append({"name": name, "sha256": lib.sha256_text(list_text)})
     return {"name": config.name, "sha256": lib.sha256_text(text), "blocklists": blocklists}
 
 
@@ -349,7 +362,7 @@ def check_config_current(results: Mapping[str, Any], where: str) -> None:
     recorded = results.get("config")
     if recorded is None:
         return
-    current = lib.EVALS_DIR / str(recorded.get("name"))
+    current = (lib.EVALS_DIR / str(recorded.get("name"))).resolve()
     if not current.is_file() or config_record(current) != recorded:
         raise EngineError(
             f"{where}: the recorded config or blocklist digests differ from the current files"
@@ -476,7 +489,7 @@ def staged_engine_for(engine: Engine, stage: Path, config: Path | None) -> Engin
         engine.unsupported,
         (
             *engine.extra_args,
-            *(("--config", str(config.resolve())) if config else ()),
+            *(("--config", str(config)) if config else ()),
         ),
     )
 
