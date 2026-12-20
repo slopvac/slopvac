@@ -672,3 +672,29 @@ fn a_steering_file_with_an_unclosed_fence_and_no_block_is_not_a_skill_user() {
     .unwrap();
     assert!(!shared_skill(dir.path()).exists());
 }
+
+#[test]
+fn check_agrees_with_install_when_a_shared_skill_is_retained() {
+    let dir = tempfile::tempdir().unwrap();
+    execute(&Options {
+        agent: false,
+        ..opts(dir.path(), "agents")
+    })
+    .unwrap();
+    // A separate override with a block makes another harness keep the shared skill.
+    std::fs::write(
+        dir.path().join("AGENTS.override.md"),
+        content::steering_block(BlockKind::Standard),
+    )
+    .unwrap();
+    let skill = dir.path().join(".agents/skills/slopvac-prose/SKILL.md");
+    let o = Options {
+        no_skill: true,
+        agent: false,
+        ..opts(dir.path(), "agents")
+    };
+    execute(&o).unwrap();
+    assert!(skill.exists());
+    let r = execute(&Options { check: true, ..o }).unwrap();
+    assert_eq!(r.exit, EXIT_OK);
+}

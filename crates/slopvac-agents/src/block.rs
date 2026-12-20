@@ -140,7 +140,7 @@ pub fn block_state(project: &Project, rel: &Path, block: &str) -> State {
 /// hide one). A readable file with no markers holds none, even when an unclosed code
 /// fence makes it unsafe to append to.
 #[must_use]
-pub fn may_hold_block(project: &Project, rel: &Path) -> bool {
+pub(crate) fn may_hold_block(project: &Project, rel: &Path) -> bool {
     match read_utf8(project, rel) {
         Ok(None) => false,
         Ok(Some((_, text))) => !matches!(section(&text, ""), Ok(None)),
