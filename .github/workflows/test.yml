@@ -26,7 +26,8 @@ name: CI
 # unset) and the hosted x64 fallback otherwise; a light router picks the pool for
 # vars.POOL_SHARE_LIGHT percent (100 when unset). Each heavy job has a router of its own
 # and a `job-key` of its own, so the jobs of one run split independently. The repository
-# variable POOL_FORCE='true' skips every router and sends the routed jobs to the pool.
+# variable POOL_FORCE='true' skips every router and sends the routed jobs to the pool,
+# unless POOL_OFF='true', which wins and leaves them on the hosted fallback.
 # A router can pick the pool and its job then waits for a slot.
 # The Full test suite runs in the pool too: the pool image runs jobs as a non-root user,
 # so its permission tests run. Only the automatic routing is best-effort: a router that
@@ -373,6 +374,8 @@ jobs:
   # each routed job names its pool labels directly. No router then waits for hosted
   # capacity while that is saturated, and every routed job waits for a pool slot instead:
   # the hosted fallback is gone until the variable changes.
+  # POOL_OFF='true' wins over POOL_FORCE: with both set, each routed job takes the hosted
+  # fallback, so a pool outage never leaves required CI waiting on the pool.
   # The switch never applies to an untrusted run: Dependabot, pull_request_target and a
   # pull request whose head is not this repository keep the hosted fallback.
   # Merge groups: each routed job takes ubuntu-latest, in both modes, unless queue-trust
@@ -574,7 +577,7 @@ jobs:
       ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
       && needs.queue-trust.outputs.trusted != 'true'
       && 'ubuntu-latest'
-      || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
+      || vars.POOL_OFF != 'true' && vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
       && github.event_name != 'pull_request_target'
       && (!startsWith(github.event_name, 'pull_request')
       || github.event.pull_request.head.repo.full_name == github.repository)
@@ -641,7 +644,7 @@ jobs:
       ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
       && needs.queue-trust.outputs.trusted != 'true'
       && 'ubuntu-latest'
-      || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
+      || vars.POOL_OFF != 'true' && vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
       && github.event_name != 'pull_request_target'
       && (!startsWith(github.event_name, 'pull_request')
       || github.event.pull_request.head.repo.full_name == github.repository)
@@ -870,7 +873,7 @@ jobs:
       ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
       && needs.queue-trust.outputs.trusted != 'true'
       && 'ubuntu-latest'
-      || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
+      || vars.POOL_OFF != 'true' && vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
       && github.event_name != 'pull_request_target'
       && (!startsWith(github.event_name, 'pull_request')
       || github.event.pull_request.head.repo.full_name == github.repository)
@@ -1004,7 +1007,7 @@ jobs:
       ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
       && needs.queue-trust.outputs.trusted != 'true'
       && 'ubuntu-latest'
-      || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
+      || vars.POOL_OFF != 'true' && vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
       && github.event_name != 'pull_request_target'
       && (!startsWith(github.event_name, 'pull_request')
       || github.event.pull_request.head.repo.full_name == github.repository)
@@ -1059,7 +1062,7 @@ jobs:
         ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
         && needs.queue-trust.outputs.trusted != 'true'
         && '"ubuntu-latest"'
-        || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
+        || vars.POOL_OFF != 'true' && vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
         && github.event_name != 'pull_request_target'
         && (!startsWith(github.event_name, 'pull_request')
         || github.event.pull_request.head.repo.full_name == github.repository)
@@ -1069,7 +1072,7 @@ jobs:
         ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
         && needs.queue-trust.outputs.trusted != 'true'
         && '"ubuntu-latest"'
-        || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
+        || vars.POOL_OFF != 'true' && vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
         && github.event_name != 'pull_request_target'
         && (!startsWith(github.event_name, 'pull_request')
         || github.event.pull_request.head.repo.full_name == github.repository)
@@ -1090,7 +1093,7 @@ jobs:
       ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
       && needs.queue-trust.outputs.trusted != 'true'
       && 'ubuntu-latest'
-      || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
+      || vars.POOL_OFF != 'true' && vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
       && github.event_name != 'pull_request_target'
       && (!startsWith(github.event_name, 'pull_request')
       || github.event.pull_request.head.repo.full_name == github.repository)
@@ -1152,7 +1155,7 @@ jobs:
       ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
       && needs.queue-trust.outputs.trusted != 'true'
       && 'ubuntu-latest'
-      || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
+      || vars.POOL_OFF != 'true' && vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
       && github.event_name != 'pull_request_target'
       && (!startsWith(github.event_name, 'pull_request')
       || github.event.pull_request.head.repo.full_name == github.repository)
@@ -1237,7 +1240,7 @@ jobs:
       ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
       && needs.queue-trust.outputs.trusted != 'true'
       && 'ubuntu-latest'
-      || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
+      || vars.POOL_OFF != 'true' && vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
       && github.event_name != 'pull_request_target'
       && (!startsWith(github.event_name, 'pull_request')
       || github.event.pull_request.head.repo.full_name == github.repository)
@@ -1449,7 +1452,7 @@ jobs:
       ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
       && needs.queue-trust.outputs.trusted != 'true'
       && 'ubuntu-latest'
-      || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
+      || vars.POOL_OFF != 'true' && vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
       && github.event_name != 'pull_request_target'
       && (!startsWith(github.event_name, 'pull_request')
       || github.event.pull_request.head.repo.full_name == github.repository)
@@ -1609,7 +1612,7 @@ jobs:
         ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
         && needs.queue-trust.outputs.trusted != 'true'
         && '"ubuntu-latest"'
-        || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
+        || vars.POOL_OFF != 'true' && vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
         && github.event_name != 'pull_request_target'
         && (!startsWith(github.event_name, 'pull_request')
         || github.event.pull_request.head.repo.full_name == github.repository)
@@ -1640,7 +1643,7 @@ jobs:
         ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
         && needs.queue-trust.outputs.trusted != 'true'
         && '"ubuntu-latest"'
-        || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
+        || vars.POOL_OFF != 'true' && vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
         && github.event_name != 'pull_request_target'
         && (!startsWith(github.event_name, 'pull_request')
         || github.event.pull_request.head.repo.full_name == github.repository)
@@ -1939,7 +1942,7 @@ jobs:
       ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
       && needs.queue-trust.outputs.trusted != 'true'
       && 'ubuntu-latest'
-      || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
+      || vars.POOL_OFF != 'true' && vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
       && github.event_name != 'pull_request_target'
       && (!startsWith(github.event_name, 'pull_request')
       || github.event.pull_request.head.repo.full_name == github.repository)

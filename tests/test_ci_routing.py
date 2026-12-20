@@ -1298,6 +1298,16 @@ def test_pool_force_leaves_an_untrusted_run_on_the_fallback(where, untrusted):
         assert resolve(where, {}, row, context) == hosted(where, row), row
 
 
+@pytest.mark.parametrize("trusted", sorted(TRUSTED))
+@pytest.mark.parametrize("where", sorted(ROUTED))
+def test_pool_off_wins_over_pool_force(where, trusted):
+    # Both variables true: POOL_OFF is the kill switch for a pool outage, so every
+    # routed job takes the hosted fallback instead of naming the pool labels.
+    context = {**FORCED, "vars.POOL_OFF": "true", **TRUSTED[trusted]}
+    for row in rows_of(where):
+        assert resolve(where, {}, row, context) == "ubuntu-latest", row
+
+
 @pytest.mark.parametrize("event", ["pull_request", "merge_group", "schedule"])
 @pytest.mark.parametrize("where", sorted(ROUTED))
 def test_every_routed_job_still_runs_when_pool_force_skips_its_routers(where, event):
