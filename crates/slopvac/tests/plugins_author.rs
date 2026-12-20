@@ -62,7 +62,14 @@ impl Sandbox {
             .env("XDG_STATE_HOME", home.join("state"))
             .env("NO_COLOR", "1")
             .timeout(Duration::from_secs(60));
-        for var in ["SLOPVAC_OFFLINE", "SLOPVAC_LOG", "SLOPVAC_TRUST", "CI"] {
+        // `GITHUB_ACTIONS` would escape stderr for the job log, so a CI runner keeps it out too.
+        for var in [
+            "SLOPVAC_OFFLINE",
+            "SLOPVAC_LOG",
+            "SLOPVAC_TRUST",
+            "CI",
+            "GITHUB_ACTIONS",
+        ] {
             cmd = cmd.env_remove(var);
         }
         let assert = cmd.arg("plugins").args(args).assert();
