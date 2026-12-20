@@ -1465,6 +1465,22 @@ fn stdin_metadata() -> Result<std::fs::Metadata, CliError> {
         .map_err(|_| unreadable_probe(crate::redact::STDIN_NAME))
 }
 
+/// Log the start of a lint run, then each document it names, the way a message shows it: relative to the project root,
+/// `<external>/<file name>` outside it, and `<stdin>` for standard input. The event holds no
+/// text of the document (policies.md, section 1.7).
+fn log_inputs(targets: &[PathBuf], stdin: bool, root: &Path) {
+    tracing::info!(targets = targets.len(), stdin, "lint start");
+    // Resolving a label canonicalizes the path, so skip it when no trace record will be written.
+    if !tracing::enabled!(tracing::Level::TRACE) {
+        return;
+    }
+    for target in targets {
+        let shown = crate::redact::shown_path(target, root);
+        // Debug formatting escapes a control character in a file name.
+        tracing::trace!(document = ?shown, "lint input");
+    }
+}
+
 /// Stop a run whose report would replace an input. With `--format json` the refused report
 /// goes to stdout, as for a run that could not start, and never to the `--out` file.
 pub(crate) fn out_refused(
@@ -1497,6 +1513,8 @@ fn lint_with(
     let stdin = if m.get_flag("stdin") {
         let plan = stdin::plan(m)?;
         tracing::debug!(language = plan.language, mode = plan.mode, "stdin plan");
+        // Logged before the read, so a stdin that is not UTF-8 still names its document.
+        tracing::trace!(document = crate::redact::STDIN_NAME, "lint input");
         Some((plan, stdin::read(stdin_source)?))
     } else {
         None
@@ -1512,12 +1530,8 @@ fn lint_with(
     if stdin.is_none() && targets.is_empty() {
         return Err(IoMessage::no_input());
     }
-    tracing::info!(
-        targets = targets.len(),
-        stdin = stdin.is_some(),
-        "lint start"
-    );
     let root = std::env::current_dir().unwrap_or_default();
+    log_inputs(&targets, stdin.is_some(), &root);
     let request = LintRequest {
         root,
         targets,

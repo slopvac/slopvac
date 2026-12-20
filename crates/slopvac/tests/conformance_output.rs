@@ -1,5 +1,5 @@
 //! Conformance tests R1 to R4 and C1 to C4 (policies.md section 4): what the installed binary
-//! logs, and how it colours its output. Only the tests of rows R1, R4 and C1 to C4 carry a row
+//! logs, and how it colours its output. Only the tests of rows R1 to R4 and C1 to C4 carry a row
 //! marker. The other rows are on the ungated list in `tests/contract/test_policies_section4_rows.py` until
 //! a test proves them. The `TERM=dumb` test carries no row marker; see its doc comment.
 //!
@@ -206,9 +206,9 @@ mod conformance {
         }
     }
 
-    /// The binary logs no document path, so the trace records hold neither `<stdin>` nor a
-    /// temporary path; the test checks that they exist and hold no path of the run. The
-    /// report, the error and the panic diagnostic name the document `<stdin>`.
+    /// The trace record of the input names the document `<stdin>`, and no log, report, error
+    /// or panic diagnostic holds the temporary path or the project path.
+    /// Conformance: R2
     #[test]
     fn a_stdin_run_logs_the_stdin_name_and_no_temporary_path() {
         let dir = project("");
@@ -235,20 +235,28 @@ mod conformance {
                     parts.rest
                 );
             }
-            (out.status.code(), parts.rest)
+            (out.status.code(), parts.rest, parts.logs)
         };
 
-        let (code, rest) = run(&["lint", "--stdin"], FINDINGS.as_bytes());
+        let (code, rest, logs) = run(&["lint", "--stdin"], FINDINGS.as_bytes());
         assert_eq!(code, Some(1), "{rest}");
+        assert!(
+            logs.contains(r#"lint input document="<stdin>""#),
+            "the trace record names no stdin document: {logs}"
+        );
         assert!(rest.contains("<stdin>:3:"), "the report: {rest}");
 
         // An error about the stdin document names it the same way.
-        let (code, rest) = run(&["lint", "--stdin"], &[0x66, 0xff, 0x6f]);
+        let (code, rest, logs) = run(&["lint", "--stdin"], &[0x66, 0xff, 0x6f]);
         assert_eq!(code, Some(2), "{rest}");
         assert!(rest.contains("<stdin>"), "the error: {rest}");
+        assert!(
+            logs.contains(r#"lint input document="<stdin>""#),
+            "a stdin that is not UTF-8 still gets its trace record: {logs}"
+        );
 
         // So does the diagnostic of a contained parser panic.
-        let (code, rest) = run(&["lint", "--stdin", "--language", "mdx"], PARSER_PANIC);
+        let (code, rest, _) = run(&["lint", "--stdin", "--language", "mdx"], PARSER_PANIC);
         assert_eq!(code, Some(2), "{rest}");
         assert!(
             rest.contains("error[lint-failed]: <stdin>: the parser failed on this input"),
@@ -257,8 +265,10 @@ mod conformance {
         assert!(!rest.contains("panicked at"), "{rest}");
     }
 
-    /// The trace records hold no absolute path of either root; the report and the errors
-    /// name the files relative to the project root, or as `<external>/<file name>`.
+    /// The trace records name each document relative to the project root inside it and as
+    /// `<external>/<file name>` outside it, and hold no absolute path of either root. The report
+    /// and the errors use the same labels.
+    /// Row R3 stays ungated: `lint .` logs the directory argument, not the documents under it.
     #[test]
     fn paths_log_relative_inside_the_root_and_as_external_outside_it() {
         let dir = project(FINDINGS);
@@ -279,6 +289,14 @@ mod conformance {
             "no trace records: {}",
             everything(&out)
         );
+        for label in [
+            r#"document="doc.md""#,
+            r#"document="bad.md""#,
+            r#"document="<external>/far.md""#,
+            r#"document="<external>/bad.md""#,
+        ] {
+            assert!(logs.contains(label), "no record `{label}`: {logs}");
+        }
         assert!(rest.contains("doc.md:3:"), "{rest}");
         assert!(rest.contains("bad.md: "), "{rest}");
         assert!(rest.contains("<external>/far.md"), "{rest}");

@@ -94,13 +94,8 @@ UNGATED = (
         "slopvac-8l4.13.143",
     ),
     Ungated(
-        "R2",
-        "no test checks the document name in the trace records",
-        "slopvac-8l4.13.145",
-    ),
-    Ungated(
         "R3",
-        "no test checks the required path labels in the trace records",
+        "lint logs the directory argument, not the documents found under it",
         "slopvac-8l4.13.146",
     ),
 )
