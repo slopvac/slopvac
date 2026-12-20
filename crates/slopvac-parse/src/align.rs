@@ -97,7 +97,7 @@ struct Raw {
     end: usize,
 }
 
-/// What a literal U+0000 projects as. CommonMark section 2.3 replaces it with U+FFFD, and
+/// What a literal U+0000 projects as. `CommonMark` section 2.3 replaces it with U+FFFD, and
 /// the projection masks inline code as U+0000, so a kept one would read as a code span.
 const NUL_REPLACEMENT: &str = "\u{FFFD}";
 
@@ -209,20 +209,13 @@ fn walk(src: &str, base: usize, value: &str) -> Option<Vec<Raw>> {
             j += next.len_utf8();
             continue;
         }
-        if sc == '\0' && vc == '\0' {
-            flush(&mut tokens, &mut run, i, j);
-            tokens.push(Raw {
-                kind: TokenKind::Opaque,
-                text: NUL_REPLACEMENT.to_owned(),
-                start: base + i,
-                end: base + i + 1,
-            });
-            i += 1;
-            j += 1;
-            continue;
-        }
         if sc == vc {
-            run.get_or_insert((i, j));
+            if sc == '\0' {
+                flush(&mut tokens, &mut run, i, j);
+                tokens.push(replaced_nul(base + i));
+            } else {
+                run.get_or_insert((i, j));
+            }
             i += sc.len_utf8();
             j += vc.len_utf8();
             continue;
@@ -240,6 +233,16 @@ fn walk(src: &str, base: usize, value: &str) -> Option<Vec<Raw>> {
         .chars()
         .all(|c| c.is_whitespace() || c == '>')
         .then_some(tokens)
+}
+
+/// The token for a literal U+0000 at masked offset `at`.
+fn replaced_nul(at: usize) -> Raw {
+    Raw {
+        kind: TokenKind::Opaque,
+        text: NUL_REPLACEMENT.to_owned(),
+        start: at,
+        end: at + 1,
+    }
 }
 
 /// Longest named reference: 31 letters and digits. Numeric ones are shorter.
