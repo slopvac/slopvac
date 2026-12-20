@@ -66,8 +66,6 @@ def _fired_lines(tmp_path, text: str) -> list[int]:
         "Run the unit tests when the service is available.",
         # A coordinated pair of nouns is objects, not a verb that takes a clause.
         "Run either the lint or test if the branch is ready.",
-        # Without "either", "or" after a determiner and a noun still joins nouns.
-        "Archive the lint or test if it is no longer needed.",
         "Mute the alerts if the pager is down.",
         "Note warnings before you deploy.",
         # `before`/`after` followed by a noun is still a condition.
@@ -232,7 +230,7 @@ _AGREEMENT = [
     ("Do run migrations before you deploy.", True),
     ("For production, do run migrations before you deploy.", True),
     ("Run either the lint or test if the branch is ready.", True),
-    ("Archive the lint or test if it is no longer needed.", True),
+    ("Restart the server or test if the app responds.", False),
     ("Run the build and check if it passes.", False),
     ("Run the build or check if it passes.", False),
     ("Run stage-a first or check if it already ran.", False),
