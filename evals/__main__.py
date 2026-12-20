@@ -226,7 +226,7 @@ def cmd_check(args: argparse.Namespace) -> int:
             runner.strings_staging(shared, manifest),
             what="baseline and the run's shared population",
         )
-        previous = runner.load_results(Path(args.previous))
+        previous = check_mod.load_results(Path(args.previous))
         check_mod.validate_results(previous, args.previous)
         runner.check_corpus(previous, manifest)
         problems = check_mod.coverage_problems(manifest, results, thresholds["allow"])
