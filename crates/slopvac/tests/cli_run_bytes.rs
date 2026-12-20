@@ -293,6 +293,17 @@ fn a_malformed_frame_after_the_handshake_is_an_io_failure() {
     use std::process::{Child, Command as Std, Stdio};
     use std::sync::mpsc;
 
+    /// A child that is killed and reaped when dropped, so a failing `expect` leaks no process.
+    struct Reaper(Child);
+
+    impl Drop for Reaper {
+        fn drop(&mut self) {
+            // The child may already be reaped; both calls then fail harmlessly.
+            self.0.kill().ok();
+            self.0.wait().ok();
+        }
+    }
+
     /// Run `f` on a thread and wait for its result; on timeout kill and reap `child`, then fail.
     fn within<T: Send + 'static>(
         child: &mut Child,
@@ -314,26 +325,28 @@ fn a_malformed_frame_after_the_handshake_is_an_io_failure() {
     }
 
     let dir = project();
-    let mut child = Std::new(cargo_bin!("slopvac"))
-        .arg("lsp")
-        .env("NO_COLOR", "1")
-        .env_remove("SLOPVAC_LOG")
-        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
-        .current_dir(dir.path())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn");
-    let mut stdin = child.stdin.take().expect("stdin");
-    let mut stdout = child.stdout.take().expect("stdout");
-    let mut stderr = child.stderr.take().expect("stderr");
+    let mut child = Reaper(
+        Std::new(cargo_bin!("slopvac"))
+            .arg("lsp")
+            .env("NO_COLOR", "1")
+            .env_remove("SLOPVAC_LOG")
+            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+            .current_dir(dir.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn"),
+    );
+    let mut stdin = child.0.stdin.take().expect("stdin");
+    let mut stdout = child.0.stdout.take().expect("stdout");
+    let mut stderr = child.0.stderr.take().expect("stderr");
     stdin
         .write_all(frame(INITIALIZE).as_bytes())
         .expect("initialize");
     stdin.flush().expect("flush");
     // Read one frame: headers up to the blank line, then the body.
-    let body = within(&mut child, "the initialize response", move || {
+    let body = within(&mut child.0, "the initialize response", move || {
         let mut head = Vec::new();
         let mut byte = [0_u8; 1];
         while !head.ends_with(b"\r\n\r\n") {
@@ -356,12 +369,12 @@ fn a_malformed_frame_after_the_handshake_is_an_io_failure() {
         .write_all(format!("{}Content-Length: nope\r\n\r\n", frame(INITIALIZED)).as_bytes())
         .expect("malformed frame");
     drop(stdin);
-    let err = within(&mut child, "the server to exit", move || {
+    let err = within(&mut child.0, "the server to exit", move || {
         let mut err = String::new();
         stderr.read_to_string(&mut err).expect("stderr");
         err
     });
-    let status = child.wait().expect("wait");
+    let status = child.0.wait().expect("wait");
     assert_eq!(status.code(), Some(2), "{err}");
     assert_eq!(
         err,

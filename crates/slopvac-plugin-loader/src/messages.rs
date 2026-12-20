@@ -203,6 +203,14 @@ pub(crate) enum PackMessage {
     #[code("plugin-trust-store-unreadable")]
     #[text("the trust store cannot be read")]
     TrustStoreUnreadable,
+    /// The `schema_version` of a plugin manifest is not the one this build reads. The sentence
+    /// fills the `message` of a manifest error at `/schema_version`.
+    #[code("plugin-manifest-schema-version")]
+    #[text("must be {expected}")]
+    ManifestSchemaVersion {
+        #[count]
+        expected: u64,
+    },
 }
 
 fn claims_text(claims: &[(QualifiedName, Provenance)]) -> String {
