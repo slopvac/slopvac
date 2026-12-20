@@ -263,6 +263,7 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 
 def _model_tasks(args: argparse.Namespace) -> tuple[list[dict], list[dict]]:
+    models.select_tasks([], args.task or [])  # a typo is named before the corpus is read
     notes = {}
     rules_dir = Path(args.rules_dir)
     if rules_dir.is_dir():
@@ -311,6 +312,13 @@ def cmd_models(args: argparse.Namespace) -> int:
         if args.models_command == "plan":
             _emit(counted, None)
             return 0
+        if args.task and not args.out:
+            print(
+                "evals models run: --task needs --out, so a filtered run cannot "
+                "reuse the dated output of a full run",
+                file=sys.stderr,
+            )
+            return 2
         if args.confirm_calls != counted["total_calls"]:
             print(
                 f"evals models run: the plan is {counted['total_calls']} calls; "
@@ -343,7 +351,9 @@ def cmd_models(args: argparse.Namespace) -> int:
         # Refuse before any model call: the engine, the journal's identity and the
         # baseline's identity.
         engine, fingerprint = models.memory_engine(args.engine)
-        journal = models.Journal(journal_path)
+        journal = models.Journal(
+            journal_path, task_filter=sorted(set(args.task)) if args.task else None
+        )
         journal.require_identity(models.SCORER_VERSION, fingerprint)
         if candidates is not None:
             candidates.require_baseline(models.SCORER_VERSION, fingerprint)

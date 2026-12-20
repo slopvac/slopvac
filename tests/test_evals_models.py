@@ -1510,6 +1510,78 @@ def test_the_plan_counts_only_the_selected_tasks(tmp_path, monkeypatch, capsys):
     assert {v["author_calls"] for v in out["per_model"].values()} == {0}
 
 
+def test_the_cli_names_a_task_typo_before_it_reads_the_corpus(
+    tmp_path, monkeypatch, capsys
+):
+    path = tmp_path / "models.json"
+    path.write_text(json.dumps({"models": roster("a")}))
+    argv = ["models", "plan", "--models", str(path), "--cache", str(tmp_path / "nope")]
+    assert cli.main([*argv, "--task", "mechanic:reviewer"]) == 2
+    err = capsys.readouterr().err
+    assert "TYPE:ROLE" in err and "materialize" not in err
+
+
+def filtered_run(tmp_path, monkeypatch, *tasks, out=None):
+    path = tmp_path / "models.json"
+    path.write_text(json.dumps({"models": roster("a")}))
+    monkeypatch.setattr(cli.lib, "load_manifest", lambda: {"documents": []})
+    monkeypatch.setattr(models, "build_tasks", lambda *a, **k: kinds_tasks())
+    monkeypatch.setattr(models, "memory_engine", lambda _e: (object(), "fp"))
+    monkeypatch.setattr(models, "make_linter", lambda _e: None)
+    monkeypatch.setattr(models, "execute", lambda *a, **k: {"runs": []})
+    monkeypatch.chdir(tmp_path)
+    argv = ["models", "run", "--models", str(path), "--cache", str(tmp_path)]
+    for task in tasks:
+        argv += ["--task", task]
+    if out:
+        argv += ["--out", str(out)]
+    n = models.plan(
+        models.select_tasks(kinds_tasks(), list(tasks)), roster("a"), models.MIN_REPEATS
+    )["total_calls"]
+    return [*argv, "--confirm-calls", str(n), "--max-invocations", "999"]
+
+
+def test_a_filtered_run_without_out_is_refused(tmp_path, monkeypatch, capsys):
+    argv = filtered_run(tmp_path, monkeypatch, "update:reviewer")
+    assert cli.main(argv) == 2
+    assert "--task needs --out" in capsys.readouterr().err
+    assert list(tmp_path.glob("*.ledger.jsonl")) == []
+
+
+def test_a_filtered_run_into_a_full_runs_output_is_refused(tmp_path, monkeypatch):
+    out = tmp_path / "full.json"
+    files = {
+        out: '{"runs": []}',
+        out.with_suffix(".journal.jsonl"): json.dumps(
+            {
+                "kind": "scorer",
+                "scorer_version": models.SCORER_VERSION,
+                "engine": "fp",
+            }
+        )
+        + "\n",
+        out.with_suffix(".ledger.jsonl"): "",
+    }
+    for path, text in files.items():
+        path.write_text(text)
+    before = {path: path.read_bytes() for path in files}
+    argv = filtered_run(tmp_path, monkeypatch, "update:reviewer", out=out)
+    assert cli.main(argv) == 2
+    assert {path: path.read_bytes() for path in files} == before
+
+
+def test_a_filtered_resume_with_the_same_task_set_still_runs(tmp_path, monkeypatch):
+    out = tmp_path / "part.json"
+    argv = filtered_run(tmp_path, monkeypatch, "update:reviewer", out=out)
+    journal = models.Journal(
+        out.with_suffix(".journal.jsonl"), task_filter=["update:reviewer"]
+    )
+    journal.claim_identity(models.SCORER_VERSION, "fp")
+    out.with_suffix(".ledger.jsonl").write_text("")
+    assert cli.main(argv) == 0
+    assert json.loads(out.read_text())["task_filter"] == ["update:reviewer"]
+
+
 def test_the_cli_refuses_an_unknown_task_kind_before_any_call(
     tmp_path, monkeypatch, capsys
 ):

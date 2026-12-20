@@ -1172,8 +1172,9 @@ class Journal:
     of one engine next to scores of another.
     """
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, task_filter: list[str] | None = None) -> None:
         self.path = path
+        self.task_filter = task_filter
         self._lock = threading.Lock()
         self._entries: dict[str, dict[str, Any]] = {}
         self._lines: list[dict[str, Any]] = []
@@ -1312,6 +1313,12 @@ class Journal:
         if self.identity is None and not (self._lines or self._scores):
             return
         why = self.identity_mismatch(scorer_version, engine)
+        recorded = (self.identity or {}).get("task_filter")
+        if why is None and recorded != self.task_filter:
+            why = (
+                f"it was run with task set {recorded}, "
+                f"not {self.task_filter} (None is every task)"
+            )
         if why:
             raise ModelEvalError(
                 f"{self.path} cannot be resumed: {why}; the scores are not "
@@ -1327,6 +1334,8 @@ class Journal:
                 "scorer_version": scorer_version,
                 "engine": engine,
             }
+            if self.task_filter:
+                line["task_filter"] = self.task_filter
             self._append(line)
             self.identity = line
 
