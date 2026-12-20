@@ -92,8 +92,9 @@ rules:
         inline code that starts after at most 60 characters of the negated clause.
         The requirement words stay in the pattern because the requirement tagger
         does not tag need, needs or should, and because 2.x applies no context
-        skips, so the pattern keeps both engines alike. A bounded lookbehind starts the match at the subject, because Vale accepts
-        `\K` but never fires it. The lookbehind allows 1 to 200 spaces or tabs
+        skips, so the pattern keeps both engines alike. A bounded lookbehind starts
+        the match at the subject, because Vale accepts `\K` but never fires it. The
+        lookbehind allows 1 to 200 spaces or tabs
         after the sentence end; a subject after 201 or more finds no start, so
         the rule stays silent there. The detectors do not cover inline code either: the
         projection masks inline code, so the requirement tagger cannot see a
