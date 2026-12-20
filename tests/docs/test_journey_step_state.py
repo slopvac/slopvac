@@ -12,14 +12,15 @@ JOURNEYS = sorted((ROOT / "docs" / "journeys").glob("J*/journey.md"))
 
 DECLARATION = re.compile(r"^- P\d+: Step state: (shared|independent)\.")
 MENTION = re.compile(r"Step state:")
+COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 
 
 def declarations(text: str) -> list[tuple[str, str, bool]]:
-    """Return (section, line, fenced) for each line that mentions a step state."""
+    """Return (section, line, fenced) once per step-state mention outside HTML comments."""
     found: list[tuple[str, str, bool]] = []
     section = ""
     fence = ""
-    for line in text.splitlines():
+    for line in COMMENT.sub("", text).splitlines():
         marker = re.match(r"^\s*(`{3,}|~{3,})(.*)$", line)
         if marker:
             run, rest = marker.group(1), marker.group(2)
@@ -30,8 +31,7 @@ def declarations(text: str) -> list[tuple[str, str, bool]]:
             continue
         if not fence and line.startswith("## "):
             section = line[3:].strip()
-        if MENTION.search(line):
-            found.append((section, line, bool(fence)))
+        found.extend((section, line, bool(fence)) for _ in MENTION.findall(line))
     return found
 
 
@@ -66,6 +66,8 @@ INVALID = {
     "conflicting": journey("- P1: Step state: shared.\n- P2: Step state: independent.\n"),
     "repeated": journey("- P1: Step state: shared.\n- P2: Step state: shared.\n"),
     "malformed": journey("- P1: Step state: sometimes.\n"),
+    "commented": journey("<!-- - P1: Step state: shared. -->\n- P1: a.\n"),
+    "same-line": journey("- P1: Step state: shared. Step state: independent.\n"),
     "nested-fence": journey(
         "- P1: a.\n\n````\n```\n- P2: Step state: shared.\n```\n````\n"
     ),
@@ -92,7 +94,11 @@ def test_valid_inline_journey_passes() -> None:
 
 @pytest.mark.parametrize(("problem", "text"), INVALID.items())
 def test_invalid_inline_journey_is_flagged(problem: str, text: str) -> None:
-    expected = "fenced" if problem == "nested-fence" else problem
+    expected = {
+        "nested-fence": "fenced",
+        "commented": "missing",
+        "same-line": "repeated",
+    }.get(problem, problem)
     assert check(text) == expected
 
 
@@ -108,5 +114,7 @@ def test_each_journey_declares_step_state(path: Path) -> None:
 @pytest.mark.parametrize("name", sorted(SHARED_REQUIRED))
 def test_dependent_journey_stays_shared(name: str) -> None:
     text = (ROOT / "docs" / "journeys" / name / "journey.md").read_text(encoding="utf-8")
-    values = [m.group(1) for _, line, _ in declarations(text) if (m := DECLARATION.match(line))]
+    values = [
+        m.group(1) for _, line, _ in declarations(text) if (m := DECLARATION.match(line))
+    ]
     assert values == ["shared"]
