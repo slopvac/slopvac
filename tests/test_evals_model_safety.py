@@ -23,6 +23,7 @@ import pytest
 
 from evals import __main__ as cli
 from evals import models, opencode_model, procs
+from tests.sigint import sigint_raises  # noqa: F401  (the fixture)
 
 
 def script(directory, name, body):

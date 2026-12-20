@@ -1,4 +1,9 @@
-"""Shared fixtures for the repository-root tests."""
+"""The `sigint_raises` fixture for the Ctrl-C tests.
+
+It lives in a plain module, not in `tests/conftest.py`, because a root `conftest` module
+would shadow the `conftest` that `packages/slopvac-plugin/tests` imports by name. Import
+it as `from tests.sigint import sigint_raises  # noqa: F401`.
+"""
 
 from __future__ import annotations
 

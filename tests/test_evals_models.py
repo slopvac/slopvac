@@ -24,6 +24,7 @@ import pytest
 from evals import __main__ as cli
 from evals import build_derived, facts, models, runner, textops
 from evals import corpuslib as lib
+from tests.sigint import sigint_raises  # noqa: F401  (the fixture)
 
 # --- facts --------------------------------------------------------------------------
 
