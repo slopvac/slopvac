@@ -156,7 +156,9 @@ fn runtime_with_bad_var(fx: &Fixture, bad: &'static str) -> Runtime {
     let cfg = fx.dir.path().join("cfg").display().to_string();
     let lookup = Box::new(move |k: &str| {
         if k == bad {
-            Err(std::env::VarError::NotUnicode(std::ffi::OsString::from("x")))
+            Err(std::env::VarError::NotUnicode(std::ffi::OsString::from(
+                "x",
+            )))
         } else if k == CONFIG_HOME_VAR {
             Ok(cfg.clone())
         } else if k == "HOME" {
@@ -196,10 +198,7 @@ fn installer_install_updates_after_verification() {
     assert_eq!(out, "Updated slopvac 3.0.0 to 3.1.0.\n");
     assert_eq!(content(&fx.exe), b"new binary");
     // The answer is cached, so the next notice needs no request.
-    assert_eq!(
-        rt.cache.as_ref().unwrap().read().unwrap().latest,
-        "3.1.0"
-    );
+    assert_eq!(rt.cache.as_ref().unwrap().read().unwrap().latest, "3.1.0");
 }
 
 #[test]
@@ -498,7 +497,8 @@ fn other_installs_print_their_upgrade_command_and_change_nothing() {
 fn version_json_reports_method_and_a_cached_notice() {
     let fx = installed();
     let rt = runtime(&fx, server("3.1.0"), Box::new(Fixed(Ok(()))));
-    rt.cache.as_ref()
+    rt.cache
+        .as_ref()
         .unwrap()
         .write(&slopvac_update::notice::Entry {
             checked_at: 5_000,
@@ -561,7 +561,8 @@ fn version_json_bytes_with_a_cached_notice(#[case] offline: bool) {
     let fx = installed();
     let mut rt = runtime(&fx, server("3.1.0"), Box::new(Fixed(Ok(()))));
     rt.offline = offline;
-    rt.cache.as_ref()
+    rt.cache
+        .as_ref()
         .unwrap()
         .write(&slopvac_update::notice::Entry {
             checked_at: 5_000,

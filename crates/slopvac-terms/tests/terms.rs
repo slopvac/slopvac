@@ -690,8 +690,5 @@ fn a_too_large_error_with_the_catalog_code_reads_as_the_terms_file_error() {
         path: "t.toml".to_owned(),
         cap: 7,
     };
-    assert_eq!(
-        error.to_string(),
-        "t.toml is larger than 7 bytes"
-    );
+    assert_eq!(error.to_string(), "t.toml is larger than 7 bytes");
 }

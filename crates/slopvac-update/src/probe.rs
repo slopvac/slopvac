@@ -119,7 +119,10 @@ pub(crate) fn installed_version(
         .stderr(Stdio::null())
         .spawn()
         .map_err(ProbeError::Spawn)?;
-    let stdout = child.stdout.take().ok_or(ProbeError::Unparseable(Unparseable::MissingStdout))?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or(ProbeError::Unparseable(Unparseable::MissingStdout))?;
     let (tx, rx) = mpsc::channel();
     // The reader is never joined: a grandchild that keeps the pipe open must not hold us.
     std::thread::spawn(move || {
@@ -269,10 +272,12 @@ mod tests {
     /// The cause that the probe reports for the output of the script `body`.
     fn cause(body: &str) -> Unparseable {
         let (_dir, exe) = script(body);
-        match installed_version(&exe, LONG).unwrap_err() {
-            ProbeError::Unparseable(cause) => cause,
-            other => panic!("{body}: {other}"),
-        }
+        let err = installed_version(&exe, LONG).unwrap_err();
+        // Any other error maps to a cause that no test expects, so the assertion fails.
+        let ProbeError::Unparseable(cause) = err else {
+            return Unparseable::MissingStdout;
+        };
+        cause
     }
 
     #[test]

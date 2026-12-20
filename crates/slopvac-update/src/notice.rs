@@ -880,10 +880,7 @@ mod tests {
     }
 
     /// A lookup over `vars`; a value in `bad` is not valid UTF-8.
-    fn lookup(
-        vars: &[(&str, &str)],
-        bad: &[&str],
-    ) -> impl Fn(&str) -> Result<String, VarError> {
+    fn lookup(vars: &[(&str, &str)], bad: &[&str]) -> impl Fn(&str) -> Result<String, VarError> {
         let vars: Vec<(String, String)> = vars
             .iter()
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
