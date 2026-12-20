@@ -42,6 +42,8 @@ PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" "$JFIX" diagrams "$J/png"
 cp png/seq.png walk2/seq.png; printf 'Plain text.\n' > walk2/d.txt
 ```
 
+- P3: Step state: shared. All steps of this journey run in one session, in the order of the step list, after the setup blocks of the preconditions. A step reads what the setup blocks and earlier steps created, so a step run alone in a new session can fail or give a wrong result. To re-check one step, run the journey again from S1.
+
 ## Steps
 
 ### S1 — Lint a Mermaid fence with no diagram rule on {#S1}

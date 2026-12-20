@@ -28,6 +28,8 @@ printf 'schema_version = 3\n' > slopvac.toml
 
 - P4: No step reaches the network or runs `plugins publish` (S17). The retired steps S5 to S12, S16a and S18 did, or depend on a step that did, and G7 and G9 to G16 record why they do not run. No remaining step runs `plugins add` or `plugins sync`.
 
+- P5: Step state: shared. All steps of this journey run in one session, in the order of the step list, after the setup blocks of the preconditions. A step reads what the setup blocks and earlier steps created, so a step run alone in a new session can fail or give a wrong result. To re-check one step, run the journey again from S1.
+
 ## Steps
 
 ### S1 — Start with the built-in core only {#S1}
