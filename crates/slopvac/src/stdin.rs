@@ -161,10 +161,10 @@ mod tests {
         let source = std::error::Error::source(&err).expect("a source");
         assert_eq!(
             err.cause,
-            Some(Cause::Io {
+            Some(Box::new(Cause::Io {
                 kind: std::io::Error::from_raw_os_error(5).kind(),
                 os_code: Some(5)
-            })
+            }))
         );
         assert!(!source.to_string().contains("<stdin>"));
     }

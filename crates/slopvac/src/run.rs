@@ -1233,11 +1233,8 @@ fn migrate(m: &ArgMatches, env: &dyn Env, out: &mut dyn std::io::Write) -> Resul
     // The rule sets are built on the first lint: `--restore` and an empty plan lint nothing.
     let linter = crate::migrate_lint::engine_linter()?;
     // The backup record lives in the per-user cache, outside the project it vouches for.
-    let state = slopvac_fs::cache_dir_with(
-        &|name| env.lookup(name),
-        &std::env::home_dir,
-    )
-    .map_err(|e| cache_dir_failed(&e.to_string()))?;
+    let state = slopvac_fs::cache_dir_with(&|name| env.lookup(name), &std::env::home_dir)
+        .map_err(|e| cache_dir_failed(&e.to_string()))?;
     slopvac_migrate::execute(
         m,
         &linter,

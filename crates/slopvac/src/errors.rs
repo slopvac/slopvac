@@ -22,7 +22,7 @@ pub struct CliError {
     pub report_message: Option<String>,
     /// What failed underneath, reduced to what policies 1.7 allows in an error chain. Read it
     /// through [`std::error::Error::source`]. It never changes the text of the error.
-    pub cause: Option<Cause>,
+    pub cause: Option<Box<Cause>>,
 }
 
 /// The safe cause of a [`CliError`]: the kind and raw OS code of an I/O error, or the code of a
@@ -64,7 +64,10 @@ impl fmt::Display for Cause {
                 os_code: Some(code),
                 ..
             } => fmt::Display::fmt(&std::io::Error::from_raw_os_error(*code), f),
-            Self::Io { kind, os_code: None } => fmt::Display::fmt(kind, f),
+            Self::Io {
+                kind,
+                os_code: None,
+            } => fmt::Display::fmt(kind, f),
             Self::Render { code } => f.write_str(code),
         }
     }
@@ -88,7 +91,7 @@ impl CliError {
     /// Keep `cause` as the source of this error.
     #[must_use]
     pub fn with_cause(mut self, cause: Cause) -> Self {
-        self.cause = Some(cause);
+        self.cause = Some(Box::new(cause));
         self
     }
 
@@ -141,7 +144,7 @@ impl std::error::Error for CliError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         self.cause
             .as_ref()
-            .map(|cause| cause as &(dyn std::error::Error + 'static))
+            .map(|cause| &**cause as &(dyn std::error::Error + 'static))
     }
 }
 
@@ -196,8 +199,8 @@ mod tests {
         let plain = CliError::new("output-failed", "cannot write the report");
         assert!(std::error::Error::source(&plain).is_none());
         let io = std::io::Error::from_raw_os_error(28);
-        let with = CliError::new("output-failed", "cannot write the report")
-            .with_cause(Cause::io(&io));
+        let with =
+            CliError::new("output-failed", "cannot write the report").with_cause(Cause::io(&io));
         assert_eq!(with.to_string(), plain.to_string());
         let source = std::error::Error::source(&with).expect("a source");
         assert_eq!(source.to_string(), io.to_string());
@@ -209,6 +212,9 @@ mod tests {
         let io = std::io::Error::new(std::io::ErrorKind::NotFound, "/home/u/secret.md");
         let shown = Cause::io(&io).to_string();
         assert!(!shown.contains("secret"), "{shown}");
-        assert_eq!(shown, std::io::Error::from(std::io::ErrorKind::NotFound).to_string());
+        assert_eq!(
+            shown,
+            std::io::Error::from(std::io::ErrorKind::NotFound).to_string()
+        );
     }
 }

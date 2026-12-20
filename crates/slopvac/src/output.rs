@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use clap::{ArgMatches, parser::ValueSource};
-use slopvac_messages::Catalog as _;
 use slopvac_fs::WriteOptions;
+use slopvac_messages::Catalog as _;
 use slopvac_report::{Format, HumanStyle, RenderOptions, render_human};
 
 use crate::cli_messages::IoMessage;
@@ -384,6 +384,6 @@ mod tests {
     fn a_warning_that_is_written_is_ok() {
         let mut sink = Vec::new();
         show(Path::new("report.html"), &NeverOpens, true, &mut sink).expect("written");
-        assert!(!sink.is_empty());
+        assert_eq!(sink, b"not opening the report: CI is set.\n");
     }
 }

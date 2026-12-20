@@ -1,7 +1,6 @@
 //! Per-user directories, resolved by `slopvac-fs` so that doctor reports the locations the plugin
 //! store and the trust store use.
 
-
 use slopvac_fs::{DirKind, resolve_dir_with};
 
 use super::{Dirs, Located};
