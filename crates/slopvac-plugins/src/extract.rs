@@ -160,7 +160,7 @@ impl ExtractError {
             Self::Refused(m) => TransportText::ExtractRefused { detail: m.clone() }.to_string(),
             Self::Malformed(m) => TransportText::ExtractMalformed { detail: m.clone() }.to_string(),
             Self::Tampered { path } => TransportText::ExtractTampered {
-                path: path.to_string_lossy().into_owned(),
+                path: slopvac_fs::display_under_root(path, Path::new(".")),
             }
             .to_string(),
             Self::CaptureLimit { path, cap } => TransportText::ExtractCaptureLimit {
@@ -3597,6 +3597,20 @@ mod single_read_tests {
             text.contains("<external>/tree"),
             "the staging directory is not shown in its redacted form: {text}"
         );
+    }
+
+    /// The text of a tampered-tree error names the tree as `<external>/<file name>`, whatever
+    /// directory it lives in.
+    #[test]
+    fn a_tampered_tree_text_names_no_absolute_path() {
+        let err = ExtractError::Tampered {
+            path: Path::new("/home/u/.local/share/slopvac/trees/abc").into(),
+        };
+
+        let text = err.to_string();
+
+        assert!(text.contains("<external>/abc"), "{text}");
+        assert!(!text.contains("/home/u"), "{text}");
     }
 
     /// A tree that changed after it was hashed fails verification with the directory held as an
