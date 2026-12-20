@@ -1636,7 +1636,7 @@ mod conformance {
         let tally = NetworkTally::start();
         let mut cmd = sandbox.slopvac();
         tally.route(&mut cmd);
-        cmd.args(["plugins", "search", "acme"]).assert();
+        let _ = cmd.args(["plugins", "search", "acme"]).assert();
         assert!(
             tally.requests() > 0,
             "the tally saw no connection from an online search"
