@@ -18,10 +18,7 @@ fn a_blocklist_over_the_terms_cap_reads_with_the_terms_wording_and_code() {
     };
     assert_eq!(error.code(), slopvac_terms::file_too_large_code());
     assert_eq!(error.code(), "terms-file-too-large");
-    assert_eq!(
-        error.to_string(),
-        "t.toml is larger than 1048576 bytes"
-    );
+    assert_eq!(error.to_string(), "t.toml is larger than 1048576 bytes");
 }
 
 #[test]
