@@ -251,3 +251,19 @@ def test_invalid_arguments_stop_the_run_before_any_request(gh_env, args):
     done = run(env, *args)
     assert done.returncode == 2
     assert not calls.exists()
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        pytest.param(["--now", "0001-01-01T00:00:00+00:00"], id="minimum-clock"),
+        pytest.param(["--days", str(10**9)], id="huge-age"),
+    ],
+)
+def test_a_cutoff_that_underflows_stops_the_run_before_any_request(gh_env, args):
+    env, calls = gh_env
+    done = run(env, "--keep-prefix", "ci-9-", *args)
+    assert done.returncode == 2
+    assert done.stderr == "error: the cutoff date is outside the supported range\n"
+    assert done.stdout == ""
+    assert not calls.exists()

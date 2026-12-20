@@ -70,11 +70,19 @@ def parse_version(raw: object) -> Version:
     return Version(version_id, when, tuple(tags))
 
 
+def cutoff_of(now: datetime, days: int) -> datetime:
+    """The instant `days` before `now`; `Invalid` when it is outside the supported dates."""
+    try:
+        return now - timedelta(days=days)
+    except OverflowError as err:
+        raise Invalid("the cutoff date is outside the supported range") from err
+
+
 def select_stale(
     versions: Iterable[Version], now: datetime, days: int, keep_prefix: str
 ) -> list[Version]:
     """The versions older than `days` that carry no tag starting with `keep_prefix`."""
-    cutoff = now - timedelta(days=days)
+    cutoff = cutoff_of(now, days)
     return [
         v
         for v in versions
@@ -159,13 +167,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("error: --keep-prefix is not a valid tag prefix", file=sys.stderr)
         return 2
 
+    now = args.now or datetime.now(UTC)
+    try:
+        # Checked before any request, so a date that underflows never reaches the listing.
+        cutoff_of(now, args.days)
+    except Invalid as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 2
+
     base = f"/orgs/{ORG}/packages/container/{args.package}"
     try:
         versions = list_versions(base)
     except Invalid as err:
         print(f"error: {err}", file=sys.stderr)
         return 2
-    stale = select_stale(versions, args.now or datetime.now(UTC), args.days, args.keep_prefix)
+    stale = select_stale(versions, now, args.days, args.keep_prefix)
     print(f"{len(versions)} versions, {len(stale)} older than {args.days} days")
 
     failed = 0
