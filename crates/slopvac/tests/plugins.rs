@@ -3789,6 +3789,64 @@ mod conformance {
         }
     }
 
+    /// The refusal of an untagged OCI reference below the floor, which names no flag: the
+    /// reference cannot parse, so the flag would not help.
+    fn assert_untagged_refusal_names_no_flag(out: &std::process::Output) {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{stderr}");
+        assert!(
+            stderr.starts_with("error[lock-provenance-downgrade]: "),
+            "{stderr}"
+        );
+        assert!(
+            stderr.contains("no longer a valid OCI reference with a tag or digest")
+                && stderr.contains("correct or restore the lock entry's source"),
+            "{stderr}"
+        );
+        assert!(!stderr.contains("--allow-provenance-downgrade"), "{stderr}");
+    }
+
+    /// `plugins sync` refuses an untagged OCI reference below the floor and advises correcting
+    /// or restoring the lock entry.
+    #[test]
+    fn sync_untagged_reference_below_the_floor_names_no_flag() {
+        let sandbox = Sandbox::new();
+        let published = install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
+        sandbox.write_lock(&rulepack_lock_untagged(&published));
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .output()
+            .unwrap();
+
+        assert_untagged_refusal_names_no_flag(&out);
+    }
+
+    /// `plugins trust` refuses an untagged OCI reference below the floor of a code plugin and
+    /// advises correcting or restoring the lock entry.
+    #[test]
+    fn trust_untagged_reference_below_the_floor_names_no_flag() {
+        let sandbox = Sandbox::new();
+        install_signed_fmt(&sandbox, &signed_fixture::Key::primary());
+        let lock_path = sandbox.project().join(".slopvac/plugins.lock");
+        let lock = fs::read_to_string(&lock_path).unwrap();
+        let untagged = lock.replace(
+            &format!("oci://{SIGNED_REGISTRY}/acme/fmt:1.0.0"),
+            &format!("oci://{SIGNED_REGISTRY}/acme/fmt"),
+        );
+        assert_ne!(lock, untagged);
+        fs::write(&lock_path, untagged).unwrap();
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .output()
+            .unwrap();
+
+        assert_untagged_refusal_names_no_flag(&out);
+    }
+
     /// TM-97: a provenance record that does not parse stops `lint` with `plugins-store-failed`
     /// and exit 2, before the plugin loads. The text names the record as an external file and
     /// quotes nothing from it, and the run leaves the record as it found it.
