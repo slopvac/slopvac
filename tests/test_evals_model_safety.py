@@ -23,6 +23,7 @@ import pytest
 
 from evals import __main__ as cli
 from evals import models, opencode_model, procs
+from tests.sigint import sigint_raises  # noqa: F401  (the fixture)
 
 
 def script(directory, name, body):
@@ -1667,6 +1668,7 @@ print("[]")
 """
 
 
+@pytest.mark.usefixtures("sigint_raises")
 def test_cost_after_ctrl_c_and_resume_counts_the_reservation_with_no_journal_line(
     tmp_path, monkeypatch
 ):
@@ -1709,6 +1711,32 @@ def test_cost_after_ctrl_c_and_resume_counts_the_reservation_with_no_journal_lin
     scratch = tmp_path / "results.json"
     models.dump(results, scratch)
     assert cost_of(scratch) == from_journal
+
+
+# A shell starts a background job with SIGINT ignored, and Python keeps it ignored.
+# Run that way, the test above once sent its Ctrl-C into nothing and failed with
+# "DID NOT RAISE KeyboardInterrupt" after the command's 60-second sleep.
+IGNORE_SIGINT_THEN_PYTEST = (
+    "import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_IGN); "
+    "os.execv(sys.executable, [sys.executable, '-m', 'pytest', *sys.argv[1:]])"
+)
+
+
+def test_the_ctrl_c_cost_test_passes_when_pytest_starts_with_sigint_ignored(tmp_path):
+    node = (
+        f"tests/{Path(__file__).name}::"
+        "test_cost_after_ctrl_c_and_resume_counts_the_reservation_with_no_journal_line"
+    )
+    run = subprocess.run(
+        [sys.executable, "-c", IGNORE_SIGINT_THEN_PYTEST, node]
+        + ["-p", "no:cacheprovider", "--basetemp", str(tmp_path / "inner")],
+        cwd=Path(__file__).parents[1],
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+    assert run.returncode == 0, run.stdout[-2000:]
 
 
 # --- a Python without os.waitid is refused before anything spawns ------------------------
