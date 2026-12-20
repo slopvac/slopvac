@@ -128,7 +128,8 @@ jobs:
       # the jobs of a directory repeat that compile. A second target in a warm target directory
       # took 0.8 s, and the first took 271 s on 4 cores. One cache per directory replaces one
       # per target: 20 caches of 385 MB each held 7.7 GB of the repository's 10 GB limit, and
-      # a nightly run found none of them. With the dependencies cached the build took 164 s.
+      # the nightly run of 2026-12-20 08:39 found none for `Fuzz plugin_index`. With the
+      # dependencies cached the build took 164 s.
       # The jobs that run first save the cache, and the later ones restore it.
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
