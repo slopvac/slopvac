@@ -108,7 +108,7 @@ jobs:
           path: findings
 ```
 
-The second workflow runs on `workflow_run` of the first. Treat the artifact as untrusted input. This repository's `.github/workflows/reviewdog.yml` (job `comment-v3`) is a worked example, and `scripts/fork_review.py` holds the checks:
+The second workflow runs on `workflow_run` of the first. Treat the artifact as untrusted input. `scripts/fork_review.py` holds the checks:
 
 - Find the pull request from the `workflow_run` event and the API, never from the artifact. Require one open pull request whose head repository and commit are the ones the event names.
 - Require the artifact's `pr-number` and `head-sha` to equal those values. A mismatch rejects the artifact.
