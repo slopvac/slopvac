@@ -261,13 +261,13 @@ python -m evals label sample results.json --origins human,stated-llm,model-twin
 python -m evals label judge --family anthropic --model <name> --provider-cmd '<cmd>' --max-invocations <N>
 python -m evals label judge --family openai --model <name> --provider-cmd '<cmd>' --max-invocations <N>
 python -m evals label merge --spot-pending-ok            # labels, disputes, stats; plain merge exits 2 while spot checks are pending
-python -m evals label judge --family mistral --model <name> --provider-cmd '<cmd>' --max-invocations <N> \
+python -m evals label judge --family xai --model <name> --provider-cmd '<cmd>' --max-invocations <N> \
   --items evals/labels/disputes.jsonl                     # the tie-break judge, on the disputes only
-python -m evals label merge --tiebreak mistral --spot-pending-ok
-python -m evals label worksheet --tiebreak mistral --out review.csv  # pass the merge options again
+python -m evals label merge --tiebreak xai --spot-pending-ok
+python -m evals label worksheet --tiebreak xai --out review.csv  # pass the merge options again
 python -m evals label import-worksheet review.csv --reviewer <you>
 python -m evals label resolve <item> tp --reviewer <you> --reason '<why>'
-python -m evals label merge --tiebreak mistral --spot-pending-ok   # fold the human verdicts in before scoring
+python -m evals label merge --tiebreak xai --spot-pending-ok   # fold the human verdicts in before scoring
 python -m evals score results.json --labels evals/labels/labels.jsonl
 ```
 

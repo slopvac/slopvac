@@ -123,6 +123,7 @@ FAMILY_PATTERNS = {
     "amazon": r"(?<![a-z])(?:nova|ergo)(?![a-z])|titan",
     "deepseek": r"deepseek",
     "qwen": r"qwen",
+    "xai": r"grok|xai",
 }
 
 

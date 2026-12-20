@@ -391,6 +391,8 @@ def test_an_interrupted_judge_run_keeps_finished_judgments_and_resumes_without_r
         ("amazon-bedrock/mistral.mistral-large-3-675b-instruct", "mistral"),
         ("amazon-bedrock/global.amazon.ergo-1.0", "amazon"),
         ("amazon.nova-pro-v1:0", "amazon"),
+        ("amazon-bedrock/global.xai.grok-4.7", "xai"),
+        ("grok-4", "xai"),
         ("ergonomic-7b", None),  # ergo only as a word
         ("mystery-model", None),
         ("claude-vs-gpt", None),  # two families named: no single identity
