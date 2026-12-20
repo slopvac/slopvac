@@ -1822,7 +1822,10 @@ impl SpawnGate for TrustGate {
         // snapshot walks the tree from the last one. A refused resolve is a refused tree.
         let opened = match vp.in_place.as_ref().map(crate::sync::InPlace::open) {
             None => None,
-            Some(Ok(dir)) => Some(dir),
+            // The walk names the tree it opened: it must be the verified root, so the tree read is
+            // the one the trust answer names.
+            Some(Ok((path, dir))) if path == vp.root => Some(dir),
+            Some(Ok(_)) => return Err(PluginError::HashMismatch(messages::mismatch_cwd(name))),
             Some(Err(why)) => {
                 return Err(PluginError::HashMismatch(messages::mismatch_tree_refused(
                     name, &why,

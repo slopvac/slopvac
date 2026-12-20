@@ -1028,6 +1028,23 @@ fn status_names_an_unreadable_lock_and_keeps_the_cause() {
     assert!(err.source().is_some(), "{err:?}");
 }
 
+/// A path source below a linked ancestor is refused with the plugin and the path it names, so
+/// the user sees which path to fix.
+#[cfg(unix)]
+#[test]
+fn status_names_the_plugin_and_the_path_source_that_goes_through_a_link() {
+    let f = Fixture::new();
+    let outside = support::scratch();
+    std::os::unix::fs::symlink(outside.path(), f.project().join("plugins")).unwrap();
+    f.write_lock(&[path_entry("style", "1.0.0", "plugins/style", OTHER_HASH)]);
+    let err = f.run(&["status"], false, |s| s).result.unwrap_err();
+    assert_eq!(err.code(), "sync-failed");
+    assert_eq!(
+        err.to_string(),
+        "plugin `style`: path source `plugins/style` goes through a link"
+    );
+}
+
 // ---- list ---------------------------------------------------------------------------
 
 #[test]

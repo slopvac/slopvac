@@ -131,6 +131,15 @@ pub enum SyncError {
         #[source]
         cause: Option<std::io::Error>,
     },
+    /// A path source goes through a symbolic link, so it may lead out of the project. The
+    /// path is the source as the lock writes it, relative to the project root.
+    #[error("{}", messages::source_failed(id, &messages::path_link(rel)))]
+    PathLink {
+        /// Pack id.
+        id: PackId,
+        /// The path source, relative to the project root.
+        rel: String,
+    },
     /// Fetching or exporting a pinned git commit failed, or the commit holds
     /// something a pack may not (a link or a submodule).
     #[error("{}", messages::git_source(id, why))]

@@ -1744,8 +1744,8 @@ impl PackStatus {
 /// directory is resolved from `project_root` through handles, as sync resolves it.
 ///
 /// # Errors
-/// [`SyncError::Source`] when an in-place path source cannot be read, has a link or leaves the
-/// root. [`SyncError::Extract`] with the typed cause when a tree cannot be read or hashed: a walk
+/// [`SyncError::PathLink`] when an in-place path source has a link, and [`SyncError::Source`]
+/// when it cannot be read or leaves the root. [`SyncError::Extract`] with the typed cause when a tree cannot be read or hashed: a walk
 /// that is refused, a manifest over the capture limit or a failed read. A tree whose finished hash
 /// differs from the lock or its record is reported in the state, not as an error.
 pub fn status(
@@ -1974,9 +1974,14 @@ pub(super) enum Confined {
 /// one that was checked, even when an ancestor is renamed or replaced afterwards.
 ///
 /// # Errors
-/// [`SyncError::Source`] when a segment cannot be read, is a link, or the path leaves the root.
+/// [`SyncError::PathLink`] when a segment is a link, and [`SyncError::Source`] when a segment
+/// cannot be read or the path leaves the root.
 pub(super) fn confined(project_root: &Path, id: &PackId, rel: &str) -> Result<Confined, SyncError> {
     let source = |why: String| SyncError::source_text(id.clone(), why);
+    let link = || SyncError::PathLink {
+        id: id.clone(),
+        rel: rel.to_owned(),
+    };
     let io_source = |e: &io::Error| SyncError::source_io(id.clone(), messages::path_io(rel, e), e);
     // Each directory on the way is opened search-only where the platform allows it, so it needs
     // the search permission a lookup by path needs, and no read permission.
@@ -1997,7 +2002,7 @@ pub(super) fn confined(project_root: &Path, id: &PackId, rel: &str) -> Result<Co
         path.push(part);
         let meta = dir.symlink_metadata(part).map_err(|e| io_source(&e))?;
         if meta.file_type().is_symlink() {
-            return Err(source(messages::path_link(rel)));
+            return Err(link());
         }
         if !meta.is_dir() {
             if parts.peek().is_none() && !names_dir {
@@ -2007,13 +2012,19 @@ pub(super) fn confined(project_root: &Path, id: &PackId, rel: &str) -> Result<Co
                     name: part.to_owned(),
                 });
             }
-            // A file on the way: the lookup of the next segment by path fails with this error.
-            return Err(io_source(&io::Error::from(io::ErrorKind::NotADirectory)));
+            // A file on the way: the lookup of the next segment by path fails with this error,
+            // which the lookup below it returns with its OS code.
+            let next = Path::new(part).join(parts.peek().copied().unwrap_or("."));
+            let e = dir
+                .symlink_metadata(next)
+                .err()
+                .unwrap_or_else(|| io::Error::from(io::ErrorKind::NotADirectory));
+            return Err(io_source(&e));
         }
         dir = crate::extract::open_search_dir_at(&dir, part).map_err(|e| {
             if e.kind() == io::ErrorKind::InvalidInput {
                 // Replaced by a link, or by something other than a directory, since the check.
-                source(messages::path_link(rel))
+                link()
             } else {
                 io_source(&e)
             }

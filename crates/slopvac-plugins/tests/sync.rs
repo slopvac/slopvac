@@ -1292,8 +1292,34 @@ fn status_refuses_an_in_place_directory_below_an_ancestor_linked_out_of_the_proj
     let got = status(&env.store(), env.project.path(), &lock);
 
     let err = got.expect_err("status refuses the linked ancestor");
-    assert!(matches!(&err, SyncError::Source { .. }), "{err:?}");
+    assert!(matches!(&err, SyncError::PathLink { .. }), "{err:?}");
     assert!(err.to_string().contains("goes through a link"), "{err}");
+}
+
+/// A linked ancestor is refused even when the directory it leads to does not hold the source:
+/// status classifies the source by the walk that follows no link, so it reports the link, not a
+/// plugin that is not installed in place.
+#[cfg(unix)]
+#[test]
+fn status_refuses_a_linked_ancestor_that_leads_to_a_missing_source() {
+    let env = Env::new();
+    let outside = support::scratch();
+    std::os::unix::fs::symlink(outside.path(), env.project.path().join("packs")).unwrap();
+    let lock = lock_text(&[format!(
+        "\n[[plugins]]\nid = \"local\"\nkind = \"data\"\nversion = \"0.0.1\"\nslopvac_api = 1\n\
+         source = \"packs/local\"\ndigest = \"sha256:{}\"\n",
+        "00".repeat(32)
+    )]);
+
+    let got = status(&env.store(), env.project.path(), &lock);
+
+    let err = got.expect_err("status refuses the linked ancestor");
+    assert!(matches!(&err, SyncError::PathLink { .. }), "{err:?}");
+    assert!(
+        err.to_string()
+            .contains("`packs/local` goes through a link"),
+        "{err}"
+    );
 }
 
 /// A same-user process swaps the directory that holds a path archive for a link to a directory
@@ -1304,6 +1330,22 @@ fn status_refuses_an_in_place_directory_below_an_ancestor_linked_out_of_the_proj
 #[cfg(unix)]
 #[test]
 fn a_path_archive_is_copied_from_its_handle_after_an_ancestor_is_linked_out_of_the_project() {
+    path_archive_ancestor_swap(false);
+}
+
+/// As above, with the archive already in the cache, so sync takes the cached blob and only checks
+/// the file in the project. That check opens the file from the resolve's handle as well, so it
+/// reads the archive in the project, not the different one outside.
+#[cfg(unix)]
+#[test]
+fn a_cached_path_archive_is_checked_from_its_handle_after_an_ancestor_is_linked_out() {
+    path_archive_ancestor_swap(true);
+}
+
+/// Sync a path archive while its directory is swapped for a link out of the project between the
+/// resolve and the read. With `cached`, a first sync has put the archive in the cache.
+#[cfg(unix)]
+fn path_archive_ancestor_swap(cached: bool) {
     let env = Env::new();
     let outside = support::scratch();
     let archive = targz(FILES);
@@ -1318,6 +1360,9 @@ fn a_path_archive_is_copied_from_its_handle_after_an_ancestor_is_linked_out_of_t
     fs::create_dir_all(outside.path().join("dist")).unwrap();
     fs::write(outside.path().join("dist/style.tar.gz"), &other).unwrap();
     let lock = lock_text(&[path_archive_entry(&Digest::of(&archive).to_string())]);
+    if cached {
+        run(&env, Network::Offline, &KeyPolicy::default(), &lock).expect("the first sync");
+    }
     let hooked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let store = env.store().with_resolve_hook({
         let hooked = std::sync::Arc::clone(&hooked);
@@ -1590,7 +1635,7 @@ fn a_path_source_through_a_link_is_refused() {
         "00".repeat(32)
     )]);
     let err = run(&env, Network::Offline, &KeyPolicy::default(), &lock).unwrap_err();
-    assert!(matches!(err, SyncError::Source { .. }), "{err:?}");
+    assert!(matches!(err, SyncError::PathLink { .. }), "{err:?}");
 }
 
 #[test]

@@ -1908,6 +1908,53 @@ mod unix_only {
         }
     }
 
+    /// The snapshot hashes the tree that the in-place walk opened, and the trust answer names the
+    /// verified root. A pair whose walk opens another directory than that root, even one with the
+    /// same bytes, is refused, so the other tree never runs under the root's identity.
+    #[test]
+    fn the_snapshot_refuses_an_in_place_source_that_is_not_the_verified_root() {
+        let s = Scratch::new("in-place-pair");
+        let project = s.dir("project");
+        for rel in ["packs/fake", "packs/other"] {
+            let dir = project.join(rel);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("plugin.py"), PLUGIN_PY).unwrap();
+            fs::write(dir.join("slopvac-plugin.toml"), b"id = \"fake\"\n").unwrap();
+        }
+        let root = project.join("packs/fake");
+        let vp = VerifiedPlugin {
+            exec: slopvac_plugins::extract::ExecSource::Modes,
+            name: "fake".into(),
+            version: None,
+            source: "packs/fake".into(),
+            manifest: fs::read(root.join("slopvac-plugin.toml")).unwrap(),
+            tree: tree_hash_as(&root, slopvac_plugins::extract::ExecSource::Modes).unwrap(),
+            root,
+            manifest_digest: None,
+            key_fingerprint: None,
+            key_id: None,
+            runtime: Ok(None),
+            in_place: Some(slopvac_plugins::sync::InPlace {
+                project_root: project.clone(),
+                id: "fake".parse().unwrap(),
+                rel: "packs/other".into(),
+            }),
+        };
+        let spec = spec_for(&vp, decl());
+        let g = gate(&s, &vp);
+        trust(&g, &vp, &spec);
+
+        let got = g.check(&spec);
+
+        match got {
+            Err(PluginError::HashMismatch(why)) => {
+                assert!(why.contains("does not run from its verified tree"), "{why}");
+            }
+            Err(other) => panic!("refused at the snapshot, not with {other:?}"),
+            Ok(_) => panic!("the pair that disagrees is refused"),
+        }
+    }
+
     /// The same installed tree twice: reached through a symlinked store parent, and by its
     /// physical path.
     fn aliased(s: &Scratch) -> [VerifiedPlugin; 2] {

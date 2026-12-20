@@ -122,19 +122,22 @@ pub struct InPlace {
 }
 
 impl InPlace {
-    /// The handle of the directory, resolved from the project root one segment at a time
-    /// without following a link, as sync resolves it.
+    /// The path and the handle of the directory, resolved from the project root one segment at a
+    /// time without following a link, as sync resolves it. The path is the one the walk took, so
+    /// a caller can check that it names the tree it hashes.
     ///
     /// # Errors
-    /// Why the source was refused, as the text of [`SyncError::Source`]: a segment that cannot
+    /// Why the source was refused, as the text of [`SyncError::Source`] or
+    /// [`SyncError::PathLink`]: a segment that cannot
     /// be read, is a link or leaves the root, or a source that is no longer a directory.
-    pub(crate) fn open(&self) -> Result<cap_std::fs::Dir, String> {
+    pub(crate) fn open(&self) -> Result<(PathBuf, cap_std::fs::Dir), String> {
         let why = |e: SyncError| match e {
             SyncError::Source { why, .. } => why,
+            SyncError::PathLink { rel, .. } => messages::path_link(&rel),
             other => other.to_string(),
         };
         match confined(&self.project_root, &self.id, &self.rel).map_err(why)? {
-            Confined::Dir(_, dir) => Ok(dir),
+            Confined::Dir(path, dir) => Ok((path, dir)),
             Confined::Other { .. } => Err(messages::path_io(
                 &self.rel,
                 &io::Error::from(io::ErrorKind::NotADirectory),
@@ -148,8 +151,8 @@ impl InPlace {
 /// that names something other than a directory, gives `None`: the plugin is not used in place.
 ///
 /// # Errors
-/// [`SyncError::Source`] when the path cannot be read, has a link or leaves the root, naming it
-/// relative to the root.
+/// [`SyncError::PathLink`] when the path has a link, and [`SyncError::Source`] when it cannot be
+/// read or leaves the root, naming it relative to the root.
 pub fn in_place_dir(
     project_root: &Path,
     id: &crate::lock::PackId,
@@ -159,7 +162,8 @@ pub fn in_place_dir(
 }
 
 /// [`in_place_dir`], with the handle of the directory, opened from the project root without
-/// following a link. A directory replaced by something else after the first look gives `None`.
+/// following a link. The source is classified by that walk alone: a segment that is missing gives
+/// `None`, and a link on the way is refused even when what it leads to is missing.
 ///
 /// # Errors
 /// As [`in_place_dir`].
@@ -168,18 +172,13 @@ pub(super) fn in_place_tree(
     id: &crate::lock::PackId,
     rel: &str,
 ) -> Result<Option<(PathBuf, cap_std::fs::Dir)>, SyncError> {
-    match fs::metadata(project_root.join(rel)) {
-        Ok(meta) if meta.is_dir() => match confined(project_root, id, rel)? {
-            Confined::Dir(path, dir) => Ok(Some((path, dir))),
-            Confined::Other { .. } => Ok(None),
-        },
-        Ok(_) => Ok(None),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(SyncError::source_io(
-            id.clone(),
-            messages::path_io(rel, &e),
-            &e,
-        )),
+    match confined(project_root, id, rel) {
+        Ok(Confined::Dir(path, dir)) => Ok(Some((path, dir))),
+        Ok(Confined::Other { .. }) => Ok(None),
+        Err(SyncError::Source { cause: Some(e), .. }) if e.kind() == io::ErrorKind::NotFound => {
+            Ok(None)
+        }
+        Err(e) => Err(e),
     }
 }
 
