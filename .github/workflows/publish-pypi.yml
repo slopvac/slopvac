@@ -184,7 +184,7 @@ jobs:
     name: Select runner (heavy linux-x64-musl 1/2)
     needs: validate
     if: ${{ needs.validate.outputs.active == 'true' && needs.validate.outputs.stable != 'true' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/select-runner.yml@1c11cfe36d666ee59be64eee613edd1a374e4e91 # PIN-PENDING v1.10.0
     permissions:
       contents: read
       pull-requests: read
@@ -196,7 +196,7 @@ jobs:
     name: Select runner (heavy linux-x64-musl 2/2)
     needs: validate
     if: ${{ needs.validate.outputs.active == 'true' && needs.validate.outputs.stable != 'true' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/select-runner.yml@1c11cfe36d666ee59be64eee613edd1a374e4e91 # PIN-PENDING v1.10.0
     permissions:
       contents: read
       pull-requests: read

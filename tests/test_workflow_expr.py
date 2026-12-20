@@ -52,7 +52,52 @@ def test_status_functions(condition, status, expected):
     assert evaluate(condition, {}, status=status) is expected
 
 
-@pytest.mark.parametrize("bad", ["a ==", "(a", "a b", "nope()", "a $ b"])
+@pytest.mark.parametrize(
+    ("condition", "context", "expected"),
+    [
+        ("contains(needs.*.result, 'failure')", {}, False),
+        (
+            "contains(needs.*.result, 'failure')",
+            {"needs.a.result": "success", "needs.b.result": "failure"},
+            True,
+        ),
+        (
+            "!contains(needs.*.result, 'failure')",
+            {"needs.a.result": "success", "needs.b.result": "skipped"},
+            True,
+        ),
+        (
+            "contains(needs.*.result, 'success')",
+            {"needs.a.outputs.result": "success", "needs.a.result": "skipped"},
+            False,
+        ),
+        ("contains(a, 'AB')", {"a": "xaby"}, True),
+        ("contains(a, 'q')", {"a": "xaby"}, False),
+    ],
+)
+def test_contains_and_the_needs_result_filter(condition, context, expected):
+    assert evaluate(condition, context) is expected
+
+
+@pytest.mark.parametrize(
+    ("condition", "expected"),
+    [
+        ("fromJSON(r)['a'] == 'x'", True),
+        ("fromJSON(r)['A'] == 'x'", True),
+        ("fromJSON(r)['missing'] == 'x'", False),
+        ("fromJSON(fromJSON(r)['b'] || '\"ubuntu-latest\"') == 'pool'", True),
+        ("fromJSON(fromJSON(r)['none'] || '\"ubuntu-latest\"') == 'ubuntu-latest'", True),
+        ("fromJSON(fromJSON(e || '{}')['k'] || '\"ubuntu-latest\"') == 'ubuntu-latest'", True),
+    ],
+)
+def test_an_object_index_reads_a_field_or_null(condition, expected):
+    context = {"r": '{"a": "x", "b": "\\"pool\\""}', "e": ""}
+    assert evaluate(condition, context) is expected
+
+
+@pytest.mark.parametrize(
+    "bad", ["a ==", "(a", "a b", "nope()", "a $ b", "fromJSON(r)['a'", "contains(a)"]
+)
 def test_malformed_expressions_are_errors(bad):
     with pytest.raises(ValueError):
         evaluate(bad, {})

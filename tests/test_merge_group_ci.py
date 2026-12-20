@@ -253,17 +253,18 @@ def flat(context: dict) -> dict:
 
 
 def gated(context: dict, verdict: str = "pass") -> dict:
-    """`flat(context)` plus what a job that needs `fast-gate` reads from it.
+    """`flat(context)` plus what a slow job reads from the jobs it needs.
 
-    A push to main runs no gate, so `fast-gate` is skipped there and has no verdict.
+    A slow job needs `changes` and the fast jobs and reads their results itself: one fast
+    job fails unless `verdict` is `pass`.
     """
-    if context["event_name"] == "push":
-        return {**flat(context), "needs.fast-gate.result": "skipped"}
-    return {
-        **flat(context),
-        "needs.fast-gate.result": "success",
-        "needs.fast-gate.outputs.verdict": verdict,
-    }
+    results = dict.fromkeys(["changes", *FAST_NEEDS], "success")
+    if verdict != "pass":
+        results["quick-lint"] = "failure"
+    return {**flat(context), **{f"needs.{job}.result": r for job, r in results.items()}}
+
+
+FAST_NEEDS = [n for n in load("test.yml")["jobs"]["codeql"]["needs"] if n != "changes"]
 
 
 def test_ci_runs_on_merge_group_checks_requested():
@@ -572,18 +573,13 @@ def test_every_pull_request_workflow_runs_when_a_draft_is_marked_ready():
         ], name
 
 
-# The routers of the slow jobs need `fast-gate`, so they are no root: a draft fails
-# the gate, which skips them (tests/test_ci_routing.py).
+# Every other test.yml job needs `changes`, which holds the route step and skips a draft, so
+# only `changes` is a root there (tests/test_ci_routing.py).
 ROOT_JOBS = [
     ("release-gate.yml", "release-gate"),
     ("release-gate.yml", "a11y"),
     ("release.yml", "route"),
     ("test.yml", "changes"),
-    ("test.yml", "queue-trust"),
-    ("test.yml", "select-runner"),
-    ("test.yml", "select-rust-static"),
-    ("test.yml", "select-python"),
-    ("test.yml", "select-docs"),
     ("wheels.yml", "build"),
 ]
 
@@ -604,62 +600,22 @@ def test_root_jobs_skip_a_draft(workflow, job, context):
     assert not runs(load(workflow)["jobs"][job]["if"], context)
 
 
-# select-runner and select-docs skip on a push to main: the jobs they route skip there
-# because the queue run already linted that commit.
-SKIPS_ON_PUSH = {
-    ("test.yml", "select-runner"),
-    ("test.yml", "select-python"),
-    ("test.yml", "select-docs"),
-}
-# The pool trust check reads the merge queue, or checks the ref of a manual dispatch, so it
-# runs on those two events only.
-TRUST_ONLY = {("test.yml", "queue-trust")}
-
-
 @pytest.mark.parametrize("context", NOT_DRAFT, ids=NOT_DRAFT_IDS)
 @pytest.mark.parametrize(("workflow", "job"), ROOT_JOBS)
 def test_root_jobs_run_for_everything_but_a_draft(workflow, job, context):
-    if (workflow, job) in TRUST_ONLY:
-        expected = context["event_name"] in ("merge_group", "workflow_dispatch")
-    elif (workflow, job) in SKIPS_ON_PUSH:
-        expected = context["event_name"] != "push"
-    else:
-        expected = True
-    assert runs(load(workflow)["jobs"][job]["if"], context) is expected
+    assert runs(load(workflow)["jobs"][job]["if"], context) is True
 
 
-# The heavy tier's routers run only when the plan calls heavy.yml, never on the schedule or
-# in the queue; tests/test_heavy_workflow.py covers them.
-HEAVY_TIER_ROUTERS = {"select-heavy-musl", "select-heavy-musl-2"}
-ROUTERS = {
-    name: job
-    for name, job in TEST_JOBS.items()
-    if job.get("uses", "").startswith("sjors-agentic/ci-workflows/.github/workflows/select-runner.yml@")
-    and name not in HEAVY_TIER_ROUTERS
-}
+# The routes come from the route step in `changes`, which runs on every event but a draft
+# (and on a push); tests/test_ci_routing.py covers the keys and each job that reads one.
+def test_the_merge_queue_routes_through_the_one_route_step_with_no_force():
+    route = TEST_JOBS["changes"]["steps"][0]
+    assert route["id"] == "route"
+    assert "force" not in route["with"]
+    assert TEST_JOBS["changes"]["permissions"]["pull-requests"] == "read"
 
 
-def router_runs(router: str, context: dict) -> bool:
-    """Whether the router runs, when `fast-gate` passed (a push has no gate)."""
-    return evaluate_expr(ROUTERS[router]["if"], gated(context))
-
-
-@pytest.mark.parametrize("router", sorted(ROUTERS))
-@pytest.mark.parametrize("context", [NIGHTLY, MANUAL], ids=["nightly", "manual"])
-def test_every_router_runs_on_the_nightly_and_manual_runs(router, context):
-    assert router_runs(router, context)
-
-
-# The merge queue routes to the pool like a pull request: the routers of every class
-# that runs in the queue run there, and none forces the hosted fallback.
-@pytest.mark.parametrize("router", sorted(ROUTERS))
-def test_the_merge_queue_runs_the_router_of_every_queue_class_with_no_force(router):
-    assert ROUTERS
-    assert router_runs(router, MERGE_GROUP)
-    assert "force" not in ROUTERS[router]["with"]
-
-
-# The shared ci-gate (ci-workflows v1.9.0, ci-gate.yml) reads a draft from this expression.
+# The shared ci-gate (ci-workflows actions/ci-gate) reads a draft from this expression.
 GATE_DRAFT = "${{ github.event.pull_request.draft == true }}"
 
 
@@ -879,9 +835,9 @@ def test_codeql_and_the_full_security_scans_run_nightly_and_on_manual_dispatch_o
     assert set(nightly["on"]) == {"schedule", "workflow_dispatch"}
     assert "codeql" in nightly["jobs"]
     # CI runs CodeQL on a manual dispatch only, never on a pull request or the queue.
-    # It is a slow job: it needs the fast gate, and a failed fast stage skips it.
+    # It is a slow job: it needs the fast jobs, and a failed fast stage skips it.
     codeql = TEST_JOBS["codeql"]
-    assert "fast-gate" in codeql["needs"]
+    assert set(FAST_NEEDS) <= set(codeql["needs"])
     for context in (PULL_REQUEST, MERGE_GROUP, PUSH_MAIN, NIGHTLY):
         assert not evaluate_expr(codeql["if"], gated(context))
     assert evaluate_expr(codeql["if"], gated(MANUAL))

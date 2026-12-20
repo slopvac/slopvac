@@ -1045,7 +1045,8 @@ def test_the_job_routes_on_its_class_and_skips_drafts_and_pushes():
 
 
 def test_the_gate_needs_and_expects_the_job():
-    assert "plugins" in JOBS["ci-gate"]["needs"]
+    for gate in ("gate", "lint-gate-compat", "security-gate-compat"):
+        assert "plugins" in JOBS[gate]["needs"]
     plan_step = next(s for s in JOBS["changes"]["steps"] if s.get("id") == "plan")
     assert plan_step["env"]["PLUGINS"] == "${{ steps.filter.outputs.plugins }}"
     from tests.test_ci_routing import selected
@@ -1061,14 +1062,14 @@ def test_the_job_holds_read_only_permissions_and_no_other_secret():
     assert set(re.findall(r"secrets\.(\w+)", text)) <= {"GITHUB_TOKEN"}
 
 
-MIRROR_GATES = ("gate", "lint-gate-compat", "security-gate-compat")
+REQUIRED_GATES = ("gate", "lint-gate-compat", "security-gate-compat")
 
 
 def test_the_required_check_names_are_unchanged():
-    # The three mirror gates take another name for a run that ignores a label (test.yml),
+    # The three gates take another name for a run that ignores a label (test.yml),
     # so read the name a normal pull request run renders.
     context = {"github.event_name": "pull_request"}
-    names = {job: render(JOBS[job]["name"], context) for job in MIRROR_GATES}
+    names = {job: render(JOBS[job]["name"], context) for job in REQUIRED_GATES}
     assert names == {
         "gate": "Tests gate",
         "lint-gate-compat": "gate",

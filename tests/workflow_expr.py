@@ -2,7 +2,8 @@
 
 It covers the subset the repository's workflows use: ``!``, ``==``, ``!=``, ``&&``,
 ``||``, parentheses, string literals, the ``true``, ``false`` and ``null`` literals,
-dotted context lookups, ``format()``, ``fromJson()``, ``startsWith()`` and the status
+dotted context lookups, ``format()``, ``fromJson()``, ``startsWith()``, ``contains()``,
+the ``['key']`` index of an object, the ``needs.*.result`` filter and the status
 functions. Tests use it to run the real conditions from the workflow files.
 
 ``fromJson(...)`` parses its argument for real, so a test gives the job outputs it
@@ -18,11 +19,11 @@ import re
 from collections.abc import Callable, Mapping
 
 _TOKEN = re.compile(
-    r"\s*(?:(?P<op>&&|\|\||==|!=|!|\(|\)|,)"
+    r"\s*(?:(?P<op>&&|\|\||==|!=|!|\(|\)|,|\[|\])"
     r"|'(?P<str>(?:[^']|'')*)'"
     r"|(?P<member>\.[\w.-]+)"
     r"|(?P<call>[A-Za-z]+)\("
-    r"|(?P<name>[A-Za-z_][\w.-]*))"
+    r"|(?P<name>[A-Za-z_][\w.*-]*))"
 )
 _LITERALS: dict[str, object] = {"true": True, "false": False, "null": None}
 _STATUS = re.compile(r"\b(?:always|cancelled|success|failure)\(\)")
@@ -175,6 +176,31 @@ class _Parser:
         return self.primary()
 
     def primary(self) -> object:
+        value = self.atom()
+        while self.is_op("["):
+            self.take()
+            key = self.or_()
+            if self.take() != ("op", "]"):
+                raise ValueError("missing ]")
+            value = self.index(value, key)
+        return value
+
+    @staticmethod
+    def index(container: object, key: object) -> object:
+        """``container[key]``: an object's field in any case, else null, as Actions reads it."""
+        if not isinstance(container, dict) or not isinstance(key, str):
+            return None
+        for name, field in container.items():
+            if name.lower() == key.lower():
+                return field
+        return None
+
+    def wildcard(self, pattern: str) -> list[object]:
+        """``needs.*.result``: the context values whose key matches, ``*`` for one segment."""
+        found = re.compile(re.escape(pattern).replace(r"\*", r"[^.]+"))
+        return [v for k, v in self.context.items() if found.fullmatch(k)]
+
+    def atom(self) -> object:
         kind, value = self.take()
         if kind == "op" and value == "(":
             inner = self.or_()
@@ -189,6 +215,12 @@ class _Parser:
             if value == "fromjson":
                 path = self.members()
                 return self.from_json(args, path) if self.live else None
+            if value == "contains":
+                if len(args) != 2:
+                    raise ValueError("contains() takes two arguments")
+                if isinstance(args[0], list):
+                    return any(_equal(item, args[1]) for item in args[0])
+                return _string(args[1]).lower() in _string(args[0]).lower()
             if value == "startswith":
                 if len(args) != 2:
                     raise ValueError("startsWith() takes two arguments")
@@ -210,6 +242,8 @@ class _Parser:
         if kind == "name":
             if value in _LITERALS:
                 return _LITERALS[value]
+            if "*" in value:
+                return self.wildcard(value)
             return self.context.get(value)
         raise ValueError(f"unexpected {value!r}")
 

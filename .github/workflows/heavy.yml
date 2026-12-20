@@ -8,7 +8,7 @@ name: heavy
 # gate job below is `heavy / heavy-gate` in every run:
 #
 # - test.yml, on a manual dispatch and on a pull request with the `ci:heavy` label. Its
-#   ci-gate counts the skipped `heavy` job as a pass on every other run.
+#   gates count the skipped `heavy` job as a pass on every other run.
 # - nightly.yml, on the nightly schedule when main has a commit since the last green
 #   nightly, and on every manual dispatch.
 # - publish-pypi.yml, on every release-candidate tag (`rc/v*`). Its `publish` job needs
@@ -16,8 +16,9 @@ name: heavy
 #   passed candidate, so the stable provenance gate (scripts/release_provenance.py)
 #   refuses to promote its tree. A stable tag runs no heavy tier: its candidate did.
 #
-# Each caller routes the two linux-x64-musl partitions through its own routers and passes
-# the picks in. Routing is best-effort: an empty input reads as ubuntu-latest.
+# Each caller routes the two linux-x64-musl partitions and passes the picks in: test.yml
+# through its route step, the other two through selector jobs. Routing is best-effort: an
+# empty input reads as ubuntu-latest.
 # Every leg tests the whole workspace: the heavy tier takes no path filter. A pull
 # request that edits this file runs it only with the `ci:heavy` label or a dispatch of
 # test.yml on its branch.
@@ -27,8 +28,8 @@ name: heavy
 on:
   workflow_call:
     inputs:
-      # The JSON runs-on of each linux-x64-musl partition, from a router in the caller.
-      # The routers live in the callers: a failed router job in here would fail this whole
+      # The JSON runs-on of each linux-x64-musl partition, from the caller's routing. The
+      # routing lives in the callers: a failed router job in here would fail this whole
       # call, even with every leg green.
       runs-on-musl:
         description: JSON runs-on for linux-x64-musl 1/2.
