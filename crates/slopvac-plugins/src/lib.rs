@@ -77,7 +77,7 @@ pub use host::{
     StderrLog, Timeouts,
 };
 pub use in_flight::InFlightBudget;
-pub use manifest_head::ManifestHead;
+pub use manifest_head::{MAX_PLUGIN_MANIFEST_BYTES, ManifestHead};
 pub use messages::cli::{Redacted, Reported, RunError};
 pub use messages::message_entries;
 pub use output::{CommandName, PluginsOutput, PublishResult};

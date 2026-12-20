@@ -15,6 +15,11 @@ use crate::lock::{MAX_API_VERSION, MAX_REQUIRES, PackId, PackKind, Version};
 use crate::protocol::PluginDeclaration;
 use crate::sync::{FieldFault, NoKind, SyncError};
 
+/// Largest `slopvac-plugin.toml`, in bytes. The loader's reader and the install-time reader
+/// ([`ManifestHead::parse`]) refuse a manifest over it, so a plugin that `plugins add` or
+/// `plugins update` locks is one that the loader can read.
+pub const MAX_PLUGIN_MANIFEST_BYTES: u64 = 256 * 1024;
+
 /// The fields of a plugin manifest that this crate reads, from the bytes that a hashing pass
 /// captured.
 #[derive(Debug, Clone)]
@@ -36,7 +41,8 @@ impl ManifestHead {
     /// # Errors
     /// [`SyncError::ManifestNoKind`] when the manifest is missing, is not TOML, has a `kind`
     /// that is not a string, or names no `kind`; [`SyncError::ManifestNotUtf8`] when it is not
-    /// UTF-8. Neither keeps the TOML error.
+    /// UTF-8. Neither keeps the TOML error. A manifest over [`MAX_PLUGIN_MANIFEST_BYTES`] is
+    /// [`NoKind::TooLarge`], the cap of the loader's reader.
     pub fn parse(id: &PackId, manifest: Option<&[u8]>) -> Result<Self, SyncError> {
         Self::read(manifest).map_err(|fault| match fault {
             Fault::NoKind(reason) => SyncError::ManifestNoKind {
@@ -52,6 +58,9 @@ impl ManifestHead {
 
     fn read(manifest: Option<&[u8]>) -> Result<Self, Fault> {
         let bytes = manifest.ok_or(Fault::NoKind(NoKind::Missing))?;
+        if u64::try_from(bytes.len()).map_or(true, |n| n > MAX_PLUGIN_MANIFEST_BYTES) {
+            return Err(Fault::NoKind(NoKind::TooLarge));
+        }
         let text = std::str::from_utf8(bytes).map_err(Fault::NotUtf8)?;
         let table: toml::Table =
             toml::from_str(text).map_err(|_| Fault::NoKind(NoKind::NotToml))?;
@@ -270,6 +279,31 @@ mod tests {
     fn head(text: &str) -> ManifestHead {
         let id: PackId = "a".parse().expect("a valid id");
         ManifestHead::parse(&id, Some(text.as_bytes())).expect("a manifest with a kind")
+    }
+
+    /// `plugins add` and `plugins update` read the manifest through [`ManifestHead::parse`], so it
+    /// refuses what the loader's reader refuses: a manifest over [`MAX_PLUGIN_MANIFEST_BYTES`].
+    #[rstest]
+    #[case::at_the_cap(MAX_PLUGIN_MANIFEST_BYTES, true)]
+    #[case::over_the_cap(MAX_PLUGIN_MANIFEST_BYTES + 1, false)]
+    fn a_manifest_over_the_loader_cap_gives_no_head(#[case] len: u64, #[case] accepted: bool) {
+        let mut text = String::from("kind = \"data\"\n# ");
+        let pad = usize::try_from(len).expect("fits") - text.len();
+        text.push_str(&"x".repeat(pad));
+        assert_eq!(text.len() as u64, len);
+        let id: PackId = "a".parse().expect("a valid id");
+        let got = ManifestHead::parse(&id, Some(text.as_bytes()));
+        if accepted {
+            got.expect("a manifest at the cap");
+        } else {
+            assert!(matches!(
+                got,
+                Err(SyncError::ManifestNoKind {
+                    reason: NoKind::TooLarge,
+                    ..
+                })
+            ));
+        }
     }
 
     #[rstest]

@@ -24,6 +24,8 @@ pub enum NoKind {
     NotToml,
     /// The manifest names no `kind`.
     NotNamed,
+    /// The manifest is over [`crate::MAX_PLUGIN_MANIFEST_BYTES`], the cap of the loader's reader.
+    TooLarge,
 }
 
 /// Why a field of a plugin manifest cannot go in the lock. None of these carries the manifest's

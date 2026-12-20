@@ -19,8 +19,9 @@ use toml::{Table, Value};
 /// reports for `plugin-manifest`.
 pub const MANIFEST_SCHEMA_VERSION: u32 = 3;
 
-/// Largest manifest the reader accepts, in bytes.
-const MAX_MANIFEST_BYTES: u64 = 256 * 1024;
+/// Largest manifest the reader accepts, in bytes. `plugins add` and `plugins update` apply the
+/// same cap before they lock a plugin.
+const MAX_MANIFEST_BYTES: u64 = slopvac_plugins::MAX_PLUGIN_MANIFEST_BYTES;
 
 type Result<T> = std::result::Result<T, ManifestError>;
 
