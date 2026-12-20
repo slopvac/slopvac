@@ -810,30 +810,34 @@ mod tests {
     /// Two eligible plain spellings of one word that differ by case: the first declared wins
     /// the casing check, so the other is flagged and exempts nothing, in either declaration
     /// order, and the winner still exempts.
-    #[test]
-    fn a_spelling_the_casing_winner_rejects_does_not_exempt() {
-        for (winner, loser) in [("Seamless", "SEAMLESS"), ("SEAMLESS", "Seamless")] {
-            let set = TermSet::new([entry(winner, false), entry(loser, false)]);
-            let text = format!("{winner} upgrades");
-            assert_eq!(set.check_casing(&text, &[]), vec![], "{winner} first");
-            assert_eq!(set.exempt_spans(&text), vec![0..8], "{winner} first");
-            let text = format!("{loser} upgrades");
-            assert_eq!(set.check_casing(&text, &[]).len(), 1, "{winner} first");
-            assert_eq!(
-                set.exempt_spans(&text),
-                Vec::<Range<usize>>::new(),
-                "{winner} first"
-            );
-        }
+    #[rstest::rstest]
+    #[case::title_case_declared_first("Seamless", "SEAMLESS")]
+    #[case::upper_case_declared_first("SEAMLESS", "Seamless")]
+    fn a_spelling_the_casing_winner_rejects_does_not_exempt(
+        #[case] winner: &str,
+        #[case] loser: &str,
+    ) {
+        let set = TermSet::new([entry(winner, false), entry(loser, false)]);
+        let text = format!("{winner} upgrades");
+        assert_eq!(set.check_casing(&text, &[]), vec![]);
+        assert_eq!(set.exempt_spans(&text), vec![0..8]);
+        let text = format!("{loser} upgrades");
+        assert_eq!(set.check_casing(&text, &[]).len(), 1);
+        assert_eq!(set.exempt_spans(&text), Vec::<Range<usize>>::new());
     }
 
     /// One term with N variants costs work that grows with N, not with N squared: doubling
-    /// the variants at most doubles the construction work, plus a constant.
-    #[test]
-    fn construction_work_is_linear_in_the_variants() {
+    /// the variants at most doubles the construction work, plus a constant. A case-sensitive
+    /// term takes the exact-key path, so both kinds are measured, and a counter that stays at
+    /// zero cannot pass.
+    #[rstest::rstest]
+    #[case::plain(false)]
+    #[case::case_sensitive(true)]
+    fn construction_work_is_linear_in_the_variants(#[case] case_sensitive: bool) {
         let work = |n: usize| {
             let term = TermEntry {
                 variants: (0..n).map(|i| format!("Var{i}")).collect(),
+                case_sensitive,
                 ..entry("Base", false)
             };
             super::CONSTRUCTION.with(|c| c.set(0));
@@ -842,6 +846,7 @@ mod tests {
             super::CONSTRUCTION.with(Cell::get)
         };
         let (small, large) = (work(500), work(1_000));
+        assert!(small >= 500, "the counter saw {small} units for 500 variants");
         assert!(large <= 2 * small + 16, "{small} for 500, {large} for 1000");
     }
 
@@ -852,17 +857,6 @@ mod tests {
         let set = TermSet::new([entry("GitHub", false), entry("GitHubS", false)]);
         assert_eq!(set.check_casing("GitHubs", &[]).len(), 1);
         assert_eq!(set.exempt_spans("GitHubs"), vec![0..7]);
-    }
-
-    /// An accepted plain spelling still exempts when a rejected one is declared after it.
-    #[test]
-    fn an_accepted_plain_spelling_still_exempts_beside_a_rejected_one() {
-        let set = TermSet::new([entry("Seamless", false), entry("SEAMLESS", false)]);
-        assert_eq!(set.exempt_spans("Seamless upgrades"), vec![0..8]);
-        assert_eq!(
-            set.exempt_spans("SEAMLESS upgrades"),
-            Vec::<Range<usize>>::new()
-        );
     }
 
     #[test]
