@@ -141,8 +141,8 @@ pub(crate) enum TrustMessage {
     CacheInvalid { detail: String },
     /// The caller's clock is not a UTC time in the expected form.
     #[code("revocation-clock-invalid")]
-    #[message("the current time `{now}` is not YYYY-MM-DDTHH:MM:SSZ")]
-    ClockInvalid { now: String },
+    #[message("the current time is not YYYY-MM-DDTHH:MM:SSZ")]
+    ClockInvalid,
     /// No revocation list was ever fetched on this machine.
     #[code("revocation-list-missing")]
     #[notice("no revocation list has been fetched; run `slopvac plugins sync` online")]
@@ -1535,8 +1535,8 @@ pub(crate) fn revoke_cache_io(what: &str, cause: &str) -> String {
     .to_string()
 }
 
-pub(crate) fn revoke_clock(now: &str) -> String {
-    TrustMessage::ClockInvalid { now: esc(now) }.to_string()
+pub(crate) fn revoke_clock() -> String {
+    TrustMessage::ClockInvalid.to_string()
 }
 
 pub(crate) fn revoke_flag_key(id: &str) -> String {
@@ -1713,9 +1713,9 @@ mod tests {
                 "d",
             ),
             (
-                TrustMessage::ClockInvalid { now: s("x") },
+                TrustMessage::ClockInvalid,
                 "revocation-clock-invalid",
-                "the current time `x` is not YYYY-MM-DDTHH:MM:SSZ",
+                "the current time is not YYYY-MM-DDTHH:MM:SSZ",
             ),
             (
                 TrustMessage::ListMissing,

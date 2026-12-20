@@ -25,6 +25,7 @@ use crate::hooks::check_relative_path;
 use crate::manifest_head::entry_point;
 use crate::messages::transport::{TransportPhrase, TransportText};
 use crate::pyenv::MANIFEST_FILE;
+use crate::redacted::ExternalPath;
 
 /// Limits from the threat model, section 5.5.
 #[derive(Debug, Clone, Copy)]
@@ -131,8 +132,8 @@ pub enum ExtractError {
     Malformed(String),
     /// A cached tree differs from its recorded hash.
     Tampered {
-        /// The tree.
-        path: PathBuf,
+        /// The tree. `Debug` shows only its shape.
+        path: ExternalPath,
     },
     /// A file the caller asked to keep in memory is over the limit the caller set. Nothing is
     /// wrong with the tree; the caller cannot hold it.
@@ -969,7 +970,8 @@ impl StagedTree {
         if hash != *accepted {
             return Err(ExtractError::Tampered {
                 // The staging directory is private to this run; only its shape is shown.
-                path: PathBuf::from(slopvac_fs::display_under_root(&self.root, Path::new("."))),
+                path: PathBuf::from(slopvac_fs::display_under_root(&self.root, Path::new(".")))
+                    .into(),
             });
         }
         let manifest = manifest.into_iter().next().map(|(_, bytes)| bytes);
@@ -1443,7 +1445,7 @@ fn publish_snapshot(
 ) -> Result<(PathBuf, Option<PathBuf>), ExtractError> {
     // The staging directory is private to this run; only its shape is shown.
     let tampered = || ExtractError::Tampered {
-        path: PathBuf::from(slopvac_fs::display_under_root(root, Path::new("."))),
+        path: PathBuf::from(slopvac_fs::display_under_root(root, Path::new("."))).into(),
     };
     seal(root, root, exec)?;
     create_private_dir(snapshot).map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?;
@@ -1492,7 +1494,8 @@ fn publish_snapshot(
             Err(ExtractError::Tampered { .. }) => {
                 evict(&final_dir)?;
                 return Err(ExtractError::Tampered {
-                    path: PathBuf::from(slopvac_fs::display_under_root(&final_dir, Path::new("."))),
+                    path: PathBuf::from(slopvac_fs::display_under_root(&final_dir, Path::new(".")))
+                        .into(),
                 });
             }
             Err(e) => return Err(e),
@@ -2187,9 +2190,7 @@ pub fn verify_tree_capturing(
 ) -> Result<Option<Vec<u8>>, ExtractError> {
     match hash_walk_as(dir, &Keep::File(MANIFEST_FILE), exec, &mut |_, _| {}) {
         Ok((actual, mut kept)) if actual == *expected => Ok(kept.remove(MANIFEST_FILE)),
-        Ok(_) => Err(ExtractError::Tampered {
-            path: dir.to_owned(),
-        }),
+        Ok(_) => Err(ExtractError::Tampered { path: dir.into() }),
         // A walk that refused did not finish a hash, so nothing was compared: the refusal is
         // reported as it is.
         Err(e) => Err(e),
@@ -2832,9 +2833,7 @@ fn verify_tree_inner(
         Ok(mut walked) if walked.hash == *expected => {
             Ok(keep.and_then(|(name, _)| walked.kept.remove(name)))
         }
-        Ok(_) | Err(ExtractError::Refused(_)) => Err(ExtractError::Tampered {
-            path: dir.to_owned(),
-        }),
+        Ok(_) | Err(ExtractError::Refused(_)) => Err(ExtractError::Tampered { path: dir.into() }),
         Err(e) => Err(e),
     }
 }
@@ -3598,6 +3597,30 @@ mod single_read_tests {
             text.contains("<external>/tree"),
             "the staging directory is not shown in its redacted form: {text}"
         );
+    }
+
+    /// A tree that changed after it was hashed fails verification with the directory held as an
+    /// external path, so `{:?}` of the error, bare or wrapped by the trust gate, shows no raw
+    /// directory.
+    #[test]
+    fn a_changed_tree_fails_verification_without_its_directory_in_debug() {
+        let scratch = tempfile::tempdir().unwrap();
+        let tree = scratch.path().join("hostile-tree-dir");
+        fs::create_dir(&tree).unwrap();
+        fs::write(tree.join("a"), b"x").unwrap();
+        let hash = tree_hash_as(&tree, ExecSource::Listed).unwrap();
+        fs::write(tree.join("a"), b"changed").unwrap();
+
+        let err = verify_tree_as(&tree, &hash, ExecSource::Listed).unwrap_err();
+        assert!(matches!(err, ExtractError::Tampered { .. }), "{err:?}");
+        let wrapped = crate::trust::TrustError::from(err);
+
+        let debug = format!("{wrapped:?}");
+        assert!(
+            !debug.contains(scratch.path().to_str().unwrap()),
+            "the debug output names the directory: {debug}"
+        );
+        assert_eq!(absolute_path_in(&debug), None, "{debug}");
     }
 
     /// Make `path` grow to `len` bytes (sparse) just before the walk reads it.

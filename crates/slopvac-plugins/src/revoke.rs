@@ -95,6 +95,7 @@ use thiserror::Error;
 use crate::extract::TreeHash;
 use crate::messages::trust::{self as messages, RevokePhrase, codes};
 use crate::oci::{Client, Digest, OciError, Reference};
+use crate::redacted::ExternalPath;
 use crate::sign::{
     MAX_MINISIG_BYTES, MEDIA_MINISIG, PublicKey, RELEASE_KEY_FILE, SignError, is_key_id,
     parse_canonical, release_key_from, utc_seconds, verify_bytes,
@@ -172,8 +173,8 @@ pub enum RevocationError {
     /// The cache file does not hold a list the root signed.
     #[error("{}", messages::revoke_cache_damaged(.path, .why))]
     CacheInvalid {
-        /// The cache file.
-        path: PathBuf,
+        /// The cache file. `Debug` shows it as `<external>/<file name>`.
+        path: ExternalPath,
         /// What is wrong.
         why: String,
     },
@@ -198,8 +199,11 @@ pub enum RevocationError {
         source: io::Error,
     },
     /// The caller's clock is not a `YYYY-MM-DDTHH:MM:SSZ` time.
-    #[error("{}", messages::revoke_clock(.0))]
-    Clock(String),
+    ///
+    /// The variant keeps no copy of the string: it came from the caller and can hold a path or a
+    /// secret, so no message and no `Debug` output repeats it.
+    #[error("{}", messages::revoke_clock())]
+    Clock,
 }
 
 impl RevocationError {
@@ -223,7 +227,7 @@ impl RevocationError {
             | Self::FloorDamaged
             | Self::FloorNotRegular
             | Self::Io { .. } => codes::CACHE_INVALID,
-            Self::Clock(_) => codes::CLOCK_INVALID,
+            Self::Clock => codes::CLOCK_INVALID,
         }
     }
 }
@@ -588,7 +592,7 @@ impl Revocations {
         source: Reference,
         now: &str,
     ) -> Result<Self, RevocationError> {
-        let now_at = utc_seconds(now).ok_or_else(|| RevocationError::Clock(now.to_owned()))?;
+        let now_at = utc_seconds(now).ok_or(RevocationError::Clock)?;
         Ok(Self {
             dir: dir.into(),
             roots,
@@ -873,7 +877,7 @@ impl Revocations {
     fn read_cache(&self) -> Result<Option<(RevocationList, String)>, RevocationError> {
         let path = self.cache_file();
         let invalid = |why: String| RevocationError::CacheInvalid {
-            path: path.clone(),
+            path: path.as_path().into(),
             why,
         };
         let file = match File::open(&path) {
@@ -888,7 +892,8 @@ impl Revocations {
         if raw.len() as u64 > MAX_CACHE_BYTES {
             return Err(invalid(RevokePhrase::CacheTooLarge.as_static().into()));
         }
-        let doc: CacheDoc = serde_json::from_slice(&raw).map_err(|e| invalid(e.to_string()))?;
+        let doc: CacheDoc = serde_json::from_slice(&raw)
+            .map_err(|_| invalid(RevokePhrase::CacheSchema.as_static().into()))?;
         if doc.schema_version != 1 || utc_seconds(&doc.fetched_at).is_none() {
             return Err(invalid(RevokePhrase::CacheSchema.as_static().into()));
         }

@@ -812,6 +812,10 @@ fn a_tampered_cache_fails_closed_and_a_refresh_repairs_it() {
         "{err:?}"
     );
     assert_eq!(err.code(), "revocation-cache-invalid");
+    // `Debug` of the error names the cache file as `<external>/<file name>`, never in full.
+    let cache = revs.cache_file();
+    let debug = format!("{err:?}");
+    assert!(!debug.contains(&*cache.to_string_lossy()), "{debug}");
 
     env.at(server.source(), "2026-11-02T00:00:00Z")
         .refresh(&client())
@@ -863,13 +867,51 @@ fn a_root_signed_but_invalid_cache_reports_a_fixed_reason() {
     assert!(!msg.contains("##[x"), "{msg}");
 }
 
+/// A path-valued string in the numeric `schema_version` field is quoted by the JSON parser. The
+/// error holds a fixed reason, so `{:?}` shows neither the cache location nor that path.
+#[test]
+fn a_path_quoted_by_the_cache_parser_does_not_reach_debug() {
+    let env = Env::new();
+    env.warm(env.list(ISSUED, EXPIRES, &[], &[]));
+    let revs = env.offline("2026-11-02T00:00:00Z");
+    let quoted = "/home/victim/.secret/plugins";
+    let doc = format!("{{\"schema_version\":\"{quoted}\",\"fetched_at\":\"{FETCHED}\"}}");
+    fs::write(revs.cache_file(), doc).unwrap();
+    let err = revs.cached().unwrap_err();
+    assert!(
+        matches!(err, RevocationError::CacheInvalid { .. }),
+        "{err:?}"
+    );
+    let debug = format!("{err:?}");
+    let location = revs.cache_file();
+    let dir = location.parent().unwrap().to_str().unwrap();
+    assert!(!debug.contains(dir), "{debug}");
+    assert!(!debug.contains(quoted), "{debug}");
+}
+
 #[test]
 fn an_invalid_clock_is_refused() {
     let env = Env::new();
     let err = Revocations::new(env.state.path(), vec![], offline_source(), "yesterday")
         .err()
         .unwrap();
-    assert!(matches!(err, RevocationError::Clock(_)), "{err:?}");
+    assert!(matches!(err, RevocationError::Clock), "{err:?}");
+}
+
+#[test]
+fn an_invalid_clock_never_echoes_the_caller_string() {
+    let env = Env::new();
+    let err = Revocations::new(
+        env.state.path(),
+        vec![],
+        offline_source(),
+        "/home/someone/secret-token",
+    )
+    .err()
+    .unwrap();
+    for shown in [err.to_string(), format!("{err:?}")] {
+        assert!(!shown.contains("secret-token"), "{shown}");
+    }
 }
 
 #[cfg(unix)]
