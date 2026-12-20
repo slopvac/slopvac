@@ -1796,13 +1796,6 @@ def test_the_generator_accepts_the_committed_callee_workflows(tree):
             id="tag-instead-of-sha",
         ),
         pytest.param(
-            "release-provenance.yml",
-            "    runs-on: ubuntu-24.04\n",
-            "    runs-on: ubuntu-24.04\n    secrets: inherit\n",
-            "release-provenance.yml passes secrets: inherit",
-            id="inherit",
-        ),
-        pytest.param(
             "a11y.yml",
             "permissions:",
             "x-permissions:",
@@ -1825,3 +1818,86 @@ def test_the_generator_fails_on_a_callee_that_is_missing(tree):
     code, err = tree()
     assert code == 1
     assert "release-provenance.yml is called but cannot be read" in err
+
+
+def _append_job(path: Path, job: str) -> None:
+    """Add a job to a callee; `jobs:` is the last key of release-provenance.yml."""
+    path.write_text(
+        path.read_text(encoding="utf-8").rstrip("\n") + "\n" + job, encoding="utf-8"
+    )
+
+
+# A reusable-workflow call, as GitHub Actions allows it: `uses` and `with`/`secrets`,
+# no runner. Each spelling is the same YAML.
+_CALL = "  extra:\n    uses: {path}\n{secrets}"
+
+
+def test_a_valid_reusable_call_in_a_callee_passes(tree):
+    _append_job(
+        tree.directory / "release-provenance.yml",
+        _CALL.format(
+            path="./.github/workflows/a11y.yml",
+            secrets="    secrets:\n      TOKEN: ${{ secrets.TOKEN }}\n",
+        ),
+    )
+    assert tree() == (0, "")
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "./.github/workflows/a11y.yml",
+        '"./.github/workflows/a11y.yml"',
+        "'./.github/workflows/a11y.yml'",
+        "./.github/workflows/a11y.yml # the nested callee",
+    ],
+    ids=["plain", "double-quoted", "single-quoted", "comment"],
+)
+def test_every_spelling_of_a_local_call_reaches_the_nested_callee(tree, path):
+    _append_job(
+        tree.directory / "release-provenance.yml", _CALL.format(path=path, secrets="")
+    )
+    _edit(tree.directory / "a11y.yml", "permissions:", "x-permissions:")
+    code, err = tree()
+    assert code == 1
+    assert "a11y.yml has no workflow-level permissions block" in err
+
+
+@pytest.mark.parametrize(
+    "inherit", ["inherit", '"inherit"', "'inherit'", "inherit # all of them"]
+)
+def test_every_spelling_of_secrets_inherit_on_a_called_job_fails(tree, inherit):
+    _append_job(
+        tree.directory / "release-provenance.yml",
+        _CALL.format(
+            path='"./.github/workflows/a11y.yml"', secrets=f"    secrets: {inherit}\n"
+        ),
+    )
+    code, err = tree()
+    assert code == 1
+    assert "release-provenance.yml passes secrets: inherit" in err
+
+
+@pytest.mark.parametrize("uses", ["actions/checkout@v7", '"actions/checkout@v7"'])
+def test_a_quoted_unpinned_step_action_in_a_callee_fails(tree, uses):
+    _edit(
+        tree.directory / "release-gate.yml",
+        "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
+        uses,
+    )
+    code, err = tree()
+    assert code == 1
+    assert "release-gate.yml uses actions/checkout@v7, which is not pinned" in err
+
+
+def test_a_rejected_audit_writes_no_pins(raw, generate, monkeypatch):
+    pins_before = patcher.PINS.read_bytes()
+    writes = []
+    monkeypatch.setattr(patcher, "write_pins", lambda text: writes.append(text))
+    monkeypatch.setenv(patcher.UPDATE_PINS_ENV, "1")
+    (generate.target.parent / "release-provenance.yml").unlink()
+    code, err = generate(raw)
+    assert code == 1
+    assert "release-provenance.yml is called but cannot be read" in err
+    assert writes == []
+    assert patcher.PINS.read_bytes() == pins_before

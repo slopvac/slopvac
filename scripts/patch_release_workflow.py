@@ -40,6 +40,7 @@ import os
 import re
 import sys
 from pathlib import Path
+from typing import cast
 
 WORKFLOW = Path(".github/workflows/release.yml")
 
@@ -782,7 +783,8 @@ def check_pins(text: str, path: Path = PINS) -> None:
     actual = pin_table(text)
     problems: list[str] = []
     for section, noun in (("jobs", "job"), ("workflow", "workflow block")):
-        have, want = actual[section], pinned[section]
+        have = cast("dict[str, str]", actual[section])
+        want = pinned[section]
         for name in sorted(have.keys() - want.keys()):
             problems.append(f"{noun} {name} is new")
         for name in sorted(want.keys() - have.keys()):
@@ -798,11 +800,48 @@ def check_pins(text: str, path: Path = PINS) -> None:
         )
 
 
-_LOCAL_CALL = re.compile(r"^\s*(?:-\s+)?uses:\s*\./\.github/workflows/([\w.-]+\.ya?ml)\s*(?:#.*)?$", re.M)
-_ANY_USES = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+)", re.M)
+_LOCAL_DIR = "./.github/workflows/"
 _PINNED_USES = re.compile(r"[^@\s]+@[0-9a-f]{40}")
-_INHERIT = re.compile(r"^\s*secrets:\s*inherit\b", re.M)
-_TOP_PERMISSIONS = re.compile(r"^permissions:", re.M)
+
+
+def _parse_workflow(name: str, body: str) -> dict[str, object]:
+    """The parsed mapping of a workflow file; PyYAML reads every spelling alike."""
+    try:
+        import yaml
+    except ImportError as err:  # the callee audit needs a real parser
+        raise ValueError("the callee audit needs PyYAML: pip install pyyaml") from err
+    try:
+        doc = yaml.safe_load(body)
+    except yaml.YAMLError as err:
+        raise ValueError(f"{name} is not valid YAML: {err}") from err
+    if not isinstance(doc, dict):
+        raise ValueError(f"{name} is not a workflow mapping")
+    return doc
+
+
+def _uses_of(doc: dict[str, object]) -> list[tuple[str, str, bool]]:
+    """Every (value, kind, secrets_inherit) for job-level and step-level `uses`."""
+    found: list[tuple[str, str, bool]] = []
+    jobs = doc.get("jobs")
+    for job in jobs.values() if isinstance(jobs, dict) else []:
+        if not isinstance(job, dict):
+            continue
+        uses = job.get("uses")
+        if isinstance(uses, str):
+            found.append((uses, "job", job.get("secrets") == "inherit"))
+        steps = job.get("steps")
+        for step in steps if isinstance(steps, list) else []:
+            if isinstance(step, dict) and isinstance(step.get("uses"), str):
+                found.append((step["uses"], "step", False))
+    return found
+
+
+def _local_callees(doc: dict[str, object]) -> set[str]:
+    return {
+        uses.removeprefix(_LOCAL_DIR)
+        for uses, kind, _ in _uses_of(doc)
+        if kind == "job" and uses.startswith(_LOCAL_DIR)
+    }
 
 
 def check_callees(text: str, directory: Path | None = None) -> None:
@@ -810,34 +849,42 @@ def check_callees(text: str, directory: Path | None = None) -> None:
 
     The pin table covers only the generated release.yml. A called workflow is
     hand-written and runs with the caller's secrets and environments, so it gets its own
-    floor: it exists, declares a workflow-level `permissions:` block, never writes
-    `secrets: inherit`, and takes every outside action at a 40-character commit sha.
+    floor: it exists, declares a workflow-level `permissions:` block, never passes
+    `secrets: inherit` to a job, and takes every outside action at a 40-character commit
+    sha. The files are parsed, so quoting or spacing cannot hide a call.
     """
     directory = directory if directory is not None else WORKFLOW.parent
     problems: list[str] = []
-    queue = sorted(set(_LOCAL_CALL.findall(text)))
+    queue = sorted(_local_callees(_parse_workflow(WORKFLOW.name, text)))
     seen: set[str] = set()
     while queue:
         name = queue.pop(0)
         if name in seen:
             continue
         seen.add(name)
-        path = directory / name
+        if "/" in name or not name.endswith((".yml", ".yaml")):
+            problems.append(f"{name} is not a workflow file directly under .github/workflows")
+            continue
         try:
-            body = path.read_text(encoding="utf-8")
+            body = (directory / name).read_text(encoding="utf-8")
         except OSError:
             problems.append(f"{name} is called but cannot be read")
             continue
-        if not _TOP_PERMISSIONS.search(body):
+        try:
+            doc = _parse_workflow(name, body)
+        except ValueError as err:
+            problems.append(str(err))
+            continue
+        if "permissions" not in doc:
             problems.append(f"{name} has no workflow-level permissions block")
-        if _INHERIT.search(body):
-            problems.append(f"{name} passes secrets: inherit")
-        for target in _ANY_USES.findall(body):
-            if target.startswith("./"):
+        for uses, kind, inherits in _uses_of(doc):
+            if inherits:
+                problems.append(f"{name} passes secrets: inherit")
+            if uses.startswith("./"):
                 continue
-            if not _PINNED_USES.fullmatch(target.strip("\"'")):
-                problems.append(f"{name} uses {target}, which is not pinned to a commit sha")
-        queue.extend(sorted(set(_LOCAL_CALL.findall(body)) - seen))
+            if not _PINNED_USES.fullmatch(uses):
+                problems.append(f"{name} uses {uses}, which is not pinned to a commit sha")
+        queue.extend(sorted(_local_callees(doc) - seen))
     if problems:
         raise ValueError(
             "; ".join(problems)
@@ -1263,10 +1310,12 @@ def main(argv: list[str]) -> int:
         hardened = harden(original)
         WORKFLOW.write_text(hardened, encoding="utf-8")
         if os.environ.get(UPDATE_PINS_ENV) == "1":
+            # Audit before any pin is written, so a rejected run leaves the table as it was.
+            check_callees(hardened)
             write_pins(hardened)
         else:
             check_pins(hardened)
-        check_callees(hardened)
+            check_callees(hardened)
     except ValueError as err:
         print(f"error: {err}", file=sys.stderr)
         return 1

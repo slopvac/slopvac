@@ -635,6 +635,20 @@ def test_stable_wheels_are_signed_before_the_pypi_upload():
     assert "needs.sign-stable.result == 'success'" in JOBS["publish"]["if"]
 
 
+def test_the_stable_signatures_stay_in_a_run_artifact_only():
+    upload = step("sign-stable", "Upload signatures")
+    assert upload["with"]["name"] == "signatures-stable"
+    assert upload["with"]["path"] == "artifacts/*.minisig"
+    # The `publish` job waits for the job that makes the artifact; no job downloads it,
+    # because PyPI and the stable GitHub release host no signatures.
+    assert "sign-stable" in JOBS["publish"]["needs"]
+    for name, job in JOBS.items():
+        for s in job.get("steps", []):
+            pattern = str(s.get("with", {}).get("pattern", ""))
+            assert "signatures-stable" not in pattern, name
+            assert pattern != "signatures-*" or name == "prerelease", name
+
+
 def test_the_prerelease_attaches_the_signatures_without_the_secret():
     download = step("prerelease", "Download archives and wheels")
     assert download["with"]["pattern"] == "{archive,wheels,signatures}-*"
