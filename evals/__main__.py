@@ -16,7 +16,9 @@ import shutil
 import sys
 import tempfile
 from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 from . import ab as ab_mod
 from . import check as check_mod
@@ -70,8 +72,10 @@ def cmd_run(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
 
-        def base(doc):
+        def without_skipped(doc: Mapping[str, Any]) -> bool:
             return runner.default_selector(doc) and doc["id"] not in skipped
+
+        base = without_skipped
 
     config = Path(args.config) if args.config else None
 
