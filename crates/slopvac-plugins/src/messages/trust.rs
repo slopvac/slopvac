@@ -1209,10 +1209,7 @@ pub(crate) fn env_duplicate(name: &str) -> String {
 }
 
 pub(crate) fn env_path_relative(dir: &Path) -> String {
-    TrustText::EnvPathRelative {
-        dir: dir.display().to_string(),
-    }
-    .to_string()
+    TrustText::EnvPathRelative { dir: shown(dir) }.to_string()
 }
 
 pub(crate) fn program_not_absolute(path: &Path) -> String {
@@ -1507,7 +1504,7 @@ pub(crate) fn revoke_equivocation(issued: &str) -> String {
 pub(crate) fn revoke_cache_damaged(path: &Path, why: &str) -> String {
     TrustMessage::CacheInvalid {
         detail: RevokeText::CacheDamaged {
-            path: esc(&path.to_string_lossy()),
+            path: esc(&slopvac_fs::display_external(path)),
             why: esc(why),
         }
         .to_string(),
@@ -1608,6 +1605,31 @@ mod tests {
 
     fn registered() -> Vec<Entry> {
         entries()
+    }
+
+    #[test]
+    fn the_revocation_cache_damaged_text_names_the_cache_without_its_absolute_path() {
+        let text = revoke_cache_damaged(Path::new("/home/u/.local/share/slopvac/revoke.json"), "w");
+
+        assert!(text.contains("<external>/revoke.json"), "{text}");
+        assert!(!text.contains("/home/u"), "{text}");
+    }
+
+    #[test]
+    fn the_revocation_cache_damaged_text_redacts_a_relative_path() {
+        let text = revoke_cache_damaged(Path::new("private-home/revoke.json"), "w");
+
+        assert!(text.contains("<external>/revoke.json"), "{text}");
+        assert!(!text.contains("private-home"), "{text}");
+    }
+
+    #[test]
+    fn the_relative_path_entry_refusal_redacts_a_path_that_climbs_out() {
+        let text = env_path_relative(Path::new("../../home/u/bin"));
+
+        assert!(text.contains("<external>/bin"), "{text}");
+        assert!(!text.contains("home/u"), "{text}");
+        assert!(env_path_relative(Path::new("bin")).contains("`bin`"));
     }
 
     #[test]

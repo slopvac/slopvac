@@ -964,6 +964,33 @@ fn an_unreadable_in_place_directory_plugin_exits_2_with_plugin_store_unreadable(
     assert_no_absolute_path(&sandbox, &report.to_string());
 }
 
+/// An in-place directory plugin whose path became a link after sync is refused as sync refuses
+/// it, and a load reports that refusal as `plugin-store-unreadable` (the link is the typed cause
+/// of the error, not part of its text), not as a missing install and not as tampering. The
+/// plugin adds no rule.
+#[test]
+fn a_linked_in_place_directory_plugin_exits_2_with_plugin_store_unreadable() {
+    let sandbox = Sandbox::new();
+    sandbox.install_dir(&[("categories/c.json", category())]);
+    let plugins = sandbox.project().join("plugins");
+    let moved = sandbox.project().join("moved");
+    fs::rename(plugins.join("acme"), &moved).unwrap();
+    std::os::unix::fs::symlink(&moved, plugins.join("acme")).unwrap();
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.starts_with("error[plugin-store-unreadable]: "),
+        "{stderr}"
+    );
+    assert!(
+        !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
+        "{report}"
+    );
+    assert_no_absolute_path(&sandbox, &stderr);
+}
+
 /// The files under `dir`, at any depth.
 fn files_under(dir: &std::path::Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
@@ -983,11 +1010,13 @@ fn files_under(dir: &std::path::Path) -> Vec<PathBuf> {
 /// path in the plugin store, outside the project, and the refusal names none
 /// (policies.md, section 1.7).
 #[rstest]
-#[case::the_cached_archive(true)]
-#[case::a_file_of_the_store_tree(false)]
+#[case::the_cached_archive_as_a_directory("archive-directory")]
+#[case::the_cached_archive_without_read_permission("archive-denied")]
+#[case::a_file_of_the_store_tree("tree-file")]
 fn an_unreadable_cache_entry_exits_2_with_plugin_store_unreadable_and_names_no_absolute_path(
-    #[case] archive: bool,
+    #[case] kind: &str,
 ) {
+    let archive = kind != "tree-file";
     let sandbox = Sandbox::new();
     sandbox.install(
         "data",
@@ -1006,8 +1035,20 @@ fn an_unreadable_cache_entry_exits_2_with_plugin_store_unreadable_and_names_no_a
             }
         })
         .expect("the store holds the entry");
-    let Some(_restore) = lock_out(&entry, &entry) else {
-        return;
+    let _restore = if kind == "archive-directory" {
+        // A directory where the archive was: reading it fails whoever runs the test, and the
+        // extractor refuses it as non-regular before it reads any archive byte.
+        fs::remove_file(&entry).unwrap();
+        fs::create_dir(&entry).unwrap();
+        None
+    } else {
+        // A mode of 000 on a regular file reaches the read error itself (for the tree file, a
+        // directory in its place would change the tree digest and report `plugin-tampered`
+        // first). A privileged runner reads through the mode, so there the case skips.
+        let Some(restore) = lock_out(&entry, &entry) else {
+            return;
+        };
+        Some(restore)
     };
 
     let (code, report, stderr) = sandbox.lint();
