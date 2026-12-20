@@ -530,9 +530,12 @@ pub fn has_posix_acl(fd: impl std::os::fd::AsFd, which: PosixAcl) -> io::Result<
 /// # Errors
 /// Never on this platform.
 #[cfg(not(any(target_os = "linux", target_os = "android")))]
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "the same signature as the platforms that read an ACL and can fail"
+#[cfg_attr(
+    not(target_os = "macos"),
+    expect(
+        clippy::unnecessary_wraps,
+        reason = "the same signature as the platforms that read an ACL and can fail"
+    )
 )]
 pub fn has_posix_acl(_: impl std::os::fd::AsFd, _: PosixAcl) -> io::Result<bool> {
     Ok(false)
