@@ -17,6 +17,7 @@ from pathlib import Path
 import click
 import pytest
 from click.testing import CliRunner
+from isolated_cwd import isolated_cwd
 
 from slopvac import __version__, model
 from slopvac.cli import main
@@ -82,7 +83,7 @@ def outputs() -> dict[str, str]:
     """Every topic under each `[guidance]` mode that changes the text."""
     runner = CliRunner()
     rendered = {}
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         for mode, body in _MODES.items():
             Path("slopvac.toml").write_text(f"[guidance]\n{body}", encoding="utf-8")
             for topic in ("base", "write", "review"):
@@ -96,7 +97,7 @@ def outputs() -> dict[str, str]:
 @pytest.fixture(scope="module")
 def report_output() -> str:
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         result = runner.invoke(main, ["prime", "report"])
         assert result.exit_code == 0, result.output
         return result.output
