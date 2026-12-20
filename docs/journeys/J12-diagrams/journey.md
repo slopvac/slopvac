@@ -229,8 +229,12 @@ grep -c 'seq.png' w.out || test "$?" -eq 1
 cd "$JROOT/work/j12"
 bad=0
 for f in long.drawio.png long.excalidraw.png long.png; do
-  sv_run "$f" r.out "$SLOPVAC" lint --config on.toml --json --out r.json "png/$f"
-  rep r.json
+  out="r-$f.json"
+  rm -f "$out" "$REP"
+  sv_run "$f" r.out "$SLOPVAC" lint --config on.toml --json --out "$out" "png/$f"
+  if test "$sv_rc" -ne 1; then echo "$f: exit $sv_rc, expected 1"; bad=1; fi
+  if ! test -s "$out"; then echo "$f: no report written"; bad=1; continue; fi
+  rep "$out"
   cut -d' ' -f1,2,3 "$REP"
   grep -q 'core:prose-inflation.slop-lexicon' "$REP" || { echo "$f: no prose finding"; bad=1; }
   if grep -q 'core:diagram\.' "$REP"; then echo "$f: unexpected diagram finding"; bad=1; fi
