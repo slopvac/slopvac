@@ -1666,7 +1666,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "slopvac-plugin"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/slopvac-plugin" }
 
 [package.optional-dependencies]
