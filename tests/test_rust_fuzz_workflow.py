@@ -343,6 +343,11 @@ def test_the_fuzz_matrix_comes_from_the_plan_job():
     assert JOBS["fuzz"]["timeout-minutes"] == "360"
 
 
+def test_the_fuzz_matrix_leaves_hosted_runners_for_pull_request_ci():
+    # The org runs at most 20 hosted jobs at once; a campaign takes no more than 8.
+    assert 1 <= int(JOBS["fuzz"]["strategy"]["max-parallel"]) <= 8
+
+
 def test_the_plan_job_runs_the_fuzz_crate_unit_tests_before_any_fuzz_job():
     # Every fuzz job needs the plan job, so a failing unit test stops the whole run.
     steps = JOBS["plan"]["steps"]
