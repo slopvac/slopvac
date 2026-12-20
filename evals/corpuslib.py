@@ -494,17 +494,21 @@ def close_json(text: str) -> str:
     brace on its own line: structure only, no text. A slice that still does not
     parse, for example one that ends inside a value or a nested object, raises
     `CloseJsonError`; the slice is never repaired beyond that. Only JSON
-    whitespace (space, tab, CR, LF) is dropped after the last comma.
+    whitespace (space, tab, CR, LF) is dropped after the last comma; a slice
+    with no trailing comma is kept byte for byte.
     """
     body = text.rstrip(" \t\r\n")
     if body.endswith(","):
-        body = body[:-1]
-    closed = body + "\n}\n"
+        closed = body[:-1] + "\n}\n"
+    else:
+        closed = text + "}\n"
     try:
         json.loads(closed)
-    except json.JSONDecodeError as exc:
+    except (ValueError, RecursionError) as exc:
+        # JSONDecodeError is a ValueError; so is an integer past Python's digit
+        # limit. Every decoder failure stops curation, never skips the source.
         raise CloseJsonError(
-            f"close_json: the slice does not close as JSON: {exc.msg}"
+            f"close_json: the slice does not close as JSON: {exc}"
         ) from exc
     return closed
 

@@ -567,6 +567,21 @@ def uncommitted_by(old: dict[str, Any], final: Curated) -> list[dict[str, Any]]:
     ]
 
 
+def close_json_error(item: dict[str, Any]) -> str | None:
+    """Why a source's `close_json` cannot apply, or None when it can."""
+    if "close_json" not in item:
+        return None
+    if not isinstance(item["close_json"], bool):
+        return "close_json must be a TOML boolean"
+    if item["close_json"] and not (
+        item.get("type", "files") == "files"
+        and item.get("format") == "json"
+        and "trunc_bytes" in item
+    ):
+        return "close_json = true needs a json files source with trunc_bytes"
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     global TOKEN
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
@@ -584,6 +599,14 @@ def main(argv: list[str] | None = None) -> int:
         print("--only merges into manifest.json, which does not exist", file=sys.stderr)
         return 2
     spec = tomllib.loads(SOURCES.read_text())
+    for item in spec["source"]:
+        error = close_json_error(item)
+        if error:
+            # Refuse before any fetch: a coerced or ignored flag would curate a
+            # slice the manifest records differently from what was asked.
+            name = item.get("name") or item.get("repo", "")
+            print(f"STOP {name}: {error}", file=sys.stderr)
+            return 1
     old = lib.load_manifest() if lib.MANIFEST_PATH.exists() else {"documents": []}
     kept = [d for d in old["documents"] if d["origin"] in DERIVED_ORIGINS]
     repos: dict[str, Any] = {}
