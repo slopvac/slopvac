@@ -1025,15 +1025,15 @@ def pool_of(selector: str) -> str:
 
 
 @pytest.mark.parametrize("selector", sorted(SELECTORS))
-def test_every_router_calls_the_shared_selector_with_no_grant_and_the_app_key(selector):
-    # The shared select-runner.yml runs its one job on ubuntu-latest for 5 minutes with
-    # `permissions: {}`, sets continue-on-error on the select step and exports `runs-on`.
-    # The call grants the merge queue read (contents and pull-requests, read only) that
-    # the selector's own group-trust check needs since v1.3.0.
+def test_every_router_calls_the_shared_selector_with_the_merge_queue_read_and_no_secret(selector):
+    # Since v1.7.0 select-runner.yml is a fixed split with no App token: it ignores the
+    # deprecated `min-idle` input and `app-private-key` secret, so no router passes them.
+    # The call still grants the merge queue read (contents and pull-requests, read only)
+    # that the selector's own group-trust check needs.
     job = SELECTORS[selector]
-    assert job["uses"] == SELECT_WORKFLOW + "e2601ee30bda150d674c72f3210d7fdfb3098dbf"
+    assert job["uses"] == SELECT_WORKFLOW + CI_WORKFLOWS_V1_9_0
     assert job["permissions"] == {"contents": "read", "pull-requests": "read"}
-    assert job["secrets"] == {"app-private-key": "${{ secrets.RUNNER_SELECT_APP_KEY }}"}
+    assert "secrets" not in job
     heavy = selector in HEAVY_SELECTORS
     assert job["with"]["class"] == ("heavy" if heavy else "light")
 
@@ -1043,12 +1043,21 @@ def test_every_router_routes_automatically_on_every_event(selector):
     # No `force`: the merge queue routes like every other event, and POOL_FORCE skips the
     # router instead. Fork pull requests and Dependabot keep the action's default for
     # `untrusted`: the fallback.
-    assert set(SELECTORS[selector]["with"]) == {"class", "min-idle"}
+    assert set(SELECTORS[selector]["with"]) == set(selector_inputs(selector))
+
+
+def selector_inputs(selector: str) -> dict:
+    """The inputs a router passes: its class, and for a heavy router its own job key."""
+    if selector in HEAVY_SELECTORS:
+        return {"class": "heavy", "job-key": selector}
+    return {"class": "light"}
 
 
 @pytest.mark.parametrize("selector", sorted(SELECTORS))
-def test_every_router_asks_for_one_idle_runner(selector):
-    assert SELECTORS[selector]["with"]["min-idle"] == "1"
+def test_every_router_passes_its_class_and_no_idle_check(selector):
+    # A heavy router names its own `job-key`: one key gives one answer per run attempt, so
+    # a shared key would send every heavy job of a run to the same side of POOL_SHARE.
+    assert SELECTORS[selector]["with"] == selector_inputs(selector)
 
 
 # Each routed job, listed by hand: a job that gains or loses a router fails here.
@@ -1650,7 +1659,7 @@ def class_size(selector: str, event: str) -> int:
 @pytest.mark.parametrize("event", EVENTS)
 @pytest.mark.parametrize("selector", sorted(HEAVY_SELECTORS))
 def test_every_heavy_router_routes_at_most_one_job(selector, event):
-    # min-idle 1 sees one idle runner, so a heavy router sends one job to it.
+    # Each heavy router has its own job key, so it decides for one job.
     assert class_size(selector, event) <= 1
 
 
@@ -1726,7 +1735,7 @@ def test_the_full_suite_fails_when_it_runs_as_root():
 def test_the_full_suite_has_its_own_heavy_class():
     assert ROUTED[("test.yml", "test")] == {"select-test"}
     passed = SELECTORS["select-test"]["with"]
-    assert passed == {"class": "heavy", "min-idle": "1"}
+    assert passed == {"class": "heavy", "job-key": "select-test"}
 
 
 def test_the_rust_routers_ask_for_the_heavy_pool():
@@ -2650,7 +2659,7 @@ SLOW_ROUTERS = frozenset(
         "select-heavy-musl-2",
     }
 )
-CI_WORKFLOWS_V1_6_0 = "e2601ee30bda150d674c72f3210d7fdfb3098dbf"
+CI_WORKFLOWS_V1_9_0 = "8aeb68ea667aff69bbf8be6d42bab298a31d6041"
 STAGE_EVENTS = ["pull_request", "merge_group", "workflow_dispatch", "schedule", "push"]
 
 
@@ -2747,9 +2756,9 @@ def test_ci_gate_needs_every_plan_key_the_planner_and_the_fast_gate():
     assert set(GATE_NEEDS) == set(plan) | {"changes", "fast-gate"}
 
 
-def test_fast_gate_is_the_shared_ci_gate_at_the_v1_6_0_pin_with_stage_fast():
+def test_fast_gate_is_the_shared_ci_gate_at_the_v1_9_0_pin_with_stage_fast():
     job = JOBS["fast-gate"]
-    assert job["uses"] == SHARED + "ci-gate.yml@" + CI_WORKFLOWS_V1_6_0
+    assert job["uses"] == SHARED + "ci-gate.yml@" + CI_WORKFLOWS_V1_9_0
     assert job["with"] == {
         "needs": "${{ toJSON(needs) }}",
         "plan": "${{ needs.changes.outputs.plan }}",
@@ -2762,18 +2771,18 @@ def test_fast_gate_is_the_shared_ci_gate_at_the_v1_6_0_pin_with_stage_fast():
 
 
 def test_ci_gate_is_the_same_shared_workflow_and_waits_for_the_fast_gate():
-    assert GATE["uses"] == SHARED + "ci-gate.yml@" + CI_WORKFLOWS_V1_6_0
+    assert GATE["uses"] == SHARED + "ci-gate.yml@" + CI_WORKFLOWS_V1_9_0
     assert GATE["with"]["stage-gate"] == "fast-gate"
     assert GATE["with"]["stages"] == "${{ needs.changes.outputs.stages }}"
     assert "stage" not in GATE["with"]
 
 
-def test_every_ci_workflows_call_in_test_yml_uses_the_v1_6_0_pin():
+def test_every_ci_workflows_call_in_test_yml_uses_the_v1_9_0_pin():
     calls = {
         n: j["uses"] for n, j in JOBS.items() if j.get("uses", "").startswith(SHARED)
     }
     assert calls
-    assert {uses.split("@")[1] for uses in calls.values()} == {CI_WORKFLOWS_V1_6_0}
+    assert {uses.split("@")[1] for uses in calls.values()} == {CI_WORKFLOWS_V1_9_0}
 
 
 @pytest.mark.parametrize(

@@ -659,7 +659,7 @@ def test_the_merge_queue_runs_the_router_of_every_queue_class_with_no_force(rout
     assert "force" not in ROUTERS[router]["with"]
 
 
-# The shared ci-gate (ci-workflows v1.6.0, ci-gate.yml) reads a draft from this expression.
+# The shared ci-gate (ci-workflows v1.9.0, ci-gate.yml) reads a draft from this expression.
 GATE_DRAFT = "${{ github.event.pull_request.draft == true }}"
 
 
