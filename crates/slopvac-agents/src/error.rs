@@ -504,14 +504,29 @@ mod tests {
         assert!(!shown.contains("<external>"), "{shown}");
     }
 
+    const LINK_CHILD: &str = "SLOPVAC_TEST_DOT_ROOT_LINK_CHILD";
+
+    /// The label resolves "." from the process directory, so the test re-runs itself in a
+    /// child whose working directory is a `TempDir` holding the link; this process's
+    /// working directory is never written.
     #[test]
     fn a_relative_config_behind_a_link_is_external_with_a_dot_root() {
-        let (outside, _) = dirs();
-        let name = format!("link-{}", std::process::id());
-        let link = std::env::current_dir().unwrap().join(&name);
-        symlink(outside.path(), &link).unwrap();
-        let shown = config_label(Path::new("."), &format!("{name}/../x.toml"));
-        std::fs::remove_file(&link).unwrap();
-        assert!(shown.contains("cannot read <external>/x.toml"), "{shown}");
+        if std::env::var_os(LINK_CHILD).is_some() {
+            let shown = config_label(Path::new("."), "link/../x.toml");
+            assert!(shown.contains("cannot read <external>/x.toml"), "{shown}");
+            return;
+        }
+        let (cwd, outside) = dirs();
+        symlink(outside.path(), cwd.path().join("link")).unwrap();
+        let name = "error::tests::a_relative_config_behind_a_link_is_external_with_a_dot_root";
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name, "--test-threads=1", "--nocapture"])
+            .current_dir(cwd.path())
+            .env(LINK_CHILD, "1")
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains("1 passed"), "the child ran no test: {text}");
     }
 }

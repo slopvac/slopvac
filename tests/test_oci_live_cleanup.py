@@ -130,6 +130,15 @@ def test_the_cutoff_is_the_age_the_command_compares_a_version_against(gh_env):
     assert deletes(calls) == ["1"]  # exactly at the cutoff is kept, older is deleted
 
 
+def test_a_zero_padded_age_is_read_as_its_value(gh_env):
+    env, calls = gh_env
+    env["GH_LIST"] = pages([raw(1, 15), raw(2, 13)])
+    done = run(env, "--days", "000000000000000000014", "--keep-prefix", "ci-9-")
+    assert done.returncode == 0, done.stderr
+    assert "older than 14 days" in done.stdout
+    assert deletes(calls) == ["1"]
+
+
 def test_every_page_of_the_listing_is_read(gh_env):
     env, calls = gh_env
     env["GH_LIST"] = pages([raw(1, 30)], [raw(2, 30)], [])

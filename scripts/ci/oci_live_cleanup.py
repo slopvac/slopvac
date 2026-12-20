@@ -141,10 +141,11 @@ def list_versions(base: str) -> list[Version]:
 
 
 def days_arg(text: str) -> int:
-    """`--days` as an int; a long digit string is clamped before `int()` can reject it."""
-    if len(text) > 20 and text.lstrip("+-").isdigit():
-        return 0 if text.startswith("-") else 10**9
-    return int(text)
+    """`--days` as an int; past 20 significant digits it is clamped before `int()` can reject it."""
+    if not re.fullmatch(r"[0-9]+", text):
+        raise ValueError(text)
+    digits = text.lstrip("0") or "0"
+    return int(digits) if len(digits) <= 20 else 10**20
 
 
 def main(argv: Sequence[str] | None = None) -> int:

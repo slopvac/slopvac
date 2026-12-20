@@ -887,6 +887,84 @@ fn a_refused_run_reaches_standard_error_through_main_with_io_and_exits_2() {
     );
 }
 
+const ROLLBACK_CHILD: &str = "SLOPVAC_TEST_ROLLBACK_CHILD";
+const ROLLBACK_TEST: &str =
+    "a_slot_that_cannot_be_restored_reaches_standard_error_through_main_with_io";
+
+/// The CLI finds `gh` on the process `PATH`, so the test re-runs itself in a child whose `PATH`
+/// holds only a stand-in `gh`. The fault plan is per thread, so the child plans it itself.
+#[test]
+fn a_slot_that_cannot_be_restored_reaches_standard_error_through_main_with_io() {
+    if binary::is_stable() {
+        return; // A stable build refuses an unattended run before it takes a slot.
+    }
+    if std::env::var_os(ROLLBACK_CHILD).is_none() {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = tempfile::tempdir().unwrap();
+        let log = bin.path().join("calls.log");
+        let script = format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nif [ \"$1\" = issue ] && [ \"$2\" = list ]; then echo '[]'; fi\n",
+            log.display()
+        );
+        std::fs::write(bin.path().join("gh"), script).unwrap();
+        std::fs::set_permissions(
+            bin.path().join("gh"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", ROLLBACK_TEST, "--test-threads=1", "--nocapture"])
+            .env(ROLLBACK_CHILD, "1")
+            .env("PATH", bin.path())
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains("1 passed"), "the child ran no test: {text}");
+        let calls = std::fs::read_to_string(&log).unwrap();
+        assert!(
+            calls.contains("issue list"),
+            "the run never reached the slot: {calls}"
+        );
+        assert!(
+            !calls.contains("issue create"),
+            "an issue was filed: {calls}"
+        );
+        return;
+    }
+    let w = World::candidate();
+    let state = w.state.path().display().to_string();
+    let cache = w.cache.path().display().to_string();
+    let env = MapEnv::new(
+        &[
+            ("XDG_STATE_HOME", &state),
+            ("XDG_CACHE_HOME", &cache),
+            ("SLOPVAC_NO_UPDATE_CHECK", "1"),
+        ],
+        false,
+    );
+    let args = ["slopvac", "report"]
+        .into_iter()
+        .map(str::to_owned)
+        .chain(w.args("crash on empty input", &["--unattended"]));
+    let (mut out, mut stderr) = (Vec::new(), Vec::new());
+    // The sync after the rename fails, and so does the sync of the restore.
+    slopvac_fs::fault::fail_directory_sync(0, 2, 28);
+    let code = slopvac_cli::main_with_io(args, &env, &mut out, &mut stderr);
+    slopvac_fs::fault::clear_directory_sync();
+    let stderr = String::from_utf8(stderr).unwrap();
+    let expected = ReportError::StateUnknown;
+    assert_eq!(
+        stderr,
+        format!("error[{}]: {}\n", expected.code(), expected)
+    );
+    assert!(out.is_empty(), "nothing on standard output");
+    assert_eq!(
+        format!("{code:?}"),
+        format!("{:?}", std::process::ExitCode::from(2))
+    );
+}
+
 #[test]
 fn a_rolled_back_slot_keeps_the_record_and_never_advises_deleting_it() {
     let w = World::candidate();
