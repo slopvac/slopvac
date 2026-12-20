@@ -143,6 +143,13 @@ fn a_defect_is_reported_at_its_pointer(
     assert!(e.to_string().contains(message), "{e}");
 }
 
+#[test]
+fn the_schema_version_diagnostic_reads_in_full() {
+    let text = "kind = \"data\"\nschema_version = 2\nid = \"tiny\"\nversion = \"0.1.0\"\nslopvac_api = 1\n";
+    let e = Manifest::parse(text).unwrap_err();
+    assert_eq!(e.to_string(), "/schema_version: must be 3");
+}
+
 #[rstest]
 #[case::caret("^1.2")]
 #[case::range(">=3.0, <4")]

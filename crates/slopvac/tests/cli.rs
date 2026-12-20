@@ -14,7 +14,11 @@ use std::fs;
 use std::path::Path;
 
 fn slopvac() -> Command {
-    let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
+    slopvac_at(Command::cargo_bin("slopvac").unwrap().get_program())
+}
+
+fn slopvac_at(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    let mut cmd = Command::new(program);
     // Tests stay off the network: the update notice may refresh its cache after lint, doctor and prime.
     cmd.env("SLOPVAC_NO_UPDATE_CHECK", "1");
     cmd.current_dir(support::neutral_dir());
@@ -468,6 +472,11 @@ fn project(network_toml: &str) -> tempfile::TempDir {
 /// A command with every update opt-out variable removed.
 fn update_enabled() -> Command {
     let mut cmd = slopvac();
+    enable_updates(&mut cmd);
+    cmd
+}
+
+fn enable_updates(cmd: &mut Command) {
     for var in [
         "CI",
         "NO_UPDATE_NOTIFIER",
@@ -476,7 +485,6 @@ fn update_enabled() -> Command {
     ] {
         cmd.env_remove(var);
     }
-    cmd
 }
 
 /// A cache directory that says 99.0.0 is out.
@@ -490,41 +498,69 @@ fn cache_with_newer_release() -> tempfile::TempDir {
     dir
 }
 
-/// Fix the `install_method` of the binary under test, whatever directory the target dir is in.
+/// The binary under test, copied once into a UTF-8 directory of the test run and left there.
+///
+/// The copy is probed until it runs: a thread that forks while the copy is open for writing makes
+/// an early `exec` fail with `ETXTBSY`, and once the copy is closed that cannot recur.
+fn copied_binary() -> &'static Path {
+    static COPY: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    COPY.get_or_init(|| {
+        let bin = tempfile::tempdir().unwrap().keep();
+        let exe = bin.join("slopvac");
+        fs::copy(Command::cargo_bin("slopvac").unwrap().get_program(), &exe).unwrap();
+        for _ in 0..100 {
+            match std::process::Command::new(&exe).arg("--version").output() {
+                Err(e) if e.raw_os_error() == Some(26) => {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                out => {
+                    out.unwrap();
+                    break;
+                }
+            }
+        }
+        exe
+    })
+}
+
+/// Run the copy of the binary under test, so the path install detection sees is ours.
 ///
 /// Install detection reads the install receipt first (`slopvac-update` `install::detect`), then
 /// the Homebrew and mise layouts of the executable path, then wheel environments and the cargo
-/// bin directory. A target dir under `Cellar`, `mise/installs` or a virtual environment would
-/// report another method, so a byte pin on the path alone passes on some machines only. This
-/// writes a receipt under `base` for the directory of the resolved binary and points the receipt
-/// directory at it, so the receipt decides: the method is always `installer`, which upgrades
-/// with `slopvac self update`. The cargo home points at an empty directory as well.
-fn with_installer_receipt<'a>(cmd: &'a mut Command, base: &Path) -> &'a mut Command {
-    let binary = fs::canonicalize(Command::cargo_bin("slopvac").unwrap().get_program())
-        .expect("the binary under test resolves");
+/// bin directory. The build's target dir may sit under any of those, or hold a non-UTF-8 name,
+/// so the copy runs from a UTF-8 directory of the test. The receipt directory and the cargo
+/// home point inside `base` as well. With `receipt`, a receipt for the copy's directory makes the method
+/// `installer`, which upgrades with `slopvac self update`; without it no rule matches.
+fn installed_copy(base: &Path, receipt: bool) -> Command {
+    let exe = copied_binary();
+    let bin = exe.parent().unwrap();
     let receipts = base.join("receipts");
     fs::create_dir_all(&receipts).unwrap();
-    fs::write(
-        receipts.join("slopvac-receipt.json"),
-        serde_json::json!({
-            "binaries": ["slopvac"],
-            "install_layout": "flat",
-            "install_prefix": binary.parent().expect("the binary has a directory"),
-            "provider": {"source": "cargo-dist", "version": "0.34.0"},
-            "source": {"app_name": "slopvac", "name": "slopvac", "owner": "slopvac", "release_type": "github"},
-            "version": env!("CARGO_PKG_VERSION"),
-        })
-        .to_string(),
-    )
-    .unwrap();
+    if receipt {
+        fs::write(
+            receipts.join("slopvac-receipt.json"),
+            serde_json::json!({
+                "binaries": ["slopvac"],
+                "install_layout": "flat",
+                "install_prefix": bin.to_str().expect("the tempdir path is UTF-8"),
+                "provider": {"source": "cargo-dist", "version": "0.34.0"},
+                "source": {"app_name": "slopvac", "name": "slopvac", "owner": "slopvac", "release_type": "github"},
+                "version": env!("CARGO_PKG_VERSION"),
+            })
+            .to_string(),
+        )
+        .unwrap();
+    }
+    let mut cmd = slopvac_at(exe);
     cmd.env("AXOUPDATER_CONFIG_PATH", receipts)
-        .env("CARGO_HOME", base.join("no-cargo-home"))
+        .env("CARGO_HOME", base.join("no-cargo-home"));
+    cmd
 }
 
 /// The `--offline --version --json` document, parsed.
 fn offline_version_document() -> serde_json::Value {
     let cache = tempfile::tempdir().unwrap();
-    let out = with_installer_receipt(&mut slopvac(), cache.path())
+    let out = installed_copy(cache.path(), true)
         .env("SLOPVAC_CACHE_DIR", cache.path())
         .args(["--offline", "--version", "--json"])
         .assert()
@@ -578,23 +614,24 @@ const SCHEMA_VERSIONS: &str = concat!(
 );
 
 /// The raw bytes of `--version --json` with the notice array and the build version filled in.
-/// The receipt of [`with_installer_receipt`] makes the method `installer`, whose upgrade command
+/// The receipt of [`installed_copy`] makes the method `installer`, whose upgrade command
 /// is `slopvac self update`, so the notice names it and carries `x-upgrade-command`.
-fn expected_version_bytes(notices: &str) -> String {
+fn expected_version_bytes(method: &str, notices: &str) -> String {
     format!(
         concat!(
-            r#"{{"install_method":"installer","name":"slopvac","notices":{notices},{versions},"#,
+            r#"{{"install_method":"{method}","name":"slopvac","notices":{notices},{versions},"#,
             r#""slopvac_api":[1],"version":"{version}"}}"#,
             "\n"
         ),
+        method = method,
         notices = notices,
         versions = SCHEMA_VERSIONS,
         version = env!("CARGO_PKG_VERSION"),
     )
 }
 
-fn raw_version_output(cmd: &mut Command, cache: &std::path::Path, args: &[&str]) -> String {
-    let out = with_installer_receipt(cmd, cache)
+fn raw_version_output(mut cmd: Command, cache: &std::path::Path, args: &[&str]) -> String {
+    let out = cmd
         .env("SLOPVAC_CACHE_DIR", cache)
         .args(args)
         .assert()
@@ -609,21 +646,19 @@ fn raw_version_output(cmd: &mut Command, cache: &std::path::Path, args: &[&str])
 fn version_json_bytes_offline() {
     let cache = tempfile::tempdir().unwrap();
     let raw = raw_version_output(
-        &mut slopvac(),
+        installed_copy(cache.path(), true),
         cache.path(),
         &["--offline", "--version", "--json"],
     );
-    assert_eq!(raw, expected_version_bytes("[]"));
+    assert_eq!(raw, expected_version_bytes("installer", "[]"));
 }
 
 #[test]
 fn version_json_bytes_online_with_a_cached_newer_release() {
     let cache = cache_with_newer_release();
-    let raw = raw_version_output(
-        &mut update_enabled(),
-        cache.path(),
-        &["--version", "--json"],
-    );
+    let mut cmd = installed_copy(cache.path(), true);
+    enable_updates(&mut cmd);
+    let raw = raw_version_output(cmd, cache.path(), &["--version", "--json"]);
     let notice = concat!(
         r#"[{"code":"update-available","level":"info","message":"slopvac 99.0.0 is available "#,
         r#"(you have CURRENT). Upgrade with `slopvac self update`. This is a new "#,
@@ -633,7 +668,26 @@ fn version_json_bytes_online_with_a_cached_newer_release() {
         r#""x-upgrade-command":"slopvac self update"}]"#
     )
     .replace("CURRENT", env!("CARGO_PKG_VERSION"));
-    assert_eq!(raw, expected_version_bytes(&notice));
+    assert_eq!(raw, expected_version_bytes("installer", &notice));
+}
+
+/// With no receipt and a path no install-method rule matches, the notice links to Releases and
+/// the document carries no `x-upgrade-command`.
+#[test]
+fn version_json_bytes_unmanaged_install() {
+    let cache = cache_with_newer_release();
+    let mut cmd = installed_copy(cache.path(), false);
+    enable_updates(&mut cmd);
+    let raw = raw_version_output(cmd, cache.path(), &["--version", "--json"]);
+    let notice = concat!(
+        r#"[{"code":"update-available","level":"info","message":"slopvac 99.0.0 is available "#,
+        r#"(you have CURRENT). See https://github.com/slopvac/slopvac/releases. This is a new "#,
+        r#"major version. Run `slopvac migrate` to update your configuration.","#,
+        r#""x-current":"CURRENT","x-latest":"99.0.0","x-migrate-hint":"This is a new major "#,
+        r#"version. Run `slopvac migrate` to update your configuration."}]"#
+    )
+    .replace("CURRENT", env!("CARGO_PKG_VERSION"));
+    assert_eq!(raw, expected_version_bytes("unknown", &notice));
 }
 
 /// insta: the whole document, with the two values that vary by build and install redacted.
