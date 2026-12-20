@@ -1017,6 +1017,9 @@ def _bytes(data: bytes):
         _text("row = 1\n"),
         _text('[[row]]\nid = "hook:slopvac"\n'),
         _text('[[row]]\nid = 7\nowner = "slopvac-8l4.12.1"\n'),
+        # A misspelled top-level key must not read as an empty list.
+        _text("rows = []\n"),
+        _text('[[rows]]\nid = "hook:slopvac"\nowner = "slopvac-8l4.12.1"\n'),
     ],
     ids=[
         "missing",
@@ -1027,6 +1030,8 @@ def _bytes(data: bytes):
         "row-not-a-table",
         "row-without-owner",
         "non-string-id",
+        "rows-key",
+        "rows-table",
     ],
 )
 def test_an_unusable_pending_list_is_incomplete(run_main, tmp_path, mode, tag, make):

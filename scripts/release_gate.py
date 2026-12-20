@@ -279,12 +279,15 @@ def pending_rows(path: Path) -> list[tuple[str, str]]:
 
     The compatibility matrix reads the list through this function too, so the gate and
     the matrix test accept the same files. Raises ValueError when the file cannot be
-    read or parsed, and TypeError when an entry has the wrong shape.
+    read or parsed or has a top-level key other than `row`, and TypeError when an entry has the wrong shape.
     """
     try:
         data = load_toml(path)
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as err:
         raise ValueError(f"{path.name} unusable: {err}") from err
+    unknown = sorted(set(data) - {"row"})
+    if unknown:
+        raise ValueError(f"{path.name}: unknown top-level key {', '.join(map(repr, unknown))}; only `row` is read")
     rows = data.get("row", [])
     if not isinstance(rows, list):
         raise TypeError(f"{path.name}: `row` must be an array of tables")
