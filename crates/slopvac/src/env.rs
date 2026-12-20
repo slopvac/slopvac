@@ -12,6 +12,19 @@ pub trait Env {
     fn var_os(&self, name: &str) -> Option<std::ffi::OsString> {
         self.var(name).map(Into::into)
     }
+    /// The value of a variable as a `Result`, the way [`std::env::var`] gives it: a value that
+    /// is not Unicode is [`std::env::VarError::NotUnicode`], not unset. The per-user directory
+    /// functions of `slopvac-fs` take this lookup, so that a non-UTF-8 value fails with an
+    /// error that names the variable and never falls back to another directory.
+    ///
+    /// # Errors
+    /// `NotPresent` when the variable is unset, `NotUnicode` when its value is not UTF-8.
+    fn lookup(&self, name: &str) -> Result<String, std::env::VarError> {
+        self.var_os(name)
+            .ok_or(std::env::VarError::NotPresent)?
+            .into_string()
+            .map_err(std::env::VarError::NotUnicode)
+    }
     /// Whether standard output is a terminal.
     fn stdout_is_terminal(&self) -> bool;
     /// The width in columns that output laid out for a terminal fits: `COLUMNS` when it is a
@@ -158,5 +171,41 @@ mod tests {
     fn the_width_is_columns_or_80(#[case] vars: &[(&str, &str)], #[case] want: u16) {
         assert_eq!(MapEnv::new(vars, true).terminal_width(), want);
         assert_eq!(MapEnv::new(vars, false).terminal_width(), want);
+    }
+
+    /// An environment whose one variable holds bytes that are not UTF-8.
+    #[cfg(unix)]
+    struct NotUtf8;
+
+    #[cfg(unix)]
+    impl Env for NotUtf8 {
+        fn var(&self, _: &str) -> Option<String> {
+            None
+        }
+
+        fn var_os(&self, name: &str) -> Option<std::ffi::OsString> {
+            use std::os::unix::ffi::OsStringExt as _;
+            (name == "BAD").then(|| std::ffi::OsString::from_vec(vec![b'/', 0xff]))
+        }
+
+        fn stdout_is_terminal(&self) -> bool {
+            false
+        }
+    }
+
+    /// A value that is not UTF-8 is `NotUnicode`, not unset, so a directory function fails
+    /// instead of falling back.
+    #[cfg(unix)]
+    #[test]
+    fn lookup_tells_a_non_utf8_value_from_an_unset_one() {
+        assert!(matches!(
+            NotUtf8.lookup("BAD"),
+            Err(std::env::VarError::NotUnicode(_))
+        ));
+        assert_eq!(NotUtf8.lookup("OTHER"), Err(std::env::VarError::NotPresent));
+        assert_eq!(
+            MapEnv::new(&[("A", "x")], false).lookup("A"),
+            Ok("x".to_owned())
+        );
     }
 }

@@ -502,12 +502,12 @@ fn plugins_setup_failed(detail: &str) -> CliError {
 /// The directories of `slopvac plugins`: the plugin store is the per-user data directory and
 /// the trust store sits in the state directory (doctor.md, "Directories").
 pub(crate) fn plugin_dirs(env: &dyn Env, root: PathBuf) -> Result<slopvac_plugins::Dirs, CliError> {
-    let lookup = |name: &str| env.var(name).ok_or(std::env::VarError::NotPresent);
+    let lookup = |name: &str| env.lookup(name);
     let home = || env.home_dir();
     let store = slopvac_fs::data_dir_with(&lookup, &home)
-        .map_err(|e| plugins_setup_failed(&e.to_string()))?;
+        .map_err(|e| plugins_setup_failed(&IoMessage::dir_failed(&e)))?;
     let state = slopvac_fs::state_dir_with(&lookup, &home)
-        .map_err(|e| plugins_setup_failed(&e.to_string()))?;
+        .map_err(|e| plugins_setup_failed(&IoMessage::dir_failed(&e)))?;
     Ok(slopvac_plugins::Dirs::new(root, store, state))
 }
 
@@ -936,10 +936,10 @@ fn index_cache_dir(env: &dyn Env) -> Result<PathBuf, CliError> {
 
 /// As [`index_cache_dir`], with the failure as its detail.
 fn index_cache_path(env: &dyn Env) -> Result<PathBuf, String> {
-    let lookup = |name: &str| env.var(name).ok_or(std::env::VarError::NotPresent);
+    let lookup = |name: &str| env.lookup(name);
     slopvac_fs::cache_dir_with(&lookup, &|| env.home_dir())
         .map(|dir| dir.join("plugin-index"))
-        .map_err(|e| e.to_string())
+        .map_err(|e| IoMessage::dir_failed(&e))
 }
 
 /// The nearest `slopvac.toml`, which `plugins add` edits, and the extended file that declares
@@ -1233,11 +1233,8 @@ fn migrate(m: &ArgMatches, env: &dyn Env, out: &mut dyn std::io::Write) -> Resul
     // The rule sets are built on the first lint: `--restore` and an empty plan lint nothing.
     let linter = crate::migrate_lint::engine_linter()?;
     // The backup record lives in the per-user cache, outside the project it vouches for.
-    let state = slopvac_fs::cache_dir_with(
-        &|name| env.var(name).ok_or(std::env::VarError::NotPresent),
-        &std::env::home_dir,
-    )
-    .map_err(|e| cache_dir_failed(&e.to_string()))?;
+    let state = slopvac_fs::cache_dir_with(&|name| env.lookup(name), &std::env::home_dir)
+        .map_err(|e| cache_dir_failed(&IoMessage::dir_failed(&e)))?;
     slopvac_migrate::execute(
         m,
         &linter,
@@ -1252,7 +1249,7 @@ fn migrate(m: &ArgMatches, env: &dyn Env, out: &mut dyn std::io::Write) -> Resul
 /// The error for a per-user cache directory that cannot be resolved.
 fn cache_dir_failed(reason: &str) -> CliError {
     let (code, text) = slopvac_migrate::io_failed("cache directory", reason);
-    CliError::new(code, text)
+    CliError::escaping(code, &text)
 }
 
 /// Write `bytes` to `out` and flush it. A failure is `output-failed` with the I/O error kind.

@@ -6,7 +6,7 @@ use std::io::Read;
 use clap::ArgMatches;
 
 use crate::cli_messages::IoMessage;
-use crate::errors::CliError;
+use crate::errors::{Cause, CliError};
 use crate::redact::STDIN_NAME;
 
 /// Languages `--language` accepts in prose mode.
@@ -116,9 +116,17 @@ pub fn read(source: &mut dyn Read) -> Result<Vec<u8>, CliError> {
         slopvac_fs::read_capped(source, slopvac_fs::MAX_DOCUMENT_BYTES).map_err(
             |err| match err {
                 slopvac_fs::Error::CapExceeded { .. } => IoMessage::stdin_too_large(STDIN_NAME),
-                _ => IoMessage::input_unreadable(&IoMessage::StdinNotReadable {
-                    shown: STDIN_NAME.to_owned(),
-                }),
+                other => {
+                    let error = IoMessage::input_unreadable(&IoMessage::StdinNotReadable {
+                        shown: STDIN_NAME.to_owned(),
+                    });
+                    match other {
+                        slopvac_fs::Error::Read { source, .. } => {
+                            error.with_cause(Cause::io(&source))
+                        }
+                        _ => error,
+                    }
+                }
             },
         )?;
     if let Err(err) = std::str::from_utf8(&buf) {
@@ -128,4 +136,36 @@ pub fn read(source: &mut dyn Read) -> Result<Vec<u8>, CliError> {
         }));
     }
     Ok(buf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read;
+    use crate::errors::Cause;
+
+    struct Broken;
+
+    impl std::io::Read for Broken {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::from_raw_os_error(5))
+        }
+    }
+
+    /// An unreadable input keeps the kind and OS code of the failure as its source, and its
+    /// text still names only the input.
+    #[test]
+    fn an_unreadable_input_keeps_a_safe_cause() {
+        let err = read(&mut Broken).expect_err("the read fails");
+        assert_eq!(err.code, "input-unreadable");
+        assert_eq!(err.message, "<stdin>: cannot read");
+        let source = std::error::Error::source(&err).expect("a source");
+        assert_eq!(
+            err.cause,
+            Some(Box::new(Cause::Io {
+                kind: std::io::Error::from_raw_os_error(5).kind(),
+                os_code: Some(5)
+            }))
+        );
+        assert!(!source.to_string().contains("<stdin>"));
+    }
 }
