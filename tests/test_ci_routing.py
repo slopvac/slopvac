@@ -2397,7 +2397,8 @@ def builds_the_binary(step: dict) -> bool:
 
 
 def runs_whole_pytest_suite(step: dict) -> bool:
-    return any(w == ["python3", "-m", "pytest"] for w in commands(step.get("run", "")))
+    whole = (["python3", "-m", "pytest"], ["python3", "-m", "pytest", "-n", "4", "--dist", "loadfile"])
+    return any(w in whole for w in commands(step.get("run", "")))
 
 
 def gate_location() -> tuple[str, dict]:
