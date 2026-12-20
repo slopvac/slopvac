@@ -9,8 +9,10 @@ use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+
+use slopvac_plugins::process::leader::{has_exited, kill_group, lead};
 
 use super::REPOSITORY;
 use super::messages::{ReportPhrase, ReportText, phrase, say};
@@ -357,21 +359,6 @@ fn drain(mut stdout: impl Read, cap: usize) -> std::io::Result<(Vec<u8>, bool)> 
     Ok((kept, overflow))
 }
 
-/// Whether the child has exited. The exit stays unreaped, so its pid still names its process
-/// group and the group can be signalled safely.
-fn has_exited(child: &Child) -> std::io::Result<bool> {
-    use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
-    let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
-    Ok(waitid(WaitId::Pid(Pid::from_child(child)), options)?.is_some())
-}
-
-/// End the process group of an unreaped child: the child and everything it started. An error
-/// means the group is already empty.
-fn kill_group(child: &Child) {
-    use rustix::process::{Pid, Signal, kill_process_group};
-    let _ = kill_process_group(Pid::from_child(child), Signal::KILL);
-}
-
 /// Run `program` with `args`, no input, in a process group of its own, and kill the group at
 /// the deadline. The program name it receives is `gh`, whatever the resolved file is called, so
 /// a shim that picks its tool by that name, such as a mise shim, runs `gh`. Standard output is
@@ -383,7 +370,8 @@ fn run(
     timeout: Duration,
     cap: usize,
 ) -> Result<Answer, GhError> {
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    command
         .arg0("gh")
         .args(args)
         .env("GH_PROMPT_DISABLED", "1")
@@ -391,8 +379,8 @@ fn run(
         .env_remove("GH_REPO")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .process_group(0)
+        .stderr(Stdio::null());
+    let mut child = lead(&mut command)
         .spawn()
         .map_err(|_| GhError::Missing)?;
     let Some(stdout) = child.stdout.take() else {

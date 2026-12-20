@@ -441,10 +441,10 @@ impl Leader {
 
 #[cfg(unix)]
 fn stop_group(leader: u32) {
-    use rustix::process::{Signal, kill_process, kill_process_group};
+    use rustix::process::{Signal, kill_process};
     if let Some(pid) = unix::pid(leader) {
         // An error means the group is already gone, or the leader left it.
-        let _ = kill_process_group(pid, Signal::STOP);
+        leader::signal_group(pid, Signal::STOP);
         let _ = kill_process(pid, Signal::STOP);
     }
 }
@@ -457,13 +457,13 @@ fn stop_group(leader: u32) {
 /// ever signalled.
 #[cfg(unix)]
 fn tear_down(leader: u32, table: Option<&TableSource>, then: Then) -> Teardown {
-    use rustix::process::{Signal, kill_process, kill_process_group};
+    use rustix::process::{Signal, kill_process};
 
     /// Signals the group and the leader last, even if the walk unwinds.
     struct Last(rustix::process::Pid, Signal);
     impl Drop for Last {
         fn drop(&mut self) {
-            let _ = kill_process_group(self.0, self.1);
+            leader::signal_group(self.0, self.1);
             let _ = kill_process(self.0, self.1);
         }
     }
@@ -573,6 +573,9 @@ fn windows_teardown(graceful: bool, taskkill: impl FnOnce() -> Option<i32>) -> T
         incomplete: !graceful && taskkill() != Some(0),
     }
 }
+
+#[cfg(unix)]
+pub mod leader;
 
 #[cfg(unix)]
 mod unix {
@@ -1046,18 +1049,16 @@ mod unix {
 
     /// Start the helper as [`run_bounded`] describes, without a deadline.
     pub(super) fn spawn_bounded<S: AsRef<OsStr>>(program: &Path, args: &[S]) -> Option<Child> {
-        use std::os::unix::process::CommandExt;
-        Command::new(program)
+        let mut command = Command::new(program);
+        command
             .args(args)
             .env_clear()
             .env("LC_ALL", "C")
             .env("PATH", "/usr/bin:/bin")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .process_group(0)
-            .spawn()
-            .ok()
+            .stderr(Stdio::null());
+        super::leader::lead(&mut command).spawn().ok()
     }
 
     /// Collect the output of a helper from [`spawn_bounded`] by `deadline`,
@@ -1069,7 +1070,7 @@ mod unix {
         // is killed too, in case it moved to another group.
         let _ = child.kill();
         if let Some(g) = pid(child.id()) {
-            let _ = rustix::process::kill_process_group(g, Signal::KILL);
+            super::leader::signal_group(g, Signal::KILL);
         }
         let ok = child.wait().is_ok_and(|s| s.success());
         out.filter(|_| exited && ok)
@@ -1550,7 +1551,7 @@ mod tests {
         ) -> Result<String, String> {
             read_pid(child, fifo, limit).inspect_err(|_| {
                 if let Some(g) = pid(child.id()) {
-                    let _ = rustix::process::kill_process_group(g, Signal::KILL);
+                    crate::process::leader::signal_group(g, Signal::KILL);
                 }
                 let _ = child.kill();
                 let _ = child.wait();

@@ -21,10 +21,7 @@ pub(crate) struct Contained {
 impl Contained {
     pub(crate) fn spawn(cmd: &mut Command) -> io::Result<Self> {
         #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            cmd.process_group(0);
-        }
+        crate::process::leader::lead(cmd);
         Ok(Self {
             child: cmd.spawn()?,
             #[cfg(not(unix))]
@@ -41,10 +38,7 @@ impl Contained {
     pub(crate) fn has_exited(&mut self) -> io::Result<bool> {
         #[cfg(unix)]
         {
-            use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
-            let pid = Pid::from_child(&self.child);
-            let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
-            Ok(waitid(WaitId::Pid(pid), options)?.is_some())
+            crate::process::leader::has_exited(&self.child)
         }
         #[cfg(not(unix))]
         {
@@ -66,13 +60,9 @@ impl Contained {
 
     /// Kill the helper and its descendants, then reap the helper.
     pub(crate) fn kill_tree(mut self) {
+        // The helper is unreaped, so its pid still names the group.
         #[cfg(unix)]
-        {
-            use rustix::process::{Pid, Signal, kill_process_group};
-            // The helper is unreaped, so its pid still names the group. An
-            // error means the group is already empty.
-            let _ = kill_process_group(Pid::from_child(&self.child), Signal::KILL);
-        }
+        crate::process::leader::kill_group(&self.child);
         // Residual (native Windows, slopvac-8l4.18.8): once the helper has
         // exited, Windows no longer has its pid to name a tree, so a descendant
         // that outlived it and still holds stdout is not killed here. The

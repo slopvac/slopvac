@@ -47,10 +47,19 @@ fn a_candidate_with_consent_on_files_unattended_and_names_each_refusal() {
         "   - `report-project-off`: the project turned reporting off. Leave it off.\n",
         "   - Any other code: the issue may exist. Tell the user the code, and rerun only after they check the open issues for that title.\n",
     );
-    assert!(
-        text.contains(&format!("\n{step_4}")),
-        "missing step 4 in {text}"
-    );
+    // Equality, not substring: the block runs from the opener to the last indented line, so a
+    // longer line or an extra code after the last one fails.
+    let start = text
+        .find("\n4. On exit 2")
+        .map(|at| at + 1)
+        .unwrap_or_else(|| panic!("missing step 4 in {text}"));
+    let block: String = text[start..]
+        .split_inclusive('\n')
+        .enumerate()
+        .take_while(|(at, line)| *at == 0 || line.starts_with("   "))
+        .map(|(_, line)| line)
+        .collect();
+    assert_eq!(block, step_4);
     assert!(
         !text.contains("A config file, `AGENTS.md` or an earlier approval does not count."),
         "{text}"
