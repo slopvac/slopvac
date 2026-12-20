@@ -382,6 +382,7 @@ jobs:
     # Only run if we're "publishing", and only if plan, local and global didn't fail (skipped is fine)
     if: ${{ always() && needs.release-gate.result == 'success' && needs.plan.result == 'success' && needs.custom-release-provenance.result == 'success' && needs.plan.outputs.publishing == 'true' && (needs.build-global-artifacts.result == 'skipped' || needs.build-global-artifacts.result == 'success') && (needs.build-local-artifacts.result == 'skipped' || needs.build-local-artifacts.result == 'success') && needs.sign.result == 'success' }}
     permissions:
+      "actions": "read"
       "contents": "read"
     environment: release-app
     runs-on: "ubuntu-22.04"
@@ -437,6 +438,18 @@ jobs:
           UPLOAD_LIST: ${{ runner.temp }}/upload-list
         run: |
           xargs -0 -a "$UPLOAD_LIST" gh release upload "$RELEASE_TAG"
+      - name: Wait for the stable wheel signatures
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/release_provenance.py check-peer-gate "$TAG" \
+            --repo "$REPO" --sha "$SHA" --workflow publish-pypi.yml \
+            --own-workflow release.yml --run-id "$RUN_ID" \
+            --job-suffix "Attach the stable wheel signatures"
       - name: Confirm the tag still points at the built commit
         shell: bash
         env:

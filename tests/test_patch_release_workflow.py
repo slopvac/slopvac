@@ -1928,3 +1928,38 @@ def test_a_rejected_audit_writes_no_pins(raw, generate, monkeypatch):
     assert "release-provenance.yml is called but cannot be read" in err
     assert writes == []
     assert patcher.PINS.read_bytes() == pins_before
+
+
+# --- the stable wheel signatures must land before the release is published -------------
+
+
+def test_the_host_job_waits_for_the_stable_wheel_signatures_before_it_publishes(
+    workflow,
+):
+    job = workflow["jobs"]["host"]
+    steps = job["steps"]
+    names = [s.get("name") for s in steps]
+    wait = names.index("Wait for the stable wheel signatures")
+    # After the upload, before the last tag check and the undraft.
+    assert names.index("Upload the artifacts to the draft release") < wait
+    assert wait < names.index("Publish the release") - 1
+    step = steps[wait]
+    assert "if" not in step
+    command = step["run"].replace("\\\n", " ")
+    assert "release_provenance.py check-peer-gate" in command
+    assert "--workflow publish-pypi.yml" in command
+    assert "--own-workflow release.yml" in command
+    assert '--job-suffix "Attach the stable wheel signatures"' in command
+    assert step["env"]["GH_TOKEN"] == "${{ github.token }}"
+    assert job["permissions"]["actions"] == "read"
+
+
+def test_the_wait_names_the_job_publish_pypi_really_has():
+    pypi = yaml.safe_load(
+        (ROOT / ".github" / "workflows" / "publish-pypi.yml").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert pypi["jobs"]["stable-signatures"]["name"] == (
+        "Attach the stable wheel signatures"
+    )

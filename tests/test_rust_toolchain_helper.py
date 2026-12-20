@@ -318,6 +318,7 @@ _NO_RUST_GROUPS = {
     ],
     "handles released artifacts, git or the API only; builds nothing": [
         ("publish-pypi.yml", "sign"),
+        ("publish-pypi.yml", "sign-stable"),
         ("publish-pypi.yml", "publish"),
         ("release-smoke.yml", "archive"),
         ("release-smoke.yml", "shell-installer"),

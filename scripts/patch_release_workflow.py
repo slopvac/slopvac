@@ -109,6 +109,7 @@ _RELEASE_NEW = """\
           UPLOAD_LIST: ${{ runner.temp }}/upload-list
         run: |
           xargs -0 -a "$UPLOAD_LIST" gh release upload "$RELEASE_TAG"
+{wait}\
 {verify}\
       - name: Publish the release
         env:
@@ -190,6 +191,26 @@ _HOST_SIGNATURE_STEPS = """\
           UPLOAD_LIST: ${{ runner.temp }}/upload-list
         run: |
           python3 scripts/release_signing.py verify-dir artifacts --list "$UPLOAD_LIST"
+"""
+# A published release is immutable, and publish-pypi.yml attaches the stable wheel
+# signatures to the unpublished release in parallel with this job. This step holds the
+# publish until that job succeeded for this tag push, and fails closed otherwise.
+# This workflow only runs for stable tags, so no candidate reaches it; a candidate's
+# signatures are attached by publish-pypi.yml itself, in the job that creates the
+# prerelease.
+_HOST_WAIT_STEP = """\
+      - name: Wait for the stable wheel signatures
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/release_provenance.py check-peer-gate "$TAG" \\
+            --repo "$REPO" --sha "$SHA" --workflow publish-pypi.yml \\
+            --own-workflow release.yml --run-id "$RUN_ID" \\
+            --job-suffix "Attach the stable wheel signatures"
 """
 _HOST_CLEANUP_OLD = """\
           rm -f artifacts/*-dist-manifest.json
@@ -278,7 +299,9 @@ def harden(text: str) -> str:
     text = _replace_once(
         text,
         _RELEASE_OLD,
-        _RELEASE_NEW.replace("{verify}", _VERIFY_STEP).replace(
+        _RELEASE_NEW.replace("{wait}", _HOST_WAIT_STEP)
+        .replace("{verify}", _VERIFY_STEP)
+        .replace(
             "{signatures}",
             _HOST_SIGNATURE_STEPS.replace("{download}", _pin(text, "download")),
         ),
@@ -302,7 +325,8 @@ def harden(text: str) -> str:
     text = _replace_once(
         text,
         _HOST_ENV,
-        '    permissions:\n      "contents": "read"\n' + _HOST_ENV,
+        '    permissions:\n      "actions": "read"\n      "contents": "read"\n'
+        + _HOST_ENV,
         "host job env",
     )
     text = _add_tag_flag_env(text)
