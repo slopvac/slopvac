@@ -209,7 +209,9 @@ def probe_launch(
                 check=False,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
-            raise LaunchError(f"the binary did not start in the sandbox: {error}") from error
+            raise LaunchError(
+                f"the binary did not start in the sandbox: {error}"
+            ) from error
     stdout = done.stdout.decode("utf-8", errors="replace")
     stderr = done.stderr.decode("utf-8", errors="replace").strip()
     if done.returncode == 0 and any(
@@ -342,7 +344,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("--binary", type=Path, required=True, help="the slopvac binary")
     parser.add_argument("--corpus", type=Path, required=True, help="the minimised corpus")
-    parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, help="seconds per input")
+    parser.add_argument(
+        "--timeout", type=float, default=DEFAULT_TIMEOUT, help="seconds per input"
+    )
     parser.add_argument(
         "--probe-timeout",
         type=positive_seconds,
@@ -362,7 +366,9 @@ def main(argv: list[str] | None = None) -> int:
         help="bwrap (default) runs each input under bubblewrap and exits 2 when it cannot; "
         "none runs the binary as it is and exists for the stub tests",
     )
-    parser.add_argument("--json", type=Path, help="write one JSON record per failure here")
+    parser.add_argument(
+        "--json", type=Path, help="write one JSON record per failure here"
+    )
     args = parser.parse_args(argv)
     try:
         ok_exit_codes = tuple(int(code) for code in args.ok_exit_codes.split(","))
@@ -390,7 +396,9 @@ def main(argv: list[str] | None = None) -> int:
     binary = args.binary.resolve()
     try:
         probe_launch(binary, args.sandbox, args.probe_timeout)
-        total, failures = check(binary, args.corpus, args.timeout, ok_exit_codes, args.sandbox)
+        total, failures = check(
+            binary, args.corpus, args.timeout, ok_exit_codes, args.sandbox
+        )
     except (SandboxError, LaunchError) as error:
         print(f"::error::{error}", file=sys.stderr)
         return 2

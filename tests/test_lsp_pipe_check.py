@@ -198,7 +198,9 @@ def test_only_regular_files_are_inputs(script, tmp_path):
     assert [p.name for p in script.inputs(directory)] == ["a"]
 
 
-def test_an_empty_corpus_or_a_missing_binary_is_incomplete(script, stub, tmp_path, capsys):
+def test_an_empty_corpus_or_a_missing_binary_is_incomplete(
+    script, stub, tmp_path, capsys
+):
     empty = corpus(tmp_path, {})
     assert script.main(["--binary", str(stub), "--corpus", str(empty)]) == 2
     assert script.main(["--binary", str(tmp_path / "none"), "--corpus", str(empty)]) == 2
@@ -225,7 +227,9 @@ def test_a_signal_fails_even_when_its_status_is_listed(script, stub, tmp_path):
 
 
 @pytest.mark.parametrize("status", ["126", "127", "139", "255", "0,1,2,126"])
-def test_an_override_cannot_accept_a_reserved_status(script, stub, tmp_path, status, capsys):
+def test_an_override_cannot_accept_a_reserved_status(
+    script, stub, tmp_path, status, capsys
+):
     directory = corpus(tmp_path, {"a": "0\n"})
     with pytest.raises(SystemExit) as exited:
         script.main(args(stub, directory, "--ok-exit-codes", status))
@@ -253,9 +257,7 @@ def test_a_status_below_the_reserved_range_can_be_accepted(script, stub, tmp_pat
         (0, "none", "exit"),
     ],
 )
-def test_a_return_code_is_a_signal_or_an_exit(
-    script, returncode, sandbox, kind
-):
+def test_a_return_code_is_a_signal_or_an_exit(script, returncode, sandbox, kind):
     assert script.status_kind(returncode, sandbox) == kind
 
 
@@ -323,7 +325,9 @@ def fake_bwrap(tmp_path: Path, monkeypatch) -> Path:
     log = tmp_path / "bwrap.log"
     # The script passes only a few variables on, so the log and mode paths are written into the
     # fake, and a test picks the mode by writing `bwrap.mode` next to the log.
-    text = FAKE_BWRAP.replace("@LOG@", str(log)).replace("@MODE@", str(tmp_path / "bwrap.mode"))
+    text = FAKE_BWRAP.replace("@LOG@", str(log)).replace(
+        "@MODE@", str(tmp_path / "bwrap.mode")
+    )
     fake.write_text(text, encoding="utf-8")
     fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
@@ -481,7 +485,9 @@ def test_an_empty_executable_without_a_sandbox_exits_two(script, tmp_path, capsy
 def test_a_bwrap_that_cannot_build_a_sandbox_exits_two_and_names_the_cause(
     script, stub, tmp_path, fake_bwrap, monkeypatch, capsys
 ):
-    (tmp_path / "bwrap.mode").write_text("cannot-build:bwrap: No permissions to create new namespace")
+    (tmp_path / "bwrap.mode").write_text(
+        "cannot-build:bwrap: No permissions to create new namespace"
+    )
     directory = corpus(tmp_path, {"a": "0\n"})
     assert script.main(["--binary", str(stub), "--corpus", str(directory), *PROBE]) == 2
     err = capsys.readouterr().err
