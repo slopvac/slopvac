@@ -410,6 +410,26 @@ fn an_environment_switch_turns_offline_on_over_a_file_that_says_false() {
 }
 
 #[test]
+fn the_resolved_default_exclude_list_is_pinned_as_literals() {
+    let fx = Fixture::new();
+    fx.write("slopvac.toml", "schema_version = 3\n");
+    let cfg = load_at(&fx, "slopvac.toml");
+    let r = cfg.resolve(Path::new("a.md"), &inputs(&NoPresets));
+    assert_eq!(
+        r.get(&["exclude"]),
+        Some(&json!([
+            "**/node_modules/**",
+            "**/apm_modules/**",
+            "**/.venv/**",
+            "**/dist/**",
+            "**/build/**",
+            "**/CHANGELOG.md",
+            "**/.git/**",
+        ]))
+    );
+}
+
+#[test]
 fn exclude_replaces_the_default_list_and_uses_gitignore_semantics() {
     let fx = Fixture::new();
     fx.write("slopvac.toml", "schema_version = 3\n");

@@ -30,7 +30,7 @@ def test_python_gives_the_recorded_verdict(vector: dict) -> None:
     assert validator.is_valid(vector["input"]) is vector["python"]
 
 
-# The vectors above test a copy of each pattern. The two source patterns also run here inside a
+# The vectors above test a copy of each pattern. The three source patterns also run here inside a
 # whole document against the published schema, so a change to the published schema that the
 # copy does not follow still fails.
 _SCHEMAS = VECTORS.parents[2]
@@ -72,7 +72,17 @@ def _documents() -> dict[str, tuple[str, Callable[[str], dict]]]:
             ],
         }
 
+    def config(source: str) -> dict:
+        return {
+            "schema_version": 3,
+            "index": {"extra": [{"name": "acme", "source": source}]},
+        }
+
     return {
+        _published("config.schema.json", "$defs", "IndexExtraSource")["pattern"]: (
+            "config.schema.json",
+            config,
+        ),
         _published("plugin-index.schema.json", "$defs", "PackIndexSource")["pattern"]: (
             "plugin-index.schema.json",
             index,
