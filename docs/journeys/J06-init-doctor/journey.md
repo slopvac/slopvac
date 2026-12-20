@@ -225,7 +225,7 @@ sv_run "all" "$JROOT/sv.out" env CI=1 "$SLOPVAC" --offline doctor --json; u
 
 - **Expect:** each run prints `<label> exit=0`, and then `disabled offline unknown`. The state is `unknown` because no cached answer exists.
 - **Expect (negative):** no run reports a newer release or sets `ok` to false because of the update state, and no run drops a profile safeguard.
-- **Trace:** `docs/contract/doctor.md` section 2.1 (order: `offline`, `ci`, `env`, `config`), `docs/contract/policies.md` section 1.3. The reasons `ci`, `env` and `config` are Known gap G5.
+- **Trace:** `docs/contract/doctor.md` section 2.1 (order: `offline`, `ci`, `env`, `config`), `docs/contract/policies.md` section 1.3. The reasons `ci`, `env` and `config` run in step S13.
 
 ### S12 — Report a damaged lockfile without echoing it {#S12}
 
@@ -247,12 +247,34 @@ sv_run "" "$JROOT/sv.out" "$SLOPVAC" doctor --json; cat "$JROOT/sv.out" | grep -
 - **Expect (negative):** no output repeats the text of the lockfile.
 - **Trace:** `docs/contract/doctor.md` section 2.4 (the `invalid` error holds a location only and "repeats nothing the file said"; `ok` is false when the lockfile is `invalid`).
 
+### S13 — Report the other reasons update checks are off, with egress denied {#S13}
+
+- **Do:** ask for the JSON `update` section under `"$DENY"`, with `SLOPVAC_OFFLINE` unset, one signal at a time: `CI=1`, `SLOPVAC_NO_UPDATE_CHECK=1`, `DO_NOT_TRACK=1` and a config that sets `update_check = false`. The first run has no signal and is the reference. The config of every run except the last one has no `[network]` table.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j06"; rm -rf p13; mkdir p13; cd p13
+u() { "$VENV/bin/python" -c 'import json,sys; d=json.load(sys.stdin)["update"]; print(d["checks"], d["disabled_by"], d["state"])' < "$JROOT/sv.out"; }
+printf 'schema_version = 3\n' > slopvac.toml
+sv_run "none" "$JROOT/sv.out" env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK "$DENY" "$SLOPVAC" doctor --json; u
+sv_run "ci" "$JROOT/sv.out" env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK CI=1 "$DENY" "$SLOPVAC" doctor --json; u
+sv_run "env" "$JROOT/sv.out" env -u SLOPVAC_OFFLINE SLOPVAC_NO_UPDATE_CHECK=1 "$DENY" "$SLOPVAC" doctor --json; u
+sv_run "track" "$JROOT/sv.out" env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK DO_NOT_TRACK=1 "$DENY" "$SLOPVAC" doctor --json; u
+printf 'schema_version = 3\n\n[network]\nupdate_check = false\n' > slopvac.toml
+sv_run "config" "$JROOT/sv.out" env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK "$DENY" "$SLOPVAC" doctor --json; u
+```
+
+- **Expect:** each run prints `<label> exit=0`. The report lines are `enabled None unknown` for `none`, `disabled ci unknown` for `ci`, `disabled env unknown` for `env` and `track`, and `disabled config unknown` for `config`. The state is `unknown` because no cached answer exists.
+- **Expect (negative):** no run reports `offline` as the reason, and no run reports a newer release. An exit of 125 means the sandbox failed, and the step is `blocked` with triage `environment`.
+- **Trace:** `docs/contract/doctor.md` section 2.1 (order: `offline`, `ci`, `env`, `config`; `env` covers `NO_UPDATE_NOTIFIER`, `SLOPVAC_NO_UPDATE_CHECK` and `DO_NOT_TRACK`), `docs/contract/policies.md` section 1.3.
+
 ## Success criteria
 
 - SC1: Steps S1 to S7 write exactly the files that each Expect lists, with 0 files outside them, and S2 changes 0 bytes of an existing config or of text outside a managed block.
 - SC2: Steps S5, S6 and S9 refuse 5 invalid calls with exit 2 and write nothing.
 - SC3: Steps S8 to S12 give exit 0 for a healthy project and exit 2 for each of the 5 unhealthy cases, and exit 1 never occurs.
 - SC4: No doctor output holds an absolute path or a repeated file text (S8, S12).
+- SC5: Step S13 gives `enabled None unknown` for a project with no signal and one of `ci`, `env` or `config` as the reason for each of the other four runs, with egress denied.
 
 ## Known gaps
 
@@ -260,7 +282,7 @@ sv_run "" "$JROOT/sv.out" "$SLOPVAC" doctor --json; cat "$JROOT/sv.out" | grep -
 - G2: `doctor` states for plugins and trust (`recorded`, `changed`, `tampered`, `awaiting trust`, pinned keys) need synced plugins and belong to J08. Unconfirmed.
 - G3: `update.state` values `available` and `current` need a cached release answer. No step writes that cache. Unconfirmed.
 - G4: `init` house-style detection (`.vale.ini`, `STYLE.md`, `CONTRIBUTING.md`, policies section 1.9) is not exercised. Unconfirmed.
-- G5: The reasons `ci`, `env` and `config` of `update.disabled_by` are not exercised. A probe for them has to drop `SLOPVAC_OFFLINE=1`, which outranks every other reason, and for `env` and `config` also `SLOPVAC_NO_UPDATE_CHECK=1`. Without a safeguard, a candidate that starts an update check could reach the network. This host cannot deny egress in a way that a step can prove: a proxy variable binds only a client that honors it, and an absent update cache does not stop a refresh (`crates/slopvac-update/src/notice.rs:295-305`). Unconfirmed: the maintainer has not said how a run denies egress for these probes.
+- G5: Resolved (slopvac-8l4.23.113): the reasons `ci`, `env` and `config` of `update.disabled_by` run as step S13 under `"$DENY"`, which keeps a started update check from reaching the network.
 
 ## Delta log
 
