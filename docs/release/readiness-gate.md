@@ -98,7 +98,7 @@ The nextest items pass `--no-tests=fail`, so a suite with no tests fails instead
 | No `--tag` | Passes as on a release candidate, and says that the run has no tag. | Passes. A run that selects no test, and a run that skips every test, pass. |
 | Any other tag | Incomplete. | Fails. |
 
-A missing or unreadable `pending.toml`, or an entry without a string `id` and `owner`, makes `compat-pending` incomplete on every tag. The compatibility matrix test, `tests/contract/test_compat_matrix.py`, reads the list with the same reader, so a list the gate refuses fails that test too. An incomplete item makes the run exit 2 unless another item fails. On a tag of neither form, the run therefore exits 2 only once `compat-preserve-python` passes, which needs a compat-tagged Python test that the report shows as passed. Until then, including when every compat test is skipped, `compat-preserve-python` fails and the run exits 1.
+A missing or unreadable `pending.toml`, or an entry without a string `id` and `owner`, makes `compat-pending` incomplete on every tag. The compatibility matrix test, `tests/contract/test_compat_matrix.py`, reads the list with the same reader, so a list that makes `compat-pending` incomplete fails that test too. An incomplete item makes the run exit 2 unless another item fails. On a tag of neither form, the run therefore exits 2 only once `compat-preserve-python` passes, which needs a compat-tagged Python test that the report shows as passed. Until then, including when every compat test is skipped, `compat-preserve-python` fails and the run exits 1.
 
 ## Installed binary budgets
 
