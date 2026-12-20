@@ -2431,11 +2431,10 @@ impl Run<'_> {
             origin,
             document,
             tags: &kinds,
-            scratch: &self.scratch,
         };
         detectors
             .iter()
-            .any(|d| self.engine.detectors.detects(d, &site))
+            .any(|d| self.engine.detectors.detects_with(d, &site, &self.scratch))
     }
 
     /// Findings of metric rules: one per sentence or paragraph over its threshold, or one for

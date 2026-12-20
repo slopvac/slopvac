@@ -110,6 +110,31 @@ def test_refresh_seeds_the_corpus_with_the_stored_and_the_rebuilt_texts(tmp_path
     assert set(rebuilt) <= set(texts)
 
 
+def test_refresh_appends_repository_prose_missing_from_the_stored_corpus(tmp_path) -> None:
+    import json
+
+    module = _generate_module()
+    rules = module.lexical_rules()
+    prose_only = [
+        t
+        for t in module.build_corpus(rules)
+        if t not in set(module.build_corpus(rules, prose=False))
+    ]
+    assert prose_only, "the repository prose adds texts beyond the rule examples"
+    stored = ["a stored text that no source produces"]
+    (tmp_path / "pattern-parity.json").write_text(
+        json.dumps({"regex": "0", "unicode": "0", "texts": stored, "spans": {}, "inert": {}}),
+        encoding="utf-8",
+    )
+    result = _run_generator(tmp_path, "--refresh", "--out", str(tmp_path))
+    assert result.returncode == 0, result.stderr or result.stdout
+    texts = json.loads((tmp_path / "pattern-parity.json").read_text(encoding="utf-8"))[
+        "texts"
+    ]
+    assert prose_only[0] in texts
+    assert set(prose_only) <= set(texts)
+
+
 def test_output_paths_default_to_the_shipped_files_and_out_moves_both(tmp_path) -> None:
     module = _generate_module()
     assert module.output_paths(None) == (module.CORE, module.PARITY)

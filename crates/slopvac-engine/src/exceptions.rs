@@ -47,12 +47,10 @@ pub struct MatchSite<'a> {
     pub document: &'a Document,
     /// Context tags that cover `span`.
     pub tags: &'a [&'a str],
-    /// The detectors' scratch space for the document run that asks. Pass one
-    /// [`DetectorScratch`] for every site of a run; a detector reads it only to save work.
-    pub scratch: &'a DetectorScratch,
 }
 
-/// Work that the built-in detectors keep between the matches of one document run.
+/// Work that the built-in detectors keep between the matches of one document run. The
+/// engine owns one per run and passes it to the built-in detector alone.
 ///
 /// The scratch holds spans only, keyed by the address and length of a site's text, so
 /// a lookup costs a hash and never compares text. That key names one text only while the
@@ -60,7 +58,7 @@ pub struct MatchSite<'a> {
 /// it with the run and drop it with the run, and every text of a site then outlives it.
 /// Do not keep a scratch across documents, and do not share one between threads.
 #[derive(Debug, Default)]
-pub struct DetectorScratch {
+pub(crate) struct DetectorScratch {
     /// The name spans of each projection text read so far.
     names: std::cell::RefCell<std::collections::HashMap<(usize, usize), NameIndex>>,
 }
@@ -440,10 +438,17 @@ impl Detector for ProperNoun {
 
     fn detects(&self, site: &MatchSite<'_>) -> bool {
         // Any failure leaves the finding in place: the exception only ever removes.
+        Self::detects_with(site, &DetectorScratch::default())
+    }
+}
+
+impl ProperNoun {
+    /// [`Detector::detects`], with the run's scratch so that one scan serves every match.
+    fn detects_with(site: &MatchSite<'_>, scratch: &DetectorScratch) -> bool {
         let Some((text, matched)) = Self::block(site) else {
             return false;
         };
-        site.scratch.holds_name(text, &matched)
+        scratch.holds_name(text, &matched)
     }
 }
 
@@ -502,6 +507,20 @@ impl Detectors {
             .get(detector)
             .map_or_else(|| site.tags.contains(&detector), |d| d.detects(site))
     }
+
+    /// [`Self::detects`] for the engine, which passes the run's scratch to the built-in
+    /// `proper-noun` detector. Names are unique, so that name is always the built-in one.
+    pub(crate) fn detects_with(
+        &self,
+        detector: &str,
+        site: &MatchSite<'_>,
+        scratch: &DetectorScratch,
+    ) -> bool {
+        if detector == ProperNoun.name() && self.by_name.contains_key(detector) {
+            return ProperNoun::detects_with(site, scratch);
+        }
+        self.detects(detector, site)
+    }
 }
 
 #[cfg(test)]
@@ -555,7 +574,6 @@ mod tests {
                 }),
                 document,
                 tags: &[],
-                scratch: &DetectorScratch::default(),
             };
             return Detectors::builtin().detects(detector, &site);
         }
@@ -833,7 +851,6 @@ mod tests {
             origin: None,
             document: &document,
             tags: &[],
-            scratch: &DetectorScratch::default(),
         };
         Detectors::builtin().detects("proper-noun", &site)
     }

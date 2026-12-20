@@ -12,7 +12,7 @@ Regenerate from the repository root:
 mise exec -- uv run --extra dev python crates/slopvac-rules/tests/fixtures/generate.py
 ```
 
-Add `--refresh` to keep every stored corpus text and append only the new rule examples. A plain run rebuilds the corpus from the rule examples and the repository prose, and drops stored texts that no source produces any more.
+Add `--refresh` to keep every stored corpus text in its order and append each text of a full rebuild that is not stored yet: new rule examples, new repository prose and new probes. A plain run rebuilds the corpus from the rule examples and the repository prose, and drops stored texts that no source produces any more.
 
 The README and design-doc paragraphs in the corpus are frozen copies by design. They are test inputs, so `--check` never reads the docs, and editing a doc does not fail it. Only a plain run takes new copies, and then it replaces every stored text that no source produces any more. `--check` fails when the stored spans differ from what Python finds, which is what a rule or `rule_pattern` change causes.
 

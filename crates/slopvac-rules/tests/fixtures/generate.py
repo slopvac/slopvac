@@ -277,7 +277,10 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--refresh",
         action="store_true",
-        help="keep every stored text and append the new rule examples",
+        help=(
+            "keep every stored text in order and append each text of a full rebuild "
+            "that is not stored yet (rule examples, repository prose and probes)"
+        ),
     )
     parser.add_argument(
         "--out",
