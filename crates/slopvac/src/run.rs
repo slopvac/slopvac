@@ -1465,10 +1465,11 @@ fn stdin_metadata() -> Result<std::fs::Metadata, CliError> {
         .map_err(|_| unreadable_probe(crate::redact::STDIN_NAME))
 }
 
-/// Log each document the run names, the way a message shows it: relative to the project root,
+/// Log the start of a lint run, then each document it names, the way a message shows it: relative to the project root,
 /// `<external>/<file name>` outside it, and `<stdin>` for standard input. The event holds no
 /// text of the document (policies.md, section 1.7).
 fn log_inputs(targets: &[PathBuf], stdin: bool, root: &Path) {
+    tracing::info!(targets = targets.len(), stdin, "lint start");
     if stdin {
         tracing::trace!(document = crate::redact::STDIN_NAME, "lint input");
     }
@@ -1526,11 +1527,6 @@ fn lint_with(
     if stdin.is_none() && targets.is_empty() {
         return Err(IoMessage::no_input());
     }
-    tracing::info!(
-        targets = targets.len(),
-        stdin = stdin.is_some(),
-        "lint start"
-    );
     let root = std::env::current_dir().unwrap_or_default();
     log_inputs(&targets, stdin.is_some(), &root);
     let request = LintRequest {

@@ -146,18 +146,26 @@ mod conformance {
             let out = cmd
                 .env("CARGO_HOME", dir.path().join("no-cargo"))
                 .args(["validate", "slopvac.toml"])
-                
                 .output()
                 .expect("run");
             let shown = stderr(&out) + &String::from_utf8_lossy(&out.stdout);
-            assert!(matches!(out.status.code(), Some(1 | 2)), "{channel}: {shown}");
+            assert!(
+                matches!(out.status.code(), Some(1 | 2)),
+                "{channel}: {shown}"
+            );
             assert!(
                 shown.contains("error[config-unsupported-version]"),
                 "{channel}: {shown}"
             );
             assert!(shown.contains("`schema_version = 4`"), "{channel}: {shown}");
-            assert!(shown.contains("this build reads version 3"), "{channel}: {shown}");
-            assert!(shown.contains(&format!("help: {help}")), "{channel}: {shown}");
+            assert!(
+                shown.contains("this build reads version 3"),
+                "{channel}: {shown}"
+            );
+            assert!(
+                shown.contains(&format!("help: {help}")),
+                "{channel}: {shown}"
+            );
         }
         // A lint run stops on the same refusal with exit 2.
         let lint = slopvac(dir.path())
