@@ -93,6 +93,23 @@ pub enum DowngradeCause {
 }
 
 impl ProvenanceError {
+    /// The text of this error when `plugins sync` reports it. A dropped signature is not a
+    /// downgrade that the flag accepts, because sync refuses an unsigned OCI entry either way,
+    /// so the text sends the user to restore the signed entry. Every other error reads as its
+    /// own text.
+    #[must_use]
+    pub fn at_sync(&self) -> String {
+        match self {
+            Self::Downgrade {
+                id,
+                origin,
+                cause: DowngradeCause::SignatureDropped,
+                ..
+            } => messages::downgrade_at_sync_unsigned(id.as_str(), origin),
+            other => other.to_string(),
+        }
+    }
+
     /// The text of this error when the synced-plugin load, which `lint` and `doctor` run,
     /// reports it. Those commands take no flag, so a downgrade names the command that accepts
     /// it. Every other error reads as its own text.

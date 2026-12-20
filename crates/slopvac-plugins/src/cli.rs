@@ -1401,6 +1401,17 @@ fn provenance_failed(e: &ProvenanceError) -> RunError {
     }
 }
 
+/// [`provenance_failed`] for `plugins sync`, whose refusal of a dropped signature names no flag
+/// because the flag cannot accept it.
+fn sync_provenance_failed(e: &ProvenanceError) -> RunError {
+    match e {
+        ProvenanceError::Downgrade { .. } => RunError::ProvenanceDowngrade {
+            detail: line(&e.at_sync()),
+        },
+        _ => provenance_failed(e),
+    }
+}
+
 /// A trust store failure, with every path shown under `root`, the project root. A failure with
 /// a code keeps it.
 fn store_failed(root: &Path, e: &TrustError) -> RunError {
@@ -2542,9 +2553,9 @@ fn run_sync(
     let mut held = runner
         .provenance_store()
         .hold()
-        .map_err(|e| provenance_failed(&e))?;
+        .map_err(|e| sync_provenance_failed(&e))?;
     held.check(root, lock.packs(), allow_downgrade)
-        .map_err(|e| provenance_failed(&e))?;
+        .map_err(|e| sync_provenance_failed(&e))?;
     let store = Store::new(&runner.dirs.cache_dir);
     // The revocation notices, once the sync has collected them, for a failure after that.
     let mut raised = Vec::new();
@@ -2559,7 +2570,7 @@ fn run_sync(
     // Sync verified the signature of every OCI entry, so each one sets its floor.
     if let Err(e) = held.record(root, lock.packs(), allow_downgrade, false) {
         sink.revocation_notices_of_a_failure(&report.notices);
-        return Err(provenance_failed(&e));
+        return Err(sync_provenance_failed(&e));
     }
     drop(held);
     let result = say_sync(sink, &report)?;

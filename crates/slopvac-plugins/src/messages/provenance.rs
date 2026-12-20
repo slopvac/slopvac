@@ -40,6 +40,14 @@ pub(crate) enum ProvenanceText {
         "`{id}` was locked from `{origin}` with a verified signature, and the lock entry now records no signature; lint and doctor do not accept a lower provenance, and `slopvac plugins sync` cannot accept an unsigned entry for it. Check who changed the lock, then restore the lock entry that records the verified signature."
     )]
     DowngradeAtLoadUnsigned { id: String, origin: String },
+    /// `plugins sync` refused a lock entry that records no signature any more for an id locked
+    /// with a verified signature. The flag cannot help: sync refuses an unsigned OCI entry even
+    /// with it, so the text sends the user to restore the verified entry.
+    #[code("plugins-provenance-downgrade-at-sync-unsigned")]
+    #[text(
+        "`{id}` was locked from `{origin}` with a verified signature, and the lock entry now records no signature; `--allow-provenance-downgrade` cannot accept it, because sync refuses an unsigned entry of that source. Check who changed the lock, then restore the lock entry that records the verified signature."
+    )]
+    DowngradeAtSyncUnsigned { id: String, origin: String },
     /// The synced-plugin load refused a signed OCI lock entry whose source is no longer a valid
     /// reference with a tag or digest. `plugins sync` rejects the same reference even with the
     /// flag, so the text sends the user to correct or restore the lock entry.
@@ -158,6 +166,16 @@ pub(crate) fn downgrade_at_load_unsigned(id: &str, origin: &str) -> String {
     .to_string()
 }
 
+/// The refusal sentence of `plugins sync` for plugin `id`, locked from `origin`, whose entry
+/// lost its signature.
+pub(crate) fn downgrade_at_sync_unsigned(id: &str, origin: &str) -> String {
+    ProvenanceText::DowngradeAtSyncUnsigned {
+        id: line(id),
+        origin: line(origin),
+    }
+    .to_string()
+}
+
 /// The refusal sentence of the synced-plugin load for plugin `id`, locked from `origin`, whose
 /// entry kept its signature but lost a valid OCI reference.
 pub(crate) fn downgrade_at_load_invalid_reference(id: &str, origin: &str) -> String {
@@ -240,6 +258,10 @@ mod tests {
             (
                 downgrade_at_load_unsigned("fake", "ghcr.io/slopvac"),
                 "`fake` was locked from `ghcr.io/slopvac` with a verified signature, and the lock entry now records no signature; lint and doctor do not accept a lower provenance, and `slopvac plugins sync` cannot accept an unsigned entry for it. Check who changed the lock, then restore the lock entry that records the verified signature.",
+            ),
+            (
+                downgrade_at_sync_unsigned("fake", "ghcr.io/slopvac"),
+                "`fake` was locked from `ghcr.io/slopvac` with a verified signature, and the lock entry now records no signature; `--allow-provenance-downgrade` cannot accept it, because sync refuses an unsigned entry of that source. Check who changed the lock, then restore the lock entry that records the verified signature.",
             ),
             (
                 downgrade_at_load_invalid_reference("fake", "ghcr.io/slopvac"),

@@ -128,6 +128,14 @@ fn sync_refuses_a_lock_entry_that_drops_the_signature_before_it_reports_sync_uns
             .contains("and the lock entry now records no signature;"),
         "{err}"
     );
+    // The flag cannot help here, as the second run shows, so the refusal sends the user to
+    // restore the signed entry and never tells them to pass it.
+    assert!(
+        err.to_string()
+            .contains("restore the lock entry that records the verified signature"),
+        "{err}"
+    );
+    assert!(!err.to_string().contains("then pass"), "{err}");
 
     // The flag waives the floor only: an OCI entry still needs its signature.
     let err = f
