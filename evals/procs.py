@@ -309,23 +309,21 @@ CREDENTIAL_NAME = rf"(?:aws[_-]?)?{_CREDENTIAL_WORDS}(?![A-Za-z0-9_-])"
 # stay, so the shape of the text (and its word count) does not change. The value is
 # a quoted string (escaped quotes included, or cut off by the end of the line), an
 # auth scheme and its token, or a bare run up to a delimiter, however short.
-def _structured_re(scheme_gap: str, bare_start: str = "") -> re.Pattern[str]:
+def _structured_re(scheme_gap: str) -> re.Pattern[str]:
     return re.compile(
         rf"""(?ix)
     (?P<head>(?P<q>["']?)(?<![A-Za-z0-9_]){CREDENTIAL_NAME}(?P=q)\s*[:=]\s*)
     (?P<val>"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'
         |"[^\n]*|'[^\n]*
         |(?P<scheme>(?:bearer|basic|token){scheme_gap})[^\s,;&}}\]"']+
-        |{bare_start}[^\s,;&}}\]"']+)"""
+        |[^\s,;&}}\]"']+)"""
     )
 
 
 # Policy 1 lets a scheme and its value sit on different lines (`\s+`); policy 2 keeps
 # them on one line, and redacts an `Authorization` header first (`HEADER_RE`).
 STRUCTURED_RE_V1 = _structured_re(r"\s+")
-# Policy 2 leaves an object value (`"access_token": {...}`) alone, so the JSON around
-# it stays valid; the fields inside it are matched on their own. Policy 1 is frozen.
-STRUCTURED_RE = _structured_re(r"[ \t]+", bare_start=r"(?!\{)")
+STRUCTURED_RE = _structured_re(r"[ \t]+")
 # An `Authorization:` or `Proxy-Authorization:` header, any scheme. The whole value
 # goes, with the indented lines it wraps onto, up to a quote that closes it. It
 # becomes one placeholder on the header's line. A `Bearer`, `Basic` or `token` scheme
@@ -437,6 +435,20 @@ def _replace_value(match: re.Match[str]) -> str:
     return match["head"] + (match["scheme"] or "") + _PLACEHOLDER
 
 
+# Policy 2 leaves a value that parses as a JSON object (`"access_token": {...}`)
+# alone, so the JSON around it stays valid; the fields inside it are matched on their
+# own. Any other value, `API_KEY={...` included, is redacted. Policy 1 is frozen.
+def _replace_value_v2(match: re.Match[str]) -> str:
+    if match["val"].startswith("{"):
+        try:
+            value, _ = json.JSONDecoder().raw_decode(match.string, match.start("val"))
+        except ValueError:
+            value = None
+        if isinstance(value, dict):
+            return match[0]
+    return _replace_value(match)
+
+
 # The redaction policy is part of a journal's identity: a stored answer is redacted
 # again on resume, and the review prompt (so its job id) is built from the result.
 # Policy 1 is the original rules; a journal that names no policy uses it.
@@ -468,7 +480,7 @@ def redact_credentials(text: str, policy: int = REDACTION_POLICY) -> str:
         return STRUCTURED_RE_V1.sub(_replace_value, text)
     text = VENDOR_KEY_RE.sub("<key>", text)
     text = HEADER_RE.sub(_replace_header, text)
-    text = STRUCTURED_RE.sub(_replace_value, text)
+    text = STRUCTURED_RE.sub(_replace_value_v2, text)
     text = BARE_BEARER_RE.sub(_replace_bare_bearer, text)
     return _CONTEXT_RUN_RE.sub(_replace_random_run, text)
 

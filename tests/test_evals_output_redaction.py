@@ -746,3 +746,9 @@ def test_redact_credentials_keeps_a_nested_object_valid_json():
     assert "hunter2hunter2" not in out
     assert parsed["access_token"]["token"] == "<redacted>"
     assert parsed["n"] == 1
+
+
+def test_redact_credentials_redacts_a_brace_prefixed_bare_value():
+    out = procs.redact_credentials("API_KEY={hunter2hunter2}")
+    assert "hunter2hunter2" not in out
+    assert out == "API_KEY=<redacted>}"
