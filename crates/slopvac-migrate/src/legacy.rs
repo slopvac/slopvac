@@ -111,6 +111,10 @@ pub(crate) struct Legacy {
     pub(crate) weights: BTreeMap<String, f64>,
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "callers pass a profile name taken from PROFILES"
+)]
 fn profile_index(profile: &str) -> usize {
     PROFILES
         .iter()
@@ -123,6 +127,10 @@ pub(crate) fn category_of(qid: &str) -> &str {
     qid.split_once('.').map_or(qid, |(cat, _)| cat)
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "the text is bundled data that a unit test parses"
+)]
 fn parse(text: &str) -> DocumentMut {
     text.parse().expect("bundled legacy data parses")
 }
@@ -149,6 +157,10 @@ pub(crate) fn read_dials(item: &Item) -> Option<Dials> {
         .collect()
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "the text is bundled data in which every dial is a scalar"
+)]
 fn style(text: &str) -> Layer {
     let doc = parse(text);
     let categories = doc
@@ -181,6 +193,10 @@ fn tier(t: &dyn TableLike, profile: &str) -> Tier {
 
 impl Legacy {
     /// The bundled data.
+    #[expect(
+        clippy::expect_used,
+        reason = "the catalogue is bundled data with a rules table of tables"
+    )]
     pub(crate) fn bundled() -> Self {
         let styles = STYLES.map(style);
         let cat = parse(CATALOGUE);

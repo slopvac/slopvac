@@ -15,7 +15,6 @@ use std::path::PathBuf;
 
 use rstest::rstest;
 use serde_json::{Map, Value, json};
-use slopvac_migrate::overlap::build_regions;
 use slopvac_migrate::{Dropped, Error, Options, RenameTable, Rewrite, migrate_config};
 
 /// The pointer that each removal notice ends with: the table at the tag of this release.
@@ -315,33 +314,6 @@ fn globs_outside_the_grammar_stop_with_the_overlap_code_and_name_the_block() {
             "{name}: {err}"
         );
     }
-}
-
-#[test]
-fn regions_match_the_reference() {
-    for (name, case) in vectors()["regions"].as_object().unwrap() {
-        let blocks: Vec<Vec<String>> = case["blocks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|g| vec![g.as_str().unwrap().to_owned()])
-            .collect();
-        let got: Vec<Value> = build_regions(&blocks)
-            .unwrap()
-            .into_iter()
-            .map(|r| json!({ "scope": r.scope.into_iter().collect::<Vec<_>>(), "files": r.files }))
-            .collect();
-        assert_eq!(Value::Array(got), case["regions"], "{name}");
-    }
-}
-
-#[test]
-fn disjoint_blocks_give_one_region_each_plus_the_root() {
-    let blocks: Vec<Vec<String>> = (0..40).map(|i| vec![format!("dir{i}/**")]).collect();
-    let regions = build_regions(&blocks).unwrap();
-    assert_eq!(regions.len(), 41);
-    let scopes: BTreeSet<_> = regions.iter().map(|r| r.scope.clone()).collect();
-    assert_eq!(scopes.len(), 41);
 }
 
 #[test]

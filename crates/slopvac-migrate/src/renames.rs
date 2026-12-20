@@ -28,6 +28,10 @@ impl RenameTable {
     /// # Panics
     /// Never: a unit test checks the bundled file.
     #[must_use]
+    #[expect(
+        clippy::expect_used,
+        reason = "the table is bundled data that a unit test parses"
+    )]
     pub fn bundled() -> Self {
         Self::parse(BUNDLED).expect("bundled rename table parses")
     }

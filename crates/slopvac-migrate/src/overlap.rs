@@ -14,7 +14,7 @@ use crate::messages::MigrateText;
 
 /// One accepted override pattern: its path segments and whether it is a tree.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct Glob {
+pub(crate) struct Glob {
     /// The path segments, without the trailing `**` of a tree.
     pub segments: Vec<String>,
     /// `docs/**` is a tree: the proper descendants of `docs`. `docs` is a literal
@@ -24,7 +24,7 @@ pub struct Glob {
 
 /// How the files of two globs relate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Relation {
+pub(crate) enum Relation {
     /// The globs match the same files.
     Equal,
     /// The first glob matches every file of the second, and more.
@@ -37,7 +37,7 @@ pub enum Relation {
 
 /// An override block whose pattern is outside the grammar.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnsupportedGlob {
+pub(crate) struct UnsupportedGlob {
     /// Index of the block in `overrides`.
     pub block: usize,
     /// What is wrong with the pattern.
@@ -46,7 +46,7 @@ pub struct UnsupportedGlob {
 
 /// A set of files that one set of override blocks matches.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Region {
+pub(crate) struct Region {
     /// The indices of the blocks that match every file of the region.
     pub scope: BTreeSet<usize>,
     /// A gitignore `files` list for the region: the node, minus its child nodes.
@@ -56,7 +56,7 @@ pub struct Region {
 /// Parse the `files` list of one block. It must hold exactly one pattern that
 /// contains a slash. No segment may be empty, hold a wildcard, `!`, `#` or a
 /// backslash, or be `.` or `..`.
-pub fn parse_glob(files: &[String]) -> Result<Glob, String> {
+pub(crate) fn parse_glob(files: &[String]) -> Result<Glob, String> {
     let [glob] = files else {
         return Err(MigrateText::OverlapManyPatterns {
             count: files.len(),
@@ -103,7 +103,7 @@ fn holds(a: &Glob, b: &Glob) -> bool {
 
 /// How the files of `a` relate to those of `b`.
 #[must_use]
-pub fn relate(a: &Glob, b: &Glob) -> Relation {
+pub(crate) fn relate(a: &Glob, b: &Glob) -> Relation {
     if a == b {
         Relation::Equal
     } else if holds(a, b) {
@@ -121,7 +121,7 @@ pub fn relate(a: &Glob, b: &Glob) -> Relation {
 /// so the nodes form a forest. A region is a node minus its children, plus the root
 /// region of the files that no block matches: nodes + 1 regions. The root region
 /// comes first, then one per node in the order of the first block that names it.
-pub fn build_regions(blocks: &[Vec<String>]) -> Result<Vec<Region>, UnsupportedGlob> {
+pub(crate) fn build_regions(blocks: &[Vec<String>]) -> Result<Vec<Region>, UnsupportedGlob> {
     let mut nodes: Vec<(Glob, Vec<usize>)> = Vec::new();
     for (index, files) in blocks.iter().enumerate() {
         let key = parse_glob(files).map_err(|reason| UnsupportedGlob {
@@ -177,4 +177,48 @@ pub fn build_regions(blocks: &[Vec<String>]) -> Result<Vec<Region>, UnsupportedG
         });
     }
     Ok(regions)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(
+        clippy::unwrap_used,
+        reason = "test code: a panic is a failed test"
+    )]
+
+    use std::collections::BTreeSet;
+
+    use serde_json::{Value, json};
+
+    use super::build_regions;
+
+    #[test]
+    fn regions_match_the_reference() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/preserve/vectors.json");
+        let vectors: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        for (name, case) in vectors["regions"].as_object().unwrap() {
+            let blocks: Vec<Vec<String>> = case["blocks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|g| vec![g.as_str().unwrap().to_owned()])
+                .collect();
+            let got: Vec<Value> = build_regions(&blocks)
+                .unwrap()
+                .into_iter()
+                .map(|r| json!({ "scope": r.scope.into_iter().collect::<Vec<_>>(), "files": r.files }))
+                .collect();
+            assert_eq!(Value::Array(got), case["regions"], "{name}");
+        }
+    }
+
+    #[test]
+    fn disjoint_blocks_give_one_region_each_plus_the_root() {
+        let blocks: Vec<Vec<String>> = (0..40).map(|i| vec![format!("dir{i}/**")]).collect();
+        let regions = build_regions(&blocks).unwrap();
+        assert_eq!(regions.len(), 41);
+        let scopes: BTreeSet<_> = regions.iter().map(|r| r.scope.clone()).collect();
+        assert_eq!(scopes.len(), 41);
+    }
 }
