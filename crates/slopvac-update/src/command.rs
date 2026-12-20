@@ -20,6 +20,9 @@ use crate::verify::{ArtifactVerifier, ReleaseVerifier};
 /// A boxed environment reader.
 pub type OwnedVar = Box<dyn Fn(&str) -> Option<String>>;
 
+/// Environment access that tells a value that is not UTF-8 from an unset variable.
+pub type OwnedLookup = Box<dyn Fn(&str) -> Result<String, std::env::VarError>>;
+
 /// Environment variables this crate reads.
 pub const ENV_VARS: [&str; 11] = [
     "CI",
@@ -81,6 +84,9 @@ pub struct Runtime {
     pub target: Option<&'static str>,
     /// Cache file, `None` when no cache directory exists.
     pub cache: Option<Cache>,
+    /// The variable that made the cache location unknown because its value is not valid UTF-8.
+    /// `self update` refuses with it; the notice goes without a cache.
+    cache_error: Option<&'static str>,
     /// Fingerprint of the running binary taken when the process started, for the update's
     /// check that nobody replaced it. `None` takes it when `self update` begins.
     pub running_sha: Option<String>,
@@ -93,11 +99,11 @@ impl Runtime {
     /// The real process: current executable, real environment and clock, real network.
     #[must_use]
     pub fn system(offline: bool, current: &str, config_update_check: Option<bool>) -> Self {
-        Self::with_var(
+        Self::with_lookup(
             offline,
             current,
             config_update_check,
-            Box::new(|k| std::env::var(k).ok()),
+            Box::new(|k| std::env::var(k)),
         )
     }
 
@@ -109,13 +115,35 @@ impl Runtime {
         config_update_check: Option<bool>,
         var: OwnedVar,
     ) -> Self {
+        Self::with_lookup(
+            offline,
+            current,
+            config_update_check,
+            Box::new(move |k| var(k).ok_or(std::env::VarError::NotPresent)),
+        )
+    }
+
+    /// Like [`Runtime::with_var`], for a lookup that reports a value that is not UTF-8.
+    #[must_use]
+    pub fn with_lookup(
+        offline: bool,
+        current: &str,
+        config_update_check: Option<bool>,
+        lookup: OwnedLookup,
+    ) -> Self {
         let exe = std::env::current_exe()
             .and_then(std::fs::canonicalize)
             .unwrap_or_default();
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
-        let cache = Cache::default_for(&*var);
+        let (cache, cache_error) = match Cache::default_for(&*lookup) {
+            Ok(cache) => (cache, None),
+            Err(slopvac_fs::Error::NotUtf8Env { var }) => (None, Some(var)),
+            // `Cache::default_for` fails only for a variable that is not UTF-8.
+            Err(_) => (None, None),
+        };
+        let var: OwnedVar = Box::new(move |k| lookup(k).ok());
         Self {
             offline,
             config_update_check,
@@ -128,6 +156,7 @@ impl Runtime {
             download_base: DOWNLOAD_BASE.to_owned(),
             target: pipeline::target_triple(),
             cache,
+            cache_error,
             running_sha: None,
             on_lock_wait: None,
         }
@@ -210,6 +239,14 @@ fn self_update(rt: &Runtime) -> Result<String, Failure> {
                 command: "self update".to_owned(),
             },
         ));
+    }
+    if let Some(var) = rt.cache_error {
+        return Err(Failure::from_message(&UpdateMessage::SelfUpdateFailed {
+            detail: UpdateText::CacheVarNotUtf8 {
+                var: var.to_owned(),
+            }
+            .to_string(),
+        }));
     }
     // The fingerprint must come before any external work: the network lookup below gives
     // another installer time to replace the file, and a later fingerprint would credit that

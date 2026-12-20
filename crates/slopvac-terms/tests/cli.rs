@@ -464,7 +464,7 @@ fn import_refuses_a_word_list_one_byte_over_the_cap() {
         slopvac_terms::MAX_TERMS_FILE_BYTES + 1,
     );
     let e = run_err(&dir, &["import", "--from", "vale", "accept.txt"]);
-    assert!(e.starts_with("[terms-file-too-large] accept.txt "), "{e}");
+    assert!(e.starts_with("accept.txt is larger "), "{e}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

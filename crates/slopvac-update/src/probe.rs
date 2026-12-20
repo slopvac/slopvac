@@ -18,6 +18,10 @@ use thiserror::Error;
 use crate::document::Document;
 use crate::messages::{UpdatePhrase, UpdateText};
 
+mod cause;
+
+use cause::Unparseable;
+
 /// How long the executable has to answer.
 pub(crate) const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 /// The most output that is read. The document is under 1 KiB without notices.
@@ -40,9 +44,9 @@ pub(crate) enum ProbeError {
     /// The output was larger than the cap.
     #[error("{}", too_large_text())]
     TooLarge,
-    /// The output is not a slopvac version document.
+    /// The output is not a slopvac version document. The cause is the error's source.
     #[error("{}", UpdatePhrase::ProbeUnparseable.as_static())]
-    Unparseable,
+    Unparseable(#[source] Unparseable),
     /// Reading the output failed.
     #[error("{}", read_text(.0))]
     Read(std::io::Error),
@@ -96,7 +100,10 @@ pub(crate) fn installed_version(
         .stderr(Stdio::null())
         .spawn()
         .map_err(ProbeError::Spawn)?;
-    let stdout = child.stdout.take().ok_or(ProbeError::Unparseable)?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or(ProbeError::Unparseable(Unparseable::MissingStdout))?;
     let (tx, rx) = mpsc::channel();
     // The reader is never joined: a grandchild that keeps the pipe open must not hold us.
     std::thread::spawn(move || {
@@ -140,15 +147,18 @@ fn parse(output: &[u8]) -> Result<semver::Version, ProbeError> {
     // A derived struct also reads a JSON array in field order, and the document is an object. A
     // `Value` would keep the last of two equal keys, so check the first byte instead.
     if output.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{') {
-        return Err(ProbeError::Unparseable);
+        return Err(ProbeError::Unparseable(Unparseable::NotAnObject));
     }
     // `from_slice` skips an ignored member's string without checking UTF-8, so check it here.
-    let text = std::str::from_utf8(output).map_err(|_| ProbeError::Unparseable)?;
-    let doc: Document = serde_json::from_str(text).map_err(|_| ProbeError::Unparseable)?;
+    let text = std::str::from_utf8(output)
+        .map_err(|e| ProbeError::Unparseable(Unparseable::NotUtf8(e)))?;
+    let doc: Document = serde_json::from_str(text)
+        .map_err(|e| ProbeError::Unparseable(Unparseable::Document(e)))?;
     if doc.name != "slopvac" {
-        return Err(ProbeError::Unparseable);
+        return Err(ProbeError::Unparseable(Unparseable::WrongName));
     }
-    semver::Version::parse(&doc.version).map_err(|_| ProbeError::Unparseable)
+    semver::Version::parse(&doc.version)
+        .map_err(|e| ProbeError::Unparseable(Unparseable::Version(e)))
 }
 
 #[cfg(all(test, unix))]
@@ -226,7 +236,10 @@ mod tests {
         let (_dir, exe) =
             script(r#"echo '{"name":"slopvac","schema_version":4,"version":"4.0.0"}'"#);
         let err = installed_version(&exe, LONG).unwrap_err();
-        assert!(matches!(err, ProbeError::Unparseable), "{err}");
+        assert!(
+            matches!(err, ProbeError::Unparseable(Unparseable::Document(_))),
+            "{err}"
+        );
     }
 
     #[test]
@@ -237,26 +250,74 @@ mod tests {
         assert!(installed_version(&exe, LONG).is_ok());
     }
 
+    /// The cause that the probe reports for the output of the script `body`.
+    fn cause(body: &str) -> Unparseable {
+        let (_dir, exe) = script(body);
+        let err = installed_version(&exe, LONG).unwrap_err();
+        // Any other error maps to a cause that no test expects, so the assertion fails.
+        let ProbeError::Unparseable(cause) = err else {
+            return Unparseable::MissingStdout;
+        };
+        cause
+    }
+
     #[test]
-    fn output_that_is_not_a_slopvac_version_document_is_unparseable() {
+    fn output_that_is_not_an_object_names_that_cause() {
         for body in [
             "echo hello",
-            "echo '{}'",
-            r#"echo '{"name":"slopvac","version":"3"}'"#,
-            r#"echo '{"name":"slopvac","version":"v3.3.0"}'"#,
-            r#"echo '{"name":"slopvac","version":330}'"#,
-            r#"echo '{"name":"other","version":"3.3.0"}'"#,
             // An array in field order would fill the struct, but a document is an object.
             r#"echo '["cargo","slopvac",[],3,{},[1],"3.4.0"]'"#,
+        ] {
+            assert!(matches!(cause(body), Unparseable::NotAnObject), "{body}");
+        }
+    }
+
+    #[test]
+    fn output_that_is_not_utf8_keeps_the_utf8_error() {
+        // serde_json skips an ignored member's string without checking UTF-8.
+        let cause = cause(r#"printf '{"name":"slopvac","version":"3.3.0","x":"\377"}'"#);
+        assert!(matches!(cause, Unparseable::NotUtf8(_)), "{cause}");
+        assert!(std::error::Error::source(&cause).is_some());
+    }
+
+    #[test]
+    fn a_document_that_does_not_parse_keeps_the_json_error() {
+        for body in [
+            "echo '{}'",
+            r#"echo '{"name":"slopvac","version":330}'"#,
             // Two `version` members leave no single version to trust.
             r#"echo '{"name":"slopvac","version":"3.0.0","version":"9.9.9"}'"#,
-            // serde_json skips an ignored member's string without checking UTF-8.
-            r#"printf '{"name":"slopvac","version":"3.3.0","x":"\377"}'"#,
         ] {
-            let (_dir, exe) = script(body);
-            let err = installed_version(&exe, LONG).unwrap_err();
-            assert!(matches!(err, ProbeError::Unparseable), "{body}: {err}");
+            let cause = cause(body);
+            assert!(matches!(cause, Unparseable::Document(_)), "{body}: {cause}");
+            assert!(std::error::Error::source(&cause).is_some(), "{body}");
         }
+    }
+
+    #[test]
+    fn a_document_for_another_program_names_that_cause() {
+        let cause = cause(r#"echo '{"name":"other","version":"3.3.0"}'"#);
+        assert!(matches!(cause, Unparseable::WrongName), "{cause}");
+    }
+
+    #[test]
+    fn a_version_that_is_not_semver_keeps_the_semver_error() {
+        for body in [
+            r#"echo '{"name":"slopvac","version":"3"}'"#,
+            r#"echo '{"name":"slopvac","version":"v3.3.0"}'"#,
+        ] {
+            let cause = cause(body);
+            assert!(matches!(cause, Unparseable::Version(_)), "{body}: {cause}");
+            assert!(std::error::Error::source(&cause).is_some(), "{body}");
+        }
+    }
+
+    #[test]
+    fn the_unparseable_error_shows_the_registry_text_and_chains_its_cause() {
+        let (_dir, exe) = script("echo hello");
+        let err = installed_version(&exe, LONG).unwrap_err();
+        assert_eq!(err.to_string(), UpdatePhrase::ProbeUnparseable.as_static());
+        assert!(std::error::Error::source(&err).is_some());
     }
 
     #[test]

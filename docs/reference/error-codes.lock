@@ -2542,6 +2542,7 @@ unknown-rule error
 unknown-style error
 unsupported-on-windows error
 update-available notice
+update-cache-var-not-utf8 text
 update-check-failed error
 update-failed error
 update-fetch-not-https text
