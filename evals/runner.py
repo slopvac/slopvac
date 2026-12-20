@@ -42,6 +42,9 @@ from . import procs, strings
 RESULTS_SCHEMA = 2
 READABLE_SCHEMAS = frozenset({1, 2})
 BATCH = 50
+# Rules that code-comment linting does not run (it reads only tokens, pattern,
+# substitution and capitalization rules) and that evals/eval.toml enables by name.
+COMMENT_UNRUN_RULES = ("ste-words.word-outside-controlled-vocabulary",)
 MAX_KIND = 256  # a notice kind is a diagram format or a relative container member
 REPO_ROOT = lib.EVALS_DIR.parent
 
@@ -494,6 +497,23 @@ def stage_documents(
     return staged
 
 
+def code_comment_args(config: Path | None) -> tuple[str, ...]:
+    """The extra `lint` arguments of a code-comments batch under `config`.
+
+    Code-comment linting does not run the rules in `COMMENT_UNRUN_RULES`, and a rule
+    the config enables by name that does not run makes the run incomplete (the
+    engine's `comment-rule-named-not-run` notice). So a run with a config disables
+    them for code comments only, and prose keeps them. A run without a config, such
+    as the Python reference, gets only the mode.
+    """
+    disabled = (
+        tuple(arg for rule in COMMENT_UNRUN_RULES for arg in ("--disable", rule))
+        if config is not None
+        else ()
+    )
+    return ("--mode", "code-comments", *disabled)
+
+
 def staged_engine_for(engine: Engine, stage: Path, config: Path | None) -> Engine:
     """The engine as the run invokes it: from the staging directory, with the config.
 
@@ -543,7 +563,7 @@ def run_engine(
         groups, line_maps, skipped = staged.groups, staged.line_maps, staged.skipped
         staged_engine = staged_engine_for(engine, stage, config)
         for kind, by_path in groups.items():
-            extra = ("--mode", "code-comments") if kind == "code" else ()
+            extra = code_comment_args(config) if kind == "code" else ()
             paths = list(by_path)
             for start in range(0, len(paths), batch):
                 chunk = paths[start : start + batch]

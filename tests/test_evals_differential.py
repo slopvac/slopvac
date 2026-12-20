@@ -10,6 +10,7 @@ import hashlib
 import json
 import re
 import sys
+import tomllib
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
@@ -585,6 +586,32 @@ def test_engine_arguments_and_the_config_reach_every_invocation(
     calls = [json.loads(line) for line in log.read_text().splitlines()]
     assert len(calls) == len(differential.FORMATS) + 2  # eight formats, two fix runs
     assert all("--marker" in c and "--config" in c for c in calls)
+
+
+def test_code_comment_runs_with_a_config_disable_the_rules_comments_do_not_run(
+    stub, tmp_path, monkeypatch
+):
+    # slopvac-8l4.23.133: evals/eval.toml enables the vocabulary sweep owner by name, and
+    # code-comment linting does not run it, so the engine exited 2 on every code document.
+    owner = "ste-words.word-outside-controlled-vocabulary"
+    eval_toml = runner.lib.EVALS_DIR / "eval.toml"
+    assert owner in tomllib.loads(eval_toml.read_text())["rules"]
+    log = tmp_path / "calls.jsonl"
+    monkeypatch.setenv("STUB_LOG", str(log))
+    config = tmp_path / "eval.toml"
+    config.write_text(f'schema_version = 3\n[rules]\n"{owner}" = "warning"\n')
+    engine = runner.Engine(stub.name, stub.command, reads_config=True)
+    run(engine, tmp_path, [doc("c", "python"), doc("p")], config=config)
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    code = [c for c in calls if "code-comments" in c]
+    prose = [c for c in calls if "code-comments" not in c]
+    assert code and prose
+    assert all(c[c.index("--disable") + 1] == owner for c in code)
+    assert not any("--disable" in c for c in prose)
+
+
+def test_code_comment_runs_without_a_config_get_only_the_mode():
+    assert runner.code_comment_args(None) == ("--mode", "code-comments")
 
 
 def test_a_symlinked_config_is_resolved_for_lint_and_the_report(

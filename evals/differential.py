@@ -820,7 +820,7 @@ def stage_items(
                     doc["id"],
                     Path(path).name,
                     Path(path),
-                    CODE_COMMENTS if kind == "code" else (),
+                    runner.code_comment_args(config) if kind == "code" else (),
                     staged_engine.extra_args,
                     Path(path).read_bytes(),
                 )
