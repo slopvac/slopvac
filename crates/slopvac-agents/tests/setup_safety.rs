@@ -939,8 +939,75 @@ mod shared_destinations {
         fs::metadata(path).is_err_and(|e| slopvac_fs::is_symlink_loop(&e))
     }
 
-    #[test]
-    fn an_acyclic_link_chain_past_the_limit_from_a_linked_root_is_still_the_override() {
+    /// How many fixtures are tried until the OS answers the probe chain consistently.
+    const LIMIT_ATTEMPTS: usize = 32;
+
+    /// Build `<name> -> ../<name>-outside/c1 -> ... -> cN -> ../real/<name>-target` beside the
+    /// fixture's chain. It has as many links as the `AGENTS.md` chain, and the product never
+    /// reads or writes it, so it shows where the OS puts the link limit without depending on
+    /// what the removal did.
+    fn probe_chain(real: &Path, name: &str, n: usize) {
+        let outside = real.parent().unwrap().join(format!("{name}-outside"));
+        let _ = fs::remove_file(real.join(name));
+        let _ = fs::remove_dir_all(&outside);
+        fs::create_dir(&outside).unwrap();
+        fs::write(real.join(format!("{name}-target")), b"probe\n").unwrap();
+        symlink(format!("../{name}-outside/c1"), real.join(name)).unwrap();
+        for i in 1..n {
+            symlink(format!("c{}", i + 1), outside.join(format!("c{i}"))).unwrap();
+        }
+        symlink(
+            format!("../real/{name}-target"),
+            outside.join(format!("c{n}")),
+        )
+        .unwrap();
+    }
+
+    /// Whether `path` hits the link limit (`Some(true)`) or resolves (`Some(false)`), when
+    /// five lookups in a row agree; `None` when they differ or the path fails another way.
+    fn link_state(path: &Path) -> Option<bool> {
+        let first = is_eloop(path);
+        for _ in 1..5 {
+            if is_eloop(path) != first {
+                return None;
+            }
+        }
+        if !first {
+            fs::metadata(path).ok()?;
+        }
+        Some(first)
+    }
+
+    /// The probe chain resolves from the real directory and hits the OS limit from the linked
+    /// one, one link longer, on every one of several lookups.
+    fn probe_holds(real: &Path, linked: &Path) -> bool {
+        link_state(&real.join(PROBE)) == Some(false)
+            && link_state(&linked.join(PROBE)) == Some(true)
+    }
+
+    /// The name of the probe chain, which no agent destination uses.
+    const PROBE: &str = "limit-probe";
+
+    /// Every link of the `AGENTS.md` chain, with its target.
+    fn chain_links(
+        real: &Path,
+        outside: &Path,
+        n: usize,
+    ) -> Vec<(std::path::PathBuf, std::path::PathBuf)> {
+        std::iter::once(real.join("AGENTS.md"))
+            .chain((1..=n).map(|i| outside.join(format!("c{i}"))))
+            .map(|link| {
+                let target = fs::read_link(&link).unwrap();
+                (link, target)
+            })
+            .collect()
+    }
+
+    /// One run of the scenario. The override and the `AGENTS.md` chain are checked on every
+    /// run. Returns `false`, before the skill is checked, only when the probe chain, which the
+    /// product never touches, did not sit on the same side of the OS limit before and after
+    /// the removal.
+    fn link_limit_run() -> bool {
         let tmp = tempfile::tempdir().unwrap();
         let real = tmp.path().join("real");
         let outside = tmp.path().join("outside");
@@ -964,28 +1031,48 @@ mod shared_destinations {
         // The longest chain the OS resolves from the real directory.
         let mut longest = 0;
         for n in 1..=256 {
-            link_chain(&real, &outside, n);
-            if is_eloop(&real.join("AGENTS.md")) {
+            probe_chain(&real, PROBE, n);
+            if is_eloop(&real.join(PROBE)) {
                 break;
             }
             longest = n;
         }
         assert!(longest > 0 && longest < 256, "probe found no limit");
+        probe_chain(&real, PROBE, longest);
         link_chain(&real, &outside, longest);
-        assert!(fs::metadata(real.join("AGENTS.md")).is_ok());
-        assert!(
-            is_eloop(&linked.join("AGENTS.md")),
-            "the linked spelling must pass the OS link limit"
-        );
+        let links = chain_links(&real, &outside, longest);
+        let before = probe_holds(&real, &linked);
         let o = Options {
             remove: true,
             ..codex
         };
         execute(&o).unwrap();
         assert_eq!(fs::read(&over).unwrap(), b"keep me\n");
+        assert_eq!(
+            chain_links(&real, &outside, longest),
+            links,
+            "the removal must leave the chain of links alone"
+        );
+        if !(before && probe_holds(&real, &linked)) {
+            return false;
+        }
         assert!(
             !real.join(SKILL).exists(),
             "AGENTS.md is the override, so its only user went and the skill goes"
+        );
+        true
+    }
+
+    /// Linux does not always give the same answer for the same chain of links near its limit:
+    /// the chain can resolve on one lookup and fail with ELOOP on the next. The override and the
+    /// chain are checked on every run; the skill is checked on the first run whose probe chain
+    /// answered the same way across several lookups before and after the removal.
+    #[test]
+    fn an_acyclic_link_chain_past_the_limit_from_a_linked_root_is_still_the_override() {
+        assert!(
+            (0..LIMIT_ATTEMPTS).any(|_| link_limit_run()),
+            "the probe chain must resolve from the real directory and pass the OS link limit \
+             from the linked one"
         );
     }
 

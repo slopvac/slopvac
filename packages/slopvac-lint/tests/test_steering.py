@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from click.testing import CliRunner
+from isolated_cwd import isolated_cwd
 
 from slopvac.cli import main
 from slopvac.steering import (
@@ -64,7 +65,7 @@ def test_managed_block_state_tracks_missing_current_stale_and_malformed(tmp_path
 
 def test_init_writes_config_and_agent_steering():
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         result = runner.invoke(main, ["init"])
         assert result.exit_code == 0, result.output
         assert Path("slopvac.toml").is_file()
@@ -75,7 +76,7 @@ def test_init_writes_config_and_agent_steering():
 
 def test_init_can_skip_agent_steering():
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         result = runner.invoke(main, ["init", "--skip-agents"])
         assert result.exit_code == 0, result.output
         assert Path("slopvac.toml").is_file()
@@ -84,7 +85,7 @@ def test_init_can_skip_agent_steering():
 
 def test_setup_claude_and_remove_preserves_existing_text():
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         Path("CLAUDE.md").write_text("# Local\n", encoding="utf-8")
         result = runner.invoke(main, ["setup", "claude"])
         assert result.exit_code == 0, result.output
@@ -98,7 +99,7 @@ def test_setup_claude_and_remove_preserves_existing_text():
 
 def test_prime_points_to_the_write_and_review_topics():
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         result = runner.invoke(main, ["prime"])
     assert result.exit_code == 0
     assert "slopvac lint" in result.output
@@ -122,7 +123,7 @@ def test_onboard_points_to_prime_without_duplicating_detailed_guidance():
 
 def test_setup_uses_native_omp_and_kiro_paths():
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         omp = runner.invoke(main, ["setup", "omp"])
         assert omp.exit_code == 0, omp.output
         assert Path(".omp/AGENTS.md").is_file()
@@ -134,7 +135,7 @@ def test_setup_uses_native_omp_and_kiro_paths():
 
 def test_setup_check_reports_current_missing_stale_and_does_not_mutate():
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         missing = runner.invoke(main, ["setup", "codex", "--check"])
         assert missing.exit_code == 1
         block, skill = missing.output.splitlines()
@@ -175,7 +176,7 @@ def test_duplicate_managed_markers_are_malformed(tmp_path):
 
 def test_setup_check_rejects_remove_combination():
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         result = runner.invoke(main, ["setup", "codex", "--check", "--remove"])
         assert result.exit_code == 2
         assert "--check and --remove cannot be used together" in result.output
@@ -307,7 +308,7 @@ def test_reversed_managed_markers_are_malformed(tmp_path):
 
 def test_codex_prefers_existing_nonempty_override():
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         Path("AGENTS.override.md").write_text("# Local override\n", encoding="utf-8")
 
         installed = runner.invoke(main, ["setup", "codex"])
@@ -327,7 +328,7 @@ def test_codex_prefers_existing_nonempty_override():
 
 def test_kiro_new_file_is_explicitly_always_included():
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         installed = runner.invoke(main, ["setup", "kiro"])
         assert installed.exit_code == 0, installed.output
         text = Path(".kiro/steering/slopvac.md").read_text(encoding="utf-8")
@@ -344,7 +345,7 @@ def test_kiro_new_file_is_explicitly_always_included():
 
 def test_setup_preserves_crlf_in_existing_instruction_file():
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         Path("AGENTS.md").write_bytes(b"# Local\r\n")
         result = runner.invoke(main, ["setup", "agents"])
         assert result.exit_code == 0, result.output
@@ -355,7 +356,7 @@ def test_setup_preserves_crlf_in_existing_instruction_file():
 
 def test_fenced_marker_examples_do_not_conflict_with_managed_block():
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         Path("AGENTS.md").write_text(
             "# Example\n\n```md\n"
             + BEGIN

@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
+from isolated_cwd import isolated_cwd
 
 from slopvac.cli import main
 from slopvac.config import Profile
@@ -29,7 +30,7 @@ RULE_HEADING = re.compile(r"^### `(?P<id>[^`]+)`: ", re.MULTILINE)
 
 def _run(*args: str) -> str:
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         result = runner.invoke(main, list(args))
     assert result.exit_code == 0, result.output
     return result.output

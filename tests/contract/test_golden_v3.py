@@ -528,7 +528,42 @@ def test_the_reference_drops_vale_findings_of_natively_run_rules():
     assert [f.rule_id for f in kept] == ["prose-craft.wordiness"]
 
 
-def test_diff_of_a_binary_with_itself_is_empty():
+# The mismatch tests below prove how `check` and `diff` report one kind of difference, not
+# what the reference prints, so they run on two small inputs; the full replay stays in
+# `test_the_python_reference_matches_its_golden`. The inputs are single-document groups of
+# different surfaces and languages, so each gets its own process and its own run record, and a
+# comparison that read only the first document would miss the second.
+SMALL_SUITE = ("format-mdx", "format-html")
+
+
+@pytest.fixture
+def small_suite(monkeypatch):
+    """Narrow the golden suite and its recorded runs to ``SMALL_SUITE``."""
+    inputs = [e for e in golden.load_inputs() if e["id"] in SMALL_SUITE]
+    assert [e["id"] for e in inputs] == list(SMALL_SUITE)
+    groups = {golden.group_key(e) for e in inputs}
+    assert len(groups) == len(inputs)
+    full_runs = golden.expected_runs
+    monkeypatch.setattr(golden, "load_inputs", lambda: inputs)
+    monkeypatch.setattr(
+        golden,
+        "expected_runs",
+        lambda *a, **k: {g: r for g, r in full_runs(*a, **k).items() if g in groups},
+    )
+    return inputs
+
+
+def _named(text):
+    """The small-suite input ids a report line names."""
+    return {i for i in SMALL_SUITE if f"/{i}:" in text}
+
+
+def test_the_small_suite_is_clean_for_the_reference(small_suite, capsys):
+    code = golden.main(["check", "--candidate", REFERENCE, "--flavor", "2x"])
+    assert code == 0, capsys.readouterr().err
+
+
+def test_diff_of_a_binary_with_itself_is_empty(small_suite):
     assert (
         golden.main(["diff", "--a", REFERENCE, "--b", REFERENCE, "--flavor", "2x"]) == 0
     )
@@ -545,7 +580,7 @@ def _shim(tmp_path, body):
     return f"{sys.executable} {shim}"
 
 
-def test_diff_reports_a_changed_severity(tmp_path, capsys):
+def test_diff_reports_a_changed_severity(small_suite, tmp_path, capsys):
     shim = _shim(
         tmp_path,
         "f = r['documents'][0]['findings'][0]\n"
@@ -556,21 +591,27 @@ def test_diff_reports_a_changed_severity(tmp_path, capsys):
     code = golden.main(
         ["diff", "--a", golden.REFERENCE_COMMAND, "--b", shim, "--flavor", "2x"]
     )
+    out = capsys.readouterr().out
     assert code == 1
-    assert "differs in" in capsys.readouterr().out
+    assert "differs in" in out
+    assert _named(out) == set(SMALL_SUITE), out
 
 
-def test_check_fails_for_a_candidate_with_a_different_gate(tmp_path, capsys):
+def test_check_fails_for_a_candidate_with_a_different_gate(
+    small_suite, tmp_path, capsys
+):
     shim = _shim(
         tmp_path,
         "for d in r['documents']:\n    d['passed'] = not d['passed']\n"
         "print(json.dumps(r))\n",
     )
     assert golden.main(["check", "--candidate", shim, "--flavor", "2x"]) == 1
-    assert "differs in" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "differs in" in err
+    assert _named(err) == set(SMALL_SUITE), err
 
 
-def test_check_fails_when_only_the_run_summary_differs(tmp_path, capsys):
+def test_check_fails_when_only_the_run_summary_differs(small_suite, tmp_path, capsys):
     shim = _shim(
         tmp_path,
         "r['summary']['score'] = r['summary']['score'] - 1\n"
@@ -581,9 +622,12 @@ def test_check_fails_when_only_the_run_summary_differs(tmp_path, capsys):
     err = capsys.readouterr().err
     assert "summary differs in ['score']" in err
     assert "differs in ['" not in err.replace("summary differs in", "")
+    assert _named(err) == set()
 
 
-def test_check_fails_when_only_the_process_exit_status_differs(tmp_path, capsys):
+def test_check_fails_when_only_the_process_exit_status_differs(
+    small_suite, tmp_path, capsys
+):
     shim = _shim(
         tmp_path,
         "print(json.dumps(r))\nsys.exit(0 if p.returncode == 1 else p.returncode)\n",

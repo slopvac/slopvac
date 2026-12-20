@@ -520,17 +520,76 @@ mod tests {
         dir.path().join("slopvac.update.lock")
     }
 
+    /// Whether any open file description holds a `flock` on `path`, read from `/proc/locks`
+    /// without opening the file, so the check makes no descriptor that a fork could copy.
+    #[cfg(target_os = "linux")]
+    fn flock_held(path: &Path) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        let Ok(meta) = std::fs::metadata(path) else {
+            return false;
+        };
+        let dev = meta.dev();
+        let major = ((dev >> 8) & 0xfff) | ((dev >> 32) & !0xfff);
+        let minor = (dev & 0xff) | ((dev >> 12) & !0xff);
+        let id = format!("{major:02x}:{minor:02x}:{}", meta.ino());
+        std::fs::read_to_string("/proc/locks")
+            .unwrap()
+            .lines()
+            .any(|line| {
+                let fields: Vec<&str> = line.split_whitespace().collect();
+                fields.contains(&"FLOCK") && fields.contains(&id.as_str())
+            })
+    }
+
+    /// Wait until no descriptor holds the lock file of `exe`. The lock file is opened with
+    /// `O_CLOEXEC`, but a child that another test thread forks holds a copy of every open
+    /// descriptor until it runs `exec`, and the lock lasts until the last copy closes. Plain
+    /// `cargo test` runs the tests on threads of one process, so this happens; nextest runs
+    /// each test in a process of its own. The wait reads the kernel's lock table and never
+    /// asks the product, and it fails when the lock outlives its holder by 30 s.
+    fn wait_for_release(exe: &Path) {
+        #[cfg(target_os = "linux")]
+        {
+            let path = lock_path(exe);
+            let deadline = std::time::Instant::now() + Duration::from_secs(30);
+            while flock_held(&path) {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "the lock file is still locked 30 s after its holder let it go"
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = exe;
+    }
+
+    /// Take the lock at once, after the last copy of an earlier holder's descriptor is closed
+    /// (see [`wait_for_release`]). A test that wants the refusal of a live holder calls
+    /// `UpdateLock::acquire` itself.
     fn acquire(exe: &Path) -> UpdateLock {
+        wait_for_release(exe);
         UpdateLock::acquire(exe, Duration::ZERO).unwrap()
     }
 
     /// Replace `exe` with a shell script that runs `body`, standing in for another installer's
-    /// build.
+    /// build. A child shell writes the script to a new file and renames it over `exe`, so this
+    /// process never holds a write descriptor on the file it later starts. A copy of such a
+    /// descriptor in a child that another test thread forks would make starting the file fail
+    /// with "Text file busy" (`ETXTBSY`) until that child runs `exec`.
     #[cfg(unix)]
     fn fake_exe(exe: &Path, body: &str) {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::write(exe, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let status = std::process::Command::new("/bin/sh")
+            .args([
+                "-c",
+                "printf '%s' \"$1\" > \"$2.new\" && chmod 755 \"$2.new\" && mv \"$2.new\" \"$2\"",
+                "sh",
+                &format!("#!/bin/sh\n{body}\n"),
+            ])
+            .arg(exe)
+            .status()
+            .unwrap();
+        assert!(status.success(), "writing the fake binary failed: {status}");
     }
 
     #[test]
@@ -808,6 +867,7 @@ mod tests {
         assert!(busy.contains("Another slopvac update is running"), "{busy}");
         assert!(!busy.contains("remove"), "{busy}");
         drop(held);
+        wait_for_release(&exe);
         let free = recovery_hint(&exe);
         assert!(
             free.contains("remove slopvac.update.lock") && free.contains("No other"),

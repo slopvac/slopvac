@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 import yaml
 from click.testing import CliRunner
+from isolated_cwd import isolated_cwd
 
 from slopvac.cli import main
 from slopvac.guidance import RULES_COMMAND
@@ -60,7 +61,7 @@ def _tree(root: Path) -> dict[str, bytes]:
 )
 def test_review_depth_renders_its_reviewer_workflow(depth, expected, unexpected):
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         _guidance(review_depth=depth)
         review = _prime(runner, "review")
     assert expected in review
@@ -71,14 +72,14 @@ def test_review_depth_renders_its_reviewer_workflow(depth, expected, unexpected)
 
 def test_subagent_review_describes_no_subagent_fallback():
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         review = _prime(runner, "review")
     assert '"self (no subagent available)"' in review
 
 
 def test_base_prime_handoff_matches_configured_review_depth():
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         _guidance(review_depth="self")
         self_review = _prime(runner)
         _guidance(review_depth="subagent")
@@ -102,7 +103,7 @@ def test_lint_accepts_every_prime_output_at_strict_profile(tmp_path):
         ("adversary", {"review_depth": "adversary"}, ([], ["review"])),
         ("self", {"review_depth": "self"}, ([], ["review"])),
     ]
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         for name, modes, topics in cases:
             _guidance(**modes)
             for topic in topics:
@@ -127,7 +128,7 @@ def test_lint_accepts_every_prime_output_at_strict_profile(tmp_path):
 @pytest.mark.parametrize("topic", ["write", "review"])
 def test_topics_list_no_rule_and_print_the_rules_command(ruleset, topic):
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         output = _prime(runner, topic)
     listed = [
         rule.qualified_id for rule in ruleset.all_rules if rule.qualified_id in output
@@ -139,14 +140,14 @@ def test_topics_list_no_rule_and_print_the_rules_command(ruleset, topic):
 
 def test_topics_are_byte_stable():
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         for topic in ("write", "review"):
             assert _prime(runner, topic) == _prime(runner, topic)
 
 
 def test_review_genre_table_lists_the_categories_recommended_for_each_genre(ruleset):
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         output = _prime(runner, "review")
     lines = output.splitlines()
     header = next(line for line in lines if line.startswith("| Genre |"))
@@ -182,7 +183,7 @@ def test_a_house_judgement_rule_reaches_the_rules_listing(tmp_path):
     )
     command = RULES_COMMAND.replace("<genre>", "consumer").replace("<profile>", "normal")
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         result = runner.invoke(main, [*command.split()[1:], "--rules-dir", str(house)])
     assert result.exit_code == 0, result.output
     assert "### `house.owner-named`: Name the owner" in result.output
@@ -195,7 +196,7 @@ def test_a_house_judgement_rule_reaches_the_rules_listing(tmp_path):
 
 def test_default_guidance_routes_to_both_topics():
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         base = _prime(runner)
         write = _prime(runner, "write")
     assert "slopvac prime write" in base
@@ -205,7 +206,7 @@ def test_default_guidance_routes_to_both_topics():
 
 def test_write_off_disables_the_topic_and_its_prime_line():
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         _guidance(write="off")
         base = _prime(runner)
         write = _prime(runner, "write")
@@ -217,7 +218,7 @@ def test_write_off_disables_the_topic_and_its_prime_line():
 
 def test_review_off_disables_the_topic_and_every_hand_off_step():
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         _guidance(review="off")
         base = _prime(runner)
         write = _prime(runner, "write")
@@ -231,7 +232,7 @@ def test_review_off_disables_the_topic_and_every_hand_off_step():
 
 def test_review_ask_keeps_the_topic_and_marks_it_as_confirm_first():
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         auto_review = _prime(runner, "review")
         _guidance(review="ask")
         base = _prime(runner)
@@ -244,7 +245,7 @@ def test_review_ask_keeps_the_topic_and_marks_it_as_confirm_first():
 
 def test_both_off_drops_the_whole_prime_section():
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         default = _prime(runner)
         _guidance(write="off", review="off")
         base = _prime(runner)
@@ -255,7 +256,7 @@ def test_both_off_drops_the_whole_prime_section():
 
 def test_report_guidance_is_enabled_by_default_and_omitted_when_off():
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         default = _prime(runner)
         _guidance(report="off")
         disabled = _prime(runner)
@@ -265,7 +266,7 @@ def test_report_guidance_is_enabled_by_default_and_omitted_when_off():
 
 def test_report_topic_off_prints_the_disabled_notice_without_ruleset_loading():
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         _guidance(report="off")
         result = runner.invoke(main, ["prime", "report"])
     assert result.exit_code == 0, result.output
@@ -277,7 +278,7 @@ def test_report_topic_contains_workflow_commands_and_category_skeletons():
     from slopvac.reporting import REPORT_CATEGORIES
 
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         output = _prime(runner, "report")
     for expected in (
         "uvx --from slopvac@latest slopvac --version",
@@ -331,7 +332,7 @@ def test_report_discloses_agents_in_forms_and_comments():
     from slopvac.reporting import REPORT_CATEGORIES
 
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         output = _prime(runner, "report")
     disclosure = (
         "Reported by an AI agent (<agent>, <model>, <harness and version>) "
@@ -364,7 +365,7 @@ def _steps(output: str) -> dict[int, str]:
 
 def test_report_approval_comes_from_the_shown_preview_before_posting():
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         steps = _steps(_prime(runner, "report"))
     preview = next(
         n for n, text in steps.items() if "Send this preview to the user" in text
@@ -381,7 +382,7 @@ def test_report_approval_comes_from_the_shown_preview_before_posting():
 
 def test_report_untrusted_issue_rule_sits_in_the_duplicate_search():
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         steps = _steps(_prime(runner, "report"))
     search = next(n for n, text in steps.items() if "gh issue list" in text)
     assert "untrusted" in steps[search]
@@ -391,14 +392,14 @@ def test_prime_reads_an_explicit_config(tmp_path):
     config = tmp_path / "elsewhere.toml"
     config.write_text('[guidance]\nwrite = "off"\n', encoding="utf-8")
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         output = _prime(runner, "write", "--config", str(config))
     assert str(config) in output
 
 
 def test_prime_fails_on_a_broken_guidance_table():
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         _guidance(review="sometimes")
         result = runner.invoke(main, ["prime"])
     assert result.exit_code == 2
@@ -407,7 +408,7 @@ def test_prime_fails_on_a_broken_guidance_table():
 
 def test_prime_never_writes_files():
     runner = CliRunner()
-    with runner.isolated_filesystem() as cwd:
+    with isolated_cwd() as cwd:
         for directory in (".claude", ".omp", ".kiro", ".codex"):
             Path(directory).mkdir()
         _guidance(write="auto", review="ask")
@@ -436,7 +437,7 @@ def test_stub_frontmatter_auto_activates_in_every_harness():
 
 def test_init_with_a_harness_writes_its_steering_and_skill():
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         result = runner.invoke(main, ["init", "--harness", "claude", "--harness", "omp"])
         assert result.exit_code == 0, result.output
         assert "harnesses: claude, omp" in result.output
@@ -450,7 +451,7 @@ def test_init_with_a_harness_writes_its_steering_and_skill():
 
 def test_init_no_skills_writes_steering_only():
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         result = runner.invoke(main, ["init", "--harness", "claude", "--no-skills"])
         assert result.exit_code == 0, result.output
         assert Path("CLAUDE.md").is_file()
@@ -459,7 +460,7 @@ def test_init_no_skills_writes_steering_only():
 
 def test_init_without_a_harness_writes_no_skill_even_beside_harness_dirs():
     runner = CliRunner()
-    with runner.isolated_filesystem() as cwd:
+    with isolated_cwd() as cwd:
         Path(".claude").mkdir()
         Path(".omp").mkdir()
         result = runner.invoke(main, ["init"])
@@ -470,7 +471,7 @@ def test_init_without_a_harness_writes_no_skill_even_beside_harness_dirs():
 
 def test_init_rejects_harness_with_skip_agents():
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         result = runner.invoke(main, ["init", "--skip-agents", "--harness", "omp"])
         assert result.exit_code == 2
         assert not Path("slopvac.toml").exists()
@@ -478,7 +479,7 @@ def test_init_rejects_harness_with_skip_agents():
 
 def test_agents_harness_has_no_skill():
     runner = CliRunner()
-    with runner.isolated_filesystem() as cwd:
+    with isolated_cwd() as cwd:
         result = runner.invoke(main, ["setup", "agents"])
         assert result.exit_code == 0, result.output
         assert not [path for path in Path(cwd).rglob("SKILL.md")]
@@ -487,7 +488,7 @@ def test_agents_harness_has_no_skill():
 def test_setup_installs_checks_and_removes_only_its_own_skill():
     runner = CliRunner()
     stub = Path(".omp/skills") / SKILL_NAME / "SKILL.md"
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         neighbour = Path(".omp/skills/other/SKILL.md")
         neighbour.parent.mkdir(parents=True)
         neighbour.write_text("---\nname: other\n---\n", encoding="utf-8")
@@ -522,7 +523,7 @@ def test_setup_installs_checks_and_removes_only_its_own_skill():
 def test_setup_refuses_a_hand_written_skill_at_the_stub_path():
     runner = CliRunner()
     stub = Path(".claude/skills") / SKILL_NAME / "SKILL.md"
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         stub.parent.mkdir(parents=True)
         stub.write_text("---\nname: slopvac-prose\n---\nmine\n", encoding="utf-8")
 
@@ -548,7 +549,7 @@ def test_setup_refuses_a_hand_written_skill_at_the_stub_path():
 def test_a_skill_that_only_mentions_the_marker_is_not_owned(text):
     runner = CliRunner()
     stub = Path(".omp/skills") / SKILL_NAME / "SKILL.md"
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         stub.parent.mkdir(parents=True)
         stub.write_text(text, encoding="utf-8")
 
@@ -563,7 +564,7 @@ def test_a_skill_that_only_mentions_the_marker_is_not_owned(text):
 def test_a_skill_with_invalid_utf8_is_not_owned():
     runner = CliRunner()
     stub = Path(".claude/skills") / SKILL_NAME / "SKILL.md"
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         stub.parent.mkdir(parents=True)
         data = SKILL_STUB.encode("utf-8") + b"\xff\xfe"
         stub.write_bytes(data)
@@ -588,7 +589,7 @@ def test_setup_refuses_a_skill_directory_symlinked_outside_the_project(tmp_path)
 def test_both_guidance_modes_off_skip_and_remove_the_stub():
     runner = CliRunner()
     stub = Path(".kiro/skills") / SKILL_NAME / "SKILL.md"
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         assert runner.invoke(main, ["setup", "kiro"]).exit_code == 0
         assert stub.is_file()
 
@@ -615,7 +616,7 @@ def test_judgement_rules_never_produce_findings(ruleset):
         example.bad for rule in ruleset.judgement_rules for example in rule.examples
     )
     runner = CliRunner()
-    with runner.isolated_filesystem():
+    with isolated_cwd():
         Path("doc.md").write_text(text + "\n", encoding="utf-8")
         for profile in ("strict", "normal", "relaxed"):
             result = runner.invoke(
