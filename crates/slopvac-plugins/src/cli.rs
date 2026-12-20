@@ -279,7 +279,15 @@ pub struct Runner<'a> {
     /// git sources with, when a test sets them.
     #[cfg(feature = "test-support")]
     git: Option<(PathBuf, String, String)>,
+    /// The hook that `add` gives its store, called once it resolved a path source, when a test
+    /// sets one.
+    #[cfg(feature = "test-support")]
+    resolve_hook: Option<StoreResolveHook>,
 }
+
+/// What a test runs once the store of `add` resolved a path source.
+#[cfg(feature = "test-support")]
+type StoreResolveHook = std::sync::Arc<dyn Fn(&Path) + Send + Sync>;
 
 impl<'a> Runner<'a> {
     /// A runner over `dirs` and the network mode, with the keys and the revocation source.
@@ -318,6 +326,8 @@ impl<'a> Runner<'a> {
             index_key: None,
             #[cfg(feature = "test-support")]
             git: None,
+            #[cfg(feature = "test-support")]
+            resolve_hook: None,
         }
     }
 
@@ -483,6 +493,16 @@ impl<'a> Runner<'a> {
     #[cfg(feature = "test-support")]
     pub fn with_index_key_for_tests(mut self, key: IndexKey) -> Self {
         self.index_key = Some(key);
+        self
+    }
+
+    /// Test seam: the store of `add` calls `hook` once it resolved a path source
+    /// ([`Store::with_resolve_hook`]). Not part of the supported API.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_resolve_hook_for_tests(mut self, hook: StoreResolveHook) -> Self {
+        self.resolve_hook = Some(hook);
         self
     }
 
@@ -2262,6 +2282,11 @@ fn run_add(
     append(version.as_deref())?;
 
     let store = Store::new(&runner.dirs.cache_dir);
+    #[cfg(feature = "test-support")]
+    let store = match &runner.resolve_hook {
+        Some(hook) => store.with_resolve_hook(std::sync::Arc::clone(hook)),
+        None => store,
+    };
     let mut written: Option<(String, String)> = None;
     let provenance = runner.provenance_store();
     let mut raised = Vec::new();

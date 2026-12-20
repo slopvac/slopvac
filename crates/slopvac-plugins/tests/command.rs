@@ -1047,6 +1047,27 @@ fn status_names_the_plugin_and_the_path_source_that_goes_through_a_link() {
 
 // ---- list ---------------------------------------------------------------------------
 
+/// `list` refuses as `status` does when a locked plugin's in-place source goes through a link:
+/// the whole command exits 2 with `sync-failed`, which names the plugin and its source, and lists
+/// no plugin, so it never reports the state of the tree behind the link.
+#[cfg(unix)]
+#[test]
+fn list_refuses_a_locked_path_source_that_goes_through_a_link() {
+    let f = Fixture::new();
+    let outside = support::scratch();
+    std::os::unix::fs::symlink(outside.path(), f.project().join("plugins")).unwrap();
+    f.write_lock(&[path_entry("style", "1.0.0", "plugins/style", OTHER_HASH)]);
+    let ran = f.run(&["list"], false, |s| s.configured(&["style", "extra"]));
+    let err = ran.result.unwrap_err();
+    assert_eq!(err.code(), "sync-failed");
+    assert_eq!(err.exit_code(), 2);
+    assert_eq!(
+        err.to_string(),
+        "plugin `style`: path source `plugins/style` goes through a link"
+    );
+    assert_eq!(ran.out, "core 3.0.0: built in\n");
+}
+
 #[test]
 fn list_shows_the_core_each_locked_plugin_and_each_configured_one_not_locked() {
     let f = Fixture::new();
