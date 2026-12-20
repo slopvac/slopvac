@@ -29,46 +29,41 @@ pub fn has_exited(child: &Child) -> io::Result<bool> {
     Ok(waitid(WaitId::Pid(Pid::from_child(child)), options)?.is_some())
 }
 
-/// End the process group of an unreaped leader: the leader and everything it started. An error
-/// means the group is already empty, so none is returned.
+/// Signal the current members of the process group of an unreaped leader with `SIGKILL`: the
+/// leader and the descendants still in its group. This is best effort. A descendant that left
+/// the group is not reached, and the call can fail, for example with a permission error; the
+/// error is not returned.
 pub fn kill_group(child: &Child) {
     signal_group(Pid::from_child(child), Signal::KILL);
 }
 
-/// Send `signal` to the process group `leader` heads. The caller keeps the leader unreaped. An
-/// error means the group is already empty, so none is returned.
+/// Send `signal` to the current members of the process group `leader` heads. The caller keeps
+/// the leader unreaped. Best effort: the call can fail, for example with a permission error,
+/// and the error is not returned.
 pub(crate) fn signal_group(leader: Pid, signal: Signal) {
     let _ = kill_process_group(leader, signal);
 }
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
-
-    use std::io::{BufRead as _, BufReader};
+    use std::io::Read as _;
     use std::process::Stdio;
     use std::time::{Duration, Instant};
-
-    use rustix::process::test_kill_process;
 
     use super::*;
 
     /// A leader that starts a grandchild and waits: the group kill ends both, the exit shows
-    /// without a reap, and the leader is reaped last.
+    /// without a reap, and the leader is reaped last. Pipe EOF proves the grandchild died.
     #[test]
     fn kill_group_ends_the_leader_and_a_descendant_it_started() {
         let mut command = Command::new("sh");
         command
-            .args(["-c", "sleep 60 & echo $!; wait"])
+            .args(["-c", "sleep 60 & wait"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         let mut child = lead(&mut command).spawn().unwrap();
-        let mut line = String::new();
-        BufReader::new(child.stdout.take().unwrap())
-            .read_line(&mut line)
-            .unwrap();
-        let grandchild = Pid::from_raw(line.trim().parse().unwrap()).unwrap();
+        let mut stdout = child.stdout.take().unwrap();
         assert!(!has_exited(&child).unwrap());
 
         kill_group(&child);
@@ -78,13 +73,16 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         child.wait().unwrap();
-        while test_kill_process(grandchild).is_ok() {
-            assert!(
-                Instant::now() < deadline,
-                "the descendant outlived the kill"
-            );
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        // The grandchild holds a write end of the pipe: EOF shows it died.
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut rest = Vec::new();
+            let _ = sender.send(stdout.read_to_end(&mut rest).map(|_| ()));
+        });
+        receiver
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the descendant outlived the kill")
+            .unwrap();
     }
 
     /// Once the leader is reaped, the probe reports the error instead of a false answer.

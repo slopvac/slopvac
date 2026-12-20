@@ -26,6 +26,32 @@ const ATTENDED: [&str; 3] = [
     "6. After approval, rerun with `--yes`;",
 ];
 
+/// Step 4 as written: from its opener up to the next blank line or top-level numbered step,
+/// whatever indentation its bullets use.
+fn step_4_block(text: &str) -> String {
+    let start = text.find("\n4. On exit 2").unwrap() + 1;
+    text[start..]
+        .split_inclusive('\n')
+        .enumerate()
+        .take_while(|(at, line)| {
+            *at == 0 || !line.trim().is_empty() && !line.starts_with(|c: char| c.is_ascii_digit())
+        })
+        .map(|(_, line)| line)
+        .collect()
+}
+
+#[rstest]
+#[case::tab("\t")]
+#[case::spaces("  ")]
+fn step_4_block_includes_an_extra_bullet_after_the_last_code(#[case] indent: &str) {
+    let text =
+        format!("3. Run it.\n4. On exit 2, act:\n   - `a`: x.\n{indent}- `b`: y.\n\n5. Next.\n");
+    assert_eq!(
+        step_4_block(&text),
+        format!("4. On exit 2, act:\n   - `a`: x.\n{indent}- `b`: y.\n")
+    );
+}
+
 #[test]
 fn a_candidate_with_consent_on_files_unattended_and_names_each_refusal() {
     let text = report(ReportChannel::Candidate, ReportConsent::On);
@@ -47,18 +73,9 @@ fn a_candidate_with_consent_on_files_unattended_and_names_each_refusal() {
         "   - `report-project-off`: the project turned reporting off. Leave it off.\n",
         "   - Any other code: the issue may exist. Tell the user the code, and rerun only after they check the open issues for that title.\n",
     );
-    // Equality, not substring: the block runs from the opener to the last indented line, so a
-    // longer line or an extra code after the last one fails.
-    let start = text
-        .find("\n4. On exit 2")
-        .unwrap_or_else(|| panic!("missing step 4 in {text}"))
-        + 1;
-    let block: String = text[start..]
-        .split_inclusive('\n')
-        .enumerate()
-        .take_while(|(at, line)| *at == 0 || line.starts_with("   "))
-        .map(|(_, line)| line)
-        .collect();
+    // Equality, not substring: the block runs from the opener to the next blank line or
+    // top-level numbered step, so a longer line or an extra code after the last one fails.
+    let block = step_4_block(&text);
     assert_eq!(block, step_4);
     assert!(
         !text.contains("A config file, `AGENTS.md` or an earlier approval does not count."),
