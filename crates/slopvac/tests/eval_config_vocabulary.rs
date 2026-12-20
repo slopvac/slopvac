@@ -42,6 +42,11 @@ fn owner_hits(doc: &str) -> Vec<String> {
         ])
         .output()
         .expect("run");
+    // Exit 2 is an incomplete run, so its findings prove nothing.
+    assert!(
+        matches!(out.status.code(), Some(0 | 1)),
+        "a complete run (exit 0 or 1): {out:?}"
+    );
     let report: Value = serde_json::from_slice(&out.stdout)
         .unwrap_or_else(|e| panic!("a JSON report ({e}): {out:?}"));
     report["documents"][0]["findings"]

@@ -311,17 +311,50 @@ def config_record(config: Path | None) -> dict[str, Any] | None:
     """Name and digest of the config the run used, or None for the engine default.
 
     `blocklists` gives the name and digest of each file in the config's
-    `terms.blocklists`, resolved against the config's directory, in config order.
+    `terms.blocklists`, resolved against the directory of the canonical config path,
+    as lint resolves them, in config order. The runner does not reimplement config
+    inheritance, so a config with `extends`, or one that names a list that is not a
+    file, raises EngineError.
     """
     if config is None:
         return None
+    config = config.resolve()
     text = config.read_text("utf-8")
-    names = tomllib.loads(text).get("terms", {}).get("blocklists", [])
-    blocklists = [
-        {"name": name, "sha256": lib.sha256_text((config.parent / name).read_text("utf-8"))}
-        for name in names
-    ]
+    data = tomllib.loads(text)
+    if "extends" in data:
+        raise EngineError(
+            f"config {config.name} uses extends; the eval runner supports only a self-contained config"
+        )
+    blocklists = []
+    for name in data.get("terms", {}).get("blocklists", []):
+        path = config.parent / name
+        if not path.is_file():
+            raise EngineError(
+                f"config {config.name} names blocklist {name}, which is not a file beside it;"
+                " the eval runner supports only a self-contained config"
+            )
+        blocklists.append({"name": name, "sha256": lib.sha256_text(path.read_text("utf-8"))})
     return {"name": config.name, "sha256": lib.sha256_text(text), "blocklists": blocklists}
+
+
+def check_config_unchanged(config: Path | None, before: Mapping[str, Any] | None) -> None:
+    """Raise EngineError when the config or a blocklist changed since `before` was read."""
+    if config_record(config) != before:
+        raise EngineError("the config or a blocklist changed during the run; run again")
+
+
+def check_config_current(results: Mapping[str, Any], where: str) -> None:
+    """Raise EngineError when stored results name a config whose digests differ from
+    the file of that name in `evals/` and its blocklists today."""
+    recorded = results.get("config")
+    if recorded is None:
+        return
+    current = lib.EVALS_DIR / str(recorded.get("name"))
+    if not current.is_file() or config_record(current) != recorded:
+        raise EngineError(
+            f"{where}: the recorded config or blocklist digests differ from the current files"
+        )
+
 
 
 def default_selector(doc: Mapping[str, Any]) -> bool:
@@ -470,6 +503,9 @@ def run_engine(
         )
     if config is not None and not config.is_file():
         raise EngineError(f"config {config} is not a file")
+    if config is not None:
+        config = config.resolve()
+    recorded_config = config_record(config)
     with tempfile.TemporaryDirectory(prefix="slopvac-evals-", dir=stage_root) as tmp:
         stage = Path(tmp)
         staged = stage_documents(docs, engine, cache, stage)
@@ -535,6 +571,7 @@ def run_engine(
         raise EngineError(
             f"engine returned no report for {len(missing)} documents: {missing[:3]}"
         )
+    check_config_unchanged(config, recorded_config)
     return {
         "schema": RESULTS_SCHEMA,
         "engine": {
@@ -544,7 +581,7 @@ def run_engine(
             "sha256": binary_digest(engine.command),
         },
         "corpus": {"manifest_sha256": manifest_digest(manifest)},
-        "config": config_record(config),
+        "config": recorded_config,
         "staging": {"ui_strings_extractor": strings.EXTRACTOR_VERSION},
         "batches": batches,
         "skipped": dict(sorted(skipped.items())),

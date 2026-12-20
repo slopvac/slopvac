@@ -204,6 +204,7 @@ def cmd_check(args: argparse.Namespace) -> int:
         results = runner.load_results(Path(args.results))
         check_mod.validate_results(results, args.results)
         runner.check_corpus(results, manifest)
+        runner.check_config_current(results, args.results)
         labels_path = Path(args.labels)
         check_mod.validate_labels(labels_path)
         labels = scoring.canonical_labels(scoring.load_verdicts(labels_path))
