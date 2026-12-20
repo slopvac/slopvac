@@ -265,6 +265,10 @@ struct Seen {
     /// Whether the diagram pass read at least one diagram in full. An unsupported, malformed or
     /// over-limit diagram yields no labels, so a diagram rule saw nothing there.
     diagram: bool,
+    /// Whether the diagram pass handed at least one recognised fence to its checkers. The
+    /// meta-reference check reads the prose beside a fence, so it ran even where no diagram
+    /// was read.
+    fence: bool,
 }
 
 impl Seen {
@@ -278,6 +282,7 @@ fn findings_of(engine: &Engine, rule: &RuleId, text: &str) -> Result<Seen, Engin
     let doc = linted.document;
     let mut seen = Seen {
         diagram: linted.diagrams_read > 0,
+        fence: linted.diagrams_dispatched > 0,
         ..Seen::default()
     };
     for f in doc.findings.iter().filter(|f| f.rule_id() == rule) {
@@ -438,13 +443,16 @@ fn run_rule(
     }
     let isolated = engine.isolate(rule.id())?;
     let unexecuted = isolated.unexecuted(rule);
+    let diagram_rule = isolated.runs_diagram_rule(rule.id());
+    let prose_only = reads_only_neighbour_prose(rule);
     for check in checks {
         let outcome = if let Some(reason) = unexecuted {
             Outcome::Incomplete(reason.to_owned())
         } else {
             match findings_of(&isolated, rule.id(), &check.text) {
                 // A diagram rule needs a diagram read in full, so any other text proves nothing.
-                Ok(seen) if !seen.diagram && isolated.runs_diagram_rule(rule.id()) => {
+                // The meta-reference check needs only a fence beside its prose.
+                Ok(seen) if diagram_rule && !(seen.diagram || prose_only && seen.fence) => {
                     Outcome::Incomplete(crate::messages::EnginePhrase::CaseNoDiagram.text())
                 }
                 Ok(seen) => verdict((check.judge)(&seen)),
@@ -459,6 +467,16 @@ fn run_rule(
         push(check.origin, outcome);
     }
     Ok(())
+}
+
+/// Whether `rule` is a diagram rule that reads only the prose beside a fence, never the
+/// diagram's labels: the meta-reference signal.
+fn reads_only_neighbour_prose(rule: &LoadedRule) -> bool {
+    matches!(
+        &rule.rule().match_,
+        slopvac_rules::Match::Structure(m)
+            if crate::diagrams::signal_of(m) == Some(slopvac_diagrams::Signal::MetaReference)
+    )
 }
 
 /// Run the cases and examples of every mechanically checkable rule `engine` holds, or of

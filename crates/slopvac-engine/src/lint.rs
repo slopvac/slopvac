@@ -523,6 +523,8 @@ struct DiagramResult {
     notices: Vec<Notice>,
     /// The diagrams extracted in full.
     read: usize,
+    /// The diagrams handed to the checkers, extracted in full or not.
+    dispatched: usize,
 }
 
 /// Term occurrences sorted by start, with the largest end of each prefix, so whether a range
@@ -696,6 +698,9 @@ pub(crate) struct Linted<'a> {
     /// How many diagrams of the input the diagram pass read in full, so a caller can tell a
     /// diagram rule that ran on labels from one that met only unsupported or broken diagrams.
     pub(crate) diagrams_read: usize,
+    /// How many fenced blocks of a recognised diagram language the diagram pass handed to its
+    /// checkers, read in full or not. A check of the prose beside a fence runs on each one.
+    pub(crate) diagrams_dispatched: usize,
     /// How many reported findings had a fix that the run dropped, because the input is a
     /// standalone HTML file. A fix run reports `fix-html-unavailable` when this is not zero.
     /// A fix dropped because its text is unsafe does not count: no file kind would carry it.
@@ -1371,6 +1376,7 @@ impl Engine {
         // Code-comment mode runs the lexical rules only; `comment_notice` lists the rest.
         let mut diagram_notices = Vec::new();
         let mut diagrams_read = 0;
+        let mut diagrams_dispatched = 0;
         let mut seen = tags.kinds_seen();
         seen.extend(input.segment_context.map(ContextTag::as_str));
         if !matches!(input.kind, Kind::Comments(_)) {
@@ -1383,6 +1389,7 @@ impl Engine {
             extra.extend(diagrams.unchecked);
             diagram_notices = diagrams.notices;
             diagrams_read = diagrams.read;
+            diagrams_dispatched = diagrams.dispatched;
             seen.extend(run.holds_diagram().then_some(slopvac_diagrams::CONTEXT));
         }
         findings.extend(run.invalid_directives()?);
@@ -1416,6 +1423,7 @@ impl Engine {
             document,
             notices: diagram_notices,
             diagrams_read,
+            diagrams_dispatched,
             withheld_fixes,
             lines,
         })
@@ -2828,6 +2836,7 @@ impl Run<'_> {
             unchecked,
             notices,
             read,
+            dispatched: diagrams.len(),
         })
     }
 
