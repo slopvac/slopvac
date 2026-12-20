@@ -2525,13 +2525,20 @@ fn a_refused_program_shows_its_external_path_for_trust_and_status() {
             program: f.base.path().join("elsewhere/prog"),
         };
         let ran = f.run(&command_args(command), false, |s| s.loader(loader));
-        let shown = match &ran.result {
-            Err(err) => {
-                assert_eq!(err.code(), "plugin-usage", "{command}");
-                names_in_chain(err)
-            }
-            // `status` reports the refusal in its line and exits without an error.
-            Ok(_) => ran.out.clone(),
+        let shown = if command == "trust" {
+            let err = ran.result.as_ref().expect_err("trust refuses the program");
+            assert_eq!(err.code(), "plugin-usage");
+            names_in_chain(err)
+        } else {
+            // `status` reports the refusal in the plugin's line. The fixture installs no
+            // plugin, so status exits 2 for the missing install, not with an error.
+            assert_eq!(
+                ran.result.as_ref().ok(),
+                Some(&2),
+                "status: {:?}",
+                ran.result
+            );
+            ran.out.clone()
         };
         assert!(
             shown.contains("`<external>/prog` lies outside"),
