@@ -212,10 +212,14 @@ fn walk(src: &str, base: usize, value: &str) -> Option<Vec<Raw>> {
         if sc == vc {
             if sc == '\0' {
                 flush(&mut tokens, &mut run, i, j);
-                tokens.push(replaced_nul(base + i));
-            } else {
-                run.get_or_insert((i, j));
+                // One token per run keeps allocation proportional to the number of runs.
+                let count = nul_run(&src[i..], &value[j..]);
+                tokens.push(replaced_nuls(base + i, count));
+                i += count;
+                j += count;
+                continue;
             }
+            run.get_or_insert((i, j));
             i += sc.len_utf8();
             j += vc.len_utf8();
             continue;
@@ -235,13 +239,21 @@ fn walk(src: &str, base: usize, value: &str) -> Option<Vec<Raw>> {
         .then_some(tokens)
 }
 
-/// The token for a literal U+0000 at masked offset `at`.
-fn replaced_nul(at: usize) -> Raw {
+/// Length of the run of literal U+0000 at the start of both `src` and `value`.
+fn nul_run(src: &str, value: &str) -> usize {
+    src.bytes()
+        .zip(value.bytes())
+        .take_while(|&(s, v)| s == 0 && v == 0)
+        .count()
+}
+
+/// The one token for `count` literal U+0000 characters from masked offset `at`.
+fn replaced_nuls(at: usize, count: usize) -> Raw {
     Raw {
         kind: TokenKind::Opaque,
-        text: NUL_REPLACEMENT.to_owned(),
+        text: NUL_REPLACEMENT.repeat(count),
         start: at,
-        end: at + 1,
+        end: at + count,
     }
 }
 
@@ -297,7 +309,7 @@ fn decode_entity(reference: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::walk;
+    use super::{Raw, walk};
     use crate::work::{ENTITY_BYTES, take};
 
     /// Bytes examined for references while aligning `n` ampersands.
@@ -306,6 +318,16 @@ mod tests {
         take(&ENTITY_BYTES);
         assert!(walk(&text, 0, &text).is_some());
         take(&ENTITY_BYTES)
+    }
+
+    #[test]
+    fn a_run_of_nuls_is_one_token() {
+        let text = "\0".repeat(1 << 20);
+        let tokens: Vec<Raw> = walk(&text, 0, &text).expect("aligned");
+        assert_eq!(tokens.len(), 1);
+        assert_eq!((tokens[0].start, tokens[0].end), (0, text.len()));
+        assert_eq!(tokens[0].text.chars().count(), text.len());
+        assert!(tokens[0].text.chars().all(|c| c == '\u{FFFD}'));
     }
 
     #[test]
