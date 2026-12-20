@@ -52,6 +52,31 @@ pub const REMOVED_BY_COMMAND: [(&str, &[&str]); 7] = [
     ("reference", &["rules-dir"]),
 ];
 
+/// The 2.x commands that 3.0 dropped, with the options each one took.
+///
+/// 3.0 reads the name of a dropped command as a lint path, so these options would reach `lint`:
+/// some as lint options of the same name (`--format`, `--config`), the rest as usage errors.
+/// [`removed_command_option`] refuses them first. Options that `lint` itself removed are not
+/// listed here: [`REMOVED_BY_COMMAND`] covers them. Each option takes a value unless
+/// it is a flag (`--all`, `--no-validate`, `--prune`).
+pub const REMOVED_COMMANDS: [(&str, &[&str]); 2] = [
+    ("cache", &["all", "prune"]),
+    (
+        "compile",
+        &[
+            "config",
+            "format",
+            "no-validate",
+            "outdir",
+            "profile",
+            "rules-dir",
+        ],
+    ),
+];
+
+/// The options in [`REMOVED_COMMANDS`] that take no value.
+const REMOVED_COMMAND_FLAGS: [&str; 3] = ["all", "no-validate", "prune"];
+
 /// The removed options of the command `command`, empty when it has none.
 #[must_use]
 pub fn removed_names(command: &str) -> &'static [&'static str] {
@@ -491,12 +516,8 @@ fn command_with(removed: Removed) -> Command {
 const GLOBAL_WITH_VALUE: [&str; 1] = ["--color"];
 const GLOBAL_FLAGS: [&str; 2] = ["--offline", "--no-color"];
 
-/// Insert `lint` when the invocation starts with a path or a lint option.
-#[must_use]
-pub fn insert_default_command(
-    args: Vec<std::ffi::OsString>,
-    cmd: &Command,
-) -> Vec<std::ffi::OsString> {
+/// The index of the first argument that is not a global option, if there is one.
+fn command_index(args: &[std::ffi::OsString]) -> Option<usize> {
     let mut i = 1;
     while let Some(arg) = args.get(i).and_then(|a| a.to_str()) {
         if GLOBAL_FLAGS.contains(&arg) || (arg.starts_with("--color=")) {
@@ -507,10 +528,63 @@ pub fn insert_default_command(
             break;
         }
     }
-    let Some(first) = args.get(i) else {
+    (i < args.len()).then_some(i)
+}
+
+/// The removed option that an invocation of a dropped 2.x command carries, as
+/// `(command, option)` with `option` as written (`--format`).
+///
+/// The decision reads the command line only, never the file system. `Some` when the first word
+/// is a command in [`REMOVED_COMMANDS`] that 3.0 does not have and every later word is one of
+/// that command's options, alone, as `--option=value` or followed by its value. Any other word,
+/// including a target after `--`, makes the invocation a lint of that target: `None`.
+#[must_use]
+pub fn removed_command_option(
+    args: &[std::ffi::OsString],
+    cmd: &Command,
+) -> Option<(&'static str, String)> {
+    let i = command_index(args)?;
+    let first = args[i].to_str()?;
+    if cmd.get_subcommands().any(|s| s.get_name() == first) {
+        return None;
+    }
+    let (command, options) = REMOVED_COMMANDS.iter().find(|(name, _)| *name == first)?;
+    let mut found = None;
+    let mut rest = args[i + 1..].iter().peekable();
+    while let Some(arg) = rest.next() {
+        let name = arg.to_str()?.strip_prefix("--")?;
+        if name.is_empty() {
+            // Everything after `--` is a target.
+            return rest.next().map_or(found, |_| None);
+        }
+        let (name, value) = name
+            .split_once('=')
+            .map_or((name, None), |(n, v)| (n, Some(v)));
+        if !options.contains(&name) {
+            return None;
+        }
+        // A value never consumes `--`: it stays the separator before targets.
+        if value.is_none()
+            && !REMOVED_COMMAND_FLAGS.contains(&name)
+            && rest.peek().is_some_and(|next| next.as_os_str() != "--")
+        {
+            rest.next();
+        }
+        found.get_or_insert_with(|| (*command, format!("--{name}")));
+    }
+    found
+}
+
+/// Insert `lint` when the invocation starts with a path or a lint option.
+#[must_use]
+pub fn insert_default_command(
+    args: Vec<std::ffi::OsString>,
+    cmd: &Command,
+) -> Vec<std::ffi::OsString> {
+    let Some(i) = command_index(&args) else {
         return args;
     };
-    let first = first.to_string_lossy();
+    let first = args[i].to_string_lossy();
     let known = first == "help"
         || matches!(first.as_ref(), "-h" | "--help" | "-V" | "--version")
         || cmd.get_subcommands().any(|s| s.get_name() == first);
