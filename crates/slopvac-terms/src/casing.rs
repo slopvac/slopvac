@@ -846,7 +846,10 @@ mod tests {
             super::CONSTRUCTION.with(Cell::get)
         };
         let (small, large) = (work(500), work(1_000));
-        assert!(small >= 500, "the counter saw {small} units for 500 variants");
+        assert!(
+            small >= 500,
+            "the counter saw {small} units for 500 variants"
+        );
         assert!(large <= 2 * small + 16, "{small} for 500, {large} for 1000");
     }
 
