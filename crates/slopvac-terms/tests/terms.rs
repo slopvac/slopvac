@@ -634,10 +634,8 @@ fn a_terms_file_one_byte_over_the_cap_is_refused_with_its_code() {
             .map(|_| ())
             .unwrap_err(),
     ] {
-        assert!(
-            err.to_string().starts_with("[terms-file-too-large] "),
-            "{err}"
-        );
+        assert!(!err.to_string().contains("terms-file-too-large"), "{err}");
+        assert!(err.to_string().contains(" is larger than "), "{err}");
     }
 }
 
@@ -694,6 +692,6 @@ fn a_too_large_error_with_the_catalog_code_reads_as_the_terms_file_error() {
     };
     assert_eq!(
         error.to_string(),
-        "[terms-file-too-large] t.toml is larger than 7 bytes"
+        "t.toml is larger than 7 bytes"
     );
 }

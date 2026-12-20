@@ -1087,10 +1087,10 @@ fn terms_with_an_oversize_file_names_it_without_its_directories() {
         .unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(2));
-    assert!(err.starts_with("error[terms-file-too-large]: "), "{err}");
-    assert!(
-        err.contains("<external>/terms.toml is larger than"),
-        "{err}"
+    // The code appears once, in the `error[...]` prefix.
+    assert_eq!(
+        err,
+        "error[terms-file-too-large]: <external>/terms.toml is larger than 1048576 bytes\n"
     );
     assert_clean(&err, &outside);
     assert!(!err.contains("big dir"), "{err}");
