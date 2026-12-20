@@ -26,6 +26,12 @@ const ATTENDED: [&str; 3] = [
     "6. After approval, rerun with `--yes`;",
 ];
 
+/// A numbered-list opener: digits, a dot, a space.
+fn is_numbered_step(line: &str) -> bool {
+    let rest = line.trim_start_matches(|c: char| c.is_ascii_digit());
+    rest.len() < line.len() && rest.starts_with(". ")
+}
+
 /// Step 4 as written: from its opener up to the next blank line or top-level numbered step,
 /// whatever indentation its bullets use.
 fn step_4_block(text: &str) -> String {
@@ -33,9 +39,7 @@ fn step_4_block(text: &str) -> String {
     text[start..]
         .split_inclusive('\n')
         .enumerate()
-        .take_while(|(at, line)| {
-            *at == 0 || !line.trim().is_empty() && !line.starts_with(|c: char| c.is_ascii_digit())
-        })
+        .take_while(|(at, line)| *at == 0 || !line.trim().is_empty() && !is_numbered_step(line))
         .map(|(_, line)| line)
         .collect()
 }
@@ -49,6 +53,15 @@ fn step_4_block_includes_an_extra_bullet_after_the_last_code(#[case] indent: &st
     assert_eq!(
         step_4_block(&text),
         format!("4. On exit 2, act:\n   - `a`: x.\n{indent}- `b`: y.\n")
+    );
+}
+
+#[test]
+fn step_4_block_keeps_a_digit_leading_continuation_and_stops_at_an_adjacent_step() {
+    let text = "4. On exit 2, act:\n   - `a`: x.\n24 hours is not required.\n5. Next.\n";
+    assert_eq!(
+        step_4_block(&format!("\n{text}")),
+        "4. On exit 2, act:\n   - `a`: x.\n24 hours is not required.\n"
     );
 }
 

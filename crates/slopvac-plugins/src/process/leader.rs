@@ -53,36 +53,50 @@ mod tests {
     use super::*;
 
     /// A leader that starts a grandchild and waits: the group kill ends both, the exit shows
-    /// without a reap, and the leader is reaped last. Pipe EOF proves the grandchild died.
+    /// without a reap, and the leader is reaped last. The grandchild writes one readiness
+    /// byte, then holds the pipe; EOF after the kill proves it died.
     #[test]
     fn kill_group_ends_the_leader_and_a_descendant_it_started() {
         let mut command = Command::new("sh");
         command
-            .args(["-c", "sleep 60 & wait"])
+            .args(["-c", "(printf r; exec sleep 60) & wait"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         let mut child = lead(&mut command).spawn().unwrap();
         let mut stdout = child.stdout.take().unwrap();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut byte = [0_u8; 1];
+            let ready = stdout.read(&mut byte).unwrap_or(0);
+            let _ = sender.send(ready);
+            let mut rest = Vec::new();
+            let _ = stdout.read_to_end(&mut rest);
+            let _ = sender.send(0);
+        });
+        let ready = receiver.recv_timeout(Duration::from_secs(10));
+        if ready != Ok(1) {
+            kill_group(&child);
+            let _ = child.wait();
+            panic!("the descendant never signalled readiness: {ready:?}");
+        }
         assert!(!has_exited(&child).unwrap());
 
         kill_group(&child);
         let deadline = Instant::now() + Duration::from_secs(10);
         while !has_exited(&child).unwrap() {
-            assert!(Instant::now() < deadline, "the leader outlived the kill");
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("the leader outlived the kill");
+            }
             std::thread::sleep(Duration::from_millis(5));
         }
         child.wait().unwrap();
         // The grandchild holds a write end of the pipe: EOF shows it died.
-        let (sender, receiver) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let mut rest = Vec::new();
-            let _ = sender.send(stdout.read_to_end(&mut rest).map(|_| ()));
-        });
         receiver
             .recv_timeout(Duration::from_secs(10))
-            .expect("the descendant outlived the kill")
-            .unwrap();
+            .expect("the descendant outlived the kill");
     }
 
     /// Once the leader is reaped, the probe reports the error instead of a false answer.
