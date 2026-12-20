@@ -97,6 +97,10 @@ struct Raw {
     end: usize,
 }
 
+/// What a literal U+0000 projects as. CommonMark section 2.3 replaces it with U+FFFD, and
+/// the projection masks inline code as U+0000, so a kept one would read as a code span.
+const NUL_REPLACEMENT: &str = "\u{FFFD}";
+
 /// Align `value`, the decoded text of the node at masked range `node`, with `masked`.
 ///
 /// When the two do not line up, the whole node becomes one opaque token, which still
@@ -112,7 +116,7 @@ pub(crate) fn align(
     let tokens = walk(&masked[node_start..node_end], node_start, value).unwrap_or_else(|| {
         vec![Raw {
             kind: TokenKind::Opaque,
-            text: value.to_owned(),
+            text: value.replace('\0', NUL_REPLACEMENT),
             start: node_start,
             end: node_end,
         }]
@@ -203,6 +207,18 @@ fn walk(src: &str, base: usize, value: &str) -> Option<Vec<Raw>> {
             });
             i += len;
             j += next.len_utf8();
+            continue;
+        }
+        if sc == '\0' && vc == '\0' {
+            flush(&mut tokens, &mut run, i, j);
+            tokens.push(Raw {
+                kind: TokenKind::Opaque,
+                text: NUL_REPLACEMENT.to_owned(),
+                start: base + i,
+                end: base + i + 1,
+            });
+            i += 1;
+            j += 1;
             continue;
         }
         if sc == vc {

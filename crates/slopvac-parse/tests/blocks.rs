@@ -684,3 +684,24 @@ fn raw_html_blocks_carry_their_containers() {
     let top = "<p>a</p>\n";
     assert_eq!(md(top).html_blocks[0].containers, []);
 }
+
+#[rstest::rstest]
+#[case::markdown(md as fn(&str) -> Document)]
+#[case::mdx(mdx as fn(&str) -> Document)]
+fn a_literal_nul_in_prose_projects_as_the_replacement_character(
+    #[case] parse: fn(&str) -> Document,
+) {
+    // CommonMark section 2.3 replaces U+0000 with U+FFFD. Inline code projects as U+0000,
+    // so a kept NUL would read as a code span (slopvac-9vya).
+    let source = "Run it. \0 runs.";
+    let doc = parse(source);
+    let projection = doc.blocks[0].projection.as_ref().unwrap();
+    assert_eq!(projection.text(), "Run it. \u{FFFD} runs.");
+    assert!(
+        projection
+            .tokens()
+            .iter()
+            .all(|token| token.kind != TokenKind::Masked)
+    );
+    assert_eq!(slice(source, projection.span_for_range(8, 9)), "\0");
+}
