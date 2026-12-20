@@ -892,7 +892,8 @@ impl Revocations {
         if raw.len() as u64 > MAX_CACHE_BYTES {
             return Err(invalid(RevokePhrase::CacheTooLarge.as_static().into()));
         }
-        let doc: CacheDoc = serde_json::from_slice(&raw).map_err(|e| invalid(e.to_string()))?;
+        let doc: CacheDoc = serde_json::from_slice(&raw)
+            .map_err(|_| invalid(RevokePhrase::CacheSchema.as_static().into()))?;
         if doc.schema_version != 1 || utc_seconds(&doc.fetched_at).is_none() {
             return Err(invalid(RevokePhrase::CacheSchema.as_static().into()));
         }

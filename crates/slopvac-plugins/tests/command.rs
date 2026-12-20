@@ -2519,7 +2519,20 @@ fn a_refused_program_path_shows_as_external_and_never_absolute() {
 #[test]
 fn a_refused_program_shows_its_external_path_for_trust_and_status() {
     for command in ["trust", "status"] {
-        let shown = run_with_program_outside(&code_fixture(), command);
+        let f = code_fixture();
+        let loader = OutsideProgram {
+            inner: TreeLoader::new(f.base.path(), "fake"),
+            program: f.base.path().join("elsewhere/prog"),
+        };
+        let ran = f.run(&command_args(command), false, |s| s.loader(loader));
+        let shown = match &ran.result {
+            Err(err) => {
+                assert_eq!(err.code(), "plugin-usage", "{command}");
+                names_in_chain(err)
+            }
+            // `status` reports the refusal in its line and exits without an error.
+            Ok(_) => ran.out.clone(),
+        };
         assert!(
             shown.contains("`<external>/prog` lies outside"),
             "{command}: {shown}"
@@ -3051,14 +3064,6 @@ impl PluginLoader for ChangesTreeAfterHashing {
 
 fn run_with_changed_tree(f: &Fixture, command: &str) -> String {
     let loader = ChangesTreeAfterHashing(TreeLoader::new(f.base.path(), "fake"));
-    seen(&f.run(&command_args(command), false, |s| s.loader(loader)))
-}
-
-fn run_with_program_outside(f: &Fixture, command: &str) -> String {
-    let loader = OutsideProgram {
-        inner: TreeLoader::new(f.base.path(), "fake"),
-        program: f.base.path().join("elsewhere/prog"),
-    };
     seen(&f.run(&command_args(command), false, |s| s.loader(loader)))
 }
 
