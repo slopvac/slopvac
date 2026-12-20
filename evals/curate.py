@@ -240,8 +240,11 @@ def curate_files(spec: dict[str, Any], repos: dict[str, Any]) -> Curated:
                     n -= 1
                     break
             lines_range = [1, max(n, 1)]
+        cut: dict[str, Any] = {"lines": lines_range}
+        if lines_range and spec.get("close_json"):
+            cut["close_json"] = True
         if lines_range:
-            text = lib.extract_lines(text, lines_range)
+            text = lib.slice_text(text, cut)
         if len(text.split()) < spec.get("min_words", 150):
             continue
         if contains and not contains.search(text):
@@ -255,7 +258,7 @@ def curate_files(spec: dict[str, Any], repos: dict[str, Any]) -> Curated:
             "url": url,
         }
         if lines_range:
-            source["lines"] = lines_range
+            source.update(cut)
         key = entry["path"] + (f"-{lines_range[0]}" if lines_range else "")
         doc = make_doc(
             genre=spec["genre"],
@@ -564,6 +567,27 @@ def uncommitted_by(old: dict[str, Any], final: Curated) -> list[dict[str, Any]]:
     ]
 
 
+def close_json_error(item: dict[str, Any]) -> str | None:
+    """Why a source's `close_json` cannot apply, or None when it can."""
+    if "close_json" not in item:
+        return None
+    if not isinstance(item["close_json"], bool):
+        return "close_json must be a TOML boolean"
+    trunc = item.get("trunc_bytes")
+    if item["close_json"] and not (
+        item.get("type", "files") == "files"
+        and item.get("format") == "json"
+        and type(trunc) is int
+        and trunc > 0
+        and "max_lines" not in item
+    ):
+        return (
+            "close_json = true needs a json files source whose slice is a positive"
+            " integer trunc_bytes, without max_lines"
+        )
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     global TOKEN
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
@@ -581,6 +605,14 @@ def main(argv: list[str] | None = None) -> int:
         print("--only merges into manifest.json, which does not exist", file=sys.stderr)
         return 2
     spec = tomllib.loads(SOURCES.read_text())
+    for item in spec["source"]:
+        error = close_json_error(item)
+        if error:
+            # Refuse before any fetch: a coerced or ignored flag would curate a
+            # slice the manifest records differently from what was asked.
+            name = item.get("name") or item.get("repo", "")
+            print(f"STOP {name}: {error}", file=sys.stderr)
+            return 1
     old = lib.load_manifest() if lib.MANIFEST_PATH.exists() else {"documents": []}
     kept = [d for d in old["documents"] if d["origin"] in DERIVED_ORIGINS]
     repos: dict[str, Any] = {}
@@ -591,6 +623,11 @@ def main(argv: list[str] | None = None) -> int:
             continue
         try:
             got = HANDLERS[item.get("type", "files")](item, repos)
+        except lib.CloseJsonError as exc:
+            # A slice that does not close stops the run: skipping the source
+            # would delete its committed files. Nothing has been written yet.
+            print(f"STOP {name}: {exc}", file=sys.stderr)
+            return 1
         except Exception as exc:
             print(f"SKIP {name}: {exc}", file=sys.stderr)
             continue

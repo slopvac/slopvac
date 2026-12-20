@@ -983,6 +983,7 @@ repo = "element-hq/element-web"
 format = "json"
 paths = ["src/i18n/strings/en_EN.json"]
 trunc_bytes = 30000
+close_json = true
 min_words = 80
 
 [[source]]

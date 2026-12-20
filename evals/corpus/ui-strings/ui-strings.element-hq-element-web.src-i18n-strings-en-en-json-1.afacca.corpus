@@ -500,4 +500,5 @@
     "%(senderName)s removed %(targetName)s": "%(senderName)s removed %(targetName)s",
     "%(senderDisplayName)s changed the topic to \"%(topic)s\".": "%(senderDisplayName)s changed the topic to \"%(topic)s\".",
     "%(senderDisplayName)s changed the room avatar.": "%(senderDisplayName)s changed the room avatar.",
-    "%(senderDisplayName)s removed the room name.": "%(senderDisplayName)s removed the room name.",
+    "%(senderDisplayName)s removed the room name.": "%(senderDisplayName)s removed the room name."
+}

@@ -51,6 +51,48 @@ def test_committed_files_match_their_hashes():
     assert bad == []
 
 
+def test_committed_json_documents_parse():
+    # A ui-strings document that does not parse is skipped by `evals run`, so it
+    # scores nothing; a line slice must close its object (`close_json`).
+    bad = []
+    for doc in COMMITTED:
+        if doc["format"] != "json":
+            continue
+        try:
+            json.loads(lib.committed_file(doc).read_text("utf-8"))
+        except json.JSONDecodeError:
+            bad.append(doc["id"])
+    assert bad == []
+
+
+def _close_json_errors(source_edit, fmt=None):
+    doc = copy.deepcopy(next(d for d in COMMITTED if d["source"].get("close_json")))
+    source_edit(doc["source"])
+    if fmt:
+        doc["format"] = fmt
+    manifest = {"schema": 1, "repos": MANIFEST["repos"], "documents": [doc]}
+    return [e for e in lib.validate_manifest(manifest) if "close_json" in e]
+
+
+def test_close_json_is_valid_on_a_json_file_slice():
+    assert _close_json_errors(lambda s: None) == []
+
+
+@pytest.mark.parametrize(
+    ("edit", "fmt"),
+    [
+        (lambda s: s.update(close_json=None), None),
+        (lambda s: s.update(close_json="yes"), None),
+        (lambda s: s.pop("lines"), None),
+        (lambda s: None, "markdown"),
+        (lambda s: s.update(type="github-commit"), None),
+    ],
+    ids=["null", "string", "no-lines", "not-json", "not-a-file"],
+)
+def test_close_json_is_refused_outside_a_json_file_slice(edit, fmt):
+    assert _close_json_errors(edit, fmt)
+
+
 def test_no_unlisted_files_under_corpus():
     listed = {lib.committed_file(d) for d in COMMITTED}
     on_disk = set((lib.EVALS_DIR / "corpus").rglob("*.corpus"))
