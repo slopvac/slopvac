@@ -394,8 +394,6 @@ config-help-remove-repeated-key text
 config-help-remove-repeated-large text
 config-help-split-file text
 config-help-upgrade text
-config-help-upgrade-command text
-config-help-upgrade-download text
 config-help-use-one-of text
 config-invalid-toml error
 config-invalid-type error

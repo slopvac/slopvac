@@ -14,7 +14,6 @@ fn main() -> std::process::ExitCode {
         slopvac_cli::workflow_stderr::install_panic_hook();
     }
     install_contained_panic_hook();
-    slopvac_config::version::register_upgrade_path(slopvac_cli::doctor::update::upgrade_path);
     slopvac_cli::main_with(std::env::args_os(), &slopvac_cli::SystemEnv)
 }
 

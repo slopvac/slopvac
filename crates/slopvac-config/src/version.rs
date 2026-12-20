@@ -4,61 +4,10 @@ use crate::diag::{Code, Diagnostic};
 use crate::messages::{ConfigPhrase, ConfigText};
 use crate::tree::{Node, Value};
 use slopvac_model::SchemaVersion;
-use std::sync::OnceLock;
 
 /// The schema version this build reads. It is `SchemaVersion::VALUE`, the one number the schemas
 /// and the config and style readers share.
 pub const SUPPORTED: i64 = SchemaVersion::VALUE as i64;
-
-/// How the running binary upgrades itself, as the install channel decides.
-///
-/// The config crate cannot detect the channel, so the binary registers a [`UpgradeProvider`] with
-/// [`register_upgrade_path`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct UpgradePath {
-    /// The command that upgrades this install, or `None` when no safe command exists.
-    pub command: Option<&'static str>,
-    /// The page of signed releases, for an install with no upgrade command.
-    pub releases: &'static str,
-}
-
-/// Looks up the [`UpgradePath`] of the running binary. It runs only when a refusal needs it.
-pub type UpgradeProvider = fn() -> UpgradePath;
-
-static UPGRADE: OnceLock<UpgradeProvider> = OnceLock::new();
-
-/// Register the lookup behind the upgrade help of a `schema_version` above the supported one.
-///
-/// The first registration wins; a later one is ignored. Without one, the help is the generic
-/// `upgrade slopvac`.
-pub fn register_upgrade_path(provider: UpgradeProvider) {
-    let _ = UPGRADE.set(provider);
-}
-
-/// The help line of a version above the supported one.
-pub(crate) fn upgrade_help() -> String {
-    help_for(UPGRADE.get().map(|provider| provider()))
-}
-
-fn help_for(path: Option<UpgradePath>) -> String {
-    match path {
-        None => ConfigPhrase::HelpUpgrade.text(),
-        Some(UpgradePath {
-            command: Some(command),
-            ..
-        }) => ConfigText::HelpUpgradeCommand {
-            command: command.to_owned(),
-        }
-        .to_string(),
-        Some(UpgradePath {
-            command: None,
-            releases,
-        }) => ConfigText::HelpUpgradeDownload {
-            url: releases.to_owned(),
-        }
-        .to_string(),
-    }
-}
 
 /// Refuse a 2.x config, or a config from a newer slopvac, with one diagnostic.
 ///
@@ -107,7 +56,7 @@ pub fn check_version(root: &Node, text: &str) -> Result<(), Diagnostic> {
             }
             .to_string(),
             span: entry.node.span.clone(),
-            help: Some(upgrade_help()),
+            help: Some(ConfigPhrase::HelpUpgrade.text()),
             path,
             excerpt: true,
             data: None,
@@ -152,25 +101,6 @@ mod tests {
     #[test]
     fn a_newer_version_asks_for_an_upgrade() {
         assert_eq!(gate("schema_version = 4\n"), Some(Code::UnsupportedVersion));
-    }
-
-    #[test]
-    fn the_upgrade_help_names_the_command_or_the_releases_page() {
-        assert_eq!(help_for(None), "upgrade slopvac");
-        let with = |command| {
-            help_for(Some(UpgradePath {
-                command,
-                releases: "https://example.test/releases",
-            }))
-        };
-        assert_eq!(
-            with(Some("brew upgrade x")),
-            "upgrade slopvac with `brew upgrade x`"
-        );
-        assert_eq!(
-            with(None),
-            "download the latest slopvac release from https://example.test/releases"
-        );
     }
 
     #[test]
