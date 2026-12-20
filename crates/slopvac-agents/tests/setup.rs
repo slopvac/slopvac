@@ -626,7 +626,9 @@ fn managed_markers_inside_an_unterminated_fence_are_refused_and_never_duplicated
 }
 
 fn shared_skill(root: &Path) -> std::path::PathBuf {
-    root.join(".agents/skills").join(SKILL_NAME).join("SKILL.md")
+    root.join(".agents/skills")
+        .join(SKILL_NAME)
+        .join("SKILL.md")
 }
 
 #[test]
