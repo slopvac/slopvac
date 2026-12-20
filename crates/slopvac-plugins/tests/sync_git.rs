@@ -885,7 +885,13 @@ fn umask_sync_child() {
     let report = env
         .sync(Network::Online(&c), &remote, &remote.lock(&digest))
         .unwrap();
-    println!("DIGEST={digest} {:?}", report.packs[0].change);
+    // Hash the installed tree itself, so a wrong install fails even when it matches the lock.
+    let installed = tree_hash_as(
+        &report.packs[0].tree,
+        slopvac_plugins::extract::ExecSource::Modes,
+    )
+    .unwrap();
+    println!("DIGEST={installed} {:?}", report.packs[0].change);
 }
 
 /// The digest line of a child run under `umask`, or its output when it failed.
@@ -1578,9 +1584,7 @@ fn mode_of(path: &Path) -> u32 {
 }
 
 /// Child half: a full Git sync of a nested file under umask 0077 into a read-only installed tree. The `git` subprocess
-/// inherits the umask. Under 0177 the sync fails earlier, in slopvac's own scratch directory
-/// (`src/sync/cache.rs:863`), which lacks search permission, so `src/sync/git.rs:261` fails
-/// before `git init`. That is a separate bug. This test is an end-to-end wiring check at 0077.
+/// inherits the umask. Umask 0177 is covered by `a_git_sync_under_umask_0177_installs_the_tree_that_umask_0022_installs`.
 #[cfg(unix)]
 #[test]
 fn umask_0077_git_child() {

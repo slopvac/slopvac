@@ -21,6 +21,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import best_match
+
 from . import ab as ab_mod
 from . import claims as claims_mod
 from . import corpuslib as lib
@@ -28,6 +31,7 @@ from . import gate, labelling, metrics, pairs, runner, scoring
 from .scoring import canonical_rule
 
 THRESHOLDS_PATH = lib.EVALS_DIR / "thresholds.json"
+SCHEMAS_DIR = Path(__file__).resolve().parent / "schemas"
 THRESHOLDS_SCHEMA = 1
 CLASSES = ("error", "warning", "suggestion")
 AI_SIGNALS = ("strong", "weak", "none")
@@ -230,12 +234,28 @@ def _need(ok: bool, where: str, field: str, what: str) -> None:
         raise EvidenceError(f"{where}: field {field} must be {what}")
 
 
+def _schema_check(instance: Any, name: str, where: str) -> None:
+    """Raise EvidenceError naming the file and field when `instance` breaks `evals/schemas/<name>.schema.json`."""
+    schema = json.loads((SCHEMAS_DIR / f"{name}.schema.json").read_text("utf-8"))
+    error = best_match(Draft202012Validator(schema).iter_errors(instance))
+    if error is None:
+        return
+    field = "".join(f"[{p}]" if isinstance(p, int) else f".{p}" for p in error.absolute_path).lstrip(".")
+    raise EvidenceError(f"{where}: field {field or 'root'} breaks the {name} schema: {error.message}")
+
+
 def validate_results(results: Mapping[str, Any], where: str) -> None:
     """Raise EvidenceError naming the file and field when stored results are malformed.
 
     Coverage and scoring read these fields directly, so a missing field must not
-    default away scan evidence.
+    default away scan evidence. The field checks give the targeted messages; the
+    schema file `evals/schemas/results.schema.json` is the final gate.
     """
+    _results_fields(results, where)
+    _schema_check(results, "results", where)
+
+
+def _results_fields(results: Mapping[str, Any], where: str) -> None:
     docs = results.get("documents")
     if not isinstance(docs, dict):
         raise EvidenceError(f"{where}: field documents must be an object")
@@ -305,18 +325,20 @@ def validate_labels(path: Path) -> None:
         _need(isinstance(row.get("rule"), str), where, "rule", "a string")
         _need(isinstance(row.get("line"), int), where, "line", "an integer")
         _need(row.get("label") in LABEL_VERDICTS, where, "label", f"one of {', '.join(LABEL_VERDICTS)}")
+        _schema_check(row, "labels", where)
 
 
 def validate_baseline(baseline: Mapping[str, Any], where: str) -> None:
     """Raise EvidenceError unless the baseline holds every split with its rules."""
-    splits = baseline.get("splits")
-    if not isinstance(splits, dict):
-        raise EvidenceError(f"{where}: field splits must be an object")
-    for split in gate.SPLITS:
-        entry = splits.get(split)
-        if not (isinstance(entry, dict) and isinstance(entry.get("rules"), dict) and entry["rules"]):
-            raise EvidenceError(f"{where}: field splits.{split}.rules must be a non-empty object")
-        _need(isinstance(entry.get("human_words"), int), where, f"splits.{split}.human_words", "an integer")
+    _schema_check(baseline, "baseline", where)
+    for split, card in baseline["splits"].items():
+        for rule, entry in card["rules"].items():
+            for metric in ("recall", "control_fpr", "precision"):
+                count = entry.get(metric)
+                if count is not None and count["hits"] > count["n"]:
+                    raise EvidenceError(
+                        f"{where}: field splits.{split}.rules.{rule}.{metric} has hits {count['hits']} above n {count['n']}"
+                    )
 
 
 # --- coverage --------------------------------------------------------------------

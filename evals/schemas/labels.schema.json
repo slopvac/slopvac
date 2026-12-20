@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "evals check label row",
+  "description": "Internal to the eval harness: one row of a labels JSON Lines file.",
+  "type": "object",
+  "required": ["doc", "rule", "line", "label"],
+  "properties": {
+    "doc": {"type": "string"},
+    "rule": {"type": "string"},
+    "line": {"type": "integer"},
+    "item": {"type": "string"},
+    "label": {"enum": ["tp", "fp"]}
+  }
+}
