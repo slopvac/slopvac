@@ -1565,6 +1565,28 @@ def test_spot_pending_ok_writes_labels_and_counts_the_pending_items(tie_env, cap
     assert "1 of 2 spot-check items" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("--primary", "anthropic,opneai", "--tiebreak", "mistral"),
+        ("--tiebreak", "mitral"),
+    ],
+)
+def test_unknown_family_in_a_role_exits_nonzero_and_leaves_the_files_alone(
+    tie_env, capsys, args
+):
+    ok = ("--tiebreak", "mistral", "--spot-pending-ok")
+    assert merge_cli(tie_env, *ok, spot_cap=120) == 0
+    names = ("labels.jsonl", "revisions.jsonl", "stats.json")
+    before = {n: (tie_env / n).read_bytes() for n in names}
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as exc:
+        merge_cli(tie_env, *args, "--spot-pending-ok", spot_cap=120)
+    assert exc.value.code != 0
+    assert "unknown judge family" in capsys.readouterr().err
+    assert {n: (tie_env / n).read_bytes() for n in names} == before
+
+
 def pool_rows(rule, tp, fp):
     return [{"item": f"{rule}-tp{n}", "rule": rule, "label": "tp"} for n in range(tp)] + [
         {"item": f"{rule}-fp{n}", "rule": rule, "label": "fp"} for n in range(fp)
@@ -2047,12 +2069,15 @@ def test_every_pre_migration_row_is_remapped_or_archived_unchanged():
         assert not {r["item"] for r in archived} & live_ids  # and never scored
         counts[kind] = len(archived)
     assert counts == {"labels": 48, "revisions": 48, "disputes": 4}
-    # Labels and revisions were one row per item: 2347 before, 48 archived, rest live.
-    # Later judging only adds rows, and every live label names a live item.
+    # Labels and revisions were one row per item (2347 before, 48 archived).
+    # Later judging added rows; pin the live-plus-archive totals exactly.
+    totals = {}
     for kind in ("labels", "revisions"):
         live = lab.read_jsonl(LABELS_DIR / f"{kind}.jsonl")
-        assert len(live) + counts[kind] >= 2347
+        totals[kind] = len(live) + counts[kind]
         assert {r["item"] for r in live} <= live_ids
+    assert totals["labels"] == 2451
+    assert totals["revisions"] == 2783
 
 
 def test_duplicate_ids_are_all_named_and_judge_and_merge_refuse_cleanly(

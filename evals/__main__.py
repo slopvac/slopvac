@@ -875,8 +875,18 @@ def _origins(value: str) -> tuple[str, ...]:
     return chosen
 
 
+def _family(value: str) -> str:
+    if value not in labelling.FAMILY_PATTERNS:
+        raise argparse.ArgumentTypeError(
+            f"unknown judge family {value!r}; "
+            f"pick from {', '.join(labelling.FAMILY_PATTERNS)}"
+        )
+    return value
+
+
 def _families(value: str) -> tuple[str, ...]:
-    return tuple(dict.fromkeys(v.strip() for v in value.split(",") if v.strip()))
+    names = dict.fromkeys(v.strip() for v in value.split(",") if v.strip())
+    return tuple(_family(n) for n in names)
 
 
 def _count(value: str) -> int:
@@ -890,6 +900,7 @@ def _add_merge_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--rules-dir", default=str(DEFAULT_RULES_DIR))
     parser.add_argument(
         "--tiebreak",
+        type=_family,
         help="family whose stable verdict labels a dispute of the primary families",
     )
     parser.add_argument(
