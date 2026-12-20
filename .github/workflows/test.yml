@@ -1598,8 +1598,9 @@ jobs:
   action-contract:
     name: Composite action contract
     needs: [changes, fast-gate]
+    # A push runs no gate, so it tests `changes` itself.
     if: >-
-      !cancelled() &&
+      !cancelled() && needs.changes.result == 'success' &&
       (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') && (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.action == 'true'
@@ -1819,8 +1820,9 @@ jobs:
   docs-site:
     name: Docs site build
     needs: [changes, fast-gate]
+    # A push runs no gate, so it tests `changes` itself.
     if: >-
-      !cancelled() &&
+      !cancelled() && needs.changes.result == 'success' &&
       (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') && (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs['docs-site'] == 'true'
@@ -2083,7 +2085,8 @@ jobs:
   # `ci-gate / verdict` instead, these three go.
   # A run for a label other than `ci:heavy` skips them under other names: a skipped check
   # counts as a pass, and the newest check of a name wins, so a skipped `Tests gate` would
-  # hide the result of the real run.
+  # hide the result of the real run. GitHub does not evaluate the `name:` of a skipped job:
+  # the check shows the expression text, which is not a required name either.
   gate:
     name: >-
       ${{ (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy')

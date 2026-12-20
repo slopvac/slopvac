@@ -218,7 +218,7 @@ def fast_gate_context(event: str, verdict: str = "pass") -> dict[str, str]:
     if event == "push":
         return {"needs.fast-gate.result": "skipped"}
     return {
-        "needs.fast-gate.result": "success",
+        "needs.fast-gate.result": "success" if verdict == "pass" else "failure",
         "needs.fast-gate.outputs.verdict": verdict,
     }
 
@@ -1810,7 +1810,13 @@ def test_a_run_for_an_ignored_label_skips_every_gate(job):
 def test_a_skipped_gate_of_an_ignored_label_never_carries_a_required_name(job):
     # A skipped check counts as passing and the newest check of a name wins, so the
     # ignored run must not skip a job named `Tests gate`, `gate` or `security-gate`.
+    # GitHub does not evaluate the name of a skipped job: run 50607861219 shows the
+    # expression text. Neither that text nor the rendered name is a required name.
+    raw = " ".join(JOBS[job]["name"].split())
+    shown = raw.removeprefix("${{").removesuffix("}}").strip()
+    assert shown not in REQUIRED.values()
     assert render(JOBS[job]["name"], IGNORED_LABEL) == REQUIRED[job] + " (label ignored)"
+    assert render(JOBS[job]["name"], IGNORED_LABEL) not in REQUIRED.values()
 
 
 @pytest.mark.parametrize("job", sorted(REQUIRED))
@@ -2735,7 +2741,10 @@ def test_fast_gate_needs_the_planner_and_exactly_the_fast_jobs():
 
 def test_ci_gate_needs_every_plan_key_the_planner_and_the_fast_gate():
     assert len(GATE_NEEDS) == len(set(GATE_NEEDS))
-    assert set(GATE_NEEDS) == PLAN_KEYS | {"changes", "fast-gate"}
+    # PLAN_KEYS comes from GATE_NEEDS, so compare with the plan the script writes.
+    plan, printed = plan_for({"force_all"})
+    assert plan is not None, printed
+    assert set(GATE_NEEDS) == set(plan) | {"changes", "fast-gate"}
 
 
 def test_fast_gate_is_the_shared_ci_gate_at_the_v1_6_0_pin_with_stage_fast():
@@ -2809,9 +2818,11 @@ def test_the_slow_routers_are_the_routers_of_slow_jobs_only():
 
 # Whole-workflow scenarios: every test.yml job with its real `needs` and `if`, run by the
 # shared simulator. Class outputs are all true, so each job's own class never skips it.
+# The `heavy` output follows the planner: a dispatch, or a pull request with `ci:heavy`.
 BRACKET = re.compile(r"\['([\w-]+)'\]")
-ALL_CLASSES = {**dict.fromkeys(FLAG_ENV.values(), "true"), "heavy": "true"}
+ALL_CLASSES = dict.fromkeys(FLAG_ENV.values(), "true")
 GATES = {"ci-gate", *REQUIRED}
+HEAVY_TIER = {"heavy", *HEAVY_TIER_SELECTORS}
 
 
 def graph(
@@ -2819,6 +2830,7 @@ def graph(
     *,
     action: str | None = None,
     label: str | None = None,
+    labelled: bool | None = None,
     draft: bool = False,
     fail: frozenset[str] = frozenset(),
     verdict: str | None = None,
@@ -2826,8 +2838,10 @@ def graph(
     """The test.yml jobs that run on `event`, when every job that runs succeeds but `fail`.
 
     `fast-gate` ends `fail` for a draft and when a fast job fails, else `pass`; `verdict`
-    overrides that. A skipped job exposes no outputs, so a skipped `changes` or
-    `fast-gate` is null to its readers.
+    overrides that. A `fail` verdict fails the `fast-gate` job too, as the shared gate
+    exits 1 on it. A skipped job exposes no outputs, so a skipped `changes` or
+    `fast-gate` is null to its readers. `labelled` says whether the pull request carries
+    `ci:heavy`; by default it does when the run is for that label.
     """
     context: dict[str, object] = {"github.event_name": event}
     if event == "pull_request":
@@ -2845,7 +2859,13 @@ def graph(
     }
     if verdict is None:
         verdict = "fail" if draft or fail & FAST_KEYS else "pass"
-    outputs = {"changes": ALL_CLASSES, "fast-gate": {"verdict": verdict}}
+    if verdict == "fail":
+        fail = fail | {"fast-gate"}
+    if labelled is None:
+        labelled = label == "ci:heavy"
+    heavy = event == "workflow_dispatch" or (event == "pull_request" and labelled)
+    changes = {**ALL_CLASSES, "heavy": "true" if heavy else "false"}
+    outputs = {"changes": changes, "fast-gate": {"verdict": verdict}}
     return run_jobs(jobs, context, outputs, fail=fail)
 
 
@@ -2865,9 +2885,17 @@ def test_every_fast_job_but_the_queue_review_runs_on_a_pull_request():
 def test_every_slow_job_and_router_runs_once_the_fast_stage_passes(event):
     ran = graph(event)
     assert "fast-gate" in ran
-    assert SLOW_KEYS - {"codeql"} <= ran
-    assert SLOW_ROUTERS <= ran
+    assert SLOW_KEYS - {"codeql"} - HEAVY_TIER <= ran
+    assert SLOW_ROUTERS - HEAVY_TIER <= ran
     assert ("codeql" in ran) is (event == "workflow_dispatch")
+    # The heavy tier runs where the planner selects it: a dispatch, never the queue.
+    assert (HEAVY_TIER <= ran) is (event == "workflow_dispatch")
+    assert (ran & HEAVY_TIER == set()) is (event != "workflow_dispatch")
+
+
+def test_the_heavy_tier_runs_once_the_fast_stage_passes_on_a_labelled_pull_request():
+    assert HEAVY_TIER <= graph("pull_request", labelled=True)
+    assert not graph("pull_request", labelled=True, verdict="fail") & HEAVY_TIER
 
 
 @pytest.mark.parametrize(("event", "failed"), FAST_ON)
@@ -2885,7 +2913,7 @@ def test_a_failed_fast_job_skips_every_slow_job_and_router(event, failed):
 @pytest.mark.parametrize("event", ["pull_request", "merge_group"])
 def test_a_failed_slow_job_leaves_the_other_slow_jobs_running(event):
     ran = graph(event, fail=frozenset({"rust"}))
-    assert (SLOW_KEYS - {"codeql"}) | SLOW_ROUTERS <= ran
+    assert (SLOW_KEYS - {"codeql"} - HEAVY_TIER) | (SLOW_ROUTERS - HEAVY_TIER) <= ran
 
 
 @pytest.mark.parametrize("event", ["pull_request", "merge_group", "workflow_dispatch"])
@@ -2921,6 +2949,14 @@ def test_a_push_to_main_runs_no_gate_and_still_warms_the_caches():
     }
     assert routers <= ran
     assert not ran & ((SLOW_ROUTERS - routers) | {"heavy", "codeql"})
+
+
+# A push runs no gate, so the two cache-warming jobs that read only `changes` test its
+# result themselves: `changes` can write force_all before a later step fails.
+@pytest.mark.parametrize("job", ["action-contract", "docs-site"])
+def test_a_push_whose_changes_job_failed_skips_the_jobs_that_need_only_changes(job):
+    assert job in graph("push")
+    assert job not in graph("push", fail=frozenset({"changes"}))
 
 
 # --- the label guard ---------------------------------------------------------
@@ -3001,8 +3037,9 @@ def test_a_run_for_an_ignored_label_runs_no_job_at_all():
 )
 def test_every_other_pull_request_run_runs_what_it_did_before(run):
     ran = graph("pull_request", **run)
-    assert ran == graph("pull_request")
-    assert ran & PLAN_KEYS == every_suite("pull_request") | {"heavy"}
+    heavy = run.get("label") == "ci:heavy"
+    assert ran == graph("pull_request", labelled=heavy)
+    assert ran & PLAN_KEYS == every_suite("pull_request") | ({"heavy"} if heavy else set())
     assert {"changes", "fast-gate", *GATES} <= ran
 
 
