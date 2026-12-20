@@ -646,6 +646,58 @@ fn an_artifact_without_the_signature_its_lock_entry_records_reports_signature_in
     env.assert_no_trees();
 }
 
+/// The artifact of [`publish`] whose signature layer holds `bytes`, with the descriptor that
+/// matches them, so the blob passes its digest check.
+fn publish_with_signature_bytes(
+    key: &Key,
+    namespace: &str,
+    files: &[(&str, &[u8])],
+    bytes: &[u8],
+) -> Published {
+    let mut p = publish(key, namespace, files);
+    let mut manifest: Manifest = serde_json::from_slice(&p.manifest).unwrap();
+    let layer = manifest
+        .layers
+        .iter_mut()
+        .find(|l| l.media_type == MEDIA_MINISIG)
+        .unwrap();
+    p.blobs.remove(&layer.digest.to_string());
+    *layer = slopvac_plugins::oci::Descriptor::for_bytes(MEDIA_MINISIG, bytes);
+    p.blobs.insert(layer.digest.to_string(), bytes.to_vec());
+    p.manifest = serde_json::to_vec(&manifest).unwrap();
+    p.digest = Digest::of(&p.manifest).to_string();
+    p
+}
+
+#[test]
+fn a_signature_blob_that_is_not_utf_8_reports_signature_invalid_not_a_layout_error() {
+    let key = Key::primary();
+    let bad = publish_with_signature_bytes(&key, "acme", FILES, &[0xff, 0xfe, 0x00, 0xc3]);
+    let server = registry(&[&bad]);
+    let env = Env::new();
+    let c = client();
+    let lock = oci_lock(&server.registry(), &bad);
+    let err = run(
+        &env,
+        Network::Online(&c),
+        &policy(&server.registry(), "acme", &[&key]),
+        &lock,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            SyncError::Sign {
+                source: SignError::BadSignature,
+                ..
+            }
+        ),
+        "{err:?}"
+    );
+    assert_eq!(err.code(), "signature-invalid");
+    env.assert_no_trees();
+}
+
 #[test]
 fn a_signature_that_differs_from_the_lock_still_reports_signature_invalid() {
     let locked_key = Key::primary();
