@@ -190,6 +190,45 @@ fn a_watched_change_of_an_extended_file_lints_an_open_document_under_the_new_set
     Ok(())
 }
 
+/// A change reported under the name of an extended file that is not UTF-8 reloads the config.
+/// The file is reached through a link, as an editor reports a change under either name.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_watched_change_of_an_extended_file_with_a_non_utf_8_name_reloads_the_config() -> TestResult {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let dir = project("schema_version = 3\nextends = [\"base.toml\"]\n", &[])?;
+    let root = dir.path().canonicalize().expect("canonical");
+    let target = root.join(OsStr::from_bytes(b"base-\xff.toml"));
+    fs::write(&target, "schema_version = 3\n").expect("base");
+    std::os::unix::fs::symlink(&target, root.join("base.toml")).expect("link");
+    let mut session = Session::start(&root)?;
+    session.open(&root, "a.md", SLOPPY)?;
+    assert!(session.codes(&root, "a.md")?.iter().any(|c| c == LEXICON));
+    fs::write(
+        &target,
+        "schema_version = 3\n\n[rules]\n\"prose-inflation.slop-lexicon\" = \"off\"\n",
+    )
+    .expect("edit base");
+    let mut uri = String::from("file://");
+    for byte in target.as_os_str().as_bytes() {
+        if byte.is_ascii_alphanumeric() || b"/-._".contains(byte) {
+            uri.push(char::from(*byte));
+        } else {
+            uri.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    session.notify(
+        "workspace/didChangeWatchedFiles",
+        &json!({"changes": [{"uri": uri, "type": 2}]}),
+    )?;
+    let after = session.codes(&root, "a.md")?;
+    assert!(!after.iter().any(|c| c == LEXICON), "{after:?}");
+    session.finish()?;
+    Ok(())
+}
+
 #[test]
 fn a_reload_shows_an_unknown_rule_in_the_new_config() -> TestResult {
     let dir = project("schema_version = 3\n", &[])?;

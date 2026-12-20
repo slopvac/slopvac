@@ -11,6 +11,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -366,8 +367,7 @@ impl Shared {
         let Some(path) = file_path(uri) else {
             return false;
         };
-        path.file_name() == Some(OsStr::new(CONFIG_NAME))
-            || path.to_str().is_some_and(|text| self.linter.watches(text))
+        path.file_name() == Some(OsStr::new(CONFIG_NAME)) || self.linter.watches(&path)
     }
 
     /// The analysis of the current version of `uri`, linting if none is cached. The lock is
@@ -493,15 +493,24 @@ fn sync_watch(shared: &Shared, out: &Sender<Message>) {
 /// `path` as a glob that matches that path only. The glob syntax of the protocol reads `*`,
 /// `?`, `{`, `}`, `[` and a `]` that no class holds, and has no escape, so each is written as a
 /// one-character class. A `]` comes first in its class (`[]]`), where it is a member.
-fn literal_glob(path: &str) -> String {
-    let mut glob = String::with_capacity(path.len());
-    for c in path.chars() {
-        if matches!(c, '*' | '?' | '{' | '}' | '[' | ']') {
-            glob.push('[');
-            glob.push(c);
-            glob.push(']');
-        } else {
-            glob.push(c);
+///
+/// The protocol carries text, so a byte run that is not UTF-8 is written as `*`. That glob
+/// matches the path and perhaps others; [`Linter::watches`] decides on the exact path.
+fn literal_glob(path: &Path) -> String {
+    let mut glob = String::new();
+    for chunk in path.as_os_str().as_encoded_bytes().utf8_chunks() {
+        for c in chunk.valid().chars() {
+            if matches!(c, '*' | '?' | '{' | '}' | '[' | ']') {
+                glob.push('[');
+                glob.push(c);
+                glob.push(']');
+            } else {
+                glob.push(c);
+            }
+        }
+        // A literal `*` is written `[*]`, so a trailing `*` here comes from an earlier run.
+        if !chunk.invalid().is_empty() && !glob.ends_with('*') {
+            glob.push('*');
         }
     }
     glob
@@ -948,5 +957,18 @@ fn diagnostic(item: &Item, range: Range) -> Diagnostic {
         source: Some("slopvac".to_owned()),
         message: item.message.clone(),
         ..Diagnostic::default()
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod glob_tests {
+    use std::os::unix::ffi::OsStrExt;
+
+    use super::*;
+
+    #[test]
+    fn a_name_that_is_not_utf_8_is_registered_with_a_star_for_the_bad_bytes() {
+        let path = Path::new(OsStr::from_bytes(b"/w/[a]-\xff\xfe.toml"));
+        assert_eq!(literal_glob(path), "/w/[[]a[]]-*.toml");
     }
 }
