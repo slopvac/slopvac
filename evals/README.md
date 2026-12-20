@@ -60,7 +60,11 @@ python -m evals.notice                         # NOTICE
 
 `curate` pins each repository to its last commit before 2022-11-01 and seeds each choice from the source. With `--only`, it merges the selected sources into the existing manifest. Other records, their files and their repositories stay as they are. A new record replaces an old one with the same id. A record that the selected sources no longer produce stays until a full run.
 
-A `files` source may set `contains`, a regular expression that each file's text must match. The pattern joins the seed, so a filtered source draws in its own order. `build_derived` is a pure function of the committed documents, the defect bank, and a fixed seed. The test suite regenerates it and compares hashes.
+A `files` source may set `contains`, a regular expression that each file's text must match. The pattern joins the seed, so a filtered source draws in its own order.
+
+A source with `trunc_bytes` keeps a file's first lines up to that size and records them as `lines` (`[first, last]`, 1-based) in the manifest. A JSON source that is one flat object may also set `close_json = true`. The slice then ends after its last complete entry. Curation drops that entry's trailing comma and adds the closing brace, so the text parses, and the manifest records `close_json: true` next to `lines` so that `fetch` cuts the same text. It adds no other text. A slice that still does not parse, such as one that ends inside a nested object, stops curation.
+
+`build_derived` is a pure function of the committed documents, the defect bank, and a fixed seed. The test suite regenerates it and compares hashes.
 
 ## Model twins
 

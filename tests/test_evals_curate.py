@@ -326,3 +326,56 @@ def test_an_invalid_manifest_is_not_written(monkeypatch, tmp_path):
     assert fake.tree
     assert curate.main([]) == 1
     assert sorted(p.name for p in tmp_path.iterdir()) == ["sources.toml"]
+
+
+# --- JSON line slices ------------------------------------------------------
+
+FLAT = (
+    "{\n" + "".join(f'    "k{i}": "{WORDS[:60]} {i}",\n' for i in range(40)) + '    "end": "x"\n}\n'
+)
+SPEC_JSON = {
+    "repo": REPO,
+    "genre": "ui-strings",
+    "format": "json",
+    "min_bytes": 1,
+    "min_words": 1,
+    "paths": ["i18n/en.json"],
+    "trunc_bytes": 1000,
+}
+
+
+def json_fixture(monkeypatch):
+    fake = FakeGitHub({PIN: "Apache-2.0"})
+    fake.tree = [{"path": "i18n/en.json", "type": "blob", "size": len(FLAT)}]
+    fake.raw[lib.raw_url(REPO, PIN, "i18n/en.json")] = FLAT.encode()
+    install(monkeypatch, fake)
+    return fake
+
+
+def test_a_truncated_json_slice_does_not_parse_without_close_json(monkeypatch):
+    json_fixture(monkeypatch)
+    [(doc, text)] = curate.curate_files(SPEC_JSON, {})
+    assert "close_json" not in doc["source"]
+    with pytest.raises(json.JSONDecodeError):
+        json.loads(text)
+
+
+def test_close_json_closes_the_slice_after_its_last_complete_entry(monkeypatch):
+    json_fixture(monkeypatch)
+    [(doc, text)] = curate.curate_files({**SPEC_JSON, "close_json": True}, {})
+    first, last = doc["source"]["lines"]
+    assert first == 1 and last < FLAT.count("\n")
+    assert doc["source"]["close_json"] is True
+    data = json.loads(text)
+    kept = FLAT.split("\n")[first - 1 : last]
+    # Only the last comma goes and one brace comes: every kept entry, nothing else.
+    assert len(data) == len(kept) - 1
+    assert text == "\n".join(kept)[:-1] + "\n}\n"
+    assert doc["sha256"] == lib.sha256_text(text)
+    # Fetch derives the same text from the recorded source.
+    assert lib.slice_text(lib.normalise(FLAT), doc["source"]) == text
+
+
+def test_close_json_refuses_a_slice_that_ends_inside_a_value():
+    with pytest.raises(lib.FetchError, match="close_json"):
+        lib.close_json('{\n    "a": {\n        "b": "c",\n')

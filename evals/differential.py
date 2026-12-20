@@ -741,7 +741,6 @@ SPANLESS_COLUMN_OMITTED = frozenset({"sarif", "rdjsonl"})
 # engine never sees, and `evals run` skips it the same way. Any other skip, or a listed id
 # with another reason, makes the run incomplete.
 ALLOWED_SKIPS: dict[str, str] = {
-    "ui-strings.element-hq-element-web.src-i18n-strings-en-en-json-1.afacca": "not valid JSON",
     "twin.mistral.ui-strings.home-assistant-core.homeassistant-components-awair-strings-json.741735": "not valid JSON",
 }
 

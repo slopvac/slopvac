@@ -51,7 +51,30 @@ def test_committed_files_match_their_hashes():
     assert bad == []
 
 
-def test_no_unlisted_files_under_corpus():
+def test_committed_json_documents_parse():
+    # A ui-strings document that does not parse is skipped by `evals run`, so it
+    # scores nothing; a line slice must close its object (`close_json`).
+    bad = []
+    for doc in COMMITTED:
+        if doc["format"] != "json":
+            continue
+        try:
+            json.loads(lib.committed_file(doc).read_text("utf-8"))
+        except json.JSONDecodeError:
+            bad.append(doc["id"])
+    assert bad == []
+
+
+@pytest.mark.parametrize("close", [False, "yes"])
+def test_close_json_must_be_true_and_needs_lines(close):
+    doc = copy.deepcopy(next(d for d in COMMITTED if d["source"].get("lines")))
+    doc["source"]["close_json"] = close
+    without = copy.deepcopy(doc)
+    without["source"]["close_json"] = True
+    del without["source"]["lines"]
+    for bad in (doc, without):
+        manifest = {"schema": 1, "repos": MANIFEST["repos"], "documents": [bad]}
+        assert any("close_json" in e for e in lib.validate_manifest(manifest))
     listed = {lib.committed_file(d) for d in COMMITTED}
     on_disk = set((lib.EVALS_DIR / "corpus").rglob("*.corpus"))
     assert on_disk == listed

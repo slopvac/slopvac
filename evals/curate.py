@@ -240,8 +240,11 @@ def curate_files(spec: dict[str, Any], repos: dict[str, Any]) -> Curated:
                     n -= 1
                     break
             lines_range = [1, max(n, 1)]
+        cut: dict[str, Any] = {"lines": lines_range}
+        if lines_range and spec.get("close_json"):
+            cut["close_json"] = True
         if lines_range:
-            text = lib.extract_lines(text, lines_range)
+            text = lib.slice_text(text, cut)
         if len(text.split()) < spec.get("min_words", 150):
             continue
         if contains and not contains.search(text):
@@ -255,7 +258,7 @@ def curate_files(spec: dict[str, Any], repos: dict[str, Any]) -> Curated:
             "url": url,
         }
         if lines_range:
-            source["lines"] = lines_range
+            source.update(cut)
         key = entry["path"] + (f"-{lines_range[0]}" if lines_range else "")
         doc = make_doc(
             genre=spec["genre"],
