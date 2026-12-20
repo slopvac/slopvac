@@ -28,6 +28,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -306,11 +307,85 @@ def _notice(notice: Any, cwd: Path | None, by_path: Mapping[str, Any]) -> dict[s
     }
 
 
-def config_record(config: Path | None) -> dict[str, str] | None:
-    """Name and digest of the config the run used, or None for the engine default."""
+def config_record(config: Path | None) -> dict[str, Any] | None:
+    """Name and digest of the config the run used, or None for the engine default.
+
+    `blocklists` gives the name and digest of each file in the config's
+    `terms.blocklists`, resolved against the directory of the canonical config path,
+    as lint resolves them, in config order. The runner does not reimplement config
+    inheritance, so a config with `extends`, one whose overrides set
+    `terms.blocklists`, or one that names a list that is not a file, raises
+    EngineError, as does a config that cannot be read or parsed. The caller passes
+    the canonical path it gives lint.
+    """
     if config is None:
         return None
-    return {"name": config.name, "sha256": lib.sha256_text(config.read_text("utf-8"))}
+    try:
+        text = config.read_text("utf-8")
+        data = tomllib.loads(text)
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        raise EngineError(f"config {config} cannot be read: {exc}") from exc
+    if "extends" in data:
+        raise EngineError(
+            f"config {config.name} uses extends; the eval runner supports only a self-contained config"
+        )
+    for table in ("overrides", "genres"):
+        entries = data.get(table, [])
+        if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
+            raise EngineError(f"config {config.name}: {table} must be an array of tables")
+        if any("blocklists" in _table(e.get("terms"), config, table) for e in entries):
+            raise EngineError(
+                f"config {config.name} sets terms.blocklists in {table}; the eval runner"
+                " supports only a self-contained config with no per-path blocklists"
+            )
+    names = _table(data.get("terms"), config, "terms").get("blocklists", [])
+    if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+        raise EngineError(f"config {config.name}: terms.blocklists must be an array of strings")
+    blocklists = []
+    for name in names:
+        path = config.parent / name
+        if not path.is_file():
+            raise EngineError(
+                f"config {config.name} names blocklist {name}, which is not a file beside it;"
+                " the eval runner supports only a self-contained config"
+            )
+        try:
+            list_text = path.read_text("utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise EngineError(f"blocklist {path} cannot be read: {exc}") from exc
+        blocklists.append({"name": name, "sha256": lib.sha256_text(list_text)})
+    return {"name": config.name, "sha256": lib.sha256_text(text), "blocklists": blocklists}
+
+
+def _table(value: Any, config: Path, where: str) -> Mapping[str, Any]:
+    """`value` when it is a TOML table, an empty table when absent; EngineError otherwise."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise EngineError(f"config {config.name}: {where} must be a table")
+    return value
+
+
+def check_config_unchanged(config: Path | None, before: Mapping[str, Any] | None) -> None:
+    """Raise EngineError when the config or a blocklist changed since `before` was read."""
+    if config_record(config) != before:
+        raise EngineError("the config or a blocklist changed during the run; run again")
+
+
+def check_config_current(results: Mapping[str, Any], where: str) -> None:
+    """Raise EngineError when stored results name a config whose digests differ from
+    the file of that name in `evals/` and its blocklists today."""
+    recorded = results.get("config")
+    if recorded is None:
+        return
+    if not isinstance(recorded, dict):
+        raise EngineError(f"{where}: config must be an object or null")
+    current = (lib.EVALS_DIR / str(recorded.get("name"))).resolve()
+    if not current.is_file() or config_record(current) != recorded:
+        raise EngineError(
+            f"{where}: the recorded config or blocklist digests differ from the current files"
+        )
+
 
 
 def default_selector(doc: Mapping[str, Any]) -> bool:
@@ -432,7 +507,7 @@ def staged_engine_for(engine: Engine, stage: Path, config: Path | None) -> Engin
         engine.unsupported,
         (
             *engine.extra_args,
-            *(("--config", str(config.resolve())) if config else ()),
+            *(("--config", str(config)) if config else ()),
         ),
     )
 
@@ -459,6 +534,9 @@ def run_engine(
         )
     if config is not None and not config.is_file():
         raise EngineError(f"config {config} is not a file")
+    if config is not None:
+        config = config.resolve()
+    recorded_config = config_record(config)
     with tempfile.TemporaryDirectory(prefix="slopvac-evals-", dir=stage_root) as tmp:
         stage = Path(tmp)
         staged = stage_documents(docs, engine, cache, stage)
@@ -524,6 +602,7 @@ def run_engine(
         raise EngineError(
             f"engine returned no report for {len(missing)} documents: {missing[:3]}"
         )
+    check_config_unchanged(config, recorded_config)
     return {
         "schema": RESULTS_SCHEMA,
         "engine": {
@@ -533,7 +612,7 @@ def run_engine(
             "sha256": binary_digest(engine.command),
         },
         "corpus": {"manifest_sha256": manifest_digest(manifest)},
-        "config": config_record(config),
+        "config": recorded_config,
         "staging": {"ui_strings_extractor": strings.EXTRACTOR_VERSION},
         "batches": batches,
         "skipped": dict(sorted(skipped.items())),

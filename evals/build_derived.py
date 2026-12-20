@@ -76,15 +76,21 @@ VARIANT_GENERATOR_VERSION = "2"
 # whatever the engine does. Those rules are listed here, each with its reason,
 # and stay out of the floor. `tests/test_evals_manifest.py` checks that this
 # table is exactly the bank's vocabulary-kind rules, and that `evals/eval.toml`
-# gives no blocklist.
-_NO_BLOCKLIST = "needs a blocklist that neither eval engine is given"
+# enables only the sweep owner, with a smoke-test blocklist that no committed
+# human document uses.
+_NO_BLOCKLIST = "needs a blocklist that the Python baseline is not given"
+_ONE_OWNER = "the vocabulary rules share one sweep and only its owner reports (policies.md, vocabulary-sweep-shared)"
 UNEMITTABLE_RULES = {
     # The Python compiler elects one vocabulary rule to own the blocklist sweep
     # and compiles the others native (`compile_vale._elect_vocabulary_owner`).
-    "ste-verbs.verb-form-not-listed": f"vocabulary rule, {_NO_BLOCKLIST}; not the sweep owner",
-    "ste-words.verb-or-adjective-form-not-permitted": f"vocabulary rule, {_NO_BLOCKLIST}; not the sweep owner",
-    "ste-words.word-outside-controlled-vocabulary": f"vocabulary rule, {_NO_BLOCKLIST}; it owns the sweep, which has no word list to check",
-    "ste-words.word-used-in-wrong-part-of-speech": f"vocabulary rule, {_NO_BLOCKLIST}; it loses the sweep election",
+    "ste-verbs.verb-form-not-listed": f"vocabulary rule, {_NO_BLOCKLIST}; not the sweep owner: {_ONE_OWNER}",
+    "ste-words.verb-or-adjective-form-not-permitted": f"vocabulary rule, {_NO_BLOCKLIST}; not the sweep owner: {_ONE_OWNER}",
+    "ste-words.word-outside-controlled-vocabulary": (
+        f"vocabulary rule, {_NO_BLOCKLIST}; it owns the 3.x sweep, but its only seeded case"
+        " plants 'utilize', which human documents in the corpus use, so the eval blocklist"
+        " is a smoke test that scores no case"
+    ),
+    "ste-words.word-used-in-wrong-part-of-speech": f"vocabulary rule, {_NO_BLOCKLIST}; it loses the sweep election: {_ONE_OWNER}",
 }
 # Finding rules that a baseline cannot emit under its eval configuration, so its
 # recall on their seeded cases is 0 by construction, not a generator or rule defect.
@@ -95,7 +101,8 @@ UNEMITTABLE_RULES = {
 #           the baseline no config (`Engine.reads_config`).
 #   rust:   the 3.x engine ships the STE categories off (`STE_CATEGORIES` in
 #           `crates/slopvac-config/src/resolve.rs`), the eval stages away from the
-#           repository config, and `evals/eval.toml` enables only diagrams.
+#           repository config, and `evals/eval.toml` enables only diagrams and
+#           the vocabulary sweep owner, which `UNEMITTABLE_RULES` keeps out of the floor.
 # `tests/test_evals_manifest.py` derives both columns from that data.
 _OFF_IN_2X = "slopvac 2.x ships it off in every profile, and the Python baseline runs the default profile"
 _OFF_IN_3X = "the STE category ships off in 3.x, and evals/eval.toml does not enable it"

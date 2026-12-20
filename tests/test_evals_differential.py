@@ -587,6 +587,28 @@ def test_engine_arguments_and_the_config_reach_every_invocation(
     assert all("--marker" in c and "--config" in c for c in calls)
 
 
+def test_a_symlinked_config_is_resolved_for_lint_and_the_report(
+    stub, tmp_path, monkeypatch
+):
+    log = tmp_path / "calls.jsonl"
+    monkeypatch.setenv("STUB_LOG", str(log))
+    real = tmp_path / "real"
+    real.mkdir()
+    (real / "words.toml").write_text("schema_version = 3\n")
+    (real / "eval.toml").write_text('schema_version = 3\n[terms]\nblocklists = ["words.toml"]\n')
+    (tmp_path / "link").mkdir()
+    link = tmp_path / "link" / "eval.toml"
+    link.symlink_to(real / "eval.toml")
+    engine = runner.Engine(stub.name, stub.command, reads_config=True)
+    report = run(engine, tmp_path, [doc("a")], config=link)
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    target = str((real / "eval.toml").resolve())
+    assert all(c[c.index("--config") + 1] == target for c in calls)
+    assert report["config"]["blocklists"] == [
+        {"name": "words.toml", "sha256": runner.lib.sha256_text("schema_version = 3\n")}
+    ]
+
+
 def test_golden_inputs_get_the_engine_arguments_and_no_config(
     stub, tmp_path, monkeypatch
 ):

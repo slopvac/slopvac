@@ -971,6 +971,36 @@ def test_check_exits_2_when_an_engine_digest_is_missing(setup, capsys, path) -> 
     assert "engine sha256 is missing" in capsys.readouterr().err
 
 
+def _eval_config(env, monkeypatch) -> dict | None:
+    """An eval config with a blocklist in a stand-in `evals/`, and its record."""
+    evals_dir = env.dir / "evals"
+    evals_dir.mkdir()
+    (evals_dir / "words.toml").write_text("schema_version = 3\n")
+    (evals_dir / "eval.toml").write_text('schema_version = 3\n[terms]\nblocklists = ["words.toml"]\n')
+    monkeypatch.setattr(lib, "EVALS_DIR", evals_dir)
+    record = runner.config_record(evals_dir / "eval.toml")
+    (evals_dir / "words.toml").write_text("schema_version = 3\n# edited\n")
+    return record
+
+
+def test_check_exits_2_when_the_results_name_a_stale_blocklist(setup, capsys, monkeypatch) -> None:
+    stale = _eval_config(setup.env, monkeypatch)
+    setup.env.edit(setup.env.results_path, lambda r: r.update(config=stale))
+    assert setup() == 2
+    assert "blocklist digests differ" in capsys.readouterr().err
+
+
+def test_check_exits_2_when_the_results_config_is_not_an_object(setup, capsys) -> None:
+    setup.env.edit(setup.env.results_path, lambda r: r.update(config=[]))
+    assert setup() == 2
+    assert "config must be an object" in capsys.readouterr().err
+
+
+def test_check_accepts_a_previous_run_with_a_stale_blocklist(setup, monkeypatch) -> None:
+    stale = _eval_config(setup.env, monkeypatch)
+    setup.env.edit(setup.env.previous_path, lambda r: r.update(config=stale))
+    assert setup() == 0
+
 def test_check_exits_1_when_a_rule_fails(setup) -> None:
     env = setup.env
     env.build({d["id"]: calm(12) if d["id"] == "h1" else calm() for d in env.docs})

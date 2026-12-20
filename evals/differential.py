@@ -1217,6 +1217,9 @@ def run_differential(
         raise runner.EngineError(f"{engine.name} cannot read a 3.x config")
     if config is not None and not config.is_file():
         raise runner.EngineError(f"config {config} is not a file")
+    if config is not None:
+        config = config.resolve()
+    recorded_config = runner.config_record(config)
     with tempfile.TemporaryDirectory(prefix="slopvac-differential-") as tmp:
         stage, work = Path(tmp, "stage"), Path(tmp, "work")
         stage.mkdir()
@@ -1226,7 +1229,7 @@ def run_differential(
             # No input can run. The report names the engine and the error class, and the
             # run is incomplete.
             engine_error = {"path": engine.command[0], "error": spawn_error}
-            return build_report(engine, [], {}, config, [], engine_error)
+            return build_report(engine, [], {}, recorded_config, [], engine_error)
         items, skipped, staged_engine = stage_items(
             engine, manifest, cache, golden, golden_root, stage, config
         )
@@ -1242,7 +1245,8 @@ def run_differential(
                 chunk = members[start : start + batch]
                 check_formats(ctx, chunk, args, stage)
                 check_fix(ctx, chunk, args, scratch)
-    return build_report(engine, results, skipped, config, ctx.batches, None)
+    runner.check_config_unchanged(config, recorded_config)
+    return build_report(engine, results, skipped, recorded_config, ctx.batches, None)
 
 
 def _unexplained(b: Mapping[str, Any]) -> bool:
@@ -1278,7 +1282,7 @@ def build_report(
     engine: runner.Engine,
     results: Sequence[Result],
     skipped: Mapping[str, Skip],
-    config: Path | None,
+    config: Mapping[str, Any] | None,
     batches: Sequence[Mapping[str, Any]],
     engine_error: Mapping[str, str] | None,
 ) -> dict[str, Any]:
@@ -1316,7 +1320,7 @@ def build_report(
         "schema": REPORT_SCHEMA,
         "engine": {"name": engine.name, "command": list(engine.command)},
         "engine_error": dict(engine_error) if engine_error else None,
-        "config": runner.config_record(config),
+        "config": dict(config) if config is not None else None,
         "formats": {
             f: {
                 "unit": s.unit,

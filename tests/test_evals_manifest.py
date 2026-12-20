@@ -243,17 +243,44 @@ def test_the_blocklist_probe_sees_a_blocklist_in_a_config(tmp_path):
     assert _blocklist_sources(config) == {"extends": ["other.toml"]}
 
 
+OWNER_RULE = "ste-words.word-outside-controlled-vocabulary"
+EVAL_BLOCKLIST = lib.EVALS_DIR / "eval-blocklist.toml"
+
+
 def test_unemittable_rules_are_exactly_the_bank_rules_that_need_a_blocklist(tmp_path):
     needing_blocklist = {e["rule"] for e in BANK["entries"] if e["kind"] == "vocabulary"}
     assert set(build_derived.UNEMITTABLE_RULES) == needing_blocklist
     assert all(build_derived.UNEMITTABLE_RULES.values())
-    # Rust: the eval config sets no `terms.blocklists` and pulls in no other config.
-    assert _blocklist_sources(EVAL_CONFIG) == {}
+    # Rust: the eval config gives the smoke-test blocklist, pulls in no other config,
+    # and turns on only the sweep owner, because only the owner reports.
+    assert _blocklist_sources(EVAL_CONFIG) == {"terms.blocklists": [EVAL_BLOCKLIST.name]}
+    rules = tomllib.loads(EVAL_CONFIG.read_text("utf-8")).get("rules", {})
+    on = {r.removeprefix("core:") for r, level in rules.items() if level != "off"}
+    assert on & needing_blocklist == {OWNER_RULE}
     # Python: it reads no config, and `compile_ruleset` takes its blocklist only
     # through `vocabulary` (`compile_vale.py`, the `if not vocabulary` branch). The
     # runner passes none, so every vocabulary rule compiles native and cannot emit.
     assert runner.Engine.parse("python").reads_config is False
     assert _python_native_rules(tmp_path) >= needing_blocklist
+
+
+def _committed_human_texts():
+    for doc in MANIFEST["documents"]:
+        if doc["origin"] == "human" and doc.get("committed"):
+            yield doc["id"], (lib.EVALS_DIR / doc["path"]).read_text("utf-8", errors="replace")
+
+
+def test_the_eval_blocklist_flags_no_committed_human_document():
+    """The blocklist is a smoke test: a listed word in human prose would count against it."""
+    entries = tomllib.loads(EVAL_BLOCKLIST.read_text("utf-8"))["entries"]
+    assert entries and all(e["reason"] for e in entries)
+    words = "|".join(re.escape(e["word"]) for e in entries)
+    listed = re.compile(rf"(?<![A-Za-z])(?:{words})(?![A-Za-z])", re.I)
+    texts = dict(_committed_human_texts())
+    assert texts
+    assert [doc_id for doc_id, text in texts.items() if listed.search(text)] == []
+    # The check reads whole words in any case, so a listed word in a document fails it.
+    assert listed.search(f"We {entries[0]['word'].upper()} now.")
 
 
 def _python_native_rules(tmp_path):
