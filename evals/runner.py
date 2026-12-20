@@ -44,7 +44,8 @@ READABLE_SCHEMAS = frozenset({1, 2})
 BATCH = 50
 # Rules that code-comment linting does not run (it reads only tokens, pattern,
 # substitution and capitalization rules) and that evals/eval.toml enables by name.
-COMMENT_UNRUN_RULES = ("ste-words.word-outside-controlled-vocabulary",)
+# Qualified, so a plugin rule with the same local id cannot make `--disable` ambiguous.
+COMMENT_UNRUN_RULES = ("core:ste-words.word-outside-controlled-vocabulary",)
 MAX_KIND = 256  # a notice kind is a diagram format or a relative container member
 REPO_ROOT = lib.EVALS_DIR.parent
 

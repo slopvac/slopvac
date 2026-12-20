@@ -40,7 +40,7 @@ while i < len(argv):
     a = argv[i]
     if a == "--format":
         fmt = argv[i + 1]; i += 2
-    elif a in ("--mode", "--config"):
+    elif a in ("--mode", "--config", "--disable"):
         if a == "--mode":
             mode = argv[i + 1]
         i += 2
@@ -588,26 +588,65 @@ def test_engine_arguments_and_the_config_reach_every_invocation(
     assert all("--marker" in c and "--config" in c for c in calls)
 
 
-def test_code_comment_runs_with_a_config_disable_the_rules_comments_do_not_run(
-    stub, tmp_path, monkeypatch
-):
-    # slopvac-8l4.23.133: evals/eval.toml enables the vocabulary sweep owner by name, and
-    # code-comment linting does not run it, so the engine exited 2 on every code document.
-    owner = "ste-words.word-outside-controlled-vocabulary"
-    eval_toml = runner.lib.EVALS_DIR / "eval.toml"
-    assert owner in tomllib.loads(eval_toml.read_text())["rules"]
-    log = tmp_path / "calls.jsonl"
-    monkeypatch.setenv("STUB_LOG", str(log))
-    config = tmp_path / "eval.toml"
-    config.write_text(f'schema_version = 3\n[rules]\n"{owner}" = "warning"\n')
-    engine = runner.Engine(stub.name, stub.command, reads_config=True)
-    run(engine, tmp_path, [doc("c", "python"), doc("p")], config=config)
+def test_the_checked_in_config_names_only_rules_that_comment_mode_is_known_to_skip():
+    named = set(
+        tomllib.loads((runner.lib.EVALS_DIR / "eval.toml").read_text())["rules"]
+    )
+    assert named == {"ste-words.word-outside-controlled-vocabulary"}, (
+        "evals/eval.toml names a rule the test does not know: check it against "
+        "code-comments mode and add it to COMMENT_UNRUN_RULES if comment mode "
+        "does not run it"
+    )
+    assert runner.COMMENT_UNRUN_RULES == (
+        "core:ste-words.word-outside-controlled-vocabulary",
+    )
+
+
+def _code_and_prose_calls(log):
     calls = [json.loads(line) for line in log.read_text().splitlines()]
     code = [c for c in calls if "code-comments" in c]
     prose = [c for c in calls if "code-comments" not in c]
     assert code and prose
-    assert all(c[c.index("--disable") + 1] == owner for c in code)
+    return code, prose
+
+
+def _assert_qualified_disable_on_code_only(code, prose):
+    flags = ["--disable", "core:ste-words.word-outside-controlled-vocabulary"]
+    for c in code:
+        i = c.index("--disable")
+        assert c[i : i + 2] == flags
     assert not any("--disable" in c for c in prose)
+
+
+def test_differential_code_comment_runs_disable_the_qualified_unrun_rule(
+    stub, tmp_path, monkeypatch
+):
+    # slopvac-8l4.23.133: code-comment linting does not run the vocabulary sweep owner
+    # eval.toml enables by name, so the engine exited 2 on every code document.
+    log = tmp_path / "calls.jsonl"
+    monkeypatch.setenv("STUB_LOG", str(log))
+    config = tmp_path / "eval.toml"
+    config.write_text("schema_version = 3\n")
+    engine = runner.Engine(stub.name, stub.command, reads_config=True)
+    run(engine, tmp_path, [doc("c", "python"), doc("p")], config=config)
+    _assert_qualified_disable_on_code_only(*_code_and_prose_calls(log))
+
+
+def test_evals_run_code_comment_runs_disable_the_qualified_unrun_rule(
+    stub, tmp_path, monkeypatch
+):
+    log = tmp_path / "calls.jsonl"
+    monkeypatch.setenv("STUB_LOG", str(log))
+    cache = tmp_path / "cache"
+    (cache / "docs").mkdir(parents=True)
+    for name in ("c", "p"):
+        (cache / "docs" / f"{name}.txt").write_text(TEXT, encoding="utf-8")
+    config = tmp_path / "eval.toml"
+    config.write_text("schema_version = 3\n")
+    engine = runner.Engine(stub.name, stub.command, reads_config=True)
+    manifest = {"documents": [doc("c", "python"), doc("p")]}
+    runner.run_engine(engine, manifest, cache, config=config)
+    _assert_qualified_disable_on_code_only(*_code_and_prose_calls(log))
 
 
 def test_code_comment_runs_without_a_config_get_only_the_mode():
