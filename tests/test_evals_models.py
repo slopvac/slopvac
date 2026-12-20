@@ -1462,6 +1462,69 @@ def test_the_cli_never_starts_a_model_for_plan(tmp_path, monkeypatch, capsys):
     assert calls == [] and json.loads(capsys.readouterr().out)["total_calls"] == 0
 
 
+def kinds_tasks():
+    def task(i, kind, role):
+        return {"id": f"{kind}-{role}-{i}", "type": kind, "role": role, "prompt": "p"}
+
+    return [
+        task(i, kind, role)
+        for kind in models.TYPES
+        for role in models.ROLES
+        for i in range(2)
+    ]
+
+
+def test_select_tasks_keeps_only_the_named_type_and_role_pairs():
+    picked = models.select_tasks(
+        kinds_tasks(), ["mechanical:reviewer", "update:reviewer"]
+    )
+    assert {(t["type"], t["role"]) for t in picked} == {
+        ("mechanical", "reviewer"),
+        ("update", "reviewer"),
+    }
+    assert len(picked) == 4
+    assert models.select_tasks(kinds_tasks(), []) == kinds_tasks()
+
+
+@pytest.mark.parametrize(
+    "kind", ["mechanical", "mechanical:", "typo:reviewer", "update:judge", ""]
+)
+def test_select_tasks_refuses_an_unknown_type_or_role(kind):
+    with pytest.raises(models.ModelEvalError, match="TYPE:ROLE"):
+        models.select_tasks(kinds_tasks(), [kind])
+
+
+def test_the_plan_counts_only_the_selected_tasks(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "models.json"
+    path.write_text(json.dumps({"models": roster("a", "b")}))
+    monkeypatch.setattr(cli.lib, "load_manifest", lambda: {"documents": []})
+    monkeypatch.setattr(models, "build_tasks", lambda *a, **k: kinds_tasks())
+    argv = ["models", "plan", "--models", str(path), "--cache", str(tmp_path)]
+    argv += ["--task", "update:reviewer", "--task", "mechanical:reviewer"]
+    assert cli.main(argv) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["tasks"] == 4
+    assert out["task_filter"] == ["mechanical:reviewer", "update:reviewer"]
+    assert out["authored_review_calls"] == 0
+    assert out["total_calls"] == 4 * 2 * models.MIN_REPEATS
+    assert {v["author_calls"] for v in out["per_model"].values()} == {0}
+
+
+def test_the_cli_refuses_an_unknown_task_kind_before_any_call(
+    tmp_path, monkeypatch, capsys
+):
+    path = tmp_path / "models.json"
+    path.write_text(json.dumps({"models": roster("a", "b")}))
+    monkeypatch.setattr(cli.lib, "load_manifest", lambda: {"documents": []})
+    monkeypatch.setattr(models, "build_tasks", lambda *a, **k: kinds_tasks())
+    calls = []
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: calls.append(a))
+    argv = ["models", "run", "--models", str(path), "--cache", str(tmp_path)]
+    argv += ["--task", "mechanical:judge", "--confirm-calls", "0"]
+    assert cli.main([*argv, "--max-invocations", "1"]) == 2
+    assert calls == [] and "TYPE:ROLE" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     ("reply", "found"),
     [

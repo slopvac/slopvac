@@ -270,6 +270,7 @@ def _model_tasks(args: argparse.Namespace) -> tuple[list[dict], list[dict]]:
     tasks = models.build_tasks(
         lib.load_manifest(), _cache(args), per_type=args.per_type, notes=notes
     )
+    tasks = models.select_tasks(tasks, args.task or [])
     return tasks, models.load_models(Path(args.models))
 
 
@@ -302,6 +303,8 @@ def cmd_models(args: argparse.Namespace) -> int:
             models.Journal(Path(args.candidates_from)) if args.candidates_from else None
         )
         counted = models.plan(tasks, roster, args.repeats, args.only_model)
+        if args.task:
+            counted["task_filter"] = sorted(set(args.task))
         models.frozen_candidates(  # fail before any call if a candidate is missing
             tasks, roster, args.repeats, args.only_model, candidates
         )
@@ -364,7 +367,12 @@ def cmd_models(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 2
-        models.dump(results, out)
+        models.dump(
+            {**results, "task_filter": sorted(set(args.task))}
+            if args.task
+            else results,
+            out,
+        )
         return 0
     except (
         models.ModelEvalError,
@@ -1059,6 +1067,13 @@ def build_parser() -> argparse.ArgumentParser:
             "models' rewrites for --only-model",
         )
         sp.add_argument("--rules-dir", default=str(DEFAULT_RULES_DIR))
+        sp.add_argument(
+            "--task",
+            action="append",
+            metavar="TYPE:ROLE",
+            help="run only these tasks, for example mechanical:reviewer; "
+            "repeatable; rewrite:reviewer selects the planted rewrite reviews",
+        )
         sp.set_defaults(func=cmd_models)
     run_parser = msub.choices["run"]
     run_parser.add_argument(
