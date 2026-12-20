@@ -20,7 +20,7 @@ use serde_json::json;
 use slopvac_engine::{Engine, Input, take_split_visits};
 
 /// The engine and the guard of the directory that holds its fake interpreter.
-fn wrapped_engine(lines: usize) -> (Engine, tempfile::TempDir) {
+fn wrapped_engine(lines: usize) -> (Engine, common::WrappedDir) {
     let gate = json!({"contexts": {"only": ["requirement"]}});
     let (rst, dir) = wrapped_rst(lines);
     (engine(&[tokens("dull", "Must", &gate)]).with_rst(rst), dir)

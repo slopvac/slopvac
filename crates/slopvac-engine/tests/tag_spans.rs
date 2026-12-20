@@ -201,7 +201,7 @@ fn wrapped_engine(
     kinds: usize,
     lines: usize,
     rules: &[serde_json::Value],
-) -> (Engine, tempfile::TempDir) {
+) -> (Engine, common::WrappedDir) {
     let (rst, dir) = wrapped_rst(lines);
     let engine = common::engine(rules)
         .with_rst(rst)
