@@ -265,7 +265,7 @@ pub enum ProgramRefusal {
     Unreadable {
         /// The part that could not be inspected.
         path: ExternalPath,
-        /// The operating system's error, as [`scrubbed`] keeps it.
+        /// The operating system's error with its code kept and any path dropped.
         cause: io::Error,
     },
     /// A part of the program path is a symlink.
