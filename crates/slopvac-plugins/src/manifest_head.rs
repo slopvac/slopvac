@@ -42,7 +42,7 @@ impl ManifestHead {
     /// [`SyncError::ManifestNoKind`] when the manifest is missing, is not TOML, has a `kind`
     /// that is not a string, or names no `kind`; [`SyncError::ManifestNotUtf8`] when it is not
     /// UTF-8. Neither keeps the TOML error. A manifest over [`MAX_PLUGIN_MANIFEST_BYTES`] is
-    /// [`NoKind::TooLarge`], the cap of the loader's reader; raw extraction ([`entry_point`])
+    /// [`NoKind::TooLarge`], the cap of the loader's reader; raw extraction (`entry_point`)
     /// does not apply the cap.
     pub fn parse(id: &PackId, manifest: Option<&[u8]>) -> Result<Self, SyncError> {
         let over_cap = manifest.is_some_and(|bytes| {
