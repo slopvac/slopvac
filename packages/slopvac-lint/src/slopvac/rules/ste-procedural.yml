@@ -182,12 +182,14 @@ rules:
         "Note that" sentences, "after" or "before" followed by only a noun phrase ("after
         each addition"), and "if" or "when" after check, verify, ask, see, determine,
         decide, select, choose, know, wonder, test, confirm or happens, when the word is a
-        verb (a question or object clause, not a condition on the action). Check and test
-        count as verbs only at the start of a sentence or clause or after to, please, and, or,
+        verb (a question or object clause, not a condition on the action), were not
+        conditions on a command, so none of the three matches now. Check and test count
+        as verbs only at the start of a sentence or clause or after to, please, and, or,
         not and similar words; elsewhere they are nouns, so "run the integration test if"
-        still matches. were not conditions on a command,
-        so none of the three matches now. Precision on the labelled set is 43.1% (22 of 51
-        findings), so the rule is advisory in every profile: it no longer counts as an error, though a
+        still matches. A noun pair joined by "or" ("the lint or test if") is missed,
+        because a pattern cannot tell it from the verb reading ("Restart the server or
+        test if the app responds").
+        Precision on the labelled set is 43.1% (22 of 51 findings), so the rule is advisory in every profile: it no longer counts as an error, though a
         suggestion still lowers the score. It stays
         advisory until precision reaches 65% on that set; promotion is tracked in
         slopvac-8l4.5.32. Issue 254 (2026-11): headings and
