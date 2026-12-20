@@ -1,9 +1,9 @@
 # Divergences from the Python reference
 
 The Rust rule matcher matches `slopvac.engine.rule_pattern` on the parity corpus except where
-this page lists a difference. The corpus is `pattern-parity.json`: 3,750 texts and 144 lexical
-rules, 540,000 (rule, text) pairs. The pairs agree except for the Unicode case-folding gap in
-the first row. 83 rules and 149 pairs are affected.
+this page lists a difference. The corpus is `pattern-parity.json`: 3,982 texts and 146 lexical
+rules, 581,372 (rule, text) pairs. The pairs agree except for the Unicode case-folding gap in
+the first row. 84 rules and 152 pairs are affected.
 
 | Area | Python | Rust | Why |
 | --- | --- | --- | --- |

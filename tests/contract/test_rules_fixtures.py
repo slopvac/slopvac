@@ -166,11 +166,11 @@ def test_check_fails_when_a_stored_span_drifts(tmp_path, monkeypatch) -> None:
         _run_check(module, monkeypatch, drifted)
 
 
-def test_check_does_not_read_the_docs_that_seeded_the_corpus(monkeypatch) -> None:
+def test_check_does_not_read_the_docs_that_seeded_the_corpus(tmp_path, monkeypatch) -> None:
+    """Run the real parser over a tree with none of the seed docs: --check must not open them."""
     module = _generate_module()
-
-    def refuse(path):
-        raise AssertionError(f"--check read {path}")
-
-    monkeypatch.setattr(module, "paragraphs", refuse)
+    monkeypatch.setattr(module, "ROOT", tmp_path)
+    assert not any((tmp_path / name).exists() for name in module.PROSE_SOURCES)
+    with pytest.raises(FileNotFoundError):
+        module.paragraphs(tmp_path / module.PROSE_SOURCES[0])
     _run_check(module, monkeypatch, module.PARITY)
