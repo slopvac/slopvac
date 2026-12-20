@@ -621,7 +621,10 @@ def _result_problems(where: str, result: dict) -> list[str]:
         locations = []
     # reviewdog reads every entry of `locations`, and carries `relatedLocations` into
     # the diagnostic with their paths, so both lists get the same checks.
-    related = result.get("relatedLocations") or []
+    related = result.get("relatedLocations", [])
+    if not isinstance(related, list):
+        problems.append(f"{where}: relatedLocations is not a list")
+        related = []
     for kind, entries in (("locations", locations), ("relatedLocations", related)):
         for n, entry in enumerate(entries):
             problems.extend(_location_problems(f"{where} {kind}[{n}]", entry))
@@ -790,6 +793,10 @@ _MISSING = object()
         pytest.param(
             lambda s: _result_with(s, relatedLocations=[_location("/abs/x.md")]),
             id="related-location-absolute",
+        ),
+        pytest.param(
+            lambda s: _result_with(s, relatedLocations=False),
+            id="related-locations-not-a-list",
         ),
     ],
 )
