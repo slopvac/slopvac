@@ -553,6 +553,15 @@ def test_the_probe_timeout_defaults_to_ten_seconds(script):
 
 
 @pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "soon"])
+def test_an_invalid_timeout_is_refused(script, stub, tmp_path, capsys, value):
+    directory = corpus(tmp_path, {"a": "0\n"})
+    with pytest.raises(SystemExit) as raised:
+        script.main(args(stub, directory, "--timeout", value))
+    assert raised.value.code == 2
+    assert "--timeout" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "soon"])
 def test_an_invalid_probe_timeout_is_refused(script, stub, tmp_path, capsys, value):
     directory = corpus(tmp_path, {"a": "0\n"})
     with pytest.raises(SystemExit) as raised:

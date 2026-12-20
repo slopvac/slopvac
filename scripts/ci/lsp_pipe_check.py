@@ -345,7 +345,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--binary", type=Path, required=True, help="the slopvac binary")
     parser.add_argument("--corpus", type=Path, required=True, help="the minimised corpus")
     parser.add_argument(
-        "--timeout", type=float, default=DEFAULT_TIMEOUT, help="seconds per input"
+        "--timeout",
+        type=positive_seconds,
+        default=DEFAULT_TIMEOUT,
+        help="seconds per input",
     )
     parser.add_argument(
         "--probe-timeout",
