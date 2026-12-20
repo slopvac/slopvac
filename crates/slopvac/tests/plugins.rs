@@ -3823,6 +3823,23 @@ mod conformance {
         assert_untagged_refusal_names_no_flag(&out);
     }
 
+    /// An online `plugins update` checks the lock against the floor before it fetches, so it
+    /// refuses an untagged OCI reference below the floor with the same advice and no request.
+    #[test]
+    fn online_update_untagged_reference_below_the_floor_names_no_flag() {
+        let sandbox = Sandbox::new();
+        let published = install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
+        sandbox.write_lock(&rulepack_lock_untagged(&published));
+
+        let tally = NetworkTally::start();
+        let mut cmd = sandbox.slopvac();
+        tally.route(&mut cmd);
+        let out = cmd.args(["plugins", "update"]).output().unwrap();
+
+        assert_untagged_refusal_names_no_flag(&out);
+        assert_eq!(tally.requests(), 0, "a refused update opened a connection");
+    }
+
     /// `plugins trust` refuses an untagged OCI reference below the floor of a code plugin and
     /// advises correcting or restoring the lock entry.
     #[test]

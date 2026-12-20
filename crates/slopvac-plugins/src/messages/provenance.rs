@@ -48,10 +48,10 @@ pub(crate) enum ProvenanceText {
         "`{id}` was locked from `{origin}` with a verified signature, and the lock entry's source is no longer a valid OCI reference with a tag or digest; lint and doctor do not accept a lower provenance, and `slopvac plugins sync` rejects that source too. Check who changed the lock, then correct or restore the lock entry's source."
     )]
     DowngradeAtLoadInvalidReference { id: String, origin: String },
-    /// `plugins sync` or `plugins trust` refused a signed OCI lock entry whose source is no
-    /// longer a valid reference with a tag or digest. The flag skips the floor check but cannot
-    /// make the reference parse, so the text names no flag and sends the user to correct or
-    /// restore the lock entry.
+    /// `plugins sync`, `plugins trust` or an online `plugins update` refused a signed OCI lock
+    /// entry whose source is no longer a valid reference with a tag or digest. The flag skips the
+    /// floor check but cannot make the reference parse, so the text names no flag and sends the
+    /// user to correct or restore the lock entry.
     #[code("plugins-provenance-downgrade-invalid-reference")]
     #[text(
         "`{id}` was locked from `{origin}` with a verified signature, and the lock entry's source is no longer a valid OCI reference with a tag or digest; check who changed the lock, then correct or restore the lock entry's source"
