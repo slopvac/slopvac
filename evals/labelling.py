@@ -20,7 +20,8 @@ Rules of the procedure
    settles it. With one (`merge(tiebreak=...)`), a stable tie-break verdict
    labels it with the source `tiebreak`, and the rest stay uncertain: neither a
    label nor a dispute for a human. Agreement and kappa count only the primary
-   families' own verdicts.
+   families' own verdicts. Judgments from a family that is neither a primary
+   nor the tie-break family, such as an earlier tie-break judge, are ignored.
 3. A human also checks a spot check of the automatic and tie-break labels: at
    most `SPOT_CAP` items, taken round-robin across rules, the rules whose
    judged precision lies nearest their class floor (`PRECISION_FLOORS`) first.
@@ -119,7 +120,7 @@ FAMILY_PATTERNS = {
     "google": r"gemini|gemma",
     "meta": r"llama",
     "mistral": r"mistral|mixtral|codestral",
-    "amazon": r"(?<![a-z])nova(?![a-z])|titan",
+    "amazon": r"(?<![a-z])(?:nova|ergo)(?![a-z])|titan",
     "deepseek": r"deepseek",
     "qwen": r"qwen",
 }
@@ -905,7 +906,6 @@ def cohen_kappa(pairs: Sequence[tuple[str, str]]) -> float | None:
 
 
 def primary_families(
-    judgments: Sequence[Mapping[str, Any]],
     primary: Sequence[str] | None = None,
     tiebreak: str | None = None,
 ) -> list[str]:
@@ -913,9 +913,8 @@ def primary_families(
 
     Given families win, an empty selection included; `PRIMARY_FAMILIES` is the
     default only when `primary` is None, with or without a tie-break. Raises
-    ValueError when there are not two primaries, when the
-    tie-break family is a primary family, or when a judged family is neither a
-    primary nor the tie-break, so a tie-break judge never counts as a primary.
+    ValueError when there are not two primaries or when the tie-break family is
+    a primary family, so a tie-break judge never counts as a primary.
     """
     families = sorted(PRIMARY_FAMILIES if primary is None else set(primary))
     if len(families) != 2:
@@ -925,15 +924,22 @@ def primary_families(
             f"the tie-break family {tiebreak!r} is also a primary family "
             f"({', '.join(families)}); pick a third family"
         )
-    roles = {*families, tiebreak}
-    strays = sorted({j["family"] for j in judgments} - roles)
-    if strays:
-        raise ValueError(
-            f"judgments from {', '.join(strays)} are neither from a primary family "
-            f"({', '.join(families)}) nor from the tie-break; pass --tiebreak, "
-            "or --primary to name the two primary families"
-        )
     return families
+
+
+def role_judgments(
+    judgments: Sequence[Mapping[str, Any]],
+    families: Sequence[str],
+    tiebreak: str | None,
+) -> tuple[list[Mapping[str, Any]], list[str]]:
+    """The judgments of the primary and tie-break families, and the other families.
+
+    A family outside both roles, such as an earlier tie-break judge, is ignored:
+    none of its verdicts can label, dispute or count towards agreement.
+    """
+    roles = {*families, tiebreak}
+    kept = [j for j in judgments if j["family"] in roles]
+    return kept, sorted({j["family"] for j in judgments} - roles)
 
 
 def _draw_key(seed: str, item: str) -> str:
@@ -1000,7 +1006,8 @@ def merge(
     (`primary_families`).
     """
     check_unique_ids(items)
-    families = primary_families(judgments, primary, tiebreak)
+    families = primary_families(primary, tiebreak)
+    judgments, ignored_families = role_judgments(judgments, families, tiebreak)
     by_item: dict[str, dict[str, list[Mapping[str, Any]]]] = defaultdict(
         lambda: defaultdict(list)
     )
@@ -1067,6 +1074,7 @@ def merge(
         "by_source": dict(Counter(label["source"] for label in labels)),
         "primary": families,
         "tiebreak": tiebreak,
+        "ignored_families": ignored_families,
         "disputes": len(disputes),
         "uncertain": len(uncertain),
         "uncertain_by_rule": dict(sorted(Counter(u["rule"] for u in uncertain).items())),
@@ -1149,6 +1157,7 @@ def worksheet_rows(
         spot_cap=spot_cap,
     )
     by_id = {i["id"]: i for i in items}
+    judgments, _ = role_judgments(judgments, primary_families(primary, tiebreak), tiebreak)
     families = sorted({j["family"] for j in judgments})
     grouped: dict[tuple[str, str], list[Mapping[str, Any]]] = defaultdict(list)
     for j in judgments:

@@ -389,6 +389,9 @@ def test_an_interrupted_judge_run_keeps_finished_judgments_and_resumes_without_r
         ("gemini-2.5-pro", "google"),
         ("llama-3-70b", "meta"),
         ("amazon-bedrock/mistral.mistral-large-3-675b-instruct", "mistral"),
+        ("amazon-bedrock/global.amazon.ergo-1.0", "amazon"),
+        ("amazon.nova-pro-v1:0", "amazon"),
+        ("ergonomic-7b", None),  # ergo only as a word
         ("mystery-model", None),
         ("claude-vs-gpt", None),  # two families named: no single identity
     ],
@@ -1449,6 +1452,27 @@ def test_tiebreak_labels_stable_disputes_and_leaves_the_rest_uncertain(tie_env):
     assert (stats["primary"], stats["tiebreak"]) == (["anthropic", "openai"], "mistral")
 
 
+def test_a_new_tiebreak_family_replaces_the_earlier_one_entirely(tie_env):
+    # amazon judges every dispute; mistral, the earlier tie-break, has no role.
+    judged(tie_env, "amazon", "amazon-bedrock/global.amazon.ergo-1.0",
+           {"b": ("fp", "fp"), "c": ("tp", "fp"), "d": ("tp", "tp")})
+    assert merge_cli(tie_env, "--tiebreak", "amazon") == 0
+    labels = lab.read_jsonl(tie_env / "labels.jsonl")
+    assert [(r["item"], r["label"], r["source"]) for r in labels] == [
+        ("a", "tp", "judges"),
+        ("b", "fp", "tiebreak"),  # amazon's verdict, not mistral's tp
+        ("d", "tp", "tiebreak"),  # mistral never judged d
+    ]
+    assert all("mistral" not in r["models"] for r in labels)
+    disputes = lab.read_jsonl(tie_env / "disputes.jsonl")
+    assert [(r["item"], r["tiebreak"]) for r in disputes] == [
+        ("b", "fp"), ("c", "unstable"), ("d", "tp"),
+    ]
+    stats = json.loads((tie_env / "stats.json").read_text())
+    assert (stats["tiebreak"], stats["ignored_families"]) == ("amazon", ["mistral"])
+    assert stats["uncertain"] == 1
+
+
 def test_agreement_and_kappa_count_only_the_primary_families(tie_env):
     judgments = [
         r for f in ("anthropic", "openai", "mistral")
@@ -1479,9 +1503,12 @@ def test_an_uncertain_dispute_is_not_queued_for_a_human(tie_env, tmp_path, monke
     assert [r["queue"] for r in rows] == ["spot"]  # cap 1; no dispute rows
     assert rows[0]["item"] in ("a", "b")
     assert rows[0]["judge mistral"] in ("fp", "tp")
-    # Without --tiebreak the mistral judgments have no role, so the worksheet refuses.
-    assert worksheet_cli(tie_env, tmp_path / "x.csv", tmp_path) == 2
-    assert not (tmp_path / "x.csv").exists()
+    # Without --tiebreak the mistral judgments have no role: the worksheet drops
+    # their column and sends the disputes to a human.
+    assert worksheet_cli(tie_env, tmp_path / "x.csv", tmp_path) == 0
+    rows = read_sheet(tmp_path / "x.csv")
+    assert [r["queue"] for r in rows] == ["dispute"] * 3 + ["spot"]
+    assert not any(k == "judge mistral" for k in rows[0])
 
 
 @pytest.mark.parametrize(
@@ -1676,9 +1703,7 @@ def test_the_documented_tiebreak_sequence_runs_end_to_end_with_fake_judges(
     ]
 
 
-def test_a_merge_without_tiebreak_refuses_once_the_tiebreak_family_has_judged(
-    tie_env, capsys
-):
+def test_a_merge_without_tiebreak_ignores_the_tiebreak_family_judgments(tie_env):
     lab.write_jsonl(tie_env / "items.jsonl", items("a", "b", "c", "d", "e"))
     judged(tie_env, "anthropic", "claude-test", {
         "a": ("tp", "tp"), "b": ("tp", "tp"), "c": ("tp", "tp"),
@@ -1694,10 +1719,11 @@ def test_a_merge_without_tiebreak_refuses_once_the_tiebreak_family_has_judged(
     assert merge_cli(tie_env) == 0
     before = {f: (tie_env / f).read_bytes() for f in ("labels.jsonl", "disputes.jsonl")}
     lab.write_jsonl(mistral, [r for r in rows if r["item"] == "b"])  # disputes only
-    assert merge_cli(tie_env) == 2
-    assert "mistral" in capsys.readouterr().err
-    # The agreements on a and e are not turned into disputes behind our back.
+    assert merge_cli(tie_env) == 0
+    # Out of role, the mistral verdicts change no label or dispute.
     assert {f: (tie_env / f).read_bytes() for f in before} == before
+    stats = json.loads((tie_env / "stats.json").read_text())
+    assert stats["ignored_families"] == ["mistral"]
     assert merge_cli(tie_env, "--tiebreak", "mistral") == 0
     labels = {r["item"]: r["source"] for r in lab.read_jsonl(tie_env / "labels.jsonl")}
     assert labels == {"a": "judges", "e": "judges", "b": "tiebreak"}
@@ -1705,13 +1731,14 @@ def test_a_merge_without_tiebreak_refuses_once_the_tiebreak_family_has_judged(
     assert (stats["kappa_n"], stats["primary"]) == (5, ["anthropic", "openai"])
 
 
-def test_primary_names_two_other_families_and_strays_are_refused(tmp_path, capsys):
+def test_primary_names_two_other_families_and_strays_are_ignored(tmp_path):
     d = tmp_path / "labels"
     lab.write_jsonl(d / "items.jsonl", items("a"))
     write_judgments(d, "google", "gemini-2.5-pro", ["a"])
     write_judgments(d, "openai", "gpt-5", ["a"])
-    assert merge_cli(d) == 2  # google is neither a default primary nor a tie-break
-    assert "google" in capsys.readouterr().err
+    assert merge_cli(d) == 0  # google is neither a default primary nor a tie-break
+    assert lab.read_jsonl(d / "labels.jsonl") == []
+    assert [r["item"] for r in lab.read_jsonl(d / "disputes.jsonl")] == ["a"]
     assert merge_cli(d, "--primary", "google,openai") == 0
     (label,) = lab.read_jsonl(d / "labels.jsonl")
     assert label["models"] == {"google": "gemini-2.5-pro", "openai": "gpt-5"}

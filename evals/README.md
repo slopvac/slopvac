@@ -308,14 +308,14 @@ Files live in `evals/labels/`:
 | `disputes.jsonl` | Items the primary families did not settle and no human resolved. With `--tiebreak`, each row also holds the tie-break verdict. |
 | `spot-check.json` | Automatic and tie-break labels that a human should re-check: at most `--spot-cap`, 120 by default. |
 | `revisions.jsonl` | Every label change: previous label, new label, source, reviewer and reason. A label that disappears gets the source `removed`, with its earlier source in `from_source`. |
-| `stats.json` | Agreement (Cohen's kappa), unstable judgments, positives per rule, uncertain items per rule, spot-check size and pending count. |
+| `stats.json` | Agreement (Cohen's kappa), unstable judgments, positives per rule, uncertain items per rule, spot-check size and pending count, and the judged families that merge ignored. |
 
 How a label forms:
 
 1. Sampling skips seeded documents, whose inserted sentences are positive by construction. It takes up to 40 findings per rule, one document at a time, so no document dominates.
 2. Each judge sees every item twice, with the "rule is right" and "rule is wrong" options in swapped positions. A family whose two answers differ, or are both "unsure", is `unstable`.
 3. The item gets an automatic label only when both primary families are stable and agree. Everything else lands in `disputes.jsonl`. Agreement, kappa and the unstable count use only the verdicts of the primary families.
-4. With `--tiebreak <family>`, a dispute with a stable tie-break verdict gets that label, with the source `tiebreak`. A dispute without one stays uncertain. It is neither a label nor a dispute for a human, and `stats.json` counts it per rule. The primary families are `anthropic` and `openai`, with or without `--tiebreak`, and `--primary A,B` names two others. `merge` exits 2 and writes nothing when the tie-break family is a primary family or `--primary` names other than two families. It also exits 2, naming the family, when a family that is neither a primary nor the `--tiebreak` family has judgments. So once the tie-break judge runs, every merge needs `--tiebreak`.
+4. With `--tiebreak <family>`, a dispute with a stable tie-break verdict gets that label, with the source `tiebreak`. A dispute without one stays uncertain. It is neither a label nor a dispute for a human, and `stats.json` counts it per rule. The primary families are `anthropic` and `openai`, with or without `--tiebreak`, and `--primary A,B` names two others. `merge` exits 2 and writes nothing when the tie-break family is a primary family or `--primary` names other than two families. Judgments from a family that is neither a primary nor the `--tiebreak` family are ignored, in `merge` and `worksheet` alike, and `stats.json` names that family under `ignored_families`. So a new tie-break family replaces the earlier one entirely: none of the earlier judge's verdicts labels an item. A merge without `--tiebreak` ignores every tie-break judgment and sends the disputes back to a human.
 5. A human verdict always wins, over automatic and tie-break labels alike. Spot-check the drawn labels, and without a tie-break, resolve every dispute.
 
 A judge command reads the prompt on stdin and writes the answer on stdout. Ask the lead before you run a paid provider.
