@@ -1473,6 +1473,10 @@ fn log_inputs(targets: &[PathBuf], stdin: bool, root: &Path) {
     if stdin {
         tracing::trace!(document = crate::redact::STDIN_NAME, "lint input");
     }
+    // Resolving a label canonicalizes the path, so skip it when no trace record will be written.
+    if !tracing::enabled!(tracing::Level::TRACE) {
+        return;
+    }
     for target in targets {
         let shown = crate::redact::shown_path(target, root);
         // Debug formatting escapes a control character in a file name.

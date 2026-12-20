@@ -264,7 +264,7 @@ mod conformance {
     /// The trace records name each document relative to the project root inside it and as
     /// `<external>/<file name>` outside it, and hold no absolute path of either root. The report
     /// and the errors use the same labels.
-    /// Conformance: R3
+    /// Row R3 stays ungated: `lint .` logs the directory argument, not the documents under it.
     #[test]
     fn paths_log_relative_inside_the_root_and_as_external_outside_it() {
         let dir = project(FINDINGS);
