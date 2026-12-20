@@ -182,10 +182,7 @@ impl ContentChecks for RunLoaders {
         };
         blocks.declared_genre()?;
         let shown = crate::redact::shown_path(file, &self.cwd);
-        let catalog = match self
-            .catalog
-            .get_or_init(|| load_catalog(root).map_err(Box::new))
-        {
+        let catalog = match self.catalog.get_or_init(|| load_catalog(root)) {
             Ok(catalog) => catalog,
             // The refusal belongs to the run, not to a document: one finding, from the first
             // document that needs the catalogue.
@@ -216,13 +213,15 @@ impl ContentChecks for RunLoaders {
 }
 
 /// The catalogue of the run, with the synced plugins that `root` lists.
-fn load_catalog(root: Option<&LoadedConfig>) -> Result<Catalog, CatalogFailure> {
+fn load_catalog(root: Option<&LoadedConfig>) -> Result<Catalog, Box<CatalogFailure>> {
     // Only the genres are read: a `[formats]` mapping is a binary-routing setting, which a
     // genre check has no part in.
     let plugins = RunPlugins::of(root)
-        .map_err(|error| CatalogFailure {
-            error,
-            unreadable: None,
+        .map_err(|error| {
+            Box::new(CatalogFailure {
+                error,
+                unreadable: None,
+            })
         })?
         .without_formats();
     Catalog::load_with_typed(
@@ -230,11 +229,13 @@ fn load_catalog(root: Option<&LoadedConfig>) -> Result<Catalog, CatalogFailure> 
         &crate::lint_settings::declared_contexts(),
         Purpose::Describe,
     )
-    .map_err(|refused| CatalogFailure {
-        unreadable: root.zip(refused.unreadable).map(|(c, id)| Unreadable {
-            root: c.root.clone(),
-            id,
-        }),
-        error: *refused.error,
+    .map_err(|refused| {
+        Box::new(CatalogFailure {
+            unreadable: root.zip(refused.unreadable).map(|(c, id)| Unreadable {
+                root: c.root.clone(),
+                id,
+            }),
+            error: *refused.error,
+        })
     })
 }
