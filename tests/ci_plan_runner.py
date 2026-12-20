@@ -20,8 +20,11 @@ PLAN_SCRIPT = ROOT / "scripts" / "ci" / "ci_plan.py"
 WHOLE = {"RUST_SCOPE": "all", "RUST_MODIFIED": "--workspace", "RUST_AFFECTED": "--workspace"}
 
 
-def run_plan(env: Mapping[str, str]) -> tuple[dict | None, str]:
-    """Run ci_plan.py; return its plan (None when it failed) and its output."""
+def run_plan_outputs(env: Mapping[str, str]) -> tuple[dict[str, str] | None, str]:
+    """Run ci_plan.py; return the `name=value` lines it wrote to GITHUB_OUTPUT.
+
+    The first element is None when the script failed; the second is its output.
+    """
     with tempfile.TemporaryDirectory() as where:
         out = Path(where) / "github-output"
         out.write_text("")
@@ -35,5 +38,13 @@ def run_plan(env: Mapping[str, str]) -> tuple[dict | None, str]:
         text = out.read_text()
     if proc.returncode != 0:
         return None, proc.stdout + proc.stderr
-    (line,) = [entry for entry in text.splitlines() if entry.startswith("plan=")]
-    return json.loads(line.removeprefix("plan=")), proc.stdout
+    written = dict(entry.split("=", 1) for entry in text.splitlines())
+    return written, proc.stdout
+
+
+def run_plan(env: Mapping[str, str]) -> tuple[dict | None, str]:
+    """Run ci_plan.py; return its plan (None when it failed) and its output."""
+    written, printed = run_plan_outputs(env)
+    if written is None:
+        return None, printed
+    return json.loads(written["plan"]), printed

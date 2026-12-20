@@ -45,6 +45,10 @@ on:
   # Converting a PR to a draft starts a draft run, which cancels the ready run in
   # the same concurrency group. Adding a label starts a new run too, so that the
   # `ci:heavy` label turns the heavy tier on (srobroek/ci-workflows docs/test-tiers.md).
+  # A run for any other label does no work: `changes`, the routers, Quick lint and the
+  # gates skip, and the run takes a concurrency group of its own, so it never cancels the
+  # real run. Its gate jobs skip under other names, so the required `Tests gate`, `gate`
+  # and `security-gate` keep the result of the real run.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled]
   push:
@@ -67,16 +71,22 @@ permissions:
 # the PR number and head SHA. Those runs therefore never share a group, and they
 # are never cancelled: a shared group would still drop a pending run. Scheduled
 # and dispatched runs key on their ref, so two full runs on main never overlap.
+# A run for a label other than `ci:heavy` keys on its own run id, so it cancels nothing.
 concurrency:
   group: >-
     ci-${{ github.event.pull_request.number ||
-    (github.event_name == 'push' && github.sha) || github.ref }}
+    (github.event_name == 'push' && github.sha) || github.ref }}${{
+    (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy')
+    && format('-label-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
     name: Classify changes
-    if: github.event.pull_request.draft != true
+    # A `labeled` run goes on only for the `ci:heavy` label (see `on:` above).
+    if: >-
+      github.event.pull_request.draft != true &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -103,6 +113,8 @@ jobs:
       rust_affected: ${{ steps.scope.outputs.rust_affected }}
       # One boolean per gated job, for ci-gate (scripts/ci/ci_plan.py).
       plan: ${{ steps.plan.outputs.plan }}
+      # `fast` or `slow` per plan key, for fast-gate and ci-gate (scripts/ci/ci_plan.py).
+      stages: ${{ steps.plan.outputs.stages }}
       # `true` when this run calls heavy.yml: a manual dispatch, or a pull request with the
       # `ci:heavy` label. The plan's `heavy` entry, written apart for the job condition.
       heavy: ${{ steps.plan.outputs.heavy }}
@@ -378,8 +390,9 @@ jobs:
     name: Select runner
     if: >-
       vars.POOL_FORCE != 'true' && github.event_name != 'push' &&
-      github.event.pull_request.draft != true
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+      github.event.pull_request.draft != true &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy')
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions:
       contents: read
       pull-requests: read
@@ -393,8 +406,10 @@ jobs:
   # cross-check. A push to main runs them too, to save the x64 caches.
   select-rust-static:
     name: Select runner (Rust static checks)
-    if: vars.POOL_FORCE != 'true' && github.event.pull_request.draft != true
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+    if: >-
+      vars.POOL_FORCE != 'true' && github.event.pull_request.draft != true &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy')
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions:
       contents: read
       pull-requests: read
@@ -404,10 +419,16 @@ jobs:
     secrets:
       app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
 
+  # The routers of the slow jobs need fast-gate, so each checks the pool just before its
+  # job starts, and skips when the fast stage failed. A push to main runs no gate: there
+  # they run once the fast jobs end.
   select-rust-msrv:
     name: Select runner (Rust MSRV)
-    if: vars.POOL_FORCE != 'true' && github.event.pull_request.draft != true
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+    needs: fast-gate
+    if: >-
+      ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
+      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') }}
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions:
       contents: read
       pull-requests: read
@@ -419,8 +440,11 @@ jobs:
 
   select-rust-macos-check:
     name: Select runner (Rust macOS cross-check)
-    if: vars.POOL_FORCE != 'true' && github.event.pull_request.draft != true
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+    needs: fast-gate
+    if: >-
+      ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
+      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') }}
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions:
       contents: read
       pull-requests: read
@@ -436,8 +460,11 @@ jobs:
   # legs keep their hosted runners, which are not x64 Linux. linux-x64 runs on every event.
   select-rust-x64:
     name: Select runner (Rust linux-x64)
-    if: vars.POOL_FORCE != 'true' && github.event.pull_request.draft != true
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+    needs: fast-gate
+    if: >-
+      ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
+      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') }}
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions:
       contents: read
       pull-requests: read
@@ -451,8 +478,11 @@ jobs:
   # test legs moved to heavy.yml, which routes them itself.
   select-rust-musl-build:
     name: Select runner (Rust musl build)
-    if: vars.POOL_FORCE != 'true' && github.event.pull_request.draft != true
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+    needs: fast-gate
+    if: >-
+      ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
+      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') }}
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions:
       contents: read
       pull-requests: read
@@ -466,9 +496,11 @@ jobs:
   # run only when this run calls heavy.yml.
   select-heavy-musl:
     name: Select runner (heavy linux-x64-musl 1/2)
-    needs: changes
-    if: vars.POOL_FORCE != 'true' && needs.changes.outputs.heavy == 'true'
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+    needs: [changes, fast-gate]
+    if: >-
+      ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
+      needs.fast-gate.outputs.verdict == 'pass' && needs.changes.outputs.heavy == 'true' }}
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions:
       contents: read
       pull-requests: read
@@ -480,9 +512,11 @@ jobs:
 
   select-heavy-musl-2:
     name: Select runner (heavy linux-x64-musl 2/2)
-    needs: changes
-    if: vars.POOL_FORCE != 'true' && needs.changes.outputs.heavy == 'true'
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+    needs: [changes, fast-gate]
+    if: >-
+      ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
+      needs.fast-gate.outputs.verdict == 'pass' && needs.changes.outputs.heavy == 'true' }}
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions:
       contents: read
       pull-requests: read
@@ -497,8 +531,11 @@ jobs:
   # `runner` user, so the permission-refusal tests run instead of skipping.
   select-test:
     name: Select runner (Full test suite)
-    if: vars.POOL_FORCE != 'true' && github.event.pull_request.draft != true
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+    needs: fast-gate
+    if: >-
+      ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
+      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') }}
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions:
       contents: read
       pull-requests: read
@@ -514,8 +551,9 @@ jobs:
     name: Select runner (Python)
     if: >-
       vars.POOL_FORCE != 'true' && github.event_name != 'push' &&
-      github.event.pull_request.draft != true
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+      github.event.pull_request.draft != true &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy')
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions:
       contents: read
       pull-requests: read
@@ -531,8 +569,9 @@ jobs:
     name: Select runner (docs)
     if: >-
       vars.POOL_FORCE != 'true' && github.event_name != 'push' &&
-      github.event.pull_request.draft != true
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+      github.event.pull_request.draft != true &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy')
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions:
       contents: read
       pull-requests: read
@@ -551,7 +590,8 @@ jobs:
     needs: [queue-trust, select-runner]
     if: >-
       ${{ !cancelled() && github.event_name != 'push' &&
-      github.event.pull_request.draft != true }}
+      github.event.pull_request.draft != true &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy') }}
     runs-on: >-
       ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
       && needs.queue-trust.outputs.trusted != 'true'
@@ -839,9 +879,10 @@ jobs:
   # here as the cheap stand-ins that catch a musl or macOS build break on each change.
   rust:
     name: Rust (linux-x64)
-    needs: [changes, queue-trust, select-rust-x64]
+    needs: [changes, queue-trust, fast-gate, select-rust-x64]
     if: >-
-      !cancelled() && (
+      !cancelled() &&
+      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') && (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.rust == 'true'
       )
@@ -974,9 +1015,10 @@ jobs:
   # check` would not link. A push to main builds too, to save the cache.
   rust-musl-build:
     name: Rust musl build
-    needs: [changes, queue-trust, select-rust-musl-build]
+    needs: [changes, queue-trust, fast-gate, select-rust-musl-build]
     if: >-
-      !cancelled() && (
+      !cancelled() &&
+      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') && (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.rust == 'true'
       )
@@ -1027,8 +1069,10 @@ jobs:
   # that skip as a pass. The job id is `heavy`, so its gate is `heavy / heavy-gate`.
   # The musl partitions take their router's pick, best-effort, as the other routed jobs do.
   heavy:
-    needs: [changes, queue-trust, select-heavy-musl, select-heavy-musl-2]
-    if: ${{ !cancelled() && needs.changes.outputs.heavy == 'true' }}
+    needs: [changes, queue-trust, fast-gate, select-heavy-musl, select-heavy-musl-2]
+    if: >-
+      ${{ !cancelled() && needs.fast-gate.outputs.verdict == 'pass' &&
+      needs.changes.outputs.heavy == 'true' }}
     uses: ./.github/workflows/heavy.yml
     permissions:
       contents: read
@@ -1057,9 +1101,10 @@ jobs:
   # The declared rust-version is a promise; build with exactly that toolchain.
   rust-msrv:
     name: Rust MSRV
-    needs: [changes, queue-trust, select-rust-msrv]
+    needs: [changes, queue-trust, fast-gate, select-rust-msrv]
     if: >-
-      !cancelled() && (
+      !cancelled() &&
+      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') && (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.rust == 'true'
       )
@@ -1118,9 +1163,10 @@ jobs:
   # the queue, which tests macos-x64 but not macos-arm64, and on main to save its cache.
   rust-macos-check:
     name: Rust macOS cross-check
-    needs: [changes, queue-trust, select-rust-macos-check]
+    needs: [changes, queue-trust, fast-gate, select-rust-macos-check]
     if: >-
-      !cancelled() && (
+      !cancelled() &&
+      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') && (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.rust == 'true'
       )
@@ -1183,7 +1229,7 @@ jobs:
     name: Hooks
     needs: changes
     if: github.event_name != 'push'
-    uses: srobroek/ci-workflows/.github/workflows/lint.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+    uses: srobroek/ci-workflows/.github/workflows/lint.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions:
       contents: read
     with:
@@ -1198,9 +1244,10 @@ jobs:
   # tests, so new test directories cannot silently sit outside CI.
   test:
     name: Full test suite
-    needs: [changes, queue-trust, select-test]
+    needs: [changes, queue-trust, fast-gate, select-test]
     if: >-
-      !cancelled() && (
+      !cancelled() &&
+      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') && (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.code == 'true'
       )
@@ -1357,9 +1404,11 @@ jobs:
 
   diagram-adapter:
     name: Live diagram adapter
-    needs: changes
+    needs: [changes, fast-gate]
     if: >-
+      !cancelled() &&
       github.event_name != 'push' &&
+      needs.fast-gate.outputs.verdict == 'pass' &&
       (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs['diagram-adapter'] == 'true'
@@ -1392,10 +1441,12 @@ jobs:
   # which release-gate.yml calls too, so a tag run enforces the same check.
   a11y:
     name: HTML report accessibility
-    needs: changes
+    needs: [changes, fast-gate]
     if: >-
+      !cancelled() &&
       github.event_name != 'push' &&
       github.event.pull_request.draft != true &&
+      needs.fast-gate.outputs.verdict == 'pass' &&
       (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.a11y == 'true'
@@ -1527,9 +1578,11 @@ jobs:
 
   cli-e2e:
     name: CLI contract
-    needs: changes
+    needs: [changes, fast-gate]
     if: >-
+      !cancelled() &&
       github.event_name != 'push' &&
+      needs.fast-gate.outputs.verdict == 'pass' &&
       (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.package == 'true' ||
@@ -1544,10 +1597,13 @@ jobs:
 
   action-contract:
     name: Composite action contract
-    needs: changes
+    needs: [changes, fast-gate]
     if: >-
-      needs.changes.outputs.force_all == 'true' ||
-      needs.changes.outputs.action == 'true'
+      !cancelled() &&
+      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') && (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.action == 'true'
+      )
     uses: ./.github/workflows/action-test.yml
     permissions:
       contents: read
@@ -1588,10 +1644,11 @@ jobs:
 
   markdown-audit:
     name: Markdown audit
-    needs: [changes, queue-trust, select-docs]
+    needs: [changes, queue-trust, fast-gate, select-docs]
     if: >-
       !cancelled() &&
       github.event_name != 'push' &&
+      needs.fast-gate.outputs.verdict == 'pass' &&
       (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.docs == 'true'
@@ -1630,7 +1687,7 @@ jobs:
     name: Supply chain
     needs: changes
     if: github.event_name != 'push' && github.event_name != 'schedule'
-    uses: srobroek/ci-workflows/.github/workflows/supply-chain.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+    uses: srobroek/ci-workflows/.github/workflows/supply-chain.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions:
       contents: read
     with:
@@ -1643,7 +1700,7 @@ jobs:
     name: Workflow security
     needs: changes
     if: github.event_name != 'push' && github.event_name != 'schedule'
-    uses: srobroek/ci-workflows/.github/workflows/security.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+    uses: srobroek/ci-workflows/.github/workflows/security.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     # The shared scan job asks for actions: read; a call must grant it.
     permissions:
       contents: read
@@ -1656,7 +1713,7 @@ jobs:
     name: Secrets scan
     needs: changes
     if: github.event_name != 'push' && github.event_name != 'schedule'
-    uses: srobroek/ci-workflows/.github/workflows/secrets-scan.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+    uses: srobroek/ci-workflows/.github/workflows/secrets-scan.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions:
       contents: read
 
@@ -1685,9 +1742,11 @@ jobs:
   # it on the schedule. The shared codeql.yml runs on dispatch and the schedule only.
   codeql:
     name: CodeQL
-    needs: changes
-    if: github.event_name == 'workflow_dispatch'
-    uses: srobroek/ci-workflows/.github/workflows/codeql.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+    needs: [changes, fast-gate]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'workflow_dispatch' &&
+      needs.fast-gate.outputs.verdict == 'pass' }}
+    uses: srobroek/ci-workflows/.github/workflows/codeql.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions:
       contents: read
       security-events: write
@@ -1744,9 +1803,11 @@ jobs:
 
   evals-ratchet:
     name: Eval ratchet
-    needs: changes
+    needs: [changes, fast-gate]
     if: >-
+      !cancelled() &&
       github.event_name != 'push' &&
+      needs.fast-gate.outputs.verdict == 'pass' &&
       (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.evals == 'true'
@@ -1757,10 +1818,13 @@ jobs:
 
   docs-site:
     name: Docs site build
-    needs: changes
+    needs: [changes, fast-gate]
     if: >-
-      needs.changes.outputs.force_all == 'true' ||
-      needs.changes.outputs['docs-site'] == 'true'
+      !cancelled() &&
+      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') && (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs['docs-site'] == 'true'
+      )
     uses: ./.github/workflows/docs-site.yml
     permissions:
       contents: read
@@ -1882,10 +1946,11 @@ jobs:
   # Full test suite is near its time limit. Policy mode joins with slopvac-8l4.2.21.
   golden:
     name: Golden check
-    needs: [changes, queue-trust, select-runner]
+    needs: [changes, queue-trust, fast-gate, select-runner]
     if: >-
       !cancelled() &&
       github.event_name != 'push' &&
+      needs.fast-gate.outputs.verdict == 'pass' &&
       (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.code == 'true'
@@ -1930,14 +1995,50 @@ jobs:
       - name: Golden check (policy)
         run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode policy
 
+  # The fast gate: the shared ci-gate with stage fast (srobroek/ci-workflows
+  # docs/test-tiers.md#stages). It judges the fast jobs only, the plan keys that
+  # scripts/ci/ci_plan.py marks fast, and needs `changes` and those jobs, never a router.
+  # Each slow job, and each slow job's router, needs it and runs only when its verdict is
+  # `pass`, so a failed fast job skips the slow stage and ci-gate reports within minutes. It
+  # is not a required check. A push to main runs no gate; there the slow jobs run once the
+  # fast jobs end.
+  fast-gate:
+    needs:
+      - changes
+      - quick-lint
+      - hooks
+      - lint
+      - lint-package
+      - rust-static
+      - fuzz-locks
+      - supply-chain
+      - workflow-security
+      - secrets-scan
+      - secrets-tree
+      - queue-dependency-review
+      - plugins
+    if: >-
+      ${{ always() && github.event_name != 'push' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy') }}
+    uses: srobroek/ci-workflows/.github/workflows/ci-gate.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    permissions: {}
+    with:
+      needs: ${{ toJSON(needs) }}
+      plan: ${{ needs.changes.outputs.plan }}
+      planner: changes
+      stage: fast
+      stages: ${{ needs.changes.outputs.stages }}
+
   # The required gate: the shared ci-gate (srobroek/ci-workflows). It passes only when
-  # `changes` succeeded with its plan, every job the plan selected succeeded, and every
-  # other gated job skipped; a draft pull request fails it. Its needs are `changes` and
-  # every gated job, never a router or the queue-trust check, and must equal the plan's
-  # keys (scripts/ci/ci_plan.py). Its context is `ci-gate / verdict`.
+  # `changes` succeeded with its plan, `fast-gate` passed, every job the plan selected
+  # succeeded, and every other gated job skipped; a draft pull request fails it. After a
+  # failed fast stage it names each skipped slow job. Its needs are `changes`, `fast-gate`
+  # and every gated job, never a router or the queue-trust check, and must equal the plan's
+  # keys (scripts/ci/ci_plan.py) plus `fast-gate`. Its context is `ci-gate / verdict`.
   ci-gate:
     needs:
       - changes
+      - fast-gate
       - quick-lint
       - hooks
       - supply-chain
@@ -1965,21 +2066,32 @@ jobs:
       - docs-site
       - plugins
       - golden
-    if: ${{ always() && github.event_name != 'push' }}
-    uses: srobroek/ci-workflows/.github/workflows/ci-gate.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+    if: >-
+      ${{ always() && github.event_name != 'push' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy') }}
+    uses: srobroek/ci-workflows/.github/workflows/ci-gate.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}
       plan: ${{ needs.changes.outputs.plan }}
       planner: changes
+      stage-gate: fast-gate
+      stages: ${{ needs.changes.outputs.stages }}
 
   # The contexts the main ruleset requires today: `Tests gate`, `gate` and `security-gate`.
   # Each mirrors ci-gate and holds no policy of its own. Once the ruleset requires
   # `ci-gate / verdict` instead, these three go.
+  # A run for a label other than `ci:heavy` skips them under other names: a skipped check
+  # counts as a pass, and the newest check of a name wins, so a skipped `Tests gate` would
+  # hide the result of the real run.
   gate:
-    name: Tests gate
+    name: >-
+      ${{ (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy')
+      && 'Tests gate (label ignored)' || 'Tests gate' }}
     needs: ci-gate
-    if: always() && github.event_name != 'push'
+    if: >-
+      ${{ always() && github.event_name != 'push' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy') }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions: {}
@@ -1990,9 +2102,13 @@ jobs:
         run: test "$RESULT" = "success"
 
   lint-gate-compat:
-    name: gate
+    name: >-
+      ${{ (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy')
+      && 'gate (label ignored)' || 'gate' }}
     needs: ci-gate
-    if: always() && github.event_name != 'push'
+    if: >-
+      ${{ always() && github.event_name != 'push' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy') }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions: {}
@@ -2003,9 +2119,13 @@ jobs:
         run: test "$RESULT" = "success"
 
   security-gate-compat:
-    name: security-gate
+    name: >-
+      ${{ (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy')
+      && 'security-gate (label ignored)' || 'security-gate' }}
     needs: ci-gate
-    if: always() && github.event_name != 'push'
+    if: >-
+      ${{ always() && github.event_name != 'push' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy') }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions: {}

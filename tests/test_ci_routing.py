@@ -10,6 +10,7 @@ Three layers are exercised by behaviour, not by text:
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
@@ -25,7 +26,7 @@ from typing import NamedTuple
 import pytest
 import yaml
 
-from tests.ci_plan_runner import run_plan
+from tests.ci_plan_runner import run_plan, run_plan_outputs
 from tests.workflow_expr import evaluate as evaluate_expr
 from tests.workflow_expr import render, run_jobs
 from tests.workflow_expr import value as expression_value
@@ -37,6 +38,8 @@ TEST = yaml.load((WORKFLOWS / "test.yml").read_text(), Loader=yaml.BaseLoader)
 CLASSES = yaml.safe_load((ROOT / ".github" / "ci-paths.yml").read_text())
 JOBS = TEST["jobs"]
 GATE_NEEDS = JOBS["ci-gate"]["needs"]
+# The plan keys: every gated job. ci-gate also needs the planner and the fast gate.
+PLAN_KEYS = set(GATE_NEEDS) - {"changes", "fast-gate"}
 # The shared workflows test.yml calls, pinned to one ci-workflows release.
 SHARED = "srobroek/ci-workflows/.github/workflows/"
 
@@ -52,6 +55,7 @@ def test_every_path_class_is_a_changes_output_and_vice_versa():
         "rust_modified",
         "rust_affected",
         "plan",
+        "stages",
         "heavy",
     }
     assert set(JOBS["changes"]["outputs"]) - scope_outputs == set(CLASSES)
@@ -209,18 +213,31 @@ def test_docs_site_class_excludes_unrelated_paths(path):
 TERM = re.compile(r"needs\.changes\.outputs(?:\.(\w+)|\['([\w-]+)'\]) == 'true'")
 
 
+def fast_gate_context(event: str, verdict: str = "pass") -> dict[str, str]:
+    """What a job that needs `fast-gate` reads from it. A push runs no gate: no outputs."""
+    if event == "push":
+        return {"needs.fast-gate.result": "skipped"}
+    return {
+        "needs.fast-gate.result": "success",
+        "needs.fast-gate.outputs.verdict": verdict,
+    }
+
+
 def evaluate(
     condition: str,
     true_outputs: set[str],
     event: str = "pull_request",
     leg: str | None = None,
     row: dict | None = None,
+    verdict: str = "pass",
 ) -> bool:
     """Evaluate a test.yml job or step `if` with the shared Actions evaluator.
 
     `needs.changes.outputs.X == 'true'` terms become literal comparisons from
     `true_outputs`; `github.event_name` and `matrix.name` read `event` and `leg`.
     A matrix `row` also supplies `matrix.part` and `matrix.parts` when it has them.
+    `verdict` is the output of `fast-gate`, which every slow job reads: `pass` by default.
+    A push to main runs no gate, so `fast-gate` is skipped there and has no verdict.
     """
     expr = TERM.sub(
         lambda m: (
@@ -230,7 +247,11 @@ def evaluate(
         ),
         " ".join(condition.split()),
     )
-    context = {"github.event_name": event, "needs.changes.result": "success"}
+    context = {
+        "github.event_name": event,
+        "needs.changes.result": "success",
+        **fast_gate_context(event, verdict),
+    }
     if leg is not None:
         context["matrix.name"] = leg
     for key in ("part", "parts"):
@@ -648,9 +669,23 @@ EVENT_ONLY = {
 
 def every_suite(event: str) -> set[str]:
     """The gated jobs a forced run selects on `event`."""
-    jobs = set(GATE_NEEDS) - {"changes"}
+    jobs = set(PLAN_KEYS)
     jobs -= {job for job, only in EVENT_ONLY.items() if only != event}
     return jobs - SCANS if event == "schedule" else jobs
+
+
+def plan_env(
+    flags: set[str],
+    event: str,
+    scope: tuple[str, str, str] = ("all", "--workspace", "--workspace"),
+    labelled: bool = False,
+) -> dict[str, str]:
+    """The environment of the `plan` step when the classification set `flags`."""
+    env = {k: "true" if v in flags else "false" for k, v in FLAG_ENV.items()}
+    env["EVENT_NAME"] = event
+    env["HEAVY_LABEL"] = "true" if labelled else "false"
+    env["RUST_SCOPE"], env["RUST_MODIFIED"], env["RUST_AFFECTED"] = scope
+    return env
 
 
 def plan_for(
@@ -663,11 +698,7 @@ def plan_for(
 
     `labelled` says whether the pull request carries the `ci:heavy` label.
     """
-    env = {k: "true" if v in flags else "false" for k, v in FLAG_ENV.items()}
-    env["EVENT_NAME"] = event
-    env["HEAVY_LABEL"] = "true" if labelled else "false"
-    env["RUST_SCOPE"], env["RUST_MODIFIED"], env["RUST_AFFECTED"] = scope
-    return run_plan(env)
+    return run_plan(plan_env(flags, event, scope, labelled))
 
 
 def selected(flags: set[str], event: str = "pull_request") -> set[str]:
@@ -692,6 +723,7 @@ def test_the_plan_step_passes_every_flag_and_the_scope():
     assert PLAN_STEP["run"] == "python3 scripts/ci/ci_plan.py"
     assert JOBS["changes"]["outputs"]["plan"] == "${{ steps.plan.outputs.plan }}"
     assert JOBS["changes"]["outputs"]["heavy"] == "${{ steps.plan.outputs.heavy }}"
+    assert JOBS["changes"]["outputs"]["stages"] == "${{ steps.plan.outputs.stages }}"
     assert PLAN_STEP["env"]["HEAVY_LABEL"] == (
         "${{ contains(github.event.pull_request.labels.*.name, 'ci:heavy') }}"
     )
@@ -705,6 +737,8 @@ def test_ci_gate_reads_the_plan_of_the_changes_job():
         "needs": "${{ toJSON(needs) }}",
         "plan": "${{ needs.changes.outputs.plan }}",
         "planner": "changes",
+        "stage-gate": "fast-gate",
+        "stages": "${{ needs.changes.outputs.stages }}",
     }
     assert GATE["permissions"] == {}
 
@@ -712,7 +746,7 @@ def test_ci_gate_reads_the_plan_of_the_changes_job():
 def test_the_plan_names_every_gated_job():
     plan, printed = plan_for({"force_all"})
     assert plan is not None, printed
-    assert set(plan) == set(GATE_NEEDS) - {"changes"}
+    assert set(plan) == PLAN_KEYS
 
 
 def test_gate_needs_include_the_folded_jobs():
@@ -818,14 +852,28 @@ def test_the_heavy_tier_runs_on_a_dispatch_and_the_label_only(event, labelled, r
 def test_the_heavy_job_calls_heavy_yml_when_the_plan_says_so():
     job = JOBS["heavy"]
     assert job["uses"] == "./.github/workflows/heavy.yml"
-    assert job["needs"] == ["changes", TRUST, "select-heavy-musl", "select-heavy-musl-2"]
+    assert job["needs"] == [
+        "changes",
+        TRUST,
+        "fast-gate",
+        "select-heavy-musl",
+        "select-heavy-musl-2",
+    ]
     assert job["permissions"] == {"contents": "read"}
     for runs in (True, False):
         context = {
             "needs.changes.outputs.heavy": "true" if runs else "false",
             "github.event_name": "pull_request",
+            **fast_gate_context("pull_request"),
         }
         assert evaluate_expr(job["if"], context) is runs
+    # A failed fast stage skips the heavy tier even when the plan calls it.
+    context = {
+        "needs.changes.outputs.heavy": "true",
+        "github.event_name": "pull_request",
+        **fast_gate_context("pull_request", "fail"),
+    }
+    assert evaluate_expr(job["if"], context) is False
 
 
 def test_a_label_starts_a_pull_request_run():
@@ -855,6 +903,16 @@ def test_the_queue_and_a_dispatch_audit_the_whole_tree(event, mode):
 
 ROUTING = {name: JOBS[name] for name in (TRUST, "select-runner", "quick-lint")}
 READY = {"github.event_name": "pull_request", "github.event.pull_request.draft": False}
+# A stand-in for `fast-gate` in a run_jobs scenario: the real job's `if`, with `changes` as
+# its only need. A scenario names the verdict instead of running the fast jobs.
+FAST_GATE = {"needs": "changes", "if": JOBS["fast-gate"]["if"]}
+
+
+def fast_gate_output(verdict: str = "pass") -> dict[str, dict[str, object]]:
+    """The run_jobs outputs of `fast-gate` when it ends with `verdict`."""
+    return {"fast-gate": {"verdict": verdict}}
+
+
 EVENTS = ["pull_request", "merge_group", "push", "schedule", "workflow_dispatch"]
 POOL = '["self-hosted","linux","x64","pool-x86"]'
 POOL_LARGE = '["self-hosted","linux","x64","pool-x86-large"]'
@@ -973,7 +1031,7 @@ def test_every_router_calls_the_shared_selector_with_no_grant_and_the_app_key(se
     # The call grants the merge queue read (contents and pull-requests, read only) that
     # the selector's own group-trust check needs since v1.3.0.
     job = SELECTORS[selector]
-    assert job["uses"] == SELECT_WORKFLOW + "08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4"
+    assert job["uses"] == SELECT_WORKFLOW + "e2601ee30bda150d674c72f3210d7fdfb3098dbf"
     assert job["permissions"] == {"contents": "read", "pull-requests": "read"}
     assert job["secrets"] == {"app-private-key": "${{ secrets.RUNNER_SELECT_APP_KEY }}"}
     heavy = selector in HEAVY_SELECTORS
@@ -1167,21 +1225,28 @@ def test_quick_lint_resolves_each_router_output_to_a_runner(output, expected):
 def test_every_routed_job_runs_when_its_router_fails_or_is_skipped(where, outcome):
     routed = ROUTED_JOBS_FOUND[where]
     assert "!cancelled()" in " ".join(str(JOBS[routed.caller]["if"]).split())
-    jobs = {"changes": {}, TRUST: JOBS[TRUST], routed.caller: JOBS[routed.caller]}
+    jobs = {"changes": {}, "fast-gate": FAST_GATE, TRUST: JOBS[TRUST]}
+    jobs[routed.caller] = JOBS[routed.caller]
     for router in routed.routers:
         jobs[router] = {"if": "false"} if outcome == "skipped" else SELECTORS[router]
     context = {"github.event_name": "schedule"}
     fail = routed.routers if outcome == "failure" else frozenset()
-    ran = run_jobs(jobs, context, {"changes": {"force_all": "true"}}, fail=fail)
-    assert routed.caller in ran
+    outputs = {"changes": {"force_all": "true"}, **fast_gate_output()}
+    assert routed.caller in run_jobs(jobs, context, outputs, fail=fail)
 
 
 def test_a_ready_pull_request_runs_the_linux_x64_leg_and_its_router():
     routers = ROUTED[("test.yml", "rust")]
-    jobs = {"changes": {}, TRUST: JOBS[TRUST], "rust": JOBS["rust"]}
+    jobs = {
+        "changes": {},
+        "fast-gate": FAST_GATE,
+        TRUST: JOBS[TRUST],
+        "rust": JOBS["rust"],
+    }
     jobs |= {r: SELECTORS[r] for r in routers}
-    ran = run_jobs(jobs, READY, {"changes": {"force_all": "true"}})
-    assert ran == {"changes", "rust", "select-rust-x64"}
+    outputs = {"changes": {"force_all": "true"}, **fast_gate_output()}
+    ran = run_jobs(jobs, READY, outputs)
+    assert ran == {"changes", "fast-gate", "rust", "select-rust-x64"}
 
 
 @pytest.mark.parametrize("where", sorted(ROUTED))
@@ -1229,9 +1294,11 @@ def test_pool_force_leaves_an_untrusted_run_on_the_fallback(where, untrusted):
 def test_every_routed_job_still_runs_when_pool_force_skips_its_routers(where, event):
     routed = ROUTED_JOBS_FOUND[where]
     context = {**FORCED, **READY, "github.event_name": event}
-    jobs = {"changes": {}, TRUST: JOBS[TRUST], routed.caller: JOBS[routed.caller]}
+    jobs = {"changes": {}, "fast-gate": FAST_GATE, TRUST: JOBS[TRUST]}
+    jobs[routed.caller] = JOBS[routed.caller]
     jobs |= {router: SELECTORS[router] for router in routed.routers}
-    ran = run_jobs(jobs, context, {"changes": {"force_all": "true"}})
+    outputs = {"changes": {"force_all": "true"}, **fast_gate_output()}
+    ran = run_jobs(jobs, context, outputs)
     assert not ran & routed.routers
     caller_runs = evaluate(JOBS[routed.caller]["if"], {"force_all"}, event)
     assert (routed.caller in ran) is caller_runs
@@ -1590,7 +1657,8 @@ def test_every_heavy_router_routes_at_most_one_job(selector, event):
 @pytest.mark.parametrize("event", EVENTS)
 @pytest.mark.parametrize("selector", sorted(SELECTORS))
 def test_every_router_runs_exactly_on_the_events_its_class_runs_on(selector, event):
-    context = {"github.event_name": event}
+    # The slow routers need fast-gate: a gated event reads its `pass` verdict.
+    context = {"github.event_name": event, **fast_gate_context(event)}
     runs = evaluate_expr(SELECTORS[selector]["if"], context)
     assert runs is (class_size(selector, event) > 0)
 
@@ -1677,12 +1745,15 @@ def test_the_golden_check_shares_the_light_class_with_quick_lint():
 
 
 def test_a_draft_runs_no_suite_and_still_reaches_the_gate():
-    # `changes` skips a draft, so no gated job runs; ci-gate runs anyway (`always()`)
-    # and fails a draft by itself (ci-workflows docs/ci-gate.md).
-    assert JOBS["changes"]["if"] == "github.event.pull_request.draft != true"
+    # `changes` skips a draft, so no gated job runs; fast-gate and ci-gate run anyway
+    # (`always()`) and fail a draft by themselves (ci-workflows docs/ci-gate.md).
     assert not evaluate_expr(
         JOBS["changes"]["if"], {"github.event.pull_request.draft": True}
     )
+    assert evaluate_expr(
+        JOBS["changes"]["if"], {"github.event.pull_request.draft": False}
+    )
+    assert "always()" in JOBS["fast-gate"]["if"]
     assert "always()" in GATE["if"]
 
 
@@ -1692,16 +1763,67 @@ def test_a_draft_runs_no_suite_and_still_reaches_the_gate():
 REQUIRED = {"gate": "Tests gate", "lint-gate-compat": "gate", "security-gate-compat": "security-gate"}
 
 
+# The label guard of the ignored-label run skips the gates under other names (see
+# test.yml): a required name is never skipped, but a run for another label owns no
+# required name at all.
+CHECKS = {**REQUIRED, "ci-gate": "ci-gate"}
+GATED_EVENTS = [
+    {"github.event_name": "pull_request", "github.event.action": action}
+    for action in ("opened", "synchronize", "reopened", "ready_for_review")
+] + [
+    {"github.event_name": "pull_request", "github.event.pull_request.draft": True},
+    {
+        "github.event_name": "pull_request",
+        "github.event.action": "labeled",
+        "github.event.label.name": "ci:heavy",
+    },
+    {"github.event_name": "merge_group"},
+    {"github.event_name": "workflow_dispatch"},
+    {"github.event_name": "schedule"},
+]
+IGNORED_LABEL = {
+    "github.event_name": "pull_request",
+    "github.event.action": "labeled",
+    "github.event.label.name": "documentation",
+}
+
+
+@pytest.mark.parametrize("job", sorted(CHECKS))
+@pytest.mark.parametrize("context", GATED_EVENTS)
+def test_required_checks_are_never_skipped(job, context):
+    assert evaluate_expr(JOBS[job]["if"], context) is True
+    if job in REQUIRED:
+        assert render(JOBS[job]["name"], context) == REQUIRED[job]
+
+
+@pytest.mark.parametrize("job", sorted(CHECKS))
+def test_no_gate_runs_on_a_push(job):
+    assert evaluate_expr(JOBS[job]["if"], {"github.event_name": "push"}) is False
+
+
+@pytest.mark.parametrize("job", sorted(CHECKS))
+def test_a_run_for_an_ignored_label_skips_every_gate(job):
+    assert evaluate_expr(JOBS[job]["if"], IGNORED_LABEL) is False
+
+
 @pytest.mark.parametrize("job", sorted(REQUIRED))
-def test_required_checks_are_never_skipped(job):
-    assert JOBS[job]["if"] == "always() && github.event_name != 'push'"
-    assert JOBS["ci-gate"]["if"] == "${{ always() && github.event_name != 'push' }}"
+def test_a_skipped_gate_of_an_ignored_label_never_carries_a_required_name(job):
+    # A skipped check counts as passing and the newest check of a name wins, so the
+    # ignored run must not skip a job named `Tests gate`, `gate` or `security-gate`.
+    assert render(JOBS[job]["name"], IGNORED_LABEL) == REQUIRED[job] + " (label ignored)"
+
+
+@pytest.mark.parametrize("job", sorted(REQUIRED))
+def test_a_run_for_the_heavy_label_keeps_the_required_names(job):
+    context = {**IGNORED_LABEL, "github.event.label.name": "ci:heavy"}
+    assert evaluate_expr(JOBS[job]["if"], context) is True
+    assert render(JOBS[job]["name"], context) == REQUIRED[job]
 
 
 @pytest.mark.parametrize(("job", "context"), sorted(REQUIRED.items()))
 def test_each_required_context_mirrors_ci_gate(job, context):
     # The main ruleset requires these three names; each one only mirrors ci-gate.
-    assert JOBS[job]["name"] == context
+    assert render(JOBS[job]["name"], {"github.event_name": "pull_request"}) == context
     assert JOBS[job]["needs"] == "ci-gate"
     assert JOBS[job]["steps"][0]["env"] == {"RESULT": "${{ needs.ci-gate.result }}"}
 
@@ -1722,7 +1844,7 @@ def test_compat_checks_pass_only_when_the_gate_passed(job, result, code):
 
 FORCE_STEP = next(s for s in JOBS["changes"]["steps"] if s.get("id") == "force")
 # `heavy` is no diff-routed suite: it runs on a dispatch and the `ci:heavy` label only.
-ROUTED_JOBS = sorted(set(GATE_NEEDS) - ALWAYS - {"changes", "codeql", "heavy"})
+ROUTED_JOBS = sorted(PLAN_KEYS - ALWAYS - {"codeql", "heavy"})
 
 
 def force_all_for(event: str, routing_changed: bool, tmp_path: Path) -> str:
@@ -2468,3 +2590,423 @@ def test_a_quoted_word_alone_is_still_read():
     assert runs_script({"run": 'bash "scripts/ci/gate_prime_prose.sh" a b c'})
     assert builds_the_binary({"run": 'cargo "build" -p slopvac'})
     assert commands('echo "a && b" ; ls') == [["echo", "a && b"], ["ls"]]
+
+
+# --- fast and slow stages ----------------------------------------------------
+# srobroek/ci-workflows docs/test-tiers.md#stages: the fast jobs run first and `fast-gate`
+# judges them; each slow job, and each slow job's router, needs it and runs only on `pass`.
+
+FAST_KEYS = frozenset(
+    {
+        "quick-lint",
+        "hooks",
+        "lint",
+        "lint-package",
+        "rust-static",
+        "fuzz-locks",
+        "supply-chain",
+        "workflow-security",
+        "secrets-scan",
+        "secrets-tree",
+        "queue-dependency-review",
+        "plugins",
+    }
+)
+SLOW_KEYS = frozenset(
+    {
+        "rust",
+        "test",
+        "golden",
+        "rust-msrv",
+        "rust-macos-check",
+        "markdown-audit",
+        "evals-ratchet",
+        "docs-site",
+        "a11y",
+        "cli-e2e",
+        "action-contract",
+        "diagram-adapter",
+        "codeql",
+        "rust-musl-build",
+        "heavy",
+    }
+)
+# The routers that serve slow jobs only. select-runner and select-docs also serve a fast job
+# (quick-lint, lint), so they stay roots.
+SLOW_ROUTERS = frozenset(
+    {
+        "select-rust-x64",
+        "select-rust-musl-build",
+        "select-test",
+        "select-rust-msrv",
+        "select-rust-macos-check",
+        "select-heavy-musl",
+        "select-heavy-musl-2",
+    }
+)
+CI_WORKFLOWS_V1_6_0 = "e2601ee30bda150d674c72f3210d7fdfb3098dbf"
+STAGE_EVENTS = ["pull_request", "merge_group", "workflow_dispatch", "schedule", "push"]
+
+
+def load_ci_plan():
+    spec = importlib.util.spec_from_file_location(
+        "ci_plan", ROOT / "scripts" / "ci" / "ci_plan.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def stages_written(flags: set[str], event: str) -> tuple[dict, dict]:
+    """The `plan` and `stages` outputs of ci_plan.py, parsed."""
+    written, printed = run_plan_outputs(plan_env(flags, event))
+    assert written is not None, printed
+    return json.loads(written["plan"]), json.loads(written["stages"])
+
+
+def test_the_fast_and_slow_keys_cover_the_plan_exactly():
+    assert FAST_KEYS | SLOW_KEYS == PLAN_KEYS
+    assert not FAST_KEYS & SLOW_KEYS
+
+
+def test_ci_plan_marks_exactly_the_listed_keys_fast():
+    assert load_ci_plan().FAST == FAST_KEYS
+
+
+def test_ci_plan_stages_names_each_key_by_its_stage():
+    stages = load_ci_plan().stages
+    assert stages({"lint": False, "rust": True, "heavy": False}) == {
+        "lint": "fast",
+        "rust": "slow",
+        "heavy": "slow",
+    }
+
+
+@pytest.mark.parametrize("event", STAGE_EVENTS)
+@pytest.mark.parametrize("flags", [set(), {"force_all"}], ids=["none", "force_all"])
+def test_the_stages_output_names_every_plan_key_fast_or_slow(flags, event):
+    plan, stages = stages_written(flags, event)
+    assert set(stages) == set(plan)
+    assert set(stages.values()) == {"fast", "slow"}
+    assert {job for job, stage in stages.items() if stage == "fast"} == FAST_KEYS
+    assert {job for job, stage in stages.items() if stage == "slow"} == set(
+        plan
+    ) - FAST_KEYS
+
+
+def test_the_stages_do_not_depend_on_what_the_plan_selects():
+    assert (
+        stages_written(set(), "pull_request")[1]
+        == stages_written({"force_all"}, "merge_group")[1]
+    )
+
+
+def test_the_plan_and_stages_are_written_side_by_side():
+    written, printed = run_plan_outputs(plan_env({"force_all"}, "pull_request"))
+    assert written is not None, printed
+    assert set(written) == {"plan", "stages", "heavy"}
+    assert written["stages"] == json.dumps(
+        json.loads(written["stages"]), separators=(",", ":"), sort_keys=True
+    )
+
+
+def needs_of(name: str) -> list[str]:
+    needs = JOBS[name].get("needs", [])
+    return [needs] if isinstance(needs, str) else list(needs)
+
+
+def ancestors(name: str) -> set[str]:
+    found: set[str] = set()
+    pending = needs_of(name)
+    while pending:
+        need = pending.pop()
+        if need not in found:
+            found.add(need)
+            pending += needs_of(need)
+    return found
+
+
+def test_fast_gate_needs_the_planner_and_exactly_the_fast_jobs():
+    needs = JOBS["fast-gate"]["needs"]
+    assert len(needs) == len(set(needs))
+    assert set(needs) == {"changes"} | FAST_KEYS
+
+
+def test_ci_gate_needs_every_plan_key_the_planner_and_the_fast_gate():
+    assert len(GATE_NEEDS) == len(set(GATE_NEEDS))
+    assert set(GATE_NEEDS) == PLAN_KEYS | {"changes", "fast-gate"}
+
+
+def test_fast_gate_is_the_shared_ci_gate_at_the_v1_6_0_pin_with_stage_fast():
+    job = JOBS["fast-gate"]
+    assert job["uses"] == SHARED + "ci-gate.yml@" + CI_WORKFLOWS_V1_6_0
+    assert job["with"] == {
+        "needs": "${{ toJSON(needs) }}",
+        "plan": "${{ needs.changes.outputs.plan }}",
+        "planner": "changes",
+        "stage": "fast",
+        "stages": "${{ needs.changes.outputs.stages }}",
+    }
+    assert job["permissions"] == {}
+    assert "name" not in job  # not a required check
+
+
+def test_ci_gate_is_the_same_shared_workflow_and_waits_for_the_fast_gate():
+    assert GATE["uses"] == SHARED + "ci-gate.yml@" + CI_WORKFLOWS_V1_6_0
+    assert GATE["with"]["stage-gate"] == "fast-gate"
+    assert GATE["with"]["stages"] == "${{ needs.changes.outputs.stages }}"
+    assert "stage" not in GATE["with"]
+
+
+def test_every_ci_workflows_call_in_test_yml_uses_the_v1_6_0_pin():
+    calls = {
+        n: j["uses"] for n, j in JOBS.items() if j.get("uses", "").startswith(SHARED)
+    }
+    assert calls
+    assert {uses.split("@")[1] for uses in calls.values()} == {CI_WORKFLOWS_V1_6_0}
+
+
+@pytest.mark.parametrize(
+    "event", ["pull_request", "merge_group", "workflow_dispatch", "schedule"]
+)
+def test_fast_gate_runs_on_every_event_but_a_push(event):
+    assert evaluate_expr(JOBS["fast-gate"]["if"], {"github.event_name": event}) is True
+
+
+def test_a_push_to_main_runs_no_fast_gate():
+    assert evaluate_expr(JOBS["fast-gate"]["if"], {"github.event_name": "push"}) is False
+
+
+@pytest.mark.parametrize("job", sorted(FAST_KEYS))
+def test_a_fast_job_does_not_wait_for_the_fast_gate(job):
+    assert "fast-gate" not in ancestors(job)
+
+
+@pytest.mark.parametrize("job", sorted(SLOW_KEYS))
+def test_a_slow_job_needs_the_fast_gate(job):
+    assert "fast-gate" in needs_of(job)
+    assert "verdict == 'pass'" in " ".join(str(JOBS[job]["if"]).split())
+
+
+@pytest.mark.parametrize("router", sorted(SLOW_ROUTERS))
+def test_a_slow_router_needs_the_fast_gate(router):
+    assert "fast-gate" in needs_of(router)
+    assert "verdict == 'pass'" in " ".join(str(JOBS[router]["if"]).split())
+
+
+def test_the_slow_routers_are_the_routers_of_slow_jobs_only():
+    consumers: dict[str, set[str]] = {}
+    for routed in ROUTED_JOBS_FOUND.values():
+        for router in routed.routers:
+            consumers.setdefault(router, set()).add(routed.caller)
+    for router in HEAVY_TIER_SELECTORS:  # `heavy` is the one caller of both
+        consumers.setdefault(router, set()).add("heavy")
+    assert {r for r, callers in consumers.items() if callers <= SLOW_KEYS} == SLOW_ROUTERS
+    for router in set(SELECTORS) - SLOW_ROUTERS:
+        assert "fast-gate" not in ancestors(router), router
+
+
+# Whole-workflow scenarios: every test.yml job with its real `needs` and `if`, run by the
+# shared simulator. Class outputs are all true, so each job's own class never skips it.
+BRACKET = re.compile(r"\['([\w-]+)'\]")
+ALL_CLASSES = {**dict.fromkeys(FLAG_ENV.values(), "true"), "heavy": "true"}
+GATES = {"ci-gate", *REQUIRED}
+
+
+def graph(
+    event: str,
+    *,
+    action: str | None = None,
+    label: str | None = None,
+    draft: bool = False,
+    fail: frozenset[str] = frozenset(),
+    verdict: str | None = None,
+) -> set[str]:
+    """The test.yml jobs that run on `event`, when every job that runs succeeds but `fail`.
+
+    `fast-gate` ends `fail` for a draft and when a fast job fails, else `pass`; `verdict`
+    overrides that. A skipped job exposes no outputs, so a skipped `changes` or
+    `fast-gate` is null to its readers.
+    """
+    context: dict[str, object] = {"github.event_name": event}
+    if event == "pull_request":
+        context["github.event.pull_request.draft"] = draft
+        if action is not None:
+            context["github.event.action"] = action
+        if label is not None:
+            context["github.event.label.name"] = label
+    jobs = {
+        name: {
+            "needs": job.get("needs", []),
+            **({"if": BRACKET.sub(r".\1", job["if"])} if "if" in job else {}),
+        }
+        for name, job in JOBS.items()
+    }
+    if verdict is None:
+        verdict = "fail" if draft or fail & FAST_KEYS else "pass"
+    outputs = {"changes": ALL_CLASSES, "fast-gate": {"verdict": verdict}}
+    return run_jobs(jobs, context, outputs, fail=fail)
+
+
+FAST_ON = [
+    (event, job)
+    for event in ("pull_request", "merge_group")
+    for job in sorted(FAST_KEYS & graph(event))
+]
+
+
+def test_every_fast_job_but_the_queue_review_runs_on_a_pull_request():
+    assert FAST_KEYS & graph("pull_request") == FAST_KEYS - {"queue-dependency-review"}
+    assert FAST_KEYS & graph("merge_group") == FAST_KEYS
+
+
+@pytest.mark.parametrize("event", ["pull_request", "merge_group", "workflow_dispatch"])
+def test_every_slow_job_and_router_runs_once_the_fast_stage_passes(event):
+    ran = graph(event)
+    assert "fast-gate" in ran
+    assert SLOW_KEYS - {"codeql"} <= ran
+    assert SLOW_ROUTERS <= ran
+    assert ("codeql" in ran) is (event == "workflow_dispatch")
+
+
+@pytest.mark.parametrize(("event", "failed"), FAST_ON)
+def test_a_failed_fast_job_skips_every_slow_job_and_router(event, failed):
+    before = graph(event)
+    ran = graph(event, fail=frozenset({failed}))
+    assert failed in ran and "fast-gate" in ran
+    assert not ran & (SLOW_KEYS | SLOW_ROUTERS)
+    # ci-gate and the required contexts still report, so the failure is seen at once.
+    assert GATES <= ran
+    # The other fast jobs are not held back by it.
+    assert before & FAST_KEYS == ran & FAST_KEYS
+
+
+@pytest.mark.parametrize("event", ["pull_request", "merge_group"])
+def test_a_failed_slow_job_leaves_the_other_slow_jobs_running(event):
+    ran = graph(event, fail=frozenset({"rust"}))
+    assert (SLOW_KEYS - {"codeql"}) | SLOW_ROUTERS <= ran
+
+
+@pytest.mark.parametrize("event", ["pull_request", "merge_group", "workflow_dispatch"])
+def test_a_fail_verdict_skips_every_slow_job_and_router_whatever_ran_before(event):
+    ran = graph(event, verdict="fail")
+    assert not ran & (SLOW_KEYS | SLOW_ROUTERS)
+    assert FAST_KEYS & graph(event) == ran & FAST_KEYS
+
+
+def test_a_draft_fails_the_fast_gate_and_leaves_only_the_gates():
+    # `changes` skips a draft, so the gate fails, and nothing else runs.
+    assert graph("pull_request", draft=True) == {"fast-gate", *GATES}
+
+
+# A push to main runs no gate, so fast-gate is skipped and has no verdict: the slow jobs
+# that warm the caches there, and their routers, still run once the fast jobs end.
+def test_a_push_to_main_runs_no_gate_and_still_warms_the_caches():
+    ran = graph("push")
+    assert not ran & ({"fast-gate"} | GATES)
+    assert ran & PLAN_KEYS == PUSH_JOBS
+    routers = {
+        r
+        for where, rs in ROUTED.items()
+        if ROUTED_JOBS_FOUND[where].caller in PUSH_JOBS
+        for r in rs
+    }
+    assert routers & SLOW_ROUTERS == {
+        "select-rust-x64",
+        "select-rust-musl-build",
+        "select-test",
+        "select-rust-msrv",
+        "select-rust-macos-check",
+    }
+    assert routers <= ran
+    assert not ran & ((SLOW_ROUTERS - routers) | {"heavy", "codeql"})
+
+
+# --- the label guard ---------------------------------------------------------
+# A `labeled` run for a label other than `ci:heavy` does no work (test.yml, `on:`).
+
+LABEL_TERM = "(github.event.action != 'labeled' || github.event.label.name == 'ci:heavy')"
+LABEL_GUARDED = {
+    "changes",
+    "select-runner",
+    "select-rust-static",
+    "select-python",
+    "select-docs",
+    "quick-lint",
+    "fast-gate",
+    "ci-gate",
+    *REQUIRED,
+}
+OPEN_PR = {"github.event_name": "pull_request", "github.event.pull_request.draft": False}
+NOT_IGNORED = [
+    {**OPEN_PR, "github.event.action": "opened"},
+    {**OPEN_PR, "github.event.action": "synchronize"},
+    {**OPEN_PR, "github.event.action": "reopened"},
+    {**OPEN_PR, "github.event.action": "ready_for_review"},
+    {**OPEN_PR, "github.event.action": "labeled", "github.event.label.name": "ci:heavy"},
+    OPEN_PR,
+]
+IGNORED = {**OPEN_PR, **IGNORED_LABEL}
+
+
+def test_exactly_the_listed_jobs_carry_the_label_guard():
+    guarded = {
+        name
+        for name, job in JOBS.items()
+        if LABEL_TERM in " ".join(str(job.get("if", "")).split())
+    }
+    assert guarded == LABEL_GUARDED
+
+
+@pytest.mark.parametrize("job", sorted(LABEL_GUARDED))
+def test_a_run_for_an_ignored_label_skips_the_guarded_job(job):
+    assert evaluate_expr(JOBS[job]["if"], IGNORED) is False
+
+
+@pytest.mark.parametrize(
+    "context", NOT_IGNORED, ids=lambda c: str(c.get("github.event.action"))
+)
+@pytest.mark.parametrize("job", sorted(LABEL_GUARDED - {"quick-lint"}))
+def test_every_other_pull_request_run_still_runs_the_guarded_job(job, context):
+    assert (
+        evaluate_expr(JOBS[job]["if"], {**context, **fast_gate_context("pull_request")})
+        is True
+    )
+
+
+def test_a_run_for_an_ignored_label_runs_no_job_at_all():
+    # Not the planner, the routers, Quick lint, either gate or a required context.
+    assert graph("pull_request", action="labeled", label="documentation") == set()
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        {"action": "opened"},
+        {"action": "synchronize"},
+        {"action": "reopened"},
+        {"action": "ready_for_review"},
+        {"action": "labeled", "label": "ci:heavy"},
+        {},
+    ],
+    ids=[
+        "opened",
+        "synchronize",
+        "reopened",
+        "ready_for_review",
+        "heavy-label",
+        "no-action",
+    ],
+)
+def test_every_other_pull_request_run_runs_what_it_did_before(run):
+    ran = graph("pull_request", **run)
+    assert ran == graph("pull_request")
+    assert ran & PLAN_KEYS == every_suite("pull_request") | {"heavy"}
+    assert {"changes", "fast-gate", *GATES} <= ran
+
+
+@pytest.mark.parametrize("event", ["merge_group", "workflow_dispatch", "schedule"])
+def test_other_events_ignore_the_label_guard(event):
+    ran = graph(event)
+    assert {"changes", "fast-gate", *GATES} <= ran
