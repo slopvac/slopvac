@@ -657,3 +657,16 @@ fn no_skill_install_still_deletes_a_skill_no_other_harness_uses() {
     .unwrap();
     assert!(!shared_skill(dir.path()).exists());
 }
+
+#[test]
+fn a_steering_file_with_an_unclosed_fence_and_no_block_is_not_a_skill_user() {
+    let dir = tempfile::tempdir().unwrap();
+    execute(&opts(dir.path(), "agents")).unwrap();
+    fs::write(dir.path().join("AGENTS.override.md"), "```\nunclosed\n").unwrap();
+    execute(&Options {
+        remove: true,
+        ..opts(dir.path(), "agents")
+    })
+    .unwrap();
+    assert!(!shared_skill(dir.path()).exists());
+}

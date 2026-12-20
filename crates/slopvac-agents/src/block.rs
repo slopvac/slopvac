@@ -136,6 +136,18 @@ pub fn block_state(project: &Project, rel: &Path, block: &str) -> State {
     }
 }
 
+/// Whether `rel` holds a managed block, or a file setup cannot read or parse (which may
+/// hide one). A readable file with no markers holds none, even when an unclosed code
+/// fence makes it unsafe to append to.
+#[must_use]
+pub fn may_hold_block(project: &Project, rel: &Path) -> bool {
+    match read_utf8(project, rel) {
+        Ok(None) => false,
+        Ok(Some((_, text))) => !matches!(section(&text, ""), Ok(None)),
+        Err(_) => true,
+    }
+}
+
 /// Length of the line terminator that ends `s`, or 0.
 fn trailing_term(s: &str) -> usize {
     if s.ends_with("\r\n") {

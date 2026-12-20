@@ -381,7 +381,7 @@ fn skill_in_use_elsewhere(p: &Plan) -> Result<bool, AgentsError> {
             }
             Err(e) => return Err(e),
         };
-        if !same && block::block_state(&p.project, &steering, &p.block_text) != State::Missing {
+        if !same && block::may_hold_block(&p.project, &steering) {
             return Ok(true);
         }
     }
