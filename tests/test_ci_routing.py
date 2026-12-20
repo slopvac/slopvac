@@ -514,67 +514,6 @@ def test_the_pytest_job_builds_the_binary_before_it_runs_the_suites():
     )
 
 
-def test_the_rust_job_allows_user_namespaces_before_the_tests_run():
-    steps = JOBS["rust"]["steps"]
-    names = [s["name"] for s in steps]
-    step = steps[
-        names.index("Allow unprivileged user namespaces for the network-sandbox test")
-    ]
-    assert names.index(step["name"]) < names.index("Test")
-    assert step["if"] == "runner.os == 'Linux'"
-    assert "kernel.apparmor_restrict_unprivileged_userns=0" in step["run"]
-    assert "unshare --user --map-root-user --net true" in step["run"]
-
-
-def run_namespace_step(tmp_path, *, fails_until_sudo: bool, always_fails: bool = False):
-    """Run the namespace step's script with stub `unshare` and `sudo` first on PATH."""
-    steps = JOBS["rust"]["steps"]
-    step = next(s for s in steps if s.get("name", "").startswith("Allow unprivileged user"))
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    log = tmp_path / "log"
-    remedied = tmp_path / "remedied"
-    (bin_dir / "unshare").write_text(
-        "#!/bin/sh\necho unshare >> \"$LOG\"\n"
-        + ("exit 1\n" if always_fails else
-           '[ -e "$REMEDIED" ] || ' + ("exit 1\n" if fails_until_sudo else "true\n"))
-    )
-    (bin_dir / "sudo").write_text(
-        '#!/bin/sh\necho "sudo $*" >> "$LOG"\ntouch "$REMEDIED"\n'
-    )
-    for stub in bin_dir.iterdir():
-        stub.chmod(0o755)
-    env = {
-        **os.environ,
-        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-        "LOG": str(log),
-        "REMEDIED": str(remedied),
-    }
-    proc = subprocess.run(
-        ["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True, check=False
-    )
-    return proc, (log.read_text() if log.exists() else "")
-
-
-def test_a_working_namespace_skips_the_sysctl(tmp_path):
-    proc, log = run_namespace_step(tmp_path, fails_until_sudo=False)
-    assert proc.returncode == 0, proc.stderr
-    assert "sudo" not in log
-
-
-def test_a_blocked_namespace_is_remedied_with_the_sysctl_then_proved(tmp_path):
-    proc, log = run_namespace_step(tmp_path, fails_until_sudo=True)
-    assert proc.returncode == 0, proc.stderr
-    assert "sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0" in log
-    assert log.rstrip().endswith("unshare")
-
-
-def test_a_namespace_that_still_fails_after_the_remedy_fails_the_step(tmp_path):
-    proc, log = run_namespace_step(tmp_path, fails_until_sudo=True, always_fails=True)
-    assert proc.returncode != 0
-    assert "sudo sysctl" in log
-
-
 @pytest.mark.parametrize(
     ("job", "workflow"),
     [
@@ -1677,15 +1616,10 @@ def test_the_merge_queue_routes_every_class():
     assert routed == set(SELECTORS) - HEAVY_TIER_SELECTORS
 
 
-def test_the_linux_x64_rust_leg_proves_a_user_namespace_on_the_heavy_pool():
-    # The network-sandbox test needs `unshare --user --map-root-user --net`; a heavy pool
-    # container allows it.
+def test_the_linux_x64_rust_leg_runs_on_the_heavy_pool():
     where = ("test.yml", "rust")
     outputs = dict.fromkeys(ROUTED[where], POOL_LARGE)
     assert resolve(where, outputs) == json.loads(POOL_LARGE)
-    assert "unshare --user --map-root-user --net true" in " ".join(
-        step.get("run", "") for step in JOBS["rust"]["steps"]
-    )
 
 
 ROOT_SKIP = re.compile(r"geteuid\(\)\s*==\s*0|getuid\(\)\s*==\s*0|skipif\([^)]*\broot\b")

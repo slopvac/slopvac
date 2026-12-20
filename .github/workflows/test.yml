@@ -449,9 +449,9 @@ jobs:
       job-key: select-rust-macos-check
 
   # The x64 Linux legs of the Rust matrix, on the heavy runners, one router per leg. The
-  # network-sandbox test needs `unshare --user --map-root-user --net`, which works in a
-  # heavy pool container, and the leg proves it before the tests run. The arm64 and macOS
-  # legs keep their hosted runners, which are not x64 Linux. linux-x64 runs on every event.
+  # heavy pool stays for capacity; the network-sandbox test needs no namespace or privilege.
+  # The arm64 and macOS legs keep their hosted runners, which are not x64 Linux. linux-x64
+  # runs on every event.
   select-rust-x64:
     name: Select runner (Rust linux-x64)
     needs: fast-gate

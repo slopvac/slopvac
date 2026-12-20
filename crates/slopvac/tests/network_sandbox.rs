@@ -5,7 +5,12 @@
 //! pointed at a loopback `TcpListener` and `no_proxy` empty. After the run a non-blocking
 //! `accept` must find no queued connection. The project and a scratch HOME are snapshotted
 //! before and after, and the two must match, so a command that writes a cache, a state file
-//! or a stray temporary file fails.
+//! or a stray temporary file fails. `TMPDIR` points under the project, so a write to the system
+//! temporary directory lands in the snapshot. The snapshot records each entry's type, a
+//! file's bytes and a symlink's target without following links.
+//!
+//! The snapshot compares the state before and after the run. It cannot see a write that the
+//! command reverts before it exits.
 //!
 //! The gap: this is a tripwire, not a sandbox. A client that ignores the proxy variables
 //! would connect without being seen. Code review covers that. The test needs no privilege and
@@ -48,17 +53,33 @@ mod conformance {
             .into()
     }
 
-    /// Every file and directory under `root`, with file contents, keyed by relative path.
-    fn snapshot(root: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
-        fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<PathBuf, Option<Vec<u8>>>) {
+    /// One entry in a snapshot. Symlinks are recorded, never followed.
+    #[derive(Debug, PartialEq, Eq)]
+    enum Entry {
+        Dir,
+        File(Vec<u8>),
+        Link(PathBuf),
+        Other,
+    }
+
+    /// Every entry under `root`, keyed by relative path, without following symlinks.
+    fn snapshot(root: &Path) -> BTreeMap<PathBuf, Entry> {
+        fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<PathBuf, Entry>) {
             for entry in std::fs::read_dir(dir).expect("read dir") {
                 let path = entry.expect("entry").path();
                 let rel = path.strip_prefix(root).expect("under root").to_path_buf();
-                if path.is_dir() {
-                    out.insert(rel, None);
+                let kind = std::fs::symlink_metadata(&path)
+                    .expect("entry metadata")
+                    .file_type();
+                if kind.is_symlink() {
+                    out.insert(rel, Entry::Link(std::fs::read_link(&path).expect("link")));
+                } else if kind.is_dir() {
+                    out.insert(rel, Entry::Dir);
                     walk(root, &path, out);
+                } else if kind.is_file() {
+                    out.insert(rel, Entry::File(std::fs::read(&path).expect("read file")));
                 } else {
-                    out.insert(rel, Some(std::fs::read(&path).expect("read file")));
+                    out.insert(rel, Entry::Other);
                 }
             }
         }
@@ -73,8 +94,8 @@ mod conformance {
         stderr: String,
         code: Option<i32>,
         connections: usize,
-        before: BTreeMap<PathBuf, Option<Vec<u8>>>,
-        after: BTreeMap<PathBuf, Option<Vec<u8>>>,
+        before: BTreeMap<PathBuf, Entry>,
+        after: BTreeMap<PathBuf, Entry>,
     }
 
     /// Run `program args` in a fresh project with every proxy variable aimed at a loopback
@@ -88,6 +109,9 @@ mod conformance {
         let root = project.path();
         let home = root.join("home");
         std::fs::create_dir_all(&home).expect("home");
+        let tmp = root.join("tmp");
+        std::fs::create_dir_all(&tmp).expect("tmp");
+        let outside = scratch();
         std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("config");
         std::fs::write(root.join("a.md"), "The cache holds 10 entries.\n").expect("a.md");
         std::fs::write(root.join("b.md"), "The cache holds 20 entries.\n").expect("b.md");
@@ -100,6 +124,8 @@ mod conformance {
             .env_clear()
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", &home)
+            .env("TMPDIR", &tmp)
+            .env("N1_OUTSIDE", outside.path())
             .env("XDG_CACHE_HOME", home.join("cache"))
             .env("XDG_CONFIG_HOME", home.join("config"))
             .env("XDG_DATA_HOME", home.join("data"))
@@ -117,8 +143,13 @@ mod conformance {
         let after = snapshot(root);
 
         let mut connections = 0;
-        while listener.accept().is_ok() {
-            connections += 1;
+        loop {
+            match listener.accept() {
+                Ok(_) => connections += 1,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => panic!("the tripwire listener failed to accept: {e}"),
+            }
         }
         Run {
             stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -186,5 +217,26 @@ mod conformance {
         let script = r#"exec 3<>"/dev/tcp/127.0.0.1/${http_proxy##*:}""#;
         let run = run_under_tripwire(Path::new("bash"), &["-c", script]);
         assert_no_connection_and_no_writes(&run, "the connecting fixture");
+    }
+
+    /// The red run for writes: a fixture that writes to the system temporary directory
+    /// (`TMPDIR`, under the project) must fail the snapshot check.
+    #[test]
+    #[cfg(unix)]
+    #[should_panic(expected = "changed files in its project or HOME")]
+    fn a_write_to_the_temporary_directory_trips_the_snapshot() {
+        let run = run_under_tripwire(Path::new("bash"), &["-c", r#"echo x > "$TMPDIR/stray""#]);
+        assert_no_connection_and_no_writes(&run, "the writing fixture");
+    }
+
+    /// The red run for symlinks: replacing `a.md` with a link to a same-content copy outside
+    /// the project must fail the snapshot check.
+    #[test]
+    #[cfg(unix)]
+    #[should_panic(expected = "changed files in its project or HOME")]
+    fn replacing_a_file_with_a_link_to_a_copy_trips_the_snapshot() {
+        let script = r#"cp a.md "$N1_OUTSIDE/a.md" && rm a.md && ln -s "$N1_OUTSIDE/a.md" a.md"#;
+        let run = run_under_tripwire(Path::new("bash"), &["-c", script]);
+        assert_no_connection_and_no_writes(&run, "the linking fixture");
     }
 }

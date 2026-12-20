@@ -109,15 +109,6 @@ jobs:
           echo "$RUNNER_TEMP/rst-venv/bin" >> "$GITHUB_PATH"
           echo "SLOPVAC_RST_LIVE=1" >> "$GITHUB_ENV"
 
-      # The N1 network-sandbox test (crates/slopvac/tests/network_sandbox.rs) needs an
-      # unprivileged user and network namespace. Ubuntu 24.04 restricts them through
-      # AppArmor, so lift the restriction for this job and prove a namespace can be
-      # created before the gate runs. The same step is in test.yml.
-      - name: Allow unprivileged user namespaces for the network-sandbox test
-        run: |
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          unshare --user --map-root-user --net true
-
       # The `perf-installed-binary` item measures this binary.
       - name: Build the release binary
         run: cargo build --release --locked -p slopvac
