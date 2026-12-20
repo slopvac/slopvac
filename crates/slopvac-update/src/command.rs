@@ -86,7 +86,7 @@ pub struct Runtime {
     pub cache: Option<Cache>,
     /// The variable that made the cache location unknown because its value is not valid UTF-8.
     /// `self update` refuses with it; the notice goes without a cache.
-    pub cache_error: Option<&'static str>,
+    cache_error: Option<&'static str>,
     /// Fingerprint of the running binary taken when the process started, for the update's
     /// check that nobody replaced it. `None` takes it when `self update` begins.
     pub running_sha: Option<String>,
@@ -99,11 +99,11 @@ impl Runtime {
     /// The real process: current executable, real environment and clock, real network.
     #[must_use]
     pub fn system(offline: bool, current: &str, config_update_check: Option<bool>) -> Self {
-        Self::with_var(
+        Self::with_lookup(
             offline,
             current,
             config_update_check,
-            Box::new(|k| std::env::var(k).ok()),
+            Box::new(|k| std::env::var(k)),
         )
     }
 

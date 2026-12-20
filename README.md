@@ -143,7 +143,14 @@ These settings stop the update check:
 - `NO_UPDATE_NOTIFIER=1`, `SLOPVAC_NO_UPDATE_CHECK=1`, or `DO_NOT_TRACK=1`
 - The `CI` environment variable
 
-The 24-hour cache lives in `SLOPVAC_CACHE_DIR`, else `XDG_CACHE_HOME`, else `HOME`. When the variable that names the cache directory is set but is not valid UTF-8, slopvac does not fall back to another directory. The update notice stays silent and reads no cache. `slopvac self update` on an installer-managed install refuses with `self-update-failed` before it sends any request.
+The 24-hour cache is the file `update-check.json` in the first of these directories:
+
+- `$SLOPVAC_CACHE_DIR`
+- `$XDG_CACHE_HOME/slopvac`
+- `$HOME/.cache/slopvac`
+- `%LOCALAPPDATA%\slopvac` on Windows
+
+When the variable that picks the directory is set but is not valid UTF-8, slopvac does not fall back to the next one. The update notice stays silent and reads no cache. An online `slopvac self update` on an installer-managed install refuses with `self-update-failed` before it sends any request. With `--offline` it still refuses with `offline-network-needed` first, and a copy that the installer does not manage still gets `self-update-unmanaged`.
 
 Offline mode is sticky. When any source turns it on, no other source turns it off.
 
