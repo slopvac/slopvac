@@ -471,7 +471,7 @@ fn a_migrated_project_loads_its_blocklist() {
         .code(0);
     assert_eq!(
         fs::read_to_string(dir.path().join("words.toml")).expect("blocklist"),
-        "schema_version = 3\n[[entries]]\nword = \"synergize\"\npos = \"verb\"\nreason = \"Business jargon.\"\n"
+        "schema_version = 3\n\n[[entries]]\nword = \"synergize\"\npos = \"verb\"\nreason = \"Business jargon.\"\n"
     );
     slopvac()
         .env("NO_COLOR", "1")
@@ -537,7 +537,7 @@ fn an_absolute_blocklist_path_inside_the_project_migrates_from_the_default_root(
         .code(0);
     assert_eq!(
         fs::read_to_string(&words).expect("blocklist"),
-        "schema_version = 3\n[[entries]]\nword = \"synergize\"\npos = \"verb\"\nreason = \"Business jargon.\"\n"
+        "schema_version = 3\n\n[[entries]]\nword = \"synergize\"\npos = \"verb\"\nreason = \"Business jargon.\"\n"
     );
 }
 

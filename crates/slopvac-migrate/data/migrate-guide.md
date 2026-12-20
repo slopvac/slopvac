@@ -55,14 +55,14 @@ These also exit 2 and write nothing:
 slopvac migrate --write
 ```
 
-It copies each replaced file to a new backup directory, `.slopvac/migrate-backup/<UTC time>/`, then rewrites it. Config comments and key order stay. It:
+It copies each replaced file to a new backup directory, `.slopvac/migrate-backup/<UTC time>/`, then rewrites it. Config comments and key order stay. A comment above a first `[vocabulary]` table moves to the head of `slopvac.toml`. It:
 
 - Moves `.slopvac.toml` and `[tool.slopvac]` into `slopvac.toml` and adds `schema_version = 3`.
 - Renames categories and rules to 3.0 names. A rule with only a `severity` becomes a bare level.
 - Moves `locale.default` to `locale`, `locale.allow` to `terms.allow`, and `vocabulary.path` to `terms.blocklists`. The STE vocabulary rules that read a blocklist ship off, so it also turns them on with `rules` entries at `warning`.
 - Rewrites each TOML blocklist it names: adds `schema_version = 3` and long-form `pos` values (`Noun` to `noun`).
 - Deletes a `[vale]` table that has `enabled = false`.
-- Qualifies the rule id in each `slopvac-allow` comment, except in code fences and code spans. A comment that ends on a later line stays as written, whatever id it names. A comment for a removed rule on its own line becomes `<!-- -->`, so the paragraphs around it stay apart.
+- Qualifies the rule id in each `slopvac-allow` comment, except in code fences and code spans. A comment that ends on a later line stays as written, whatever id it names. A comment for a removed rule that opens its line becomes `<!-- -->`, so the blocks around it stay apart. Elsewhere in a line it is deleted.
 - Replaces each steering block with the 3.0 text, except markers that code shows: in a code fence or an indented code block, they stay as written.
 
 It stops if one directory holds more than one of `slopvac.toml`, `.slopvac.toml` and `[tool.slopvac]`. Remove the unused ones.

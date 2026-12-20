@@ -69,6 +69,20 @@ fn pyproject_table_moves_and_other_content_stays() {
 }
 
 #[test]
+fn pyproject_header_comment_loses_whitespace_only_lines_but_keeps_its_indent() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "pyproject.toml",
+        "[project]\nname = \"x\"\n \t\n\r\n  # note\n[tool.slopvac]\nprofile = \"normal\"\n",
+    );
+    let p = plan_of(dir.path()).unwrap();
+    apply(dir.path(), &p, cache().path()).unwrap();
+    let new = fs::read_to_string(dir.path().join("slopvac.toml")).unwrap();
+    assert!(new.starts_with("  # note\n"), "{new:?}");
+}
+
+#[test]
 fn pyproject_drop_reports_the_pyproject_line() {
     let dir = tempfile::tempdir().unwrap();
     write(
