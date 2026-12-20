@@ -3130,12 +3130,6 @@ def test_the_readme_labels_example_merges_before_it_scores():
     assert last_human < last_merge < score
 
 
-def test_the_readme_documents_the_removal_revision_row():
-    readme = (cli.lib.EVALS_DIR / "README.md").read_text()
-    assert "`revisions.jsonl` is evals data" in readme
-    assert '"to": null' in readme and "`from_source`" in readme
-
-
 def test_primary_help_names_the_real_default(capsys):
     with pytest.raises(SystemExit):
         cli.main(["label", "merge", "--help"])

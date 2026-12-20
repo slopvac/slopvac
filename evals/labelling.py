@@ -912,7 +912,8 @@ def primary_families(
     """The two families whose agreement makes an automatic label.
 
     Given families win, an empty selection included; `PRIMARY_FAMILIES` is the
-    default only when `primary` is None, with or without a tie-break. Raises ValueError when there are not two primaries, when the
+    default only when `primary` is None, with or without a tie-break. Raises
+    ValueError when there are not two primaries, when the
     tie-break family is a primary family, or when a judged family is neither a
     primary nor the tie-break, so a tie-break judge never counts as a primary.
     """
