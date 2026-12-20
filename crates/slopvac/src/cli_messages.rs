@@ -351,19 +351,20 @@ impl IoMessage {
     /// The JSON report of a refused command, rendered as a lint run's failure report is. A
     /// serialiser failure is a `render-failed` error that keeps its cause.
     pub(crate) fn render_failure_json(error: &CliError) -> Result<String, CliError> {
-        #[cfg(test)]
-        if tests::FAIL_JSON_RENDER.get() {
-            let source = serde_json::from_str::<()>("{").expect_err("not JSON");
-            return Err(Self::render_error(&slopvac_report::RenderError::from(
-                source,
-            )));
-        }
-        slopvac_report::render(
+        let rendered = slopvac_report::render(
             slopvac_report::Format::Json,
             &crate::engine::failure_report(error),
             &slopvac_report::NoSources,
-        )
-        .map_err(|err| Self::render_error(&err))
+        );
+        // A test swaps in the serialiser's own error, so it passes through the mapper below.
+        #[cfg(test)]
+        let rendered = if tests::FAIL_JSON_RENDER.get() {
+            let source = serde_json::from_str::<()>("{").expect_err("not JSON");
+            Err(slopvac_report::RenderError::from(source))
+        } else {
+            rendered
+        };
+        rendered.map_err(|err| Self::render_error(&err))
     }
 
     /// A `render-failed` error whose detail is `sentence`.
