@@ -356,19 +356,28 @@ def test_candidate_wheels_are_signed_before_the_pypi_upload():
     assert "publish" not in failed
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="pending slopvac-8l4.13.134: stable wheels are not signed",
-)
 def test_stable_wheels_are_signed_before_the_pypi_upload():
     """K18: a stable run skips the archive job, so signing must not depend on it."""
     jobs = load(PYPI)["jobs"]
     ran = run_jobs(jobs, {}, pypi_outputs(stable=True))
     assert "archives" not in ran, "the proof expects the stable run to skip archives"
-    assert {"sign", "publish"} <= ran, ran
-    failed = run_jobs(jobs, {}, pypi_outputs(stable=True), fail=frozenset({"sign"}))
+    assert {"sign-stable", "stable-signatures", "publish"} <= ran, ran
+    assert "sign" not in ran, "the candidate signer must not run for a stable tag"
+    assert downloads(jobs["sign-stable"])[0]["pattern"] == "wheels-*"
+    failed = run_jobs(
+        jobs, {}, pypi_outputs(stable=True), fail=frozenset({"sign-stable"})
+    )
     assert "publish" not in failed, "a failed signature must block the stable upload"
+    assert "stable-signatures" not in failed
+    # The signatures are release assets, uploaded to the release from the signer's artifact.
+    assert downloads(jobs["stable-signatures"])[0]["name"] == "signatures-stable"
+    assert any("gh release upload" in step.get("run", "") for step in steps(jobs["stable-signatures"]))
+
+
+def test_candidate_runs_skip_the_stable_signature_jobs():
+    jobs = load(PYPI)["jobs"]
+    ran = run_jobs(jobs, {}, pypi_outputs(stable=False))
+    assert not {"sign-stable", "stable-signatures"} & ran
 
 
 # --- K19: the Action installs one exact, hash-checked slopvac -------------------------

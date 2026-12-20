@@ -126,6 +126,11 @@ _RUN_ID = re.compile(r"[0-9]+")
 GATE_JOB_SUFFIX = "/ Release gate (command items)"
 # The axe job of a11y.yml, listed as "<caller> / HTML report accessibility / <name>".
 AXE_JOB_SUFFIX = "/ axe-core on the HTML report"
+# The jobs `check-peer-gate` waits for by default, as (name suffix, label) pairs.
+PEER_GATE_JOBS = (
+    (GATE_JOB_SUFFIX, "release gate"),
+    (AXE_JOB_SUFFIX, "axe"),
+)
 _WORKFLOW_FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\.ya?ml")
 
 Runner = Callable[[Sequence[str]], str]
@@ -1014,10 +1019,14 @@ def _peer_job_state(run: dict, jobs: list[dict], suffix: str, label: str) -> boo
 
 
 def _peer_gate_state(
-    run: dict, repo: str, runner: Callable[..., str], budget: _Budget
+    run: dict,
+    repo: str,
+    runner: Callable[..., str],
+    budget: _Budget,
+    wanted: Sequence[tuple[str, str]] = PEER_GATE_JOBS,
 ) -> bool:
-    """True when the run's gate job and its axe job both succeeded, False while either
-    can still change.
+    """True when each wanted job of the run (the gate and axe jobs by default)
+    succeeded, False while any can still change.
 
     Raises ``ValueError`` when one did not succeed or cannot be told apart.
     """
@@ -1031,10 +1040,7 @@ def _peer_gate_state(
     )
     # Both are read before either result decides, so a failure is never hidden by a
     # sibling that is still running.
-    states = [
-        _peer_job_state(run, jobs, GATE_JOB_SUFFIX, "release gate"),
-        _peer_job_state(run, jobs, AXE_JOB_SUFFIX, "axe"),
-    ]
+    states = [_peer_job_state(run, jobs, suffix, label) for suffix, label in wanted]
     return all(states)
 
 
@@ -1153,6 +1159,7 @@ def check_peer_gate(
     wait_seconds: float = PEER_WAIT_SECONDS,
     poll_seconds: float = PEER_POLL_SECONDS,
     window_seconds: float = PEER_WINDOW_SECONDS,
+    job_suffix: str | None = None,
 ) -> None:
     """Fail unless the peer workflow's release gate job succeeded for this tag push.
 
@@ -1164,9 +1171,15 @@ def check_peer_gate(
     poll, and once more right before the check accepts. The check waits for the peer run
     and its gate job, and refuses when its wait runs out, also when a result arrives
     after that.
+
+    With ``job_suffix`` the check waits for the one job whose name ends in that suffix
+    instead of the gate and axe jobs, under the same runs, window and wait.
     """
     if _STABLE_TAG.fullmatch(tag) is None:
         raise ValueError(f"not a stable tag (expected vX.Y.Z): {tag}")
+    if job_suffix is not None and not job_suffix.strip():
+        raise ValueError("the job suffix must not be empty")
+    wanted = PEER_GATE_JOBS if job_suffix is None else ((job_suffix, job_suffix),)
     for name in (workflow, own_workflow):
         if _WORKFLOW_FILE.fullmatch(name) is None:
             raise ValueError(
@@ -1195,7 +1208,7 @@ def check_peer_gate(
 
     while True:
         runs = window_peers()
-        states = [_peer_gate_state(run, repo, runner, budget) for run in runs]
+        states = [_peer_gate_state(run, repo, runner, budget, wanted) for run in runs]
         if runs and all(states):
             # The last read before accepting: a second push that appeared while the
             # gate ran must still be refused, and the run that passed must be the one.
@@ -1212,7 +1225,7 @@ def check_peer_gate(
         if budget.left() <= 0:
             if runs:
                 raise ValueError(
-                    f"the release gate of {workflow} did not finish within "
+                    f"the {wanted[0][1]} of {workflow} did not finish within "
                     f"{int(wait_seconds)} seconds"
                 )
             raise ValueError(
@@ -1283,6 +1296,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--own-workflow", required=True, help="the workflow file this run is of"
     )
     peer.add_argument("--run-id", required=True, help="id of this workflow run")
+    peer.add_argument(
+        "--job-suffix",
+        default=None,
+        help="wait for the one job ending in this name instead of the gate and axe jobs",
+    )
     draft = sub.add_parser("check-draft")
     draft.add_argument("tag")
     draft.add_argument("--repo", required=True, help="owner/name")
@@ -1325,8 +1343,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.workflow,
                 args.own_workflow,
                 args.run_id,
+                job_suffix=args.job_suffix,
             )
-            print(f"peer release gate passed: {args.workflow}")
+            what = "release gate" if args.job_suffix is None else args.job_suffix
+            print(f"peer {what} passed: {args.workflow}")
         elif args.command == "check-draft":
             check_draft(args.tag, args.repo, args.app_slug)
         elif args.command == "route-tag":

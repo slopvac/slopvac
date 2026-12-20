@@ -18,8 +18,8 @@ name: Publish to PyPI
 #
 # The cargo-dist workflow (release.yml) also starts on `vX.Y.Z`. It owns the GitHub
 # release, the archives and the Homebrew formula and never touches PyPI; this
-# workflow owns PyPI and never touches the GitHub release of a stable tag. They
-# share nothing to race on, and each runs the same provenance gate. The wheels
+# workflow owns PyPI and adds only the wheel signatures to the draft of a stable
+# tag (`stable-signatures`). Each runs the same provenance gate. The wheels
 # are built from the tagged commit, the commit the provenance job checked.
 #
 # PyPI Trusted Publishing is bound to this file name and the `pypi` environment
@@ -340,6 +340,125 @@ jobs:
           path: artifacts/*.minisig
           if-no-files-found: error
 
+  # The stable counterpart of `sign`. A stable release signs the wheels here, before the
+  # irreversible PyPI upload; release.yml signs the stable archives. `candidate-signing`
+  # deploys only from `rc/v*` tags, so this job uses the `release` environment that
+  # release.yml signs from, which deploys from `v*` tags. It waits for the provenance gate,
+  # so the key signs only wheels of a tree that a passed candidate tested. PyPI takes no
+  # signature files: the `stable-signatures` job attaches them to the GitHub release.
+  sign-stable:
+    name: Sign the stable wheels
+    needs: [validate, release-gate, wheels, provenance]
+    if: >-
+      ${{ !cancelled() && needs.release-gate.result == 'success' &&
+      needs.wheels.result == 'success' && needs.provenance.result == 'success' &&
+      needs.validate.outputs.publish == 'true' &&
+      needs.validate.outputs.stable == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      # The signing script and public key come from the tagged tree.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download wheels
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "wheels-*"
+          merge-multiple: true
+          path: artifacts
+
+      - name: Install minisign
+        run: bash scripts/install_minisign.sh
+
+      - name: Sign the release artifacts
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          VERSION: ${{ needs.validate.outputs.cargo-version }}
+        run: python3 scripts/release_signing.py sign artifacts --version "$VERSION"
+
+      - name: Upload signatures
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signatures-stable
+          path: artifacts/*.minisig
+          if-no-files-found: error
+
+  # The wheel signatures of a stable release are release assets, as the contract says.
+  # release.yml owns the stable release and publishes it; this job only adds the
+  # `.minisig` files to the draft that release-please cut, with the same app token and
+  # lookup as `prerelease`. A published release takes no new assets, so a release that is
+  # already published fails the job rather than going unnoticed.
+  stable-signatures:
+    name: Attach the stable wheel signatures
+    needs: [validate, release-gate, sign-stable]
+    if: >-
+      ${{ !cancelled() && needs.release-gate.result == 'success' &&
+      needs.sign-stable.result == 'success' &&
+      needs.validate.outputs.publish == 'true' &&
+      needs.validate.outputs.stable == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release-app
+    permissions:
+      contents: read
+    steps:
+      - name: Download the signatures
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signatures-stable
+          path: artifacts
+
+      - name: Mint the release token
+        id: release-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+
+      - name: Upload the signatures to the draft release
+        env:
+          GH_TOKEN: ${{ steps.release-token.outputs.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          lookup() {
+            local out
+            if ! out="$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+                --jq '.[] | select(.tag_name == env.TAG) | .draft')"; then
+              echo "looking up the release for $TAG failed" >&2
+              return 1
+            fi
+            case "$out" in
+              "") echo absent ;;
+              true | false) echo "$out" ;;
+              *)
+                echo "looking up the release for $TAG found more than one release:" >&2
+                echo "$out" >&2
+                return 1
+                ;;
+            esac
+          }
+          draft=absent
+          for delay in 4 8 16 32 0; do
+            draft="$(lookup)"
+            if [[ "$draft" != absent || "$delay" == 0 ]]; then
+              break
+            fi
+            sleep "$delay"
+          done
+          if [[ "$draft" != true ]]; then
+            echo "the release for $TAG is not a draft (state: $draft); it takes no new assets" >&2
+            exit 1
+          fi
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" artifacts/*.minisig
+
   # A stable release reaches the PyPI upload only through the provenance gate: a
   # passed candidate tested this tree and the tag still points at this commit.
   provenance:
@@ -377,6 +496,7 @@ jobs:
       - wheels
       - archives
       - sign
+      - sign-stable
       - provenance
     # Skipped jobs stand for "not this tag kind", so name the results that must hold.
     if: >-
@@ -385,7 +505,8 @@ jobs:
       needs.validate.outputs.active == 'true' &&
       needs.evals.result == 'success' && needs.wheels.result == 'success' &&
       (needs.validate.outputs.stable == 'true' &&
-      needs.provenance.result == 'success' ||
+      needs.provenance.result == 'success' &&
+      needs.sign-stable.result == 'success' ||
       needs.validate.outputs.stable != 'true' &&
       needs.heavy.result == 'success' &&
       needs.select-heavy-musl.result == 'success' &&

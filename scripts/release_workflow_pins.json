@@ -5,7 +5,7 @@
     "build-global-artifacts": "562ef33393ece284a4819450a2e3105b34a2f56bf31ddcf6930f75185d2c9603",
     "build-local-artifacts": "8c2207e956e271ab8da69daa3f131a19e952a520f32e7bd2d4a15e8908f0e11c",
     "custom-release-provenance": "68185475fddf543b263c43f51bbfb73baff0db502e94b9f37f0c64e110c56435",
-    "host": "4f7892aef02929a55a074eac63c03ea64fd9173d62be95accf20c0a5ca8de140",
+    "host": "edfa2dcbd0d59afadee50be7332ee36155733795e3180ca25740f2f94f383564",
     "plan": "3ce21960ce825546f6c2f09d3a8e9e30926733e33d9e94daf692c7f461a72297",
     "publish-homebrew-formula": "10836d58afa9d8a9368f36542a6d020051d13f9cf26e43a2174f0d1c307ad8da",
     "publish-legacy-release": "ed6222bbf59a96ae969594b73671275801fa4430fb993780ba28a64fe074d4c9",

@@ -107,6 +107,8 @@ def test_each_job_asks_for_the_least_it_needs():
         "wheels": {"contents": "read"},
         "archives": {"contents": "read"},
         "sign": {"contents": "read"},
+        "sign-stable": {"contents": "read"},
+        "stable-signatures": {"contents": "read"},
         "provenance": {"contents": "read", "actions": "read"},
         "publish": {"contents": "read", "id-token": "write"},
         "prerelease": {
@@ -130,6 +132,7 @@ def test_publishing_waits_for_the_pypi_environment_and_every_build():
         "wheels",
         "archives",
         "sign",
+        "sign-stable",
         "provenance",
     }
     assert set(JOBS["prerelease"]["needs"]) >= {"publish", "wheels", "archives"}
@@ -168,7 +171,8 @@ CANDIDATE_ALL = {
     "prerelease", *HEAVY_TIER,
 }  # fmt: skip
 STABLE_ALL = {
-    "validate", "release-gate", "evals", "wheels", "provenance", "publish",
+    "validate", "release-gate", "evals", "wheels", "provenance", "sign-stable",
+    "stable-signatures", "publish",
 }  # fmt: skip
 
 
@@ -212,6 +216,7 @@ def test_each_tag_kind_runs_exactly_its_jobs(tag, publish, expected):
         (STABLE, "evals"),
         (STABLE, "wheels"),
         (STABLE, "provenance"),
+        (STABLE, "sign-stable"),
     ],
 )
 def test_a_failed_gate_or_build_stops_the_pypi_upload(tag, failing):
@@ -613,6 +618,47 @@ def test_candidate_assets_are_signed_in_a_job_that_gates_the_pypi_upload():
     )
 
 
+def test_stable_wheels_are_signed_before_the_pypi_upload():
+    job = JOBS["sign-stable"]
+    # Only the `release` environment deploys from `v*` tags; `candidate-signing` does not.
+    assert job["environment"] == "release"
+    assert "provenance" in job["needs"]
+    signing = step("sign-stable", "Sign the release artifacts")
+    assert (
+        signing["run"]
+        == 'python3 scripts/release_signing.py sign artifacts --version "$VERSION"'
+    )
+    assert signing["env"]["VERSION"] == "${{ needs.validate.outputs.cargo-version }}"
+    # Wheels only: release.yml signs the archives of a stable release.
+    download = step("sign-stable", "Download wheels")
+    assert download["with"]["pattern"] == "wheels-*"
+    assert "sign-stable" in JOBS["publish"]["needs"]
+    assert "needs.sign-stable.result == 'success'" in JOBS["publish"]["if"]
+
+
+def test_the_stable_signatures_become_assets_of_the_draft_release():
+    upload = step("sign-stable", "Upload signatures")
+    assert upload["with"]["name"] == "signatures-stable"
+    assert upload["with"]["path"] == "artifacts/*.minisig"
+    job = JOBS["stable-signatures"]
+    assert job["environment"] == "release-app"
+    assert {"release-gate", "sign-stable"} <= set(job["needs"])
+    download = step("stable-signatures", "Download the signatures")
+    assert download["with"]["name"] == "signatures-stable"
+    attach = step("stable-signatures", "Upload the signatures to the draft release")
+    assert 'gh release upload "$TAG"' in attach["run"]
+    assert "artifacts/*.minisig" in attach["run"]
+    # Only a draft takes assets: any other state fails the job instead of publishing.
+    assert '"$draft" != true' in attach["run"]
+    assert "--draft=false" not in attach["run"]
+    # Nothing but the prerelease job and this one downloads a signature artifact.
+    for name, other in JOBS.items():
+        for s in other.get("steps", []):
+            pattern = str(s.get("with", {}).get("pattern", ""))
+            assert pattern != "signatures-*" or name == "prerelease", name
+
+
+
 def test_the_prerelease_attaches_the_signatures_without_the_secret():
     download = step("prerelease", "Download archives and wheels")
     assert download["with"]["pattern"] == "{archive,wheels,signatures}-*"
@@ -793,11 +839,13 @@ def test_candidate_signing_runs_in_its_own_environment():
 
 def test_the_signing_secret_is_in_the_candidate_signing_step_env_only():
     text = WORKFLOW.read_text(encoding="utf-8")
-    assert text.count("secrets.MINISIGN_SECRET_KEY") == 1
-    holders = [
-        s["name"] for s in JOBS["sign"]["steps"] if "MINISIGN_SECRET_KEY" in str(s)
-    ]
-    assert holders == ["Sign the release artifacts"]
+    # One read per signing job: `sign` for candidates, `sign-stable` for stable wheels.
+    assert text.count("secrets.MINISIGN_SECRET_KEY") == 2
+    for job in ("sign", "sign-stable"):
+        holders = [
+            s["name"] for s in JOBS[job]["steps"] if "MINISIGN_SECRET_KEY" in str(s)
+        ]
+        assert holders == ["Sign the release artifacts"]
     assert "MINISIGN_PASSWORD" not in text
 
 

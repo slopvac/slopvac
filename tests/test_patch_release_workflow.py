@@ -1311,6 +1311,10 @@ def generate(tmp_path, monkeypatch, capsys):
     """Run the real entry point on a raw template; return (exit code, stderr)."""
     target = tmp_path / "release.yml"
     monkeypatch.setattr(patcher, "WORKFLOW", target)
+    # The generator also audits the reusable workflows release.yml calls.
+    for callee in WORKFLOW.parent.glob("*.yml"):
+        if callee.name != "release.yml":
+            shutil.copy(callee, tmp_path / callee.name)
     monkeypatch.delenv(patcher.UPDATE_PINS_ENV, raising=False)
 
     def run(raw_text: str) -> tuple[int, str]:
@@ -1536,7 +1540,7 @@ def test_save_raw_refuses_a_symlink_to_the_pin_file(tmp_path):
 def test_the_wrapper_sets_the_update_variable_only_for_update_pins(
     tmp_path, args, ambient, seen
 ):
-    """Run the wrapper in a scratch repo, with `dist` and `python3` replaced by shims."""
+    """Run the wrapper in a scratch repo, with `dist` and `uv` replaced by shims."""
     repo = tmp_path / "repo"
     (repo / "scripts").mkdir(parents=True)
     (repo / ".github" / "workflows").mkdir(parents=True)
@@ -1550,8 +1554,12 @@ def test_the_wrapper_sets_the_update_variable_only_for_update_pins(
     (shims / "dist").write_text(
         "#!/usr/bin/env bash\ntouch .github/workflows/release.yml\n"
     )
-    (shims / "python3").write_text(
-        '#!/usr/bin/env bash\nprintf %s "${SLOPVAC_UPDATE_PINS-unset}" > "$RECORD"\n'
+    # The patcher runs through `uv run`, so the shim records the update variable and the
+    # command line that uv receives.
+    (shims / "uv").write_text(
+        "#!/usr/bin/env bash\n"
+        'printf %s "${SLOPVAC_UPDATE_PINS-unset}" > "$RECORD"\n'
+        'printf %s "$*" > "$RECORD.argv"\n'
     )
     for shim in shims.iterdir():
         shim.chmod(0o755)
@@ -1573,6 +1581,9 @@ def test_the_wrapper_sets_the_update_variable_only_for_update_pins(
     )
     assert result.returncode == 0, result.stderr
     assert record.read_text() == seen
+    assert Path(f"{record}.argv").read_text() == (
+        "run --locked --extra dev python scripts/patch_release_workflow.py"
+    )
 
 
 def test_the_patcher_script_takes_no_arguments_and_has_no_pin_writing_flag():
@@ -1747,3 +1758,208 @@ def test_the_host_job_uploads_only_the_list_the_verify_step_wrote(workflow):
         'xargs -0 -a "$UPLOAD_LIST" gh release upload "$RELEASE_TAG"'
     )
     assert "artifacts/" not in upload["run"]
+
+
+# --- the reusable workflows release.yml calls ------------------------------------------
+
+
+@pytest.fixture
+def tree(raw, generate):
+    """Generate from the raw template beside a copy of the committed callees."""
+    directory = generate.target.parent
+
+    def run(raw_text: str = raw) -> tuple[int, str]:
+        return generate(raw_text)
+
+    cast(Any, run).directory = directory
+    return run
+
+
+def _edit(path: Path, old: str, new: str) -> None:
+    text = path.read_text(encoding="utf-8")
+    assert old in text
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+
+def test_the_generator_accepts_the_committed_callee_workflows(tree):
+    assert tree() == (0, "")
+
+
+@pytest.mark.parametrize(
+    ("callee", "old", "new", "message"),
+    [
+        pytest.param(
+            "release-provenance.yml",
+            "permissions:\n  contents: read\n  actions: read\n",
+            "",
+            "release-provenance.yml has no workflow-level permissions block",
+            id="no-permissions",
+        ),
+        pytest.param(
+            "release-gate.yml",
+            "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
+            "actions/checkout@v7",
+            "release-gate.yml uses actions/checkout@v7, which is not pinned",
+            id="tag-instead-of-sha",
+        ),
+        pytest.param(
+            "a11y.yml",
+            "permissions:",
+            "x-permissions:",
+            "a11y.yml has no workflow-level permissions block",
+            id="nested-callee-is-reached",
+        ),
+    ],
+)
+def test_the_generator_fails_on_a_callee_that_loses_its_floor(
+    tree, callee, old, new, message
+):
+    _edit(tree.directory / callee, old, new)
+    code, err = tree()
+    assert code == 1
+    assert message in err
+
+
+def test_the_generator_fails_on_a_callee_that_is_missing(tree):
+    (tree.directory / "release-provenance.yml").unlink()
+    code, err = tree()
+    assert code == 1
+    assert "release-provenance.yml is called but cannot be read" in err
+
+
+def _append_job(path: Path, job: str) -> None:
+    """Add a job to a callee; `jobs:` is the last key of release-provenance.yml."""
+    path.write_text(
+        path.read_text(encoding="utf-8").rstrip("\n") + "\n" + job, encoding="utf-8"
+    )
+
+
+def _drop_release_gate_a11y_call(directory: Path) -> None:
+    """Remove release-gate.yml's own call of a11y.yml, its only route to that callee."""
+    path = directory / "release-gate.yml"
+    text = path.read_text(encoding="utf-8")
+    start = text.index("  a11y:\n    name: HTML report accessibility")
+    call = "    uses: ./.github/workflows/a11y.yml\n"
+    end = text.index(call, start) + len(call)
+    path.write_text(text[:start].rstrip("\n") + "\n" + text[end:], encoding="utf-8")
+    assert "a11y.yml" not in path.read_text(encoding="utf-8").split("jobs:")[1]
+
+
+# A reusable-workflow call, as GitHub Actions allows it: `uses` and `with`/`secrets`,
+# no runner. Each spelling is the same YAML.
+_CALL = "  extra:\n    uses: {path}\n{secrets}"
+
+
+def test_a_valid_reusable_call_in_a_callee_passes(tree):
+    _append_job(
+        tree.directory / "release-provenance.yml",
+        _CALL.format(
+            path="./.github/workflows/a11y.yml",
+            secrets="    secrets:\n      TOKEN: ${{ secrets.TOKEN }}\n",
+        ),
+    )
+    assert tree() == (0, "")
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "./.github/workflows/a11y.yml",
+        '"./.github/workflows/a11y.yml"',
+        "'./.github/workflows/a11y.yml'",
+        "./.github/workflows/a11y.yml # the nested callee",
+    ],
+    ids=["plain", "double-quoted", "single-quoted", "comment"],
+)
+def test_every_spelling_of_a_local_call_reaches_the_nested_callee(tree, path):
+    _drop_release_gate_a11y_call(tree.directory)
+    _append_job(
+        tree.directory / "release-provenance.yml", _CALL.format(path=path, secrets="")
+    )
+    assert tree() == (0, "")  # the callee is sound: the call is accepted
+    _edit(tree.directory / "a11y.yml", "permissions:", "x-permissions:")
+    code, err = tree()
+    assert code == 1
+    assert "a11y.yml has no workflow-level permissions block" in err
+
+
+def test_without_the_extra_call_the_dropped_a11y_callee_is_never_audited(tree):
+    """Control: with release-gate.yml's call gone, only `extra` can reach a11y.yml."""
+    _drop_release_gate_a11y_call(tree.directory)
+    _edit(tree.directory / "a11y.yml", "permissions:", "x-permissions:")
+    assert tree() == (0, "")
+
+
+@pytest.mark.parametrize(
+    "inherit", ["inherit", '"inherit"', "'inherit'", "inherit # all of them"]
+)
+def test_every_spelling_of_secrets_inherit_on_a_called_job_fails(tree, inherit):
+    _append_job(
+        tree.directory / "release-provenance.yml",
+        _CALL.format(
+            path='"./.github/workflows/a11y.yml"', secrets=f"    secrets: {inherit}\n"
+        ),
+    )
+    code, err = tree()
+    assert code == 1
+    assert "release-provenance.yml passes secrets: inherit" in err
+
+
+@pytest.mark.parametrize("uses", ["actions/checkout@v7", '"actions/checkout@v7"'])
+def test_a_quoted_unpinned_step_action_in_a_callee_fails(tree, uses):
+    _edit(
+        tree.directory / "release-gate.yml",
+        "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
+        uses,
+    )
+    code, err = tree()
+    assert code == 1
+    assert "release-gate.yml uses actions/checkout@v7, which is not pinned" in err
+
+
+def test_a_rejected_audit_writes_no_pins(raw, generate, monkeypatch):
+    pins_before = patcher.PINS.read_bytes()
+    writes = []
+    monkeypatch.setattr(patcher, "write_pins", lambda text: writes.append(text))
+    monkeypatch.setenv(patcher.UPDATE_PINS_ENV, "1")
+    (generate.target.parent / "release-provenance.yml").unlink()
+    code, err = generate(raw)
+    assert code == 1
+    assert "release-provenance.yml is called but cannot be read" in err
+    assert writes == []
+    assert patcher.PINS.read_bytes() == pins_before
+
+
+# --- the stable wheel signatures must land before the release is published -------------
+
+
+def test_the_host_job_waits_for_the_stable_wheel_signatures_before_it_publishes(
+    workflow,
+):
+    job = workflow["jobs"]["host"]
+    steps = job["steps"]
+    names = [s.get("name") for s in steps]
+    wait = names.index("Wait for the stable wheel signatures")
+    # After the upload, before the last tag check and the undraft.
+    assert names.index("Upload the artifacts to the draft release") < wait
+    assert wait < names.index("Publish the release") - 1
+    step = steps[wait]
+    assert "if" not in step
+    command = step["run"].replace("\\\n", " ")
+    assert "release_provenance.py check-peer-gate" in command
+    assert "--workflow publish-pypi.yml" in command
+    assert "--own-workflow release.yml" in command
+    assert '--job-suffix "Attach the stable wheel signatures"' in command
+    assert step["env"]["GH_TOKEN"] == "${{ github.token }}"
+    assert job["permissions"]["actions"] == "read"
+
+
+def test_the_wait_names_the_job_publish_pypi_really_has():
+    pypi = yaml.safe_load(
+        (ROOT / ".github" / "workflows" / "publish-pypi.yml").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert pypi["jobs"]["stable-signatures"]["name"] == (
+        "Attach the stable wheel signatures"
+    )
