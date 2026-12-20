@@ -32,8 +32,43 @@ sys.modules[SPEC.name] = lists
 SPEC.loader.exec_module(lists)
 
 NOW = datetime(2026, 11, 17, 5, 17, 42, 123456, tzinfo=UTC)
+
+
+def _minisign_runs() -> bool:
+    """True when `minisign -v` exits 0; a shim for a disabled tool is on PATH but fails."""
+    found = shutil.which("minisign")
+    if found is None:
+        return False
+    try:
+        probe = subprocess.run(
+            [found, "-v"], check=False, capture_output=True, stdin=subprocess.DEVNULL
+        )
+    except OSError:
+        return False
+    return probe.returncode == 0
+
+
+def _fake_minisign_on_path(monkeypatch, tmp_path: Path, exit_code: int) -> None:
+    bin_dir = tmp_path / "shim-bin"
+    bin_dir.mkdir()
+    shim = bin_dir / "minisign"
+    shim.write_text(f"#!/bin/sh\nexit {exit_code}\n", encoding="utf-8")
+    shim.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_dir))
+
+
+def test_a_minisign_that_fails_to_run_is_not_usable(monkeypatch, tmp_path) -> None:
+    _fake_minisign_on_path(monkeypatch, tmp_path, 1)
+    assert _minisign_runs() is False
+
+
+def test_a_minisign_that_runs_is_usable(monkeypatch, tmp_path) -> None:
+    _fake_minisign_on_path(monkeypatch, tmp_path, 0)
+    assert _minisign_runs() is True
+
+
 NEEDS_MINISIGN = pytest.mark.skipif(
-    shutil.which("minisign") is None, reason="needs the minisign binary"
+    not _minisign_runs(), reason="needs a working minisign binary"
 )
 
 
