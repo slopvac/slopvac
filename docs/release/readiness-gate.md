@@ -24,7 +24,7 @@ python3 scripts/release_gate.py --candidate TAG --tag TAG2         # TAG2 is rc/
 
 The reusable workflow `.github/workflows/release-gate.yml` runs this mode in the job "Release gate (command items)":
 
-- It runs on `ubuntu-24.04` with `contents: read`, no secrets and no environment, and it allows the unprivileged user namespaces that the N1 network-sandbox test needs.
+- It runs on `ubuntu-24.04` with `contents: read`, no secrets and no environment, and it needs no privilege or namespace setup.
 - `publish-pypi.yml` calls it on every 3.x release candidate and stable tag, dry runs included.
 - `release.yml` calls it on pushes of gated 3.x tags, and never on a pull request.
 - The same workflow has a second job, "HTML report accessibility", which calls `.github/workflows/a11y.yml`. It runs axe-core on the HTML report snapshots in the light and the dark scheme, for row H1 of the policies.md section 4 table. It needs Node and a browser, so it runs as a job and not as a command item. Its result is part of the `release-gate` result: a failed axe run stops every job that needs the gate. On a stable tag, the peer workflow check (`check-peer-gate`) also requires the peer run's axe job to have succeeded, and it refuses a finished peer run that has none. A change to `a11y.yml`, `tests/a11y/` or `crates/slopvac-report/` also triggers the pull request run.

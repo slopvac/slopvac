@@ -449,9 +449,9 @@ jobs:
       job-key: select-rust-macos-check
 
   # The x64 Linux legs of the Rust matrix, on the heavy runners, one router per leg. The
-  # network-sandbox test needs `unshare --user --map-root-user --net`, which works in a
-  # heavy pool container, and the leg proves it before the tests run. The arm64 and macOS
-  # legs keep their hosted runners, which are not x64 Linux. linux-x64 runs on every event.
+  # heavy pool stays for capacity; the network-sandbox test needs no namespace or privilege.
+  # The arm64 and macOS legs keep their hosted runners, which are not x64 Linux. linux-x64
+  # runs on every event.
   select-rust-x64:
     name: Select runner (Rust linux-x64)
     needs: fast-gate
@@ -929,21 +929,6 @@ jobs:
 
       - name: Require the managed-Python tests
         run: echo "SLOPVAC_PYENV_LIVE=1" >> "$GITHUB_ENV"
-
-      # The N1 network-sandbox test (crates/slopvac/tests/network_sandbox.rs) runs the
-      # offline commands under an unprivileged user and network namespace. Ubuntu 24.04
-      # runners restrict unprivileged user namespaces through AppArmor, so the test could
-      # not build its sandbox and would fail in CI. Lift the restriction for this job only
-      # when a namespace cannot be created, and prove one can be before the tests run. A
-      # self-hosted pool container has read-only sysctls, so the fallback would fail
-      # there; a heavy pool container allows the namespace, so the first check passes.
-      - name: Allow unprivileged user namespaces for the network-sandbox test
-        if: runner.os == 'Linux'
-        run: |
-          if ! unshare --user --map-root-user --net true; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-            unshare --user --map-root-user --net true
-          fi
 
       # Temporary: the pool image does not ship `acl` yet (gh-runner-pool 334c917 adds it,
       # not deployed). The ACL refusal test in fix_file.rs needs setfacl and fails without

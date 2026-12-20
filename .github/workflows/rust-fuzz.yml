@@ -243,9 +243,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends bubblewrap
 
-      # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor, as the
-      # network-sandbox step of release-gate.yml notes. Lift it and prove that the sandbox
-      # of the proptest can be built before the run.
+      # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor, and bubblewrap
+      # needs one. Lift the restriction and prove that the sandbox of the proptest can be
+      # built before the run.
       - name: Allow unprivileged user namespaces for bubblewrap
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
