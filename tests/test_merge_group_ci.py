@@ -354,6 +354,9 @@ def test_every_rust_cache_step_is_checked():
         ("test.yml", "rust-msrv"),
         ("test.yml", "rust-macos-check"),
         ("test.yml", "test"),
+        ("test.yml", "rust-ci-test-pilot"),
+        ("test.yml", "rust-partition-pilot"),
+        ("test.yml", "accuracy-ratchet-pilot"),
         ("test.yml", "plugins"),
         ("test.yml", "golden"),
         ("docs-site.yml", "build"),
@@ -361,14 +364,39 @@ def test_every_rust_cache_step_is_checked():
     }
 
 
+# Pilot jobs that restore a cache another job writes. Only `rust-ci-test-pilot` (the whole
+# workspace) fills the ci-test cache.
+RESTORE_ONLY_PILOTS = {
+    ("test.yml", "rust-partition-pilot"),
+    ("test.yml", "accuracy-ratchet-pilot"),
+}
+
+
 @pytest.mark.parametrize(
     ("context", "saves"),
     [(PUSH_MAIN, "true"), (NIGHTLY, "true"), (PULL_REQUEST, "false"), (MERGE_GROUP, "false")],
 )
-@pytest.mark.parametrize("where", sorted(rust_cache_steps()))
+@pytest.mark.parametrize("where", sorted(set(rust_cache_steps()) - RESTORE_ONLY_PILOTS))
 def test_rust_cache_is_saved_only_from_main(where, context, saves):
     step = rust_cache_steps()[where]
     assert evaluate(step["with"]["save-if"], ctx(context)) == saves
+
+
+@pytest.mark.parametrize("where", sorted(RESTORE_ONLY_PILOTS))
+def test_a_restore_only_pilot_never_saves_its_cache(where):
+    # A literal false, not an expression: no event can turn it on.
+    assert str(rust_cache_steps()[where]["with"]["save-if"]).lower() == "false"
+
+
+def test_the_rust_pilot_cache_steps_see_no_scope_variable():
+    # rust-cache hashes RUST_* variables into its keys, so a scoped `-p` run would miss the
+    # cache that a `--workspace` run on main saved.
+    for name in ("rust-ci-test-pilot", "rust-partition-pilot", "accuracy-ratchet-pilot"):
+        job = TEST_JOBS[name]
+        assert "RUST_AFFECTED" not in job.get("env", {})
+        for step in job["steps"]:
+            if step.get("uses", "").startswith("Swatinem/rust-cache@"):
+                assert not step.get("env")
 
 
 # --- per-event matrices -------------------------------------------------------
