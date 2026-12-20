@@ -144,9 +144,12 @@ fn has_blocklist(t: &dyn TableLike) -> bool {
 ///   category at any level, or set the category itself
 ///   (`ReasonBlocklistCategoryNoSeverityOverRule`).
 ///
-/// The checks run in this order: L1, then L2, then widened L2. The first match decides the
-/// reason. An earlier `off` category therefore gets the L2 reason, even when an earlier
-/// layer also set a rule or the category. L2 names the more specific cause.
+/// For one later category entry, the checks run in this order: L1, then L2, then widened L2.
+/// The first match decides the reason. An earlier `off` category gets the L2 reason only when
+/// the later entry names the same vocabulary category and sets no `severity`; L2 then names
+/// the more specific cause, even when an earlier layer also set a rule or the category. The
+/// order does not hold across the whole document: the scan walks the entries in document
+/// order, so a conflict it finds in an earlier override or category returns first.
 ///
 /// The category checks treat every earlier override as one that can merge with the later one.
 /// 2.x merges only the overrides whose `files` match a file. A disjoint pair, such as one

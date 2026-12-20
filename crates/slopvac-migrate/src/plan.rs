@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use similar::TextDiff;
 use slopvac_config::LoadedConfig;
 use slopvac_engine::discover::FileKind;
-use toml_edit::{DocumentMut, Item, Value};
+use toml_edit::{DocumentMut, Item, RawString, Table, Value};
 
 use crate::blocklist::{self, Planned};
 use crate::capped::{Blockers, Capped, Listed};
@@ -724,11 +724,22 @@ fn extract_tool_table(text: &str, file: &str) -> Result<Option<(String, String)>
     Ok(split_tool_table(&mut doc))
 }
 
+/// Drop the blank lines before the first comment of the table's header. They separated it from
+/// the `pyproject.toml` content above, and the standalone file would start with them.
+fn drop_leading_blank_lines(t: &mut Table) {
+    let Some(prefix) = t.decor().prefix().and_then(RawString::as_str) else {
+        return;
+    };
+    let trimmed = prefix.trim_start_matches(['\n', '\r']).to_owned();
+    t.decor_mut().set_prefix(trimmed);
+}
+
 fn split_tool_table(doc: &mut DocumentMut) -> Option<(String, String)> {
     let table = match doc.get("tool")?.get("slopvac")? {
         Item::Table(t) => {
             let mut t = t.clone();
             t.set_dotted(false);
+            drop_leading_blank_lines(&mut t);
             t
         }
         Item::Value(Value::InlineTable(t)) => t.clone().into_table(),

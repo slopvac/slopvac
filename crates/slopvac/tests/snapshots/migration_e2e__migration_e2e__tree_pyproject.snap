@@ -1,6 +1,5 @@
 ---
 source: crates/slopvac/tests/migration_e2e.rs
-assertion_line: 431
 expression: render(&project.files()?)?
 ---
 ==> README.md <==
@@ -27,7 +26,6 @@ version = "0.1.0"
 line-length = 100
 
 ==> slopvac.toml <==
-
 # Relaxed for the project, strict for the API reference.
 profile = "relaxed"
 styles = ["core:legacy-relaxed"]

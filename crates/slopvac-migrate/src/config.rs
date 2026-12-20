@@ -129,6 +129,7 @@ pub(crate) fn migrate_config_in(
         removed_rules: Vec::new(),
         preserve: options.preserve_behavior,
         project_levels: Vec::new(),
+        head_comment: String::new(),
     };
     migrate_scope(
         doc.as_table_mut(),
@@ -152,8 +153,14 @@ pub(crate) fn migrate_config_in(
     }
     if cx.dropped.is_empty() {
         doc.insert("schema_version", value(3));
+        let body = doc.to_string();
+        let text = if cx.head_comment.is_empty() {
+            body
+        } else {
+            format!("{}\n{body}", cx.head_comment)
+        };
         Ok(Rewrite {
-            text: doc.to_string(),
+            text,
             notes: cx.notes,
             removed_categories: cx.removed_categories,
             removed_rules: cx.removed_rules,
@@ -570,6 +577,9 @@ struct Cx<'a> {
     /// Rule and category keys the project layer gives a level, which beat a rule entry that an
     /// override synthesizes.
     project_levels: Vec<String>,
+    /// The 2.x comment before a first-in-file `[vocabulary]` table. It described the file, so
+    /// the new file keeps it at the head, not under the `[terms]` table that took the key.
+    head_comment: String,
 }
 
 impl Cx<'_> {
@@ -635,7 +645,14 @@ fn migrate_scope(t: &mut dyn TableLike, path: &KeyPath, scope: Scope, cx: &mut C
             "rules" => migrate_rules(t, &key, &kp, cx),
             "thresholds" => check_keys(t, &key, &kp, THRESHOLD_KEYS, cx),
             "locale" => migrate_locale(t, &kp, cx),
-            "vocabulary" => moved_blocklist = migrate_vocabulary(t, &kp, cx),
+            "vocabulary" => {
+                let first = path.to_string().is_empty()
+                    && keys_of(t)
+                        .iter()
+                        .find(|k| *k != "schema_version")
+                        .is_some_and(|k| *k == key);
+                moved_blocklist = migrate_vocabulary(t, &kp, first, cx);
+            }
             "vale" => migrate_vale(t, &kp, cx),
             "guidance" => {
                 if scope == Scope::Override {
@@ -1012,7 +1029,10 @@ fn migrate_locale(t: &mut dyn TableLike, path: &KeyPath, cx: &mut Cx<'_>) {
 }
 
 /// Move `vocabulary.path` to `terms.blocklists`. Returns whether it moved a blocklist.
-fn migrate_vocabulary(t: &mut dyn TableLike, path: &KeyPath, cx: &mut Cx<'_>) -> bool {
+///
+/// `first` says the `vocabulary` entry opens the document. Its leading comment then moves to
+/// the head of the new file; otherwise it goes with the key it was written above.
+fn migrate_vocabulary(t: &mut dyn TableLike, path: &KeyPath, first: bool, cx: &mut Cx<'_>) -> bool {
     let Some(item) = t.get("vocabulary") else {
         return false;
     };
@@ -1036,7 +1056,13 @@ fn migrate_vocabulary(t: &mut dyn TableLike, path: &KeyPath, cx: &mut Cx<'_>) ->
     if !ok {
         return false;
     }
-    let lead = format!("{}{}", leading(t, "vocabulary"), leading(tl, "path"));
+    let above = leading(t, "vocabulary");
+    let lead = if first {
+        cx.head_comment = above;
+        leading(tl, "path")
+    } else {
+        format!("{above}{}", leading(tl, "path"))
+    };
     let file = tl.get("path").and_then(Item::as_value).cloned();
     t.remove("vocabulary");
     let Some(mut file) = file else {

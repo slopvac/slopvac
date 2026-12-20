@@ -252,6 +252,19 @@ fn other_schema_versions_are_not_a_2x_config() {
 }
 
 #[test]
+fn a_vocabulary_comment_below_other_tables_stays_above_the_terms_key() {
+    let out = migrate(
+        "[thresholds]\nmax_errors = 2\n\n# Our word list\n[vocabulary]\npath = \"words.toml\"\n",
+    )
+    .unwrap();
+    assert!(
+        out.contains("[terms]\n# Our word list\nblocklists = "),
+        "{out}"
+    );
+    assert!(!out.starts_with('#'), "{out}");
+}
+
+#[test]
 fn vocabulary_comments_follow_the_path_to_blocklists() {
     let out =
         migrate("# Our word list\n[vocabulary]\n# the file\npath = \"words.toml\" # relative\n")
@@ -259,7 +272,7 @@ fn vocabulary_comments_follow_the_path_to_blocklists() {
     assert_eq!(
         out,
         format!(
-            "schema_version = 3\n\n[terms]\n# Our word list\n# the file\nblocklists = [\"words.toml\"] # relative\n{VOCABULARY_ON}"
+            "# Our word list\n\nschema_version = 3\n\n[terms]\n# the file\nblocklists = [\"words.toml\"] # relative\n{VOCABULARY_ON}"
         )
     );
 }

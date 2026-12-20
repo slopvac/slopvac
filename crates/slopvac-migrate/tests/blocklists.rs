@@ -85,6 +85,7 @@ fn a_2x_blocklist_migrates_and_loads() {
         read(dir.path(), "words.toml"),
         "\
 schema_version = 3
+
 # Words we refuse
 [[entries]]
 word = \"utilize\"
@@ -178,7 +179,7 @@ fn a_pos_that_2x_normalised_becomes_its_long_form(
     assert_eq!(
         read(dir.path(), "words.toml"),
         format!(
-            "schema_version = 3\n[[entries]]\nword = \"use\"\n  pos = \"{long}\" # keep\nreason = \"Why.\"\n"
+            "schema_version = 3\n\n[[entries]]\nword = \"use\"\n  pos = \"{long}\" # keep\nreason = \"Why.\"\n"
         )
     );
     assert!(
@@ -206,7 +207,7 @@ fn a_pos_that_3_0_already_reads_stays_as_written(#[case] raw: &str) {
     apply(dir.path(), &plan_of(dir.path()).unwrap()).unwrap();
     assert_eq!(
         read(dir.path(), "words.toml"),
-        format!("schema_version = 3\n{old}")
+        format!("schema_version = 3\n\n{old}")
     );
 }
 

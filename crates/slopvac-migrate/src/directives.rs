@@ -45,7 +45,7 @@ pub struct Found {
 /// Directives inside fenced code or inline code spans are documentation and stay as
 /// they are. The second value lists ids that the rename table does not know (those
 /// directives are left unchanged) and ids of removed rules (those directives are
-/// deleted). A deleted directive alone on its line leaves an empty comment there, so the
+/// deleted). A deleted directive that opens its line leaves an empty comment there, so the
 /// line still ends the block above it and no other directive covers more text.
 ///
 /// A line ends with LF, CRLF or a lone CR, and a document reads the same with any of them.
@@ -67,7 +67,7 @@ pub(crate) fn before_directives(text: &str, renames: &RenameTable) -> String {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Removed {
     /// Delete it inside a line of text, and replace it with [`BLANK_COMMENT`] when it
-    /// stands alone on its line.
+    /// opens its line.
     Delete,
     /// Replace it with [`BLANK_COMMENT`].
     Blank,
@@ -125,12 +125,11 @@ fn rewrite_with(text: &str, renames: &RenameTable, removed: Removed) -> (String,
             out.push_str(&new);
         } else {
             let line_start = out.rfind(['\n', '\r']).map_or(0, |n| n + 1);
-            let rest = &text[end..];
-            let line_end = rest.find(['\n', '\r']).unwrap_or(rest.len());
-            let alone = out[line_start..].trim().is_empty() && rest[..line_end].trim().is_empty();
-            // A directive alone on its line leaves an empty comment, so the blocks
-            // around it stay apart.
-            if removed == Removed::Blank || alone {
+            let opens_line = out[line_start..].trim().is_empty();
+            // A directive that opens its line starts an HTML block, and what follows it on
+            // the line belongs to that block. An empty comment in its place keeps the block
+            // boundaries, whether the directive is alone on the line or not.
+            if removed == Removed::Blank || opens_line {
                 out.push_str(BLANK_COMMENT);
             }
         }
