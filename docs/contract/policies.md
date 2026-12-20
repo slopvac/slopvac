@@ -83,6 +83,7 @@ These opt-outs apply to the update check only:
 | `NO_UPDATE_NOTIFIER`, `SLOPVAC_NO_UPDATE_CHECK`, `DO_NOT_TRACK` | Same as 2.x. |
 | `update_check = false` under `[network]` | Project-level opt-out. |
 | `CI` | No background check and no notice, as in 2.x. |
+| A development build (version `0.0.0`) | No background check and no notice. Every release is newer than `0.0.0`, so the notice would offer a release to a build that no release produced. |
 
 ### 1.4 CI defaults
 
