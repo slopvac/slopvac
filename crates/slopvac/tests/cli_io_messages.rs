@@ -42,7 +42,6 @@ fn a_general_code_is_an_error_that_carries_the_detail_of_its_site(#[case] code: 
 fn slopvac(dir: &Path) -> Command {
     Command::new(cargo_bin!("slopvac"))
         .env("NO_COLOR", "1")
-        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         // The binary logs to stderr under `SLOPVAC_LOG`, and these tests compare stderr bytes.
         .env_remove("SLOPVAC_LOG")
         .current_dir(dir)

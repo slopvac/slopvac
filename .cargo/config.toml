@@ -3,3 +3,6 @@
 # Policy and the rest of it (match limits, version check): bead slopvac-8l4.3.20.
 [env]
 PCRE2_SYS_STATIC = "1"
+# Test default (bead slopvac-8l4.13.87): no spawned `slopvac` reaches the update fetcher. Tests
+# that exercise the update check remove or override this variable themselves.
+SLOPVAC_NO_UPDATE_CHECK = "1"

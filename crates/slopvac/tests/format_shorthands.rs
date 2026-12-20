@@ -50,7 +50,6 @@ fn binary(dir: &Path) -> Command {
         .env("NO_COLOR", "1")
         .env_remove("SLOPVAC_LOG")
         .env_remove("CI")
-        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .current_dir(dir)
         .timeout(Duration::from_secs(60))
 }

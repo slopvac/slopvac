@@ -32,7 +32,6 @@ fn slopvac(project: &Path, home: &Path) -> Command {
         cmd = cmd.env_remove(var);
     }
     cmd.current_dir(project)
-        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .env("NO_COLOR", "1")
         .env("HOME", home)
         .env("XDG_CACHE_HOME", home.join("cache"))

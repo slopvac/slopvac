@@ -54,9 +54,7 @@ fn slopvac(dir: &Path) -> Command {
     ] {
         cmd = cmd.env_remove(var);
     }
-    cmd.env("NO_COLOR", "1")
-        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
-        .current_dir(dir)
+    cmd.env("NO_COLOR", "1").current_dir(dir)
 }
 
 /// A project with `config` and each `(path, text)` file.

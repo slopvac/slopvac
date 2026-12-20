@@ -26,7 +26,6 @@ fn slopvac(dir: &Path) -> Command {
         .env("XDG_CACHE_HOME", dir.join("xdg-cache"))
         .env("XDG_DATA_HOME", dir.join("xdg-data"))
         .env("XDG_STATE_HOME", dir.join("xdg-state"))
-        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .env("NO_COLOR", "1");
     for var in [
         "SLOPVAC_OFFLINE",
@@ -263,7 +262,6 @@ mod conformance {
             .current_dir(dir)
             .env("HOME", dir)
             .env("SLOPVAC_CACHE_DIR", dir.join("cache"))
-            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
             .env("NO_COLOR", "1")
             .args(args)
             .output()

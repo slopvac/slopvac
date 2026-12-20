@@ -88,7 +88,6 @@ fn command(dir: &Path) -> Command {
         cmd = cmd.env_remove(var);
     }
     cmd.env("NO_COLOR", "1")
-        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .env("HOME", dir)
         .env("XDG_CACHE_HOME", dir.join(".cache"))
         .env("XDG_DATA_HOME", dir.join(".data"))

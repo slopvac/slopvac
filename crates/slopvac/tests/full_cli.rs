@@ -17,7 +17,6 @@ fn lint(extra: &[(&str, &str)], args: &[&str], stdin: Option<&str>) -> String {
         .env_remove("FORCE_COLOR")
         .env_remove("CLICOLOR_FORCE")
         .env_remove("GITHUB_ACTIONS")
-        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .current_dir(dir.path());
     for (key, value) in extra {
         cmd = cmd.env(key, value);

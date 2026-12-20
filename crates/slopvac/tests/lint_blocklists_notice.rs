@@ -41,7 +41,6 @@ fn notices(config: &str) -> Vec<Value> {
     .expect("doc");
     let out = Command::new(cargo_bin!("slopvac"))
         .env("NO_COLOR", "1")
-        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .current_dir(dir.path())
         .args(["lint", "--format", "json", "doc.md"])
         .output()

@@ -52,7 +52,6 @@ fn lint(format: &str) -> String {
     }
     let assert = cmd
         .env("NO_COLOR", "1")
-        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .current_dir(dir.path())
         .args(["lint", "--fix", "--format", format, PATH])
         .timeout(Duration::from_secs(60))

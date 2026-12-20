@@ -13,7 +13,6 @@ mod support;
 
 fn slopvac() -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
-    cmd.env("SLOPVAC_NO_UPDATE_CHECK", "1");
     cmd.current_dir(support::neutral_dir());
     for var in [
         "SLOPVAC_OFFLINE",

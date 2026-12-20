@@ -59,7 +59,6 @@ impl Sandbox {
         }
         cmd.current_dir(self.project())
             .env("NO_COLOR", "1")
-            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
             .env("HOME", &home)
             .env("SLOPVAC_CACHE_DIR", home.join("cache"))
             .env("XDG_CACHE_HOME", home.join("cache"))

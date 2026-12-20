@@ -11,7 +11,6 @@ fn migrate(config: &str) -> (tempfile::TempDir, snapbox::cmd::OutputAssert) {
     let cache = tempfile::tempdir().expect("cache tempdir");
     let assert = Command::new(cargo_bin!("slopvac"))
         .env("SLOPVAC_CACHE_DIR", cache.path())
-        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .env_remove("NO_COLOR")
         .env_remove("FORCE_COLOR")
         .env_remove("CLICOLOR_FORCE")

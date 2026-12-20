@@ -19,7 +19,6 @@ fn a_stray_scalar_in_a_multiline_override_array_is_refused_at_its_own_line_and_n
     std::fs::write(dir.path().join("slopvac.toml"), CONFIG).expect("config");
     let assert = Command::new(cargo_bin!("slopvac"))
         .env("NO_COLOR", "1")
-        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .arg("migrate")
         .arg(dir.path())
         .args(mode)

@@ -35,8 +35,7 @@ fn project(dir: &std::path::Path, styles: &[&str]) -> std::path::PathBuf {
 /// Lint `docs` as JSON: the exit code and the report.
 fn run(docs: &[std::path::PathBuf]) -> (Option<i32>, Value) {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
-    cmd.env("SLOPVAC_NO_UPDATE_CHECK", "1")
-        .env("NO_COLOR", "1")
+    cmd.env("NO_COLOR", "1")
         .current_dir(support::neutral_dir())
         .args(["lint", "--format", "json"])
         .args(docs);

@@ -51,7 +51,6 @@ impl Project {
             cmd = cmd.env_remove(var);
         }
         cmd.env("NO_COLOR", "1")
-            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
             .env("HOME", &home)
             .env("XDG_CACHE_HOME", home.join("cache"))
             .env("XDG_CONFIG_HOME", home.join("config"))

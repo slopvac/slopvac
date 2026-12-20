@@ -150,9 +150,7 @@ mod migration_e2e {
         ] {
             cmd = cmd.env_remove(var);
         }
-        cmd.env("NO_COLOR", "1")
-            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
-            .env("SLOPVAC_CACHE_DIR", cache)
+        cmd.env("NO_COLOR", "1").env("SLOPVAC_CACHE_DIR", cache)
     }
 
     /// Copy every file under `from` to `to`, keeping the relative paths.

@@ -30,9 +30,7 @@ fn slopvac(dir: &Path) -> Command {
     for var in stderr_mode::TERMINAL_STDERR {
         cmd = cmd.env_remove(var);
     }
-    cmd.env("NO_COLOR", "1")
-        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
-        .current_dir(dir)
+    cmd.env("NO_COLOR", "1").current_dir(dir)
 }
 
 fn run(dir: &Path, args: &[&str]) -> Output {

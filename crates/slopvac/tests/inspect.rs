@@ -17,8 +17,6 @@ use serde_json::Value;
 
 fn slopvac() -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
-    // Tests stay off the network: the update notice may refresh its cache after lint, doctor and prime.
-    cmd.env("SLOPVAC_NO_UPDATE_CHECK", "1");
     for var in [
         "SLOPVAC_OFFLINE",
         "SLOPVAC_LOG",
@@ -48,7 +46,6 @@ fn stdout(args: &[&str]) -> String {
 /// The stdout of `slopvac <args>` run with snapbox, which must exit 0.
 fn snap_stdout(args: &[&str]) -> String {
     let out = snapbox::cmd::Command::new(snapbox::cmd::cargo_bin!("slopvac"))
-        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .env("NO_COLOR", "1")
         .current_dir("/")
         .args(args)
@@ -177,7 +174,6 @@ fn genre_keeps_only_rules_in_categories_recommended_for_it() {
 fn genre_lists_the_diagram_rules_that_ship_off() {
     let assert = snapbox::cmd::Command::new(snapbox::cmd::cargo_bin!("slopvac"))
         .args(["rules", "--genre", "consumer", "--format", "json"])
-        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .env("NO_COLOR", "1")
         .env_remove("SLOPVAC_OFFLINE")
         .env_remove("SLOPVAC_LOG")

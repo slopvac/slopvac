@@ -32,7 +32,6 @@ fn findings(source: &str) -> Vec<Value> {
     }
     let out = cmd
         .env("NO_COLOR", "1")
-        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .current_dir(dir.path())
         .args(["lint", "--format", "json", "doc.md"])
         .output()

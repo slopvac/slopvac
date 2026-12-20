@@ -95,7 +95,6 @@ fn lsp(input: &[u8]) -> Ran {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_slopvac"));
     cmd.arg("lsp")
         .current_dir(support::neutral_dir())
-        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .env("NO_COLOR", "1")
         .env_remove("SLOPVAC_LOG");
     run_within(cmd, input.to_vec(), LIMIT)

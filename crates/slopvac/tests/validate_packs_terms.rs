@@ -42,7 +42,6 @@ fn project() -> tempfile::TempDir {
 fn validate(root: &Path) -> (i32, String) {
     let out = Command::cargo_bin("slopvac")
         .expect("binary builds")
-        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .env("NO_COLOR", "1")
         .env_remove("SLOPVAC_OFFLINE")
         .current_dir(root)
@@ -153,7 +152,6 @@ fn run_isolated(root: &Path, args: &[&str]) -> (i32, String, String) {
     let h = home.path();
     let out = Command::cargo_bin("slopvac")
         .expect("binary builds")
-        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .env("NO_COLOR", "1")
         .env("HOME", h)
         .env("XDG_CACHE_HOME", h.join("cache"))

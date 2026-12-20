@@ -44,7 +44,6 @@ fn linted(config: &str, name: &str, text: &str) -> Value {
     fs::write(&path, text).unwrap();
     let mut cmd = Command::new(cargo_bin!("slopvac"))
         .current_dir(dir.path())
-        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .env("NO_COLOR", "1");
     for var in [
         "SLOPVAC_OFFLINE",

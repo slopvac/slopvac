@@ -56,7 +56,6 @@ fn run(args: &[&str]) -> Value {
     }
     // From `/` no config is found, so a run without `--config` sees the rules as shipped.
     let out = cmd
-        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .env("NO_COLOR", "1")
         .current_dir("/")
         .args(args)

@@ -32,9 +32,7 @@ fn slopvac(state_home: &Path) -> Command {
     ] {
         cmd = cmd.env_remove(var);
     }
-    cmd.env("NO_COLOR", "1")
-        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
-        .env("XDG_STATE_HOME", state_home)
+    cmd.env("NO_COLOR", "1").env("XDG_STATE_HOME", state_home)
 }
 
 fn consent(state_home: &Path, arg: &str) -> std::process::Output {
