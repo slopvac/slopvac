@@ -123,7 +123,7 @@ pub fn private_dir(prefix: &str) -> tempfile::TempDir {
 /// descriptor in the child until it reaches `exec`. Executing that script meanwhile fails
 /// with ETXTBSY ("Text file busy"). `cargo test` runs the tests of one binary on threads of
 /// one process, so this happens under parallel runs; `cargo nextest` isolates tests in
-/// processes and never shows it. The `rst_engine` and `rst_fake` binaries use this lock; `wrapped_rst_of` does not take it yet. Writers hold [`script_writing`] from creating a script
+/// processes and never shows it. The `rst_engine` and `rst_fake` binaries and [`wrapped_rst_of`] use this lock. Writers hold [`script_writing`] from creating a script
 /// until it is closed and chmod-ed. Anything that launches an interpreter holds
 /// [`process_launching`], which readers share, so launches run in parallel.
 static SCRIPT_LOCK: RwLock<()> = RwLock::new(());
@@ -373,29 +373,46 @@ fn wrapped_driver_output(left: &[&str]) -> String {
 /// RST options whose interpreter prints the driver output for [`wrapped_table`]. Both cells
 /// are paragraphs, and the left one wraps over `lines` lines.
 #[cfg(unix)]
-pub fn wrapped_rst(lines: usize) -> (slopvac_engine::rst::RstOptions, tempfile::TempDir) {
+pub fn wrapped_rst(lines: usize) -> (slopvac_engine::rst::RstOptions, WrappedDir) {
     wrapped_rst_of(&vec!["Must go."; lines])
 }
 
-/// RST options whose interpreter prints the driver output for [`wrapped_table_of`], and the
-/// guard of the directory that holds it. The caller keeps the guard until the lint is done.
+/// The directory that holds a wrapped interpreter, and the read side of the script lock.
+/// Dropping it deletes the directory and releases the lock. A thread keeps one live at a
+/// time, as it does a `Fakes` in `rst_engine`.
 #[cfg(unix)]
-pub fn wrapped_rst_of(left: &[&str]) -> (slopvac_engine::rst::RstOptions, tempfile::TempDir) {
+pub struct WrappedDir {
+    _launching: RwLockReadGuard<'static, ()>,
+    _dir: tempfile::TempDir,
+}
+
+/// RST options whose interpreter prints the driver output for [`wrapped_table_of`], and the
+/// guard of the directory that holds it. The guard also holds [`process_launching`], so the
+/// caller keeps it until the lint is done.
+#[cfg(unix)]
+pub fn wrapped_rst_of(left: &[&str]) -> (slopvac_engine::rst::RstOptions, WrappedDir) {
     use std::os::unix::fs::PermissionsExt as _;
     let lines = left.len();
     let dir = private_dir("rst-split");
     let json_path = dir.path().join(format!("wrapped-{lines}.json"));
-    std::fs::write(&json_path, wrapped_driver_output(left)).unwrap();
     let python = dir.path().join(format!("wrapped-python-{lines}"));
-    std::fs::write(
-        &python,
-        format!("#!/bin/sh\ncat >/dev/null\ncat '{}'\n", json_path.display()),
-    )
-    .unwrap();
-    std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
+    {
+        let _writing = script_writing();
+        std::fs::write(&json_path, wrapped_driver_output(left)).unwrap();
+        std::fs::write(
+            &python,
+            format!("#!/bin/sh\ncat >/dev/null\ncat '{}'\n", json_path.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
     let mut options = slopvac_engine::rst::RstOptions::default();
     options.interpreter = Some(python);
-    (options, dir)
+    let guard = WrappedDir {
+        _launching: process_launching(),
+        _dir: dir,
+    };
+    (options, guard)
 }
 
 /// A paragraph of `sentences` copies of `sentence`.

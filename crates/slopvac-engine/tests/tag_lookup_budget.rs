@@ -43,7 +43,7 @@ fn engine(
     rules: usize,
     lines: usize,
     gate: &serde_json::Value,
-) -> (Engine, tempfile::TempDir) {
+) -> (Engine, common::WrappedDir) {
     let rules: Vec<_> = (0..rules)
         .map(|i| {
             common::rule(
