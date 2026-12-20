@@ -428,5 +428,6 @@ fn string_literal(expr: &str) -> Option<String> {
     }
     let inner = &expr[1..expr.len() - 1];
     let plain = !inner.contains([quote, '\\', '\n']) && (quote != '`' || !inner.contains("${"));
-    plain.then(|| inner.to_owned())
+    // CommonMark section 2.3: a literal U+0000 reads as U+FFFD, as in aligned text.
+    plain.then(|| inner.replace('\0', "\u{FFFD}"))
 }
