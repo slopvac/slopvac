@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -1175,3 +1176,39 @@ def test_results_record_the_sha256_of_the_engine_binary(tmp_path: Path) -> None:
 def test_claims_without_an_engine_record_are_refused() -> None:
     with pytest.raises(runner.EngineError, match="both record the engine"):
         claims_mod.check_identity({}, {"engine": ENGINE})
+
+
+def _results_with(change) -> dict:
+    _, results = package([doc("h1")], {"h1": result(1)})
+    change(results["documents"]["h1"])
+    return results
+
+
+@pytest.mark.parametrize(
+    ("change", "field"),
+    [
+        (lambda e: e.update(words=True), "documents[h1].words"),
+        (lambda e: e["findings"][0].update(line=True), "documents[h1].findings[0]"),
+        (lambda e: e.update(unchecked=True), "documents[h1].unchecked"),
+    ],
+)
+def test_stored_results_reject_a_bool_where_an_integer_is_expected(change, field) -> None:
+    with pytest.raises(ck.EvidenceError, match=re.escape(f"field {field}")):
+        ck.validate_results(_results_with(change), "results.json")
+
+
+def test_stored_results_still_take_plain_integers() -> None:
+    ck.validate_results(_results_with(lambda e: e.update(unchecked=0)), "results.json")
+
+
+def test_a_label_row_with_a_bool_line_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "labels.jsonl"
+    path.write_text(json.dumps({"doc": "h1", "rule": R, "line": True, "label": "tp"}) + "\n")
+    with pytest.raises(ck.EvidenceError, match="field line"):
+        ck.validate_labels(path)
+
+
+def test_a_baseline_with_a_bool_human_words_is_rejected() -> None:
+    entry = {"rules": {R: {}}, "human_words": True}
+    with pytest.raises(ck.EvidenceError, match="human_words"):
+        ck.validate_baseline({"splits": {s: dict(entry) for s in gate.SPLITS}}, "baseline.json")
