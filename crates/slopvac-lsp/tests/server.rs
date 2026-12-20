@@ -7,6 +7,7 @@
 )]
 
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1811,10 +1812,10 @@ impl Linter for Reloadable {
         )
     }
 
-    fn watched(&self) -> Vec<String> {
+    fn watched(&self) -> Vec<PathBuf> {
         vec![
-            "/work/slopvac.toml".to_owned(),
-            "/shared/base.toml".to_owned(),
+            PathBuf::from("/work/slopvac.toml"),
+            PathBuf::from("/shared/base.toml"),
         ]
     }
 }
@@ -2086,8 +2087,13 @@ impl Linter for Growing {
         Reloaded::default()
     }
 
-    fn watched(&self) -> Vec<String> {
-        self.watched.lock().unwrap().clone()
+    fn watched(&self) -> Vec<PathBuf> {
+        self.watched
+            .lock()
+            .unwrap()
+            .iter()
+            .map(PathBuf::from)
+            .collect()
     }
 }
 

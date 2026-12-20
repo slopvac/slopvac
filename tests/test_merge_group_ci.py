@@ -19,6 +19,9 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.workflow_expr import evaluate as evaluate_expr
+from tests.workflow_expr import render
+
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 
 
@@ -235,6 +238,34 @@ def ctx(context: dict) -> dict:
     return {"github": context}
 
 
+def flat(context: dict) -> dict:
+    """The `github` context as the dotted keys that tests/workflow_expr.py reads."""
+    found: dict = {}
+
+    def walk(prefix: str, value: object) -> None:
+        found[prefix] = value
+        if isinstance(value, dict):
+            for key, inner in value.items():
+                walk(f"{prefix}.{key}", inner)
+
+    walk("github", context)
+    return found
+
+
+def gated(context: dict, verdict: str = "pass") -> dict:
+    """`flat(context)` plus what a job that needs `fast-gate` reads from it.
+
+    A push to main runs no gate, so `fast-gate` is skipped there and has no verdict.
+    """
+    if context["event_name"] == "push":
+        return {**flat(context), "needs.fast-gate.result": "skipped"}
+    return {
+        **flat(context),
+        "needs.fast-gate.result": "success",
+        "needs.fast-gate.outputs.verdict": verdict,
+    }
+
+
 def test_ci_runs_on_merge_group_checks_requested():
     assert load("test.yml")["on"]["merge_group"] == {"types": ["checks_requested"]}
 
@@ -248,7 +279,7 @@ MANUAL = {**NIGHTLY, "event_name": "workflow_dispatch"}
 def test_concurrency_group_is_unique_per_run():
     template = load("test.yml")["concurrency"]["group"]
     contexts = (PULL_REQUEST, MERGE_GROUP, OTHER_ENTRY, PUSH_MAIN, NEXT_PUSH, NIGHTLY)
-    groups = [evaluate(template, ctx(c)) for c in contexts]
+    groups = [render(template, flat(c)) for c in contexts]
     assert groups == [
         "ci-7",
         "ci-refs/heads/gh-readonly-queue/main/pr-7-aaaa",
@@ -257,6 +288,41 @@ def test_concurrency_group_is_unique_per_run():
         "ci-" + "2" * 40,
         "ci-refs/heads/main",
     ]
+
+
+def labelled(label: str, action: str = "labeled") -> dict:
+    """A pull request run that a `labeled` (or other) `action` started."""
+    event = {"action": action, "label": {"name": label}, "pull_request": {"number": 7}}
+    return {**PULL_REQUEST, "run_id": "9001", "event": event}
+
+
+# A run for a label other than `ci:heavy` does no work, and its group never meets the
+# real run's, so it cancels nothing.
+def test_a_run_for_an_ignored_label_takes_a_group_of_its_own():
+    template = load("test.yml")["concurrency"]["group"]
+    assert render(template, flat(labelled("documentation"))) == "ci-7-label-9001"
+
+
+@pytest.mark.parametrize(
+    "context",
+    [
+        labelled("ci:heavy"),
+        labelled("documentation", "opened"),
+        labelled("documentation", "synchronize"),
+        labelled("documentation", "ready_for_review"),
+    ],
+    ids=["heavy-label", "opened", "synchronize", "ready_for_review"],
+)
+def test_every_other_pull_request_run_keeps_the_group_of_its_pull_request(context):
+    template = load("test.yml")["concurrency"]["group"]
+    assert render(template, flat(context)) == "ci-7"
+
+
+def test_the_ignored_label_run_never_shares_a_group_with_another_run():
+    template = load("test.yml")["concurrency"]["group"]
+    first = render(template, flat(labelled("documentation")))
+    second = render(template, flat({**labelled("bug"), "run_id": "9002"}))
+    assert len({first, second, render(template, flat(READY_PR))}) == 3
 
 
 # A false expression yields the boolean false, which Actions renders as 'false'.
@@ -506,6 +572,8 @@ def test_every_pull_request_workflow_runs_when_a_draft_is_marked_ready():
         ], name
 
 
+# The routers of the slow jobs need `fast-gate`, so they are no root: a draft fails
+# the gate, which skips them (tests/test_ci_routing.py).
 ROOT_JOBS = [
     ("release-gate.yml", "release-gate"),
     ("release-gate.yml", "a11y"),
@@ -514,11 +582,6 @@ ROOT_JOBS = [
     ("test.yml", "queue-trust"),
     ("test.yml", "select-runner"),
     ("test.yml", "select-rust-static"),
-    ("test.yml", "select-rust-msrv"),
-    ("test.yml", "select-rust-macos-check"),
-    ("test.yml", "select-rust-x64"),
-    ("test.yml", "select-rust-musl-build"),
-    ("test.yml", "select-test"),
     ("test.yml", "select-python"),
     ("test.yml", "select-docs"),
     ("wheels.yml", "build"),
@@ -576,10 +639,15 @@ ROUTERS = {
 }
 
 
+def router_runs(router: str, context: dict) -> bool:
+    """Whether the router runs, when `fast-gate` passed (a push has no gate)."""
+    return evaluate_expr(ROUTERS[router]["if"], gated(context))
+
+
 @pytest.mark.parametrize("router", sorted(ROUTERS))
 @pytest.mark.parametrize("context", [NIGHTLY, MANUAL], ids=["nightly", "manual"])
 def test_every_router_runs_on_the_nightly_and_manual_runs(router, context):
-    assert runs(ROUTERS[router]["if"], context)
+    assert router_runs(router, context)
 
 
 # The merge queue routes to the pool like a pull request: the routers of every class
@@ -587,11 +655,11 @@ def test_every_router_runs_on_the_nightly_and_manual_runs(router, context):
 @pytest.mark.parametrize("router", sorted(ROUTERS))
 def test_the_merge_queue_runs_the_router_of_every_queue_class_with_no_force(router):
     assert ROUTERS
-    assert runs(ROUTERS[router]["if"], MERGE_GROUP)
+    assert router_runs(router, MERGE_GROUP)
     assert "force" not in ROUTERS[router]["with"]
 
 
-# The shared ci-gate (ci-workflows v1.5.1, ci-gate.yml) reads a draft from this expression.
+# The shared ci-gate (ci-workflows v1.6.0, ci-gate.yml) reads a draft from this expression.
 GATE_DRAFT = "${{ github.event.pull_request.draft == true }}"
 
 
@@ -612,8 +680,8 @@ def literal_or_evaluated(value: str, context: dict) -> str:
 
 def test_converting_to_draft_replaces_the_ready_run_with_a_failing_one():
     concurrency = load("test.yml")["concurrency"]
-    assert evaluate(concurrency["group"], ctx(CONVERTED)) == evaluate(
-        concurrency["group"], ctx(READY_PR)
+    assert render(concurrency["group"], flat(CONVERTED)) == render(
+        concurrency["group"], flat(READY_PR)
     )
     assert literal_or_evaluated(concurrency["cancel-in-progress"], ctx(CONVERTED)) == (
         "true"
@@ -1096,8 +1164,10 @@ def test_codeql_and_the_full_security_scans_run_nightly_and_on_manual_dispatch_o
     assert set(nightly["on"]) == {"schedule", "workflow_dispatch"}
     assert "codeql" in nightly["jobs"]
     # CI runs CodeQL on a manual dispatch only, never on a pull request or the queue.
+    # It is a slow job: it needs the fast gate, and a failed fast stage skips it.
     codeql = TEST_JOBS["codeql"]
-    assert codeql["if"] == "github.event_name == 'workflow_dispatch'"
+    assert "fast-gate" in codeql["needs"]
     for context in (PULL_REQUEST, MERGE_GROUP, PUSH_MAIN, NIGHTLY):
-        assert not runs(codeql["if"], context)
-    assert runs(codeql["if"], MANUAL)
+        assert not evaluate_expr(codeql["if"], gated(context))
+    assert evaluate_expr(codeql["if"], gated(MANUAL))
+    assert not evaluate_expr(codeql["if"], gated(MANUAL, "fail"))

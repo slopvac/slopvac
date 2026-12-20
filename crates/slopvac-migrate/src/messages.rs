@@ -1155,7 +1155,7 @@ pub(crate) fn of(error: &Error) -> Option<Box<dyn Catalog>> {
 pub(crate) fn text(error: &Error) -> String {
     if let Error::TermsFileTooLarge { path, cap } = error {
         return TermsError::TooLarge {
-            code: crate::TERMS_FILE_TOO_LARGE,
+            code: slopvac_terms::file_too_large_code(),
             path: path.clone(),
             cap: *cap,
         }
