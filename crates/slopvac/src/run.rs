@@ -1465,6 +1465,20 @@ fn stdin_metadata() -> Result<std::fs::Metadata, CliError> {
         .map_err(|_| unreadable_probe(crate::redact::STDIN_NAME))
 }
 
+/// Log each document the run names, the way a message shows it: relative to the project root,
+/// `<external>/<file name>` outside it, and `<stdin>` for standard input. The event holds no
+/// text of the document (policies.md, section 1.7).
+fn log_inputs(targets: &[PathBuf], stdin: bool, root: &Path) {
+    if stdin {
+        tracing::trace!(document = crate::redact::STDIN_NAME, "lint input");
+    }
+    for target in targets {
+        let shown = crate::redact::shown_path(target, root);
+        // Debug formatting escapes a control character in a file name.
+        tracing::trace!(document = ?shown, "lint input");
+    }
+}
+
 /// Stop a run whose report would replace an input. With `--format json` the refused report
 /// goes to stdout, as for a run that could not start, and never to the `--out` file.
 pub(crate) fn out_refused(
@@ -1518,6 +1532,7 @@ fn lint_with(
         "lint start"
     );
     let root = std::env::current_dir().unwrap_or_default();
+    log_inputs(&targets, stdin.is_some(), &root);
     let request = LintRequest {
         root,
         targets,

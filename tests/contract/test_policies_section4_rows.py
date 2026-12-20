@@ -86,16 +86,6 @@ UNGATED = (
         "the pretty renderer is borderless, so the row text needs a decision before a test can prove it",
         "slopvac-8l4.13.143",
     ),
-    Ungated(
-        "R2",
-        "no test checks the document name in the trace records",
-        "slopvac-8l4.13.145",
-    ),
-    Ungated(
-        "R3",
-        "no test checks the required path labels in the trace records",
-        "slopvac-8l4.13.146",
-    ),
 )
 
 _BEAD = re.compile(r"^(?:TBD-[A-Z]+[0-9]+|slopvac-[a-z0-9]+(?:\.[0-9]+)*)$")
