@@ -1,7 +1,6 @@
 //! Per-user directories, resolved by `slopvac-fs` so that doctor reports the locations the plugin
 //! store and the trust store use.
 
-use std::env::VarError;
 
 use slopvac_fs::{DirKind, resolve_dir_with};
 
@@ -14,7 +13,7 @@ pub struct SharedDirs;
 
 impl SharedDirs {
     fn locate(kind: DirKind, env: &dyn Env) -> Located {
-        let lookup = |name: &str| env.var(name).ok_or(VarError::NotPresent);
+        let lookup = |name: &str| env.lookup(name);
         // Doctor reads the injected environment only, so a missing `HOME` stays unresolved.
         resolve_dir_with(kind, &lookup, &|| None)
             .map_or_else(|_| Located::unresolved(), |d| Located::at(d.path, d.source))

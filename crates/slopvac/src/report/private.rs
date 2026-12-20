@@ -31,7 +31,7 @@ impl PrivateBody {
                 reason: phrase(why),
             })
         };
-        let lookup = |name: &str| env.var(name).ok_or(std::env::VarError::NotPresent);
+        let lookup = |name: &str| env.lookup(name);
         let base = slopvac_fs::cache_dir_with(&lookup, &std::env::home_dir)
             .map_err(|e| fail(ReportPhrase::BodyFileCreate, &e))?;
         DirBuilder::new()

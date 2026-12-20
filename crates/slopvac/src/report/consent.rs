@@ -252,7 +252,7 @@ pub fn run(
 }
 
 fn state_dir(env: &dyn Env) -> Result<PathBuf, StateProblem> {
-    let lookup = |name: &str| env.var(name).ok_or(std::env::VarError::NotPresent);
+    let lookup = |name: &str| env.lookup(name);
     slopvac_fs::state_dir_with(&lookup, &std::env::home_dir).map_err(|e| {
         tracing::debug!(error = %e, "the state directory cannot be resolved");
         StateProblem::Directory
