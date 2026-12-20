@@ -2,7 +2,7 @@
 
 heavy.yml holds the Rust platform legs that left pull requests and the merge queue. Its
 callers each name the calling job `heavy`, so the gate is `heavy / heavy-gate` in every
-run (srobroek/ci-workflows docs/test-tiers.md).
+run (sjors-agentic/ci-workflows docs/test-tiers.md).
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from tests.workflow_expr import value as expression_value
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
-SELECT = "srobroek/ci-workflows/.github/workflows/select-runner.yml@"
+SELECT = "sjors-agentic/ci-workflows/.github/workflows/select-runner.yml@"
 V1_9_0 = "8aeb68ea667aff69bbf8be6d42bab298a31d6041"
 POOL_LARGE = '["self-hosted","linux","x64","pool-x86-large"]'
 
@@ -293,7 +293,7 @@ NIGHTLY = load("nightly.yml")["jobs"]
 def test_the_nightly_run_reads_the_last_green_nightly_first():
     since = NIGHTLY["since"]
     assert since["uses"] == (
-        "srobroek/ci-workflows/.github/workflows/nightly-since.yml@" + V1_9_0
+        "sjors-agentic/ci-workflows/.github/workflows/nightly-since.yml@" + V1_9_0
     )
     assert since["permissions"] == {"contents": "read", "actions": "read"}
     assert "since" in NIGHTLY["heavy"]["needs"]

@@ -39,7 +39,7 @@ UNGATED_2X = {("release.yml", "publish-legacy-release")}
 
 # Shared reusable workflows from other repositories that read and never publish. A call
 # to any other remote workflow counts as publishing.
-READ_ONLY_SHARED = ("srobroek/ci-workflows/.github/workflows/select-runner.yml@",)
+READ_ONLY_SHARED = ("sjors-agentic/ci-workflows/.github/workflows/select-runner.yml@",)
 
 # Actions whose steps upload, attest, mint a write token or publish.
 PUBLISHING_ACTIONS = (

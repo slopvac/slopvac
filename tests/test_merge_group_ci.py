@@ -634,7 +634,7 @@ HEAVY_TIER_ROUTERS = {"select-heavy-musl", "select-heavy-musl-2"}
 ROUTERS = {
     name: job
     for name, job in TEST_JOBS.items()
-    if job.get("uses", "").startswith("srobroek/ci-workflows/.github/workflows/select-runner.yml@")
+    if job.get("uses", "").startswith("sjors-agentic/ci-workflows/.github/workflows/select-runner.yml@")
     and name not in HEAVY_TIER_ROUTERS
 }
 
