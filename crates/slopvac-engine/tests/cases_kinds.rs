@@ -199,7 +199,7 @@ fn meta_reference_rule(input: &str, want: usize) -> Value {
 #[case::malformed_plantuml("```plantuml\n@startuml\nA -> B : hi\n```\n")]
 #[case::unsupported_plantuml("```plantuml\n@startmindmap\n* root\n@endmindmap\n```\n")]
 fn a_meta_reference_case_beside_an_unread_diagram_is_checked(#[case] fence: &str) {
-    // The check reads the prose beside any recognised fence, as a lint does, so the case is
+    // The check reads the prose beside any recognized fence, as a lint does, so the case is
     // judged even when the diagram itself was not read (slopvac-8l4.10.43).
     let prose = format!("As shown in the diagram, requests fan out.\n\n{fence}");
     for (input, want, exit) in [

@@ -698,7 +698,7 @@ pub(crate) struct Linted<'a> {
     /// How many diagrams of the input the diagram pass read in full, so a caller can tell a
     /// diagram rule that ran on labels from one that met only unsupported or broken diagrams.
     pub(crate) diagrams_read: usize,
-    /// How many fenced blocks of a recognised diagram language the diagram pass handed to its
+    /// How many fenced blocks of a recognized diagram language the diagram pass handed to its
     /// checkers, read in full or not. A check of the prose beside a fence runs on each one.
     pub(crate) diagrams_dispatched: usize,
     /// How many reported findings had a fix that the run dropped, because the input is a

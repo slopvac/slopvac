@@ -265,7 +265,7 @@ struct Seen {
     /// Whether the diagram pass read at least one diagram in full. An unsupported, malformed or
     /// over-limit diagram yields no labels, so a diagram rule saw nothing there.
     diagram: bool,
-    /// Whether the diagram pass handed at least one recognised fence to its checkers. The
+    /// Whether the diagram pass handed at least one recognized fence to its checkers. The
     /// meta-reference check reads the prose beside a fence, so it ran even where no diagram
     /// was read.
     fence: bool,
