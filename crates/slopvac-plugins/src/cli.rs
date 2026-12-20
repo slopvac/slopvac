@@ -1416,7 +1416,10 @@ fn provenance_failed(e: &ProvenanceError) -> RunError {
 /// because the flag cannot accept it.
 fn sync_provenance_failed(e: &ProvenanceError) -> RunError {
     match e {
-        ProvenanceError::Downgrade { .. } => RunError::ProvenanceDowngrade {
+        ProvenanceError::Downgrade {
+            cause: DowngradeCause::SignatureDropped,
+            ..
+        } => RunError::ProvenanceDowngrade {
             detail: line(&e.at_sync()),
         },
         _ => provenance_failed(e),
