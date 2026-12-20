@@ -1425,6 +1425,7 @@ mod conformance {
             );
     }
 
+    /// Contract case I13 (docs/contract/plugin-index.md).
     #[test]
     fn i13_a_search_reads_the_extra_indexes_in_config_order_and_not_the_default() {
         let sandbox = Sandbox::new();
@@ -1439,6 +1440,7 @@ mod conformance {
             .stdout(predicate::str::contains("notice[").not());
     }
 
+    /// Contract case I14 (docs/contract/plugin-index.md).
     #[test]
     fn i14_index_reads_only_the_named_index_and_an_unknown_name_is_refused() {
         let sandbox = Sandbox::new();
@@ -1456,6 +1458,7 @@ mod conformance {
             .stderr(predicate::str::starts_with("error[index-unknown]: "));
     }
 
+    /// Contract case I21 (docs/contract/plugin-index.md).
     #[test]
     fn i21_offline_an_index_without_a_cache_adds_a_notice_and_exits_2() {
         let sandbox = Sandbox::new();
@@ -1588,6 +1591,7 @@ mod conformance {
             .stderr("");
     }
 
+    /// Contract case I21 (docs/contract/plugin-index.md).
     #[test]
     fn i21_offline_with_no_cache_at_all_is_offline_network_needed() {
         let sandbox = Sandbox::new();
