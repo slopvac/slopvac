@@ -624,3 +624,36 @@ fn managed_markers_inside_an_unterminated_fence_are_refused_and_never_duplicated
         "nothing else is written"
     );
 }
+
+fn shared_skill(root: &Path) -> std::path::PathBuf {
+    root.join(".agents/skills").join(SKILL_NAME).join("SKILL.md")
+}
+
+#[test]
+fn no_skill_install_keeps_a_skill_another_harness_still_uses() {
+    let dir = tempfile::tempdir().unwrap();
+    execute(&opts(dir.path(), "agents")).unwrap();
+    fs::write(
+        dir.path().join("AGENTS.override.md"),
+        content::steering_block(BlockKind::Standard),
+    )
+    .unwrap();
+    execute(&Options {
+        no_skill: true,
+        ..opts(dir.path(), "agents")
+    })
+    .unwrap();
+    assert!(shared_skill(dir.path()).exists(), "Codex still uses it");
+}
+
+#[test]
+fn no_skill_install_still_deletes_a_skill_no_other_harness_uses() {
+    let dir = tempfile::tempdir().unwrap();
+    execute(&opts(dir.path(), "agents")).unwrap();
+    execute(&Options {
+        no_skill: true,
+        ..opts(dir.path(), "agents")
+    })
+    .unwrap();
+    assert!(!shared_skill(dir.path()).exists());
+}

@@ -464,10 +464,15 @@ enum Unrequested {
 
 fn install(p: &Plan, unrequested: Unrequested) -> Result<Outcome, AgentsError> {
     let project = &p.project;
+    // An unrequested skill goes only when no other harness that shares it still uses it.
+    let drop_unrequested = p.skill_text.is_none()
+        && unrequested == Unrequested::Remove
+        && p.skill.is_some()
+        && !skill_in_use_elsewhere(p)?;
     let skill = p
         .skill
         .as_ref()
-        .filter(|_| p.skill_text.is_some() || unrequested == Unrequested::Remove);
+        .filter(|_| p.skill_text.is_some() || drop_unrequested);
     let agent = p
         .agent
         .as_ref()
