@@ -901,7 +901,7 @@ def check_callees(text: str, directory: Path | None = None) -> None:
             continue
         if "permissions" not in doc:
             problems.append(f"{name} has no workflow-level permissions block")
-        for uses, kind, inherits in _uses_of(doc):
+        for uses, _kind, inherits in _uses_of(doc):
             if inherits:
                 problems.append(f"{name} passes secrets: inherit")
             if uses.startswith("./"):
