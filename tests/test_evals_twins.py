@@ -614,7 +614,9 @@ def test_a_failed_call_is_spent_and_recorded(tmp_path, capsys):
     assert sum(e["event"] == "reserve" for e in events) == 2
 
 
-def test_undecodable_provider_stdout_is_a_failed_call_and_writes_no_twin(tmp_path):
+def test_undecodable_provider_stdout_is_a_failed_call_and_writes_no_twin(
+    tmp_path, capsys
+):
     cache = tmp_path / "cache"
     script = (
         "import sys\n"
@@ -622,8 +624,11 @@ def test_undecodable_provider_stdout_is_a_failed_call_and_writes_no_twin(tmp_pat
         "sys.stdout.buffer.write(b'\\xff\\xfe\\x80 bad')\n"
     )
     bad = shlex.join([sys.executable, "-c", script])
-    with pytest.raises(UnicodeDecodeError):
-        _generate(cache, bad, 5)
+    code = twins.cmd_generate(
+        copy.deepcopy(MANIFEST), cache, "anthropic", bad, None, 1, 5, "m"
+    )
+    assert code == 2
+    assert "not valid UTF-8" in capsys.readouterr().err
     events = _ledger(cache)
     assert [e["event"] for e in events] == ["reserve", "finish"]
     assert events[-1]["status"] == "failed"

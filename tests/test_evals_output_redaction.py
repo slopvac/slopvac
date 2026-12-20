@@ -731,3 +731,18 @@ def test_the_adapter_writes_only_the_redacted_answer_to_stdout(adapter_command):
     assert proc.returncode == 0
     assert BEARER_VALUE not in proc.stdout + proc.stderr
     assert "Send Bearer <redacted> to the API." in proc.stdout
+
+
+def test_redact_credentials_keeps_a_nested_object_valid_json():
+    import json
+
+    from evals import procs
+
+    text = json.dumps(
+        {"access_token": {"value": "x", "token": "hunter2hunter2"}, "n": 1}
+    )
+    out = procs.redact_credentials(text)
+    parsed = json.loads(out)
+    assert "hunter2hunter2" not in out
+    assert parsed["access_token"]["token"] == "<redacted>"
+    assert parsed["n"] == 1

@@ -90,7 +90,16 @@ def slots(manifest: dict[str, Any], family: str | None = None) -> list[dict[str,
 def run_provider(command: str, prompt: str, timeout: int) -> str:
     # run_group kills the provider's whole process group on timeout or interrupt,
     # so no paid descendant outlives a failed invocation.
-    done = procs.run_group(shlex.split(command), input=prompt, timeout=timeout)
+    try:
+        done = procs.run_group(shlex.split(command), input=prompt, timeout=timeout)
+    except procs.OutputDecodeError as exc:
+        if exc.returncode != 0:  # the exit status outranks the bad output
+            raise RuntimeError(
+                f"provider exited {exc.returncode}: "
+                f"{procs.redact(exc.stderr.strip())[:200]}"
+            ) from None
+        # A model error, so `generate` reports it and exits 2; the run resumes.
+        raise models.ModelEvalError("provider output was not valid UTF-8") from None
     if done.returncode != 0:
         raise RuntimeError(
             f"provider exited {done.returncode}: {procs.redact(done.stderr.strip())[:200]}"
