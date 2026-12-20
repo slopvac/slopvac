@@ -240,7 +240,7 @@ where
 }
 
 /// End a run whose command failed: print the error on `err_out` and exit 2.
-pub fn finish_failed(err: &CliError, err_out: &mut dyn std::io::Write) -> ExitCode {
+fn finish_failed(err: &CliError, err_out: &mut dyn std::io::Write) -> ExitCode {
     let _ = writeln!(err_out, "{err}");
     exit::code(exit::INCOMPLETE)
 }

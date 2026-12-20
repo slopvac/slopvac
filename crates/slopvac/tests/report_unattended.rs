@@ -845,23 +845,38 @@ fn a_slot_that_cannot_be_restored_refuses_with_an_unknown_state_and_files_nothin
     assert!(!shown.contains("Remove the file"), "{shown}");
 }
 
-/// The production error branch of the CLI: the error text goes to standard error and the run
-/// exits 2.
+/// The production error branch of the CLI: a refused run prints its error on standard error and
+/// exits 2, through the public entry point.
 #[test]
-fn the_unknown_state_error_reaches_standard_error_and_exits_2() {
+fn a_refused_run_reaches_standard_error_through_main_with_io_and_exits_2() {
     let w = World::candidate();
-    w.seed("on", &[NOW - HOUR]);
-    slopvac_fs::fault::fail_directory_sync(0, 2, 28);
-    let err = w.refusal();
-    slopvac_fs::fault::clear_directory_sync();
-    let mut stderr = Vec::new();
-    let code = slopvac_cli::finish_failed(&err, &mut stderr);
+    // Whatever the build channel, an unattended run is refused before it files anything: a
+    // stable build refuses the channel, a candidate build the missing consent.
+    std::fs::remove_file(w.record_path()).unwrap();
+    let state = w.state.path().display().to_string();
+    let cache = w.cache.path().display().to_string();
+    let env = MapEnv::new(
+        &[("XDG_STATE_HOME", &state), ("XDG_CACHE_HOME", &cache)],
+        false,
+    );
+    let args = ["slopvac", "report"]
+        .into_iter()
+        .map(str::to_owned)
+        .chain(w.args("crash on empty input", &["--unattended"]));
+    let (mut out, mut stderr) = (Vec::new(), Vec::new());
+    let code = slopvac_cli::main_with_io(args, &env, &mut out, &mut stderr);
     let stderr = String::from_utf8(stderr).unwrap();
-    assert_eq!(stderr, format!("{err}\n"));
     assert!(
-        stderr.starts_with("error[report-state-unknown]: no issue was filed"),
+        stderr.starts_with("error[report-unattended-stable]: ")
+            || stderr.starts_with("error[report-consent-missing]: "),
         "{stderr}"
     );
+    assert_eq!(
+        stderr.lines().count(),
+        stderr.matches('\n').count(),
+        "{stderr}"
+    );
+    assert!(out.is_empty(), "nothing on standard output");
     assert_eq!(
         format!("{code:?}"),
         format!("{:?}", std::process::ExitCode::from(2))
