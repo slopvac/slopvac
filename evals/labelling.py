@@ -911,12 +911,12 @@ def primary_families(
 ) -> list[str]:
     """The two families whose agreement makes an automatic label.
 
-    Given families win; otherwise `PRIMARY_FAMILIES`, with or without a
-    tie-break. Raises ValueError when there are not two primaries, when the
+    Given families win, an empty selection included; `PRIMARY_FAMILIES` is the
+    default only when `primary` is None, with or without a tie-break. Raises ValueError when there are not two primaries, when the
     tie-break family is a primary family, or when a judged family is neither a
     primary nor the tie-break, so a tie-break judge never counts as a primary.
     """
-    families = sorted(set(primary)) if primary else sorted(PRIMARY_FAMILIES)
+    families = sorted(PRIMARY_FAMILIES if primary is None else set(primary))
     if len(families) != 2:
         raise ValueError(f"name two primary families, not {len(families)}")
     if tiebreak is not None and tiebreak in families:

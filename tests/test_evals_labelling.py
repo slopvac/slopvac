@@ -3103,3 +3103,34 @@ def test_admission_is_closed_while_the_credential_checkpoint_is_written(
     with pytest.raises(lab.ProviderFailure):
         judge_direct(tmp_path, monkeypatch, ask, 2, sink=sink, budget=budget)
     assert outcome == ["stopped"]
+
+
+@pytest.mark.parametrize("empty", ["", ",", " , "])
+def test_an_explicitly_empty_primary_is_refused_not_defaulted(tmp_path, capsys, empty):
+    d = tmp_path / "labels"
+    lab.write_jsonl(d / "items.jsonl", items("a"))
+    write_judgments(d, "anthropic", "claude-test", ["a"])
+    write_judgments(d, "openai", "gpt-5", ["a"])
+    assert merge_cli(d, "--primary", empty) == 2  # was 0: the default pair was used
+    assert "two primary families, not 0" in capsys.readouterr().err
+    assert not (d / "labels.jsonl").exists()
+    assert merge_cli(d) == 0  # the option absent still selects the default pair
+
+
+def test_the_readme_labels_example_merges_before_it_scores():
+    readme = (cli.lib.EVALS_DIR / "README.md").read_text()
+    example = next(
+        b.split("```")[0] for b in readme.split("```sh") if "label sample results.json" in b
+    ).splitlines()
+    last_merge = max(i for i, line in enumerate(example) if "label merge" in line)
+    last_human = max(
+        i for i, line in enumerate(example) if "label resolve" in line or "import-worksheet" in line
+    )
+    (score,) = (i for i, line in enumerate(example) if line.startswith("python -m evals score"))
+    assert last_human < last_merge < score
+
+
+def test_the_readme_documents_the_removal_revision_row():
+    readme = (cli.lib.EVALS_DIR / "README.md").read_text()
+    assert "`revisions.jsonl` is evals data" in readme
+    assert '"to": null' in readme and "`from_source`" in readme
