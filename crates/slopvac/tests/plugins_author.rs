@@ -767,6 +767,38 @@ fn validate_escapes_a_tab_in_a_file_name_once(
     assert!(!text.contains("\\\\u{9}"), "{text}");
 }
 
+/// A tab in the name of a provided file that breaks its schema reaches the terminal escaped
+/// once, as `\u{9}`: the parser's error text is raw, and the command escapes it. `validate`
+/// prints the problem on stdout; `test` refuses the plugin on stderr.
+#[rstest::rstest]
+#[case::terms_validate("terms", "terms/a\tb.toml", "schema_version = 0\n", "validate")]
+#[case::terms_test("terms", "terms/a\tb.toml", "schema_version = 0\n", "test")]
+#[case::blocklist_validate("blocklists", "lists/a\tb.toml", "schema_version = 0\n", "validate")]
+#[case::blocklist_test("blocklists", "lists/a\tb.toml", "schema_version = 0\n", "test")]
+#[case::config_validate("configs", "configs/a\tb.toml", "schema_version = 0\n", "validate")]
+#[case::config_test("configs", "configs/a\tb.toml", "schema_version = 0\n", "test")]
+fn a_malformed_provided_file_shows_a_tab_in_its_name_escaped_once(
+    #[case] kind: &str,
+    #[case] rel: &str,
+    #[case] text: &str,
+    #[case] command: &str,
+) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    provide(&plugin, kind, rel, text);
+    let (exit, stdout) = if command == "validate" {
+        (1, true)
+    } else {
+        (2, false)
+    };
+    let ran = sandbox.plugins(&[command, "acme"]).code(exit);
+    let text = if stdout { &ran.out } else { &ran.err };
+    assert!(text.starts_with("error["), "{text}");
+    assert!(text.contains("a\\u{9}b.toml"), "{text}");
+    assert!(!text.contains('\t'), "{text:?}");
+    assert!(!text.contains("\\\\u{9}"), "{text}");
+}
+
 /// The files that `plugins new acme` writes, under the plugin directory.
 #[cfg(unix)]
 const NEW_FILES: [&str; 3] = [
