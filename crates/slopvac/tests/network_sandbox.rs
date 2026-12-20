@@ -1,5 +1,7 @@
 //! Conformance test N1 (policies.md section 4): with the update check off, the commands that
-//! have no network path make no connection and write nothing outside their project.
+//! have no network path make no network connection. The test also checks that each command
+//! leaves no persistent change in its scratch project, which holds the redirected HOME and
+//! temporary directory. It does not see writes anywhere else.
 //!
 //! Each command runs with `http_proxy`, `https_proxy` and `all_proxy` (upper and lower case)
 //! pointed at a loopback `TcpListener` and `no_proxy` empty. After the run a non-blocking
