@@ -94,7 +94,9 @@ def curl_downloads():
 
 
 def test_the_curl_scan_finds_downloads():
-    assert sum(1 for _ in curl_downloads()) >= 8
+    # A floor that shows the scan sees the downloads at all. #1541 removed the two downloads
+    # in reviewdog.yml, which leaves 7 in this repository.
+    assert sum(1 for _ in curl_downloads()) >= 7
 
 
 @pytest.mark.parametrize(("path", "command"), list(curl_downloads()))
