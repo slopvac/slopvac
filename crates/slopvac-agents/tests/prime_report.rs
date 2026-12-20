@@ -51,8 +51,8 @@ fn a_candidate_with_consent_on_files_unattended_and_names_each_refusal() {
     // longer line or an extra code after the last one fails.
     let start = text
         .find("\n4. On exit 2")
-        .map(|at| at + 1)
-        .unwrap_or_else(|| panic!("missing step 4 in {text}"));
+        .unwrap_or_else(|| panic!("missing step 4 in {text}"))
+        + 1;
     let block: String = text[start..]
         .split_inclusive('\n')
         .enumerate()

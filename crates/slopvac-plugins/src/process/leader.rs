@@ -79,7 +79,10 @@ mod tests {
         }
         child.wait().unwrap();
         while test_kill_process(grandchild).is_ok() {
-            assert!(Instant::now() < deadline, "the descendant outlived the kill");
+            assert!(
+                Instant::now() < deadline,
+                "the descendant outlived the kill"
+            );
             std::thread::sleep(Duration::from_millis(5));
         }
     }

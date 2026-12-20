@@ -380,9 +380,7 @@ fn run(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    let mut child = lead(&mut command)
-        .spawn()
-        .map_err(|_| GhError::Missing)?;
+    let mut child = lead(&mut command).spawn().map_err(|_| GhError::Missing)?;
     let Some(stdout) = child.stdout.take() else {
         kill_group(&child);
         let _ = child.kill();
