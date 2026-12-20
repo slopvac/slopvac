@@ -2800,3 +2800,14 @@ mod live {
         assert!(matches!(err, PluginError::HashMismatch(_)), "{err:?}");
     }
 }
+
+#[test]
+fn the_debug_of_a_manifest_error_names_no_absolute_path() {
+    let e = PyEnvError::Manifest {
+        path: std::path::PathBuf::from("/home/someone/pack/slopvac-plugin.toml").into(),
+        source: RuntimeError::Invalid,
+    };
+    let debug = format!("{e:?}");
+    assert!(!debug.contains("/home/someone"), "{debug}");
+    assert!(debug.contains("<external>/slopvac-plugin.toml"), "{debug}");
+}

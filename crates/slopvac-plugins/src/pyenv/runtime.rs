@@ -134,7 +134,7 @@ impl PythonRuntime {
         reader
             .python_runtime(manifest)
             .map_err(|source| PyEnvError::Manifest {
-                path: root.join(MANIFEST_FILE),
+                path: root.join(MANIFEST_FILE).into(),
                 source,
             })
     }

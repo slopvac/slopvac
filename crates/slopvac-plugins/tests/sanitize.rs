@@ -318,7 +318,7 @@ fn revocation_errors_and_notices_escape_their_fields() {
         (
             "CacheInvalid",
             RevocationError::CacheInvalid {
-                path: h().into(),
+                path: std::path::PathBuf::from(h()).into(),
                 why: h(),
             }
             .to_string(),

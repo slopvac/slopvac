@@ -1768,7 +1768,7 @@ impl TrustGate {
             let vp = &self.plugins[&name];
             // The launch of a managed environment is where a request with no Python form fails.
             let runtime = vp.runtime.clone().map_err(|source| PyEnvError::Manifest {
-                path: vp.root.join(crate::pyenv::MANIFEST_FILE),
+                path: vp.root.join(crate::pyenv::MANIFEST_FILE).into(),
                 source,
             })?;
             let Some(runtime) = runtime else {

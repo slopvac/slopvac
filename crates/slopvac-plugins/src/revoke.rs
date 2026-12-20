@@ -95,6 +95,7 @@ use thiserror::Error;
 use crate::extract::TreeHash;
 use crate::messages::trust::{self as messages, RevokePhrase, codes};
 use crate::oci::{Client, Digest, OciError, Reference};
+use crate::redacted::ExternalPath;
 use crate::sign::{
     MAX_MINISIG_BYTES, MEDIA_MINISIG, PublicKey, RELEASE_KEY_FILE, SignError, is_key_id,
     parse_canonical, release_key_from, utc_seconds, verify_bytes,
@@ -172,8 +173,8 @@ pub enum RevocationError {
     /// The cache file does not hold a list the root signed.
     #[error("{}", messages::revoke_cache_damaged(.path, .why))]
     CacheInvalid {
-        /// The cache file.
-        path: PathBuf,
+        /// The cache file. `Debug` shows it as `<external>/<file name>`.
+        path: ExternalPath,
         /// What is wrong.
         why: String,
     },
@@ -876,7 +877,7 @@ impl Revocations {
     fn read_cache(&self) -> Result<Option<(RevocationList, String)>, RevocationError> {
         let path = self.cache_file();
         let invalid = |why: String| RevocationError::CacheInvalid {
-            path: path.clone(),
+            path: path.as_path().into(),
             why,
         };
         let file = match File::open(&path) {

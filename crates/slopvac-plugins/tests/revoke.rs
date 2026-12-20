@@ -812,6 +812,10 @@ fn a_tampered_cache_fails_closed_and_a_refresh_repairs_it() {
         "{err:?}"
     );
     assert_eq!(err.code(), "revocation-cache-invalid");
+    // `Debug` of the error names the cache file as `<external>/<file name>`, never in full.
+    let cache = revs.cache_file();
+    let debug = format!("{err:?}");
+    assert!(!debug.contains(&*cache.to_string_lossy()), "{debug}");
 
     env.at(server.source(), "2026-11-02T00:00:00Z")
         .refresh(&client())
