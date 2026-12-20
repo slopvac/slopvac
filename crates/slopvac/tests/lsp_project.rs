@@ -196,6 +196,7 @@ fn a_watched_change_of_an_extended_file_lints_an_open_document_under_the_new_set
 #[test]
 fn a_watched_change_of_an_extended_file_with_a_non_utf_8_name_reloads_the_config() -> TestResult {
     use std::ffi::OsStr;
+    use std::fmt::Write as _;
     use std::os::unix::ffi::OsStrExt;
 
     let dir = project("schema_version = 3\nextends = [\"base.toml\"]\n", &[])?;
@@ -216,7 +217,7 @@ fn a_watched_change_of_an_extended_file_with_a_non_utf_8_name_reloads_the_config
         if byte.is_ascii_alphanumeric() || b"/-._".contains(byte) {
             uri.push(char::from(*byte));
         } else {
-            uri.push_str(&format!("%{byte:02X}"));
+            write!(uri, "%{byte:02X}")?;
         }
     }
     session.notify(
