@@ -1470,9 +1470,6 @@ fn stdin_metadata() -> Result<std::fs::Metadata, CliError> {
 /// text of the document (policies.md, section 1.7).
 fn log_inputs(targets: &[PathBuf], stdin: bool, root: &Path) {
     tracing::info!(targets = targets.len(), stdin, "lint start");
-    if stdin {
-        tracing::trace!(document = crate::redact::STDIN_NAME, "lint input");
-    }
     // Resolving a label canonicalizes the path, so skip it when no trace record will be written.
     if !tracing::enabled!(tracing::Level::TRACE) {
         return;
@@ -1516,6 +1513,8 @@ fn lint_with(
     let stdin = if m.get_flag("stdin") {
         let plan = stdin::plan(m)?;
         tracing::debug!(language = plan.language, mode = plan.mode, "stdin plan");
+        // Logged before the read, so a stdin that is not UTF-8 still names its document.
+        tracing::trace!(document = crate::redact::STDIN_NAME, "lint input");
         Some((plan, stdin::read(stdin_source)?))
     } else {
         None

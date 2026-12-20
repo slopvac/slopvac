@@ -247,9 +247,13 @@ mod conformance {
         assert!(rest.contains("<stdin>:3:"), "the report: {rest}");
 
         // An error about the stdin document names it the same way.
-        let (code, rest, _) = run(&["lint", "--stdin"], &[0x66, 0xff, 0x6f]);
+        let (code, rest, logs) = run(&["lint", "--stdin"], &[0x66, 0xff, 0x6f]);
         assert_eq!(code, Some(2), "{rest}");
         assert!(rest.contains("<stdin>"), "the error: {rest}");
+        assert!(
+            logs.contains(r#"lint input document="<stdin>""#),
+            "a stdin that is not UTF-8 still gets its trace record: {logs}"
+        );
 
         // So does the diagnostic of a contained parser panic.
         let (code, rest, _) = run(&["lint", "--stdin", "--language", "mdx"], PARSER_PANIC);
