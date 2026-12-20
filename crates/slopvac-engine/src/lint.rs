@@ -604,11 +604,17 @@ fn comment_not_run(level: NoticeLevel, ids: &[&str], named: bool) -> Notice {
     }
 }
 
-/// Whether the checkers of `kind` only read prose, so a standalone diagram never reaches them
-/// and a rule of that kind is not applicable to one. A kind that is not listed may have a
-/// diagram checker, so its not-run warning stays.
-fn reads_no_diagram(kind: &str) -> bool {
-    matches!(kind, "metric" | CAPITALIZATION)
+/// The `unrun` key of metric rules.
+const METRIC: &str = "metric";
+
+/// Whether a document of `input` never reaches the checkers of rule kind `rule_kind`, so a
+/// rule of that kind is not applicable to it.
+///
+/// Metric dispatch and the not-run notices both ask this, so a kind that dispatch skips on a
+/// standalone diagram cannot also warn that it did not run. A kind that is not listed may have
+/// a diagram checker, so its not-run warning stays.
+fn skips_rule_kind(input: Kind, rule_kind: &str) -> bool {
+    matches!(input, Kind::Diagram(_)) && matches!(rule_kind, METRIC | CAPITALIZATION)
 }
 
 /// The `unrun` key of capitalization rules in a style the engine does not run.
@@ -1071,7 +1077,7 @@ impl Engine {
                             if supported {
                                 self.metrics.push(Active::new(s, c, r, severity));
                             } else {
-                                self.not_run.push(NotRun::of("metric", loaded.id(), rule));
+                                self.not_run.push(NotRun::of(METRIC, loaded.id(), rule));
                             }
                         }
                         MatchKind::Structure => {
@@ -1457,9 +1463,8 @@ impl Engine {
         let mut ids: std::collections::BTreeMap<&str, Vec<&RuleId>> =
             std::collections::BTreeMap::new();
         for n in &self.not_run {
-            let on_diagram = matches!(kind, Kind::Diagram(_));
             if n.genres.as_ref().is_none_or(|g| lists_genre(g, genre))
-                && !(on_diagram && reads_no_diagram(n.kind))
+                && !skips_rule_kind(kind, n.kind)
             {
                 ids.entry(n.kind).or_default().push(&n.id);
             }
@@ -2433,7 +2438,7 @@ impl Run<'_> {
     /// the document. A finding has a line and column 1 and no source range.
     fn metrics(&self) -> Result<Vec<Finding>, EngineError> {
         let engine = self.engine;
-        if matches!(self.input.kind, Kind::Diagram(_)) {
+        if skips_rule_kind(self.input.kind, METRIC) {
             return Ok(Vec::new());
         }
         let inline_code = skip::build(self.parsed, &[], None, true);
