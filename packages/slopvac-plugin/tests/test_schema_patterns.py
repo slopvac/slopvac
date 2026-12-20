@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 import pytest
-from slopvac_plugin import _schema, plugin, validate
+from slopvac_plugin import plugin, validate
 from slopvac_plugin._schema import (
     COMMON,
     PROTOCOL,
@@ -118,5 +118,7 @@ def test_relative_path_refuses_the_line_terminators_that_ecma_dot_refuses(char):
     assert validate.RELATIVE_PATH.match("ab") is not None
 
 
-def test_a_dot_in_a_class_or_escaped_is_left_alone():
-    assert _schema._ecma_dot(r"[.]\.a.") == r"[.]\.a" + "[^\\n\\r\\u2028\\u2029]"
+def test_a_dot_in_a_class_or_escaped_is_left_alone(tmp_path):
+    directory = scratch_schemas(tmp_path, r"^[.]\.a.(?![\s\S])")
+    compiled = load_pattern(COMMON, "/$defs/Name/pattern", directory=directory)
+    assert compiled.pattern == r"^[.]\.a" + DOT + r"\Z"

@@ -1221,11 +1221,23 @@ fn update_runtime(
         .iter()
         .filter_map(|name| env.var(name).map(|v| (*name, v)))
         .collect();
-    slopvac_update::command::Runtime::with_var(
+    // A variable that is set but not UTF-8 stays distinguishable, for the cache location.
+    let not_utf8: std::collections::HashSet<&'static str> = slopvac_update::command::ENV_VARS
+        .iter()
+        .copied()
+        .filter(|name| matches!(env.lookup(name), Err(std::env::VarError::NotUnicode(_))))
+        .collect();
+    slopvac_update::command::Runtime::with_lookup(
         offline,
         env!("CARGO_PKG_VERSION"),
         update_check,
-        Box::new(move |k| vars.get(k).cloned()),
+        Box::new(move |k| match vars.get(k) {
+            Some(v) => Ok(v.clone()),
+            None if not_utf8.contains(k) => {
+                Err(std::env::VarError::NotUnicode(std::ffi::OsString::new()))
+            }
+            None => Err(std::env::VarError::NotPresent),
+        }),
     )
 }
 
@@ -1455,18 +1467,13 @@ fn stdin_metadata() -> Result<std::fs::Metadata, CliError> {
 
 /// Stop a run whose report would replace an input. With `--format json` the refused report
 /// goes to stdout, as for a run that could not start, and never to the `--out` file.
-fn out_refused(
+pub(crate) fn out_refused(
     m: &ArgMatches,
     error: CliError,
     out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
     if output::explicit_format(m) == Some(Format::Json) {
-        let report = slopvac_report::render(
-            Format::Json,
-            &crate::engine::failure_report(&error),
-            &slopvac_report::NoSources,
-        )
-        .map_err(|err| IoMessage::render_failed(err.to_string()))?;
+        let report = IoMessage::render_failure_json(&error)?;
         write_stdout(out, report.as_bytes())?;
     }
     Err(error)

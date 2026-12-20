@@ -343,8 +343,9 @@ def test_the_fuzz_matrix_comes_from_the_plan_job():
     assert JOBS["fuzz"]["timeout-minutes"] == "360"
 
 
-def test_the_fuzz_matrix_runs_at_most_four_jobs_at_once():
-    # One full run held 19 of the organization's 20 hosted-job slots and starved pull request CI.
+def test_the_fuzz_matrix_leaves_hosted_runners_for_pull_request_ci():
+    # The org runs at most 20 hosted jobs at once; one full run held 19 of them. A campaign
+    # takes no more than 4.
     assert JOBS["fuzz"]["strategy"]["max-parallel"] == "4"
 
 

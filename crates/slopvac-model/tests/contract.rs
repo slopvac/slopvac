@@ -1,9 +1,10 @@
+//! Checks the shared position conformance vectors against `slopvac-model` span and edit arithmetic.
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 #![allow(
     clippy::allow_attributes_without_reason,
     reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
 )]
-#![allow(missing_docs, clippy::cast_possible_truncation)]
+#![allow(clippy::cast_possible_truncation)]
 
 use serde_json::Value;
 use slopvac_model::{

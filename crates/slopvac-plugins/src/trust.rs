@@ -122,8 +122,8 @@ pub enum TrustError {
     #[error(transparent)]
     Tree(#[from] ExtractError),
     /// The program cannot be tied to the verified tree or the allowlist.
-    #[error("{}", messages::program_refused(.0))]
-    Program(String),
+    #[error("{}", messages::program_refused(&.0.render(Path::new("."))))]
+    Program(ProgramRefusal),
     /// The environment or `PATH` handed to the plugin is not allowed.
     #[error("{}", messages::environment_refused(.0))]
     Environment(String),
@@ -241,6 +241,68 @@ impl TrustError {
             Self::RevocationsMissing => Some(codes::ROTATION_REVOCATIONS_MISSING),
             Self::NotAHash(_) => Some(codes::TRUST_ENV_INVALID),
             _ => None,
+        }
+    }
+}
+
+/// Why a program cannot be tied to the verified tree or the allowlist.
+///
+/// Each variant keeps the path as a typed [`ExternalPath`], so `Debug` names no absolute path
+/// and the message is rendered where the project root is known: under the root, or as
+/// `<external>/<file name>` (policies section 1.7).
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum ProgramRefusal {
+    /// The program is a bare or relative path.
+    NotAbsolute(ExternalPath),
+    /// The program path holds `.` or `..`.
+    Dots(ExternalPath),
+    /// The program is outside the verified tree and not on the allowlist.
+    Outside(ExternalPath),
+    /// A part of the program path is not a plain name.
+    NotPlain(ExternalPath),
+    /// A part of the program path could not be inspected. The error is scrubbed of any path.
+    Unreadable {
+        /// The part that could not be inspected.
+        path: ExternalPath,
+        /// The operating system's error with its code kept and any path dropped.
+        cause: io::Error,
+    },
+    /// A part of the program path is a symlink.
+    Symlink(ExternalPath),
+    /// The program path is not a file in the tree.
+    NotFile(ExternalPath),
+    /// The program is not the managed interpreter.
+    NotManaged {
+        /// The program the spec names.
+        program: ExternalPath,
+        /// The managed interpreter.
+        managed: ExternalPath,
+    },
+    /// The managed interpreter is not started with the fixed flags.
+    PythonFlags,
+}
+
+impl ProgramRefusal {
+    /// The refusal as a sentence, with each path shown under `root` or as
+    /// `<external>/<file name>`.
+    #[must_use]
+    pub fn render(&self, root: &Path) -> String {
+        let under = |p: &ExternalPath| PathBuf::from(slopvac_fs::display_under_root(p, root));
+        match self {
+            Self::NotAbsolute(p) => messages::program_not_absolute(&under(p)),
+            Self::Dots(p) => messages::program_dots(&under(p)),
+            Self::Outside(p) => messages::program_outside(&under(p)),
+            Self::NotPlain(p) => messages::program_not_plain(&under(p)),
+            Self::Unreadable { path, cause } => {
+                messages::program_unreadable(&under(path), &cause.to_string())
+            }
+            Self::Symlink(p) => messages::program_symlink(&under(p)),
+            Self::NotFile(p) => messages::program_not_file(&under(p)),
+            Self::NotManaged { program, managed } => {
+                messages::program_not_managed(&under(program), &under(managed))
+            }
+            Self::PythonFlags => TrustPhrase::PythonFlags.as_static().to_owned(),
         }
     }
 }
@@ -1418,38 +1480,42 @@ fn program_id(
     program: &Path,
     external: &HashSet<PathBuf>,
 ) -> Result<String, TrustError> {
-    let refuse = |why: String| Err(TrustError::Program(why));
+    let refuse = |why: ProgramRefusal| Err(TrustError::Program(why));
     if !program.is_absolute() {
-        return refuse(messages::program_not_absolute(program));
+        return refuse(ProgramRefusal::NotAbsolute(program.into()));
     }
     if program
         .components()
         .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
     {
-        return refuse(messages::program_dots(program));
+        return refuse(ProgramRefusal::Dots(program.into()));
     }
     let Ok(rel) = program.strip_prefix(root) else {
         if external.contains(program) {
             return Ok(format!("external:{}", program.display()));
         }
-        return refuse(messages::program_outside(program));
+        return refuse(ProgramRefusal::Outside(program.into()));
     };
     let mut cur = root.to_path_buf();
     let mut parts = Vec::new();
     for c in rel.components() {
         let Component::Normal(name) = c else {
-            return refuse(messages::program_not_plain(program));
+            return refuse(ProgramRefusal::NotPlain(program.into()));
         };
         cur.push(name);
-        let meta = fs::symlink_metadata(&cur)
-            .map_err(|e| TrustError::Program(messages::program_unreadable(&cur, &e.to_string())))?;
+        let meta = fs::symlink_metadata(&cur).map_err(|e| {
+            TrustError::Program(ProgramRefusal::Unreadable {
+                path: cur.as_path().into(),
+                cause: scrubbed(&e),
+            })
+        })?;
         if meta.file_type().is_symlink() {
-            return refuse(messages::program_symlink(&cur));
+            return refuse(ProgramRefusal::Symlink(cur.as_path().into()));
         }
         parts.push(name.to_string_lossy().into_owned());
     }
     if parts.is_empty() || !cur.is_file() {
-        return refuse(messages::program_not_file(program));
+        return refuse(ProgramRefusal::NotFile(program.into()));
     }
     Ok(format!("tree:{}", parts.join("/")))
 }
@@ -1477,15 +1543,13 @@ fn hash_for(
         None => (program_id(&vp.root, &spec.program, external)?, None, None),
         Some(env) => {
             if spec.program != env.python() {
-                return Err(TrustError::Program(messages::program_not_managed(
-                    &spec.program,
-                    &env.python(),
-                )));
+                return Err(TrustError::Program(ProgramRefusal::NotManaged {
+                    program: spec.program.as_path().into(),
+                    managed: env.python().into(),
+                }));
             }
             if !spec.args.starts_with(&PYTHON_FLAGS.map(String::from)) {
-                return Err(TrustError::Program(
-                    TrustPhrase::PythonFlags.as_static().into(),
-                ));
+                return Err(TrustError::Program(ProgramRefusal::PythonFlags));
             }
             (
                 "managed-python".to_owned(),
@@ -1704,7 +1768,7 @@ impl TrustGate {
             let vp = &self.plugins[&name];
             // The launch of a managed environment is where a request with no Python form fails.
             let runtime = vp.runtime.clone().map_err(|source| PyEnvError::Manifest {
-                path: vp.root.join(crate::pyenv::MANIFEST_FILE),
+                path: vp.root.join(crate::pyenv::MANIFEST_FILE).into(),
                 source,
             })?;
             let Some(runtime) = runtime else {
@@ -1889,7 +1953,8 @@ impl SpawnGate for TrustGate {
             // Raw payloads: `PluginError`'s `Display` escapes the whole message once.
             Err(TrustError::Program(m)) => {
                 return Err(PluginError::Usage(messages::spawn_program_refused(
-                    name, &m,
+                    name,
+                    &m.render(Path::new(".")),
                 )));
             }
             Err(TrustError::Environment(m)) => {
@@ -2097,5 +2162,17 @@ mod launch_tests {
         let chain = format!("{:?}", Some(&e));
         assert!(chain.contains("<external>/trust.json"), "{chain}");
         assert!(!chain.contains("alice"), "{chain}");
+    }
+
+    #[test]
+    fn a_program_outside_the_tree_shows_as_external_in_the_reported_refusal() {
+        let root = Path::new("/project");
+        let e = program_id(root, Path::new("/home/someone/prog"), &HashSet::new()).unwrap_err();
+        let reported = crate::cause::store(root, &e).unwrap();
+        assert_eq!(
+            reported.to_string(),
+            "program refused: `<external>/prog` lies outside the verified tree \
+             and is not on the external allowlist"
+        );
     }
 }

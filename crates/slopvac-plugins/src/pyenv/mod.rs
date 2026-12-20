@@ -148,8 +148,8 @@ pub enum PyEnvError {
     },
     /// The `[plugin]` table of the pack manifest cannot select an environment.
     Manifest {
-        /// The manifest file. Messages show it redacted.
-        path: PathBuf,
+        /// The manifest file. Messages and `Debug` show it redacted.
+        path: ExternalPath,
         /// What is wrong.
         source: RuntimeError,
     },

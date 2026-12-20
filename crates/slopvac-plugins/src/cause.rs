@@ -17,7 +17,7 @@ use crate::messages::sync::{
     cache_tampered, cache_unreadable, candidate_manifest_mismatch, config_drift, store_moved,
     update_busy,
 };
-use crate::messages::trust::{TrustPhrase, store_damaged, trust_env_invalid};
+use crate::messages::trust::{TrustPhrase, program_refused, store_damaged, trust_env_invalid};
 use crate::revoke::RevocationError;
 use crate::sign::{SignError, is_key_id};
 use crate::sync::SyncError;
@@ -125,7 +125,7 @@ pub(crate) fn revocation(e: &RevocationError) -> Reported {
         | RevocationError::Expired { .. }
         | RevocationError::Rollback { .. }
         | RevocationError::Equivocation { .. }
-        | RevocationError::Clock(_) => e.to_string(),
+        | RevocationError::Clock => e.to_string(),
         _ => withheld(e.code()),
     };
     Reported::new(e.code(), text)
@@ -201,7 +201,7 @@ pub(crate) fn update_refusal_detail(root: &Path, e: &SyncError) -> Option<String
                 | RevocationError::Expired { .. }
                 | RevocationError::Rollback { .. }
                 | RevocationError::Equivocation { .. }
-                | RevocationError::Clock(_)
+                | RevocationError::Clock
         ),
         _ => false,
     };
@@ -284,6 +284,8 @@ pub(crate) fn store(root: &Path, e: &TrustError) -> Result<Reported, String> {
             store_damaged(&under(path, root), why)
         }
         TrustError::NotAHash(position) => trust_env_invalid(*position),
+        // The refusal keeps its paths typed, so they show under the root or as `<external>`.
+        TrustError::Program(refusal) => program_refused(&refusal.render(root)),
         // The one key reason that is a fixed phrase and names no path, so it reaches the user.
         TrustError::KeyUnusable { why, .. } if why == TrustPhrase::KeyAcl.as_static() => {
             e.to_string()
@@ -396,12 +398,15 @@ mod tests {
 
     #[test]
     fn a_refused_program_reports_the_spawn_code_not_the_store_code() {
-        let e = TrustError::Program("/home/someone/prog".to_owned());
+        let e = TrustError::Program(crate::trust::ProgramRefusal::Outside(
+            Path::new("/home/someone/prog").into(),
+        ));
         let r = store(Path::new("/project"), &e).unwrap();
         assert_eq!(slopvac_messages::Catalog::code(&r), "plugin-usage");
         assert_eq!(
             r.to_string(),
-            "plugin-usage: details are withheld because they can name paths outside the project"
+            "program refused: `<external>/prog` lies outside the verified tree and is \
+             not on the external allowlist"
         );
     }
 

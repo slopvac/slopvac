@@ -1,6 +1,5 @@
 //! The reader checks the `data` of a typed notice code against the shape that generates the
 //! schema, so it refuses what the published schema refuses.
-#![allow(missing_docs, reason = "an integration test crate has no public API")]
 
 use rstest::rstest;
 use serde_json::{Value, json};

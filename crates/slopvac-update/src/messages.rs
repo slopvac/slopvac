@@ -118,6 +118,10 @@ pub(crate) enum UpdateText {
     #[code("self-update-done")]
     #[text("Updated slopvac {current} to {latest}.")]
     Updated { current: String, latest: String },
+    /// `self update` cannot place its cache because a variable that names a directory is not UTF-8.
+    #[code("update-cache-var-not-utf8")]
+    #[text("environment variable {var} is not valid UTF-8")]
+    CacheVarNotUtf8 { var: String },
     /// Advice for an install that has its own upgrade command.
     #[code("self-update-advice-run")]
     #[text("run `{command}`")]
@@ -456,6 +460,12 @@ mod tests {
                     latest: s("3.2.0"),
                 },
                 "Updated slopvac 3.1.0 to 3.2.0.",
+            ),
+            (
+                UpdateText::CacheVarNotUtf8 {
+                    var: s("SLOPVAC_CACHE_DIR"),
+                },
+                "environment variable SLOPVAC_CACHE_DIR is not valid UTF-8",
             ),
             (
                 UpdateText::AdviceRun {

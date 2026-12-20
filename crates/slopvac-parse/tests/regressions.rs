@@ -1,5 +1,4 @@
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
-#![allow(missing_docs, reason = "test crate: nothing public to document")]
 //! Regressions found in review. Each test goes through the public parse functions.
 
 use markdown::{ParseOptions, mdast::Node, to_mdast};

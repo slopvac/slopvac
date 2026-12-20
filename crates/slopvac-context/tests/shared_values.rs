@@ -3,7 +3,6 @@
 //! schema, so a reader variant that drifts from it fails here and not in a user's file. The level
 //! names are `slopvac_config::Level` itself, which `single_source.rs` holds to one declaration.
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
-#![allow(missing_docs, reason = "an integration test crate has no public API")]
 
 use serde_json::json;
 use slopvac_context::{Budget, NoBudget};

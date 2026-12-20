@@ -103,3 +103,54 @@ fn consent_show_fails_and_names_the_variable() {
         "{stderr}"
     );
 }
+
+/// An online installer-managed `self update` refuses a cache variable that is not UTF-8 before
+/// any request, so the bytes must reach the update runtime intact.
+#[expect(
+    clippy::expect_used,
+    reason = "test helper: a failed set-up is a failed test"
+)]
+fn self_update(var: &str) -> (Option<i32>, String) {
+    let dir = project();
+    let exe = std::fs::canonicalize(snapbox::cmd::cargo_bin!("slopvac")).expect("binary path");
+    let receipts = dir.path().join("receipts");
+    std::fs::create_dir(&receipts).expect("receipts");
+    let receipt = serde_json::json!({
+        "install_prefix": exe.parent().expect("binary directory"),
+        "source": {"app_name": "slopvac"},
+    });
+    std::fs::write(receipts.join("slopvac-receipt.json"), receipt.to_string()).expect("receipt");
+    let mut cmd = Command::new(&exe);
+    cmd.args(["self", "update"])
+        .current_dir(dir.path())
+        .env("AXOUPDATER_CONFIG_PATH", &receipts);
+    for name in DIR_VARS.iter().chain(&[
+        "CI",
+        "NO_UPDATE_NOTIFIER",
+        "SLOPVAC_NO_UPDATE_CHECK",
+        "DO_NOT_TRACK",
+        "SLOPVAC_OFFLINE",
+    ]) {
+        cmd.env_remove(name);
+    }
+    if var != "HOME" {
+        cmd.env("HOME", dir.path().join("home"));
+    }
+    cmd.env(var, OsString::from_vec(b"/tmp/\xff".to_vec()));
+    let output = cmd.output().expect("run slopvac");
+    let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
+    (output.status.code(), stderr)
+}
+
+#[rstest::rstest]
+#[case::slopvac_cache("SLOPVAC_CACHE_DIR")]
+#[case::xdg_cache("XDG_CACHE_HOME")]
+#[case::home("HOME")]
+fn self_update_refuses_a_cache_variable_that_is_not_utf8(#[case] var: &str) {
+    let (code, stderr) = self_update(var);
+    assert_eq!(code, Some(2), "{stderr}");
+    assert_eq!(
+        stderr,
+        format!("error[self-update-failed]: environment variable {var} is not valid UTF-8\n")
+    );
+}

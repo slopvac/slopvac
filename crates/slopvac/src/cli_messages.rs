@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use slopvac_messages::{Catalog, Entry};
 
-use crate::errors::CliError;
+use crate::errors::{Cause, CliError};
 
 /// The general error codes of the CLI, each of which exits 2, and the sentences behind their
 /// details.
@@ -342,6 +342,31 @@ impl IoMessage {
         Self::RenderFailed { detail }.into_error()
     }
 
+    /// A `render-failed` error for a renderer failure: its text as the detail and its catalog
+    /// code as the [`Cause`], so the error chain keeps the typed source.
+    pub(crate) fn render_error(err: &slopvac_report::RenderError) -> CliError {
+        Self::render_failed(err.to_string()).with_cause(Cause::Render { code: err.code() })
+    }
+
+    /// The JSON report of a refused command, rendered as a lint run's failure report is. A
+    /// serialiser failure is a `render-failed` error that keeps its cause.
+    pub(crate) fn render_failure_json(error: &CliError) -> Result<String, CliError> {
+        let rendered = slopvac_report::render(
+            slopvac_report::Format::Json,
+            &crate::engine::failure_report(error),
+            &slopvac_report::NoSources,
+        );
+        // A test swaps in the serialiser's own error, so it passes through the mapper below.
+        #[cfg(test)]
+        let rendered = if tests::FAIL_JSON_RENDER.get() {
+            let source = serde_json::from_str::<()>("{").expect_err("not JSON");
+            Err(slopvac_report::RenderError::from(source))
+        } else {
+            rendered
+        };
+        rendered.map_err(|err| Self::render_error(&err))
+    }
+
     /// A `render-failed` error whose detail is `sentence`.
     pub(crate) fn render_refused(sentence: &Self) -> CliError {
         Self::render_failed(sentence.text())
@@ -651,4 +676,87 @@ pub(crate) enum CliPhrase {
 /// Entries of [`CliPhrase`], for the registry.
 pub(crate) fn phrase_entries() -> &'static [Entry] {
     <CliPhrase as Catalog>::entries()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error as _;
+
+    use super::*;
+
+    thread_local! {
+        /// Makes [`IoMessage::render_failure_json`] fail as the JSON serialiser would.
+        pub(super) static FAIL_JSON_RENDER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    /// The `render-failed` error of a failed JSON render, with the `render-json` cause.
+    fn assert_json_render_failure(err: &CliError) {
+        assert_eq!(err.code, "render-failed");
+        assert_eq!(
+            err.cause.as_deref(),
+            Some(&Cause::Render {
+                code: "render-json"
+            })
+        );
+        assert_eq!(err.source().expect("a cause").to_string(), "render-json");
+    }
+
+    #[test]
+    fn a_failed_json_render_of_a_refused_out_report_keeps_the_render_json_cause() {
+        let m = crate::cli::command()
+            .try_get_matches_from(["slopvac", "lint", "--format", "json", "a.md"])
+            .expect("parses");
+        let (_, lint) = m.subcommand().expect("lint");
+        FAIL_JSON_RENDER.set(true);
+        let mut out = Vec::new();
+        let err = crate::run::out_refused(lint, IoMessage::render_failed(String::new()), &mut out);
+        FAIL_JSON_RENDER.set(false);
+        assert_json_render_failure(&err.expect_err("the render fails"));
+        assert_eq!(out, b"", "nothing reaches stdout");
+    }
+
+    #[test]
+    fn a_failed_json_render_of_a_refused_claims_report_keeps_the_render_json_cause() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (old, new) = (dir.path().join("old.md"), dir.path().join("new.md"));
+        // As the claims integration test does: past the alignment work budget.
+        std::fs::write(&old, "Word. ".repeat(3_000)).expect("old");
+        std::fs::write(&new, "Word two. ".repeat(3_000)).expect("new");
+        let m = crate::cli::command()
+            .try_get_matches_from([
+                "slopvac",
+                "claims",
+                new.to_str().expect("utf-8"),
+                "--original",
+                old.to_str().expect("utf-8"),
+                "--format",
+                "json",
+            ])
+            .expect("parses");
+        let (_, claims) = m.subcommand().expect("claims");
+        FAIL_JSON_RENDER.set(true);
+        let err = crate::owners::claims(claims, &mut Vec::new());
+        FAIL_JSON_RENDER.set(false);
+        assert_json_render_failure(&err.expect_err("the render fails"));
+    }
+
+    #[test]
+    fn a_render_error_keeps_its_catalog_code_as_the_typed_cause() {
+        let render = slopvac_report::RenderError::MissingSource {
+            format: "sarif",
+            path: "a.md".to_owned(),
+        };
+        let err = IoMessage::render_error(&render);
+        assert_eq!(err.code, "render-failed");
+        assert_eq!(
+            err.cause.as_deref(),
+            Some(&Cause::Render {
+                code: "render-missing-source"
+            })
+        );
+        assert_eq!(
+            err.source().expect("a cause").to_string(),
+            "render-missing-source"
+        );
+    }
 }

@@ -13,7 +13,7 @@ use slopvac_plugins::frame::FrameError;
 use slopvac_plugins::oci::OciError;
 use slopvac_plugins::sign::SignError;
 use slopvac_plugins::sync::SyncError;
-use slopvac_plugins::trust::TrustError;
+use slopvac_plugins::trust::{ProgramRefusal, TrustError};
 use slopvac_plugins::{PluginError, RpcError};
 
 /// ESC, an OSC 8 opener with BEL, a C1 CSI, a bidi override, a zero-width space,
@@ -79,7 +79,6 @@ fn cases() -> Vec<(&'static str, String)> {
             }
             .to_string(),
         ),
-        ("Trust::Program", TrustError::Program(h()).to_string()),
         ("Oci::Invalid", OciError::Invalid(h()).to_string()),
         ("Oci::NotFound", OciError::NotFound(h()).to_string()),
         (
@@ -110,6 +109,26 @@ fn hostile_text_in_any_error_message_is_escaped() {
         let bad = msg.chars().find(|&c| slopvac_sanitize::is_unsafe(c));
         assert_eq!(bad, None, "{name}: {msg:?}");
         assert!(msg.contains(ESCAPED), "{name}: {msg:?}");
+    }
+}
+
+/// A refused program keeps its path as a typed value, so the hostile basename is escaped where
+/// the message is built, for every refusal that shows the path.
+#[test]
+fn a_refused_program_with_a_hostile_basename_is_escaped() {
+    let hostile = "/opt/p\u{1b}]8;;\u{7}\u{9b}\u{202e}\u{200b}\n::error::x";
+    let path = || std::path::PathBuf::from(hostile).into();
+    for (name, refusal) in [
+        ("NotAbsolute", ProgramRefusal::NotAbsolute(path())),
+        ("Outside", ProgramRefusal::Outside(path())),
+        ("NotPlain", ProgramRefusal::NotPlain(path())),
+        ("Symlink", ProgramRefusal::Symlink(path())),
+    ] {
+        let msg = TrustError::Program(refusal).to_string();
+        let bad = msg.chars().find(|&c| slopvac_sanitize::is_unsafe(c));
+        assert_eq!(bad, None, "{name}: {msg:?}");
+        assert!(msg.contains("\\u{1b}"), "{name}: {msg:?}");
+        assert!(msg.contains("\\u{a}::error::x"), "{name}: {msg:?}");
     }
 }
 
@@ -317,11 +336,10 @@ fn revocation_errors_and_notices_escape_their_fields() {
         ),
         ("Invalid", RevocationError::Invalid(h()).to_string()),
         ("Layout", RevocationError::Layout(h()).to_string()),
-        ("Clock", RevocationError::Clock(h()).to_string()),
         (
             "CacheInvalid",
             RevocationError::CacheInvalid {
-                path: h().into(),
+                path: std::path::PathBuf::from(h()).into(),
                 why: h(),
             }
             .to_string(),

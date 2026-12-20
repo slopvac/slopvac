@@ -1,5 +1,4 @@
 //! The slug check: a lower-case letter, then lower-case letters, digits and hyphens.
-#![allow(missing_docs, reason = "an integration test crate has no public API")]
 
 use rstest::rstest;
 use slopvac_model::is_slug;

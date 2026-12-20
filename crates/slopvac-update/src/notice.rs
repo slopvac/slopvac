@@ -5,6 +5,7 @@
 //! opt-out. Offline mode gives a command no refresh and no notice. It also runs when stderr is not a terminal, because agents
 //! read notices from machine output. A failed refresh is silent and leaves the cache alone.
 
+use std::env::VarError;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,6 +30,10 @@ pub const REFRESH_DEADLINE: Duration = Duration::from_millis(1500);
 const MAX_REGISTRY_BYTES: u64 = 4 * 1024 * 1024;
 const GITHUB_LATEST: &str = "https://api.github.com/repos/slopvac/slopvac/releases/latest";
 const PYPI_JSON: &str = "https://pypi.org/pypi/slopvac/json";
+
+/// Reads an environment variable as `std::env::var` does, so a value that is not UTF-8 stays
+/// distinguishable from an unset one.
+pub type LookupFn<'a> = &'a dyn Fn(&str) -> Result<String, VarError>;
 
 /// Reads an environment variable.
 pub type VarFn<'a> = &'a dyn Fn(&str) -> Option<String>;
@@ -144,19 +149,34 @@ impl Cache {
     }
 
     /// The default location: `SLOPVAC_CACHE_DIR`, else the platform cache directory.
-    #[must_use]
-    pub fn default_for(var: VarFn<'_>) -> Option<Self> {
-        let non_empty = |name: &str| var(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-        let dir = non_empty("SLOPVAC_CACHE_DIR").or_else(|| {
-            if cfg!(windows) {
-                non_empty("LOCALAPPDATA").map(|d| d.join("slopvac"))
-            } else {
-                non_empty("XDG_CACHE_HOME")
-                    .or_else(|| non_empty("HOME").map(|h| h.join(".cache")))
-                    .map(|d| d.join("slopvac"))
+    ///
+    /// `Ok(None)` means no variable names a directory. A variable that is set but not valid
+    /// UTF-8 is an [`slopvac_fs::Error::NotUtf8Env`] that names it, as for the other cache
+    /// directory users.
+    ///
+    /// # Errors
+    ///
+    /// The first variable that is read and is not valid UTF-8.
+    pub fn default_for(lookup: LookupFn<'_>) -> slopvac_fs::Result<Option<Self>> {
+        let non_empty = |name: &'static str| -> slopvac_fs::Result<Option<PathBuf>> {
+            match lookup(name) {
+                Ok(v) => Ok(Some(v).filter(|v| !v.is_empty()).map(PathBuf::from)),
+                Err(VarError::NotPresent) => Ok(None),
+                Err(VarError::NotUnicode(_)) => Err(slopvac_fs::Error::NotUtf8Env { var: name }),
             }
-        })?;
-        Some(Self::at(dir.join("update-check.json")))
+        };
+        let dir = if let Some(dir) = non_empty("SLOPVAC_CACHE_DIR")? {
+            Some(dir)
+        } else if cfg!(windows) {
+            non_empty("LOCALAPPDATA")?.map(|d| d.join("slopvac"))
+        } else {
+            let base = match non_empty("XDG_CACHE_HOME")? {
+                Some(dir) => Some(dir),
+                None => non_empty("HOME")?.map(|h| h.join(".cache")),
+            };
+            base.map(|d| d.join("slopvac"))
+        };
+        Ok(dir.map(|dir| Self::at(dir.join("update-check.json"))))
     }
 
     /// The cached entry, or `None` when missing or unreadable.
@@ -859,16 +879,51 @@ mod tests {
         assert_eq!(files, ["update-check.json"]);
     }
 
+    /// A lookup over `vars`; a value in `bad` is not valid UTF-8.
+    fn lookup(vars: &[(&str, &str)], bad: &[&str]) -> impl Fn(&str) -> Result<String, VarError> {
+        let vars: Vec<(String, String)> = vars
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        let bad: Vec<String> = bad.iter().map(|b| (*b).to_owned()).collect();
+        move |k| {
+            if bad.iter().any(|b| b == k) {
+                return Err(VarError::NotUnicode(std::ffi::OsString::from("x")));
+            }
+            vars.iter()
+                .find(|(n, _)| n == k)
+                .map(|(_, v)| v.clone())
+                .ok_or(VarError::NotPresent)
+        }
+    }
+
     #[test]
     fn default_cache_path_follows_the_environment() {
-        let var = |k: &str| match k {
-            "SLOPVAC_CACHE_DIR" => Some("/c".to_owned()),
-            "HOME" => Some("/h".to_owned()),
-            _ => None,
-        };
+        let var = lookup(&[("SLOPVAC_CACHE_DIR", "/c"), ("HOME", "/h")], &[]);
         assert_eq!(
-            Cache::default_for(&var).unwrap().path(),
+            Cache::default_for(&var).unwrap().unwrap().path(),
             Path::new("/c/update-check.json")
+        );
+    }
+
+    #[test]
+    fn no_variable_means_no_cache() {
+        assert!(Cache::default_for(&lookup(&[], &[])).unwrap().is_none());
+    }
+
+    #[cfg(not(windows))]
+    #[rstest::rstest]
+    #[case::override_dir("SLOPVAC_CACHE_DIR", &[("XDG_CACHE_HOME", "/x"), ("HOME", "/h")])]
+    #[case::xdg("XDG_CACHE_HOME", &[("HOME", "/h")])]
+    #[case::home("HOME", &[])]
+    fn a_variable_that_is_not_utf8_is_a_typed_error_naming_it(
+        #[case] bad: &'static str,
+        #[case] others: &[(&str, &str)],
+    ) {
+        let err = Cache::default_for(&lookup(others, &[bad])).unwrap_err();
+        assert!(
+            matches!(err, slopvac_fs::Error::NotUtf8Env { var } if var == bad),
+            "{err:?}"
         );
     }
 }

@@ -9,7 +9,6 @@
     clippy::allow_attributes_without_reason,
     reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
 )]
-#![allow(missing_docs, reason = "test crate: nothing public to document")]
 #![allow(
     clippy::assert_is_empty,
     reason = "each test lints one document, so a failed `is_empty` check already points at it"

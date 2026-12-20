@@ -7,7 +7,6 @@
     clippy::unwrap_used,
     reason = "test code: a panic is a failed test"
 )]
-#![allow(missing_docs, reason = "test crate: nothing public to document")]
 
 use rstest::rstest;
 use slopvac_context::{GenreAssignment, GenreRegistry, parse_genres};

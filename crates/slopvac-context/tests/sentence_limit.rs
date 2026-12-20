@@ -1,7 +1,6 @@
 //! A document that holds a paragraph of very short sentences cannot make a tagger build a
 //! record for each: the default `DocumentView::sentences` stops at a limit that follows the
 //! length of the text, and the tagging run ends with the budget error.
-#![allow(missing_docs, reason = "test crate: nothing public to document")]
 
 use slopvac_context::{Error, PlainDocument, builtin_registry, take_sentences_built};
 

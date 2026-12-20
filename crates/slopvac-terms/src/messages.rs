@@ -22,7 +22,7 @@ pub(crate) enum TermsMessage {
     },
     /// A terms or blocklist file is larger than the terms file cap.
     #[code("terms-file-too-large")]
-    #[message("[terms-file-too-large] {path} is larger than {cap} bytes")]
+    #[message("{path} is larger than {cap} bytes")]
     FileTooLarge {
         #[display_path]
         path: String,
@@ -391,7 +391,7 @@ mod tests {
     )]
     #[case::file_too_large(
         TermsMessage::FileTooLarge { path: s("t.toml"), cap: 1_048_576 },
-        "[terms-file-too-large] t.toml is larger than 1048576 bytes"
+        "t.toml is larger than 1048576 bytes"
     )]
     #[case::parse(
         TermsMessage::Parse { path: s("t.toml"), message: s("bad") },

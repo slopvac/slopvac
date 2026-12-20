@@ -4,12 +4,7 @@
 //! test may also set a directory to `0000`. `tempfile::TempDir` ignores the error from
 //! removing such a tree on drop, so the directory stays in the temp directory for good.
 //! [`Scratch`] restores owner access first, so a test that passes leaves nothing behind.
-#![allow(
-    dead_code,
-    unreachable_pub,
-    missing_docs,
-    reason = "shared across test binaries"
-)]
+#![allow(dead_code, unreachable_pub, reason = "shared across test binaries")]
 
 use std::fs;
 use std::ops::Deref;

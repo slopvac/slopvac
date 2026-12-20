@@ -2,7 +2,6 @@
 //! its `codes:` markers lists exactly the codes of the enums it names, less an exclusion list
 //! with a reason for each code.
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
-#![allow(missing_docs, reason = "an integration test crate has no public API")]
 
 #[path = "../../slopvac-plugins/tests/doc_blocks/mod.rs"]
 mod doc_blocks;

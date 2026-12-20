@@ -5,7 +5,6 @@
 //! A whole lint report that carries the notice with such `kinds` gets the same verdict from the
 //! published `lint-report.schema.json` and from the report reader.
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
-#![allow(missing_docs, reason = "an integration test crate has no public API")]
 
 use std::fs;
 use std::path::{Path, PathBuf};

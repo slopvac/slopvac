@@ -1,9 +1,10 @@
+//! Checks the Python reference cases for word counts, text types and sentence splits against `slopvac-text`.
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 #![allow(
     clippy::allow_attributes_without_reason,
     reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
 )]
-#![allow(missing_docs, clippy::cast_possible_truncation)]
+#![allow(clippy::cast_possible_truncation)]
 #![expect(
     clippy::disallowed_methods,
     reason = "test: the reference texts are a few lines, and these tests check the unlimited split itself"
