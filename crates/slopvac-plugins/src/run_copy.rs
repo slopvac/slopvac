@@ -959,6 +959,7 @@ mod tests {
     }
 
     /// The permission bits of `path`.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     fn mode_of(path: &std::path::Path) -> u32 {
         use std::os::unix::fs::PermissionsExt as _;
         std::fs::symlink_metadata(path)
@@ -1021,6 +1022,13 @@ mod tests {
                 Err(io::ErrorKind::ReadOnlyFilesystem.into())
             }
         };
+        #[cfg_attr(
+            not(any(target_os = "linux", target_os = "android")),
+            expect(
+                clippy::needless_update,
+                reason = "`Unseal` has only `set_mode` here; Linux adds `open_fds`"
+            )
+        )]
         let unseal = Unseal {
             set_mode: &read_only,
             ..Unseal::SYSTEM
