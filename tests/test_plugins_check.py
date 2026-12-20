@@ -22,6 +22,7 @@ import pytest
 import yaml
 
 from scripts.ci import plugins_check as pc
+from tests.workflow_expr import render
 
 ROOT = Path(__file__).resolve().parents[1]
 TEST = yaml.safe_load((ROOT / ".github" / "workflows" / "test.yml").read_text())
@@ -1060,11 +1061,19 @@ def test_the_job_holds_read_only_permissions_and_no_other_secret():
     assert set(re.findall(r"secrets\.(\w+)", text)) <= {"GITHUB_TOKEN"}
 
 
+MIRROR_GATES = ("gate", "lint-gate-compat", "security-gate-compat")
+
+
 def test_the_required_check_names_are_unchanged():
-    names = {job: spec.get("name") for job, spec in JOBS.items()}
-    assert names["gate"] == "Tests gate"
-    assert names["lint-gate-compat"] == "gate"
-    assert names["security-gate-compat"] == "security-gate"
+    # The three mirror gates take another name for a run that ignores a label (test.yml),
+    # so read the name a normal pull request run renders.
+    context = {"github.event_name": "pull_request"}
+    names = {job: render(JOBS[job]["name"], context) for job in MIRROR_GATES}
+    assert names == {
+        "gate": "Tests gate",
+        "lint-gate-compat": "gate",
+        "security-gate-compat": "security-gate",
+    }
     assert JOB["name"] not in {"Tests gate", "gate", "security-gate", "license/cla"}
 
 
