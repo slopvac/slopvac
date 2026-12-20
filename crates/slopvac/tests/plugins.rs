@@ -4528,6 +4528,37 @@ mod conformance {
         }
     }
 
+    /// A path plugin that an earlier version locked with a manifest of 262145 bytes: `plugins
+    /// sync` now refuses it with the size-limit text and leaves the lock byte for byte as it was.
+    #[test]
+    fn sync_refuses_a_path_plugin_locked_with_a_manifest_over_the_limit() {
+        let sandbox = Sandbox::new();
+        let plugin = sandbox.project().join("plugins/style");
+        fs::create_dir_all(&plugin).unwrap();
+        let manifest = padded_manifest(&data_manifest("style", "1.0.0"), 262_145);
+        fs::write(plugin.join("slopvac-plugin.toml"), manifest).unwrap();
+        fs::write(plugin.join("rules.yml"), "a: b\n").unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"plugins/style\"\ndigest = \"{digest}\"\n"
+        ));
+        let lock_path = sandbox.project().join(".slopvac/plugins.lock");
+        let lock = fs::read(&lock_path).unwrap();
+        sandbox
+            .snap()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .code(2)
+            .stdout_eq("")
+            .stderr_eq("error[plugin-manifest-mismatch]: plugin `style`: the installed manifest is over the 262144 byte limit, so it cannot match the lock\n");
+        assert_eq!(fs::read(&lock_path).unwrap(), lock);
+    }
+
     /// J08 S11 (JV-0007): a path code plugin whose command has mode 0755 and that has no
     /// `.slopvac-exec` list is added (plugins.md, section 2: a directory plugin keeps the modes
     /// of its source).

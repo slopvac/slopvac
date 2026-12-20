@@ -42,9 +42,18 @@ impl ManifestHead {
     /// [`SyncError::ManifestNoKind`] when the manifest is missing, is not TOML, has a `kind`
     /// that is not a string, or names no `kind`; [`SyncError::ManifestNotUtf8`] when it is not
     /// UTF-8. Neither keeps the TOML error. A manifest over [`MAX_PLUGIN_MANIFEST_BYTES`] is
-    /// [`NoKind::TooLarge`], the cap of the loader's reader.
+    /// [`NoKind::TooLarge`], the cap of the loader's reader; raw extraction ([`entry_point`])
+    /// does not apply the cap.
     pub fn parse(id: &PackId, manifest: Option<&[u8]>) -> Result<Self, SyncError> {
-        Self::read(manifest).map_err(|fault| match fault {
+        let over_cap = manifest.is_some_and(|bytes| {
+            u64::try_from(bytes.len()).map_or(true, |n| n > MAX_PLUGIN_MANIFEST_BYTES)
+        });
+        let read = if over_cap {
+            Err(Fault::NoKind(NoKind::TooLarge))
+        } else {
+            Self::read(manifest)
+        };
+        read.map_err(|fault| match fault {
             Fault::NoKind(reason) => SyncError::ManifestNoKind {
                 id: id.clone(),
                 reason,
@@ -58,9 +67,6 @@ impl ManifestHead {
 
     fn read(manifest: Option<&[u8]>) -> Result<Self, Fault> {
         let bytes = manifest.ok_or(Fault::NoKind(NoKind::Missing))?;
-        if u64::try_from(bytes.len()).map_or(true, |n| n > MAX_PLUGIN_MANIFEST_BYTES) {
-            return Err(Fault::NoKind(NoKind::TooLarge));
-        }
         let text = std::str::from_utf8(bytes).map_err(Fault::NotUtf8)?;
         let table: toml::Table =
             toml::from_str(text).map_err(|_| Fault::NoKind(NoKind::NotToml))?;
