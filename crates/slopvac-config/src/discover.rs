@@ -103,16 +103,18 @@ impl<'p> Discovery<'p> {
     }
 }
 
-/// `error` with the label of the refused `--config` file `abs` set to where the read reached:
-/// relative to `cwd` below it, else `<external>/<file name>`, so a name that goes through
-/// `link/..` shows the file it opened (policies.md, section 1.7). Errors about other files, and
-/// any error when `cwd` is not absolute, keep their own label.
+/// `error` with the label of the refused `--config` file `abs` set to `<external>/<file name>`
+/// when the file lies outside the physical `cwd`, so a name that goes through `link/..` shows the
+/// file it opened (policies.md, section 1.7). A file below `cwd` keeps the label it was given.
+/// `abs` is the path the load used; it is not resolved again. Errors about other files, and any
+/// error when `cwd` cannot be resolved, keep their own label.
 fn physical_label(mut error: ConfigError, abs: &Path, cwd: &Path) -> ConfigError {
     if let ConfigError::Rejected(rejected) = &mut error
-        && cwd.is_absolute()
         && rejected.path.as_deref() == Some(abs)
+        && let Some(root) = slopvac_fs::resolve_physical(cwd)
+        && !abs.starts_with(&root)
     {
-        rejected.file = slopvac_fs::display_physical(abs, cwd);
+        rejected.file = slopvac_fs::display_external(abs);
     }
     error
 }

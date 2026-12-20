@@ -113,7 +113,7 @@ pub(crate) struct Legacy {
 
 #[expect(
     clippy::expect_used,
-    reason = "callers pass a profile name taken from PROFILES"
+    reason = "callers pass a profile name validated against PROFILES"
 )]
 fn profile_index(profile: &str) -> usize {
     PROFILES
@@ -129,7 +129,7 @@ pub(crate) fn category_of(qid: &str) -> &str {
 
 #[expect(
     clippy::expect_used,
-    reason = "the text is bundled data that a unit test parses"
+    reason = "the text is bundled data that the integration tests parse"
 )]
 fn parse(text: &str) -> DocumentMut {
     text.parse().expect("bundled legacy data parses")
