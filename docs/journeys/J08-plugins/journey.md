@@ -224,13 +224,33 @@ sv_run "validate" o.txt "$SLOPVAC" plugins validate plug/demo-build; head -1 o.t
 - **Expect:** none. The step is `blocked` with triage `environment`: publish to a remote is outside the release-validation brief. The refusals of `plugins publish` (`signature-invalid`, `plugins-publish-destination-differs`, `offline-network-needed`) stay a Known gap (G1).
 - **Trace:** `docs/contract/plugins.md` section 8 (`plugins publish`).
 
+### S19 — Run the online plugin commands, with egress denied {#S19}
+
+- **Do:** in an empty project, run `plugins sync`, `plugins search`, `plugins outdated` and `plugins update` under `"$DENY"`, with `SLOPVAC_OFFLINE` and the update guard unset. Each run also unsets the inputs of the OCI client that name credentials (`XDG_RUNTIME_DIR`, `REGISTRY_AUTH_FILE`, `GITHUB_TOKEN`, `SLOPVAC_OCI_USER` and `SLOPVAC_OCI_TOKEN`) and points `DOCKER_CONFIG` at an empty directory, so no credential helper of the host runs. `HOME` and `XDG_CONFIG_HOME` already point into `$JROOT`.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j08"; rm -rf p19; mkdir p19; cd p19
+printf 'schema_version = 3\n' > slopvac.toml
+mkdir -p "$JROOT/docker-empty"
+OC() { env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK -u XDG_RUNTIME_DIR -u REGISTRY_AUTH_FILE -u GITHUB_TOKEN -u SLOPVAC_OCI_USER -u SLOPVAC_OCI_TOKEN DOCKER_CONFIG="$JROOT/docker-empty" "$DENY" "$SLOPVAC" "$@"; }
+sv_run "sync" sv.out OC plugins sync; head -1 sv.out | cut -c1-60
+sv_run "search" sv.out OC plugins search terms; head -1 sv.out | cut -c1-60
+sv_run "outdated" sv.out OC plugins outdated; wc -c < sv.out
+sv_run "update" sv.out OC plugins update; head -1 sv.out | cut -c1-12
+```
+
+- **Expect:** `sync exit=2` and the line `error[revocation-list-unavailable]`, because the revocation list cannot be fetched and no cache exists. `search exit=2` and the line `notice[index-revocations-unavailable]`. `outdated exit=0` and an output of 0 bytes, because the project pins no plugin. `update exit=2` and a line that starts with `error[`. An exit of 125 means the sandbox failed, and the step is `blocked` with triage `environment`.
+- **Expect (negative):** no run exits 0 with a listing, installs a plugin, or leaves `.slopvac` or a cache file with an index in the project. No run reaches a registry.
+- **Trace:** `docs/contract/plugins.md` section 4 (`plugins update`, the revocation refresh), `docs/contract/policies.md` (`revocation-list-unavailable`, `index-revocations-unavailable`), `docs/contract/plugin-index.md` section 9.
+
 ## Success criteria
 
 - SC1: The refusals of S3, S14, S15 and S16 give the exit code and the code that each Expect names, and 0 files change in the trust store (S14, S15) or the plugin directory (S3, S16).
 - SC2: After S13 the user's trust file holds exactly 2 pins, `('example.com', 'acme')` and `('ghcr.io', 'acme')`.
 - SC3: Retired with S10 (G14).
 - SC4: S16 gives two layouts with the same digest from the same inputs, and both builds exit 0.
-- SC5: No step runs `plugins publish`, `plugins add` or `plugins sync`, or reaches the network.
+- SC5: No step runs `plugins publish` or `plugins add`, and no step reaches the network. Step S19 runs `plugins sync` only under `"$DENY"`, and it ends with exit 2 for `sync`, `search` and `update`.
 
 ## Known gaps
 
@@ -240,7 +260,7 @@ sv_run "validate" o.txt "$SLOPVAC" plugins validate plug/demo-build; head -1 o.t
 - G4: The `oci://`, `https://` and `git+https://` sources, and `plugins update` and `plugins outdated` against a newer version, need a remote plugin. No step covers them. Unconfirmed.
 - G5: The refusals of `search`, `outdated`, `update` and `add` in offline mode (`offline-network-needed`) are not run: their only protection from the network is the candidate's own offline guard. Unconfirmed.
 - G6: The provenance floor (`lock-provenance-downgrade`), `--allow-provenance-downgrade`, the declaration diff of `plugins update`, the Python runtime of a code plugin and the load of a trusted code plugin by `lint` are not covered. Unconfirmed.
-- G7: The retired step S18 ran `plugins sync`, `plugins search`, `plugins outdated` and `plugins update` online, with `SLOPVAC_OFFLINE` unset, to read the revocation list and the default plugin index. The OCI client reads the registry credentials that the environment names (the Docker config and its auth files) and can run a credential helper of the host (`crates/slopvac-plugins/src/oci/auth.rs:278-309`). Neutralising those inputs belongs to the separate work on egress denial, so the step is not run and its id stays retired and is not reused, as with the retired step S4 of J01. The run of the earlier record `runs/2026-12-13T11-05Z.md` is the only evidence (JV-0010). Unconfirmed.
+- G7: Partly resolved: step S19 runs the online commands under `"$DENY"` with the credential inputs of the OCI client neutralised. It confirms the refusals when the network is down. The retired step S18 stays retired and its id is not reused. It read the live revocation list and the default plugin index, and no step confirms that read, because a run with egress denied cannot reach them. Whether the default index is published stays JV-0010. Unconfirmed.
 - G8: The retired step S16a built a path plugin in place, then ran `plugins sync` with `target/` present. It ran `plugins sync`, which refreshes the OCI revocations over the network when the run is online (`crates/slopvac-plugins/src/sync/mod.rs:907-909`), and its only protection from the network is the candidate's own `SLOPVAC_OFFLINE` guard, so it is not run. It asserted no outcome for that sync. `docs/contract/plugins.md` section 8 says that `plugins validate` and `plugins build` pass over the top-level `target` directory. It does not say whether the lock digest of a path source covers `target`; the earlier run (JV-0009) is the only evidence, and whether the digest should pass over `target` is a product decision. The id stays retired and is not reused. Unconfirmed.
 - G9: The retired step S5 ran `plugins add demo-data --source plug/demo-data`, then read the config, the lock and the trust store. `plugins add` and `plugins sync` of a path plugin refresh the OCI revocations over the network when the run is online (`crates/slopvac-plugins/src/sync/mod.rs:907-909`), before they inspect the entries. The only protection from the network is the candidate's own `SLOPVAC_OFFLINE` guard, so the step is not run. The lock entry, the `[[plugins]]` table and the absence of a trust record after an add are open. The id stays retired and is not reused. Unconfirmed.
 - G10: The retired step S6 linted a document with the rule `demo-data:words.utilize`. It depends on the lock that S5 wrote, so it is not run (G9). The plugin-id prefix of a rule id is open. The id stays retired and is not reused. Unconfirmed.
