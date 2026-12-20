@@ -113,16 +113,19 @@ pub(crate) struct Preflight {
     /// `None` when the invocation skips the preflight.
     outcome: Option<Result<Option<Arc<LoadedConfig>>, ConfigError>>,
     network: Network,
+    /// The help of a refusal for a file newer than this build, looked up once per run.
+    upgrade: UpgradeHelp,
 }
 
 impl Preflight {
     /// Resolve the configuration of `cwd` for an invocation in `mode`. A config newer than this
-    /// build is refused with `upgrade` as its help.
+    /// build is refused with `upgrade` as its help, which the run's other loaders take from
+    /// [`Preflight::upgrade`].
     pub(crate) fn run(
         mode: Mode,
         cwd: &Path,
         explicit: Option<PathBuf>,
-        upgrade: &UpgradeHelp,
+        upgrade: UpgradeHelp,
     ) -> Self {
         if mode == Mode::Skip {
             return Self {
@@ -130,6 +133,7 @@ impl Preflight {
                 explicit,
                 outcome: None,
                 network: Network::default(),
+                upgrade,
             };
         }
         let discovery =
@@ -154,7 +158,13 @@ impl Preflight {
             explicit,
             outcome: Some(outcome),
             network,
+            upgrade,
         }
+    }
+
+    /// The help of a refusal for a file newer than this build.
+    pub(crate) fn upgrade(&self) -> &UpgradeHelp {
+        &self.upgrade
     }
 
     /// The network settings to run with.

@@ -47,9 +47,18 @@ pub struct TermInputs {
     /// The entries of the listed plugins' terms files. They rank after `files` and before the
     /// built-in list.
     pub plugins: PluginTerms,
+    /// The help of a refusal for a terms file or blocklist newer than this build.
+    pub upgrade: UpgradeHelp,
 }
 
 impl TermInputs {
+    /// These inputs with `upgrade` as the help of a refusal for a file newer than this build.
+    #[must_use]
+    pub(crate) fn with_upgrade(mut self, upgrade: UpgradeHelp) -> Self {
+        self.upgrade = upgrade;
+        self
+    }
+
     /// These inputs with `plugins` as the entries of the listed plugins' terms files.
     #[must_use]
     pub(crate) fn with_plugins(mut self, plugins: PluginTerms) -> Self {
@@ -158,6 +167,7 @@ pub fn inputs(resolved: &Resolved, root: &Path) -> TermInputs {
         files: paths_at(resolved, "files", root),
         blocklists: paths_at(resolved, "blocklists", root),
         plugins: PluginTerms::default(),
+        upgrade: UpgradeHelp::default(),
     }
 }
 
@@ -314,12 +324,11 @@ pub(crate) fn read_entries(
     terms: &TermInputs,
     cwd: &Path,
     read_terms: &ReadTerms<'_>,
-    upgrade: &UpgradeHelp,
 ) -> Result<Vec<TermEntry>, CliError> {
     let mut entries = Vec::new();
     for file in &terms.files {
         let loaded = read_terms(file)
-            .map_err(|e| failed(file, &TermsMessage::LoadTermsFile, &e, cwd, upgrade))?;
+            .map_err(|e| failed(file, &TermsMessage::LoadTermsFile, &e, cwd, &terms.upgrade))?;
         entries.extend(loaded.terms);
     }
     // The plugins' entries come after the project's, so a project term wins over a plugin term
@@ -340,9 +349,8 @@ pub(crate) fn spelling_with_terms(
     terms: &TermInputs,
     cwd: &Path,
     read_terms: &ReadTerms<'_>,
-    upgrade: &UpgradeHelp,
 ) -> Result<(Spelling, Vec<TermEntry>), CliError> {
-    let entries = read_entries(terms, cwd, read_terms, upgrade)?;
+    let entries = read_entries(terms, cwd, read_terms)?;
     let spelling = spelling.with_terms(&TermSet::new(entries.iter().cloned()));
     Ok((spelling, entries))
 }
@@ -356,18 +364,10 @@ pub(crate) fn build_with_entries(
     terms: &TermInputs,
     entries: Vec<TermEntry>,
     cwd: &Path,
-    upgrade: &UpgradeHelp,
 ) -> Result<Engine, CliError> {
-    build_reading(
-        context,
-        sets,
-        settings,
-        terms,
-        entries,
-        cwd,
-        &|file| Blocklist::load(file),
-        upgrade,
-    )
+    build_reading(context, sets, settings, terms, entries, cwd, &|file| {
+        Blocklist::load(file)
+    })
 }
 
 /// How a blocklist is read. A run passes [`Blocklist::load`]; `slopvac migrate` passes a reader
@@ -383,12 +383,11 @@ pub(crate) fn build_reading(
     entries: Vec<TermEntry>,
     cwd: &Path,
     read_blocklist: &ReadBlocklist<'_>,
-    upgrade: &UpgradeHelp,
 ) -> Result<Engine, CliError> {
     let mut blocklist = Blocklist::default();
     for file in &terms.blocklists {
         let loaded = read_blocklist(file)
-            .map_err(|e| failed(file, &TermsMessage::LoadBlocklist, &e, cwd, upgrade))?;
+            .map_err(|e| failed(file, &TermsMessage::LoadBlocklist, &e, cwd, &terms.upgrade))?;
         blocklist.merge(loaded);
     }
     let unavailable = |e: slopvac_engine::EngineError| engine_unavailable(e.to_string());
@@ -459,6 +458,7 @@ mod tests {
                 files: vec![base.join("terms.toml")],
                 blocklists: vec![base.join("block.toml")],
                 plugins: PluginTerms::default(),
+                upgrade: UpgradeHelp::default(),
             }
         );
     }
@@ -547,6 +547,7 @@ mod tests {
             files: vec![file.clone()],
             blocklists: Vec::new(),
             plugins: PluginTerms::default(),
+            upgrade: UpgradeHelp::default(),
         };
         // The one read returns the valid file, then the file on disk becomes unreadable
         // content. Anything that read the path again would fail on the sentinel.
@@ -562,7 +563,6 @@ mod tests {
                 &inputs,
                 dir.path(),
                 &read_once,
-                &UpgradeHelp::default(),
             )
             .unwrap_or_else(|e| panic!("the validated entries govern the engine: {e}"));
         let doc = engine

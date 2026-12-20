@@ -517,8 +517,6 @@ impl Catalog {
     /// The engine for a group of documents: the sets for `spelling`, `settings`, the terms
     /// and blocklists of `terms`, and this catalogue's genres and taggers.
     ///
-    /// A terms file or blocklist newer than this build is refused with `upgrade` as the help.
-    ///
     /// # Errors
     /// As [`Catalog::sets_for`] and [`crate::lint_terms::build_with_entries`].
     pub(crate) fn engine_for(
@@ -527,7 +525,6 @@ impl Catalog {
         settings: Settings,
         terms: &crate::lint_terms::TermInputs,
         cwd: &std::path::Path,
-        upgrade: &slopvac_config::UpgradeHelp,
     ) -> Result<Engine, CliError> {
         self.engine_reading(
             spelling,
@@ -535,7 +532,6 @@ impl Catalog {
             terms,
             cwd,
             &slopvac_terms::TermsFile::load,
-            upgrade,
         )
     }
 
@@ -551,21 +547,12 @@ impl Catalog {
         terms: &crate::lint_terms::TermInputs,
         cwd: &std::path::Path,
         read_terms: &crate::lint_terms::ReadTerms<'_>,
-        upgrade: &slopvac_config::UpgradeHelp,
     ) -> Result<Engine, CliError> {
         // The terms are read first: the declared single-word spellings join the spelling rule.
         let (spelling, entries) =
-            crate::lint_terms::spelling_with_terms(spelling, terms, cwd, read_terms, upgrade)?;
+            crate::lint_terms::spelling_with_terms(spelling, terms, cwd, read_terms)?;
         let sets = self.sets_for(&spelling)?;
-        crate::lint_terms::build_with_entries(
-            self.context(),
-            sets,
-            settings,
-            terms,
-            entries,
-            cwd,
-            upgrade,
-        )
+        crate::lint_terms::build_with_entries(self.context(), sets, settings, terms, entries, cwd)
     }
 
     /// The rule sets, core first.

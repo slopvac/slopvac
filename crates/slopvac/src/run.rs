@@ -161,14 +161,12 @@ where
         Ok(scope) => scope,
         Err(err) => return finish_failed(&err, err_out),
     };
-    // How a refusal of a file newer than this build says to upgrade, looked up once per run.
-    let upgrade = crate::upgrade_help::lookup(env, &cwd);
     // One resolution of the configuration for the working directory (config.md, section 2.2).
     let preflight = Preflight::run(
         invocation.preflight_mode(),
         &cwd,
         invocation.explicit_config(),
-        &upgrade,
+        crate::upgrade_help::lookup(env, &cwd),
     );
     let refusal = preflight.refusal(&cwd);
     // `lint` reports the failure in its own form, so `--format json` still prints the report.
@@ -227,7 +225,6 @@ where
     let offline = globals.offline;
     let context = Context {
         preflight: &preflight,
-        upgrade: &upgrade,
         refusal,
         diff_scope,
         out_check,
@@ -289,8 +286,6 @@ impl Invocation {
 struct Context<'a> {
     /// The resolution, with its network settings.
     preflight: &'a Preflight,
-    /// The help of a refusal for a file newer than this build.
-    upgrade: &'a UpgradeHelp,
     /// The failure that stops `lint`, which reports it in its own form.
     refusal: Option<CliError>,
     /// The changed-line scope of a `lint` run, resolved before the preflight.
@@ -466,9 +461,9 @@ fn dispatch(
         Some(("init", m)) => init::run(m, out),
         Some(("rules", m)) => inspect::rules(m, out, err_out),
         Some(("explain", m)) => inspect::explain(m, out, err_out),
-        Some(("terms", m)) => owners::terms(m, context.upgrade, out),
+        Some(("terms", m)) => owners::terms(m, context.preflight.upgrade(), out),
         Some(("genre", m)) => owners::genre(m, out, err_out),
-        Some(("validate", m)) => owners::validate(m, context.upgrade, out),
+        Some(("validate", m)) => owners::validate(m, context.preflight.upgrade(), out),
         Some(("setup", m)) => owners::setup(m, out),
         Some(("prime", m)) => {
             owners::prime(m, strict_config(context.preflight).as_deref(), env, out)
@@ -1348,7 +1343,7 @@ fn lint(
         Resolved {
             offline: globals.offline,
             diff_scope: context.diff_scope.clone(),
-            upgrade: context.upgrade.clone(),
+            upgrade: context.preflight.upgrade().clone(),
         },
         &mut std::io::stdin().lock(),
         &EngineLinter,
@@ -1514,11 +1509,6 @@ fn lint_with(
     out: &mut dyn std::io::Write,
     err_out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
-    let Resolved {
-        offline,
-        diff_scope,
-        upgrade,
-    } = resolved;
     reject_removed(m, cli::removed_names("lint"))?;
     reject_explain_config_options(m)?;
     let stdin = if m.get_flag("stdin") {
@@ -1552,7 +1542,7 @@ fn lint_with(
         code_comments: m.get_one::<String>("mode").map(String::as_str) == Some("code-comments"),
         fix: m.get_flag("fix"),
         out: m.get_one::<PathBuf>("out").cloned(),
-        offline,
+        offline: resolved.offline,
         overrides: lint_settings::Overrides {
             min_score: m.get_one::<f64>("min-score").copied(),
             max_per_100_words: m.get_one::<f64>("max-per-100-words").copied(),
@@ -1567,8 +1557,8 @@ fn lint_with(
             locale: m.get_one::<String>("locale").cloned(),
         },
         binary_clock: Some(console.env.clock()),
-        diff_scope,
-        upgrade,
+        diff_scope: resolved.diff_scope,
+        upgrade: resolved.upgrade,
     };
     if m.get_flag("explain-config") {
         let explained = linter.explain_config(&request);
@@ -1878,8 +1868,7 @@ mod plugin_dir_tests {
         std::fs::write(&file, "schema_version = 3\n").unwrap();
         let sub = project.join("sub");
         std::fs::create_dir(&sub).unwrap();
-        let preflight =
-            Preflight::run(preflight::Mode::Strict, &sub, None, &UpgradeHelp::default());
+        let preflight = Preflight::run(preflight::Mode::Strict, &sub, None, UpgradeHelp::default());
         std::fs::remove_file(&file).unwrap();
         let config = strict_config(&preflight);
         assert_eq!(project_root(&sub, config.as_deref()), project);

@@ -2138,11 +2138,11 @@ fn lint_items(
     for (settings, terms, spelling, indexes) in groups.into_values() {
         // Every group's engine shares the run's one catalogue, with the spelling rule of the
         // group's locale and `terms.allow` words, and the genres and taggers of its plugins.
-        let engine =
-            match rules.engine_for(&spelling, settings, &terms, &request.root, &request.upgrade) {
-                Ok(engine) => engine.with_project_roots(project_roots(request, &items)),
-                Err(err) => return failed(request, run, &err),
-            };
+        let terms = terms.with_upgrade(request.upgrade.clone());
+        let engine = match rules.engine_for(&spelling, settings, &terms, &request.root) {
+            Ok(engine) => engine.with_project_roots(project_roots(request, &items)),
+            Err(err) => return failed(request, run, &err),
+        };
         refused_terms.extend(engine.refused_terms().iter().cloned());
         let relatives: Vec<Option<String>> = indexes
             .iter()

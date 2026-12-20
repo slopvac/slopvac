@@ -171,12 +171,11 @@ mod conformance {
         }
     }
 
-    /// A refusal of a file newer than this build: the project config, the file it names, and
-    /// the command that reads it.
+    /// A refusal of a file newer than this build: the project config, which is that file or
+    /// names it as `b.toml`, and the command that reads it.
     #[derive(Debug, Clone, Copy)]
     struct Refusal {
         config: &'static str,
-        newer: &'static str,
         args: &'static [&'static str],
         code: &'static str,
     }
@@ -188,31 +187,26 @@ mod conformance {
     const REFUSALS: [Refusal; 5] = [
         Refusal {
             config: NEWER_CONFIG,
-            newer: "slopvac.toml",
             args: &["lint", "doc.md"],
             code: "config-unsupported-version",
         },
         Refusal {
             config: NEWER_CONFIG,
-            newer: "slopvac.toml",
             args: &["validate", "slopvac.toml"],
             code: "config-unsupported-version",
         },
         Refusal {
             config: NAMES_BLOCKLIST,
-            newer: "b.toml",
             args: &["lint", "doc.md"],
             code: "terms-invalid",
         },
         Refusal {
             config: NAMES_BLOCKLIST,
-            newer: "b.toml",
             args: &["validate"],
             code: "terms-invalid",
         },
         Refusal {
             config: NAMES_TERMS,
-            newer: "b.toml",
             args: &["lint", "doc.md"],
             code: "terms-invalid",
         },

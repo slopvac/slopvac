@@ -167,7 +167,7 @@ mod tests {
                 Mode::Tolerant,
                 self.work.path(),
                 None,
-                &slopvac_config::UpgradeHelp::default(),
+                slopvac_config::UpgradeHelp::default(),
             )
         }
 

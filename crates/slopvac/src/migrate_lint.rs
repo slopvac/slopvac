@@ -256,14 +256,11 @@ impl Configure for MigrateConfigure {
                 texts.insert(file.clone(), read(file)?);
             }
         }
-        let (spelling, entries) = lint_terms::spelling_with_terms(
-            &spelling,
-            &terms,
-            root,
-            &|file| texts[file].terms(|text| TermsFile::parse(&file.display().to_string(), text)),
-            &slopvac_config::UpgradeHelp::default(),
-        )
-        .map_err(lint_error)?;
+        let (spelling, entries) =
+            lint_terms::spelling_with_terms(&spelling, &terms, root, &|file| {
+                texts[file].terms(|text| TermsFile::parse(&file.display().to_string(), text))
+            })
+            .map_err(lint_error)?;
         let sets = catalog.sets_for(&spelling).map_err(lint_error)?;
         lint_terms::build_reading(
             catalog.context(),
@@ -278,7 +275,6 @@ impl Configure for MigrateConfigure {
                     Blocklist::parse(&file.display().to_string(), &format, text)
                 })
             },
-            &slopvac_config::UpgradeHelp::default(),
         )
         .map(Some)
         .map_err(lint_error)

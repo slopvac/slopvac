@@ -725,14 +725,9 @@ impl Project {
         // The terms files are read outside the lock, and the declared single-word terms join
         // the spelling rule as in `slopvac lint`. The words they add are part of the key, so a
         // changed terms file never reuses an engine built for the old words.
-        let (spelling, entries) = lint_terms::spelling_with_terms(
-            &spelling,
-            &terms,
-            &self.root,
-            &TermsFile::load,
-            &slopvac_config::UpgradeHelp::default(),
-        )
-        .map_err(shown)?;
+        let (spelling, entries) =
+            lint_terms::spelling_with_terms(&spelling, &terms, &self.root, &TermsFile::load)
+                .map_err(shown)?;
         // The engine's RST adapter is told the roots, so they are part of its key.
         let key = format!("{key}{:?}{roots:?}", spelling.allow());
         let (cached, sets) = {
@@ -761,7 +756,6 @@ impl Project {
                 &terms,
                 entries,
                 &self.root,
-                &slopvac_config::UpgradeHelp::default(),
             )
             .map_err(shown)?;
             let built = self.rooted(built, roots);

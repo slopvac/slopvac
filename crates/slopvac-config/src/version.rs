@@ -165,6 +165,43 @@ mod tests {
         assert_eq!(gate("schema_version = \"3\"\n"), None);
     }
 
+    /// A refusal of `text` with the diagnostic of its version check.
+    fn refused(text: &str) -> ConfigError {
+        let d = check_version(&parse_toml(text).unwrap(), text).unwrap_err();
+        ConfigError::Rejected(Box::new(crate::error::Rejected {
+            file: "slopvac.toml".to_owned(),
+            path: None,
+            reads: Vec::new(),
+            text: text.to_owned(),
+            diagnostics: vec![d],
+        }))
+    }
+
+    fn help(error: &ConfigError) -> Option<&str> {
+        match error {
+            ConfigError::Rejected(r) => r.diagnostics[0].help.as_deref(),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn the_upgrade_help_replaces_the_help_of_a_newer_version_only() {
+        let upgrade = UpgradeHelp::command("brew upgrade x");
+        let newer = upgrade.apply(refused("schema_version = 4\n"));
+        assert_eq!(help(&newer), Some("upgrade slopvac with `brew upgrade x`"));
+        let legacy = upgrade.apply(refused("schema_version = 2\n"));
+        assert_eq!(help(&legacy), Some("run `slopvac migrate` to convert it"));
+    }
+
+    #[test]
+    fn the_default_and_the_releases_help() {
+        assert_eq!(UpgradeHelp::default().text(), "upgrade slopvac");
+        assert_eq!(
+            UpgradeHelp::releases("https://example.test/r").text(),
+            "download the latest slopvac release from https://example.test/r"
+        );
+    }
+
     #[test]
     fn legacy_error_points_at_migrate() {
         let text = "mode = \"prose\"\n";
