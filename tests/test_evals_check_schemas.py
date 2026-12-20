@@ -68,11 +68,11 @@ def test_the_results_schema_rejects_a_malformed_results_file(setup, change) -> N
 @pytest.mark.parametrize("which", ["results_path", "previous_path"])
 def test_check_refuses_a_results_file_with_a_schema_only_violation(setup, capsys, which) -> None:  # noqa: F811
     path = getattr(setup.env, which)
-    # A boolean passes the field check's `isinstance(.., int)` but not the schema's `integer`.
-    setup.env.edit(path, lambda d: d["documents"]["h1"].update(words=True))
+    # The field checks do not read `staging`; only the schema bounds the extractor version.
+    setup.env.edit(path, lambda d: d.update(staging={"ui_strings_extractor": -1}))
     assert setup() == 2
     err = capsys.readouterr().err
-    assert path.name in err and "documents.h1.words" in err and "results schema" in err
+    assert path.name in err and "staging.ui_strings_extractor" in err and "results schema" in err
 
 
 @pytest.mark.parametrize("which", ["results_path", "previous_path"])

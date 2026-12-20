@@ -227,6 +227,11 @@ def _need(ok: bool, where: str, field: str, what: str) -> None:
         raise EvidenceError(f"{where}: field {field} must be {what}")
 
 
+def _is_int(value: Any) -> bool:
+    """An integer that is not a bool (`bool` subclasses `int`, and JSON true is not a count)."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def _schema_check(instance: Any, name: str, where: str) -> None:
     """Raise EvidenceError naming the file and field when `instance` breaks `evals/schemas/<name>.schema.json`."""
     schema = json.loads((SCHEMAS_DIR / f"{name}.schema.json").read_text("utf-8"))
@@ -255,13 +260,13 @@ def _results_fields(results: Mapping[str, Any], where: str) -> None:
     for doc_id, entry in docs.items():
         at = f"documents[{doc_id}]"
         _need(isinstance(entry, dict), where, at, "an object")
-        _need(isinstance(entry.get("words"), int), where, f"{at}.words", "an integer")
+        _need(_is_int(entry.get("words")), where, f"{at}.words", "an integer")
         _need(isinstance(entry.get("findings"), list), where, f"{at}.findings", "an array")
         for i, f in enumerate(entry["findings"]):
-            ok = isinstance(f, dict) and isinstance(f.get("rule"), str) and isinstance(f.get("line"), int)
+            ok = isinstance(f, dict) and isinstance(f.get("rule"), str) and _is_int(f.get("line"))
             _need(ok, where, f"{at}.findings[{i}]", "an object with a string rule and an integer line")
         count, details = entry.get("unchecked", 0), entry.get("unchecked_entries")
-        _need(isinstance(count, int) and count >= 0, where, f"{at}.unchecked", "a non-negative integer")
+        _need(_is_int(count) and count >= 0, where, f"{at}.unchecked", "a non-negative integer")
         if details is not None:
             _need(isinstance(details, list), where, f"{at}.unchecked_entries", "an array")
             _need(len(details) == count, where, f"{at}.unchecked", f"equal to the {len(details)} unchecked_entries")
@@ -316,7 +321,7 @@ def validate_labels(path: Path) -> None:
         _need(isinstance(row, dict), where, "row", "an object")
         _need(isinstance(row.get("doc"), str), where, "doc", "a string")
         _need(isinstance(row.get("rule"), str), where, "rule", "a string")
-        _need(isinstance(row.get("line"), int), where, "line", "an integer")
+        _need(_is_int(row.get("line")), where, "line", "an integer")
         _need(row.get("label") in LABEL_VERDICTS, where, "label", f"one of {', '.join(LABEL_VERDICTS)}")
         _schema_check(row, "labels", where)
 
