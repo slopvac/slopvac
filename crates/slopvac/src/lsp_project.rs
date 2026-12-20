@@ -22,7 +22,7 @@
 //! longer current.
 //!
 //! The caches hold at most [`MAX_CONFIGS`] directories and [`MAX_ENGINES`] engines. A full
-//! cache is emptied before the next entry goes in. Every entry can be built again from disk,
+//! cache drops its least recently used entry before a new key goes in. Every entry can be built again from disk,
 //! and a lint that holds an engine keeps it alive through its `Arc`.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -866,14 +866,38 @@ mod tests {
         "schema_version = 3\n\n[rules]\n\"prose-inflation.slop-lexicon\" = \"off\"\n";
 
     #[test]
-    fn a_full_cache_is_emptied_before_a_new_key_goes_in() {
+    fn a_full_cache_evicts_one_cold_entry_for_a_new_key() {
         let mut cache = Bounded::new(2);
         cache.insert("a", 1);
         cache.insert("b", 2);
+        assert_eq!(cache.get("a"), Some(&1));
         cache.insert("c", 3);
-        assert_eq!(cache.len(), 1);
+        assert_eq!(cache.len(), 2);
+        assert_eq!(cache.get("a"), Some(&1));
+        assert_eq!(cache.get("b"), None);
         assert_eq!(cache.get("c"), Some(&3));
-        assert_eq!(cache.get("a"), None);
+    }
+
+    #[test]
+    fn an_occasional_cold_key_does_not_flush_the_hot_ones() {
+        let mut cache = Bounded::new(4);
+        let mut builds = 0;
+        let mut lookup = |cache: &mut Bounded<u32, u32>, key: u32| {
+            if cache.get(&key).is_none() {
+                builds += 1;
+                cache.insert(key, key);
+            }
+        };
+        for hot in 0..3 {
+            lookup(&mut cache, hot);
+        }
+        for cold in 100..120 {
+            for hot in 0..3 {
+                lookup(&mut cache, hot);
+            }
+            lookup(&mut cache, cold);
+        }
+        assert_eq!(builds, 3 + 20, "each hot key builds once, each cold key once");
     }
 
     #[test]
