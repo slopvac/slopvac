@@ -406,7 +406,9 @@ mod tests {
         );
 
         let elsewhere = tempfile::tempdir().unwrap();
-        let real = fs::canonicalize(elsewhere.path()).unwrap().join("real.toml");
+        let real = fs::canonicalize(elsewhere.path())
+            .unwrap()
+            .join("real.toml");
         fs::create_dir(&real).unwrap();
         fs::remove_file(root.join("sub/base.toml")).unwrap();
         std::os::unix::fs::symlink(&real, root.join("sub/base.toml")).unwrap();
