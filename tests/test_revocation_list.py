@@ -41,9 +41,13 @@ def _minisign_runs() -> bool:
         return False
     try:
         probe = subprocess.run(
-            [found, "-v"], check=False, capture_output=True, stdin=subprocess.DEVNULL
+            [found, "-v"],
+            check=False,
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            timeout=10,
         )
-    except OSError:
+    except (OSError, subprocess.TimeoutExpired):
         return False
     return probe.returncode == 0
 

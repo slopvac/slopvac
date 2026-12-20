@@ -190,9 +190,13 @@ def _usable_minisign() -> str | None:
         return None
     try:
         probe = subprocess.run(
-            [found, "-v"], check=False, capture_output=True, stdin=subprocess.DEVNULL
+            [found, "-v"],
+            check=False,
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            timeout=10,
         )
-    except OSError:
+    except (OSError, subprocess.TimeoutExpired):
         return None
     return found if probe.returncode == 0 else None
 
