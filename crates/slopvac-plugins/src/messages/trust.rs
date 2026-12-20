@@ -1210,7 +1210,7 @@ pub(crate) fn env_duplicate(name: &str) -> String {
 
 pub(crate) fn env_path_relative(dir: &Path) -> String {
     TrustText::EnvPathRelative {
-        dir: dir.display().to_string(),
+        dir: shown(dir),
     }
     .to_string()
 }
@@ -1616,6 +1616,15 @@ mod tests {
 
         assert!(text.contains("<external>/revoke.json"), "{text}");
         assert!(!text.contains("/home/u"), "{text}");
+    }
+
+    #[test]
+    fn the_relative_path_entry_refusal_redacts_a_path_that_climbs_out() {
+        let text = env_path_relative(Path::new("../../home/u/bin"));
+
+        assert!(text.contains("<external>/bin"), "{text}");
+        assert!(!text.contains("home/u"), "{text}");
+        assert!(env_path_relative(Path::new("bin")).contains("`bin`"));
     }
 
     #[test]
