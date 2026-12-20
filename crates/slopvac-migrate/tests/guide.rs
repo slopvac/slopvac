@@ -276,15 +276,48 @@ fn package_readme_warns_unpinned_2x_action_users() {
     }
 }
 
-#[rstest::rstest]
-#[case::already_migrated("config-already-migrated")]
-#[case::config_conflict("migrate-config-conflict")]
-#[case::unsafe_path("migrate-unsafe-path")]
-#[case::rename_table("migrate-rename-table")]
-#[case::io_failed("migrate-io-failed")]
-fn the_guide_documents_each_error_code_the_command_can_print(#[case] code: &str) {
+/// Codes in the migrate error catalog that the command cannot print, each with its reason.
+const NOT_PRINTED: [(&str, &str); 1] = [(
+    "migrate-rename-table",
+    "the rename table is embedded and a build-time test checks it, so a released build cannot reach this",
+)];
+
+/// Every code the migrate command can print as an error: its own catalog's errors, plus the
+/// codes it takes from the config and terms catalogs.
+fn printable_error_codes() -> Vec<&'static str> {
+    let mut codes: Vec<&'static str> = slopvac_migrate::error_entries()
+        .iter()
+        .filter(|e| e.kind == slopvac_messages::Kind::Error)
+        .map(|e| e.code)
+        .collect();
+    let config = slopvac_config::error_entries();
+    for code in [
+        slopvac_config::Code::Parse,
+        slopvac_config::Code::InvalidType,
+        slopvac_config::Code::DocumentTooLarge,
+        slopvac_config::Code::TooLarge,
+    ] {
+        let code = code.as_str();
+        assert!(
+            config.iter().any(|e| e.code == code),
+            "`{code}` is not in the config catalog"
+        );
+        codes.push(code);
+    }
+    codes.push(slopvac_terms::file_too_large_code());
+    codes.retain(|c| !NOT_PRINTED.iter().any(|(skip, _)| skip == c));
+    codes
+}
+
+#[test]
+fn the_guide_documents_each_error_code_the_command_can_print() {
+    let guide = guide_doc();
+    let missing: Vec<_> = printable_error_codes()
+        .into_iter()
+        .filter(|code| !guide.contains(&format!("`{code}`")))
+        .collect();
     assert!(
-        guide_doc().contains(&format!("`{code}`")),
-        "the guide does not document `{code}`"
+        missing.is_empty(),
+        "the guide does not document {missing:?}"
     );
 }
