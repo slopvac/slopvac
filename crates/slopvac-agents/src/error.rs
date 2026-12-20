@@ -133,35 +133,46 @@ pub enum AgentsError {
 /// `file:line:column` only, so an error chain is safe to log. Callers who may show the
 /// snippets to the user ask for them with [`ConfigFailure::diagnostics`]. The wrapped
 /// error is not a `source()`, because its own `Display` is not redacted.
-pub struct ConfigFailure(ConfigError);
+pub struct ConfigFailure {
+    error: ConfigError,
+    /// The file label is final: it was classified as the read resolves it.
+    labelled: bool,
+}
 
 impl ConfigFailure {
     /// Wrap `error`. With `root`, the path of an unreadable or oversized file is replaced
-    /// by its redacted label under the root (policies.md section 1.7), so no form of the
-    /// error shows a directory above the project. Discovery already gives root-relative
-    /// paths and passes `None`.
+    /// by its label under the root (policies.md section 1.7), classified physically as the
+    /// read resolves it (see `AgentsError::named_label_in`), so no form of the error shows a
+    /// directory above the project and `link/..` cannot place an external file in the project.
+    /// That label is final: [`ConfigFailure::paths`] leaves it out, so the caller does not
+    /// resolve it again. Discovery already gives root-relative paths and passes `None`.
     pub(crate) fn new(mut error: ConfigError, root: Option<&Path>) -> Self {
+        let mut labelled = false;
         if let (Some(root), ConfigError::Io { path, .. } | ConfigError::TooLarge { path, .. }) =
             (root, &mut error)
         {
-            *path = slopvac_fs::display_under_root(Path::new(path.as_str()), root);
+            *path = AgentsError::named_label_in(Path::new(path.as_str()), root);
+            labelled = true;
         }
-        Self(error)
+        Self { error, labelled }
     }
 
     /// The stable `config-*` code.
     #[must_use]
     pub fn code(&self) -> &'static str {
-        self.0.code().as_str()
+        self.error.code().as_str()
     }
 
     /// Each path the diagnostics print, exactly as they print it, so a caller can replace
-    /// it whole instead of guessing where a path ends.
+    /// it whole instead of guessing where a path ends. A path that already carries its final
+    /// label is not listed.
     #[must_use]
     pub fn paths(&self) -> Vec<String> {
-        match &self.0 {
-            ConfigError::Io { path, .. } | ConfigError::TooLarge { path, .. } => vec![path.clone()],
-            ConfigError::Rejected(_) => Vec::new(),
+        match &self.error {
+            ConfigError::Io { path, .. } | ConfigError::TooLarge { path, .. } if !self.labelled => {
+                vec![path.clone()]
+            }
+            _ => Vec::new(),
         }
     }
 
@@ -169,7 +180,7 @@ impl ConfigFailure {
     /// them to the user, never log them.
     #[must_use]
     pub fn diagnostics(&self) -> String {
-        self.0.render()
+        self.error.render()
     }
 }
 
@@ -220,12 +231,12 @@ fn redacted_pointer(path: &[String]) -> String {
 
 impl fmt::Display for ConfigFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.0 {
+        match &self.error {
             // The path is the one the caller gave and the reason is a fixed phrase.
             ConfigError::Io { .. } | ConfigError::TooLarge { .. } => f.write_str(
                 &AgentsText::ConfigFailureLine {
                     code: self.code().to_owned(),
-                    message: self.0.to_string(),
+                    message: self.error.to_string(),
                 }
                 .to_string(),
             ),
@@ -263,7 +274,7 @@ impl fmt::Debug for ConfigFailure {
 
 impl std::error::Error for ConfigFailure {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match &self.0 {
+        match &self.error {
             // The operating-system error carries no config value.
             ConfigError::Io { source, .. } => Some(source),
             ConfigError::TooLarge { .. } | ConfigError::Rejected(_) => None,

@@ -120,6 +120,24 @@ fn prime_names_a_missing_config_escaped() {
     );
 }
 
+/// `link/../x.toml` reads the parent of the link's target, outside the project. The error names
+/// the file the read reached, so a missing external file is not labelled as a project file.
+#[cfg(unix)]
+#[test]
+fn prime_labels_a_config_behind_a_link_by_where_the_read_lands() {
+    let top = tempfile::tempdir().expect("dir");
+    let project = top.path().join("project");
+    std::fs::create_dir_all(&project).expect("project");
+    std::fs::create_dir_all(top.path().join("outside/inner")).expect("outside");
+    std::os::unix::fs::symlink(top.path().join("outside/inner"), project.join("link"))
+        .expect("link");
+    let (_, err) = slopvac(&project, &["prime", "--config", "link/../x.toml"]);
+    assert_eq!(
+        err,
+        "error[config-io]: cannot read <external>/x.toml: no such file\n"
+    );
+}
+
 #[test]
 fn a_backslash_in_a_name_is_escaped_once() {
     let dir = tempfile::tempdir().expect("dir");
