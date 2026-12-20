@@ -1092,6 +1092,18 @@ def test_unwrap_leaves_an_ambiguous_twin_fails_and_exits_1(output, tmp_path, cap
     assert "1 twins unwrapped" in captured.out
 
 
+@pytest.mark.parametrize("output", ["", "\n", "  \n\t\n"])
+def test_record_refuses_a_blanked_twin_with_a_matching_binding(output, tmp_path, capsys):
+    cache = tmp_path / "cache"
+    slot = _first_slot(MANIFEST)
+    twin = _old_write(cache, slot, output)
+    assert not twins.bound(twin, slot, _parent_text(slot, cache))
+    manifest = copy.deepcopy(MANIFEST)
+    assert _record(manifest, cache, tmp_path) == 1
+    assert f"FAIL {slot['id']}: the cached twin is empty" in capsys.readouterr().err
+    assert not (tmp_path / "manifest.json").exists()
+
+
 @pytest.mark.parametrize("output", AMBIGUOUS_OUTPUTS)
 def test_record_refuses_an_ambiguous_twin_by_hand_message(output, tmp_path, capsys):
     cache = tmp_path / "cache"

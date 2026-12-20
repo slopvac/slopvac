@@ -190,6 +190,7 @@ class Fence(Enum):
     BARE = "bare"
     UNWRAPPED = "unwrapped"
     AMBIGUOUS = "ambiguous"
+    EMPTY = "empty"
 
 
 @dataclass(frozen=True)
@@ -272,13 +273,17 @@ def twin_fence(twin: Path, slot: dict[str, Any], parent: str) -> Fence | None:
     """The `Fence` of a cached twin, or None when its binding does not match."""
     if not binding_matches(twin, slot):
         return None
-    return classify(twin.read_text(encoding="utf-8"), parent).fence
+    text = twin.read_text(encoding="utf-8")
+    if not text.strip():
+        return Fence.EMPTY
+    return classify(text, parent).fence
 
 
 def bound(twin: Path, slot: dict[str, Any], parent: str) -> bool:
     """Whether a cached twin was written from the slot's outline and this prompt.
 
-    Only a BARE twin is bound: a wrapped one predates the unwrap.
+    Only a BARE twin is bound: a wrapped one predates the unwrap, and an empty
+    or whitespace-only one (blanked by hand) is never bound.
     """
     return twin_fence(twin, slot, parent) is Fence.BARE
 
@@ -517,6 +522,11 @@ def cmd_record(
             reason = (
                 "the cached twin sits inside a code fence; "
                 "run python -m evals.twins unwrap (no provider call)"
+            )
+        elif fence is Fence.EMPTY:
+            reason = (
+                "the cached twin is empty or whitespace only; "
+                "delete it and run generate again"
             )
         elif fence is Fence.AMBIGUOUS:
             reason = (
