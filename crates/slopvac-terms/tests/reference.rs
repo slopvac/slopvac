@@ -88,14 +88,61 @@ fn run_example(args: &[&OsStr]) -> Output {
     Command::new(example()).args(args).output().unwrap()
 }
 
-/// Build the example with the test's own profile and return the executable
-/// path that cargo reports, so any profile or target directory works. Building
-/// here also covers `cargo test --test reference`, which skips examples.
+/// The newest modification time of a source or manifest file under `dir`,
+/// skipping the `tests` directories, which the example does not read.
+fn newest_source(dir: &Path) -> std::time::SystemTime {
+    let mut newest = std::time::SystemTime::UNIX_EPOCH;
+    for entry in std::fs::read_dir(dir).unwrap().map(Result::unwrap) {
+        let path = entry.path();
+        let kind = entry.file_type().unwrap();
+        let time = if kind.is_dir() {
+            if entry.file_name() == "tests" {
+                continue;
+            }
+            newest_source(&path)
+        } else if path
+            .extension()
+            .is_some_and(|e| e == "rs" || e == "toml" || e == "json")
+        {
+            entry.metadata().unwrap().modified().unwrap()
+        } else {
+            continue;
+        };
+        newest = newest.max(time);
+    }
+    newest
+}
+
+/// The example that `cargo test` or `cargo nextest` already built next to the
+/// test binary, when it is newer than every crate source. Building it again
+/// from the test is not free: a build that selects only this package resolves
+/// features differently from the workspace build, so cargo compiles the
+/// package and its dependencies a second time. That took about 60 s on a slow
+/// macOS runner, and every test in this file waited for it under the lock.
+/// A run that skips examples (`cargo test --test reference`) leaves no fresh
+/// file, and [`example`] then builds it.
+fn prebuilt_example() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let profile_dir = exe.parent()?.parent()?;
+    let name = format!("slopvac_terms_reference{}", std::env::consts::EXE_SUFFIX);
+    let path = profile_dir.join("examples").join(name);
+    let built = std::fs::metadata(&path).ok()?.modified().ok()?;
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent()?;
+    (built >= newest_source(crates)).then_some(path)
+}
+
+/// Return the example executable: the one the test run already built when it
+/// is fresh, else a build with the test's own profile whose path cargo
+/// reports, so any profile or target directory works. Building here also
+/// covers `cargo test --test reference`, which skips examples.
 /// Call it only while holding the lock in [`run_example`].
 fn example() -> PathBuf {
     static BUILT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     BUILT
         .get_or_init(|| {
+            if let Some(path) = prebuilt_example() {
+                return path;
+            }
             let output = Command::new(env!("CARGO"))
                 .args(["build", "--quiet", "--example", "slopvac_terms_reference"])
                 .args(["--profile", &profile(), "--message-format=json"])

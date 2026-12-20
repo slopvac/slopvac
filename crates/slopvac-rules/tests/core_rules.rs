@@ -271,39 +271,63 @@ fn every_lexical_pattern_matches_python_on_the_corpus() {
     let offsets: Vec<Vec<usize>> = texts.iter().map(|t| byte_offsets(t)).collect();
     let expected = doc["spans"].as_object().unwrap();
     let inert = doc["inert"].as_object().unwrap();
-    let mut rules = 0;
-    let mut compared = 0;
-    let mut folded = 0;
+    // Each rule is independent and the matchers are read-only, so the rules are compared on
+    // one thread per core. Every (rule, text) pair is still compared, and the tallies below
+    // add up the same totals as one loop would.
+    let lexical: Vec<_> = set.rules().filter(|r| r.matcher().is_some()).collect();
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let chunk = lexical.len().div_ceil(threads).max(1);
+    let (mut rules, mut compared, mut folded) = (0, 0, 0);
     let mut differing: Vec<Difference> = Vec::new();
-    for rule in set.rules().filter(|r| r.matcher().is_some()) {
-        let python_id = rule.id().local().to_owned();
-        let object = |map: &'_ serde_json::Map<String, Value>| {
-            map.get(&python_id)
-                .unwrap_or_else(|| panic!("no Python spans for {python_id}"))
-                .as_object()
-                .unwrap()
-                .clone()
-        };
-        let (hits, inert_hits) = (object(expected), object(inert));
-        rules += 1;
-        for (index, text) in texts.iter().enumerate() {
-            let at = &offsets[index];
-            let dotted = has_dotted_i(text);
-            let want = spans_at(if dotted { &inert_hits } else { &hits }, index, at);
-            let got: Vec<(usize, usize)> = rule
-                .find_all(text)
-                .unwrap()
-                .into_iter()
-                .map(|r| (r.start, r.end))
-                .collect();
-            compared += 1;
-            if dotted && want != spans_at(&hits, index, at) {
-                folded += 1;
-            }
-            if got != want {
-                differing.push((python_id.clone(), index, want, got));
-            }
-        }
+    let tallies: Vec<(usize, usize, usize, Vec<Difference>)> = std::thread::scope(|scope| {
+        let workers: Vec<_> = lexical
+            .chunks(chunk)
+            .map(|part| {
+                let (texts, offsets, expected, inert) = (&texts, &offsets, expected, inert);
+                scope.spawn(move || {
+                    let mut tally = (0, 0, 0, Vec::new());
+                    for rule in part {
+                        let python_id = rule.id().local().to_owned();
+                        let object = |map: &'_ serde_json::Map<String, Value>| {
+                            map.get(&python_id)
+                                .unwrap_or_else(|| panic!("no Python spans for {python_id}"))
+                                .as_object()
+                                .unwrap()
+                                .clone()
+                        };
+                        let (hits, inert_hits) = (object(expected), object(inert));
+                        tally.0 += 1;
+                        for (index, text) in texts.iter().enumerate() {
+                            let at = &offsets[index];
+                            let dotted = has_dotted_i(text);
+                            let want =
+                                spans_at(if dotted { &inert_hits } else { &hits }, index, at);
+                            let got: Vec<(usize, usize)> = rule
+                                .find_all(text)
+                                .unwrap()
+                                .into_iter()
+                                .map(|r| (r.start, r.end))
+                                .collect();
+                            tally.1 += 1;
+                            if dotted && want != spans_at(&hits, index, at) {
+                                tally.2 += 1;
+                            }
+                            if got != want {
+                                tally.3.push((python_id.clone(), index, want, got));
+                            }
+                        }
+                    }
+                    tally
+                })
+            })
+            .collect();
+        workers.into_iter().map(|w| w.join().unwrap()).collect()
+    });
+    for (r, c, f, d) in tallies {
+        rules += r;
+        compared += c;
+        folded += f;
+        differing.extend(d);
     }
     let python_matches: usize = expected
         .values()
