@@ -1057,6 +1057,31 @@ fn the_version_help_takes_the_newest_stable_version_only_for_oci() {
     );
 }
 
+/// The help of `--allow-provenance-downgrade` describes the floor waiver and says that only
+/// `update` accepts a dropped signature: `sync` and `trust` still verify the signature.
+#[test]
+fn the_downgrade_help_limits_signature_acceptance_to_update() {
+    let cmd = command();
+    let help = cmd
+        .find_subcommand("sync")
+        .unwrap()
+        .get_arguments()
+        .find(|a| a.get_id() == "allow-provenance-downgrade")
+        .unwrap()
+        .get_help()
+        .unwrap()
+        .to_string();
+    assert!(help.contains("Skip the provenance floor check"), "{help}");
+    assert!(
+        help.contains("`update` also accepts an entry that records no signature"),
+        "{help}"
+    );
+    assert!(
+        help.contains("`sync` and `trust` still refuse an unsigned OCI entry"),
+        "{help}"
+    );
+}
+
 /// Each value that the config refuses is refused with the config's code, and the message never
 /// repeats a source, which can carry a credential.
 #[rstest::rstest]
