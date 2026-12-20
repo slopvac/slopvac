@@ -464,7 +464,7 @@ Install what the lock pins and verify each digest.
 
 | Argument | Description |
 | --- | --- |
-| `--allow-provenance-downgrade` | Accept a lock entry that records no signature, or has another source kind, registry or namespace, for a plugin that was locked with a verified signature. |
+| `--allow-provenance-downgrade` | Skip the provenance floor check, so a lock entry with another source kind, registry or namespace than the one locked with a verified signature is accepted. `update` also accepts an entry that records no signature. `sync` and `trust` still refuse an unsigned OCI entry and verify its signature. |
 | `--format` | Output format. |
 | `--json` | Alias for --format json. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start, and a plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
@@ -500,7 +500,7 @@ Move the lock to the newest versions that the config allows. Before it writes th
 | Argument | Description |
 | --- | --- |
 | `<ID>` | Update only these plugins. Default: every locked plugin. |
-| `--allow-provenance-downgrade` | Accept a lock entry that records no signature, or has another source kind, registry or namespace, for a plugin that was locked with a verified signature. |
+| `--allow-provenance-downgrade` | Skip the provenance floor check, so a lock entry with another source kind, registry or namespace than the one locked with a verified signature is accepted. `update` also accepts an entry that records no signature. `sync` and `trust` still refuse an unsigned OCI entry and verify its signature. |
 | `--format` | Output format. |
 | `--json` | Alias for --format json. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start, and a plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
@@ -514,7 +514,7 @@ Record trust for the trust hash of an installed code plugin, after checking it a
 | Argument | Description |
 | --- | --- |
 | `<ID>` | The plugin id. |
-| `--allow-provenance-downgrade` | Accept a lock entry that records no signature, or has another source kind, registry or namespace, for a plugin that was locked with a verified signature. |
+| `--allow-provenance-downgrade` | Skip the provenance floor check, so a lock entry with another source kind, registry or namespace than the one locked with a verified signature is accepted. `update` also accepts an entry that records no signature. `sync` and `trust` still refuse an unsigned OCI entry and verify its signature. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start, and a plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |

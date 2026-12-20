@@ -167,7 +167,7 @@ pub(crate) enum CliText {
     /// Help for the `--allow-provenance-downgrade` flag of `sync`, `trust` and `update`.
     #[code("plugins-help-arg-allow-provenance-downgrade")]
     #[text(
-        "Accept a lock entry that records no signature, or has another source kind, registry or namespace, for a plugin that was locked with a verified signature."
+        "Skip the provenance floor check, so a lock entry with another source kind, registry or namespace than the one locked with a verified signature is accepted. `update` also accepts an entry that records no signature. `sync` and `trust` still refuse an unsigned OCI entry and verify its signature."
     )]
     ArgAllowProvenanceDowngrade,
     /// Help for a namespace argument.
