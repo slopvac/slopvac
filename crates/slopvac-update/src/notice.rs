@@ -735,6 +735,16 @@ mod tests {
     }
 
     #[test]
+    fn a_zero_prerelease_build_still_refreshes_and_gets_a_notice() {
+        let (_d, cache) = cache();
+        let f = Canned::new(GH);
+        let mut c = ctx(Some("lint"), NO_ENV, T0);
+        c.current = "0.0.0-rc.1";
+        assert_eq!(run(&c, &cache, &f).unwrap().latest, "3.1.0");
+        assert_eq!(f.calls(), 1);
+    }
+
+    #[test]
     fn notice_for_compares_versions() {
         let m = InstallMethod::Unknown;
         assert!(notice_for("3.0.0", "3.0.0", m).is_none());
