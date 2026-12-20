@@ -529,6 +529,26 @@ mod shared_destinations {
     }
 
     #[test]
+    fn check_refuses_a_retained_skill_that_the_steering_file_resolves_to() {
+        let project = tempfile::tempdir().unwrap();
+        execute(&plain(project.path())).unwrap();
+        let block = content::steering_block(BlockKind::Standard);
+        let skill = project.path().join(SKILL);
+        let text = fs::read_to_string(&skill).unwrap();
+        fs::write(&skill, format!("{text}\n{block}")).unwrap();
+        fs::remove_file(project.path().join("AGENTS.md")).unwrap();
+        symlink(SKILL, project.path().join("AGENTS.md")).unwrap();
+        fs::write(project.path().join("AGENTS.override.md"), block).unwrap();
+        let o = Options {
+            check: true,
+            no_skill: true,
+            ..plain(project.path())
+        };
+        let err = execute(&o).unwrap_err();
+        assert_eq!(err.code(), "steering-unsafe-target");
+    }
+
+    #[test]
     fn a_kept_skill_that_the_removed_steering_file_resolves_to_is_refused_unchanged() {
         let project = tempfile::tempdir().unwrap();
         execute(&plain(project.path())).unwrap();

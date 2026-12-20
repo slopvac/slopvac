@@ -299,11 +299,16 @@ fn check(p: &Plan) -> Result<Outcome, AgentsError> {
         block::block_state(&p.project, &p.steering, &p.block_text),
         &p.steering,
     )];
-    if let (Some(s), _) = skill_split(p, Unrequested::Remove)? {
+    let (skill, retained) = skill_split(p, Unrequested::Remove)?;
+    if let Some(s) = skill {
         states.push((managed::state(&p.project, s, p.skill_text.as_deref()), s));
     }
     if let Some(a) = &p.agent {
         states.push((managed::state(&p.project, a, p.agent_text.as_deref()), a));
+    }
+    if let Some(kept) = retained {
+        let targets: Vec<&Path> = states.iter().map(|(_, path)| path.as_path()).collect();
+        retained_is_distinct(&p.project, kept, &targets)?;
     }
     let exit = if states.iter().any(|(s, _)| *s == State::Malformed) {
         EXIT_INCOMPLETE
