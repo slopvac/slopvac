@@ -340,6 +340,54 @@ jobs:
           path: artifacts/*.minisig
           if-no-files-found: error
 
+  # The stable counterpart of `sign`. A stable release signs the wheels here, before the
+  # irreversible PyPI upload; release.yml signs the stable archives. `candidate-signing`
+  # deploys only from `rc/v*` tags, so this job uses the `release` environment that
+  # release.yml signs from, which deploys from `v*` tags. It waits for the provenance gate,
+  # so the key signs only wheels of a tree that a passed candidate tested. PyPI takes no
+  # signature files: they stay in the `signatures-stable` artifact of this run.
+  sign-stable:
+    name: Sign the stable wheels
+    needs: [validate, release-gate, wheels, provenance]
+    if: >-
+      ${{ !cancelled() && needs.release-gate.result == 'success' &&
+      needs.wheels.result == 'success' && needs.provenance.result == 'success' &&
+      needs.validate.outputs.publish == 'true' &&
+      needs.validate.outputs.stable == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      # The signing script and public key come from the tagged tree.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download wheels
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "wheels-*"
+          merge-multiple: true
+          path: artifacts
+
+      - name: Install minisign
+        run: bash scripts/install_minisign.sh
+
+      - name: Sign the release artifacts
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          VERSION: ${{ needs.validate.outputs.cargo-version }}
+        run: python3 scripts/release_signing.py sign artifacts --version "$VERSION"
+
+      - name: Upload signatures
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signatures-stable
+          path: artifacts/*.minisig
+          if-no-files-found: error
+
   # A stable release reaches the PyPI upload only through the provenance gate: a
   # passed candidate tested this tree and the tag still points at this commit.
   provenance:
@@ -377,6 +425,7 @@ jobs:
       - wheels
       - archives
       - sign
+      - sign-stable
       - provenance
     # Skipped jobs stand for "not this tag kind", so name the results that must hold.
     if: >-
@@ -385,7 +434,8 @@ jobs:
       needs.validate.outputs.active == 'true' &&
       needs.evals.result == 'success' && needs.wheels.result == 'success' &&
       (needs.validate.outputs.stable == 'true' &&
-      needs.provenance.result == 'success' ||
+      needs.provenance.result == 'success' &&
+      needs.sign-stable.result == 'success' ||
       needs.validate.outputs.stable != 'true' &&
       needs.heavy.result == 'success' &&
       needs.select-heavy-musl.result == 'success' &&
