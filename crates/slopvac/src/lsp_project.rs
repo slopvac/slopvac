@@ -22,7 +22,7 @@
 //! longer current.
 //!
 //! The caches hold at most [`MAX_CONFIGS`] directories and [`MAX_ENGINES`] engines. A full
-//! cache is emptied before the next entry goes in. Every entry can be built again from disk,
+//! cache drops its least recently used entry before a new key goes in. Every entry can be built again from disk,
 //! and a lint that holds an engine keeps it alive through its `Arc`.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -861,14 +861,42 @@ mod tests {
         "schema_version = 3\n\n[rules]\n\"prose-inflation.slop-lexicon\" = \"off\"\n";
 
     #[test]
-    fn a_full_cache_is_emptied_before_a_new_key_goes_in() {
+    fn a_full_cache_evicts_one_cold_entry_for_a_new_key() {
         let mut cache = Bounded::new(2);
         cache.insert("a", 1);
         cache.insert("b", 2);
+        assert_eq!(cache.get("a"), Some(&1));
         cache.insert("c", 3);
-        assert_eq!(cache.len(), 1);
+        assert_eq!(cache.len(), 2);
+        assert_eq!(cache.get("a"), Some(&1));
+        assert_eq!(cache.get("b"), None);
         assert_eq!(cache.get("c"), Some(&3));
-        assert_eq!(cache.get("a"), None);
+    }
+
+    #[test]
+    fn an_occasional_cold_key_does_not_flush_the_hot_ones() {
+        let mut cache = Bounded::new(4);
+        let mut builds = 0;
+        let mut lookup = |cache: &mut Bounded<u32, u32>, key: u32| {
+            if cache.get(&key).is_none() {
+                builds += 1;
+                cache.insert(key, key);
+            }
+        };
+        for hot in 0..3 {
+            lookup(&mut cache, hot);
+        }
+        for cold in 100..120 {
+            for hot in 0..3 {
+                lookup(&mut cache, hot);
+            }
+            lookup(&mut cache, cold);
+        }
+        assert_eq!(
+            builds,
+            3 + 20,
+            "each hot key builds once, each cold key once"
+        );
     }
 
     #[test]
@@ -1265,5 +1293,28 @@ mod tests {
         let built = ready.catalog.built_spellings();
         // The cap is 16, the one of the engine cache: 40 allowlists leave at most that many.
         assert!((1..=16).contains(&built), "{built} spelling sets held");
+    }
+
+    /// Under cache pressure, a hot engine that is touched between cold misses is built once.
+    #[test]
+    fn a_hot_engine_is_not_rebuilt_after_cold_misses() {
+        let (_dir, root, server) = terms_project(FIXTURE_TERMS);
+        let path = root.join("doc.md").display().to_string();
+        let project = &server.linter.project;
+        let hot = project.resolve(&path, SPELLED).expect("hot").engine;
+        for n in 0..(MAX_ENGINES * 3) {
+            let terms = format!(
+                "schema_version = 3\n\n[[terms]]\nterm = \"zorb{}\"\nkind = \"product\"\n",
+                "x".repeat(n + 1)
+            );
+            std::fs::write(root.join("terms.toml"), terms).expect("terms");
+            project.resolve(&path, SPELLED).expect("cold");
+            std::fs::write(root.join("terms.toml"), FIXTURE_TERMS).expect("terms");
+            let again = project.resolve(&path, SPELLED).expect("hot").engine;
+            assert!(
+                Arc::ptr_eq(&hot, &again),
+                "the hot engine was rebuilt after miss {n}"
+            );
+        }
     }
 }

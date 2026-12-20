@@ -1172,6 +1172,43 @@ fn a_root_notice_with_another_code_is_not_published() {
     client.finish().unwrap();
 }
 
+/// A custom linter: the engine's findings, with allow reasons of its own choosing.
+struct CustomReasons(EngineLinter, Vec<String>);
+
+impl Linter for CustomReasons {
+    fn lint(&self, path: &str, text: &str) -> Result<Linted, LintError> {
+        self.0.lint(path, text)
+    }
+
+    fn allow_reasons(&self, _path: &str, _text: &str, _site: usize, _rule: &RuleId) -> Vec<String> {
+        self.1.clone()
+    }
+}
+
+#[test]
+fn a_reason_that_breaks_the_directive_limits_gets_no_allow_action() {
+    let reasons = ["two words", "a-->b", "", "ok_reason-1", "line\nbreak"];
+    let linter = CustomReasons(engine_linter(), reasons.map(str::to_owned).to_vec());
+    let mut client = Client::start(Server::new(Arc::new(linter)), None);
+    client.open("We utilize it.\n");
+    let at = json!({"start": {"line": 0, "character": 3}, "end": {"line": 0, "character": 3}});
+    let edits: Vec<String> = actions(&mut client, &at)
+        .iter()
+        .filter(|a| a["title"].as_str().unwrap().starts_with("Allow"))
+        .map(|a| {
+            a["edit"]["changes"][URI][0]["newText"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(
+        edits,
+        ["<!-- slopvac-allow: rule=core:cat.swap reason=ok_reason-1 -->\n"]
+    );
+    client.finish().unwrap();
+}
+
 /// Insert `new_text` at `(line, 0)` of `text`.
 fn insert_at_line(text: &str, line: usize, new_text: &str) -> String {
     let at: usize = text.split_inclusive('\n').take(line).map(str::len).sum();

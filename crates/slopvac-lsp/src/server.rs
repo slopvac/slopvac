@@ -31,7 +31,7 @@ use lsp_types::{
     TextDocumentSyncSaveOptions, TextEdit, Unregistration, UnregistrationParams, Uri,
     WorkspaceEdit,
 };
-use slopvac_engine::allow_directive;
+use slopvac_engine::checked_allow_directive;
 use slopvac_model::{Notice, PositionEncoding, Severity, SourceIndex};
 
 use slopvac_messages::render;
@@ -856,7 +856,7 @@ fn code_actions(shared: &Shared, p: &CodeActionParams) -> Vec<CodeActionOrComman
                 true,
             ));
         }
-        if let Some(rule) = &item.rule {
+        if let Some(rule) = item.rule.as_ref() {
             let line = range.start.line;
             let site = line_start_offset(&text, line);
             for reason in shared.linter.allow_reasons(
@@ -865,8 +865,10 @@ fn code_actions(shared: &Shared, p: &CodeActionParams) -> Vec<CodeActionOrComman
                 site,
                 rule,
             ) {
+                let Some(mut directive) = checked_allow_directive(rule.as_str(), &reason) else {
+                    continue;
+                };
                 let at = Position::new(line, 0);
-                let mut directive = allow_directive(rule.as_str(), &reason);
                 directive.push_str(newline);
                 actions.push(action(
                     render(&LspMessage::ActionAllow {

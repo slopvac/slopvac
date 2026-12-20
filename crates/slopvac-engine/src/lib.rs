@@ -90,7 +90,8 @@ pub use diagrams::{
     DiagramChecker, DiagramHit, DiagramInput, DiagramRule, SignalChecker, diagram_rule_set,
 };
 pub use directives::{
-    allow_directive, disable_directive, disable_next_line_directive, enable_directive,
+    allow_directive, checked_allow_directive, disable_directive, disable_next_line_directive,
+    enable_directive,
 };
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
