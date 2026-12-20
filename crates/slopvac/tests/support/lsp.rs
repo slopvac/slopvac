@@ -16,9 +16,20 @@ use serde_json::{Value, json};
 /// What a test body and its helpers return, so a failure is an `Err` and not a panic.
 pub(crate) type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
+/// A child that is killed and reaped when dropped, so a panicking test leaks no process.
+struct Reaper(Child);
+
+impl Drop for Reaper {
+    fn drop(&mut self) {
+        // The child may already have exited and been reaped; both calls then fail harmlessly.
+        self.0.kill().ok();
+        self.0.wait().ok();
+    }
+}
+
 /// A language-server child process and the frames it has written.
 pub(crate) struct Server {
-    child: Child,
+    child: Reaper,
     stdin: ChildStdin,
     frames: Receiver<Value>,
     next_id: u64,
@@ -33,13 +44,14 @@ impl Server {
         capabilities: &Value,
         wait: Duration,
     ) -> TestResult<Self> {
-        let mut child = cmd
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
-        let stdin = child.stdin.take().ok_or("the child has no stdin")?;
-        let stdout = child.stdout.take().ok_or("the child has no stdout")?;
+        let mut child = Reaper(
+            cmd.stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()?,
+        );
+        let stdin = child.0.stdin.take().ok_or("the child has no stdin")?;
+        let stdout = child.0.stdout.take().ok_or("the child has no stdout")?;
         let (tx, frames) = channel();
         // A frame that cannot be read ends the thread, which closes the channel, and the
         // waiting test then fails with "the server closed its output".
@@ -129,7 +141,7 @@ impl Server {
     pub(crate) fn finish(mut self) -> TestResult {
         self.request("shutdown", &Value::Null)?;
         self.notify("exit", &Value::Null)?;
-        if !self.child.wait()?.success() {
+        if !self.child.0.wait()?.success() {
             return Err("the server exited with a failure".into());
         }
         Ok(())

@@ -7,6 +7,7 @@
 use std::fmt;
 use std::io::Read;
 
+use crate::messages::PackMessage;
 use schemars::{JsonSchema, Schema};
 use semver::{Version, VersionReq};
 use serde_json::{Value as Json, json};
@@ -714,7 +715,10 @@ fn parse_root(value: &Value, allow_core: bool) -> Result<Manifest> {
         _ => {
             return Err(err(
                 "/schema_version",
-                format!("must be {MANIFEST_SCHEMA_VERSION}"),
+                PackMessage::ManifestSchemaVersion {
+                    expected: u64::from(MANIFEST_SCHEMA_VERSION),
+                }
+                .to_string(),
             ));
         }
     }
