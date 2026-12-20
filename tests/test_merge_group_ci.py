@@ -355,6 +355,7 @@ def test_every_rust_cache_step_is_checked():
         ("test.yml", "rust-macos-check"),
         ("test.yml", "test"),
         ("test.yml", "plugins"),
+        ("test.yml", "golden"),
         ("docs-site.yml", "build"),
         ("action-test.yml", "action"),
     }

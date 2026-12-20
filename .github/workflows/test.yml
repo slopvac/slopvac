@@ -1966,6 +1966,14 @@ jobs:
       - name: Install the pinned toolchain
         run: bash scripts/ci/install-rust-toolchain.sh
 
+      # The release build had no cache and took 4.9 of the job's 6.4 minutes. Golden does
+      # not run on a push to main, so the nightly run on main saves the cache.
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: golden
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
       - name: Build the release binary
         run: cargo build --release --locked -p slopvac
 
