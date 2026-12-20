@@ -1,16 +1,7 @@
 # Config for `python -m evals run --config evals/eval.toml`, read by the 3.x engine only.
 # The diagram category ships off. Without it, each diagram fence adds a
 # `diagram-unchecked` entry and the document counts as incomplete.
-# One vocabulary rule is on, with the blocklist beside this file. The rules that read a
-# blocklist share one sweep and the engine credits it to a single owner, so enabling a second
-# one would not make it emit: the other vocabulary rules stay off.
 schema_version = 3
 
 [categories]
 "core:diagram" = "warning"
-
-[rules]
-"ste-words.word-outside-controlled-vocabulary" = "warning"
-
-[terms]
-blocklists = ["eval-blocklist.toml"]

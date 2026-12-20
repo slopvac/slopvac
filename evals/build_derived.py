@@ -76,14 +76,15 @@ VARIANT_GENERATOR_VERSION = "2"
 # whatever the engine does. Those rules are listed here, each with its reason,
 # and stay out of the floor. `tests/test_evals_manifest.py` checks that this
 # table is exactly the bank's vocabulary-kind rules, and that `evals/eval.toml`
-# gives the owner rule a blocklist and enables only that rule.
-_NO_BLOCKLIST = "needs a blocklist that the eval engine cannot credit to it"
+# gives no blocklist.
+_NO_BLOCKLIST = "needs a blocklist that neither eval engine is given"
 UNEMITTABLE_RULES = {
     # The Python compiler elects one vocabulary rule to own the blocklist sweep
     # and compiles the others native (`compile_vale._elect_vocabulary_owner`).
     "ste-verbs.verb-form-not-listed": f"vocabulary rule, {_NO_BLOCKLIST}; not the sweep owner",
     "ste-words.verb-or-adjective-form-not-permitted": f"vocabulary rule, {_NO_BLOCKLIST}; not the sweep owner",
-    "ste-words.word-used-in-wrong-part-of-speech": f"vocabulary rule, {_NO_BLOCKLIST}; it loses the sweep election to ste-words.word-outside-controlled-vocabulary, which the eval config enables",
+    "ste-words.word-outside-controlled-vocabulary": f"vocabulary rule, {_NO_BLOCKLIST}; it owns the sweep, which has no word list to check",
+    "ste-words.word-used-in-wrong-part-of-speech": f"vocabulary rule, {_NO_BLOCKLIST}; it loses the sweep election",
 }
 # Finding rules that a baseline cannot emit under its eval configuration, so its
 # recall on their seeded cases is 0 by construction, not a generator or rule defect.
@@ -98,7 +99,6 @@ UNEMITTABLE_RULES = {
 # `tests/test_evals_manifest.py` derives both columns from that data.
 _OFF_IN_2X = "slopvac 2.x ships it off in every profile, and the Python baseline runs the default profile"
 _OFF_IN_3X = "the STE category ships off in 3.x, and evals/eval.toml does not enable it"
-_NO_CONFIG_IN_2X = "the Python baseline reads no config, so it has no blocklist and compiles the vocabulary rules native"
 BASELINE_DISABLED_RULES = {
     "prose-craft.latinisms": {"python": _OFF_IN_2X},
     "prose-inclusive.ableist": {"python": _OFF_IN_2X},
@@ -118,7 +118,6 @@ BASELINE_DISABLED_RULES = {
     "ste-words.approved-word-substitution": {"rust": _OFF_IN_3X},
     "ste-words.obligation-word-substitution": {"rust": _OFF_IN_3X},
     "ste-words.slang-or-jargon-term": {"rust": _OFF_IN_3X},
-    "ste-words.word-outside-controlled-vocabulary": {"python": _NO_CONFIG_IN_2X},
 }
 # Formats the generator assumes the Python baseline does not run: rst, which the
 # runner skips only when its converter (docutils) is missing, and the engine's own

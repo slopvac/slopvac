@@ -201,34 +201,17 @@ def test_the_blocklist_probe_sees_a_blocklist_in_a_config(tmp_path):
     assert _blocklist_sources(config) == {"extends": ["other.toml"]}
 
 
-OWNER_RULE = "ste-words.word-outside-controlled-vocabulary"
-
-
-def test_unemittable_rules_are_the_bank_rules_that_need_a_blocklist_but_the_owner(tmp_path):
+def test_unemittable_rules_are_exactly_the_bank_rules_that_need_a_blocklist(tmp_path):
     needing_blocklist = {e["rule"] for e in BANK["entries"] if e["kind"] == "vocabulary"}
-    assert set(build_derived.UNEMITTABLE_RULES) == needing_blocklist - {OWNER_RULE}
+    assert set(build_derived.UNEMITTABLE_RULES) == needing_blocklist
     assert all(build_derived.UNEMITTABLE_RULES.values())
-    # Rust: the eval config gives the sweep owner a blocklist and enables no other
-    # vocabulary rule, because the engine credits every blocklist hit to one owner.
-    config = tomllib.loads(EVAL_CONFIG.read_text("utf-8"))
-    assert _blocklist_sources(EVAL_CONFIG) == {"terms.blocklists": ["eval-blocklist.toml"]}
-    on = {r for r, level in config["rules"].items() if level != "off"}
-    assert on & needing_blocklist == {OWNER_RULE}
+    # Rust: the eval config sets no `terms.blocklists` and pulls in no other config.
+    assert _blocklist_sources(EVAL_CONFIG) == {}
     # Python: it reads no config, and `compile_ruleset` takes its blocklist only
     # through `vocabulary` (`compile_vale.py`, the `if not vocabulary` branch). The
     # runner passes none, so every vocabulary rule compiles native and cannot emit.
     assert runner.Engine.parse("python").reads_config is False
     assert _python_native_rules(tmp_path) >= needing_blocklist
-
-
-def test_the_eval_blocklist_flags_the_bank_case_of_the_owner_and_not_its_control():
-    blocklist = tomllib.loads((lib.EVALS_DIR / "eval-blocklist.toml").read_text("utf-8"))
-    (entry,) = (e for e in BANK["entries"] if e["rule"] == OWNER_RULE)
-    words = {e["word"] for e in blocklist["entries"]}
-    assert all(e["reason"] and e["pos"] for e in blocklist["entries"])
-    tokens = lambda text: set(re.findall(r"[a-z]+", text.lower()))  # noqa: E731
-    assert words & tokens(entry["bad"])
-    assert not words & tokens(entry["good"])
 
 
 def _python_native_rules(tmp_path):
@@ -293,9 +276,7 @@ def test_python_disabled_rules_are_the_finding_rules_with_zero_python_recall():
         *({r for r, v in p["rule_defaults"].items() if v == "off"} for p in profiles.values())
     )
     finding = build_derived.finding_rules(BANK)
-    # The Python baseline reads no config either, so a vocabulary rule has no blocklist there.
-    no_blocklist = {e["rule"] for e in BANK["entries"] if e["kind"] == "vocabulary"}
-    assert _disabled("python") == finding & (off_everywhere | no_blocklist)
+    assert _disabled("python") == finding & off_everywhere
     baseline = json.loads((lib.EVALS_DIR / "baselines" / "python.json").read_text())
     hits, scored = Counter(), Counter()
     for split in baseline["splits"].values():
