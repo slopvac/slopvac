@@ -148,8 +148,10 @@ fn has_blocklist(t: &dyn TableLike) -> bool {
 /// The first match decides the reason. An earlier `off` category gets the L2 reason only when
 /// the later entry names the same vocabulary category and sets no `severity`; L2 then names
 /// the more specific cause, even when an earlier layer also set a rule or the category. The
-/// order does not hold across the whole document: the scan walks the entries in document
-/// order, so a conflict it finds in an earlier override or category returns first.
+/// order does not hold across the whole document: the scan walks the overrides in document
+/// order, so a conflict in an earlier override returns first. Within one override the scan walks
+/// the categories in sorted key order, not document order, so `ste-verbs` is checked before
+/// `ste-words` even when the document lists `ste-words` first.
 ///
 /// The category checks treat every earlier override as one that can merge with the later one.
 /// 2.x merges only the overrides whose `files` match a file. A disjoint pair, such as one

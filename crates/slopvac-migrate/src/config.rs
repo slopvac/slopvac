@@ -628,7 +628,8 @@ fn migrate_scope(t: &mut dyn TableLike, path: &KeyPath, scope: Scope, cx: &mut C
         cx.project_levels = level_keys(t, "rules");
         cx.project_levels.extend(level_keys(t, "categories"));
     }
-    for key in keys_of(t) {
+    let original_keys = keys_of(t);
+    for key in original_keys.iter().cloned() {
         let kp = path.key(&key);
         if scope == Scope::Project && key == "schema_version" {
             if t.get("schema_version").and_then(Item::as_integer) != Some(2) {
@@ -647,7 +648,7 @@ fn migrate_scope(t: &mut dyn TableLike, path: &KeyPath, scope: Scope, cx: &mut C
             "locale" => migrate_locale(t, &kp, cx),
             "vocabulary" => {
                 let first = path.to_string().is_empty()
-                    && keys_of(t)
+                    && original_keys
                         .iter()
                         .find(|k| *k != "schema_version")
                         .is_some_and(|k| *k == key);

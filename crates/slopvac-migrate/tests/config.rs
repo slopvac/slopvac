@@ -265,6 +265,27 @@ fn a_vocabulary_comment_below_other_tables_stays_above_the_terms_key() {
 }
 
 #[test]
+fn a_vocabulary_comment_after_a_disabled_vale_table_stays_above_the_terms_key() {
+    let out = migrate(
+        "[vale]\nenabled = false\n\n# Our word list\n[vocabulary]\npath = \"words.toml\"\n",
+    )
+    .unwrap();
+    assert!(
+        out.contains("[terms]\n# Our word list\nblocklists = "),
+        "{out}"
+    );
+    assert!(!out.starts_with('#'), "{out}");
+}
+
+#[test]
+fn a_vocabulary_comment_after_schema_version_leads_the_file() {
+    let out = migrate("schema_version = 2\n# Our word list\n[vocabulary]\npath = \"words.toml\"\n")
+        .unwrap();
+    assert!(out.starts_with("# Our word list\n"), "{out}");
+    assert!(out.contains("[terms]\nblocklists = "), "{out}");
+}
+
+#[test]
 fn vocabulary_comments_follow_the_path_to_blocklists() {
     let out =
         migrate("# Our word list\n[vocabulary]\n# the file\npath = \"words.toml\" # relative\n")

@@ -730,7 +730,15 @@ fn drop_leading_blank_lines(t: &mut Table) {
     let Some(prefix) = t.decor().prefix().and_then(RawString::as_str) else {
         return;
     };
-    let trimmed = prefix.trim_start_matches(['\n', '\r']).to_owned();
+    // Drop whole whitespace-only lines; the indentation of the comment line stays.
+    let mut rest = prefix;
+    while let Some((line, tail)) = rest.split_once('\n') {
+        if !line.trim().is_empty() {
+            break;
+        }
+        rest = tail;
+    }
+    let trimmed = rest.to_owned();
     t.decor_mut().set_prefix(trimmed);
 }
 

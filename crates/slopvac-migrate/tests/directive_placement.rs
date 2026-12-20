@@ -5,11 +5,10 @@
 //! kept as an empty comment and each renamed id qualified, which is the layout the 2.x
 //! directives had. Both sides must report the same findings, so the rewrite widens and
 //! narrows no suppression, wherever the directives sit.
-#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
-
 use std::path::PathBuf;
 
 use proptest::prelude::*;
+use proptest::test_runner::RngSeed;
 use serde_json::{Value, json};
 use slopvac_engine::{Engine, Input, Settings};
 use slopvac_migrate::{RenameTable, rewrite_directives};
@@ -25,6 +24,7 @@ fn rule(id: &str, token: &str) -> Value {
     })
 }
 
+#[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
 fn engine() -> Engine {
     let category = json!({
         "schema_version": 3, "id": "cat", "title": "t", "description": "d",
@@ -49,6 +49,7 @@ fn engine() -> Engine {
 
 /// `cat.one` is renamed into `core`, `cat.gone` is removed, and `core:cat.two` is already a
 /// 3.0 id that the rewrite leaves alone.
+#[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
 fn table() -> RenameTable {
     RenameTable::parse(
         "[rules]\n\"cat.one\" = \"core:cat.one\"\n[categories]\n[removed]\nrules = [\"cat.gone\"]\n",
@@ -155,6 +156,7 @@ fn chunk() -> impl Strategy<Value = Chunk> {
     ]
 }
 
+#[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
 fn findings(source: &str) -> Vec<(String, usize)> {
     let doc = engine().lint(&Input::markdown("a.md", source)).unwrap();
     let mut out: Vec<(String, usize)> = doc
@@ -173,7 +175,11 @@ fn join(chunks: &[String], nl: &str) -> String {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(256))]
+    #![proptest_config(ProptestConfig {
+        cases: 256,
+        rng_seed: RngSeed::Fixed(0x51_0b_5a_c0),
+        ..ProptestConfig::default()
+    })]
 
     #[test]
     fn the_rewrite_changes_no_suppression_target(
@@ -206,4 +212,16 @@ fn the_reviewed_layouts_keep_their_targets() {
         let (new, _) = rewrite_directives(&old, &table());
         assert_eq!(findings(&new), findings(&reference), "{old:?} -> {new:?}");
     }
+}
+
+/// The minimized failure from the saved seed: two directives with no gap, one removed and one
+/// that the engine reads as invalid.
+#[test]
+fn an_adjacent_removed_and_invalid_directive_keep_their_targets() {
+    let (gone, _) = Dir::Gone.forms();
+    let (invalid, _) = Dir::Invalid.forms();
+    let old = format!("{gone}{invalid}\nalpha beta\n");
+    let reference = old.replace(&gone, EMPTY);
+    let (new, _) = rewrite_directives(&old, &table());
+    assert_eq!(findings(&new), findings(&reference), "{old:?} -> {new:?}");
 }
