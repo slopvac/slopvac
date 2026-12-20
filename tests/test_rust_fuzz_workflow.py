@@ -349,6 +349,14 @@ def test_the_fuzz_matrix_leaves_hosted_runners_for_pull_request_ci():
     assert JOBS["fuzz"]["strategy"]["max-parallel"] == "4"
 
 
+def test_the_fuzz_jobs_of_one_directory_share_one_cargo_cache():
+    # `cargo fuzz build` builds every target of a directory, so a cache for each target
+    # stored the same dependencies 20 times and filled the repository's cache limit.
+    cache = step("fuzz", "Cache cargo artifacts")["with"]
+    assert cache["workspaces"] == "${{ matrix.dir }}"
+    assert cache["key"] == "fuzz-${{ matrix.dir }}"
+
+
 def test_the_plan_job_runs_the_fuzz_crate_unit_tests_before_any_fuzz_job():
     # Every fuzz job needs the plan job, so a failing unit test stops the whole run.
     steps = JOBS["plan"]["steps"]

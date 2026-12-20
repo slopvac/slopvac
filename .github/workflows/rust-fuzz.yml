@@ -124,11 +124,17 @@ jobs:
           fi
           echo "triple=$triple" >> "$GITHUB_OUTPUT"
 
+      # `cargo fuzz build` builds every target of the fuzz directory, whichever one is named,
+      # so all jobs of a directory build the same dependencies. One cache per directory
+      # replaces one per target: 20 caches of 385 MB each held 7.7 GB of the repository's
+      # 10 GB limit, and a nightly run found none of them. Measured on 4 cores, with the
+      # dependencies cached the build takes 164 s instead of 271 s cold. The jobs that run
+      # first save the cache, and the later ones restore it.
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: ${{ matrix.dir }}
-          key: fuzz-${{ matrix.id }}
+          key: fuzz-${{ matrix.dir }}
 
       - name: Install cargo-fuzz and cargo-deny
         uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
