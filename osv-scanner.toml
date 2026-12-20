@@ -1,5 +1,5 @@
 # osv-scanner waivers, read by the supply-chain scans in .github/workflows/test.yml and
-# nightly.yml (srobroek/ci-workflows supply-chain.yml). A waiver applies to this directory
+# nightly.yml (sjors-agentic/ci-workflows supply-chain.yml). A waiver applies to this directory
 # and below, for every auditor there. CODEOWNERS lists every osv-scanner.toml.
 
 [[IgnoredVulns]]

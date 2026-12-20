@@ -1,4 +1,4 @@
-# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
 name: CI
 
 # One always-triggered workflow owns pull-request CI. Individual jobs are skipped
@@ -14,7 +14,7 @@ name: CI
 # heavy.yml. This workflow calls it on a manual dispatch and on a pull request with the
 # `ci:heavy` label; nightly.yml calls it every night main moved, and publish-pypi.yml on
 # every release candidate. The routers, the scanners, the hooks and the required gate
-# are shared workflows from srobroek/ci-workflows; the other jobs stay local because
+# are shared workflows from sjors-agentic/ci-workflows; the other jobs stay local because
 # they run this repository's own steps (see each job).
 # Jobs that need no x64-only tool, image or target and stay hosted run on
 # ubuntu-24.04-arm. Classify changes and the gates run on ubuntu-latest, as the
@@ -46,7 +46,7 @@ on:
   # so no required check turns green. Marking the PR ready starts the real run.
   # Converting a PR to a draft starts a draft run, which cancels the ready run in
   # the same concurrency group. Adding a label starts a new run too, so that the
-  # `ci:heavy` label turns the heavy tier on (srobroek/ci-workflows docs/test-tiers.md).
+  # `ci:heavy` label turns the heavy tier on (sjors-agentic/ci-workflows docs/test-tiers.md).
   # A run for any other label does no work: `changes`, the routers, Quick lint and the
   # gates skip, and the run takes a concurrency group of its own, so it never cancels the
   # real run. Its gate jobs skip under other names, so the required `Tests gate`, `gate`
@@ -395,7 +395,7 @@ jobs:
       vars.POOL_FORCE != 'true' && github.event_name != 'push' &&
       github.event.pull_request.draft != true &&
       (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy')
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
       pull-requests: read
@@ -409,7 +409,7 @@ jobs:
     if: >-
       vars.POOL_FORCE != 'true' && github.event.pull_request.draft != true &&
       (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy')
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
       pull-requests: read
@@ -426,7 +426,7 @@ jobs:
     if: >-
       ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
       (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') }}
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
       pull-requests: read
@@ -440,7 +440,7 @@ jobs:
     if: >-
       ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
       (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') }}
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
       pull-requests: read
@@ -458,7 +458,7 @@ jobs:
     if: >-
       ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
       (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') }}
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
       pull-requests: read
@@ -474,7 +474,7 @@ jobs:
     if: >-
       ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
       (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') }}
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
       pull-requests: read
@@ -490,7 +490,7 @@ jobs:
     if: >-
       ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
       needs.fast-gate.outputs.verdict == 'pass' && needs.changes.outputs.heavy == 'true' }}
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
       pull-requests: read
@@ -504,7 +504,7 @@ jobs:
     if: >-
       ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
       needs.fast-gate.outputs.verdict == 'pass' && needs.changes.outputs.heavy == 'true' }}
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
       pull-requests: read
@@ -521,7 +521,7 @@ jobs:
     if: >-
       ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
       (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') }}
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
       pull-requests: read
@@ -537,7 +537,7 @@ jobs:
       vars.POOL_FORCE != 'true' && github.event_name != 'push' &&
       github.event.pull_request.draft != true &&
       (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy')
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
       pull-requests: read
@@ -552,7 +552,7 @@ jobs:
       vars.POOL_FORCE != 'true' && github.event_name != 'push' &&
       github.event.pull_request.draft != true &&
       (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy')
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
       pull-requests: read
@@ -1207,7 +1207,7 @@ jobs:
     name: Hooks
     needs: changes
     if: github.event_name != 'push'
-    uses: srobroek/ci-workflows/.github/workflows/lint.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
     with:
@@ -1647,7 +1647,7 @@ jobs:
         && '["self-hosted","linux","x64","pool-x86"]'
         || needs.select-docs.outputs.runs-on }}
 
-  # Shared security blocks (srobroek/ci-workflows). They run on every pull request,
+  # Shared security blocks (sjors-agentic/ci-workflows). They run on every pull request,
   # merge-group entry and manual dispatch; a push to main skips them, because the merge
   # group scanned the same tree. The nightly full scans, the SARIF uploads and CodeQL live
   # in nightly.yml, so these skip on the schedule. They stay on hosted runners: short jobs
@@ -1666,7 +1666,7 @@ jobs:
     name: Supply chain
     needs: changes
     if: github.event_name != 'push' && github.event_name != 'schedule'
-    uses: srobroek/ci-workflows/.github/workflows/supply-chain.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/supply-chain.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
     with:
@@ -1679,7 +1679,7 @@ jobs:
     name: Workflow security
     needs: changes
     if: github.event_name != 'push' && github.event_name != 'schedule'
-    uses: srobroek/ci-workflows/.github/workflows/security.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/security.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     # The shared scan job asks for actions: read; a call must grant it.
     permissions:
       contents: read
@@ -1692,7 +1692,7 @@ jobs:
     name: Secrets scan
     needs: changes
     if: github.event_name != 'push' && github.event_name != 'schedule'
-    uses: srobroek/ci-workflows/.github/workflows/secrets-scan.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/secrets-scan.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
 
@@ -1725,7 +1725,7 @@ jobs:
     if: >-
       ${{ !cancelled() && github.event_name == 'workflow_dispatch' &&
       needs.fast-gate.outputs.verdict == 'pass' }}
-    uses: srobroek/ci-workflows/.github/workflows/codeql.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
       security-events: write
@@ -1975,7 +1975,7 @@ jobs:
       - name: Golden check (policy)
         run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode policy
 
-  # The fast gate: the shared ci-gate with stage fast (srobroek/ci-workflows
+  # The fast gate: the shared ci-gate with stage fast (sjors-agentic/ci-workflows
   # docs/test-tiers.md#stages). It judges the fast jobs only, the plan keys that
   # scripts/ci/ci_plan.py marks fast, and needs `changes` and those jobs, never a router.
   # Each slow job, and each slow job's router, needs it and runs only when its verdict is
@@ -2000,7 +2000,7 @@ jobs:
     if: >-
       ${{ always() && github.event_name != 'push' &&
       (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy') }}
-    uses: srobroek/ci-workflows/.github/workflows/ci-gate.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}
@@ -2009,7 +2009,7 @@ jobs:
       stage: fast
       stages: ${{ needs.changes.outputs.stages }}
 
-  # The required gate: the shared ci-gate (srobroek/ci-workflows). It passes only when
+  # The required gate: the shared ci-gate (sjors-agentic/ci-workflows). It passes only when
   # `changes` succeeded with its plan, `fast-gate` passed, every job the plan selected
   # succeeded, and every other gated job skipped; a draft pull request fails it. After a
   # failed fast stage it names each skipped slow job. Its needs are `changes`, `fast-gate`
@@ -2049,7 +2049,7 @@ jobs:
     if: >-
       ${{ always() && github.event_name != 'push' &&
       (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy') }}
-    uses: srobroek/ci-workflows/.github/workflows/ci-gate.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}

@@ -1,7 +1,7 @@
 """The CI plan: which gated job runs on this event, as one JSON boolean per job id.
 
 The `changes` job in test.yml runs this script after it classifies the diff. The shared
-ci-gate.yml (srobroek/ci-workflows) reads the `plan` output and passes only when every
+ci-gate.yml (sjors-agentic/ci-workflows) reads the `plan` output and passes only when every
 planned job succeeded and every other gated job skipped. Each gated job's `if:` reads the
 same classification outputs, so a job id added here must also be in ci-gate's `needs`.
 
@@ -13,7 +13,7 @@ The `heavy` entry is the heavy test tier (heavy.yml): a manual dispatch, or a pu
 request with the `ci:heavy` label. The merge queue and the schedule never run it here;
 nightly.yml and publish-pypi.yml call heavy.yml themselves.
 
-The `stages` output names the stage of each plan key (srobroek/ci-workflows
+The `stages` output names the stage of each plan key (sjors-agentic/ci-workflows
 docs/test-tiers.md#stages). The fast jobs run first and `fast-gate` judges them; each slow
 job needs `fast-gate` and runs only when it passes. A fast job must fit the fast budget,
 about 5 minutes from the start of the run.

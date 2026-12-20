@@ -1,7 +1,7 @@
-# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
 name: heavy
 
-# The heavy test tier (T3 in srobroek/ci-workflows docs/test-tiers.md): the Rust suite on
+# The heavy test tier (T3 in sjors-agentic/ci-workflows docs/test-tiers.md): the Rust suite on
 # every platform leg except linux-x64. Pull requests and the merge queue test linux-x64
 # only, in test.yml; these legs ran in the merge queue before and made up most of its
 # wall time. Three workflows call this one, each from a job with the id `heavy`, so the

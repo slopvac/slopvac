@@ -1,6 +1,6 @@
 """Run scripts/ci/ci_plan.py the way the `changes` job in test.yml runs it.
 
-The shared ci-gate (srobroek/ci-workflows) reads the plan this script writes. Its own
+The shared ci-gate (sjors-agentic/ci-workflows) reads the plan this script writes. Its own
 verdict rules are tested in that repository; these helpers let a test check the plan, and
 the caller's wiring around it.
 """

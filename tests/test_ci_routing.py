@@ -41,7 +41,7 @@ GATE_NEEDS = JOBS["ci-gate"]["needs"]
 # The plan keys: every gated job. ci-gate also needs the planner and the fast gate.
 PLAN_KEYS = set(GATE_NEEDS) - {"changes", "fast-gate"}
 # The shared workflows test.yml calls, pinned to one ci-workflows release.
-SHARED = "srobroek/ci-workflows/.github/workflows/"
+SHARED = "sjors-agentic/ci-workflows/.github/workflows/"
 
 
 def load(name: str) -> dict:
@@ -2608,7 +2608,7 @@ def test_a_quoted_word_alone_is_still_read():
 
 
 # --- fast and slow stages ----------------------------------------------------
-# srobroek/ci-workflows docs/test-tiers.md#stages: the fast jobs run first and `fast-gate`
+# sjors-agentic/ci-workflows docs/test-tiers.md#stages: the fast jobs run first and `fast-gate`
 # judges them; each slow job, and each slow job's router, needs it and runs only on `pass`.
 
 FAST_KEYS = frozenset(
