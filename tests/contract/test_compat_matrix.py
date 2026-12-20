@@ -103,8 +103,10 @@ def test_a_pending_file_that_holds_only_its_header_is_an_empty_list(tmp_path):
         b'[[row]]\nid = 7\nowner = "slopvac-8l4.1"\n',
         b"row = 1\n",
         b'[[row]]\nid = "\xff"\nowner = "x"\n',
+        b"rows = []\n",
+        b'[[rows]]\nid = "opt:a"\nowner = "slopvac-8l4.1"\n',
     ],
-    ids=["bare-cr", "row-without-owner", "non-string-id", "row-not-a-table", "not-utf8"],
+    ids=["bare-cr", "row-without-owner", "non-string-id", "row-not-a-table", "not-utf8", "rows-key", "rows-table"],
 )
 def test_a_pending_list_the_release_gate_refuses_is_refused_here_too(tmp_path, data):
     path = tmp_path / "pending.toml"
@@ -503,6 +505,83 @@ def test_a_python_test_that_calls_pytest_skip_does_not_count(tmp_path):
 
 def test_a_python_test_with_an_unrelated_mark_still_counts(tmp_path):
     source = f"import pytest\n\n{_MARK}\n@pytest.mark.slow\ndef test_a():\n    pass\n"
+    assert [t.counts for t in _python(tmp_path, source)] == [True]
+
+
+@pytest.mark.parametrize(
+    "param",
+    [
+        "pytest.param(1, marks=pytest.mark.skip)",
+        "pytest.param(1, marks=[pytest.mark.xfail])",
+        "pytest.param(1, marks=pytest.mark.skipif(True, reason='x'))",
+    ],
+)
+def test_a_python_test_with_a_skipped_parameter_does_not_count(tmp_path, param):
+    source = (
+        f"import pytest\n\n{_MARK}\n@pytest.mark.parametrize('x', [0, {param}])\n"
+        "def test_a(x):\n    pass\n"
+    )
+    assert [t.counts for t in _python(tmp_path, source)] == [False]
+
+
+def test_a_skipped_parameter_in_an_unrelated_marker_does_not_skip_the_test(tmp_path):
+    source = (
+        f"import pytest\n\n{_MARK}\n"
+        "@pytest.mark.other(pytest.param(1, marks=pytest.mark.skip))\n"
+        "def test_a():\n    pass\n"
+    )
+    assert [t.counts for t in _python(tmp_path, source)] == [True]
+
+
+def test_a_python_test_with_an_unskipped_parameter_still_counts(tmp_path):
+    source = (
+        f"import pytest\n\n{_MARK}\n"
+        "@pytest.mark.parametrize('x', [pytest.param(1, marks=pytest.mark.slow), 2])\n"
+        "def test_a(x):\n    pass\n"
+    )
+    assert [t.counts for t in _python(tmp_path, source)] == [True]
+
+
+@pytest.mark.parametrize(
+    "base",
+    [
+        "@pytest.mark.skip\nclass Base:\n    pass\n",
+        "class Base:\n    pytestmark = pytest.mark.skip\n",
+        "@pytest.mark.skip\nclass Root:\n    pass\n\nclass Base(Root):\n    pass\n",
+    ],
+    ids=["decorator", "pytestmark", "grandparent"],
+)
+def test_a_python_test_in_a_class_that_inherits_a_skip_does_not_count(tmp_path, base):
+    source = (
+        f"import pytest\n\n{base}\nclass TestX(Base):\n"
+        f"    {_MARK}\n    def test_m(self):\n        pass\n"
+    )
+    assert [t.counts for t in _python(tmp_path, source)] == [False]
+
+
+def test_a_nested_skipped_class_is_not_the_imported_base_of_a_test_class(tmp_path):
+    source = (
+        "import pytest\nfrom helpers import Base\n\nclass Helpers:\n"
+        "    @pytest.mark.skip\n    class Base:\n        pass\n\n"
+        f"class TestX(Base):\n    {_MARK}\n    def test_m(self):\n        pass\n"
+    )
+    assert [t.counts for t in _python(tmp_path, source)] == [True]
+
+
+def test_a_later_redefinition_of_a_skipped_base_does_not_hide_the_skip(tmp_path):
+    source = (
+        "import pytest\n\n@pytest.mark.skip\nclass Base:\n    pass\n\n"
+        f"class TestX(Base):\n    {_MARK}\n    def test_m(self):\n        pass\n\n"
+        "class Base:\n    pass\n"
+    )
+    assert [t.counts for t in _python(tmp_path, source)] == [False]
+
+
+def test_a_python_test_in_a_class_with_an_unskipped_base_still_counts(tmp_path):
+    source = (
+        f"import pytest\n\nclass Base:\n    pass\n\nclass TestX(Base):\n"
+        f"    {_MARK}\n    def test_m(self):\n        pass\n"
+    )
     assert [t.counts for t in _python(tmp_path, source)] == [True]
 
 
