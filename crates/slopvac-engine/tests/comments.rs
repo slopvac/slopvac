@@ -782,6 +782,28 @@ fn a_standalone_diagram_has_no_not_run_warning_for_prose_checkers() {
     assert!(doc.gate.is_passed());
 }
 
+#[test]
+fn a_metric_that_runs_is_skipped_on_a_standalone_diagram_without_a_notice() {
+    // `consecutive_bold_colon_bullets` runs on prose, and `lt 1` fires on an empty document, so
+    // it would report a finding if dispatched. A diagram skips it, and the skip is silent
+    // because the same predicate decides the dispatch and the not-run notices.
+    let runs = rule(
+        "runs",
+        &json!({"kind": "metric", "metric": "consecutive_bold_colon_bullets", "threshold": 1, "comparison": "lt"}),
+        &json!({"scope": "document"}),
+    );
+    let doc = engine(&[runs])
+        .with_diagram_checker(Box::new(Acme))
+        .lint(&Input::diagram(
+            "d.mmd",
+            "flowchart TD\n  A --> B\n",
+            slopvac_diagrams::Format::Mermaid,
+        ))
+        .unwrap();
+    assert!(doc.findings.is_empty(), "{:?}", doc.findings);
+    assert!(doc.unchecked.is_empty(), "{:?}", doc.unchecked);
+}
+
 fn reference_only_signal() -> Value {
     rule(
         "label-run-on",
