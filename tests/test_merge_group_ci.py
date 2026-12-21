@@ -615,10 +615,15 @@ def test_the_codspeed_workflow_reports_on_a_draft_and_never_runs_in_the_queue():
         "reopened",
         "labeled",
     ]
-    # No other workflow or gate needs it: the job has no `needs`, and no workflow needs it.
+    # No other workflow or gate needs it: its own `plan` job is the only `needs`, and no
+    # workflow needs it.
     assert workflow["permissions"] == {}
-    for job in workflow["jobs"].values():
-        assert "needs" not in job
+    for name, job in workflow["jobs"].items():
+        if name == "plan":
+            assert "needs" not in job
+            assert job["permissions"] == {"contents": "read"}
+            continue
+        assert job["needs"] == "plan"
         assert job["permissions"] == {"contents": "read", "id-token": "write"}
     for path in WORKFLOWS.glob("*.yml"):
         for job in load(path.name)["jobs"].values():

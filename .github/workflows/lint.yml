@@ -184,21 +184,52 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The gate runs the 3.x binary built from this checkout. No release exists to pin
-      # before 3.0.0, so the checkout is the version. It needs neither Vale nor uv.
+          # Two commits: `HEAD^1` of a pull request's merge commit is its base.
+          fetch-depth: 2
       - name: Install the pinned toolchain
         run: bash scripts/ci/install-rust-toolchain.sh
+      # A pull request lints the documents it changed. The queue, a dispatch and a change to
+      # routing or lint config lint the whole tree (scripts/ci/docs_scope.py).
+      - name: Scope the prose gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REV: HEAD^1
+        run: |
+          python3 scripts/ci/docs_scope.py --out "$RUNNER_TEMP/prose-scope.json" \
+            --under README.md --under packages/slopvac-lint/README.md \
+            --under docs/ --under packages/slopvac-lint/docs/
+      # The gate runs the 3.x binary built from this checkout. No release exists to pin
+      # before 3.0.0, so the checkout is the version. It needs neither Vale nor uv. The binary
+      # comes from the cache that the `warm-cache` job of markdown-audit.yml writes on main;
+      # a change to Rust, a schema or a contract file misses it and builds.
+      - name: Restore the trusted-main debug binary
+        id: binary
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/debug/slopvac
+          key: >-
+            slopvac-debug-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/**',
+            'scripts/ci/install-rust-toolchain.sh', 'crates/**', 'schemas/**', 'keys/**',
+            'docs/contract/**', 'docs/reference/error-codes.*', 'docs/site.toml',
+            'packages/slopvac-lint/examples/**') }}
+      # Restore only: the `warm-cache` job writes it, on main.
       - name: Cache cargo artifacts
+        if: ${{ steps.binary.outputs.cache-hit != 'true' }}
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: prose
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          shared-key: docs-debug
+          add-job-id-key: "false"
+          save-if: "false"
       - name: Build the slopvac binary
+        if: ${{ steps.binary.outputs.cache-hit != 'true' }}
         run: cargo build --locked -p slopvac
-      # `docs` and `packages/slopvac-lint/docs` are passed as directories, not as lists of
-      # files, and the whole tree is linted on every run. The gate covers the supported
-      # files under both directories, subject to the `slopvac.toml` exclusions, so a new doc
-      # is gated the moment it is added instead of being silently unchecked.
+      # Off a pull request, or when routing or lint config changed, `docs` and
+      # `packages/slopvac-lint/docs` are passed as directories, not as lists of files, and
+      # the whole tree is linted. The gate covers the supported files under both directories,
+      # subject to the `slopvac.toml` exclusions, so a new doc is gated the moment it is added
+      # instead of being silently unchecked. On a pull request the changed Markdown documents
+      # of those paths are passed by name, with the same exclusions.
       #
       # The step fails on exit 1 (a gate failed) and on exit 2 (the run was incomplete or
       # the invocation was invalid, for example a config that is not on schema 3). Exit 2
@@ -207,18 +238,29 @@ jobs:
         env:
           SLOPVAC_NO_UPDATE_CHECK: "1"
           SLOPVAC_OFFLINE: "1"
+          PROSE_SCOPE_FILE: ${{ runner.temp }}/prose-scope.json
         run: |
           set -uo pipefail
+          targets=(README.md packages/slopvac-lint/README.md docs packages/slopvac-lint/docs)
+          template=true
+          if [ -n "${PROSE_SCOPE_FILE:-}" ] && [ -f "$PROSE_SCOPE_FILE" ]; then
+            if [ "$(jq -r .mode "$PROSE_SCOPE_FILE")" = changed ]; then
+              template="$(jq -r .template "$PROSE_SCOPE_FILE")"
+              mapfile -t targets < <(jq -r '.files[]' "$PROSE_SCOPE_FILE")
+            fi
+          fi
           status=0
-          target/debug/slopvac lint \
-            README.md packages/slopvac-lint/README.md \
-            docs packages/slopvac-lint/docs || status=$?
+          if [ "${#targets[@]}" -gt 0 ]; then
+            target/debug/slopvac lint "${targets[@]}" || status=$?
+          fi
           # The starter config is gated in code-comments mode. A mode applies to a whole
           # run, so it is a second invocation. The step keeps the higher exit code.
           docs_status=$status
           status=0
-          target/debug/slopvac lint --mode code-comments \
-            crates/slopvac/templates/slopvac.toml || status=$?
+          if [ "$template" = true ]; then
+            target/debug/slopvac lint --mode code-comments \
+              crates/slopvac/templates/slopvac.toml || status=$?
+          fi
           if [ "$docs_status" -gt "$status" ]; then
             status=$docs_status
           fi

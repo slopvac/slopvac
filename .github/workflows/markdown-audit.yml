@@ -8,12 +8,81 @@ on:
         type: string
         default: ""
   workflow_dispatch:
+  # The trusted writer of the debug binary and cargo cache that this audit and the `prose`
+  # job of lint.yml restore (job `warm-cache`). test.yml calls this workflow for pull requests
+  # and the merge queue only, so a push to main needs a trigger of its own. A pull request
+  # never writes the cache.
+  push:
+    branches: [main]
+    paths:
+      - "Cargo.lock"
+      - "Cargo.toml"
+      - "rust-toolchain.toml"
+      - ".cargo/**"
+      - "scripts/ci/install-rust-toolchain.sh"
+      - "crates/**"
+      - "schemas/**"
+      - "keys/**"
+      - "docs/contract/**"
+      - "docs/reference/error-codes.*"
+      - "docs/site.toml"
+      - "packages/slopvac-lint/examples/**"
+      - ".github/workflows/markdown-audit.yml"
 
 permissions:
   contents: read
 
 jobs:
+  # Builds the debug binary on main and saves it, and the cargo artifacts, under keys that
+  # hold every input of the build. The audit and the prose gate restore them on a pull request
+  # and the queue, and build only on a miss: a change to Rust, a schema or a contract file.
+  warm-cache:
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+      - name: Look the binary up
+        id: binary
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/debug/slopvac
+          key: >-
+            slopvac-debug-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/**',
+            'scripts/ci/install-rust-toolchain.sh', 'crates/**', 'schemas/**', 'keys/**',
+            'docs/contract/**', 'docs/reference/error-codes.*', 'docs/site.toml',
+            'packages/slopvac-lint/examples/**') }}
+          lookup-only: true
+      - name: Cache cargo artifacts
+        if: ${{ steps.binary.outputs.cache-hit != 'true' }}
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: docs-debug
+          add-job-id-key: "false"
+          save-if: "true"
+      - name: Build the slopvac binary
+        if: ${{ steps.binary.outputs.cache-hit != 'true' }}
+        run: cargo build --locked -p slopvac
+      - name: Save the binary
+        if: ${{ steps.binary.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/debug/slopvac
+          key: >-
+            slopvac-debug-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/**',
+            'scripts/ci/install-rust-toolchain.sh', 'crates/**', 'schemas/**', 'keys/**',
+            'docs/contract/**', 'docs/reference/error-codes.*', 'docs/site.toml',
+            'packages/slopvac-lint/examples/**') }}
+
   inventory-and-audit:
+    if: ${{ github.event_name != 'push' }}
     runs-on: ${{ fromJSON(inputs.runs_on || '"ubuntu-latest"') }}
     timeout-minutes: 30
     steps:
@@ -21,6 +90,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Two commits: `HEAD^1` of a pull request's merge commit is its base.
+          fetch-depth: 2
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
@@ -29,18 +102,41 @@ jobs:
       # The audit lints with the 3.x binary built from this checkout, as the `prose` job
       # in lint.yml does, and needs no Vale. uv runs the audit script with only the
       # Markdown parser the link audit imports, and installs no slopvac package.
+      # A pull request lints the documents it changed. The queue, a dispatch and a change to
+      # routing or lint config keep the three whole-tree scans (scripts/ci/docs_scope.py).
+      - name: Scope the audit
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REV: HEAD^1
+        run: python3 scripts/ci/docs_scope.py --out "$RUNNER_TEMP/markdown-audit-scope.json"
       - name: Install the pinned toolchain
         run: bash scripts/ci/install-rust-toolchain.sh
+      - name: Restore the trusted-main debug binary
+        id: binary
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/debug/slopvac
+          key: >-
+            slopvac-debug-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/**',
+            'scripts/ci/install-rust-toolchain.sh', 'crates/**', 'schemas/**', 'keys/**',
+            'docs/contract/**', 'docs/reference/error-codes.*', 'docs/site.toml',
+            'packages/slopvac-lint/examples/**') }}
+      # Restore only: the `warm-cache` job writes it, on main.
       - name: Cache cargo artifacts
+        if: ${{ steps.binary.outputs.cache-hit != 'true' }}
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: markdown-audit
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          shared-key: docs-debug
+          add-job-id-key: "false"
+          save-if: "false"
       - name: Build the slopvac binary
+        if: ${{ steps.binary.outputs.cache-hit != 'true' }}
         run: cargo build --locked -p slopvac
       - name: Audit tracked Markdown
         env:
           SLOPVAC_BIN: ${{ github.workspace }}/target/debug/slopvac
+          AUDIT_SCOPE_FILE: ${{ runner.temp }}/markdown-audit-scope.json
           SLOPVAC_NO_UPDATE_CHECK: "1"
           SLOPVAC_OFFLINE: "1"
         run: |
@@ -110,6 +206,17 @@ jobs:
 
           tracked = git("ls-files", "-z").split("\0")
           files = sorted(p for p in tracked if Path(p).suffix.lower() in {".md", ".markdown", ".mdx"})
+          # A pull request lints the documents it changed (scripts/ci/docs_scope.py); every
+          # other run, and a change to routing or lint config, lints every tracked document.
+          scope_file = os.environ.get("AUDIT_SCOPE_FILE")
+          scope = json.loads(Path(scope_file).read_text()) if scope_file else {"mode": "full"}
+          if scope["mode"] == "changed":
+              changed = set(scope["files"])
+              files = [p for p in files if p in changed]
+              print("AUDIT_SCOPE changed", len(files), flush=True)
+              if not files:
+                  print("No changed documents to audit.", flush=True)
+                  raise SystemExit(0)
 
           def document_class(path):
               if (
