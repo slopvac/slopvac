@@ -14,9 +14,9 @@
 //! texts are built before the timer starts.
 #![allow(clippy::expect_used, reason = "bench code: a panic is a failed run")]
 
-// The `codspeed` feature swaps the benchmark harness for CodSpeed's compat crate. The macros of
-// both crates expand to `::divan`, so the compat crate takes that name here, in place of the
-// plain dev-dependency.
+// The `codspeed` feature swaps the benchmark harness for CodSpeed's compat crate. Outside CodSpeed
+// simulation the macros of both crates expand to `::divan`, so the compat crate takes that name
+// here, in place of the plain dev-dependency.
 #[cfg(feature = "codspeed")]
 extern crate codspeed_divan_compat as divan;
 use divan::{Bencher, black_box};

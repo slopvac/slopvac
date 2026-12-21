@@ -77,7 +77,7 @@ The scheduled workflow `rust-fuzz.yml` runs every target for 5 minutes each nigh
 - `lexical_rules` lints a text built from the `bad` examples of the core `tokens`, `pattern` and `substitution` rules, once or twice over. Lexical rules match a word or phrase list or a pattern. The bench builds the text from the category files, so a new rule joins it.
 - `accuracy_subset` lints the first committed document of each genre of the eval corpus that is at most 10 KB, one after the other. The documents come from `evals/manifest.json`, the corpus the accuracy ratchet reads.
 
-Every engine bench builds its engine with the `normal` profile, the `reference` genre and the `spelling` category turned on, all set in the bench file and not taken from the defaults. A change of a default then moves no number.
+Every engine bench builds its engine with the `normal` profile, the `reference` genre and the `spelling` category turned off, all set in the bench file and not taken from the defaults. A change of a default then moves no number.
 
 `crates/slopvac-agents/benches/claims.rs` holds `repeated_sentences` and `near_repeated_sentences`. They call `slopvac_agents::claims::compare`, the claim comparison of `slopvac review`, on 50, 200 or 500 sentences per side, with an identical copy or a copy that changes one word in each sentence. The strings are built before the timer starts. Run them with `cargo bench -p slopvac-agents --bench claims`; the benchmark sits in `slopvac-agents`, because `slopvac-agents` already depends on `slopvac-engine`.
 
