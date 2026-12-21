@@ -33,7 +33,7 @@ DOC = yaml.load(WORKFLOW.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
 JOBS = DOC["jobs"]
 TARGETS = tomllib.loads(BUDGETS.read_text(encoding="utf-8"))["targets"]
 
-# The spec's budget table: 8 heavy targets and 13 others, the 16 new ones included.
+# The spec's budget table: 8 heavy targets and 12 others, the 16 new ones included.
 HEAVY = {
     "lint_document",
     "fix_document",
@@ -46,7 +46,6 @@ HEAVY = {
 }
 OTHER = {
     "parse_document",
-    "frontmatter_spans",
     "config_load",
     "frontmatter_spans_parse",
     "comments_extract",
@@ -103,7 +102,7 @@ def declared_bins(fuzz_dir: str) -> set[str]:
 def test_budgets_list_every_campaign_target_of_the_spec():
     assert set(TARGETS) == HEAVY | OTHER
     assert len(HEAVY) == 8
-    assert len(OTHER) == 13
+    assert len(OTHER) == 12
 
 
 @pytest.mark.parametrize("target", sorted(HEAVY | OTHER))

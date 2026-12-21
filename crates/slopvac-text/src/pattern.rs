@@ -1,3 +1,5 @@
+#[cfg(feature = "test-support")]
+use slopvac_pcre2::Limits;
 use slopvac_pcre2::{CompileError, MatchError, Options, Regex};
 
 use crate::messages::TextMessage;
@@ -116,6 +118,29 @@ impl Pattern {
     #[must_use]
     pub fn jit_skipped_for_lookbehind(&self) -> bool {
         self.0.jit_skipped_for_lookbehind()
+    }
+
+    /// Like [`Pattern::new`] with the interpreter match limit set to `match_limit`, so a test
+    /// can count the work of a call without a clock: a call that needs more steps than the
+    /// limit fails with the limit error. A test seam: it exists only with the `test-support`
+    /// feature.
+    #[cfg(feature = "test-support")]
+    pub fn with_match_limit(
+        source: &str,
+        caseless: bool,
+        match_limit: u32,
+    ) -> Result<Self, PatternError> {
+        let limits = Limits {
+            match_limit,
+            ..Limits::POLICY
+        };
+        Regex::with_limits(
+            &compat_shared(source),
+            Options::new().caseless(caseless).ucp(true),
+            limits,
+        )
+        .map(Self)
+        .map_err(|e| PatternError(e.to_string()))
     }
 
     /// Byte ranges of every non-overlapping match, left to right.

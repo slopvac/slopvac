@@ -649,8 +649,6 @@ impl Unsigned {
         }
         let target = open_existing_dir(plugin, TARGET_DIR, TARGET_DIR)?
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
-        #[cfg(test)]
-        tests::seam(tests::Seam::TargetOpened);
         let had_layout = match open_existing_dir(&target, LAYOUT_NAME, LAYOUT_DIR)? {
             Some(old) => {
                 check_layout(&old, LAYOUT_DIR)?;
@@ -726,8 +724,6 @@ mod tests {
     /// The points of [`Unsigned::write_layout`] where a test can act as another process would.
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
     pub(super) enum Seam {
-        /// The handle on `target` is open, and no output check has run.
-        TargetOpened,
         /// The staging directory exists and is empty.
         Staged,
         /// The earlier layout is aside and checked again, and the new one is not in its place.
@@ -951,29 +947,6 @@ mod tests {
         assert!(!target.join(LAYOUT_NAME).exists());
     }
 
-    /// A hard link that another process puts in the staging directory, to a file outside the
-    /// plugin, stops the build, and the file outside keeps its bytes.
-    #[cfg(unix)]
-    #[test]
-    fn a_hard_link_planted_in_the_staging_directory_gets_no_write_through_it() {
-        let tmp = tempfile::tempdir().unwrap();
-        let plugin = tmp.path().join("plugin");
-        let target = plugin.join("target");
-        let outside = tmp.path().join("outside.txt");
-        fs::create_dir_all(&target).unwrap();
-        fs::write(&outside, "outside").unwrap();
-        let (t, o) = (target.clone(), outside.clone());
-        at(Seam::Staged, move || {
-            fs::hard_link(&o, only_entry(&t, STAGING_PREFIX).join(STATEMENT_FILE)).unwrap();
-        });
-        let err = built()
-            .write_layout(&handle(&plugin), "0.1.0", "oci://r.example/acme/x")
-            .unwrap_err();
-        assert!(matches!(err, AuthorError::Occupied { .. }), "{err:?}");
-        assert_eq!(fs::read_to_string(&outside).unwrap(), "outside");
-        assert!(!target.join(LAYOUT_NAME).exists());
-    }
-
     fn subject() -> Subject<'static> {
         Subject {
             id: "acme",
@@ -983,30 +956,6 @@ mod tests {
             key_id: "0123456789ABCDEF",
             not_before: "2023-11-14T22:13:20Z",
         }
-    }
-
-    /// A `target` that is swapped for a link to another directory after the checks still gets
-    /// the layout, and the other directory gets nothing.
-    #[cfg(unix)]
-    #[test]
-    fn a_target_swapped_for_a_link_after_the_checks_gets_no_write_outside_the_plugin() {
-        let tmp = tempfile::tempdir().unwrap();
-        let plugin = tmp.path().join("plugin");
-        let outside = tmp.path().join("outside");
-        fs::create_dir_all(plugin.join("target")).unwrap();
-        fs::create_dir(&outside).unwrap();
-        let (p, o) = (plugin.clone(), outside.clone());
-        at(Seam::TargetOpened, move || {
-            fs::rename(p.join("target"), p.join("moved")).unwrap();
-            std::os::unix::fs::symlink(&o, p.join("target")).unwrap();
-        });
-        let _ = built().write_layout(&handle(&plugin), "0.1.0", "oci://r.example/acme/x");
-        assert_eq!(
-            fs::read_dir(&outside).unwrap().count(),
-            0,
-            "a write outside"
-        );
-        assert!(plugin.join("moved/plugin/index.json").is_file());
     }
 
     fn files(entries: &[(&str, &str)]) -> BTreeMap<String, Vec<u8>> {

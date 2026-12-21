@@ -1,0 +1,90 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 0,
+  "findings": [
+    {
+      "column": 26,
+      "end_column": 37,
+      "end_line": 1,
+      "fix": null,
+      "line": 1,
+      "matched_text": "utm_source=",
+      "rule_id": "core:ai-tells-content-shape.fabricated-citations-core",
+      "severity": "warning",
+      "span": {
+        "end": 36,
+        "start": 25
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 10,
+      "end_line": 5,
+      "fix": null,
+      "line": 5,
+      "matched_text": "over 100+",
+      "rule_id": "core:ai-tells-content-shape.fake-specificity",
+      "severity": "warning",
+      "span": {
+        "end": 84,
+        "start": 75
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 16,
+      "end_line": 9,
+      "fix": null,
+      "line": 9,
+      "matched_text": "a wide range of",
+      "rule_id": "core:ai-tells-content-shape.fake-specificity",
+      "severity": "warning",
+      "span": {
+        "end": 132,
+        "start": 117
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 18,
+      "end_line": 13,
+      "fix": null,
+      "line": 13,
+      "matched_text": "500+ integrations",
+      "rule_id": "core:ai-tells-content-shape.fake-specificity",
+      "severity": "warning",
+      "span": {
+        "end": 196,
+        "start": 179
+      }
+    },
+    {
+      "column": 31,
+      "end_column": 41,
+      "end_line": 17,
+      "fix": null,
+      "line": 17,
+      "matched_text": ", ensuring",
+      "rule_id": "core:ai-tells-content-shape.superficial-ing-analysis",
+      "severity": "suggestion",
+      "span": {
+        "end": 274,
+        "start": 264
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reason_count": 1
+  },
+  "paragraphs": 24,
+  "score": 93.1,
+  "sentences": 25,
+  "suggestions": 1,
+  "total_findings": 5,
+  "warnings": 4,
+  "words": 144
+}

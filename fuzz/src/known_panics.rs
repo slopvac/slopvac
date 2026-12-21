@@ -24,7 +24,7 @@
 //!
 //! Targets that call [`install`] from `fuzz_target!(init: ..)`, which libfuzzer-sys 0.4.13
 //! runs after it installs its hook (`lib.rs:253` then `256`): `parse_document`,
-//! `lint_document`, `fix_document`, `lsp_session`, `lsp_wire`, `frontmatter_spans`,
+//! `lint_document`, `fix_document`, `lsp_session`, `lsp_wire`,
 //! `config_load`, `config_extends`, `pack_load`, `claims_compare`, `migrate_inputs` and
 //! `diagram_extract`.
 

@@ -1,0 +1,216 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 0,
+  "findings": [
+    {
+      "column": 1,
+      "end_column": 24,
+      "end_line": 1,
+      "fix": null,
+      "line": 1,
+      "matched_text": "The complaint becomes a",
+      "rule_id": "core:prose-agency.false-agency",
+      "severity": "suggestion",
+      "span": {
+        "end": 23,
+        "start": 0
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 26,
+      "end_line": 5,
+      "fix": null,
+      "line": 5,
+      "matched_text": "The suggestion turns into",
+      "rule_id": "core:prose-agency.false-agency",
+      "severity": "suggestion",
+      "span": {
+        "end": 85,
+        "start": 60
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 18,
+      "end_line": 9,
+      "fix": null,
+      "line": 9,
+      "matched_text": "The data tells us",
+      "rule_id": "core:prose-agency.false-agency",
+      "severity": "suggestion",
+      "span": {
+        "end": 167,
+        "start": 150
+      }
+    },
+    {
+      "column": 19,
+      "end_column": 37,
+      "end_line": 9,
+      "fix": null,
+      "line": 9,
+      "matched_text": "the market rewards",
+      "rule_id": "core:prose-agency.false-agency",
+      "severity": "suggestion",
+      "span": {
+        "end": 186,
+        "start": 168
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 15,
+      "end_line": 13,
+      "fix": null,
+      "line": 13,
+      "matched_text": "It was decided",
+      "rule_id": "core:prose-agency.agentless-passive",
+      "severity": "suggestion",
+      "span": {
+        "end": 260,
+        "start": 246
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 19,
+      "end_line": 17,
+      "fix": null,
+      "line": 17,
+      "matched_text": "Mistakes were made",
+      "rule_id": "core:prose-agency.agentless-passive",
+      "severity": "suggestion",
+      "span": {
+        "end": 349,
+        "start": 331
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 19,
+      "end_line": 21,
+      "fix": null,
+      "line": 21,
+      "matched_text": "It is assumed that",
+      "rule_id": "core:prose-agency.agentless-passive",
+      "severity": "suggestion",
+      "span": {
+        "end": 427,
+        "start": 409
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 16,
+      "end_line": 25,
+      "fix": null,
+      "line": 25,
+      "matched_text": "This was agreed",
+      "rule_id": "core:prose-agency.agentless-passive",
+      "severity": "suggestion",
+      "span": {
+        "end": 508,
+        "start": 493
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 17,
+      "end_line": 29,
+      "fix": null,
+      "line": 29,
+      "matched_text": "The parser knows",
+      "rule_id": "core:prose-agency.anthropomorphism",
+      "severity": "suggestion",
+      "span": {
+        "end": 620,
+        "start": 604
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 20,
+      "end_line": 33,
+      "fix": null,
+      "line": 33,
+      "matched_text": "The app understands",
+      "rule_id": "core:prose-agency.anthropomorphism",
+      "severity": "suggestion",
+      "span": {
+        "end": 695,
+        "start": 676
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 7,
+      "end_line": 37,
+      "fix": null,
+      "line": 37,
+      "matched_text": "Look, ",
+      "rule_id": "core:prose-agency.narrator-distance",
+      "severity": "suggestion",
+      "span": {
+        "end": 754,
+        "start": 748
+      }
+    },
+    {
+      "column": 7,
+      "end_column": 25,
+      "end_line": 37,
+      "fix": null,
+      "line": 37,
+      "matched_text": "developers tend to",
+      "rule_id": "core:prose-agency.narrator-distance",
+      "severity": "suggestion",
+      "span": {
+        "end": 772,
+        "start": 754
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 18,
+      "end_line": 41,
+      "fix": null,
+      "line": 41,
+      "matched_text": "It is recommended",
+      "rule_id": "core:prose-agency.unattributed-recommendation",
+      "severity": "suggestion",
+      "span": {
+        "end": 876,
+        "start": 859
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 28,
+      "end_line": 45,
+      "fix": null,
+      "line": 45,
+      "matched_text": "The recommended approach is",
+      "rule_id": "core:prose-agency.unattributed-recommendation",
+      "severity": "suggestion",
+      "span": {
+        "end": 955,
+        "start": 928
+      }
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reason_count": 0
+  },
+  "paragraphs": 24,
+  "score": 85.0,
+  "sentences": 24,
+  "suggestions": 14,
+  "total_findings": 14,
+  "warnings": 0,
+  "words": 171
+}

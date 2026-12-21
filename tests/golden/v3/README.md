@@ -10,6 +10,18 @@ This suite fixes what a slopvac 3.0 binary must reproduce. Three modes share one
 
 A 3.0 binary takes its profile from the config, because `--profile` is removed in 3.0. The 2.x reference runs with `--flavor 2x`: an empty config and `--profile`.
 
+## Engine snapshots
+
+`crates/slopvac-engine/tests/golden.rs` lints every input at each profile with the 3.0 engine and the `core:legacy-<profile>` style. It compares a small projection of each document with an `insta` snapshot in `crates/slopvac-engine/tests/snapshots/`, one per input and profile. For each finding, the projection keeps the rule id, severity, start and end line and column, byte span, matched text and fix, and for the document the word, sentence, paragraph and severity tallies, the gate verdict with its reason count, and the score. No tier carries `#[ignore]`. Today the `ci-pr` nextest profile excludes the whole `golden` binary, so none of these snapshots runs on pull requests yet; the nightly `ci` profile runs all five tiers. The CI change that puts the rule examples, issue samples and format samples on pull requests, and keeps the stacklok and corpus tiers nightly (a filterset such as `test(/^golden::(stacklok_pages|corpus_documents)/)`), follows in the gh-runner-pool lane's PR. Until then, the `golden.py check` CI job still covers pull requests.
+
+Review a changed snapshot with `cargo insta review`, and say in the pull request why the output moved. Check every tier with:
+
+```sh
+cargo insta test --check --test-runner nextest -p slopvac-engine --test golden
+```
+
+The RST sample needs docutils 0.21.2 on `PATH`. Without it the test skips the sample, unless `SLOPVAC_RST_LIVE` is set.
+
 ## Inputs
 
 `inputs.toml` lists every input with its SHA-256. A test fails when a file changes.
@@ -42,7 +54,7 @@ The categories that only 3.0 reports are outside the projection too: `terms` and
 - Otherwise, if the match starts with an ASCII upper-case letter, the first character of the replacement becomes upper case when it is ASCII. The match `Start` changes `begin` to `Begin`.
 - Otherwise the replacement stays as recorded. The match `start` keeps `begin`.
 
-`recase_replacements` in `crates/slopvac-engine/tests/golden.rs` applies the same rule. The rule is ASCII-only because Python and Rust ship different Unicode versions, so Unicode-aware casing would make the two harnesses disagree. The recorded goldens hold no non-ASCII match or replacement. A future golden with one can make the harness differ from the engine's own casing, and the check can then fail. A match like `café` changing to `bistro` is the same under both rules. The golden files stay as recorded, and a check of the 2.x reference compares them uncased.
+The rule is ASCII-only because Python and Rust ship different Unicode versions, so Unicode-aware casing would make a check disagree with the engine. The recorded goldens hold no non-ASCII match or replacement. A future golden with one can make the harness differ from the engine's own casing, and the check can then fail. A match like `café` changing to `bistro` is the same under both rules. The golden files stay as recorded, and a check of the 2.x reference compares them uncased.
 
 2.x masks code spans and folds whitespace in `matched_text`. For those findings the end position cannot be proved from the source, so the golden keeps line and column and sets `end_line`, `end_column` and `span` to `null`. The check ignores the end position of such a finding in the candidate.
 

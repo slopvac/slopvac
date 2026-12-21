@@ -1,0 +1,101 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 0,
+  "findings": [
+    {
+      "column": 28,
+      "end_column": 29,
+      "end_line": 1,
+      "fix": null,
+      "line": 1,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 28,
+        "start": 27
+      }
+    },
+    {
+      "column": 20,
+      "end_column": 30,
+      "end_line": 5,
+      "fix": null,
+      "line": 5,
+      "matched_text": "read only ",
+      "rule_id": "core:ste-punctuation.hyphen-missing-in-compound-modifier",
+      "severity": "suggestion",
+      "span": {
+        "end": 153,
+        "start": 143
+      }
+    },
+    {
+      "column": 9,
+      "end_column": 22,
+      "end_line": 9,
+      "fix": null,
+      "line": 9,
+      "matched_text": "command line ",
+      "rule_id": "core:ste-punctuation.hyphen-missing-in-compound-modifier",
+      "severity": "suggestion",
+      "span": {
+        "end": 265,
+        "start": 252
+      }
+    },
+    {
+      "column": 9,
+      "end_column": 35,
+      "end_line": 13,
+      "fix": null,
+      "line": 13,
+      "matched_text": "read-only-replica-failover",
+      "rule_id": "core:ste-punctuation.hyphen-group-too-long",
+      "severity": "suggestion",
+      "span": {
+        "end": 374,
+        "start": 348
+      }
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 17,
+      "matched_text": "",
+      "rule_id": "core:ste-punctuation.colon-terminates-sentence-for-count",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": 68,
+      "end_line": 19,
+      "fix": null,
+      "line": 19,
+      "matched_text": "Check these preconditions before you promote the release candidate:",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 683,
+        "start": 616
+      }
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reason_count": 0
+  },
+  "paragraphs": 10,
+  "score": 85.3,
+  "sentences": 11,
+  "suggestions": 6,
+  "total_findings": 6,
+  "warnings": 0,
+  "words": 102
+}

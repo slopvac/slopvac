@@ -1,0 +1,291 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 0,
+  "findings": [
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 21,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 31,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 46,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 62,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 109,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 125,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 147,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 150,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 51,
+      "end_column": 69,
+      "end_line": 170,
+      "fix": null,
+      "line": 170,
+      "matched_text": "the server refuses",
+      "rule_id": "core:prose-agency.anthropomorphism",
+      "severity": "suggestion",
+      "span": {
+        "end": 8194,
+        "start": 8176
+      }
+    },
+    {
+      "column": 28,
+      "end_column": 53,
+      "end_line": 176,
+      "fix": null,
+      "line": 176,
+      "matched_text": "A mode change never stops",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "suggestion",
+      "span": {
+        "end": 8549,
+        "start": 8524
+      }
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 190,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 196,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 227,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 50,
+      "end_column": 63,
+      "end_line": 294,
+      "fix": null,
+      "line": 294,
+      "matched_text": "model decides",
+      "rule_id": "core:prose-agency.anthropomorphism",
+      "severity": "suggestion",
+      "span": {
+        "end": 14269,
+        "start": 14256
+      }
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 321,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 322,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": 41,
+      "end_line": 335,
+      "fix": null,
+      "line": 335,
+      "matched_text": "An allow-always decision never overrides",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "suggestion",
+      "span": {
+        "end": 16031,
+        "start": 15991
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 41,
+      "end_line": 346,
+      "fix": null,
+      "line": 346,
+      "matched_text": "Agreement later in the chat never starts",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "suggestion",
+      "span": {
+        "end": 16539,
+        "start": 16499
+      }
+    },
+    {
+      "column": 73,
+      "end_column": 29,
+      "end_line": 471,
+      "fix": null,
+      "line": 470,
+      "matched_text": "A permission mode never grants",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "suggestion",
+      "span": {
+        "end": 21673,
+        "start": 21643
+      }
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 476,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 506,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 529,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 542,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reason_count": 0
+  },
+  "paragraphs": 83,
+  "score": 98.4,
+  "sentences": 349,
+  "suggestions": 23,
+  "total_findings": 23,
+  "warnings": 0,
+  "words": 3514
+}

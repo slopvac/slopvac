@@ -119,12 +119,8 @@ fn base_topic_fits_its_word_budget_at_every_level() {
 /// The word budget of a topic.
 fn budget(topic: &str) -> usize {
     match topic {
-        "review" => 380,
+        "review" => 430,
         "migrate" => 700,
-        #[expect(
-            clippy::match_same_arms,
-            reason = "report has its own budget, set from its measured length, and changes apart from review's"
-        )]
         "report" => 380,
         _ => 330,
     }

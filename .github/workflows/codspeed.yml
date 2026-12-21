@@ -46,8 +46,8 @@ concurrency:
 
 jobs:
   benches:
-    # Test pin of ci-workflows#133: re-pin to the release.
-    uses: sjors-agentic/ci-workflows/.github/workflows/codspeed.yml@f4bef53e66ebc4acc0145ebb5ab1a8a236478963 # test-pin of ci-workflows#133; re-pin to the release
+    # Pinned to the ci-workflows#133 merge commit: re-pin to v3.0.0 on release.
+    uses: sjors-agentic/ci-workflows/.github/workflows/codspeed.yml@457e991bf9830f60a947b665b385bbd8af46a424 # v2.1.0 + #133 merge; re-pin to v3.0.0 on release
     permissions:
       contents: read
       id-token: write
@@ -68,7 +68,7 @@ jobs:
       release: ${{ startsWith(github.ref, 'refs/tags/rc/') }}
 
   exec:
-    uses: sjors-agentic/ci-workflows/.github/workflows/codspeed.yml@f4bef53e66ebc4acc0145ebb5ab1a8a236478963 # test-pin of ci-workflows#133; re-pin to the release
+    uses: sjors-agentic/ci-workflows/.github/workflows/codspeed.yml@457e991bf9830f60a947b665b385bbd8af46a424 # v2.1.0 + #133 merge; re-pin to v3.0.0 on release
     permissions:
       contents: read
       id-token: write

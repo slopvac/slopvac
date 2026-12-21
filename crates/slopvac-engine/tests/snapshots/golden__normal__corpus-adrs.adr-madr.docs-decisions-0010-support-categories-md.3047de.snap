@@ -1,0 +1,376 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 0,
+  "findings": [
+    {
+      "column": 3,
+      "end_column": 21,
+      "end_line": 5,
+      "fix": null,
+      "line": 5,
+      "matched_text": "Support Categories",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "suggestion",
+      "span": {
+        "end": 60,
+        "start": 42
+      }
+    },
+    {
+      "column": 4,
+      "end_column": 33,
+      "end_line": 7,
+      "fix": null,
+      "line": 7,
+      "matched_text": "Context and Problem Statement",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "suggestion",
+      "span": {
+        "end": 94,
+        "start": 65
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 5,
+      "end_line": 9,
+      "fix": null,
+      "line": 9,
+      "matched_text": "ADRs",
+      "rule_id": "core:docs-discipline.internal-refs",
+      "severity": "warning",
+      "span": {
+        "end": 100,
+        "start": 96
+      }
+    },
+    {
+      "column": 6,
+      "end_column": 18,
+      "end_line": 9,
+      "fix": null,
+      "line": 9,
+      "matched_text": "are recorded",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 113,
+        "start": 101
+      }
+    },
+    {
+      "column": 34,
+      "end_column": 38,
+      "end_line": 9,
+      "fix": null,
+      "line": 9,
+      "matched_text": "ADRs",
+      "rule_id": "core:docs-discipline.internal-refs",
+      "severity": "warning",
+      "span": {
+        "end": 133,
+        "start": 129
+      }
+    },
+    {
+      "column": 76,
+      "end_column": 80,
+      "end_line": 9,
+      "fix": null,
+      "line": 9,
+      "matched_text": "ADRs",
+      "rule_id": "core:docs-discipline.internal-refs",
+      "severity": "warning",
+      "span": {
+        "end": 175,
+        "start": 171
+      }
+    },
+    {
+      "column": 4,
+      "end_column": 20,
+      "end_line": 11,
+      "fix": null,
+      "line": 11,
+      "matched_text": "Decision Drivers",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "suggestion",
+      "span": {
+        "end": 241,
+        "start": 225
+      }
+    },
+    {
+      "column": 23,
+      "end_column": 27,
+      "end_line": 13,
+      "fix": null,
+      "line": 13,
+      "matched_text": "ADRs",
+      "rule_id": "core:docs-discipline.internal-refs",
+      "severity": "warning",
+      "span": {
+        "end": 269,
+        "start": 265
+      }
+    },
+    {
+      "column": 43,
+      "end_column": 47,
+      "end_line": 13,
+      "fix": null,
+      "line": 13,
+      "matched_text": "ADRs",
+      "rule_id": "core:docs-discipline.internal-refs",
+      "severity": "warning",
+      "span": {
+        "end": 289,
+        "start": 285
+      }
+    },
+    {
+      "column": 27,
+      "end_column": 33,
+      "end_line": 17,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 395,
+              "start": 389
+            },
+            "text": "must"
+          }
+        ]
+      },
+      "line": 17,
+      "matched_text": "should",
+      "rule_id": "core:ste-words.obligation-word-substitution",
+      "severity": "suggestion",
+      "span": {
+        "end": 395,
+        "start": 389
+      }
+    },
+    {
+      "column": 4,
+      "end_column": 22,
+      "end_line": 20,
+      "fix": null,
+      "line": 20,
+      "matched_text": "Considered Options",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "suggestion",
+      "span": {
+        "end": 465,
+        "start": 447
+      }
+    },
+    {
+      "column": 4,
+      "end_column": 20,
+      "end_line": 30,
+      "fix": null,
+      "line": 30,
+      "matched_text": "Decision Outcome",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "suggestion",
+      "span": {
+        "end": 771,
+        "start": 755
+      }
+    },
+    {
+      "column": 73,
+      "end_column": 82,
+      "end_line": 32,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 854,
+              "start": 845
+            },
+            "text": "see the named section"
+          }
+        ]
+      },
+      "line": 32,
+      "matched_text": "see below",
+      "rule_id": "core:prose-craft.directional-ref",
+      "severity": "suggestion",
+      "span": {
+        "end": 854,
+        "start": 845
+      }
+    },
+    {
+      "column": 4,
+      "end_column": 32,
+      "end_line": 34,
+      "fix": null,
+      "line": 34,
+      "matched_text": "Pros and Cons of the Options",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "suggestion",
+      "span": {
+        "end": 889,
+        "start": 861
+      }
+    },
+    {
+      "column": 59,
+      "end_column": 70,
+      "end_line": 77,
+      "fix": null,
+      "line": 77,
+      "matched_text": "be filtered",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 2229,
+        "start": 2218
+      }
+    },
+    {
+      "column": 27,
+      "end_column": 33,
+      "end_line": 94,
+      "fix": null,
+      "line": 94,
+      "matched_text": "easily",
+      "rule_id": "core:prose-inflation.borderline-hype",
+      "severity": "suggestion",
+      "span": {
+        "end": 2747,
+        "start": 2741
+      }
+    },
+    {
+      "column": 34,
+      "end_column": 44,
+      "end_line": 94,
+      "fix": null,
+      "line": 94,
+      "matched_text": "be spotted",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 2758,
+        "start": 2748
+      }
+    },
+    {
+      "column": 28,
+      "end_column": 49,
+      "end_line": 96,
+      "fix": null,
+      "line": 96,
+      "matched_text": "have to be maintained",
+      "rule_id": "core:ste-verbs.auxiliary-stacking",
+      "severity": "suggestion",
+      "span": {
+        "end": 2867,
+        "start": 2846
+      }
+    },
+    {
+      "column": 36,
+      "end_column": 49,
+      "end_line": 96,
+      "fix": null,
+      "line": 96,
+      "matched_text": "be maintained",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 2867,
+        "start": 2854
+      }
+    },
+    {
+      "column": 70,
+      "end_column": 80,
+      "end_line": 96,
+      "fix": null,
+      "line": 96,
+      "matched_text": "be updated",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 2898,
+        "start": 2888
+      }
+    },
+    {
+      "column": 19,
+      "end_column": 22,
+      "end_line": 97,
+      "fix": null,
+      "line": 97,
+      "matched_text": "adr",
+      "rule_id": "core:docs-discipline.internal-refs",
+      "severity": "warning",
+      "span": {
+        "end": 2921,
+        "start": 2918
+      }
+    },
+    {
+      "column": 63,
+      "end_column": 73,
+      "end_line": 97,
+      "fix": null,
+      "line": 97,
+      "matched_text": "be adapted",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 2972,
+        "start": 2962
+      }
+    },
+    {
+      "column": 30,
+      "end_column": 40,
+      "end_line": 98,
+      "fix": null,
+      "line": 98,
+      "matched_text": "is unknown",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 3057,
+        "start": 3047
+      }
+    },
+    {
+      "column": 39,
+      "end_column": 51,
+      "end_line": 99,
+      "fix": null,
+      "line": 99,
+      "matched_text": "be hampering",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "suggestion",
+      "span": {
+        "end": 3144,
+        "start": 3132
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reason_count": 1
+  },
+  "paragraphs": 9,
+  "score": 77.6,
+  "sentences": 61,
+  "suggestions": 18,
+  "total_findings": 24,
+  "warnings": 6,
+  "words": 335
+}

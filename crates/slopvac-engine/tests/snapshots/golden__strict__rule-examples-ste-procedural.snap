@@ -1,0 +1,402 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 14,
+  "findings": [
+    {
+      "column": 1,
+      "end_column": 158,
+      "end_line": 1,
+      "fix": null,
+      "line": 1,
+      "matched_text": "Open the client config, set the retry limit to five, set the backoff to two seconds, and then restart every worker in the pool before you run the smoke test.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 157,
+        "start": 0
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 94,
+      "end_line": 1,
+      "fix": null,
+      "line": 1,
+      "matched_text": "Open the client config, set the retry limit to five, set the backoff to two seconds, and then",
+      "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
+      "severity": "error",
+      "span": {
+        "end": 93,
+        "start": 0
+      }
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 1,
+      "matched_text": "",
+      "rule_id": "core:ste-procedural.sentence-too-long-procedural",
+      "severity": "error",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 1,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "error",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": 33,
+      "end_line": 5,
+      "fix": null,
+      "line": 5,
+      "matched_text": "Delete the stale branch and then",
+      "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
+      "severity": "error",
+      "span": {
+        "end": 332,
+        "start": 300
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 30,
+      "end_line": 9,
+      "fix": null,
+      "line": 9,
+      "matched_text": "Edit the manifest and restart",
+      "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
+      "severity": "error",
+      "span": {
+        "end": 430,
+        "start": 401
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 18,
+      "end_line": 13,
+      "fix": null,
+      "line": 13,
+      "matched_text": "The operator must",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "error",
+      "span": {
+        "end": 501,
+        "start": 484
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 20,
+      "end_line": 17,
+      "fix": null,
+      "line": 17,
+      "matched_text": "It is necessary to ",
+      "rule_id": "core:prose-craft.dead-opener",
+      "severity": "warning",
+      "span": {
+        "end": 597,
+        "start": 578
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 19,
+      "end_line": 17,
+      "fix": null,
+      "line": 17,
+      "matched_text": "It is necessary to",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "error",
+      "span": {
+        "end": 596,
+        "start": 578
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 17,
+      "end_line": 21,
+      "fix": null,
+      "line": 21,
+      "matched_text": "The token should",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "error",
+      "span": {
+        "end": 685,
+        "start": 669
+      }
+    },
+    {
+      "column": 11,
+      "end_column": 17,
+      "end_line": 21,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 685,
+              "start": 679
+            },
+            "text": "must"
+          }
+        ]
+      },
+      "line": 21,
+      "matched_text": "should",
+      "rule_id": "core:ste-words.obligation-word-substitution",
+      "severity": "error",
+      "span": {
+        "end": 685,
+        "start": 679
+      }
+    },
+    {
+      "column": 18,
+      "end_column": 28,
+      "end_line": 21,
+      "fix": null,
+      "line": 21,
+      "matched_text": "be revoked",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 696,
+        "start": 686
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 61,
+      "end_line": 25,
+      "fix": null,
+      "line": 25,
+      "matched_text": "Restart the worker if the queue depth is above one thousand.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 810,
+        "start": 750
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 43,
+      "end_line": 29,
+      "fix": null,
+      "line": 29,
+      "matched_text": "Clear the cache when the import completes.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 917,
+        "start": 875
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 46,
+      "end_line": 33,
+      "fix": null,
+      "line": 33,
+      "matched_text": "Drain the queue before the worker shuts down.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 1009,
+        "start": 964
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 91,
+      "end_line": 37,
+      "fix": null,
+      "line": 37,
+      "matched_text": "For headless servers, configure the permissions required by the workload before it starts.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 1152,
+        "start": 1062
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 48,
+      "end_line": 41,
+      "fix": null,
+      "line": 41,
+      "matched_text": "Reconcile the ledger when the import completes.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 1289,
+        "start": 1242
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 47,
+      "end_line": 45,
+      "fix": null,
+      "line": 45,
+      "matched_text": "Remove the lock file if the worker is stopped.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 1387,
+        "start": 1341
+      }
+    },
+    {
+      "column": 36,
+      "end_column": 46,
+      "end_line": 45,
+      "fix": null,
+      "line": 45,
+      "matched_text": "is stopped",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 1386,
+        "start": 1376
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 49,
+      "end_line": 49,
+      "fix": null,
+      "line": 49,
+      "matched_text": "Archive the report before the worker shuts down.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 1493,
+        "start": 1445
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 46,
+      "end_line": 53,
+      "fix": null,
+      "line": 53,
+      "matched_text": "Restart the worker if the health check fails.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 1582,
+        "start": 1537
+      }
+    },
+    {
+      "column": 21,
+      "end_column": 31,
+      "end_line": 55,
+      "fix": null,
+      "line": 55,
+      "matched_text": "is running",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error",
+      "span": {
+        "end": 1614,
+        "start": 1604
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 56,
+      "end_line": 57,
+      "fix": null,
+      "line": 57,
+      "matched_text": "Pause the job when the queue depth passes one thousand.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 1672,
+        "start": 1617
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 52,
+      "end_line": 61,
+      "fix": null,
+      "line": 61,
+      "matched_text": "Run either the lint or test if the branch is ready.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 1769,
+        "start": 1718
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 13,
+      "end_line": 65,
+      "fix": null,
+      "line": 65,
+      "matched_text": "NOTE: Always",
+      "rule_id": "core:ste-procedural.note-gives-instruction",
+      "severity": "error",
+      "span": {
+        "end": 1841,
+        "start": 1829
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 43,
+      "end_line": 67,
+      "fix": null,
+      "line": 67,
+      "matched_text": "Clear the cache before you run the import.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 1928,
+        "start": 1886
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 13,
+      "end_line": 69,
+      "fix": null,
+      "line": 69,
+      "matched_text": "NOTE: Do not",
+      "rule_id": "core:ste-procedural.note-gives-instruction",
+      "severity": "error",
+      "span": {
+        "end": 1987,
+        "start": 1975
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reason_count": 5
+  },
+  "paragraphs": 36,
+  "score": 23.5,
+  "sentences": 42,
+  "suggestions": 12,
+  "total_findings": 27,
+  "warnings": 1,
+  "words": 366
+}

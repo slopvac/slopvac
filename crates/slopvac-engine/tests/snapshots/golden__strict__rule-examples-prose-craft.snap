@@ -1,0 +1,736 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 9,
+  "findings": [
+    {
+      "column": 5,
+      "end_column": 11,
+      "end_line": 1,
+      "fix": null,
+      "line": 1,
+      "matched_text": "A.P.I.",
+      "rule_id": "core:prose-craft.acronym-periods",
+      "severity": "warning",
+      "span": {
+        "end": 10,
+        "start": 4
+      }
+    },
+    {
+      "column": 13,
+      "end_column": 19,
+      "end_line": 5,
+      "fix": null,
+      "line": 5,
+      "matched_text": "and/or",
+      "rule_id": "core:prose-craft.ambiguity",
+      "severity": "warning",
+      "span": {
+        "end": 67,
+        "start": 61
+      }
+    },
+    {
+      "column": 6,
+      "end_column": 15,
+      "end_line": 9,
+      "fix": null,
+      "line": 9,
+      "matched_text": "bi-weekly",
+      "rule_id": "core:prose-craft.ambiguity",
+      "severity": "warning",
+      "span": {
+        "end": 122,
+        "start": 113
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 7,
+      "end_line": 13,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 154,
+              "start": 148
+            },
+            "text": "an HTML"
+          }
+        ]
+      },
+      "line": 13,
+      "matched_text": "a HTML",
+      "rule_id": "core:prose-craft.articles",
+      "severity": "warning",
+      "span": {
+        "end": 154,
+        "start": 148
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 7,
+      "end_line": 17,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 181,
+              "start": 175
+            },
+            "text": "a URL"
+          }
+        ]
+      },
+      "line": 17,
+      "matched_text": "an URL",
+      "rule_id": "core:prose-craft.articles",
+      "severity": "warning",
+      "span": {
+        "end": 181,
+        "start": 175
+      }
+    },
+    {
+      "column": 6,
+      "end_column": 11,
+      "end_line": 21,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 200,
+              "start": 195
+            },
+            "text": "an SSH"
+          }
+        ]
+      },
+      "line": 21,
+      "matched_text": "a SSH",
+      "rule_id": "core:prose-craft.articles",
+      "severity": "warning",
+      "span": {
+        "end": 200,
+        "start": 195
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 28,
+      "end_line": 23,
+      "fix": null,
+      "line": 23,
+      "matched_text": "Open an SSH session and run",
+      "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
+      "severity": "error",
+      "span": {
+        "end": 238,
+        "start": 211
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 4,
+      "end_line": 25,
+      "fix": null,
+      "line": 25,
+      "matched_text": "$ n",
+      "rule_id": "core:prose-craft.command-prompt",
+      "severity": "suggestion",
+      "span": {
+        "end": 256,
+        "start": 253
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 4,
+      "end_line": 29,
+      "fix": null,
+      "line": 29,
+      "matched_text": "❯ g",
+      "rule_id": "core:prose-craft.command-prompt",
+      "severity": "suggestion",
+      "span": {
+        "end": 286,
+        "start": 281
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 9,
+      "end_line": 33,
+      "fix": null,
+      "line": 33,
+      "matched_text": "<<<<<<< ",
+      "rule_id": "core:prose-craft.conflict-markers",
+      "severity": "warning",
+      "span": {
+        "end": 366,
+        "start": 358
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 9,
+      "end_line": 37,
+      "fix": null,
+      "line": 37,
+      "matched_text": "There is",
+      "rule_id": "core:prose-craft.dead-opener",
+      "severity": "warning",
+      "span": {
+        "end": 412,
+        "start": 404
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 24,
+      "end_line": 41,
+      "fix": null,
+      "line": 41,
+      "matched_text": "It is important to note",
+      "rule_id": "core:prose-craft.dead-opener",
+      "severity": "warning",
+      "span": {
+        "end": 500,
+        "start": 477
+      }
+    },
+    {
+      "column": 5,
+      "end_column": 20,
+      "end_line": 45,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 573,
+              "start": 558
+            },
+            "text": "the following one"
+          }
+        ]
+      },
+      "line": 45,
+      "matched_text": "the table below",
+      "rule_id": "core:prose-craft.directional-ref",
+      "severity": "warning",
+      "span": {
+        "end": 573,
+        "start": 558
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 4,
+      "end_line": 49,
+      "fix": null,
+      "line": 49,
+      "matched_text": "We ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 606,
+        "start": 603
+      }
+    },
+    {
+      "column": 12,
+      "end_column": 17,
+      "end_line": 53,
+      "fix": null,
+      "line": 53,
+      "matched_text": "will ",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "warning",
+      "span": {
+        "end": 677,
+        "start": 672
+      }
+    },
+    {
+      "column": 10,
+      "end_column": 15,
+      "end_line": 57,
+      "fix": null,
+      "line": 57,
+      "matched_text": "will ",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "warning",
+      "span": {
+        "end": 732,
+        "start": 727
+      }
+    },
+    {
+      "column": 15,
+      "end_column": 25,
+      "end_line": 57,
+      "fix": null,
+      "line": 57,
+      "matched_text": "be removed",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 742,
+        "start": 732
+      }
+    },
+    {
+      "column": 38,
+      "end_column": 48,
+      "end_line": 59,
+      "fix": null,
+      "line": 59,
+      "matched_text": "be dropped",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 792,
+        "start": 782
+      }
+    },
+    {
+      "column": 3,
+      "end_column": 14,
+      "end_line": 65,
+      "fix": null,
+      "line": 65,
+      "matched_text": "newly-added",
+      "rule_id": "core:prose-craft.hyphens",
+      "severity": "warning",
+      "span": {
+        "end": 851,
+        "start": 840
+      }
+    },
+    {
+      "column": 5,
+      "end_column": 12,
+      "end_line": 73,
+      "fix": null,
+      "line": 73,
+      "matched_text": "[here](",
+      "rule_id": "core:prose-craft.link-text",
+      "severity": "warning",
+      "span": {
+        "end": 950,
+        "start": 943
+      }
+    },
+    {
+      "column": 5,
+      "end_column": 17,
+      "end_line": 75,
+      "fix": null,
+      "line": 75,
+      "matched_text": "the install",
+      "rule_id": "core:ste-words.verb-used-as-noun",
+      "severity": "error",
+      "span": {
+        "end": 997,
+        "start": 985
+      }
+    },
+    {
+      "column": 5,
+      "end_column": 18,
+      "end_line": 77,
+      "fix": null,
+      "line": 77,
+      "matched_text": "API interface",
+      "rule_id": "core:prose-craft.misnomer",
+      "severity": "warning",
+      "span": {
+        "end": 1053,
+        "start": 1040
+      }
+    },
+    {
+      "column": 5,
+      "end_column": 26,
+      "end_line": 81,
+      "fix": null,
+      "line": 81,
+      "matched_text": "cannot deploy without",
+      "rule_id": "core:prose-craft.negative-requirement",
+      "severity": "warning",
+      "span": {
+        "end": 1089,
+        "start": 1068
+      }
+    },
+    {
+      "column": 12,
+      "end_column": 19,
+      "end_line": 85,
+      "fix": null,
+      "line": 85,
+      "matched_text": "file(s)",
+      "rule_id": "core:prose-craft.optional-plural",
+      "severity": "warning",
+      "span": {
+        "end": 1147,
+        "start": 1140
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 8,
+      "end_line": 89,
+      "fix": null,
+      "line": 89,
+      "matched_text": "Firstly",
+      "rule_id": "core:prose-craft.ordinals",
+      "severity": "warning",
+      "span": {
+        "end": 1176,
+        "start": 1169
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 7,
+      "end_line": 93,
+      "fix": null,
+      "line": 93,
+      "matched_text": "Please",
+      "rule_id": "core:prose-craft.politeness",
+      "severity": "warning",
+      "span": {
+        "end": 1226,
+        "start": 1220
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 8,
+      "end_line": 97,
+      "fix": null,
+      "line": 97,
+      "matched_text": "Kindly ",
+      "rule_id": "core:prose-craft.politeness",
+      "severity": "warning",
+      "span": {
+        "end": 1286,
+        "start": 1279
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 42,
+      "end_line": 99,
+      "fix": null,
+      "line": 99,
+      "matched_text": "Repos with release-please never hand-edit",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "warning",
+      "span": {
+        "end": 1353,
+        "start": 1312
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 15,
+      "end_line": 101,
+      "fix": null,
+      "line": 101,
+      "matched_text": "merge together",
+      "rule_id": "core:prose-craft.redundancy",
+      "severity": "warning",
+      "span": {
+        "end": 1383,
+        "start": 1369
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 15,
+      "end_line": 105,
+      "fix": null,
+      "line": 105,
+      "matched_text": "the reason why",
+      "rule_id": "core:prose-craft.redundancy",
+      "severity": "warning",
+      "span": {
+        "end": 1406,
+        "start": 1392
+      }
+    },
+    {
+      "column": 10,
+      "end_column": 19,
+      "end_line": 109,
+      "fix": null,
+      "line": 109,
+      "matched_text": "was added",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 1438,
+        "start": 1429
+      }
+    },
+    {
+      "column": 20,
+      "end_column": 28,
+      "end_line": 109,
+      "fix": null,
+      "line": 109,
+      "matched_text": "recently",
+      "rule_id": "core:prose-craft.relative-date",
+      "severity": "warning",
+      "span": {
+        "end": 1447,
+        "start": 1439
+      }
+    },
+    {
+      "column": 10,
+      "end_column": 19,
+      "end_line": 111,
+      "fix": null,
+      "line": 111,
+      "matched_text": "was added",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 1468,
+        "start": 1459
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 13,
+      "end_line": 113,
+      "fix": null,
+      "line": 113,
+      "matched_text": "This section",
+      "rule_id": "core:prose-craft.self-reference",
+      "severity": "warning",
+      "span": {
+        "end": 1493,
+        "start": 1481
+      }
+    },
+    {
+      "column": 18,
+      "end_column": 22,
+      "end_line": 117,
+      "fix": null,
+      "line": 117,
+      "matched_text": "s.Tw",
+      "rule_id": "core:prose-craft.spacing",
+      "severity": "warning",
+      "span": {
+        "end": 1586,
+        "start": 1582
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 8,
+      "end_line": 121,
+      "fix": null,
+      "line": 121,
+      "matched_text": "This is",
+      "rule_id": "core:prose-craft.unclear-antecedent",
+      "severity": "warning",
+      "span": {
+        "end": 1627,
+        "start": 1620
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 8,
+      "end_line": 121,
+      "fix": null,
+      "line": 121,
+      "matched_text": "This is",
+      "rule_id": "core:ste-practices.unclear-demonstrative-this",
+      "severity": "suggestion",
+      "span": {
+        "end": 1627,
+        "start": 1620
+      }
+    },
+    {
+      "column": 12,
+      "end_column": 22,
+      "end_line": 125,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 1697,
+              "start": 1687
+            },
+            "text": "and later"
+          }
+        ]
+      },
+      "line": 125,
+      "matched_text": "and higher",
+      "rule_id": "core:prose-craft.versions",
+      "severity": "warning",
+      "span": {
+        "end": 1697,
+        "start": 1687
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 12,
+      "end_line": 129,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 1732,
+              "start": 1721
+            },
+            "text": "to"
+          }
+        ]
+      },
+      "line": 129,
+      "matched_text": "in order to",
+      "rule_id": "core:orwell.compound-preposition",
+      "severity": "error",
+      "span": {
+        "end": 1732,
+        "start": 1721
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 12,
+      "end_line": 129,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 1732,
+              "start": 1721
+            },
+            "text": "to"
+          }
+        ]
+      },
+      "line": 129,
+      "matched_text": "in order to",
+      "rule_id": "core:prose-craft.wordiness",
+      "severity": "warning",
+      "span": {
+        "end": 1732,
+        "start": 1721
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 12,
+      "end_line": 129,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 1732,
+              "start": 1721
+            },
+            "text": "to"
+          }
+        ]
+      },
+      "line": 129,
+      "matched_text": "in order to",
+      "rule_id": "core:ste-words.approved-word-substitution",
+      "severity": "error",
+      "span": {
+        "end": 1732,
+        "start": 1721
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 8,
+      "end_line": 133,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 1763,
+              "start": 1756
+            },
+            "text": "use"
+          }
+        ]
+      },
+      "line": 133,
+      "matched_text": "utilize",
+      "rule_id": "core:prose-craft.wordiness",
+      "severity": "warning",
+      "span": {
+        "end": 1763,
+        "start": 1756
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 8,
+      "end_line": 133,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 1763,
+              "start": 1756
+            },
+            "text": "use"
+          }
+        ]
+      },
+      "line": 133,
+      "matched_text": "utilize",
+      "rule_id": "core:ste-words.approved-word-substitution",
+      "severity": "error",
+      "span": {
+        "end": 1763,
+        "start": 1756
+      }
+    },
+    {
+      "column": 7,
+      "end_column": 12,
+      "end_line": 137,
+      "fix": null,
+      "line": 137,
+      "matched_text": "API's",
+      "rule_id": "core:prose-craft.plural-abbreviation",
+      "severity": "suggestion",
+      "span": {
+        "end": 1803,
+        "start": 1798
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reason_count": 6
+  },
+  "paragraphs": 69,
+  "score": 0.0,
+  "sentences": 71,
+  "suggestions": 4,
+  "total_findings": 44,
+  "warnings": 31,
+  "words": 294
+}

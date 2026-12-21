@@ -1,0 +1,86 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 0,
+  "findings": [
+    {
+      "column": 29,
+      "end_column": 39,
+      "end_line": 3,
+      "fix": null,
+      "line": 3,
+      "matched_text": "be bounded",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 48,
+        "start": 38
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 18,
+      "end_line": 11,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 397,
+              "start": 380
+            },
+            "text": "The following one"
+          }
+        ]
+      },
+      "line": 11,
+      "matched_text": "The example below",
+      "rule_id": "core:prose-craft.directional-ref",
+      "severity": "suggestion",
+      "span": {
+        "end": 397,
+        "start": 380
+      }
+    },
+    {
+      "column": 19,
+      "end_column": 28,
+      "end_line": 11,
+      "fix": null,
+      "line": 11,
+      "matched_text": "shows the",
+      "rule_id": "core:ste-practices.omitted-conjunction-that",
+      "severity": "suggestion",
+      "span": {
+        "end": 407,
+        "start": 398
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 14,
+      "end_line": 46,
+      "fix": null,
+      "line": 46,
+      "matched_text": "### See also:",
+      "rule_id": "core:ai-tells-formatting.heading-hierarchy",
+      "severity": "warning",
+      "span": {
+        "end": 1307,
+        "start": 1294
+      }
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reason_count": 0
+  },
+  "paragraphs": 3,
+  "score": 84.6,
+  "sentences": 9,
+  "suggestions": 3,
+  "total_findings": 4,
+  "warnings": 1,
+  "words": 81
+}

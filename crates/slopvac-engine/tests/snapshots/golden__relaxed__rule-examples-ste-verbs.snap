@@ -1,0 +1,76 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 0,
+  "findings": [
+    {
+      "column": 14,
+      "end_column": 35,
+      "end_line": 49,
+      "fix": null,
+      "line": 49,
+      "matched_text": "performs a validation",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 1219,
+        "start": 1198
+      }
+    },
+    {
+      "column": 14,
+      "end_column": 35,
+      "end_line": 49,
+      "fix": null,
+      "line": 49,
+      "matched_text": "performs a validation",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 1219,
+        "start": 1198
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 18,
+      "end_line": 53,
+      "fix": null,
+      "line": 53,
+      "matched_text": "Do a verification",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 1339,
+        "start": 1322
+      }
+    },
+    {
+      "column": 10,
+      "end_column": 29,
+      "end_line": 57,
+      "fix": null,
+      "line": 57,
+      "matched_text": "provides protection",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 1446,
+        "start": 1427
+      }
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reason_count": 0
+  },
+  "paragraphs": 30,
+  "score": 96.0,
+  "sentences": 30,
+  "suggestions": 4,
+  "total_findings": 4,
+  "warnings": 0,
+  "words": 249
+}

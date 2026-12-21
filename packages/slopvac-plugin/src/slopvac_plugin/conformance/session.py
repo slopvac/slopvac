@@ -310,6 +310,18 @@ class Session:
         finally:
             self._finish_reading(stream)
 
+    def stderr_after_exit(self, timeout: float) -> str:
+        """Return the stderr tail once the stderr reader has seen the end of the stream.
+
+        Call this after the plugin has exited. The reader runs on its own thread, so
+        the tail read straight after the exit or a reply can still be short.
+        """
+        reader = self._readers[1]
+        reader.join(self._wait_limit(timeout))
+        if reader.is_alive():
+            raise CaseFailure(f"the plugin's stderr did not end within {timeout} s")
+        return self.stderr_tail()
+
     def stderr_tail(self) -> str:
         return bytes(self._stderr).decode("utf-8", "replace")[-400:]
 

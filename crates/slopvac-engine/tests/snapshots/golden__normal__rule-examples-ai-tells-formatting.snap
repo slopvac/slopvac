@@ -1,0 +1,100 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 0,
+  "findings": [
+    {
+      "column": 12,
+      "end_column": 16,
+      "end_line": 33,
+      "fix": null,
+      "line": 33,
+      "matched_text": "*is*",
+      "rule_id": "core:ai-tells-formatting.italicised-copula",
+      "severity": "warning",
+      "span": {
+        "end": 382,
+        "start": 378
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 19,
+      "end_line": 37,
+      "fix": null,
+      "line": 37,
+      "matched_text": "As mentioned above",
+      "rule_id": "core:ai-tells-formatting.cross-reference-signposting",
+      "severity": "warning",
+      "span": {
+        "end": 453,
+        "start": 435
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 19,
+      "end_line": 37,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 453,
+              "start": 435
+            },
+            "text": "Earlier on this page"
+          }
+        ]
+      },
+      "line": 37,
+      "matched_text": "As mentioned above",
+      "rule_id": "core:prose-craft.directional-ref",
+      "severity": "suggestion",
+      "span": {
+        "end": 453,
+        "start": 435
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 5,
+      "end_line": 41,
+      "fix": null,
+      "line": 41,
+      "matched_text": "- 🚀 ",
+      "rule_id": "core:ai-tells-formatting.emoji-list-markers",
+      "severity": "warning",
+      "span": {
+        "end": 522,
+        "start": 515
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 5,
+      "end_line": 45,
+      "fix": null,
+      "line": 45,
+      "matched_text": "* 📦 ",
+      "rule_id": "core:ai-tells-formatting.emoji-list-markers",
+      "severity": "warning",
+      "span": {
+        "end": 571,
+        "start": 564
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reason_count": 1
+  },
+  "paragraphs": 21,
+  "score": 71.9,
+  "sentences": 24,
+  "suggestions": 1,
+  "total_findings": 5,
+  "warnings": 4,
+  "words": 80
+}

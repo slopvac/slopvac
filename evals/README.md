@@ -514,4 +514,10 @@ The results file records the date, the prompt version, the task-set hash, the mo
 | `gpt-6-luna` | 1.00 (1.00-1.00) | 1.00 (1.00-1.00) |
 | `mistral-large-3` | 0.87 (0.60-1.00) | 1.00 (1.00-1.00) |
 
-Nearly every model finds every planted edit, so these tasks do not yet separate the models. Harder damage would. With 5 and 7 tasks, an interval of 1.00-1.00 only says no resample held a miss, not that the model never misses. The recommendation table stays pending until the rescore (slopvac-8l4.15.25). `models recommend` still writes `crates/slopvac-agents/data/model-evals.json` from the 2026-11-14 results without `--publish`.
+Nearly every model finds every planted edit, so these tasks do not yet separate the models. Harder damage would. With 5 and 7 tasks, an interval of 1.00-1.00 only says no resample held a miss, not that the model never misses. The rewrite results stay pending a rescore with fixed scorers (slopvac-8l4.15.25). The mechanical and update rows are published in `crates/slopvac-agents/data/model-evals.json`, generated with:
+
+```sh
+python -m evals models recommend evals/results/models/2026-12-20-mech-update.json --out crates/slopvac-agents/data/model-evals.json --publish
+```
+
+Without `--publish` the same command writes status `pending-reevaluation` and no rows.
