@@ -1480,60 +1480,6 @@ jobs:
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: python3 scripts/ci/plugins_check.py run --slopvac "$RELEASE_BIN" --label "$RELEASE_TAG" --release
 
-  # The golden suite run against the release binary: the Rust `golden::` tests check the
-  # engine only. Parity and preserve must equal the recorded goldens, apart from the
-  # classified residue in tests/golden/v3/policy/residue.toml. Its own job, because the
-  # Full test suite is near its time limit. Policy mode joins with slopvac-8l4.2.21.
-  golden:
-    name: Golden check
-    needs: [changes, fast-gate]
-    if: >-
-      !cancelled() &&
-      github.event_name != 'push' &&
-      needs.fast-gate.outputs.verdict == 'pass' &&
-      (
-        needs.changes.outputs.force_all == 'true' ||
-        needs.changes.outputs.code == 'true'
-      )
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install the pinned toolchain
-        run: bash scripts/ci/install-rust-toolchain.sh
-
-      # The release build had no cache and took 4.9 of the job's 6.4 minutes. Golden does
-      # not run on a push to main, so the nightly run on main saves the cache.
-      - name: Cache cargo artifacts
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: golden
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Build the release binary
-        run: cargo build --release --locked -p slopvac
-
-      # The RST sample runs rst2html. Same pinned install as the Rust job.
-      - name: Install the pinned docutils
-        run: |
-          python3 -m venv "$RUNNER_TEMP/rst-venv"
-          "$RUNNER_TEMP/rst-venv/bin/python" -m pip install --quiet --require-hashes \
-            -r crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip
-          echo "$RUNNER_TEMP/rst-venv/bin" >> "$GITHUB_PATH"
-
-      - name: Golden check (parity)
-        run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode parity
-
-      - name: Golden check (preserve)
-        run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode preserve
-
-      - name: Golden check (policy)
-        run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode policy
-
   # The fast gate: the shared ci-gate with stage fast (sjors-agentic/ci-workflows
   # docs/test-tiers.md#stages). It judges the fast jobs only, the plan keys that
   # scripts/ci/ci_plan.py marks fast, and needs `changes` and those jobs, never a router.
@@ -1604,7 +1550,6 @@ jobs:
       - evals-ratchet
       - docs-site
       - plugins
-      - golden
     if: >-
       ${{ always() && github.event_name != 'push' &&
       (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy') }}

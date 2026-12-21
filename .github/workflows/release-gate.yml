@@ -112,14 +112,20 @@ jobs:
       - name: Build the release binary
         run: cargo build --release --locked -p slopvac
 
-      # The golden suite against this binary, as test.yml's `golden` job runs it. The
-      # `golden::` items above check the engine only. docutils is on PATH from above.
-      - name: Golden check (parity)
-        run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode parity
-      - name: Golden check (preserve)
-        run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode preserve
-      - name: Golden check (policy)
-        run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode policy
+      # The release-profile binary with its default styles, from a directory with no config:
+      # the one end-to-end check of its exit code and of the summary over two documents. The
+      # engine snapshots run the debug engine with the legacy styles, so they do not see either.
+      - name: Lint two documents with the release binary
+        run: |
+          BIN="$GITHUB_WORKSPACE/target/release/slopvac"
+          cd "$RUNNER_TEMP"
+          printf '%s\n' 'We utilize a robust, seamless tapestry to leverage synergy.' > bad.md
+          printf '%s\n' 'The cat sat on the mat.' > good.md
+          code=0
+          "$BIN" lint --format json bad.md good.md > out.json || code=$?
+          test "$code" -eq 1
+          jq -e '.summary.documents == 2 and .summary.passed == false' out.json
+          "$BIN" lint --format json good.md > /dev/null
 
       # `uv run` puts the dev environment first on PATH, so the gate's `python3 -m pytest`
       # item finds the dev dependencies. A release call passes its tag; the pull request

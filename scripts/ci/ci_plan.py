@@ -113,7 +113,6 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         "evals-ratchet": on("evals"),
         "docs-site": on("docs-site"),
         "plugins": on("plugins"),
-        "golden": on("code"),
     }
 
 

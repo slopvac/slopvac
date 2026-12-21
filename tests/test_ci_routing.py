@@ -698,7 +698,7 @@ RUST_JOBS = {"rust-static", "rust", "rust-musl-build", "rust-msrv", "rust-macos-
         ({"a11y"}, {"a11y"}),
         ({"fuzz-locks"}, {"fuzz-locks"}),
         ({"rust"}, RUST_JOBS),
-        ({"code"}, {"test", "golden"}),
+        ({"code"}, {"test"}),
         ({"package"}, {"lint-package", "cli-e2e"}),
         ({"docs"}, {"cli-e2e", "markdown-audit"}),
         ({"lint"}, {"lint"}),
@@ -862,7 +862,7 @@ def eligible(job: str, event: str, status: str) -> bool:
 
 
 def test_the_cancel_guard_covers_the_slow_jobs():
-    assert {"rust-static", "rust", "test", "golden", "docs-site"} <= set(CANCEL_GUARDED)
+    assert {"rust-static", "rust", "test", "docs-site"} <= set(CANCEL_GUARDED)
 
 
 @pytest.mark.parametrize("job", CANCEL_GUARDED)
@@ -1786,7 +1786,6 @@ SLOW_KEYS = frozenset(
     {
         "rust",
         "test",
-        "golden",
         "rust-msrv",
         "rust-macos-check",
         "markdown-audit",

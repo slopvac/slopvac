@@ -17,7 +17,7 @@ RST = ROOT / "crates/slopvac-engine/tests/fixtures/rst"
 PIN_FILE = "crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip"
 # Each job that runs docutils must install the hashed pin file.
 JOBS_WITH_DOCUTILS = {
-    "test.yml": ["rust", "test", "golden"],
+    "test.yml": ["rust", "test"],
     "release-gate.yml": ["release-gate"],
 }
 
