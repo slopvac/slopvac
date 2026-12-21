@@ -77,7 +77,7 @@ TRUSTED_COMMANDS: dict[str, tuple[str, ...]] = {
         *_NEXTEST,
         "package(slopvac-report) & binary(snapshots_all_formats) & test(/^(binary_)?html$/)",
     ),
-    "conformance-contract": (*_PYTEST, "tests/contract"),
+    "conformance-contract": (*_PYTEST, "-m", "not pre30_2x", "tests/contract"),
     "migration-e2e": (*_NEXTEST, "test(/^migration_e2e::/)"),
     "perf-budgets": (*_NEXTEST, "test(/^perf_budget::/)"),
     "perf-installed-binary": (

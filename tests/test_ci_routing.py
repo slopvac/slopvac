@@ -1552,9 +1552,9 @@ def runs_whole_pytest_suite(step: dict) -> bool:
     whole = (["python3", "-m", "pytest"], ["python3", "-m", "pytest", "-n", "4", "--dist", "loadfile"])
     # The reports options change what is written, not what runs.
     reporting = ("--durations=", "--junitxml=")
-    # The 2.x package and the `pre30_2x` tests run once, in pre-3.0-2x.yml; the root suite is
-    # still the whole of what is left.
-    two_x = ("--ignore=packages/slopvac-lint", "-m not pre30_2x")
+    # The 2.x package and the `pre30_2x` tests run once, in pre-3.0-2x.yml; the roots below are
+    # every testpath of pyproject.toml that is not the 2.x package.
+    two_x = ("-m not pre30_2x", "tests packages/slopvac-plugin/tests")
 
     def stripped(words: list[str]) -> list[str]:
         text = " ".join(word for word in words if not word.startswith(reporting))

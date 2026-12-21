@@ -31,7 +31,7 @@ COMMANDS = {
         *NEXTEST,
         "package(slopvac-report) & binary(snapshots_all_formats) & test(/^(binary_)?html$/)",
     ],
-    "conformance-contract": ["python3", "-m", "pytest", "-q", "tests/contract"],
+    "conformance-contract": ["python3", "-m", "pytest", "-q", "-m", "not pre30_2x", "tests/contract"],
     "migration-e2e": [*NEXTEST, "test(/^migration_e2e::/)"],
     "perf-budgets": [*NEXTEST, "test(/^perf_budget::/)"],
     "perf-installed-binary": [
