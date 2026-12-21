@@ -313,6 +313,8 @@ _NO_RUST_GROUPS = {
         ("test.yml", "queue-dependency-review"),
         ("lint.yml", "complexity"),
         ("lint.yml", "shell-lint"),
+        # Python and git only: it chooses benchmarks from Cargo.toml files.
+        ("codspeed.yml", "plan"),
     ],
     "handles released artifacts, git or the API only; builds nothing": [
         ("publish-pypi.yml", "sign"),

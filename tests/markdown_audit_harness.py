@@ -33,6 +33,9 @@ if "--explain-config" in args:
         time.sleep(30)
     # A real run holds one record for each file, so two names for one file give one record.
     files, seen = [], set()
+    # Like the real CLI, which rejects a call without targets.
+    if not args[args.index("json") + 1:]:
+        sys.exit(2)
     for name in args[args.index("json") + 1:]:
         if os.path.realpath(name) not in seen:
             seen.add(os.path.realpath(name))
@@ -78,6 +81,8 @@ if "--explain-config" in args:
     sys.exit(case.get("routing-exit", 0))
 out = Path(args[args.index("--out") + 1])
 files = args[args.index("--out") + 2:]
+if not files:
+    sys.exit(2)
 scan = out.stem
 case = json.loads(Path(os.environ["AUDIT_CASE"]).read_text())
 if case.get(scan + "-sleep"):

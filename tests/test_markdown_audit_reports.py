@@ -65,14 +65,12 @@ def test_a_report_without_a_documents_list_fails(report) -> None:
     assert audit.gate_problems("scan", report, allow_false=True)
 
 
-def test_the_cargo_cache_is_saved_only_by_a_push_to_main() -> None:
-    # The workflow is called from test.yml, where `github.event_name` is the caller's event.
-    # Only the push to main may save the cache.
+def test_the_audit_never_saves_the_cargo_cache() -> None:
+    # The audit is called from test.yml for pull requests and the queue. Only the `warm-cache`
+    # job, on a push to main, saves the cache (tests/test_docs_scope.py).
     steps = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["inventory-and-audit"]["steps"]
     (cache,) = [s for s in steps if str(s.get("uses", "")).startswith("Swatinem/rust-cache@")]
-    assert cache["with"]["save-if"] == (
-        "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}"
-    )
+    assert cache["with"]["save-if"] == "false"
 
 
 _EXPECTED = {"README.md", "docs/a.md", "docs/b.md"}

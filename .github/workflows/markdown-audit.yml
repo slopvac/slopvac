@@ -8,12 +8,81 @@ on:
         type: string
         default: ""
   workflow_dispatch:
+  # The trusted writer of the debug binary and cargo cache that this audit and the `prose`
+  # job of lint.yml restore (job `warm-cache`). test.yml calls this workflow for pull requests
+  # and the merge queue only, so a push to main needs a trigger of its own. A pull request
+  # never writes the cache.
+  push:
+    branches: [main]
+    paths:
+      - "Cargo.lock"
+      - "Cargo.toml"
+      - "rust-toolchain.toml"
+      - ".cargo/**"
+      - "scripts/ci/install-rust-toolchain.sh"
+      - "crates/**"
+      - "schemas/**"
+      - "keys/**"
+      - "docs/contract/**"
+      - "docs/reference/error-codes.*"
+      - "docs/site.toml"
+      - "packages/slopvac-lint/examples/**"
+      - ".github/workflows/markdown-audit.yml"
 
 permissions:
   contents: read
 
 jobs:
+  # Builds the debug binary on main and saves it, and the cargo artifacts, under keys that
+  # hold every input of the build. The audit and the prose gate restore them on a pull request
+  # and the queue, and build only on a miss: a change to Rust, a schema or a contract file.
+  warm-cache:
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+      - name: Look the binary up
+        id: binary
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/debug/slopvac
+          key: >-
+            slopvac-debug-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/**',
+            'scripts/ci/install-rust-toolchain.sh', 'crates/**', 'schemas/**', 'keys/**',
+            'docs/contract/**', 'docs/reference/error-codes.*', 'docs/site.toml',
+            'packages/slopvac-lint/examples/**') }}
+          lookup-only: true
+      - name: Cache cargo artifacts
+        if: ${{ steps.binary.outputs.cache-hit != 'true' }}
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: docs-debug
+          add-job-id-key: "false"
+          save-if: "true"
+      - name: Build the slopvac binary
+        if: ${{ steps.binary.outputs.cache-hit != 'true' }}
+        run: cargo build --locked -p slopvac
+      - name: Save the binary
+        if: ${{ steps.binary.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/debug/slopvac
+          key: >-
+            slopvac-debug-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/**',
+            'scripts/ci/install-rust-toolchain.sh', 'crates/**', 'schemas/**', 'keys/**',
+            'docs/contract/**', 'docs/reference/error-codes.*', 'docs/site.toml',
+            'packages/slopvac-lint/examples/**') }}
+
   inventory-and-audit:
+    if: ${{ github.event_name != 'push' }}
     runs-on: ${{ fromJSON(inputs.runs_on || '"ubuntu-latest"') }}
     timeout-minutes: 30
     steps:
@@ -21,6 +90,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Two commits: `HEAD^1` of a pull request's merge commit is its base.
+          fetch-depth: 2
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
@@ -29,18 +102,39 @@ jobs:
       # The audit lints with the 3.x binary built from this checkout, as the `prose` job
       # in lint.yml does, and needs no Vale. uv runs the audit script with only the
       # Markdown parser the link audit imports, and installs no slopvac package.
-      - name: Install the pinned toolchain
-        run: bash scripts/ci/install-rust-toolchain.sh
+      # A pull request lints the documents it changed. The queue, a dispatch and a change to
+      # routing or lint config keep the three whole-tree scans (scripts/ci/docs_scope.py).
+      - name: Scope the audit
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REV: HEAD^1
+        run: python3 scripts/ci/docs_scope.py --out "$RUNNER_TEMP/markdown-audit-scope.json"
+      - name: Restore the trusted-main debug binary
+        id: binary
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/debug/slopvac
+          key: >-
+            slopvac-debug-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/**',
+            'scripts/ci/install-rust-toolchain.sh', 'crates/**', 'schemas/**', 'keys/**',
+            'docs/contract/**', 'docs/reference/error-codes.*', 'docs/site.toml',
+            'packages/slopvac-lint/examples/**') }}
+      # Restore only: the `warm-cache` job writes it, on main.
       - name: Cache cargo artifacts
+        if: ${{ steps.binary.outputs.cache-hit != 'true' }}
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: markdown-audit
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          shared-key: docs-debug
+          add-job-id-key: "false"
+          save-if: "false"
       - name: Build the slopvac binary
+        if: ${{ steps.binary.outputs.cache-hit != 'true' }}
         run: cargo build --locked -p slopvac
       - name: Audit tracked Markdown
         env:
           SLOPVAC_BIN: ${{ github.workspace }}/target/debug/slopvac
+          AUDIT_SCOPE_FILE: ${{ runner.temp }}/markdown-audit-scope.json
           SLOPVAC_NO_UPDATE_CHECK: "1"
           SLOPVAC_OFFLINE: "1"
         run: |
@@ -110,6 +204,17 @@ jobs:
 
           tracked = git("ls-files", "-z").split("\0")
           files = sorted(p for p in tracked if Path(p).suffix.lower() in {".md", ".markdown", ".mdx"})
+          # A pull request lints the documents it changed (scripts/ci/docs_scope.py); every
+          # other run, and a change to routing or lint config, lints every tracked document.
+          scope_file = os.environ.get("AUDIT_SCOPE_FILE")
+          scope = json.loads(Path(scope_file).read_text()) if scope_file else {"mode": "full"}
+          if scope["mode"] == "changed":
+              changed = set(scope["files"])
+              files = [p for p in files if p in changed]
+              print("AUDIT_SCOPE changed", len(files), flush=True)
+              if not files:
+                  print("No changed documents to audit.", flush=True)
+                  raise SystemExit(0)
 
           def document_class(path):
               if (
@@ -189,6 +294,13 @@ jobs:
                   ("authored", str(audit_config), authored_files),
               )
               for name, config, selected_files in scans:
+                  if name == "authored" and not selected_files:
+                      # A change to generated, release or managed documents only has no
+                      # authored document, and the CLI rejects a scan without targets.
+                      exits[name] = 0
+                      reports[name] = {"documents": []}
+                      print("SUMMARY authored skipped: no authored document", flush=True)
+                      continue
                   target = out / (name + ".json")
                   args = [binary, "lint", "--config", config, "--format", "json", "--out", str(target)]
                   result = command(name, [*args, *selected_files])
@@ -248,27 +360,30 @@ jobs:
               stop("\n".join(bad))
           # Routing: the repository config must resolve for every authored document. The run
           # passes no `--config`, so discovery is under test too. Failures print fixed text.
-          routing = command(
-              "routing", [binary, "lint", "--explain-config", "--format", "json", *authored_files]
-          )
-          if routing.returncode != 0:
-              stop(f"routing: the linter exited {routing.returncode}")
-          try:
-              routing_document = json.loads(routing.stdout)
-          except ValueError:
-              stop("routing: the linter wrote no JSON document")
-          bad = routing_shape_problems(routing_document)
-          if bad:
-              stop("\n".join(bad))
-          routing_paths = [relative("routing", i, d) for i, d in enumerate(routing_document["inputs"])]
-          bad = document_set_problems(
-              "routing", routing_paths, {canonical[p] for p in authored_files}
-          ) or routing_problems(
-              routing_document["inputs"], routing_paths, original.get("styles")
-          )
-          if bad:
-              stop("\n".join(bad))
-          print("ROUTING", escape(json.dumps(routing_counts(routing_document))), flush=True)
+          if not authored_files:
+              print("ROUTING skipped: no authored document", flush=True)
+          else:
+              routing = command(
+                  "routing", [binary, "lint", "--explain-config", "--format", "json", *authored_files]
+              )
+              if routing.returncode != 0:
+                  stop(f"routing: the linter exited {routing.returncode}")
+              try:
+                  routing_document = json.loads(routing.stdout)
+              except ValueError:
+                  stop("routing: the linter wrote no JSON document")
+              bad = routing_shape_problems(routing_document)
+              if bad:
+                  stop("\n".join(bad))
+              routing_paths = [relative("routing", i, d) for i, d in enumerate(routing_document["inputs"])]
+              bad = document_set_problems(
+                  "routing", routing_paths, {canonical[p] for p in authored_files}
+              ) or routing_problems(
+                  routing_document["inputs"], routing_paths, original.get("styles")
+              )
+              if bad:
+                  stop("\n".join(bad))
+              print("ROUTING", escape(json.dumps(routing_counts(routing_document))), flush=True)
           excluded = sorted(expected_paths - set(configured))
           missing = sorted(expected_paths - set(scanned))
           unexpected = sorted(set(scanned) - expected_paths)
@@ -299,15 +414,8 @@ jobs:
                   print("CONFIGURED_FAILURE", escape(json.dumps({"path": path, **counts})), flush=True)
 
           parser = MarkdownIt("commonmark").enable("table")
-          anchors = {}
-          intentional_example_directives = 0
-          links = []
-          stale = []
-          pattern = re.compile(r"three rulesets|ste-vocabulary|judgement finish[^\n]*$", re.I)
-          for path in files:
-              text = Path(path).read_text(encoding="utf-8")
-              intentional_example_directives += text.count("<!-- slopvac-disable -->")
-              tokens = parser.parse(text)
+
+          def anchor_ids(text, tokens):
               seen = collections.Counter()
               ids = set(re.findall(r'\b(?:id|name)=[\"\']([^\"\']+)', text))
               for index, token in enumerate(tokens):
@@ -318,15 +426,41 @@ jobs:
                       n = seen[slug]
                       seen[slug] += 1
                       ids.add(slug + ("-" + str(n) if n else ""))
+              return ids
+
+          anchors = {}
+          intentional_example_directives = 0
+          links = []
+          stale = []
+          pattern = re.compile(r"three rulesets|ste-vocabulary|judgement finish[^\n]*$", re.I)
+          for path in files:
+              text = Path(path).read_text(encoding="utf-8")
+              intentional_example_directives += text.count("<!-- slopvac-disable -->")
+              tokens = parser.parse(text)
+              for token in tokens:
                   for child in token.children or []:
                       if child.type in {"link_open", "image"}:
                           href = child.attrGet("href") or child.attrGet("src")
                           if href:
                               links.append((path, href))
-              anchors[str(Path(path).resolve())] = ids
+              anchors[str(Path(path).resolve())] = anchor_ids(text, tokens)
               for number, line in enumerate(text.splitlines(), 1):
                   if pattern.search(line) and canonical[path] in configured:
                       stale.append({"path": path, "line": number, "text": line})
+          def ids_of(target):
+              # A pull request scopes the lint to the changed documents, and a link may point
+              # into an unchanged one: parse that target on demand. The lint scope stays as is.
+              key = str(target)
+              if (
+                  key not in anchors
+                  and target.suffix.lower() in {".md", ".markdown", ".mdx"}
+                  and target.is_file()
+                  and root in target.parents
+              ):
+                  text = target.read_text(encoding="utf-8")
+                  anchors[key] = anchor_ids(text, parser.parse(text))
+              return anchors.get(key)
+
           broken = []
           local_links = 0
           external_links = 0
@@ -340,7 +474,7 @@ jobs:
               reason = None
               if not target.exists():
                   reason = "missing target"
-              elif url.fragment and str(target) in anchors and unquote(url.fragment) not in anchors[str(target)]:
+              elif url.fragment and (ids := ids_of(target)) is not None and unquote(url.fragment) not in ids:
                   reason = "missing heading or anchor"
               if reason:
                   broken.append({"path": path, "link": href, "reason": reason})
