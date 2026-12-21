@@ -213,7 +213,7 @@ jobs:
       - name: Snapshot tier (nightly)
         if: matrix.name == 'linux-x64' && matrix.part == '1'
         run: >-
-          cargo insta test --check --unreferenced=reject --test-runner nextest --locked
+          cargo insta test --check --unreferenced=reject --test-runner nextest
           -p slopvac-engine -p slopvac-rules --test golden --test token_spans
           -- --include-ignored
 
