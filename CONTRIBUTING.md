@@ -40,9 +40,11 @@ A new crate needs a `Cargo.lock` entry in `extra-files` in `release-please-confi
 - the schemas under `schemas/v3`, the reference data files and `docs/migrate-2-to-3.md`
 - the Unicode tables of `slopvac-text` and `slopvac-sanitize`
 - `release-please-config.json`
-- the RST fixtures and the SDK models.
+- the RST fixtures, the token cover fixture and the SDK models.
 
 Run `just generated --write` to regenerate without the check. A generator owns its output directory, so a file that no generator writes any more shows up as a deletion.
+
+The fixtures that record what the 2.x implementation does are not in that check. Run them once, by hand, before 3.0 ships: `just generated --group pre-release-once`. No workflow runs them (bead slopvac-8l4.23.166).
 
 A first-party plugin under `plugins/<name>/` needs its own release-please package. After you add or remove a plugin directory, run the same command. The [plugin versions](docs/release/distribution.md#plugin-versions) section describes the package it generates.
 

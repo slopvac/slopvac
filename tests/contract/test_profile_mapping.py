@@ -74,57 +74,6 @@ def test_no_shipped_legacy_preset_sets_a_removed_rule():
         assert removed & set(rules) == set(), profile
 
 
-def test_committed_files_equal_regenerated_output():
-    for name, text in mapping.build().items():
-        assert (mapping.OUT / name).read_text(encoding="utf-8") == text, name
-
-
-def test_check_exits_0_when_files_are_current(monkeypatch, capsys):
-    assert _check_in_tmp({"a.toml": "x\n"}, {"a.toml": "x\n"}, monkeypatch) == 0
-    assert capsys.readouterr().err == ""
-
-
-@pytest.mark.parametrize(
-    ("on_disk", "expected", "named"),
-    [
-        ({"a.toml": "old\n"}, {"a.toml": "new\n"}, "a.toml"),
-        ({}, {"a.toml": "new\n"}, "a.toml"),
-    ],
-    ids=["stale", "missing"],
-)
-def test_check_exits_1_and_names_the_file_when_stale_or_missing(
-    monkeypatch, capsys, on_disk, expected, named
-):
-    assert _check_in_tmp(on_disk, expected, monkeypatch) == 1
-    assert named in capsys.readouterr().err
-
-
-def test_check_does_not_rewrite_files(monkeypatch, tmp_path):
-    (tmp_path / "a.toml").write_text("old\n", encoding="utf-8")
-    monkeypatch.setattr(mapping, "OUT", tmp_path)
-    monkeypatch.setattr(mapping, "build", lambda: {"a.toml": "new\n", "b.toml": "y\n"})
-    assert mapping.main(["--check"]) == 1
-    assert (tmp_path / "a.toml").read_text(encoding="utf-8") == "old\n"
-    assert not (tmp_path / "b.toml").exists()
-
-
-def _check_in_tmp(on_disk, expected, monkeypatch):
-    import tempfile
-    from pathlib import Path
-
-    tmp = Path(tempfile.mkdtemp(prefix="mapping-check-"))
-    for name, text in on_disk.items():
-        (tmp / name).write_text(text, encoding="utf-8")
-    monkeypatch.setattr(mapping, "OUT", tmp)
-    monkeypatch.setattr(mapping, "build", lambda: expected)
-    try:
-        return mapping.main(["--check"])
-    finally:
-        for p in tmp.iterdir():
-            p.unlink()
-        tmp.rmdir()
-
-
 # --- default config, every rule -------------------------------------------
 
 

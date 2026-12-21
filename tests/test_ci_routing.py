@@ -1552,10 +1552,17 @@ def runs_whole_pytest_suite(step: dict) -> bool:
     whole = (["python3", "-m", "pytest"], ["python3", "-m", "pytest", "-n", "4", "--dist", "loadfile"])
     # The reports options change what is written, not what runs.
     reporting = ("--durations=", "--junitxml=")
-    return any(
-        [word for word in w if not word.startswith(reporting)] in whole
-        for w in commands(step.get("run", ""))
-    )
+    # The 2.x package runs once, in pre-3.0-2x.yml; the roots below are every testpath of
+    # pyproject.toml that is not the 2.x package. The `pre30_2x` marker is deselected by addopts.
+    two_x = ("tests packages/slopvac-plugin/tests",)
+
+    def stripped(words: list[str]) -> list[str]:
+        text = " ".join(word for word in words if not word.startswith(reporting))
+        for part in two_x:
+            text = text.replace(part, "")
+        return text.split()
+
+    return any(stripped(w) in whole for w in commands(step.get("run", "")))
 
 
 def gate_location() -> tuple[str, dict]:

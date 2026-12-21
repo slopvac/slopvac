@@ -246,8 +246,3 @@ fn the_published_artifacts_compare_their_inlined_copies(
         "{err:?}"
     );
 }
-
-#[test]
-fn the_published_artifacts_generate() {
-    generate_from(ARTIFACTS).unwrap();
-}
