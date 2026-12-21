@@ -67,6 +67,11 @@ def test_this_repository_never_opts_into_automerge_itself() -> None:
     assert _automerge_paths(CFG) == []
 
 
+def test_vulnerability_alert_policy_is_inherited_from_the_preset() -> None:
+    # Owner order: security fixes automerge. A local override could switch that off.
+    assert "vulnerabilityAlerts" not in CFG
+
+
 def _held(rule: dict) -> bool:
     return rule.get("automerge") is False
 
@@ -87,7 +92,9 @@ def test_cargo_lock_file_maintenance_is_manual_on_its_own_branch() -> None:
 
 
 def test_every_automerge_hold_is_one_of_the_two_rules_above() -> None:
-    assert [r.get("matchPackageNames") or r["matchUpdateTypes"] for r in RULES if _held(r)] == [
+    assert [
+        r.get("matchPackageNames") or r["matchUpdateTypes"] for r in RULES if _held(r)
+    ] == [
         ["toml", "toml_edit", "toml_parser"],
         ["lockFileMaintenance"],
     ]
@@ -135,7 +142,9 @@ def test_extends_walk_finds_nested_keys() -> None:
     ]
 
 
-def test_the_playwright_image_and_npm_pin_share_a_group_for_stable_non_alert_updates() -> None:
+def test_the_playwright_image_and_npm_pin_share_a_group_for_stable_non_alert_updates() -> (
+    None
+):
     (rule,) = [r for r in RULES if r.get("groupName") == "playwright"]
     assert rule["matchPackageNames"] == ["playwright", "mcr.microsoft.com/playwright"]
     assert rule["matchCurrentVersion"] == STABLE
@@ -145,7 +154,16 @@ def test_the_playwright_image_and_npm_pin_share_a_group_for_stable_non_alert_upd
     assert "matchUpdateTypes" not in rule
 
 
-@pytest.mark.parametrize(("version", "grouped"), [("1.50.0", True), ("v1.50.0", True), ("0.4.0", False), ("^0.4.0", False)])
+def test_no_other_local_rule_regroups_and_overrides_the_playwright_group() -> None:
+    # Later rules win. Any other local groupName could move the npm pin off the image's branch,
+    # so the only local rules that set one are the Playwright group and the TOML ungroup.
+    assert [r["groupName"] for r in RULES if "groupName" in r] == ["playwright", None]
+
+
+@pytest.mark.parametrize(
+    ("version", "grouped"),
+    [("1.50.0", True), ("v1.50.0", True), ("0.4.0", False), ("^0.4.0", False)],
+)
 def test_the_playwright_group_excludes_zero_x(version: str, grouped: bool) -> None:
     # Renovate's "!/re/" form matches a version that does NOT match re.
     assert (re.search(STABLE[2:-1], version) is None) is grouped
