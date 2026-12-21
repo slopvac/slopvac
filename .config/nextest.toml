@@ -56,15 +56,24 @@ filter = "binary_id(slopvac-engine::accuracy) & test(=accuracy::no_rule_regresse
 threads-required = "num-cpus"
 slow-timeout = { period = "120s", terminate-after = 5 }
 
-# Two test files build an example inside the run. One setup script builds both before
-# the first of those tests starts, and only when the selection includes one of them.
-[scripts.setup.build-examples]
-command = "bash scripts/ci/build-examples.sh"
+# Two test files each build an example inside the run. A setup script per example builds it
+# before the first test of its binary starts, and only when the selection includes that
+# binary, so a scoped run never compiles an example it does not test.
+[scripts.setup.build-diagram-eval-example]
+command = "bash scripts/ci/build-examples.sh slopvac-engine diagram_eval"
+slow-timeout = { period = "120s", terminate-after = 3 }
+
+[scripts.setup.build-terms-reference-example]
+command = "bash scripts/ci/build-examples.sh slopvac-terms slopvac_terms_reference"
 slow-timeout = { period = "120s", terminate-after = 3 }
 
 [[profile.ci.scripts]]
-filter = "binary_id(slopvac-engine::diagram_eval_example) | binary_id(slopvac-terms::reference)"
-setup = "build-examples"
+filter = "binary_id(slopvac-engine::diagram_eval_example)"
+setup = "build-diagram-eval-example"
+
+[[profile.ci.scripts]]
+filter = "binary_id(slopvac-terms::reference)"
+setup = "build-terms-reference-example"
 
 [profile.ci.junit]
 path = "junit.xml"
@@ -82,7 +91,7 @@ path = "junit.xml"
 # Verdicts: all entries are "verdict pending" (bead slopvac-8l4.23.160). The entries are
 # the tests of 1 s or more, the five corpus and budget binaries in whole, and the 5 s tests
 # the lead listed. `slopvac-engine::diagram_eval_example` and `slopvac-terms::reference` are
-# not here: CI prebuilds their examples (`cargo build --examples`), which takes them
+# not here: a nextest setup script prebuilds their examples, which takes them
 # under 1 s.
 # The tests that compare the 3.0 engine with data recorded from the 2.x implementation, and the
 # POS tagger tests that compare with the tags Vale and Go's prose library produce. They run
