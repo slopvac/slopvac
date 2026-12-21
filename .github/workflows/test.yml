@@ -10,7 +10,7 @@ name: CI
 # full suite in its merge-group run. Every other job and the gates skip on push.
 # A nightly schedule, and a manual dispatch, run every suite on main. The full security
 # scans of main and CodeQL run in nightly.yml.
-# The heavy test tier, the Rust suite on every platform leg but linux-x64, lives in
+# The heavy test tier, the whole Rust suite on linux-x64 and on every other platform leg, lives in
 # heavy.yml. This workflow calls it on a manual dispatch and on a pull request with the
 # `ci:heavy` label; nightly.yml calls it every night main moved, and publish-pypi.yml on
 # every release candidate. The routers, the scanners, the hooks and the required gate
@@ -850,13 +850,15 @@ jobs:
             cargo metadata --locked --format-version 1 --manifest-path "$manifest/Cargo.toml" > /dev/null
           done
 
-  # The Rust suite on linux-x64, on every event. The other platform legs (linux-arm64, the
-  # musl targets and macOS) are the heavy tier in heavy.yml: they left pull requests, the
-  # merge queue and pushes to main, and run on a dispatch, the `ci:heavy` label, the
-  # nightly run and every release candidate. rust-musl-build and the macOS cross-check stay
-  # here as the cheap stand-ins that catch a musl or macOS build break on each change.
+  # The PR tier of the Rust suite on linux-x64, on every event, in four hash shards: the `ci-pr`
+  # nextest profile, which leaves out the heavy tests. The heavy tests, and the other platform
+  # legs (linux-arm64, the musl targets and macOS), are the heavy tier in heavy.yml: they
+  # run on a dispatch, the `ci:heavy` label, the nightly run and every release candidate.
+  # rust-musl-build and the macOS cross-check stay here as the cheap stand-ins that catch a
+  # musl or macOS build break on each change. The shards are one gated job: ci-gate sees
+  # the result of the whole matrix.
   rust:
-    name: Rust (linux-x64)
+    name: Rust (linux-x64${{ github.event_name != 'push' && format(' {0}/4', matrix.part) || '' }})
     needs: [changes, queue-trust, fast-gate, select-rust-x64]
     if: >-
       !cancelled() &&
@@ -876,11 +878,18 @@ jobs:
       || github.event.pull_request.head.repo.full_name == github.repository)
       && fromJSON('["self-hosted","linux","x64","pool-x86-large"]')
       || fromJSON(needs.select-rust-x64.outputs.runs-on || '"ubuntu-latest"') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Four hash shards of the PR selection. A push to main only builds the tests to warm
+        # the cache, so one runner does that.
+        part: ${{ fromJSON(github.event_name == 'push' && '[1]' || '[1, 2, 3, 4]') }}
     # The limit only catches a stuck build or runner. nextest's ci profile ends a hung test
     # on its own (slow-timeout 60s, terminate-after 5, so 5 minutes per test).
-    timeout-minutes: 45
+    timeout-minutes: 30
     env:
       RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
+      PART: ${{ matrix.part }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -949,16 +958,41 @@ jobs:
         if: github.event_name == 'push'
         run: |
           # shellcheck disable=SC2086
-          cargo nextest run $RUST_AFFECTED --locked --profile ci --no-run
+          cargo nextest run $RUST_AFFECTED --locked --profile ci-pr --no-run
 
+      # Two test files build an example from inside the run (slopvac-engine diagram_eval,
+      # slopvac-terms reference) with `cargo build -p <crate> --example <name>`. A
+      # `--workspace --examples` build resolves features differently and would not make that
+      # build fresh, so this runs the same commands. The in-test build then costs well under
+      # a second instead of about 16 s (measured on a pinned 1.99.1 toolchain).
+      - name: Build the examples
+        if: github.event_name != 'push'
+        run: |
+          case " $RUST_AFFECTED " in
+            *" --workspace "* | *" -p slopvac-engine "*)
+              cargo build --locked -p slopvac-engine --example diagram_eval
+              ;;
+          esac
+          case " $RUST_AFFECTED " in
+            *" --workspace "* | *" -p slopvac-terms "*)
+              cargo build --locked -p slopvac-terms --example slopvac_terms_reference
+              ;;
+          esac
+
+      # The ci-pr profile is the `ci` profile without the heavy tests (.config/nextest.toml).
+      # The heavy tests run in heavy.yml: nightly, every release candidate, a dispatch and
+      # the `ci:heavy` label. The hash shards split what is left; each shard builds the
+      # tests itself from the cache, because an archive job would add an upload and a queue
+      # hop to a build of about three minutes.
       - name: Test
         if: github.event_name != 'push'
         run: |
           # shellcheck disable=SC2086
-          cargo nextest run $RUST_AFFECTED --locked --profile ci --no-tests=pass
+          cargo nextest run $RUST_AFFECTED --locked --profile ci-pr --no-tests=pass \
+            --partition "hash:$PART/4"
 
       - name: Doctests
-        if: github.event_name != 'push'
+        if: github.event_name != 'push' && matrix.part == '1'
         run: |
           # shellcheck disable=SC2086
           cargo test $RUST_AFFECTED --doc --locked
@@ -967,291 +1001,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: junit-linux-x64
-          path: target/nextest/ci/junit.xml
-          if-no-files-found: ignore
-
-  # CI speed-up pilots (test audit 2026-12-20, P2 to P4). They run beside `rust` and are
-  # not gated: `rust` stays the required Rust suite until a cut-over PR gates the pilots,
-  # once their runs on CI select the same tests and report the same results. The three
-  # jobs build with the `ci-test` cargo profile (Cargo.toml: optimized, with debug
-  # assertions and overflow checks). The partitions split the suite without the accuracy
-  # ratchet, which runs in its own job; together they cover the `ci` selection of `rust`.
-  # The pilots run hosted (4 vCPU x64) with no router, so they take no pool slot; the
-  # cut-over decides pool or hosted.
-  rust-ci-test-pilot:
-    name: Rust (linux-x64, ci-test profile pilot)
-    needs: [changes, fast-gate]
-    if: >-
-      !cancelled() &&
-      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') && (
-        needs.changes.outputs.force_all == 'true' ||
-        needs.changes.outputs.rust == 'true'
-      )
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install the pinned toolchain
-        run: bash scripts/ci/install-rust-toolchain.sh
-
-      # The only writer of the ci-test cache: the push to main (and the nightly run) builds the
-      # whole workspace here, and the partitions and the ratchet only restore it. The scope
-      # variable stays out of the cache steps: rust-cache hashes RUST_* variables into its keys,
-      # so a scoped `-p` pull request could not restore what main saved.
-      - name: Cache cargo artifacts
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: linux-x64-ci-test
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Install cargo-nextest
-        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
-        with:
-          tool: nextest@0.9.152
-
-      - name: Install the pinned docutils for the RST tests
-        run: |
-          python3 -m venv "$RUNNER_TEMP/rst-venv"
-          "$RUNNER_TEMP/rst-venv/bin/python" -m pip install --quiet --require-hashes \
-            -r crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip
-          "$RUNNER_TEMP/rst-venv/bin/python" crates/slopvac-engine/tests/fixtures/rst/generate.py --check
-          echo "$RUNNER_TEMP/rst-venv/bin" >> "$GITHUB_PATH"
-          echo "SLOPVAC_RST_LIVE=1" >> "$GITHUB_ENV"
-
-      - name: Install uv for the managed-Python tests
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: "0.13.4"
-          enable-cache: true
-          cache-python: true
-          cache-suffix: rust-pyenv
-          ignore-nothing-to-cache: true
-
-      - name: Require the managed-Python tests
-        run: echo "SLOPVAC_PYENV_LIVE=1" >> "$GITHUB_ENV"
-
-      - name: Allow unprivileged user namespaces for the network-sandbox test
-        if: runner.os == 'Linux'
-        run: |
-          if ! unshare --user --map-root-user --net true; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-            unshare --user --map-root-user --net true
-          fi
-
-      - name: Install acl for the ACL refusal tests
-        if: runner.os == 'Linux'
-        run: |
-          if ! command -v setfacl >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq --no-install-recommends acl
-          fi
-
-      - name: Build the tests
-        if: github.event_name == 'push'
-        env:
-          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
-        run: |
-          # shellcheck disable=SC2086
-          cargo nextest run $RUST_AFFECTED --locked --cargo-profile ci-test --profile ci --no-run
-
-      - name: Test
-        if: github.event_name != 'push'
-        env:
-          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
-        run: |
-          # shellcheck disable=SC2086
-          cargo nextest run $RUST_AFFECTED --locked --cargo-profile ci-test --profile ci --no-tests=pass
-
-      - name: Doctests
-        if: github.event_name != 'push'
-        env:
-          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
-        run: |
-          # shellcheck disable=SC2086
-          cargo test $RUST_AFFECTED --doc --locked --profile ci-test
-
-      - name: Upload JUnit report
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: junit-linux-x64-ci-test-pilot
-          path: target/nextest/ci/junit.xml
-          if-no-files-found: ignore
-
-  # Two hash partitions of the `ci` selection, the accuracy ratchet left out. Each partition
-  # builds the tests itself from the ci-test cache: an archive job would add a build, an
-  # upload and a second queue wait before either partition starts.
-  rust-partition-pilot:
-    name: Rust (linux-x64, partition ${{ matrix.partition }}/2 pilot)
-    needs: [changes, fast-gate]
-    if: >-
-      !cancelled() && github.event_name != 'push' &&
-      needs.fast-gate.outputs.verdict == 'pass' && (
-        needs.changes.outputs.force_all == 'true' ||
-        needs.changes.outputs.rust == 'true'
-      )
-    strategy:
-      fail-fast: false
-      matrix:
-        partition: [1, 2]
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      PARTITION: ${{ matrix.partition }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install the pinned toolchain
-        run: bash scripts/ci/install-rust-toolchain.sh
-
-      - name: Cache cargo artifacts
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: linux-x64-ci-test
-          save-if: false
-
-      - name: Install cargo-nextest
-        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
-        with:
-          tool: nextest@0.9.152
-
-      - name: Install the pinned docutils for the RST tests
-        run: |
-          python3 -m venv "$RUNNER_TEMP/rst-venv"
-          "$RUNNER_TEMP/rst-venv/bin/python" -m pip install --quiet --require-hashes \
-            -r crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip
-          "$RUNNER_TEMP/rst-venv/bin/python" crates/slopvac-engine/tests/fixtures/rst/generate.py --check
-          echo "$RUNNER_TEMP/rst-venv/bin" >> "$GITHUB_PATH"
-          echo "SLOPVAC_RST_LIVE=1" >> "$GITHUB_ENV"
-
-      - name: Install uv for the managed-Python tests
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: "0.13.4"
-          enable-cache: true
-          cache-python: true
-          cache-suffix: rust-pyenv
-          ignore-nothing-to-cache: true
-
-      - name: Require the managed-Python tests
-        run: echo "SLOPVAC_PYENV_LIVE=1" >> "$GITHUB_ENV"
-
-      - name: Allow unprivileged user namespaces for the network-sandbox test
-        if: runner.os == 'Linux'
-        run: |
-          if ! unshare --user --map-root-user --net true; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-            unshare --user --map-root-user --net true
-          fi
-
-      - name: Install acl for the ACL refusal tests
-        if: runner.os == 'Linux'
-        run: |
-          if ! command -v setfacl >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq --no-install-recommends acl
-          fi
-
-      - name: Test
-        env:
-          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
-        run: |
-          # shellcheck disable=SC2086
-          cargo nextest run $RUST_AFFECTED --locked --cargo-profile ci-test --profile ci \
-            --no-tests=pass --partition "hash:$PARTITION/2" \
-            -E 'not (binary_id(slopvac-engine::accuracy) & test(=accuracy::no_rule_regressed_against_the_baseline))'
-
-      - name: Doctests
-        if: matrix.partition == 1
-        env:
-          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
-        run: |
-          # shellcheck disable=SC2086
-          cargo test $RUST_AFFECTED --doc --locked --profile ci-test
-
-      - name: Upload JUnit report
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: junit-linux-x64-partition-${{ matrix.partition }}-pilot
-          path: target/nextest/ci/junit.xml
-          if-no-files-found: ignore
-
-  # The accuracy ratchet alone, under the same scope as `rust`: it runs when the scope
-  # holds slopvac-engine, and the job fails unless it ran exactly that one test.
-  accuracy-ratchet-pilot:
-    name: Accuracy ratchet (pilot)
-    needs: [changes, fast-gate]
-    if: >-
-      !cancelled() && github.event_name != 'push' &&
-      needs.fast-gate.outputs.verdict == 'pass' && (
-        needs.changes.outputs.force_all == 'true' ||
-        needs.changes.outputs.rust == 'true'
-      )
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install the pinned toolchain
-        run: bash scripts/ci/install-rust-toolchain.sh
-
-      - name: Cache cargo artifacts
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: linux-x64-ci-test
-          save-if: false
-
-      - name: Install cargo-nextest
-        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
-        with:
-          tool: nextest@0.9.152
-
-      - name: Install the pinned docutils for the RST tests
-        run: |
-          python3 -m venv "$RUNNER_TEMP/rst-venv"
-          "$RUNNER_TEMP/rst-venv/bin/python" -m pip install --quiet --require-hashes \
-            -r crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip
-          echo "$RUNNER_TEMP/rst-venv/bin" >> "$GITHUB_PATH"
-          echo "SLOPVAC_RST_LIVE=1" >> "$GITHUB_ENV"
-
-      - name: Run the accuracy ratchet
-        env:
-          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
-        run: |
-          case " $RUST_AFFECTED " in
-            *" --workspace "* | *" -p slopvac-engine "*) ;;
-            *)
-              echo "The scope leaves out slopvac-engine, so rust runs no ratchet either."
-              exit 0
-              ;;
-          esac
-          cargo nextest run -p slopvac-engine --test accuracy --locked \
-            --cargo-profile ci-test --profile ci \
-            -E 'binary_id(slopvac-engine::accuracy) & test(=accuracy::no_rule_regressed_against_the_baseline)'
-          python3 - <<'EOF'
-          import xml.etree.ElementTree as ET
-          ran = int(ET.parse("target/nextest/ci/junit.xml").getroot().get("tests"))
-          assert ran == 1, f"the ratchet job ran {ran} tests, not 1"
-          EOF
-
-      - name: Upload JUnit report
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: junit-accuracy-ratchet-pilot
-          path: target/nextest/ci/junit.xml
+          name: junit-linux-x64-shard-${{ matrix.part }}
+          path: target/nextest/ci-pr/junit.xml
           if-no-files-found: ignore
 
   # A static musl build on every event the other Rust checks run on. The musl test legs are
@@ -1628,7 +1379,19 @@ jobs:
       # pytest runs that tests start keep their serial output.
       - name: Run every discovered pytest suite
         if: github.event_name != 'push'
-        run: python3 -m pytest -n 4 --dist loadfile
+        run: >-
+          python3 -m pytest -n 4 --dist loadfile --durations=50
+          --junitxml="$RUNNER_TEMP/pytest-junit.xml"
+
+      # The per-test durations of the suite, for the next round of cuts. A failed run keeps its
+      # report too.
+      - name: Upload the pytest JUnit report
+        if: always() && github.event_name != 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-pytest
+          path: ${{ runner.temp }}/pytest-junit.xml
+          if-no-files-found: ignore
 
       # Needs history for the baseline, so this step alone fetches in full. A pull
       # request compares with its merge-base; a merge-queue entry compares with the

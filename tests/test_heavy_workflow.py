@@ -137,9 +137,14 @@ def test_every_leg_falls_back_to_its_hosted_runner_without_an_input(row):
 
 
 def test_only_the_x64_musl_legs_are_routed():
-    # The pool is x64 Linux only.
+    # The pool is x64 Linux only: the glibc and musl legs, each in two partitions.
     routed = {(r["name"], r.get("part")) for r in ROWS if r["os"] == "ubuntu-latest"}
-    assert routed == {("linux-x64-musl", "1"), ("linux-x64-musl", "2")}
+    assert routed == {
+        ("linux-x64", "1"),
+        ("linux-x64", "2"),
+        ("linux-x64-musl", "1"),
+        ("linux-x64-musl", "2"),
+    }
 
 
 # --- test.yml routes the partitions as its other routed jobs do ------------------
@@ -241,6 +246,7 @@ def test_each_split_leg_runs_both_partitions_and_its_doctests_once():
         doctest_runs[row["name"]] = doctest_runs.get(row["name"], 0) + runs_on_row(doctests, row)
     split = ["--partition hash:1/2", "--partition hash:2/2"]
     assert partitions == {
+        "linux-x64": split,
         "linux-arm64": [""],
         "linux-x64-musl": split,
         "linux-arm64-musl": [""],

@@ -61,26 +61,11 @@ def test_every_path_class_is_a_changes_output_and_vice_versa():
     assert set(JOBS["changes"]["outputs"]) - scope_outputs == set(CLASSES)
 
 
-# The CI speed-up pilots of the test audit (2026-12-20). They run hosted beside the jobs
-# they would replace and are ungated until a cut-over PR gates them, so ci-gate does not
-# need them and the plan has no key for them.
-PILOTS = {
-    "rust-ci-test-pilot",
-    "rust-partition-pilot",
-    "accuracy-ratchet-pilot",
-}
-
-
 def test_gate_needs_every_job_except_the_routers_and_the_required_context_shims():
     # ci-gate needs the planner and every gated job, never a router or the trust check.
     shims = {"gate", "lint-gate-compat", "security-gate-compat"}
     routers = {name for name in JOBS if name in SELECTORS or name == TRUST}
-    assert set(GATE_NEEDS) == set(JOBS) - {"ci-gate"} - shims - routers - PILOTS
-
-
-def test_every_pilot_is_a_job_that_says_it_is_a_pilot():
-    for name in PILOTS:
-        assert "pilot" in JOBS[name]["name"]
+    assert set(GATE_NEEDS) == set(JOBS) - {"ci-gate"} - shims - routers
 
 
 # --- path classes -----------------------------------------------------------
@@ -1907,6 +1892,9 @@ def discovered_suites() -> list[tuple[str, str, dict]]:
 
 
 def rust_rows(event: str, job_id: str) -> list[dict | None]:
+    # The `rust` job runs four hash shards on a pull request, the queue and nightly.
+    if job_id == "rust":
+        return [{"name": "linux-x64", "part": str(part), "parts": "4"} for part in range(1, 5)]
     return [None]
 
 
@@ -2347,7 +2335,12 @@ def builds_the_binary(step: dict) -> bool:
 
 def runs_whole_pytest_suite(step: dict) -> bool:
     whole = (["python3", "-m", "pytest"], ["python3", "-m", "pytest", "-n", "4", "--dist", "loadfile"])
-    return any(w in whole for w in commands(step.get("run", "")))
+    # The reports options change what is written, not what runs.
+    reporting = ("--durations=", "--junitxml=")
+    return any(
+        [word for word in w if not word.startswith(reporting)] in whole
+        for w in commands(step.get("run", ""))
+    )
 
 
 def gate_location() -> tuple[str, dict]:
