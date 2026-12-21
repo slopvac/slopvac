@@ -61,26 +61,11 @@ def test_every_path_class_is_a_changes_output_and_vice_versa():
     assert set(JOBS["changes"]["outputs"]) - scope_outputs == set(CLASSES)
 
 
-# The CI speed-up pilots of the test audit (2026-12-20). They run hosted beside the jobs
-# they would replace and are ungated until a cut-over PR gates them, so ci-gate does not
-# need them and the plan has no key for them.
-PILOTS = {
-    "rust-ci-test-pilot",
-    "rust-partition-pilot",
-    "accuracy-ratchet-pilot",
-}
-
-
 def test_gate_needs_every_job_except_the_routers_and_the_required_context_shims():
     # ci-gate needs the planner and every gated job, never a router or the trust check.
     shims = {"gate", "lint-gate-compat", "security-gate-compat"}
     routers = {name for name in JOBS if name in SELECTORS or name == TRUST}
-    assert set(GATE_NEEDS) == set(JOBS) - {"ci-gate"} - shims - routers - PILOTS
-
-
-def test_every_pilot_is_a_job_that_says_it_is_a_pilot():
-    for name in PILOTS:
-        assert "pilot" in JOBS[name]["name"]
+    assert set(GATE_NEEDS) == set(JOBS) - {"ci-gate"} - shims - routers
 
 
 # --- path classes -----------------------------------------------------------
@@ -1907,6 +1892,14 @@ def discovered_suites() -> list[tuple[str, str, dict]]:
 
 
 def rust_rows(event: str, job_id: str) -> list[dict | None]:
+    # The rows of the `rust` job come from its `part` axis for this event.
+    if job_id == "rust":
+        axis = " ".join(JOBS["rust"]["strategy"]["matrix"]["part"].split())
+        inner = re.fullmatch(r"\$\{\{ fromJSON\((.*)\) \}\}", axis)
+        assert inner, axis
+        template = "${{ " + inner.group(1) + " }}"
+        parts = json.loads(str(expression_value(template, {"github.event_name": event})))
+        return [{"part": str(part)} for part in parts]
     return [None]
 
 
@@ -1921,12 +1914,12 @@ def running_suites(event: str) -> list[tuple[str, str, str, str | None, str | No
             workflow,
             job_id,
             step["name"],
-            row["name"] if row else None,
+            row.get("name") if row else None,
             row.get("part") if row else None,
         )
         for workflow, job_id, step in discovered_suites()
         for row in rust_rows(event, job_id)
-        if step_runs_on(step, event, row["name"] if row else None, row)
+        if step_runs_on(step, event, row.get("name") if row else None, row)
     ]
 
 
@@ -1951,7 +1944,7 @@ def test_the_jobs_that_run_on_push_hold_exactly_the_listed_suites():
 @pytest.mark.parametrize("event", ["pull_request", "merge_group", "schedule"])
 def test_every_suite_step_runs_on_a_pull_request_the_queue_and_nightly(event):
     expected = {
-        (workflow, job_id, name, row and row["name"], row and row.get("part"))
+        (workflow, job_id, name, row and row.get("name"), row and row.get("part"))
         for workflow, job_id, name in REQUIRED_SUITES
         for row in rust_rows(event, job_id)
         # Doctests are not partitioned, so only the first partition of a split leg runs them.
@@ -2085,16 +2078,22 @@ def step_runs(job: str) -> str:
     return "\n".join(s.get("run", "") for s in JOBS[job]["steps"])
 
 
-@pytest.mark.parametrize(
-    ("job", "variable", "output"),
-    [
-        ("rust-static", "RUST_MODIFIED", "rust_modified"),
-        ("rust", "RUST_AFFECTED", "rust_affected"),
-    ],
-)
-def test_rust_jobs_read_their_scope_from_the_changes_job(job, variable, output):
-    assert JOBS[job]["env"][variable] == f"${{{{ needs.changes.outputs.{output} }}}}"
-    assert f"${variable}" in step_runs(job)
+def test_rust_static_reads_its_scope_from_the_changes_job():
+    assert JOBS["rust-static"]["env"]["RUST_MODIFIED"] == "${{ needs.changes.outputs.rust_modified }}"
+    assert "$RUST_MODIFIED" in step_runs("rust-static")
+
+
+def test_the_rust_shards_read_their_scope_on_the_steps_that_use_it():
+    # Not on the job: rust-cache hashes RUST_* variables into its key, so a scoped run would
+    # miss the cache that a `--workspace` run on main saved.
+    assert "RUST_AFFECTED" not in JOBS["rust"].get("env", {})
+    users = [s for s in JOBS["rust"]["steps"] if "$RUST_AFFECTED" in s.get("run", "")]
+    assert [s["name"] for s in users] == ["Build the tests", "Build the examples", "Test", "Doctests"]
+    for step in users:
+        assert step["env"]["RUST_AFFECTED"] == "${{ needs.changes.outputs.rust_affected }}"
+    for step in JOBS["rust"]["steps"]:
+        if step.get("uses", "").startswith("Swatinem/rust-cache@"):
+            assert not step.get("env")
 
 
 # --- inputs the Rust crates embed or read from outside crates/ ----------------
@@ -2347,7 +2346,12 @@ def builds_the_binary(step: dict) -> bool:
 
 def runs_whole_pytest_suite(step: dict) -> bool:
     whole = (["python3", "-m", "pytest"], ["python3", "-m", "pytest", "-n", "4", "--dist", "loadfile"])
-    return any(w in whole for w in commands(step.get("run", "")))
+    # The reports options change what is written, not what runs.
+    reporting = ("--durations=", "--junitxml=")
+    return any(
+        [word for word in w if not word.startswith(reporting)] in whole
+        for w in commands(step.get("run", ""))
+    )
 
 
 def gate_location() -> tuple[str, dict]:

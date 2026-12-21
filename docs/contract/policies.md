@@ -459,7 +459,7 @@ The agent commands write two public JSON documents. `slopvac claims` prints the 
   - `slopvac_api` is a list of the extension API numbers the binary supports.
   - The same document also carries `schema_version`, `name`, `version`, `install_method` and `notices`, and `version.schema.json` describes it.
 - A config file without `schema_version` is a 2.x config and is rejected (section 3.7). Any other 3.0 artifact without a version is an error.
-- A version higher than the binary supports is an error. The message names the file, the version found, and the versions supported. It also prints the upgrade command for the install method, built as `upgrade_hint` builds it in 2.x.
+- A version higher than the binary supports is an error. The message names the file, the version found, and the versions supported. It also prints the upgrade command for the install method when slopvac can prove the install channel, and the releases page otherwise.
 
 ### 3.3 Unknown-field handling
 
@@ -731,7 +731,7 @@ The 3.0 binary must pass these tests. Each runs the installed binary with an iso
 | H1 | The HTML report passes axe-core with no violations, has `lang="en"`, one `<h1>`, table captions and `scope`, and no remote resource. |
 | H2 | The report stylesheet meets the contrast ratios in section 2.3, computed from its variables in both schemes. |
 | V1 | Every published schema accepts its conformance instances and rejects the invalid ones. |
-| V2 | An artifact with a `schema_version` above the supported range fails with the code, the versions, and the upgrade command. |
+| V2 | An artifact with a `schema_version` above the supported range fails with the code, the versions, and the upgrade command when slopvac can prove the install channel, or the releases page otherwise. |
 | V3 | A user-written file with an unknown key fails with file, line, and column, and an `x-` key passes. A plugin message with an unknown field is ignored. |
 | V4 | A handshake with no common protocol version, a missing required feature, or an unknown capability produces the behavior in section 3.4. |
 | V5 | A plugin with an unsupported `slopvac_api` stays unloaded, and the error names both versions. |

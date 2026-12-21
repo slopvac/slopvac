@@ -334,7 +334,7 @@ Keep only the em dashes that mark a real aside
 - **Ships as.** warning
 - **strict / normal / relaxed.** enforced / advisory / excluded
 - **Scope.** document
-- **Fix.** Convert each dash that is not marking a real aside into a comma, a colon, or two sentences.
+- **Fix.** Convert each dash that is not marking a real aside into a comma, a colon, or two sentences. Every em or en dash is also flagged by `prose-format.no-unicode-dash`, on by default.
 - **Reference.** <https://techcrunch.com/2025/11/14/openai-says-its-fixed-chatgpts-em-dash-problem/>
 - **AI register signal.** `weak` (catalog)
 

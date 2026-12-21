@@ -341,6 +341,7 @@ cli-terms-load-terms-file text
 cli-terms-malformed text
 cli-terms-no-schema-version text
 cli-terms-not-readable text
+cli-terms-schema-version-newer text
 cli-terms-schema-version-unsupported text
 cli-terms-too-large text
 cli-terms-unknown-key text
@@ -394,6 +395,8 @@ config-help-remove-repeated-key text
 config-help-remove-repeated-large text
 config-help-split-file text
 config-help-upgrade text
+config-help-upgrade-command text
+config-help-upgrade-download text
 config-help-use-one-of text
 config-invalid-toml error
 config-invalid-type error
@@ -2497,6 +2500,7 @@ terms-error-io text
 terms-error-missing-schema-version text
 terms-error-parse text
 terms-error-schema-version text
+terms-error-schema-version-newer text
 terms-error-too-large text
 terms-error-unknown-key text
 terms-file-missing-array text

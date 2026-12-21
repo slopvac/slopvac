@@ -148,11 +148,27 @@ fn missing_version_text(path: &str) -> String {
 }
 
 fn schema_version_text(path: &str, found: &str) -> String {
+    if newer_version(found) {
+        return TermsMessage::SchemaVersionNewer {
+            path: path.to_owned(),
+            found: found.to_owned(),
+            supported: slopvac_model::SchemaVersion::VALUE.to_string(),
+        }
+        .to_string();
+    }
     TermsMessage::SchemaVersion {
         path: path.to_owned(),
         found: found.to_owned(),
     }
     .to_string()
+}
+
+/// Whether `found`, a `schema_version` as JSON text, is a whole number above the one this build
+/// reads.
+fn newer_version(found: &str) -> bool {
+    found
+        .parse::<u64>()
+        .is_ok_and(|n| n > u64::from(slopvac_model::SchemaVersion::VALUE))
 }
 
 fn unknown_key_text(path: &str, key: &str) -> String {
@@ -172,6 +188,13 @@ fn entry_text(path: &str, message: &str) -> String {
 }
 
 impl TermsError {
+    /// Whether this is a `schema_version` newer than this build reads, which an upgrade of
+    /// slopvac fixes and `slopvac migrate` does not.
+    #[must_use]
+    pub fn is_newer_version(&self) -> bool {
+        matches!(self, Self::SchemaVersion { found, .. } if newer_version(found))
+    }
+
     /// The same error for the entry at one-based position `number`, when it is an entry error
     /// that does not name one yet.
     #[must_use]

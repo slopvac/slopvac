@@ -25,6 +25,7 @@ use crate::load::LoadedConfig;
 use crate::messages::{ConfigMessage, ConfigPhrase, ConfigText};
 use crate::presets::Presets;
 use crate::read::{MAX_DOCUMENT_BYTES, ReadFailure, read_text};
+use crate::version::UpgradeHelp;
 
 /// The JSON Schema of the `slopvac:` front-matter block, for editors.
 pub const FRONTMATTER_SCHEMA: &str = include_str!("../../../schemas/v3/frontmatter.schema.json");
@@ -109,6 +110,12 @@ pub trait ContentChecks {
     /// gives it: its name decides, as the engine's file kinds do. A standalone HTML document
     /// has none.
     fn has_front_matter(&self, file: &Path) -> bool;
+
+    /// The help of a `schema_version` above the supported one, from the run's lookup of the
+    /// install channel. The default names no command.
+    fn upgrade(&self) -> UpgradeHelp {
+        UpgradeHelp::default()
+    }
 }
 
 /// A [`ContentChecks`] that checks nothing, for a caller with no loaders.
@@ -182,7 +189,7 @@ pub fn validate(
     checks: &dyn ContentChecks,
 ) -> Report {
     let mut report = Report::default();
-    let discovery = Discovery::new(presets);
+    let discovery = Discovery::new(presets).with_upgrade(checks.upgrade());
     let config = match explicit {
         Some(p) => discovery.explicit_in(cwd, p).map(Some),
         None => discovery.nearest(cwd),

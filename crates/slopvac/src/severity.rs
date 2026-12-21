@@ -220,12 +220,12 @@ impl Severities {
     pub fn of(&self, rule: &LoadedRule, shipped: &str) -> Effective {
         let category = rule.category().as_str();
         let qualified = format!("{}:{category}", rule.id().pack());
+        let reported = CategoryName::of(&rule.id().pack_id(), rule.category());
         let key = lint_settings::CategoryKey {
             qualified: &qualified,
             bare: self.bare(category),
-            off_by_default: self
-                .off_by_default
-                .contains(&CategoryName::of(&rule.id().pack_id(), rule.category())),
+            off_by_default: self.off_by_default.contains(&reported),
+            style_enables: lint_settings::style_enables(&reported),
         };
         let shift = lint_settings::severity_shift(&self.resolved);
         let floor = lint_settings::category_floor(&self.resolved, &key);

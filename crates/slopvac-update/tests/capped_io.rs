@@ -161,6 +161,8 @@ fn a_regular_cache_file_reads_back() {
 
 fn receipt(prefix: &Path) -> String {
     serde_json::json!({
+        "binaries": ["slopvac"],
+        "install_layout": "cargo-home",
         "install_prefix": prefix,
         "source": {"app_name": "slopvac"},
     })
@@ -194,6 +196,9 @@ fn a_regular_receipt_makes_an_installer_install() {
     let cfg = tmp.path().join("cfg");
     std::fs::create_dir(&cfg).unwrap();
     let prefix = tmp.path().join("prefix");
+    // The receipt owns a binary that is there.
+    std::fs::create_dir_all(prefix.join("bin")).unwrap();
+    std::fs::write(prefix.join("bin/slopvac"), "").unwrap();
     std::fs::write(cfg.join("slopvac-receipt.json"), receipt(&prefix)).unwrap();
     let cfg_var = cfg.display().to_string();
     let method = detect(&prefix.join("bin/slopvac"), &|k| {

@@ -78,6 +78,9 @@ fn notices<'a>(report: &'a Value, code: &str) -> Vec<&'a Value> {
     run.chain(document).filter(|n| n["code"] == code).collect()
 }
 
+/// A config that turns the spelling category on, so a later `off` has something to turn off.
+const SPELLING_ON: &str = "schema_version = 3\n\n[categories]\n\"core:spelling\" = \"warning\"\n";
+
 fn config_with_rule(key: &str, level: &str) -> String {
     format!("schema_version = 3\n\n[rules]\n\"{key}\" = \"{level}\"\n")
 }
@@ -86,7 +89,14 @@ fn config_with_rule(key: &str, level: &str) -> String {
 #[case::qualified(OLD)]
 #[case::bare(OLD_BARE)]
 fn a_config_key_with_the_old_id_turns_the_rule_off_and_reports_the_rename(#[case] key: &str) {
-    let dir = project(&config_with_rule(key, "off"), BODY);
+    let on = project(SPELLING_ON, BODY);
+    assert_eq!(
+        rule_ids(&lint(on.path(), &[])),
+        [NEW, NEW],
+        "spelling is on"
+    );
+    let config = format!("{SPELLING_ON}\n[rules]\n\"{key}\" = \"off\"\n");
+    let dir = project(&config, BODY);
     let report = lint(dir.path(), &[]);
     assert!(rule_ids(&report).is_empty(), "{report}");
     assert!(
@@ -99,14 +109,19 @@ fn a_config_key_with_the_old_id_turns_the_rule_off_and_reports_the_rename(#[case
     assert_eq!(found[0]["path"], "slopvac.toml");
     assert_eq!(
         found[0]["data"],
-        json!({"rule": key, "renamed_to": NEW, "line": 4, "column": 1})
+        json!({"rule": key, "renamed_to": NEW, "line": 7, "column": 1})
     );
 }
 
+/// The spelling rule ships off, so the off entry above silenced nothing by itself: a `rules`
+/// entry is what turns the rule on.
 #[test]
-fn the_default_run_flags_the_spelling_so_the_off_entry_is_what_silenced_it() {
-    let dir = project("schema_version = 3\n", BODY);
-    assert_eq!(rule_ids(&lint(dir.path(), &[])), [NEW, NEW]);
+fn the_spelling_rule_ships_off_and_a_rules_entry_turns_it_on() {
+    let off = project("schema_version = 3\n", BODY);
+    let report = lint(off.path(), &[]);
+    assert_eq!(rule_ids(&report), Vec::<&str>::new(), "{report}");
+    let on = project(&config_with_rule(NEW, "warning"), BODY);
+    assert_eq!(rule_ids(&lint(on.path(), &[])), [NEW, NEW]);
 }
 
 #[test]
@@ -208,9 +223,9 @@ fn explain_config_shows_only_the_winning_rule_entry(#[case] rules: String, #[cas
 
 #[test]
 fn a_front_matter_rules_entry_with_the_old_id_applies_and_reports_the_rename() {
-    let config = "schema_version = 3\n\n[frontmatter]\nallow = [\"rules\"]\n";
+    let config = format!("{SPELLING_ON}\n[frontmatter]\nallow = [\"rules\"]\n");
     let doc = format!("---\nslopvac:\n  v: 3\n  rules:\n    {OLD}: off\n---\n{BODY}");
-    let dir = project(config, &doc);
+    let dir = project(&config, &doc);
     let report = lint(dir.path(), &[]);
     assert!(rule_ids(&report).is_empty(), "{report}");
     let found = notices(&report, "config-renamed-rule");
@@ -224,7 +239,7 @@ fn an_allow_directive_with_the_old_id_suppresses_the_finding_and_reports_the_ren
     let doc = format!(
         "# Notes\n\n<!-- slopvac-allow: rule={OLD} reason=identifier-fidelity -->\nThe behaviour of the parser is stable.\n\nThe colour of the logo is blue.\n"
     );
-    let dir = project("schema_version = 3\n", &doc);
+    let dir = project(&config_with_rule(NEW, "warning"), &doc);
     let report = lint(dir.path(), &[]);
     let findings = report["documents"][0]["findings"]
         .as_array()
@@ -256,7 +271,12 @@ fn assert_one_flag_notice(report: &Value, old: &str) {
 #[case::qualified(OLD)]
 #[case::bare(OLD_BARE)]
 fn the_disable_option_takes_the_old_id_and_reports_the_rename(#[case] old: &str) {
-    let dir = project("schema_version = 3\n", BODY);
+    let dir = project(SPELLING_ON, BODY);
+    assert_eq!(
+        rule_ids(&lint(dir.path(), &[])),
+        [NEW, NEW],
+        "spelling is on"
+    );
     let report = lint(dir.path(), &["--disable", old]);
     assert!(rule_ids(&report).is_empty(), "{report}");
     assert_one_flag_notice(&report, old);
@@ -266,7 +286,7 @@ fn the_disable_option_takes_the_old_id_and_reports_the_rename(#[case] old: &str)
 #[case::qualified(OLD)]
 #[case::bare(OLD_BARE)]
 fn the_category_option_takes_the_old_id_and_reports_the_rename(#[case] old: &str) {
-    let dir = project("schema_version = 3\n", BODY);
+    let dir = project(&config_with_rule(NEW, "warning"), BODY);
     let report = lint(dir.path(), &["--category", old]);
     assert_eq!(rule_ids(&report), [NEW, NEW], "{report}");
     assert_one_flag_notice(&report, old);

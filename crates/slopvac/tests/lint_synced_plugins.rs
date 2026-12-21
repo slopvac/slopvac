@@ -1865,8 +1865,10 @@ fn a_plugin_style_that_allows_a_word_gives_the_notice_and_core_spelling_still_re
         "schema_version = 3\ndescription = \"Loose.\"\n\n[terms]\nallow = [\"colour\"]\n"
             .to_owned(),
     )];
-    let listed = acme_with("styles = [\"acme:loose\"]", &files);
-    let unlisted = acme_with("", &files);
+    // The spelling rule ships off, so each project turns it on.
+    let on = format!("rules = {{ \"{SPELLING}\" = \"warning\" }}");
+    let listed = acme_with(&format!("styles = [\"acme:loose\"]\n{on}"), &files);
+    let unlisted = acme_with(&on, &files);
     for sandbox in [&listed, &unlisted] {
         fs::write(
             sandbox.project().join("doc.md"),
@@ -3710,6 +3712,40 @@ fn a_terms_only_plugin_gets_no_notice_and_a_clean_run_exits_0() {
     assert!(!stderr.contains(NOT_APPLIED), "{stderr}");
     assert_eq!(rule_ids(&report), Vec::<String>::new(), "{report}");
     assert_eq!(code, Some(0), "{report}\n{stderr}");
+}
+
+/// A listed plugin's terms file from a newer slopvac stops the run with the version found, the
+/// version this build reads and the upgrade advice of the running binary, which no channel owns
+/// here, so the releases page.
+#[test]
+fn a_plugin_terms_file_from_a_newer_slopvac_gets_the_upgrade_advice() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "terms = [\"terms/t.toml\"]",
+        &[(
+            "terms/t.toml",
+            "schema_version = 4\n\n[[terms]]\nterm = \"ZorbleFlux\"\n".to_owned(),
+        )],
+    );
+    fs::write(sandbox.project().join("doc.md"), "# Title\n\nText.\n").unwrap();
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{report}\n{stderr}");
+    let error = stderr
+        .lines()
+        .find(|line| line.starts_with("error[terms-invalid]"))
+        .unwrap_or_else(|| panic!("{stderr}"));
+    assert!(error.contains("plugin:acme/terms/t.toml"), "{error}");
+    assert!(error.contains("`schema_version = 4`"), "{error}");
+    assert!(error.contains("this build reads version 3"), "{error}");
+    assert!(
+        error.contains(
+            "download the latest slopvac release from https://github.com/slopvac/slopvac/releases"
+        ),
+        "{error}"
+    );
 }
 
 /// A plugin's terms win over the built-in list for an entry with the same term. The plugin lets

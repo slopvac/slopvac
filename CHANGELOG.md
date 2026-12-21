@@ -1,5 +1,19 @@
 # Changelog
 
+## [3.0.0-rc.8](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.7...rc/v3.0.0-rc.8) (2026-12-21)
+
+
+### Bug Fixes
+
+* **cli:** keep the typed cause on render-failed; drop test missing_docs allows ([#1539](https://github.com/slopvac/slopvac/issues/1539)) ([0371ac1](https://github.com/slopvac/slopvac/commit/0371ac183f66fcc42ca268b3a9d775cdef9f9d2d))
+* **parse,cases:** read a literal NUL as U+FFFD and judge meta-reference cases beside unread diagrams ([#1528](https://github.com/slopvac/slopvac/issues/1528)) ([9a5889c](https://github.com/slopvac/slopvac/commit/9a5889c0cd7d9f3b91da81922c30b5f9a0df9375))
+* **plugins:** redact cache, tree and PATH paths; pin linked in-place load; test real read errors ([#1546](https://github.com/slopvac/slopvac/issues/1546)) ([b9a7db0](https://github.com/slopvac/slopvac/commit/b9a7db04bc44463a36d35d8c53e48b8fff05336f))
+* **plugins:** typed program path and redacted Debug in trust refusals ([#1538](https://github.com/slopvac/slopvac/issues/1538)) ([5a2f5e3](https://github.com/slopvac/slopvac/commit/5a2f5e32e95b5f681b604e28477a723ac9aaa934))
+* **rules:** rule-accuracy bundle (8l4.6.17, .18, .19, .20) ([#1542](https://github.com/slopvac/slopvac/issues/1542)) ([2748abd](https://github.com/slopvac/slopvac/commit/2748abd777398f67f3b4c7e5163426577f56dff1))
+* **rules:** spelling ships off; document no-unicode-dash next to em-dash-density ([#1562](https://github.com/slopvac/slopvac/issues/1562)) ([9c1cd2d](https://github.com/slopvac/slopvac/commit/9c1cd2d0cfc6ff4907dfbaaafe1866ef55e5094c))
+* section 4 row R2 (document labels in trace records; R3 event added, still ungated) ([#1547](https://github.com/slopvac/slopvac/issues/1547)) ([3b51d66](https://github.com/slopvac/slopvac/commit/3b51d660bfd90ebe138296ba70c3c8a65bee05e4))
+* typed cache env error, typed probe cause, single terms-file-too-large code ([#1537](https://github.com/slopvac/slopvac/issues/1537)) ([a5a29ef](https://github.com/slopvac/slopvac/commit/a5a29efa98eca7c33f5e9faff6265398420ef8fc))
+
 ## [3.0.0-rc.7](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.6...rc/v3.0.0-rc.7) (2026-12-20)
 
 

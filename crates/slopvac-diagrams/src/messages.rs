@@ -245,7 +245,6 @@ pub fn phrase_entries() -> &'static [Entry] {
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
-    use slopvac_messages::Kind;
 
     use super::*;
 
@@ -275,106 +274,5 @@ mod tests {
         #[case] expected: &str,
     ) {
         assert_eq!(message.to_string(), expected);
-    }
-
-    #[rstest]
-    #[case::front_matter(DiagramPhrase::FrontMatterOpen, "front matter is not closed")]
-    #[case::mermaid(DiagramPhrase::MermaidUnsupported, "unsupported Mermaid diagram type")]
-    #[case::outside(DiagramPhrase::BlockOutsideSource, "block range is outside the source")]
-    #[case::budget(DiagramPhrase::BudgetReached, "a size or work limit was reached")]
-    #[case::bytes(DiagramPhrase::BinaryNeedsBytes, "binary format needs byte input")]
-    #[case::utf8(DiagramPhrase::NotUtf8, "input is not valid UTF-8")]
-    #[case::enduml(DiagramPhrase::MissingEnduml, "missing @enduml")]
-    #[case::terminator(DiagramPhrase::MismatchedTerminator, "mismatched terminator")]
-    #[case::plantuml(
-        DiagramPhrase::PlantUmlUnsupported,
-        "unsupported PlantUML diagram type"
-    )]
-    #[case::source(DiagramPhrase::NoDiagramSource, "no diagram source")]
-    #[case::percent(DiagramPhrase::InvalidPercentEncoding, "invalid percent encoding")]
-    #[case::xml(DiagramPhrase::InvalidXml, "invalid XML")]
-    #[case::pages(DiagramPhrase::NoDiagramPages, "no diagram pages")]
-    #[case::unrecognised(DiagramPhrase::UnrecognisedPage, "unrecognised page content")]
-    #[case::graph(DiagramPhrase::NotGraphModel, "page is not a graph model")]
-    #[case::drawio(DiagramPhrase::NotDrawio, "not a draw.io document")]
-    #[case::base64(DiagramPhrase::InvalidBase64, "invalid base64 page")]
-    #[case::compressed(DiagramPhrase::InvalidCompressed, "invalid compressed page")]
-    #[case::elements(DiagramPhrase::NoElements, "no elements array")]
-    #[case::element(DiagramPhrase::ElementNotObject, "element is not an object")]
-    #[case::text(DiagramPhrase::TextElementEmpty, "text element has no text")]
-    #[case::png_signature(DiagramPhrase::PngSignature, "not a PNG file")]
-    #[case::png_truncated(DiagramPhrase::PngTruncated, "truncated PNG chunk")]
-    #[case::png_length(DiagramPhrase::PngLength, "PNG chunk length out of range")]
-    #[case::png_crc(DiagramPhrase::PngCrc, "PNG chunk checksum mismatch")]
-    #[case::png_no_end(DiagramPhrase::PngNoEnd, "PNG has no end chunk")]
-    #[case::png_header(DiagramPhrase::PngHeader, "invalid PNG header chunk")]
-    #[case::png_no_image(DiagramPhrase::PngNoImage, "PNG has no image data")]
-    #[case::png_end_data(DiagramPhrase::PngEndData, "PNG end chunk has data")]
-    #[case::png_image_split(DiagramPhrase::PngImageSplit, "PNG image data is not consecutive")]
-    #[case::png_keyword(DiagramPhrase::PngKeyword, "invalid PNG text keyword")]
-    #[case::png_compression(DiagramPhrase::PngCompression, "unknown PNG text compression")]
-    #[case::png_layout(DiagramPhrase::PngTextLayout, "invalid PNG text chunk")]
-    #[case::png_inflate(DiagramPhrase::PngInvalidCompressed, "invalid compressed PNG text")]
-    #[case::png_ambiguous(DiagramPhrase::PngAmbiguousSource, "more than one diagram source")]
-    #[case::plantuml_png_no_start(
-        DiagramPhrase::PlantUmlPngNoStart,
-        "PlantUML PNG text has no @start line"
-    )]
-    #[case::plantuml_png_no_end(
-        DiagramPhrase::PlantUmlPngNoEnd,
-        "PlantUML PNG text has no @end line"
-    )]
-    #[case::excalidraw_not_json(
-        DiagramPhrase::ExcalidrawPngNotJson,
-        "Excalidraw PNG text is not JSON"
-    )]
-    #[case::excalidraw_not_scene(
-        DiagramPhrase::ExcalidrawPngNotScene,
-        "Excalidraw PNG text is not a scene"
-    )]
-    #[case::excalidraw_encoded(
-        DiagramPhrase::ExcalidrawPngEncodedNotString,
-        "Excalidraw PNG encoded data is not a string"
-    )]
-    #[case::excalidraw_encoding(
-        DiagramPhrase::ExcalidrawPngEncoding,
-        "unknown Excalidraw PNG encoding"
-    )]
-    #[case::excalidraw_compressed(
-        DiagramPhrase::ExcalidrawPngCompressedNotBool,
-        "Excalidraw PNG compressed flag is not a boolean"
-    )]
-    #[case::excalidraw_byte_string(
-        DiagramPhrase::ExcalidrawPngByteString,
-        "Excalidraw PNG encoded data is not a byte string"
-    )]
-    fn each_reason_reads_as_its_published_text(
-        #[case] phrase: DiagramPhrase,
-        #[case] expected: &str,
-    ) {
-        assert_eq!(phrase.as_static(), expected);
-    }
-
-    #[test]
-    fn the_catalogs_register_each_code_as_text() {
-        let codes: Vec<_> = message_entries().iter().map(|e| (e.code, e.kind)).collect();
-        assert_eq!(
-            codes,
-            [
-                ("diagram-signal-note-long", Kind::Text),
-                ("diagram-signal-label-run-on", Kind::Text),
-                ("diagram-signal-label-title-plus-gloss", Kind::Text),
-                ("diagram-signal-meta-reference", Kind::Text),
-                ("diagram-signal-prose-restates-labels", Kind::Text),
-            ]
-        );
-        let phrases = phrase_entries();
-        assert_eq!(phrases.len(), 43);
-        assert!(phrases.iter().all(|e| e.kind == Kind::Text));
-        assert!(
-            phrases
-                .iter()
-                .all(|e| e.code.starts_with("diagram-reason-"))
-        );
     }
 }

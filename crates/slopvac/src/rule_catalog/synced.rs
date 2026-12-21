@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use slopvac_agents::prime::PluginNote;
-use slopvac_config::LoadedConfig;
+use slopvac_config::{LoadedConfig, UpgradeHelp};
 use slopvac_model::{PackId, PluginContentNotAppliedNoticeData};
 use slopvac_plugin_loader::{Packs, SyncedError, TrustQueryError};
 use slopvac_plugins::lock::read_project_lock;
@@ -27,6 +27,8 @@ pub(crate) struct RunPlugins {
     ids: Vec<PackId>,
     /// The `[formats]` mappings of the root config.
     formats: super::formats::FormatMap,
+    /// The help of a refusal for a plugin terms file newer than this build.
+    upgrade: UpgradeHelp,
 }
 
 impl RunPlugins {
@@ -63,6 +65,7 @@ impl RunPlugins {
             root: config.root.clone(),
             ids,
             formats: super::formats::FormatMap::of(Some(config)),
+            upgrade: UpgradeHelp::default(),
         })
     }
 
@@ -73,7 +76,16 @@ impl RunPlugins {
             root,
             ids,
             formats: super::formats::FormatMap::default(),
+            upgrade: UpgradeHelp::default(),
         }
+    }
+
+    /// These plugins with `upgrade` as the help of a refusal for a terms file newer than this
+    /// build.
+    #[must_use]
+    pub(crate) fn with_upgrade(mut self, upgrade: UpgradeHelp) -> Self {
+        self.upgrade = upgrade;
+        self
     }
 
     /// These plugins without the `[formats]` mappings, for a check that reads the genres only
@@ -130,7 +142,7 @@ impl RunPlugins {
         }
         let packs = self.checked(reserved, LoadFor::Run(built_in, purpose))?;
         let not_applied = super::not_applied::of(&self.ids, packs.packs());
-        let terms = crate::lint_terms::plugin_terms(&self.ids, packs.packs())?;
+        let terms = crate::lint_terms::plugin_terms(&self.ids, packs.packs(), &self.upgrade)?;
         let ignored = packs.ignored_settings();
         // The core pack comes first. The binary's core rules come from the catalogue itself.
         let sets = packs.shared_rule_sets().into_iter().skip(1).collect();

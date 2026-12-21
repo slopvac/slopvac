@@ -50,6 +50,7 @@ pub mod spelling;
 pub mod stdin;
 pub mod summary;
 mod update_notice;
+mod upgrade_help;
 mod validate_checks;
 pub mod versions;
 pub mod workflow_stderr;

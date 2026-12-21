@@ -10,7 +10,7 @@ use clap::ArgMatches;
 use slopvac_agents::claims;
 use slopvac_agents::review::{self, ReviewEnv};
 use slopvac_agents::{AgentsError, prime, setup};
-use slopvac_config::{Discovery, LoadedConfig};
+use slopvac_config::{Discovery, LoadedConfig, UpgradeHelp};
 use slopvac_engine::Input;
 use slopvac_messages::Catalog as _;
 use slopvac_terms::TermsError;
@@ -76,8 +76,8 @@ pub(crate) fn terms_io_code() -> &'static str {
 }
 
 /// The refusal of `err` under the code that `slopvac terms` gives it, with its path shown
-/// relative to the working directory.
-pub(crate) fn terms_error(err: &TermsError) -> CliError {
+/// relative to the working directory. A file newer than this build has `upgrade` as its help.
+pub(crate) fn terms_error(err: &TermsError, upgrade: &UpgradeHelp) -> CliError {
     let (TermsError::Io { path, .. }
     | TermsError::TooLarge { path, .. }
     | TermsError::Parse { path, .. }
@@ -87,7 +87,13 @@ pub(crate) fn terms_error(err: &TermsError) -> CliError {
     | TermsError::Entry { path, .. }) = err;
     // The owner's own wording, with its path (carried as data) replaced whole.
     let message = err.to_string().replace(path.as_str(), &shown_escaped(path));
-    let detail = redact::redact_root(&message, &cwd());
+    let mut detail = redact::redact_root(&message, &cwd());
+    if err.is_newer_version() {
+        detail.push('\n');
+        detail.push_str(&slopvac_messages::render(&SeverityMessage::Help));
+        detail.push(' ');
+        detail.push_str(upgrade.text());
+    }
     match err {
         // The terms crate owns the code of an oversized file.
         TermsError::TooLarge { code, .. } => CliError::new(code, detail),
@@ -207,11 +213,11 @@ fn agents_message(err: &AgentsError, root: &Path) -> String {
     }
 }
 
-/// `slopvac terms`.
-pub fn terms(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
+/// `slopvac terms`. A file newer than this build is refused with `upgrade` as the help.
+pub fn terms(m: &ArgMatches, upgrade: &UpgradeHelp, out: &mut dyn Write) -> Result<u8, CliError> {
     slopvac_terms::cli::run(m, &cwd(), out)
         .map(exit_code)
-        .map_err(|e| terms_error(&e))
+        .map_err(|e| terms_error(&e, upgrade))
 }
 
 /// `slopvac genre`: each file's genre as `slopvac lint` chooses it, through the same probe
@@ -512,10 +518,14 @@ fn genre_error(m: &ArgMatches, e: slopvac_context::Error) -> CliError {
     }
 }
 
-/// `slopvac validate`.
-pub fn validate(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
+/// `slopvac validate`. A file newer than this build is refused with `upgrade` as the help.
+pub fn validate(
+    m: &ArgMatches,
+    upgrade: &UpgradeHelp,
+    out: &mut dyn Write,
+) -> Result<u8, CliError> {
     let presets = crate::lint_settings::presets();
-    let checks = crate::validate_checks::RunLoaders::new(cwd());
+    let checks = crate::validate_checks::RunLoaders::new(cwd(), upgrade.clone());
     slopvac_config::validate::run(m, &cwd(), presets, &checks, out)
         .map_err(|err| output_failed(&err))
 }

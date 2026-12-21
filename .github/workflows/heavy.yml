@@ -1,11 +1,13 @@
 # Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
 name: heavy
 
-# The heavy test tier (T3 in sjors-agentic/ci-workflows docs/test-tiers.md): the Rust suite on
-# every platform leg except linux-x64. Pull requests and the merge queue test linux-x64
-# only, in test.yml; these legs ran in the merge queue before and made up most of its
-# wall time. Three workflows call this one, each from a job with the id `heavy`, so the
-# gate job below is `heavy / heavy-gate` in every run:
+# The heavy test tier (T3 in sjors-agentic/ci-workflows docs/test-tiers.md): the whole Rust
+# suite on every platform leg. Pull requests and the merge queue test linux-x64 in test.yml
+# only, in four shards of the `ci-pr` nextest profile, which leaves out the heavy tests
+# (.config/nextest.toml). The linux-x64 legs here run the `ci` profile, so they run those
+# heavy tests too: this is where they run, nightly and on every release candidate. The other
+# legs ran in the merge queue before and made up most of its wall time. Three workflows
+# call this one, each from a job with the id `heavy`, so the gate job below is `heavy / heavy-gate` in every run:
 #
 # - test.yml, on a manual dispatch and on a pull request with the `ci:heavy` label. Its
 #   ci-gate counts the skipped `heavy` job as a pass on every other run.
@@ -73,6 +75,14 @@ jobs:
         # runners with nextest's hash partitions (`part` of `parts`). Each partition builds
         # the test binaries itself. Legs without `part` run the whole suite.
         include:
+          - name: linux-x64
+            os: ubuntu-latest
+            part: "1"
+            parts: "2"
+          - name: linux-x64
+            os: ubuntu-latest
+            part: "2"
+            parts: "2"
           - name: linux-arm64
             os: ubuntu-24.04-arm
           - name: linux-x64-musl
@@ -137,6 +147,33 @@ jobs:
         uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
         with:
           tool: nextest@0.9.152
+
+      # The linux-x64 legs run the tests that need a live docutils and uv: the pyenv tests
+      # are among the heavy ones. With the variables set, those tests fail instead of skipping
+      # when the tool is missing. The other legs skip them, as they did before.
+      - name: Install the pinned docutils for the RST tests
+        if: matrix.name == 'linux-x64'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/rst-venv"
+          "$RUNNER_TEMP/rst-venv/bin/python" -m pip install --quiet --require-hashes \
+            -r crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip
+          "$RUNNER_TEMP/rst-venv/bin/python" crates/slopvac-engine/tests/fixtures/rst/generate.py --check
+          echo "$RUNNER_TEMP/rst-venv/bin" >> "$GITHUB_PATH"
+          echo "SLOPVAC_RST_LIVE=1" >> "$GITHUB_ENV"
+
+      - name: Install uv for the managed-Python tests
+        if: matrix.name == 'linux-x64'
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.4"
+          enable-cache: true
+          cache-python: true
+          cache-suffix: rust-pyenv
+          ignore-nothing-to-cache: true
+
+      - name: Require the managed-Python tests
+        if: matrix.name == 'linux-x64'
+        run: echo "SLOPVAC_PYENV_LIVE=1" >> "$GITHUB_ENV"
 
       # Temporary: the pool image does not ship `acl` yet (gh-runner-pool 334c917 adds it,
       # not deployed). The ACL refusal test in fix_file.rs needs setfacl and fails without
