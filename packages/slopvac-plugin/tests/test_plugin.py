@@ -1,5 +1,7 @@
 """SDK behaviour, seen from the wire."""
 
+import time
+
 import pytest
 from conftest import script
 from slopvac_plugin.conformance.cases import error_of, handshake, host_params, result_of
@@ -10,6 +12,16 @@ DOC = {"id": "d1", "text": "héllo"}  # 6 bytes
 
 def tag_params(hook: str, **extra) -> dict:
     return {"tagger": hook, "documents": [DOC], **extra}
+
+
+def wait_for_stderr(s, text: str, seconds: float = 30) -> bool:
+    """The session reads stderr on its own thread: a reply can land before the text does."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if text in s.stderr_tail():
+            return True
+        time.sleep(0.05)
+    return False
 
 
 def raw_frame(body: bytes) -> bytes:
@@ -147,8 +159,8 @@ def test_crash_in_a_hook_is_internal_error_and_the_log_omits_the_message(start):
     handshake(s)
     error_of(s.request("tagger/tag", tag_params("crash")), -32603, "internal-error")
     result_of(s.request("tagger/tag", tag_params("features")))  # still alive
+    assert wait_for_stderr(s, "RuntimeError")
     assert "secret document text" not in s.stderr_tail()
-    assert "RuntimeError" in s.stderr_tail()
 
 
 def test_reply_over_the_limit_becomes_message_too_large(start):
@@ -174,7 +186,7 @@ def test_stdout_stays_clean_when_a_hook_prints_logs_and_spawns_children(start):
     s.notify("exit")
     assert s.wait(5) == 0
     assert [kind for kind, _ in s.drain_events()] == ["eof"]
-    assert "print to stdout" in s.stderr_tail()
+    assert wait_for_stderr(s, "print to stdout")
 
 
 def test_two_requests_run_at_once_when_max_in_flight_is_two(start):
