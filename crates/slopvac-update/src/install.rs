@@ -98,20 +98,6 @@ impl InstallMethod {
     }
 }
 
-/// The parts of a cargo-dist install receipt that detection reads.
-#[derive(Debug, Deserialize)]
-struct Receipt {
-    install_prefix: PathBuf,
-    #[serde(default)]
-    source: ReceiptSource,
-}
-
-#[derive(Debug, Default, Deserialize)]
-struct ReceiptSource {
-    #[serde(default)]
-    app_name: String,
-}
-
 /// Directory that holds `slopvac-receipt.json`, as cargo-dist's installers and axoupdater place it.
 fn receipt_dir(var: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
     if let Some(dir) = var("AXOUPDATER_CONFIG_PATH").filter(|d| !d.is_empty()) {
@@ -127,8 +113,27 @@ fn receipt_dir(var: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
         .map(|d| d.join("slopvac"))
 }
 
-/// Whether a receipt names `exe` as a binary this installer put in place.
-fn receipt_owns(exe: &Path, var: &dyn Fn(&str) -> Option<String>) -> bool {
+/// The parts of a cargo-dist install receipt that the ownership check reads.
+#[derive(Debug, Deserialize)]
+struct Receipt {
+    install_prefix: PathBuf,
+    #[serde(default)]
+    binaries: Vec<String>,
+    #[serde(default)]
+    install_layout: Option<String>,
+    source: ReceiptSource,
+}
+
+#[derive(Debug, Deserialize)]
+struct ReceiptSource {
+    app_name: String,
+}
+
+/// Whether the cargo-dist receipt lists `exe` as a binary it put in place: one of its
+/// `binaries`, in the directory its `install_layout` puts binaries in, is `exe` once both paths
+/// resolve. This one check decides both `slopvac self update` and the upgrade advice, so the
+/// advice names `self update` only for a binary that `self update` accepts.
+fn installer_owns(exe: &Path, var: &dyn Fn(&str) -> Option<String>) -> bool {
     let Some(dir) = receipt_dir(var) else {
         return false;
     };
@@ -141,11 +146,43 @@ fn receipt_owns(exe: &Path, var: &dyn Fn(&str) -> Option<String>) -> bool {
     if receipt.source.app_name != "slopvac" {
         return false;
     }
-    let Some(parent) = exe.parent() else {
+    let prefix = strip_verbatim_prefix(&receipt.install_prefix);
+    // axoupdater's layouts: `flat` puts binaries in the prefix, the others in `prefix/bin`. An
+    // older receipt names no layout.
+    let dirs = match receipt.install_layout.as_deref() {
+        Some("flat") => vec![prefix],
+        Some("hierarchical" | "cargo-home") => vec![prefix.join("bin")],
+        None => vec![prefix.join("bin"), prefix],
+        Some(_) => return false,
+    };
+    let Some(exe) = resolved(exe) else {
         return false;
     };
-    let prefix = strip_verbatim_prefix(&receipt.install_prefix);
-    parent == prefix || parent == prefix.join("bin")
+    dirs.iter().any(|dir| {
+        receipt
+            .binaries
+            .iter()
+            .flat_map(|name| binary_names(name))
+            .any(|name| resolved(&dir.join(name)).is_some_and(|listed| listed == exe))
+    })
+}
+
+/// The file names a receipt's binary `name` can have: as listed, and with the platform's
+/// executable suffix.
+fn binary_names(name: &str) -> Vec<String> {
+    let suffix = std::env::consts::EXE_SUFFIX;
+    if suffix.is_empty() || name.ends_with(suffix) {
+        vec![name.to_owned()]
+    } else {
+        vec![name.to_owned(), format!("{name}{suffix}")]
+    }
+}
+
+/// `path` with every link resolved, in the form a receipt compares with.
+fn resolved(path: &Path) -> Option<PathBuf> {
+    std::fs::canonicalize(path)
+        .ok()
+        .map(|p| strip_verbatim_prefix(&p))
 }
 
 fn names(path: &Path) -> Vec<String> {
@@ -300,7 +337,7 @@ pub fn strip_verbatim_prefix(path: &Path) -> PathBuf {
 #[must_use]
 pub fn detect(exe: &Path, var: &dyn Fn(&str) -> Option<String>) -> InstallMethod {
     let exe = &strip_verbatim_prefix(exe);
-    if receipt_owns(exe, var) {
+    if installer_owns(exe, var) {
         return InstallMethod::Installer;
     }
     let n = names(exe);
@@ -342,17 +379,25 @@ mod tests {
         "XDG_CONFIG_HOME"
     };
 
+    /// A receipt in `dir` for `app` at `prefix`, of the older shape that names no layout, so it
+    /// owns a binary in the prefix or in `prefix/bin`.
     pub(super) fn write_receipt(dir: &Path, prefix: &Path, app: &str) {
         std::fs::create_dir_all(dir).unwrap();
         let json = serde_json::json!({
             "binaries": ["slopvac"],
-            "install_layout": "flat",
             "install_prefix": prefix,
             "provider": {"source": "cargo-dist", "version": "0.34.0"},
             "source": {"app_name": app, "name": app, "owner": "slopvac", "release_type": "github"},
             "version": "3.0.0",
         });
         std::fs::write(dir.join("slopvac-receipt.json"), json.to_string()).unwrap();
+    }
+
+    /// An empty file at `path`, which a receipt can own only when it is there.
+    fn place(path: &Path) -> &Path {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "").unwrap();
+        path
     }
 
     #[test]
@@ -364,11 +409,11 @@ mod tests {
         let var = env(&[(CONFIG_HOME_VAR, cfg)]);
         // Both layouts: binary in the prefix, or in prefix/bin.
         assert_eq!(
-            detect(&prefix.join("bin/slopvac"), &var),
+            detect(place(&prefix.join("bin/slopvac")), &var),
             InstallMethod::Installer
         );
         assert_eq!(
-            detect(&prefix.join("slopvac"), &var),
+            detect(place(&prefix.join("slopvac")), &var),
             InstallMethod::Installer
         );
     }
@@ -412,7 +457,7 @@ mod tests {
             tmp.path().join("r").display().to_string(),
         )]);
         assert_eq!(
-            detect(&prefix.join("bin/slopvac"), &var),
+            detect(place(&prefix.join("bin/slopvac")), &var),
             InstallMethod::Installer
         );
     }
@@ -794,7 +839,7 @@ mod tests {
     fn a_verbatim_path_on_either_side_of_a_receipt_comparison_still_matches() {
         let tmp = tempfile::tempdir().unwrap();
         let prefix = tmp.path().join("home/.cargo");
-        let exe = prefix.join("bin/slopvac");
+        let exe = place(&prefix.join("bin/slopvac")).to_path_buf();
         let cases = [
             ("verbatim receipt prefix", verbatim(&prefix), exe.clone()),
             ("verbatim exe", prefix.clone(), verbatim(&exe)),

@@ -122,6 +122,9 @@ mod conformance {
             Channel::Homebrew | Channel::CellarWithoutReceipt => {
                 let keg = root.join("Cellar/slopvac/3.0.0");
                 fs::create_dir_all(&keg).unwrap();
+                // The `brew` of the prefix whose `Cellar` holds the keg, first on `PATH`.
+                fs::create_dir_all(root.join("bin")).unwrap();
+                fs::write(root.join("bin/brew"), "").unwrap();
                 if matches!(channel, Channel::Homebrew) {
                     fs::write(
                         keg.join("INSTALL_RECEIPT.json"),
@@ -274,8 +277,9 @@ mod conformance {
         fs::write(dir.join("doc.md"), "# Title\n\nWe leverage the tools.\n").unwrap();
         let exe = install(channel, &root);
         let expected = advice(channel);
-        // The installer's binary is the `slopvac` on `PATH`, so `slopvac self update` runs it.
-        let mut path = vec![root.join("installer/bin")];
+        // The installer's binary is the `slopvac` on `PATH`, so `slopvac self update` runs it,
+        // and the keg's prefix holds the first `brew`.
+        let mut path = vec![root.join("installer/bin"), root.join("bin")];
         path.extend(std::env::split_paths(
             &std::env::var_os("PATH").unwrap_or_default(),
         ));
@@ -310,12 +314,8 @@ mod conformance {
                 "{refusal:?}: {shown}"
             );
             assert!(error.contains("schema_version = 4"), "{refusal:?}: {shown}");
-            // A lint run shows a config diagnostic without its label, which holds the version
-            // this build reads; `validate` shows it.
-            let shows_label =
-                refusal.code != "config-unsupported-version" || refusal.args[0] == "validate";
             assert!(
-                !shows_label || error.contains("this build reads version 3"),
+                error.contains("this build reads version 3"),
                 "{refusal:?}: {shown}"
             );
             assert!(

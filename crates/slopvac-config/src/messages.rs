@@ -233,8 +233,10 @@ pub(crate) enum ConfigText {
     SchemaVersionLegacy { version: String },
     /// A `schema_version` above the supported one.
     #[code("config-schema-version-newer")]
-    #[text("`schema_version = {version}` is newer than this slopvac reads")]
-    SchemaVersionNewer { version: String },
+    #[text(
+        "`schema_version = {version}` is newer than this slopvac reads; this build reads version {supported}"
+    )]
+    SchemaVersionNewer { version: String, supported: String },
     /// Help for a version above the supported one, when the install channel that owns the
     /// binary has an upgrade command.
     #[code("config-help-upgrade-command")]

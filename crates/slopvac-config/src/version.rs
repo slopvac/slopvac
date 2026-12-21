@@ -106,6 +106,7 @@ pub fn check_version(root: &Node, text: &str) -> Result<(), Diagnostic> {
             code: Code::UnsupportedVersion,
             message: ConfigText::SchemaVersionNewer {
                 version: n.to_string(),
+                supported: SUPPORTED.to_string(),
             }
             .to_string(),
             label: ConfigText::SchemaVersionNewerLabel {

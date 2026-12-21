@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use super::{MAX_RECEIPT_BYTES, WheelTool, dist_info_records, read_text, receipt_dir};
+use super::{MAX_RECEIPT_BYTES, WheelTool, dist_info_records, installer_owns, read_text, resolved};
 
 /// How to upgrade the running binary.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,15 +27,17 @@ pub enum UpgradeAdvice {
 ///
 /// A message shows no absolute path outside the project, so a command names no such path.
 /// A command is named only on proof of ownership, and only when it upgrades this install:
-/// - the cargo-dist install receipt lists `exe` among its binaries, and `slopvac` on `PATH` is
-///   `exe`, so `slopvac self update` runs this binary (`slopvac self update`);
-/// - `exe` is in a Homebrew keg whose `INSTALL_RECEIPT.json` names the `slopvac/tap` tap;
+/// - the cargo-dist install receipt lists `exe` among its binaries, the same check that
+///   `slopvac self update` makes, and `slopvac` on `PATH` is `exe`, so `slopvac self update`
+///   runs this binary (`slopvac self update`);
+/// - `exe` is in a Homebrew keg whose `INSTALL_RECEIPT.json` names the `slopvac/tap` tap, and
+///   the `brew` on `PATH` is the one of the prefix whose `Cellar` holds that keg;
 /// - one wheel `RECORD` lists `exe`, uv's tool receipt at the environment root requires
 ///   `slopvac`, and the environment sits in the tool store that `uv` uses in this run;
 /// - one wheel `RECORD` lists `exe` from `lib/pythonX.Y/site-packages`, the interpreter
-///   `bin/pythonX.Y` of that same prefix exists under `cwd`, and the command runs that
-///   interpreter by its path from `cwd`, so a binary in an inactive environment never gets
-///   another one's command.
+///   `bin/pythonX.Y` of that same prefix exists under `cwd` and is Python X.Y, and the command
+///   runs that interpreter by its path from `cwd`, so a binary in an inactive environment never
+///   gets another one's command.
 ///
 /// Anything else, a mise, uvx or cargo install included, gets [`UpgradeAdvice::Releases`].
 #[must_use]
@@ -45,100 +47,30 @@ pub fn upgrade_advice(
     var: &dyn Fn(&str) -> Option<String>,
 ) -> UpgradeAdvice {
     let exe = &super::strip_verbatim_prefix(exe);
-    if installer_owns(exe, var) && first_on_path(exe, var) {
+    if installer_owns(exe, var)
+        && first_on_path("slopvac", var).is_some_and(|found| same(&found, exe))
+    {
         return UpgradeAdvice::Command("slopvac self update".to_owned());
     }
-    if homebrew_owns(exe) {
+    if homebrew_owns(exe, var) {
         return UpgradeAdvice::Command("brew upgrade slopvac/tap/slopvac".to_owned());
     }
     wheel_command(exe, cwd, var).map_or(UpgradeAdvice::Releases, UpgradeAdvice::Command)
 }
 
-/// The parts of a cargo-dist install receipt that the ownership check reads.
-#[derive(Debug, Deserialize)]
-struct InstallerReceipt {
-    install_prefix: PathBuf,
-    #[serde(default)]
-    binaries: Vec<String>,
-    #[serde(default)]
-    install_layout: Option<String>,
-    source: InstallerSource,
-}
-
-#[derive(Debug, Deserialize)]
-struct InstallerSource {
-    app_name: String,
-}
-
-/// Whether the cargo-dist receipt lists `exe` as a binary it put in place: one of its
-/// `binaries`, in the directory its `install_layout` puts binaries in, is `exe` once both paths
-/// resolve.
-fn installer_owns(exe: &Path, var: &dyn Fn(&str) -> Option<String>) -> bool {
-    let Some(dir) = receipt_dir(var) else {
-        return false;
-    };
-    let Some(text) = read_text(&dir.join("slopvac-receipt.json"), MAX_RECEIPT_BYTES) else {
-        return false;
-    };
-    let Ok(receipt) = serde_json::from_str::<InstallerReceipt>(&text) else {
-        return false;
-    };
-    if receipt.source.app_name != "slopvac" {
-        return false;
-    }
-    let prefix = super::strip_verbatim_prefix(&receipt.install_prefix);
-    // axoupdater's layouts: `flat` puts binaries in the prefix, the others in `prefix/bin`. An
-    // older receipt names no layout.
-    let dirs = match receipt.install_layout.as_deref() {
-        Some("flat") => vec![prefix],
-        Some("hierarchical" | "cargo-home") => vec![prefix.join("bin")],
-        None => vec![prefix.join("bin"), prefix],
-        Some(_) => return false,
-    };
-    let Some(exe) = resolved(exe) else {
-        return false;
-    };
-    dirs.iter().any(|dir| {
-        receipt
-            .binaries
-            .iter()
-            .flat_map(|name| binary_names(name))
-            .any(|name| resolved(&dir.join(name)).is_some_and(|listed| listed == exe))
-    })
-}
-
-/// The file names a receipt's binary `name` can have: as listed, and with the platform's
-/// executable suffix.
-fn binary_names(name: &str) -> Vec<String> {
-    let suffix = std::env::consts::EXE_SUFFIX;
-    if suffix.is_empty() || name.ends_with(suffix) {
-        vec![name.to_owned()]
-    } else {
-        vec![name.to_owned(), format!("{name}{suffix}")]
-    }
-}
-
-/// Whether the first `slopvac` on `PATH` is `exe`, so a command that starts with `slopvac` runs
-/// this binary.
-fn first_on_path(exe: &Path, var: &dyn Fn(&str) -> Option<String>) -> bool {
-    let Some(path) = var("PATH") else {
-        return false;
-    };
-    let name = format!("slopvac{}", std::env::consts::EXE_SUFFIX);
-    let Some(found) = std::env::split_paths(&path)
+/// The first file named `program`, with the platform's executable suffix, in a `PATH`
+/// directory: the one a command line that starts with `program` runs.
+fn first_on_path(program: &str, var: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    let path = var("PATH")?;
+    let name = format!("{program}{}", std::env::consts::EXE_SUFFIX);
+    std::env::split_paths(&path)
         .map(|dir| dir.join(&name))
         .find(|candidate| candidate.is_file())
-    else {
-        return false;
-    };
-    resolved(&found).is_some_and(|found| Some(found) == resolved(exe))
 }
 
-/// `path` with every link resolved, in the form a receipt compares with.
-fn resolved(path: &Path) -> Option<PathBuf> {
-    std::fs::canonicalize(path)
-        .ok()
-        .map(|p| super::strip_verbatim_prefix(&p))
+/// Whether `a` and `b` are the same file once both resolve.
+fn same(a: &Path, b: &Path) -> bool {
+    resolved(a).is_some_and(|a| Some(a) == resolved(b))
 }
 
 /// The tap that publishes the slopvac formula.
@@ -155,21 +87,39 @@ struct KegSource {
     tap: Option<String>,
 }
 
-/// Whether `exe` is `bin/slopvac` of a `slopvac` keg that Homebrew installed from the tap. A
-/// directory named `Cellar` proves nothing; the keg's install receipt does.
-fn homebrew_owns(exe: &Path) -> bool {
+/// Whether `exe` is `bin/slopvac` of a `slopvac` keg that Homebrew installed from the tap, and
+/// `brew upgrade` on `PATH` upgrades that keg. A directory named `Cellar` proves nothing; the
+/// keg's install receipt does. Two Homebrew prefixes can each hold slopvac, so the `brew` on
+/// `PATH` must resolve to the `bin/brew` of the prefix whose `Cellar` holds the keg.
+fn homebrew_owns(exe: &Path, var: &dyn Fn(&str) -> Option<String>) -> bool {
     let Some(keg) = exe.parent().and_then(Path::parent) else {
         return false;
     };
-    let formula = keg.parent().and_then(Path::file_name);
-    if formula.is_none_or(|name| name != "slopvac") {
+    let Some(formula) = keg.parent() else {
+        return false;
+    };
+    if formula.file_name().is_none_or(|name| name != "slopvac") {
+        return false;
+    }
+    let Some(cellar) = formula.parent() else {
+        return false;
+    };
+    if cellar.file_name().is_none_or(|name| name != "Cellar") {
         return false;
     }
     let Some(text) = read_text(&keg.join("INSTALL_RECEIPT.json"), MAX_RECEIPT_BYTES) else {
         return false;
     };
-    serde_json::from_str::<KegReceipt>(&text)
+    if !serde_json::from_str::<KegReceipt>(&text)
         .is_ok_and(|receipt| receipt.source.tap.as_deref() == Some(TAP))
+    {
+        return false;
+    }
+    let Some(prefix) = cellar.parent() else {
+        return false;
+    };
+    let brew = format!("brew{}", std::env::consts::EXE_SUFFIX);
+    first_on_path("brew", var).is_some_and(|found| same(&found, &prefix.join("bin").join(brew)))
 }
 
 /// The command of a wheel install whose `RECORD` lists `exe`, run from `cwd`. More than one
@@ -183,7 +133,7 @@ fn wheel_command(exe: &Path, cwd: &Path, var: &dyn Fn(&str) -> Option<String>) -
     // The interpreter whose own `site-packages` holds the record, by the name of its `lib`
     // directory. A `bin/python` beside it can be another version, with another `site-packages`.
     let python = prefix.join("bin").join(&record.python);
-    if !python.is_file() {
+    if !python.is_file() || !is_python(&python, prefix, &record.python) {
         return None;
     }
     let relative = python
@@ -206,6 +156,65 @@ fn wheel_command(exe: &Path, cwd: &Path, var: &dyn Fn(&str) -> Option<String>) -
             command_line(&[&python, "-m", "pip", "install", "--upgrade", "slopvac"])
         }
     })
+}
+
+/// Whether the interpreter at `python`, in the environment at `prefix`, is the Python of `name`,
+/// such as `python3.13`, without running it. A link named `python3.13` can lead to a 3.12
+/// interpreter, which reads another `site-packages`. In a virtual environment, the `version` or
+/// `version_info` of its `pyvenv.cfg` must be that version. The resolved file name must be
+/// `name` too, unless it names no `X.Y` version, as `python3` does.
+fn is_python(python: &Path, prefix: &Path, name: &str) -> bool {
+    let Some(wanted) = name.strip_prefix("python") else {
+        return false;
+    };
+    let Some(target) = resolved(python) else {
+        return false;
+    };
+    let real = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if real != name && real.strip_prefix("python").is_some_and(is_major_minor) {
+        return false;
+    }
+    let cfg = prefix.join("pyvenv.cfg");
+    if cfg.exists() {
+        let Some(text) = read_text(&cfg, MAX_RECEIPT_BYTES) else {
+            return false;
+        };
+        return venv_version(&text).is_some_and(|version| version == wanted);
+    }
+    real == name
+}
+
+/// Whether `text` is a `X.Y` version.
+fn is_major_minor(text: &str) -> bool {
+    text.split_once('.').is_some_and(|(major, minor)| {
+        [major, minor]
+            .iter()
+            .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()))
+    })
+}
+
+/// The `X.Y` version that a `pyvenv.cfg` records in `version` (venv) or `version_info` (uv and
+/// virtualenv). A file that records both with different versions gives `None`.
+fn venv_version(text: &str) -> Option<String> {
+    let mut found: Option<String> = None;
+    for line in text.lines() {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if !matches!(key.trim(), "version" | "version_info") {
+            continue;
+        }
+        let mut parts = value.trim().split('.');
+        let version = format!("{}.{}", parts.next()?, parts.next()?);
+        if !is_major_minor(&version) || found.as_ref().is_some_and(|f| *f != version) {
+            return None;
+        }
+        found = Some(version);
+    }
+    found
 }
 
 /// Whether `env` is the `uv tool` environment of slopvac in the store that `uv tool upgrade`
@@ -246,153 +255,52 @@ fn uv_tool_dir(var: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
     data.map(|dir| dir.join("tools"))
 }
 
+/// The parts of uv's tool receipt that the check reads.
+#[derive(Debug, Deserialize)]
+struct UvReceipt {
+    tool: UvTool,
+}
+
+#[derive(Debug, Deserialize)]
+struct UvTool {
+    #[serde(default)]
+    requirements: Vec<UvRequirement>,
+}
+
+/// One requirement of a uv tool: a table with a `name`, or a PEP 508 string.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum UvRequirement {
+    Table { name: String },
+    Text(String),
+}
+
 /// Whether uv's tool receipt `text` lists `slopvac` under `requirements` in its `[tool]` table,
-/// by name after PEP 503 normalisation. The scan reads only the shape uv writes; any other
-/// shape reads as no.
+/// by name after PEP 503 normalisation. A receipt that is not valid TOML, a duplicate key
+/// included, reads as no.
 fn uv_receipt_names_slopvac(text: &str) -> bool {
-    let mut table = None;
-    let mut lines = text.lines();
-    while let Some(line) = lines.next() {
-        let line = without_comment(line);
-        let line = line.trim();
-        if line.starts_with('[') {
-            let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) else {
-                return false;
-            };
-            table = Some(name.trim().to_owned());
-            continue;
-        }
-        if table.as_deref() != Some("tool") {
-            continue;
-        }
-        let Some(value) = line
-            .strip_prefix("requirements")
-            .and_then(|rest| rest.trim_start().strip_prefix('='))
-        else {
-            continue;
-        };
-        let mut array = value.trim().to_owned();
-        while !balanced(&array) {
-            let Some(next) = lines.next() else {
-                return false;
-            };
-            array.push('\n');
-            array.push_str(&without_comment(next));
-        }
-        let Some(items) = array
-            .trim()
-            .strip_prefix('[')
-            .and_then(|a| a.strip_suffix(']'))
-        else {
-            return false;
-        };
-        return split_top_level(items)
-            .iter()
-            .filter_map(|item| requirement_name(item))
-            .any(|name| normalised(&name) == "slopvac");
-    }
-    false
+    let Ok(receipt) = toml::from_str::<UvReceipt>(text) else {
+        return false;
+    };
+    receipt
+        .tool
+        .requirements
+        .iter()
+        .filter_map(|requirement| match requirement {
+            UvRequirement::Table { name } => Some(name.clone()),
+            UvRequirement::Text(text) => requirement_name(text),
+        })
+        .any(|name| normalised(&name) == "slopvac")
 }
 
-/// Each character of `text`, with whether it is outside a TOML string. A quote counts as
-/// inside its string.
-fn scan(text: &str) -> impl Iterator<Item = (char, bool)> + '_ {
-    let mut quote = None;
-    let mut escaped = false;
-    text.chars().map(move |c| {
-        let outside = match quote {
-            Some(q) => {
-                if escaped {
-                    escaped = false;
-                } else if c == '\\' && q == '"' {
-                    escaped = true;
-                } else if c == q {
-                    quote = None;
-                }
-                false
-            }
-            None if c == '"' || c == '\'' => {
-                quote = Some(c);
-                false
-            }
-            None => true,
-        };
-        (c, outside)
-    })
-}
-
-/// `line` up to a `#` outside a string.
-fn without_comment(line: &str) -> String {
-    scan(line)
-        .take_while(|&(c, outside)| !(outside && c == '#'))
-        .map(|(c, _)| c)
-        .collect()
-}
-
-/// The change in nesting depth of `c`, a character outside a string.
-fn depth_change(c: char) -> i32 {
-    match c {
-        '[' | '{' => 1,
-        ']' | '}' => -1,
-        _ => 0,
-    }
-}
-
-/// Each element of the array body `items`, split at the commas outside strings, brackets and
-/// braces.
-fn split_top_level(items: &str) -> Vec<String> {
-    let mut parts = vec![String::new()];
-    let mut depth = 0;
-    for (c, outside) in scan(items) {
-        if outside {
-            depth += depth_change(c);
-            if c == ',' && depth == 0 {
-                parts.push(String::new());
-                continue;
-            }
-        }
-        if let Some(part) = parts.last_mut() {
-            part.push(c);
-        }
-    }
-    parts
-        .into_iter()
-        .map(|part| part.trim().to_owned())
-        .filter(|part| !part.is_empty())
-        .collect()
-}
-
-/// Whether every bracket and brace of `text` outside a string is closed.
-fn balanced(text: &str) -> bool {
-    scan(text)
-        .filter(|&(_, outside)| outside)
-        .map(|(c, _)| depth_change(c))
-        .sum::<i32>()
-        == 0
-}
-
-/// The package name of one requirement: `{ name = "x", ... }`, or a PEP 508 string `"x>=1"`.
-fn requirement_name(item: &str) -> Option<String> {
-    if let Some(table) = item.strip_prefix('{').and_then(|t| t.strip_suffix('}')) {
-        return split_top_level(table).iter().find_map(|pair| {
-            let (key, value) = pair.split_once('=')?;
-            (key.trim() == "name").then(|| unquoted(value.trim()))?
-        });
-    }
-    let text = unquoted(item)?;
+/// The package name at the start of a PEP 508 requirement, such as `slopvac>=3`.
+fn requirement_name(text: &str) -> Option<String> {
     let name: String = text
+        .trim()
         .chars()
         .take_while(|c| c.is_ascii_alphanumeric() || "-_.".contains(*c))
         .collect();
     (!name.is_empty()).then_some(name)
-}
-
-/// The text of a basic or literal TOML string with no escapes, else `None`.
-fn unquoted(value: &str) -> Option<String> {
-    ['"', '\''].into_iter().find_map(|q| {
-        let inner = value.strip_prefix(q)?.strip_suffix(q)?;
-        (!inner.contains(q) && !inner.contains('\\')).then(|| inner.to_owned())
-    })
 }
 
 /// `name` normalised as PEP 503 does: lower case, each run of `-`, `_` and `.` as one `-`.
@@ -567,6 +475,32 @@ mod tests {
         );
     }
 
+    /// A receipt that names the prefix through a symlink owns the resolved binary, for
+    /// `slopvac self update` (`detect`) and for the advice alike.
+    #[cfg(unix)]
+    #[test]
+    fn an_installer_receipt_with_a_symlinked_prefix_owns_the_binary_for_both_checks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(tmp.path()).unwrap();
+        let exe = installer(&root, "cargo-home", &["slopvac"]);
+        let link = root.join("link");
+        std::os::unix::fs::symlink(root.join("home/.cargo"), &link).unwrap();
+        let receipt = root.join("cfg/slopvac/slopvac-receipt.json");
+        let mut json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&receipt).unwrap()).unwrap();
+        json["install_prefix"] = serde_json::json!(link);
+        std::fs::write(&receipt, json.to_string()).unwrap();
+        let var = installer_vars(&root, &[&link.join("bin")]);
+        assert_eq!(
+            super::super::detect(&exe, &var),
+            super::super::InstallMethod::Installer
+        );
+        assert_eq!(
+            upgrade_advice(&exe, &root, &var),
+            command("slopvac self update")
+        );
+    }
+
     #[test]
     fn another_slopvac_first_on_path_gives_the_releases_page() {
         let tmp = tempfile::tempdir().unwrap();
@@ -590,16 +524,89 @@ mod tests {
         );
     }
 
+    const TAP_RECEIPT: &str = r#"{"source":{"tap":"slopvac/tap","spec":"stable"}}"#;
+
+    /// The `brew` of the Homebrew prefix `root`, and the directory that holds it.
+    fn brew(root: &Path) -> PathBuf {
+        let bin = root.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(
+            bin.join(format!("brew{}", std::env::consts::EXE_SUFFIX)),
+            "",
+        )
+        .unwrap();
+        bin
+    }
+
+    /// The variables of a run whose `PATH` is `path`.
+    fn path_vars(path: &[&Path]) -> impl Fn(&str) -> Option<String> + use<> {
+        let path = std::env::join_paths(path)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        vars(vec![("PATH", path)])
+    }
+
     #[test]
     fn a_keg_from_the_tap_gives_brew_upgrade() {
         let tmp = tempfile::tempdir().unwrap();
-        let exe = keg(
-            tmp.path(),
-            "slopvac",
-            Some(r#"{"source":{"tap":"slopvac/tap","spec":"stable"}}"#),
+        let exe = keg(tmp.path(), "slopvac", Some(TAP_RECEIPT));
+        let var = path_vars(&[&brew(tmp.path())]);
+        assert_eq!(
+            upgrade_advice(&exe, tmp.path(), &var),
+            command("brew upgrade slopvac/tap/slopvac")
         );
+        // No `brew` on `PATH` runs no upgrade.
         assert_eq!(
             upgrade_advice(&exe, tmp.path(), &none),
+            UpgradeAdvice::Releases
+        );
+    }
+
+    /// slopvac in an Intel and an ARM Homebrew: `brew upgrade` is named only when the first
+    /// `brew` on `PATH` is the one of the prefix whose `Cellar` holds the running keg.
+    #[test]
+    fn a_keg_gets_brew_upgrade_only_from_the_brew_of_its_own_prefix() {
+        let tmp = tempfile::tempdir().unwrap();
+        let intel = tmp.path().join("usr/local");
+        let arm = tmp.path().join("opt/homebrew");
+        let intel_exe = keg(&intel, "slopvac", Some(TAP_RECEIPT));
+        let arm_exe = keg(&arm, "slopvac", Some(TAP_RECEIPT));
+        let intel_first = path_vars(&[&brew(&intel), &brew(&arm)]);
+        let arm_first = path_vars(&[&brew(&arm), &brew(&intel)]);
+        let upgrade = command("brew upgrade slopvac/tap/slopvac");
+        assert_eq!(
+            upgrade_advice(&arm_exe, tmp.path(), &intel_first),
+            UpgradeAdvice::Releases
+        );
+        assert_eq!(upgrade_advice(&arm_exe, tmp.path(), &arm_first), upgrade);
+        assert_eq!(
+            upgrade_advice(&intel_exe, tmp.path(), &arm_first),
+            UpgradeAdvice::Releases
+        );
+        assert_eq!(
+            upgrade_advice(&intel_exe, tmp.path(), &intel_first),
+            upgrade
+        );
+    }
+
+    /// Intel Homebrew links `bin/brew` to `Homebrew/bin/brew`; a `PATH` directory that links to
+    /// the prefix's `bin` finds the same `brew`.
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_brew_of_the_kegs_prefix_gives_brew_upgrade() {
+        let tmp = tempfile::tempdir().unwrap();
+        let prefix = tmp.path().join("usr/local");
+        let exe = keg(&prefix, "slopvac", Some(TAP_RECEIPT));
+        let repo = prefix.join("Homebrew/bin");
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::write(repo.join("brew"), "").unwrap();
+        std::fs::create_dir_all(prefix.join("bin")).unwrap();
+        std::os::unix::fs::symlink(repo.join("brew"), prefix.join("bin/brew")).unwrap();
+        let shim = tmp.path().join("shim");
+        std::os::unix::fs::symlink(prefix.join("bin"), &shim).unwrap();
+        assert_eq!(
+            upgrade_advice(&exe, tmp.path(), &path_vars(&[&shim])),
             command("brew upgrade slopvac/tap/slopvac")
         );
     }
@@ -616,8 +623,9 @@ mod tests {
     ) {
         let tmp = tempfile::tempdir().unwrap();
         let exe = keg(tmp.path(), formula, receipt);
+        let var = path_vars(&[&brew(tmp.path())]);
         assert_eq!(
-            upgrade_advice(&exe, tmp.path(), &none),
+            upgrade_advice(&exe, tmp.path(), &var),
             UpgradeAdvice::Releases
         );
     }
@@ -687,6 +695,10 @@ mod tests {
     #[case::corrupt("[tool\nrequirements = [{ name = \"slopvac\" }]\n")]
     #[case::another_package("[tool]\nrequirements = [{ name = \"slopvac-extra\" }]\n")]
     #[case::unclosed("[tool]\nrequirements = [{ name = \"slopvac\" }\n")]
+    #[case::duplicate_key(
+        "[tool]\nrequirements = [{ name = \"slopvac\" }]\nrequirements = [{ name = \"ruff\" }]\n"
+    )]
+    #[case::duplicate_table("[tool]\nrequirements = [{ name = \"slopvac\" }]\n[tool]\n")]
     fn a_uv_receipt_that_does_not_name_slopvac_gives_the_releases_page(#[case] receipt: &str) {
         let tmp = tempfile::tempdir().unwrap();
         let tools = tmp.path().join("tools");
@@ -741,6 +753,55 @@ mod tests {
             upgrade_advice(&exe, tmp.path(), &none),
             UpgradeAdvice::Releases
         );
+    }
+
+    /// A stale 3.13 `RECORD` beside a `bin/python3.13` that links to the environment's 3.12
+    /// interpreter: the interpreter reads the 3.12 `site-packages`, so it does not own the record.
+    #[cfg(unix)]
+    #[rstest::rstest]
+    #[case::venv(Some("home = /usr/bin\nversion = 3.12.4\n"))]
+    #[case::uv_venv(Some("home = /usr/bin\nversion_info = 3.12.4\n"))]
+    #[case::plain_prefix(None)]
+    fn an_interpreter_link_to_another_python_gives_the_releases_page(#[case] cfg: Option<&str>) {
+        let tmp = tempfile::tempdir().unwrap();
+        let env = tmp.path().join("venv");
+        let exe = wheel_env_for(&env, "python3.13", "pip\n");
+        if let Some(cfg) = cfg {
+            std::fs::write(env.join("pyvenv.cfg"), cfg).unwrap();
+        }
+        std::fs::write(env.join("bin/python3.12"), "").unwrap();
+        std::os::unix::fs::symlink("python3.12", env.join("bin/python3.13")).unwrap();
+        assert_eq!(
+            upgrade_advice(&exe, tmp.path(), &none),
+            UpgradeAdvice::Releases
+        );
+    }
+
+    /// A venv's `bin/python3.13` that links to a base `python3` names no version, so the
+    /// `pyvenv.cfg` version decides.
+    #[cfg(unix)]
+    #[rstest::rstest]
+    #[case::same("version = 3.13.1\n", true)]
+    #[case::other("version = 3.12.4\n", false)]
+    #[case::disagreeing("version = 3.13.1\nversion_info = 3.12.4\n", false)]
+    fn a_venv_version_decides_for_an_interpreter_link_without_a_version(
+        #[case] cfg: &str,
+        #[case] owns: bool,
+    ) {
+        let tmp = tempfile::tempdir().unwrap();
+        let env = tmp.path().join("venv");
+        let exe = wheel_env_for(&env, "python3.13", "pip\n");
+        std::fs::write(env.join("pyvenv.cfg"), cfg).unwrap();
+        let base = tmp.path().join("base/bin");
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::write(base.join("python3"), "").unwrap();
+        std::os::unix::fs::symlink(base.join("python3"), env.join("bin/python3.13")).unwrap();
+        let expected = if owns {
+            command("./venv/bin/python3.13 -m pip install --upgrade slopvac")
+        } else {
+            UpgradeAdvice::Releases
+        };
+        assert_eq!(upgrade_advice(&exe, tmp.path(), &none), expected);
     }
 
     #[test]
