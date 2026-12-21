@@ -45,7 +45,9 @@ def collects(args: list[str], path: str) -> bool:
 
 TEST_FILES = [
     path
-    for path in tracked("tests/**/test_*.py", "packages/slopvac-plugin/tests/**/test_*.py")
+    for path in tracked(
+        ":(glob)tests/**/test_*.py", ":(glob)packages/slopvac-plugin/tests/**/test_*.py"
+    )
     if not path.startswith("tests/docs/")
 ]
 
@@ -83,6 +85,7 @@ def test_every_tracked_file_of_the_code_class_reaches_a_lane():
     [
         (["packages/slopvac-plugin/src/slopvac_plugin/models.py"], {"test-sdk", "test-contracts"}),
         (["scripts/ci/check_rust_pins.py"], {"test-tools"}),
+        (["scripts/release_gate.py"], {"test-tools", "test-contracts"}),
         (["tests/test_rust_scope.py"], {"test-tools"}),
         (["tests/contract/test_schemas.py"], {"test-contracts"}),
         (["tests/test_action_v3.py"], {"test-tools", "test-contracts"}),
@@ -120,3 +123,11 @@ def test_the_workflow_roots_of_the_full_run_are_the_union_of_the_lanes():
     for path in TEST_FILES:
         assert collects(pytest_lanes.lane_args("full"), path)
     assert classes_of(["tests/contract/x.py"]) >= {"py-contracts"}
+
+
+def test_the_file_list_sees_root_level_and_sdk_tests():
+    assert "tests/test_ci_pytest_lanes.py" in TEST_FILES
+    assert any(p.startswith("packages/slopvac-plugin/tests/") for p in TEST_FILES)
+    # A root-level file listed in two lanes must be caught.
+    both = [pytest_lanes.lane_args("tools"), pytest_lanes.lane_args("contracts")]
+    assert sum(collects(a, "tests/contract/test_x.py") for a in both) == 1

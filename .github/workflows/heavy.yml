@@ -3,9 +3,9 @@ name: heavy
 
 # The heavy test tier (T3 in sjors-agentic/ci-workflows docs/test-tiers.md): the whole Rust
 # suite on every platform leg. Pull requests and the merge queue test linux-x64 in test.yml
-# only, in four shards of the `ci-pr` nextest profile, which leaves out the heavy tests
-# (.config/nextest.toml). The linux-x64 legs here run the `ci` profile, so they run those
-# heavy tests too: this is where they run, nightly and on every release candidate. The other
+# only: pull requests run the `ci-pr` nextest profile, which leaves out the heavy tests
+# (.config/nextest.toml), and the queue runs the `ci` profile in six shards. The linux-x64 legs here run the `ci` profile, so they run those
+# heavy tests too, as does the merge queue: here they run nightly and on every release candidate. The other
 # legs ran in the merge queue before and made up most of its wall time. Three workflows
 # call this one, each from a job with the id `heavy`, so the gate job below is `heavy / heavy-gate` in every run:
 #

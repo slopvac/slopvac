@@ -57,7 +57,8 @@ slow-timeout = { period = "120s", terminate-after = 5 }
 [profile.ci.junit]
 path = "junit.xml"
 
-# The PR and merge-queue selection: the `ci` profile without the heavy tests. The heavy tests
+# The pull-request selection: the `ci` profile without the heavy tests. The merge queue runs
+# the `ci` profile, heavy tests included. The heavy tests
 # (summed 1,714 s of the 2,950 s suite, measured on the merge-group runs 50732549950 and
 # 50722695596) run in the `ci` profile only: nightly and every release candidate run the whole
 # suite with `--profile ci`. This list is a parking lot, not a destination: each test on it

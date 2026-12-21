@@ -891,7 +891,8 @@ jobs:
         run: |
           set -euo pipefail
           mapfile -t roots < <(python3 scripts/ci/pytest_lanes.py sdk)
-          uv run --locked --extra dev --no-install-package slopvac python -m pytest -n 4 --dist loadfile --durations=50 \
+          uv sync --locked --extra dev --no-install-package slopvac
+          uv run --no-sync python -m pytest -n 4 --dist loadfile --durations=50 \
             "${roots[@]}" --junitxml="$RUNNER_TEMP/pytest-junit.xml"
 
       - name: Upload the pytest JUnit report
@@ -983,7 +984,8 @@ jobs:
         run: |
           set -euo pipefail
           mapfile -t roots < <(python3 scripts/ci/pytest_lanes.py tools)
-          uv run --locked --extra dev --no-install-package slopvac python -m pytest -n 4 --dist loadfile --durations=50 \
+          uv sync --locked --extra dev --no-install-package slopvac
+          uv run --no-sync python -m pytest -n 4 --dist loadfile --durations=50 \
             "${roots[@]}" --junitxml="$RUNNER_TEMP/pytest-junit.xml"
 
       - name: Upload the pytest JUnit report
