@@ -114,6 +114,55 @@ fn every_core_pattern_runs_on_the_jit_where_the_target_has_one() {
     );
 }
 
+/// The core patterns that stay on the interpreter because of a variable-length lookbehind,
+/// each with the reason the interpreter is still cheap for it. A new pattern with such a
+/// lookbehind fails the test below unless an entry here says how its attempts stay cheap, for
+/// example a leading literal guard such as `(?=(?:will|shall)\s)`.
+const INTERPRETED: &[(&str, &str)] = &[
+    (
+        "core:prose-craft.future-tense",
+        "its will/shall branch starts with a `(?=(?:will|shall)\\s)` guard, so the interpreter rejects every other word boundary at once",
+    ),
+    (
+        "core:ai-tells-structure.contrastive-appositive",
+        "starts with a lookahead on the determiner list that its consuming part repeats, so most positions fail at the first check",
+    ),
+    (
+        "core:ste-procedural.condition-after-command",
+        "anchored at `^`, so the interpreter tries only line starts; its alternatives have no shared leading literal to guard on",
+    ),
+];
+
+/// A core pattern that skips the JIT must be named in [`INTERPRETED`], because the interpreter
+/// tries an unguarded pattern at every word boundary (slopvac-8l4.23.161). Adding a
+/// variable-length lookbehind to a core pattern is a deliberate choice that needs an entry.
+#[test]
+fn a_core_pattern_that_skips_the_jit_is_named_with_a_reason() {
+    let skipped: Vec<String> = matchers("core", true)
+        .into_iter()
+        .filter(|m| m.skipped)
+        .map(|m| m.id)
+        .collect();
+    let unlisted: Vec<&String> = skipped
+        .iter()
+        .filter(|id| !INTERPRETED.iter().any(|(listed, _)| listed == id))
+        .collect();
+    assert!(
+        unlisted.is_empty(),
+        "core patterns skip the JIT without an INTERPRETED entry: {unlisted:?}"
+    );
+    let stale: Vec<&str> = INTERPRETED
+        .iter()
+        .map(|(id, _)| *id)
+        .filter(|id| !skipped.iter().any(|s| s == id))
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "INTERPRETED names patterns that no longer skip: {stale:?}"
+    );
+    assert!(INTERPRETED.iter().all(|(_, why)| !why.is_empty()));
+}
+
 /// Without a JIT request nothing is skipped, so a skip is only ever a refused JIT.
 #[test]
 fn no_pattern_is_skipped_when_no_jit_was_asked_for() {
@@ -362,4 +411,66 @@ fn core_patterns_built_for_a_listing_command_have_no_jit_code() {
         .map(|(id, _)| id)
         .collect();
     assert!(jitted.is_empty(), "listing rules on the JIT: {jitted:?}");
+}
+
+/// The two interpreted patterns with a leading guard, each with its `ignore_case` flag and
+/// the guard text. The interpreter only reaches the pattern body where the guard holds.
+const GUARDED: &[(&str, bool, &str)] = &[
+    (
+        "core:prose-craft.future-tense",
+        false,
+        "(?=(?:will|shall)\\s)",
+    ),
+    (
+        "core:ai-tells-structure.contrastive-appositive",
+        true,
+        "(?=(?:the|a|an|this|that|these|those|our|your|my|his|her|its|their)\\s)",
+    ),
+];
+
+/// The guards of [`GUARDED`] keep the interpreter cheap (slopvac-8l4.23.161). PCRE2 reports
+/// no start property for them (an alternation or a lookbehind follows), so this counts work
+/// instead of time. The interpreter match limit caps the internal `match()` calls of one match
+/// attempt, and PCRE2 resets the count at each start position, so this bounds the work per
+/// attempt, not the total over the scan. On 3.9 KB of prose with no `will`, `shall` or
+/// determiner, one attempt of the guarded patterns needs at most 33 and 16 calls, and the same
+/// patterns without the guard need 867 and 224, so a limit of 100 holds with the guards and
+/// fails without either. The subject has no match, so the spans do not matter. Each rule is
+/// its own case, so removing both guards reports both failures.
+#[rstest::rstest]
+#[case::future_tense("core:prose-craft.future-tense")]
+#[case::contrastive_appositive("core:ai-tells-structure.contrastive-appositive")]
+fn the_guards_keep_the_interpreter_within_a_small_match_budget(#[case] id: &str) {
+    const BUDGET: u32 = 100;
+    let (_, caseless, _guard) = GUARDED
+        .iter()
+        .find(|(guarded, _, _)| *guarded == id)
+        .unwrap_or_else(|| panic!("{id} is in GUARDED"));
+    let subject = "Rust compiles code quickly. Tests run often, builds finish soon. ".repeat(60);
+    let set = RuleSet::from_sources(
+        &PackId::new("core").expect("pack id"),
+        core_sources(),
+        &CompileOptions {
+            jit: true,
+            trusted_patterns: true,
+            ..CompileOptions::default()
+        },
+    )
+    .expect("the core files load");
+    let source = set
+        .categories()
+        .iter()
+        .flat_map(slopvac_rules::LoadedCategory::rules)
+        .find(|r| r.id().to_string() == id)
+        .and_then(|r| r.matcher())
+        .map_or_else(
+            || panic!("{id} is a lexical core rule"),
+            |m| m.source().to_owned(),
+        );
+    let pattern = Pattern::with_match_limit(&source, *caseless, BUDGET)
+        .unwrap_or_else(|e| panic!("{id} compiles: {e}"));
+    let spans = pattern
+        .find_all(&subject)
+        .unwrap_or_else(|e| panic!("{id} needs more than {BUDGET} match calls: {e}"));
+    assert!(spans.is_empty(), "{id} matches the probe text: {spans:?}");
 }
