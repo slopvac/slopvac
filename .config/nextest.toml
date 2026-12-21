@@ -11,15 +11,6 @@ filter = "binary_id(slopvac-engine::accuracy) & test(=accuracy::no_rule_regresse
 threads-required = "num-cpus"
 slow-timeout = { period = "120s", terminate-after = 5 }
 
-# The pattern-parity test runs all 146 lexical rules over 3,982 corpus texts against the
-# Python oracle. The slowest shard takes about 11 s in a debug build on the JIT (52 s on the interpreter, 4 threads, fleet aarch64) and 26 s in a release build on one core
-# (measured on w2, whole machine idle), so a saturated macOS x64 runner passed the default
-# 300 s (merge-group run 48874870005). 600 s is six times the debug time and still ends a
-# real hang, which never finishes, in ten minutes.
-[[profile.default.overrides]]
-filter = "binary_id(slopvac-rules::core_rules) & test(/^corpus_shard_matches_python::/)"
-slow-timeout = { period = "120s", terminate-after = 5 }
-
 # The 1 MB repeated-sentence comparison tokenizes and pairs about 175,000 segments. It took
 # about 25 s in a debug build on a 16-core Linux host, and a macOS x64 runner can be 5 to 10
 # times slower, which is close to the 300 s default cap. It gets 600 s. A hang still ends the
@@ -54,15 +45,6 @@ filter = "binary_id(slopvac-engine::accuracy) & test(=accuracy::no_rule_regresse
 threads-required = "num-cpus"
 slow-timeout = { period = "120s", terminate-after = 5 }
 
-# The pattern-parity test runs all 146 lexical rules over 3,982 corpus texts against the
-# Python oracle. The slowest shard takes about 11 s in a debug build on the JIT (52 s on the interpreter, 4 threads, fleet aarch64) and 26 s in a release build on one core
-# (measured on w2, whole machine idle), so a saturated macOS x64 runner passed the default
-# 300 s (merge-group run 48874870005). 600 s is six times the debug time and still ends a
-# real hang, which never finishes, in ten minutes.
-[[profile.ci.overrides]]
-filter = "binary_id(slopvac-rules::core_rules) & test(/^corpus_shard_matches_python::/)"
-slow-timeout = { period = "120s", terminate-after = 5 }
-
 [[profile.ci.overrides]]
 filter = "binary_id(slopvac-agents::claims) & test(=alignment_work::a_megabyte_of_repeated_sentences_is_compared_in_bounded_work)"
 slow-timeout = { period = "120s", terminate-after = 5 }
@@ -90,7 +72,6 @@ default-filter = '''
 not test(/^perf_budget::/) & not (
   binary_id(slopvac-engine::accuracy) |
   binary_id(slopvac-engine::budget_messages) |
-  binary_id(slopvac-engine::golden) |
   binary_id(slopvac-engine::tag_build_budget) |
   binary_id(slopvac-rules::core_rules) |
   (binary_id(frontmatter-spans::limits) & test(=flat_single_line_input_parses_in_linear_time)) |

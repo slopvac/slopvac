@@ -708,7 +708,7 @@ RUST_JOBS = {"rust-static", "rust", "rust-musl-build", "rust-msrv", "rust-macos-
         ({"a11y"}, {"a11y"}),
         ({"fuzz-locks"}, {"fuzz-locks"}),
         ({"rust"}, RUST_JOBS),
-        ({"code"}, {"test", "golden"}),
+        ({"code"}, {"test"}),
         ({"package"}, {"lint-package", "cli-e2e"}),
         ({"docs"}, {"cli-e2e", "markdown-audit"}),
         ({"lint"}, {"lint"}),
@@ -1008,7 +1008,6 @@ ROUTED = {
     ("test.yml", "rust"): {"select-rust-x64"},
     ("test.yml", "rust-musl-build"): {"select-rust-musl-build"},
     ("test.yml", "test"): {"select-test"},
-    ("test.yml", "golden"): {"select-runner"},
     ("test.yml", "lint-package"): {"select-python"},
     ("lint.yml", "lychee"): {"select-docs"},
     ("lint.yml", "prose"): {"select-docs"},
@@ -1676,12 +1675,6 @@ def test_the_rust_routers_ask_for_the_heavy_pool():
     checks = {"select-rust-static", "select-rust-msrv", "select-rust-macos-check"}
     for selector in ROUTED[("test.yml", "rust")] | checks:
         assert SELECTORS[selector]["with"]["class"] == "heavy"
-
-
-def test_the_golden_check_shares_the_light_class_with_quick_lint():
-    # Both are light checks on every event but a push, so one router serves them.
-    assert ROUTED[("test.yml", "golden")] == {"select-runner"}
-    assert ROUTED[("test.yml", "quick-lint")] == {"select-runner"}
 
 
 # --- draft pull requests ----------------------------------------------------
@@ -2585,7 +2578,6 @@ SLOW_KEYS = frozenset(
     {
         "rust",
         "test",
-        "golden",
         "rust-msrv",
         "rust-macos-check",
         "markdown-audit",
