@@ -209,6 +209,8 @@ docs-site:
   - 'docs/reference/plugin-protocol-codes.json'
   # The site also reads the removed-rules contract and the plugin examples.
   - 'docs/contract/compat/removed-rules.toml'
+  # docs/site-lint.toml selects a shipped legacy profile, which the binary embeds.
+  - 'docs/contract/compat/profiles/**'
   - 'packages/slopvac-plugin/examples/**'
   - 'crates/**'
   - 'Cargo.toml'
