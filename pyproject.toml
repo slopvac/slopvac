@@ -30,8 +30,9 @@ slopvac-plugin = { workspace = true }
 members = ["packages/slopvac-lint", "packages/slopvac-plugin"]
 
 [tool.pytest.ini_options]
+# `packages/slopvac-lint` is the 2.x package; its suite runs once with its own config
+# (`pytest packages/slopvac-lint`), so a bare root run leaves it out.
 testpaths = [
-  "packages/slopvac-lint/tests",
   "packages/slopvac-plugin/tests",
   "tests",
 ]

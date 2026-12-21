@@ -16,6 +16,7 @@ request that changes `slopvac-migrate` or the resolver catches a lost 2.x level 
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
@@ -37,6 +38,7 @@ REFUSED = {
 }
 # Paths that 3.0 does not lint: no file kind matches a name without an extension.
 UNLINTABLE = {"docs/api"}
+PRESETS = ROOT / "docs" / "contract" / "compat" / "profiles"
 
 
 # --- the 3.0 binary against the frozen 2.x results --------------------------
@@ -69,6 +71,19 @@ def _write_2x_project(directory: Path, config2: dict, paths: list[str]) -> None:
 def _migrate(binary: Path, root: Path) -> subprocess.CompletedProcess:
     command = [str(binary), "--offline", "migrate", "--preserve-behavior", "--write", "."]
     return subprocess.run(command, cwd=root, capture_output=True, text=True, check=False)
+
+
+def _diagnostic_codes(stderr: str) -> list[str]:
+    """The codes of the `error[<code>]: ` diagnostics on stderr, in order."""
+    return re.findall(r"^error\[([a-z0-9-]+)\]: ", stderr, flags=re.MULTILINE)
+
+
+def _snapshot(root: Path) -> dict[str, bytes]:
+    return {
+        p.relative_to(root).as_posix(): p.read_bytes()
+        for p in sorted(root.rglob("*"))
+        if p.is_file()
+    }
 
 
 def _setting_key(key: str) -> tuple[str, str] | None:
@@ -201,6 +216,36 @@ def test_every_rule_resolves_to_its_2x_state(profile, migrated, frozen, renames)
     assert _differences(frozen["profiles"][profile], levels, dials, renames) == {}
 
 
+def _expected_preset_dials(frozen_categories: dict) -> dict:
+    """The dials a `legacy-*` preset must hold for the frozen 2.x categories.
+
+    An off category reports nothing and weighs 0, so its entry is the bare `off`. Any
+    other category holds all three dials. 3.0 added `diagram` and `terms` as off, and moved
+    the generated spelling rule from `ste-words` to `spelling`, with the same dials.
+    """
+    expected = {}
+    for name, dials in frozen_categories.items():
+        if dials["severity"] == "off":
+            expected[name] = {"severity": "off"}
+        else:
+            expected[name] = {
+                key: value for key, value in dials.items() if value is not None
+            }
+    expected[mapping.SPELLING_CATEGORY_3X] = expected[mapping.SPELLING_CATEGORY_2X]
+    for name in mapping.ADDED_IN_3:
+        expected[name] = {"severity": "off"}
+    return expected
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_legacy_preset_holds_the_frozen_dials_of_every_category(profile, frozen):
+    # Exact, off categories included: a budget on an off category would come back to life
+    # when a config turns the category on.
+    preset = tomllib.loads((PRESETS / f"legacy-{profile}.toml").read_text("utf-8"))
+    expected = _expected_preset_dials(frozen["profiles"][profile]["categories"])
+    assert preset["categories"] == expected
+
+
 def test_mapping_json_thresholds_match_2x(frozen):
     for profile in PROFILES:
         entry = json.loads((mapping.OUT / "mapping.json").read_text("utf-8"))["profiles"][
@@ -228,9 +273,14 @@ def test_migrated_config_reproduces_2x_for_each_file(name, migrated, frozen, ren
 def test_migrate_refuses_a_scenario_under_the_e3_limit(name, slopvac_binary, tmp_path):  # noqa: F811
     config2, paths = RECORDED[name]
     _write_2x_project(tmp_path / "project", config2, paths)
-    before = (tmp_path / "project" / "slopvac.toml").read_bytes()
-    assert _migrate(slopvac_binary, tmp_path / "project").returncode == 2
-    assert (tmp_path / "project" / "slopvac.toml").read_bytes() == before
+    project = tmp_path / "project"
+    before = _snapshot(project)
+    done = _migrate(slopvac_binary, project)
+    assert done.returncode == 2, done.stderr
+    # `migrate` has no JSON output; its diagnostics are `error[<code>]: <message>` lines.
+    assert _diagnostic_codes(done.stderr) == ["migrate-output-invalid"]
+    # Nothing is written: the config is unchanged and no other file appears.
+    assert _snapshot(project) == before
 
 
 def test_the_frozen_data_covers_every_recorded_scenario_and_profile(frozen):
