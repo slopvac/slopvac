@@ -282,6 +282,29 @@ fn plain(path: &Path) -> Result<Vec<&OsStr>, Error> {
     Ok(names)
 }
 
+/// Test-only seam between a failed directory open and the metadata lookup that follows it.
+#[cfg(test)]
+mod hook {
+    use std::cell::RefCell;
+
+    type Hook = Box<dyn FnOnce()>;
+
+    thread_local! {
+        static AFTER_FAILED_OPEN: RefCell<Option<Hook>> = const { RefCell::new(None) };
+    }
+
+    /// Run `f` once, at the next failed open on this thread.
+    pub(super) fn on_failed_open(f: impl FnOnce() + 'static) {
+        AFTER_FAILED_OPEN.with(|slot| *slot.borrow_mut() = Some(Box::new(f)));
+    }
+
+    pub(super) fn after_failed_open() {
+        if let Some(f) = AFTER_FAILED_OPEN.with(|slot| slot.borrow_mut().take()) {
+            f();
+        }
+    }
+}
+
 /// Open the directory that holds `rel` below `dir`, one component at a time without
 /// following links. `None` when a directory on the way does not exist.
 fn open_parent(dir: &Dir, rel: &Path) -> Result<Option<(Dir, OsString)>, Error> {
@@ -296,6 +319,8 @@ fn open_parent(dir: &Dir, rel: &Path) -> Result<Option<(Dir, OsString)>, Error> 
         parent = match parent.open_dir_nofollow(part) {
             Ok(next) => next,
             Err(e) => {
+                #[cfg(test)]
+                hook::after_failed_open();
                 return match parent.symlink_metadata(part) {
                     Err(m) if m.kind() == ErrorKind::NotFound => Ok(None),
                     // The directory appeared after the open failed, as when another run
@@ -1770,28 +1795,19 @@ mod tests {
         assert_eq!(path, format!("<external>/{}", "x".repeat(300)));
     }
 
-    /// Two runs share the per-user cache: one reads the record directory while another
-    /// creates it for the first time. The reader sees no record, never an I/O error.
+    /// Two runs share the per-user cache: another run creates the record directory
+    /// between this read's failed open and its metadata lookup. The read sees no record,
+    /// never an I/O error.
     #[test]
     fn a_read_while_another_run_creates_the_record_directory_finds_no_record() {
-        const ROUNDS: usize = 200;
         let tmp = tempfile::tempdir().unwrap();
-        for round in 0..ROUNDS {
-            let state = tmp.path().join(round.to_string());
-            std::fs::create_dir(&state).unwrap();
-            let dir = Dir::open_ambient_dir(&state, ambient_authority()).unwrap();
-            let gate = std::sync::Barrier::new(2);
-            let rel = std::path::Path::new(RECORD_DIR).join("record");
-            let seen = std::thread::scope(|scope| {
-                scope.spawn(|| {
-                    gate.wait();
-                    std::fs::create_dir(state.join(RECORD_DIR)).unwrap();
-                });
-                gate.wait();
-                super::look(&dir, &rel).map(|found| found.is_some())
-            });
-            assert!(matches!(seen, Ok(false)), "round {round}: {seen:?}");
-        }
+        let dir = Dir::open_ambient_dir(tmp.path(), ambient_authority()).unwrap();
+        let created = tmp.path().join(RECORD_DIR);
+        super::hook::on_failed_open(move || std::fs::create_dir(created).unwrap());
+        let rel = std::path::Path::new(RECORD_DIR).join("record");
+        let seen = super::look(&dir, &rel).map(|found| found.is_some());
+        assert!(matches!(seen, Ok(false)), "{seen:?}");
+        assert!(tmp.path().join(RECORD_DIR).is_dir(), "the hook did not fire");
     }
 
     proptest! {
