@@ -215,6 +215,13 @@ codegen-units = 1
 strip = "symbols"
 panic = "unwind"
 
+# The binary that CodSpeed runs (codspeed.yml, `exec` entries): the release settings with the
+# symbols kept, because flamegraphs of a stripped binary show only unknown symbols.
+[profile.codspeed]
+inherits = "release"
+strip = "none"
+debug = "line-tables-only"
+
 [profile.release.package.pcre2-sys]
 opt-level = 3
 

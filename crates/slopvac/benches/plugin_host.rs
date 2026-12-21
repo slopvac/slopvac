@@ -1,4 +1,6 @@
-//! Benchmark of the plugin host: `slopvac review` starts the trusted provider plugin of
+//! Wall-time benchmarks of the binary: the plugin host, and a lint of a directory of documents.
+//!
+//! `review_with_plugin`: `slopvac review` starts the trusted provider plugin of
 //! `scripts/perf/fixtures/plugin` as a subprocess and gets one `provider/complete` answer.
 //!
 //! It is the scenario `startup review plugin` of `scripts/perf/binary-scenarios.toml`, run as a
@@ -10,7 +12,12 @@
 //!
 //! The project copy, its plugin sync and its trust record are made once in `main`, outside
 //! any timed region, with per-user directories of their own, so no plugin or trust state of the
-//! user reaches the run. The benchmark asserts no time, only that the review exits 0.
+//! user reaches the run. The benchmarks assert no time, only that the review exits 0 and the lint
+//! exits 0 or 1.
+//!
+//! `lint_corpus_directory` lints a directory of 60 copies of the README fixture (about 1.6 MB)
+//! with one `slopvac lint` call, so the files are read from disk and linted on the lint's worker
+//! threads.
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -40,11 +47,16 @@ const REMOVED_ENV: [&str; 4] = [
     "CI",
 ];
 
-/// Where the benchmark runs: the project copy and the home of the per-user directories.
+/// Where the benchmarks run: the project copy, the directory of documents with its config, and
+/// the home of the per-user directories.
 struct Scenario {
     project: PathBuf,
+    corpus: PathBuf,
     home: PathBuf,
 }
+
+/// How many copies of the README fixture the corpus directory holds.
+const CORPUS_DOCUMENTS: usize = 60;
 
 /// The scenario that `main` prepared.
 static SCENARIO: OnceLock<Scenario> = OnceLock::new();
@@ -103,10 +115,26 @@ fn main() -> io::Result<()> {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/perf/fixtures/plugin");
     let scenario = Scenario {
         project: scratch.path().join("project"),
+        corpus: scratch.path().join("corpus"),
         home: scratch.path().join("home"),
     };
     copy_dir(&fixture, &scenario.project)?;
     std::fs::create_dir_all(&scenario.home)?;
+    let perf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/perf/fixtures");
+    std::fs::create_dir_all(scenario.corpus.join("docs"))?;
+    std::fs::copy(
+        perf.join("slopvac.toml"),
+        scenario.corpus.join("slopvac.toml"),
+    )?;
+    for n in 0..CORPUS_DOCUMENTS {
+        std::fs::copy(
+            perf.join("readme.md"),
+            scenario
+                .corpus
+                .join("docs")
+                .join(format!("readme-{n:02}.md")),
+        )?;
+    }
     scenario.run(&["--offline", "plugins", "sync"])?;
     scenario.run(&["--offline", "plugins", "trust", "provider"])?;
     // `main` runs once, so the cell is empty.
@@ -117,6 +145,8 @@ fn main() -> io::Result<()> {
 
 /// `slopvac review new.md --original old.md`: start the provider plugin, send it one request
 /// and read the answer.
+// walltime-justified: process spawn and pipe round trips with the plugin, system time and a child
+// process that the CPU simulation does not count.
 #[divan::bench(sample_count = 10)]
 fn review_with_plugin(bencher: Bencher<'_, '_>) {
     let scenario = SCENARIO.get().expect("main prepared the scenario");
@@ -126,5 +156,28 @@ fn review_with_plugin(bencher: Bencher<'_, '_>) {
                 .run(&["review", "new.md", "--original", "old.md"])
                 .expect("review through the plugin"),
         )
+    });
+}
+
+/// `slopvac lint docs` over the corpus directory: read 60 documents and lint them. The fixture has
+/// findings, so the exit code is 0 or 1; any other code is a failed run.
+// walltime-justified: file reads and the lint's worker threads run in parallel, wall time that
+// the single-threaded CPU simulation cannot represent.
+#[divan::bench(sample_count = 10)]
+fn lint_corpus_directory(bencher: Bencher<'_, '_>) {
+    let scenario = SCENARIO.get().expect("main prepared the scenario");
+    bencher.bench_local(|| {
+        let output = scenario
+            .command(&["lint", "--config", "slopvac.toml", "docs"])
+            .current_dir(&scenario.corpus)
+            .output()
+            .expect("start slopvac lint");
+        assert!(
+            matches!(output.status.code(), Some(0 | 1)),
+            "slopvac lint exited {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        black_box(output)
     });
 }

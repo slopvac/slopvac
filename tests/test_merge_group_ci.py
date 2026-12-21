@@ -616,12 +616,10 @@ def test_the_codspeed_workflow_reports_on_a_draft_and_never_runs_in_the_queue():
         "labeled",
     ]
     # No other workflow or gate needs it: the job has no `needs`, and no workflow needs it.
-    assert "needs" not in workflow["jobs"]["codspeed"]
     assert workflow["permissions"] == {}
-    assert workflow["jobs"]["codspeed"]["permissions"] == {
-        "contents": "read",
-        "id-token": "write",
-    }
+    for job in workflow["jobs"].values():
+        assert "needs" not in job
+        assert job["permissions"] == {"contents": "read", "id-token": "write"}
     for path in WORKFLOWS.glob("*.yml"):
         for job in load(path.name)["jobs"].values():
             assert "codspeed" not in str(job.get("needs", ""))

@@ -2,19 +2,26 @@
 ---
 name: codspeed
 
-# Uploads the engine benchmarks to CodSpeed (docs/testing-rust.md, "Benchmarks"). Report-only:
-# keep it out of every ruleset and every ci-gate need. It never runs on merge_group, which the
-# CodSpeed runner rejects.
+# Uploads the benchmarks to CodSpeed (docs/testing-rust.md, "Benchmarks"). Report-only: keep it
+# out of every ruleset and every ci-gate need. It never runs on merge_group, which the CodSpeed
+# runner rejects.
 #
-# simulation  crates/slopvac-engine/benches/lint.rs and crates/slopvac-agents/benches/claims.rs,
-#             on a hosted runner. Push to main records the baseline, a pull request reports, and
-#             a nightly run keeps the history.
-# walltime    crates/slopvac/benches/plugin_host.rs (a subprocess, so no simulation) on a CodSpeed
-#             Gen 2 x64 macro runner: nightly, a manual dispatch with macro_test, or a pull
-#             request with the label bench:macro.
+# benches  simulation and Memory on a hosted runner, from divan benchmarks:
+#          crates/slopvac-engine/benches/lint.rs and crates/slopvac-agents/benches/claims.rs.
+#          Walltime on a Gen 1 macro runner (arm64): crates/slopvac/benches/plugin_host.rs, which
+#          starts subprocesses and lints a directory of files in parallel, system time that the
+#          simulation leaves out. Each benchmark there carries a `walltime-justified:` line.
+#          Walltime runs nightly, on a release-candidate tag, on a pull request with the label
+#          bench:macro, and on a dispatch with macro_test (gen picks the generation).
+# exec     simulation and Memory of the shipped binary, from the `exec` entries of codspeed.yml
+#          at the repository root: process start-up and a lint of one fixture.
+#
+# Push to main, the nightly run and a release candidate run every benchmark, so the baseline
+# that CodSpeed fills a partial pull request run from stays complete.
 on:
   push:
     branches: [main]
+    tags: ["rc/v[0-9]*"]
   pull_request:
     types: [opened, synchronize, reopened, labeled]
   schedule:
@@ -22,9 +29,14 @@ on:
   workflow_dispatch:
     inputs:
       macro_test:
-        description: Also run the walltime benchmark on the Gen 2 macro runner.
+        description: Also run the walltime benchmarks on a macro runner.
         type: boolean
         default: false
+      gen:
+        description: Macro runner generation for a dispatch with macro_test, gen2 being x64.
+        type: choice
+        options: [gen1, gen2]
+        default: gen1
 
 permissions: {}
 
@@ -33,21 +45,40 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  codspeed:
+  benches:
     # Test pin of ci-workflows#133: re-pin to the release.
-    uses: sjors-agentic/ci-workflows/.github/workflows/codspeed.yml@323f81349b90b100ba91c9b8b1c1ee91a775f18d # test-pin of ci-workflows#133; re-pin to the release
+    uses: sjors-agentic/ci-workflows/.github/workflows/codspeed.yml@a69a1da039e6553496067499ee0ce1eca5dfe918 # test-pin of ci-workflows#133; re-pin to the release
     permissions:
       contents: read
       id-token: write
     with:
       # The tool list of mise.toml: `rust` is the toolchain that rust-toolchain.toml pins (1.99.1).
       setup: '{"tools":"rust","install":"none"}'
-      # The cargo-codspeed input fails at this test pin: taiki-e/install-action has no manifest for
-      # it. Install it here, at the version of codspeed-divan-compat in Cargo.lock.
-      build: cargo install cargo-codspeed --version 6.2.0 --locked && cargo codspeed build -m simulation --locked --features codspeed -p slopvac-engine -p slopvac-agents
-      command: cargo codspeed run -m simulation -p slopvac-engine -p slopvac-agents
+      # The block installs cargo-codspeed 6.2.0, the version of codspeed-divan-compat in Cargo.lock.
+      cargo-codspeed: 6.2.0
+      mode: simulation,memory
+      build: cargo codspeed build -m simulation -m memory --locked --features codspeed -p slopvac-engine -p slopvac-agents
+      command: cargo codspeed run -p slopvac-engine -p slopvac-agents
       arch: '["x64"]'
-      macro: gen2
-      macro-build: cargo install cargo-codspeed --version 6.2.0 --locked && cargo codspeed build -m walltime --locked --features codspeed -p slopvac --bench plugin_host
+      macro: ${{ inputs.gen || 'gen1' }}
+      macro-schedule: "17 3 * * *"
+      macro-build: cargo codspeed build -m walltime --locked --features codspeed -p slopvac --bench plugin_host
       macro-command: cargo codspeed run -m walltime -p slopvac --bench plugin_host
       macro-test: ${{ inputs.macro_test || false }}
+      release: ${{ startsWith(github.ref, 'refs/tags/rc/') }}
+
+  exec:
+    uses: sjors-agentic/ci-workflows/.github/workflows/codspeed.yml@a69a1da039e6553496067499ee0ce1eca5dfe918 # test-pin of ci-workflows#133; re-pin to the release
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      setup: '{"tools":"rust","install":"none"}'
+      mode: simulation,memory
+      # A glibc build that keeps its symbols: the release profile strips them, and simulation
+      # rejects a static executable. The `codspeed` profile (Cargo.toml) inherits the release
+      # settings. No `command`: the action runs the `exec` entries of ./codspeed.yml.
+      build: cargo build --profile codspeed --locked -p slopvac
+      arch: '["x64"]'
+      macro: none
+      timeout-minutes: 60
