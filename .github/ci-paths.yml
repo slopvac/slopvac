@@ -215,6 +215,10 @@ docs-site:
   - 'Cargo.lock'
   - 'rust-toolchain.toml'
   - 'mise.toml'
+  - 'packages/*/pyproject.toml'
+  # The tests build the Rust examples with the pinned toolchain and the checkout's cargo settings.
+  - '.cargo/**'
+  - 'scripts/ci/install-rust-toolchain.sh'
 
 package:
   - '.github/workflows/**'
