@@ -26,10 +26,12 @@ fn core_dir() -> PathBuf {
 }
 
 /// The options of the embedded core load that matter here: its patterns are trusted, so the
-/// refusal of one-step scans skips them, as it skips every load of `Source::Core`.
+/// refusal of one-step scans skips them, as it skips every load of `Source::Core`. They match on
+/// the JIT, as the binary does; `jit_scope.rs` and the lint parity test cover the interpreter.
 fn trusted() -> CompileOptions {
     CompileOptions {
         trusted_patterns: true,
+        jit: true,
         ..CompileOptions::default()
     }
 }
