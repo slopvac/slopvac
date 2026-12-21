@@ -423,6 +423,8 @@ List the built-in core and each plugin that the config names.
 
 | Argument | Description |
 | --- | --- |
+| `--format` | Output format. |
+| `--json` | Alias for --format json. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start, and a plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |

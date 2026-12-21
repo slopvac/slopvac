@@ -503,6 +503,7 @@ impl<'a> Gate<'a> {
                 id: id.clone(),
                 expected: locked.to_string(),
                 actual: named.to_string(),
+                relock: None,
             });
         }
         let reference = parsed.with_target(Target::Digest(locked.clone()));
@@ -640,6 +641,7 @@ impl<'a> Gate<'a> {
                 id: pack.id.clone(),
                 expected: digest.to_string(),
                 actual: actual.to_string(),
+                relock: None,
             }),
             (Err(cause), _) => Err(self.store.unreadable(&pack.id, digest, cause)),
         }
@@ -1302,6 +1304,7 @@ impl<'a> Syncer<'a> {
                 id: id.clone(),
                 expected: expected.to_string(),
                 actual: accepted.hash.to_string(),
+                relock: None,
             });
         }
         #[cfg(feature = "test-support")]
@@ -1389,6 +1392,7 @@ impl<'a> Syncer<'a> {
                 id: pack.id.clone(),
                 expected: locked.to_string(),
                 actual: actual.to_string(),
+                relock: None,
             });
         }
         self.store.commit_blob(lock, tmp, &locked)?;
@@ -1413,6 +1417,8 @@ impl<'a> Syncer<'a> {
             id: id.clone(),
             expected: pack.digest.to_string(),
             actual: actual.to_owned(),
+            // The project's own directory: its owner can lock it again.
+            relock: Some(rel.to_owned()),
         };
         let (parent, name) = match confined(self.project_root, id, rel)? {
             Confined::Dir(path, dir) => {

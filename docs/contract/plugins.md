@@ -148,7 +148,7 @@ Any other value, such as `Noun`, `adp`, or `noun` with a leading space, is inval
 
 | Command | Purpose |
 | --- | --- |
-| `plugins list` | Lists the built-in core and each plugin that the config names, with its kind, version and lock state. Reads local files only. It refuses the same way as `plugins status` when a locked plugin's in-place source goes through a link. |
+| `plugins list` | Lists the built-in core and each plugin that the config names, with its kind, version and lock state. Reads local files only. It refuses the same way as `plugins status` when a locked plugin's in-place source goes through a link. With `--format json` it prints the document of section 8.1, which also lists the files each installed plugin provides. |
 | `plugins add <id> [--source <source>] [--namespace <namespace>] [--index <name>] [--version <requirement>]` | Adds a plugin in one step. It appends one `[[plugins]]` entry to the project's `slopvac.toml`, locks the newest version that the entry allows and installs it. It keeps the other bytes of the file, comments and order included. The source is an `oci://` reference, a path, an `https://` archive or a `git+https://` commit. Without `--source`, it takes the source from the one listing of `<id>` in the indexes that the config names (plugin-index.md, sections 7 and 10). `--namespace` keeps only the listings in that namespace, and `--index` reads only the configured index with that name. Neither can be combined with `--source`. With no `--version`, it writes `version = "^X.Y.Z"` for the version X.Y.Z that it locks: the newest stable version of an `oci://` source, or the version in the manifest of any other source, a prerelease included. It resolves and verifies that version as `plugins update` does, writes its lock entry in place of any entry with the same id, then installs it as `plugins sync` does. A path, an archive or a commit has one version, the one in its manifest. `plugins add` reads its content as `plugins sync` reads it, and the lock entry pins the digest that `sync` checks (section 7). The manifest gives the kind, the version, `slopvac_api` and `requires`. The entry records no signature. Only a path needs no network. Only `plugins trust` records trust. |
 | `plugins search <query> [--index <name>]` | Searches the plugin indexes that the config names: the signed first-party index and each `[[index.extra]]` (plugin-index.md, sections 5 to 9). `--index` limits the search to one configured index. An extra index whose entries are out of order is a failed read. |
 | `plugins sync [--allow-provenance-downgrade]` | Installs what the lockfile pins and verifies each digest (section 7). It refuses an entry below its provenance floor unless the flag is passed. |
@@ -293,6 +293,8 @@ The second listing has two limits. It visits at most 10,000 entries under the pa
 
 `plugins validate` reports either refusal with exit 1. `plugins test` and `plugins build` exit 2.
 
+The `target` directory that `plugins build` writes counts for nothing to the listing above, but it counts for the digest of a locked path plugin. The digest covers every file in the plugin's directory, so a build inside a plugin that the project locks with a path source changes the content. The next `plugins sync` refuses it with `digest-mismatch` and exit 2. This is deliberate: the lock pins the content, and a changed content is not the content that the project locked. To accept the new content, lock it again. `plugins update` does not lock a path source again, so remove the `[[plugins]]` entry of the plugin from the config and run `plugins add <id> --source <path>`. The message of `digest-mismatch` names this command for a path source.
+
 A named pipe, a socket or a device is not a file of the plugin, and the layer leaves it out, as the load does. The build reads each file through a handle on `path`, and opens every directory on the way without following a link. It refuses a file that is a link or has a second hard link, checked on the opened file. The layer holds one entry per file, in byte order of the relative path, with these fixed fields:
 
 - mode 0644;
@@ -393,7 +395,7 @@ No release shipped the earlier names, so no old code is retired: each one goes.
 
 ### 8.1 Machine output
 
-`plugins sync`, `plugins add`, `plugins update`, `plugins outdated`, `plugins search` and `plugins publish` take `--format text|json`. `--json` stands for `--format json`, and a command takes one of the two, not both. Text is the default, and its output is the same with or without the flag. With `--format json`, standard output carries one JSON document and nothing else. `schemas/v3/plugins-output.schema.json` describes it. The other commands of the group take neither flag. The JSON spells C1 controls and bidirectional characters as `\uXXXX` escapes, as [the lint report](lint-report.md#read-a-report) describes.
+`plugins list`, `plugins sync`, `plugins add`, `plugins update`, `plugins outdated`, `plugins search` and `plugins publish` take `--format text|json`. `--json` stands for `--format json`, and a command takes one of the two, not both. Text is the default, and its output is the same with or without the flag. With `--format json`, standard output carries one JSON document and nothing else. `schemas/v3/plugins-output.schema.json` describes it. The other commands of the group take neither flag. The JSON spells C1 controls and bidirectional characters as `\uXXXX` escapes, as [the lint report](lint-report.md#read-a-report) describes.
 
 The document has these members:
 
@@ -401,7 +403,7 @@ The document has these members:
 | --- | --- |
 | `schema_version` | `3`. |
 | `slopvac_version` | The version of the binary that wrote it. |
-| `command` | `sync`, `add`, `update`, `outdated`, `search` or `publish`. The set grows as more commands print the document, so a consumer must accept a new value. |
+| `command` | `list`, `sync`, `add`, `update`, `outdated`, `search` or `publish`. The set grows as more commands print the document, so a consumer must accept a new value. |
 | `result` | What the command did, in the fields that the table after this one lists. It is present when the command completed, and its fields are those of `command`. |
 | `notices` | The notices of the run: the command's own notices in the order the command raised them, then one `credential-helper-anonymous` notice for each registry that served a request without a login, sorted by registry name. Each one has the shape of a lint report notice (lint-report.md): `code`, `level` (`info` or `warning`), `message`, and `data` when the code defines it. |
 | `error` | `code` and `message` of the failure that stopped the command, the same as its `error[<code>]` line on standard error. It is present when the command stopped, and then `result` is absent. |
@@ -414,6 +416,7 @@ With `--help`, a command prints its help text on standard output and no document
 
 | Command | `result` |
 | --- | --- |
+| `list` | `core`, with the binary's `version` and its `provides`; `plugins`, one entry per locked plugin in lock order with `id`, `version`, `kind`, `state` (`installed`, `not-installed` or `changed`) and `provides`; and `not_locked`, the ids that the config names and the lock does not. `provides` holds the lists `categories`, `styles`, `genres`, `terms`, `taggers`, `configs`, `blocklists` and `prime`. Each list holds the pack-relative paths that the loader finds once it expands the globs of the manifest (section 2), in the loader's order and once each, as `plugins list` reads them from the installed tree without loading a rule or running code. `provides` is absent for a plugin whose tree is not installed, differs from the lock or cannot be read. |
 | `sync` | `plugins`: one entry per locked plugin with `id`, `version`, `change` (`installed`, `unchanged`, `reinstalled` or `in-place`) and `repaired`, which is true when sync fetched a damaged cached file again. |
 | `add` | `id`, `file` (the config file that got the entry), `version_requirement`, `version` (the locked version) and `plugins`, the install as `sync` reports it. |
 | `update` | `updates`: one entry per plugin. Each has `id`, `locked` (the version locked before) and `outcome` (`updated`, `unchanged` or `refused`). An update adds `to`, and a refusal adds `refused` with its code. `api_change` (`from` and `to`), `requires_added`, `requires_removed` and `outside_range` are present when they apply. `declaration_changes` holds the declaration lines that update prints before it writes the lock, each with `id`, `version` and `change`. |

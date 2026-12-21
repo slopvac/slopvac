@@ -99,6 +99,7 @@ impl StagedArchive {
                 id: self.id.clone(),
                 expected: self.digest.to_string(),
                 actual: actual.to_string(),
+                relock: None,
             });
         }
         #[cfg(feature = "test-support")]
@@ -755,6 +756,7 @@ impl Store {
                 id: id.clone(),
                 expected: digest.to_string(),
                 actual: actual.to_string(),
+                relock: None,
             }),
         }
     }

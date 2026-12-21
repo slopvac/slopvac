@@ -166,6 +166,8 @@ def test_rust_class_runs_the_user_text_literal_coverage_test(path):
         "Cargo.lock",
         "rust-toolchain.toml",
         "mise.toml",
+        "plugins/terms/slopvac-plugin.toml",
+        "plugins/terms/terms/vendor.toml",
         ".github/workflows/docs-site.yml",
     ],
 )

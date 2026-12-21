@@ -67,6 +67,7 @@
     "CommandName": {
       "description": "A subcommand that prints the document. The set grows as more subcommands take `--format json`, so a consumer must tolerate a new value.",
       "enum": [
+        "list",
         "sync",
         "add",
         "update",
@@ -78,6 +79,10 @@
     },
     "CommandResult": {
       "anyOf": [
+        {
+          "$ref": "#/$defs/ListResult",
+          "description": "`plugins list`."
+        },
         {
           "$ref": "#/$defs/SyncResult",
           "description": "`plugins sync`."
@@ -157,6 +162,39 @@
       ],
       "type": "object"
     },
+    "ListResult": {
+      "additionalProperties": false,
+      "description": "What `plugins list` found: the built-in core, each locked plugin and each configured plugin that the lock does not pin.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "core": {
+          "$ref": "#/$defs/ListedCore",
+          "description": "The built-in core pack."
+        },
+        "not_locked": {
+          "description": "The ids of the plugins that the config names and the lock does not pin, in config order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "plugins": {
+          "description": "One entry per locked plugin, in lock order.",
+          "items": {
+            "$ref": "#/$defs/ListedPlugin"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "core",
+        "plugins",
+        "not_locked"
+      ],
+      "type": "object"
+    },
     "ListedBy": {
       "additionalProperties": false,
       "description": "One index that lists a listing.",
@@ -175,6 +213,27 @@
       },
       "required": [
         "index"
+      ],
+      "type": "object"
+    },
+    "ListedCore": {
+      "additionalProperties": false,
+      "description": "The built-in core pack as `plugins list` shows it.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "provides": {
+          "$ref": "#/$defs/ListedProvides",
+          "description": "What the core provides, with the globs of its manifest expanded as the loader expands them. Absent when the loader cannot list the core."
+        },
+        "version": {
+          "description": "The version of the binary, which is the version of the core.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "version"
       ],
       "type": "object"
     },
@@ -199,6 +258,126 @@
         "fingerprint"
       ],
       "type": "object"
+    },
+    "ListedPlugin": {
+      "additionalProperties": false,
+      "description": "One locked plugin as `plugins list` shows it.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "id": {
+          "description": "The plugin id.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "The locked kind, `data` or `code`.",
+          "type": "string"
+        },
+        "provides": {
+          "$ref": "#/$defs/ListedProvides",
+          "description": "What the plugin provides, with the globs of its manifest expanded as the loader expands them. Absent when the installed tree is missing, changed or unreadable."
+        },
+        "state": {
+          "$ref": "#/$defs/ListedState",
+          "description": "Whether the installed tree is what the lock pins."
+        },
+        "version": {
+          "description": "The locked version.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "kind",
+        "state"
+      ],
+      "type": "object"
+    },
+    "ListedProvides": {
+      "additionalProperties": false,
+      "description": "The files that a pack provides, by kind. Each list holds the pack-relative paths that the loader finds after it expands the globs of the manifest, in the loader's order, once each.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "blocklists": {
+          "description": "Blocklist files.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "categories": {
+          "description": "Category files.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "configs": {
+          "description": "Config files.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "genres": {
+          "description": "Genre files.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "prime": {
+          "description": "Prime snippet files.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "styles": {
+          "description": "Style files.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "taggers": {
+          "description": "Tagger files.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "terms": {
+          "description": "Terms files.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "categories",
+        "styles",
+        "genres",
+        "terms",
+        "taggers",
+        "configs",
+        "blocklists",
+        "prime"
+      ],
+      "type": "object"
+    },
+    "ListedState": {
+      "description": "How the installed tree of a locked plugin stands.",
+      "enum": [
+        "installed",
+        "not-installed",
+        "changed"
+      ]
     },
     "OutdatedFailure": {
       "additionalProperties": false,
@@ -595,7 +774,7 @@
   "$id": "https://slopvac.github.io/slopvac/schemas/v3/plugins-output.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "The document that `slopvac plugins sync`, `add`, `update`, `outdated`, `search` and `publish` print with `--format json` or `--json`. It holds what the text report prints, and the notices that the text report prints as `notice[<code>]: <message>` lines. A run that completes has `result`; a run that stops has `error` and no `result`. Both carry the notices raised so far. Exactly one of `result` and `error` is present, and `result` has the shape of `command`. The exit code is that of the text report. Unknown keys are errors, and keys that start with `x-` are ignored. Semantics are specified in docs/contract/plugins.md, section 8.1.",
+  "description": "The document that `slopvac plugins list`, `sync`, `add`, `update`, `outdated`, `search` and `publish` print with `--format json` or `--json`. It holds what the text report prints, and the notices that the text report prints as `notice[<code>]: <message>` lines. A run that completes has `result`; a run that stops has `error` and no `result`. Both carry the notices raised so far. Exactly one of `result` and `error` is present, and `result` has the shape of `command`. The exit code is that of the text report. Unknown keys are errors, and keys that start with `x-` are ignored. Semantics are specified in docs/contract/plugins.md, section 8.1.",
   "oneOf": [
     {
       "not": {
@@ -605,6 +784,24 @@
       },
       "required": [
         "error"
+      ]
+    },
+    {
+      "not": {
+        "required": [
+          "error"
+        ]
+      },
+      "properties": {
+        "command": {
+          "const": "list"
+        },
+        "result": {
+          "$ref": "#/$defs/ListResult"
+        }
+      },
+      "required": [
+        "result"
       ]
     },
     {

@@ -198,6 +198,124 @@ mod conformance {
             .stdout(predicate::str::starts_with("style 1.0.0: in place\n"));
     }
 
+    /// `plugins list --format json` names the files that the loader finds for `provides`: the
+    /// globs expanded once each, a file that no glob matches left out, and the core pack too.
+    #[test]
+    fn list_json_gives_the_files_the_loader_expands_for_provides() {
+        let sandbox = Sandbox::new();
+        let plugin = sandbox.project().join("plugins/style");
+        fs::create_dir_all(plugin.join("terms")).unwrap();
+        fs::write(
+            plugin.join("slopvac-plugin.toml"),
+            "schema_version = 3\nid = \"style\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"data\"\n\
+             [provides]\nterms = [\"terms/b.toml\", \"terms/*.toml\", \"terms/none-*.toml\"]\n",
+        )
+        .unwrap();
+        for name in ["a.toml", "b.toml", "c.txt"] {
+            fs::write(plugin.join("terms").join(name), "x = 1\n").unwrap();
+        }
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"plugins/style\"\ndigest = \"{digest}\"\n"
+        ));
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n[[plugins]]\nid = \"style\"\nsource = \"plugins/style\"\n\
+             [[plugins]]\nid = \"extra\"\nsource = \"plugins/extra\"\n",
+        )
+        .unwrap();
+        let (exit, stdout, stderr) =
+            ran(sandbox
+                .slopvac()
+                .args(["--offline", "plugins", "list", "--format", "json"]));
+        assert_eq!(exit, Some(0), "{stderr}");
+        let doc = plugins_output::document(&stdout);
+        assert_eq!(doc["command"], "list");
+        let result = &doc["result"];
+        assert_eq!(result["not_locked"], serde_json::json!(["extra"]));
+        let plugins = result["plugins"].as_array().unwrap();
+        assert_eq!(plugins.len(), 1);
+        assert_eq!(plugins[0]["id"], "style");
+        assert_eq!(plugins[0]["state"], "installed");
+        assert_eq!(
+            plugins[0]["provides"]["terms"],
+            serde_json::json!(["terms/b.toml", "terms/a.toml"])
+        );
+        let core = &result["core"]["provides"];
+        assert!(
+            core["styles"]
+                .as_array()
+                .unwrap()
+                .contains(&"styles/ste.toml".into()),
+            "{core}"
+        );
+    }
+
+    /// A locked path plugin whose files change, as `plugins build` changes them with its
+    /// `target` directory, fails `sync` with `digest-mismatch` until the owner locks it again by
+    /// the steps the message gives: drop its config entry, then `plugins add` it.
+    #[test]
+    fn a_changed_locked_path_plugin_fails_sync_until_it_is_added_again() {
+        let sandbox = Sandbox::new();
+        let plugin = sandbox.project().join("plugins/style");
+        fs::create_dir_all(&plugin).unwrap();
+        fs::write(
+            plugin.join("slopvac-plugin.toml"),
+            data_manifest("style", "1.0.0"),
+        )
+        .unwrap();
+        let config =
+            "schema_version = 3\n[[plugins]]\nid = \"style\"\nsource = \"plugins/style\"\n";
+        fs::write(sandbox.project().join("slopvac.toml"), config).unwrap();
+        let offline =
+            |sandbox: &Sandbox, args: &[&str]| ran(sandbox.slopvac().arg("--offline").args(args));
+        let (exit, _, stderr) = offline(
+            &sandbox,
+            &["plugins", "add", "style", "--source", "plugins/style"],
+        );
+        assert_eq!(exit, Some(2), "the config already names it: {stderr}");
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n",
+        )
+        .unwrap();
+        let (exit, _, stderr) = offline(
+            &sandbox,
+            &["plugins", "add", "style", "--source", "plugins/style"],
+        );
+        assert_eq!(exit, Some(0), "{stderr}");
+        fs::write(sandbox.project().join("slopvac.toml"), config).unwrap();
+
+        fs::create_dir_all(plugin.join("target/plugin")).unwrap();
+        fs::write(plugin.join("target/plugin/index.json"), "{}").unwrap();
+        let (exit, _, stderr) = offline(&sandbox, &["plugins", "sync"]);
+        assert_eq!(exit, Some(2), "{stderr}");
+        assert!(stderr.starts_with("error[digest-mismatch]: "), "{stderr}");
+        // The message names the steps that lock the plugin again.
+        assert!(
+            stderr.contains("`slopvac plugins add style --source plugins/style`"),
+            "{stderr}"
+        );
+
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n",
+        )
+        .unwrap();
+        let (exit, _, stderr) = offline(
+            &sandbox,
+            &["plugins", "add", "style", "--source", "plugins/style"],
+        );
+        assert_eq!(exit, Some(0), "{stderr}");
+        let (exit, _, stderr) = offline(&sandbox, &["plugins", "sync"]);
+        assert_eq!(exit, Some(0), "{stderr}");
+    }
+
     /// The trust store file of the sandbox: the state directory under `XDG_STATE_HOME`.
     fn trust_file(sandbox: &Sandbox) -> std::path::PathBuf {
         sandbox.dir.path().join("home/state/slopvac/trust.json")
@@ -954,7 +1072,7 @@ mod conformance {
         "cannot be used with"
     )]
     #[case::status(&["plugins", "status", "--json"], "unexpected argument")]
-    #[case::list(&["plugins", "list", "--format", "json"], "unexpected argument")]
+    #[case::list(&["plugins", "list", "--json", "--format", "json"], "cannot be used with")]
     fn json_flags_that_do_not_apply_are_usage_errors(#[case] args: &[&str], #[case] said: &str) {
         let sandbox = Sandbox::new();
         let (exit, stdout, stderr) = ran(sandbox.slopvac().arg("--offline").args(args));

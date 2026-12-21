@@ -308,6 +308,8 @@ docs-site:
   - 'evals/corpus/**'
   - 'evals/diagrams-llm/**'
   - 'packages/slopvac-plugin/examples/**'
+  # The pack pages read the first-party plugins' manifests and files.
+  - 'plugins/**'
   - 'crates/**'
   - 'Cargo.toml'
   - 'Cargo.lock'

@@ -43,11 +43,15 @@ pub(crate) enum SyncMessage {
     },
     /// Fetched or read content does not hash to the locked digest.
     #[code("digest-mismatch")]
-    #[message("plugin `{id}`: digest mismatch: the lock pins {expected}, the content is {actual}")]
+    #[message(
+        "plugin `{id}`: digest mismatch: the lock pins {expected}, the content is {actual}{relock}"
+    )]
     DigestMismatch {
         id: String,
         expected: String,
         actual: String,
+        /// Empty, or the sentence of [`SyncText::Relock`] for a plugin in the project's directory.
+        relock: String,
     },
     /// The signature gate refused the artifact.
     #[code("signature-invalid")]
@@ -97,6 +101,17 @@ pub(crate) enum SyncMessage {
 /// Sentences with parameters: failure detail, lock problems and update notices.
 #[derive(Debug, Clone, PartialEq, Eq, Catalog)]
 pub(crate) enum SyncText {
+    /// The end of a `digest-mismatch` message for a plugin in the project's own directory: the
+    /// content changed, and `plugins update` does not lock a path source again.
+    #[code("plugins-sync-digest-relock")]
+    #[text(
+        ". If you changed the plugin on purpose, lock it again: remove its `[[plugins]]` entry from the config, then run `slopvac plugins add {id} --source {path}`"
+    )]
+    Relock {
+        id: String,
+        #[display_path]
+        path: String,
+    },
     /// The configured plugin ids differ from the lock. The failure carries the code
     /// `lock-mismatch`.
     #[code("plugins-sync-config-drift")]
@@ -984,11 +999,23 @@ fn signature_invalid(detail: &SyncText) -> String {
 }
 
 /// `digest-mismatch`.
-pub(crate) fn digest_mismatch(id: &PackId, expected: &str, actual: &str) -> String {
+pub(crate) fn digest_mismatch(
+    id: &PackId,
+    expected: &str,
+    actual: &str,
+    relock: Option<&str>,
+) -> String {
     SyncMessage::DigestMismatch {
         id: s(id),
         expected: esc(expected),
         actual: esc(actual),
+        relock: relock.map_or_else(String::new, |path| {
+            SyncText::Relock {
+                id: s(id),
+                path: esc(path),
+            }
+            .to_string()
+        }),
     }
     .to_string()
 }

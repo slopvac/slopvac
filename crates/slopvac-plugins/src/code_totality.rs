@@ -189,6 +189,7 @@ fn fetch_cases() -> Vec<(&'static str, SyncError)> {
                 id: id(),
                 expected: "e".into(),
                 actual: "a".into(),
+                relock: None,
             },
         ),
         (
