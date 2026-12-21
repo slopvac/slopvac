@@ -258,3 +258,35 @@ pub(crate) fn scope_refusal(refusal: crate::ScopeRefusal) -> RulesMessage {
 pub fn message_entries() -> &'static [Entry] {
     RulesMessage::entries()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each adapter puts its argument in the message: the offending check, field and offset.
+    #[test]
+    fn the_adapters_name_the_offending_check_field_and_offset() {
+        let text = scope_refusal(crate::ScopeRefusal::LabelCheckScope {
+            check: "diagram-note-long",
+        })
+        .to_string();
+        assert!(text.contains("diagram-note-long"), "{text}");
+        let text = scope_refusal(crate::ScopeRefusal::LabelField {
+            field: crate::LabelField::TextType,
+        })
+        .to_string();
+        assert!(text.contains("text_type"), "{text}");
+        let text = scope_refusal(crate::ScopeRefusal::RestatementField {
+            field: crate::LabelField::ExcludeBlocks,
+        })
+        .to_string();
+        assert!(text.contains("exclude_blocks"), "{text}");
+        let text = unbounded_scan(crate::ScanConstruct::Lookaround, 7).to_string();
+        assert!(
+            text.contains("lookaround") && text.contains("byte 7"),
+            "{text}"
+        );
+        let text = unchecked_syntax(crate::UncheckedSyntax::Call, 3).to_string();
+        assert!(text.contains("byte 3"), "{text}");
+    }
+}

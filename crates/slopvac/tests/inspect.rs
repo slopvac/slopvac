@@ -400,9 +400,53 @@ fn unknown_rule_is_an_incomplete_run() {
         .args(["explain", "core:no.such-rule"])
         .assert()
         .code(2)
+        .stdout(predicate::str::is_empty())
         .stderr(predicate::str::starts_with(
             "error[unknown-rule]: unknown rule: core:no.such-rule.",
         ));
+}
+
+/// An example's `good` text is absent, empty or present, and an example may carry a note. Each
+/// case prints a different line, so a swapped branch changes the output of one rule here.
+#[test]
+fn explain_markdown_tells_an_absent_good_from_an_empty_one_and_prints_a_note() {
+    let empty = stdout(&[
+        "explain",
+        "core:ai-tells-content-shape.padded-symmetry",
+        "--format",
+        "md",
+    ]);
+    assert!(
+        empty.contains("`good`: empty, so the fix deletes the text."),
+        "{empty}"
+    );
+    assert!(!empty.contains("`good`: none."), "{empty}");
+
+    let absent = stdout(&[
+        "explain",
+        "core:ai-tells-register.false-agency-remainder",
+        "--format",
+        "md",
+    ]);
+    assert!(absent.contains("`good`: none."), "{absent}");
+    assert!(
+        absent.contains("Note: preserve: technical actor performing a checkable operation"),
+        "{absent}"
+    );
+    assert!(!absent.contains("so the fix deletes the text"), "{absent}");
+
+    let present = stdout(&[
+        "explain",
+        "core:ai-tells-agentic.formulaic-universal-heading",
+        "--format",
+        "md",
+    ]);
+    assert!(
+        present.contains(
+            "`good`:\n\n  ```text\n  Every number in the ledger traces to a source record."
+        ),
+        "{present}"
+    );
 }
 
 #[test]

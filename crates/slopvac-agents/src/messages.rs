@@ -916,3 +916,30 @@ pub fn message_entries() -> &'static [Entry] {
         .concat()
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A refusal notice names its own code. The text and the `#[code]` attribute are two
+    /// literals, so this keeps them from drifting apart.
+    #[test]
+    fn each_refusal_notice_names_its_own_code() {
+        for notice in [
+            PrimeText::OverrideSymlink,
+            PrimeText::OverrideNotRegular,
+            PrimeText::OverrideTooLarge,
+            PrimeText::OverrideNotUtf8,
+            PrimeText::OverrideUnreadable,
+            PrimeText::OverrideUnknownTopic,
+            PrimeText::OverrideHardlinked,
+        ] {
+            let text = slopvac_messages::render(&notice);
+            assert!(
+                text.contains(&format!("({})", notice.code())),
+                "{text:?} does not name {}",
+                notice.code()
+            );
+        }
+    }
+}

@@ -294,6 +294,24 @@ fn an_unknown_category_or_rule_name_is_a_usage_error() {
         .stderr(predicate::str::contains("error[usage]"));
 }
 
+/// A quoted selector is escaped for each stream: the error on stderr escapes the quote, and the
+/// report notice on stdout escapes the terminal control it would otherwise carry.
+#[test]
+fn a_quoted_unknown_selector_is_escaped_in_the_error_and_in_the_notice() {
+    let (_dir, path) = project("bad.md", SLOPPY, None);
+    slopvac()
+        .args(["lint", "--disable", "a\"b"])
+        .arg(&path)
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains(
+            "unknown category or rule \"a\\\"b\"",
+        ))
+        .stdout(predicate::str::contains(
+            "unknown category or rule \"a\\\\\"b\"",
+        ));
+}
+
 #[test]
 fn a_config_that_names_an_unknown_category_is_rejected() {
     let config = "schema_version = 3\n\n[categories]\nno-such-category = \"off\"\n";

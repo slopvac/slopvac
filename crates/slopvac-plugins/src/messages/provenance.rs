@@ -260,4 +260,10 @@ mod tests {
         let text = downgrade("fa\nke", "o\rrigin", "c\u{1b}[31m");
         assert!(!text.contains(['\n', '\r', '\u{1b}']), "{text}");
     }
+
+    /// The operation comes before the cause, not the other way round.
+    #[test]
+    fn an_io_failure_names_the_operation_before_its_cause() {
+        assert_eq!(io("writing", "denied"), "writing: denied");
+    }
 }
