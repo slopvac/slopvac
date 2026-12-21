@@ -837,6 +837,42 @@ def fast_gate_output(verdict: str = "pass") -> dict[str, dict[str, object]]:
 
 
 
+# The gate jobs and the required-context shims run in every run, cancelled or not.
+ALWAYS_RUN = {"fast-gate", "ci-gate", "gate", "lint-gate-compat", "security-gate-compat"}
+CANCEL_EVENTS = ["pull_request", "workflow_dispatch", "push"]
+# Every other job whose condition names a status function replaces the implicit
+# `success()`, so its own condition must stop it in a cancelled run.
+STATUS_FUNCTION = re.compile(r"\b(?:always|cancelled|success|failure)\(\)")
+CANCEL_GUARDED = sorted(
+    j
+    for j in JOBS
+    if j not in ALWAYS_RUN and STATUS_FUNCTION.search(str(JOBS[j].get("if", "")))
+)
+
+
+def eligible(job: str, event: str, status: str) -> bool:
+    """Evaluate the job's real `if` with `force_all` set and the run in `status`."""
+    expr = TERM.sub("'true' == 'true'", " ".join(str(JOBS[job]["if"]).split()))
+    context = {
+        "github.event_name": event,
+        "needs.changes.result": "success",
+        **fast_gate_context(event),
+    }
+    return evaluate_expr(expr, context, status=status)
+
+
+def test_the_cancel_guard_covers_the_slow_jobs():
+    assert {"rust-static", "rust", "test", "golden", "docs-site"} <= set(CANCEL_GUARDED)
+
+
+@pytest.mark.parametrize("job", CANCEL_GUARDED)
+def test_a_job_that_guards_on_cancelled_runs_until_the_run_is_cancelled(job):
+    events = [e for e in CANCEL_EVENTS if eligible(job, e, "success")]
+    assert events, f"{job} is never eligible in a live run"
+    for event in events:
+        assert not eligible(job, event, "cancelled")
+
+
 def test_the_full_suite_fails_when_it_runs_as_root():
     # The permission-refusal tests skip under root, and a skip passes. The guard must come
     # before pytest, run on the same events, and reject uid 0.
