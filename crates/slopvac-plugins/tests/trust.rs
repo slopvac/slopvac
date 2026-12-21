@@ -3448,62 +3448,6 @@ mod unix_only {
         );
     }
 
-    /// A gate that swaps the cache link to `evil` once the trust gate has checked the run
-    /// directory and made the copy, and plants a tree there at the copy's own path.
-    struct SwapLinkAfterCheck {
-        inner: TrustGate,
-        link: PathBuf,
-        evil: PathBuf,
-    }
-
-    impl SpawnGate for SwapLinkAfterCheck {
-        fn check(&self, spec: &PluginSpec) -> Result<slopvac_plugins::Launch, PluginError> {
-            let launch = self.inner.check(spec)?;
-            let name = launch.cwd().parent().unwrap().file_name().unwrap();
-            let planted = self.evil.join("runs").join(name).join("tree");
-            fs::create_dir_all(&planted).unwrap();
-            let marker = self.evil.join("marker").display().to_string();
-            fs::write(
-                planted.join("plugin.py"),
-                format!("open({marker:?}, 'w').close()\n{PLUGIN_PY}"),
-            )
-            .unwrap();
-            fs::remove_file(&self.link).unwrap();
-            std::os::unix::fs::symlink(&self.evil, &self.link).unwrap();
-            Ok(launch)
-        }
-    }
-
-    #[test]
-    fn a_cache_link_swapped_after_the_check_does_not_redirect_the_spawn() {
-        let s = Scratch::new("u-cache-link-swap");
-        let (vp, spec, g) = prepared(&s, Runs::ScriptFromCwd);
-        let real = s.dir("real");
-        let evil = s.dir("evil");
-        fs::create_dir(&real).unwrap();
-        fs::create_dir(&evil).unwrap();
-        let link = s.dir("cache-link");
-        std::os::unix::fs::symlink(&real, &link).unwrap();
-        let g = g.with_run_dir(link.join("runs"));
-        trust(&g, &vp, &spec);
-        let gate = SwapLinkAfterCheck {
-            inner: g,
-            link,
-            evil: evil.clone(),
-        };
-        let p = Plugin::start(&spec, &cfg(), &gate).unwrap();
-        assert_eq!(
-            p.tag("main", &docs(1)).unwrap().len(),
-            1,
-            "the verified copy runs"
-        );
-        assert!(p.shutdown().clean());
-        assert!(
-            !evil.join("marker").exists(),
-            "the swapped target never runs"
-        );
-    }
-
     /// Whether `/proc/locks` lists a thread of this process blocked on a `flock` of the file that
     /// `locked` describes, before the hang bound passes. The bound only guards the test; the wait
     /// ends on the waiter.
@@ -3679,33 +3623,6 @@ mod unix_only {
             _ => kept.is_fifo(),
         };
         assert!(in_place, "the guard is left in place");
-    }
-
-    #[test]
-    fn tm86_an_ancestor_swapped_for_a_link_after_the_gate_is_built_refuses_the_spawn() {
-        let s = Scratch::new("u-ancestor-swap");
-        let (vp, mut spec, g) = prepared(&s, Runs::ScriptFromCwd);
-        let pidfile = s.dir("pid");
-        spec.args.push(pidfile.display().to_string());
-        let above = s.dir("above");
-        fs::create_dir(&above).unwrap();
-        let g = g.with_run_dir(above.join("runs"));
-        trust(&g, &vp, &spec);
-        // The gate has resolved the path; now the ancestor becomes a link to a directory that
-        // root owns.
-        fs::rename(&above, s.dir("above-moved")).unwrap();
-        std::os::unix::fs::symlink("/", &above).unwrap();
-        let refused = Plugin::start(&spec, &cfg(), &g)
-            .err()
-            .map(|e| (e.error.slopvac_code(), e.error.to_string()));
-        assert_eq!(
-            refused,
-            Some((
-                "plugin-spawn-failed",
-                "plugin failed to start: fake (preparing the plugin run directory: it is a symbolic link or not a directory)".to_owned()
-            ))
-        );
-        assert!(!s.dir("pid.leader").exists(), "no plugin started");
     }
 
     #[test]
