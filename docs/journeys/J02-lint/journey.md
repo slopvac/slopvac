@@ -148,7 +148,7 @@ cd "$JROOT/work/j02"
 rc=0; "$SLOPVAC" lint docs/a.md --disable prose-inflation --disable core:orwell.unsupported-evaluative || rc=$?; echo "exit=$rc"
 ```
 
-- **Expect:** the report lists no finding for `prose-inflation` and none for `core:orwell.unsupported-evaluative`. It still lists `core:prose-craft.first-person-plural` and `core:spelling.locale-variant`. The file line is `docs/a.md: PASS` and the exit code is 0.
+- **Expect:** the report lists no finding for `prose-inflation` and none for `core:orwell.unsupported-evaluative`. It still lists `core:prose-craft.first-person-plural`. It lists no `core:spelling.locale-variant` finding, because the spelling rule ships off. The file line is `docs/a.md: PASS` and the exit code is 0.
 - **Expect (negative):** the disabled rules do not appear as findings, as errors in the gate lines or in the summary counts.
 - **Trace:** `docs/reference/cli.md` (`--disable`), `docs/contract/config.md` section 4.
 
@@ -186,12 +186,13 @@ sv_run "w59.md limit 1" rc.out "$SLOPVAC" lint w59.md --min-score 0 --max-per-10
 
 ### S10 — Pick the spelling locale {#S10}
 
-- **Do:** lint the file with US spellings and the file with a British spelling under each locale.
+- **Do:** turn the spelling rule on with a `spell.toml` that sets it to `warning`, because it ships off. Then lint the file with US spellings and the file with a British spelling under each locale.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j02"
-for l in en-US en-GB und; do sv_run "$l" sv.out "$SLOPVAC" lint us.md docs/a.md --locale "$l" --category spelling; grep -E 'spelling' sv.out | sed -E 's/^[^ ]+ [a-z]+ [^ ]+ //' | tr '\n' '|'; echo; done
+printf 'schema_version = 3\n\n[rules]\n"core:spelling.locale-variant" = "warning"\n' > spell.toml
+for l in en-US en-GB und; do sv_run "$l" sv.out "$SLOPVAC" lint us.md docs/a.md --config spell.toml --locale "$l" --category spelling; grep -E 'spelling' sv.out | sed -E 's/^[^ ]+ [a-z]+ [^ ]+ //' | tr '\n' '|'; echo; done
 sv_run "xx" rc.out "$SLOPVAC" lint us.md --locale xx; cat rc.out | head -1
 ```
 
@@ -234,13 +235,14 @@ sv_run "" rc.out "$SLOPVAC" lint docs --diff-working-tree; cat rc.out | grep -E 
 
 ### S13 — Apply safe replacements {#S13}
 
-- **Do:** copy the file with the British spelling and the em dash, run `--fix` on the copy, and compare it with the original.
+- **Do:** copy the file with the British spelling and the em dash, run `--fix` on the copy with `spell.toml` (the spelling rule ships off), and compare it with the original.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j02"
 cp f.md fix.md
-sv_run "" rc.out "$SLOPVAC" lint fix.md --fix; cat rc.out | grep -E '^fix\.md'
+printf 'schema_version = 3\n\n[rules]\n"core:spelling.locale-variant" = "warning"\n' > spell.toml
+sv_run "" rc.out "$SLOPVAC" lint fix.md --config spell.toml --fix; cat rc.out | grep -E '^fix\.md'
 rc=0; diff f.md fix.md || rc=$?; echo "diff exit=$rc"
 printf '# Clean\n\nThe parser reads one file and prints a count.\n' > clean-fix.md; cp clean-fix.md clean-fix.orig
 rc=0; "$SLOPVAC" lint clean-fix.md --fix > /dev/null || rc=$?; echo "clean fix exit=$rc"; cmp clean-fix.md clean-fix.orig && echo "clean file unchanged"
