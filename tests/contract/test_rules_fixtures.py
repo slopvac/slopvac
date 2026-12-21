@@ -56,6 +56,50 @@ def test_rules_fixtures_are_current() -> None:
     assert result.returncode == 0, result.stderr or result.stdout
 
 
+COVER_SCRIPT = SCRIPT.with_name("derive_token_cover.py")
+
+
+def test_token_cover_is_current() -> None:
+    """`token-cover.json` matches the corpus and categories, and every declared token is covered."""
+    result = subprocess.run(
+        [sys.executable, str(COVER_SCRIPT), "--check"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr or result.stdout
+
+
+def test_a_token_that_only_full_case_folding_matches_gets_a_probe(tmp_path) -> None:
+    """PCRE2's caseless match does not equate `ß` and `ss`, so `seamleß` needs its own probe."""
+    import importlib.util
+    import json
+    import shutil
+
+    spec = importlib.util.spec_from_file_location("token_cover_under_test", COVER_SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    categories = tmp_path / "categories"
+    shutil.copytree(module.CORE, categories)
+    orwell = categories / "orwell.json"
+    data = json.loads(orwell.read_text(encoding="utf-8"))
+    rule = next(r for r in data["rules"] if r["id"] == "unsupported-evaluative")
+    assert "seamless" in rule["match"]["tokens"]
+    rule["match"]["tokens"].append("seamleß")
+    orwell.write_text(json.dumps(data), encoding="utf-8")
+    module.CORE = categories
+
+    cover, _, declared = module.derive()
+    committed = json.loads(module.OUT.read_text(encoding="utf-8"))["texts"]
+
+    assert ("orwell.unsupported-evaluative", "seamleß", False) in declared
+    assert "Probe: seamleß." in cover
+    assert module.uncovered_tokens(committed, declared) == [
+        "orwell.unsupported-evaluative: 'seamleß'"
+    ]
+
+
 def _generate_module():
     import importlib.util
 

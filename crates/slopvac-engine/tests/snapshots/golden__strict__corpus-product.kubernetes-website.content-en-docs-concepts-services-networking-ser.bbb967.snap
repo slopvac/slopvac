@@ -1,0 +1,140 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 7,
+  "findings": [
+    {
+      "column": 10,
+      "end_column": 18,
+      "end_line": 22,
+      "fix": null,
+      "line": 22,
+      "matched_text": "This can",
+      "rule_id": "core:ste-practices.unclear-demonstrative-this",
+      "severity": "suggestion",
+      "span": {
+        "end": 776,
+        "start": 768
+      }
+    },
+    {
+      "column": 15,
+      "end_column": 26,
+      "end_line": 22,
+      "fix": null,
+      "line": 22,
+      "matched_text": "can help to",
+      "rule_id": "core:prose-inflation.hedge-stack",
+      "severity": "error",
+      "span": {
+        "end": 784,
+        "start": 773
+      }
+    },
+    {
+      "column": 4,
+      "end_column": 41,
+      "end_line": 26,
+      "fix": null,
+      "line": 26,
+      "matched_text": "Using Service Internal Traffic Policy",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "suggestion",
+      "span": {
+        "end": 879,
+        "start": 842
+      }
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 30,
+      "matched_text": "",
+      "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
+      "severity": "error",
+      "span": null
+    },
+    {
+      "column": 18,
+      "end_column": 28,
+      "end_line": 30,
+      "fix": null,
+      "line": 30,
+      "matched_text": "is enabled",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 1061,
+        "start": 1051
+      }
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 35,
+      "matched_text": "",
+      "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
+      "severity": "error",
+      "span": null
+    },
+    {
+      "column": 11,
+      "end_column": 25,
+      "end_line": 63,
+      "fix": null,
+      "line": 63,
+      "matched_text": "are considered",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 2047,
+        "start": 2033
+      }
+    },
+    {
+      "column": 73,
+      "end_column": 11,
+      "end_line": 64,
+      "fix": null,
+      "line": 63,
+      "matched_text": "are considered",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 2109,
+        "start": 2095
+      }
+    },
+    {
+      "column": 32,
+      "end_column": 42,
+      "end_line": 66,
+      "fix": null,
+      "line": 66,
+      "matched_text": "is enabled",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 2237,
+        "start": 2227
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reason_count": 6
+  },
+  "paragraphs": 6,
+  "score": 38.6,
+  "sentences": 19,
+  "suggestions": 2,
+  "total_findings": 9,
+  "warnings": 0,
+  "words": 208
+}

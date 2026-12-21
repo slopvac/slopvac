@@ -6,6 +6,7 @@
     reason = "test support: each test binary uses a subset of the helpers; test support: items are shared across test binaries"
 )]
 
+use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -135,4 +136,46 @@ pub fn within_timeout<T: Send + 'static>(
             }
         }
     }
+}
+
+pub fn texts(file: &str) -> Vec<String> {
+    let value: Value = serde_json::from_str(
+        &std::fs::read_to_string(manifest().join("tests/fixtures").join(file)).unwrap(),
+    )
+    .unwrap();
+    value["texts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t.as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// One line per span: text index, rule id, byte range and matched text, in text, rule and
+/// span order. A text without a span has no line.
+pub fn spans(
+    set: &slopvac_rules::RuleSet,
+    texts: &[String],
+    indexes: std::ops::Range<usize>,
+) -> String {
+    let lexical: Vec<_> = set.rules().filter(|r| r.matcher().is_some()).collect();
+    assert!(!lexical.is_empty(), "the core data has no lexical rule");
+    let mut out = String::new();
+    for index in indexes {
+        let text = &texts[index];
+        for rule in &lexical {
+            for span in rule.find_all(text).unwrap() {
+                writeln!(
+                    out,
+                    "{index}\t{}\t{}..{}\t{:?}",
+                    rule.id(),
+                    span.start,
+                    span.end,
+                    &text[span.clone()]
+                )
+                .unwrap();
+            }
+        }
+    }
+    out
 }

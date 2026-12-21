@@ -52,6 +52,7 @@ rustix = { workspace = true, features = ["fs", "process"] }
 
 [dev-dependencies]
 divan.workspace = true
+insta.workspace = true
 proptest.workspace = true
 rstest.workspace = true
 # The accuracy ratchet hashes the corpus manifest.

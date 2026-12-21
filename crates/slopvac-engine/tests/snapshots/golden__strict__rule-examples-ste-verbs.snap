@@ -1,0 +1,538 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 33,
+  "findings": [
+    {
+      "column": 12,
+      "end_column": 20,
+      "end_line": 1,
+      "fix": null,
+      "line": 1,
+      "matched_text": "had been",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error",
+      "span": {
+        "end": 19,
+        "start": 11
+      }
+    },
+    {
+      "column": 15,
+      "end_column": 28,
+      "end_line": 5,
+      "fix": null,
+      "line": 5,
+      "matched_text": "has completed",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error",
+      "span": {
+        "end": 135,
+        "start": 122
+      }
+    },
+    {
+      "column": 44,
+      "end_column": 55,
+      "end_line": 5,
+      "fix": null,
+      "line": 5,
+      "matched_text": "has started",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error",
+      "span": {
+        "end": 162,
+        "start": 151
+      }
+    },
+    {
+      "column": 15,
+      "end_column": 26,
+      "end_line": 9,
+      "fix": null,
+      "line": 9,
+      "matched_text": "is draining",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error",
+      "span": {
+        "end": 239,
+        "start": 228
+      }
+    },
+    {
+      "column": 52,
+      "end_column": 65,
+      "end_line": 9,
+      "fix": null,
+      "line": 9,
+      "matched_text": "is restarting",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error",
+      "span": {
+        "end": 278,
+        "start": 265
+      }
+    },
+    {
+      "column": 8,
+      "end_column": 20,
+      "end_line": 13,
+      "fix": null,
+      "line": 13,
+      "matched_text": "next release",
+      "rule_id": "core:prose-craft.relative-date",
+      "severity": "warning",
+      "span": {
+        "end": 357,
+        "start": 345
+      }
+    },
+    {
+      "column": 31,
+      "end_column": 36,
+      "end_line": 13,
+      "fix": null,
+      "line": 13,
+      "matched_text": "will ",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "warning",
+      "span": {
+        "end": 373,
+        "start": 368
+      }
+    },
+    {
+      "column": 31,
+      "end_column": 53,
+      "end_line": 13,
+      "fix": null,
+      "line": 13,
+      "matched_text": "will have been removed",
+      "rule_id": "core:ste-verbs.auxiliary-stacking",
+      "severity": "error",
+      "span": {
+        "end": 390,
+        "start": 368
+      }
+    },
+    {
+      "column": 31,
+      "end_column": 45,
+      "end_line": 13,
+      "fix": null,
+      "line": 13,
+      "matched_text": "will have been",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error",
+      "span": {
+        "end": 382,
+        "start": 368
+      }
+    },
+    {
+      "column": 41,
+      "end_column": 53,
+      "end_line": 13,
+      "fix": null,
+      "line": 13,
+      "matched_text": "been removed",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 390,
+        "start": 378
+      }
+    },
+    {
+      "column": 5,
+      "end_column": 17,
+      "end_line": 15,
+      "fix": null,
+      "line": 15,
+      "matched_text": "next release",
+      "rule_id": "core:prose-craft.relative-date",
+      "severity": "warning",
+      "span": {
+        "end": 409,
+        "start": 397
+      }
+    },
+    {
+      "column": 11,
+      "end_column": 16,
+      "end_line": 17,
+      "fix": null,
+      "line": 17,
+      "matched_text": "will ",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "warning",
+      "span": {
+        "end": 444,
+        "start": 439
+      }
+    },
+    {
+      "column": 11,
+      "end_column": 33,
+      "end_line": 17,
+      "fix": null,
+      "line": 17,
+      "matched_text": "will have been rotated",
+      "rule_id": "core:ste-verbs.auxiliary-stacking",
+      "severity": "error",
+      "span": {
+        "end": 461,
+        "start": 439
+      }
+    },
+    {
+      "column": 11,
+      "end_column": 25,
+      "end_line": 17,
+      "fix": null,
+      "line": 17,
+      "matched_text": "will have been",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error",
+      "span": {
+        "end": 453,
+        "start": 439
+      }
+    },
+    {
+      "column": 21,
+      "end_column": 33,
+      "end_line": 17,
+      "fix": null,
+      "line": 17,
+      "matched_text": "been rotated",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 461,
+        "start": 449
+      }
+    },
+    {
+      "column": 11,
+      "end_column": 27,
+      "end_line": 21,
+      "fix": null,
+      "line": 21,
+      "matched_text": "is to be rebuilt",
+      "rule_id": "core:ste-verbs.auxiliary-stacking",
+      "severity": "error",
+      "span": {
+        "end": 543,
+        "start": 527
+      }
+    },
+    {
+      "column": 17,
+      "end_column": 27,
+      "end_line": 21,
+      "fix": null,
+      "line": 21,
+      "matched_text": "be rebuilt",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 543,
+        "start": 533
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 17,
+      "end_line": 25,
+      "fix": null,
+      "line": 25,
+      "matched_text": "The cache has to",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "error",
+      "span": {
+        "end": 616,
+        "start": 600
+      }
+    },
+    {
+      "column": 11,
+      "end_column": 28,
+      "end_line": 25,
+      "fix": null,
+      "line": 25,
+      "matched_text": "has to be cleared",
+      "rule_id": "core:ste-verbs.auxiliary-stacking",
+      "severity": "error",
+      "span": {
+        "end": 627,
+        "start": 610
+      }
+    },
+    {
+      "column": 18,
+      "end_column": 28,
+      "end_line": 25,
+      "fix": null,
+      "line": 25,
+      "matched_text": "be cleared",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 627,
+        "start": 617
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 14,
+      "end_line": 27,
+      "fix": null,
+      "line": 27,
+      "matched_text": "You can clear",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "error",
+      "span": {
+        "end": 660,
+        "start": 647
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 15,
+      "end_line": 29,
+      "fix": null,
+      "line": 29,
+      "matched_text": "The cache must",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "error",
+      "span": {
+        "end": 704,
+        "start": 690
+      }
+    },
+    {
+      "column": 11,
+      "end_column": 33,
+      "end_line": 29,
+      "fix": null,
+      "line": 29,
+      "matched_text": "must have been cleared",
+      "rule_id": "core:ste-verbs.auxiliary-stacking",
+      "severity": "error",
+      "span": {
+        "end": 722,
+        "start": 700
+      }
+    },
+    {
+      "column": 16,
+      "end_column": 33,
+      "end_line": 29,
+      "fix": null,
+      "line": 29,
+      "matched_text": "have been cleared",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error",
+      "span": {
+        "end": 722,
+        "start": 705
+      }
+    },
+    {
+      "column": 21,
+      "end_column": 33,
+      "end_line": 29,
+      "fix": null,
+      "line": 29,
+      "matched_text": "been cleared",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 722,
+        "start": 710
+      }
+    },
+    {
+      "column": 15,
+      "end_column": 25,
+      "end_line": 31,
+      "fix": null,
+      "line": 31,
+      "matched_text": "be cleared",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 764,
+        "start": 754
+      }
+    },
+    {
+      "column": 14,
+      "end_column": 29,
+      "end_line": 33,
+      "fix": null,
+      "line": 33,
+      "matched_text": "is validated by",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 812,
+        "start": 797
+      }
+    },
+    {
+      "column": 20,
+      "end_column": 32,
+      "end_line": 37,
+      "fix": null,
+      "line": 37,
+      "matched_text": "were deleted",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 921,
+        "start": 909
+      }
+    },
+    {
+      "column": 17,
+      "end_column": 23,
+      "end_line": 41,
+      "fix": null,
+      "line": 41,
+      "matched_text": "is set",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 1013,
+        "start": 1007
+      }
+    },
+    {
+      "column": 12,
+      "end_column": 28,
+      "end_line": 45,
+      "fix": null,
+      "line": 45,
+      "matched_text": "is often ignored",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 1107,
+        "start": 1091
+      }
+    },
+    {
+      "column": 14,
+      "end_column": 35,
+      "end_line": 49,
+      "fix": null,
+      "line": 49,
+      "matched_text": "performs a validation",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "error",
+      "span": {
+        "end": 1219,
+        "start": 1198
+      }
+    },
+    {
+      "column": 14,
+      "end_column": 35,
+      "end_line": 49,
+      "fix": null,
+      "line": 49,
+      "matched_text": "performs a validation",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "error",
+      "span": {
+        "end": 1219,
+        "start": 1198
+      }
+    },
+    {
+      "column": 14,
+      "end_column": 35,
+      "end_line": 49,
+      "fix": null,
+      "line": 49,
+      "matched_text": "performs a validation",
+      "rule_id": "core:ste-verbs.nominalized-action",
+      "severity": "error",
+      "span": {
+        "end": 1219,
+        "start": 1198
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 18,
+      "end_line": 53,
+      "fix": null,
+      "line": 53,
+      "matched_text": "Do a verification",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "error",
+      "span": {
+        "end": 1339,
+        "start": 1322
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 18,
+      "end_line": 53,
+      "fix": null,
+      "line": 53,
+      "matched_text": "Do a verification",
+      "rule_id": "core:ste-verbs.nominalized-action",
+      "severity": "error",
+      "span": {
+        "end": 1339,
+        "start": 1322
+      }
+    },
+    {
+      "column": 10,
+      "end_column": 29,
+      "end_line": 57,
+      "fix": null,
+      "line": 57,
+      "matched_text": "provides protection",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "error",
+      "span": {
+        "end": 1446,
+        "start": 1427
+      }
+    },
+    {
+      "column": 10,
+      "end_column": 29,
+      "end_line": 57,
+      "fix": null,
+      "line": 57,
+      "matched_text": "provides protection",
+      "rule_id": "core:ste-verbs.nominalized-action",
+      "severity": "error",
+      "span": {
+        "end": 1446,
+        "start": 1427
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reason_count": 8
+  },
+  "paragraphs": 30,
+  "score": 0.0,
+  "sentences": 30,
+  "suggestions": 0,
+  "total_findings": 37,
+  "warnings": 4,
+  "words": 249
+}

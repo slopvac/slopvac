@@ -1,0 +1,34 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 0,
+  "findings": [
+    {
+      "column": 1,
+      "end_column": 21,
+      "end_line": 23,
+      "fix": null,
+      "line": 23,
+      "matched_text": "This document covers",
+      "rule_id": "core:prose-inflation.document-preamble",
+      "severity": "warning",
+      "span": {
+        "end": 495,
+        "start": 475
+      }
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reason_count": 0
+  },
+  "paragraphs": 36,
+  "score": 99.3,
+  "sentences": 36,
+  "suggestions": 0,
+  "total_findings": 1,
+  "warnings": 1,
+  "words": 285
+}
