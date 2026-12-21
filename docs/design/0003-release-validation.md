@@ -363,10 +363,10 @@ The repository is public (`gh repo view slopvac/slopvac --json visibility`), so 
 | Targets | CPU-hours per target, each round | Wall time with 4 workers | CPU-hours per target, final round |
 | --- | --- | --- | --- |
 | `lint_document`, `fix_document`, `lsp_wire`, `lsp_session`, `office_extract`, `diagram_extract`, `config_extends`, `plugin_frame` | 8 | 2 hours | 16 |
-| The other 13 targets | 4 | 1 hour | 8 |
+| The other 12 targets | 4 | 1 hour | 8 |
 | `cli_args` proptest | 2,000 cases | at most 1 hour | 2,000 cases |
 
-A round spends 8 × 8 + 13 × 4 = 116 CPU-hours, and the final round spends 232. The longest final job runs 4 hours plus the build, under the 6-hour limit, which counts for each job. Jobs past the account's limit on concurrent jobs wait in the queue.
+A round spends 8 × 8 + 12 × 4 = 112 CPU-hours, and the final round spends 224. The longest final job runs 4 hours plus the build, under the 6-hour limit, which counts for each job. Jobs past the account's limit on concurrent jobs wait in the queue.
 
 Amended on 2026-12-12: fork mode replaced by 4 independent workers per job (lead ruling 2026-12-12).
 
@@ -471,7 +471,7 @@ Dependencies:
 - Each round adds a GitHub issue with its records, and run files under `docs/journeys/`. An earlier round may add a summary under `docs/release/validation/`.
 - The readiness gate gains the `release-validation` approval, so a stable tag passes the gate only after a finished campaign.
 - The labelling needs a maintainer's time for at most 120 spot-check items in each round, and only the final round waits for them.
-- A round needs 116 CPU-hours of hosted runners, and the final round needs 232.
+- A round needs 112 CPU-hours of hosted runners, and the final round needs 224.
 
 ## Open questions
 
