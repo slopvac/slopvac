@@ -212,7 +212,8 @@ docs-site:
   # docs/site-lint.toml selects a shipped legacy profile, which the binary embeds.
   - 'docs/contract/compat/profiles/**'
   # A rule page cites evals/corpus and evals/diagrams-llm, and a test checks that they exist.
-  - 'evals/**'
+  - 'evals/corpus/**'
+  - 'evals/diagrams-llm/**'
   - 'packages/slopvac-plugin/examples/**'
   - 'crates/**'
   - 'Cargo.toml'
