@@ -33,10 +33,10 @@ def _validated_deltas_once_per_test(monkeypatch):
 
     ``golden.expected`` calls ``deltas_for`` for every input, and each call parses
     ``deltas.toml`` and checks every delta again. A test that builds the expectation of the
-    whole corpus did that about 500 times, and the parse alone took two minutes. The cache is
-    per test and keyed on what the call reads, so a test that patches ``load_deltas``,
-    ``load_inputs`` or ``DELTAS_TOML`` gets a fresh validation. Callers get a deep copy,
-    because ``apply_deltas`` pops keys from a patch.
+    whole corpus did that more than a thousand times, and the parse alone took two minutes.
+    The cache is per test and keyed on what the call reads, so a test that patches
+    ``load_deltas``, ``load_inputs`` or ``DELTAS_TOML`` gets a fresh validation. Callers get
+    a deep copy, so each owns its nested values as before.
     """
     real = golden.deltas_for
     cache: dict = {}
