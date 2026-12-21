@@ -598,18 +598,14 @@ def test_every_pull_request_workflow_runs_when_a_draft_is_marked_ready():
         ], name
 
 
-# The routers of the slow jobs need `fast-gate`, so they are no root: a draft fails
-# the gate, which skips them (tests/test_ci_routing.py).
+# The slow jobs need `fast-gate`, so they are no root: a draft fails the gate, which
+# skips them (tests/test_ci_routing.py).
 ROOT_JOBS = [
     ("release-gate.yml", "release-gate"),
     ("release-gate.yml", "a11y"),
     ("release.yml", "route"),
     ("test.yml", "changes"),
-    ("test.yml", "queue-trust"),
-    ("test.yml", "select-runner"),
-    ("test.yml", "select-rust-static"),
-    ("test.yml", "select-python"),
-    ("test.yml", "select-docs"),
+    ("test.yml", "quick-lint"),
     ("wheels.yml", "build"),
 ]
 
@@ -630,59 +626,12 @@ def test_root_jobs_skip_a_draft(workflow, job, context):
     assert not runs(load(workflow)["jobs"][job]["if"], context)
 
 
-# select-runner and select-docs skip on a push to main: the jobs they route skip there
-# because the queue run already linted that commit.
-SKIPS_ON_PUSH = {
-    ("test.yml", "select-runner"),
-    ("test.yml", "select-python"),
-    ("test.yml", "select-docs"),
-}
-# The pool trust check reads the merge queue, or checks the ref of a manual dispatch, so it
-# runs on those two events only.
-TRUST_ONLY = {("test.yml", "queue-trust")}
-
-
 @pytest.mark.parametrize("context", NOT_DRAFT, ids=NOT_DRAFT_IDS)
 @pytest.mark.parametrize(("workflow", "job"), ROOT_JOBS)
 def test_root_jobs_run_for_everything_but_a_draft(workflow, job, context):
-    if (workflow, job) in TRUST_ONLY:
-        expected = context["event_name"] in ("merge_group", "workflow_dispatch")
-    elif (workflow, job) in SKIPS_ON_PUSH:
-        expected = context["event_name"] != "push"
-    else:
-        expected = True
+    # Quick lint skips on a push to main: the queue run already linted that commit.
+    expected = context["event_name"] != "push" if job == "quick-lint" else True
     assert runs(load(workflow)["jobs"][job]["if"], context) is expected
-
-
-# The heavy tier's routers run only when the plan calls heavy.yml, never on the schedule or
-# in the queue; tests/test_heavy_workflow.py covers them.
-HEAVY_TIER_ROUTERS = {"select-heavy-musl", "select-heavy-musl-2"}
-ROUTERS = {
-    name: job
-    for name, job in TEST_JOBS.items()
-    if job.get("uses", "").startswith("sjors-agentic/ci-workflows/.github/workflows/select-runner.yml@")
-    and name not in HEAVY_TIER_ROUTERS
-}
-
-
-def router_runs(router: str, context: dict) -> bool:
-    """Whether the router runs, when `fast-gate` passed (a push has no gate)."""
-    return evaluate_expr(ROUTERS[router]["if"], gated(context))
-
-
-@pytest.mark.parametrize("router", sorted(ROUTERS))
-@pytest.mark.parametrize("context", [NIGHTLY, MANUAL], ids=["nightly", "manual"])
-def test_every_router_runs_on_the_nightly_and_manual_runs(router, context):
-    assert router_runs(router, context)
-
-
-# The merge queue routes to the pool like a pull request: the routers of every class
-# that runs in the queue run there, and none forces the hosted fallback.
-@pytest.mark.parametrize("router", sorted(ROUTERS))
-def test_the_merge_queue_runs_the_router_of_every_queue_class_with_no_force(router):
-    assert ROUTERS
-    assert router_runs(router, MERGE_GROUP)
-    assert "force" not in ROUTERS[router]["with"]
 
 
 # The shared ci-gate (ci-workflows v1.9.0, ci-gate.yml) reads a draft from this expression.

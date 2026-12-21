@@ -1,7 +1,98 @@
 {
- "date": "2026-11-14",
+ "date": "2026-12-20",
  "repeats": 3,
- "rows": [],
+ "rows": [
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "review_type": "mechanical",
+   "runs": 15,
+   "success_rate": 1.0,
+   "tasks": 5,
+   "tier": "fast"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "review_type": "mechanical",
+   "runs": 15,
+   "success_rate": 1.0,
+   "tasks": 5,
+   "tier": "frontier"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "review_type": "mechanical",
+   "runs": 15,
+   "success_rate": 1.0,
+   "tasks": 5,
+   "tier": "fast"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "review_type": "mechanical",
+   "runs": 15,
+   "success_rate": 1.0,
+   "tasks": 5,
+   "tier": "frontier"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "review_type": "mechanical",
+   "runs": 15,
+   "success_rate": 0.8667,
+   "tasks": 5,
+   "tier": "frontier"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "review_type": "update",
+   "runs": 21,
+   "success_rate": 1.0,
+   "tasks": 7,
+   "tier": "fast"
+  },
+  {
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "review_type": "update",
+   "runs": 21,
+   "success_rate": 0.9524,
+   "tasks": 7,
+   "tier": "frontier"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "review_type": "update",
+   "runs": 21,
+   "success_rate": 1.0,
+   "tasks": 7,
+   "tier": "fast"
+  },
+  {
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "review_type": "update",
+   "runs": 21,
+   "success_rate": 1.0,
+   "tasks": 7,
+   "tier": "frontier"
+  },
+  {
+   "family": "mistral",
+   "model": "mistral-large-3",
+   "review_type": "update",
+   "runs": 21,
+   "success_rate": 1.0,
+   "tasks": 7,
+   "tier": "frontier"
+  }
+ ],
  "schema_version": 2,
- "status": "pending-reevaluation"
+ "status": "published"
 }

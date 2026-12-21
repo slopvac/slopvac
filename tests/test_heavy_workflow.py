@@ -15,12 +15,11 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.workflow_expr import evaluate, run_jobs
+from tests.workflow_expr import evaluate
 from tests.workflow_expr import value as expression_value
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
-SELECT = "sjors-agentic/ci-workflows/.github/workflows/select-runner.yml@"
 V1_9_0 = "8aeb68ea667aff69bbf8be6d42bab298a31d6041"
 POOL_LARGE = '["self-hosted","linux","x64","pool-x86-large"]'
 
@@ -38,10 +37,10 @@ HEAVY = load("heavy.yml")
 JOBS = HEAVY["jobs"]
 RUST = JOBS["rust"]
 ROWS = RUST["strategy"]["matrix"]["include"]
-# Each linux-x64-musl partition, the heavy.yml input it takes its runner from, and the
-# router in each caller that feeds that input.
+# Each linux-x64-musl partition and the heavy.yml input it takes its runner from. No caller
+# sets an input, so every leg takes its hosted default.
 INPUTS = {"1": "runs-on-musl", "2": "runs-on-musl-2"}
-ROUTERS = {"runs-on-musl": "select-heavy-musl", "runs-on-musl-2": "select-heavy-musl-2"}
+ROUTERS = dict.fromkeys(INPUTS.values())
 CALLERS = ("test.yml", "nightly.yml", "publish-pypi.yml")
 HOSTED = '"ubuntu-latest"'
 
@@ -51,18 +50,16 @@ def test_heavy_yml_is_only_called_and_takes_a_runner_per_musl_partition():
     inputs = HEAVY["on"]["workflow_call"]["inputs"]
     assert set(inputs) == set(ROUTERS)
     assert all(spec["default"] == HOSTED for spec in inputs.values())
-    # No router in here: a failed router job would fail the whole call.
     assert set(JOBS) == {"rust", "heavy-gate"}
     assert HEAVY["permissions"] == {}
 
 
 @pytest.mark.parametrize("workflow", CALLERS)
-def test_every_caller_names_its_job_heavy_and_feeds_both_partitions(workflow):
+def test_every_caller_names_its_job_heavy_and_leaves_both_runners_at_their_default(workflow):
     body = load(workflow)["jobs"]["heavy"]
     assert body["uses"] == "./.github/workflows/heavy.yml"
     assert body["permissions"] == {"contents": "read"}
-    assert set(body["with"]) == set(ROUTERS)
-    assert set(ROUTERS.values()) <= set(body["needs"])
+    assert "with" not in body
     assert "!cancelled()" in body["if"]
 
 
@@ -74,45 +71,6 @@ def test_no_other_workflow_calls_heavy_yml():
         if body.get("uses") == "./.github/workflows/heavy.yml"
     }
     assert callers == {(workflow, "heavy") for workflow in CALLERS}
-
-
-@pytest.mark.parametrize("workflow", ["nightly.yml", "publish-pypi.yml"])
-@pytest.mark.parametrize("router", sorted(ROUTERS.values()))
-def test_the_nightly_and_candidate_routers_are_v1_9_0_heavy_selectors(workflow, router):
-    # The v1.9.0 selector checks trust and POOL_FORCE itself, and reads the merge queue
-    # with pull-requests: read.
-    jobs = load(workflow)["jobs"]
-    job = jobs[router]
-    assert job["uses"] == SELECT + V1_9_0
-    assert job["permissions"] == {"contents": "read", "pull-requests": "read"}
-    # No force, no untrusted, no Blacksmith: this is a public repository.
-    # A heavy router names its own job key, so the two partitions split independently.
-    # `min-idle` and `app-private-key` are ignored since v1.7.0, so the call passes neither.
-    assert job["with"] == {"class": "heavy", "job-key": router}
-    assert "secrets" not in job
-
-
-@pytest.mark.parametrize("workflow", ["nightly.yml", "publish-pypi.yml"])
-@pytest.mark.parametrize("router", sorted(ROUTERS.values()))
-def test_a_caller_feeds_each_input_from_its_own_router_with_a_hosted_default(workflow, router):
-    heavy = load(workflow)["jobs"]["heavy"]
-    (key,) = [k for k, r in ROUTERS.items() if r == router]
-    assert heavy["with"][key] == "${{ needs." + router + ".outputs.runs-on || '" + HOSTED + "' }}"
-
-
-@pytest.mark.parametrize("workflow", ["nightly.yml", "publish-pypi.yml"])
-@pytest.mark.parametrize("router", sorted(ROUTERS.values()))
-def test_a_failed_router_still_runs_the_heavy_tier(workflow, router):
-    jobs = load(workflow)["jobs"]
-    if workflow == "nightly.yml":
-        names, context, outputs = ("since",), {"github.event_name": "schedule"}, {}
-    else:
-        names = ("validate", "release-gate")
-        context = {}
-        outputs = {"validate": {"active": "true", "stable": "false"}}
-    subset = {n: jobs[n] for n in (*names, *ROUTERS.values(), "heavy")}
-    subset |= {n: {} for n in names if n == "release-gate"}
-    assert "heavy" in run_jobs(subset, context, outputs, fail=frozenset({router}))
 
 
 def runner(row: dict, inputs: dict[str, str]) -> object:
@@ -145,74 +103,6 @@ def test_only_the_x64_musl_legs_are_routed():
         ("linux-x64-musl", "1"),
         ("linux-x64-musl", "2"),
     }
-
-
-# --- test.yml routes the partitions as its other routed jobs do ------------------
-
-TEST_JOBS = load("test.yml")["jobs"]
-REPOSITORY = "slopvac/slopvac"
-LABELLED = {
-    "github.event_name": "pull_request",
-    "github.repository": REPOSITORY,
-    "github.event.pull_request.head.repo.full_name": REPOSITORY,
-}
-FORK = {**LABELLED, "github.event.pull_request.head.repo.full_name": "someone/slopvac"}
-DISPATCH_ON_MAIN = {"github.event_name": "workflow_dispatch", "github.repository": REPOSITORY}
-
-
-def heavy_input(key: str, context: dict, router_output: str | None) -> object:
-    scope = dict(context)
-    if router_output is not None:
-        scope[f"needs.{ROUTERS[key]}.outputs.runs-on"] = router_output
-    return json.loads(str(expression_value(TEST_JOBS["heavy"]["with"][key], scope)))
-
-
-@pytest.mark.parametrize("key", sorted(ROUTERS))
-@pytest.mark.parametrize(
-    ("context", "output", "expected"),
-    [
-        (LABELLED, POOL_LARGE, json.loads(POOL_LARGE)),
-        (LABELLED, None, "ubuntu-latest"),
-        (LABELLED, "", "ubuntu-latest"),
-        ({**DISPATCH_ON_MAIN, "needs.queue-trust.outputs.trusted": "true"}, POOL_LARGE, json.loads(POOL_LARGE)),
-        # A dispatch that queue-trust did not prove on the default branch stays hosted.
-        ({**DISPATCH_ON_MAIN, "needs.queue-trust.outputs.trusted": "false"}, POOL_LARGE, "ubuntu-latest"),
-        # POOL_FORCE skips the routers and names the pool, for trusted runs only.
-        ({**LABELLED, "vars.POOL_FORCE": "true"}, None, json.loads(POOL_LARGE)),
-        ({**FORK, "vars.POOL_FORCE": "true"}, None, "ubuntu-latest"),
-    ],
-    ids=["pool", "skipped", "empty", "dispatch", "dispatch-untrusted", "force", "force-fork"],
-)
-def test_test_yml_routes_each_partition_like_its_other_routed_jobs(key, context, output, expected):
-    assert heavy_input(key, context, output) == expected
-
-
-PASSED = {"needs.fast-gate.outputs.verdict": "pass"}
-FAILED = {"needs.fast-gate.outputs.verdict": "fail"}
-
-
-@pytest.mark.parametrize("router", sorted(ROUTERS.values()))
-@pytest.mark.parametrize(
-    ("context", "runs"),
-    [
-        ({**PASSED, "needs.changes.outputs.heavy": "true"}, True),
-        ({**PASSED, "needs.changes.outputs.heavy": "false"}, False),
-        (
-            {**PASSED, "needs.changes.outputs.heavy": "true", "vars.POOL_FORCE": "true"},
-            False,
-        ),
-        # A failed fast stage skips the heavy tier's routers, and a skipped gate (no
-        # verdict) does too: the heavy tier never runs on a push.
-        ({**FAILED, "needs.changes.outputs.heavy": "true"}, False),
-        ({"needs.changes.outputs.heavy": "true"}, False),
-    ],
-    ids=["pass", "not-heavy", "pool-force", "fast-failed", "no-verdict"],
-)
-def test_test_yml_routers_run_only_when_the_plan_calls_heavy(router, context, runs):
-    job = TEST_JOBS[router]
-    assert job["needs"] == ["changes", "fast-gate"]
-    assert job["with"] == {"class": "heavy", "job-key": router}
-    assert evaluate(job["if"], context) is runs
 
 
 def test_every_leg_tests_the_whole_workspace():
@@ -266,7 +156,7 @@ def test_a_pull_request_tests_its_head_commit():
     assert checkout["with"]["ref"] == "${{ github.event.pull_request.head.sha || github.sha }}"
 
 
-def test_the_gate_needs_every_leg_and_no_router():
+def test_the_gate_needs_every_leg():
     gate = JOBS["heavy-gate"]
     assert gate["if"] == "${{ always() }}"
     assert gate["needs"] == ["rust"]

@@ -2738,9 +2738,9 @@ def test_recommendations_publish_nothing_unless_asked():
 
 
 def test_the_committed_recommendations_match_the_committed_results():
-    results = models.load(Path(models.RESULTS_DIR) / "2026-11-14.json")
+    results = models.load(Path(models.RESULTS_DIR) / "2026-12-20-mech-update.json")
     data = lib.EVALS_DIR.parent / "crates/slopvac-agents/data/model-evals.json"
-    expected = json.dumps(models.recommendations(results), indent=1, sort_keys=True)
+    expected = json.dumps(models.recommendations(results, publish=True), indent=1, sort_keys=True)
     assert data.read_text(encoding="utf-8") == expected + "\n"
 
 

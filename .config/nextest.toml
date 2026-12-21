@@ -111,7 +111,6 @@ not test(/^perf_budget::/) & not (
   (binary_id(slopvac-diagrams::png) & test(=the_carried_plantuml_text_counts_toward_the_retained_byte_budget)) |
   (binary_id(slopvac-engine::binary) & test(=a_failed_genre_does_not_hide_an_unsupported_format)) |
   (binary_id(slopvac-engine::cases) & (
-    test(=coverage_report_over_a_sample_of_the_eval_corpus) |
     test(=the_core_rules_without_an_executable_check_are_listed) |
     test(=every_core_case_and_example_passes_but_the_known_failures)
   )) |

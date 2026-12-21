@@ -22,14 +22,16 @@ A score is a rate with an interval. Seeded recall and control false positives re
 
 The diagram eval has measured results, listed in the "LLM-written diagram set" section of the evals README with their dates. They cover 53 samples and 39 labels, and every interval is wide. `diagram.label-title-plus-gloss` has the lowest recall, 0.71, because an exemption for lists of names also skips a title-cased gloss after a line break.
 
-## Results that do not exist yet
+## Reviewer model results
 
-The reviewer model table is empty. `crates/slopvac-agents/data/model-evals.json` has status `pending-reevaluation` and no rows, and [model-recommendations.md](../model-recommendations.md) says so. The reviewer score is detection by quotation: a finding counts when its quote lies in the changed passage and its text does not deny the change. That measure does not judge whether the diagnosis is right, so no ranking is published until a better scorer is in place.
+Published: the 2026-12-20 run (`evals/results/models/2026-12-20-mech-update.json`) measured five models on the planted mechanical and update reviewer tasks, 5 and 7 tasks with 3 repeats each. It measured detection by quotation: a finding counts when its quote lies in the changed passage and its text does not deny the change. That measure does not judge whether the diagnosis is right. Nearly every model scored 1.00 on both task types, so the run does not separate them, and the intervals on 5 and 7 tasks are rough. `crates/slopvac-agents/data/model-evals.json` holds those ten rows with status `published`, and [model-recommendations.md](../model-recommendations.md) lists them.
+
+Pending: the rewrite reviewer results. They await a rescore with fixed scorers, so no rewrite row is published.
 
 ## Choose models now
 
 - Use a reviewer from a different model family than the author. [Choosing models for review](choosing-review-models.md) says where to set each model, and what slopvac checks when the two match.
-- Do not pick a reviewer from a published ranking. None exists.
+- Do not treat the published mechanical and update rows as a ranking: nearly every model scored 1.00, so they do not separate the models. There is no rewrite result yet.
 - Run your own comparison when the choice matters. It spends money on a provider, so get approval first. Each step needs inputs:
 
   ```sh
