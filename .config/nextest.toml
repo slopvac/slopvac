@@ -3,8 +3,8 @@ fail-fast = true
 # Matches CI, so a hung test ends a local run in minutes.
 slow-timeout = { period = "60s", terminate-after = 5 }
 
-# The accuracy ratchet lints the whole eval corpus across every core (about 180 s on
-# one core). It runs alone, so it does not share a small runner with the other tests.
+# The accuracy ratchet lints the whole eval corpus across every core (about 4.4 s on 4 threads, on the JIT as the binary matches;
+# 20 s on the interpreter, measured on the fleet aarch64 host). It runs alone, so it does not share a small runner with the other tests.
 # It gets 600 s because slow macOS runners pushed it past 300 s.
 [[profile.default.overrides]]
 filter = "binary_id(slopvac-engine::accuracy) & test(=accuracy::no_rule_regressed_against_the_baseline)"
@@ -12,7 +12,7 @@ threads-required = "num-cpus"
 slow-timeout = { period = "120s", terminate-after = 5 }
 
 # The pattern-parity test runs all 146 lexical rules over 3,982 corpus texts against the
-# Python oracle. One core takes about 95 s in a debug build and 26 s in a release build
+# Python oracle. The slowest shard takes about 11 s in a debug build on the JIT (52 s on the interpreter, 4 threads, fleet aarch64) and 26 s in a release build on one core
 # (measured on w2, whole machine idle), so a saturated macOS x64 runner passed the default
 # 300 s (merge-group run 48874870005). 600 s is six times the debug time and still ends a
 # real hang, which never finishes, in ten minutes.
@@ -55,7 +55,7 @@ threads-required = "num-cpus"
 slow-timeout = { period = "120s", terminate-after = 5 }
 
 # The pattern-parity test runs all 146 lexical rules over 3,982 corpus texts against the
-# Python oracle. One core takes about 95 s in a debug build and 26 s in a release build
+# Python oracle. The slowest shard takes about 11 s in a debug build on the JIT (52 s on the interpreter, 4 threads, fleet aarch64) and 26 s in a release build on one core
 # (measured on w2, whole machine idle), so a saturated macOS x64 runner passed the default
 # 300 s (merge-group run 48874870005). 600 s is six times the debug time and still ends a
 # real hang, which never finishes, in ten minutes.

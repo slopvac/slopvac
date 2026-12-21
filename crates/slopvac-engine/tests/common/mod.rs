@@ -222,9 +222,10 @@ pub fn core_set() -> RuleSet {
     RuleSet::from_sources(
         &PackId::new("core").unwrap(),
         core_sources(),
-        // The core patterns are trusted, as in the embedded core load (`CompileOptions`).
+        // The core patterns are trusted and match on the JIT, as in the embedded core load.
         &CompileOptions {
             trusted_patterns: true,
+            jit: true,
             ..CompileOptions::default()
         },
     )
