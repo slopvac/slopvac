@@ -2,9 +2,6 @@
 # predates that label. Limit the compatibility exception to this workflow and
 # only the stale runner-label diagnostic; all other actionlint checks still run.
 paths:
-  .github/workflows/cli-e2e.yml:
-    ignore:
-      - 'label "ubuntu-26\.04" is unknown'
   .github/workflows/heavy.yml:
     ignore:
       - 'label "macos-15-intel" is unknown'

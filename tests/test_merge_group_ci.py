@@ -491,41 +491,7 @@ def test_heavy_rust_cache_is_never_saved_off_main(context):
         assert got == "false"
 
 
-@pytest.mark.parametrize(
-    ("context", "versions"),
-    [
-        (PULL_REQUEST, ["3.11", "3.14"]),
-        (MERGE_GROUP, ["3.14"]),
-        (NIGHTLY, EVERY_PYTHON),
-    ],
-    ids=["pull_request", "queue", "nightly"],
-)
-def test_python_versions_per_event(context, versions):
-    assert matrix_axis("lint-package", "python", context) == versions
-
-
-@pytest.mark.parametrize(
-    "context",
-    [PULL_REQUEST, MERGE_GROUP, NIGHTLY],
-    ids=["pull_request", "queue", "nightly"],
-)
-def test_rules_reference_check_runs_on_exactly_one_python_leg(context):
-    step = next(
-        s
-        for s in TEST_JOBS["lint-package"]["steps"]
-        if s["name"] == "The rules reference is current"
-    )
-    runs = [
-        v
-        for v in matrix_axis("lint-package", "python", context)
-        if condition(step["if"], {"matrix": {"python": v}})
-    ]
-    assert len(runs) == 1
-
-
-@pytest.mark.parametrize(
-    "workflow", ["test.yml", "lint.yml", "nightly.yml", "cli-e2e.yml"]
-)
+@pytest.mark.parametrize("workflow", ["test.yml", "lint.yml", "nightly.yml"])
 def test_no_job_condition_excludes_merge_group_by_ref_or_pull_request_only(workflow):
     for name, job in load(workflow)["jobs"].items():
         condition = str(job.get("if", ""))

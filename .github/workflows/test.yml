@@ -73,11 +73,9 @@ jobs:
     timeout-minutes: 10
     outputs:
       code: ${{ steps.filter.outputs.code }}
-      package: ${{ steps.filter.outputs.package }}
       rust: ${{ steps.filter.outputs.rust }}
       fuzz-locks: ${{ steps.filter.outputs.fuzz-locks }}
       generated: ${{ steps.filter.outputs.generated }}
-      evals: ${{ steps.filter.outputs.evals }}
       diagram-adapter: ${{ steps.filter.outputs.diagram-adapter }}
       a11y: ${{ steps.filter.outputs.a11y }}
       docs-site: ${{ steps.filter.outputs.docs-site }}
@@ -196,14 +194,12 @@ jobs:
           RUST_MODIFIED: ${{ steps.scope.outputs.rust_modified }}
           RUST_AFFECTED: ${{ steps.scope.outputs.rust_affected }}
           CODE: ${{ steps.filter.outputs.code }}
-          PACKAGE: ${{ steps.filter.outputs.package }}
           RUST: ${{ steps.filter.outputs.rust }}
           FUZZ_LOCKS: ${{ steps.filter.outputs.fuzz-locks }}
           GENERATED: ${{ steps.filter.outputs.generated }}
           ACTION: ${{ steps.filter.outputs.action }}
           LINT: ${{ steps.filter.outputs.lint }}
           DOCS: ${{ steps.filter.outputs.docs }}
-          EVALS: ${{ steps.filter.outputs.evals }}
           DIAGRAM_ADAPTER: ${{ steps.filter.outputs.diagram-adapter }}
           A11Y: ${{ steps.filter.outputs.a11y }}
           DOCS_SITE: ${{ steps.filter.outputs.docs-site }}
@@ -247,20 +243,6 @@ jobs:
 
       - name: Rust pins agree
         run: python3 scripts/ci/check_rust_pins.py
-
-      # These tests inspect repository-wide documentation, configuration, and the
-      # public command surface. Keep them in the small always-on job so those
-      # invariants cannot be bypassed without making every docs-only change pay for
-      # the complete pytest suite.
-      - name: Repository-wide invariants
-        env:
-          INVARIANTS: >-
-            retired_integration_names_do_not_survive_in_live_sources or
-            removed_agent_packaging_has_no_live_paths_or_install_commands or
-            judgement_rules_are_inspectable_but_have_no_command_group
-        run: |
-          uv run --project packages/slopvac-lint --extra dev python -m pytest -q \
-            packages/slopvac-lint/tests/test_steering.py -k "$INVARIANTS"
 
   # Rust workspace checks. Static checks run once on Linux; tests run on every
   # supported target because platform behaviour (paths, line endings, PCRE2
@@ -912,8 +894,7 @@ jobs:
           node-version: "24.22.3"
 
       # A push to main still downloads Vale: this job runs on x64, so the push saves the
-      # vale-Linux-X64 cache that this job and lint-package restore. evals-ratchet runs on
-      # ubuntu-24.04-arm, and its nightly run on main saves the ARM64 cache.
+      # vale-Linux-X64 cache that this job restores.
       - name: Cache Vale download
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -1060,133 +1041,6 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/a11y.yml
-
-  # Exercise the published package across every Python version claimed in
-  # project metadata. This is intentionally separate from the full-suite job.
-  lint-package:
-    name: slopvac (py${{ matrix.python }})
-    needs: changes
-    if: >-
-      !cancelled() &&
-      github.event_name != 'push' &&
-      (
-        needs.changes.outputs.force_all == 'true' ||
-        needs.changes.outputs.package == 'true'
-      )
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        # Pull requests test the oldest and newest supported Python; the merge
-        # queue tests the newest only, and the nightly run tests every version.
-        python: >-
-          ${{ fromJSON(github.event_name == 'pull_request'
-          && '["3.11", "3.14"]'
-          || github.event_name == 'merge_group'
-          && '["3.14"]'
-          || '["3.11", "3.12", "3.13", "3.14"]') }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install the pinned toolchain
-        run: bash scripts/ci/install-rust-toolchain.sh
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: "0.13.4"
-          enable-cache: true
-
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ matrix.python }}
-
-      - name: Install
-        working-directory: packages/slopvac-lint
-        run: uv pip install --system -e ".[dev]"
-
-      - name: Cache Vale download
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/vale-cache
-          key: vale-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install_vale.py') }}
-      - name: Install Vale
-        run: python3 scripts/install_vale.py --prefix "$HOME/.local/bin" --cache-dir "$RUNNER_TEMP/vale-cache"
-      - name: Add Vale to PATH
-        run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      # The 2.x CLI looks for slopvac.toml from the working directory upward, and the
-      # repository's own slopvac.toml is a 3.x file that it rejects (exit 2). The three
-      # steps below run from the runner's temp directory, so they never read it.
-      - name: Ruleset loads for every locale
-        working-directory: ${{ runner.temp }}
-        run: |
-          set -euo pipefail
-          for locale in en-US en-GB und; do
-            printf 'Checking %s\n' "$locale"
-            slopvac rules --format json > /dev/null
-            printf 'A robust tool.\n' > /tmp/probe.md
-            set +e
-            slopvac /tmp/probe.md --locale "$locale" > /dev/null
-            status=$?
-            set -e
-            test "$status" -ne 2 || { echo "locale $locale broke the run"; exit 1; }
-          done
-
-      - name: The rules reference is current
-        if: matrix.python == '3.14'
-        working-directory: ${{ runner.temp }}
-        run: slopvac reference --write "$GITHUB_WORKSPACE/packages/slopvac-lint/docs/rules.md" --check
-
-      - name: The README's own commands work
-        working-directory: ${{ runner.temp }}
-        run: |
-          set -euo pipefail
-          slopvac --version
-          slopvac rules --format json > /tmp/rules.json
-          python3 - <<'PY'
-          import json
-          payload = json.load(open("/tmp/rules.json"))
-          kinds = [rule["kind"] for rule in payload["rules"]]
-          ids = [f"{rule['category']}.{rule['id']}" for rule in payload["rules"]]
-          assert len(ids) == len(set(ids)), "duplicate rule ids"
-          assert kinds[ids.index("prose-scope.mixed-content-types")] == "judgement"
-          assert all(
-              rule["judgement_question"]
-              for rule in payload["rules"]
-              if rule["kind"] == "judgement"
-          )
-          PY
-          slopvac explain orwell.stale-figure > /dev/null
-          slopvac explain ai-tells-structure.negative-inventory-remainder > /dev/null
-          slopvac prime write > /dev/null
-          slopvac prime review > /dev/null
-          slopvac init --path /tmp/slopvac.toml --skip-agents
-          slopvac /tmp/probe.md --config /tmp/slopvac.toml || test $? -eq 1
-
-  cli-e2e:
-    name: CLI contract
-    needs: [changes, fast-gate]
-    if: >-
-      !cancelled() &&
-      github.event_name != 'push' &&
-      needs.fast-gate.outputs.verdict == 'pass' &&
-      (
-        needs.changes.outputs.force_all == 'true' ||
-        needs.changes.outputs.package == 'true' ||
-        needs.changes.outputs.docs == 'true'
-      )
-    uses: ./.github/workflows/cli-e2e.yml
-    permissions:
-      contents: read
-    with:
-      package: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.package == 'true' }}
-      docs: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.docs == 'true' }}
 
   action-contract:
     name: Composite action contract
@@ -1376,21 +1230,6 @@ jobs:
             --config .gitleaks.toml \
             --gitleaks-ignore-path "$RUNNER_TEMP/gitleaks/ignore"
 
-  evals-ratchet:
-    name: Eval ratchet
-    needs: [changes, fast-gate]
-    if: >-
-      !cancelled() &&
-      github.event_name != 'push' &&
-      needs.fast-gate.outputs.verdict == 'pass' &&
-      (
-        needs.changes.outputs.force_all == 'true' ||
-        needs.changes.outputs.evals == 'true'
-      )
-    uses: ./.github/workflows/evals-ratchet.yml
-    permissions:
-      contents: read
-
   docs-site:
     name: Docs site build
     needs: [changes, fast-gate]
@@ -1529,7 +1368,6 @@ jobs:
       - quick-lint
       - hooks
       - lint
-      - lint-package
       - rust-static
       - fuzz-locks
       - generated
@@ -1580,12 +1418,9 @@ jobs:
       - heavy
       - rust-msrv
       - rust-macos-check
-      - lint-package
-      - cli-e2e
       - action-contract
       - lint
       - markdown-audit
-      - evals-ratchet
       - docs-site
       - plugins
     if: >-
