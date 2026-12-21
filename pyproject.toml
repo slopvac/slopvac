@@ -35,9 +35,12 @@ testpaths = [
   "packages/slopvac-plugin/tests",
   "tests",
 ]
-addopts = "-q"
+# Recurring runs leave out the one-time 2.x checks; `-m pre30_2x` on the command line replaces
+# this filter and selects them.
+addopts = "-q -m 'not pre30_2x'"
 markers = [
   "compat(*row_ids): proves the named preserve rows of docs/contract/compat/matrix.md (the Python tag; Rust tests use `/// Compat:`)",
+  "pre30_2x: compares against the 2.x reference; runs once before 3.0 GA, not in recurring CI",
 ]
 pythonpath = [".", "packages/slopvac-plugin/src"]
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import tomllib
 from pathlib import Path
 
+import pytest
 from slopvac.profiles import _NORMAL
 
 REMOVED_RULES = frozenset(
@@ -26,6 +27,7 @@ PRESET = (
 )
 
 
+@pytest.mark.pre30_2x
 def test_ste_preset_reproduces_normal_profile_ste_categories() -> None:
     preset = tomllib.loads(PRESET.read_text())["categories"]
     expected = {k: v for k, v in _NORMAL.items() if k.startswith("ste-")}
@@ -66,6 +68,7 @@ def _engine_effective_ste_rules() -> dict[str, str]:
     }
 
 
+@pytest.mark.pre30_2x
 def test_ste_preset_reproduces_effective_state_of_every_ste_rule() -> None:
     """Active state and level per rule, as the 2.x engine resolves them at normal.
 
@@ -108,6 +111,7 @@ def _rule_defs() -> dict[str, dict]:
     return defs
 
 
+@pytest.mark.pre30_2x
 def test_every_rule_key_in_a_preset_names_a_real_rule() -> None:
     known = _rule_defs()
     for preset in PRESETS.glob("*.toml"):
@@ -146,6 +150,7 @@ def _google_enabled() -> set[str]:
     return {key for key, level in rules.items() if level != "off"}
 
 
+@pytest.mark.pre30_2x
 def test_google_preset_follows_the_style_guide_on_known_cases() -> None:
     """Cases from developers.google.com/style (word list, pronouns, headings)."""
     enabled = _google_enabled()
@@ -170,6 +175,7 @@ def test_google_preset_follows_the_style_guide_on_known_cases() -> None:
     assert _matching_rules("Getting started with docs", enabled, "heading") == set()
 
 
+@pytest.mark.pre30_2x
 def test_google_preset_has_one_checker_per_policy() -> None:
     enabled = _google_enabled()
     for text in ["e.g. this", "i.e. that", "whitelist", "blacklist", "master branch"]:

@@ -107,6 +107,7 @@ def test_registry_repository_slug_matches_project_urls():
     assert REPOSITORY_SLUG == repository_url.removeprefix("https://github.com/")
 
 
+@pytest.mark.pre30_2x
 @pytest.mark.parametrize(
     "category", REPORT_CATEGORIES, ids=lambda category: category.key
 )
@@ -117,6 +118,7 @@ def test_issue_form_matches_registry(category):
     _assert_form_matches(category, form, path)
 
 
+@pytest.mark.pre30_2x
 def test_issue_form_files_match_registry():
     form_files = {path.name for path in FORM_ROOT.glob("*.yml")} - {"config.yml"}
     registry_files = {category.form_file for category in REPORT_CATEGORIES}

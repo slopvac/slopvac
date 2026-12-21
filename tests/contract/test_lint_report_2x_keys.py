@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
 from slopvac.model import (
     AiRegisterSummary,
     CategoryScore,
@@ -40,6 +41,7 @@ def _spec_rows() -> dict[str, str]:
     return rows
 
 
+@pytest.mark.pre30_2x
 def test_spec_lists_exactly_the_2x_keys() -> None:
     expected = {f"{m.__name__}.{name}" for m in MODELS for name in m.model_fields}
     assert set(_spec_rows()) == expected
