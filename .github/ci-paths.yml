@@ -203,17 +203,29 @@ docs-site:
   - 'docs/site-lint.toml'
   - 'scripts/docs/**'
   - 'tests/docs/**'
+  # The generator tests run in this job and use the locked dev environment.
+  - 'pyproject.toml'
+  - 'uv.lock'
   - 'schemas/**'
   # The site reads the plugin protocol code tables from this generated file.
   - 'docs/reference/plugin-protocol-codes.json'
   # The site also reads the removed-rules contract and the plugin examples.
   - 'docs/contract/compat/removed-rules.toml'
+  # docs/site-lint.toml selects a shipped legacy profile, which the binary embeds.
+  - 'docs/contract/compat/profiles/**'
+  # A rule page cites evals/corpus and evals/diagrams-llm, and a test checks that they exist.
+  - 'evals/corpus/**'
+  - 'evals/diagrams-llm/**'
   - 'packages/slopvac-plugin/examples/**'
   - 'crates/**'
   - 'Cargo.toml'
   - 'Cargo.lock'
   - 'rust-toolchain.toml'
   - 'mise.toml'
+  - 'packages/*/pyproject.toml'
+  # The tests build the Rust examples with the pinned toolchain and the checkout's cargo settings.
+  - '.cargo/**'
+  - 'scripts/ci/install-rust-toolchain.sh'
 
 package:
   - '.github/workflows/**'
