@@ -72,7 +72,7 @@ filter = "binary_id(slopvac-engine::diagram_eval_example)"
 setup = "build-diagram-eval-example"
 
 [[profile.ci.scripts]]
-filter = "binary_id(slopvac-terms::reference)"
+filter = "binary_id(slopvac-terms::reference_example)"
 setup = "build-terms-reference-example"
 
 [profile.ci.junit]
@@ -90,7 +90,7 @@ path = "junit.xml"
 #
 # Verdicts: all entries are "verdict pending" (bead slopvac-8l4.23.160). The entries are
 # the tests of 1 s or more, the five corpus and budget binaries in whole, and the 5 s tests
-# the lead listed. `slopvac-engine::diagram_eval_example` and `slopvac-terms::reference` are
+# the lead listed. `slopvac-engine::diagram_eval_example` and `slopvac-terms::reference_example` are
 # not here: a nextest setup script prebuilds their examples, which takes them
 # under 1 s.
 # The tests that compare the 3.0 engine with data recorded from the 2.x implementation, and the
