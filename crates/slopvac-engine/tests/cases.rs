@@ -525,6 +525,32 @@ fn strings(rules: &[&slopvac_model::RuleId]) -> Vec<String> {
     rules.iter().map(ToString::to_string).collect()
 }
 
+/// A finding's byte span reads back as its matched text where markup, entities and soft wraps
+/// do not change the text. A span that ends short of the text before a link or ends inside
+/// emphasis fails here; the golden comparison masks those ends.
+#[test]
+fn findings_point_at_their_matched_text_around_markup() {
+    let text = "We utilize the [install guide](https://x.y) to leverage **robust** seamless \
+                tooling, a very important `code` point.\n\n> Quote with *emphasis* that we \
+                leverage.\n\n- item with [link text](u) utilize\n";
+    let doc = core_engine()
+        .lint(&Input::markdown("markup.md", text))
+        .unwrap();
+    let mut checked = 0;
+    for f in &doc.findings {
+        // A metric finding has a line and no range.
+        let Some(extent) = f.extent() else { continue };
+        let source = &text[extent.span.start()..extent.span.end()];
+        if !f.matched_text().contains(['\n', '\0', '&', '*', '[', '`'])
+            && !source.contains(['\n', '&', '*', '[', '`'])
+        {
+            assert_eq!(source, f.matched_text(), "{}", f.rule_id());
+            checked += 1;
+        }
+    }
+    assert!(checked >= 10, "only {checked} findings were checked");
+}
+
 #[test]
 fn every_core_case_and_example_passes_but_the_known_failures() {
     let report = run_cases(&core_engine(), None).unwrap();
