@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -62,6 +63,7 @@ _PYTEST = ("python3", "-m", "pytest", "-q")
 # pytest's exit status when the selection matched no test.
 _PYTEST_NO_TESTS = 5
 _COMPAT_PYTHON = "compat-preserve-python"
+_SDK_CONFORMANCE = "conformance-sdk"
 
 # Each gate item runs exactly one trusted command. A config entry passes only
 # when its `run` equals the argv here, so editing release-gate.toml cannot swap
@@ -73,6 +75,7 @@ TRUSTED_COMMANDS: dict[str, tuple[str, ...]] = {
     "compat-preserve": (*_NEXTEST, "test(/^compat::preserve/)"),
     _COMPAT_PYTHON: (*_PYTEST, "-m", "compat"),
     "conformance": (*_NEXTEST, "test(/^conformance::/)"),
+    _SDK_CONFORMANCE: (*_PYTEST, "-m", "conformance"),
     "html-snapshots": (
         *_NEXTEST,
         "package(slopvac-report) & binary(snapshots_all_formats) & test(/^(binary_)?html$/)",
@@ -130,8 +133,11 @@ _ISSUE_KEYS = {"id": str, "status": str, "labels": list}
 
 def run_process(argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
     """Run a gate command from the repository root, whatever the caller's directory."""
+    # The error-code comparison with the previous release (policies.md section 4, V6) must
+    # find that release's tag here instead of skipping, so the gate sets the variable.
+    env = {**os.environ, "SLOPVAC_REQUIRE_PREVIOUS_RELEASE_LOCK": "1"}
     return subprocess.run(
-        argv, capture_output=True, text=True, check=False, cwd=REPO_ROOT
+        argv, capture_output=True, text=True, check=False, cwd=REPO_ROOT, env=env
     )
 
 
@@ -401,6 +407,34 @@ def _check_compat_python(runner: Runner, entry: dict, kind: str | None) -> Resul
     )
 
 
+def _check_sdk_conformance(runner: Runner, entry: dict) -> Result:
+    """The Python SDK conformance test (policies.md section 4, V9).
+
+    It fails when no test carries the marker (pytest exit 5) and when a marked test is
+    skipped, whatever the kind of tag: a skip is no proof that the example plugin passes.
+    """
+    argv = entry["run"]
+    command = f"`{' '.join(argv)}`"
+    with tempfile.TemporaryDirectory(prefix="release-gate-") as tmp:
+        report = Path(tmp) / "sdk.xml"
+        done = runner([*argv, f"--junitxml={report}"])
+        command = f"{command} exit {done.returncode}"
+        if done.returncode == _PYTEST_NO_TESTS:
+            detail = f"{command}: no test carries the conformance marker"
+            return Result(entry["id"], entry["title"], FAIL, detail)
+        if done.returncode != 0:
+            tail = (done.stdout + done.stderr).strip().splitlines()[-3:]
+            return Result(entry["id"], entry["title"], FAIL, f"{command}: {' / '.join(tail)}")
+        try:
+            passed, skipped = _junit_counts(report)
+        except ValueError as err:
+            return Result(entry["id"], entry["title"], FAIL, f"{command}: {err}")
+    if passed == 0 or skipped:
+        notice = f"{passed} passed, {skipped} skipped; every marked test must run and pass"
+        return Result(entry["id"], entry["title"], FAIL, f"{command}: {notice}")
+    return Result(entry["id"], entry["title"], PASS, f"{command}: {passed} passed")
+
+
 def _compat_python_exit(
     entry: dict, command: str, done: subprocess.CompletedProcess[str], kind: str | None
 ) -> Result:
@@ -432,6 +466,8 @@ def check_command(runner: Runner, entry: dict, kind: str | None = None) -> Resul
         )
     if entry["id"] == _COMPAT_PYTHON:
         return _check_compat_python(runner, entry, kind)
+    if entry["id"] == _SDK_CONFORMANCE:
+        return _check_sdk_conformance(runner, entry)
     done = runner(argv)
     command = f"`{' '.join(argv)}` exit {done.returncode}"
     if done.returncode == 0:

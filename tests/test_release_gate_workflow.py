@@ -740,6 +740,8 @@ JOB_ENV_FOR_THE_GATE = {
     "SLOPVAC_REQUIRE_NEXTEST",
     "SLOPVAC_RST_LIVE",
 }
+# What `scripts/release_gate.py` itself adds to the environment of every command it runs.
+GATE_SCRIPT_ENV = {"SLOPVAC_REQUIRE_PREVIOUS_RELEASE_LOCK"}
 GITHUB_FILE_WRITE = re.compile(
     r'^echo\s+"(?P<value>[^"]*)"\s*>>\s*"\$GITHUB_(?P<file>ENV|PATH)"\s*(#.*)?$'
 )
@@ -752,6 +754,12 @@ STUB = """#!/bin/sh
   /usr/bin/env -0
   printf 'END\\0'
 }} >> "{log}"
+# A pytest run asked for a JUnit report gets one passed test, as a real run would write.
+for arg in "$@"; do
+  case "$arg" in
+    --junitxml=*) printf '<testsuite tests="1"><testcase name="t"/></testsuite>' > "${{arg#--junitxml=}}" ;;
+  esac
+done
 exit 0
 """
 
@@ -889,7 +897,11 @@ def test_the_gate_step_reports_every_command_row_under_the_jobs_setup(docs, tmp_
     assert not [r for r in rows if r["status"] != "pass"], rows
     # Each command ran once, through the stub, with exactly its configured argv; the
     # tools inherit only the variables the job's setup adds.
-    ran = [[Path(c["tool"]).name, *c["argv"]] for c in calls]
+    # The SDK conformance item adds a JUnit report option to its pinned argv.
+    ran = [
+        [Path(c["tool"]).name, *(a for a in c["argv"] if not a.startswith("--junitxml="))]
+        for c in calls
+    ]
     expected = [[entry["run"][0], *entry["run"][1:]] for entry in configured]
     assert sorted(ran) == sorted(expected)
     # Any other variable (a pytest or nextest filter, a toolchain override) is a change
@@ -916,4 +928,4 @@ def test_the_gate_step_reports_every_command_row_under_the_jobs_setup(docs, tmp_
     host = {w.decode().split("=", 1)[0] for w in baseline_env.split(b"\0") if w}
     for call in calls:
         assert call["tool"].startswith(str(tmp_path)), call["tool"]
-        assert set(call["env"]) - host <= JOB_ENV_FOR_THE_GATE
+        assert set(call["env"]) - host <= JOB_ENV_FOR_THE_GATE | GATE_SCRIPT_ENV

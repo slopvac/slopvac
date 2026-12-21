@@ -282,9 +282,11 @@ mod lock_rules {
     }
 }
 
-/// Tests toward row V6 of policies.md section 4: the codes are unique and kebab-case, and the
-/// committed lock keeps every shipped code. The row stays ungated: nothing compares the lock with
-/// the one of the previous release.
+/// Tests of row V6 of policies.md section 4: the codes are unique and kebab-case, and a later
+/// release keeps every code of the earlier one. The earlier release is the newest `rc/v3.*` or
+/// `v3.*` tag, read with `git show`, which needs no network. A clone without that tag (a shallow
+/// checkout) skips the comparison, unless `SLOPVAC_REQUIRE_PREVIOUS_RELEASE_LOCK` is set, as the
+/// release gate does: then a missing tag fails the test.
 mod conformance {
     use super::*;
 
@@ -315,6 +317,77 @@ mod conformance {
     #[test]
     fn the_committed_lock_keeps_every_shipped_code() {
         assert_eq!(check_lock(LOCK, &catalogs(), RETIRED), Vec::<String>::new());
+    }
+
+    /// Every `code kind` line of `previous` is in `current`, and its code is registered or
+    /// retired. Returns one problem per line that is not.
+    fn dropped_since(previous: &str, current: &str) -> Vec<String> {
+        let now: BTreeSet<&str> = current
+            .lines()
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .collect();
+        let registered: BTreeSet<&str> = ALL
+            .iter()
+            .flat_map(|(_, f)| f().iter().map(|e| e.code))
+            .chain(RETIRED.iter().map(|r| r.code))
+            .collect();
+        previous
+            .lines()
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .filter_map(|line| {
+                let code = line.split(' ').next().unwrap_or(line);
+                if !now.contains(line) {
+                    Some(format!(
+                        "`{line}` of the previous release is not in the lock"
+                    ))
+                } else if !registered.contains(code) {
+                    Some(format!(
+                        "`{code}` of the previous release is neither registered nor retired"
+                    ))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    /// The `docs/reference/error-codes.lock` of the newest release tag, or why there is none.
+    fn previous_release_lock() -> Result<String, String> {
+        let git = |args: &[&str]| -> Result<String, String> {
+            let out = std::process::Command::new("git")
+                .args(args)
+                .current_dir(env!("CARGO_MANIFEST_DIR"))
+                .output()
+                .map_err(|e| format!("git did not run: {e}"))?;
+            if !out.status.success() {
+                return Err(String::from_utf8_lossy(&out.stderr).into_owned());
+            }
+            String::from_utf8(out.stdout).map_err(|e| e.to_string())
+        };
+        let tags = git(&["tag", "--list", "rc/v3.*", "v3.*", "--sort=-creatordate"])?;
+        let tag = tags
+            .lines()
+            .next()
+            .ok_or("no rc/v3.* or v3.* tag in this clone; fetch tags")?;
+        git(&["show", &format!("{tag}:docs/reference/error-codes.lock")])
+    }
+
+    /// Conformance: V6
+    #[test]
+    fn no_code_of_the_previous_release_is_dropped() {
+        let previous = match previous_release_lock() {
+            Ok(lock) => lock,
+            Err(why) if std::env::var_os("SLOPVAC_REQUIRE_PREVIOUS_RELEASE_LOCK").is_none() => {
+                eprintln!("previous release lock unavailable, comparison skipped: {why}");
+                return;
+            }
+            Err(why) => panic!("the previous release lock is required here: {why}"),
+        };
+        assert!(
+            previous.lines().count() > 100,
+            "the previous lock looks empty"
+        );
+        assert_eq!(dropped_since(&previous, LOCK), Vec::<String>::new());
     }
 }
 

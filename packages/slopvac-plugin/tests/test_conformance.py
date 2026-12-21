@@ -36,6 +36,7 @@ def statuses(report):
     return {r.id: r.status for r in report.results}
 
 
+@pytest.mark.conformance("V9")
 def test_example_plugin_passes_every_applicable_case(quiet_cwd):
     command = [sys.executable, str(EXAMPLE / "plugin.py")]
     inputs = json.loads((EXAMPLE / "conformance-inputs.json").read_text("utf-8"))

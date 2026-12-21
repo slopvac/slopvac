@@ -739,7 +739,7 @@ The 3.0 binary must pass these tests. Each runs the installed binary with an iso
 | V7 | A config without `schema_version`, or with a 2.x value, exits 2 with `config-legacy-version` and a pointer to `slopvac migrate`, and lints nothing. |
 | V8 | Each removed 2.x flag, option, and hook fails with an error and exit 2. No 2.x JSON format flag exists. |
 | V9 | The Python SDK example plugin passes the conformance suite. |
-| V10 | Each 2.x setting listed in section 3.7 maps in `slopvac migrate`, or produces `config-legacy-dropped`. |
+| V10 | Each 2.x setting in the mapping table of [config.md](config.md), section 5.2, maps in `slopvac migrate` as its disposition says, or produces `config-legacy-dropped`. |
 
 The Python 2.x tests that cover current behavior sit in `packages/slopvac-lint/tests/`:
 

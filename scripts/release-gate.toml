@@ -73,6 +73,13 @@ run = [
   "test(/^conformance::/)",
 ]
 
+# The Python SDK example plugin passes the conformance suite (policies.md section 4, V9).
+# The gate fails when no test carries the marker and when a marked test is skipped.
+[[command]]
+id = "conformance-sdk"
+title = "Python SDK conformance test"
+run = ["python3", "-m", "pytest", "-q", "-m", "conformance"]
+
 [[command]]
 id = "html-snapshots"
 title = "HTML report snapshots match the renderer"

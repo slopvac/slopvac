@@ -38,6 +38,7 @@ testpaths = ["packages/slopvac-plugin/tests", "tests"]
 addopts = "-q -m 'not pre30_2x'"
 markers = [
   "compat(*row_ids): proves the named preserve rows of docs/contract/compat/matrix.md (the Python tag; Rust tests use `/// Compat:`)",
+  "conformance(*row_ids): proves the named row of docs/contract/policies.md section 4 (the Python tag; Rust tests use `/// Conformance:`). The release gate runs these tests and fails on a skip",
   "pre30_2x: compares against the 2.x reference; runs once before 3.0 GA, not in recurring CI",
 ]
 pythonpath = [".", "packages/slopvac-plugin/src"]
