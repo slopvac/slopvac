@@ -176,20 +176,40 @@ fn lexical_normalize(path: &Path) -> PathBuf {
     out
 }
 
+/// A wheel's `RECORD` that lists a binary.
+#[derive(Debug)]
+struct WheelRecord {
+    /// The tool that installed the wheel.
+    tool: WheelTool,
+    /// The interpreter directory, such as `python3.13`, under `<prefix>/lib` or `lib64`, whose
+    /// `site-packages` holds the record.
+    python: String,
+}
+
 /// Find the wheel that installed `exe` from its installation metadata.
 ///
 /// A user (`~/.local`) or system (`/usr/local`) pip install puts the binary in a plain `bin`
 /// directory. The wheel's `slopvac-*.dist-info` under `<prefix>/lib*/python*/site-packages` names
 /// it in `RECORD` (paths relative to `site-packages`) and names the installer in `INSTALLER`.
 fn dist_info_tool(exe: &Path) -> Option<WheelTool> {
-    let prefix = exe.parent()?.parent()?;
+    dist_info_records(exe).into_iter().next().map(|r| r.tool)
+}
+
+/// Every wheel `RECORD` under the prefix of `exe` that lists `exe`. Interpreters of one prefix
+/// share its `bin` directory, so more than one can list the same binary.
+fn dist_info_records(exe: &Path) -> Vec<WheelRecord> {
+    let mut found = Vec::new();
+    let Some(prefix) = exe.parent().and_then(Path::parent) else {
+        return found;
+    };
     let exe = lexical_normalize(exe);
     for lib in ["lib", "lib64"] {
         let Ok(pythons) = std::fs::read_dir(prefix.join(lib)) else {
             continue;
         };
         for python in pythons.flatten() {
-            if !python.file_name().to_string_lossy().starts_with("python") {
+            let python_name = python.file_name().to_string_lossy().into_owned();
+            if !python_name.starts_with("python") {
                 continue;
             }
             let site = python.path().join("site-packages");
@@ -214,17 +234,21 @@ fn dist_info_tool(exe: &Path) -> Option<WheelTool> {
                     .unwrap_or_default();
                 // `INSTALLER` names the program that wrote the files, not how the user installed
                 // the tool. Only uv's receipt at the environment root marks a `uv tool` install.
-                return Some(if installer.trim() != "uv" {
+                let tool = if installer.trim() != "uv" {
                     WheelTool::Pip
                 } else if prefix.join("uv-receipt.toml").is_file() {
                     WheelTool::Uv
                 } else {
                     WheelTool::UvPip
+                };
+                found.push(WheelRecord {
+                    tool,
+                    python: python_name.clone(),
                 });
             }
         }
     }
-    None
+    found
 }
 
 fn wheel_tool(exe: &Path) -> Option<WheelTool> {
