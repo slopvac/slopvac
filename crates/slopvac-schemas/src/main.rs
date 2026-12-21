@@ -1,5 +1,5 @@
-//! `slopvac-schemas write|check`: regenerate `schemas/v3` from the Rust types, or fail when a
-//! committed file differs from what the types generate.
+//! `slopvac-schemas write`: regenerate `schemas/v3`, the reference data files and the migration
+//! guide from the Rust types. `just generated` runs it and fails on any difference in git.
 #![allow(
     clippy::print_stderr,
     clippy::print_stdout,
@@ -22,47 +22,29 @@ fn command() -> Command {
         .subcommand_required(true)
         .subcommand(
             Command::new("write")
-                .about("Write the generated files")
-                .arg(root.clone()),
-        )
-        .subcommand(
-            Command::new("check")
-                .about("Fail when a committed file differs from the generated one")
+                .about("Write the generated files and delete the schema files nothing generates")
                 .arg(root),
         )
 }
 
 fn main() -> ExitCode {
     let matches = command().get_matches();
-    let Some((name, sub)) = matches.subcommand() else {
+    let Some(("write", sub)) = matches.subcommand() else {
         return ExitCode::from(2);
     };
     let root = sub
         .get_one::<PathBuf>("root")
         .cloned()
         .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")));
-    let outcome = match name {
-        "write" => slopvac_schemas::write(&root).map(|written| {
-            for file in written {
-                println!("wrote {}/{}", file.dir, file.file);
-            }
-            ExitCode::SUCCESS
-        }),
-        _ => slopvac_schemas::check(&root).map(|drift| {
-            if drift.is_empty() {
-                println!("schemas/v3 matches the Rust types");
-                return ExitCode::SUCCESS;
-            }
-            for file in &drift {
-                print!("{}", file.diff);
-            }
-            eprintln!(
-                "{} schema file(s) differ from the Rust types; run `just schemas` and commit the result",
-                drift.len()
-            );
-            ExitCode::from(1)
-        }),
-    };
+    let outcome = slopvac_schemas::write(&root).map(|written| {
+        for file in written.generated {
+            println!("wrote {}/{}", file.dir, file.file);
+        }
+        for path in written.removed {
+            println!("removed {}", path.display());
+        }
+        ExitCode::SUCCESS
+    });
     outcome.unwrap_or_else(|err| {
         eprintln!("error: {err}");
         let mut source = std::error::Error::source(&err);

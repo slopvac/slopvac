@@ -12,7 +12,7 @@ A 3.0 binary takes its profile from the config, because `--profile` is removed i
 
 ## Engine snapshots
 
-`crates/slopvac-engine/tests/golden.rs` lints every input at each profile with the 3.0 engine and the `core:legacy-<profile>` style. It compares a small projection of each document with an `insta` snapshot in `crates/slopvac-engine/tests/snapshots/`, one per input and profile. For each finding, the projection keeps the rule id, severity, start and end line and column, byte span, matched text and fix, and for the document the word, sentence, paragraph and severity tallies, the gate verdict with its reason count, and the score. No tier carries `#[ignore]`. Today the `ci-pr` nextest profile excludes the whole `golden` binary, so none of these snapshots runs on pull requests yet; the nightly `ci` profile runs all five tiers. The CI change that puts the rule examples, issue samples and format samples on pull requests, and keeps the stacklok and corpus tiers nightly (a filterset such as `test(/^golden::(stacklok_pages|corpus_documents)/)`), follows in the gh-runner-pool lane's PR. Until then, the `golden.py check` CI job still covers pull requests.
+`crates/slopvac-engine/tests/golden.rs` lints every input at each profile with the 3.0 engine and the `core:legacy-<profile>` style. It compares a small projection of each document with an `insta` snapshot in `crates/slopvac-engine/tests/snapshots/`, one per input and profile. For each finding, the projection keeps the rule id, severity, start and end line and column, byte span, matched text and fix, and for the document the word, sentence, paragraph and severity tallies, the gate verdict with its reason count, and the score. No tier carries `#[ignore]`. The `ci-pr` nextest profile (`.config/nextest.toml`) puts the rule examples, issue samples and format samples on pull requests. The stacklok and corpus tiers run in the nightly `ci` profile.
 
 Review a changed snapshot with `cargo insta review`, and say in the pull request why the output moved. Check every tier with:
 
@@ -98,7 +98,7 @@ Some `parity` and `preserve` check lines have a diagnosed cause but are not delt
 - `reason` names the cause, and `modes` lists the modes the entry applies to.
 - Any other key, in an entry or at the top level of the file, is an error.
 
-`check` prints each listed line as residue with its class. It exits 0 only when every differing line has an entry and every entry of the mode still matches a line. An unlisted line prints as `unclassified`, and an entry that matches no line prints as a stale entry. Both fail the check. The 2.x reference gets no residue. CI runs `parity` and `preserve` on a release build in the `Golden check` job and in the release gate.
+`check` prints each listed line as residue with its class. It exits 0 only when every differing line has an entry and every entry of the mode still matches a line. An unlisted line prints as `unclassified`, and an entry that matches no line prints as a stale entry. Both fail the check. The 2.x reference gets no residue. No workflow runs it. It stays a manual step before the 3.0 release (bead slopvac-8l4.23.166).
 
 ## Run
 

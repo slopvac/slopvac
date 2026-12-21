@@ -7,8 +7,10 @@ changed files by suffix) do not pick them up.
 The Rust tests feed this JSON to the position mapper through a fake interpreter, so the
 mapping runs on real docutils output without docutils on the test machine.
 
-    uv run --with docutils==0.21.2 python generate.py          # write
-    uv run --with docutils==0.21.2 python generate.py --check  # exit 1 when stale
+    uv run --with docutils==0.21.2 python generate.py
+
+`just generated` runs it and fails on a git difference. It owns every `*.json` here: one whose
+`*.rst.in` source is gone is deleted, so the removal shows up in git.
 
 The program is `src/rst/driver.py`, the file the adapter embeds, run the way the adapter
 runs it: `python -E -B -X utf8 -c <driver>`.
@@ -48,19 +50,13 @@ def convert(source: Path) -> str:
 
 
 def main() -> int:
-    check = "--check" in sys.argv[1:]
-    stale = []
-    for source in sorted(HERE.glob("*.rst.in")):
+    sources = sorted(HERE.glob("*.rst.in"))
+    wanted = {s.with_name(s.name.removesuffix(".rst.in") + ".json") for s in sources}
+    for source in sources:
         target = source.with_name(source.name.removesuffix(".rst.in") + ".json")
-        text = convert(source)
-        if check:
-            if not target.exists() or target.read_text(encoding="utf-8") != text:
-                stale.append(target.name)
-        else:
-            target.write_text(text, encoding="utf-8")
-    if stale:
-        print("stale: " + ", ".join(stale), file=sys.stderr)
-        return 1
+        target.write_text(convert(source), encoding="utf-8")
+    for orphan in sorted(set(HERE.glob("*.json")) - wanted):
+        orphan.unlink()
     return 0
 
 

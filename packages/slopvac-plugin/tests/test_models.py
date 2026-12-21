@@ -32,19 +32,6 @@ def schema() -> dict:
     )
 
 
-def generator_or_skip() -> None:
-    found = gen_sdk_models.installed_version()
-    if found == gen_sdk_models.GENERATOR_VERSION:
-        return
-    reason = (
-        f"datamodel-code-generator=={gen_sdk_models.GENERATOR_VERSION} is not installed "
-        f"(found {found}); install the root dev extra"
-    )
-    if IN_CI:
-        pytest.fail(reason)
-    pytest.skip(reason)
-
-
 def models():
     """The models module. CI installs Pydantic, so there an import failure fails the test."""
     if IN_CI:
@@ -52,11 +39,6 @@ def models():
 
         return slopvac_plugin.models
     return pytest.importorskip("slopvac_plugin.models")
-
-
-def test_the_committed_models_match_the_generated_ones() -> None:
-    generator_or_skip()
-    assert gen_sdk_models.main(["--check"]) == 0
 
 
 def test_the_generator_pin_matches_the_dev_extra_and_ci() -> None:

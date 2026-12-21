@@ -51,23 +51,7 @@ def _lock_names(root: Path) -> list[str]:
     ]
 
 
-def test_in_sync_workspace_passes(tmp_path: Path, capsys) -> None:
-    _write_workspace(tmp_path, ["a", "b"], ["a", "b"])
-    assert sync.main(["--check", "--root", str(tmp_path)]) == 0
-    assert capsys.readouterr().out == ""
-
-
-def test_new_crate_without_entry_fails_with_regeneration_command(
-    tmp_path: Path, capsys
-) -> None:
-    _write_workspace(tmp_path, ["a", "b", "c"], ["a", "b"])
-    assert sync.main(["--check", "--root", str(tmp_path)]) == 1
-    out = capsys.readouterr().out
-    assert "name.value=='c'" in out
-    assert f"Regenerate with: {sync.COMMAND}" in out
-
-
-def test_regenerate_adds_entry_in_place_and_check_then_passes(tmp_path: Path) -> None:
+def test_regenerate_adds_entry_in_place(tmp_path: Path) -> None:
     _write_workspace(tmp_path, ["a", "b", "c"], ["a", "c"])
     assert sync.main(["--root", str(tmp_path)]) == 0
     assert _lock_names(tmp_path) == ["a", "b", "c"]
@@ -75,17 +59,12 @@ def test_regenerate_adds_entry_in_place_and_check_then_passes(tmp_path: Path) ->
     extra = config["packages"]["."]["extra-files"]
     assert extra[0] == "README.md"
     assert extra[-1]["path"] == "Cargo.toml"
-    assert sync.main(["--check", "--root", str(tmp_path)]) == 0
 
 
 def test_regenerate_drops_entry_for_removed_crate(tmp_path: Path) -> None:
     _write_workspace(tmp_path, ["a"], ["a", "gone"])
     assert sync.main(["--root", str(tmp_path)]) == 0
     assert _lock_names(tmp_path) == ["a"]
-
-
-def test_repository_config_is_in_sync() -> None:
-    assert sync.main(["--check"]) == 0
 
 
 def _write_fuzz_lock(root: Path, path: str, names: list[str]) -> None:
@@ -152,15 +131,6 @@ def test_an_unrelated_nested_lock_entry_is_kept(tmp_path: Path, path: str) -> No
     assert sync.main(["--root", str(tmp_path)]) == 0
     config = json.loads((tmp_path / sync.CONFIG).read_text())
     assert other in config["packages"]["."]["extra-files"]
-
-
-def test_repository_fuzz_lockfiles_are_covered() -> None:
-    root = Path(sync.__file__).resolve().parents[1]
-    locks = sync.fuzz_lock_crates(root, sync.workspace_crate_names(root))
-    assert "fuzz/Cargo.lock" in locks
-    assert "crates/slopvac-comments/fuzz/Cargo.lock" in locks
-    for path, names in locks.items():
-        assert _entries_for(root, path) == names
 
 
 def test_excluded_crate_matched_by_member_glob_gets_no_entry(tmp_path: Path) -> None:
@@ -368,9 +338,7 @@ def test_plugin_version_that_is_not_semver_is_refused(
     assert not (tmp_path / sync.MANIFEST).exists()
 
 
-@pytest.mark.parametrize(
-    "version", ["0.1.0", "1.0.0-rc.1", "2.3.4+build.5", "10.20.30"]
-)
+@pytest.mark.parametrize("version", ["0.1.0", "1.0.0-rc.1", "2.3.4+build.5", "10.20.30"])
 def test_plugin_semver_versions_are_accepted(tmp_path: Path, version: str) -> None:
     _write_workspace(tmp_path, ["a"], ["a"])
     _write_plugin(tmp_path, "terms", version)

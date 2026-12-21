@@ -9,7 +9,7 @@ use slopvac_agents::review::ReviewType;
 
 fn run(kind: &str, model: &str, family: &str, tier: &str, rate: f64, runs: u32) -> String {
     format!(
-        r#"{{"review_type":"{kind}","family":"{family}","tier":"{tier}","model":"{model}","success_rate":{rate},"tasks":4,"runs":{runs}}}"#
+        r#"{{"review_type":"{kind}","family":"{family}","tier":"{tier}","model":"{model}","comparable":true,"success_rate":{rate},"tasks":4,"runs":{runs}}}"#
     )
 }
 
@@ -22,13 +22,13 @@ fn file(version: u8, repeats: u32, rows: &[String]) -> String {
 
 fn pending() -> Evals {
     Evals::parse(
-        r#"{"schema_version":2,"status":"pending-reevaluation","date":"2026-11-14","repeats":3,"rows":[]}"#,
+        r#"{"schema_version":3,"status":"pending-reevaluation","date":"2026-11-14","repeats":3,"rows":[]}"#,
     )
     .unwrap()
 }
 
 fn evals(rows: &[String]) -> Evals {
-    Evals::parse(&file(2, 3, rows)).unwrap()
+    Evals::parse(&file(3, 3, rows)).unwrap()
 }
 
 fn sample() -> Evals {
@@ -139,16 +139,44 @@ fn a_type_without_results_falls_back_to_the_family_rule() {
 }
 
 #[test]
+fn a_row_that_is_not_comparable_is_not_ranked() {
+    let apart = run("update", "model-z", "zeta", "fast", 0.5, 12).replace(
+        r#""comparable":true,"success_rate":0.5"#,
+        r#""comparable":false,"success_rate":null"#,
+    );
+    let e = evals(&[
+        run("update", "model-a", "alpha", "frontier", 0.9, 12),
+        apart,
+    ]);
+    assert_eq!(e.rows.len(), 2);
+    let names: Vec<&str> = e
+        .ranked(ReviewType::Update)
+        .iter()
+        .map(|r| r.model.as_str())
+        .collect();
+    assert_eq!(names, ["model-a"]);
+    assert!(!markdown(&e).contains("model-z"));
+    assert!(!prime_guidance(&e, None).contains("model-z"));
+}
+
+#[test]
 fn invalid_results_are_rejected_with_a_code() {
     let cases = [
         file(1, 3, &[]),
-        file(2, 2, &[]),
-        file(2, 3, &[run("other", "m", "f", "t", 0.5, 12)]),
-        file(2, 3, &[run("update", "m", "f", "t", 1.5, 12)]),
-        r#"{"schema_version":2,"status":"published","date":"d","runs":[]}"#.to_owned(),
-        r#"{"schema_version":2,"status":"soon","date":"d","repeats":3,"rows":[]}"#.to_owned(),
+        // Schema 2 rates were not matched across reviewers.
+        file(2, 3, &[]),
+        file(3, 2, &[]),
+        file(3, 3, &[run("other", "m", "f", "t", 0.5, 12)]),
+        file(3, 3, &[run("update", "m", "f", "t", 1.5, 12)]),
+        file(
+            3,
+            3,
+            &[run("update", "m", "f", "t", 0.5, 12).replace("0.5", "null")],
+        ),
+        r#"{"schema_version":3,"status":"published","date":"d","runs":[]}"#.to_owned(),
+        r#"{"schema_version":3,"status":"soon","date":"d","repeats":3,"rows":[]}"#.to_owned(),
         format!(
-            r#"{{"schema_version":2,"status":"pending-reevaluation","date":"d","repeats":3,"rows":[{}]}}"#,
+            r#"{{"schema_version":3,"status":"pending-reevaluation","date":"d","repeats":3,"rows":[{}]}}"#,
             run("update", "m", "f", "t", 0.5, 12)
         ),
         "not json".to_owned(),

@@ -17,7 +17,7 @@ RST = ROOT / "crates/slopvac-engine/tests/fixtures/rst"
 PIN_FILE = "crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip"
 # Each job that runs docutils must install the hashed pin file.
 JOBS_WITH_DOCUTILS = {
-    "test.yml": ["rust", "test", "golden"],
+    "test.yml": ["rust", "test"],
     "release-gate.yml": ["release-gate"],
 }
 
@@ -75,7 +75,6 @@ def test_the_generator_requires_the_pinned_version():
     version = pin_file_version(PIN_TEXT)
     source = (RST / "generate.py").read_text()
     assert f'DOCUTILS_VERSION = "{version}"' in source
-    assert source.count(f"docutils=={version}") >= 2
 
 
 def test_the_pin_file_the_pyproject_pin_and_the_lock_agree():

@@ -267,6 +267,7 @@ def evaluate(
         ("plugins", "plugins"),
         ("a11y", "a11y"),
         ("fuzz-locks", "fuzz-locks"),
+        ("generated", "generated"),
     ],
 )
 @pytest.mark.parametrize(
@@ -411,7 +412,7 @@ def test_any_markdown_change_routes_to_the_docs_class(path):
 
 
 def test_the_generated_error_codes_file_routes_to_rust():
-    # `slopvac-schemas check` regenerates the file from the message registry in the Rust job.
+    # `just generated` regenerates the file from the message registry in the Rust job.
     assert in_class("rust", "docs/reference/error-codes.json")
 
 
@@ -421,7 +422,7 @@ def test_the_generated_rules_reference_routes_to_rust():
 
 
 def test_the_generated_codes_file_routes_to_rust_and_the_docs_site():
-    # `slopvac-schemas check` regenerates the file in the Rust job, and the site reads it.
+    # `just generated` regenerates the file in the Rust job, and the site reads it.
     path = "docs/reference/plugin-protocol-codes.json"
     assert in_class("rust", path)
     assert in_class("docs-site", path)
@@ -568,6 +569,7 @@ FLAG_ENV = {
     "PACKAGE": "package",
     "RUST": "rust",
     "FUZZ_LOCKS": "fuzz-locks",
+    "GENERATED": "generated",
     "ACTION": "action",
     "LINT": "lint",
     "DOCS": "docs",
@@ -697,8 +699,9 @@ RUST_JOBS = {"rust-static", "rust", "rust-musl-build", "rust-msrv", "rust-macos-
         ({"plugins"}, {"plugins"}),
         ({"a11y"}, {"a11y"}),
         ({"fuzz-locks"}, {"fuzz-locks"}),
+        ({"generated"}, {"generated"}),
         ({"rust"}, RUST_JOBS),
-        ({"code"}, {"test", "golden"}),
+        ({"code"}, {"test"}),
         ({"package"}, {"lint-package", "cli-e2e"}),
         ({"docs"}, {"cli-e2e", "markdown-audit"}),
         ({"lint"}, {"lint"}),
@@ -862,7 +865,7 @@ def eligible(job: str, event: str, status: str) -> bool:
 
 
 def test_the_cancel_guard_covers_the_slow_jobs():
-    assert {"rust-static", "rust", "test", "golden", "docs-site"} <= set(CANCEL_GUARDED)
+    assert {"rust-static", "rust", "test", "docs-site"} <= set(CANCEL_GUARDED)
 
 
 @pytest.mark.parametrize("job", CANCEL_GUARDED)
@@ -1774,6 +1777,7 @@ FAST_KEYS = frozenset(
         "lint-package",
         "rust-static",
         "fuzz-locks",
+        "generated",
         "supply-chain",
         "workflow-security",
         "secrets-scan",
@@ -1786,7 +1790,6 @@ SLOW_KEYS = frozenset(
     {
         "rust",
         "test",
-        "golden",
         "rust-msrv",
         "rust-macos-check",
         "markdown-audit",

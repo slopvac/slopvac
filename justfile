@@ -49,9 +49,10 @@ accuracy-baseline:
         cargo nextest run -p slopvac-engine --test accuracy --no-tests=fail \
         -E 'test(=accuracy::no_rule_regressed_against_the_baseline)'
 
-# Fail when a committed schemas/v3 file differs from what the Rust types generate.
-schemas-check:
-    cargo run -p slopvac-schemas -- check
+# Regenerate every committed generated file and fail on a git difference (CI runs the same).
+# Pass --write to only regenerate, --only NAME for one generator, --changed for the pre-push set.
+generated *ARGS:
+    python3 scripts/generated.py {{ARGS}}
 
 # Run cargo-mutants over the workspace, or over PACKAGE (a crate name). Slow; needs cargo-mutants.
 mutants PACKAGE="":

@@ -32,6 +32,7 @@ FLAGS = (
     "package",
     "rust",
     "fuzz-locks",
+    "generated",
     "action",
     "lint",
     "docs",
@@ -52,6 +53,7 @@ FAST = frozenset(
         "lint-package",
         "rust-static",
         "fuzz-locks",
+        "generated",
         "supply-chain",
         "workflow-security",
         "secrets-scan",
@@ -101,6 +103,7 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         "a11y": on("a11y"),
         "rust-static": on("rust"),
         "fuzz-locks": on("fuzz-locks"),
+        "generated": on("generated"),
         "rust": on("rust"),
         "rust-musl-build": on("rust"),
         "rust-msrv": on("rust"),
@@ -113,7 +116,6 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         "evals-ratchet": on("evals"),
         "docs-site": on("docs-site"),
         "plugins": on("plugins"),
-        "golden": on("code"),
     }
 
 

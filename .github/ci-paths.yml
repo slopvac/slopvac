@@ -80,9 +80,9 @@ rust:
   # static job has, so a change to it must select that job.
   - 'tests/test_user_text_literal_files.py'
   - 'docs/reference/error-codes.lock'
-  # Generated from the plugin host's code table. `slopvac-schemas check` compares it.
+  # Generated from the plugin host's code table. `just generated` regenerates it.
   - 'docs/reference/plugin-protocol-codes.json'
-  # Generated from the message registry. `slopvac-schemas check` compares it.
+  # Generated from the message registry. `just generated` regenerates it.
   - 'docs/reference/error-codes.json'
   # Files outside crates/ that the crates embed with include_str!/include_bytes! or read
   # from their tests. tests/test_ci_routing.py derives the include_* paths from the
@@ -145,6 +145,33 @@ fuzz-locks:
   - 'fuzz/**'
   - 'crates/*/fuzz/**'
   - 'scripts/ci/check_fuzz_locks.py'
+
+# Committed generated files. `python3 scripts/generated.py` regenerates each one and fails on a
+# git difference. This class is the union of the inputs and outputs of every `recurring` entry in
+# scripts/generated.py; keep the two in step. A light job on its own class, because the schemas
+# follow any change to a Rust type.
+generated:
+  - '.github/workflows/**'
+  - 'scripts/generated.py'
+  - 'justfile'
+  - 'mise.toml'
+  - 'crates/**'
+  - 'Cargo.toml'
+  - 'Cargo.lock'
+  - 'rust-toolchain.toml'
+  - 'schemas/**'
+  - 'docs/reference/plugin-protocol-codes.json'
+  - 'docs/reference/error-codes.json'
+  - 'docs/migrate-2-to-3.md'
+  - 'scripts/gen_sdk_models.py'
+  - 'packages/slopvac-plugin/**'
+  - 'pyproject.toml'
+  - 'uv.lock'
+  - 'scripts/sync_release_please_crates.py'
+  - 'plugins/**'
+  - 'fuzz/Cargo.lock'
+  - 'release-please-config.json'
+  - '.release-please-manifest.json'
 
 diagram-adapter:
   - '.github/workflows/**'

@@ -157,7 +157,6 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/rst-venv"
           "$RUNNER_TEMP/rst-venv/bin/python" -m pip install --quiet --require-hashes \
             -r crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip
-          "$RUNNER_TEMP/rst-venv/bin/python" crates/slopvac-engine/tests/fixtures/rst/generate.py --check
           echo "$RUNNER_TEMP/rst-venv/bin" >> "$GITHUB_PATH"
           echo "SLOPVAC_RST_LIVE=1" >> "$GITHUB_ENV"
 
@@ -198,6 +197,23 @@ jobs:
       - name: Doctests
         if: ${{ !matrix.parts || matrix.part == '1' }}
         run: cargo test --workspace --doc --locked
+
+      # The nightly snapshot tier. The `ci` run above already runs the stacklok and corpus
+      # snapshots that the `ci-pr` profile leaves out. This step adds the one check that only a
+      # run of every snapshot test can make: `--unreferenced=reject` fails on a snapshot file
+      # that no test reads. The PR tier cannot use it, because it skips those tests.
+      - name: Install cargo-insta
+        if: matrix.name == 'linux-x64' && matrix.part == '1'
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with:
+          tool: cargo-insta@1.49.0
+
+      - name: Snapshot tier (nightly)
+        if: matrix.name == 'linux-x64' && matrix.part == '1'
+        run: >-
+          cargo insta test --check --unreferenced=reject --test-runner nextest
+          -p slopvac-engine -p slopvac-rules
+          --test golden --test token_spans --test core_rules
 
       - name: Upload JUnit report
         if: always()

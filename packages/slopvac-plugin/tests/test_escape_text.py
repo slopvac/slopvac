@@ -96,23 +96,6 @@ def test_workflow_command_introducers_are_escaped(text, want):
     assert escape_text(text) == want
 
 
-def test_the_python_table_is_the_generators_output_from_the_pinned_ucd_data():
-    gen = load_generator()
-    assert tuple(gen.table()) == UNSAFE_RANGES
-    assert (
-        gen.render_python(gen.table())
-        == (
-            REPO
-            / "packages/slopvac-plugin/src/slopvac_plugin/conformance/_unsafe_ranges.py"
-        ).read_text()
-    )
-
-
-def test_the_rust_table_is_the_generators_output_from_the_pinned_ucd_data():
-    gen = load_generator()
-    assert gen.render_rust(gen.table()) == RUST_TABLE.read_text()
-
-
 def test_the_rust_and_python_tables_hold_the_same_ranges():
     text = RUST_TABLE.read_text()
     rust = tuple(

@@ -97,6 +97,12 @@ jobs:
       - name: Add Vale to PATH
         run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      # The tagged tree must equal what the generators write. A candidate tag can point at a
+      # release-please branch whose own run has not passed yet. This is the one place the gate
+      # repeats the `generated` job of test.yml.
+      - name: Generated files
+        run: python3 scripts/generated.py
+
       # The `golden::` items run the RST adapter. With SLOPVAC_RST_LIVE set, its tests fail
       # instead of skipping when docutils is missing. Same step as test.yml's Rust job.
       - name: Install the pinned docutils for the RST tests
@@ -104,7 +110,6 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/rst-venv"
           "$RUNNER_TEMP/rst-venv/bin/python" -m pip install --quiet --require-hashes \
             -r crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip
-          "$RUNNER_TEMP/rst-venv/bin/python" crates/slopvac-engine/tests/fixtures/rst/generate.py --check
           echo "$RUNNER_TEMP/rst-venv/bin" >> "$GITHUB_PATH"
           echo "SLOPVAC_RST_LIVE=1" >> "$GITHUB_ENV"
 
@@ -112,14 +117,20 @@ jobs:
       - name: Build the release binary
         run: cargo build --release --locked -p slopvac
 
-      # The golden suite against this binary, as test.yml's `golden` job runs it. The
-      # `golden::` items above check the engine only. docutils is on PATH from above.
-      - name: Golden check (parity)
-        run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode parity
-      - name: Golden check (preserve)
-        run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode preserve
-      - name: Golden check (policy)
-        run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode policy
+      # The release-profile binary with its default styles, from a directory with no config:
+      # the one end-to-end check of its exit code and of the summary over two documents. The
+      # engine snapshots run the debug engine with the legacy styles, so they do not see either.
+      - name: Lint two documents with the release binary
+        run: |
+          BIN="$GITHUB_WORKSPACE/target/release/slopvac"
+          cd "$RUNNER_TEMP"
+          printf '%s\n' 'We utilize a robust, seamless tapestry to leverage synergy.' > bad.md
+          printf '%s\n' 'The cat sat on the mat.' > good.md
+          code=0
+          "$BIN" lint --format json bad.md good.md > out.json || code=$?
+          test "$code" -eq 1
+          jq -e '.summary.documents == 2 and .summary.passed == false' out.json
+          "$BIN" lint --format json good.md > /dev/null
 
       # `uv run` puts the dev environment first on PATH, so the gate's `python3 -m pytest`
       # item finds the dev dependencies. A release call passes its tag; the pull request

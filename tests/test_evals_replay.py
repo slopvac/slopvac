@@ -27,8 +27,8 @@ TASK = {
     "rule": "r",
 }
 ROSTER = [
-    {"name": n, "family": f"fam-{n}", "tier": "t", "command": "unused"}
-    for n in ("a", "b")
+    {"name": n, "family": f, "id": f"{f}.{n}", "tier": "t", "command": "unused"}
+    for n, f in (("a", "anthropic"), ("b", "openai"))
 ]
 
 
@@ -83,6 +83,8 @@ def test_replay_reproduces_the_fresh_score_and_never_asks_again(tmp_path):
     replay = run(path, must_not_ask)
     assert scores(replay) == scores(fresh)
     assert all(r["score"]["success"] for r in fresh["runs"] if r["role"] == "author")
+    # The reviews of the credentialed rewrite replay too.
+    assert any(r.get("variant") == "authored" for r in fresh["runs"])
 
 
 def test_the_journal_keeps_only_the_redacted_copy_and_flags_it(tmp_path):
@@ -128,14 +130,6 @@ def test_ordinary_answers_are_journaled_unchanged_and_not_flagged(tmp_path):
         assert not entry.get("credential_suspected")
 
 
-def test_reviews_of_a_credentialed_rewrite_replay_without_asking(tmp_path):
-    path = tmp_path / "run.journal.jsonl"
-    fresh = run(path, asks(ANSWER_WITH_CREDENTIAL))
-    assert any(r.get("variant") == "authored" for r in fresh["runs"])
-    replay = run(path, must_not_ask)
-    assert scores(replay) == scores(fresh)
-
-
 def test_the_cost_executions_ignore_score_lines(tmp_path):
     path = tmp_path / "run.journal.jsonl"
     fresh = run(path, asks(ANSWER_WITH_CREDENTIAL))
@@ -145,8 +139,14 @@ def test_the_cost_executions_ignore_score_lines(tmp_path):
 
 @pytest.mark.parametrize(
     "version",
-    ["15.18", "15.17", "14.0", None],
-    ids=["python-engine-scorer", "predecessor", "other-version", "no-version"],
+    ["15.19", "15.18", "15.17", "14.0", None],
+    ids=[
+        "lexical-scorer",
+        "python-engine-scorer",
+        "predecessor",
+        "other-version",
+        "no-version",
+    ],
 )
 def test_a_journal_with_scores_of_another_scorer_version_is_refused(tmp_path, version):
     path = tmp_path / "run.journal.jsonl"

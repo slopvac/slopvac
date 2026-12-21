@@ -3,7 +3,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
-use similar::TextDiff;
 use slopvac_model::schema_id;
 
 use crate::artifacts::{ARTIFACTS, Artifact};
@@ -19,6 +18,9 @@ const REFERENCE_DIR: &str = "docs/reference";
 const PROTOCOL_CODES_FILE: &str = "plugin-protocol-codes.json";
 /// The code list of the message registry, generated from the registry.
 const ERROR_CODES_FILE: &str = "error-codes.json";
+/// The 2.x to 3 migration guide, generated from the migrate crate's guide source.
+const GUIDE_DIR: &str = "docs";
+const GUIDE_FILE: &str = "migrate-2-to-3.md";
 const DIALECT: &str = "https://json-schema.org/draft/2020-12/schema";
 
 /// One generated file.
@@ -33,18 +35,19 @@ pub struct Generated {
     pub text: String,
 }
 
-/// A committed file that differs from the generated one.
+/// What [`write()`] did under the repository root.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct Drift {
-    /// File name. The diff header names its directory.
-    pub file: &'static str,
-    /// A unified diff from the committed text to the generated text.
-    pub diff: String,
+pub struct Written {
+    /// Every generated file, as written.
+    pub generated: Vec<Generated>,
+    /// The `*.schema.json` files that no artifact generates any more, now deleted.
+    pub removed: Vec<PathBuf>,
 }
 
 /// Generate every artifact in [`ARTIFACTS`] in memory, then the data files under
-/// `docs/reference`: the code tables the docs site reads and the registry's code list.
+/// `docs/reference` (the code tables the docs site reads and the registry's code list) and
+/// the migration guide.
 pub fn generate() -> Result<Vec<Generated>> {
     generate_after(slopvac_context::genre_schema)
 }
@@ -64,6 +67,11 @@ fn generate_after(
         dir: REFERENCE_DIR,
         file: ERROR_CODES_FILE,
         text: error_codes_text()?,
+    });
+    files.push(Generated {
+        dir: GUIDE_DIR,
+        file: GUIDE_FILE,
+        text: slopvac_migrate::guide_doc(),
     });
     Ok(files)
 }
@@ -215,8 +223,12 @@ fn build(
     Ok((schema, written))
 }
 
-/// Write every generated file under `root/schemas/v3`.
-pub fn write(root: &Path) -> Result<Vec<Generated>> {
+/// Write every generated file under `root`, then delete the `schemas/v3/*.schema.json`
+/// files that no artifact generates. The generator owns that directory's schema files, so a
+/// dropped or renamed artifact leaves a deletion for `git status` to show instead of a stale
+/// file. Other files in the directory (the compatibility tables, the conformance corpus) are
+/// not generated and stay.
+pub fn write(root: &Path) -> Result<Written> {
     write_after(root, slopvac_context::genre_schema)
 }
 
@@ -224,7 +236,7 @@ pub fn write(root: &Path) -> Result<Vec<Generated>> {
 fn write_after(
     root: &Path,
     genre: impl FnOnce() -> std::result::Result<schemars::Schema, slopvac_context::GenreSchemaError>,
-) -> Result<Vec<Generated>> {
+) -> Result<Written> {
     let generated = generate_after(genre)?;
     for file in &generated {
         let path = file.path(root);
@@ -236,34 +248,33 @@ fn write_after(
         }
         fs::write(&path, &file.text).map_err(|source| Error::Io { path, source })?;
     }
-    Ok(generated)
+    let removed = remove_orphans(root, &generated)?;
+    Ok(Written { generated, removed })
 }
 
-/// Compare every generated file with the one committed under `root/schemas/v3`; the result
-/// lists the files that differ. A committed file that is missing or cannot be read is an
-/// error, not a difference: the comparison did not run.
-pub fn check(root: &Path) -> Result<Vec<Drift>> {
-    let mut drift = Vec::new();
-    for file in generate()? {
-        let path = file.path(root);
-        let committed = fs::read_to_string(&path).map_err(|source| Error::Io {
-            path: path.clone(),
-            source,
-        })?;
-        if committed != file.text {
-            let name = format!("{}/{}", file.dir, file.file);
-            let diff = TextDiff::from_lines(&committed, &file.text)
-                .unified_diff()
-                .context_radius(3)
-                .header(&format!("a/{name}"), &format!("b/{name}"))
-                .to_string();
-            drift.push(Drift {
-                file: file.file,
-                diff,
-            });
+/// Delete every `*.schema.json` entry directly under `root/schemas/v3` that is not in
+/// `generated`, and return the paths.
+fn remove_orphans(root: &Path, generated: &[Generated]) -> Result<Vec<PathBuf>> {
+    let dir = root.join(SCHEMA_DIR);
+    let io = |path: &Path| {
+        let path = path.to_path_buf();
+        move |source| Error::Io { path, source }
+    };
+    let mut removed = Vec::new();
+    for entry in fs::read_dir(&dir).map_err(io(&dir))? {
+        let entry = entry.map_err(io(&dir))?;
+        let name = entry.file_name();
+        if !name.as_encoded_bytes().ends_with(b".schema.json")
+            || generated.iter().any(|g| name == g.file)
+        {
+            continue;
         }
+        let path = entry.path();
+        fs::remove_file(&path).map_err(io(&path))?;
+        removed.push(path);
     }
-    Ok(drift)
+    removed.sort();
+    Ok(removed)
 }
 
 /// The one place that joins a repository root, a directory and a file name.
