@@ -1,0 +1,187 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 3,
+      "line": 5,
+      "matched_text": "Support Categories",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "suggestion"
+    },
+    {
+      "column": 4,
+      "line": 7,
+      "matched_text": "Context and Problem Statement",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 9,
+      "matched_text": "ADRs",
+      "rule_id": "core:docs-discipline.internal-refs",
+      "severity": "error"
+    },
+    {
+      "column": 6,
+      "line": 9,
+      "matched_text": "are recorded",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 34,
+      "line": 9,
+      "matched_text": "ADRs",
+      "rule_id": "core:docs-discipline.internal-refs",
+      "severity": "error"
+    },
+    {
+      "column": 76,
+      "line": 9,
+      "matched_text": "ADRs",
+      "rule_id": "core:docs-discipline.internal-refs",
+      "severity": "error"
+    },
+    {
+      "column": 4,
+      "line": 11,
+      "matched_text": "Decision Drivers",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "suggestion"
+    },
+    {
+      "column": 23,
+      "line": 13,
+      "matched_text": "ADRs",
+      "rule_id": "core:docs-discipline.internal-refs",
+      "severity": "error"
+    },
+    {
+      "column": 43,
+      "line": 13,
+      "matched_text": "ADRs",
+      "rule_id": "core:docs-discipline.internal-refs",
+      "severity": "error"
+    },
+    {
+      "column": 27,
+      "line": 17,
+      "matched_text": "should",
+      "rule_id": "core:ste-words.obligation-word-substitution",
+      "severity": "error"
+    },
+    {
+      "column": 4,
+      "line": 20,
+      "matched_text": "Considered Options",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "suggestion"
+    },
+    {
+      "column": 4,
+      "line": 30,
+      "matched_text": "Decision Outcome",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "suggestion"
+    },
+    {
+      "column": 73,
+      "line": 32,
+      "matched_text": "see below",
+      "rule_id": "core:prose-craft.directional-ref",
+      "severity": "warning"
+    },
+    {
+      "column": 4,
+      "line": 34,
+      "matched_text": "Pros and Cons of the Options",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "suggestion"
+    },
+    {
+      "column": 59,
+      "line": 77,
+      "matched_text": "be filtered",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 27,
+      "line": 94,
+      "matched_text": "easily",
+      "rule_id": "core:prose-inflation.borderline-hype",
+      "severity": "error"
+    },
+    {
+      "column": 34,
+      "line": 94,
+      "matched_text": "be spotted",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 28,
+      "line": 96,
+      "matched_text": "have to be maintained",
+      "rule_id": "core:ste-verbs.auxiliary-stacking",
+      "severity": "error"
+    },
+    {
+      "column": 36,
+      "line": 96,
+      "matched_text": "be maintained",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 70,
+      "line": 96,
+      "matched_text": "be updated",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 19,
+      "line": 97,
+      "matched_text": "adr",
+      "rule_id": "core:docs-discipline.internal-refs",
+      "severity": "error"
+    },
+    {
+      "column": 63,
+      "line": 97,
+      "matched_text": "be adapted",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 30,
+      "line": 98,
+      "matched_text": "is unknown",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 39,
+      "line": 99,
+      "matched_text": "be hampering",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "17 error(s), limit 0",
+      "5.22 severity-weighted findings per 100 words, budget 1.5",
+      "score 7.6, minimum 85.0",
+      "docs-discipline at 1.79 severity-weighted findings per 100 words, budget 0.2",
+      "ste-verbs at 2.69 severity-weighted findings per 100 words, budget 0.4"
+    ]
+  },
+  "score": 7.6
+}

@@ -1,0 +1,85 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 122,
+      "line": 16,
+      "matched_text": "described below",
+      "rule_id": "core:prose-craft.directional-ref",
+      "severity": "suggestion"
+    },
+    {
+      "column": 57,
+      "line": 32,
+      "matched_text": "typically",
+      "rule_id": "core:prose-inflation.vague-quantifier",
+      "severity": "suggestion"
+    },
+    {
+      "column": 103,
+      "line": 32,
+      "matched_text": "is intentionally unused",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 132,
+      "line": 32,
+      "matched_text": "will ",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "suggestion"
+    },
+    {
+      "column": 81,
+      "line": 34,
+      "matched_text": "described below",
+      "rule_id": "core:prose-craft.directional-ref",
+      "severity": "suggestion"
+    },
+    {
+      "column": 13,
+      "line": 38,
+      "matched_text": "are restricted",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 13,
+      "line": 48,
+      "matched_text": "are normalized",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 20,
+      "line": 55,
+      "matched_text": "not included",
+      "rule_id": "core:ai-tells-structure.negative-inventory-core",
+      "severity": "error"
+    },
+    {
+      "column": 48,
+      "line": 55,
+      "matched_text": "actual",
+      "rule_id": "core:ste-practices.false-friend-term",
+      "severity": "suggestion"
+    },
+    {
+      "column": 25,
+      "line": 57,
+      "matched_text": "listed above",
+      "rule_id": "core:prose-craft.directional-ref",
+      "severity": "suggestion"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "1 error(s), limit 0"
+    ]
+  },
+  "score": 87.5
+}

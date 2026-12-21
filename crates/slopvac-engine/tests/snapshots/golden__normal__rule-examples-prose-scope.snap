@@ -1,0 +1,122 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 1,
+      "line": 1,
+      "matched_text": "",
+      "rule_id": "core:ai-tells-formatting.em-dash-density",
+      "severity": "suggestion"
+    },
+    {
+      "column": 28,
+      "line": 1,
+      "matched_text": "rather than a resolver because",
+      "rule_id": "core:prose-scope.rejected-alternative",
+      "severity": "warning"
+    },
+    {
+      "column": 58,
+      "line": 5,
+      "matched_text": "0.4 ms",
+      "rule_id": "core:prose-scope.implementation-leak",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 9,
+      "matched_text": "No configuration required",
+      "rule_id": "core:prose-scope.unrequested-reassurance",
+      "severity": "warning"
+    },
+    {
+      "column": 30,
+      "line": 9,
+      "matched_text": "it just works",
+      "rule_id": "core:prose-scope.unrequested-reassurance",
+      "severity": "warning"
+    },
+    {
+      "column": 33,
+      "line": 9,
+      "matched_text": "just works",
+      "rule_id": "core:prose-inflation.borderline-hype",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 13,
+      "matched_text": "The gate finds tokens. The catalog finds voice.",
+      "rule_id": "core:prose-scope.epigram",
+      "severity": "suggestion"
+    },
+    {
+      "column": 24,
+      "line": 15,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 17,
+      "matched_text": "The scripts are its tools, not yours",
+      "rule_id": "core:ai-tells-structure.contrastive-appositive",
+      "severity": "suggestion"
+    },
+    {
+      "column": 26,
+      "line": 17,
+      "matched_text": ", not yours.",
+      "rule_id": "core:prose-scope.epigram",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 21,
+      "matched_text": "The Harness Reports, The Customer Decides",
+      "rule_id": "core:prose-scope.formulaic-subject-verb-slogan",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 25,
+      "matched_text": "The Boundary Protects, The Audit Proves",
+      "rule_id": "core:prose-scope.formulaic-subject-verb-slogan",
+      "severity": "warning"
+    },
+    {
+      "column": 39,
+      "line": 27,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 29,
+      "matched_text": "The Parser Reads, The Loader Rejects",
+      "rule_id": "core:prose-scope.formulaic-subject-verb-slogan",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 31,
+      "matched_text": "The parser reads JSON, not YAML",
+      "rule_id": "core:ai-tells-structure.contrastive-appositive",
+      "severity": "suggestion"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "3.30 severity-weighted findings per 100 words, budget 3.0",
+      "score 52.7, minimum 70.0",
+      "prose-scope at 3.30 severity-weighted findings per 100 words, budget 0.6"
+    ]
+  },
+  "score": 52.7
+}

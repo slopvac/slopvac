@@ -1,0 +1,171 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 30,
+      "line": 1,
+      "matched_text": "containerised",
+      "rule_id": "core:spelling.locale-variant",
+      "severity": "error"
+    },
+    {
+      "column": 67,
+      "line": 11,
+      "matched_text": "has evolved",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error"
+    },
+    {
+      "column": 94,
+      "line": 11,
+      "matched_text": "has led",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error"
+    },
+    {
+      "column": 100,
+      "line": 15,
+      "matched_text": "our ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning"
+    },
+    {
+      "column": 104,
+      "line": 15,
+      "matched_text": "standardisation",
+      "rule_id": "core:spelling.locale-variant",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 17,
+      "matched_text": "",
+      "rule_id": "core:ste-punctuation.colon-terminates-sentence-for-count",
+      "severity": "warning"
+    },
+    {
+      "column": 20,
+      "line": 17,
+      "matched_text": "has seen",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error"
+    },
+    {
+      "column": 43,
+      "line": 17,
+      "matched_text": "several",
+      "rule_id": "core:prose-inflation.vague-quantifier",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 25,
+      "matched_text": "",
+      "rule_id": "core:prose-craft.sentence-length",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 25,
+      "matched_text": "",
+      "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 25,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "error"
+    },
+    {
+      "column": 44,
+      "line": 25,
+      "matched_text": "we ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning"
+    },
+    {
+      "column": 47,
+      "line": 25,
+      "matched_text": "require",
+      "rule_id": "core:ste-words.approved-word-substitution",
+      "severity": "error"
+    },
+    {
+      "column": 104,
+      "line": 25,
+      "matched_text": "a wide range of",
+      "rule_id": "core:ai-tells-content-shape.fake-specificity",
+      "severity": "error"
+    },
+    {
+      "column": 305,
+      "line": 25,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 29,
+      "matched_text": "",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 34,
+      "matched_text": "There is",
+      "rule_id": "core:prose-craft.dead-opener",
+      "severity": "warning"
+    },
+    {
+      "column": 88,
+      "line": 34,
+      "matched_text": "has been",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error"
+    },
+    {
+      "column": 78,
+      "line": 38,
+      "matched_text": "our ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning"
+    },
+    {
+      "column": 4,
+      "line": 42,
+      "matched_text": "Several",
+      "rule_id": "core:prose-inflation.vague-quantifier",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 43,
+      "matched_text": "",
+      "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
+      "severity": "error"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "14 error(s), limit 0",
+      "5.78 severity-weighted findings per 100 words, budget 1.5",
+      "score 3.5, minimum 85.0",
+      "ai-tells-content-shape at 0.33 severity-weighted findings per 100 words, budget 0.2",
+      "prose-craft at 0.82 severity-weighted findings per 100 words, budget 0.8",
+      "prose-inflation at 0.66 severity-weighted findings per 100 words, budget 0.3",
+      "spelling at 0.66 severity-weighted findings per 100 words, budget 0.5",
+      "ste-descriptive at 0.66 severity-weighted findings per 100 words, budget 0.4",
+      "ste-nouns at 0.33 severity-weighted findings per 100 words, budget 0.3",
+      "ste-verbs at 1.32 severity-weighted findings per 100 words, budget 0.4"
+    ]
+  },
+  "score": 3.5
+}

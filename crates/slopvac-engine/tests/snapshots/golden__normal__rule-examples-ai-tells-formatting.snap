@@ -1,0 +1,50 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 12,
+      "line": 33,
+      "matched_text": "*is*",
+      "rule_id": "core:ai-tells-formatting.italicised-copula",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 37,
+      "matched_text": "As mentioned above",
+      "rule_id": "core:ai-tells-formatting.cross-reference-signposting",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 37,
+      "matched_text": "As mentioned above",
+      "rule_id": "core:prose-craft.directional-ref",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 41,
+      "matched_text": "- 🚀 ",
+      "rule_id": "core:ai-tells-formatting.emoji-list-markers",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 45,
+      "matched_text": "* 📦 ",
+      "rule_id": "core:ai-tells-formatting.emoji-list-markers",
+      "severity": "warning"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "ai-tells-formatting at 2.50 severity-weighted findings per 100 words, budget 1.0"
+    ]
+  },
+  "score": 71.9
+}

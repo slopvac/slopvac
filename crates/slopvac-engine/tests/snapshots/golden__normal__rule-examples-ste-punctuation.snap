@@ -1,0 +1,55 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 28,
+      "line": 1,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion"
+    },
+    {
+      "column": 20,
+      "line": 5,
+      "matched_text": "read only ",
+      "rule_id": "core:ste-punctuation.hyphen-missing-in-compound-modifier",
+      "severity": "suggestion"
+    },
+    {
+      "column": 9,
+      "line": 9,
+      "matched_text": "command line ",
+      "rule_id": "core:ste-punctuation.hyphen-missing-in-compound-modifier",
+      "severity": "suggestion"
+    },
+    {
+      "column": 9,
+      "line": 13,
+      "matched_text": "read-only-replica-failover",
+      "rule_id": "core:ste-punctuation.hyphen-group-too-long",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 17,
+      "matched_text": "",
+      "rule_id": "core:ste-punctuation.colon-terminates-sentence-for-count",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 19,
+      "matched_text": "Check these preconditions before you promote the release candidate:",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reasons": []
+  },
+  "score": 85.3
+}

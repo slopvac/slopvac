@@ -1,0 +1,162 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 30,
+      "line": 1,
+      "matched_text": "containerised",
+      "rule_id": "core:spelling.locale-variant",
+      "severity": "warning"
+    },
+    {
+      "column": 67,
+      "line": 11,
+      "matched_text": "has evolved",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "suggestion"
+    },
+    {
+      "column": 94,
+      "line": 11,
+      "matched_text": "has led",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "suggestion"
+    },
+    {
+      "column": 100,
+      "line": 15,
+      "matched_text": "our ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion"
+    },
+    {
+      "column": 104,
+      "line": 15,
+      "matched_text": "standardisation",
+      "rule_id": "core:spelling.locale-variant",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 17,
+      "matched_text": "",
+      "rule_id": "core:ste-punctuation.colon-terminates-sentence-for-count",
+      "severity": "suggestion"
+    },
+    {
+      "column": 20,
+      "line": 17,
+      "matched_text": "has seen",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "suggestion"
+    },
+    {
+      "column": 43,
+      "line": 17,
+      "matched_text": "several",
+      "rule_id": "core:prose-inflation.vague-quantifier",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 25,
+      "matched_text": "",
+      "rule_id": "core:prose-craft.sentence-length",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 25,
+      "matched_text": "",
+      "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 25,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning"
+    },
+    {
+      "column": 44,
+      "line": 25,
+      "matched_text": "we ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion"
+    },
+    {
+      "column": 47,
+      "line": 25,
+      "matched_text": "require",
+      "rule_id": "core:ste-words.approved-word-substitution",
+      "severity": "warning"
+    },
+    {
+      "column": 104,
+      "line": 25,
+      "matched_text": "a wide range of",
+      "rule_id": "core:ai-tells-content-shape.fake-specificity",
+      "severity": "error"
+    },
+    {
+      "column": 305,
+      "line": 25,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 29,
+      "matched_text": "",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 34,
+      "matched_text": "There is",
+      "rule_id": "core:prose-craft.dead-opener",
+      "severity": "warning"
+    },
+    {
+      "column": 88,
+      "line": 34,
+      "matched_text": "has been",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "suggestion"
+    },
+    {
+      "column": 78,
+      "line": 38,
+      "matched_text": "our ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion"
+    },
+    {
+      "column": 4,
+      "line": 42,
+      "matched_text": "Several",
+      "rule_id": "core:prose-inflation.vague-quantifier",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 43,
+      "matched_text": "",
+      "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
+      "severity": "warning"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "1 error(s), limit 0"
+    ]
+  },
+  "score": 73.6
+}

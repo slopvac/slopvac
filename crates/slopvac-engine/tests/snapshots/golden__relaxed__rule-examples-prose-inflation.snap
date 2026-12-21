@@ -1,0 +1,148 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 3,
+      "line": 1,
+      "matched_text": "robust",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "suggestion"
+    },
+    {
+      "column": 3,
+      "line": 1,
+      "matched_text": "robust",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "warning"
+    },
+    {
+      "column": 11,
+      "line": 1,
+      "matched_text": "comprehensive",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "suggestion"
+    },
+    {
+      "column": 11,
+      "line": 1,
+      "matched_text": "comprehensive",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "warning"
+    },
+    {
+      "column": 9,
+      "line": 5,
+      "matched_text": "circle back",
+      "rule_id": "core:prose-discipline.phrasal-verb",
+      "severity": "suggestion"
+    },
+    {
+      "column": 9,
+      "line": 5,
+      "matched_text": "circle back",
+      "rule_id": "core:prose-inflation.business-jargon",
+      "severity": "warning"
+    },
+    {
+      "column": 28,
+      "line": 5,
+      "matched_text": "low-hanging fruit",
+      "rule_id": "core:orwell.stale-figure",
+      "severity": "suggestion"
+    },
+    {
+      "column": 28,
+      "line": 5,
+      "matched_text": "low-hanging fruit",
+      "rule_id": "core:prose-inflation.business-jargon",
+      "severity": "warning"
+    },
+    {
+      "column": 10,
+      "line": 9,
+      "matched_text": "architected",
+      "rule_id": "core:prose-inflation.business-jargon",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 13,
+      "matched_text": "The tradeoffs are significant",
+      "rule_id": "core:prose-inflation.vague-declarative",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 17,
+      "matched_text": "Not only fast but also",
+      "rule_id": "core:prose-inflation.additive-hedge",
+      "severity": "warning"
+    },
+    {
+      "column": 6,
+      "line": 21,
+      "matched_text": "can help to",
+      "rule_id": "core:prose-inflation.hedge-stack",
+      "severity": "suggestion"
+    },
+    {
+      "column": 15,
+      "line": 25,
+      "matched_text": "very ",
+      "rule_id": "core:prose-inflation.intensifier",
+      "severity": "suggestion"
+    },
+    {
+      "column": 3,
+      "line": 29,
+      "matched_text": "very ",
+      "rule_id": "core:prose-inflation.intensifier",
+      "severity": "suggestion"
+    },
+    {
+      "column": 3,
+      "line": 29,
+      "matched_text": "very unique",
+      "rule_id": "core:prose-inflation.uncomparables",
+      "severity": "warning"
+    },
+    {
+      "column": 10,
+      "line": 37,
+      "matched_text": "performs validation",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "suggestion"
+    },
+    {
+      "column": 10,
+      "line": 37,
+      "matched_text": "performs validation",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "suggestion"
+    },
+    {
+      "column": 12,
+      "line": 41,
+      "matched_text": "provides support for",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 45,
+      "matched_text": "This document describes",
+      "rule_id": "core:prose-inflation.document-preamble",
+      "severity": "warning"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "prose-inflation at 2.66 severity-weighted findings per 100 words, budget 1.5"
+    ]
+  },
+  "score": 75.2
+}

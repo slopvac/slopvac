@@ -1,0 +1,137 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 1,
+      "line": 1,
+      "matched_text": "",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "suggestion"
+    },
+    {
+      "column": 3,
+      "line": 1,
+      "matched_text": "Use Markdown Architectural Decision Records",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "suggestion"
+    },
+    {
+      "column": 4,
+      "line": 6,
+      "matched_text": "Context and Problem Statement",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 8,
+      "matched_text": "We ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion"
+    },
+    {
+      "column": 28,
+      "line": 9,
+      "matched_text": "should",
+      "rule_id": "core:ste-words.obligation-word-substitution",
+      "severity": "suggestion"
+    },
+    {
+      "column": 4,
+      "line": 11,
+      "matched_text": "Considered Options",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "suggestion"
+    },
+    {
+      "column": 45,
+      "line": 14,
+      "matched_text": "–",
+      "rule_id": "core:prose-format.no-unicode-dash",
+      "severity": "error"
+    },
+    {
+      "column": 109,
+      "line": 15,
+      "matched_text": "–",
+      "rule_id": "core:prose-format.no-unicode-dash",
+      "severity": "error"
+    },
+    {
+      "column": 116,
+      "line": 16,
+      "matched_text": "–",
+      "rule_id": "core:prose-format.no-unicode-dash",
+      "severity": "error"
+    },
+    {
+      "column": 12,
+      "line": 18,
+      "matched_text": "–",
+      "rule_id": "core:prose-format.no-unicode-dash",
+      "severity": "error"
+    },
+    {
+      "column": 4,
+      "line": 20,
+      "matched_text": "Decision Outcome",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "suggestion"
+    },
+    {
+      "column": 24,
+      "line": 24,
+      "matched_text": "should",
+      "rule_id": "core:ste-words.obligation-word-substitution",
+      "severity": "suggestion"
+    },
+    {
+      "column": 31,
+      "line": 24,
+      "matched_text": "be made",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 36,
+      "line": 27,
+      "matched_text": "our ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion"
+    },
+    {
+      "column": 44,
+      "line": 28,
+      "matched_text": "facilitates",
+      "rule_id": "core:prose-craft.wordiness",
+      "severity": "warning"
+    },
+    {
+      "column": 71,
+      "line": 30,
+      "matched_text": "ADRs",
+      "rule_id": "core:docs-discipline.internal-refs",
+      "severity": "warning"
+    },
+    {
+      "column": 24,
+      "line": 33,
+      "matched_text": "performs the following",
+      "rule_id": "core:ste-verbs.nominalized-action",
+      "severity": "suggestion"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "4 error(s), limit 0",
+      "4 Unicode dash(es), limit 0",
+      "score 57.4, minimum 70.0",
+      "prose-format at 2.21 severity-weighted findings per 100 words, budget 0.4"
+    ]
+  },
+  "score": 57.4
+}

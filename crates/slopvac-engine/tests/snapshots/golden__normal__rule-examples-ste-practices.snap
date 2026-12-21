@@ -1,0 +1,169 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 1,
+      "line": 1,
+      "matched_text": "Set up",
+      "rule_id": "core:ste-practices.phrasal-verb",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 1,
+      "matched_text": "Set up the client before you spin up the worker pool.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 30,
+      "line": 1,
+      "matched_text": "spin up",
+      "rule_id": "core:prose-discipline.phrasal-verb",
+      "severity": "error"
+    },
+    {
+      "column": 30,
+      "line": 1,
+      "matched_text": "spin up",
+      "rule_id": "core:ste-practices.phrasal-verb",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 3,
+      "matched_text": "Configure the client before you start the worker pool.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 28,
+      "line": 5,
+      "matched_text": "roll back",
+      "rule_id": "core:ste-practices.phrasal-verb",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 15,
+      "matched_text": "Make sure the",
+      "rule_id": "core:ste-practices.omitted-conjunction-that",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 15,
+      "matched_text": "Make sure the migration completed before you restart the worker.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 17,
+      "matched_text": "Make sure that the migration completed before you restart the worker.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 15,
+      "line": 19,
+      "matched_text": "shows the",
+      "rule_id": "core:ste-practices.omitted-conjunction-that",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 23,
+      "matched_text": "We ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion"
+    },
+    {
+      "column": 4,
+      "line": 23,
+      "matched_text": "recommend the",
+      "rule_id": "core:ste-practices.omitted-conjunction-that",
+      "severity": "suggestion"
+    },
+    {
+      "column": 37,
+      "line": 23,
+      "matched_text": "today",
+      "rule_id": "core:prose-craft.relative-date",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 25,
+      "matched_text": "Show the user the target, then",
+      "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 27,
+      "matched_text": "Make sure you",
+      "rule_id": "core:ste-practices.omitted-conjunction-that",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 31,
+      "matched_text": "Check the",
+      "rule_id": "core:ste-practices.omitted-conjunction-that",
+      "severity": "suggestion"
+    },
+    {
+      "column": 23,
+      "line": 51,
+      "matched_text": "eventual",
+      "rule_id": "core:ste-practices.false-friend-term",
+      "severity": "suggestion"
+    },
+    {
+      "column": 9,
+      "line": 55,
+      "matched_text": "actual",
+      "rule_id": "core:ste-practices.false-friend-term",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 67,
+      "matched_text": "Add the service account to the whitelist before he runs the job.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 69,
+      "matched_text": "Add the service account to the allowlist before the operator runs the job.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 11,
+      "line": 71,
+      "matched_text": "workers'",
+      "rule_id": "core:ste-practices.possessive-form-unclear",
+      "severity": "suggestion"
+    },
+    {
+      "column": 20,
+      "line": 71,
+      "matched_text": "pools'",
+      "rule_id": "core:ste-practices.possessive-form-unclear",
+      "severity": "suggestion"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "1 error(s), limit 0"
+    ]
+  },
+  "score": 80.8
+}

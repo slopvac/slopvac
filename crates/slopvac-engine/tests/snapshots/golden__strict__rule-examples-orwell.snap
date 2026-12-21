@@ -1,0 +1,171 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 1,
+      "line": 1,
+      "matched_text": "This release",
+      "rule_id": "core:prose-craft.relative-date",
+      "severity": "warning"
+    },
+    {
+      "column": 14,
+      "line": 1,
+      "matched_text": "unlock the power of",
+      "rule_id": "core:orwell.stale-figure",
+      "severity": "error"
+    },
+    {
+      "column": 19,
+      "line": 5,
+      "matched_text": "the elephant in the room",
+      "rule_id": "core:orwell.stale-figure",
+      "severity": "error"
+    },
+    {
+      "column": 23,
+      "line": 5,
+      "matched_text": "elephant in the room",
+      "rule_id": "core:prose-inflation.business-jargon",
+      "severity": "error"
+    },
+    {
+      "column": 28,
+      "line": 7,
+      "matched_text": "are unhandled",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 15,
+      "line": 9,
+      "matched_text": "not unexpected",
+      "rule_id": "core:orwell.not-un",
+      "severity": "error"
+    },
+    {
+      "column": 11,
+      "line": 13,
+      "matched_text": "is cleared",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 22,
+      "line": 13,
+      "matched_text": "prior to",
+      "rule_id": "core:orwell.compound-preposition",
+      "severity": "error"
+    },
+    {
+      "column": 22,
+      "line": 13,
+      "matched_text": "prior to",
+      "rule_id": "core:prose-craft.wordiness",
+      "severity": "warning"
+    },
+    {
+      "column": 22,
+      "line": 13,
+      "matched_text": "prior to",
+      "rule_id": "core:ste-words.approved-word-substitution",
+      "severity": "error"
+    },
+    {
+      "column": 11,
+      "line": 15,
+      "matched_text": "is cleared",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 3,
+      "line": 17,
+      "matched_text": "robust",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "error"
+    },
+    {
+      "column": 3,
+      "line": 17,
+      "matched_text": "robust",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "error"
+    },
+    {
+      "column": 22,
+      "line": 17,
+      "matched_text": "comprehensive",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "error"
+    },
+    {
+      "column": 22,
+      "line": 17,
+      "matched_text": "comprehensive",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "error"
+    },
+    {
+      "column": 22,
+      "line": 17,
+      "matched_text": "comprehensive",
+      "rule_id": "core:ste-practices.false-friend-term",
+      "severity": "warning"
+    },
+    {
+      "column": 42,
+      "line": 19,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "warning"
+    },
+    {
+      "column": 3,
+      "line": 21,
+      "matched_text": "seamless",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "error"
+    },
+    {
+      "column": 3,
+      "line": 21,
+      "matched_text": "seamless",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "error"
+    },
+    {
+      "column": 13,
+      "line": 21,
+      "matched_text": "powerful",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "error"
+    },
+    {
+      "column": 13,
+      "line": 21,
+      "matched_text": "powerful",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "error"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "17 error(s), limit 0",
+      "21.84 severity-weighted findings per 100 words, budget 1.5",
+      "score 0.0, minimum 85.0",
+      "orwell at 9.20 severity-weighted findings per 100 words, budget 0.4",
+      "prose-craft at 1.15 severity-weighted findings per 100 words, budget 0.8",
+      "prose-inflation at 5.75 severity-weighted findings per 100 words, budget 0.3",
+      "ste-practices at 0.57 severity-weighted findings per 100 words, budget 0.5",
+      "ste-punctuation at 0.57 severity-weighted findings per 100 words, budget 0.5",
+      "ste-verbs at 3.45 severity-weighted findings per 100 words, budget 0.4",
+      "ste-words at 1.15 severity-weighted findings per 100 words, budget 0.5"
+    ]
+  },
+  "score": 0.0
+}

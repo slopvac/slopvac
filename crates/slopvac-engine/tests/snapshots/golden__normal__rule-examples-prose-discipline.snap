@@ -1,0 +1,271 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 12,
+      "line": 1,
+      "matched_text": "performs an analysis",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "error"
+    },
+    {
+      "column": 12,
+      "line": 1,
+      "matched_text": "performs an analysis",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 5,
+      "matched_text": "Conduct an investigation",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 5,
+      "matched_text": "Conduct an investigation",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 5,
+      "matched_text": "Conduct an investigation",
+      "rule_id": "core:ste-verbs.nominalized-action",
+      "severity": "suggestion"
+    },
+    {
+      "column": 10,
+      "line": 9,
+      "matched_text": "provides validation",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "error"
+    },
+    {
+      "column": 10,
+      "line": 9,
+      "matched_text": "provides validation",
+      "rule_id": "core:ste-verbs.nominalized-action",
+      "severity": "suggestion"
+    },
+    {
+      "column": 10,
+      "line": 13,
+      "matched_text": "provide an explanation",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "error"
+    },
+    {
+      "column": 10,
+      "line": 13,
+      "matched_text": "provide an explanation",
+      "rule_id": "core:ste-verbs.nominalized-action",
+      "severity": "suggestion"
+    },
+    {
+      "column": 32,
+      "line": 15,
+      "matched_text": "provide migration",
+      "rule_id": "core:ste-verbs.nominalized-action",
+      "severity": "suggestion"
+    },
+    {
+      "column": 11,
+      "line": 17,
+      "matched_text": "make a recommendation",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "error"
+    },
+    {
+      "column": 11,
+      "line": 17,
+      "matched_text": "make a recommendation",
+      "rule_id": "core:ste-verbs.nominalized-action",
+      "severity": "suggestion"
+    },
+    {
+      "column": 39,
+      "line": 17,
+      "matched_text": "provide guidance",
+      "rule_id": "core:ste-verbs.nominalized-action",
+      "severity": "suggestion"
+    },
+    {
+      "column": 36,
+      "line": 19,
+      "matched_text": "provide guidance",
+      "rule_id": "core:ste-verbs.nominalized-action",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 21,
+      "matched_text": "",
+      "rule_id": "core:prose-discipline.run-on",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 21,
+      "matched_text": "",
+      "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
+      "severity": "warning"
+    },
+    {
+      "column": 55,
+      "line": 21,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 25,
+      "matched_text": "Spin up",
+      "rule_id": "core:prose-discipline.phrasal-verb",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 25,
+      "matched_text": "Spin up",
+      "rule_id": "core:ste-practices.phrasal-verb",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 27,
+      "matched_text": "Start a replica before you migrate.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 29,
+      "matched_text": "We ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion"
+    },
+    {
+      "column": 4,
+      "line": 29,
+      "matched_text": "reached out",
+      "rule_id": "core:prose-discipline.phrasal-verb",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 31,
+      "matched_text": "We ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 33,
+      "matched_text": "This section",
+      "rule_id": "core:prose-craft.self-reference",
+      "severity": "suggestion"
+    },
+    {
+      "column": 14,
+      "line": 33,
+      "matched_text": "unpacks",
+      "rule_id": "core:prose-discipline.phrasal-verb",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 35,
+      "matched_text": "This section",
+      "rule_id": "core:prose-craft.self-reference",
+      "severity": "suggestion"
+    },
+    {
+      "column": 3,
+      "line": 37,
+      "matched_text": "turnkey",
+      "rule_id": "core:prose-discipline.marketing-lexicon",
+      "severity": "error"
+    },
+    {
+      "column": 12,
+      "line": 37,
+      "matched_text": "future-proof",
+      "rule_id": "core:prose-discipline.marketing-lexicon",
+      "severity": "error"
+    },
+    {
+      "column": 25,
+      "line": 39,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion"
+    },
+    {
+      "column": 11,
+      "line": 41,
+      "matched_text": "may improve response time, though it might",
+      "rule_id": "core:prose-discipline.bidirectional-hedge",
+      "severity": "error"
+    },
+    {
+      "column": 10,
+      "line": 45,
+      "matched_text": "can reduce cost, but it may",
+      "rule_id": "core:prose-discipline.bidirectional-hedge",
+      "severity": "error"
+    },
+    {
+      "column": 36,
+      "line": 47,
+      "matched_text": "15 ms",
+      "rule_id": "core:prose-scope.implementation-leak",
+      "severity": "warning"
+    },
+    {
+      "column": 6,
+      "line": 49,
+      "matched_text": "could potentially help reduce some of the noise",
+      "rule_id": "core:prose-discipline.hedged-hedge",
+      "severity": "error"
+    },
+    {
+      "column": 6,
+      "line": 49,
+      "matched_text": "could potentially",
+      "rule_id": "core:prose-inflation.hedge-stack",
+      "severity": "error"
+    },
+    {
+      "column": 54,
+      "line": 49,
+      "matched_text": "in certain cases",
+      "rule_id": "core:prose-discipline.hedged-hedge",
+      "severity": "error"
+    },
+    {
+      "column": 10,
+      "line": 53,
+      "matched_text": "may help avoid certain failures",
+      "rule_id": "core:prose-discipline.hedged-hedge",
+      "severity": "error"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "19 error(s), limit 0",
+      "7.43 severity-weighted findings per 100 words, budget 3.0",
+      "score 21.6, minimum 70.0",
+      "prose-discipline at 5.95 severity-weighted findings per 100 words, budget 0.8",
+      "prose-inflation at 1.11 severity-weighted findings per 100 words, budget 0.6"
+    ]
+  },
+  "score": 21.6
+}

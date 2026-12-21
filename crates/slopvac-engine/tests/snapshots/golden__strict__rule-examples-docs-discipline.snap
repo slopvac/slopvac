@@ -1,0 +1,167 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 19,
+      "line": 1,
+      "matched_text": "is coming",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error"
+    },
+    {
+      "column": 22,
+      "line": 1,
+      "matched_text": "coming soon",
+      "rule_id": "core:docs-discipline.status-language",
+      "severity": "error"
+    },
+    {
+      "column": 20,
+      "line": 5,
+      "matched_text": "not yet implemented",
+      "rule_id": "core:docs-discipline.status-language",
+      "severity": "error"
+    },
+    {
+      "column": 16,
+      "line": 9,
+      "matched_text": "draft",
+      "rule_id": "core:docs-discipline.status-language",
+      "severity": "error"
+    },
+    {
+      "column": 15,
+      "line": 13,
+      "matched_text": "draft",
+      "rule_id": "core:docs-discipline.status-language",
+      "severity": "error"
+    },
+    {
+      "column": 12,
+      "line": 17,
+      "matched_text": "was previously named",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 16,
+      "line": 17,
+      "matched_text": "previously",
+      "rule_id": "core:docs-discipline.history-narration",
+      "severity": "error"
+    },
+    {
+      "column": 12,
+      "line": 21,
+      "matched_text": "no longer resolves",
+      "rule_id": "core:docs-discipline.no-longer-change",
+      "severity": "error"
+    },
+    {
+      "column": 10,
+      "line": 25,
+      "matched_text": "is no longer required",
+      "rule_id": "core:docs-discipline.no-longer-change",
+      "severity": "error"
+    },
+    {
+      "column": 14,
+      "line": 29,
+      "matched_text": "no longer reads",
+      "rule_id": "core:docs-discipline.no-longer-change",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 31,
+      "matched_text": "Stop polling when the run is no longer live.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 15,
+      "line": 33,
+      "matched_text": "is set",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 22,
+      "line": 33,
+      "matched_text": "per the spec",
+      "rule_id": "core:docs-discipline.internal-refs",
+      "severity": "error"
+    },
+    {
+      "column": 38,
+      "line": 33,
+      "matched_text": "specs/",
+      "rule_id": "core:docs-discipline.internal-refs",
+      "severity": "error"
+    },
+    {
+      "column": 26,
+      "line": 37,
+      "matched_text": "commit 3f9a2c1",
+      "rule_id": "core:docs-discipline.history-internal-reference",
+      "severity": "error"
+    },
+    {
+      "column": 22,
+      "line": 39,
+      "matched_text": "200 ms",
+      "rule_id": "core:prose-scope.implementation-leak",
+      "severity": "error"
+    },
+    {
+      "column": 35,
+      "line": 41,
+      "matched_text": "PR 482",
+      "rule_id": "core:docs-discipline.history-internal-reference",
+      "severity": "error"
+    },
+    {
+      "column": 34,
+      "line": 45,
+      "matched_text": "PLAT-1042",
+      "rule_id": "core:docs-discipline.history-internal-reference",
+      "severity": "error"
+    },
+    {
+      "column": 34,
+      "line": 49,
+      "matched_text": "issue #596",
+      "rule_id": "core:docs-discipline.history-internal-reference",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 53,
+      "matched_text": "We refactored",
+      "rule_id": "core:docs-discipline.history-internal-reference",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 53,
+      "matched_text": "We ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "19 error(s), limit 0",
+      "10.32 severity-weighted findings per 100 words, budget 1.5",
+      "score 0.0, minimum 85.0",
+      "docs-discipline at 7.94 severity-weighted findings per 100 words, budget 0.2",
+      "prose-scope at 0.53 severity-weighted findings per 100 words, budget 0.3",
+      "ste-verbs at 1.59 severity-weighted findings per 100 words, budget 0.4"
+    ]
+  },
+  "score": 0.0
+}

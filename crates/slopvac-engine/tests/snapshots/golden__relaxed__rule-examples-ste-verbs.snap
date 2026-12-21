@@ -1,0 +1,41 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 14,
+      "line": 49,
+      "matched_text": "performs a validation",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "suggestion"
+    },
+    {
+      "column": 14,
+      "line": 49,
+      "matched_text": "performs a validation",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 53,
+      "matched_text": "Do a verification",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "suggestion"
+    },
+    {
+      "column": 10,
+      "line": 57,
+      "matched_text": "provides protection",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "suggestion"
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reasons": []
+  },
+  "score": 96.0
+}

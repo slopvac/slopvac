@@ -1,0 +1,29 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 20,
+      "line": 1,
+      "matched_text": "—",
+      "rule_id": "core:prose-format.no-unicode-dash",
+      "severity": "suggestion"
+    },
+    {
+      "column": 4,
+      "line": 5,
+      "matched_text": "🚀",
+      "rule_id": "core:prose-format.emoji-heading",
+      "severity": "suggestion"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "1 Unicode dash(es), limit 0"
+    ]
+  },
+  "score": 95.0
+}

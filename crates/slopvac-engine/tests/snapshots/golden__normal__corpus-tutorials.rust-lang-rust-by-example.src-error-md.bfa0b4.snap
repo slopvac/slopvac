@@ -1,0 +1,90 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 7,
+      "line": 5,
+      "matched_text": "clearly",
+      "rule_id": "core:prose-inflation.borderline-hype",
+      "severity": "suggestion"
+    },
+    {
+      "column": 36,
+      "line": 6,
+      "matched_text": "various",
+      "rule_id": "core:prose-inflation.vague-quantifier",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 8,
+      "matched_text": "There are",
+      "rule_id": "core:prose-craft.dead-opener",
+      "severity": "warning"
+    },
+    {
+      "column": 11,
+      "line": 8,
+      "matched_text": "various",
+      "rule_id": "core:prose-inflation.vague-quantifier",
+      "severity": "suggestion"
+    },
+    {
+      "column": 59,
+      "line": 8,
+      "matched_text": "are described",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 13,
+      "matched_text": "",
+      "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
+      "severity": "warning"
+    },
+    {
+      "column": 9,
+      "line": 14,
+      "matched_text": "been implemented",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 19,
+      "matched_text": "have one",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "suggestion"
+    },
+    {
+      "column": 42,
+      "line": 20,
+      "matched_text": "is guaranteed",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 68,
+      "line": 25,
+      "matched_text": "please",
+      "rule_id": "core:prose-craft.politeness",
+      "severity": "suggestion"
+    },
+    {
+      "column": 75,
+      "line": 25,
+      "matched_text": "don't do that unless",
+      "rule_id": "core:prose-craft.negative-requirement",
+      "severity": "warning"
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reasons": []
+  },
+  "score": 86.4
+}

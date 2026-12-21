@@ -1,0 +1,92 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 14,
+      "line": 1,
+      "matched_text": "unlock the power of",
+      "rule_id": "core:orwell.stale-figure",
+      "severity": "suggestion"
+    },
+    {
+      "column": 19,
+      "line": 5,
+      "matched_text": "the elephant in the room",
+      "rule_id": "core:orwell.stale-figure",
+      "severity": "suggestion"
+    },
+    {
+      "column": 23,
+      "line": 5,
+      "matched_text": "elephant in the room",
+      "rule_id": "core:prose-inflation.business-jargon",
+      "severity": "warning"
+    },
+    {
+      "column": 3,
+      "line": 17,
+      "matched_text": "robust",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "suggestion"
+    },
+    {
+      "column": 3,
+      "line": 17,
+      "matched_text": "robust",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "warning"
+    },
+    {
+      "column": 22,
+      "line": 17,
+      "matched_text": "comprehensive",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "suggestion"
+    },
+    {
+      "column": 22,
+      "line": 17,
+      "matched_text": "comprehensive",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "warning"
+    },
+    {
+      "column": 3,
+      "line": 21,
+      "matched_text": "seamless",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "suggestion"
+    },
+    {
+      "column": 3,
+      "line": 21,
+      "matched_text": "seamless",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "warning"
+    },
+    {
+      "column": 13,
+      "line": 21,
+      "matched_text": "powerful",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "suggestion"
+    },
+    {
+      "column": 13,
+      "line": 21,
+      "matched_text": "powerful",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "warning"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "prose-inflation at 2.87 severity-weighted findings per 100 words, budget 1.5"
+    ]
+  },
+  "score": 74.2
+}

@@ -1,0 +1,27 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 1,
+      "line": 25,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion"
+    },
+    {
+      "column": 104,
+      "line": 25,
+      "matched_text": "a wide range of",
+      "rule_id": "core:ai-tells-content-shape.fake-specificity",
+      "severity": "warning"
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reasons": []
+  },
+  "score": 98.6
+}

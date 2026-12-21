@@ -1,0 +1,20 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 4,
+      "line": 33,
+      "matched_text": "architected",
+      "rule_id": "core:prose-inflation.business-jargon",
+      "severity": "warning"
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reasons": []
+  },
+  "score": 99.3
+}

@@ -1,0 +1,153 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 1,
+      "line": 1,
+      "matched_text": "If configured,",
+      "rule_id": "core:ste-sentences.omitted-subject",
+      "severity": "suggestion"
+    },
+    {
+      "column": 14,
+      "line": 3,
+      "matched_text": "is configured",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 5,
+      "matched_text": "Once enabled,",
+      "rule_id": "core:ste-sentences.omitted-subject",
+      "severity": "suggestion"
+    },
+    {
+      "column": 16,
+      "line": 7,
+      "matched_text": "is enabled",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 9,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning"
+    },
+    {
+      "column": 20,
+      "line": 28,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 36,
+      "matched_text": "Restart worker after you edit config.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 36,
+      "matched_text": "Restart worker",
+      "rule_id": "core:ste-sentences.missing-article-or-determiner",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 38,
+      "matched_text": "Restart the worker after you edit the config.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 40,
+      "matched_text": "Delete branch when the merge completes.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 40,
+      "matched_text": "Delete branch",
+      "rule_id": "core:ste-sentences.missing-article-or-determiner",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 42,
+      "matched_text": "Delete the branch when the merge completes.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 44,
+      "matched_text": "Restart cache before you deploy.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 44,
+      "matched_text": "Restart cache",
+      "rule_id": "core:ste-sentences.missing-article-or-determiner",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 48,
+      "matched_text": "Restart index after the schema changes.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 48,
+      "matched_text": "Restart index",
+      "rule_id": "core:ste-sentences.missing-article-or-determiner",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 52,
+      "matched_text": "Note worker",
+      "rule_id": "core:ste-sentences.missing-article-or-determiner",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 56,
+      "matched_text": "Restart runner after the build fails.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 56,
+      "matched_text": "Restart runner",
+      "rule_id": "core:ste-sentences.missing-article-or-determiner",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 58,
+      "matched_text": "Our ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion"
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reasons": []
+  },
+  "score": 82.5
+}

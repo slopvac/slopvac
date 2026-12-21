@@ -1,0 +1,41 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 388,
+      "line": 13,
+      "matched_text": "would likely",
+      "rule_id": "core:prose-inflation.hedge-stack",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 23,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion"
+    },
+    {
+      "column": 36,
+      "line": 23,
+      "matched_text": "implements authentication",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 25,
+      "matched_text": "In summary",
+      "rule_id": "core:ai-tells-structure.summary-closer-frames",
+      "severity": "suggestion"
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reasons": []
+  },
+  "score": 97.6
+}

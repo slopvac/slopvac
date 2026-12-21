@@ -1,0 +1,71 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 15,
+      "line": 22,
+      "matched_text": "can help to",
+      "rule_id": "core:prose-inflation.hedge-stack",
+      "severity": "error"
+    },
+    {
+      "column": 4,
+      "line": 26,
+      "matched_text": "Using Service Internal Traffic Policy",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 30,
+      "matched_text": "",
+      "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
+      "severity": "warning"
+    },
+    {
+      "column": 18,
+      "line": 30,
+      "matched_text": "is enabled",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 35,
+      "matched_text": "",
+      "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
+      "severity": "warning"
+    },
+    {
+      "column": 11,
+      "line": 63,
+      "matched_text": "are considered",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 73,
+      "line": 63,
+      "matched_text": "are considered",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 32,
+      "line": 66,
+      "matched_text": "is enabled",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "1 error(s), limit 0"
+    ]
+  },
+  "score": 84.4
+}

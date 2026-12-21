@@ -1,0 +1,300 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 1,
+      "line": 1,
+      "matched_text": "It's not a linter, it's",
+      "rule_id": "core:ai-tells-structure.contrastive-inversion-frames",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 5,
+      "matched_text": "It's less about speed and more about",
+      "rule_id": "core:ai-tells-structure.contrastive-inversion-frames",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 25,
+      "matched_text": "Testing is not a phase. It is a habit",
+      "rule_id": "core:ai-tells-structure.definitional-negation-pair",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 29,
+      "matched_text": "The monorepo is a coordination boundary. It is not a requirement to combine services into one deployment",
+      "rule_id": "core:ai-tells-structure.definitional-negation-pair",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 33,
+      "matched_text": "This isn't about speed. It's about correctness",
+      "rule_id": "core:ai-tells-structure.definitional-negation-pair",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 37,
+      "matched_text": "The question is not whether the cache is sophisticated. It is whether freshness justifies the cost",
+      "rule_id": "core:ai-tells-structure.definitional-negation-pair",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 41,
+      "matched_text": "The plugin is not loaded at all; it is replaced, not",
+      "rule_id": "core:ai-tells-structure.definitional-negation-pair",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 45,
+      "matched_text": "Not because it is fast, but because",
+      "rule_id": "core:ai-tells-structure.definitional-negation-pair",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 49,
+      "matched_text": "Documentation is not an afterthought. It is a feature",
+      "rule_id": "core:ai-tells-structure.definitional-negation-pair",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 53,
+      "matched_text": "The limit is a ceiling. It is not a target to aim for",
+      "rule_id": "core:ai-tells-structure.definitional-negation-pair",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 57,
+      "matched_text": "Security is not a checkbox. It is a process",
+      "rule_id": "core:ai-tells-structure.definitional-negation-pair",
+      "severity": "suggestion"
+    },
+    {
+      "column": 35,
+      "line": 69,
+      "matched_text": "battle-tested",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "suggestion"
+    },
+    {
+      "column": 35,
+      "line": 69,
+      "matched_text": "battle-tested",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 77,
+      "matched_text": "Here's the thing",
+      "rule_id": "core:ai-tells-structure.false-suspense-frames",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 89,
+      "matched_text": "In this guide",
+      "rule_id": "core:ai-tells-structure.meta-narration-frames",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 89,
+      "matched_text": "In this guide",
+      "rule_id": "core:prose-inflation.document-preamble",
+      "severity": "warning"
+    },
+    {
+      "column": 16,
+      "line": 89,
+      "matched_text": "we'll explore",
+      "rule_id": "core:ai-tells-structure.meta-narration-frames",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 93,
+      "matched_text": "In conclusion",
+      "rule_id": "core:ai-tells-structure.summary-closer-frames",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 97,
+      "matched_text": "Happy migrating",
+      "rule_id": "core:ai-tells-structure.summary-closer-frames",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 105,
+      "matched_text": "The only way to",
+      "rule_id": "core:ai-tells-structure.absolute-assertion-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 109,
+      "matched_text": "Every Project Needs A Lockfile",
+      "rule_id": "core:ai-tells-structure.absolute-assertion-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 9,
+      "line": 113,
+      "matched_text": "not pinned",
+      "rule_id": "core:ai-tells-structure.negative-inventory-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 117,
+      "matched_text": "Excluded from this review",
+      "rule_id": "core:ai-tells-structure.negative-inventory-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 3,
+      "line": 123,
+      "matched_text": "Outside tooling",
+      "rule_id": "core:ai-tells-structure.negative-inventory-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 27,
+      "line": 123,
+      "matched_text": "Not included",
+      "rule_id": "core:ai-tells-structure.negative-inventory-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 11,
+      "line": 127,
+      "matched_text": "recorded elsewhere",
+      "rule_id": "core:ai-tells-structure.negative-inventory-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 3,
+      "line": 131,
+      "matched_text": "Excluded",
+      "rule_id": "core:ai-tells-structure.negative-inventory-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 18,
+      "line": 135,
+      "matched_text": "excluded from this release",
+      "rule_id": "core:ai-tells-structure.negative-inventory-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 139,
+      "matched_text": "Out of scope",
+      "rule_id": "core:ai-tells-structure.negative-inventory-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 143,
+      "matched_text": "Excluded",
+      "rule_id": "core:ai-tells-structure.negative-inventory-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 147,
+      "matched_text": "The deploy helper itself never creates",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 147,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion"
+    },
+    {
+      "column": 47,
+      "line": 151,
+      "matched_text": "They never stop",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 155,
+      "matched_text": "The release agent never merges",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 48,
+      "line": 155,
+      "matched_text": "It runs no deploy",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 28,
+      "line": 159,
+      "matched_text": "it never deletes",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 163,
+      "matched_text": "The client never retries",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 167,
+      "matched_text": "The agent never edits",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 171,
+      "matched_text": "Outside a run the plugin spawns no process",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 179,
+      "matched_text": "Experts agree",
+      "rule_id": "core:ai-tells-structure.vague-attribution-core",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 183,
+      "matched_text": "Whether you're a beginner or a seasoned pro, this guide has somethin",
+      "rule_id": "core:ai-tells-structure.audience-straddle-core",
+      "severity": "suggestion"
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reasons": []
+  },
+  "score": 87.7
+}

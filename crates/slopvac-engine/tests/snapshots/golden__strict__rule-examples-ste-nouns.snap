@@ -1,0 +1,37 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 1,
+      "line": 1,
+      "matched_text": "",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 5,
+      "matched_text": "",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 9,
+      "matched_text": "",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "error"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "3 error(s), limit 0",
+      "score 40.0, minimum 85.0"
+    ]
+  },
+  "score": 40.0
+}

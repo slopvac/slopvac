@@ -1,0 +1,111 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 1,
+      "line": 1,
+      "matched_text": "The complaint becomes a",
+      "rule_id": "core:prose-agency.false-agency",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 5,
+      "matched_text": "The suggestion turns into",
+      "rule_id": "core:prose-agency.false-agency",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 9,
+      "matched_text": "The data tells us",
+      "rule_id": "core:prose-agency.false-agency",
+      "severity": "suggestion"
+    },
+    {
+      "column": 19,
+      "line": 9,
+      "matched_text": "the market rewards",
+      "rule_id": "core:prose-agency.false-agency",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 13,
+      "matched_text": "It was decided",
+      "rule_id": "core:prose-agency.agentless-passive",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 17,
+      "matched_text": "Mistakes were made",
+      "rule_id": "core:prose-agency.agentless-passive",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 21,
+      "matched_text": "It is assumed that",
+      "rule_id": "core:prose-agency.agentless-passive",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 25,
+      "matched_text": "This was agreed",
+      "rule_id": "core:prose-agency.agentless-passive",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 29,
+      "matched_text": "The parser knows",
+      "rule_id": "core:prose-agency.anthropomorphism",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 33,
+      "matched_text": "The app understands",
+      "rule_id": "core:prose-agency.anthropomorphism",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 37,
+      "matched_text": "Look, ",
+      "rule_id": "core:prose-agency.narrator-distance",
+      "severity": "suggestion"
+    },
+    {
+      "column": 7,
+      "line": 37,
+      "matched_text": "developers tend to",
+      "rule_id": "core:prose-agency.narrator-distance",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 41,
+      "matched_text": "It is recommended",
+      "rule_id": "core:prose-agency.unattributed-recommendation",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 45,
+      "matched_text": "The recommended approach is",
+      "rule_id": "core:prose-agency.unattributed-recommendation",
+      "severity": "suggestion"
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reasons": []
+  },
+  "score": 85.0
+}

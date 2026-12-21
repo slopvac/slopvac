@@ -1,0 +1,90 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 3,
+      "line": 4,
+      "matched_text": "robust",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "suggestion"
+    },
+    {
+      "column": 3,
+      "line": 4,
+      "matched_text": "robust",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "warning"
+    },
+    {
+      "column": 11,
+      "line": 4,
+      "matched_text": "comprehensive",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "suggestion"
+    },
+    {
+      "column": 11,
+      "line": 4,
+      "matched_text": "comprehensive",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "warning"
+    },
+    {
+      "column": 41,
+      "line": 4,
+      "matched_text": "circle back",
+      "rule_id": "core:prose-discipline.phrasal-verb",
+      "severity": "suggestion"
+    },
+    {
+      "column": 41,
+      "line": 4,
+      "matched_text": "circle back",
+      "rule_id": "core:prose-inflation.business-jargon",
+      "severity": "warning"
+    },
+    {
+      "column": 60,
+      "line": 4,
+      "matched_text": "low-hanging fruit",
+      "rule_id": "core:orwell.stale-figure",
+      "severity": "suggestion"
+    },
+    {
+      "column": 60,
+      "line": 4,
+      "matched_text": "low-hanging fruit",
+      "rule_id": "core:prose-inflation.business-jargon",
+      "severity": "warning"
+    },
+    {
+      "column": 4,
+      "line": 8,
+      "matched_text": "As of my last update",
+      "rule_id": "core:ai-residue.chat-leakage",
+      "severity": "error"
+    },
+    {
+      "column": 15,
+      "line": 10,
+      "matched_text": "very ",
+      "rule_id": "core:prose-inflation.intensifier",
+      "severity": "suggestion"
+    },
+    {
+      "column": 26,
+      "line": 10,
+      "matched_text": "Not only fast but also",
+      "rule_id": "core:prose-inflation.additive-hedge",
+      "severity": "warning"
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reasons": []
+  },
+  "score": 17.5
+}

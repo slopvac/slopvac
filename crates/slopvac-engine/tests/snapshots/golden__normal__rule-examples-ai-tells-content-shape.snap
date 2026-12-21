@@ -1,0 +1,137 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 26,
+      "line": 1,
+      "matched_text": "utm_source=",
+      "rule_id": "core:ai-tells-content-shape.fabricated-citations-core",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 5,
+      "matched_text": "over 100+",
+      "rule_id": "core:ai-tells-content-shape.fake-specificity",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 9,
+      "matched_text": "a wide range of",
+      "rule_id": "core:ai-tells-content-shape.fake-specificity",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 13,
+      "matched_text": "500+ integrations",
+      "rule_id": "core:ai-tells-content-shape.fake-specificity",
+      "severity": "error"
+    },
+    {
+      "column": 31,
+      "line": 17,
+      "matched_text": ", ensuring",
+      "rule_id": "core:ai-tells-content-shape.superficial-ing-analysis",
+      "severity": "error"
+    },
+    {
+      "column": 47,
+      "line": 19,
+      "matched_text": "is ignored",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 12,
+      "line": 21,
+      "matched_text": "serves as",
+      "rule_id": "core:ai-tells-content-shape.durable-vocabulary-habits",
+      "severity": "suggestion"
+    },
+    {
+      "column": 10,
+      "line": 25,
+      "matched_text": "is designed to",
+      "rule_id": "core:ai-tells-content-shape.durable-vocabulary-habits",
+      "severity": "suggestion"
+    },
+    {
+      "column": 10,
+      "line": 25,
+      "matched_text": "is designed",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 11,
+      "line": 29,
+      "matched_text": "features",
+      "rule_id": "core:ai-tells-content-shape.durable-vocabulary-habits",
+      "severity": "suggestion"
+    },
+    {
+      "column": 9,
+      "line": 33,
+      "matched_text": "offers",
+      "rule_id": "core:ai-tells-content-shape.durable-vocabulary-habits",
+      "severity": "suggestion"
+    },
+    {
+      "column": 20,
+      "line": 35,
+      "matched_text": "are listed",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 24,
+      "line": 35,
+      "matched_text": "listed below",
+      "rule_id": "core:prose-craft.directional-ref",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 37,
+      "matched_text": "This release",
+      "rule_id": "core:prose-craft.relative-date",
+      "severity": "warning"
+    },
+    {
+      "column": 14,
+      "line": 37,
+      "matched_text": "represents",
+      "rule_id": "core:ai-tells-content-shape.durable-vocabulary-habits",
+      "severity": "suggestion"
+    },
+    {
+      "column": 11,
+      "line": 41,
+      "matched_text": "acts as",
+      "rule_id": "core:ai-tells-content-shape.durable-vocabulary-habits",
+      "severity": "suggestion"
+    },
+    {
+      "column": 13,
+      "line": 45,
+      "matched_text": "plays a key role",
+      "rule_id": "core:ai-tells-content-shape.durable-vocabulary-habits",
+      "severity": "suggestion"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "5 error(s), limit 0",
+      "3.82 severity-weighted findings per 100 words, budget 3.0",
+      "score 48.6, minimum 70.0",
+      "ai-tells-content-shape at 3.47 severity-weighted findings per 100 words, budget 0.4"
+    ]
+  },
+  "score": 48.6
+}

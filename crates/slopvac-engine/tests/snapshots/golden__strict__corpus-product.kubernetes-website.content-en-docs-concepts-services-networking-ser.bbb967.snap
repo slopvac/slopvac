@@ -1,0 +1,83 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 10,
+      "line": 22,
+      "matched_text": "This can",
+      "rule_id": "core:ste-practices.unclear-demonstrative-this",
+      "severity": "suggestion"
+    },
+    {
+      "column": 15,
+      "line": 22,
+      "matched_text": "can help to",
+      "rule_id": "core:prose-inflation.hedge-stack",
+      "severity": "error"
+    },
+    {
+      "column": 4,
+      "line": 26,
+      "matched_text": "Using Service Internal Traffic Policy",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 30,
+      "matched_text": "",
+      "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
+      "severity": "error"
+    },
+    {
+      "column": 18,
+      "line": 30,
+      "matched_text": "is enabled",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 35,
+      "matched_text": "",
+      "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
+      "severity": "error"
+    },
+    {
+      "column": 11,
+      "line": 63,
+      "matched_text": "are considered",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 73,
+      "line": 63,
+      "matched_text": "are considered",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 32,
+      "line": 66,
+      "matched_text": "is enabled",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "7 error(s), limit 0",
+      "3.37 severity-weighted findings per 100 words, budget 1.5",
+      "score 38.6, minimum 85.0",
+      "prose-inflation at 0.48 severity-weighted findings per 100 words, budget 0.3",
+      "ste-descriptive at 0.96 severity-weighted findings per 100 words, budget 0.4",
+      "ste-verbs at 1.92 severity-weighted findings per 100 words, budget 0.4"
+    ]
+  },
+  "score": 38.6
+}

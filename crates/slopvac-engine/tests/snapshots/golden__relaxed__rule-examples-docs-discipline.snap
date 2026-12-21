@@ -1,0 +1,12 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [],
+  "gate": {
+    "passed": true,
+    "reasons": []
+  },
+  "score": 100.0
+}

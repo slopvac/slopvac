@@ -1,0 +1,168 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 13,
+      "line": 1,
+      "matched_text": "has emerged as a",
+      "rule_id": "core:prose-promotion.promotional-puffery",
+      "severity": "error"
+    },
+    {
+      "column": 13,
+      "line": 1,
+      "matched_text": "has emerged",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error"
+    },
+    {
+      "column": 13,
+      "line": 5,
+      "matched_text": "left a lasting impact",
+      "rule_id": "core:prose-promotion.promotional-puffery",
+      "severity": "error"
+    },
+    {
+      "column": 34,
+      "line": 7,
+      "matched_text": "800 ms",
+      "rule_id": "core:prose-scope.implementation-leak",
+      "severity": "error"
+    },
+    {
+      "column": 44,
+      "line": 7,
+      "matched_text": "120 ms",
+      "rule_id": "core:prose-scope.implementation-leak",
+      "severity": "error"
+    },
+    {
+      "column": 10,
+      "line": 9,
+      "matched_text": "is renowned",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 13,
+      "line": 9,
+      "matched_text": "renowned for its",
+      "rule_id": "core:prose-promotion.promotional-puffery",
+      "severity": "error"
+    },
+    {
+      "column": 17,
+      "line": 13,
+      "matched_text": "continues to thrive",
+      "rule_id": "core:prose-promotion.promotional-puffery",
+      "severity": "error"
+    },
+    {
+      "column": 36,
+      "line": 15,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "warning"
+    },
+    {
+      "column": 18,
+      "line": 17,
+      "matched_text": "data moat",
+      "rule_id": "core:prose-promotion.strategy-buzzwords",
+      "severity": "error"
+    },
+    {
+      "column": 58,
+      "line": 19,
+      "matched_text": "our ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning"
+    },
+    {
+      "column": 20,
+      "line": 21,
+      "matched_text": "growth flywheel",
+      "rule_id": "core:prose-promotion.strategy-buzzwords",
+      "severity": "error"
+    },
+    {
+      "column": 4,
+      "line": 25,
+      "matched_text": "intricate dependency",
+      "rule_id": "core:prose-promotion.promotional-adjective-noun",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 29,
+      "matched_text": "This is",
+      "rule_id": "core:prose-craft.unclear-antecedent",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 29,
+      "matched_text": "This is",
+      "rule_id": "core:ste-practices.unclear-demonstrative-this",
+      "severity": "suggestion"
+    },
+    {
+      "column": 11,
+      "line": 29,
+      "matched_text": "pivotal release",
+      "rule_id": "core:prose-promotion.promotional-adjective-noun",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 31,
+      "matched_text": "This release",
+      "rule_id": "core:prose-craft.relative-date",
+      "severity": "warning"
+    },
+    {
+      "column": 10,
+      "line": 33,
+      "matched_text": "showcases",
+      "rule_id": "core:prose-promotion.promotional-verbs",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 37,
+      "matched_text": "We ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning"
+    },
+    {
+      "column": 4,
+      "line": 37,
+      "matched_text": "embark",
+      "rule_id": "core:prose-promotion.promotional-verbs",
+      "severity": "error"
+    },
+    {
+      "column": 10,
+      "line": 41,
+      "matched_text": "spearheads",
+      "rule_id": "core:prose-promotion.promotional-verbs",
+      "severity": "error"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "15 error(s), limit 0",
+      "11.08 severity-weighted findings per 100 words, budget 1.5",
+      "score 0.0, minimum 85.0",
+      "prose-craft at 1.27 severity-weighted findings per 100 words, budget 0.8",
+      "prose-promotion at 6.96 severity-weighted findings per 100 words, budget 0.2",
+      "prose-scope at 1.27 severity-weighted findings per 100 words, budget 0.3",
+      "ste-verbs at 1.27 severity-weighted findings per 100 words, budget 0.4"
+    ]
+  },
+  "score": 0.0
+}

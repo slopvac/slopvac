@@ -1,0 +1,36 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 1,
+      "line": 1,
+      "matched_text": "",
+      "rule_id": "core:ai-tells-formatting.bold-spray",
+      "severity": "warning"
+    },
+    {
+      "column": 44,
+      "line": 11,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 13,
+      "matched_text": "Choose `auto` when you want the checker to block findings.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "score 77.5, minimum 85.0"
+    ]
+  },
+  "score": 77.5
+}

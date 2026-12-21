@@ -1,0 +1,164 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 19,
+      "line": 1,
+      "matched_text": "is coming",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "suggestion"
+    },
+    {
+      "column": 22,
+      "line": 1,
+      "matched_text": "coming soon",
+      "rule_id": "core:docs-discipline.status-language",
+      "severity": "warning"
+    },
+    {
+      "column": 20,
+      "line": 5,
+      "matched_text": "not yet implemented",
+      "rule_id": "core:docs-discipline.status-language",
+      "severity": "warning"
+    },
+    {
+      "column": 16,
+      "line": 9,
+      "matched_text": "draft",
+      "rule_id": "core:docs-discipline.status-language",
+      "severity": "warning"
+    },
+    {
+      "column": 15,
+      "line": 13,
+      "matched_text": "draft",
+      "rule_id": "core:docs-discipline.status-language",
+      "severity": "warning"
+    },
+    {
+      "column": 12,
+      "line": 17,
+      "matched_text": "was previously named",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 16,
+      "line": 17,
+      "matched_text": "previously",
+      "rule_id": "core:docs-discipline.history-narration",
+      "severity": "warning"
+    },
+    {
+      "column": 12,
+      "line": 21,
+      "matched_text": "no longer resolves",
+      "rule_id": "core:docs-discipline.no-longer-change",
+      "severity": "warning"
+    },
+    {
+      "column": 10,
+      "line": 25,
+      "matched_text": "is no longer required",
+      "rule_id": "core:docs-discipline.no-longer-change",
+      "severity": "warning"
+    },
+    {
+      "column": 14,
+      "line": 29,
+      "matched_text": "no longer reads",
+      "rule_id": "core:docs-discipline.no-longer-change",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 31,
+      "matched_text": "Stop polling when the run is no longer live.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 15,
+      "line": 33,
+      "matched_text": "is set",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 22,
+      "line": 33,
+      "matched_text": "per the spec",
+      "rule_id": "core:docs-discipline.internal-refs",
+      "severity": "warning"
+    },
+    {
+      "column": 38,
+      "line": 33,
+      "matched_text": "specs/",
+      "rule_id": "core:docs-discipline.internal-refs",
+      "severity": "warning"
+    },
+    {
+      "column": 26,
+      "line": 37,
+      "matched_text": "commit 3f9a2c1",
+      "rule_id": "core:docs-discipline.history-internal-reference",
+      "severity": "warning"
+    },
+    {
+      "column": 22,
+      "line": 39,
+      "matched_text": "200 ms",
+      "rule_id": "core:prose-scope.implementation-leak",
+      "severity": "warning"
+    },
+    {
+      "column": 35,
+      "line": 41,
+      "matched_text": "PR 482",
+      "rule_id": "core:docs-discipline.history-internal-reference",
+      "severity": "warning"
+    },
+    {
+      "column": 34,
+      "line": 45,
+      "matched_text": "PLAT-1042",
+      "rule_id": "core:docs-discipline.history-internal-reference",
+      "severity": "warning"
+    },
+    {
+      "column": 34,
+      "line": 49,
+      "matched_text": "issue #596",
+      "rule_id": "core:docs-discipline.history-internal-reference",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 53,
+      "matched_text": "We refactored",
+      "rule_id": "core:docs-discipline.history-internal-reference",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 53,
+      "matched_text": "We ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "4.23 severity-weighted findings per 100 words, budget 3.0",
+      "score 53.8, minimum 70.0",
+      "docs-discipline at 3.97 severity-weighted findings per 100 words, budget 0.5"
+    ]
+  },
+  "score": 53.8
+}

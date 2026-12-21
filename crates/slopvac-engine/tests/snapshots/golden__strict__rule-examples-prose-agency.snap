@@ -1,0 +1,201 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 1,
+      "line": 1,
+      "matched_text": "The complaint becomes a",
+      "rule_id": "core:prose-agency.false-agency",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 5,
+      "matched_text": "The suggestion turns into",
+      "rule_id": "core:prose-agency.false-agency",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 9,
+      "matched_text": "The data tells us",
+      "rule_id": "core:prose-agency.false-agency",
+      "severity": "error"
+    },
+    {
+      "column": 19,
+      "line": 9,
+      "matched_text": "the market rewards",
+      "rule_id": "core:prose-agency.false-agency",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 13,
+      "matched_text": "It was decided",
+      "rule_id": "core:prose-agency.agentless-passive",
+      "severity": "error"
+    },
+    {
+      "column": 4,
+      "line": 13,
+      "matched_text": "was decided",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 17,
+      "matched_text": "Mistakes were made",
+      "rule_id": "core:prose-agency.agentless-passive",
+      "severity": "error"
+    },
+    {
+      "column": 10,
+      "line": 17,
+      "matched_text": "were made",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 21,
+      "matched_text": "It is assumed that",
+      "rule_id": "core:prose-agency.agentless-passive",
+      "severity": "error"
+    },
+    {
+      "column": 4,
+      "line": 21,
+      "matched_text": "is assumed",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 4,
+      "line": 23,
+      "matched_text": "is assumed",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 25,
+      "matched_text": "This was agreed",
+      "rule_id": "core:prose-agency.agentless-passive",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 25,
+      "matched_text": "This was",
+      "rule_id": "core:prose-craft.unclear-antecedent",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 25,
+      "matched_text": "This was",
+      "rule_id": "core:ste-practices.unclear-demonstrative-this",
+      "severity": "suggestion"
+    },
+    {
+      "column": 6,
+      "line": 25,
+      "matched_text": "was agreed",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 19,
+      "line": 27,
+      "matched_text": "was rejected",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 39,
+      "line": 27,
+      "matched_text": "was determined",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 29,
+      "matched_text": "The parser knows",
+      "rule_id": "core:prose-agency.anthropomorphism",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 33,
+      "matched_text": "The app understands",
+      "rule_id": "core:prose-agency.anthropomorphism",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 37,
+      "matched_text": "Look, ",
+      "rule_id": "core:prose-agency.narrator-distance",
+      "severity": "error"
+    },
+    {
+      "column": 7,
+      "line": 37,
+      "matched_text": "developers tend to",
+      "rule_id": "core:prose-agency.narrator-distance",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 41,
+      "matched_text": "It is recommended",
+      "rule_id": "core:prose-agency.unattributed-recommendation",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 41,
+      "matched_text": "It is recommended ",
+      "rule_id": "core:prose-craft.dead-opener",
+      "severity": "warning"
+    },
+    {
+      "column": 4,
+      "line": 41,
+      "matched_text": "is recommended",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 45,
+      "matched_text": "The recommended approach is",
+      "rule_id": "core:prose-agency.unattributed-recommendation",
+      "severity": "error"
+    },
+    {
+      "column": 24,
+      "line": 47,
+      "matched_text": "are recommended",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "23 error(s), limit 0",
+      "14.04 severity-weighted findings per 100 words, budget 1.5",
+      "score 0.0, minimum 85.0",
+      "prose-agency at 8.19 severity-weighted findings per 100 words, budget 0.4",
+      "ste-verbs at 5.26 severity-weighted findings per 100 words, budget 0.4"
+    ]
+  },
+  "score": 0.0
+}

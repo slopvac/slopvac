@@ -1,0 +1,44 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 1,
+      "line": 1,
+      "matched_text": "Every Number Traces To A Record",
+      "rule_id": "core:ai-tells-agentic.formulaic-universal-heading",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 1,
+      "matched_text": "Every Number Traces To A Record",
+      "rule_id": "core:ai-tells-structure.absolute-assertion-core",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 5,
+      "matched_text": "Every Change Tells A Story",
+      "rule_id": "core:ai-tells-agentic.formulaic-universal-heading",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 9,
+      "matched_text": "Every Request Finds Its Way",
+      "rule_id": "core:ai-tells-agentic.formulaic-universal-heading",
+      "severity": "warning"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "1 error(s), limit 0",
+      "score 50.0, minimum 85.0"
+    ]
+  },
+  "score": 50.0
+}

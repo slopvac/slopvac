@@ -1,0 +1,304 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 5,
+      "line": 1,
+      "matched_text": "A.P.I.",
+      "rule_id": "core:prose-craft.acronym-periods",
+      "severity": "warning"
+    },
+    {
+      "column": 13,
+      "line": 5,
+      "matched_text": "and/or",
+      "rule_id": "core:prose-craft.ambiguity",
+      "severity": "warning"
+    },
+    {
+      "column": 6,
+      "line": 9,
+      "matched_text": "bi-weekly",
+      "rule_id": "core:prose-craft.ambiguity",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 13,
+      "matched_text": "a HTML",
+      "rule_id": "core:prose-craft.articles",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 17,
+      "matched_text": "an URL",
+      "rule_id": "core:prose-craft.articles",
+      "severity": "warning"
+    },
+    {
+      "column": 6,
+      "line": 21,
+      "matched_text": "a SSH",
+      "rule_id": "core:prose-craft.articles",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 23,
+      "matched_text": "Open an SSH session and run",
+      "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 33,
+      "matched_text": "<<<<<<< ",
+      "rule_id": "core:prose-craft.conflict-markers",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 37,
+      "matched_text": "There is",
+      "rule_id": "core:prose-craft.dead-opener",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 41,
+      "matched_text": "It is important to note",
+      "rule_id": "core:prose-craft.dead-opener",
+      "severity": "warning"
+    },
+    {
+      "column": 5,
+      "line": 45,
+      "matched_text": "the table below",
+      "rule_id": "core:prose-craft.directional-ref",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 49,
+      "matched_text": "We ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion"
+    },
+    {
+      "column": 12,
+      "line": 53,
+      "matched_text": "will ",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "suggestion"
+    },
+    {
+      "column": 10,
+      "line": 57,
+      "matched_text": "will ",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "suggestion"
+    },
+    {
+      "column": 15,
+      "line": 57,
+      "matched_text": "be removed",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 38,
+      "line": 59,
+      "matched_text": "be dropped",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 3,
+      "line": 65,
+      "matched_text": "newly-added",
+      "rule_id": "core:prose-craft.hyphens",
+      "severity": "warning"
+    },
+    {
+      "column": 5,
+      "line": 73,
+      "matched_text": "[here](",
+      "rule_id": "core:prose-craft.link-text",
+      "severity": "warning"
+    },
+    {
+      "column": 5,
+      "line": 75,
+      "matched_text": "the install",
+      "rule_id": "core:ste-words.verb-used-as-noun",
+      "severity": "warning"
+    },
+    {
+      "column": 5,
+      "line": 77,
+      "matched_text": "API interface",
+      "rule_id": "core:prose-craft.misnomer",
+      "severity": "warning"
+    },
+    {
+      "column": 5,
+      "line": 81,
+      "matched_text": "cannot deploy without",
+      "rule_id": "core:prose-craft.negative-requirement",
+      "severity": "warning"
+    },
+    {
+      "column": 12,
+      "line": 85,
+      "matched_text": "file(s)",
+      "rule_id": "core:prose-craft.optional-plural",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 89,
+      "matched_text": "Firstly",
+      "rule_id": "core:prose-craft.ordinals",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 93,
+      "matched_text": "Please",
+      "rule_id": "core:prose-craft.politeness",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 97,
+      "matched_text": "Kindly ",
+      "rule_id": "core:prose-craft.politeness",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 99,
+      "matched_text": "Repos with release-please never hand-edit",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 101,
+      "matched_text": "merge together",
+      "rule_id": "core:prose-craft.redundancy",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 105,
+      "matched_text": "the reason why",
+      "rule_id": "core:prose-craft.redundancy",
+      "severity": "warning"
+    },
+    {
+      "column": 10,
+      "line": 109,
+      "matched_text": "was added",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 20,
+      "line": 109,
+      "matched_text": "recently",
+      "rule_id": "core:prose-craft.relative-date",
+      "severity": "warning"
+    },
+    {
+      "column": 10,
+      "line": 111,
+      "matched_text": "was added",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 113,
+      "matched_text": "This section",
+      "rule_id": "core:prose-craft.self-reference",
+      "severity": "suggestion"
+    },
+    {
+      "column": 18,
+      "line": 117,
+      "matched_text": "s.Tw",
+      "rule_id": "core:prose-craft.spacing",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 121,
+      "matched_text": "This is",
+      "rule_id": "core:prose-craft.unclear-antecedent",
+      "severity": "suggestion"
+    },
+    {
+      "column": 12,
+      "line": 125,
+      "matched_text": "and higher",
+      "rule_id": "core:prose-craft.versions",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 129,
+      "matched_text": "in order to",
+      "rule_id": "core:orwell.compound-preposition",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 129,
+      "matched_text": "in order to",
+      "rule_id": "core:prose-craft.wordiness",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 129,
+      "matched_text": "in order to",
+      "rule_id": "core:ste-words.approved-word-substitution",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 133,
+      "matched_text": "utilize",
+      "rule_id": "core:prose-craft.wordiness",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 133,
+      "matched_text": "utilize",
+      "rule_id": "core:ste-words.approved-word-substitution",
+      "severity": "warning"
+    },
+    {
+      "column": 7,
+      "line": 137,
+      "matched_text": "API's",
+      "rule_id": "core:prose-craft.plural-abbreviation",
+      "severity": "suggestion"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "4.42 severity-weighted findings per 100 words, budget 3.0",
+      "score 46.2, minimum 70.0",
+      "prose-craft at 3.40 severity-weighted findings per 100 words, budget 1.5"
+    ]
+  },
+  "score": 46.2
+}

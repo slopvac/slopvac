@@ -1,0 +1,208 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 1,
+      "line": 1,
+      "matched_text": "Open the client config, set the retry limit to five, set the backoff to two seconds, and then restart every worker in the pool before you run the smoke test.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 1,
+      "matched_text": "Open the client config, set the retry limit to five, set the backoff to two seconds, and then",
+      "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 1,
+      "matched_text": "",
+      "rule_id": "core:ste-procedural.sentence-too-long-procedural",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 1,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 5,
+      "matched_text": "Delete the stale branch and then",
+      "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 9,
+      "matched_text": "Edit the manifest and restart",
+      "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 13,
+      "matched_text": "The operator must",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 17,
+      "matched_text": "It is necessary to ",
+      "rule_id": "core:prose-craft.dead-opener",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 17,
+      "matched_text": "It is necessary to",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 21,
+      "matched_text": "The token should",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "error"
+    },
+    {
+      "column": 11,
+      "line": 21,
+      "matched_text": "should",
+      "rule_id": "core:ste-words.obligation-word-substitution",
+      "severity": "error"
+    },
+    {
+      "column": 18,
+      "line": 21,
+      "matched_text": "be revoked",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 25,
+      "matched_text": "Restart the worker if the queue depth is above one thousand.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 29,
+      "matched_text": "Clear the cache when the import completes.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 33,
+      "matched_text": "Drain the queue before the worker shuts down.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 37,
+      "matched_text": "For headless servers, configure the permissions required by the workload before it starts.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 41,
+      "matched_text": "Reconcile the ledger when the import completes.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 45,
+      "matched_text": "Remove the lock file if the worker is stopped.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 36,
+      "line": 45,
+      "matched_text": "is stopped",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 49,
+      "matched_text": "Archive the report before the worker shuts down.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 53,
+      "matched_text": "Restart the worker if the health check fails.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 21,
+      "line": 55,
+      "matched_text": "is running",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 57,
+      "matched_text": "Pause the job when the queue depth passes one thousand.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 61,
+      "matched_text": "Run either the lint or test if the branch is ready.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 65,
+      "matched_text": "NOTE: Always",
+      "rule_id": "core:ste-procedural.note-gives-instruction",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 67,
+      "matched_text": "Clear the cache before you run the import.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 69,
+      "matched_text": "NOTE: Do not",
+      "rule_id": "core:ste-procedural.note-gives-instruction",
+      "severity": "error"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "14 error(s), limit 0",
+      "3.96 severity-weighted findings per 100 words, budget 1.5",
+      "score 23.5, minimum 85.0",
+      "ste-procedural at 2.46 severity-weighted findings per 100 words, budget 0.4",
+      "ste-verbs at 0.82 severity-weighted findings per 100 words, budget 0.4"
+    ]
+  },
+  "score": 23.5
+}

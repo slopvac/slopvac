@@ -1,0 +1,43 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 45,
+      "line": 14,
+      "matched_text": "–",
+      "rule_id": "core:prose-format.no-unicode-dash",
+      "severity": "suggestion"
+    },
+    {
+      "column": 109,
+      "line": 15,
+      "matched_text": "–",
+      "rule_id": "core:prose-format.no-unicode-dash",
+      "severity": "suggestion"
+    },
+    {
+      "column": 116,
+      "line": 16,
+      "matched_text": "–",
+      "rule_id": "core:prose-format.no-unicode-dash",
+      "severity": "suggestion"
+    },
+    {
+      "column": 12,
+      "line": 18,
+      "matched_text": "–",
+      "rule_id": "core:prose-format.no-unicode-dash",
+      "severity": "suggestion"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "4 Unicode dash(es), limit 0"
+    ]
+  },
+  "score": 94.5
+}

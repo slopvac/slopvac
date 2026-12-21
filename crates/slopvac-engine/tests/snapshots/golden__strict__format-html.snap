@@ -1,0 +1,121 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 6,
+      "line": 6,
+      "matched_text": "robust",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "error"
+    },
+    {
+      "column": 6,
+      "line": 6,
+      "matched_text": "robust",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "error"
+    },
+    {
+      "column": 14,
+      "line": 6,
+      "matched_text": "comprehensive",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "error"
+    },
+    {
+      "column": 14,
+      "line": 6,
+      "matched_text": "comprehensive",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "error"
+    },
+    {
+      "column": 14,
+      "line": 6,
+      "matched_text": "comprehensive",
+      "rule_id": "core:ste-practices.false-friend-term",
+      "severity": "warning"
+    },
+    {
+      "column": 36,
+      "line": 6,
+      "matched_text": "We ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning"
+    },
+    {
+      "column": 39,
+      "line": 6,
+      "matched_text": "will ",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "warning"
+    },
+    {
+      "column": 44,
+      "line": 6,
+      "matched_text": "circle back",
+      "rule_id": "core:prose-discipline.phrasal-verb",
+      "severity": "error"
+    },
+    {
+      "column": 44,
+      "line": 6,
+      "matched_text": "circle back",
+      "rule_id": "core:prose-inflation.business-jargon",
+      "severity": "error"
+    },
+    {
+      "column": 63,
+      "line": 6,
+      "matched_text": "low-hanging fruit",
+      "rule_id": "core:orwell.stale-figure",
+      "severity": "error"
+    },
+    {
+      "column": 63,
+      "line": 6,
+      "matched_text": "low-hanging fruit",
+      "rule_id": "core:prose-inflation.business-jargon",
+      "severity": "error"
+    },
+    {
+      "column": 4,
+      "line": 7,
+      "matched_text": "As a large language model",
+      "rule_id": "core:ai-residue.chat-leakage",
+      "severity": "error"
+    },
+    {
+      "column": 31,
+      "line": 7,
+      "matched_text": "I cannot browse",
+      "rule_id": "core:ai-residue.chat-leakage",
+      "severity": "error"
+    },
+    {
+      "column": 41,
+      "line": 9,
+      "matched_text": "This can",
+      "rule_id": "core:ste-practices.unclear-demonstrative-this",
+      "severity": "suggestion"
+    },
+    {
+      "column": 46,
+      "line": 9,
+      "matched_text": "can help to",
+      "rule_id": "core:prose-inflation.hedge-stack",
+      "severity": "error"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "11 error(s), limit 0",
+      "score 0.0, minimum 85.0"
+    ]
+  },
+  "score": 0.0
+}

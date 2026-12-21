@@ -1,0 +1,107 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 6,
+      "line": 1,
+      "matched_text": "robust",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "error"
+    },
+    {
+      "column": 6,
+      "line": 1,
+      "matched_text": "robust",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "error"
+    },
+    {
+      "column": 14,
+      "line": 1,
+      "matched_text": "comprehensive",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "error"
+    },
+    {
+      "column": 14,
+      "line": 1,
+      "matched_text": "comprehensive",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "error"
+    },
+    {
+      "column": 14,
+      "line": 1,
+      "matched_text": "comprehensive",
+      "rule_id": "core:ste-practices.false-friend-term",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 3,
+      "matched_text": "We ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning"
+    },
+    {
+      "column": 4,
+      "line": 3,
+      "matched_text": "will ",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "warning"
+    },
+    {
+      "column": 9,
+      "line": 3,
+      "matched_text": "circle back",
+      "rule_id": "core:prose-discipline.phrasal-verb",
+      "severity": "error"
+    },
+    {
+      "column": 9,
+      "line": 3,
+      "matched_text": "circle back",
+      "rule_id": "core:prose-inflation.business-jargon",
+      "severity": "error"
+    },
+    {
+      "column": 28,
+      "line": 3,
+      "matched_text": "low-hanging fruit",
+      "rule_id": "core:orwell.stale-figure",
+      "severity": "error"
+    },
+    {
+      "column": 28,
+      "line": 3,
+      "matched_text": "low-hanging fruit",
+      "rule_id": "core:prose-inflation.business-jargon",
+      "severity": "error"
+    },
+    {
+      "column": 7,
+      "line": 8,
+      "matched_text": "As of my last update",
+      "rule_id": "core:ai-residue.chat-leakage",
+      "severity": "error"
+    },
+    {
+      "column": 47,
+      "line": 9,
+      "matched_text": "very ",
+      "rule_id": "core:prose-inflation.intensifier",
+      "severity": "error"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "10 error(s), limit 0",
+      "score 0.0, minimum 85.0"
+    ]
+  },
+  "score": 0.0
+}

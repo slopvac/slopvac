@@ -1,0 +1,41 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 29,
+      "line": 3,
+      "matched_text": "be bounded",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 11,
+      "matched_text": "The example below",
+      "rule_id": "core:prose-craft.directional-ref",
+      "severity": "suggestion"
+    },
+    {
+      "column": 19,
+      "line": 11,
+      "matched_text": "shows the",
+      "rule_id": "core:ste-practices.omitted-conjunction-that",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 46,
+      "matched_text": "### See also:",
+      "rule_id": "core:ai-tells-formatting.heading-hierarchy",
+      "severity": "warning"
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reasons": []
+  },
+  "score": 84.6
+}

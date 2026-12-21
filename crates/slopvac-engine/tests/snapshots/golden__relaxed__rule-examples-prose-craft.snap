@@ -1,0 +1,20 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 1,
+      "line": 99,
+      "matched_text": "Repos with release-please never hand-edit",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "suggestion"
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reasons": []
+  },
+  "score": 99.1
+}

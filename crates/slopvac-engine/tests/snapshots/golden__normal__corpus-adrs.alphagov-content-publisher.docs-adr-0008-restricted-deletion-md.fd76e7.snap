@@ -1,0 +1,260 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 3,
+      "line": 1,
+      "matched_text": "8. Restricted Deletion",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 7,
+      "matched_text": "We ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 7,
+      "matched_text": "",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 15,
+      "matched_text": "There are",
+      "rule_id": "core:prose-craft.dead-opener",
+      "severity": "warning"
+    },
+    {
+      "column": 29,
+      "line": 15,
+      "matched_text": "behaviours",
+      "rule_id": "core:spelling.locale-variant",
+      "severity": "warning"
+    },
+    {
+      "column": 85,
+      "line": 27,
+      "matched_text": "should",
+      "rule_id": "core:ste-words.obligation-word-substitution",
+      "severity": "suggestion"
+    },
+    {
+      "column": 92,
+      "line": 27,
+      "matched_text": "be restricted",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 156,
+      "line": 27,
+      "matched_text": "we ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion"
+    },
+    {
+      "column": 159,
+      "line": 27,
+      "matched_text": "should",
+      "rule_id": "core:ste-words.obligation-word-substitution",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 28,
+      "matched_text": "",
+      "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
+      "severity": "warning"
+    },
+    {
+      "column": 73,
+      "line": 28,
+      "matched_text": "our ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion"
+    },
+    {
+      "column": 90,
+      "line": 28,
+      "matched_text": "currently",
+      "rule_id": "core:docs-discipline.status-language",
+      "severity": "warning"
+    },
+    {
+      "column": 100,
+      "line": 28,
+      "matched_text": "require",
+      "rule_id": "core:ste-words.approved-word-substitution",
+      "severity": "warning"
+    },
+    {
+      "column": 203,
+      "line": 28,
+      "matched_text": "we ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion"
+    },
+    {
+      "column": 107,
+      "line": 29,
+      "matched_text": "we ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion"
+    },
+    {
+      "column": 145,
+      "line": 29,
+      "matched_text": "we ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 33,
+      "matched_text": "Currently",
+      "rule_id": "core:docs-discipline.status-language",
+      "severity": "warning"
+    },
+    {
+      "column": 12,
+      "line": 33,
+      "matched_text": "we ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion"
+    },
+    {
+      "column": 100,
+      "line": 33,
+      "matched_text": "we ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion"
+    },
+    {
+      "column": 103,
+      "line": 33,
+      "matched_text": "should",
+      "rule_id": "core:ste-words.obligation-word-substitution",
+      "severity": "suggestion"
+    },
+    {
+      "column": 196,
+      "line": 33,
+      "matched_text": "actually",
+      "rule_id": "core:ste-practices.false-friend-term",
+      "severity": "suggestion"
+    },
+    {
+      "column": 222,
+      "line": 33,
+      "matched_text": "we ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion"
+    },
+    {
+      "column": 225,
+      "line": 33,
+      "matched_text": "should",
+      "rule_id": "core:ste-words.obligation-word-substitution",
+      "severity": "suggestion"
+    },
+    {
+      "column": 39,
+      "line": 42,
+      "matched_text": "will ",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "suggestion"
+    },
+    {
+      "column": 95,
+      "line": 42,
+      "matched_text": "we ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion"
+    },
+    {
+      "column": 104,
+      "line": 42,
+      "matched_text": "be required",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 140,
+      "line": 42,
+      "matched_text": "in order to",
+      "rule_id": "core:orwell.compound-preposition",
+      "severity": "warning"
+    },
+    {
+      "column": 140,
+      "line": 42,
+      "matched_text": "in order to",
+      "rule_id": "core:prose-craft.wordiness",
+      "severity": "warning"
+    },
+    {
+      "column": 140,
+      "line": 42,
+      "matched_text": "in order to",
+      "rule_id": "core:ste-words.approved-word-substitution",
+      "severity": "warning"
+    },
+    {
+      "column": 180,
+      "line": 42,
+      "matched_text": "We ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion"
+    },
+    {
+      "column": 21,
+      "line": 44,
+      "matched_text": "we ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion"
+    },
+    {
+      "column": 54,
+      "line": 44,
+      "matched_text": "our ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion"
+    },
+    {
+      "column": 98,
+      "line": 44,
+      "matched_text": "be achieved by",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 138,
+      "line": 44,
+      "matched_text": "we ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion"
+    },
+    {
+      "column": 141,
+      "line": 44,
+      "matched_text": "should",
+      "rule_id": "core:ste-words.obligation-word-substitution",
+      "severity": "suggestion"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "score 69.2, minimum 70.0"
+    ]
+  },
+  "score": 69.2
+}

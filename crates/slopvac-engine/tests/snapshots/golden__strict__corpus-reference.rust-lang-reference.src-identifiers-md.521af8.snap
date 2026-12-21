@@ -1,0 +1,90 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 122,
+      "line": 16,
+      "matched_text": "described below",
+      "rule_id": "core:prose-craft.directional-ref",
+      "severity": "warning"
+    },
+    {
+      "column": 57,
+      "line": 32,
+      "matched_text": "typically",
+      "rule_id": "core:prose-inflation.vague-quantifier",
+      "severity": "error"
+    },
+    {
+      "column": 103,
+      "line": 32,
+      "matched_text": "is intentionally unused",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 132,
+      "line": 32,
+      "matched_text": "will ",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "warning"
+    },
+    {
+      "column": 81,
+      "line": 34,
+      "matched_text": "described below",
+      "rule_id": "core:prose-craft.directional-ref",
+      "severity": "warning"
+    },
+    {
+      "column": 13,
+      "line": 38,
+      "matched_text": "are restricted",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 13,
+      "line": 48,
+      "matched_text": "are normalized",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 20,
+      "line": 55,
+      "matched_text": "not included",
+      "rule_id": "core:ai-tells-structure.negative-inventory-core",
+      "severity": "error"
+    },
+    {
+      "column": 48,
+      "line": 55,
+      "matched_text": "actual",
+      "rule_id": "core:ste-practices.false-friend-term",
+      "severity": "warning"
+    },
+    {
+      "column": 25,
+      "line": 57,
+      "matched_text": "listed above",
+      "rule_id": "core:prose-craft.directional-ref",
+      "severity": "warning"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "5 error(s), limit 0",
+      "2.88 severity-weighted findings per 100 words, budget 1.5",
+      "score 48.5, minimum 85.0",
+      "ai-tells-structure at 0.39 severity-weighted findings per 100 words, budget 0.3",
+      "prose-inflation at 0.39 severity-weighted findings per 100 words, budget 0.3",
+      "ste-verbs at 1.15 severity-weighted findings per 100 words, budget 0.4"
+    ]
+  },
+  "score": 48.5
+}

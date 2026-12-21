@@ -1,0 +1,592 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 1,
+      "line": 1,
+      "matched_text": "It's not a linter, it's",
+      "rule_id": "core:ai-tells-structure.contrastive-inversion-frames",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 5,
+      "matched_text": "It's less about speed and more about",
+      "rule_id": "core:ai-tells-structure.contrastive-inversion-frames",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 9,
+      "matched_text": "The Harness Measures, It Does Not Judge",
+      "rule_id": "core:ai-tells-structure.contrastive-appositive",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 13,
+      "matched_text": "The parser reads JSON; it does not read YAML",
+      "rule_id": "core:ai-tells-structure.contrastive-appositive",
+      "severity": "suggestion"
+    },
+    {
+      "column": 22,
+      "line": 13,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 17,
+      "matched_text": "The client supports HTTP; it does not support FTP",
+      "rule_id": "core:ai-tells-structure.contrastive-appositive",
+      "severity": "suggestion"
+    },
+    {
+      "column": 25,
+      "line": 17,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 21,
+      "matched_text": "The control acknowledges the run; it does not confirm that it started",
+      "rule_id": "core:ai-tells-structure.contrastive-appositive",
+      "severity": "suggestion"
+    },
+    {
+      "column": 33,
+      "line": 21,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 25,
+      "matched_text": "Testing is not a phase. It is a habit",
+      "rule_id": "core:ai-tells-structure.definitional-negation-pair",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 29,
+      "matched_text": "The monorepo is a coordination boundary. It is not a requirement to combine services into one deployment",
+      "rule_id": "core:ai-tells-structure.definitional-negation-pair",
+      "severity": "warning"
+    },
+    {
+      "column": 37,
+      "line": 31,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 33,
+      "matched_text": "This isn't about speed. It's about correctness",
+      "rule_id": "core:ai-tells-structure.definitional-negation-pair",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 37,
+      "matched_text": "The question is not whether the cache is sophisticated. It is whether freshness justifies the cost",
+      "rule_id": "core:ai-tells-structure.definitional-negation-pair",
+      "severity": "warning"
+    },
+    {
+      "column": 39,
+      "line": 37,
+      "matched_text": "is sophisticated",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 29,
+      "line": 39,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion"
+    },
+    {
+      "column": 41,
+      "line": 39,
+      "matched_text": "is invalidated",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 41,
+      "matched_text": "The plugin is not loaded at all; it is replaced, not",
+      "rule_id": "core:ai-tells-structure.definitional-negation-pair",
+      "severity": "warning"
+    },
+    {
+      "column": 32,
+      "line": 41,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion"
+    },
+    {
+      "column": 37,
+      "line": 41,
+      "matched_text": "is replaced",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 45,
+      "matched_text": "Not because it is fast, but because",
+      "rule_id": "core:ai-tells-structure.definitional-negation-pair",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 49,
+      "matched_text": "Documentation is not an afterthought. It is a feature",
+      "rule_id": "core:ai-tells-structure.definitional-negation-pair",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 53,
+      "matched_text": "The limit is a ceiling. It is not a target to aim for",
+      "rule_id": "core:ai-tells-structure.definitional-negation-pair",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 57,
+      "matched_text": "Security is not a checkbox. It is a process",
+      "rule_id": "core:ai-tells-structure.definitional-negation-pair",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 61,
+      "matched_text": "Not a bug. Not a feature. ",
+      "rule_id": "core:ai-tells-structure.staccato-negative-parallel-frames",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 65,
+      "matched_text": "fast, reliable, and secure",
+      "rule_id": "core:ai-tells-structure.tricolon-abuse-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 15,
+      "line": 69,
+      "matched_text": "fast, reliable, and battle-tested",
+      "rule_id": "core:ai-tells-structure.tricolon-abuse-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 35,
+      "line": 69,
+      "matched_text": "battle-tested",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "error"
+    },
+    {
+      "column": 35,
+      "line": 69,
+      "matched_text": "battle-tested",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "error"
+    },
+    {
+      "column": 14,
+      "line": 73,
+      "matched_text": "clear, concise, and easy to follow",
+      "rule_id": "core:ai-tells-structure.tricolon-abuse-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 77,
+      "matched_text": "Here's the thing",
+      "rule_id": "core:ai-tells-structure.false-suspense-frames",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 81,
+      "matched_text": "The result? Devastating.",
+      "rule_id": "core:ai-tells-structure.fragment-question-pivot",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 85,
+      "matched_text": "So why does this matter?",
+      "rule_id": "core:ai-tells-structure.rhetorical-question-transition",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 89,
+      "matched_text": "In this guide",
+      "rule_id": "core:ai-tells-structure.meta-narration-frames",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 89,
+      "matched_text": "In this guide",
+      "rule_id": "core:prose-inflation.document-preamble",
+      "severity": "error"
+    },
+    {
+      "column": 16,
+      "line": 89,
+      "matched_text": "we'll explore",
+      "rule_id": "core:ai-tells-structure.meta-narration-frames",
+      "severity": "error"
+    },
+    {
+      "column": 16,
+      "line": 89,
+      "matched_text": "we'll ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion"
+    },
+    {
+      "column": 16,
+      "line": 89,
+      "matched_text": "we'll",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 93,
+      "matched_text": "In conclusion",
+      "rule_id": "core:ai-tells-structure.summary-closer-frames",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 97,
+      "matched_text": "Happy migrating",
+      "rule_id": "core:ai-tells-structure.summary-closer-frames",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 99,
+      "matched_text": "Restart the worker after the config is written.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 37,
+      "line": 99,
+      "matched_text": "is written",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 101,
+      "matched_text": "Three pillars",
+      "rule_id": "core:ai-tells-structure.cataphoric-lead-in-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 105,
+      "matched_text": "The only way to",
+      "rule_id": "core:ai-tells-structure.absolute-assertion-core",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 109,
+      "matched_text": "Every Project Needs A Lockfile",
+      "rule_id": "core:ai-tells-structure.absolute-assertion-core",
+      "severity": "error"
+    },
+    {
+      "column": 9,
+      "line": 113,
+      "matched_text": "not pinned",
+      "rule_id": "core:ai-tells-structure.negative-inventory-core",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 117,
+      "matched_text": "Excluded from this review",
+      "rule_id": "core:ai-tells-structure.negative-inventory-core",
+      "severity": "error"
+    },
+    {
+      "column": 27,
+      "line": 119,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion"
+    },
+    {
+      "column": 3,
+      "line": 123,
+      "matched_text": "Outside tooling",
+      "rule_id": "core:ai-tells-structure.negative-inventory-core",
+      "severity": "error"
+    },
+    {
+      "column": 27,
+      "line": 123,
+      "matched_text": "Not included",
+      "rule_id": "core:ai-tells-structure.negative-inventory-core",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 125,
+      "matched_text": "",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "suggestion"
+    },
+    {
+      "column": 43,
+      "line": 125,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion"
+    },
+    {
+      "column": 8,
+      "line": 127,
+      "matched_text": "is recorded",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 11,
+      "line": 127,
+      "matched_text": "recorded elsewhere",
+      "rule_id": "core:ai-tells-structure.negative-inventory-core",
+      "severity": "error"
+    },
+    {
+      "column": 3,
+      "line": 131,
+      "matched_text": "Excluded",
+      "rule_id": "core:ai-tells-structure.negative-inventory-core",
+      "severity": "error"
+    },
+    {
+      "column": 15,
+      "line": 135,
+      "matched_text": "is excluded",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 18,
+      "line": 135,
+      "matched_text": "excluded from this release",
+      "rule_id": "core:ai-tells-structure.negative-inventory-core",
+      "severity": "error"
+    },
+    {
+      "column": 32,
+      "line": 135,
+      "matched_text": "this release",
+      "rule_id": "core:prose-craft.relative-date",
+      "severity": "warning"
+    },
+    {
+      "column": 23,
+      "line": 137,
+      "matched_text": "be pinned",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 139,
+      "matched_text": "Out of scope",
+      "rule_id": "core:ai-tells-structure.negative-inventory-core",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 143,
+      "matched_text": "Excluded",
+      "rule_id": "core:ai-tells-structure.negative-inventory-core",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 147,
+      "matched_text": "The deploy helper itself never creates",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 147,
+      "matched_text": "",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 147,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 147,
+      "matched_text": "The deploy",
+      "rule_id": "core:ste-words.verb-used-as-noun",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 149,
+      "matched_text": "The deploy",
+      "rule_id": "core:ste-words.verb-used-as-noun",
+      "severity": "warning"
+    },
+    {
+      "column": 56,
+      "line": 149,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion"
+    },
+    {
+      "column": 47,
+      "line": 151,
+      "matched_text": "They never stop",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "warning"
+    },
+    {
+      "column": 45,
+      "line": 153,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 155,
+      "matched_text": "The release agent never merges",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "warning"
+    },
+    {
+      "column": 48,
+      "line": 155,
+      "matched_text": "It runs no deploy",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "warning"
+    },
+    {
+      "column": 57,
+      "line": 157,
+      "matched_text": "the deploy",
+      "rule_id": "core:ste-words.verb-used-as-noun",
+      "severity": "warning"
+    },
+    {
+      "column": 26,
+      "line": 159,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion"
+    },
+    {
+      "column": 28,
+      "line": 159,
+      "matched_text": "it never deletes",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 163,
+      "matched_text": "The client never retries",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 167,
+      "matched_text": "The agent never edits",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 171,
+      "matched_text": "Outside a run the plugin spawns no process",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 175,
+      "matched_text": "Think of it like",
+      "rule_id": "core:ai-tells-structure.think-of-it-as-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 179,
+      "matched_text": "Experts agree",
+      "rule_id": "core:ai-tells-structure.vague-attribution-core",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 183,
+      "matched_text": "Whether you're a beginner or a seasoned pro, this guide has somethin",
+      "rule_id": "core:ai-tells-structure.audience-straddle-core",
+      "severity": "error"
+    },
+    {
+      "column": 12,
+      "line": 185,
+      "matched_text": "assumes you",
+      "rule_id": "core:ste-practices.omitted-conjunction-that",
+      "severity": "suggestion"
+    },
+    {
+      "column": 24,
+      "line": 185,
+      "matched_text": "have run",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "suggestion"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "23 error(s), limit 0",
+      "4.16 severity-weighted findings per 100 words, budget 3.0",
+      "score 49.7, minimum 70.0",
+      "ai-tells-structure at 3.48 severity-weighted findings per 100 words, budget 0.6"
+    ]
+  },
+  "score": 49.7
+}

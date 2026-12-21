@@ -1,0 +1,138 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 1,
+      "line": 1,
+      "matched_text": "Let's be real",
+      "rule_id": "core:ai-tells-register.faux-candor-core",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 1,
+      "matched_text": "Let's",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning"
+    },
+    {
+      "column": 12,
+      "line": 5,
+      "matched_text": "genuinely",
+      "rule_id": "core:ai-tells-register.intensifier-tics-core",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 9,
+      "matched_text": "It's worth noting",
+      "rule_id": "core:ai-tells-register.corporate-analytic-filler-core",
+      "severity": "error"
+    },
+    {
+      "column": 25,
+      "line": 9,
+      "matched_text": "at its core",
+      "rule_id": "core:ai-tells-register.corporate-analytic-filler-core",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 13,
+      "matched_text": "Great question",
+      "rule_id": "core:ai-tells-register.sycophantic-meta-residue",
+      "severity": "error"
+    },
+    {
+      "column": 17,
+      "line": 17,
+      "matched_text": "earns its keep",
+      "rule_id": "core:ai-tells-register.anthropomorphised-justification-core",
+      "severity": "error"
+    },
+    {
+      "column": 17,
+      "line": 17,
+      "matched_text": "earns its keep",
+      "rule_id": "core:ai-tells-register.figurative-verb-verdict-core",
+      "severity": "error"
+    },
+    {
+      "column": 32,
+      "line": 21,
+      "matched_text": "cannot be overstated",
+      "rule_id": "core:ai-tells-register.urgency-inflation-core",
+      "severity": "error"
+    },
+    {
+      "column": 39,
+      "line": 21,
+      "matched_text": "be overstated",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 26,
+      "line": 25,
+      "matched_text": "falls out naturally",
+      "rule_id": "core:ai-tells-register.organic-consequence-core",
+      "severity": "error"
+    },
+    {
+      "column": 19,
+      "line": 29,
+      "matched_text": "load-bearing",
+      "rule_id": "core:ai-tells-register.anthropomorphised-justification-core",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 33,
+      "matched_text": "This configuration change makes no claim",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "warning"
+    },
+    {
+      "column": 27,
+      "line": 33,
+      "matched_text": "makes no claim",
+      "rule_id": "core:ai-tells-register.disclaimed-claim-core",
+      "severity": "error"
+    },
+    {
+      "column": 13,
+      "line": 37,
+      "matched_text": "does not establish that",
+      "rule_id": "core:ai-tells-register.disclaimed-claim-core",
+      "severity": "error"
+    },
+    {
+      "column": 32,
+      "line": 41,
+      "matched_text": "without claiming",
+      "rule_id": "core:ai-tells-register.disclaimed-claim-core",
+      "severity": "error"
+    },
+    {
+      "column": 45,
+      "line": 45,
+      "matched_text": "cannot independently verify",
+      "rule_id": "core:ai-tells-register.disclaimed-claim-core",
+      "severity": "error"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "15 error(s), limit 0",
+      "7.80 severity-weighted findings per 100 words, budget 1.5",
+      "score 0.0, minimum 85.0",
+      "ai-tells-register at 6.83 severity-weighted findings per 100 words, budget 0.3",
+      "ste-verbs at 0.49 severity-weighted findings per 100 words, budget 0.4"
+    ]
+  },
+  "score": 0.0
+}

@@ -1,0 +1,153 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 1,
+      "line": 29,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 42,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion"
+    },
+    {
+      "column": 52,
+      "line": 55,
+      "matched_text": "a permission mode never grants",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 59,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 63,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 123,
+      "matched_text": "The server also refuses",
+      "rule_id": "core:prose-agency.anthropomorphism",
+      "severity": "suggestion"
+    },
+    {
+      "column": 20,
+      "line": 128,
+      "matched_text": "A mode change never stops",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 134,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 176,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 278,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion"
+    },
+    {
+      "column": 5,
+      "line": 282,
+      "matched_text": "A mode never grants",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 295,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 306,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 307,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 320,
+      "matched_text": "An allow-always decision never overrides",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 44,
+      "line": 331,
+      "matched_text": "Later chat assent never starts",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 458,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 474,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 508,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 529,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion"
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reasons": []
+  },
+  "score": 98.6
+}

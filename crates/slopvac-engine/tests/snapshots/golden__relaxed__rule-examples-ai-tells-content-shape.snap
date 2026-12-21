@@ -1,0 +1,50 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 26,
+      "line": 1,
+      "matched_text": "utm_source=",
+      "rule_id": "core:ai-tells-content-shape.fabricated-citations-core",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 5,
+      "matched_text": "over 100+",
+      "rule_id": "core:ai-tells-content-shape.fake-specificity",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 9,
+      "matched_text": "a wide range of",
+      "rule_id": "core:ai-tells-content-shape.fake-specificity",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 13,
+      "matched_text": "500+ integrations",
+      "rule_id": "core:ai-tells-content-shape.fake-specificity",
+      "severity": "warning"
+    },
+    {
+      "column": 31,
+      "line": 17,
+      "matched_text": ", ensuring",
+      "rule_id": "core:ai-tells-content-shape.superficial-ing-analysis",
+      "severity": "suggestion"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "ai-tells-content-shape at 1.39 severity-weighted findings per 100 words, budget 1.0"
+    ]
+  },
+  "score": 93.1
+}

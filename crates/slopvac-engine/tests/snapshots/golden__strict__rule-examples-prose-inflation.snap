@@ -1,0 +1,247 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 3,
+      "line": 1,
+      "matched_text": "robust",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "error"
+    },
+    {
+      "column": 3,
+      "line": 1,
+      "matched_text": "robust",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "error"
+    },
+    {
+      "column": 11,
+      "line": 1,
+      "matched_text": "comprehensive",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "error"
+    },
+    {
+      "column": 11,
+      "line": 1,
+      "matched_text": "comprehensive",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "error"
+    },
+    {
+      "column": 11,
+      "line": 1,
+      "matched_text": "comprehensive",
+      "rule_id": "core:ste-practices.false-friend-term",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 5,
+      "matched_text": "We ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning"
+    },
+    {
+      "column": 4,
+      "line": 5,
+      "matched_text": "will ",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "warning"
+    },
+    {
+      "column": 9,
+      "line": 5,
+      "matched_text": "circle back",
+      "rule_id": "core:prose-discipline.phrasal-verb",
+      "severity": "error"
+    },
+    {
+      "column": 9,
+      "line": 5,
+      "matched_text": "circle back",
+      "rule_id": "core:prose-inflation.business-jargon",
+      "severity": "error"
+    },
+    {
+      "column": 28,
+      "line": 5,
+      "matched_text": "low-hanging fruit",
+      "rule_id": "core:orwell.stale-figure",
+      "severity": "error"
+    },
+    {
+      "column": 28,
+      "line": 5,
+      "matched_text": "low-hanging fruit",
+      "rule_id": "core:prose-inflation.business-jargon",
+      "severity": "error"
+    },
+    {
+      "column": 17,
+      "line": 7,
+      "matched_text": "will ",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "warning"
+    },
+    {
+      "column": 10,
+      "line": 9,
+      "matched_text": "architected",
+      "rule_id": "core:prose-inflation.business-jargon",
+      "severity": "error"
+    },
+    {
+      "column": 10,
+      "line": 9,
+      "matched_text": "architected",
+      "rule_id": "core:ste-words.noun-used-as-verb",
+      "severity": "error"
+    },
+    {
+      "column": 35,
+      "line": 9,
+      "matched_text": "last year",
+      "rule_id": "core:prose-craft.relative-date",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 13,
+      "matched_text": "The tradeoffs are significant",
+      "rule_id": "core:prose-inflation.vague-declarative",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 17,
+      "matched_text": "Not only fast but also",
+      "rule_id": "core:prose-inflation.additive-hedge",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 21,
+      "matched_text": "This can",
+      "rule_id": "core:ste-practices.unclear-demonstrative-this",
+      "severity": "suggestion"
+    },
+    {
+      "column": 6,
+      "line": 21,
+      "matched_text": "can help to",
+      "rule_id": "core:prose-inflation.hedge-stack",
+      "severity": "error"
+    },
+    {
+      "column": 15,
+      "line": 25,
+      "matched_text": "very ",
+      "rule_id": "core:prose-inflation.intensifier",
+      "severity": "error"
+    },
+    {
+      "column": 3,
+      "line": 29,
+      "matched_text": "very ",
+      "rule_id": "core:prose-inflation.intensifier",
+      "severity": "error"
+    },
+    {
+      "column": 3,
+      "line": 29,
+      "matched_text": "very unique",
+      "rule_id": "core:prose-inflation.uncomparables",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 33,
+      "matched_text": "Several",
+      "rule_id": "core:prose-inflation.vague-quantifier",
+      "severity": "error"
+    },
+    {
+      "column": 10,
+      "line": 37,
+      "matched_text": "performs validation",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "error"
+    },
+    {
+      "column": 10,
+      "line": 37,
+      "matched_text": "performs validation",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "error"
+    },
+    {
+      "column": 10,
+      "line": 37,
+      "matched_text": "performs validation",
+      "rule_id": "core:ste-verbs.nominalized-action",
+      "severity": "error"
+    },
+    {
+      "column": 12,
+      "line": 41,
+      "matched_text": "provides support for",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 45,
+      "matched_text": "This document describes",
+      "rule_id": "core:prose-inflation.document-preamble",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 49,
+      "matched_text": "Further benchmarking is needed",
+      "rule_id": "core:prose-inflation.apologizing",
+      "severity": "error"
+    },
+    {
+      "column": 22,
+      "line": 49,
+      "matched_text": "is needed",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 53,
+      "matched_text": "Obviously",
+      "rule_id": "core:prose-inflation.borderline-hype",
+      "severity": "error"
+    },
+    {
+      "column": 24,
+      "line": 53,
+      "matched_text": "easy to use",
+      "rule_id": "core:prose-inflation.borderline-hype",
+      "severity": "error"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "26 error(s), limit 0",
+      "16.86 severity-weighted findings per 100 words, budget 1.5",
+      "score 0.0, minimum 85.0",
+      "orwell at 1.77 severity-weighted findings per 100 words, budget 0.4",
+      "prose-craft at 1.18 severity-weighted findings per 100 words, budget 0.8",
+      "prose-discipline at 1.18 severity-weighted findings per 100 words, budget 0.4",
+      "prose-inflation at 10.65 severity-weighted findings per 100 words, budget 0.3",
+      "ste-verbs at 1.18 severity-weighted findings per 100 words, budget 0.4",
+      "ste-words at 0.59 severity-weighted findings per 100 words, budget 0.5"
+    ]
+  },
+  "score": 0.0
+}

@@ -1,0 +1,96 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 7,
+      "line": 5,
+      "matched_text": "clearly",
+      "rule_id": "core:prose-inflation.borderline-hype",
+      "severity": "error"
+    },
+    {
+      "column": 36,
+      "line": 6,
+      "matched_text": "various",
+      "rule_id": "core:prose-inflation.vague-quantifier",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 8,
+      "matched_text": "There are",
+      "rule_id": "core:prose-craft.dead-opener",
+      "severity": "warning"
+    },
+    {
+      "column": 11,
+      "line": 8,
+      "matched_text": "various",
+      "rule_id": "core:prose-inflation.vague-quantifier",
+      "severity": "error"
+    },
+    {
+      "column": 59,
+      "line": 8,
+      "matched_text": "are described",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 13,
+      "matched_text": "",
+      "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
+      "severity": "error"
+    },
+    {
+      "column": 9,
+      "line": 14,
+      "matched_text": "been implemented",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 19,
+      "matched_text": "have one",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error"
+    },
+    {
+      "column": 42,
+      "line": 20,
+      "matched_text": "is guaranteed",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error"
+    },
+    {
+      "column": 68,
+      "line": 25,
+      "matched_text": "please",
+      "rule_id": "core:prose-craft.politeness",
+      "severity": "warning"
+    },
+    {
+      "column": 75,
+      "line": 25,
+      "matched_text": "don't do that unless",
+      "rule_id": "core:prose-craft.negative-requirement",
+      "severity": "warning"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "8 error(s), limit 0",
+      "3.70 severity-weighted findings per 100 words, budget 1.5",
+      "score 35.8, minimum 85.0",
+      "prose-inflation at 1.17 severity-weighted findings per 100 words, budget 0.3",
+      "ste-verbs at 1.56 severity-weighted findings per 100 words, budget 0.4"
+    ]
+  },
+  "score": 35.8
+}

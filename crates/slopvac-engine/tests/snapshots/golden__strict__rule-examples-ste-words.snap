@@ -1,0 +1,232 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 1,
+      "line": 1,
+      "matched_text": "The operator will utilize",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "error"
+    },
+    {
+      "column": 14,
+      "line": 1,
+      "matched_text": "will ",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "warning"
+    },
+    {
+      "column": 19,
+      "line": 1,
+      "matched_text": "utilize",
+      "rule_id": "core:prose-craft.wordiness",
+      "severity": "warning"
+    },
+    {
+      "column": 19,
+      "line": 1,
+      "matched_text": "utilize",
+      "rule_id": "core:ste-words.approved-word-substitution",
+      "severity": "error"
+    },
+    {
+      "column": 12,
+      "line": 5,
+      "matched_text": "utilizes",
+      "rule_id": "core:prose-craft.wordiness",
+      "severity": "warning"
+    },
+    {
+      "column": 41,
+      "line": 5,
+      "matched_text": "prior to",
+      "rule_id": "core:orwell.compound-preposition",
+      "severity": "error"
+    },
+    {
+      "column": 41,
+      "line": 5,
+      "matched_text": "prior to",
+      "rule_id": "core:prose-craft.wordiness",
+      "severity": "warning"
+    },
+    {
+      "column": 41,
+      "line": 5,
+      "matched_text": "prior to",
+      "rule_id": "core:ste-words.approved-word-substitution",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 9,
+      "matched_text": "Ensure that the migration completed before you restart the worker.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 9,
+      "matched_text": "Ensure",
+      "rule_id": "core:ste-words.approved-word-substitution",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 11,
+      "matched_text": "Make sure that the migration completed before you restart the worker.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion"
+    },
+    {
+      "column": 1,
+      "line": 13,
+      "matched_text": "The worker should",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "error"
+    },
+    {
+      "column": 12,
+      "line": 13,
+      "matched_text": "should",
+      "rule_id": "core:ste-words.obligation-word-substitution",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 15,
+      "matched_text": "The worker must",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "error"
+    },
+    {
+      "column": 9,
+      "line": 17,
+      "matched_text": "shall ",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "warning"
+    },
+    {
+      "column": 9,
+      "line": 17,
+      "matched_text": "shall",
+      "rule_id": "core:ste-words.obligation-word-substitution",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 27,
+      "matched_text": "You can delete",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "error"
+    },
+    {
+      "column": 31,
+      "line": 27,
+      "matched_text": "easily",
+      "rule_id": "core:prose-inflation.borderline-hype",
+      "severity": "error"
+    },
+    {
+      "column": 12,
+      "line": 29,
+      "matched_text": "emailed",
+      "rule_id": "core:ste-words.noun-used-as-verb",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 33,
+      "matched_text": "We ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning"
+    },
+    {
+      "column": 4,
+      "line": 33,
+      "matched_text": "architected",
+      "rule_id": "core:prose-inflation.business-jargon",
+      "severity": "error"
+    },
+    {
+      "column": 4,
+      "line": 33,
+      "matched_text": "architected",
+      "rule_id": "core:ste-words.noun-used-as-verb",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 35,
+      "matched_text": "We ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning"
+    },
+    {
+      "column": 22,
+      "line": 37,
+      "matched_text": "gotcha",
+      "rule_id": "core:ste-words.slang-or-jargon-term",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 41,
+      "matched_text": "Nuke",
+      "rule_id": "core:ste-words.slang-or-jargon-term",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 43,
+      "matched_text": "Delete the cache directory and start",
+      "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
+      "severity": "error"
+    },
+    {
+      "column": 1,
+      "line": 49,
+      "matched_text": "The deploy",
+      "rule_id": "core:ste-words.verb-used-as-noun",
+      "severity": "error"
+    },
+    {
+      "column": 41,
+      "line": 49,
+      "matched_text": "was missing",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error"
+    },
+    {
+      "column": 45,
+      "line": 51,
+      "matched_text": "was missing",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error"
+    },
+    {
+      "column": 7,
+      "line": 53,
+      "matched_text": "a rerun",
+      "rule_id": "core:ste-words.verb-used-as-noun",
+      "severity": "error"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "21 error(s), limit 0",
+      "9.18 severity-weighted findings per 100 words, budget 1.5",
+      "score 0.0, minimum 85.0",
+      "prose-craft at 1.31 severity-weighted findings per 100 words, budget 0.8",
+      "prose-inflation at 0.75 severity-weighted findings per 100 words, budget 0.3",
+      "ste-procedural at 1.87 severity-weighted findings per 100 words, budget 0.4",
+      "ste-verbs at 0.75 severity-weighted findings per 100 words, budget 0.4",
+      "ste-words at 4.12 severity-weighted findings per 100 words, budget 0.5"
+    ]
+  },
+  "score": 0.0
+}

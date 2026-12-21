@@ -1,0 +1,64 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "findings": [
+    {
+      "column": 1,
+      "line": 1,
+      "matched_text": "",
+      "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 1,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning"
+    },
+    {
+      "column": 98,
+      "line": 1,
+      "matched_text": "forwards",
+      "rule_id": "core:spelling.locale-variant",
+      "severity": "warning"
+    },
+    {
+      "column": 108,
+      "line": 3,
+      "matched_text": "forwards",
+      "rule_id": "core:spelling.locale-variant",
+      "severity": "warning"
+    },
+    {
+      "column": 1,
+      "line": 5,
+      "matched_text": "",
+      "rule_id": "core:ste-descriptive.paragraph-too-many-sentences",
+      "severity": "warning"
+    },
+    {
+      "column": 140,
+      "line": 5,
+      "matched_text": "forwards",
+      "rule_id": "core:spelling.locale-variant",
+      "severity": "warning"
+    },
+    {
+      "column": 62,
+      "line": 8,
+      "matched_text": "forwards",
+      "rule_id": "core:spelling.locale-variant",
+      "severity": "warning"
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "spelling at 1.59 severity-weighted findings per 100 words, budget 1.5"
+    ]
+  },
+  "score": 72.2
+}
