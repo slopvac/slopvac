@@ -1,8 +1,6 @@
 //! Resource limits: hostile input returns an error, never an abort or a runaway allocation.
 #![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
-use std::time::{Duration, Instant};
-
 use frontmatter_spans::{FrontMatter, Limits, Value};
 
 fn yaml(body: &str) -> String {
@@ -102,8 +100,8 @@ fn oversized_blocks_are_rejected_before_parsing() {
 
 // ---- linear cost ----------------------------------------------------------------------
 
-/// A quadratic span computation takes minutes at this size; linear takes well under a second.
-const LINEAR_BOUND: Duration = Duration::from_secs(20);
+/// A quadratic span computation takes minutes at this size, so a regression ends at the
+/// runner's slow-timeout; the test reads no clock.
 const ONE_MIB: usize = 1 << 20;
 
 #[test]
@@ -119,16 +117,10 @@ fn flat_single_line_input_parses_in_linear_time() {
         ("yaml", yml),
         ("json-utf8", utf8),
     ] {
-        let start = Instant::now();
         let fm = FrontMatter::parse(&doc).unwrap().unwrap();
         assert!(
             matches!(fm.get("a").unwrap().value, Value::Array(_)),
             "{name}"
-        );
-        assert!(
-            start.elapsed() < LINEAR_BOUND,
-            "{name} took {:?}",
-            start.elapsed()
         );
     }
 }

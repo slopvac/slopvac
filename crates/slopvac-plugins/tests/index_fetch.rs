@@ -10,8 +10,10 @@ mod plugins_output;
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt as _;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use oci_server::{RefusedHelper, Response, Server};
 use rstest::rstest;
@@ -147,13 +149,36 @@ fn oci_index(
     (manifest, handler)
 }
 
-/// A host that sends its headers and then `per_tick` body bytes every 100 ms, or none.
-fn slow_host(per_tick: usize) -> String {
+/// Holds a slow host's connections open until released, or until dropped.
+#[derive(Clone, Default)]
+struct Hold(Arc<AtomicBool>);
+
+impl Hold {
+    fn release(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    fn released(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
+/// A host that sends its headers and then `per_tick` body bytes every 100 ms, or none,
+/// and keeps the connection open until `hold` is released.
+fn slow_host(per_tick: usize, hold: &Hold) -> String {
+    let hold = hold.clone();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     thread::spawn(move || {
         for conn in listener.incoming() {
             let Ok(mut conn) = conn else { continue };
+            let hold = hold.clone();
             thread::spawn(move || {
                 let mut reader = BufReader::new(conn.try_clone().unwrap());
                 let mut line = String::new();
@@ -164,8 +189,7 @@ fn slow_host(per_tick: usize) -> String {
                 if conn.write_all(head.as_bytes()).is_err() {
                     return;
                 }
-                let started = Instant::now();
-                while started.elapsed() < Duration::from_secs(30) {
+                while !hold.released() {
                     thread::sleep(Duration::from_millis(100));
                     if conn.write_all(&vec![b' '; per_tick]).is_err() {
                         return;
@@ -576,7 +600,8 @@ mod conformance {
     #[case::stalls(0)]
     #[case::trickles(1)]
     fn i27_a_slow_index_is_a_failed_fetch_and_the_good_one_answers(#[case] per_tick: usize) {
-        let slow = slow_host(per_tick);
+        let hold = Hold::default();
+        let slow = slow_host(per_tick, &hold);
         let (_server, good) = https_index(200, one().to_json().into_bytes());
         let dir = private_dir();
         let cache = IndexCache::new(dir.path());
@@ -584,7 +609,19 @@ mod conformance {
         let client =
             Client::with_recv_timeout_for_tests(Box::new(Anonymous), Duration::from_secs(1));
         let network = Network::Online(&client);
-        let started = Instant::now();
+        // The host holds its connection until released, so only the client's own
+        // deadline can end the fetch. The watchdog bounds a hang, then releases.
+        let (done, stop) = mpsc::channel::<()>();
+        let watchdog = {
+            let hold = hold.clone();
+            thread::spawn(move || {
+                let hung = stop.recv_timeout(Duration::from_secs(30)).is_err();
+                if hung {
+                    hold.release();
+                }
+                hung
+            })
+        };
         let reads = IndexReader::new(&cache, None, None, NOW).read_all(
             &[
                 IndexSpec::extra("slow", &slow),
@@ -592,10 +629,17 @@ mod conformance {
             ],
             &network,
         );
+        let released_early = hold.released();
+        let _ = done.send(());
         assert!(
-            started.elapsed() < Duration::from_secs(20),
-            "the body deadline cut it off"
+            !watchdog.join().unwrap(),
+            "hung: the fetch outlasted its deadline"
         );
+        assert!(
+            !released_early,
+            "the host was released before the fetch failed"
+        );
+        hold.release();
         assert_eq!(reads[0].notice(), Some(IndexNotice::FetchFailed));
         assert_eq!(reads[0].cached_at(), Some(EARLIER));
         assert_eq!((reads[1].index(), reads[1].notice()), (Some(&one()), None));

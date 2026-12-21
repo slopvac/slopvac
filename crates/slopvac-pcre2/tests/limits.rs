@@ -8,8 +8,6 @@
     reason = "test code: it prints diagnostics to the test log"
 )]
 
-use std::time::{Duration, Instant};
-
 use rstest::rstest;
 use slopvac_pcre2::{Limits, MatchError, Options, Regex};
 
@@ -366,12 +364,9 @@ fn a_no_jit_pattern_under_the_jit_option_runs_under_the_interpreter_limits() {
 /// 256 KB with the limit never reached.
 const OVERLAPPING_CLASS_REPEATS: &str = r"^[a-z]*[a-z]*[!?]";
 
-/// The time the limit error may take. With every repeat counted, the policy limit of 10^7
-/// steps stops the call after about 0.15 s in the unoptimised test build on arm64 macOS. The
-/// bound leaves a margin of about 60 times for a slower or loaded CI runner. Without the fix
-/// the call returns no match after 109 s in that build, and after 25.7 s in a release build.
-const OVERLAPPING_CLASS_REPEATS_BOUND: Duration = Duration::from_secs(10);
-
+/// With every repeat counted, the policy limit of 10^7 steps stops the call. Without the fix
+/// the call returns no match after 109 s in an unoptimised arm64 macOS build, so a regression
+/// ends at the runner's slow-timeout. The test reads no clock.
 #[rstest]
 #[case::interpreter(false)]
 #[case::jit(true)]
@@ -381,12 +376,6 @@ fn overlapping_class_repeats_on_256_kb_end_at_the_match_limit(#[case] jit_on: bo
         assert_eq!(re.is_jit(), jit_on);
     }
     let subject = "a".repeat(256 * 1024);
-    let started = Instant::now();
     let found = re.find_all(&subject);
-    let elapsed = started.elapsed();
     assert_eq!(found, Err(MatchError::MatchLimit { limit: 10_000_000 }));
-    assert!(
-        elapsed < OVERLAPPING_CLASS_REPEATS_BOUND,
-        "the limit error took {elapsed:?}"
-    );
 }

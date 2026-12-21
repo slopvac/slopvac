@@ -18,8 +18,8 @@ name: heavy
 #   passed candidate, so the stable provenance gate (scripts/release_provenance.py)
 #   refuses to promote its tree. A stable tag runs no heavy tier: its candidate did.
 #
-# Each caller routes the two linux-x64-musl partitions through its own routers and passes
-# the picks in. Routing is best-effort: an empty input reads as ubuntu-latest.
+# This workflow takes no inputs: callers pass nothing in, and every leg runs on the hosted
+# image its matrix row names.
 # Every leg tests the whole workspace: the heavy tier takes no path filter. A pull
 # request that edits this file runs it only with the `ci:heavy` label or a dispatch of
 # test.yml on its branch.
@@ -28,18 +28,6 @@ name: heavy
 
 on:
   workflow_call:
-    inputs:
-      # The JSON runs-on of each linux-x64-musl partition, from a router in the caller.
-      # The routers live in the callers: a failed router job in here would fail this whole
-      # call, even with every leg green.
-      runs-on-musl:
-        description: JSON runs-on for linux-x64-musl 1/2.
-        type: string
-        default: '"ubuntu-latest"'
-      runs-on-musl-2:
-        description: JSON runs-on for linux-x64-musl 2/2.
-        type: string
-        default: '"ubuntu-latest"'
 
 permissions: {}
 
@@ -48,13 +36,8 @@ jobs:
   # caches that job saved on main.
   rust:
     name: Rust (${{ matrix.name }}${{ matrix.parts && format(' {0}/{1}', matrix.part, matrix.parts) || '' }})
-    # The musl rows (os ubuntu-latest) take the runner their caller's router picked; an
-    # empty input reads as ubuntu-latest. Routing is best-effort. The arm64 and macOS rows
-    # keep their hosted runner: the pool is x64 Linux only.
-    runs-on: >-
-      ${{ matrix.os != 'ubuntu-latest' && matrix.os
-      || fromJSON(matrix.part == '2' && (inputs.runs-on-musl-2 || '"ubuntu-latest"')
-      || inputs.runs-on-musl || '"ubuntu-latest"') }}
+    # Every row runs on its hosted image: matrix.os names it.
+    runs-on: ${{ matrix.os }}
     # A run off main restores main's cache, which only the nightly run saves now, so a
     # candidate or a labelled pull request can build cold. linux-x64-musl built and ran the
     # suite in up to about 33 minutes per partition in the merge queue, and macos-x64 took
@@ -173,18 +156,6 @@ jobs:
       - name: Require the managed-Python tests
         if: matrix.name == 'linux-x64'
         run: echo "SLOPVAC_PYENV_LIVE=1" >> "$GITHUB_ENV"
-
-      # Temporary: the pool image does not ship `acl` yet (gh-runner-pool 334c917 adds it,
-      # not deployed). The ACL refusal test in fix_file.rs needs setfacl and fails without
-      # it, so install the package when it is missing. Hosted images have it, so this is a
-      # no-op there. Remove this step once the pool image ships `acl`.
-      - name: Install acl for the ACL refusal tests
-        if: runner.os == 'Linux'
-        run: |
-          if ! command -v setfacl >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq --no-install-recommends acl
-          fi
 
       - name: Test
         env:

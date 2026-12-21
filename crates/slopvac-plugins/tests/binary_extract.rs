@@ -341,10 +341,8 @@ fn a_plugin_that_does_not_answer_in_time_is_a_timeout() {
     let hooks = vec![binary_hook(HOOK, &["docx"])];
     let o = overrides(&hooks, 1 << 20, &json!({"hang": true}));
     let run = start_with("binary-hang", "ok", declaration(hooks, &[]), &o, &tight());
-    let started = std::time::Instant::now();
     let reply = extract(&run, b"PK");
     assert_eq!(code(&reply), "plugin-timeout");
-    assert!(started.elapsed() < NO_HANG);
 }
 
 /// Section 6.3: the hook timer governs the whole request, its write included, so an answer
@@ -529,9 +527,8 @@ fn an_answer_before_a_blocked_write_does_not_lift_the_hook_deadline() {
     );
     // The outcome is the proof: a host that let the early answer lift the deadline would wait
     // out the cancel grace (`LONG`) and never return the write timeout asserted above. Wall time
-    // is not asserted tightly, since a busy runner can stretch it past any small bound. This
-    // bound only catches a hang.
-    assert!(took < hook * 10, "{took:?} for a {hook:?} deadline");
+    // is not asserted above, since a busy runner can stretch it past any bound. A hang ends
+    // at the `NO_HANG` wait on the channel above.
     // Load only stretches a call, so an early kill is what a lower bound can still catch.
     assert!(
         took >= hook,

@@ -415,6 +415,7 @@ fn a_paragraph_of_very_short_sentences_is_refused_with_the_budget_code_and_names
     );
 }
 
+// Owner exception 2026-12-21: the only wall-clock tests; release gate only (the nextest perf profile), never on pull requests.
 /// Timing budgets. Wall-clock ratios are noisy when other tests share the machine, so the
 /// `perf_budget::` prefix keeps these tests out of the parallel `ci` nextest profile. The serial
 /// `perf` profile runs them, one at a time, as it runs `crates/slopvac/tests/perf_budget.rs`.

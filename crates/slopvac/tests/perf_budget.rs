@@ -25,6 +25,7 @@
     reason = "test code: a panic is a failed test, and each test prints what it measured"
 )]
 
+// Owner exception 2026-12-21: the only wall-clock tests; release gate only (the nextest perf profile), never on pull requests.
 mod perf_budget {
     use std::fmt::Write as _;
     use std::fs;

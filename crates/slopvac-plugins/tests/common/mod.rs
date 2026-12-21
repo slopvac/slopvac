@@ -299,7 +299,7 @@ pub fn blind_teardown(mut c: HostConfig) -> HostConfig {
 }
 
 /// A bound for "the host did not hang": the hanging fixtures sleep 300 s.
-pub const NO_HANG: Duration = Duration::from_secs(20);
+pub const NO_HANG: Duration = Duration::from_secs(30);
 
 pub fn start(mode: &str) -> Plugin {
     Plugin::start(&spec(mode), &cfg(), &Allow).expect("plugin starts")

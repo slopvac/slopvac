@@ -5,12 +5,15 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import subprocess
 import sys
-import time
+from pathlib import Path
 
 import pytest
 
 from evals import diagrams, models, opencode_model, procs, runner, twins
+
+REPO = Path(__file__).resolve().parents[1]
 
 FAKE_KEY = "AKIAFAKEFAKEFAKE0000"
 FAKE_SECRET = "FAKEsecretFAKEsecretFAKEsecretFAKEsecret00"
@@ -578,23 +581,24 @@ def test_an_unknown_policy_anywhere_in_a_journal_is_refused(tmp_path):
     ]
 
 
-def _best_time(text: str) -> float:
-    best = float("inf")
-    for _ in range(3):
-        start = time.perf_counter()
-        procs.redact_credentials(text)
-        best = min(best, time.perf_counter() - start)
-    return best
-
-
 @pytest.mark.parametrize("joiner", ["-", "."])
-def test_redaction_time_grows_linearly_in_dotted_and_hyphenated_text(joiner):
-    def text(n: int) -> str:
-        return joiner.join(["ab"] * n)
-
-    small, large = _best_time(text(4000)), _best_time(text(8000))
-    # Linear is about 2x; the quadratic scan this guards against was 4x.
-    assert large < 3 * small + 0.01
+def test_redaction_of_long_dotted_and_hyphenated_text_finishes_and_keeps_it(joiner):
+    # 200,000 joined parts: linear redaction takes well under a second, and the quadratic
+    # scan this guards against needs on the order of 10^11 steps, so it cannot finish.
+    # The call runs in a child process; the wait bounds a hang, not a speed.
+    code = (
+        "import sys\n"
+        "from evals import procs\n"
+        f"text = {joiner!r}.join(['ab'] * 200_000)\n"
+        "sys.exit(0 if procs.redact_credentials(text) == text else 3)\n"
+    )
+    try:
+        done = subprocess.run(
+            [sys.executable, "-c", code], cwd=REPO, timeout=120, check=False
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail("hung: redaction of long joined text did not finish (quadratic scan?)")
+    assert done.returncode == 0, "redaction changed text that holds no credential"
 
 
 @pytest.mark.parametrize(

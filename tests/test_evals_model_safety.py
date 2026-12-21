@@ -652,7 +652,6 @@ def test_the_adapter_timeout_kills_opencode_and_everything_below_it(
     # the adapter must still be the one that stops it, well before the harness.
     _, set_plan, parent = fake_opencode
     pids = tree_plan(tmp_path, set_plan)
-    started = time.time()
     result = procs.run_group(
         [*adapter_command(), "--timeout", "15"],
         input="x",
@@ -660,7 +659,6 @@ def test_the_adapter_timeout_kills_opencode_and_everything_below_it(
         env=adapter_env(parent),
     )
     assert result.returncode == 1 and "timed out" in result.stderr
-    assert time.time() - started < 50
     assert wait_dead(int(pids["opencode"].read_text()))
     assert wait_dead(int(pids["child"].read_text()))
 

@@ -356,17 +356,41 @@ def _context(cancelled: bool = False):
     return Context(1, True, frozenset(), event)
 
 
-def test_example_tags_a_document_with_many_fences_in_linear_time():
-    """Round 3, finding 4: 60,000 non-ASCII fences took quadratic time to convert."""
-    from slopvac_plugin import Document
+def _fence_conversion_work(monkeypatch, blocks: int) -> tuple[int, int, int]:
+    """Tag `blocks` non-ASCII fences; return (text length, tags, characters converted).
 
+    The conversion work is the number of characters the offset index visits, counted
+    through the generator the index is built from, so no clock is read.
+    """
+    from slopvac_plugin import Document, types
+
+    visited = 0
+    real = types.accumulate
+
+    def counting(values):
+        nonlocal visited
+        for value in real(values):
+            visited += 1
+            yield value
+
+    monkeypatch.setattr(types, "accumulate", counting)
     example = _load_example()
-    doc = Document("d", "```\né\n```\n" * 60_000)
-    out: list = []
-    assert bounded(lambda: out.extend(example.tag_fences(doc, _context())), 5)
-    assert len(out) == 60_000
-    # The block "```\né\n```\n" is 3+1+2+1+3+1 = 11 bytes; the last one starts at 11 * 59999.
-    assert out[-1].span == (11 * 59_999, 11 * 60_000)
+    doc = Document("d", "```\né\n```\n" * blocks)
+    out = list(example.tag_fences(doc, _context()))
+    # The block "```\né\n```\n" is 3+1+2+1+3+1 = 11 bytes.
+    assert out[-1].span == (11 * (blocks - 1), 11 * blocks)
+    return len(doc.text), len(out), visited
+
+
+def test_example_tags_a_document_with_many_fences_in_linear_time(monkeypatch):
+    """Round 3, finding 4: non-ASCII fences took quadratic time to convert."""
+    small = _fence_conversion_work(monkeypatch, 500)
+    large = _fence_conversion_work(monkeypatch, 2_000)
+    assert small[1] == 500 and large[1] == 2_000
+    # The index is built once, so each document costs one visit per character; a
+    # rebuild per span would cost one pass per tag, 4 times the tags at 4 times the size.
+    assert small[2] == small[0] and large[2] == large[0]
+    assert large[2] == 4 * small[2]
 
 
 def test_example_stops_when_the_request_is_cancelled():
@@ -381,23 +405,53 @@ def test_example_stops_when_the_request_is_cancelled():
 
 
 def run_within(seconds, fn):
-    """Result of ``fn()``; fails the test when it is still running after ``seconds``."""
+    """Result of ``fn()``; fails the test as hung when it is still running after ``seconds``."""
     box = []
-    assert bounded(lambda: box.append(fn()), seconds), (
-        f"still running after {seconds} s"
-    )
+    assert bounded(lambda: box.append(fn()), seconds), f"hung: still running after {seconds} s"
     return box[0]
 
 
+# The child runs the suite under a CPU limit: a quadratic check ends it with SIGXCPU, and
+# the test sees a signal exit rather than a measured duration. 20 s of CPU is far above the
+# few hundred milliseconds the bounded check takes and far below the minutes a quadratic one takes.
+CPU_LIMIT_SECONDS = 20
+CONFORMANCE_CHILD = """
+import json, resource, sys
+resource.setrlimit(resource.RLIMIT_CPU, ({cpu}, {cpu} + 10))
+from slopvac_plugin.conformance import run_conformance
+report = run_conformance(json.loads(sys.argv[1]), timeout=10)
+print(json.dumps({{r.id: [r.status, r.detail] for r in report.results}}))
+"""
+
+
 @pytest.mark.parametrize("mode", ["mixed-features", "many-hooks"])
-def test_an_oversized_capability_list_fails_p1_without_burning_cpu(mode, quiet_cwd):
+def test_an_oversized_capability_list_fails_p1_without_burning_cpu(
+    mode, quiet_cwd, monkeypatch
+):
     # Round 4, findings 3 and 4: 20,000+ entries made the schema's uniqueItems check,
     # and P5's membership test, quadratic. The reply is under 1 MiB, so framing admits it.
-    report = run_within(
-        15, lambda: run_conformance(script("raw_plugin.py", mode), timeout=10)
+    pytest.importorskip("resource")
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(sys.path))
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            CONFORMANCE_CHILD.format(cpu=CPU_LIMIT_SECONDS),
+            json.dumps(script("raw_plugin.py", mode)),
+        ],
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=120,
     )
-    assert statuses(report)["P1"] == "fail", report.to_text()
-    assert "1024" in next(r.detail for r in report.results if r.id == "P1")
+    assert done.returncode == 0, (
+        f"the suite ended with {done.returncode} (a negative number is a signal, "
+        f"SIGXCPU when the CPU limit hit): {done.stderr[-2000:]}"
+    )
+    results = json.loads(done.stdout)
+    status, detail = results["P1"]
+    assert status == "fail", results
+    assert "1024" in detail
 
 
 def test_a_plugin_to_host_call_is_refused_before_its_params_are_validated(start):
@@ -411,7 +465,7 @@ def test_a_plugin_to_host_call_is_refused_before_its_params_are_validated(start)
                 {"tagger": "main", "documents": [{"id": "d", "text": "t"}]},
             )
 
-    run_within(15, request)
+    run_within(60, request)
 
 
 def test_the_suite_accepts_two_inserts_at_one_offset_from_an_sdk_fixer(quiet_cwd):
