@@ -32,50 +32,14 @@ jobs:
       contents: read
       actions: read
 
-  # The two linux-x64-musl partitions of the heavy tier, one router each. Routing is
-  # best-effort: one idle heavy pool runner sends the partition to the pool, otherwise it
-  # runs hosted. The shared selector honours POOL_FORCE and keeps a dispatch off the
-  # default branch hosted. A failed or skipped `since` job leaves `changed` empty, which
-  # runs the heavy tier.
-  select-heavy-musl:
-    name: Select runner (heavy linux-x64-musl 1/2)
-    needs: since
-    if: >-
-      ${{ !cancelled() && (github.event_name == 'workflow_dispatch' ||
-      needs.since.outputs.changed != 'false') }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
-    permissions:
-      contents: read
-      pull-requests: read
-    with:
-      class: heavy
-      job-key: select-heavy-musl
-
-  select-heavy-musl-2:
-    name: Select runner (heavy linux-x64-musl 2/2)
-    needs: since
-    if: >-
-      ${{ !cancelled() && (github.event_name == 'workflow_dispatch' ||
-      needs.since.outputs.changed != 'false') }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
-    permissions:
-      contents: read
-      pull-requests: read
-    with:
-      class: heavy
-      job-key: select-heavy-musl-2
-
   heavy:
-    needs: [since, select-heavy-musl, select-heavy-musl-2]
+    needs: since
     if: >-
       ${{ !cancelled() && (github.event_name == 'workflow_dispatch' ||
       needs.since.outputs.changed != 'false') }}
     uses: ./.github/workflows/heavy.yml
     permissions:
       contents: read
-    with:
-      runs-on-musl: ${{ needs.select-heavy-musl.outputs.runs-on || '"ubuntu-latest"' }}
-      runs-on-musl-2: ${{ needs.select-heavy-musl-2.outputs.runs-on || '"ubuntu-latest"' }}
 
   # osv-scanner, cargo-deny (advisories block here), pip-audit and zizmor over the whole
   # tree. Every severity fails.

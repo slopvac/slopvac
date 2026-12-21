@@ -43,17 +43,10 @@ def check_command() -> list[str]:
     return shlex.split(step("Check")["run"].replace("\\\n", " "), comments=True)
 
 
-def test_the_job_runs_on_linux_with_the_rust_routing():
+def test_the_job_runs_on_hosted_linux_after_the_fast_gate():
     job = JOBS[JOB]
-    runs_on = " ".join(job["runs-on"].split())
-    output = "needs.select-rust-macos-check.outputs.runs-on"
-    assert runs_on.endswith(f"|| fromJSON({output} || '\"ubuntu-latest\"') }}}}")
-    assert job["needs"] == [
-        "changes",
-        "queue-trust",
-        "fast-gate",
-        "select-rust-macos-check",
-    ]
+    assert job["runs-on"] == "ubuntu-latest"
+    assert job["needs"] == ["changes", "fast-gate"]
     assert job["if"] == JOBS["rust-msrv"]["if"]
 
 

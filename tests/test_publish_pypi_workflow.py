@@ -101,9 +101,6 @@ def test_each_job_asks_for_the_least_it_needs():
         "release-gate": {"contents": "read"},
         "evals": {"contents": "read"},
         "heavy": {"contents": "read"},
-        # The shared selector reads the merge queue with pull-requests: read.
-        "select-heavy-musl": {"contents": "read", "pull-requests": "read"},
-        "select-heavy-musl-2": {"contents": "read", "pull-requests": "read"},
         "wheels": {"contents": "read"},
         "archives": {"contents": "read"},
         "sign": {"contents": "read"},
@@ -127,8 +124,6 @@ def test_publishing_waits_for_the_pypi_environment_and_every_build():
         "release-gate",
         "evals",
         "heavy",
-        "select-heavy-musl",
-        "select-heavy-musl-2",
         "wheels",
         "archives",
         "sign",
@@ -165,7 +160,7 @@ def jobs_that_run(tag: str, publish: bool, fail: frozenset[str] = frozenset()):
 CANDIDATE = "rc/v3.0.0-rc.2"
 STABLE = "v3.0.0"
 LEGACY = "v2.19.0"
-HEAVY_TIER = {"heavy", "select-heavy-musl", "select-heavy-musl-2"}
+HEAVY_TIER = {"heavy"}
 CANDIDATE_ALL = {
     "validate", "release-gate", "evals", "wheels", "archives", "sign", "publish",
     "prerelease", *HEAVY_TIER,
@@ -233,24 +228,6 @@ def test_a_candidate_runs_the_heavy_tier_and_a_stable_tag_does_not():
     assert JOBS["heavy"]["uses"] == "./.github/workflows/heavy.yml"
     assert HEAVY_TIER <= jobs_that_run(CANDIDATE, False)
     assert not HEAVY_TIER & jobs_that_run(STABLE, True)
-
-
-@pytest.mark.parametrize("router", ["select-heavy-musl", "select-heavy-musl-2"])
-def test_a_failed_router_still_runs_the_heavy_tier_but_holds_the_upload(router):
-    # A routing miss is a successful router job, so it never holds anything. A failed
-    # router job leaves its partition on the fallback, so the heavy tier still runs. It
-    # turns the run red, and the stable provenance gate refuses a candidate whose run
-    # failed, so the upload waits for a re-run instead of burning the version.
-    ran = jobs_that_run(CANDIDATE, True, frozenset({router}))
-    assert "heavy" in ran
-    assert not {"publish", "prerelease"} & ran
-
-
-@pytest.mark.parametrize("router", ["select-heavy-musl", "select-heavy-musl-2"])
-def test_a_stable_tag_does_not_need_the_heavy_routers(router):
-    # A stable tag skips both routers; the skip must not hold its upload.
-    ran = jobs_that_run(STABLE, True, frozenset({router}))
-    assert "publish" in ran
 
 
 def test_a_failed_release_gate_skips_the_heavy_tier():
