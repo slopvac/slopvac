@@ -1,50 +1,40 @@
-//! `write` and `check` against a scratch repository root.
+//! `write` against a scratch repository root. Drift between the committed files and what `write`
+//! produces is caught by `just generated`, which regenerates in place and fails on a git diff.
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
 use std::fs;
-use std::path::Path;
 
 use slopvac_cli::messages::{CodeList, code_list};
 use slopvac_plugins::{ProtocolCodes, protocol_codes};
-use slopvac_schemas::{ARTIFACTS, check, write};
+use slopvac_schemas::{ARTIFACTS, write};
 
 const CODES_FILE: &str = "docs/reference/plugin-protocol-codes.json";
 const CODES_SCHEMA: &str = "schemas/v3/plugin-protocol-codes.schema.json";
+
+#[test]
+fn write_stores_the_migration_guide() {
+    let root = scratch();
+    write(root.path()).unwrap();
+    let guide = fs::read_to_string(root.path().join("docs/migrate-2-to-3.md")).unwrap();
+    assert_eq!(guide, slopvac_migrate::guide_doc());
+}
+
+#[test]
+fn write_deletes_a_schema_file_that_no_artifact_generates_and_keeps_the_other_files() {
+    let root = scratch();
+    let dir = root.path().join("schemas/v3");
+    fs::write(dir.join("dropped.schema.json"), "{}").unwrap();
+    fs::write(dir.join("directions.toml"), "").unwrap();
+    let written = write(root.path()).unwrap();
+    assert_eq!(written.removed, [dir.join("dropped.schema.json")]);
+    assert!(!dir.join("dropped.schema.json").exists());
+    assert!(dir.join("directions.toml").exists());
+}
 
 fn scratch() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
     fs::create_dir_all(root.path().join("schemas/v3")).unwrap();
     root
-}
-
-#[test]
-fn check_passes_on_the_files_write_produced() {
-    let root = scratch();
-    let written = write(root.path()).unwrap();
-    assert_eq!(written.len(), ARTIFACTS.len() + 2);
-    assert_eq!(check(root.path()).unwrap(), []);
-}
-
-#[test]
-fn check_reports_an_edited_file_with_a_diff_of_the_edit() {
-    let root = scratch();
-    write(root.path()).unwrap();
-    let path = root.path().join("schemas/v3/common.schema.json");
-    let text = fs::read_to_string(&path).unwrap();
-    fs::write(&path, text.replace("\"minimum\": 1", "\"minimum\": 0")).unwrap();
-    let drift = check(root.path()).unwrap();
-    assert_eq!(drift.len(), 1);
-    assert_eq!(drift[0].file, "common.schema.json");
-    assert!(
-        drift[0].diff.contains("-          \"minimum\": 0"),
-        "{}",
-        drift[0].diff
-    );
-    assert!(
-        drift[0].diff.contains("+          \"minimum\": 1"),
-        "{}",
-        drift[0].diff
-    );
 }
 
 #[test]
@@ -72,36 +62,6 @@ fn the_reference_file_validates_against_its_generated_schema() {
     assert!(!validator.is_valid(&extra));
 }
 
-#[test]
-fn check_reports_an_edited_reference_file_with_a_diff_of_the_edit() {
-    let root = scratch();
-    write(root.path()).unwrap();
-    let path = root.path().join(CODES_FILE);
-    let text = fs::read_to_string(&path).unwrap();
-    fs::write(&path, text.replace("\"plugin-usage\"", "\"plugin-use\"")).unwrap();
-    let drift = check(root.path()).unwrap();
-    assert_eq!(drift.len(), 1);
-    assert_eq!(drift[0].file, "plugin-protocol-codes.json");
-    assert!(
-        drift[0]
-            .diff
-            .contains("a/docs/reference/plugin-protocol-codes.json"),
-        "{}",
-        drift[0].diff
-    );
-    assert!(
-        drift[0]
-            .diff
-            .contains("+      \"slopvac_code\": \"plugin-usage\"")
-    );
-}
-
-#[test]
-fn the_committed_reference_file_and_schema_match_the_host_table() {
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    assert_eq!(check(&repo).unwrap(), []);
-}
-
 const ERROR_CODES_FILE: &str = "docs/reference/error-codes.json";
 const ERROR_CODES_SCHEMA: &str = "error-codes.schema.json";
 
@@ -111,6 +71,7 @@ fn write_stores_the_registry_code_list_as_the_error_codes_file() {
     let written = write(root.path()).unwrap();
     assert!(
         written
+            .generated
             .iter()
             .any(|g| g.dir == "docs/reference" && g.file == "error-codes.json"),
         "write produced no {ERROR_CODES_FILE}"
@@ -141,29 +102,6 @@ fn the_error_codes_file_validates_against_its_generated_schema() {
     let mut extra = file.clone();
     extra["codes"][0]["surprise"] = true.into();
     assert!(!validator.is_valid(&extra));
-}
-
-#[test]
-fn check_reports_an_edited_error_codes_file_with_a_diff_of_the_edit() {
-    let root = scratch();
-    write(root.path()).unwrap();
-    let path = root.path().join(ERROR_CODES_FILE);
-    assert!(path.exists(), "write produced no {ERROR_CODES_FILE}");
-    let text = fs::read_to_string(&path).unwrap();
-    fs::write(&path, text.replace("\"sync-fetch\"", "\"sync-fetched\"")).unwrap();
-    let drift = check(root.path()).unwrap();
-    assert_eq!(drift.len(), 1);
-    assert_eq!(drift[0].file, "error-codes.json");
-    assert!(
-        drift[0].diff.contains("a/docs/reference/error-codes.json"),
-        "{}",
-        drift[0].diff
-    );
-    assert!(
-        drift[0].diff.contains("+      \"code\": \"sync-fetch\","),
-        "{}",
-        drift[0].diff
-    );
 }
 
 #[test]

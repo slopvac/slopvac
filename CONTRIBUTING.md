@@ -33,7 +33,16 @@ cargo nextest run --workspace --no-tests=pass
 cargo test --workspace --doc --locked
 ```
 
-A new crate needs a `Cargo.lock` entry in `extra-files` in `release-please-config.json`, or the release PR does not bump its version. After you add or remove a crate, run `just sync-release-please` (or `python3 scripts/sync_release_please_crates.py`) to rewrite those entries. The quick-lint CI job runs the same script with `--check` and fails on drift.
+A new crate needs a `Cargo.lock` entry in `extra-files` in `release-please-config.json`, or the release PR does not bump its version. After you add or remove a crate, run `just sync-release-please` (or `python3 scripts/sync_release_please_crates.py`) to rewrite those entries. The `just generated` check covers that script too.
+
+`just generated` checks every committed generated file, in CI and in the pre-push hook. It regenerates each file in place and fails on any git difference. It covers these files:
+
+- the schemas under `schemas/v3`, the reference data files and `docs/migrate-2-to-3.md`
+- the Unicode tables of `slopvac-text` and `slopvac-sanitize`
+- `release-please-config.json`
+- the RST fixtures and the SDK models.
+
+Run `just generated --write` to regenerate without the check. A generator owns its output directory, so a file that no generator writes any more shows up as a deletion.
 
 A first-party plugin under `plugins/<name>/` needs its own release-please package. After you add or remove a plugin directory, run the same command. The [plugin versions](docs/release/distribution.md#plugin-versions) section describes the package it generates.
 

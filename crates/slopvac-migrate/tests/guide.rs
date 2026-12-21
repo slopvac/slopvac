@@ -16,19 +16,6 @@ fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-#[test]
-fn doc_matches_the_guide_source() {
-    let path = repo().join("docs/migrate-2-to-3.md");
-    if std::env::var_os("UPDATE_DOCS").is_some() {
-        fs::write(&path, guide_doc()).unwrap();
-    }
-    let on_disk = fs::read(&path).unwrap();
-    assert!(
-        on_disk == guide_doc().as_bytes(),
-        "docs/migrate-2-to-3.md is stale; run UPDATE_DOCS=1 cargo test -p slopvac-migrate --test guide"
-    );
-}
-
 const DOC_URL: &str = "https://github.com/slopvac/slopvac/blob/main/docs/migrate-2-to-3.md";
 
 /// The `## ` sections of the generated doc, each with its heading and body.
