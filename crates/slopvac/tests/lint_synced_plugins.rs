@@ -1865,8 +1865,10 @@ fn a_plugin_style_that_allows_a_word_gives_the_notice_and_core_spelling_still_re
         "schema_version = 3\ndescription = \"Loose.\"\n\n[terms]\nallow = [\"colour\"]\n"
             .to_owned(),
     )];
-    let listed = acme_with("styles = [\"acme:loose\"]", &files);
-    let unlisted = acme_with("", &files);
+    // The spelling rule ships off, so each project turns it on.
+    let on = format!("rules = {{ \"{SPELLING}\" = \"warning\" }}");
+    let listed = acme_with(&format!("styles = [\"acme:loose\"]\n{on}"), &files);
+    let unlisted = acme_with(&on, &files);
     for sandbox in [&listed, &unlisted] {
         fs::write(
             sandbox.project().join("doc.md"),

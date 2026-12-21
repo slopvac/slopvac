@@ -267,7 +267,7 @@ pub(crate) fn engine(
 impl Catalog {
     /// Load the core and term-casing rules, the experimental diagram rules and the spelling
     /// rule of the default locale, for a command that describes rules
-    /// ([`Purpose::Describe`]). The diagram rules ship off.
+    /// ([`Purpose::Describe`]). The diagram rules and the spelling rule ship off.
     ///
     /// # Errors
     /// `rules-unavailable` when an embedded file, the diagram pack or the spelling rule fails
@@ -288,10 +288,17 @@ impl Catalog {
         let choice = Spelling::default();
         let spelling = spelling_set(&core, &choice, purpose)?;
         let diagrams = diagrams(core.pack())?;
+        // The diagram rules and the spelling rule ship off: a `rules` or `categories` entry
+        // turns them on.
         let off_by_default = diagrams
             .categories()
             .iter()
             .map(|c| CategoryName::of(diagrams.pack(), c.id()))
+            .chain(spelling.iter().flat_map(|set| {
+                set.categories()
+                    .iter()
+                    .map(|c| CategoryName::of(set.pack(), c.id()))
+            }))
             .collect();
         let mut sets = vec![
             Arc::new(core),

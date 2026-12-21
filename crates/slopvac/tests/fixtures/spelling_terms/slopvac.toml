@@ -2,3 +2,6 @@ schema_version = 3
 
 [terms]
 files = ["terms.toml"]
+
+[rules]
+"core:spelling.locale-variant" = "warning"

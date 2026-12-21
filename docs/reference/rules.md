@@ -1581,7 +1581,7 @@ Weight **1.0**. Recommended for `consumer`, `reference`, `internal`, `change-com
 Use en-US spelling
 
 - **Kind.** substitution (a from/to map; the message names the replacement)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** prose
 - **Fix.** Use the en-US spelling.
 - **Suppressible with.** `identifier-fidelity`, `quotation`, `code-span`, `proper-noun`, `api-name`. Any other reason is reported, not honoured.

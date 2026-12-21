@@ -6,6 +6,9 @@
 //! `en-US`, and `und` turns the spelling check off. The words in `terms.allow` skip the check
 //! (`docs/contract/config.md`, section 4).
 //!
+//! The spelling rule ships off, so [`project`] turns it on with a `rules` entry, as a project
+//! does. [`project_as_shipped`] leaves it as shipped.
+//!
 //! The generated rule is `core:spelling.locale-variant` (`crates/slopvac-engine/src/locale.rs`). Its
 //! table holds the pairs `behavior`/`behaviour` and `color`/`colour`, and `color` is on the
 //! identifier allowlist, so `en-GB` never flags it.
@@ -59,8 +62,16 @@ fn slopvac(dir: &Path) -> Command {
         .current_dir(dir)
 }
 
-/// A project with `config` and each `(path, text)` file.
+/// The entry that turns the spelling rule on.
+const ENABLE: &str = "\n[rules]\n\"core:spelling.locale-variant\" = \"warning\"\n";
+
+/// A project with `config`, the spelling rule turned on, and each `(path, text)` file.
 fn project(config: &str, files: &[(&str, &str)]) -> tempfile::TempDir {
+    project_as_shipped(&format!("{config}{ENABLE}"), files)
+}
+
+/// A project with `config` as written and each `(path, text)` file.
+fn project_as_shipped(config: &str, files: &[(&str, &str)]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("tempdir");
     fs::write(dir.path().join("slopvac.toml"), config).expect("write config");
     for (path, text) in files {
@@ -339,16 +350,18 @@ fn a_case_sensitive_term_exempts_its_exact_case_only() {
 fn groups_with_different_terms_do_not_share_a_spelling_rule() {
     let colour = terms_file(&[("colour", &[])]);
     let behaviour = terms_file(&[("behaviour", &[])]);
+    let terms_on = format!("{TERMS_CONFIG}{ENABLE}");
+    let empty_on = format!("{EMPTY}{ENABLE}");
     let dir = project(
         EMPTY,
         &[
-            ("a/slopvac.toml", TERMS_CONFIG),
+            ("a/slopvac.toml", &terms_on),
             ("a/terms.toml", &colour),
             ("a/doc.md", BODY),
-            ("b/slopvac.toml", TERMS_CONFIG),
+            ("b/slopvac.toml", &terms_on),
             ("b/terms.toml", &behaviour),
             ("b/doc.md", BODY),
-            ("c/slopvac.toml", EMPTY),
+            ("c/slopvac.toml", &empty_on),
             ("c/doc.md", BODY),
         ],
     );
@@ -454,7 +467,7 @@ fn selecting_ste_words_does_not_select_the_spelling_rule() {
 #[test]
 fn the_strict_legacy_style_still_fails_the_gate_on_spelling() {
     let strict = "schema_version = 3\nstyles = [\"core:legacy-strict\"]\n";
-    let dir = project(strict, &[("variant.md", VARIANT)]);
+    let dir = project_as_shipped(strict, &[("variant.md", VARIANT)]);
     let report = lint(dir.path(), &[], &["variant.md"]);
     assert_eq!(spelling_at(&report, "variant.md").len(), 1, "{report}");
     assert_eq!(report["documents"][0]["gate"]["passed"], false, "{report}");
@@ -463,7 +476,7 @@ fn the_strict_legacy_style_still_fails_the_gate_on_spelling() {
 #[test]
 fn the_relaxed_legacy_style_turns_the_spelling_rule_off() {
     let relaxed = "schema_version = 3\nstyles = [\"core:legacy-relaxed\"]\n";
-    let dir = project(relaxed, &[("variant.md", VARIANT)]);
+    let dir = project_as_shipped(relaxed, &[("variant.md", VARIANT)]);
     let report = lint(dir.path(), &[], &["variant.md"]);
     assert!(spelling_at(&report, "variant.md").is_empty(), "{report}");
 }
@@ -512,7 +525,7 @@ fn spelling_words(report: &Value) -> Vec<(u64, u64, String)> {
 /// the same fixture.
 #[test]
 fn lint_rules_and_explain_agree_on_a_declared_single_word_term() {
-    let dir = project(FIXTURE[0].1, &FIXTURE[1..]);
+    let dir = project_as_shipped(FIXTURE[0].1, &FIXTURE[1..]);
     let report = lint(dir.path(), &[], &["doc.md"]);
     assert_eq!(
         spelling_words(&report),
@@ -576,5 +589,27 @@ fn rules_and_explain_refuse_a_terms_file_that_lint_refuses(
         ),
         (Some(2), true, true),
         "{stderr}"
+    );
+}
+
+#[test]
+fn the_spelling_rule_is_off_until_the_project_turns_it_on() {
+    let off = project_as_shipped(EMPTY, &[("doc.md", BODY)]);
+    assert_eq!(
+        spelling_at(&lint(off.path(), &[], &["doc.md"]), "doc.md"),
+        []
+    );
+    let on = project(EMPTY, &[("doc.md", BODY)]);
+    assert_eq!(
+        spelling_at(&lint(on.path(), &[], &["doc.md"]), "doc.md"),
+        US.to_vec()
+    );
+    let by_category = project_as_shipped(
+        "schema_version = 3\n\n[categories]\n\"core:spelling\" = \"warning\"\n",
+        &[("doc.md", BODY)],
+    );
+    assert_eq!(
+        spelling_at(&lint(by_category.path(), &[], &["doc.md"]), "doc.md"),
+        US.to_vec()
     );
 }

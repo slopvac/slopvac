@@ -103,10 +103,15 @@ fn a_config_key_with_the_old_id_turns_the_rule_off_and_reports_the_rename(#[case
     );
 }
 
+/// The spelling rule ships off, so the off entry above silenced nothing by itself: a `rules`
+/// entry is what turns the rule on.
 #[test]
-fn the_default_run_flags_the_spelling_so_the_off_entry_is_what_silenced_it() {
-    let dir = project("schema_version = 3\n", BODY);
-    assert_eq!(rule_ids(&lint(dir.path(), &[])), [NEW, NEW]);
+fn the_spelling_rule_ships_off_and_a_rules_entry_turns_it_on() {
+    let off = project("schema_version = 3\n", BODY);
+    let report = lint(off.path(), &[]);
+    assert_eq!(rule_ids(&report), Vec::<&str>::new(), "{report}");
+    let on = project(&config_with_rule(NEW, "warning"), BODY);
+    assert_eq!(rule_ids(&lint(on.path(), &[])), [NEW, NEW]);
 }
 
 #[test]
@@ -224,7 +229,7 @@ fn an_allow_directive_with_the_old_id_suppresses_the_finding_and_reports_the_ren
     let doc = format!(
         "# Notes\n\n<!-- slopvac-allow: rule={OLD} reason=identifier-fidelity -->\nThe behaviour of the parser is stable.\n\nThe colour of the logo is blue.\n"
     );
-    let dir = project("schema_version = 3\n", &doc);
+    let dir = project(&config_with_rule(NEW, "warning"), &doc);
     let report = lint(dir.path(), &[]);
     let findings = report["documents"][0]["findings"]
         .as_array()
@@ -266,7 +271,7 @@ fn the_disable_option_takes_the_old_id_and_reports_the_rename(#[case] old: &str)
 #[case::qualified(OLD)]
 #[case::bare(OLD_BARE)]
 fn the_category_option_takes_the_old_id_and_reports_the_rename(#[case] old: &str) {
-    let dir = project("schema_version = 3\n", BODY);
+    let dir = project(&config_with_rule(NEW, "warning"), BODY);
     let report = lint(dir.path(), &["--category", old]);
     assert_eq!(rule_ids(&report), [NEW, NEW], "{report}");
     assert_one_flag_notice(&report, old);
