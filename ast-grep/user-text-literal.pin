@@ -5,7 +5,6 @@ crates/slopvac-agents/src/content.rs 6eafb906c08d91c7 # let _ = write!( v2, " - 
 crates/slopvac-agents/src/content.rs 8f738a772e6c4fba # Some(m) => format!("model: {m}\n"),
 crates/slopvac-agents/src/content.rs c7ec7232694b8749 # let _ = write!( v2, " - action: shell\n
 crates/slopvac-agents/src/content.rs de44a64d2c874d59 # AgentFormat::Claude => format!( "name:
-crates/slopvac-agents/src/models.rs 60e517b7ff55c4ba # let _ = write!(out, "Eval results dated
 crates/slopvac-migrate/src/backup.rs 0e39bfd6775fc926 # format!( "entry {} {} {} {:o} {} {}\n",
 crates/slopvac-migrate/src/backup.rs d2446851bb8bb3f1 # let head = format!(
 crates/slopvac-plugins/src/frame.rs e3e771a5dcef2061 # format!("Content-Length:

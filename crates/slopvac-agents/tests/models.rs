@@ -117,9 +117,17 @@ fn prime_guidance_says_pick_the_first_available_and_limits_the_list() {
         })
         .collect();
     let text = prime_guidance(&evals(&many), Some(ReviewType::Update));
+    // The registered header opens the list, so the order is an instruction.
+    let header = slopvac_agents::message_entries()
+        .iter()
+        .find(|e| e.code == "models-prime-header")
+        .unwrap()
+        .template;
+    assert_eq!(text.lines().next(), Some(header));
     assert!(text.contains("`m4` (f, t)"));
     assert!(!text.contains("`m5`"));
     let all = prime_guidance(&sample(), None);
+    assert_eq!(all.lines().next(), Some(header));
     assert!(all.contains("`model-a` (alpha, frontier), `model-b`"));
     assert!(all.contains("- rewrite ("));
     assert!(!all.contains("- mechanical"));

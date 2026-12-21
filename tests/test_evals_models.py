@@ -2969,6 +2969,54 @@ def test_a_rerun_of_one_type_keeps_the_earlier_shard_of_another():
     }
 
 
+def _graded(date, digest, scores, *, kind="mechanical", role="reviewer"):
+    """A results file in which each model of `scores` ran `kind`-1 with that score."""
+    results = _typed_results(date, digest, {})
+    results["models"] = [{"name": m, "family": m, "tier": "t"} for m in scores]
+    results["runs"] = [
+        {
+            "type": kind,
+            "role": role,
+            "model": model,
+            "task": f"{kind}-1",
+            "repeat": 0,
+            "score": {"success": ok, "planted": 1, "found": int(ok)},
+        }
+        for model, ok in scores.items()
+    ]
+    return results
+
+
+def test_a_job_a_newer_file_reran_never_returns_from_an_older_file():
+    """The middle file is partly rerun by the newest, but its run of `a` still
+    replaces the oldest file's."""
+    files = [
+        _graded("2026-11-01", "h", {"a": True}),
+        _graded("2026-11-02", "h", {"a": False, "b": False}),
+        _graded("2026-11-03", "h", {"b": False}),
+    ]
+    out = models.combined_recommendations(files, publish=True)
+    assert {r["model"]: r["success_rate"] for r in out["rows"]} == {"a": 0.0, "b": 0.0}
+    assert out["types"] == {"mechanical": {"dates": ["2026-11-02", "2026-11-03"]}}
+
+
+def test_two_files_of_one_date_that_share_a_job_raise_even_when_rerun_later():
+    files = [
+        _graded("2026-11-01", "h", {"a": True}),
+        _graded("2026-11-01", "h", {"a": False}),
+        _graded("2026-11-03", "h", {"a": False}),
+    ]
+    with pytest.raises(models.ModelEvalError, match="same jobs"):
+        models.combined_recommendations(files, publish=True)
+
+
+def test_a_newer_author_only_run_keeps_the_older_reviewer_rows():
+    reviewers = _graded("2026-11-01", "h", {"a": True})
+    authors = _graded("2026-11-05", "g", {"a": False}, role="author")
+    out = models.combined_recommendations([reviewers, authors], publish=True)
+    assert [(r["model"], r["success_rate"]) for r in out["rows"]] == [("a", 1.0)]
+    assert out["types"] == {"mechanical": {"dates": ["2026-11-01"]}}
+
 def test_the_rescore_date_and_separated_pairs_are_recorded_and_checked():
     doc = _typed_results("2026-11-14", "h", {"rewrite": True}) | {"rescored_from": {}}
     out = models.combined_recommendations([doc], publish=True, rescored="2026-12-21")
