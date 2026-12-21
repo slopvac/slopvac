@@ -33,8 +33,11 @@ extend-exclude = [
   # Golden suite: inputs hold the misspellings and defects that rules report, and the
   # recorded parity output quotes them.
   "tests/golden/v3/",
-  # Recorded differences from the golden suite: input ids are truncated manifest names.
-  "crates/slopvac-engine/tests/golden-divergences.json",
+  # The golden and span snapshots quote the matched text of those defects.
+  "crates/slopvac-engine/tests/snapshots/",
+  "crates/slopvac-rules/tests/snapshots/",
+  # Texts taken from pattern-parity.json (tests/fixtures/derive_token_cover.py).
+  "crates/slopvac-rules/tests/fixtures/token-cover.json",
 ]
 
 [default.extend-words]

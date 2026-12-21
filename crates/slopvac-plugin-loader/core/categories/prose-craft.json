@@ -310,7 +310,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(?!(?:(?<=\\bthat\\s{1,3})|(?<=\\b(?:which|where|when|what)(?:\\s{1,3}[\\w-]{1,40}){0,2}\\s{1,3}))(?:will|shall)\\s+(?:not\\s+)?be\\b)(?:will|shall)\\s+(?:not\\s+)?(?=[a-z])|\\b(?:we|it|this|that|you|they)'ll\\b|\\b(?:is|are) going to\\s+(?=[a-z])",
+        "pattern": "\\b(?=(?:will|shall)\\s)(?!(?:(?<=\\bthat\\s{1,3})|(?<=\\b(?:which|where|when|what)(?:\\s{1,3}[\\w-]{1,40}){0,2}\\s{1,3}))(?:will|shall)\\s+(?:not\\s+)?be\\b)(?:will|shall)\\s+(?:not\\s+)?(?=[a-z])|\\b(?:we|it|this|that|you|they)'ll\\b|\\b(?:is|are) going to\\s+(?=[a-z])",
         "ignore_case": false
       },
       "examples": [

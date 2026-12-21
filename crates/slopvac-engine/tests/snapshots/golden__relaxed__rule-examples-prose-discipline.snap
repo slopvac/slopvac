@@ -1,0 +1,313 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 0,
+  "findings": [
+    {
+      "column": 12,
+      "end_column": 32,
+      "end_line": 1,
+      "fix": null,
+      "line": 1,
+      "matched_text": "performs an analysis",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 31,
+        "start": 11
+      }
+    },
+    {
+      "column": 12,
+      "end_column": 32,
+      "end_line": 1,
+      "fix": null,
+      "line": 1,
+      "matched_text": "performs an analysis",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 31,
+        "start": 11
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 25,
+      "end_line": 5,
+      "fix": null,
+      "line": 5,
+      "matched_text": "Conduct an investigation",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 123,
+        "start": 99
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 25,
+      "end_line": 5,
+      "fix": null,
+      "line": 5,
+      "matched_text": "Conduct an investigation",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 123,
+        "start": 99
+      }
+    },
+    {
+      "column": 10,
+      "end_column": 29,
+      "end_line": 9,
+      "fix": null,
+      "line": 9,
+      "matched_text": "provides validation",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 207,
+        "start": 188
+      }
+    },
+    {
+      "column": 10,
+      "end_column": 32,
+      "end_line": 13,
+      "fix": null,
+      "line": 13,
+      "matched_text": "provide an explanation",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 289,
+        "start": 267
+      }
+    },
+    {
+      "column": 11,
+      "end_column": 32,
+      "end_line": 17,
+      "fix": null,
+      "line": 17,
+      "matched_text": "make a recommendation",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 415,
+        "start": 394
+      }
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 21,
+      "matched_text": "",
+      "rule_id": "core:prose-discipline.run-on",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": 8,
+      "end_line": 25,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 847,
+              "start": 840
+            },
+            "text": "Start"
+          }
+        ]
+      },
+      "line": 25,
+      "matched_text": "Spin up",
+      "rule_id": "core:prose-discipline.phrasal-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 847,
+        "start": 840
+      }
+    },
+    {
+      "column": 4,
+      "end_column": 15,
+      "end_line": 29,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 930,
+              "start": 919
+            },
+            "text": "asked"
+          }
+        ]
+      },
+      "line": 29,
+      "matched_text": "reached out",
+      "rule_id": "core:prose-discipline.phrasal-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 930,
+        "start": 919
+      }
+    },
+    {
+      "column": 14,
+      "end_column": 21,
+      "end_line": 33,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 999,
+              "start": 992
+            },
+            "text": "explain"
+          }
+        ]
+      },
+      "line": 33,
+      "matched_text": "unpacks",
+      "rule_id": "core:prose-discipline.phrasal-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 999,
+        "start": 992
+      }
+    },
+    {
+      "column": 3,
+      "end_column": 10,
+      "end_line": 37,
+      "fix": null,
+      "line": 37,
+      "matched_text": "turnkey",
+      "rule_id": "core:prose-discipline.marketing-lexicon",
+      "severity": "suggestion",
+      "span": {
+        "end": 1067,
+        "start": 1060
+      }
+    },
+    {
+      "column": 12,
+      "end_column": 24,
+      "end_line": 37,
+      "fix": null,
+      "line": 37,
+      "matched_text": "future-proof",
+      "rule_id": "core:prose-discipline.marketing-lexicon",
+      "severity": "suggestion",
+      "span": {
+        "end": 1081,
+        "start": 1069
+      }
+    },
+    {
+      "column": 11,
+      "end_column": 53,
+      "end_line": 41,
+      "fix": null,
+      "line": 41,
+      "matched_text": "may improve response time, though it might",
+      "rule_id": "core:prose-discipline.bidirectional-hedge",
+      "severity": "suggestion",
+      "span": {
+        "end": 1220,
+        "start": 1178
+      }
+    },
+    {
+      "column": 10,
+      "end_column": 37,
+      "end_line": 45,
+      "fix": null,
+      "line": 45,
+      "matched_text": "can reduce cost, but it may",
+      "rule_id": "core:prose-discipline.bidirectional-hedge",
+      "severity": "suggestion",
+      "span": {
+        "end": 1365,
+        "start": 1338
+      }
+    },
+    {
+      "column": 6,
+      "end_column": 53,
+      "end_line": 49,
+      "fix": null,
+      "line": 49,
+      "matched_text": "could potentially help reduce some of the noise",
+      "rule_id": "core:prose-discipline.hedged-hedge",
+      "severity": "suggestion",
+      "span": {
+        "end": 1494,
+        "start": 1447
+      }
+    },
+    {
+      "column": 6,
+      "end_column": 23,
+      "end_line": 49,
+      "fix": null,
+      "line": 49,
+      "matched_text": "could potentially",
+      "rule_id": "core:prose-inflation.hedge-stack",
+      "severity": "suggestion",
+      "span": {
+        "end": 1464,
+        "start": 1447
+      }
+    },
+    {
+      "column": 54,
+      "end_column": 70,
+      "end_line": 49,
+      "fix": null,
+      "line": 49,
+      "matched_text": "in certain cases",
+      "rule_id": "core:prose-discipline.hedged-hedge",
+      "severity": "suggestion",
+      "span": {
+        "end": 1511,
+        "start": 1495
+      }
+    },
+    {
+      "column": 10,
+      "end_column": 41,
+      "end_line": 53,
+      "fix": null,
+      "line": 53,
+      "matched_text": "may help avoid certain failures",
+      "rule_id": "core:prose-discipline.hedged-hedge",
+      "severity": "suggestion",
+      "span": {
+        "end": 1613,
+        "start": 1582
+      }
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reason_count": 0
+  },
+  "paragraphs": 28,
+  "score": 85.0,
+  "sentences": 30,
+  "suggestions": 19,
+  "total_findings": 19,
+  "warnings": 0,
+  "words": 269
+}

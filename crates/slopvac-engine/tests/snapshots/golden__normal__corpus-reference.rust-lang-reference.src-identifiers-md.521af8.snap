@@ -1,0 +1,200 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 1,
+  "findings": [
+    {
+      "column": 122,
+      "end_column": 137,
+      "end_line": 16,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 642,
+              "start": 627
+            },
+            "text": "in the following section"
+          }
+        ]
+      },
+      "line": 16,
+      "matched_text": "described below",
+      "rule_id": "core:prose-craft.directional-ref",
+      "severity": "suggestion",
+      "span": {
+        "end": 642,
+        "start": 627
+      }
+    },
+    {
+      "column": 57,
+      "end_column": 66,
+      "end_line": 32,
+      "fix": null,
+      "line": 32,
+      "matched_text": "typically",
+      "rule_id": "core:prose-inflation.vague-quantifier",
+      "severity": "suggestion",
+      "span": {
+        "end": 1043,
+        "start": 1034
+      }
+    },
+    {
+      "column": 103,
+      "end_column": 126,
+      "end_line": 32,
+      "fix": null,
+      "line": 32,
+      "matched_text": "is intentionally unused",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 1103,
+        "start": 1080
+      }
+    },
+    {
+      "column": 132,
+      "end_column": 137,
+      "end_line": 32,
+      "fix": null,
+      "line": 32,
+      "matched_text": "will ",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "suggestion",
+      "span": {
+        "end": 1114,
+        "start": 1109
+      }
+    },
+    {
+      "column": 81,
+      "end_column": 96,
+      "end_line": 34,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 1249,
+              "start": 1234
+            },
+            "text": "in the following section"
+          }
+        ]
+      },
+      "line": 34,
+      "matched_text": "described below",
+      "rule_id": "core:prose-craft.directional-ref",
+      "severity": "suggestion",
+      "span": {
+        "end": 1249,
+        "start": 1234
+      }
+    },
+    {
+      "column": 13,
+      "end_column": 27,
+      "end_line": 38,
+      "fix": null,
+      "line": 38,
+      "matched_text": "are restricted",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 1432,
+        "start": 1418
+      }
+    },
+    {
+      "column": 13,
+      "end_column": 27,
+      "end_line": 48,
+      "fix": null,
+      "line": 48,
+      "matched_text": "are normalized",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 1784,
+        "start": 1770
+      }
+    },
+    {
+      "column": 20,
+      "end_column": 32,
+      "end_line": 55,
+      "fix": null,
+      "line": 55,
+      "matched_text": "not included",
+      "rule_id": "core:ai-tells-structure.negative-inventory-core",
+      "severity": "error",
+      "span": {
+        "end": 2159,
+        "start": 2147
+      }
+    },
+    {
+      "column": 48,
+      "end_column": 54,
+      "end_line": 55,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 2181,
+              "start": 2175
+            },
+            "text": "current"
+          }
+        ]
+      },
+      "line": 55,
+      "matched_text": "actual",
+      "rule_id": "core:ste-practices.false-friend-term",
+      "severity": "suggestion",
+      "span": {
+        "end": 2181,
+        "start": 2175
+      }
+    },
+    {
+      "column": 25,
+      "end_column": 37,
+      "end_line": 57,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 2306,
+              "start": 2294
+            },
+            "text": "earlier on this page"
+          }
+        ]
+      },
+      "line": 57,
+      "matched_text": "listed above",
+      "rule_id": "core:prose-craft.directional-ref",
+      "severity": "suggestion",
+      "span": {
+        "end": 2306,
+        "start": 2294
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reason_count": 1
+  },
+  "paragraphs": 9,
+  "score": 87.5,
+  "sentences": 28,
+  "suggestions": 9,
+  "total_findings": 10,
+  "warnings": 0,
+  "words": 260
+}

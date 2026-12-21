@@ -1,0 +1,48 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 0,
+  "findings": [
+    {
+      "column": 12,
+      "end_column": 32,
+      "end_line": 7,
+      "fix": null,
+      "line": 7,
+      "matched_text": "was previously named",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 175,
+        "start": 155
+      }
+    },
+    {
+      "column": 16,
+      "end_column": 26,
+      "end_line": 7,
+      "fix": null,
+      "line": 7,
+      "matched_text": "previously",
+      "rule_id": "core:docs-discipline.history-narration",
+      "severity": "warning",
+      "span": {
+        "end": 169,
+        "start": 159
+      }
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reason_count": 0
+  },
+  "paragraphs": 3,
+  "score": 87.5,
+  "sentences": 4,
+  "suggestions": 1,
+  "total_findings": 2,
+  "warnings": 1,
+  "words": 33
+}

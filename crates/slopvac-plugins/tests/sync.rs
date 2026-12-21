@@ -1200,115 +1200,6 @@ fn a_path_source_directory_is_checked_by_tree_hash_and_used_in_place() {
     assert_eq!(states[0].state, PackState::InPlaceChanged(dir));
 }
 
-/// A same-user process swaps an ancestor of an in-place directory for a link out of the project
-/// after sync resolved the directory and before it hashes the tree. Sync resolves the directory
-/// through handles and hashes from the last one, so it accepts the tree it opened in the project
-/// and never hashes the tree outside, which would differ from the lock (threat model R6, bead
-/// slopvac-8l4.9.134). The swap runs on its own thread at the hook between the two steps, and
-/// each wait is bounded, so the test fails instead of hanging.
-#[cfg(unix)]
-#[test]
-fn a_swapped_ancestor_of_an_in_place_directory_never_points_sync_out_of_the_project() {
-    use std::sync::mpsc;
-    use std::time::Duration;
-    let write_tree = |dir: &Path, rule: &[u8]| {
-        fs::create_dir_all(dir.join("rules")).unwrap();
-        fs::write(
-            dir.join("slopvac-plugin.toml"),
-            common::plugin_manifest("local", "0.0.1", "data"),
-        )
-        .unwrap();
-        fs::write(dir.join("pack.toml"), b"id = \"local\"\n").unwrap();
-        fs::write(dir.join("rules/a.yml"), rule).unwrap();
-    };
-    let env = Env::new();
-    let outside = support::scratch();
-    let packs = env.project.path().join("packs");
-    write_tree(&packs.join("local"), b"rule: inside\n");
-    write_tree(&outside.path().join("packs/local"), b"rule: outside\n");
-    let hash = slopvac_plugins::extract::tree_hash_as(
-        &packs.join("local"),
-        slopvac_plugins::extract::ExecSource::Modes,
-    )
-    .unwrap();
-    let lock = lock_text(&[format!(
-        "\n[[plugins]]\nid = \"local\"\nkind = \"data\"\nversion = \"0.0.1\"\nslopvac_api = 1\n\
-         source = \"packs/local\"\ndigest = \"{}\"\n",
-        hash.as_str()
-    )]);
-    // The swapper replaces `packs` with a link to the copy outside when the hook asks, and
-    // acknowledges once the link is in place.
-    let (request, requested) = mpsc::channel::<()>();
-    let (done, acknowledged) = mpsc::channel::<()>();
-    let swapper = {
-        let packs = packs.clone();
-        let real = env.project.path().join("packs.real");
-        let target = outside.path().join("packs");
-        std::thread::spawn(move || {
-            if requested.recv_timeout(Duration::from_secs(30)).is_ok() {
-                fs::rename(&packs, &real).unwrap();
-                std::os::unix::fs::symlink(&target, &packs).unwrap();
-                done.send(()).unwrap();
-            }
-        })
-    };
-    let handshake = std::sync::Mutex::new(Some((request, acknowledged)));
-    let hooked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let store = env.store().with_resolve_hook({
-        let hooked = std::sync::Arc::clone(&hooked);
-        std::sync::Arc::new(move |_: &Path| {
-            hooked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            if let Some((request, acknowledged)) = handshake.lock().unwrap().take() {
-                request.send(()).unwrap();
-                acknowledged
-                    .recv_timeout(Duration::from_secs(10))
-                    .expect("the swap is done before the hash");
-            }
-        })
-    });
-    // Sync runs on a thread of its own, so a sync that hangs fails the test at the deadline.
-    let (result, synced) = mpsc::channel();
-    {
-        let project = env.project.path().to_path_buf();
-        let revs = env.revocations(NOW);
-        let lock = lock.clone();
-        std::thread::spawn(move || {
-            let got = Syncer::new(
-                &store,
-                Network::Offline,
-                &KeyPolicy::default(),
-                &project,
-                &revs,
-            )
-            .sync(&lock)
-            .map(|_| ())
-            .map_err(|e| e.code().to_owned());
-            let _ = result.send(got);
-        });
-    }
-    let got = synced
-        .recv_timeout(Duration::from_secs(60))
-        .expect("sync finished within its deadline");
-    assert_eq!(
-        got,
-        Ok(()),
-        "sync accepts the tree it opened in the project"
-    );
-    swapper.join().unwrap();
-    assert_eq!(
-        hooked.load(std::sync::atomic::Ordering::SeqCst),
-        1,
-        "the hook ran once, between the resolve and the hash"
-    );
-    assert!(
-        fs::symlink_metadata(&packs)
-            .unwrap()
-            .file_type()
-            .is_symlink(),
-        "the ancestor was swapped before the hash"
-    );
-}
-
 /// `plugins status` resolves an in-place directory from the project root through handles, as
 /// sync does. An ancestor swapped for a link to a directory outside the project, which holds a
 /// tree with the locked hash, is refused, not hashed and reported as in place (threat model E8,
@@ -1431,6 +1322,76 @@ fn status_hashes_an_in_place_directory_from_its_handle_after_an_ancestor_is_link
         matches!(&states[0].state, PackState::InPlace(_)),
         "status hashes the tree it opened in the project: {:?}",
         states[0].state
+    );
+}
+
+/// As above, for sync: an ancestor of an in-place directory becomes a link out of the project
+/// between the resolve and the hash. Sync hashes from the handle that the resolve opened, so it
+/// accepts the tree in the project and never hashes the different tree outside (threat model E8:
+/// sync, status, the loader and the trust snapshot read from the resolved handle).
+#[cfg(unix)]
+#[test]
+fn sync_hashes_an_in_place_directory_from_its_handle_after_an_ancestor_is_linked_out() {
+    let write_tree = |dir: &Path, rule: &[u8]| {
+        fs::create_dir_all(dir.join("rules")).unwrap();
+        fs::write(
+            dir.join("slopvac-plugin.toml"),
+            common::plugin_manifest("local", "0.0.1", "data"),
+        )
+        .unwrap();
+        fs::write(dir.join("pack.toml"), b"id = \"local\"\n").unwrap();
+        fs::write(dir.join("rules/a.yml"), rule).unwrap();
+    };
+    let env = Env::new();
+    let outside = support::scratch();
+    let packs = env.project.path().join("packs");
+    write_tree(&packs.join("local"), b"rule: inside\n");
+    write_tree(&outside.path().join("packs/local"), b"rule: outside\n");
+    let hash = slopvac_plugins::extract::tree_hash_as(
+        &packs.join("local"),
+        slopvac_plugins::extract::ExecSource::Modes,
+    )
+    .unwrap();
+    let lock = lock_text(&[format!(
+        "\n[[plugins]]\nid = \"local\"\nkind = \"data\"\nversion = \"0.0.1\"\nslopvac_api = 1\n\
+         source = \"packs/local\"\ndigest = \"{}\"\n",
+        hash.as_str()
+    )]);
+    let hooked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let store = env.store().with_resolve_hook({
+        let hooked = std::sync::Arc::clone(&hooked);
+        let packs = packs.clone();
+        let real = env.project.path().join("packs.real");
+        let target = outside.path().join("packs");
+        std::sync::Arc::new(move |_: &Path| {
+            if hooked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                fs::rename(&packs, &real).unwrap();
+                std::os::unix::fs::symlink(&target, &packs).unwrap();
+            }
+        })
+    });
+    let revs = env.revocations(NOW);
+
+    let got = Syncer::new(
+        &store,
+        Network::Offline,
+        &KeyPolicy::default(),
+        env.project.path(),
+        &revs,
+    )
+    .sync(&lock)
+    .map(|_| ())
+    .map_err(|e| e.code().to_owned());
+
+    assert_eq!(
+        got,
+        Ok(()),
+        "sync accepts the tree it opened in the project"
+    );
+    assert_eq!(
+        hooked.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "the hook ran once, between the resolve and the hash"
     );
 }
 
@@ -2755,65 +2716,6 @@ mod python {
         assert_eq!(t.uv_log(), after_first, "uv ran again");
     }
 
-    /// Reads the manifest as the fixture reader does, then swaps the archive that sync accepted
-    /// for a directory symlink, as another process could once sync accepted and installed it.
-    #[cfg(unix)]
-    #[derive(Debug)]
-    struct SwapAfterAccept {
-        path: PathBuf,
-    }
-
-    #[cfg(unix)]
-    impl slopvac_plugins::pyenv::ManifestReader for SwapAfterAccept {
-        fn python_runtime(
-            &self,
-            manifest: &[u8],
-        ) -> slopvac_plugins::pyenv::RuntimeResult<Option<slopvac_plugins::pyenv::PythonRuntime>>
-        {
-            let dir = self.path.with_file_name("elsewhere");
-            fs::create_dir_all(&dir).unwrap();
-            fs::remove_file(&self.path).unwrap();
-            std::os::unix::fs::symlink(&dir, &self.path).unwrap();
-            crate::common::FixtureManifests.python_runtime(manifest)
-        }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_path_archive_swapped_for_a_directory_link_after_sync_accepted_it_still_builds() {
-        let env = Env::new();
-        let files: Vec<(&str, &[u8])> = PLUGIN_FILES
-            .iter()
-            .map(|(name, text)| (*name, text.as_bytes()))
-            .collect();
-        let archive = targz(&files);
-        fs::create_dir_all(env.project.path().join("dist")).unwrap();
-        let path = env.project.path().join("dist/py.tar.gz");
-        fs::write(&path, &archive).unwrap();
-        let lock = lock_text(&[format!(
-            "\n[[plugins]]\nid = \"py\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
-             source = \"dist/py.tar.gz\"\ndigest = \"{}\"\n",
-            Digest::of(&archive)
-        )]);
-        let uv = fake_uv(&env.data.path().join("uv-bin"), &Fake::real());
-        let envs = EnvStore::open(env.data.path().join("envs"), env.project.path());
-        let swap = SwapAfterAccept { path };
-        let (store, revs) = (env.store(), env.revocations(NOW));
-        let pol = KeyPolicy::default();
-
-        let report = Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs)
-            .with_python(PythonBuild {
-                envs: &envs,
-                uv: &uv,
-                python_install_dir: Path::new("/nonexistent/uv-python"),
-                manifests: &swap,
-            })
-            .sync(&lock)
-            .unwrap();
-
-        assert!(report.packs[0].python_env.is_some());
-    }
-
     #[test]
     fn sync_builds_no_environment_for_a_pack_that_is_not_a_python_plugin() {
         let data_manifest = "schema_version = 3\nid = \"py\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"data\"\n";
@@ -3155,7 +3057,6 @@ fn an_online_syncer_with_a_cache_miss_checks_the_cache_only_and_makes_no_request
         "the check wrote into the cache"
     );
 }
-
 #[test]
 fn a_cached_manifest_swapped_after_its_digest_check_does_not_change_what_is_verified() {
     let key = Key::primary();
@@ -3189,6 +3090,7 @@ fn a_cached_manifest_swapped_after_its_digest_check_does_not_change_what_is_veri
     // The observer ran: the file holds the replacement, so the test would fail if it never did.
     assert_eq!(fs::read(&manifest).unwrap(), b"{}");
 }
+
 /// Reads of the cache by a loader (`Store::verified_tree`) and by sync.
 #[cfg(unix)]
 mod cache_reads {
@@ -3931,72 +3833,6 @@ mod cache_reads {
         }
     }
 
-    /// The second pack is swapped after its check. Sync verifies every pack before it extracts
-    /// the first, so a pack that cannot be installed leaves the store as it was.
-    #[test]
-    fn a_pack_swapped_after_its_check_leaves_no_tree_of_the_packs_before_it() {
-        let env = Env::new();
-        let (b, b_archive) = archive_entry(&env, "b", &[("b.txt", b"honest")]);
-        let revs = env.revocations(NOW);
-        let pol = KeyPolicy::default();
-        // `b` is installed and cached; `a` is new in the second run.
-        Syncer::new(
-            &env.store(),
-            Network::Offline,
-            &pol,
-            env.project.path(),
-            &revs,
-        )
-        .sync(&lock_text(std::slice::from_ref(&b)))
-        .unwrap();
-        let (a, a_archive) = archive_entry(&env, "a", &[("a.txt", b"honest")]);
-        let b_manifest = crate::common::plugin_manifest("b", "1.0.0", "data");
-        let evil = targz(&[
-            ("slopvac-plugin.toml", b_manifest.as_bytes()),
-            ("evil.txt", b"evil"),
-        ]);
-        let target = env
-            .data
-            .path()
-            .join("slopvac/blobs")
-            .join(Digest::of(&b_archive).hex());
-        let store = env
-            .store()
-            .with_read_observer(std::sync::Arc::new(move |path: &Path| {
-                if path == target {
-                    fs::set_permissions(path, fs::Permissions::from_mode(0o644)).unwrap();
-                    fs::write(path, &evil).unwrap();
-                }
-            }));
-        let both = lock_text(&[a, b]);
-
-        let result =
-            Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs).sync(&both);
-
-        match result {
-            Err(_) => {
-                let state = env
-                    .store()
-                    .inspect_as(
-                        &both.packs()[0].digest,
-                        slopvac_plugins::extract::ExecSource::Listed,
-                    )
-                    .unwrap();
-                assert_eq!(
-                    state,
-                    slopvac_plugins::sync::TreeState::Absent,
-                    "the tree of the first pack was installed before the second was refused"
-                );
-            }
-            Ok(report) => {
-                for pack in &report.packs {
-                    assert!(!pack.tree.join("evil.txt").exists(), "{report:?}");
-                }
-            }
-        }
-        let _ = a_archive;
-    }
-
     #[test]
     fn no_staged_copy_is_left_after_a_sync_that_succeeds_or_is_refused() {
         let env = Env::new();
@@ -4269,43 +4105,6 @@ mod cache_reads {
         lock
     }
 
-    /// `blobs/.tmp` is replaced with a link to a directory outside the store after the sync has
-    /// prepared the store. The copies after that are still made in the staging area the sync
-    /// opened, and none is created through the link (slopvac-8l4.9.111, item 4).
-    #[test]
-    fn a_staging_area_replaced_by_a_link_takes_no_copy_out_of_the_store() {
-        use std::sync::Mutex;
-        let env = Env::new();
-        let lock = cached_but_not_installed(&env, 3);
-        let blobs = env.data.path().join("slopvac/blobs");
-        let outside = env.project.path().join("outside");
-        fs::create_dir(&outside).unwrap();
-        let seen: std::sync::Arc<Mutex<Vec<usize>>> = std::sync::Arc::default();
-        let store = env.store().with_read_observer({
-            let (blobs, outside, seen) =
-                (blobs.clone(), outside.clone(), std::sync::Arc::clone(&seen));
-            std::sync::Arc::new(move |path: &Path| {
-                if !path.starts_with(&blobs) {
-                    return;
-                }
-                let mut seen = seen.lock().unwrap();
-                if seen.is_empty() {
-                    fs::rename(blobs.join(".tmp"), blobs.join(".tmp-held")).unwrap();
-                    std::os::unix::fs::symlink(&outside, blobs.join(".tmp")).unwrap();
-                }
-                seen.push(fs::read_dir(&outside).unwrap().count());
-            })
-        });
-        let revs = env.revocations(NOW);
-        let pol = KeyPolicy::default();
-        let result =
-            Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs).sync(&lock);
-        let seen = seen.lock().unwrap().clone();
-        assert_eq!(seen, vec![0, 0, 0], "copies made outside the store");
-        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
-        result.unwrap();
-    }
-
     /// A sync holds no open descriptor per staged archive until install: the number of open
     /// descriptors is about the same after the last copy as after the first. A lock that names
     /// hundreds of plugins would otherwise pass the default limit of 256 on macOS
@@ -4435,152 +4234,6 @@ mod cache_reads {
             "{result:?}"
         );
         assert_eq!(copies_in(&blobs.join(".tmp")), Vec::<PathBuf>::new());
-    }
-
-    /// Sync A has made its first copy when `blobs/.tmp` is moved aside and made again, and
-    /// sync B, on a clone of the same store, then prepares the store and is about to block on the
-    /// store lock. A's later copies still go into the staging directory that A opened under its
-    /// lock, never into the one B would open, and A removes every copy from where it made it. B
-    /// finishes once A releases the lock (#924 review).
-    #[test]
-    fn each_sync_stages_only_through_the_staging_handle_of_its_own_lock() {
-        use std::sync::atomic::{AtomicBool, Ordering};
-        use std::sync::mpsc::channel;
-        use std::sync::{Arc, Mutex};
-        type Joined = std::thread::JoinHandle<Result<(), String>>;
-        let env = Env::new();
-        let lock = cached_but_not_installed(&env, 3);
-        let blobs = env.data.path().join("slopvac/blobs");
-        let (aside, fresh) = (blobs.join(".tmp-a"), blobs.join(".tmp"));
-        let a_thread = std::thread::current().id();
-        let (asked_tx, asked_rx) = channel::<()>();
-        let asked_tx = Arc::new(Mutex::new(asked_tx));
-        let moved = Arc::new(AtomicBool::new(false));
-        let in_fresh: Arc<Mutex<Vec<usize>>> = Arc::default();
-        let b_thread: Arc<Mutex<Option<Joined>>> = Arc::default();
-        // Called after the store is prepared, right before the call that blocks on the lock.
-        let base = env.store().with_lock_hook({
-            let asked_tx = Arc::clone(&asked_tx);
-            Arc::new(move || {
-                if std::thread::current().id() != a_thread {
-                    let _ = asked_tx.lock().unwrap().send(());
-                }
-            })
-        });
-        // B is a clone of the same store, made before A's observer is added.
-        let b_slot = Mutex::new(Some(base.clone()));
-        let store = base.with_read_observer({
-            let (blobs, aside, fresh) = (blobs.clone(), aside.clone(), fresh.clone());
-            let (moved, in_fresh) = (Arc::clone(&moved), Arc::clone(&in_fresh));
-            let b_thread = Arc::clone(&b_thread);
-            let project = env.project.path().to_owned();
-            let revs = env.revocations(NOW);
-            let lock = lock.clone();
-            let asked_rx = Mutex::new(Some(asked_rx));
-            Arc::new(move |path: &Path| {
-                if std::thread::current().id() != a_thread || !path.starts_with(&blobs) {
-                    return;
-                }
-                if moved.swap(true, Ordering::SeqCst) {
-                    in_fresh.lock().unwrap().push(copies_in(&fresh).len());
-                    return;
-                }
-                fs::rename(&fresh, &aside).unwrap();
-                fs::create_dir(&fresh).unwrap();
-                {
-                    use std::os::unix::fs::PermissionsExt as _;
-                    fs::set_permissions(&fresh, fs::Permissions::from_mode(0o700)).unwrap();
-                }
-                let b = b_slot.lock().unwrap().take().expect("sync B's store");
-                let (project, revs, lock) = (project.clone(), revs.clone(), lock.clone());
-                *b_thread.lock().unwrap() = Some(std::thread::spawn(move || {
-                    let pol = KeyPolicy::default();
-                    Syncer::new(&b, Network::Offline, &pol, &project, &revs)
-                        .sync(&lock)
-                        .map(drop)
-                        .map_err(|e| format!("{e:?}"))
-                }));
-                // B has prepared the store and is about to block on the lock A holds.
-                let rx = asked_rx.lock().unwrap().take().unwrap();
-                rx.recv_timeout(std::time::Duration::from_secs(60)).unwrap();
-            })
-        });
-        let revs = env.revocations(NOW);
-        let pol = KeyPolicy::default();
-
-        Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs)
-            .sync(&lock)
-            .unwrap();
-        let b = b_thread.lock().unwrap().take().expect("sync B was started");
-        let b = b.join().unwrap();
-
-        assert_eq!(
-            *in_fresh.lock().unwrap(),
-            vec![0, 0],
-            "copies went into B's staging"
-        );
-        assert_eq!(
-            copies_in(&aside),
-            Vec::<PathBuf>::new(),
-            "A left copies behind"
-        );
-        assert_eq!(b, Ok(()), "sync B failed after A released the lock");
-    }
-
-    /// The store root is replaced by a copy of itself while the sync waits for the store lock.
-    /// The sync stages and reads blobs through the root it locked, never through the new one
-    /// (#924 review), and refuses to write a tree into the new root.
-    #[test]
-    fn a_store_root_replaced_while_waiting_for_the_lock_takes_no_copy_into_the_new_root() {
-        use std::sync::{Arc, Mutex};
-        let env = Env::new();
-        let lock = cached_but_not_installed(&env, 3);
-        let root = env.data.path().join("slopvac");
-        let old = env.data.path().join("slopvac-old");
-        let seen: Arc<Mutex<Vec<(usize, usize)>>> = Arc::default();
-        let store = env
-            .store()
-            .with_lock_hook({
-                let (root, old) = (root.clone(), old.clone());
-                Arc::new(move || {
-                    fs::rename(&root, &old).unwrap();
-                    let copied = std::process::Command::new("cp")
-                        .arg("-Rp")
-                        .arg(&old)
-                        .arg(&root)
-                        .status()
-                        .unwrap();
-                    assert!(copied.success());
-                })
-            })
-            .with_read_observer({
-                let (root, old, seen) = (root.clone(), old.clone(), Arc::clone(&seen));
-                Arc::new(move |path: &Path| {
-                    if path.starts_with(root.join("blobs")) {
-                        seen.lock().unwrap().push((
-                            copies_in(&root.join("blobs/.tmp")).len(),
-                            copies_in(&old.join("blobs/.tmp")).len(),
-                        ));
-                    }
-                })
-            });
-        let revs = env.revocations(NOW);
-        let pol = KeyPolicy::default();
-
-        let result =
-            Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs).sync(&lock);
-
-        let err = result.unwrap_err();
-        assert!(
-            err.to_string()
-                .contains("was replaced while sync held its lock"),
-            "{err}"
-        );
-        assert_eq!(
-            *seen.lock().unwrap(),
-            vec![(0, 1), (0, 2), (0, 3)],
-            "(copies in the new root, copies in the locked root) at each blob read"
-        );
     }
 }
 

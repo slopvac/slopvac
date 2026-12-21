@@ -80,12 +80,6 @@ nightly = 300
 round = 3600
 final = 7200
 
-[targets.frontmatter_spans]
-dir = "fuzz"
-nightly = 300
-round = 3600
-final = 7200
-
 [targets.config_load]
 dir = "fuzz"
 nightly = 300

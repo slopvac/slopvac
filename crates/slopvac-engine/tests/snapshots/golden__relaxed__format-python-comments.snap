@@ -1,0 +1,160 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 1,
+  "findings": [
+    {
+      "column": 6,
+      "end_column": 12,
+      "end_line": 1,
+      "fix": null,
+      "line": 1,
+      "matched_text": "robust",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "suggestion",
+      "span": {
+        "end": 11,
+        "start": 5
+      }
+    },
+    {
+      "column": 6,
+      "end_column": 12,
+      "end_line": 1,
+      "fix": null,
+      "line": 1,
+      "matched_text": "robust",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "warning",
+      "span": {
+        "end": 11,
+        "start": 5
+      }
+    },
+    {
+      "column": 14,
+      "end_column": 27,
+      "end_line": 1,
+      "fix": null,
+      "line": 1,
+      "matched_text": "comprehensive",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "suggestion",
+      "span": {
+        "end": 26,
+        "start": 13
+      }
+    },
+    {
+      "column": 14,
+      "end_column": 27,
+      "end_line": 1,
+      "fix": null,
+      "line": 1,
+      "matched_text": "comprehensive",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "warning",
+      "span": {
+        "end": 26,
+        "start": 13
+      }
+    },
+    {
+      "column": 9,
+      "end_column": 20,
+      "end_line": 3,
+      "fix": null,
+      "line": 3,
+      "matched_text": "circle back",
+      "rule_id": "core:prose-discipline.phrasal-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 55,
+        "start": 44
+      }
+    },
+    {
+      "column": 9,
+      "end_column": 20,
+      "end_line": 3,
+      "fix": null,
+      "line": 3,
+      "matched_text": "circle back",
+      "rule_id": "core:prose-inflation.business-jargon",
+      "severity": "warning",
+      "span": {
+        "end": 55,
+        "start": 44
+      }
+    },
+    {
+      "column": 28,
+      "end_column": 45,
+      "end_line": 3,
+      "fix": null,
+      "line": 3,
+      "matched_text": "low-hanging fruit",
+      "rule_id": "core:orwell.stale-figure",
+      "severity": "suggestion",
+      "span": {
+        "end": 80,
+        "start": 63
+      }
+    },
+    {
+      "column": 28,
+      "end_column": 45,
+      "end_line": 3,
+      "fix": null,
+      "line": 3,
+      "matched_text": "low-hanging fruit",
+      "rule_id": "core:prose-inflation.business-jargon",
+      "severity": "warning",
+      "span": {
+        "end": 80,
+        "start": 63
+      }
+    },
+    {
+      "column": 7,
+      "end_column": 27,
+      "end_line": 8,
+      "fix": null,
+      "line": 8,
+      "matched_text": "As of my last update",
+      "rule_id": "core:ai-residue.chat-leakage",
+      "severity": "error",
+      "span": {
+        "end": 130,
+        "start": 110
+      }
+    },
+    {
+      "column": 47,
+      "end_column": 52,
+      "end_line": 9,
+      "fix": null,
+      "line": 9,
+      "matched_text": "very ",
+      "rule_id": "core:prose-inflation.intensifier",
+      "severity": "suggestion",
+      "span": {
+        "end": 209,
+        "start": 204
+      }
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reason_count": 0
+  },
+  "paragraphs": 5,
+  "score": 27.5,
+  "sentences": 5,
+  "suggestions": 5,
+  "total_findings": 10,
+  "warnings": 4,
+  "words": 33
+}

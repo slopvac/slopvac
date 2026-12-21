@@ -1,0 +1,498 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 26,
+  "findings": [
+    {
+      "column": 3,
+      "end_column": 9,
+      "end_line": 1,
+      "fix": null,
+      "line": 1,
+      "matched_text": "robust",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "error",
+      "span": {
+        "end": 8,
+        "start": 2
+      }
+    },
+    {
+      "column": 3,
+      "end_column": 9,
+      "end_line": 1,
+      "fix": null,
+      "line": 1,
+      "matched_text": "robust",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "error",
+      "span": {
+        "end": 8,
+        "start": 2
+      }
+    },
+    {
+      "column": 11,
+      "end_column": 24,
+      "end_line": 1,
+      "fix": null,
+      "line": 1,
+      "matched_text": "comprehensive",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "error",
+      "span": {
+        "end": 23,
+        "start": 10
+      }
+    },
+    {
+      "column": 11,
+      "end_column": 24,
+      "end_line": 1,
+      "fix": null,
+      "line": 1,
+      "matched_text": "comprehensive",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "error",
+      "span": {
+        "end": 23,
+        "start": 10
+      }
+    },
+    {
+      "column": 11,
+      "end_column": 24,
+      "end_line": 1,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 23,
+              "start": 10
+            },
+            "text": "complete"
+          }
+        ]
+      },
+      "line": 1,
+      "matched_text": "comprehensive",
+      "rule_id": "core:ste-practices.false-friend-term",
+      "severity": "warning",
+      "span": {
+        "end": 23,
+        "start": 10
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 4,
+      "end_line": 5,
+      "fix": null,
+      "line": 5,
+      "matched_text": "We ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 81,
+        "start": 78
+      }
+    },
+    {
+      "column": 4,
+      "end_column": 9,
+      "end_line": 5,
+      "fix": null,
+      "line": 5,
+      "matched_text": "will ",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "warning",
+      "span": {
+        "end": 86,
+        "start": 81
+      }
+    },
+    {
+      "column": 9,
+      "end_column": 20,
+      "end_line": 5,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 97,
+              "start": 86
+            },
+            "text": "return to this"
+          }
+        ]
+      },
+      "line": 5,
+      "matched_text": "circle back",
+      "rule_id": "core:prose-discipline.phrasal-verb",
+      "severity": "error",
+      "span": {
+        "end": 97,
+        "start": 86
+      }
+    },
+    {
+      "column": 9,
+      "end_column": 20,
+      "end_line": 5,
+      "fix": null,
+      "line": 5,
+      "matched_text": "circle back",
+      "rule_id": "core:prose-inflation.business-jargon",
+      "severity": "error",
+      "span": {
+        "end": 97,
+        "start": 86
+      }
+    },
+    {
+      "column": 28,
+      "end_column": 45,
+      "end_line": 5,
+      "fix": null,
+      "line": 5,
+      "matched_text": "low-hanging fruit",
+      "rule_id": "core:orwell.stale-figure",
+      "severity": "error",
+      "span": {
+        "end": 122,
+        "start": 105
+      }
+    },
+    {
+      "column": 28,
+      "end_column": 45,
+      "end_line": 5,
+      "fix": null,
+      "line": 5,
+      "matched_text": "low-hanging fruit",
+      "rule_id": "core:prose-inflation.business-jargon",
+      "severity": "error",
+      "span": {
+        "end": 122,
+        "start": 105
+      }
+    },
+    {
+      "column": 17,
+      "end_column": 22,
+      "end_line": 7,
+      "fix": null,
+      "line": 7,
+      "matched_text": "will ",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "warning",
+      "span": {
+        "end": 146,
+        "start": 141
+      }
+    },
+    {
+      "column": 10,
+      "end_column": 21,
+      "end_line": 9,
+      "fix": null,
+      "line": 9,
+      "matched_text": "architected",
+      "rule_id": "core:prose-inflation.business-jargon",
+      "severity": "error",
+      "span": {
+        "end": 196,
+        "start": 185
+      }
+    },
+    {
+      "column": 10,
+      "end_column": 21,
+      "end_line": 9,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 196,
+              "start": 185
+            },
+            "text": "designed"
+          }
+        ]
+      },
+      "line": 9,
+      "matched_text": "architected",
+      "rule_id": "core:ste-words.noun-used-as-verb",
+      "severity": "error",
+      "span": {
+        "end": 196,
+        "start": 185
+      }
+    },
+    {
+      "column": 35,
+      "end_column": 44,
+      "end_line": 9,
+      "fix": null,
+      "line": 9,
+      "matched_text": "last year",
+      "rule_id": "core:prose-craft.relative-date",
+      "severity": "warning",
+      "span": {
+        "end": 219,
+        "start": 210
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 30,
+      "end_line": 13,
+      "fix": null,
+      "line": 13,
+      "matched_text": "The tradeoffs are significant",
+      "rule_id": "core:prose-inflation.vague-declarative",
+      "severity": "error",
+      "span": {
+        "end": 306,
+        "start": 277
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 23,
+      "end_line": 17,
+      "fix": null,
+      "line": 17,
+      "matched_text": "Not only fast but also",
+      "rule_id": "core:prose-inflation.additive-hedge",
+      "severity": "error",
+      "span": {
+        "end": 392,
+        "start": 370
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 9,
+      "end_line": 21,
+      "fix": null,
+      "line": 21,
+      "matched_text": "This can",
+      "rule_id": "core:ste-practices.unclear-demonstrative-this",
+      "severity": "suggestion",
+      "span": {
+        "end": 443,
+        "start": 435
+      }
+    },
+    {
+      "column": 6,
+      "end_column": 17,
+      "end_line": 21,
+      "fix": null,
+      "line": 21,
+      "matched_text": "can help to",
+      "rule_id": "core:prose-inflation.hedge-stack",
+      "severity": "error",
+      "span": {
+        "end": 451,
+        "start": 440
+      }
+    },
+    {
+      "column": 15,
+      "end_column": 20,
+      "end_line": 25,
+      "fix": null,
+      "line": 25,
+      "matched_text": "very ",
+      "rule_id": "core:prose-inflation.intensifier",
+      "severity": "error",
+      "span": {
+        "end": 542,
+        "start": 537
+      }
+    },
+    {
+      "column": 3,
+      "end_column": 8,
+      "end_line": 29,
+      "fix": null,
+      "line": 29,
+      "matched_text": "very ",
+      "rule_id": "core:prose-inflation.intensifier",
+      "severity": "error",
+      "span": {
+        "end": 594,
+        "start": 589
+      }
+    },
+    {
+      "column": 3,
+      "end_column": 14,
+      "end_line": 29,
+      "fix": null,
+      "line": 29,
+      "matched_text": "very unique",
+      "rule_id": "core:prose-inflation.uncomparables",
+      "severity": "error",
+      "span": {
+        "end": 600,
+        "start": 589
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 8,
+      "end_line": 33,
+      "fix": null,
+      "line": 33,
+      "matched_text": "Several",
+      "rule_id": "core:prose-inflation.vague-quantifier",
+      "severity": "error",
+      "span": {
+        "end": 639,
+        "start": 632
+      }
+    },
+    {
+      "column": 10,
+      "end_column": 29,
+      "end_line": 37,
+      "fix": null,
+      "line": 37,
+      "matched_text": "performs validation",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "error",
+      "span": {
+        "end": 704,
+        "start": 685
+      }
+    },
+    {
+      "column": 10,
+      "end_column": 29,
+      "end_line": 37,
+      "fix": null,
+      "line": 37,
+      "matched_text": "performs validation",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "error",
+      "span": {
+        "end": 704,
+        "start": 685
+      }
+    },
+    {
+      "column": 10,
+      "end_column": 29,
+      "end_line": 37,
+      "fix": null,
+      "line": 37,
+      "matched_text": "performs validation",
+      "rule_id": "core:ste-verbs.nominalized-action",
+      "severity": "error",
+      "span": {
+        "end": 704,
+        "start": 685
+      }
+    },
+    {
+      "column": 12,
+      "end_column": 32,
+      "end_line": 41,
+      "fix": null,
+      "line": 41,
+      "matched_text": "provides support for",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "error",
+      "span": {
+        "end": 784,
+        "start": 764
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 24,
+      "end_line": 45,
+      "fix": null,
+      "line": 45,
+      "matched_text": "This document describes",
+      "rule_id": "core:prose-inflation.document-preamble",
+      "severity": "error",
+      "span": {
+        "end": 844,
+        "start": 821
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 31,
+      "end_line": 49,
+      "fix": null,
+      "line": 49,
+      "matched_text": "Further benchmarking is needed",
+      "rule_id": "core:prose-inflation.apologizing",
+      "severity": "error",
+      "span": {
+        "end": 937,
+        "start": 907
+      }
+    },
+    {
+      "column": 22,
+      "end_column": 31,
+      "end_line": 49,
+      "fix": null,
+      "line": 49,
+      "matched_text": "is needed",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 937,
+        "start": 928
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 10,
+      "end_line": 53,
+      "fix": null,
+      "line": 53,
+      "matched_text": "Obviously",
+      "rule_id": "core:prose-inflation.borderline-hype",
+      "severity": "error",
+      "span": {
+        "end": 1012,
+        "start": 1003
+      }
+    },
+    {
+      "column": 24,
+      "end_column": 35,
+      "end_line": 53,
+      "fix": null,
+      "line": 53,
+      "matched_text": "easy to use",
+      "rule_id": "core:prose-inflation.borderline-hype",
+      "severity": "error",
+      "span": {
+        "end": 1037,
+        "start": 1026
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reason_count": 9
+  },
+  "paragraphs": 28,
+  "score": 0.0,
+  "sentences": 28,
+  "suggestions": 1,
+  "total_findings": 32,
+  "warnings": 5,
+  "words": 169
+}

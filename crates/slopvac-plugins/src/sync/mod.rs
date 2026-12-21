@@ -1522,8 +1522,6 @@ impl<'a> Syncer<'a> {
     pub(crate) fn path_content(&self, id: &PackId, rel: &str) -> Result<Content, SyncError> {
         let (parent, name) = match confined(self.project_root, id, rel)? {
             Confined::Dir(path, dir) => {
-                #[cfg(feature = "test-support")]
-                self.store.resolved(&path);
                 let (hash, manifest) =
                     tree_hash_capturing_in(&dir, &path, MANIFEST_FILE, ExecSource::Modes).map_err(
                         |source| SyncError::Extract {
@@ -1533,13 +1531,7 @@ impl<'a> Syncer<'a> {
                     )?;
                 return Content::new(id, hash.as_str(), manifest, Held::Nothing);
             }
-            Confined::Other { path, parent, name } => {
-                // The test seam sees the path; every read below opens the file from `parent`.
-                #[cfg(feature = "test-support")]
-                self.store.resolved(&path);
-                drop(path);
-                (parent, name)
-            }
+            Confined::Other { parent, name, .. } => (parent, name),
         };
         let lock = self.store.lock()?;
         let tmp = self.copy_path(&lock, id, rel, &parent, &name)?;

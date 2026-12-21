@@ -2768,6 +2768,7 @@ dependencies = [
  "frontmatter-spans",
  "globset",
  "ignore",
+ "insta",
  "proptest",
  "pulldown-cmark",
  "rayon",
@@ -3080,6 +3081,7 @@ name = "slopvac-rules"
 version = "3.0.0-rc.8"
 dependencies = [
  "frontmatter-spans",
+ "insta",
  "jsonschema",
  "rstest",
  "schemars",

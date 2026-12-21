@@ -1,0 +1,338 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 5,
+  "findings": [
+    {
+      "column": 26,
+      "end_column": 37,
+      "end_line": 1,
+      "fix": null,
+      "line": 1,
+      "matched_text": "utm_source=",
+      "rule_id": "core:ai-tells-content-shape.fabricated-citations-core",
+      "severity": "error",
+      "span": {
+        "end": 36,
+        "start": 25
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 10,
+      "end_line": 5,
+      "fix": null,
+      "line": 5,
+      "matched_text": "over 100+",
+      "rule_id": "core:ai-tells-content-shape.fake-specificity",
+      "severity": "error",
+      "span": {
+        "end": 84,
+        "start": 75
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 16,
+      "end_line": 9,
+      "fix": null,
+      "line": 9,
+      "matched_text": "a wide range of",
+      "rule_id": "core:ai-tells-content-shape.fake-specificity",
+      "severity": "error",
+      "span": {
+        "end": 132,
+        "start": 117
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 18,
+      "end_line": 13,
+      "fix": null,
+      "line": 13,
+      "matched_text": "500+ integrations",
+      "rule_id": "core:ai-tells-content-shape.fake-specificity",
+      "severity": "error",
+      "span": {
+        "end": 196,
+        "start": 179
+      }
+    },
+    {
+      "column": 31,
+      "end_column": 41,
+      "end_line": 17,
+      "fix": null,
+      "line": 17,
+      "matched_text": ", ensuring",
+      "rule_id": "core:ai-tells-content-shape.superficial-ing-analysis",
+      "severity": "error",
+      "span": {
+        "end": 274,
+        "start": 264
+      }
+    },
+    {
+      "column": 47,
+      "end_column": 57,
+      "end_line": 19,
+      "fix": null,
+      "line": 19,
+      "matched_text": "is ignored",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 345,
+        "start": 335
+      }
+    },
+    {
+      "column": 12,
+      "end_column": 21,
+      "end_line": 21,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 368,
+              "start": 359
+            },
+            "text": "is"
+          }
+        ]
+      },
+      "line": 21,
+      "matched_text": "serves as",
+      "rule_id": "core:ai-tells-content-shape.durable-vocabulary-habits",
+      "severity": "suggestion",
+      "span": {
+        "end": 368,
+        "start": 359
+      }
+    },
+    {
+      "column": 10,
+      "end_column": 24,
+      "end_line": 25,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 430,
+              "start": 416
+            },
+            "text": "(write what it does)"
+          }
+        ]
+      },
+      "line": 25,
+      "matched_text": "is designed to",
+      "rule_id": "core:ai-tells-content-shape.durable-vocabulary-habits",
+      "severity": "suggestion",
+      "span": {
+        "end": 430,
+        "start": 416
+      }
+    },
+    {
+      "column": 10,
+      "end_column": 21,
+      "end_line": 25,
+      "fix": null,
+      "line": 25,
+      "matched_text": "is designed",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 427,
+        "start": 416
+      }
+    },
+    {
+      "column": 11,
+      "end_column": 19,
+      "end_line": 29,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 487,
+              "start": 479
+            },
+            "text": "has"
+          }
+        ]
+      },
+      "line": 29,
+      "matched_text": "features",
+      "rule_id": "core:ai-tells-content-shape.durable-vocabulary-habits",
+      "severity": "suggestion",
+      "span": {
+        "end": 487,
+        "start": 479
+      }
+    },
+    {
+      "column": 9,
+      "end_column": 15,
+      "end_line": 33,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 564,
+              "start": 558
+            },
+            "text": "has"
+          }
+        ]
+      },
+      "line": 33,
+      "matched_text": "offers",
+      "rule_id": "core:ai-tells-content-shape.durable-vocabulary-habits",
+      "severity": "suggestion",
+      "span": {
+        "end": 564,
+        "start": 558
+      }
+    },
+    {
+      "column": 20,
+      "end_column": 30,
+      "end_line": 35,
+      "fix": null,
+      "line": 35,
+      "matched_text": "are listed",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 611,
+        "start": 601
+      }
+    },
+    {
+      "column": 24,
+      "end_column": 36,
+      "end_line": 35,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 617,
+              "start": 605
+            },
+            "text": "in the following section"
+          }
+        ]
+      },
+      "line": 35,
+      "matched_text": "listed below",
+      "rule_id": "core:prose-craft.directional-ref",
+      "severity": "suggestion",
+      "span": {
+        "end": 617,
+        "start": 605
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 13,
+      "end_line": 37,
+      "fix": null,
+      "line": 37,
+      "matched_text": "This release",
+      "rule_id": "core:prose-craft.relative-date",
+      "severity": "warning",
+      "span": {
+        "end": 632,
+        "start": 620
+      }
+    },
+    {
+      "column": 14,
+      "end_column": 24,
+      "end_line": 37,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 643,
+              "start": 633
+            },
+            "text": "is"
+          }
+        ]
+      },
+      "line": 37,
+      "matched_text": "represents",
+      "rule_id": "core:ai-tells-content-shape.durable-vocabulary-habits",
+      "severity": "suggestion",
+      "span": {
+        "end": 643,
+        "start": 633
+      }
+    },
+    {
+      "column": 11,
+      "end_column": 18,
+      "end_line": 41,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 750,
+              "start": 743
+            },
+            "text": "is"
+          }
+        ]
+      },
+      "line": 41,
+      "matched_text": "acts as",
+      "rule_id": "core:ai-tells-content-shape.durable-vocabulary-habits",
+      "severity": "suggestion",
+      "span": {
+        "end": 750,
+        "start": 743
+      }
+    },
+    {
+      "column": 13,
+      "end_column": 29,
+      "end_line": 45,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 841,
+              "start": 825
+            },
+            "text": "(say what it does)"
+          }
+        ]
+      },
+      "line": 45,
+      "matched_text": "plays a key role",
+      "rule_id": "core:ai-tells-content-shape.durable-vocabulary-habits",
+      "severity": "suggestion",
+      "span": {
+        "end": 841,
+        "start": 825
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reason_count": 4
+  },
+  "paragraphs": 24,
+  "score": 48.6,
+  "sentences": 25,
+  "suggestions": 11,
+  "total_findings": 17,
+  "warnings": 1,
+  "words": 144
+}

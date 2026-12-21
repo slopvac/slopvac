@@ -1,0 +1,342 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 1,
+  "findings": [
+    {
+      "column": 12,
+      "end_column": 39,
+      "end_line": 1,
+      "fix": null,
+      "line": 1,
+      "matched_text": "sits at the intersection of",
+      "rule_id": "core:ai-tells-figurative.figurative-sits",
+      "severity": "warning",
+      "span": {
+        "end": 38,
+        "start": 11
+      }
+    },
+    {
+      "column": 16,
+      "end_column": 30,
+      "end_line": 5,
+      "fix": null,
+      "line": 5,
+      "matched_text": "sit unresolved",
+      "rule_id": "core:ai-tells-figurative.figurative-sits",
+      "severity": "warning",
+      "span": {
+        "end": 141,
+        "start": 127
+      }
+    },
+    {
+      "column": 18,
+      "end_column": 29,
+      "end_line": 9,
+      "fix": null,
+      "line": 9,
+      "matched_text": "runs deeper",
+      "rule_id": "core:ai-tells-figurative.figurative-runs",
+      "severity": "warning",
+      "span": {
+        "end": 198,
+        "start": 187
+      }
+    },
+    {
+      "column": 6,
+      "end_column": 21,
+      "end_line": 13,
+      "fix": null,
+      "line": 13,
+      "matched_text": "runs counter to",
+      "rule_id": "core:ai-tells-figurative.figurative-runs",
+      "severity": "warning",
+      "span": {
+        "end": 290,
+        "start": 275
+      }
+    },
+    {
+      "column": 11,
+      "end_column": 22,
+      "end_line": 17,
+      "fix": null,
+      "line": 17,
+      "matched_text": "falls short",
+      "rule_id": "core:ai-tells-figurative.figurative-falls",
+      "severity": "warning",
+      "span": {
+        "end": 367,
+        "start": 356
+      }
+    },
+    {
+      "column": 9,
+      "end_column": 30,
+      "end_line": 21,
+      "fix": null,
+      "line": 21,
+      "matched_text": "fall within the scope",
+      "rule_id": "core:ai-tells-figurative.figurative-falls",
+      "severity": "warning",
+      "span": {
+        "end": 455,
+        "start": 434
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 21,
+      "end_line": 23,
+      "fix": null,
+      "line": 23,
+      "matched_text": "This document covers",
+      "rule_id": "core:prose-inflation.document-preamble",
+      "severity": "error",
+      "span": {
+        "end": 495,
+        "start": 475
+      }
+    },
+    {
+      "column": 12,
+      "end_column": 41,
+      "end_line": 25,
+      "fix": null,
+      "line": 25,
+      "matched_text": "draws on years of operational",
+      "rule_id": "core:ai-tells-figurative.figurative-draws",
+      "severity": "warning",
+      "span": {
+        "end": 546,
+        "start": 517
+      }
+    },
+    {
+      "column": 6,
+      "end_column": 25,
+      "end_line": 29,
+      "fix": null,
+      "line": 29,
+      "matched_text": "draws a distinction",
+      "rule_id": "core:ai-tells-figurative.figurative-draws",
+      "severity": "warning",
+      "span": {
+        "end": 630,
+        "start": 611
+      }
+    },
+    {
+      "column": 25,
+      "end_column": 26,
+      "end_line": 31,
+      "fix": null,
+      "line": 31,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 686,
+        "start": 685
+      }
+    },
+    {
+      "column": 15,
+      "end_column": 29,
+      "end_line": 33,
+      "fix": null,
+      "line": 33,
+      "matched_text": "casts doubt on",
+      "rule_id": "core:ai-tells-figurative.figurative-casts",
+      "severity": "warning",
+      "span": {
+        "end": 756,
+        "start": 742
+      }
+    },
+    {
+      "column": 57,
+      "end_column": 70,
+      "end_line": 35,
+      "fix": null,
+      "line": 35,
+      "matched_text": "is unverified",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 846,
+        "start": 833
+      }
+    },
+    {
+      "column": 21,
+      "end_column": 43,
+      "end_line": 37,
+      "fix": null,
+      "line": 37,
+      "matched_text": "strikes the right tone",
+      "rule_id": "core:ai-tells-figurative.figurative-strikes",
+      "severity": "warning",
+      "span": {
+        "end": 891,
+        "start": 869
+      }
+    },
+    {
+      "column": 53,
+      "end_column": 63,
+      "end_line": 39,
+      "fix": null,
+      "line": 39,
+      "matched_text": "four steps",
+      "rule_id": "core:ai-tells-structure.cataphoric-lead-in-core",
+      "severity": "suggestion",
+      "span": {
+        "end": 956,
+        "start": 946
+      }
+    },
+    {
+      "column": 9,
+      "end_column": 31,
+      "end_line": 41,
+      "fix": null,
+      "line": 41,
+      "matched_text": "strikes at the core of",
+      "rule_id": "core:ai-tells-figurative.figurative-strikes",
+      "severity": "warning",
+      "span": {
+        "end": 989,
+        "start": 967
+      }
+    },
+    {
+      "column": 25,
+      "end_column": 36,
+      "end_line": 45,
+      "fix": null,
+      "line": 45,
+      "matched_text": "an easy win",
+      "rule_id": "core:ai-tells-figurative.figurative-wins",
+      "severity": "warning",
+      "span": {
+        "end": 1096,
+        "start": 1085
+      }
+    },
+    {
+      "column": 30,
+      "end_column": 36,
+      "end_line": 47,
+      "fix": null,
+      "line": 47,
+      "matched_text": "300 ms",
+      "rule_id": "core:prose-scope.implementation-leak",
+      "severity": "warning",
+      "span": {
+        "end": 1134,
+        "start": 1128
+      }
+    },
+    {
+      "column": 12,
+      "end_column": 27,
+      "end_line": 49,
+      "fix": null,
+      "line": 49,
+      "matched_text": "lends itself to",
+      "rule_id": "core:ai-tells-figurative.figurative-lends",
+      "severity": "warning",
+      "span": {
+        "end": 1185,
+        "start": 1170
+      }
+    },
+    {
+      "column": 13,
+      "end_column": 29,
+      "end_line": 53,
+      "fix": null,
+      "line": 53,
+      "matched_text": "rides on whether",
+      "rule_id": "core:ai-tells-figurative.figurative-rides",
+      "severity": "warning",
+      "span": {
+        "end": 1282,
+        "start": 1266
+      }
+    },
+    {
+      "column": 12,
+      "end_column": 24,
+      "end_line": 57,
+      "fix": null,
+      "line": 57,
+      "matched_text": "fails loudly",
+      "rule_id": "core:ai-tells-figurative.figurative-loud",
+      "severity": "warning",
+      "span": {
+        "end": 1372,
+        "start": 1360
+      }
+    },
+    {
+      "column": 14,
+      "end_column": 23,
+      "end_line": 61,
+      "fix": null,
+      "line": 61,
+      "matched_text": "resonates",
+      "rule_id": "core:ai-tells-figurative.resonate-overuse",
+      "severity": "warning",
+      "span": {
+        "end": 1474,
+        "start": 1465
+      }
+    },
+    {
+      "column": 21,
+      "end_column": 32,
+      "end_line": 65,
+      "fix": null,
+      "line": 65,
+      "matched_text": "is the move",
+      "rule_id": "core:ai-tells-figurative.colloquial-assessment",
+      "severity": "warning",
+      "span": {
+        "end": 1588,
+        "start": 1577
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 20,
+      "end_line": 69,
+      "fix": null,
+      "line": 69,
+      "matched_text": "What really matters",
+      "rule_id": "core:ai-tells-figurative.colloquial-assessment",
+      "severity": "warning",
+      "span": {
+        "end": 1678,
+        "start": 1659
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reason_count": 4
+  },
+  "paragraphs": 36,
+  "score": 62.0,
+  "sentences": 36,
+  "suggestions": 3,
+  "total_findings": 23,
+  "warnings": 19,
+  "words": 285
+}

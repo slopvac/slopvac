@@ -1,0 +1,995 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 0,
+  "findings": [
+    {
+      "column": 88,
+      "end_column": 97,
+      "end_line": 20,
+      "fix": null,
+      "line": 20,
+      "matched_text": "is denied",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 781,
+        "start": 772
+      }
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 21,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": null
+    },
+    {
+      "column": 127,
+      "end_column": 128,
+      "end_line": 21,
+      "fix": null,
+      "line": 21,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 975,
+        "start": 974
+      }
+    },
+    {
+      "column": 141,
+      "end_column": 156,
+      "end_line": 21,
+      "fix": null,
+      "line": 21,
+      "matched_text": "is untrusted by",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 1003,
+        "start": 988
+      }
+    },
+    {
+      "column": 155,
+      "end_column": 156,
+      "end_line": 22,
+      "fix": null,
+      "line": 22,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 1168,
+        "start": 1167
+      }
+    },
+    {
+      "column": 10,
+      "end_column": 24,
+      "end_line": 30,
+      "fix": null,
+      "line": 30,
+      "matched_text": "server hosted ",
+      "rule_id": "core:ste-punctuation.hyphen-missing-in-compound-modifier",
+      "severity": "suggestion",
+      "span": {
+        "end": 1453,
+        "start": 1439
+      }
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 31,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 46,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": null
+    },
+    {
+      "column": 28,
+      "end_column": 29,
+      "end_line": 54,
+      "fix": null,
+      "line": 54,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 2578,
+        "start": 2577
+      }
+    },
+    {
+      "column": 51,
+      "end_column": 52,
+      "end_line": 55,
+      "fix": null,
+      "line": 55,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 2701,
+        "start": 2700
+      }
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 62,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 109,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 125,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": null
+    },
+    {
+      "column": 10,
+      "end_column": 19,
+      "end_line": 131,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 6150,
+              "start": 6141
+            },
+            "text": "revert"
+          }
+        ]
+      },
+      "line": 131,
+      "matched_text": "roll back",
+      "rule_id": "core:ste-practices.phrasal-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 6150,
+        "start": 6141
+      }
+    },
+    {
+      "column": 74,
+      "end_column": 7,
+      "end_line": 134,
+      "fix": null,
+      "line": 133,
+      "matched_text": "is kept",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 6388,
+        "start": 6379
+      }
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 147,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 150,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": null
+    },
+    {
+      "column": 26,
+      "end_column": 38,
+      "end_line": 166,
+      "fix": null,
+      "line": 166,
+      "matched_text": "You can keep",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "warning",
+      "span": {
+        "end": 7932,
+        "start": 7920
+      }
+    },
+    {
+      "column": 51,
+      "end_column": 69,
+      "end_line": 170,
+      "fix": null,
+      "line": 170,
+      "matched_text": "the server refuses",
+      "rule_id": "core:prose-agency.anthropomorphism",
+      "severity": "warning",
+      "span": {
+        "end": 8194,
+        "start": 8176
+      }
+    },
+    {
+      "column": 46,
+      "end_column": 56,
+      "end_line": 175,
+      "fix": null,
+      "line": 175,
+      "matched_text": "was raised",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 8475,
+        "start": 8465
+      }
+    },
+    {
+      "column": 28,
+      "end_column": 53,
+      "end_line": 176,
+      "fix": null,
+      "line": 176,
+      "matched_text": "A mode change never stops",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "warning",
+      "span": {
+        "end": 8549,
+        "start": 8524
+      }
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 190,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 196,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 227,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": null
+    },
+    {
+      "column": 62,
+      "end_column": 67,
+      "end_line": 229,
+      "fix": null,
+      "line": 229,
+      "matched_text": "will ",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "suggestion",
+      "span": {
+        "end": 11039,
+        "start": 11034
+      }
+    },
+    {
+      "column": 67,
+      "end_column": 77,
+      "end_line": 229,
+      "fix": null,
+      "line": 229,
+      "matched_text": "be removed",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 11049,
+        "start": 11039
+      }
+    },
+    {
+      "column": 78,
+      "end_column": 17,
+      "end_line": 230,
+      "fix": null,
+      "line": 229,
+      "matched_text": "in a future release",
+      "rule_id": "core:docs-discipline.status-language",
+      "severity": "warning",
+      "span": {
+        "end": 11069,
+        "start": 11050
+      }
+    },
+    {
+      "column": 50,
+      "end_column": 27,
+      "end_line": 246,
+      "fix": null,
+      "line": 245,
+      "matched_text": "can't be created in or\nswitched to `auto` without",
+      "rule_id": "core:prose-craft.negative-requirement",
+      "severity": "warning",
+      "span": {
+        "end": 11733,
+        "start": 11684
+      }
+    },
+    {
+      "column": 56,
+      "end_column": 66,
+      "end_line": 245,
+      "fix": null,
+      "line": 245,
+      "matched_text": "be created",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 11700,
+        "start": 11690
+      }
+    },
+    {
+      "column": 74,
+      "end_column": 6,
+      "end_line": 257,
+      "fix": null,
+      "line": 256,
+      "matched_text": "is bound",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 12258,
+        "start": 12250
+      }
+    },
+    {
+      "column": 60,
+      "end_column": 66,
+      "end_line": 258,
+      "fix": null,
+      "line": 258,
+      "matched_text": "is set",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 12395,
+        "start": 12389
+      }
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 270,
+      "matched_text": "",
+      "rule_id": "core:ste-descriptive.paragraph-too-many-sentences",
+      "severity": "warning",
+      "span": null
+    },
+    {
+      "column": 50,
+      "end_column": 63,
+      "end_line": 294,
+      "fix": null,
+      "line": 294,
+      "matched_text": "model decides",
+      "rule_id": "core:prose-agency.anthropomorphism",
+      "severity": "warning",
+      "span": {
+        "end": 14269,
+        "start": 14256
+      }
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 304,
+      "matched_text": "",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 22,
+      "end_column": 23,
+      "end_line": 305,
+      "fix": null,
+      "line": 305,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 14829,
+        "start": 14828
+      }
+    },
+    {
+      "column": 72,
+      "end_column": 79,
+      "end_line": 309,
+      "fix": null,
+      "line": 309,
+      "matched_text": "means a",
+      "rule_id": "core:ste-practices.omitted-conjunction-that",
+      "severity": "suggestion",
+      "span": {
+        "end": 15030,
+        "start": 15023
+      }
+    },
+    {
+      "column": 10,
+      "end_column": 23,
+      "end_line": 310,
+      "fix": null,
+      "line": 310,
+      "matched_text": "is configured",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 15053,
+        "start": 15040
+      }
+    },
+    {
+      "column": 61,
+      "end_column": 70,
+      "end_line": 311,
+      "fix": null,
+      "line": 311,
+      "matched_text": "shows the",
+      "rule_id": "core:ste-practices.omitted-conjunction-that",
+      "severity": "suggestion",
+      "span": {
+        "end": 15175,
+        "start": 15166
+      }
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 321,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 322,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": null
+    },
+    {
+      "column": 73,
+      "end_column": 7,
+      "end_line": 325,
+      "fix": null,
+      "line": 324,
+      "matched_text": "and higher",
+      "rule_id": "core:prose-craft.versions",
+      "severity": "suggestion",
+      "span": {
+        "end": 15626,
+        "start": 15616
+      }
+    },
+    {
+      "column": 13,
+      "end_column": 22,
+      "end_line": 328,
+      "fix": null,
+      "line": 328,
+      "matched_text": "is denied",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 15784,
+        "start": 15775
+      }
+    },
+    {
+      "column": 39,
+      "end_column": 48,
+      "end_line": 329,
+      "fix": null,
+      "line": 329,
+      "matched_text": "shows the",
+      "rule_id": "core:ste-practices.omitted-conjunction-that",
+      "severity": "suggestion",
+      "span": {
+        "end": 15888,
+        "start": 15879
+      }
+    },
+    {
+      "column": 23,
+      "end_column": 24,
+      "end_line": 331,
+      "fix": null,
+      "line": 331,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 15932,
+        "start": 15931
+      }
+    },
+    {
+      "column": 42,
+      "end_column": 43,
+      "end_line": 332,
+      "fix": null,
+      "line": 332,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 15975,
+        "start": 15974
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 41,
+      "end_line": 335,
+      "fix": null,
+      "line": 335,
+      "matched_text": "An allow-always decision never overrides",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "warning",
+      "span": {
+        "end": 16031,
+        "start": 15991
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 41,
+      "end_line": 346,
+      "fix": null,
+      "line": 346,
+      "matched_text": "Agreement later in the chat never starts",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "warning",
+      "span": {
+        "end": 16539,
+        "start": 16499
+      }
+    },
+    {
+      "column": 30,
+      "end_column": 39,
+      "end_line": 351,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 16778,
+              "start": 16769
+            },
+            "text": "canceled"
+          }
+        ]
+      },
+      "line": 351,
+      "matched_text": "cancelled",
+      "rule_id": "core:spelling.locale-variant",
+      "severity": "warning",
+      "span": {
+        "end": 16778,
+        "start": 16769
+      }
+    },
+    {
+      "column": 24,
+      "end_column": 36,
+      "end_line": 355,
+      "fix": null,
+      "line": 355,
+      "matched_text": "is denied by",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 16970,
+        "start": 16958
+      }
+    },
+    {
+      "column": 73,
+      "end_column": 74,
+      "end_line": 394,
+      "fix": null,
+      "line": 394,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 18063,
+        "start": 18062
+      }
+    },
+    {
+      "column": 18,
+      "end_column": 19,
+      "end_line": 409,
+      "fix": null,
+      "line": 409,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 18791,
+        "start": 18790
+      }
+    },
+    {
+      "column": 40,
+      "end_column": 41,
+      "end_line": 410,
+      "fix": null,
+      "line": 410,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 18832,
+        "start": 18831
+      }
+    },
+    {
+      "column": 33,
+      "end_column": 34,
+      "end_line": 411,
+      "fix": null,
+      "line": 411,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 18866,
+        "start": 18865
+      }
+    },
+    {
+      "column": 27,
+      "end_column": 28,
+      "end_line": 412,
+      "fix": null,
+      "line": 412,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 18894,
+        "start": 18893
+      }
+    },
+    {
+      "column": 35,
+      "end_column": 36,
+      "end_line": 413,
+      "fix": null,
+      "line": 413,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 18930,
+        "start": 18929
+      }
+    },
+    {
+      "column": 7,
+      "end_column": 14,
+      "end_line": 418,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 19133,
+              "start": 19126
+            },
+            "text": "need"
+          }
+        ]
+      },
+      "line": 418,
+      "matched_text": "require",
+      "rule_id": "core:ste-words.approved-word-substitution",
+      "severity": "warning",
+      "span": {
+        "end": 19133,
+        "start": 19126
+      }
+    },
+    {
+      "column": 14,
+      "end_column": 35,
+      "end_line": 433,
+      "fix": null,
+      "line": 433,
+      "matched_text": "is still contained by",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 19863,
+        "start": 19842
+      }
+    },
+    {
+      "column": 16,
+      "end_column": 17,
+      "end_line": 438,
+      "fix": null,
+      "line": 438,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 20098,
+        "start": 20097
+      }
+    },
+    {
+      "column": 16,
+      "end_column": 17,
+      "end_line": 447,
+      "fix": null,
+      "line": 447,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 20570,
+        "start": 20569
+      }
+    },
+    {
+      "column": 27,
+      "end_column": 28,
+      "end_line": 464,
+      "fix": null,
+      "line": 464,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 21353,
+        "start": 21352
+      }
+    },
+    {
+      "column": 33,
+      "end_column": 34,
+      "end_line": 465,
+      "fix": null,
+      "line": 465,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 21387,
+        "start": 21386
+      }
+    },
+    {
+      "column": 41,
+      "end_column": 42,
+      "end_line": 466,
+      "fix": null,
+      "line": 466,
+      "matched_text": ";",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 21429,
+        "start": 21428
+      }
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 469,
+      "matched_text": "",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 470,
+      "matched_text": "",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 73,
+      "end_column": 29,
+      "end_line": 471,
+      "fix": null,
+      "line": 470,
+      "matched_text": "A permission mode never grants",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "warning",
+      "span": {
+        "end": 21673,
+        "start": 21643
+      }
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 476,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 506,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": null
+    },
+    {
+      "column": 31,
+      "end_column": 48,
+      "end_line": 509,
+      "fix": null,
+      "line": 509,
+      "matched_text": "is still reviewed",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 23448,
+        "start": 23431
+      }
+    },
+    {
+      "column": 74,
+      "end_column": 89,
+      "end_line": 512,
+      "fix": null,
+      "line": 512,
+      "matched_text": "take precedence",
+      "rule_id": "core:ste-verbs.nominalized-action",
+      "severity": "suggestion",
+      "span": {
+        "end": 23594,
+        "start": 23579
+      }
+    },
+    {
+      "column": 29,
+      "end_column": 38,
+      "end_line": 527,
+      "fix": null,
+      "line": 527,
+      "matched_text": "shows the",
+      "rule_id": "core:ste-practices.omitted-conjunction-that",
+      "severity": "suggestion",
+      "span": {
+        "end": 24185,
+        "start": 24176
+      }
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 529,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 542,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": null
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reason_count": 0
+  },
+  "paragraphs": 83,
+  "score": 92.8,
+  "sentences": 349,
+  "suggestions": 43,
+  "total_findings": 72,
+  "warnings": 29,
+  "words": 3514
+}
