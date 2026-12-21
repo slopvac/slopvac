@@ -715,7 +715,8 @@ fn crossed_cell(elsewhere: usize) -> Vec<(Tag, usize)> {
 
 /// A wide gate that crosses the cell, which 51 layouts of other kinds wrap over, charges one
 /// look for each layout it visits, whatever their kinds: a miss that 10 lookups repeat costs
-/// 51 looks each, for a gate of 16 kinds and for one of 64.
+/// 51 looks each, for a gate of `c0` and 16 other kinds and for one of `c0` and 64. Both
+/// are wide, above the threshold of eight.
 #[test]
 fn repeated_wide_gate_misses_charge_each_layout_once_whatever_the_gate_width() {
     let pieces = crossed_cell(64);

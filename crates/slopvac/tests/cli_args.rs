@@ -1449,4 +1449,20 @@ mod harness_controls {
         assert_eq!(fault, Some(refusal(&logs, &root)));
         assert!(!root.join("a").exists(), "a directory was created");
     }
+
+    #[test]
+    fn a_link_into_the_checkout_is_refused_by_its_resolved_path() {
+        let (_guard, root) = fake_root();
+        let outside = scratch();
+        let link = outside.path().join("looks-outside");
+        symlink(&root, &link).expect("link");
+        let fault = refuse_inside_checkout(&link.join("new"), &root).expect_err("refused");
+        assert!(fault.contains("is inside the checkout"), "{fault}");
+    }
+
+    #[test]
+    fn a_case_base_under_tmp_is_refused() {
+        let err = case_base_from(None, Some("/tmp".into())).unwrap_err();
+        assert!(err.contains("is under /tmp"), "{err}");
+    }
 }
