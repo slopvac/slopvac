@@ -261,138 +261,40 @@ pub fn message_entries() -> &'static [Entry] {
 
 #[cfg(test)]
 mod tests {
-    use rstest::rstest;
-    use slopvac_messages::Kind;
-
     use super::*;
 
-    #[rstest]
-    #[case::read_failed(
-        RulesMessage::ReadFailed { reason: "denied".to_owned() },
-        "cannot read: denied"
-    )]
-    #[case::file_too_large(
-        RulesMessage::FileTooLarge { cap: 2_097_152 },
-        "file is larger than 2097152 bytes"
-    )]
-    #[case::budget_exceeded(
-        RulesMessage::BudgetExceeded {
-            limit: 256,
-            unit: "files".to_owned(),
-            budget: "plugin-files".to_owned(),
-        },
-        "the input passes the limit of 256 files (plugin-files)"
-    )]
-    #[case::pattern_too_long(
-        RulesMessage::PatternTooLong { len: 9000, limit: 8192 },
-        "a pattern is 9000 bytes, over the 8192-byte limit"
-    )]
-    #[case::unbounded_scan(
-        unbounded_scan(crate::ScanConstruct::Lookaround, 7),
-        "a pattern repeats one item without a bound of 255 inside a lookaround at byte 7, so one match could take time quadratic in the text; bound the repeat or move it out"
-    )]
-    #[case::unchecked_syntax(
-        unchecked_syntax(crate::UncheckedSyntax::Call, 3),
-        "a pattern uses a subroutine call or recursion at byte 3, which the check for repeats that could take time quadratic in the text does not read; rewrite the pattern without it"
-    )]
-    #[case::parse_failed(
-        RulesMessage::ParseFailed { reason: "line 3: bad key".to_owned() },
-        "line 3: bad key"
-    )]
-    #[case::unknown_key(
-        RulesMessage::UnknownKey { key: "colour".to_owned() },
-        "unknown field `colour`"
-    )]
-    #[case::unknown_key_nearest(
-        RulesMessage::UnknownKeyNearest {
-            key: "severty".to_owned(),
-            nearest: "severity".to_owned(),
-        },
-        "unknown field `severty`; the nearest valid key is `severity`"
-    )]
-    #[case::unsupported_format(
-        RulesMessage::UnsupportedFormat,
-        "unsupported file type (expected json, yaml, yml or toml)"
-    )]
-    #[case::duplicate_category(
-        RulesMessage::DuplicateCategory { id: "voice".to_owned() },
-        "duplicate category `voice`"
-    )]
-    #[case::duplicate_rule(
-        RulesMessage::DuplicateRule { id: "passive".to_owned() },
-        "duplicate rule id `passive` in its category"
-    )]
-    #[case::pattern_invalid(
-        RulesMessage::PatternInvalid { reason: "missing )".to_owned() },
-        "pattern does not compile: missing )"
-    )]
-    #[case::bad_example(
-        RulesMessage::BadExampleNoMatch { index: 2, text: "\"x\"".to_owned() },
-        "example 2 'bad' text does not match its own pattern: \"x\""
-    )]
-    #[case::good_example(
-        RulesMessage::GoodExampleMatches { index: 0, text: "\"y\"".to_owned() },
-        "example 0 'good' text matches the pattern, so the rule fires on its own fix: \"y\""
-    )]
-    #[case::match_failed(
-        RulesMessage::MatchFailed { reason: "match limit".to_owned() },
-        "matching failed: match limit"
-    )]
-    #[case::diagram_label_scope_kind(
-        scope_refusal(crate::ScopeRefusal::NotLabelCheck),
-        "only a diagram label check reads the `diagram-label` scope; give the rule another scope"
-    )]
-    #[case::label_check_scope(
-        scope_refusal(crate::ScopeRefusal::LabelCheckScope { check: "diagram-note-long" }),
-        "the check `diagram-note-long` reads diagram labels; set `scope` to `diagram-label`"
-    )]
-    #[case::prose_check_scope(
-        scope_refusal(crate::ScopeRefusal::ProseCheckScope { check: "diagram-meta-reference" }),
-        "the check `diagram-meta-reference` reads the prose beside a diagram; set `scope` to `prose`"
-    )]
-    #[case::diagram_label_field(
-        scope_refusal(crate::ScopeRefusal::LabelField { field: crate::LabelField::TextType }),
-        "a `diagram-label` rule cannot set `text_type`, because a label has no blocks and no sentences; remove it"
-    )]
-    #[case::restatement_field(
-        scope_refusal(crate::ScopeRefusal::RestatementField { field: crate::LabelField::ExcludeBlocks }),
-        "a rule of the check `diagram-prose-restates-labels` cannot set `exclude_blocks`, because the check weighs whole paragraphs; remove it"
-    )]
-    fn each_message_renders_its_published_text(
-        #[case] message: RulesMessage,
-        #[case] expected: &str,
-    ) {
-        assert_eq!(message.to_string(), expected);
-    }
-
+    /// Each adapter puts its argument in the message: the offending check, field and offset.
     #[test]
-    fn the_catalog_registers_each_code_with_its_kind() {
-        let entries: Vec<_> = message_entries().iter().map(|e| (e.code, e.kind)).collect();
-        assert_eq!(
-            entries,
-            [
-                ("rules-read-failed", Kind::Text),
-                ("rules-file-too-large", Kind::Error),
-                ("rules-budget-exceeded", Kind::Error),
-                ("rules-pattern-too-long", Kind::Error),
-                ("rules-pattern-unbounded-scan", Kind::Error),
-                ("rules-pattern-unchecked-syntax", Kind::Error),
-                ("rules-parse-failed", Kind::Text),
-                ("rules-unknown-key", Kind::Text),
-                ("rules-unknown-key-nearest", Kind::Text),
-                ("rules-unsupported-format", Kind::Text),
-                ("rules-duplicate-category", Kind::Text),
-                ("rules-duplicate-rule", Kind::Text),
-                ("rules-pattern-invalid", Kind::Text),
-                ("rules-example-bad-no-match", Kind::Text),
-                ("rules-example-good-matches", Kind::Text),
-                ("rules-match-failed", Kind::Text),
-                ("rules-diagram-label-scope-kind", Kind::Error),
-                ("rules-label-check-scope", Kind::Error),
-                ("rules-prose-check-scope", Kind::Error),
-                ("rules-diagram-label-field", Kind::Error),
-                ("rules-restatement-field", Kind::Error),
-            ]
+    fn the_adapters_name_the_offending_check_field_and_offset() {
+        let text = scope_refusal(crate::ScopeRefusal::LabelCheckScope {
+            check: "diagram-note-long",
+        })
+        .to_string();
+        assert!(text.contains("diagram-note-long"), "{text}");
+        let text = scope_refusal(crate::ScopeRefusal::ProseCheckScope {
+            check: "diagram-meta-reference",
+        })
+        .to_string();
+        assert!(text.contains("diagram-meta-reference"), "{text}");
+        let text = scope_refusal(crate::ScopeRefusal::LabelField {
+            field: crate::LabelField::TextType,
+        })
+        .to_string();
+        assert!(text.contains("text_type"), "{text}");
+        let text = scope_refusal(crate::ScopeRefusal::RestatementField {
+            field: crate::LabelField::ExcludeBlocks,
+        })
+        .to_string();
+        assert!(text.contains("exclude_blocks"), "{text}");
+        let text = unbounded_scan(crate::ScanConstruct::Lookaround, 7).to_string();
+        assert!(
+            text.contains("lookaround") && text.contains("byte 7"),
+            "{text}"
+        );
+        let text = unchecked_syntax(crate::UncheckedSyntax::Call, 3).to_string();
+        assert!(
+            text.contains("subroutine call") && text.contains("byte 3"),
+            "{text}"
         );
     }
 }

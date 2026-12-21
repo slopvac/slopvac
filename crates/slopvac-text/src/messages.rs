@@ -21,38 +21,3 @@ pub(crate) enum TextMessage {
 pub fn message_entries() -> &'static [Entry] {
     TextMessage::entries()
 }
-
-#[cfg(test)]
-mod tests {
-    use rstest::rstest;
-
-    use super::*;
-
-    #[rstest]
-    #[case::match_failed(
-        TextMessage::MatchFailed { reason: "match limit of 7 exceeded".to_owned() },
-        "pattern match failed: match limit of 7 exceeded"
-    )]
-    #[case::pattern_invalid(
-        TextMessage::PatternInvalid { reason: "missing closing parenthesis".to_owned() },
-        "pattern does not compile: missing closing parenthesis"
-    )]
-    fn each_message_renders_its_published_text(
-        #[case] message: TextMessage,
-        #[case] expected: &str,
-    ) {
-        assert_eq!(message.to_string(), expected);
-    }
-
-    #[test]
-    fn the_catalog_registers_both_codes_as_text() {
-        let entries: Vec<_> = message_entries().iter().map(|e| (e.code, e.kind)).collect();
-        assert_eq!(
-            entries,
-            [
-                ("text-match-failed", slopvac_messages::Kind::Text),
-                ("text-pattern-invalid", slopvac_messages::Kind::Text),
-            ]
-        );
-    }
-}

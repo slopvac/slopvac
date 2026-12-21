@@ -3048,7 +3048,6 @@ dependencies = [
 name = "slopvac-pos"
 version = "3.0.0-rc.7"
 dependencies = [
- "rstest",
  "serde",
  "slopvac-messages",
  "thiserror",
