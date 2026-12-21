@@ -11,6 +11,7 @@ use crate::load::{LoadedConfig, load_labeled};
 use crate::messages::ConfigPhrase;
 use crate::presets::Presets;
 use crate::tree::{Node, parse_toml};
+use crate::version::UpgradeHelp;
 
 /// The config file name. 3.0 reads no other.
 pub const FILE_NAME: &str = "slopvac.toml";
@@ -20,6 +21,7 @@ pub struct Discovery<'p> {
     presets: &'p dyn Presets,
     found: Mutex<HashMap<PathBuf, Option<PathBuf>>>,
     loaded: Mutex<HashMap<PathBuf, Arc<LoadedConfig>>>,
+    upgrade: UpgradeHelp,
 }
 
 impl<'p> Discovery<'p> {
@@ -30,7 +32,15 @@ impl<'p> Discovery<'p> {
             presets,
             found: Mutex::default(),
             loaded: Mutex::default(),
+            upgrade: UpgradeHelp::default(),
         }
+    }
+
+    /// This discovery with `upgrade` as the help of a `schema_version` above the supported one.
+    #[must_use]
+    pub fn with_upgrade(mut self, upgrade: UpgradeHelp) -> Self {
+        self.upgrade = upgrade;
+        self
     }
 
     /// The config that applies to files in `dir`, or `None` when no config is on the path.
@@ -71,7 +81,8 @@ impl<'p> Discovery<'p> {
         if let Some(hit) = lock(&self.loaded).get(&path) {
             return Ok(Arc::clone(hit));
         }
-        let config = Arc::new(load_labeled(&path, label, self.presets)?);
+        let config =
+            Arc::new(load_labeled(&path, label, self.presets).map_err(|e| self.upgrade.apply(e))?);
         lock(&self.loaded).insert(path, Arc::clone(&config));
         Ok(config)
     }

@@ -466,9 +466,10 @@ fn core_engine() -> Engine {
     let set = RuleSet::load_dir(
         &PackId::new("core").unwrap(),
         &dir,
-        // The core patterns are trusted, as in the embedded core load (`CompileOptions`).
+        // The core patterns are trusted and match on the JIT, as in the embedded core load.
         &CompileOptions {
             trusted_patterns: true,
+            jit: true,
             ..CompileOptions::default()
         },
     )

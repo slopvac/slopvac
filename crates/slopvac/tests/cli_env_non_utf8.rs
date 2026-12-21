@@ -116,6 +116,8 @@ fn self_update(var: &str) -> (Option<i32>, String) {
     let receipts = dir.path().join("receipts");
     std::fs::create_dir(&receipts).expect("receipts");
     let receipt = serde_json::json!({
+        "binaries": ["slopvac"],
+        "install_layout": "flat",
         "install_prefix": exe.parent().expect("binary directory"),
         "source": {"app_name": "slopvac"},
     });

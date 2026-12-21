@@ -66,6 +66,17 @@ pub(crate) enum TermsMessage {
         path: String,
         found: String,
     },
+    /// A file declares a `schema_version` newer than this build reads.
+    #[code("terms-error-schema-version-newer")]
+    #[text(
+        "{path}: schema_version {found} is newer than this slopvac reads; this build reads {supported}"
+    )]
+    SchemaVersionNewer {
+        #[display_path]
+        path: String,
+        found: String,
+        supported: String,
+    },
     /// A file has a key the schema does not define.
     #[code("terms-error-unknown-key")]
     #[text("{path}: unknown key `{key}`")]

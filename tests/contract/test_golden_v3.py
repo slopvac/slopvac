@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import importlib.util
 import json
 import shlex
@@ -24,6 +25,33 @@ _spec.loader.exec_module(golden)
 REFERENCE = str(Path(sys.executable).parent / "slopvac")
 INPUTS = golden.load_inputs()
 IDS = [i["id"] for i in INPUTS]
+
+
+@pytest.fixture(autouse=True)
+def _validated_deltas_once_per_test(monkeypatch):
+    """Validate the reviewed deltas once per test, not once per expectation.
+
+    ``golden.expected`` calls ``deltas_for`` for every input, and each call parses
+    ``deltas.toml`` and checks every delta again. A test that builds the expectation of the
+    whole corpus did that more than a thousand times, and the parse alone took two minutes.
+    The cache is per test and keyed on what the call reads, so a test that patches
+    ``load_deltas``, ``load_inputs`` or ``DELTAS_TOML`` gets a fresh validation. Callers get
+    a deep copy, so each owns its nested values as before.
+    """
+    real = golden.deltas_for
+    cache: dict = {}
+
+    def deltas_for(mode, flavor, reviewed=None):
+        if reviewed is not None or flavor == "2x":
+            return real(mode, flavor, reviewed)
+        path = golden.DELTAS_TOML
+        stamp = path.stat().st_mtime_ns if path.is_file() else None
+        key = (mode, flavor, golden.load_deltas, golden.load_inputs, path, stamp)
+        if key not in cache:
+            cache[key] = real(mode, flavor, None)
+        return copy.deepcopy(cache[key])
+
+    monkeypatch.setattr(golden, "deltas_for", deltas_for)
 
 
 # --- inputs, golden files and pin ------------------------------------------

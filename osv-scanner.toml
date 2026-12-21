@@ -11,3 +11,21 @@ through serde_yaml_ng, a dev-dependency of slopvac-model's tests. No shipped bin
 wheel links it. Remove the waiver when serde_yaml_ng drops unsafe-libyaml, or renew it
 after checking the advisory again.
 """
+
+[[IgnoredVulns]]
+id = "PYSEC-2025-259"
+ignoreUntil = 2027-03-31T00:00:00Z
+reason = """
+A stale range, not a vulnerability in the pinned wheel. The advisory (CVE-2025-58050, GHSA-c2gv-xgf5-5cc2)
+is a heap over-read in PCRE2 10.45, fixed in PCRE2 10.46. The OSV record lists the PyPI package pcre2
+with a last_affected of 10.45 in an ecosystem range, so osv-scanner matches every pcre2 version.
+pcre2 0.7.1 vendors PCRE2 10.47 (checked in its sdist: PCRE2_MAJOR 10, PCRE2_MINOR 47). It is a
+dev-dependency of the Python test suite only (tests/contract/test_rule_conversion.py); no shipped
+binary or wheel links it. Remove the waiver when OSV fixes the range, or renew it after checking
+the advisory and the vendored version again.
+"""
+
+[[IgnoredVulns]]
+id = "GHSA-c2gv-xgf5-5cc2"
+ignoreUntil = 2027-03-31T00:00:00Z
+reason = "Same advisory as PYSEC-2025-259 above: PCRE2 10.45; pcre2 0.7.1 vendors 10.47."

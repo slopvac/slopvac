@@ -60,11 +60,6 @@ class Ungated:
 # claim coverage that the marked test does not prove. Each entry names the work that gates it.
 UNGATED = (
     Ungated(
-        "V2",
-        "the upgrade diagnostic names no install-specific command",
-        "slopvac-8l4.13.138",
-    ),
-    Ungated(
         "V6",
         "no test compares the code lock with the previous release's lock",
         "slopvac-8l4.13.140",

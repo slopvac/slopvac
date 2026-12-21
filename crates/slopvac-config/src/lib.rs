@@ -62,6 +62,7 @@ pub use source::{
     Renamed, Setting, bare_source, foreign_path_key, layer_name, located_source, qualify_path,
 };
 pub use unknown_rule::{UnknownRule, unknown_rules};
+pub use version::UpgradeHelp;
 pub use wire::{MinString, config_schema, frontmatter_schema, style_schema};
 
 /// The spellings of [`Level::ALL`], in the same order: `error`, `warning`, `suggestion` and

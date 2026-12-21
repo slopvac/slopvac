@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::Value as Json;
-use slopvac_config::{ConfigLayer, Resolved};
+use slopvac_config::{ConfigLayer, Resolved, UpgradeHelp};
 use slopvac_engine::{CORE_PACK, Engine, Settings, terms_rule_set};
 use slopvac_messages::Catalog as _;
 use slopvac_model::{PackId, SchemaVersion};
@@ -47,9 +47,18 @@ pub struct TermInputs {
     /// The entries of the listed plugins' terms files. They rank after `files` and before the
     /// built-in list.
     pub plugins: PluginTerms,
+    /// The help of a refusal for a terms file or blocklist newer than this build.
+    pub upgrade: UpgradeHelp,
 }
 
 impl TermInputs {
+    /// These inputs with `upgrade` as the help of a refusal for a file newer than this build.
+    #[must_use]
+    pub(crate) fn with_upgrade(mut self, upgrade: UpgradeHelp) -> Self {
+        self.upgrade = upgrade;
+        self
+    }
+
     /// These inputs with `plugins` as the entries of the listed plugins' terms files.
     #[must_use]
     pub(crate) fn with_plugins(mut self, plugins: PluginTerms) -> Self {
@@ -84,11 +93,12 @@ impl std::fmt::Debug for PluginTerms {
 ///
 /// # Errors
 /// `terms-file-too-large` for a file over the terms file cap, and `terms-invalid` for one that
-/// is not a valid terms file.
+/// is not a valid terms file, with `upgrade` as the help for a file newer than this build.
 /// The message names the file as `plugin:<id>/<path>` and holds none of its text.
 pub(crate) fn plugin_terms(
     listed: &[PackId],
     packs: &[LoadedPack],
+    upgrade: &UpgradeHelp,
 ) -> Result<PluginTerms, CliError> {
     let mut entries = Vec::new();
     for id in listed {
@@ -104,9 +114,10 @@ pub(crate) fn plugin_terms(
                     path: shown.clone(),
                     cap: MAX_TERMS_FILE_BYTES,
                 };
-                return Err(failed_as(shown, &what, &error));
+                return Err(failed_as(shown, &what, &error, upgrade));
             }
-            let file = TermsFile::parse(&shown, text).map_err(|e| failed_as(shown, &what, &e))?;
+            let file =
+                TermsFile::parse(&shown, text).map_err(|e| failed_as(shown, &what, &e, upgrade))?;
             entries.extend(file.terms);
         }
     }
@@ -157,6 +168,7 @@ pub fn inputs(resolved: &Resolved, root: &Path) -> TermInputs {
         files: paths_at(resolved, "files", root),
         blocklists: paths_at(resolved, "blocklists", root),
         plugins: PluginTerms::default(),
+        upgrade: UpgradeHelp::default(),
     }
 }
 
@@ -165,10 +177,17 @@ pub fn inputs(resolved: &Resolved, root: &Path) -> TermInputs {
 /// the entry number and the kind of failure do.
 /// A URL named as a file shows as its redacted URL, kept out of the path form that would fold
 /// its `://` to `:/`. Any other file resolves physically, so a link out of the root shows as
-/// `<external>/<file name>` (config.md, 1.4.1).
-fn failed(path: &Path, what: &TermsMessage, error: &TermsError, cwd: &Path) -> CliError {
+/// `<external>/<file name>` (config.md, 1.4.1). A file newer than this build is refused with
+/// `upgrade` as the help.
+fn failed(
+    path: &Path,
+    what: &TermsMessage,
+    error: &TermsError,
+    cwd: &Path,
+    upgrade: &UpgradeHelp,
+) -> CliError {
     let shown = url_label(path).unwrap_or_else(|| crate::redact::shown_path(path, cwd));
-    failed_as(shown, what, error)
+    failed_as(shown, what, error, upgrade)
 }
 
 /// A URL that a config named as a terms file or blocklist, as it shows: redacted, and kept
@@ -183,7 +202,12 @@ pub fn url_label(path: &Path) -> Option<String> {
 }
 
 /// [`failed`] for a file shown as `shown`.
-fn failed_as(shown: String, what: &TermsMessage, error: &TermsError) -> CliError {
+fn failed_as(
+    shown: String,
+    what: &TermsMessage,
+    error: &TermsError,
+    upgrade: &UpgradeHelp,
+) -> CliError {
     let version = || SchemaVersion::VALUE.to_string();
     let say = slopvac_messages::render;
     let detail = match error {
@@ -192,6 +216,13 @@ fn failed_as(shown: String, what: &TermsMessage, error: &TermsError) -> CliError
         TermsError::Parse { .. } => say(&TermsMessage::Malformed),
         TermsError::MissingSchemaVersion { .. } => {
             say(&TermsMessage::NoSchemaVersion { version: version() })
+        }
+        TermsError::SchemaVersion { found, .. } if error.is_newer_version() => {
+            say(&TermsMessage::SchemaVersionNewer {
+                found: found.clone(),
+                supported: version(),
+                help: upgrade.text().to_owned(),
+            })
         }
         TermsError::SchemaVersion { .. } => {
             say(&TermsMessage::SchemaVersionUnsupported { version: version() })
@@ -243,8 +274,14 @@ fn refused_as(shown: String, what: &TermsMessage, detail: &str, error: &TermsErr
 /// # Errors
 /// For a file that could not be read, the read refusal under the code that the contract and
 /// `slopvac terms` give it, `terms-io` or `terms-file-too-large`, with `true`. For a malformed
-/// file, the `terms-invalid` refusal that a run gives it, with `false`.
-pub(crate) fn check_file(path: &Path, blocklist: bool, cwd: &Path) -> Result<(), (CliError, bool)> {
+/// file, the `terms-invalid` refusal that a run gives it, with `false`; a file newer than this
+/// build has `upgrade` as its help.
+pub(crate) fn check_file(
+    path: &Path,
+    blocklist: bool,
+    cwd: &Path,
+    upgrade: &UpgradeHelp,
+) -> Result<(), (CliError, bool)> {
     let (what, loaded) = if blocklist {
         (TermsMessage::LoadBlocklist, Blocklist::load(path).map(drop))
     } else {
@@ -252,9 +289,9 @@ pub(crate) fn check_file(path: &Path, blocklist: bool, cwd: &Path) -> Result<(),
     };
     loaded.map_err(|e| {
         if read_refused(&e) {
-            (crate::owners::terms_error(&e), true)
+            (crate::owners::terms_error(&e, upgrade), true)
         } else {
-            (failed(path, &what, &e, cwd), false)
+            (failed(path, &what, &e, cwd, upgrade), false)
         }
     })
 }
@@ -292,8 +329,8 @@ pub(crate) fn read_entries(
 ) -> Result<Vec<TermEntry>, CliError> {
     let mut entries = Vec::new();
     for file in &terms.files {
-        let loaded =
-            read_terms(file).map_err(|e| failed(file, &TermsMessage::LoadTermsFile, &e, cwd))?;
+        let loaded = read_terms(file)
+            .map_err(|e| failed(file, &TermsMessage::LoadTermsFile, &e, cwd, &terms.upgrade))?;
         entries.extend(loaded.terms);
     }
     // The plugins' entries come after the project's, so a project term wins over a plugin term
@@ -352,7 +389,7 @@ pub(crate) fn build_reading(
     let mut blocklist = Blocklist::default();
     for file in &terms.blocklists {
         let loaded = read_blocklist(file)
-            .map_err(|e| failed(file, &TermsMessage::LoadBlocklist, &e, cwd))?;
+            .map_err(|e| failed(file, &TermsMessage::LoadBlocklist, &e, cwd, &terms.upgrade))?;
         blocklist.merge(loaded);
     }
     let unavailable = |e: slopvac_engine::EngineError| engine_unavailable(e.to_string());
@@ -423,6 +460,7 @@ mod tests {
                 files: vec![base.join("terms.toml")],
                 blocklists: vec![base.join("block.toml")],
                 plugins: PluginTerms::default(),
+                upgrade: UpgradeHelp::default(),
             }
         );
     }
@@ -511,6 +549,7 @@ mod tests {
             files: vec![file.clone()],
             blocklists: Vec::new(),
             plugins: PluginTerms::default(),
+            upgrade: UpgradeHelp::default(),
         };
         // The one read returns the valid file, then the file on disk becomes unreadable
         // content. Anything that read the path again would fail on the sentinel.

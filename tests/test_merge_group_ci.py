@@ -354,9 +354,6 @@ def test_every_rust_cache_step_is_checked():
         ("test.yml", "rust-msrv"),
         ("test.yml", "rust-macos-check"),
         ("test.yml", "test"),
-        ("test.yml", "rust-ci-test-pilot"),
-        ("test.yml", "rust-partition-pilot"),
-        ("test.yml", "accuracy-ratchet-pilot"),
         ("test.yml", "plugins"),
         ("test.yml", "golden"),
         ("docs-site.yml", "build"),
@@ -364,39 +361,14 @@ def test_every_rust_cache_step_is_checked():
     }
 
 
-# Pilot jobs that restore a cache another job writes. Only `rust-ci-test-pilot` (the whole
-# workspace) fills the ci-test cache.
-RESTORE_ONLY_PILOTS = {
-    ("test.yml", "rust-partition-pilot"),
-    ("test.yml", "accuracy-ratchet-pilot"),
-}
-
-
 @pytest.mark.parametrize(
     ("context", "saves"),
     [(PUSH_MAIN, "true"), (NIGHTLY, "true"), (PULL_REQUEST, "false"), (MERGE_GROUP, "false")],
 )
-@pytest.mark.parametrize("where", sorted(set(rust_cache_steps()) - RESTORE_ONLY_PILOTS))
+@pytest.mark.parametrize("where", sorted(set(rust_cache_steps()) - {("test.yml", "rust")}))
 def test_rust_cache_is_saved_only_from_main(where, context, saves):
     step = rust_cache_steps()[where]
     assert evaluate(step["with"]["save-if"], ctx(context)) == saves
-
-
-@pytest.mark.parametrize("where", sorted(RESTORE_ONLY_PILOTS))
-def test_a_restore_only_pilot_never_saves_its_cache(where):
-    # A literal false, not an expression: no event can turn it on.
-    assert str(rust_cache_steps()[where]["with"]["save-if"]).lower() == "false"
-
-
-def test_the_rust_pilot_cache_steps_see_no_scope_variable():
-    # rust-cache hashes RUST_* variables into its keys, so a scoped `-p` run would miss the
-    # cache that a `--workspace` run on main saved.
-    for name in ("rust-ci-test-pilot", "rust-partition-pilot", "accuracy-ratchet-pilot"):
-        job = TEST_JOBS[name]
-        assert "RUST_AFFECTED" not in job.get("env", {})
-        for step in job["steps"]:
-            if step.get("uses", "").startswith("Swatinem/rust-cache@"):
-                assert not step.get("env")
 
 
 # --- per-event matrices -------------------------------------------------------
@@ -415,6 +387,7 @@ def matrix_axis(job: str, axis: str, context: dict) -> list:
 
 # Leg name -> (runner, cross target). Copied from the static matrix this replaced.
 EVERY_RUST_LEG = {
+    "linux-x64": ("ubuntu-latest", None),
     "linux-arm64": ("ubuntu-24.04-arm", None),
     "linux-x64-musl": ("ubuntu-latest", "x86_64-unknown-linux-musl"),
     "linux-arm64-musl": ("ubuntu-24.04-arm", "aarch64-unknown-linux-musl"),
@@ -425,10 +398,34 @@ EVERY_PYTHON = ["3.11", "3.12", "3.13", "3.14"]
 HEAVY_RUST = load("heavy.yml")["jobs"]["rust"]
 
 
-def test_every_event_tests_rust_on_linux_x64_only():
-    # The other platform legs are the heavy tier, in heavy.yml.
-    assert "strategy" not in TEST_JOBS["rust"]
-    assert TEST_JOBS["rust"]["name"] == "Rust (linux-x64)"
+@pytest.mark.parametrize(
+    ("context", "saving_parts"),
+    [(PUSH_MAIN, ["1"]), (NIGHTLY, ["1"]), (PULL_REQUEST, []), (MERGE_GROUP, [])],
+)
+def test_the_rust_shards_save_the_cache_from_one_part_on_main_only(context, saving_parts):
+    save_if = rust_cache_steps()[("test.yml", "rust")]["with"]["save-if"]
+    parts = [str(part) for part in matrix_axis("rust", "part", context)]
+    saved = [p for p in parts if evaluate(save_if, {**ctx(context), "matrix": {"part": p}}) == "true"]
+    assert saved == saving_parts
+
+
+def test_the_rust_shards_request_four_different_partitions():
+    test = next(s for s in TEST_JOBS["rust"]["steps"] if s.get("name") == "Test")
+    words = test["run"].split()
+    assert words[words.index("--partition") + 1] == '"hash:$PART/4"'
+    assert words[words.index("--profile") + 1] == "ci-pr"
+    assert TEST_JOBS["rust"]["env"]["PART"] == "${{ matrix.part }}"
+    assert [str(p) for p in matrix_axis("rust", "part", PULL_REQUEST)] == ["1", "2", "3", "4"]
+
+
+def test_every_event_tests_rust_on_linux_x64_in_four_shards():
+    # The heavy tests and the other platform legs are the heavy tier, in heavy.yml.
+    strategy = TEST_JOBS["rust"]["strategy"]
+    assert strategy["fail-fast"] == "false"
+    for context in (PULL_REQUEST, MERGE_GROUP, NIGHTLY, MANUAL):
+        assert matrix_axis("rust", "part", context) == [1, 2, 3, 4]
+    # A push to main only warms the cache, so one runner builds.
+    assert matrix_axis("rust", "part", PUSH_MAIN) == [1]
 
 
 def rust_row(name, part=None):
@@ -450,6 +447,7 @@ def split(name):
 
 
 HEAVY_ROWS = [
+    *split("linux-x64"),
     rust_row("linux-arm64"),
     *split("linux-x64-musl"),
     rust_row("linux-arm64-musl"),
@@ -458,7 +456,7 @@ HEAVY_ROWS = [
 ]
 
 
-def test_the_heavy_tier_runs_every_platform_leg_but_linux_x64():
+def test_the_heavy_tier_runs_every_platform_leg():
     # Every row is compared whole, so a partition cannot lose its runner, target or timeout.
     assert HEAVY_RUST["strategy"]["matrix"]["include"] == HEAVY_ROWS
     assert HEAVY_RUST["strategy"]["fail-fast"] == "false"

@@ -8,7 +8,7 @@ members = ["crates/*"]
 exclude = ["fuzz"]
 
 [workspace.package]
-version = "3.0.0-rc.7"
+version = "3.0.0-rc.8"
 edition = "2024"
 # Stable is 1.99; the floor trails it by two minor releases so contributors on a
 # slightly older toolchain still build. rust-toolchain.toml pins the dev toolchain.
@@ -204,18 +204,6 @@ arithmetic_side_effects = "allow"
 # binaries. Set CARGO_PROFILE_DEV_DEBUG=true for a debugger session.
 [profile.dev]
 debug = "line-tables-only"
-
-# CI's Rust test build (`cargo nextest run --cargo-profile ci-test`). The slow tests are
-# CPU-bound work on large inputs, which a plain debug build runs several times slower.
-# Assertions and overflow checks stay on, as in the dev profile.
-[profile.ci-test]
-inherits = "test"
-opt-level = 1
-debug-assertions = true
-overflow-checks = true
-
-[profile.ci-test.package."*"]
-opt-level = 2
 
 # Release builds optimise for size (opt-level "s", fat LTO) to cut binary size and peak
 # RSS; the five hot crates on the lint path stay at opt-level 3 so lint time holds.
