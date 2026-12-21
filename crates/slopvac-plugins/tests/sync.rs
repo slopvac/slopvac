@@ -1325,6 +1325,76 @@ fn status_hashes_an_in_place_directory_from_its_handle_after_an_ancestor_is_link
     );
 }
 
+/// As above, for sync: an ancestor of an in-place directory becomes a link out of the project
+/// between the resolve and the hash. Sync hashes from the handle that the resolve opened, so it
+/// accepts the tree in the project and never hashes the different tree outside (threat model E8:
+/// sync, status, the loader and the trust snapshot read from the resolved handle).
+#[cfg(unix)]
+#[test]
+fn sync_hashes_an_in_place_directory_from_its_handle_after_an_ancestor_is_linked_out() {
+    let write_tree = |dir: &Path, rule: &[u8]| {
+        fs::create_dir_all(dir.join("rules")).unwrap();
+        fs::write(
+            dir.join("slopvac-plugin.toml"),
+            common::plugin_manifest("local", "0.0.1", "data"),
+        )
+        .unwrap();
+        fs::write(dir.join("pack.toml"), b"id = \"local\"\n").unwrap();
+        fs::write(dir.join("rules/a.yml"), rule).unwrap();
+    };
+    let env = Env::new();
+    let outside = support::scratch();
+    let packs = env.project.path().join("packs");
+    write_tree(&packs.join("local"), b"rule: inside\n");
+    write_tree(&outside.path().join("packs/local"), b"rule: outside\n");
+    let hash = slopvac_plugins::extract::tree_hash_as(
+        &packs.join("local"),
+        slopvac_plugins::extract::ExecSource::Modes,
+    )
+    .unwrap();
+    let lock = lock_text(&[format!(
+        "\n[[plugins]]\nid = \"local\"\nkind = \"data\"\nversion = \"0.0.1\"\nslopvac_api = 1\n\
+         source = \"packs/local\"\ndigest = \"{}\"\n",
+        hash.as_str()
+    )]);
+    let hooked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let store = env.store().with_resolve_hook({
+        let hooked = std::sync::Arc::clone(&hooked);
+        let packs = packs.clone();
+        let real = env.project.path().join("packs.real");
+        let target = outside.path().join("packs");
+        std::sync::Arc::new(move |_: &Path| {
+            if hooked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                fs::rename(&packs, &real).unwrap();
+                std::os::unix::fs::symlink(&target, &packs).unwrap();
+            }
+        })
+    });
+    let revs = env.revocations(NOW);
+
+    let got = Syncer::new(
+        &store,
+        Network::Offline,
+        &KeyPolicy::default(),
+        env.project.path(),
+        &revs,
+    )
+    .sync(&lock)
+    .map(|_| ())
+    .map_err(|e| e.code().to_owned());
+
+    assert_eq!(
+        got,
+        Ok(()),
+        "sync accepts the tree it opened in the project"
+    );
+    assert_eq!(
+        hooked.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "the hook ran once, between the resolve and the hash"
+    );
+}
+
 /// A same-user process swaps the directory that holds a path archive for a link to a directory
 /// outside the project, after sync resolved the source and before it copies the archive. The
 /// copy opens the file from the handle that the resolve opened, so sync installs the archive it
