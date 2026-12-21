@@ -162,8 +162,24 @@ _ONE_BEFORE = re.compile(
 )
 
 
+# Code is never prose: a fenced block or a code span keeps its words as written.
+_CODE_RE = re.compile(r"(```|~~~).*?(?:\1|\Z)|`[^`\n]+`", re.DOTALL)
+
+
 def numerals(text: str) -> str:
-    """`text` with numbers written as words ("three", "twenty-one") as digits."""
+    """`text` with numbers written as words ("three", "twenty-one") as digits.
+
+    Only prose changes: a code span or fenced code keeps its literal, so
+    `` `five` `` and `` `5` `` stay different.
+    """
+    out, at = [], 0
+    for code in _CODE_RE.finditer(text):
+        out += [_prose_numerals(text[at : code.start()]), code.group(0)]
+        at = code.end()
+    return "".join([*out, _prose_numerals(text[at:])])
+
+
+def _prose_numerals(text: str) -> str:
 
     def digit(m: re.Match[str]) -> str:
         tens, ones, small = m.group(1), m.group(2), m.group(3)

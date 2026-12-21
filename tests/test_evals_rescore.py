@@ -168,3 +168,80 @@ def test_the_command_reads_the_journal_beside_the_results_and_writes_only_out(
     # --out may not name an input.
     assert cli.main([*argv[:-1], str(journal)]) == 2
     assert journal.read_bytes() == before[journal]
+
+
+@pytest.mark.parametrize("via", ["path", "symlink"])
+def test_out_may_not_name_a_file_the_default_task_builder_reads(
+    tmp_path, monkeypatch, no_model, via
+):
+    """With no --tasks the rescore builds its tasks from the manifest, so --out
+    may not name it, directly or through a link."""
+    path, journal = archive(tmp_path)
+    manifest = tmp_path / "manifest.json"
+    manifest.write_bytes(cli.lib.MANIFEST_PATH.read_bytes())
+    before = manifest.read_bytes()
+    monkeypatch.setattr(cli.lib, "MANIFEST_PATH", manifest)
+    monkeypatch.setattr(models, "build_tasks", lambda *a, **k: [TASK])
+    monkeypatch.setattr(models, "memory_engine", lambda spec: (None, "slopvac 3.0 fp"))
+    monkeypatch.setattr(models, "make_linter", lambda engine: no_findings)
+    out = manifest
+    if via == "symlink":
+        out = tmp_path / "link.json"
+        out.symlink_to(manifest)
+    assert cli.main(["models", "rescore", str(journal), "--out", str(out)]) == 2
+    assert manifest.read_bytes() == before
+    assert no_model == []
+
+
+LEGACY_PLANTED = {
+    "id": "p1",
+    "type": "rewrite",
+    "role": "reviewer",
+    "variant": "planted",
+    "doc": "d",
+    "genre": "g",
+    "prompt": (
+        "Review the candidate.\n\nOriginal:\nThe queue holds 64 jobs.\n\n"
+        "Candidate:\nThe queue holds 68 jobs.\n\nAnswer with a JSON list of findings."
+    ),
+    "edits": [{"kind": "number", "sentence": "The queue holds 68 jobs."}],
+}
+
+
+def test_a_rescored_legacy_task_set_can_be_rescored_again_with_the_same_tasks(
+    tmp_path, no_model
+):
+    """The archived task-set hash is kept, though a legacy planted task gains its
+    passage for the scorers, so the same --tasks rescores the output again."""
+    lines = [
+        {
+            "job": models.job_id("task", model, LEGACY_PLANTED["prompt"], repeat),
+            "answer": "[]",
+            "error": None,
+            "attempts": 1,
+        }
+        for repeat in range(models.MIN_REPEATS)
+        for model in (A, B)
+    ]
+    journal = tmp_path / "run.journal.jsonl"
+    journal.write_text("".join(json.dumps(line) + "\n" for line in lines))
+    digest = models.tasks_digest([LEGACY_PLANTED])
+    results = {
+        "schema": models.RESULTS_SCHEMA,
+        "scorer_version": "15.19",
+        "date": "2026-11-14",
+        "prompt_version": models.PROMPT_VERSION,
+        "tasks_sha256": digest,
+        "repeats": models.MIN_REPEATS,
+        "invocations": 6,
+        "models": MODELS,
+        "runs": [],
+    }
+    first = models.rescore(
+        results, models.ArchivedJournal(journal), [LEGACY_PLANTED], no_findings
+    )
+    second = models.rescore(
+        first, models.ArchivedJournal(journal), [LEGACY_PLANTED], no_findings
+    )
+    assert first["tasks_sha256"] == second["tasks_sha256"] == digest
+    assert no_model == []

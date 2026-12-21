@@ -279,6 +279,31 @@ def _model_tasks(args: argparse.Namespace) -> tuple[list[dict], list[dict]]:
     return tasks, models.load_models(Path(args.models))
 
 
+def _builder_inputs(args: argparse.Namespace) -> dict[str, Path]:
+    """Every file the default task builder reads: manifest, rule files, corpus texts."""
+    inputs = {"manifest": Path(lib.MANIFEST_PATH)}
+    rules_dir = Path(args.rules_dir)
+    if rules_dir.is_dir():
+        for path in sorted(rules_dir.glob("*.yml")):
+            inputs[f"rule file {path.name}"] = path
+    cache = _cache(args)
+    for doc in lib.load_manifest(lib.MANIFEST_PATH).get("documents", []):
+        if doc.get("committed"):
+            path = lib.committed_file(doc)
+        else:
+            folder = "twins" if doc.get("origin") == "model-twin" else "docs"
+            path = cache / folder / f"{doc['id']}.txt"
+        inputs[f"corpus file of {doc['id']}"] = path
+    return inputs
+
+
+def _names_one_file(out: Path, path: Path) -> bool:
+    """True when `out` resolves to `path`, through links and `..`, existing or not."""
+    if out.resolve() == path.resolve():
+        return True
+    return out.exists() and path.exists() and models.same_file(out, path)
+
+
 def _rescore(args: argparse.Namespace) -> int:
     """`models rescore`: score an archived run again, asking no model."""
     given = Path(args.path)
@@ -294,8 +319,10 @@ def _rescore(args: argparse.Namespace) -> int:
         inputs["candidates journal"] = Path(args.candidates_from)
     if args.tasks:
         inputs["task set"] = Path(args.tasks)
+    else:
+        inputs.update(_builder_inputs(args))
     for role, path in inputs.items():
-        if path.exists() and out.exists() and models.same_file(out, path):
+        if _names_one_file(out, path):
             raise models.model_error("rescore-alias", out=out.name, role=role)
     results = models.load(results_path)
     journal = models.ArchivedJournal(journal_path)
@@ -312,7 +339,10 @@ def _rescore(args: argparse.Namespace) -> int:
         if rules_dir.is_dir():
             notes = labelling.rule_notes(rules_dir)
         tasks = models.build_tasks(
-            lib.load_manifest(), _cache(args), per_type=args.per_type, notes=notes
+            lib.load_manifest(lib.MANIFEST_PATH),
+            _cache(args),
+            per_type=args.per_type,
+            notes=notes,
         )
         tasks = models.select_tasks(tasks, results.get("task_filter") or [])
     engine, fingerprint = models.memory_engine(args.engine)

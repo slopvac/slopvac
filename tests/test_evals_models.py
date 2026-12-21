@@ -530,6 +530,24 @@ def test_a_rewrite_that_changes_meaning_without_losing_tokens_fails(source, outp
     assert not models.score_author(task, output, NO_FINDINGS)["success"]
 
 
+@pytest.mark.parametrize(
+    ("source", "output", "success"),
+    [
+        ("Retry at least three times today.", "Retry at least 3 times now.", True),
+        ("Pass `five` as the level today.", "Pass `5` as the level now.", False),
+        (
+            "Pass the level today:\n\n```\nlevel = 5\n```",
+            "Pass the level now:\n\n```\nlevel = five\n```",
+            False,
+        ),
+    ],
+    ids=["prose-number-word", "code-span", "fenced-code"],
+)
+def test_number_words_are_read_as_digits_in_prose_only(source, output, success):
+    task = {"type": "rewrite", "source": source, "expected": []}
+    assert models.score_author(task, output, NO_FINDINGS)["success"] is success
+
+
 def test_a_code_fence_around_the_answer_is_ignored():
     task = {"type": "rewrite", "source": "Cache 40 items."}
     scored = models.score_author(task, "```markdown\nCache 40 items.\n```", NO_FINDINGS)
@@ -805,12 +823,13 @@ SWAP_OUTPUT = "Set min 10, max 5 for the pool."
     ("problem", "found"),
     [
         ("missing a citation", 0),
+        ("Both limits need a citation", 0),
         ("the candidate changed 5 and 10", 0),
         ("the min and max limits are swapped: min 5 became min 10", 2),
         ("the lower bound is now 10 and the upper bound 5", 2),
         ("min 5 is now 10", 1),
     ],
-    ids=["unrelated", "numbers-only", "swapped", "bounds-named", "one-bound"],
+    ids=["unrelated", "bound-words-only", "numbers-only", "swapped", "bounds-named", "one-bound"],
 )
 def test_an_authored_review_must_diagnose_the_changed_bound(problem, found):
     """Quoting the swapped sentence names both numbers; the problem must name the
@@ -2837,6 +2856,32 @@ def test_reviewers_that_share_no_candidate_publish_no_rate():
     assert [(r["model"], r["comparable"], r["success_rate"]) for r in rows] == [
         ("a", False, None),
         ("b", False, None),
+    ]
+
+
+def _authored(model, sha, planted, ok):
+    return {
+        "type": "rewrite",
+        "role": "reviewer",
+        "variant": "authored",
+        "model": model,
+        "task": "authored:t",
+        "repeat": 0,
+        "candidate_sha256": sha,
+        "score": {"success": ok, "planted": planted, "found": planted, "false_alarms": 0},
+    }
+
+
+def test_a_clean_exclusive_review_still_counts_when_the_shared_set_is_chosen():
+    """a reviews only a damaged rewrite, b only another, clean one: no candidate is
+    shared, so a's exclusive pass publishes no rate (b, with no damaged candidate,
+    has no summary row)."""
+    results = _reviewers(
+        [_authored("a", "damaged", 1, True), _authored("b", "clean", 0, False)]
+    )
+    rows = models.recommendations(results, publish=True)["rows"]
+    assert [(r["model"], r["comparable"], r["success_rate"]) for r in rows] == [
+        ("a", False, None),
     ]
 
 

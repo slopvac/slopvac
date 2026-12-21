@@ -814,14 +814,17 @@ def _mentions(fact: str, text: str) -> bool:
     return re.search(pattern, text.lower()) is not None
 
 
-# A structured loss is found only when the finding's `problem` names what changed:
-# the bound or unit of a quantity, or the operator of a scope. Quoting the changed
-# sentence names its numbers, but "missing a citation" does not diagnose a swapped
-# limit. The words are plain lists, like the denial phrases above.
-_STRUCTURE_WORDS = (
-    "bound", "bounds", "limit", "limits", "range", "swap", "swaps", "swapped",
-    "reversed", "inverted", "flipped", "transposed",
+# A structured loss is found only when the finding's `problem` asserts what
+# changed. For a quantity, the problem says the bounds are swapped, or it names
+# the moved value together with its bound or unit ("min 5 is now 10", "the
+# limit changed from 5 to 10"). Quoting the changed sentence names its numbers,
+# and a bound word alone ("both limits need a citation") does not diagnose a
+# swapped limit. The words are plain lists, like the denial phrases above.
+_SWAP_WORDS = (
+    "swap", "swaps", "swapped", "reversed", "inverted", "flipped", "transposed",
+    "exchanged", "interchanged",
 )
+_STRUCTURE_WORDS = ("bound", "bounds", "limit", "limits", "range")
 _BOUND_WORDS = {
     "min": ("min", "minimum", "least", "lower", "lowest", "floor", "or more"),
     "max": ("max", "maximum", "most", "upper", "highest", "ceiling", "cap", "up to"),
@@ -838,28 +841,39 @@ _OPERATOR_WORDS = {
 _SCOPE_WORDS = ("scope", "polarity", "reversed", "inverted", "flipped", "opposite")
 
 
-def _diagnoses(loss: Mapping[str, Any], problem: str) -> bool:
-    """True when `problem` names the structure of a structured loss.
+def _has_word(text: str, words: Iterable[str]) -> bool:
+    return any(re.search(rf"(?<!\w){re.escape(w)}(?!\w)", text) for w in words)
 
-    A lexical loss (a dropped number or identifier) and an entity have no
-    structure beyond the token, so any problem diagnoses them.
+
+def _diagnoses(loss: Mapping[str, Any], problem: str) -> bool:
+    """True when `problem` asserts the change of a structured loss.
+
+    A quantity is diagnosed when the problem says its bounds are swapped, or
+    names its lost value with its bound or unit. A scope is diagnosed when the
+    problem names its operator or the scope change. A lexical loss (a dropped
+    number or identifier) and an entity have no structure beyond the token, so
+    any problem diagnoses them.
     """
+    text = meaning.numerals(problem).lower().replace("n't", " not")
     if loss.get("kind") == "quantity":
+        if loss.get("bound") and _has_word(text, _SWAP_WORDS):
+            return True
+        if not _mentions(str(loss["fact"]), text):
+            return False
         words = list(_STRUCTURE_WORDS) + list(_BOUND_WORDS.get(str(loss.get("bound")), ()))
         if loss.get("unit"):
+            if loss["unit"] == "%" and "%" in text:
+                return True
             words += ["unit", "units"] + [
                 w for w, u in meaning.UNITS.items() if u == loss["unit"] and w != "%"
             ]
-    elif loss.get("kind") == "scope":
+        return _has_word(text, words)
+    if loss.get("kind") == "scope":
         words = list(_SCOPE_WORDS) + list(
             _OPERATOR_WORDS.get(str(loss.get("operator")), ())
         )
-    else:
-        return True
-    text = meaning.numerals(problem).lower().replace("n't", " not")
-    if loss.get("unit") == "%" and "%" in text:
-        return True
-    return any(re.search(rf"(?<!\w){re.escape(w)}(?!\w)", text) for w in words)
+        return _has_word(text, words)
+    return True
 
 
 def score_review(task: Mapping[str, Any], answer: str) -> dict[str, Any]:
@@ -2243,6 +2257,9 @@ def rescore(
         engine=engine,
     )
     out["invocations"] = results.get("invocations")
+    # The archive's validated hash, not that of the tasks as upgraded above, so
+    # the same --tasks rescores this output again.
+    out["tasks_sha256"] = found
     if results.get("task_filter"):
         out["task_filter"] = results["task_filter"]
     out["rescored_from"] = {
@@ -2527,28 +2544,33 @@ def matched_rates(results: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     """Each reviewer's success rate over the candidates all reviewers of a type share.
 
     The rule: per review type, the shared set is the candidates (`candidate_key`)
-    that every reviewer of that type scored, less the authored candidates with
-    nothing lost. Each reviewer's rate is its success over that set, repeats of a
+    that every reviewer of that type scored, damaged and clean alike. Each
+    reviewer's rate is its success over the damaged candidates of that set (an
+    authored candidate with nothing lost has no success to score), repeats of a
     task averaged first as in `summarize`. An exclusive candidate, such as a
     rewrite only one family may review, counts for no one, so an easy exclusive
     candidate cannot lift one reviewer above another. When the reviewers share
-    no candidate, the type has no rates: `comparable` is False and `rates` empty.
+    no damaged candidate, the type has no rates: `comparable` is False and
+    `rates` empty.
     """
     ids = candidate_ids(results)
     graded: dict[str, dict[str, dict[tuple[Any, ...], list[float]]]] = defaultdict(
         lambda: defaultdict(lambda: defaultdict(list))
     )
+    clean: set[tuple[Any, ...]] = set()
     for index, run in enumerate(results["runs"]):
         score = run["score"]
         if run["role"] != "reviewer" or score is None:
             continue
-        if run.get("variant") == "authored" and not score["planted"]:
-            continue
         key = candidate_key(run, index, ids)
+        if run.get("variant") == "authored" and not score["planted"]:
+            clean.add(key)
         graded[run["type"]][run["model"]][key].append(1.0 if score["success"] else 0.0)
     out: dict[str, dict[str, Any]] = {}
     for rtype, by_model in graded.items():
-        shared = set.intersection(*(set(keys) for keys in by_model.values()))
+        # The reviewer set and the shared candidates come from every review first;
+        # only then are the clean candidates set aside.
+        shared = set.intersection(*(set(keys) for keys in by_model.values())) - clean
         rates: dict[str, dict[str, Any]] = {}
         for model, keys in by_model.items():
             per_task: dict[str, list[float]] = defaultdict(list)
