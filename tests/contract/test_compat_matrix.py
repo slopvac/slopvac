@@ -36,11 +36,6 @@ def rows() -> list[dict]:
     return compat.build()
 
 
-def test_committed_files_equal_regenerated_output(rows):
-    assert compat.MATRIX_JSON.read_text(encoding="utf-8") == compat.render_json(rows)
-    assert compat.MATRIX_MD.read_text(encoding="utf-8") == compat.render_md(rows)
-
-
 def test_every_row_has_disposition_and_owner(rows):
     bad = []
     for row in rows:

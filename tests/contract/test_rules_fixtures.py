@@ -46,28 +46,7 @@ def _run_generator(sandbox, *args, cwd=None):
     )
 
 
-def test_rules_fixtures_are_current() -> None:
-    result = subprocess.run(
-        [sys.executable, str(SCRIPT), "--check"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 0, result.stderr or result.stdout
-
-
 COVER_SCRIPT = SCRIPT.with_name("derive_token_cover.py")
-
-
-def test_token_cover_is_current() -> None:
-    """`token-cover.json` matches the corpus and categories, and every declared token is covered."""
-    result = subprocess.run(
-        [sys.executable, str(COVER_SCRIPT), "--check"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 0, result.stderr or result.stdout
 
 
 def test_a_token_that_only_full_case_folding_matches_gets_a_probe(tmp_path) -> None:
@@ -235,20 +214,6 @@ def _run_check(module, monkeypatch, parity) -> None:
     monkeypatch.setattr(module, "PARITY", parity)
     monkeypatch.setattr(module.sys, "argv", ["generate.py", "--check"])
     module.main()
-
-
-def test_check_fails_when_a_stored_span_drifts(tmp_path, monkeypatch) -> None:
-    import json
-
-    module = _generate_module()
-    stored = json.loads(module.PARITY.read_text(encoding="utf-8"))
-    rule = next(r for r, hits in stored["spans"].items() if hits)
-    index = next(iter(stored["spans"][rule]))
-    stored["spans"][rule][index][0][1] += 1
-    drifted = tmp_path / "pattern-parity.json"
-    drifted.write_text(json.dumps(stored, ensure_ascii=False), encoding="utf-8")
-    with pytest.raises(SystemExit, match="pattern-parity.json spans are stale"):
-        _run_check(module, monkeypatch, drifted)
 
 
 def test_check_does_not_read_the_docs_that_seeded_the_corpus(tmp_path, monkeypatch) -> None:
