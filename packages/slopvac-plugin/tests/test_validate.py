@@ -179,7 +179,7 @@ def test_one_thousand_and_one_edits_are_refused_before_any_is_read():
     # 100,000 zero-width edits made the all-pairs check run about 5e9 comparisons.
     big = Finding("a:b", "warning", Span(0, 100_000), "m")
     with pytest.raises(OutputInvalid, match="1000"):
-        check_edits(b"x" * 100_000, [big], _OnlyCounted(100_000))
+        check_edits(b"x" * 100_000, [big], _OnlyCounted(1001))
 
 
 def test_inserted_bytes_over_four_times_the_span_plus_4_kib_are_refused():
@@ -207,6 +207,11 @@ class _CountingList(list):
             self.taken += 1
             yield item
 
+    def __getitem__(self, index):
+        if isinstance(index, int):
+            self.taken += 1
+        return super().__getitem__(index)
+
 
 def test_a_reply_with_hundreds_of_thousands_of_invalid_entries_is_not_read_to_the_end(
     schemas,
@@ -216,7 +221,7 @@ def test_a_reply_with_hundreds_of_thousands_of_invalid_entries_is_not_read_to_th
     problems = schemas.errors("TagResult", {"results": entries})
     assert problems
     assert len(problems) <= 3
-    assert entries.taken < 100
+    assert 0 < entries.taken < 100
 
 
 def test_tag_kind_with_a_trailing_newline_is_rejected():

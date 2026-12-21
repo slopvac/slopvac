@@ -290,7 +290,7 @@ def edit(start: int, end: int, text: str = "") -> dict:
 def test_suite_accepts_a_thousand_edits_and_refuses_more_before_reading_any():
     class OnlyCounted:
         def __len__(self) -> int:
-            return 100_000
+            return 1001
 
         def __getitem__(self, index):
             raise AssertionError("the edits were read before the count was refused")
@@ -554,7 +554,8 @@ def test_a_case_that_outruns_its_budget_fails_instead_of_running_on(quiet_cwd):
         case_budget=1.0,
     )
     assert statuses(report) == {"P15": "fail"}, report.to_text()
-    assert "budget" in report.results[0].detail
+    # Not "the case ran past its time budget": that is what a run that used every batch gets.
+    assert report.results[0].detail == "the time budget ran out"
 
 
 def test_the_suite_budget_fails_the_cases_that_remain(quiet_cwd):
@@ -760,8 +761,8 @@ def test_p17_fails_when_the_walk_outlasts_the_case_deadline(quiet_cwd, monkeypat
         return Slow()
 
     monkeypatch.setattr(cases.os, "scandir", slow)
-    report = p17_report(case_budget=0.6)
+    report = p17_report(case_budget=2.0)
     assert statuses(report) == {"P17": "fail"}, report.to_text()
     assert report.results[0].detail == "the time budget ran out"
     # The walk stopped at the deadline: the 40 entries at 0.2 s would need 8 s.
-    assert len(read) < 40
+    assert 0 < len(read) < 40

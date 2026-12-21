@@ -57,6 +57,7 @@ if mode == "hang":
     child = os.fork()
     if child == 0:
         time.sleep(60)
+        open(sys.argv[0] + ".natural-exit", "w").close()
         sys.exit(0)
     with open(sys.argv[0] + ".child", "w") as out:
         out.write(str(child))
@@ -174,6 +175,8 @@ def test_a_hang_is_killed_with_its_group_at_the_timeout(script, stub, tmp_path):
     else:
         os.kill(child, 9)
         pytest.fail("the grandchild outlived the group kill")
+    # It was killed, not left to run out its 60 s sleep.
+    assert not (stub.parent / "slopvac-stub.natural-exit").exists()
 
 
 def test_the_process_runs_in_a_scratch_home_and_cwd(script, stub, tmp_path):
@@ -266,25 +269,26 @@ def test_a_descendant_outside_the_group_cannot_stall_the_drain(
     monkeypatch.setattr(script, "DRAIN_WAIT", 1.0)
     directory = corpus(tmp_path, {"h": "escape\n"})
     out = tmp_path / "failures.jsonl"
-    descendant_alive = False
+    finished: list[bool] = []
+    real_drain = script.drain
+
+    def recording_drain(process):
+        stderr, done = real_drain(process)
+        finished.append(done)
+        return stderr, done
+
+    monkeypatch.setattr(script, "drain", recording_drain)
     try:
         code = script.main(args(stub, directory, "--timeout", "1", "--json", str(out)))
-        child = tmp_path / "slopvac-stub.child"
-        if child.exists():
-            # The descendant sleeps for 60 s and holds the pipe. It is still running when
-            # main returns only if the script did not wait for it.
-            try:
-                os.kill(int(child.read_text()), 0)
-                descendant_alive = True
-            except ProcessLookupError:
-                pass
     finally:
         child = tmp_path / "slopvac-stub.child"
         if child.exists():
             with contextlib.suppress(ProcessLookupError):
                 os.kill(int(child.read_text()), 9)
     assert code == 1
-    assert descendant_alive, "the script waited for a pipe held by a descendant"
+    # The descendant holds the pipe for 60 s. A drain that ended at the end of the stream
+    # would have waited for it; this one gave up and closed the pipes.
+    assert finished == [False], "the script waited for a pipe held by a descendant"
     record = json.loads(out.read_text())
     assert (record["kind"], record["exit_code"]) == ("timeout", None)
 

@@ -322,10 +322,9 @@ def test_a_cancel_write_that_blocks_uses_up_the_grace(schemas: Schemas):
         filler = threading.Thread(target=fill, daemon=True)
         filler.start()
         time.sleep(0.5)
-        started = time.monotonic()
-        with pytest.raises(CaseFailure, match="did not read its input within 1"):
+        # The message names the limit of the write: the 1 s grace, not the 30 s session timeout.
+        with pytest.raises(CaseFailure, match="did not read its input within 1 s"):
             s.cancel_and_wait(1, 1)
-        assert time.monotonic() - started < 10  # not the 30 s session timeout
     finally:
         s.close()
 
@@ -360,16 +359,18 @@ def test_close_stops_at_the_deadline_when_the_plugin_ignores_end_of_input(
         s.deadline = time.monotonic() + 0.2
         # Every wait close() makes takes its limit from `_time_left`, which clamps it to the
         # deadline. Unclamped, the waits are 1, 0.5, 5 and 2 s.
+        caps: list[float] = []
         limits: list[float] = []
         real_time_left = s._time_left
 
         def recording(cap: float) -> float:
+            caps.append(cap)
             limits.append(real_time_left(cap))
             return limits[-1]
 
         s._time_left = recording  # type: ignore[method-assign]
         assert bounded(s.close, 30)
-        assert len(limits) >= 3
+        assert {0.5, 1, 2, 5} <= set(caps), "each wait of close() goes through the clamp"
         assert max(limits) <= 0.2
         assert wait_for(lambda: s.proc.poll() is not None)
     finally:

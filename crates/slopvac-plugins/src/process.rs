@@ -1658,9 +1658,12 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let fifo = make_fifo(dir.path());
             let mut child = spawn_reporting("exit 3", &fifo);
+            let started = Instant::now();
             let got = await_pid(&mut child, &fifo, READY_LIMIT);
+            let took = started.elapsed();
             let why = got.unwrap_err();
             assert!(why.contains("exited"), "{why}");
+            assert!(took < Duration::from_secs(10), "{took:?}");
         }
 
         #[test]
