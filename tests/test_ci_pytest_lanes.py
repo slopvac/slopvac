@@ -87,6 +87,8 @@ def test_every_tracked_file_of_the_code_class_reaches_a_lane():
         (["scripts/ci/check_rust_pins.py"], {"test-tools"}),
         (["scripts/release_gate.py"], {"test-tools", "test-contracts"}),
         (["tests/test_rust_scope.py"], {"test-tools"}),
+        # test_pattern_unicode_mode.py pins this workflow's Node version.
+        ([".github/workflows/a11y.yml"], {"test-tools", "test-contracts"}),
         (["tests/contract/test_schemas.py"], {"test-contracts"}),
         (["tests/test_action_v3.py"], {"test-tools", "test-contracts"}),
         (["crates/slopvac-engine/src/lib.rs"], {"test-tools", "test-contracts"}),

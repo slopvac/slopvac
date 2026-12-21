@@ -1016,7 +1016,7 @@ jobs:
             base="$(git merge-base "origin/$BASE_REF" HEAD)"
           fi
           git cat-file -e "$base^{commit}"
-          python3 scripts/contract/schema_compat.py --base "$base"
+          uv run --no-sync python scripts/contract/schema_compat.py --base "$base"
 
   # The binary-backed contracts: tests/contract and the tests that run the built binary or the
   # pinned Vale. The one lane that builds Rust. Its locked environment keeps the 2.x `slopvac`

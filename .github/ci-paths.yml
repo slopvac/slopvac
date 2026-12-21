@@ -113,6 +113,8 @@ py-tools:
 # The binary-backed lane: the built binary, the contract tests and the data they compare.
 py-contracts:
   - '.github/workflows/test.yml'
+  # tests/contract/test_pattern_unicode_mode.py pins this workflow's Node version.
+  - '.github/workflows/a11y.yml'
   - '.github/action-fixtures/**'
   - 'action.yml'
   - 'crates/**'
