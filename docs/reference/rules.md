@@ -319,7 +319,7 @@ Keep only the em dashes that mark a real aside
 - **Kind.** metric (a counted measurement against a threshold)
 - **Ships as.** warning
 - **Scope.** document
-- **Fix.** Convert each dash that is not marking a real aside into a comma, a colon, or two sentences.
+- **Fix.** Convert each dash that is not marking a real aside into a comma, a colon, or two sentences. To flag every em and en dash instead of their density, use `prose-format.no-unicode-dash`, which ships as error in every genre. A `[rules]` entry `"core:prose-format.no-unicode-dash" = "error"` pins it on in a project config.
 - **Reference.** <https://techcrunch.com/2025/11/14/openai-says-its-fixed-chatgpts-em-dash-problem/>
 - **AI register signal.** `weak` (catalog)
 

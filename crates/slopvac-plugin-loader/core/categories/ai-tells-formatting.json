@@ -23,7 +23,7 @@
         "threshold": 6,
         "comparison": "gt"
       },
-      "fix": "Convert each dash that is not marking a real aside into a comma, a colon, or two sentences.",
+      "fix": "Convert each dash that is not marking a real aside into a comma, a colon, or two sentences. To flag every em and en dash instead of their density, use `prose-format.no-unicode-dash`, which ships as error in every genre. A `[rules]` entry `\"core:prose-format.no-unicode-dash\" = \"error\"` pins it on in a project config.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
