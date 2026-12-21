@@ -74,7 +74,7 @@ The scheduled workflow `rust-fuzz.yml` runs every target for 5 minutes each nigh
 - `lint_markdown` lints `scripts/perf/fixtures/clean.md` and `scripts/perf/fixtures/readme.md` with the core rules at the `normal` profile. The engine is built before the timed loop, so the numbers hold the lint alone.
 - `build_core_engine` compiles the core rules and builds the engine. The bench reads the category files before the timer starts, because the binary compiles them in.
 - `diagram_restatement` lints a document of 25, 100 or 400 paragraphs that each restate the labels of the diagram after them, with the diagram pack only. It measures the restatement check (`core:diagram.prose-restates-labels`), which flags a paragraph that restates the labels of a diagram.
-- `lexical_rules` lints a text built from the `bad` examples of the core `tokens`, `pattern` and `substitution` rules, once or twice over. These are the lexical rules, which match a word or phrase list or a pattern. The bench builds the text from the category files, so a new rule joins it.
+- `lexical_rules` lints a text built from the `bad` examples of the core `tokens`, `pattern` and `substitution` rules, once or twice over. Lexical rules match a word or phrase list or a pattern. The bench builds the text from the category files, so a new rule joins it.
 - `accuracy_subset` lints the first committed document of each genre of the eval corpus that is at most 10 KB, one after the other. The documents come from `evals/manifest.json`, the corpus the accuracy ratchet reads.
 
 Every bench builds its engine with the `normal` profile and the `reference` genre set in the bench file, not taken from the defaults. A change of a default then moves no number.
