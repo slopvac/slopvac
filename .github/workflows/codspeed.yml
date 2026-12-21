@@ -94,7 +94,8 @@ jobs:
       setup: '{"tools":"rust","install":"none"}'
       # The block installs cargo-codspeed 6.2.0, the version of codspeed-divan-compat in Cargo.lock.
       cargo-codspeed: 6.2.0
-      mode: simulation,memory
+      # Simulation alone on a pull request; the baseline runs add Memory.
+      mode: ${{ github.event_name == 'pull_request' && 'simulation' || 'simulation,memory' }}
       # The whole of both benchmarks off a pull request, the affected small cases on one.
       build: ${{ needs.plan.outputs.build }}
       command: ${{ needs.plan.outputs.command }}
@@ -118,7 +119,8 @@ jobs:
       id-token: write
     with:
       setup: '{"tools":"rust","install":"none"}'
-      mode: simulation,memory
+      # Simulation alone on a pull request; the baseline runs add Memory.
+      mode: ${{ github.event_name == 'pull_request' && 'simulation' || 'simulation,memory' }}
       # A glibc build that keeps its symbols: the release profile strips them, and simulation
       # rejects a static executable. The `codspeed` profile (Cargo.toml) inherits the release
       # settings. No `command`: the action runs the `exec` entries of ./codspeed.yml. On a pull

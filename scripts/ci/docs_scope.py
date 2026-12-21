@@ -6,7 +6,9 @@ the whole tree. On a pull request that costs minutes for a diff of a few files, 
 lint the changed documents there. Anything else keeps the whole tree: the merge queue, a
 push, a schedule and a manual run are the checks that cover what a pull request leaves out.
 A change to routing or lint config also keeps the whole tree, because it moves findings in
-documents that the diff does not touch. Any doubt, such as a diff that cannot be read,
+documents that the diff does not touch. The impact decision sees both sides of a deletion or a
+rename, so removing a nested `slopvac.toml` widens the scope; only a document that survives
+the change reaches the linter. Any doubt, such as a diff that cannot be read,
 widens the scope to the whole tree: this script never lints less than it can prove safe.
 
 Inputs, from the environment or the flags:
@@ -26,7 +28,7 @@ import json
 import os
 import subprocess
 import sys
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -71,26 +73,42 @@ def _under(path: str, prefixes: Sequence[str]) -> bool:
     )
 
 
-def scope(event: str, changed: Iterable[str] | None, under: Sequence[str] = ()) -> Scope:
-    """The scope for `event`, given the changed paths (None when the diff is unknown)."""
+def scope(
+    event: str,
+    changed: Iterable[str] | None,
+    under: Sequence[str] = (),
+    exists: Callable[[str], bool] | None = None,
+) -> Scope:
+    """The scope for `event`, given the changed paths (None when the diff is unknown).
+
+    `changed` holds every path the diff touches, a deleted path and a rename's source
+    included. `exists` says which of them survive; None keeps them all.
+    """
     if event != "pull_request" or changed is None:
         return Scope("full")
     paths = sorted(set(changed))
     if any(is_whole_tree_change(p) for p in paths):
         return Scope("full")
     documents = tuple(
-        p for p in paths if p.lower().endswith(DOCUMENT_SUFFIXES) and _under(p, under)
+        p
+        for p in paths
+        if p.lower().endswith(DOCUMENT_SUFFIXES)
+        and _under(p, under)
+        and (exists is None or exists(p))
     )
     return Scope("changed", documents, template=TEMPLATE in paths)
 
 
 def changed_paths(base: str) -> list[str] | None:
-    """The added, copied, modified and renamed paths between `base` and HEAD, or None."""
+    """Every path that differs between `base` and HEAD, or None.
+
+    A rename is a deletion of its source and an addition of its target, so both sides show.
+    """
     if not base:
         return None
     try:
         out = subprocess.run(
-            ["git", "diff", "--name-only", "-z", "--diff-filter=ACMR", base, "HEAD"],
+            ["git", "diff", "--name-only", "-z", "--no-renames", base, "HEAD"],
             check=True,
             capture_output=True,
         ).stdout.decode()
@@ -105,7 +123,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--out", required=True)
     args = parser.parse_args(argv)
     event = os.environ.get("EVENT_NAME", "")
-    result = scope(event, changed_paths(os.environ.get("BASE_REV", "")), args.under)
+    result = scope(
+        event,
+        changed_paths(os.environ.get("BASE_REV", "")),
+        args.under,
+        exists=lambda path: Path(path).is_file(),
+    )
     Path(args.out).write_text(json.dumps(result.as_json()), encoding="utf-8")
     print(f"docs scope: {result.mode} ({len(result.files)} documents)")
     output = os.environ.get("GITHUB_OUTPUT")

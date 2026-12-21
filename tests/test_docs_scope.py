@@ -10,7 +10,6 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -110,6 +109,8 @@ def test_the_audit_and_the_prose_gate_restore_the_key_that_the_writer_saves():
     assert key(_load("lint.yml")["jobs"]["prose"], "actions/cache/restore@") == saved
 
 
+# Budget: the Bash, jq and Python tests below run the real step scripts, about 140 to 270 ms
+# in all. No cheaper static check shows which commands a step actually runs, so they stay.
 GATE = "Gate this repo's own docs"
 
 
@@ -137,7 +138,6 @@ def _gate_calls(tmp_path: Path, scope: dict | None) -> list[list[str]]:
 STARTER = ["lint", "--mode", "code-comments", "crates/slopvac/templates/slopvac.toml"]
 
 
-@pytest.mark.skipif(shutil.which("jq") is None, reason="the step reads its scope with jq")
 @pytest.mark.parametrize(
     ("scope", "docs"),
     [
@@ -154,7 +154,6 @@ def test_the_prose_gate_lints_what_the_scope_names(tmp_path, scope, docs):
     assert sorted(calls) == sorted(expected)
 
 
-@pytest.mark.skipif(shutil.which("jq") is None, reason="the step reads its scope with jq")
 def test_the_prose_gate_with_no_changed_document_lints_only_a_changed_starter_config(tmp_path):
     scope = {"mode": "changed", "files": [], "template": False}
     assert _gate_calls(tmp_path, scope) == []
@@ -179,3 +178,111 @@ def test_the_audit_with_no_changed_document_passes_without_a_linter_run(tmp_path
     done = run_audit(tmp_path, {"env": {"AUDIT_SCOPE_FILE": str(scope)}})
     assert done.returncode == 0, done.stdout
     assert "COMMAND" not in done.stdout
+
+
+def test_the_audit_of_generated_documents_only_skips_the_authored_calls(tmp_path):
+    from markdown_audit_harness import run_audit
+
+    # `docs/journeys/INDEX.md` is generated, so the diff has no authored document and the
+    # CLI would reject the authored scan and the routing call, which have no targets.
+    scope = tmp_path / "scope.json"
+    scope.write_text(
+        json.dumps({"mode": "changed", "files": ["docs/journeys/INDEX.md"], "template": False})
+    )
+    done = run_audit(
+        tmp_path,
+        {"files": {"docs/journeys/INDEX.md": "# Index\n"}, "env": {"AUDIT_SCOPE_FILE": str(scope)}},
+    )
+    assert done.returncode == 0, done.stdout
+    commands = [line.split()[1] for line in done.stdout.splitlines() if line.startswith("COMMAND ")]
+    assert commands == ["configured", "all-files"]
+    assert "ROUTING skipped" in done.stdout
+    entries = [json.loads(line.split(" ", 1)[1]) for line in done.stdout.splitlines() if line.startswith("FILE ")]
+    assert [(e["path"], e["class"]) for e in entries] == [("docs/journeys/INDEX.md", "generated")]
+
+
+def test_a_changed_document_is_checked_against_the_headings_of_an_unchanged_one(tmp_path):
+    from markdown_audit_harness import run_audit
+
+    scope = tmp_path / "scope.json"
+    scope.write_text(json.dumps({"mode": "changed", "files": ["docs/a.md"], "template": False}))
+    files = {
+        "docs/a.md": "# A\n\n[ok](b.md#present) [gone](b.md#absent)\n",
+        "docs/b.md": "# Present\n",
+    }
+    done = run_audit(tmp_path, {"files": files, "env": {"AUDIT_SCOPE_FILE": str(scope)}})
+    assert done.returncode == 0, done.stdout
+    (line,) = [x for x in done.stdout.splitlines() if x.startswith("LOCAL_LINK_AUDIT ")]
+    report = json.loads(line.split(" ", 1)[1])
+    assert report["broken"] == [
+        {"path": "docs/a.md", "link": "b.md#absent", "reason": "missing heading or anchor"}
+    ]
+
+
+def _commit(repo: Path, message: str) -> None:
+    git = ["git", "-c", "user.email=a@b.c", "-c", "user.name=t"]
+    subprocess.run([*git, "add", "-A"], cwd=repo, check=True)
+    subprocess.run([*git, "commit", "-q", "-m", message], cwd=repo, check=True)
+
+
+def _scope_of_the_last_commit(repo: Path) -> dict:
+    out = repo / "scope.json"
+    env = {**os.environ, "EVENT_NAME": "pull_request", "BASE_REV": "HEAD^1"}
+    script = ROOT / "scripts" / "ci" / "docs_scope.py"
+    subprocess.run(
+        [sys.executable, str(script), "--out", str(out)],
+        cwd=repo,
+        env=env,
+        check=True,
+        capture_output=True,
+    )
+    return json.loads(out.read_text(encoding="utf-8"))
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    # The scope is read from a real `git diff`, the boundary that a mocked path list skips.
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / "docs" / "nested").mkdir(parents=True)
+    (tmp_path / "docs" / "nested" / "slopvac.toml").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "docs" / "old.md").write_text("# Old\n", encoding="utf-8")
+    (tmp_path / "docs" / "gone.md").write_text("# Gone\n", encoding="utf-8")
+    (tmp_path / "docs" / "edit.md").write_text("# Edit\n", encoding="utf-8")
+    _commit(tmp_path, "base")
+    return tmp_path
+
+
+def test_a_deleted_nested_config_with_a_docs_edit_keeps_the_whole_tree(repo):
+    (repo / "docs" / "nested" / "slopvac.toml").unlink()
+    (repo / "docs" / "edit.md").write_text("# Edit\n\nmore\n", encoding="utf-8")
+    _commit(repo, "change")
+    assert _scope_of_the_last_commit(repo)["mode"] == "full"
+
+
+def test_a_rename_and_a_deletion_lint_only_the_documents_that_survive(repo):
+    (repo / "docs" / "old.md").rename(repo / "docs" / "new.md")
+    (repo / "docs" / "gone.md").unlink()
+    _commit(repo, "change")
+    scope = _scope_of_the_last_commit(repo)
+    assert (scope["mode"], scope["files"]) == ("changed", ["docs/new.md"])
+
+
+def test_the_changed_paths_hold_both_sides_of_a_rename_and_a_deletion(repo):
+    (repo / "docs" / "old.md").rename(repo / "docs" / "new.md")
+    (repo / "docs" / "gone.md").unlink()
+    _commit(repo, "change")
+    code = (
+        f"import sys, json; sys.path.insert(0, {str(ROOT / 'scripts' / 'ci')!r}); "
+        "import docs_scope; print(json.dumps(docs_scope.changed_paths('HEAD^1')))"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", code], cwd=repo, check=True, capture_output=True, text=True
+    )
+    assert sorted(json.loads(done.stdout)) == ["docs/gone.md", "docs/new.md", "docs/old.md"]
+
+
+def test_a_document_that_does_not_survive_is_never_linted():
+    result = docs_scope.scope(
+        "pull_request", ["docs/gone.md", "docs/kept.md"], exists=lambda p: p != "docs/gone.md"
+    )
+    assert result.files == ("docs/kept.md",)

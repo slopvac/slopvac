@@ -296,6 +296,13 @@ jobs:
                   ("authored", str(audit_config), authored_files),
               )
               for name, config, selected_files in scans:
+                  if name == "authored" and not selected_files:
+                      # A change to generated, release or managed documents only has no
+                      # authored document, and the CLI rejects a scan without targets.
+                      exits[name] = 0
+                      reports[name] = {"documents": []}
+                      print("SUMMARY authored skipped: no authored document", flush=True)
+                      continue
                   target = out / (name + ".json")
                   args = [binary, "lint", "--config", config, "--format", "json", "--out", str(target)]
                   result = command(name, [*args, *selected_files])
@@ -355,27 +362,30 @@ jobs:
               stop("\n".join(bad))
           # Routing: the repository config must resolve for every authored document. The run
           # passes no `--config`, so discovery is under test too. Failures print fixed text.
-          routing = command(
-              "routing", [binary, "lint", "--explain-config", "--format", "json", *authored_files]
-          )
-          if routing.returncode != 0:
-              stop(f"routing: the linter exited {routing.returncode}")
-          try:
-              routing_document = json.loads(routing.stdout)
-          except ValueError:
-              stop("routing: the linter wrote no JSON document")
-          bad = routing_shape_problems(routing_document)
-          if bad:
-              stop("\n".join(bad))
-          routing_paths = [relative("routing", i, d) for i, d in enumerate(routing_document["inputs"])]
-          bad = document_set_problems(
-              "routing", routing_paths, {canonical[p] for p in authored_files}
-          ) or routing_problems(
-              routing_document["inputs"], routing_paths, original.get("styles")
-          )
-          if bad:
-              stop("\n".join(bad))
-          print("ROUTING", escape(json.dumps(routing_counts(routing_document))), flush=True)
+          if not authored_files:
+              print("ROUTING skipped: no authored document", flush=True)
+          else:
+              routing = command(
+                  "routing", [binary, "lint", "--explain-config", "--format", "json", *authored_files]
+              )
+              if routing.returncode != 0:
+                  stop(f"routing: the linter exited {routing.returncode}")
+              try:
+                  routing_document = json.loads(routing.stdout)
+              except ValueError:
+                  stop("routing: the linter wrote no JSON document")
+              bad = routing_shape_problems(routing_document)
+              if bad:
+                  stop("\n".join(bad))
+              routing_paths = [relative("routing", i, d) for i, d in enumerate(routing_document["inputs"])]
+              bad = document_set_problems(
+                  "routing", routing_paths, {canonical[p] for p in authored_files}
+              ) or routing_problems(
+                  routing_document["inputs"], routing_paths, original.get("styles")
+              )
+              if bad:
+                  stop("\n".join(bad))
+              print("ROUTING", escape(json.dumps(routing_counts(routing_document))), flush=True)
           excluded = sorted(expected_paths - set(configured))
           missing = sorted(expected_paths - set(scanned))
           unexpected = sorted(set(scanned) - expected_paths)
@@ -406,15 +416,8 @@ jobs:
                   print("CONFIGURED_FAILURE", escape(json.dumps({"path": path, **counts})), flush=True)
 
           parser = MarkdownIt("commonmark").enable("table")
-          anchors = {}
-          intentional_example_directives = 0
-          links = []
-          stale = []
-          pattern = re.compile(r"three rulesets|ste-vocabulary|judgement finish[^\n]*$", re.I)
-          for path in files:
-              text = Path(path).read_text(encoding="utf-8")
-              intentional_example_directives += text.count("<!-- slopvac-disable -->")
-              tokens = parser.parse(text)
+
+          def anchor_ids(text, tokens):
               seen = collections.Counter()
               ids = set(re.findall(r'\b(?:id|name)=[\"\']([^\"\']+)', text))
               for index, token in enumerate(tokens):
@@ -425,15 +428,41 @@ jobs:
                       n = seen[slug]
                       seen[slug] += 1
                       ids.add(slug + ("-" + str(n) if n else ""))
+              return ids
+
+          anchors = {}
+          intentional_example_directives = 0
+          links = []
+          stale = []
+          pattern = re.compile(r"three rulesets|ste-vocabulary|judgement finish[^\n]*$", re.I)
+          for path in files:
+              text = Path(path).read_text(encoding="utf-8")
+              intentional_example_directives += text.count("<!-- slopvac-disable -->")
+              tokens = parser.parse(text)
+              for token in tokens:
                   for child in token.children or []:
                       if child.type in {"link_open", "image"}:
                           href = child.attrGet("href") or child.attrGet("src")
                           if href:
                               links.append((path, href))
-              anchors[str(Path(path).resolve())] = ids
+              anchors[str(Path(path).resolve())] = anchor_ids(text, tokens)
               for number, line in enumerate(text.splitlines(), 1):
                   if pattern.search(line) and canonical[path] in configured:
                       stale.append({"path": path, "line": number, "text": line})
+          def ids_of(target):
+              # A pull request scopes the lint to the changed documents, and a link may point
+              # into an unchanged one: parse that target on demand. The lint scope stays as is.
+              key = str(target)
+              if (
+                  key not in anchors
+                  and target.suffix.lower() in {".md", ".markdown", ".mdx"}
+                  and target.is_file()
+                  and root in target.parents
+              ):
+                  text = target.read_text(encoding="utf-8")
+                  anchors[key] = anchor_ids(text, parser.parse(text))
+              return anchors.get(key)
+
           broken = []
           local_links = 0
           external_links = 0
@@ -447,7 +476,7 @@ jobs:
               reason = None
               if not target.exists():
                   reason = "missing target"
-              elif url.fragment and str(target) in anchors and unquote(url.fragment) not in anchors[str(target)]:
+              elif url.fragment and (ids := ids_of(target)) is not None and unquote(url.fragment) not in ids:
                   reason = "missing heading or anchor"
               if reason:
                   broken.append({"path": path, "link": href, "reason": reason})

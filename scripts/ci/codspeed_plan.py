@@ -12,11 +12,20 @@ request builds and runs only the families its diff can move, on small cases:
   exec     the `exec` entries of ./codspeed.yml that the diff can move, each a CLI start-up
            or one small fixture
 
-A family is affected when the diff touches its crate, a workspace crate that it depends on
-(read from the Cargo.toml files, dev-dependencies included), a fixture or data file that it
-reads, or a global input: the lockfile, the toolchain, the workflow or this script. A diff
-that cannot be read, or an unknown event, selects every family: this script never runs less
-than it can prove safe.
+A pull request measures simulation only; the baseline runs add Memory.
+
+The run filter is a regex on the CodSpeed URI of a case, `file::function[argument]` (codspeed-rust
+v6.2.0, crates/divan_compat/src/compat/uri.rs), for example
+`crates/slopvac-agents/benches/claims.rs::repeated_sentences[50]`. A divan name such as
+`claims::repeated_sentences::50` never matches it.
+
+A family or entry is affected when the diff touches its crate, a workspace crate that it depends
+on (read from the Cargo.toml files, dev-dependencies included), a fixture or data file that it
+reads, or a global input: the lockfile, the toolchain, the workflow or this script. The diff
+lists both sides of a deletion or rename. A diff that cannot be read, a path under `crates/`
+that no workspace crate owns, or an unknown event selects everything: this script never runs
+less than it can prove safe. Every `exec` entry runs the `slopvac` binary, so a change to any
+crate that binary builds on selects all of them; only a change to a fixture narrows the choice.
 
 Inputs, from the environment:
   EVENT_NAME   the GitHub event; only `pull_request` is ever narrowed
@@ -67,7 +76,7 @@ class Family:
     crate: str
     # Paths, outside the crate closure, that the benchmark reads.
     reads: tuple[str, ...]
-    # A divan filter (a regex on `binary::function::argument`) for the small case.
+    # A regex on the CodSpeed URI, `file::function[argument]`, that matches the small cases.
     small: str
 
 
@@ -76,36 +85,36 @@ FAMILIES = (
         "engine",
         "slopvac-engine",
         (CORE_RULES, FIXTURES + "clean.md", FIXTURES + "readme.md", "evals/"),
-        r"lint_markdown::clean\.md$",
+        r"lint_markdown\[clean\.md\]$",
     ),
-    Family("claims", "slopvac-agents", (), r"repeated_sentences::50$"),
+    # Unanchored on the left, so it also takes `near_repeated_sentences[50]`.
+    Family("claims", "slopvac-agents", (), r"repeated_sentences\[50\]$"),
 )
 
 
 @dataclass(frozen=True)
 class ExecEntry:
-    """An `exec` entry of ./codspeed.yml and the crates and files it can move with."""
+    """An `exec` entry of ./codspeed.yml and the fixture files it reads."""
 
     name: str
-    crates: tuple[str, ...]
     reads: tuple[str, ...]
 
 
-# Every entry runs the `codspeed` build of `slopvac`. `startup --version` has the whole
-# binary as its closure, so any Rust change runs it; the others run when their own crates
-# or files change.
+# Every entry runs the `codspeed` build of `slopvac`, so each one moves with the binary and
+# every crate it builds on; the entries differ only in the fixtures they read.
+EXEC_BINARY = "slopvac"
 EXEC_ENTRIES = (
-    ExecEntry("startup --version", ("slopvac",), ()),
-    ExecEntry("startup rules json", ("slopvac-rules", "slopvac-plugin-loader"), (CORE_RULES, FIXTURES + "slopvac.toml")),
-    ExecEntry("startup explain", ("slopvac-rules", "slopvac-plugin-loader"), (CORE_RULES, FIXTURES + "slopvac.toml")),
+    ExecEntry("startup --version", ()),
+    ExecEntry("startup rules json", (CORE_RULES, FIXTURES + "slopvac.toml")),
+    ExecEntry("startup explain", (CORE_RULES, FIXTURES + "slopvac.toml")),
     ExecEntry(
         "lint fixture warm",
-        ("slopvac-engine",),
         (CORE_RULES, FIXTURES + "clean.md", FIXTURES + "slopvac.toml"),
     ),
 )
 
 BUILD = "cargo codspeed build -m simulation -m memory --locked --features codspeed"
+PR_BUILD = "cargo codspeed build -m simulation --locked --features codspeed"
 RUN = "cargo codspeed run"
 EXEC_BUILD = "cargo build --profile codspeed --locked -p slopvac"
 
@@ -151,6 +160,11 @@ def affected(
     """Whether a diff can move something that depends on `crates` and reads `reads`."""
     if paths is None or touches(paths, GLOBAL_PATHS):
         return True
+    # A path under `crates/` that no workspace crate owns, such as a deleted crate, has an
+    # unknown reach.
+    owned = tuple(directories.values())
+    if any(p.startswith("crates/") and not p.startswith(owned) for p in paths):
+        return True
     members = set().union(*(closure(c, graph) for c in crates))
     return touches(paths, [directories[m] for m in members]) or touches(paths, reads)
 
@@ -169,7 +183,7 @@ def plan(event: str, paths: Sequence[str] | None, root: Path = ROOT) -> dict[str
         }
     chosen = [f for f in FAMILIES if affected(paths, (f.crate,), f.reads, graph, directories)]
     entries = [
-        e.name for e in EXEC_ENTRIES if affected(paths, e.crates, e.reads, graph, directories)
+        e.name for e in EXEC_ENTRIES if affected(paths, (EXEC_BINARY,), e.reads, graph, directories)
     ]
     if touches(paths or (), (EXEC_CONFIG,)):
         entries = [e.name for e in EXEC_ENTRIES]
@@ -178,7 +192,7 @@ def plan(event: str, paths: Sequence[str] | None, root: Path = ROOT) -> dict[str
     small = "|".join(f.small for f in chosen)
     return {
         "benches": bool(chosen),
-        "build": f"{BUILD} {packages}" if chosen else "",
+        "build": f"{PR_BUILD} {packages}" if chosen else "",
         "command": f"{RUN} {packages} '{small}'" if chosen else "",
         "exec": bool(entries),
         "exec_entries": entries,

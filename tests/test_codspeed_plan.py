@@ -34,24 +34,46 @@ ALL_ENTRIES = [
     "startup explain",
     "lint fixture warm",
 ]
-# Every case of the two divan binaries, as divan names it: `binary::function::argument`.
-CASES = [
-    "lint::lint_markdown::clean.md",
-    "lint::lint_markdown::readme.md",
-    "lint::build_core_engine",
-    "lint::diagram_restatement::25",
-    "lint::diagram_restatement::100",
-    "lint::diagram_restatement::400",
-    "lint::lexical_rules::1",
-    "lint::lexical_rules::2",
-    "lint::accuracy_subset",
-    "claims::repeated_sentences::50",
-    "claims::repeated_sentences::200",
-    "claims::repeated_sentences::500",
-    "claims::near_repeated_sentences::50",
-    "claims::near_repeated_sentences::200",
-    "claims::near_repeated_sentences::500",
+BENCH_FILES = (
+    "crates/slopvac-engine/benches/lint.rs",
+    "crates/slopvac-agents/benches/claims.rs",
+)
+# The cases a pull request runs, as CodSpeed names them. A run of the pinned runtime
+# (codspeed-divan-compat 6.2.0, `--cfg codspeed`, filter `lint_markdown\[clean\.md\]$|
+# repeated_sentences\[50\]$`) printed exactly these three `Checked:` lines at the head
+# bound to this change, and the earlier `::`-joined filters printed none.
+PR_URIS = [
+    "crates/slopvac-agents/benches/claims.rs::near_repeated_sentences[50]",
+    "crates/slopvac-agents/benches/claims.rs::repeated_sentences[50]",
+    "crates/slopvac-engine/benches/lint.rs::lint_markdown[clean.md]",
 ]
+
+
+def bench_uris() -> list[str]:
+    """Every case of the two benchmark files, named `file::function[argument]` as the runtime does.
+
+    Read from the sources, so a new benchmark or argument joins the list without an edit here.
+    A `&str` or integer argument is named by its `Display` text (codspeed-rust v6.2.0,
+    crates/divan_compat/src/compat/uri.rs); a top-level function has no module part.
+    """
+    uris = []
+    for rel in BENCH_FILES:
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        for bench in re.finditer(
+            r"#\[divan::bench\((?P<attrs>.*?)\)\]\s*fn (?P<name>\w+)", text, re.S
+        ):
+            args = re.search(r"\bargs = (\[[^\]]*\]|\w+)", bench["attrs"])
+            if not args:
+                uris.append(f"{rel}::{bench['name']}")
+                continue
+            items = args[1]
+            if not items.startswith("["):
+                const = re.search(rf"const {items}: [^=]+= (\[[^\]]*\]);", text)
+                assert const, items
+                items = const[1]
+            for item in items.strip("[]").split(","):
+                uris.append(f"{rel}::{bench['name']}[{item.strip().strip(chr(34))}]")
+    return uris
 
 
 def pr(*paths: str) -> dict:
@@ -63,10 +85,19 @@ def packages(command: str) -> list[str]:
 
 
 def selected(plan: dict) -> list[str]:
-    """The cases that the plan's filter lets through."""
+    """The cases that the plan's filter lets through, as the runtime applies it: an unanchored
+    regex on each URI."""
     match = re.search(r"'(.*)'\s*$", plan["command"])
     assert match, plan["command"]
-    return [c for c in CASES if re.search(match.group(1), c)]
+    return sorted(u for u in bench_uris() if re.search(match.group(1), u))
+
+
+def test_the_benchmark_sources_name_the_cases_the_runtime_ran():
+    # 9 and 6 cases: the counts of the `Checked:` lines of an unfiltered run of each binary.
+    uris = bench_uris()
+    assert len(uris) == 15
+    assert set(PR_URIS) <= set(uris)
+    assert "crates/slopvac-engine/benches/lint.rs::build_core_engine" in uris
 
 
 @pytest.mark.parametrize("event", ["push", "schedule", "workflow_dispatch", "release"])
@@ -91,10 +122,7 @@ def test_a_docs_only_pull_request_builds_nothing():
 def test_a_claims_change_runs_only_the_claims_family_on_the_50_sentence_cases():
     plan = pr("crates/slopvac-agents/src/claims.rs")
     assert packages(plan["build"]) == packages(plan["command"]) == ["slopvac-agents"]
-    assert selected(plan) == [
-        "claims::repeated_sentences::50",
-        "claims::near_repeated_sentences::50",
-    ]
+    assert selected(plan) == PR_URIS[:2]
 
 
 def test_an_engine_change_reaches_the_claims_family_that_builds_on_the_engine():
@@ -113,11 +141,7 @@ def test_a_shared_dependency_selects_every_family_that_builds_on_it():
     assert "slopvac-model" in shared
     plan = pr("crates/slopvac-model/src/lib.rs")
     assert packages(plan["command"]) == ["slopvac-engine", "slopvac-agents"]
-    assert selected(plan) == [
-        "lint::lint_markdown::clean.md",
-        "claims::repeated_sentences::50",
-        "claims::near_repeated_sentences::50",
-    ]
+    assert selected(plan) == PR_URIS
 
 
 def test_a_fixture_the_benchmark_reads_selects_its_family_and_the_matching_entry():
@@ -126,10 +150,54 @@ def test_a_fixture_the_benchmark_reads_selects_its_family_and_the_matching_entry
     assert plan["exec_entries"] == ["lint fixture warm"]
 
 
-def test_the_core_rules_move_the_lint_and_rules_entries_and_not_the_claims_family():
+def test_the_core_rules_select_every_entry_and_both_families_that_build_on_the_plugin_loader():
     plan = pr("crates/slopvac-plugin-loader/core/categories/x.json")
     assert plan["exec_entries"] == ALL_ENTRIES
-    assert "slopvac-engine" in packages(plan["command"])
+    assert packages(plan["command"]) == ["slopvac-engine", "slopvac-agents"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["crates/slopvac/src/run.rs", "crates/slopvac-rules/src/lib.rs", "crates/slopvac-model/src/lib.rs"],
+)
+def test_a_change_to_the_binary_or_a_crate_it_builds_on_selects_every_exec_entry(path):
+    assert pr(path)["exec_entries"] == ALL_ENTRIES
+
+
+@pytest.mark.parametrize(
+    ("path", "entries"),
+    [
+        ("scripts/perf/fixtures/clean.md", ["lint fixture warm"]),
+        ("scripts/perf/fixtures/slopvac.toml", ALL_ENTRIES[1:]),
+    ],
+)
+def test_only_a_fixture_change_narrows_the_exec_entries(path, entries):
+    assert pr(path)["exec_entries"] == entries
+
+
+@pytest.mark.parametrize(
+    "paths",
+    [
+        ["crates/slopvac-gone/src/lib.rs"],
+        ["scripts/perf/fixtures/clean.md", "crates/slopvac-gone/Cargo.toml"],
+    ],
+)
+def test_a_path_that_no_workspace_crate_owns_selects_everything(paths):
+    plan = pr(*paths)
+    assert packages(plan["command"]) == ["slopvac-engine", "slopvac-agents"]
+    assert plan["exec_entries"] == ALL_ENTRIES
+
+
+def test_a_deleted_benchmark_input_selects_its_family():
+    # The diff lists a deleted path like any other (scripts/ci/docs_scope.py).
+    plan = pr("scripts/perf/fixtures/readme.md")
+    assert packages(plan["command"]) == ["slopvac-engine"]
+
+
+def test_a_pull_request_builds_simulation_only_and_the_baseline_adds_memory():
+    assert " -m memory" not in pr("Cargo.lock")["build"]
+    assert "-m simulation" in pr("Cargo.lock")["build"]
+    assert "-m simulation -m memory" in codspeed_plan.plan("push", [])["build"]
 
 
 @pytest.mark.parametrize(
@@ -138,21 +206,15 @@ def test_the_core_rules_move_the_lint_and_rules_entries_and_not_the_claims_famil
 def test_a_global_input_selects_every_family_on_the_small_cases(path):
     plan = pr(path)
     assert packages(plan["command"]) == ["slopvac-engine", "slopvac-agents"]
-    assert len(selected(plan)) == 3
+    assert selected(plan) == PR_URIS
     assert plan["exec_entries"] == ALL_ENTRIES
 
 
 def test_a_diff_that_cannot_be_read_selects_everything_and_never_the_full_cases():
     plan = codspeed_plan.plan("pull_request", None)
     assert packages(plan["command"]) == ["slopvac-engine", "slopvac-agents"]
-    assert len(selected(plan)) == 3
+    assert selected(plan) == PR_URIS
     assert plan["exec_entries"] == ALL_ENTRIES
-
-
-def test_a_pull_request_never_runs_a_large_case():
-    plan = pr("Cargo.lock")
-    large = ("readme.md", "::200", "::500", "::400", "::100", "build_core_engine")
-    assert not [c for c in selected(plan) if c.endswith(large)]
 
 
 def test_the_exec_entries_are_the_entries_of_the_root_config():
@@ -202,6 +264,20 @@ def test_no_walltime_job_starts_on_a_pull_request(context):
 )
 def test_walltime_keeps_its_generation_off_a_pull_request(context, gen):
     assert value(JOBS["benches"]["with"]["macro"], context) == gen
+
+
+@pytest.mark.parametrize("job", ["benches", "exec"])
+@pytest.mark.parametrize(
+    ("event", "mode"),
+    [
+        ("pull_request", "simulation"),
+        ("push", "simulation,memory"),
+        ("schedule", "simulation,memory"),
+        ("workflow_dispatch", "simulation,memory"),
+    ],
+)
+def test_a_pull_request_measures_simulation_only(job, event, mode):
+    assert value(JOBS[job]["with"]["mode"], {"github.event_name": event, "inputs.gen": None}) == mode
 
 
 def test_the_benchmark_jobs_take_their_commands_from_the_plan():
