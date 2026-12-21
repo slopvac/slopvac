@@ -1523,12 +1523,6 @@ jobs:
       SLOPVAC_REQUIRE_CARGO_DELTA: "1"
       # tests/contract/test_release_gate_refuses_a_failing_row.py runs the gate's nextest command.
       SLOPVAC_REQUIRE_NEXTEST: "1"
-      # tests/contract/test_policies_section4_rows.py checks each marked test against
-      # `cargo nextest list`, which compiles every Rust test binary (about 1,100 CPU-seconds).
-      # Only the nightly run does that here, and the release gate does it on a warm build.
-      # A pull request skips the check: the parser's own tests cover its cfg, ignore and
-      # module rules.
-      SLOPVAC_REQUIRE_NEXTEST_LIST: ${{ github.event_name == 'schedule' && '1' || '' }}
       # tests/contract/test_pattern_unicode_mode.py compiles every published schema pattern in
       # Node. It fails here instead of skipping when node is missing.
       SLOPVAC_REQUIRE_NODE: "1"

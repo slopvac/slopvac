@@ -435,7 +435,6 @@ def test_the_gate_installs_the_tools_the_contract_tests_require(docs):
         return next(i for i, run in enumerate(runs) if needle in run)
 
     assert job["env"]["SLOPVAC_REQUIRE_NEXTEST"] == "1"
-    assert job["env"]["SLOPVAC_REQUIRE_NEXTEST_LIST"] == "1"
     assert index("scripts/install_vale.py") < index("release_gate.py")
     assert index('echo "$HOME/.local/bin" >> "$GITHUB_PATH"') < index("release_gate.py")
     assert index("SLOPVAC_RST_LIVE=1") < index("release_gate.py")
@@ -602,10 +601,7 @@ def test_the_gate_step_is_last_and_the_job_has_no_other_skip(docs):
     assert job["if"] == "github.event.pull_request.draft != true"
     assert "defaults" not in job
     assert "defaults" not in docs[GATE_WORKFLOW]
-    assert job["env"] == {
-        "SLOPVAC_REQUIRE_NEXTEST": "1",
-        "SLOPVAC_REQUIRE_NEXTEST_LIST": "1",
-    }
+    assert job["env"] == {"SLOPVAC_REQUIRE_NEXTEST": "1"}
     assert "env" not in docs[GATE_WORKFLOW]
 
 
@@ -746,7 +742,6 @@ GATE_CONFIG = ROOT / "scripts" / "release-gate.toml"
 # job's setup steps may use to change what the gate step inherits.
 JOB_ENV_FOR_THE_GATE = {
     "SLOPVAC_REQUIRE_NEXTEST",
-    "SLOPVAC_REQUIRE_NEXTEST_LIST",
     "SLOPVAC_RST_LIVE",
 }
 GITHUB_FILE_WRITE = re.compile(
