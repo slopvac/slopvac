@@ -298,6 +298,17 @@ fn open_parent(dir: &Dir, rel: &Path) -> Result<Option<(Dir, OsString)>, Error> 
             Err(e) => {
                 return match parent.symlink_metadata(part) {
                     Err(m) if m.kind() == ErrorKind::NotFound => Ok(None),
+                    // The directory appeared after the open failed, as when another run
+                    // creates it at the same moment: open it again.
+                    Ok(m) if m.is_dir() && e.kind() == ErrorKind::NotFound => {
+                        match parent.open_dir_nofollow(part) {
+                            Ok(next) => {
+                                parent = next;
+                                continue;
+                            }
+                            Err(again) => Err(Error::io_in(rel, again)),
+                        }
+                    }
                     Ok(m) if m.is_symlink() => {
                         Err(refused(rel, MigratePhrase::WhyComponentSymlink))
                     }
@@ -1757,6 +1768,30 @@ mod tests {
             unreachable!("redaction keeps the variant")
         };
         assert_eq!(path, format!("<external>/{}", "x".repeat(300)));
+    }
+
+    /// Two runs share the per-user cache: one reads the record directory while another
+    /// creates it for the first time. The reader sees no record, never an I/O error.
+    #[test]
+    fn a_read_while_another_run_creates_the_record_directory_finds_no_record() {
+        const ROUNDS: usize = 200;
+        let tmp = tempfile::tempdir().unwrap();
+        for round in 0..ROUNDS {
+            let state = tmp.path().join(round.to_string());
+            std::fs::create_dir(&state).unwrap();
+            let dir = Dir::open_ambient_dir(&state, ambient_authority()).unwrap();
+            let gate = std::sync::Barrier::new(2);
+            let rel = std::path::Path::new(RECORD_DIR).join("record");
+            let seen = std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    gate.wait();
+                    std::fs::create_dir(state.join(RECORD_DIR)).unwrap();
+                });
+                gate.wait();
+                super::look(&dir, &rel).map(|found| found.is_some())
+            });
+            assert!(matches!(seen, Ok(false)), "round {round}: {seen:?}");
+        }
     }
 
     proptest! {
