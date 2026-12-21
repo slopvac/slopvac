@@ -549,6 +549,29 @@ fn findings_point_at_their_matched_text_around_markup() {
         }
     }
     assert!(checked >= 10, "only {checked} findings were checked");
+    // The link's `[` sits inside this match, so the loop above skips it. Its raw slice must
+    // still reach the whole of the matched text.
+    let across = doc
+        .findings
+        .iter()
+        .find(|f| f.rule_id() == &id("core:ste-words.verb-used-as-noun"))
+        .expect("`the install` is a verb used as a noun");
+    let extent = across.extent().unwrap();
+    assert_eq!(across.matched_text(), "the install");
+    assert_eq!(
+        &text[extent.span.start()..extent.span.end()],
+        "the [install"
+    );
+}
+
+/// Every mechanical rule is listed, metric rules included, with no corpus to lint.
+#[test]
+fn coverage_lists_the_shipped_metric_rules() {
+    let cov = coverage(&core_engine(), &[]).unwrap();
+    assert_eq!(
+        cov.findings[&id("core:ai-tells-formatting.em-dash-density")],
+        0
+    );
 }
 
 #[test]
