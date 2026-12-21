@@ -790,7 +790,9 @@ fn prepare(
     let root_config = configs
         .of(&request.root)
         .map_err(|err| config_error(&err, &request.root))?;
-    let plugins = RunPlugins::of(root_config.as_deref())?.offline(request.offline);
+    let plugins = RunPlugins::of(root_config.as_deref())?
+        .offline(request.offline)
+        .with_upgrade(request.upgrade.clone());
     let rules = Catalog::load_with(&plugins, &lint_settings::declared_contexts(), purpose)?;
     let targets = discover_targets(request);
     if purpose == Purpose::Match {

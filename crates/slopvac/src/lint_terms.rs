@@ -93,11 +93,12 @@ impl std::fmt::Debug for PluginTerms {
 ///
 /// # Errors
 /// `terms-file-too-large` for a file over the terms file cap, and `terms-invalid` for one that
-/// is not a valid terms file.
+/// is not a valid terms file, with `upgrade` as the help for a file newer than this build.
 /// The message names the file as `plugin:<id>/<path>` and holds none of its text.
 pub(crate) fn plugin_terms(
     listed: &[PackId],
     packs: &[LoadedPack],
+    upgrade: &UpgradeHelp,
 ) -> Result<PluginTerms, CliError> {
     let mut entries = Vec::new();
     for id in listed {
@@ -113,10 +114,10 @@ pub(crate) fn plugin_terms(
                     path: shown.clone(),
                     cap: MAX_TERMS_FILE_BYTES,
                 };
-                return Err(failed_as(shown, &what, &error, &UpgradeHelp::default()));
+                return Err(failed_as(shown, &what, &error, upgrade));
             }
-            let file = TermsFile::parse(&shown, text)
-                .map_err(|e| failed_as(shown, &what, &e, &UpgradeHelp::default()))?;
+            let file =
+                TermsFile::parse(&shown, text).map_err(|e| failed_as(shown, &what, &e, upgrade))?;
             entries.extend(file.terms);
         }
     }
@@ -219,6 +220,7 @@ fn failed_as(
         TermsError::SchemaVersion { found, .. } if error.is_newer_version() => {
             say(&TermsMessage::SchemaVersionNewer {
                 found: found.clone(),
+                supported: version(),
                 help: upgrade.text().to_owned(),
             })
         }

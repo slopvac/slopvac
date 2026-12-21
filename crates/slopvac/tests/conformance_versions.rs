@@ -106,6 +106,8 @@ mod conformance {
             Channel::Installer => {
                 let prefix = root.join("installer");
                 let receipt = serde_json::json!({
+                    "binaries": ["slopvac"],
+                    "install_layout": "cargo-home",
                     "install_prefix": prefix,
                     "source": {"app_name": "slopvac"},
                 });
@@ -132,7 +134,11 @@ mod conformance {
             Channel::UvTool => {
                 let env = root.join("uv/tools/slopvac");
                 let bin = wheel(&env, "uv\n");
-                fs::write(env.join("uv-receipt.toml"), "[tool]\n").unwrap();
+                fs::write(
+                    env.join("uv-receipt.toml"),
+                    "[tool]\nrequirements = [{ name = \"slopvac\" }]\n",
+                )
+                .unwrap();
                 bin
             }
             Channel::InactiveVenv | Channel::VenvOutsideProject => {
@@ -143,7 +149,7 @@ mod conformance {
                 };
                 let bin = wheel(&env, "pip\n");
                 fs::create_dir_all(&bin).unwrap();
-                fs::write(bin.join("python"), "").unwrap();
+                fs::write(bin.join("python3.13"), "").unwrap();
                 bin
             }
             Channel::Unowned => return built,
@@ -163,7 +169,7 @@ mod conformance {
             Channel::Installer => command("slopvac self update"),
             Channel::Homebrew => command("brew upgrade slopvac/tap/slopvac"),
             Channel::UvTool => command("uv tool upgrade slopvac"),
-            Channel::InactiveVenv => command("./venv/bin/python -m pip install --upgrade slopvac"),
+            Channel::InactiveVenv => command("./venv/bin/python3.13 -m pip install --upgrade slopvac"),
             Channel::CellarWithoutReceipt | Channel::VenvOutsideProject | Channel::Unowned => {
                 "download the latest slopvac release from https://github.com/slopvac/slopvac/releases"
                     .to_owned()
@@ -176,46 +182,76 @@ mod conformance {
     #[derive(Debug, Clone, Copy)]
     struct Refusal {
         config: &'static str,
+        /// The text of `b.toml`.
+        named: &'static str,
         args: &'static [&'static str],
         code: &'static str,
+        /// The exit code: 2 for a run that stops incomplete, 1 for a `validate` finding.
+        exit: i32,
     }
 
     const NEWER_CONFIG: &str = "schema_version = 4\n";
+    /// A newer file whose `entries` a 3.x blocklist reader cannot decode.
+    const NEWER_SHAPE: &str = "schema_version = 4\nentries = {}\n";
     const NAMES_BLOCKLIST: &str = "schema_version = 3\n[terms]\nblocklists = [\"b.toml\"]\n";
     const NAMES_TERMS: &str = "schema_version = 3\n[terms]\nfiles = [\"b.toml\"]\n";
 
-    const REFUSALS: [Refusal; 5] = [
+    const REFUSALS: [Refusal; 7] = [
         Refusal {
             config: NEWER_CONFIG,
+            named: NEWER_CONFIG,
             args: &["lint", "doc.md"],
             code: "config-unsupported-version",
+            exit: 2,
         },
         Refusal {
             config: NEWER_CONFIG,
+            named: NEWER_CONFIG,
             args: &["validate", "slopvac.toml"],
             code: "config-unsupported-version",
+            exit: 2,
         },
         Refusal {
             config: NAMES_BLOCKLIST,
+            named: NEWER_CONFIG,
             args: &["lint", "doc.md"],
             code: "terms-invalid",
+            exit: 2,
         },
         Refusal {
             config: NAMES_BLOCKLIST,
+            named: NEWER_CONFIG,
             args: &["validate"],
             code: "terms-invalid",
+            exit: 1,
+        },
+        Refusal {
+            config: NAMES_BLOCKLIST,
+            named: NEWER_SHAPE,
+            args: &["lint", "doc.md"],
+            code: "terms-invalid",
+            exit: 2,
+        },
+        Refusal {
+            config: NAMES_BLOCKLIST,
+            named: NEWER_SHAPE,
+            args: &["validate"],
+            code: "terms-invalid",
+            exit: 1,
         },
         Refusal {
             config: NAMES_TERMS,
+            named: NEWER_CONFIG,
             args: &["lint", "doc.md"],
             code: "terms-invalid",
+            exit: 2,
         },
     ];
 
     /// Conformance: V2
     ///
     /// A config, blocklist or terms file above the supported range fails with its code, the
-    /// version found, and the upgrade advice of the channel that owns the running binary: its
+    /// version found, the version this build reads, and the upgrade advice of the channel that owns the running binary: its
     /// command only when that channel's own record of the install is there, and the releases
     /// page otherwise. A binary in a virtual environment that is not the active one names its
     /// own interpreter, by its path from the project; an interpreter outside the project cannot
@@ -238,27 +274,52 @@ mod conformance {
         fs::write(dir.join("doc.md"), "# Title\n\nWe leverage the tools.\n").unwrap();
         let exe = install(channel, &root);
         let expected = advice(channel);
+        // The installer's binary is the `slopvac` on `PATH`, so `slopvac self update` runs it.
+        let mut path = vec![root.join("installer/bin")];
+        path.extend(std::env::split_paths(
+            &std::env::var_os("PATH").unwrap_or_default(),
+        ));
+        let path = std::env::join_paths(path).unwrap();
         for refusal in REFUSALS {
             fs::write(dir.join("slopvac.toml"), refusal.config).unwrap();
-            fs::write(dir.join("b.toml"), NEWER_CONFIG).unwrap();
+            fs::write(dir.join("b.toml"), refusal.named).unwrap();
             let out = slopvac_at(&exe, &dir)
                 .env("XDG_CONFIG_HOME", root.join("config"))
                 .env("VIRTUAL_ENV", root.join("active-venv"))
+                .env("UV_TOOL_DIR", root.join("uv/tools"))
+                .env("PATH", &path)
                 .args(refusal.args)
                 .output()
                 .expect("run");
             let shown = stderr(&out) + &String::from_utf8_lossy(&out.stdout);
+            assert_eq!(
+                out.status.code(),
+                Some(refusal.exit),
+                "{refusal:?}: {shown}"
+            );
+            // One refusal, which carries the code, both versions and the advice.
+            let errors: Vec<&str> = shown
+                .split("error[")
+                .skip(1)
+                .map(|e| e.split("\nnotice[").next().unwrap_or(e))
+                .collect();
+            assert_eq!(errors.len(), 1, "{refusal:?}: {shown}");
+            let error = errors[0];
             assert!(
-                matches!(out.status.code(), Some(1 | 2)),
+                error.starts_with(&format!("{}]", refusal.code)),
+                "{refusal:?}: {shown}"
+            );
+            assert!(error.contains("schema_version = 4"), "{refusal:?}: {shown}");
+            // A lint run shows a config diagnostic without its label, which holds the version
+            // this build reads; `validate` shows it.
+            let shows_label =
+                refusal.code != "config-unsupported-version" || refusal.args[0] == "validate";
+            assert!(
+                !shows_label || error.contains("this build reads version 3"),
                 "{refusal:?}: {shown}"
             );
             assert!(
-                shown.contains(&format!("error[{}]", refusal.code)),
-                "{refusal:?}: {shown}"
-            );
-            assert!(shown.contains("schema_version = 4"), "{refusal:?}: {shown}");
-            assert!(
-                shown.contains(&expected),
+                error.contains(&expected),
                 "{refusal:?}: {expected}\n{shown}"
             );
             assert!(

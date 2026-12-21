@@ -64,10 +64,14 @@ pub(crate) enum TermsMessage {
     },
     /// The file declares a `schema_version` newer than this build reads.
     #[code("cli-terms-schema-version-newer")]
-    #[text("has `schema_version = {found}`, which is newer than this slopvac reads; {help}")]
+    #[text(
+        "has `schema_version = {found}`, which is newer than this slopvac reads (this build reads version {supported}); {help}"
+    )]
     SchemaVersionNewer {
         /// The version the file declares.
         found: String,
+        /// The version this build reads.
+        supported: String,
         /// How to upgrade slopvac.
         help: String,
     },

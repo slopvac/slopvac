@@ -191,7 +191,10 @@ impl ContentChecks for RunLoaders {
         };
         blocks.declared_genre()?;
         let shown = crate::redact::shown_path(file, &self.cwd);
-        let catalog = match self.catalog.get_or_init(|| load_catalog(root)) {
+        let catalog = match self
+            .catalog
+            .get_or_init(|| load_catalog(root, self.upgrade()))
+        {
             Ok(catalog) => catalog,
             // The refusal belongs to the run, not to a document: one finding, from the first
             // document that needs the catalogue.
@@ -221,8 +224,12 @@ impl ContentChecks for RunLoaders {
     }
 }
 
-/// The catalogue of the run, with the synced plugins that `root` lists.
-fn load_catalog(root: Option<&LoadedConfig>) -> Result<Catalog, Box<CatalogFailure>> {
+/// The catalogue of the run, with the synced plugins that `root` lists. A plugin terms file newer
+/// than this build is refused with `upgrade` as the help.
+fn load_catalog(
+    root: Option<&LoadedConfig>,
+    upgrade: UpgradeHelp,
+) -> Result<Catalog, Box<CatalogFailure>> {
     // Only the genres are read: a `[formats]` mapping is a binary-routing setting, which a
     // genre check has no part in.
     let plugins = RunPlugins::of(root)
@@ -232,7 +239,8 @@ fn load_catalog(root: Option<&LoadedConfig>) -> Result<Catalog, Box<CatalogFailu
                 unreadable: None,
             })
         })?
-        .without_formats();
+        .without_formats()
+        .with_upgrade(upgrade);
     Catalog::load_with_typed(
         &plugins,
         &crate::lint_settings::declared_contexts(),
