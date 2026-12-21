@@ -103,59 +103,37 @@ def _make_e2e_missing(root: Path) -> None:
     (root / E2E).unlink()
 
 
-@pytest.mark.parametrize(
-    ("damage", "name"),
-    [
-        (_make_stale, "data/renames.toml"),
-        (_make_missing, "data/legacy/catalogue.toml"),
-        (_make_checklist_stale, CHECKLIST),
-        (_make_checklist_missing, CHECKLIST),
-        (_make_e2e_stale, E2E),
-        (_make_e2e_missing, E2E),
-    ],
-    ids=[
-        "stale",
-        "missing",
-        "checklist-stale",
-        "checklist-missing",
-        "e2e-stale",
-        "e2e-missing",
-    ],
-)
-def test_check_names_the_file_and_changes_nothing(
-    copy: Path, damage, name: str
-) -> None:
-    damage(copy)
+# Each case damages two outputs of different kinds (a stale one and a missing one, or the
+# other way round), so three generator runs prove that all six are visited by `--check`.
+CASES = [
+    ((_make_stale, "data/renames.toml"), (_make_checklist_missing, CHECKLIST)),
+    ((_make_missing, "data/legacy/catalogue.toml"), (_make_e2e_stale, E2E)),
+    ((_make_checklist_stale, CHECKLIST), (_make_e2e_missing, E2E)),
+]
+IDS = [
+    "renames-stale-checklist-missing",
+    "catalogue-missing-e2e-stale",
+    "checklist-stale-e2e-missing",
+]
+
+
+@pytest.mark.parametrize("damages", CASES, ids=IDS)
+def test_check_names_the_files_and_changes_nothing(copy: Path, damages) -> None:
+    for damage, _ in damages:
+        damage(copy)
     before = _snapshot(copy)
     result = _generate("--check", "--out", str(copy))
     assert result.returncode == 1, result.stderr or result.stdout
-    assert name in result.stderr
-    others = [o for o in OUTPUTS if o != name]
-    assert not any(o in result.stderr for o in others), result.stderr
+    # The message ends with the comma-separated list of stale or missing outputs.
+    reported = result.stderr.strip().rsplit(": ", 1)[1].split(", ")
+    assert sorted(reported) == sorted(name for _, name in damages), result.stderr
     assert _snapshot(copy) == before
 
 
-@pytest.mark.parametrize(
-    "damage",
-    [
-        _make_stale,
-        _make_missing,
-        _make_checklist_stale,
-        _make_checklist_missing,
-        _make_e2e_stale,
-        _make_e2e_missing,
-    ],
-    ids=[
-        "stale",
-        "missing",
-        "checklist-stale",
-        "checklist-missing",
-        "e2e-stale",
-        "e2e-missing",
-    ],
-)
-def test_regenerating_makes_check_pass(copy: Path, damage) -> None:
-    damage(copy)
+@pytest.mark.parametrize("damages", CASES, ids=IDS)
+def test_regenerating_makes_check_pass(copy: Path, damages) -> None:
+    for damage, _ in damages:
+        damage(copy)
     assert _generate("--out", str(copy)).returncode == 0
     result = _generate("--check", "--out", str(copy))
     assert result.returncode == 0, result.stderr or result.stdout

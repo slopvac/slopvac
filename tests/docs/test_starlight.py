@@ -19,8 +19,7 @@ REAL_SCHEMAS = ROOT / "schemas" / "v3"
 PREFIX = "https://slopvac.github.io/slopvac/schemas/v3/"
 
 
-@pytest.fixture
-def site_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def _build_site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(
         build_site,
         "rules_listing",
@@ -70,32 +69,45 @@ def site_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return site
 
 
+@pytest.fixture(scope="module")
+def shared_site(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """One build for the tests that only read the site."""
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        return _build_site(tmp_path_factory.mktemp("starlight"), monkeypatch)
+
+
+@pytest.fixture
+def site_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A fresh build, for the test that edits the site and rebuilds it."""
+    return _build_site(tmp_path, monkeypatch)
+
+
 def _page(site: Path, route: str) -> str:
     return (site / "src" / "content" / "docs" / "v3" / route).read_text()
 
 
-def test_title_moves_into_front_matter(site_dir: Path) -> None:
-    page = _page(site_dir, "rules/demo/no-foo.md")
+def test_title_moves_into_front_matter(shared_site: Path) -> None:
+    page = _page(shared_site, "rules/demo/no-foo.md")
     assert page.startswith('---\ntitle: "Avoid foo"\n---\n')
     assert "\n# Avoid foo" not in page
 
 
-def test_links_become_route_relative_for_trailing_slash_urls(site_dir: Path) -> None:
-    assert "(../)" in _page(site_dir, "rules/demo/no-foo.md")
-    assert "(no-foo/)" in _page(site_dir, "rules/demo/index.md")
-    assert "(demo/)" in _page(site_dir, "rules/index.md")
-    assert "(rules/)" in _page(site_dir, "index.md")
+def test_links_become_route_relative_for_trailing_slash_urls(shared_site: Path) -> None:
+    assert "(../)" in _page(shared_site, "rules/demo/no-foo.md")
+    assert "(no-foo/)" in _page(shared_site, "rules/demo/index.md")
+    assert "(demo/)" in _page(shared_site, "rules/index.md")
+    assert "(rules/)" in _page(shared_site, "index.md")
 
 
-def test_schema_index_links_to_the_raw_files_by_relative_path(site_dir: Path) -> None:
-    index = _page(site_dir, "schemas/index.md")
+def test_schema_index_links_to_the_raw_files_by_relative_path(shared_site: Path) -> None:
+    index = _page(shared_site, "schemas/index.md")
     assert "(../../schemas/v3/a.schema.json)" in index
-    published = json.loads((site_dir / "public/schemas/v3/a.schema.json").read_text())
+    published = json.loads((shared_site / "public/schemas/v3/a.schema.json").read_text())
     assert published["$id"] == "https://docs.example.org/tools/schemas/v3/a.schema.json"
 
 
-def test_site_config_splits_origin_and_base(site_dir: Path) -> None:
-    config = json.loads((site_dir / "generated" / "site.json").read_text())
+def test_site_config_splits_origin_and_base(shared_site: Path) -> None:
+    config = json.loads((shared_site / "generated" / "site.json").read_text())
     assert config == {"site": "https://docs.example.org", "base": "/tools"}
 
 
@@ -115,9 +127,9 @@ def test_stale_generated_pages_are_removed_on_rebuild(site_dir: Path) -> None:
     assert not (site_dir / "public/schemas/v3/old.schema.json").exists()
 
 
-def test_pack_pages_keep_the_published_packs_urls(site_dir: Path) -> None:
+def test_pack_pages_keep_the_published_packs_urls(shared_site: Path) -> None:
     # /v3/plugins/bundled/ lists the plugin, and each plugin sits one level below it.
-    assert "(demo/)" in _page(site_dir, "plugins/bundled/index.md")
-    page = _page(site_dir, "plugins/bundled/demo/index.md")
+    assert "(demo/)" in _page(shared_site, "plugins/bundled/index.md")
+    page = _page(shared_site, "plugins/bundled/demo/index.md")
     assert "(../../manifest/)" in page
     assert "(../../protocol/)" in page
