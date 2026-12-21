@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -9,7 +10,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.workflow_expr import run_jobs
+from tests.workflow_expr import render, run_jobs
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "publish-lint.yml"
@@ -54,9 +55,7 @@ def test_a_version_below_major_three_uploads(context, rc, job):
     ids=["stable", "release-candidate"],
 )
 @pytest.mark.parametrize("legacy", ["false", "", None], ids=["3x", "empty", "missing"])
-def test_a_version_from_major_three_or_an_unknown_one_never_uploads(
-    context, rc, legacy
-):
+def test_a_version_from_major_three_or_an_unknown_one_never_uploads(context, rc, legacy):
     build = {"rc": rc} if legacy is None else {"rc": rc, "legacy": legacy}
     assert uploads(context, **build) == set()
 
@@ -115,8 +114,44 @@ def test_the_frozen_2x_workflow_runs_by_hand_only():
     assert list(TRIGGERS) == ["workflow_dispatch"]
 
 
-def test_only_the_rc_input_builds_an_rc():
-    resolve = next(s for s in JOBS["build"]["steps"] if s.get("name") == "Resolve the version")
-    assert resolve["env"]["RC"] == (
-        "${{ github.event_name == 'workflow_dispatch' && inputs.rc }}"
+def resolve_version(tmp_path: Path, context: dict, ref: str) -> dict[str, str]:
+    """Run the workflow's version step for real, with the version scripts stubbed."""
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "rc_version.py").write_text('print("2.0.0rc1")\n')
+    pyproject = tmp_path / "packages" / "slopvac-lint" / "pyproject.toml"
+    pyproject.parent.mkdir(parents=True)
+    pyproject.write_text('version = "2.0.0"\n')
+    step = next(s for s in JOBS["build"]["steps"] if s.get("id") == "version")
+    out = tmp_path / "output"
+    env = {k: render(v, context) for k, v in step["env"].items()}
+    env |= {
+        "PATH": os.environ["PATH"],
+        "GITHUB_OUTPUT": str(out),
+        "GITHUB_REF_TYPE": context["github.ref_type"],
+        "GITHUB_REF_NAME": ref,
+        "GITHUB_EVENT_NAME": context["github.event_name"],
+    }
+    subprocess.run(
+        ["bash", "-c", step["run"]],
+        cwd=tmp_path,
+        env=env,
+        check=True,
+        capture_output=True,
     )
+    return dict(line.split("=", 1) for line in out.read_text().splitlines())
+
+
+@pytest.mark.parametrize(
+    ("context", "ref", "version", "rc", "job"),
+    [
+        ({**STABLE_DISPATCH, "inputs.rc": False}, "v2.0.0", "2.0.0", "false", "pypi"),
+        (RC_DISPATCH, "main", "2.0.0rc1", "true", "pypi-rc"),
+    ],
+    ids=["rc-false", "rc-true"],
+)
+def test_only_the_rc_input_builds_and_uploads_an_rc(
+    tmp_path, context, ref, version, rc, job
+):
+    built = resolve_version(tmp_path, context, ref)
+    assert built == {"version": version, "rc": rc}
+    assert uploads(context, legacy="true", **built) == {job}

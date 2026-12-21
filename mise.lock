@@ -119,11 +119,6 @@ url = "https://github.com/Boshen/cargo-shear/releases/download/v1.14.1/cargo-she
 url_api = "https://api.github.com/repos/Boshen/cargo-shear/releases/assets/742156852"
 provenance = "github-attestations"
 
-[[tools."pipx:slopvac"]]
-version = "3.0.0rc9"
-backend = "pipx:slopvac"
-specifiers = ["3.0.0rc9"]
-
 [[tools.python]]
 version = "3.14.8"
 backend = "core:python"
