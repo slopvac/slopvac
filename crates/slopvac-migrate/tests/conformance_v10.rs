@@ -86,8 +86,14 @@ mod conformance {
             doc["rules"]["core:prose-format.no-unicode-dash"].as_str(),
             Some("off")
         );
-        assert_eq!(doc["categories"]["core:prose-craft"].as_str(), Some("warning"));
-        assert_eq!(doc["overrides"][0]["terms"]["allow"][0].as_str(), Some("bar"));
+        assert_eq!(
+            doc["categories"]["core:prose-craft"].as_str(),
+            Some("warning")
+        );
+        assert_eq!(
+            doc["overrides"][0]["terms"]["allow"][0].as_str(),
+            Some("bar")
+        );
     }
 
     /// Disposition `remove`: the migration stops with a record that names the key and the line,
@@ -96,7 +102,9 @@ mod conformance {
     #[test]
     fn a_removed_setting_stops_the_migration_with_a_located_record() {
         assert_eq!(
-            dropped("[vale]\nenabled = true\nbinary = \"vale\"\nconfig = \"v.ini\"\nstyles = [\"a\"]\n"),
+            dropped(
+                "[vale]\nenabled = true\nbinary = \"vale\"\nconfig = \"v.ini\"\nstyles = [\"a\"]\n"
+            ),
             [
                 ("vale.enabled".to_owned(), 2),
                 ("vale.binary".to_owned(), 3),
@@ -158,7 +166,11 @@ mod conformance {
             [("categories.ste-vocabulary", 2)]
         );
         let doc: toml::Table = toml::from_str(&rewrite.text).expect("TOML");
-        let empty = |key: &str| doc.get(key).and_then(toml::Value::as_table).is_none_or(toml::Table::is_empty);
+        let empty = |key: &str| {
+            doc.get(key)
+                .and_then(toml::Value::as_table)
+                .is_none_or(toml::Table::is_empty)
+        };
         assert!(empty("rules") && empty("categories"), "{doc:?}");
     }
 

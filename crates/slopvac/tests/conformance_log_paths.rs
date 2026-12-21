@@ -107,7 +107,10 @@ mod conformance {
             ]
         );
         // No field of any record holds the absolute path of either directory.
-        for forbidden in [root_path.display().to_string(), outside_path.display().to_string()] {
+        for forbidden in [
+            root_path.display().to_string(),
+            outside_path.display().to_string(),
+        ] {
             assert!(
                 values.iter().all(|v| !v.contains(&forbidden)),
                 "`{forbidden}` is in a record: {values:#?}"
