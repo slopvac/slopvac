@@ -24,7 +24,7 @@ The repository already has these parts:
 - An eval corpus and harness in `evals/` ([README](../../evals/README.md)): a manifest, model-twin slots, a labelling workflow, scoring with Wilson and document-bootstrap intervals, a ratchet and a paired A/B.
 - Two baselines: `evals/baselines/python.json` for the 2.x Python reference engine, and `evals/baselines/rust.json` for the Rust ratchet in `crates/slopvac-engine/tests/accuracy.rs`.
 - An LLM-written diagram set in `evals/diagrams-llm/`, with 53 hand-labelled samples.
-- Four cargo-fuzz targets: `config_load` and `parse_document` in `fuzz/`, `parse` in `crates/frontmatter-spans/fuzz`, and `extract` in `crates/slopvac-comments/fuzz`. `.github/workflows/rust-fuzz.yml` runs the root targets on a nightly schedule, and `just fuzz` runs one target locally.
+- Five cargo-fuzz targets: `config_load`, `frontmatter_spans` and `parse_document` in `fuzz/`, `parse` in `crates/frontmatter-spans/fuzz`, and `extract` in `crates/slopvac-comments/fuzz`. `.github/workflows/rust-fuzz.yml` runs the three root targets on a nightly schedule, and `just fuzz` runs one target locally. Amended 2026-12-21: the root `frontmatter_spans` target repeated `crates/frontmatter-spans/fuzz/parse` and was deleted, which leaves four targets.
 - The readiness gate (`scripts/release_gate.py`), which runs the command items and reads the recorded approvals in `scripts/release-evidence.toml`.
 
 On 2026-12-11 the corpus and the rule set have these counts, from `evals/manifest.json` and `crates/slopvac-plugin-loader/core/categories/`:
@@ -277,7 +277,7 @@ Each untrusted-input boundary maps to the crate and the public entry point that 
 | Boundary | Crate | Entry point | Target on 2026-12-11 |
 | --- | --- | --- | --- |
 | Markdown, MDX and HTML | `slopvac-parse` | `parse_markdown`, `parse_mdx`, `mdx_syntax_spans`, `parse_html` | `fuzz/parse_document` |
-| Front matter spans | `frontmatter-spans` | `FrontMatter::parse` | `crates/frontmatter-spans/fuzz/parse` |
+| Front matter spans | `frontmatter-spans` | `FrontMatter::parse` | `fuzz/frontmatter_spans` (deleted 2026-12-21), `crates/frontmatter-spans/fuzz/parse` |
 | Front matter settings | `slopvac-config` | `frontmatter::read` | `fuzz/config_load` |
 | Comment extraction | `slopvac-comments` | `extract_with`, `extract_lexical` | `crates/slopvac-comments/fuzz/extract` |
 | Config TOML, one file | `slopvac-config` | `load` | `fuzz/config_load` |
