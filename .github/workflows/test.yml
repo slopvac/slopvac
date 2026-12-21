@@ -530,12 +530,6 @@ jobs:
       PART: ${{ matrix.part }}
       PARTS: ${{ needs.changes.outputs.rust_parts_total }}
       PROFILE: ${{ needs.changes.outputs.rust_profile }}
-      # Keep the line tables (file and line in backtraces, see [profile.dev] in Cargo.toml) but
-      # leave the debug sections in the object files instead of linking them into each of the
-      # 530 test binaries. Set here, not in Cargo.toml: rust-cache hashes CARGO_* variables
-      # into its key, so main saves a cache built with this setting, and a Cargo.toml change
-      # would keep restoring the old one (its key does not hash profiles).
-      CARGO_PROFILE_DEV_SPLIT_DEBUGINFO: unpacked
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
