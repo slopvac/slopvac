@@ -553,9 +553,10 @@ def test_a_case_that_outruns_its_budget_fails_instead_of_running_on(
     real_send = Session.send
 
     def recording_send(self, message, **kwargs):
+        real_send(self, message, **kwargs)
+        # Counted after the write: a send refused at the deadline does not count.
         if "documents" in message.get("params", {}):
             sent_batches.append(message)
-        return real_send(self, message, **kwargs)
 
     monkeypatch.setattr(Session, "send", recording_send)
     report = run_conformance(
