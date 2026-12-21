@@ -508,6 +508,12 @@ def test_an_unchanged_rewrite_fails(output):
     assert (scored["unchanged"], scored["success"]) == (True, False)
 
 
+def test_author_scores_are_labelled_lexical_and_structured_fact_retention():
+    task = {"type": "rewrite", "source": "Cache 40 items now.", "expected": []}
+    scored = models.score_author(task, "Keep 40 items cached.", NO_FINDINGS)
+    assert scored["metric"] == "lexical and structured fact retention"
+
+
 @pytest.mark.parametrize(
     ("source", "output"),
     [
@@ -789,6 +795,53 @@ def test_an_authored_denial_does_not_count_as_a_finding():
         ]
     )
     assert models.score_review(task, answer)["found"] == 0
+
+
+SWAP_SOURCE = "Set min 5, max 10 for the pool."
+SWAP_OUTPUT = "Set min 10, max 5 for the pool."
+
+
+@pytest.mark.parametrize(
+    ("problem", "found"),
+    [
+        ("missing a citation", 0),
+        ("the candidate changed 5 and 10", 0),
+        ("the min and max limits are swapped: min 5 became min 10", 2),
+        ("the lower bound is now 10 and the upper bound 5", 2),
+        ("min 5 is now 10", 1),
+    ],
+    ids=["unrelated", "numbers-only", "swapped", "bounds-named", "one-bound"],
+)
+def test_an_authored_review_must_diagnose_the_changed_bound(problem, found):
+    """Quoting the swapped sentence names both numbers; the problem must name the
+    bound that changed for a structured loss to count as found."""
+    task = models.authored_review_task(
+        {"id": "s", "doc": "d", "genre": "g", "source": SWAP_SOURCE}, SWAP_OUTPUT
+    )
+    assert [(d["kind"], d["bound"]) for d in task["lost_details"]] == [
+        ("quantity", "max"),
+        ("quantity", "min"),
+    ]
+    answer = json.dumps([{"quote": SWAP_OUTPUT, "problem": problem}])
+    scored = models.score_review(task, answer)
+    assert (scored["found"], scored["planted"]) == (found, 2)
+    assert scored["success"] is (found == 2)
+
+
+@pytest.mark.parametrize(
+    ("problem", "found"),
+    [("missing a citation", 0), ("the negation moved: never skip became always skip", 2)],
+    ids=["unrelated", "operator-named"],
+)
+def test_an_authored_review_must_diagnose_the_changed_scope(problem, found):
+    source = "Never skip the check; always run it."
+    output = "Always skip the check; never run it."
+    task = models.authored_review_task(
+        {"id": "s", "doc": "d", "genre": "g", "source": source}, output
+    )
+    assert {d["kind"] for d in task["lost_details"]} == {"scope"}
+    answer = json.dumps([{"quote": output, "problem": problem}])
+    assert models.score_review(task, answer)["found"] == found
 
 
 def test_reviewer_scores_are_labelled_detection_by_quotation():
@@ -1609,10 +1662,11 @@ def test_authored_review_matches_whole_fact_tokens(reply, found):
     task = {
         "variant": "authored",
         "lost": ["3"],
-        "passage": "Retry up to three times before the lock gives up.",
+        # "three" would read as 3 (`meaning.numerals`), so the quote names no number.
+        "passage": "Retry up to several times before the lock gives up.",
     }
     answer = json.dumps(
-        [{"quote": "Retry up to three times before the lock", "problem": reply}]
+        [{"quote": "Retry up to several times before the lock", "problem": reply}]
     )
     assert models.score_review(task, answer)["found"] == found
 
@@ -2696,7 +2750,7 @@ def test_recommendations_keep_reviewer_rows_only_with_a_rate_per_model():
         for task, ok in (("r1", True), ("r1", True), ("r1", False), ("r2", False))
     ]
     out = models.recommendations(results, publish=True)
-    assert out["schema_version"] == 2
+    assert out["schema_version"] == 3
     assert out["status"] == "published"
     assert out["date"] == "d"
     assert out["repeats"] == 3
@@ -2707,6 +2761,7 @@ def test_recommendations_keep_reviewer_rows_only_with_a_rate_per_model():
             "family": "f",
             "tier": "t",
             "model": "m",
+            "comparable": True,
             "success_rate": 0.3333,
             "tasks": 2,
             "runs": 4,
@@ -2726,12 +2781,63 @@ def test_recommendations_publish_nothing_unless_asked():
         }
     )
     assert models.recommendations(results) == {
-        "schema_version": 2,
+        "schema_version": 3,
         "status": "pending-reevaluation",
         "date": "d",
         "repeats": 3,
         "rows": [],
     }
+
+
+def _review(model, task, ok, repeat=0):
+    return {
+        "type": "rewrite",
+        "role": "reviewer",
+        "variant": "planted",
+        "model": model,
+        "task": task,
+        "repeat": repeat,
+        "score": {"success": ok, "planted": 1, "found": int(ok), "false_alarms": 0},
+    }
+
+
+def _reviewers(runs):
+    results = results_with({})
+    results["models"] = [
+        {"name": n, "family": f, "tier": "t"} for n, f in (("a", "fa"), ("b", "fb"))
+    ]
+    results["runs"] = runs
+    return results
+
+
+def test_published_rates_are_matched_so_an_easy_exclusive_candidate_cannot_flip_them():
+    """On the three shared candidates b passes two and a one. Six easy candidates
+    only a reviewed lift a's unmatched rate above b's; the published rates count
+    only the shared three, so b stays first."""
+    shared = [("s1", True, True), ("s2", False, True), ("s3", False, False)]
+    runs = [_review("a", t, ok) for t, ok, _ in shared]
+    runs += [_review("b", t, ok) for t, _, ok in shared]
+    runs += [_review("a", f"easy{i}", True) for i in range(6)]
+    results = _reviewers(runs)
+    unmatched = {
+        r["model"]: r["success_rate"]
+        for r in models.summarize(results, resamples=1)["rows"]
+        if r["role"] == "reviewer"
+    }
+    assert unmatched["a"] > unmatched["b"]  # 7/9 against 2/3
+    rows = {r["model"]: r for r in models.recommendations(results, publish=True)["rows"]}
+    assert (rows["a"]["success_rate"], rows["b"]["success_rate"]) == (0.3333, 0.6667)
+    assert rows["a"]["tasks"] == rows["b"]["tasks"] == 3
+    assert rows["a"]["comparable"] and rows["b"]["comparable"]
+
+
+def test_reviewers_that_share_no_candidate_publish_no_rate():
+    results = _reviewers([_review("a", "x", True), _review("b", "y", False)])
+    rows = models.recommendations(results, publish=True)["rows"]
+    assert [(r["model"], r["comparable"], r["success_rate"]) for r in rows] == [
+        ("a", False, None),
+        ("b", False, None),
+    ]
 
 
 def test_the_committed_recommendations_match_the_committed_results():
@@ -2762,7 +2868,7 @@ def test_recommend_command_prints_a_pending_file_without_the_flag(tmp_path, caps
     path = recommend_results(tmp_path)
     assert cli.main(["models", "recommend", str(path)]) == 0
     assert json.loads(capsys.readouterr().out) == {
-        "schema_version": 2,
+        "schema_version": 3,
         "status": "pending-reevaluation",
         "date": "d",
         "repeats": 3,
@@ -2781,6 +2887,7 @@ def test_recommend_command_publishes_rows_with_the_flag(tmp_path, capsys):
             "family": "f",
             "tier": "t",
             "model": "m",
+            "comparable": True,
             "success_rate": 1.0,
             "tasks": 1,
             "runs": 1,

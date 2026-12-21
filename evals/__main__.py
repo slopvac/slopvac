@@ -279,8 +279,59 @@ def _model_tasks(args: argparse.Namespace) -> tuple[list[dict], list[dict]]:
     return tasks, models.load_models(Path(args.models))
 
 
+def _rescore(args: argparse.Namespace) -> int:
+    """`models rescore`: score an archived run again, asking no model."""
+    given = Path(args.path)
+    if given.name.endswith(".journal.jsonl"):
+        journal_path = given
+        results_path = given.with_name(given.name.removesuffix(".journal.jsonl") + ".json")
+    else:
+        results_path = given
+        journal_path = given.with_suffix(".journal.jsonl")
+    out = Path(args.out)
+    inputs = {"results": results_path, "journal": journal_path}
+    if args.candidates_from:
+        inputs["candidates journal"] = Path(args.candidates_from)
+    if args.tasks:
+        inputs["task set"] = Path(args.tasks)
+    for role, path in inputs.items():
+        if path.exists() and out.exists() and models.same_file(out, path):
+            raise models.model_error("rescore-alias", out=out.name, role=role)
+    results = models.load(results_path)
+    journal = models.ArchivedJournal(journal_path)
+    candidates = (
+        models.ArchivedJournal(Path(args.candidates_from))
+        if args.candidates_from
+        else None
+    )
+    if args.tasks:
+        tasks = json.loads(Path(args.tasks).read_text("utf-8"))
+    else:
+        notes = {}
+        rules_dir = Path(args.rules_dir)
+        if rules_dir.is_dir():
+            notes = labelling.rule_notes(rules_dir)
+        tasks = models.build_tasks(
+            lib.load_manifest(), _cache(args), per_type=args.per_type, notes=notes
+        )
+        tasks = models.select_tasks(tasks, results.get("task_filter") or [])
+    engine, fingerprint = models.memory_engine(args.engine)
+    rescored = models.rescore(
+        results,
+        journal,
+        tasks,
+        models.make_linter(engine),
+        engine=fingerprint,
+        candidates=candidates,
+    )
+    models.dump(rescored, out)
+    return 0
+
+
 def cmd_models(args: argparse.Namespace) -> int:
     try:
+        if args.models_command == "rescore":
+            return _rescore(args)
         if args.models_command == "summarize":
             docs = [models.load(Path(path)) for path in args.results]
             summary = models.summarize(
@@ -1149,6 +1200,32 @@ def build_parser() -> argparse.ArgumentParser:
     )
     rc.add_argument("--out")
     rc.set_defaults(func=cmd_models)
+    rs = msub.add_parser(
+        "rescore",
+        help="score an earlier run again from its archived answers; asks no model",
+    )
+    rs.add_argument(
+        "path", help="the run's results .json or its .journal.jsonl (the other is its sibling)"
+    )
+    rs.add_argument("--out", required=True, help="the new results file")
+    rs.add_argument(
+        "--tasks",
+        help="JSON list of the run's task set; default: built from the corpus, "
+        "which must hash to the run's tasks_sha256",
+    )
+    rs.add_argument(
+        "--candidates-from",
+        help="journal of the earlier run that an --only-model run took its rewrites from",
+    )
+    rs.add_argument("--per-type", type=int, default=12)
+    rs.add_argument("--cache")
+    rs.add_argument("--rules-dir", default=str(DEFAULT_RULES_DIR))
+    rs.add_argument(
+        "--engine",
+        help="a 3.x slopvac command that reads stdin in memory; defaults to "
+        "target/release/slopvac",
+    )
+    rs.set_defaults(func=cmd_models)
     cs = msub.add_parser(
         "cost",
         help="tokens and estimated cost per model from a results file or journal",

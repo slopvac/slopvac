@@ -10,7 +10,7 @@ The `evals/` directory holds the corpus, the scoring code and the model comparis
 | A/B | Does a change to the engine or a rule make any rule worse? | `just eval-ab a.json b.json` (two stored results of `eval-run`) |
 | Differential | Do eight report formats agree on the findings (severity is compared for JSON and text only), does `--fix` settle, and does the engine never panic? No model call. | `python -m evals differential --engine ./slopvac --out differential.json` |
 | Diagram rules | Recall and precision of the `diagram.*` rules on diagrams that an LLM wrote. | `just eval-diagrams` |
-| Model evals | Which models rewrite and review prose without losing facts? | `python -m evals models plan\|run\|summarize\|cost\|recommend` |
+| Model evals | Which models rewrite and review prose without losing facts? | `python -m evals models plan\|run\|summarize\|cost\|recommend\|rescore` |
 
 The corpus text is mostly not committed. Run `python -m evals.fetch` and `python -m evals.build_derived --materialise` to fill the cache. On a fresh checkout, `uv run python -m evals run --available --out results.json` scores the subset that has text.
 
@@ -41,8 +41,9 @@ Pending: the rewrite reviewer results. They await a rescore with fixed scorers, 
   ```
 
   `models.json` names each model with a `family`, a `tier` and a `command` that reads the prompt on stdin. `plan` needs the corpus cache (see above) and exits 2 with a fetch hint when documents are missing. It prints `total_calls` (1,560 for the committed `evals/models.json` after `evals.fetch` and `build_derived`). `run` refuses to start until `--confirm-calls` equals `total_calls`, and `--max-invocations` is required: a hard cap on spawned model commands, retries included, across resumes. It is an invocation ceiling, not a dollar ceiling.
+- `models rescore` scores an earlier run again from its archived journal with the current scorers and asks no model. See `evals/README.md`, "Rescoring an archived run".
 - `models cost` takes a results file or a `.journal.jsonl`, and prints tokens and an estimated cost from `evals/prices.json`. The estimate is marked incomplete when usage or a price is missing. It rejects the output of `eval-run`, which is a different file.
 
 ## Publishing a result
 
-`python -m evals models recommend models-result.json --out crates/slopvac-agents/data/model-evals.json --publish` writes the rows. Then regenerate the recommendations page with `SLOPVAC_BLESS=1 cargo nextest run -p slopvac-agents --test models`. A test fails when the committed file differs from the generator output.
+`python -m evals models recommend models-result.json --out crates/slopvac-agents/data/model-evals.json --publish` writes the rows. Each row's rate counts only the candidates every reviewer of its review type reviewed; a row whose reviewers share none is marked `comparable: false` and is not ranked. Then regenerate the recommendations page with `SLOPVAC_BLESS=1 cargo nextest run -p slopvac-agents --test models`. A test fails when the committed file differs from the generator output.

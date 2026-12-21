@@ -13,9 +13,16 @@ run it". This module extracts facts with their structure and compares those:
   "skip", "must" with "restart"). Negations are `not`, `no`, `never`, `cannot`
   and `n't`; modal strength is `must` (and `shall`), `should` and `may` (and
   `might`); `always` is kept too. The scoped word is the first content word after
-  the operator in the same clause.
+  the operator in the same clause. An adverb ending in `-ly` is passed over when
+  a content word follows it in the clause, so "do not restart automatically" and
+  "do not automatically restart" both scope "restart".
 - entity: a name, written as a capitalised word inside a sentence or as an
   all-capitals word of two or more letters.
+
+Both texts first have their numbers written as words turned into digits
+(`numerals`), for the lexical check of `evals/facts.py` too, so "at least three"
+keeps "at least 3". "one" is turned only next to a bound or a unit ("at least
+one", "one second"), because it is often a pronoun ("one of the jobs").
 
 Each source fact is kept when the output has a matching one not yet used; an
 entity is kept when the output has the word anywhere. Extra facts in the output are not losses. The check
@@ -134,6 +141,45 @@ def _tokens(text: str) -> list[str]:
     return TOKEN_RE.findall(text)
 
 
+_SMALL = (
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen "
+    "fourteen fifteen sixteen seventeen eighteen nineteen"
+).split()
+_TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split()
+NUMBER_WORDS = {w: i for i, w in enumerate(_SMALL)} | {
+    w: 20 + 10 * i for i, w in enumerate(_TENS)
+}
+_NUMBER_WORD_RE = re.compile(
+    rf"\b(?:({'|'.join(_TENS)})(?:[- ]({'|'.join(_SMALL[1:10])}))?"
+    rf"|({'|'.join(_SMALL)}))\b",
+    re.IGNORECASE,
+)
+# "one" is a number only after a bound or before a unit.
+_ONE_BEFORE = re.compile(
+    r"(?:\bleast|\bmost|\bthan|\bup\s+to|\bwithin|\bexactly|\bof|\bmin|\bmax"
+    r"|\bminimum|\bmaximum|\blimit|\bcap)\s+$",
+    re.IGNORECASE,
+)
+
+
+def numerals(text: str) -> str:
+    """`text` with numbers written as words ("three", "twenty-one") as digits."""
+
+    def digit(m: re.Match[str]) -> str:
+        tens, ones, small = m.group(1), m.group(2), m.group(3)
+        if small and small.lower() == "one":
+            word = re.match(r"\s+([A-Za-z%]+)", text[m.end() :])
+            unit = word is not None and word.group(1).lower() in UNITS
+            if not unit and not _ONE_BEFORE.search(text[: m.start()]):
+                return m.group(0)
+        if small:
+            return str(NUMBER_WORDS[small.lower()])
+        value = NUMBER_WORDS[tens.lower()]
+        return str(value + NUMBER_WORDS[ones.lower()] if ones else value)
+
+    return _NUMBER_WORD_RE.sub(digit, text)
+
+
 def _is_number(token: str) -> bool:
     return NUMBER_RE.fullmatch(token) is not None
 
@@ -247,6 +293,10 @@ def _quantities(
     return out
 
 
+def _is_adverb(token: str) -> bool:
+    return len(token) > 4 and token.isalpha() and token.lower().endswith("ly")
+
+
 def _scopes(
     tokens: list[str], low: list[str], consumed: set[int]
 ) -> list[dict[str, Any]]:
@@ -255,15 +305,22 @@ def _scopes(
         op = OPERATORS.get(word)
         if op is None or i in consumed:
             continue
+        adverb = None
         for j in range(i + 1, len(tokens)):
             t = low[j]
             if tokens[j] in BOUNDARY:
                 break
             if j in consumed or t in OPERATORS or t in FILLER:
                 continue
+            if adverb is None and _is_adverb(tokens[j]):
+                adverb = tokens[j]  # the scope unless a content word follows
+                continue
             if _is_word(tokens[j]) or _is_number(tokens[j]):
                 out.append({"kind": "scope", "fact": tokens[j], "operator": op})
+                adverb = None
             break
+        if adverb is not None:
+            out.append({"kind": "scope", "fact": adverb, "operator": op})
     return out
 
 
@@ -316,7 +373,9 @@ def lost(
 
     `expected` lists intended changes as in `facts.preservation`. A number change
     applies to quantities too, so an update keeps the unit and bound of the value.
+    Each loss names its `bound` and `unit` (a quantity) or `operator` (a scope).
     """
+    source, output = numerals(source), numerals(output)
     src = extract(source)
     renumber = {
         c["old"].replace(",", ""): c["new"].replace(",", "")
@@ -339,8 +398,10 @@ def lost(
             continue
         match = next((i for i, have in enumerate(pool) if _same(fact, have)), None)
         if match is None:
+            extra = {k: fact[k] for k in ("bound", "unit", "operator") if k in fact}
             missing.append(
                 {"kind": fact["kind"], "fact": fact["fact"], "detail": describe(fact)}
+                | extra
             )
         else:
             del pool[match]
@@ -353,9 +414,11 @@ def preservation(
     """`facts.preservation` with the structured facts of this module added.
 
     The result has the same keys. `facts`, `kept` and `rate` count both kinds,
-    and each structured loss in `lost` also carries its `detail` ("min 5").
+    and each structured loss in `lost` also carries its `detail` ("min 5"). Both
+    checks read the texts with their number words as digits (`numerals`).
     """
     changes = list(expected)
+    source, output = numerals(source), numerals(output)
     pres = facts.preservation(source, output, changes)
     total, missing = lost(source, output, changes)
     count = pres["facts"] + total

@@ -3,6 +3,7 @@
  "repeats": 3,
  "rows": [
   {
+   "comparable": true,
    "family": "anthropic",
    "model": "claude-haiku-5-5",
    "review_type": "mechanical",
@@ -12,6 +13,7 @@
    "tier": "fast"
   },
   {
+   "comparable": true,
    "family": "anthropic",
    "model": "claude-sonnet-5-5",
    "review_type": "mechanical",
@@ -21,6 +23,7 @@
    "tier": "frontier"
   },
   {
+   "comparable": true,
    "family": "openai",
    "model": "gpt-6-luna",
    "review_type": "mechanical",
@@ -30,6 +33,7 @@
    "tier": "fast"
   },
   {
+   "comparable": true,
    "family": "openai",
    "model": "gpt-6.1-sol",
    "review_type": "mechanical",
@@ -39,6 +43,7 @@
    "tier": "frontier"
   },
   {
+   "comparable": true,
    "family": "mistral",
    "model": "mistral-large-3",
    "review_type": "mechanical",
@@ -48,6 +53,7 @@
    "tier": "frontier"
   },
   {
+   "comparable": true,
    "family": "anthropic",
    "model": "claude-haiku-5-5",
    "review_type": "update",
@@ -57,6 +63,7 @@
    "tier": "fast"
   },
   {
+   "comparable": true,
    "family": "anthropic",
    "model": "claude-sonnet-5-5",
    "review_type": "update",
@@ -66,6 +73,7 @@
    "tier": "frontier"
   },
   {
+   "comparable": true,
    "family": "openai",
    "model": "gpt-6-luna",
    "review_type": "update",
@@ -75,6 +83,7 @@
    "tier": "fast"
   },
   {
+   "comparable": true,
    "family": "openai",
    "model": "gpt-6.1-sol",
    "review_type": "update",
@@ -84,6 +93,7 @@
    "tier": "frontier"
   },
   {
+   "comparable": true,
    "family": "mistral",
    "model": "mistral-large-3",
    "review_type": "update",
@@ -93,6 +103,6 @@
    "tier": "frontier"
   }
  ],
- "schema_version": 2,
+ "schema_version": 3,
  "status": "published"
 }

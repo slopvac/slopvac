@@ -97,6 +97,47 @@ def test_named_entities_survive(source, output, verdict):
     assert kept(source, output) is verdict
 
 
+@pytest.mark.parametrize(
+    ("source", "output", "verdict"),
+    [
+        ("Do not restart automatically.", "Do not automatically restart.", KEPT),
+        ("Never retry silently.", "Never silently retry.", KEPT),
+        ("Do not restart automatically.", "Do automatically restart.", LOST),
+        ("Restart, but not automatically.", "Restart automatically.", LOST),
+        ("Retry at least 3 times.", "Retry at least three times.", KEPT),
+        ("Retry at least three times.", "Retry at least 3 times.", KEPT),
+        ("Wait at least 1 second.", "Wait at least one second.", KEPT),
+        ("Keep twenty-one items.", "Keep 21 items.", KEPT),
+        ("Retry at least 3 times.", "Retry at least four times.", LOST),
+        ("Retry at least 3 times.", "Retry 3 or more times.", KEPT),
+        ("Set min 5, max 10 for the pool.", "Set max 10 and min 5 for the pool.", KEPT),
+    ],
+    ids=[
+        "adverb-moved-into-negated-verb",
+        "adverb-moved-never",
+        "negation-dropped-adverb-moved",
+        "negated-adverb-alone",
+        "number-as-word",
+        "word-as-number",
+        "one-before-unit",
+        "compound-number-word",
+        "number-word-changed",
+        "bound-moved-after",
+        "list-reorder",
+    ],
+)
+def test_equivalent_paraphrases_keep_both_checks(source, output, verdict):
+    """Adverb position and number words are read alike by the lexical and the
+    structured check, so a harmless paraphrase loses nothing in `preservation`."""
+    assert (not meaning.preservation(source, output)["lost"]) is verdict
+
+
+def test_one_stays_a_word_when_it_is_a_pronoun():
+    assert meaning.numerals("One of the jobs, at least one job") == (
+        "One of the jobs, at least 1 job"
+    )
+
+
 def test_an_expected_number_change_keeps_its_unit_and_bound():
     change = [{"kind": "number", "old": "30", "new": "60"}]
     assert kept("Wait at least 30 seconds.", "Wait at least 60 seconds.", change)
@@ -227,6 +268,63 @@ REWRITE = {
     "source": SOURCE,
     "rule": "r",
 }
+
+
+def _results(reviewer, rewrite_sha):
+    """One file: author `w` wrote one rewrite, and `reviewer` reviewed it."""
+    stable = models.task_id("authored", "a1")
+    return {
+        "schema": models.RESULTS_SCHEMA,
+        "scorer_version": models.SCORER_VERSION,
+        "date": "d",
+        "prompt_version": "1",
+        "tasks_sha256": "t",
+        "repeats": 1,
+        "models": [
+            {"name": n, "family": f, "tier": "t"}
+            for n, f in (("w", "mistral"), ("a", "anthropic"), ("b", "openai"))
+        ],
+        "runs": [
+            {
+                "task": "a1",
+                "type": "rewrite",
+                "role": "author",
+                "model": "w",
+                "repeat": 0,
+                "output_sha256": rewrite_sha,
+                "score": {"success": True},
+            },
+            {
+                "task": f"{stable}:w",
+                "type": "rewrite",
+                "role": "reviewer",
+                "variant": "authored",
+                "model": reviewer,
+                "repeat": 0,
+                "score": review(1, 1, 0),
+            },
+        ],
+    }
+
+
+def test_a_merge_matches_reviews_on_the_reviewed_rewrite_not_the_task():
+    """Two runs of one task set: author w wrote a different rewrite in each, and
+    a and b each reviewed one of them. They share a task and repeat, not a
+    candidate, so they are not compared."""
+    first, second = _results("a", "1" * 64), _results("b", "2" * 64)
+    second["runs"] = second["runs"][1:]  # the author row lives in the first file
+    second["candidate_pool"] = [
+        {"task": second["runs"][0]["task"], "repeat": 0, "output_sha256": "2" * 64}
+    ]
+    merged = models.merge_results(first, second)
+    shas = [r["candidate_sha256"] for r in merged["runs"] if r.get("variant")]
+    assert shas == ["1" * 64, "2" * 64]
+    assert models.summarize(merged, resamples=1)["matched"] == []
+    same = models.merge_results(first, second | {"candidate_pool": [
+        {"task": second["runs"][0]["task"], "repeat": 0, "output_sha256": "1" * 64}
+    ]})
+    [pair] = models.summarize(same, resamples=1)["matched"]
+    assert (pair["a"], pair["b"], pair["candidates"]) == ("a", "b", 1)
 
 
 def test_every_reviewer_reviews_the_one_pool_except_its_own_family():
