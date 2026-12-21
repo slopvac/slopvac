@@ -98,7 +98,7 @@ Some `parity` and `preserve` check lines have a diagnosed cause but are not delt
 - `reason` names the cause, and `modes` lists the modes the entry applies to.
 - Any other key, in an entry or at the top level of the file, is an error.
 
-`check` prints each listed line as residue with its class. It exits 0 only when every differing line has an entry and every entry of the mode still matches a line. An unlisted line prints as `unclassified`, and an entry that matches no line prints as a stale entry. Both fail the check. The 2.x reference gets no residue. CI runs `parity` and `preserve` on a release build in the `Golden check` job and in the release gate.
+`check` prints each listed line as residue with its class. It exits 0 only when every differing line has an entry and every entry of the mode still matches a line. An unlisted line prints as `unclassified`, and an entry that matches no line prints as a stale entry. Both fail the check. The 2.x reference gets no residue. No workflow runs it. It stays a manual step before the 3.0 release (bead slopvac-8l4.23.166).
 
 ## Run
 
