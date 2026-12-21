@@ -64,7 +64,7 @@ Method. Section 2 lists assets, section 3 actors, and section 4 boundaries and f
 
 T6 is split. An honest mistake, a bug, a crash or an ordinary concurrent edit by a process of the same user is in scope: slopvac fails closed or leaves a complete file. A deliberate same-user attacker is out of scope, because slopvac cannot defend a store that the attacker may write. The model records where the design still raises the cost (section 8, R6). See [THREAT_MODEL.md](../../THREAT_MODEL.md).
 
-This includes a process that writes to a destination directory, its parent or a temporary file's directory while a `slopvac-fs` operation runs. Such a process can swap the destination or its parent, or replace a temporary name. Before the rename, `slopvac-fs` checks that the temporary name still identifies the staged file, and fails the write when it does not. A replaced temporary file therefore fails closed. The check does not see an edit to the destination or a move of its parent, so the window before the rename stays open for any writer, accidental or deliberate (R6).
+This includes a process that writes to a destination directory, its parent or a temporary file's directory while a `slopvac-fs` operation runs. Such a process can swap the destination or its parent, or replace a temporary name. Before the rename, `slopvac-fs` checks that the temporary name still identifies the staged file, and fails the write when it does not. A mismatch at the check fails the write. The check does not see an edit to the destination or a move of its parent, and a swap of the temporary name after the check and before the rename also passes. The window stays open for any writer, accidental or deliberate (R6).
 
 ## 4. Trust boundaries and flows
 

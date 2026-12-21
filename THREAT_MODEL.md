@@ -21,10 +21,10 @@ What the binary does, and so what can go wrong:
 ## Security objectives
 
 1. Linting an untrusted checkout must not run code that the user did not authorize. Code runs only from a trusted plugin hash, an explicit operator choice or the installed binary.
-2. Reads and writes stay inside the paths the caller authorized. Write operations (`--fix`, `migrate`, `init`, `setup`) and strict confined reads refuse a symbolic link out of the project and a file with more than one hard link. Lint resolves the symbolic links that the caller names.
+2. Reads and writes stay inside the paths the caller authorized. Write operations refuse a symbolic link out of the project. `--fix`, `migrate` and strict confined reads also refuse a file with more than one hard link. `init` guards against symbolic links only. Lint resolves the symbolic links that the caller names.
 3. Incomplete analysis fails closed. A lint run that cannot finish exits 2. A part of a readable container that no extractor supports gives an info notice and exit 0 (R16), so CI must read the report, not only the exit code.
 4. A hostile document, filename or plugin output must not inject terminal, log, HTML, SARIF, workflow-command or Markdown structure. The register rows O1 to O3 track the controls, and some are still pending.
-5. What slopvac installs is the bytes that it expected. Signed OCI plugins, update archives and the revocation list carry a signature that names the publisher (a minisign signature against a compiled-in or indexed key). Git and local plugins carry no signature (K11): a full commit hash or a content hash pins them. Archive plugins are pinned by the lockfile digest (N9). Extra plugin indexes (R18) and the latest-release metadata (R11) are unsigned.
+5. What slopvac installs is the bytes that it expected. Signed OCI plugins, update archives and the revocation list carry a signature that names the publisher (a minisign signature). First-party OCI plugins verify against the compiled-in plugins key. A third-party registry host and namespace verify against a key that the user pinned. Update archives and the revocation list verify against the compiled-in release key. The plugin index can display a key, but it is not a signing authority. Git and local plugins carry no signature (K11): a full commit hash or a content hash pins them. Archive plugins are pinned by the lockfile digest (N9). Extra plugin indexes (R18) and the latest-release metadata (R11) are unsigned.
 6. Hostile input should not cause unbounded CPU, memory, disk or descriptor use. Budgets, deadlines and archive and container limits apply on a best-effort basis (R2): there is no process-count cap, and the plugin memory cap exists on Linux only.
 7. Jobs that run untrusted pull-request code get read-only permissions and no release credentials, publishing identity or writable token. The workflows set this. Slopvac does not enforce it.
 
@@ -74,8 +74,8 @@ Operator-authorized, so not attacks: explicit CLI targets and globs, `--config`,
 
 | Boundary | Trust |
 |---|---|
-| Registry, plugin index, release hosts, git remotes | Hostile. Every download is checked against a digest, a signature or a pinned commit. See objective 5 for which source gets which check. |
-| Docker credential helpers | A program that the Docker config in the user's home directory names. It runs as `docker-credential-<name>` with a checked name (N6). |
+| Registry, plugin index, release hosts, git remotes | Hostile. Each installable artifact is checked against a digest, a signature or a pinned commit. Index listings and latest-release metadata are unsigned (R18, R11). Objective 5 lists which source gets which check. |
+| Docker credential helpers | A program that `$DOCKER_CONFIG/config.json`, or `~/.docker/config.json` without it, names. It runs as `docker-credential-<name>` with a checked name (N6). |
 | `gh` | Slopvac looks up the fixed name `gh` in trusted `PATH` directories only (I7, R13). |
 | The slopvac process | Trusted. |
 | A trusted plugin process | Trusted only as far as its author. It runs with the user's rights and there is no sandbox (R1). |
