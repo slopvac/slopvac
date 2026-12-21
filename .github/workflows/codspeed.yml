@@ -41,12 +41,12 @@ jobs:
     with:
       # The tool list of mise.toml: `rust` is the toolchain that rust-toolchain.toml pins (1.99.1).
       setup: '{"tools":"rust","install":"none"}'
-      # Keep equal to codspeed-divan-compat in Cargo.lock.
-      cargo-codspeed: 6.2.0
-      build: cargo codspeed build -m simulation --locked -p slopvac-engine
+      # The cargo-codspeed input fails at this test pin: taiki-e/install-action has no manifest for
+      # it. Install it here, at the version of codspeed-divan-compat in Cargo.lock.
+      build: cargo install cargo-codspeed --version 6.2.0 --locked && cargo codspeed build -m simulation --locked -p slopvac-engine
       command: cargo codspeed run -m simulation -p slopvac-engine
       arch: '["x64"]'
       macro: gen2
-      macro-build: cargo codspeed build -m walltime --locked -p slopvac --bench plugin_host
+      macro-build: cargo install cargo-codspeed --version 6.2.0 --locked && cargo codspeed build -m walltime --locked -p slopvac --bench plugin_host
       macro-command: cargo codspeed run -m walltime -p slopvac --bench plugin_host
       macro-test: ${{ inputs.macro_test || false }}
