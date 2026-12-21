@@ -1,5 +1,5 @@
 import math
-import time
+from collections.abc import Sequence
 
 import pytest
 from slopvac_plugin import Plugin
@@ -162,14 +162,24 @@ def test_a_thousand_edits_are_accepted():
     check_edits(b"x" * 1000, [big], edits)
 
 
-def test_one_thousand_and_one_edits_are_refused_quickly():
+class _OnlyCounted(Sequence):
+    """A list of edits that can be counted but not read: any element access fails."""
+
+    def __init__(self, count: int) -> None:
+        self.count = count
+
+    def __len__(self) -> int:
+        return self.count
+
+    def __getitem__(self, index):
+        raise AssertionError("the edits were read before the count was refused")
+
+
+def test_one_thousand_and_one_edits_are_refused_before_any_is_read():
     # 100,000 zero-width edits made the all-pairs check run about 5e9 comparisons.
-    edits = [Edit(0, Span(i, i), "") for i in range(100_000)]
     big = Finding("a:b", "warning", Span(0, 100_000), "m")
-    started = time.monotonic()
     with pytest.raises(OutputInvalid, match="1000"):
-        check_edits(b"x" * 100_000, [big], edits)
-    assert time.monotonic() - started < 1
+        check_edits(b"x" * 100_000, [big], _OnlyCounted(1001))
 
 
 def test_inserted_bytes_over_four_times_the_span_plus_4_kib_are_refused():
@@ -187,16 +197,31 @@ def test_inserted_bytes_are_counted_as_utf8():
         check_edits(b"ab", [finding], [Edit(0, Span(0, 2), "日" * 1369)])
 
 
-def test_a_reply_with_hundreds_of_thousands_of_invalid_entries_is_checked_quickly(
+class _CountingList(list):
+    """A list that counts the items a reader takes from it."""
+
+    taken = 0
+
+    def __iter__(self):
+        for item in super().__iter__():
+            self.taken += 1
+            yield item
+
+    def __getitem__(self, index):
+        if isinstance(index, int):
+            self.taken += 1
+        return super().__getitem__(index)
+
+
+def test_a_reply_with_hundreds_of_thousands_of_invalid_entries_is_not_read_to_the_end(
     schemas,
 ):
     """Round 3, finding 3: only a few violations are kept, so the rest are not collected."""
-    result = {"results": [{"document": 1, "tags": []}] * 400_000}
-    started = time.monotonic()
-    problems = schemas.errors("TagResult", result)
+    entries = _CountingList([{"document": 1, "tags": []}] * 400_000)
+    problems = schemas.errors("TagResult", {"results": entries})
     assert problems
     assert len(problems) <= 3
-    assert time.monotonic() - started < 2
+    assert 0 < entries.taken < 100
 
 
 def test_tag_kind_with_a_trailing_newline_is_rejected():

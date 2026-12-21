@@ -287,15 +287,18 @@ def edit(start: int, end: int, text: str = "") -> dict:
     return {"finding": 0, "span": {"start": start, "end": end}, "text": text}
 
 
-def test_suite_accepts_a_thousand_edits_and_refuses_more_quickly():
-    import time
+def test_suite_accepts_a_thousand_edits_and_refuses_more_before_reading_any():
+    class OnlyCounted:
+        def __len__(self) -> int:
+            return 1001
+
+        def __getitem__(self, index):
+            raise AssertionError("the edits were read before the count was refused")
 
     doc = fixer_doc(100_000)
     check_edits(doc, [edit(i, i) for i in range(1000)])
-    started = time.monotonic()
     with pytest.raises(CaseFailure, match="1000"):
-        check_edits(doc, [edit(i, i) for i in range(100_000)])
-    assert time.monotonic() - started < 1
+        check_edits(doc, OnlyCounted())
 
 
 @pytest.mark.parametrize(
@@ -541,10 +544,21 @@ def test_each_batch_reply_is_checked_against_its_own_request(mode, quiet_cwd):
     assert statuses(report) == {"P15": "fail"}, report.to_text()
 
 
-def test_a_case_that_outruns_its_budget_fails_instead_of_running_on(quiet_cwd):
-    # 20 singleton batches at 0.3 s each would take 6 s.
+def test_a_case_that_outruns_its_budget_fails_instead_of_running_on(
+    quiet_cwd, monkeypatch
+):
+    # 20 singleton batches at 0.3 s each would take 6 s; the budget is 1 s.
     documents = [{"id": f"d{n}", "text": "x"} for n in range(20)]
-    started = time.monotonic()
+    sent_batches = []
+    real_send = Session.send
+
+    def recording_send(self, message, **kwargs):
+        real_send(self, message, **kwargs)
+        # Counted after the write: a send refused at the deadline does not count.
+        if "documents" in message.get("params", {}):
+            sent_batches.append(message)
+
+    monkeypatch.setattr(Session, "send", recording_send)
     report = run_conformance(
         script("raw_plugin.py", "batch1-slow"),
         inputs=tagger_input(documents),
@@ -552,8 +566,10 @@ def test_a_case_that_outruns_its_budget_fails_instead_of_running_on(quiet_cwd):
         case_budget=1.0,
     )
     assert statuses(report) == {"P15": "fail"}, report.to_text()
-    assert "budget" in report.results[0].detail
-    assert time.monotonic() - started < 4
+    # Not "the case ran past its time budget": that is what a run that used every batch gets.
+    assert report.results[0].detail == "the time budget ran out"
+    # The loop was cut short: it started some batches, not all 20.
+    assert 0 < len(sent_batches) < 20
 
 
 def test_the_suite_budget_fails_the_cases_that_remain(quiet_cwd):
@@ -743,6 +759,7 @@ def test_p17_fails_when_the_walk_outlasts_the_case_deadline(quiet_cwd, monkeypat
     for n in range(40):
         (quiet_cwd / f"f{n}").write_text("x")
     real = os.scandir
+    read = []
 
     def slow(path):
         handle = real(path)
@@ -750,7 +767,7 @@ def test_p17_fails_when_the_walk_outlasts_the_case_deadline(quiet_cwd, monkeypat
         class Slow:
             def __enter__(self):
                 inner = handle.__enter__()
-                return (time.sleep(0.2) or item for item in inner)
+                return (time.sleep(0.2) or read.append(1) or item for item in inner)
 
             def __exit__(self, *exc):
                 return handle.__exit__(*exc)
@@ -758,8 +775,8 @@ def test_p17_fails_when_the_walk_outlasts_the_case_deadline(quiet_cwd, monkeypat
         return Slow()
 
     monkeypatch.setattr(cases.os, "scandir", slow)
-    started = time.monotonic()
     report = p17_report(case_budget=2.0)
     assert statuses(report) == {"P17": "fail"}, report.to_text()
     assert report.results[0].detail == "the time budget ran out"
-    assert time.monotonic() - started < 6  # 40 entries at 0.2 s would take 8 s
+    # The walk stopped at the deadline: the 40 entries at 0.2 s would need 8 s.
+    assert 0 < len(read) < 40
