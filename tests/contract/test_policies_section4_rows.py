@@ -19,11 +19,13 @@ The checks that read the repository and the checks of the checker itself (on tre
 
 from __future__ import annotations
 
+import functools
 import importlib.util
 import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -188,6 +190,12 @@ def check(
 
 # --- the repository ---------------------------------------------------------------------------
 
+@functools.cache
+def _repository_check() -> Any:
+    """The check of the real repository, run once: it reads every Rust test file."""
+    return check(REPO, ungated=UNGATED)
+
+
 _REAL_ROWS = [
     r for r in table_rows(REPO / "docs/contract/policies.md") if _family(r) in GATED_FAMILIES
 ]
@@ -195,22 +203,22 @@ _REAL_ROWS = [
 
 def test_the_table_parsed_into_gated_rows() -> None:
     assert _REAL_ROWS, "the section 4 table gave no N rows"
-    assert not check(REPO, ungated=UNGATED).table_without_gated_rows
+    assert not _repository_check().table_without_gated_rows
 
 
 @pytest.mark.parametrize("row", _REAL_ROWS)
 def test_the_row_has_a_test_marked_under_the_conformance_module(row: str) -> None:
-    assert row not in check(REPO, ungated=UNGATED).rows_without_a_test, (
+    assert row not in _repository_check().rows_without_a_test, (
         f"no test under `mod conformance` carries `/// Conformance: {row}`"
     )
 
 
 def test_every_marker_names_a_row_of_the_table() -> None:
-    assert check(REPO, ungated=UNGATED).markers_naming_an_unknown_row == []
+    assert _repository_check().markers_naming_an_unknown_row == []
 
 
 def test_every_marked_test_sits_in_the_conformance_module() -> None:
-    assert check(REPO, ungated=UNGATED).tests_outside_the_module == []
+    assert _repository_check().tests_outside_the_module == []
 
 
 # --- the checker, on trees built here ---------------------------------------------------------
@@ -727,7 +735,7 @@ def test_a_tag_in_a_crate_without_test_discovery_does_not_count(tmp_path: Path) 
 
 
 def test_every_marker_in_the_repository_counts() -> None:
-    assert check(REPO, ungated=UNGATED).markers_that_do_not_count == []
+    assert _repository_check().markers_that_do_not_count == []
 
 
 # --- a table that did not parse ---------------------------------------------------------------
@@ -778,6 +786,6 @@ def test_a_row_listed_twice_as_ungated_is_reported(tmp_path: Path) -> None:
 
 
 def test_the_repository_ungated_list_is_valid_and_unmarked() -> None:
-    problems = check(REPO, ungated=UNGATED)
+    problems = _repository_check()
     assert problems.bad_ungated_entries == []
     assert problems.ungated_rows_with_a_marker == []
