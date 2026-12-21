@@ -671,14 +671,17 @@ mod alignment_work {
         assert_eq!(done.literal_passes, 1);
     }
 
-    /// 1 MB of one sentence repeated, as one text of about 175,000 segments.
+    /// The same text twice scores no pair, however often a sentence repeats in it. Scaling to
+    /// 1 MB is left to the claims benchmark.
     #[test]
-    fn a_megabyte_of_repeated_sentences_is_compared_in_bounded_work() {
-        let text = "Word. ".repeat(1_000_000 / "Word. ".len());
+    fn identical_repeated_sentences_score_no_pair() {
+        let text = "Word. ".repeat(200);
         let (done, report) = measured(&text, &text);
         let report = report.expect("within budget");
         assert_eq!(report.summary.unchanged, report.summary.original_sentences);
         assert_eq!(done.pairs, 0);
+        assert_eq!(done.visits, 0);
+        assert_eq!(done.cosine_ops, 0);
     }
 
     /// Every segment of the original is unaligned and holds a code span that the revision lacks,

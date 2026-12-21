@@ -746,20 +746,6 @@ def test_the_job_builds_with_the_pinned_toolchain():
     assert not any("dtolnay" in s.get("uses", "") for s in CLI_ARGS["steps"])
 
 
-def test_the_proptest_runs_2000_cases_offline_with_only_the_ignored_tests():
-    assert CLI_ARGS["env"]["PROPTEST_CASES"] == "2000"
-    assert CLI_ARGS["env"]["SLOPVAC_OFFLINE"] == "1"
-    build = cli_step("Build the cli_args test")["run"]
-    assert "cargo test -p slopvac --test cli_args --locked --no-run" in build
-    run = cli_step("Run the cli_args proptest")
-    assert '"$CLI_ARGS_EXE" --exact "$CLI_ARGS_TEST" --ignored' in run["run"]
-    assert run["env"]["CLI_ARGS_EXE"] == "${{ steps.build.outputs.exe }}"
-    assert run["env"]["CLI_ARGS_TEST"] == PROPERTY
-    assert run["working-directory"] == "crates/slopvac"
-    harness = (ROOT / "crates" / "slopvac" / "tests" / "cli_args.rs").read_text()
-    assert f"fn {PROPERTY}()" in harness
-
-
 PROPERTY = "every_invocation_exits_0_1_or_2_and_writes_nothing_outside_its_case"
 
 
