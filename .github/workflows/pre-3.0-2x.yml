@@ -1,0 +1,88 @@
+# Bespoke CI: the one-time 2.x and Vale checks before 3.0 ships (bead slopvac-8l4.23.166).
+#
+# Every comparison with the 2.x implementation runs here and nowhere else: the 2.x fixture
+# generators in `--check` mode, the golden parity and preserve checks while golden.py exists,
+# and the tests that carry the `pre30_2x` marker (pytest) or the `pre30_2x_` prefix (nextest).
+# No pull request, merge group, push, schedule or release gate runs them. Dispatch it once,
+# on the release candidate commit, and read the result before 3.0 goes out. Delete this file
+# with the 2.x code after the release.
+name: Pre-3.0 2.x checks
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pre-3.0-2x-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    name: 2.x checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: pre-3.0-2x
+          save-if: false
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with:
+          tool: nextest@0.9.152
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.4"
+          enable-cache: false
+
+      # The golden check and the 2.x reference need Vale at the version the golden pin records.
+      - name: Install Vale
+        run: python3 scripts/install_vale.py --prefix "$HOME/.local/bin"
+      - name: Add Vale to PATH
+        run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # The RST sample of the golden suite needs the pinned docutils.
+      - name: Install the pinned docutils
+        run: |
+          python3 -m venv "$RUNNER_TEMP/rst-venv"
+          "$RUNNER_TEMP/rst-venv/bin/python" -m pip install --quiet --require-hashes \
+            -r crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip
+          echo "$RUNNER_TEMP/rst-venv/bin" >> "$GITHUB_PATH"
+          echo "SLOPVAC_RST_LIVE=1" >> "$GITHUB_ENV"
+
+      - name: The 2.x fixture generators match their committed data
+        run: python3 scripts/generated.py --group pre-release-once
+
+      - name: Build the release binary
+        run: cargo build --release --locked -p slopvac
+
+      # Remove these two steps with scripts/contract/golden.py.
+      - name: Golden check (parity)
+        run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode parity
+      - name: Golden check (preserve)
+        run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode preserve
+
+      # Exit 5 means no test carries the marker (yet): the selection is empty, not a failure.
+      - name: Python tests marked pre30_2x
+        run: |
+          status=0
+          uv run --locked --extra dev python -m pytest -q -m pre30_2x tests packages || status=$?
+          [ "$status" -eq 5 ] || exit "$status"
+
+      - name: Rust tests named pre30_2x_
+        run: cargo nextest run --workspace --locked --profile ci --no-tests=pass -E 'test(/^pre30_2x_/)'
