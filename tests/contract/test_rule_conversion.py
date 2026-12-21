@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import pcre2
 import pytest
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
@@ -91,9 +92,6 @@ def test_every_rule_converts_without_tiers() -> None:
 
 @pytest.mark.parametrize(("category", "rule"), RULE_PARAMS)
 def test_converted_patterns_compile_with_pcre2(category: dict, rule: dict) -> None:
-    pcre2 = pytest.importorskip(
-        "pcre2", reason="python bindings for PCRE2 are not installed"
-    )
     converted = convert.convert_rule(rule)
     for pattern in _patterns(converted):
         pcre2.compile(pattern)

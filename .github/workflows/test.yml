@@ -1600,10 +1600,11 @@ jobs:
         if: github.event_name != 'push'
         # docutils is pinned, with hashes, for the RST sample of the golden suite
         # (tests/golden/v3); it is the file the Rust and release jobs install. The
-        # generator pin matches the root dev extra: the SDK models drift test runs it.
+        # generator and pcre2 pins match the root dev extra: the SDK models drift test runs the
+        # first, and the rule conversion test compiles every converted pattern with the second.
         run: |
           python3 -m pip install --quiet -e "./packages/slopvac-lint[dev]" \
-            "datamodel-code-generator==0.106.0"
+            "datamodel-code-generator==0.106.0" "pcre2==0.7.1"
           python3 -m pip install --quiet --require-hashes \
             -r crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip
 
