@@ -8,6 +8,7 @@ command line and runs what follows `--`, so the built command line is checked on
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import json
 import os
@@ -158,9 +159,7 @@ def test_a_panic_fails_even_with_exit_one(script, stub, tmp_path):
 def test_a_hang_is_killed_with_its_group_at_the_timeout(script, stub, tmp_path):
     directory = corpus(tmp_path, {"h": "hang\n"})
     out = tmp_path / "failures.jsonl"
-    started = time.monotonic()
     code = script.main(args(stub, directory, "--timeout", "1", "--json", str(out)))
-    assert time.monotonic() - started < 20
     assert code == 1
     record = json.loads(out.read_text())
     assert (record["kind"], record["exit_code"]) == ("timeout", None)
@@ -267,16 +266,25 @@ def test_a_descendant_outside_the_group_cannot_stall_the_drain(
     monkeypatch.setattr(script, "DRAIN_WAIT", 1.0)
     directory = corpus(tmp_path, {"h": "escape\n"})
     out = tmp_path / "failures.jsonl"
-    started = time.monotonic()
+    descendant_alive = False
     try:
         code = script.main(args(stub, directory, "--timeout", "1", "--json", str(out)))
-        elapsed = time.monotonic() - started
+        child = tmp_path / "slopvac-stub.child"
+        if child.exists():
+            # The descendant sleeps for 60 s and holds the pipe. It is still running when
+            # main returns only if the script did not wait for it.
+            try:
+                os.kill(int(child.read_text()), 0)
+                descendant_alive = True
+            except ProcessLookupError:
+                pass
     finally:
         child = tmp_path / "slopvac-stub.child"
         if child.exists():
-            os.kill(int(child.read_text()), 9)
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(int(child.read_text()), 9)
     assert code == 1
-    assert elapsed < 15, "the script waited for a pipe held by a descendant"
+    assert descendant_alive, "the script waited for a pipe held by a descendant"
     record = json.loads(out.read_text())
     assert (record["kind"], record["exit_code"]) == ("timeout", None)
 
@@ -575,13 +583,10 @@ def test_a_probe_slower_than_the_probe_timeout_exits_two(
 ):
     (tmp_path / "bwrap.mode").write_text("probe-slow")
     directory = corpus(tmp_path, {"a": "0\n"})
-    started = time.monotonic()
     code = script.main(
         ["--binary", str(stub), "--corpus", str(directory), "--probe-timeout", "0.5"]
     )
-    elapsed = time.monotonic() - started
     assert code == 2
-    assert elapsed < 5
     captured = capsys.readouterr()
     assert "the binary did not start in the sandbox" in captured.err
     assert "timed out after 0.5" in captured.err

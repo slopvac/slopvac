@@ -358,9 +358,19 @@ def test_close_stops_at_the_deadline_when_the_plugin_ignores_end_of_input(
         threading.Thread(target=fill, daemon=True).start()
         time.sleep(0.5)  # the pipe is full: closing stdin now blocks
         s.deadline = time.monotonic() + 0.2
-        started = time.monotonic()
+        # Every wait close() makes takes its limit from `_time_left`, which clamps it to the
+        # deadline. Unclamped, the waits are 1, 0.5, 5 and 2 s.
+        limits: list[float] = []
+        real_time_left = s._time_left
+
+        def recording(cap: float) -> float:
+            limits.append(real_time_left(cap))
+            return limits[-1]
+
+        s._time_left = recording  # type: ignore[method-assign]
         assert bounded(s.close, 30)
-        assert time.monotonic() - started < 1.2  # the waits alone were 1.5 s
+        assert len(limits) >= 3
+        assert max(limits) <= 0.2
         assert wait_for(lambda: s.proc.poll() is not None)
     finally:
         s.close()
