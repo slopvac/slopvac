@@ -69,10 +69,17 @@ The scheduled workflow `rust-fuzz.yml` runs every target for 5 minutes each nigh
 
 ## Benchmarks
 
-`just bench` runs the divan benchmarks in `crates/slopvac-engine/benches/lint.rs`, in a release build. Pass divan options after the recipe name, for example `just bench lint_markdown`. Pull request CI does not run them.
+`just bench` runs the divan benchmarks in `crates/slopvac-engine/benches/lint.rs`, in a release build. Pass divan options after the recipe name, for example `just bench lint_markdown`. The workflow `.github/workflows/codspeed.yml` uploads the same benchmarks to CodSpeed on pushes to `main`, on pull requests and every night. The `divan` dependency is CodSpeed's `codspeed-divan-compat` crate, which keeps the divan API, so the benches still run locally with `cargo bench`. CodSpeed reports a change in the check **CodSpeed Performance Analysis** and in a pull request comment. The check is report-only: no benchmark asserts a time, and no ruleset requires the check.
 
 - `lint_markdown` lints `scripts/perf/fixtures/clean.md` and `scripts/perf/fixtures/readme.md` with the core rules at the `normal` profile. The engine is built before the timed loop, so the numbers hold the lint alone.
 - `build_core_engine` compiles the core rules and builds the engine. The bench reads the category files before the timer starts, because the binary compiles them in.
+- `diagram_restatement` lints a document of 25, 100 or 400 paragraphs that each restate the labels of the diagram after them, with the diagram pack only. It measures the restatement check (`core:diagram.prose-restates-labels`), which flags a paragraph that restates the labels of a diagram.
+- `lexical_rules` lints a text built from the `bad` examples of the core `tokens`, `pattern` and `substitution` rules, once or twice over. These are the lexical rules, which match a word or phrase list or a pattern. The bench builds the text from the category files, so a new rule joins it.
+- `accuracy_subset` lints the first committed document of each genre of the eval corpus that is at most 10 KB, one after the other. The documents come from `evals/manifest.json`, the corpus the accuracy ratchet reads.
+
+Every bench builds its engine with the `normal` profile and the `reference` genre set in the bench file, not taken from the defaults. A change of a default then moves no number.
+
+`crates/slopvac/benches/plugin_host.rs` holds one more benchmark, `review_with_plugin`. It runs `slopvac review` against the trusted provider plugin of `scripts/perf/fixtures/plugin`, so it starts a subprocess and measures wall time. CodSpeed runs it only in walltime mode, on a macro runner: the workflow runs it on the nightly schedule, on a manual dispatch with `macro_test` set, and on a pull request that has the label `bench:macro`. Run it locally with `cargo bench -p slopvac --bench plugin_host`. It needs `/usr/bin/python3`.
 
 The bench builds the core rule set from the category files in `crates/slopvac-plugin-loader/core/categories`, as the binary does. The bench target shares the crate's dev-dependencies, so it is built with the work-counter features that some tests turn on. Updating the counters adds overhead to the lint path. A bench number measures the engine in-process with those counters on. Compare bench numbers with each other, on one machine. The numbers for the installed binary come from `scripts/perf/binary_bench.py` and `scripts/perf/binary-budgets.toml` (see [the readiness gate](release/readiness-gate.md#installed-binary-budgets)).
 
