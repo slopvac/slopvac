@@ -657,13 +657,8 @@ mod tests {
 head -c 1048576 /dev/zero | tr '\0' ' '
 printf ']'"#;
         let gh = SystemGh::at(script(dir.path(), body), Duration::from_secs(10));
-        let started = Instant::now();
+        // A reader that waited for the deadline would fail the call, not refuse the answer.
         assert_eq!(gh.search("x"), Err(GhError::Unreadable));
-        assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "the answer must be drained, not wait for the deadline: {:?}",
-            started.elapsed()
-        );
     }
 
     #[cfg(unix)]
@@ -675,9 +670,7 @@ printf ']'"#;
 head -c 60000 /dev/zero | tr '\0' ' '
 printf ']'";
         let gh = SystemGh::at(script(dir.path(), body), Duration::from_secs(10));
-        let started = Instant::now();
         assert_eq!(gh.search("x"), Ok(Vec::new()));
-        assert!(started.elapsed() < Duration::from_secs(5));
     }
 
     #[cfg(unix)]

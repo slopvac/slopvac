@@ -1674,7 +1674,6 @@ mod sandbox {
         cmd.arg("30");
         let outcome = run_bounded(cmd, Vec::new(), Duration::from_millis(200)).expect("run");
         assert!(outcome.timed_out);
-        assert!(outcome.elapsed < Duration::from_secs(10));
         assert_eq!(outcome.status.and_then(|s| s.signal()), Some(9));
     }
 

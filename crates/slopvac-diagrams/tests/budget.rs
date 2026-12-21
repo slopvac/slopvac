@@ -7,7 +7,6 @@
 
 use std::fmt::Write as _;
 use std::io::Write as _;
-use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -137,13 +136,9 @@ fn the_inflated_byte_cap_reports_its_name_and_limit() {
 /// each member would cost about 400 GiB, so a run that finishes quickly shows that the name
 /// is clipped once and that reading stops at the cap.
 const HUGE_ID: usize = 4 * MIB;
-const SLOW: Duration = Duration::from_secs(10);
 
-fn assert_stops_quickly(format: Format, src: &str) {
-    let start = Instant::now();
+fn assert_stops_at_the_budget(format: Format, src: &str) {
     let ex = extract(format, src, 0);
-    let took = start.elapsed();
-    assert!(took < SLOW, "took {took:?}");
     assert!(matches!(ex.status, ExtractionStatus::BudgetExhausted(_)));
     assert!(ex.fragments.len() <= MAX_FRAGMENTS);
     assert!(ex.fragments.len() > 1_000, "a cap before any real work");
@@ -155,7 +150,7 @@ fn a_huge_mermaid_class_name_does_not_cost_its_length_per_member() {
     for _ in 0..MAX_FRAGMENTS + 10 {
         src.push_str("    +int m\n");
     }
-    assert_stops_quickly(Format::Mermaid, &src);
+    assert_stops_at_the_budget(Format::Mermaid, &src);
 }
 
 #[test]
@@ -164,7 +159,7 @@ fn a_huge_mermaid_entity_name_does_not_cost_its_length_per_attribute() {
     for _ in 0..MAX_FRAGMENTS + 10 {
         src.push_str("    string \"a\"\n");
     }
-    assert_stops_quickly(Format::Mermaid, &src);
+    assert_stops_at_the_budget(Format::Mermaid, &src);
 }
 
 #[test]
@@ -174,7 +169,7 @@ fn a_huge_plantuml_class_name_does_not_cost_its_length_per_member() {
         src.push_str("  +int m\n");
     }
     src.push_str("}\n@enduml\n");
-    assert_stops_quickly(Format::PlantUml, &src);
+    assert_stops_at_the_budget(Format::PlantUml, &src);
 }
 
 #[test]

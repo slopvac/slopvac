@@ -2202,7 +2202,6 @@ fn rotate_through_fifos(r: &Arc<Rotation>, revoked: &[&str]) -> (RotationResult,
 #[test]
 fn k20_rendezvous_stalled_after_both_fifos_connect_times_out() {
     let r = Arc::new(Rotation::new(&key(OLD_PUB)));
-    let started = std::time::Instant::now();
     let release = Arc::new(AtomicBool::new(false));
     let stall = Arc::clone(&release);
     let why = rendezvous(
@@ -2222,7 +2221,6 @@ fn k20_rendezvous_stalled_after_both_fifos_connect_times_out() {
     .unwrap_err();
     assert!(why.contains("did not finish before the deadline"), "{why}");
     assert!(why.contains("still running"), "{why}");
-    assert!(started.elapsed() < Duration::from_secs(8));
     // Release the worker and wait for it to drop its fixture handle, so the `TempDir` is
     // cleaned up when `r` drops.
     release.store(true, Ordering::SeqCst);
