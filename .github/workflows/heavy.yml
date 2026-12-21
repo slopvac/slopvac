@@ -199,11 +199,10 @@ jobs:
         if: ${{ !matrix.parts || matrix.part == '1' }}
         run: cargo test --workspace --doc --locked
 
-      # The nightly snapshot tier: the `#[ignore = "nightly: ..."]` tests of golden.rs and
-      # token_spans.rs (stacklok pages, corpus documents, the full pattern corpus). The `ci`
-      # profile skips ignored tests, so they run here, once, beside the PR-tier snapshots.
-      # `--unreferenced=reject` fails on a snapshot file that no test reads; the PR tier cannot
-      # use it, because the nightly snapshots are unreferenced when their tests are skipped.
+      # The nightly snapshot tier. The `ci` run above already runs the stacklok and corpus
+      # snapshots that the `ci-pr` profile leaves out. This step adds the one check that only a
+      # run of every snapshot test can make: `--unreferenced=reject` fails on a snapshot file
+      # that no test reads. The PR tier cannot use it, because it skips those tests.
       - name: Install cargo-insta
         if: matrix.name == 'linux-x64' && matrix.part == '1'
         uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
@@ -214,8 +213,8 @@ jobs:
         if: matrix.name == 'linux-x64' && matrix.part == '1'
         run: >-
           cargo insta test --check --unreferenced=reject --test-runner nextest
-          -p slopvac-engine -p slopvac-rules --test golden --test token_spans
-          -- --include-ignored
+          -p slopvac-engine -p slopvac-rules
+          --test golden --test token_spans --test core_rules
 
       - name: Upload JUnit report
         if: always()

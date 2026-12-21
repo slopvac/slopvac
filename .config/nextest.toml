@@ -72,6 +72,7 @@ default-filter = '''
 not test(/^perf_budget::/) & not (
   binary_id(slopvac-engine::accuracy) |
   binary_id(slopvac-engine::budget_messages) |
+  (binary_id(slopvac-engine::golden) & test(/^golden::(stacklok_pages|corpus_documents)::/)) |
   binary_id(slopvac-engine::tag_build_budget) |
   binary_id(slopvac-rules::core_rules) |
   (binary_id(frontmatter-spans::limits) & test(=flat_single_line_input_parses_in_linear_time)) |
