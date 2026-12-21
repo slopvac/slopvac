@@ -1,151 +1,29 @@
-// Renovate config. Automerge covers patch updates (only with an explicit nonzero major) and vulnerability alert updates only.
-// Renovate arms GitHub auto-merge, so each of those PRs enters the merge queue once its required checks pass.
-// Minor, digest, pin, pinDigest, lock file maintenance and major updates stay manual.
-// The toml, toml_edit and toml_parser crates never automerge on an ordinary update; a vulnerability-alert update still does, because Renovate applies its alert settings after these rules.
+// Renovate config. It extends the shared ci-workflows preset (github>sjors-agentic/ci-workflows//renovate/default)
+// and keeps only what this repository needs beyond it.
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": [
-    "config:recommended",
-    "helpers:pinGitHubActionDigests"
-  ],
-  "timezone": "Asia/Dubai",
-  "schedule": [
-    "before 6am on Monday"
-  ],
-  "ignorePaths": [
-    "**/node_modules/**",
-    "**/bower_components/**",
-    "**/vendor/**"
-  ],
-  "dependencyDashboard": {
-    "enabled": true
-  },
-  "prConcurrentLimit": 5,
-  "prHourlyLimit": 2,
-  "automerge": false,
+  "extends": ["github>sjors-agentic/ci-workflows//renovate/default"],
   "platformAutomerge": true,
-  "automergeType": "pr",
-  "ignoreTests": false,
-  "internalChecksFilter": "strict",
-  "minimumReleaseAge": "3 days",
-  "rangeStrategy": "update-lockfile",
-  "labels": [
-    "dependencies"
-  ],
-  "vulnerabilityAlerts": {
-    "enabled": true,
-    "labels": [
-      "security"
-    ],
-    "automerge": true
-  },
-  "lockFileMaintenance": {
-    "enabled": true,
-    "schedule": [
-      "before 6am on the first day of the month"
-    ],
-    "minimumReleaseAge": null
-  },
   "packageRules": [
     {
-      "description": "Automerge patch updates (nonzero major only) once the required checks pass",
-      "matchUpdateTypes": [
-        "patch"
-      ],
-      "matchCurrentVersion": "/^[vV]?0*[1-9]/",
-      "automerge": true
-    },
-    {
-      "description": "npm minor and patch updates",
-      "groupName": "npm minor and patch",
-      "matchManagers": [
-        "npm",
-        "bun"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ]
-    },
-    {
-      "description": "python minor and patch updates",
-      "groupName": "python minor and patch",
-      "matchManagers": [
-        "pep621",
-        "pip_requirements",
-        "pip_setup",
-        "pip-compile"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ]
-    },
-    {
-      "description": "cargo minor and patch updates",
-      "groupName": "cargo minor and patch",
-      "matchManagers": [
-        "cargo"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ]
-    },
-    {
-      "description": "mise tools updates",
-      "groupName": "mise tools",
-      "matchManagers": [
-        "mise",
-        "asdf"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ]
-    },
-    {
-      "description": "github actions updates",
-      "groupName": "github actions",
-      "matchManagers": [
-        "github-actions"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch",
-        "digest",
-        "pin",
-        "pinDigest"
-      ]
-    },
-    {
-      "description": "The Playwright image of the a11y workflow and the playwright npm pin move together (tests/test_a11y_pins.py checks they agree). Keep this rule after the github-actions rule: the later rule wins the group.",
-      "groupName": "playwright",
-      "matchPackageNames": [
-        "playwright",
-        "mcr.microsoft.com/playwright"
-      ]
-    },
-    {
-      "description": "Major updates open their own PR and carry a label",
-      "matchUpdateTypes": [
-        "major"
-      ],
-      "labels": [
-        "dependencies",
-        "major"
-      ]
+      "description": "The Playwright image of the a11y workflow and the playwright npm pin move together (tests/test_a11y_pins.py checks they agree). Stable versions only, and not vulnerability fixes: a group takes its labels, approval and automerge policy from all its members.",
+      "matchPackageNames": ["playwright", "mcr.microsoft.com/playwright"],
+      "matchCurrentVersion": "!/^[^0-9]*0(\\.|$)/",
+      "matchJsonata": ["$not(isVulnerabilityAlert = true)"],
+      "groupName": "playwright"
     },
     {
       "description": "Hold automerge for the TOML parser crates. toml_parser 1.1.7 makes toml_edit panic on inputs that fuzzing found. slopvac-8l4.23.64 adds the regression test, and slopvac-8l4.23.75 tracks the upstream fix. Remove this rule when slopvac-8l4.23.75 closes.",
-      "matchManagers": [
-        "cargo"
-      ],
-      "matchPackageNames": [
-        "toml",
-        "toml_edit",
-        "toml_parser"
-      ],
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["toml", "toml_edit", "toml_parser"],
+      "groupName": null,
+      "automerge": false
+    },
+    {
+      "description": "Cargo lock file maintenance runs an unrestricted cargo update, which can move the held TOML parser crates. Keep it manual until the TOML hold above is removed.",
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["lockFileMaintenance"],
+      "branchTopic": "lock-file-maintenance-cargo",
       "automerge": false
     }
   ]

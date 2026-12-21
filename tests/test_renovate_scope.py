@@ -1,7 +1,11 @@
-"""Pins which Renovate updates automerge.
+"""Pins the repository's own Renovate overrides.
 
-Scope (lead ruling 2026-12-11): patch updates (nonzero major only) and vulnerability alerts
-automerge through the merge queue; everything else stays manual.
+The shared ci-workflows preset (`github>sjors-agentic/ci-workflows//renovate/default`) owns the
+schedule, the labels and the automerge policy: stable minor and patch updates, digest and
+pin updates, lock file maintenance and vulnerability fixes automerge once the required
+checks pass, and majors and 0.x minors wait for dashboard approval. This file pins what
+this repository adds: merge-queue automerge, the Playwright group, the TOML parser hold and
+the Cargo lock file hold. It also fails if the repository starts to automerge on its own.
 
 No JSON5 parser is in uv.lock, so the loader drops whole-line `//` comments and
 parses the rest as strict JSON. A config that needs more JSON5 than that fails here.
@@ -26,12 +30,12 @@ def load_json5_subset(text: str) -> dict:
     return json.loads(body)
 
 
-# The reviewed presets. Adding one fails the test so that its automerge effect is reviewed.
-REVIEWED_EXTENDS = ["config:recommended", "helpers:pinGitHubActionDigests"]
+# The reviewed preset. Adding another fails the test so that its automerge effect is reviewed.
+REVIEWED_EXTENDS = ["github>sjors-agentic/ci-workflows//renovate/default"]
+STABLE = "!/^[^0-9]*0(\\.|$)/"  # the shared preset's test for a version at 1.0 or later
 
 CFG = load_json5_subset(CONFIG.read_text())
-AUTOMERGE_RULES = [r for r in CFG["packageRules"] if r.get("automerge") is True]
-PATCH_PATTERN = AUTOMERGE_RULES[0]["matchCurrentVersion"]
+RULES = CFG["packageRules"]
 
 
 def test_loader_drops_comment_lines_only() -> None:
@@ -39,47 +43,9 @@ def test_loader_drops_comment_lines_only() -> None:
     assert load_json5_subset(text) == {"a": "//keep"}
 
 
-def test_platform_automerge_is_on_and_default_stays_manual() -> None:
+def test_platform_automerge_is_on_for_the_merge_queue() -> None:
     assert CFG["platformAutomerge"] is True
-    assert CFG["automergeType"] == "pr"
-    assert CFG["automerge"] is False
-
-
-def test_only_one_patch_rule_automerges() -> None:
-    assert len(AUTOMERGE_RULES) == 1
-    (rule,) = AUTOMERGE_RULES
-    assert rule["matchUpdateTypes"] == ["patch"]
-    assert PATCH_PATTERN.startswith("/") and PATCH_PATTERN.endswith("/")
-
-
-# Fail closed: only an explicit nonzero major matches. Renovate uses the same regex syntax.
-@pytest.mark.parametrize(
-    ("version", "automerges"),
-    [
-        ("0", False),
-        ("0.2.3", False),
-        ("v0.2.3", False),
-        ("V0.2.3", False),
-        ("00.2.3", False),
-        ("v00.1", False),
-        ("0-rc.1", False),
-        ("0+build", False),
-        ("1.2.3", True),
-        ("v1.2.3", True),
-        ("V1.2.3", True),
-        ("01.2.3", True),
-        ("10.0.1", True),
-        ("v10.0.1", True),
-        ("1-rc.1", True),
-    ],
-)
-def test_patch_rule_version_match(version: str, automerges: bool) -> None:
-    assert bool(re.search(PATCH_PATTERN[1:-1], version)) is automerges
-
-
-def test_vulnerability_alerts_automerge() -> None:
-    assert CFG["vulnerabilityAlerts"]["enabled"] is True
-    assert CFG["vulnerabilityAlerts"]["automerge"] is True
+    assert "automerge" not in CFG  # the shared preset sets the automerge policy
 
 
 def _automerge_paths(node: object, path: str = "") -> list[str]:
@@ -97,11 +63,41 @@ def _automerge_paths(node: object, path: str = "") -> list[str]:
     return found
 
 
-def test_automerge_true_only_at_the_two_allowed_paths() -> None:
-    patch_index = CFG["packageRules"].index(AUTOMERGE_RULES[0])
-    assert sorted(_automerge_paths(CFG)) == sorted(
-        [f"packageRules[{patch_index}].automerge", "vulnerabilityAlerts.automerge"]
-    )
+def test_this_repository_never_opts_into_automerge_itself() -> None:
+    assert _automerge_paths(CFG) == []
+
+
+def test_vulnerability_alert_policy_is_inherited_from_the_preset() -> None:
+    # Owner order: security fixes automerge. A local override could switch that off.
+    assert "vulnerabilityAlerts" not in CFG
+
+
+def _held(rule: dict) -> bool:
+    return rule.get("automerge") is False
+
+
+def test_the_toml_parser_crates_never_automerge_and_stay_out_of_groups() -> None:
+    (rule,) = [r for r in RULES if "toml_parser" in r.get("matchPackageNames", [])]
+    assert rule["matchManagers"] == ["cargo"]
+    assert rule["matchPackageNames"] == ["toml", "toml_edit", "toml_parser"]
+    assert _held(rule)
+    assert rule["groupName"] is None
+
+
+def test_cargo_lock_file_maintenance_is_manual_on_its_own_branch() -> None:
+    (rule,) = [r for r in RULES if r.get("matchUpdateTypes") == ["lockFileMaintenance"]]
+    assert rule["matchManagers"] == ["cargo"]
+    assert _held(rule)
+    assert rule["branchTopic"] == "lock-file-maintenance-cargo"
+
+
+def test_every_automerge_hold_is_one_of_the_two_rules_above() -> None:
+    assert [
+        r.get("matchPackageNames") or r["matchUpdateTypes"] for r in RULES if _held(r)
+    ] == [
+        ["toml", "toml_edit", "toml_parser"],
+        ["lockFileMaintenance"],
+    ]
 
 
 def test_automerge_walk_finds_nested_keys() -> None:
@@ -146,28 +142,32 @@ def test_extends_walk_finds_nested_keys() -> None:
     ]
 
 
-def _group_of(manager: str, package: str, update_type: str) -> str | None:
-    """The group Renovate picks: the last matching rule that sets one wins."""
-    group = None
-    for rule in CFG["packageRules"]:
-        if "groupName" not in rule:
-            continue
-        if "matchManagers" in rule and manager not in rule["matchManagers"]:
-            continue
-        if "matchPackageNames" in rule and package not in rule["matchPackageNames"]:
-            continue
-        if "matchUpdateTypes" in rule and update_type not in rule["matchUpdateTypes"]:
-            continue
-        group = rule["groupName"]
-    return group
+def test_the_playwright_image_and_npm_pin_share_a_group_for_stable_non_alert_updates() -> (
+    None
+):
+    (rule,) = [r for r in RULES if r.get("groupName") == "playwright"]
+    assert rule["matchPackageNames"] == ["playwright", "mcr.microsoft.com/playwright"]
+    assert rule["matchCurrentVersion"] == STABLE
+    assert rule["matchJsonata"] == ["$not(isVulnerabilityAlert = true)"]
+    # No manager or update-type restriction: the npm pin and the workflow image (github-actions) both match.
+    assert "matchManagers" not in rule
+    assert "matchUpdateTypes" not in rule
 
 
-@pytest.mark.parametrize("update_type", ["minor", "patch", "digest", "pin", "pinDigest"])
+def test_no_other_local_rule_regroups_and_overrides_the_playwright_group() -> None:
+    # Later rules win. Any other local groupName could move the npm pin off the image's branch,
+    # so the only local rules that set one are the Playwright group and the TOML ungroup.
+    assert [r["groupName"] for r in RULES if "groupName" in r] == ["playwright", None]
+
+
 @pytest.mark.parametrize(
-    ("manager", "package"),
-    [("github-actions", "mcr.microsoft.com/playwright"), ("npm", "playwright")],
+    ("version", "grouped"),
+    [("1.50.0", True), ("v1.50.0", True), ("0.4.0", False), ("^0.4.0", False)],
 )
-def test_the_playwright_image_and_npm_pin_keep_their_group(
-    manager: str, package: str, update_type: str
-) -> None:
-    assert _group_of(manager, package, update_type) == "playwright"
+def test_the_playwright_group_excludes_zero_x(version: str, grouped: bool) -> None:
+    # Renovate's "!/re/" form matches a version that does NOT match re.
+    assert (re.search(STABLE[2:-1], version) is None) is grouped
+
+
+def test_no_rule_sets_labels() -> None:
+    assert all("labels" not in r and "addLabels" not in r for r in RULES)
