@@ -49,7 +49,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from docs_scope import changed_paths  # noqa: E402
+from docs_scope import changed_paths
 
 ROOT = Path(__file__).resolve().parents[2]
 
