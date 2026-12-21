@@ -1892,9 +1892,14 @@ def discovered_suites() -> list[tuple[str, str, dict]]:
 
 
 def rust_rows(event: str, job_id: str) -> list[dict | None]:
-    # The `rust` job runs four hash shards on a pull request, the queue and nightly.
+    # The rows of the `rust` job come from its `part` axis for this event.
     if job_id == "rust":
-        return [{"name": "linux-x64", "part": str(part), "parts": "4"} for part in range(1, 5)]
+        axis = " ".join(JOBS["rust"]["strategy"]["matrix"]["part"].split())
+        inner = re.fullmatch(r"\$\{\{ fromJSON\((.*)\) \}\}", axis)
+        assert inner, axis
+        template = "${{ " + inner.group(1) + " }}"
+        parts = json.loads(str(expression_value(template, {"github.event_name": event})))
+        return [{"name": "linux-x64", "part": str(part)} for part in parts]
     return [None]
 
 
@@ -2073,16 +2078,22 @@ def step_runs(job: str) -> str:
     return "\n".join(s.get("run", "") for s in JOBS[job]["steps"])
 
 
-@pytest.mark.parametrize(
-    ("job", "variable", "output"),
-    [
-        ("rust-static", "RUST_MODIFIED", "rust_modified"),
-        ("rust", "RUST_AFFECTED", "rust_affected"),
-    ],
-)
-def test_rust_jobs_read_their_scope_from_the_changes_job(job, variable, output):
-    assert JOBS[job]["env"][variable] == f"${{{{ needs.changes.outputs.{output} }}}}"
-    assert f"${variable}" in step_runs(job)
+def test_rust_static_reads_its_scope_from_the_changes_job():
+    assert JOBS["rust-static"]["env"]["RUST_MODIFIED"] == "${{ needs.changes.outputs.rust_modified }}"
+    assert "$RUST_MODIFIED" in step_runs("rust-static")
+
+
+def test_the_rust_shards_read_their_scope_on_the_steps_that_use_it():
+    # Not on the job: rust-cache hashes RUST_* variables into its key, so a scoped run would
+    # miss the cache that a `--workspace` run on main saved.
+    assert "RUST_AFFECTED" not in JOBS["rust"].get("env", {})
+    users = [s for s in JOBS["rust"]["steps"] if "$RUST_AFFECTED" in s.get("run", "")]
+    assert [s["name"] for s in users] == ["Build the tests", "Build the examples", "Test", "Doctests"]
+    for step in users:
+        assert step["env"]["RUST_AFFECTED"] == "${{ needs.changes.outputs.rust_affected }}"
+    for step in JOBS["rust"]["steps"]:
+        if step.get("uses", "").startswith("Swatinem/rust-cache@"):
+            assert not step.get("env")
 
 
 # --- inputs the Rust crates embed or read from outside crates/ ----------------

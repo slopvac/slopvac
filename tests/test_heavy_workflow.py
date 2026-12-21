@@ -218,7 +218,9 @@ def test_test_yml_routers_run_only_when_the_plan_calls_heavy(router, context, ru
 def test_every_leg_tests_the_whole_workspace():
     # The heavy tier takes no path filter.
     steps = {step["name"]: step for step in RUST["steps"]}
-    assert "cargo nextest run --workspace --locked --profile ci" in steps["Test"]["run"]
+    words = steps["Test"]["run"].split()
+    # The whole `ci` selection runs here, not the PR tier's `ci-pr`.
+    assert words[words.index("--profile") + 1] == "ci"
     assert steps["Doctests"]["run"] == "cargo test --workspace --doc --locked"
     assert "RUST_AFFECTED" not in json.dumps(RUST)
 

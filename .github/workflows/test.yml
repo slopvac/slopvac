@@ -888,7 +888,6 @@ jobs:
     # on its own (slow-timeout 60s, terminate-after 5, so 5 minutes per test).
     timeout-minutes: 30
     env:
-      RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
       PART: ${{ matrix.part }}
     steps:
       - name: Checkout
@@ -904,7 +903,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: linux-x64
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.part == '1' }}
 
       - name: Install cargo-nextest
         uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
@@ -952,10 +951,15 @@ jobs:
           fi
 
       # RUST_AFFECTED is `--workspace` or a checked list of `-p NAME` pairs; see rust-static.
+      # It is set on the steps that use it, not on the job: rust-cache hashes RUST_*
+      # variables into its key, so a job-level scope would keep a scoped run from restoring
+      # the cache that a `--workspace` run on main saved.
       # A push to main builds the test binaries to warm the cache and to catch a build
       # break, but does not run them: the merge-group run already did.
       - name: Build the tests
         if: github.event_name == 'push'
+        env:
+          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
         run: |
           # shellcheck disable=SC2086
           cargo nextest run $RUST_AFFECTED --locked --profile ci-pr --no-run
@@ -967,6 +971,8 @@ jobs:
       # a second instead of about 16 s (measured on a pinned 1.99.1 toolchain).
       - name: Build the examples
         if: github.event_name != 'push'
+        env:
+          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
         run: |
           case " $RUST_AFFECTED " in
             *" --workspace "* | *" -p slopvac-engine "*)
@@ -986,6 +992,8 @@ jobs:
       # hop to a build of about three minutes.
       - name: Test
         if: github.event_name != 'push'
+        env:
+          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
         run: |
           # shellcheck disable=SC2086
           cargo nextest run $RUST_AFFECTED --locked --profile ci-pr --no-tests=pass \
@@ -993,6 +1001,8 @@ jobs:
 
       - name: Doctests
         if: github.event_name != 'push' && matrix.part == '1'
+        env:
+          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
         run: |
           # shellcheck disable=SC2086
           cargo test $RUST_AFFECTED --doc --locked

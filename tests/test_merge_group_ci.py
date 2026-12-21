@@ -365,7 +365,7 @@ def test_every_rust_cache_step_is_checked():
     ("context", "saves"),
     [(PUSH_MAIN, "true"), (NIGHTLY, "true"), (PULL_REQUEST, "false"), (MERGE_GROUP, "false")],
 )
-@pytest.mark.parametrize("where", sorted(rust_cache_steps()))
+@pytest.mark.parametrize("where", sorted(set(rust_cache_steps()) - {("test.yml", "rust")}))
 def test_rust_cache_is_saved_only_from_main(where, context, saves):
     step = rust_cache_steps()[where]
     assert evaluate(step["with"]["save-if"], ctx(context)) == saves
@@ -396,6 +396,26 @@ EVERY_RUST_LEG = {
 }
 EVERY_PYTHON = ["3.11", "3.12", "3.13", "3.14"]
 HEAVY_RUST = load("heavy.yml")["jobs"]["rust"]
+
+
+@pytest.mark.parametrize(
+    ("context", "saving_parts"),
+    [(PUSH_MAIN, ["1"]), (NIGHTLY, ["1"]), (PULL_REQUEST, []), (MERGE_GROUP, [])],
+)
+def test_the_rust_shards_save_the_cache_from_one_part_on_main_only(context, saving_parts):
+    save_if = rust_cache_steps()[("test.yml", "rust")]["with"]["save-if"]
+    parts = [str(part) for part in matrix_axis("rust", "part", context)]
+    saved = [p for p in parts if evaluate(save_if, {**ctx(context), "matrix": {"part": p}}) == "true"]
+    assert saved == saving_parts
+
+
+def test_the_rust_shards_request_four_different_partitions():
+    test = next(s for s in TEST_JOBS["rust"]["steps"] if s.get("name") == "Test")
+    words = test["run"].split()
+    assert words[words.index("--partition") + 1] == '"hash:$PART/4"'
+    assert words[words.index("--profile") + 1] == "ci-pr"
+    assert TEST_JOBS["rust"]["env"]["PART"] == "${{ matrix.part }}"
+    assert [str(p) for p in matrix_axis("rust", "part", PULL_REQUEST)] == ["1", "2", "3", "4"]
 
 
 def test_every_event_tests_rust_on_linux_x64_in_four_shards():
