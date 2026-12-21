@@ -722,8 +722,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     config = load_toml(args.config)
     with mock.patch.dict(os.environ):
-        if args.tag:
-            os.environ["SLOPVAC_RELEASE_TAG"] = args.tag
+        # The release identity of the run: `--tag`, else the candidate being promoted, so
+        # V6 never compares a checked-out candidate with its own lock. Compatibility-mode
+        # selection keeps using `--tag` alone.
+        identity = args.tag or args.candidate
+        if identity:
+            os.environ["SLOPVAC_RELEASE_TAG"] = identity
         else:
             os.environ.pop("SLOPVAC_RELEASE_TAG", None)
         results = run_gate(

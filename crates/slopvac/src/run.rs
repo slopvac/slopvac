@@ -1473,7 +1473,7 @@ fn stdin_metadata() -> Result<std::fs::Metadata, CliError> {
 /// Log the start of a lint run, then each document it names, the way a message shows it: relative to the project root,
 /// `<external>/<file name>` outside it, and `<stdin>` for standard input. The event holds no
 /// text of the document (policies.md, section 1.7).
-pub fn log_inputs(targets: &[PathBuf], stdin: bool, root: &Path) {
+fn log_inputs(targets: &[PathBuf], stdin: bool, root: &Path) {
     tracing::info!(targets = targets.len(), stdin, "lint start");
     // Resolving a label canonicalizes the path, so skip it when no trace record will be written.
     if !tracing::enabled!(tracing::Level::TRACE) {

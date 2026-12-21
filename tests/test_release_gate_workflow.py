@@ -456,6 +456,18 @@ def test_the_gate_hands_its_tag_to_the_commands_as_the_release_identity(monkeypa
     assert _release_tag_seen_by_a_command(["--tag", "v3.1.0"], monkeypatch) == "v3.1.0"
 
 
+def test_a_candidate_only_promotion_hands_the_candidate_on_as_the_release_identity(
+    monkeypatch,
+):
+    args = ["--candidate", "rc/v3.0.0-rc.10"]
+    assert _release_tag_seen_by_a_command(args, monkeypatch) == "rc/v3.0.0-rc.10"
+
+
+def test_an_explicit_tag_wins_over_the_candidate_as_the_release_identity(monkeypatch):
+    args = ["--tag", "v3.0.0", "--candidate", "rc/v3.0.0-rc.10"]
+    assert _release_tag_seen_by_a_command(args, monkeypatch) == "v3.0.0"
+
+
 def test_a_gate_run_without_a_tag_hands_no_release_identity_on(monkeypatch):
     assert _release_tag_seen_by_a_command([], monkeypatch) is None
 

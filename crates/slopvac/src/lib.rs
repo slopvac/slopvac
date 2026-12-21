@@ -58,6 +58,5 @@ pub mod workflow_stderr;
 pub use env::{Env, SystemEnv};
 pub use migrate_lint::MigrateConfigure;
 pub use run::{
-    Globals, log_inputs, main_with, main_with_io, main_with_stdout, resolve_globals,
-    resolve_globals_with,
+    Globals, main_with, main_with_io, main_with_stdout, resolve_globals, resolve_globals_with,
 };
