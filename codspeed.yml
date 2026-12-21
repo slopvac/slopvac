@@ -1,0 +1,19 @@
+# The `exec` benchmarks of the slopvac binary, run by the `exec` job of .github/workflows/codspeed.yml
+# after `cargo build --profile codspeed -p slopvac`. CodSpeed measures each command as it is, process
+# start-up included. Every command must exit 0. These are the scenarios of
+# scripts/perf/binary-scenarios.toml that exit 0 on a clean fixture; the lint of the README fixture
+# exits 1, so it stays out. Paths are relative to the repository root.
+$schema: https://raw.githubusercontent.com/CodSpeedHQ/codspeed/refs/heads/main/schemas/codspeed.schema.json
+
+benchmarks:
+  - name: startup --version
+    exec: target/codspeed/slopvac --version
+
+  - name: startup rules json
+    exec: target/codspeed/slopvac rules --config scripts/perf/fixtures/slopvac.toml --format json
+
+  - name: startup explain
+    exec: target/codspeed/slopvac explain --config scripts/perf/fixtures/slopvac.toml core:ai-residue.chat-leakage
+
+  - name: lint fixture warm
+    exec: target/codspeed/slopvac lint --config scripts/perf/fixtures/slopvac.toml scripts/perf/fixtures/clean.md

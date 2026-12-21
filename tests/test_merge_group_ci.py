@@ -562,9 +562,16 @@ NOT_DRAFT = [READY_PR, MERGE_GROUP, PUSH_MAIN, TAG_PUSH]
 NOT_DRAFT_IDS = ["ready", "queue", "main", "tag"]
 
 
+# codspeed.yml is report-only: it runs on a draft too, so the benchmark report shows before a
+# pull request is ready, and it never runs in the merge queue. It has its own test below.
+REPORT_ONLY_WORKFLOWS = {"codspeed.yml"}
+
+
 def pull_request_workflows() -> dict[str, dict]:
     found = {}
     for path in sorted(WORKFLOWS.glob("*.yml")):
+        if path.name in REPORT_ONLY_WORKFLOWS:
+            continue
         workflow = load(path.name)
         triggers = workflow["on"]
         if "pull_request" in (
@@ -597,6 +604,25 @@ def test_every_pull_request_workflow_runs_when_a_draft_is_marked_ready():
             "converted_to_draft",
             *(["labeled"] if name == "test.yml" else []),
         ], name
+
+
+def test_the_codspeed_workflow_reports_on_a_draft_and_never_runs_in_the_queue():
+    workflow = load("codspeed.yml")
+    assert "merge_group" not in workflow["on"]
+    assert workflow["on"]["pull_request"]["types"] == [
+        "opened",
+        "synchronize",
+        "reopened",
+        "labeled",
+    ]
+    # No other workflow or gate needs it: the job has no `needs`, and no workflow needs it.
+    assert workflow["permissions"] == {}
+    for job in workflow["jobs"].values():
+        assert "needs" not in job
+        assert job["permissions"] == {"contents": "read", "id-token": "write"}
+    for path in WORKFLOWS.glob("*.yml"):
+        for job in load(path.name)["jobs"].values():
+            assert "codspeed" not in str(job.get("needs", ""))
 
 
 # The slow jobs need `fast-gate`, so they are no root: a draft fails the gate, which

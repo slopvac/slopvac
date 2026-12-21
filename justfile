@@ -58,7 +58,7 @@ generated *ARGS:
 mutants PACKAGE="":
     cargo mutants --locked {{ if PACKAGE == "" { "" } else { "--package " + quote(PACKAGE) } }}
 
-# Run the engine lint benchmarks (crates/slopvac-engine/benches/lint.rs). Local only; extra ARGS go to divan.
+# Run the engine lint benchmarks (crates/slopvac-engine/benches/lint.rs). CodSpeed runs them in CI; extra ARGS go to divan.
 bench *ARGS:
     cargo bench --locked -p slopvac-engine --bench lint -- "$@"
 

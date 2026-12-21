@@ -11,11 +11,15 @@ publish.workspace = true
 [features]
 # Deterministic work measurements for tests; release builds leave this off.
 test-counters = ["slopvac-parse/test-counters"]
+# Builds the benchmark on CodSpeed's divan compat crate; see the feature of slopvac-engine.
+codspeed = ["dep:codspeed-divan-compat"]
 
 [dependencies]
 aho-corasick.workspace = true
 cap-std.workspace = true
 clap.workspace = true
+# Optional: the `codspeed` feature only, for the benchmark.
+codspeed-divan-compat = { workspace = true, optional = true }
 minijinja.workspace = true
 schemars.workspace = true
 serde.workspace = true
@@ -36,6 +40,7 @@ slopvac-update.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+divan.workspace = true
 proptest.workspace = true
 pulldown-cmark.workspace = true
 rstest.workspace = true
@@ -43,6 +48,12 @@ serde-saphyr.workspace = true
 # Enable counters for integration tests without changing the default features.
 slopvac-agents = { path = ".", features = ["test-counters"] }
 tempfile.workspace = true
+
+# Run with `cargo bench -p slopvac-agents --bench claims`. CodSpeed runs it in simulation mode,
+# built with `--features codspeed` (.github/workflows/codspeed.yml).
+[[bench]]
+name = "claims"
+harness = false
 
 [lints]
 workspace = true

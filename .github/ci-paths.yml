@@ -63,6 +63,8 @@ rust:
   - 'crates/**'
   # Rust tests read the v3 schemas and their conformance corpus.
   - 'schemas/**'
+  # The CodSpeed benches (crates/slopvac-engine/benches, crates/slopvac/benches) read these fixtures.
+  - 'scripts/perf/fixtures/**'
   - 'rust-toolchain.toml'
   - 'rustfmt.toml'
   - '.github/cargo-delta.toml'
