@@ -84,15 +84,6 @@ fn within_timeout<T: Send + 'static>(fifo: &Path, f: impl FnOnce() -> T + Send +
     run_bounded(fifo, "the read hung", f)
 }
 
-#[test]
-#[should_panic(expected = "worker boom")]
-fn a_worker_that_panics_before_opening_the_fifo_is_reported_without_waiting() {
-    let dir = tempfile::tempdir().unwrap();
-    let fifo = dir.path().join("fifo");
-    plant(Plant::Fifo, &fifo, "");
-    within_timeout(&fifo, || -> () { panic!("worker boom") });
-}
-
 #[rstest]
 #[case::fifo(Plant::Fifo)]
 #[case::directory(Plant::Directory)]

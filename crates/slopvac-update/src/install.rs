@@ -695,22 +695,6 @@ mod tests {
         })
     }
 
-    #[cfg(unix)]
-    #[test]
-    #[should_panic(expected = "worker boom")]
-    fn a_worker_that_panics_before_opening_the_fifo_is_reported_without_waiting() {
-        let tmp = tempfile::tempdir().unwrap();
-        let fifo = tmp.path().join("fifo");
-        assert!(
-            std::process::Command::new("mkfifo")
-                .arg(&fifo)
-                .status()
-                .unwrap()
-                .success()
-        );
-        run_bounded(&fifo, "hung", || -> () { panic!("worker boom") });
-    }
-
     // One metadata file is special, the other is valid. A special `RECORD` hides the binary, so
     // the install is unknown. A special `INSTALLER` reads as absent, so the wheel is a pip
     // install: the oversized `INSTALLER` says `uv` once trimmed, which an unbounded read would

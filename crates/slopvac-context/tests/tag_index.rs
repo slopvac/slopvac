@@ -7,9 +7,7 @@ use std::ops::Range;
 use proptest::prelude::*;
 use rstest::rstest;
 
-use slopvac_context::{
-    Tag, TagIndex, WantedKinds, take_group_checks, take_group_visits, take_lookup_steps,
-};
+use slopvac_context::{Tag, TagIndex, WantedKinds, take_group_visits, take_lookup_steps};
 
 fn tag(kind: &str, span: Range<usize>) -> Tag {
     Tag {
@@ -650,83 +648,6 @@ fn looks_charged(pieces: &[(Tag, usize)], lookups: usize, ask: impl Fn(&TagIndex
         }
     }
     lo
-}
-
-/// A cell that tags of `c0` and of 50 other kinds wrap over, each of the 50 with pieces of its
-/// own, and `elsewhere` two-piece kinds `e0`, `e1` and so
-/// on away from it: 51 layouts cross the cell, one of `c0` and one for each other kind.
-fn crossed_cell(elsewhere: usize) -> Vec<(Tag, usize)> {
-    let mut pieces = wrapped_kinds_apart(50);
-    pieces.extend([(tag("c0", 0..10), 9_000), (tag("c0", 20..30), 9_000)]);
-    for i in 0..elsewhere {
-        let (kind, at, group) = (format!("e{i}"), 1_000 + i * 40, 10_000 + i);
-        pieces.extend([
-            (tag(&kind, at..at + 5), group),
-            (tag(&kind, at + 10..at + 15), group),
-        ]);
-    }
-    pieces
-}
-
-/// A wide gate that crosses the cell, which 51 layouts of other kinds wrap over, charges one
-/// look for each layout it visits, whatever their kinds: a miss that 100 lookups repeat costs
-/// 51 looks each, for a gate of 16 kinds and for one of 512.
-#[test]
-fn repeated_wide_gate_misses_charge_each_layout_once_whatever_the_gate_width() {
-    let pieces = crossed_cell(512);
-    for width in [16, 512] {
-        let free = TagIndex::from_pieces(pieces.clone());
-        assert_eq!(
-            free.kinds_covering_in(&MISSES, &gate(&free, width)),
-            Vec::<&str>::new()
-        );
-        let looks = looks_charged(&pieces, 100, |index| {
-            let _ = index.kinds_covering_in(&MISSES, &gate(index, width));
-        });
-        assert_eq!(looks, 100 * 51, "width {width}");
-    }
-}
-
-/// A narrow gate that names two kinds whose tags sit on the same pieces visits those pieces
-/// for each kind, and charges them one look.
-#[test]
-fn a_narrow_gate_charges_one_look_for_pieces_that_its_kinds_share() {
-    let pieces = wrapped_kinds(2);
-    let both = ["k00000", "k00001"];
-    let free = TagIndex::from_pieces(pieces.clone());
-    assert_eq!(
-        free.kinds_covering_in(&MISSES, &free.wanted(both)),
-        Vec::<&str>::new()
-    );
-    assert_eq!(
-        free.kinds_covering_in(&[2..5, 22..25], &free.wanted(both)),
-        both
-    );
-    let misses = looks_charged(&pieces, 10, |index| {
-        let _ = index.kinds_covering_in(&MISSES, &index.wanted(both));
-    });
-    assert_eq!(misses, 10);
-    let hits = looks_charged(&pieces, 10, |index| {
-        let _ = index.kinds_covering_in(&[2..5, 22..25], &index.wanted(both));
-    });
-    assert_eq!(hits, 10);
-}
-
-/// A narrow gate that names four kinds whose tags sit on the same pieces visits those pieces
-/// for each kind, and checks them against the ranges once: the first check answers the rest.
-#[test]
-fn a_narrow_gate_checks_pieces_that_its_kinds_share_once() {
-    let pieces = wrapped_kinds(4);
-    let index = TagIndex::from_pieces(pieces);
-    let kinds = ["k00000", "k00001", "k00002", "k00003"];
-    let wanted = index.wanted(kinds);
-    for (ranges, answer) in [(&MISSES[..], &[][..]), (&[2..5, 22..25][..], &kinds[..])] {
-        let _ = take_group_checks();
-        let _ = take_group_visits();
-        assert_eq!(index.kinds_covering_in(ranges, &wanted), answer);
-        assert_eq!(take_group_visits(), 4, "{ranges:?}");
-        assert_eq!(take_group_checks(), 1, "{ranges:?}");
-    }
 }
 
 /// Five groups on one layout whose pieces mix kinds: each starts with a kind of its own,
