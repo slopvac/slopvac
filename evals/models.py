@@ -49,7 +49,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple, Self, TypeVar
 
-from . import build_derived, facts, metrics, procs, runner, scoring
+from . import build_derived, facts, meaning, metrics, procs, runner, scoring
 from . import corpuslib as lib
 from .textops import CODE_SPAN_RE, prose_paragraphs, split_sentences
 
@@ -611,7 +611,7 @@ def _squash(text: str) -> str:
 def score_author(task: Mapping[str, Any], answer: str, lint: Linter) -> dict[str, Any]:
     output = _clean(answer)
     expected = task.get("expected", [])
-    pres = facts.preservation(task["source"], output, expected)
+    pres = meaning.preservation(task["source"], output, expected)
     words = max(len(output.split()), 1)
     out: dict[str, Any] = {
         "fact_rate": pres["rate"],
@@ -668,11 +668,13 @@ def _parse_findings(answer: str) -> list[dict[str, str]]:
 
 
 REVIEW_METRIC = "detection by quotation"
-AUTHOR_METRIC = "lexical retention smoke check"
+AUTHOR_METRIC = "lexical and structured fact retention"
 # Bump when scoring changes. Rows scored before 15.17 carry no version and are
 # "legacy": they were never rescored, so they must not take the new metric names.
 # 15.19: the engine that lints answers is the Rust 3.x binary, not the Python one.
-SCORER_VERSION = "15.19"
+# 15.24: author and authored-review scores add the structured facts of
+# `evals/meaning.py`, and a reviewer never reviews a model of its own family.
+SCORER_VERSION = "15.24"
 LEGACY_SCORER = "legacy"
 LEGACY_METRIC = "legacy (pre-15.17)"
 
@@ -846,7 +848,7 @@ def authored_review_task(
     output = _clean(author_output)
     lost = [
         item["fact"]
-        for item in facts.preservation(author_task["source"], output)["lost"]
+        for item in meaning.preservation(author_task["source"], output)["lost"]
     ]
     return {
         # The id follows the source task only. Resampling needs a key that does not
@@ -867,6 +869,114 @@ def authored_review_task(
 
 # --- models and runs ----------------------------------------------------------------
 
+# The family of a model comes from its id, not from the `family` it declares. A
+# provider route (`amazon-bedrock/`) and a region (`global.`) are stripped; then
+# a vendor segment (`anthropic.claude-...`) or a model-name prefix (`claude-`)
+# names the family. An id that matches neither has an unknown family, and a
+# reviewer is never paired with an author of the same or an unknown family.
+REGION_PREFIXES = ("global.", "us.", "eu.", "apac.", "jp.", "au.", "ca.")
+VENDOR_FAMILIES = {
+    "ai21": "ai21",
+    "amazon": "amazon",
+    "anthropic": "anthropic",
+    "cohere": "cohere",
+    "deepseek": "deepseek",
+    "google": "google",
+    "meta": "meta",
+    "mistral": "mistral",
+    "moonshot": "moonshot",
+    "openai": "openai",
+    "qwen": "qwen",
+    "writer": "writer",
+    "xai": "xai",
+}
+NAME_FAMILIES = (
+    ("claude", "anthropic"),
+    ("gpt", "openai"),
+    ("o1", "openai"),
+    ("o3", "openai"),
+    ("o4", "openai"),
+    ("mistral", "mistral"),
+    ("mixtral", "mistral"),
+    ("codestral", "mistral"),
+    ("devstral", "mistral"),
+    ("llama", "meta"),
+    ("nova", "amazon"),
+    ("gemini", "google"),
+    ("gemma", "google"),
+    ("grok", "xai"),
+    ("deepseek", "deepseek"),
+    ("qwen", "qwen"),
+)
+
+
+def model_id(model: Mapping[str, Any]) -> str:
+    """The provider model id: `id`, else the `--model` of `command`, else `name`."""
+    if model.get("id"):
+        return str(model["id"])
+    try:
+        argv = shlex.split(model.get("command") or "")
+    except ValueError:
+        argv = []
+    for i, arg in enumerate(argv):
+        if arg == "--model" and i + 1 < len(argv):
+            return argv[i + 1]
+        if arg.startswith("--model="):
+            return arg.removeprefix("--model=")
+    return str(model["name"])
+
+
+def model_family(model: Mapping[str, Any]) -> str | None:
+    """The family the model id names, or None when the table does not know it."""
+    route, _, rest = model_id(model).lower().rpartition("/")
+    for region in REGION_PREFIXES:
+        if rest.startswith(region):
+            rest = rest.removeprefix(region)
+            break
+    vendor, dot, _ = rest.partition(".")
+    if dot and vendor in VENDOR_FAMILIES:
+        return VENDOR_FAMILIES[vendor]
+    for prefix, family in NAME_FAMILIES:
+        if rest.startswith(prefix) and not rest[len(prefix) : len(prefix) + 1].isalpha():
+            return family
+    return VENDOR_FAMILIES.get(route.rpartition("/")[2])
+
+
+def review_pairs(
+    models: Sequence[Mapping[str, Any]], only_model: str | None = None
+) -> tuple[list[tuple[str, str]], list[dict[str, str]]]:
+    """The (author, reviewer) pairs a run reviews, and the pairs it leaves out.
+
+    A pair is left out when both models share a family or either family is
+    unknown. With `only_model`, only pairs that include that model are listed.
+    """
+    pairs, excluded = [], []
+    for author in models:
+        for reviewer in models:
+            if author["name"] == reviewer["name"]:
+                continue
+            if only_model is not None and only_model not in (
+                author["name"],
+                reviewer["name"],
+            ):
+                continue
+            fa, fr = model_family(author), model_family(reviewer)
+            if fa is None or fr is None:
+                why = "unknown family"
+            elif fa == fr:
+                why = f"same family ({fa})"
+            else:
+                pairs.append((author["name"], reviewer["name"]))
+                continue
+            excluded.append(
+                {"author": author["name"], "reviewer": reviewer["name"], "reason": why}
+            )
+    return pairs, excluded
+
+
+def unknown_families(models: Iterable[Mapping[str, Any]]) -> list[str]:
+    return sorted(m["name"] for m in models if model_family(m) is None)
+
 
 def load_models(path: Path) -> list[dict[str, Any]]:
     data = json.loads(path.read_text("utf-8"))
@@ -876,6 +986,12 @@ def load_models(path: Path) -> list[dict[str, Any]]:
         for key in ("name", "family", "tier", "command"):
             if not m.get(key):
                 raise ModelEvalError(f"{path}: every model needs {key!r}")
+        derived = model_family(m)
+        if derived is not None and derived != m["family"]:
+            raise ModelEvalError(
+                f"{path}: model {m['name']!r} declares family {m['family']!r}, "
+                f"but its id {model_id(m)!r} belongs to {derived!r}"
+            )
         if m["name"] in seen:
             raise ModelEvalError(f"{path}: duplicate model {m['name']!r}")
         seen.add(m["name"])
@@ -935,14 +1051,10 @@ def plan(
             "planted_review_calls": len(planted) * repeats,
             "input_tokens_estimate": (chars + planted_chars) * repeats // 4,
         }
-    # Each rewrite answer is also reviewed once per other model.
+    # Each rewrite answer is also reviewed once per eligible reviewer.
     rewrites = [t for t in authors if t["type"] == "rewrite"]
-    others = max(len(models) - 1, 0)
-    if only_model is None:
-        cross = len(rewrites) * repeats * len(models) * others
-    else:
-        # Reviews with the model as author, plus reviews with it as reviewer.
-        cross = 2 * len(rewrites) * repeats * others
+    pairs, excluded = review_pairs(models, only_model)
+    cross = len(rewrites) * repeats * len(pairs)
     calls = (
         sum(v["author_calls"] + v["planted_review_calls"] for v in per_model.values())
         + cross
@@ -954,6 +1066,8 @@ def plan(
         "only_model": only_model,
         "per_model": per_model,
         "authored_review_calls": cross,
+        "excluded_review_pairs": excluded,
+        "unknown_family": unknown_families(models),
         "total_calls": calls,
     }
 
@@ -1629,7 +1743,10 @@ def frozen_candidates(
         for task in tasks
         for repeat in range(repeats)
     ]
+    eligible = set(review_pairs(models, only_model)[0])
     for task, author, repeat, answer in found:
+        if (author["name"], only_model) not in eligible:
+            continue
         review_task = authored_review_task(task, answer)
         done.append(review_job_id(review_task, author["name"], only_model, repeat))
     overlap = sum(1 for job in done if candidates.has(job))
@@ -1685,7 +1802,7 @@ def execute(
     candidates: Journal | None = None,
     engine: str | None = None,
 ) -> dict[str, Any]:
-    """Run every task against every model; reviewers see other models' rewrites.
+    """Run every task against every model; reviewers see other families' rewrites.
 
     With `only_model`, run just the jobs that model adds to an earlier run (see
     `plan`). The other models' rewrites then come from `candidates`, the earlier
@@ -1780,14 +1897,32 @@ def execute(
             )
         runs.append(row)
     rewrite_outputs.extend(frozen)
+    # The candidate pool is fixed here, before any review: every rewrite of this
+    # run and every frozen one. Each reviewer reviews the whole pool except the
+    # rewrites of its own family (or of an unknown family), so two reviewers are
+    # compared on the candidates both of them reviewed (`summarize`, `matched`).
+    pairs, excluded = review_pairs(models, only_model)
+    eligible = set(pairs)
     second = []
+    pool = []
     for task, author, repeat, answer in rewrite_outputs:
         review_task = authored_review_task(task, answer)
-        for reviewer in models:
-            if reviewer["name"] != author["name"] and (
-                only_model is None or only_model in (reviewer["name"], author["name"])
-            ):
-                second.append((review_task, author, reviewer, repeat))
+        reviewers = [
+            reviewer
+            for reviewer in models
+            if (author["name"], reviewer["name"]) in eligible
+        ]
+        pool.append(
+            {
+                "task": f"{review_task['id']}:{author['name']}",
+                "author_model": author["name"],
+                "repeat": repeat,
+                "output_sha256": hashlib.sha256(answer.encode()).hexdigest(),
+                "lost_facts": len(review_task["lost"]),
+                "reviewers": [r["name"] for r in reviewers],
+            }
+        )
+        second.extend((review_task, author, r, repeat) for r in reviewers)
 
     def run_second(job: tuple[Any, Any, Any, int]) -> tuple[str, str | None, Any]:
         review_task, author, reviewer, repeat = job
@@ -1849,6 +1984,11 @@ def execute(
             {"name": m["name"], "family": m["family"], "tier": m["tier"]}
             for m in models
         ],
+        "candidate_pool": pool,
+        "review_pairs": {
+            "excluded": excluded,
+            "unknown_family": unknown_families(models),
+        },
         "runs": runs,
     }
 
@@ -1934,8 +2074,12 @@ def summarize(results: Mapping[str, Any], *, resamples: int = 1000) -> dict[str,
     """Success rate per review type, role and model, with a task-cluster interval.
 
     Repeats of one task are averaged first, so the task is the unit of resampling.
-    Reviewer runs that grade a rewrite with no lost facts are excluded: there
-    was nothing to find. Unscored runs (an incomplete lint) are left out too.
+    Reviewer runs that grade a rewrite with no lost facts are excluded from the
+    success rate and recall: there was nothing to find. They still count for
+    `false_alarms_per_review`, which is reported apart from recall. Reviewers saw
+    different candidates (never their own family's), so `matched` compares each
+    pair of reviewers on only the candidates both reviewed (`matched_reviews`).
+    Unscored runs (an incomplete lint) are left out.
     The scorer version follows the single rule of `file_scorer_version`: a row
     inherits its file header, a headerless file is legacy, and a row that
     disagrees with its header raises ModelEvalError.
@@ -1946,17 +2090,27 @@ def summarize(results: Mapping[str, Any], *, resamples: int = 1000) -> dict[str,
     info: dict[str, dict[str, str]] = {m["name"]: m for m in results["models"]}
     version = file_scorer_version(results)
     legacy = version is None
+    recalls: dict[tuple[str, str, str], list[float]] = defaultdict(list)
+    alarms: dict[tuple[str, str, str], list[int]] = defaultdict(list)
+    by_candidate: dict[tuple[str, str, int], dict[str, Mapping[str, Any]]] = (
+        defaultdict(dict)
+    )
     for run in results["runs"]:
         score = run["score"]
         if score is None:
             continue
-        if (
-            run["role"] == "reviewer"
-            and run.get("variant") == "authored"
-            and not score["planted"]
-        ):
-            continue
         key = (run["type"], run["role"], run["model"])
+        if run["role"] == "reviewer":
+            # False alarms count on every review, a candidate with nothing lost too.
+            if "false_alarms" in score:
+                alarms[key].append(score["false_alarms"])
+            by_candidate[(run["type"], run["task"], run.get("repeat", 0))][run["model"]] = (
+                score
+            )
+            if run.get("variant") == "authored" and not score["planted"]:
+                continue
+            if score.get("recall") is not None:
+                recalls[key].append(score["recall"])
         groups[key][run["task"]].append(1.0 if score["success"] else 0.0)
     rows = []
     for (rtype, role, model), per_task in sorted(groups.items()):
@@ -1964,8 +2118,19 @@ def summarize(results: Mapping[str, Any], *, resamples: int = 1000) -> dict[str,
         boot = metrics.cluster_bootstrap(
             means, lambda s: sum(s) / len(s) if s else None, resamples=resamples
         )
-        rows.append(
+        key = (rtype, role, model)
+        review = (
             {
+                "recall": _mean(recalls[key]),
+                "reviews": len(alarms[key]),
+                "false_alarms_per_review": _mean(alarms[key]),
+            }
+            if role == "reviewer"
+            else {}
+        )
+        rows.append(
+            review
+            | {
                 "type": rtype,
                 "role": role,
                 "model": model,
@@ -1998,7 +2163,53 @@ def summarize(results: Mapping[str, Any], *, resamples: int = 1000) -> dict[str,
         "repeats": results["repeats"],
         "rows": rows,
         "ranking": ranking,
+        "matched": matched_reviews(by_candidate),
     }
+
+
+def _mean(values: Sequence[float]) -> float | None:
+    return sum(values) / len(values) if values else None
+
+
+def matched_reviews(
+    by_candidate: Mapping[tuple[str, str, int], Mapping[str, Mapping[str, Any]]],
+) -> list[dict[str, Any]]:
+    """Each pair of reviewers, compared on only the candidates both reviewed.
+
+    A candidate is one reviewer task and repeat: a planted passage, or one
+    model's rewrite. `with_losses` counts the candidates with something to find,
+    and `a_found_all` and `b_found_all` how many of those each reviewer found in
+    full. False alarms are summed over every shared candidate, kept apart from
+    recall, so a reviewer that flags everything does not win on recall alone.
+    """
+    stats: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for (rtype, _task, _repeat), scores in sorted(by_candidate.items()):
+        names = sorted(scores)
+        for i, a in enumerate(names):
+            for b in names[i + 1 :]:
+                sa, sb = scores[a], scores[b]
+                row = stats.setdefault(
+                    (rtype, a, b),
+                    {
+                        "type": rtype,
+                        "a": a,
+                        "b": b,
+                        "candidates": 0,
+                        "with_losses": 0,
+                        "a_found_all": 0,
+                        "b_found_all": 0,
+                        "a_false_alarms": 0,
+                        "b_false_alarms": 0,
+                    },
+                )
+                row["candidates"] += 1
+                row["a_false_alarms"] += sa.get("false_alarms", 0)
+                row["b_false_alarms"] += sb.get("false_alarms", 0)
+                if sa.get("planted") and sb.get("planted"):
+                    row["with_losses"] += 1
+                    row["a_found_all"] += sa["found"] == sa["planted"]
+                    row["b_found_all"] += sb["found"] == sb["planted"]
+    return [stats[k] for k in sorted(stats)]
 
 
 RECOMMENDATIONS_SCHEMA = 2

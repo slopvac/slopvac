@@ -508,19 +508,6 @@ def test_an_unchanged_rewrite_fails(output):
     assert (scored["unchanged"], scored["success"]) == (True, False)
 
 
-def test_author_scores_are_labelled_a_lexical_retention_smoke_check():
-    task = {"type": "rewrite", "source": "Cache 40 items now.", "expected": []}
-    scored = models.score_author(task, "Keep 40 items cached.", NO_FINDINGS)
-    assert scored["metric"] == "lexical retention smoke check"
-
-
-LEXICAL_ORACLE = pytest.mark.xfail(
-    strict=True,
-    reason="lexical oracle; meaning-level oracle tracked in slopvac-8l4.15.24",
-)
-
-
-@LEXICAL_ORACLE
 @pytest.mark.parametrize(
     ("source", "output"),
     [
@@ -813,10 +800,20 @@ def test_reviewer_scores_are_labelled_detection_by_quotation():
 # --- planning, running and summarising ------------------------------------------------------
 
 
+VENDORS = ("anthropic", "openai", "mistral", "meta", "google")
+
+
 def roster(*names):
+    """Models of distinct families, so every model reviews every other one."""
     return [
-        {"name": n, "family": f"fam-{n}", "tier": "frontier", "command": f"echo {n}"}
-        for n in names
+        {
+            "name": n,
+            "family": vendor,
+            "id": f"{vendor}.{n}",
+            "tier": "frontier",
+            "command": f"echo {n}",
+        }
+        for n, vendor in zip(names, VENDORS, strict=False)
     ]
 
 
@@ -1362,7 +1359,7 @@ def test_a_summary_of_freshly_scored_runs_reports_the_scorer_and_metric_names():
     assert summary["scorer_version"] == models.SCORER_VERSION
     labels = {(r["role"], r["metric"], r["scorer_version"]) for r in summary["rows"]}
     assert labels == {
-        ("author", "lexical retention smoke check", models.SCORER_VERSION),
+        ("author", models.AUTHOR_METRIC, models.SCORER_VERSION),
         ("reviewer", "detection by quotation", models.SCORER_VERSION),
     }
 
@@ -1399,7 +1396,7 @@ def test_a_row_without_a_version_inherits_the_file_header():
     summary = models.summarize(without_row_versions(fresh_results()), resamples=20)
     assert summary["scorer_version"] == models.SCORER_VERSION
     assert {r["metric"] for r in summary["rows"]} == {
-        "lexical retention smoke check",
+        models.AUTHOR_METRIC,
         "detection by quotation",
     }
 

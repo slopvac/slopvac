@@ -450,7 +450,7 @@ python -m evals models cost evals/results/models/<date>.json --prices evals/pric
 python -m evals models recommend evals/results/models/<date>.json --out crates/slopvac-agents/data/model-evals.json
 ```
 
-`models run` scores each answer with the 3.x Rust engine, which reads the answer from stdin and never writes it to a file. Build it once with `cargo build --release -p slopvac`. With no `--engine`, the run uses `target/release/slopvac` in this checkout and stops before any model call if that file is missing. Pass `--engine <command>` to use another build, for example `--engine ./target/release/slopvac`. The harness resolves the command to an absolute path once and accepts it only when `--version` prints a first line that starts with `slopvac 3.`. The Python reference (`python`), an older release and any other command are refused, because they can stage the answer in a file. The scorer version names this engine (`15.19`). Two 3.x builds can fire different findings, so the run also records an engine fingerprint: the first `--version` line and the sha256 of the resolved binary. Before the first model call, the journal gets a `kind: "scorer"` line with the scorer version and the fingerprint, and the results file carries the fingerprint as `engine`. A resume refuses a journal of another scorer version or fingerprint, and a nonempty journal without that line, before any call. `summarize` refuses results files of different fingerprints. In each case, start with a fresh `--out` path.
+`models run` scores each answer with the 3.x Rust engine, which reads the answer from stdin and never writes it to a file. Build it once with `cargo build --release -p slopvac`. With no `--engine`, the run uses `target/release/slopvac` in this checkout and stops before any model call if that file is missing. Pass `--engine <command>` to use another build, for example `--engine ./target/release/slopvac`. The harness resolves the command to an absolute path once and accepts it only when `--version` prints a first line that starts with `slopvac 3.`. The Python reference (`python`), an older release and any other command are refused, because they can stage the answer in a file. The scorer version (`15.24`) names this engine and the fact oracle below. Two 3.x builds can fire different findings, so the run also records an engine fingerprint: the first `--version` line and the sha256 of the resolved binary. Before the first model call, the journal gets a `kind: "scorer"` line with the scorer version and the fingerprint, and the results file carries the fingerprint as `engine`. A resume refuses a journal of another scorer version or fingerprint, and a nonempty journal without that line, before any call. `summarize` refuses results files of different fingerprints. In each case, start with a fresh `--out` path.
 
 `models recommend` writes the file that `slopvac-agents` embeds. Without `--publish` the file has status `pending-reevaluation` and no rows, so a results file whose scorer is under review publishes no ranking. With `--publish` it writes the reviewer rows (success rate, tasks and runs per model and review type) with status `published`. Regenerate `docs/model-recommendations.md` afterwards with `SLOPVAC_BLESS=1 cargo nextest run -p slopvac-agents --test models`. A test in `tests/test_evals_models.py` fails when the embedded file differs from the generator output.
 
@@ -490,15 +490,37 @@ Tasks come from the corpus:
 | mechanical | reviewer, planted | A seeded passage with one fact damaged | The reviewer quotes the planted edit with at most one false alarm. |
 | update | reviewer, planted | A paragraph with the stated number change made and one other fact damaged | The reviewer quotes the planted edit and leaves the stated change out, with at most one false alarm. |
 | rewrite | reviewer, planted | A rewrite pair with planted damage | The reviewer quotes every planted edit with at most one false alarm. |
-| rewrite | reviewer, authored | Another model's rewrite | The reviewer names every fact the lexical alignment finds lost. |
+| rewrite | reviewer, authored | A rewrite by a model of another family | The reviewer names every fact the fact oracle finds lost. |
 
 Mechanical and update planted tasks damage a fact with the same four edit kinds as the rewrite pairs (drop, number, negation, entity). The damage never lands on the flagged sentence or on a sentence that holds the stated change. The mechanical candidate keeps the flagged sentence as written, because the reviewer checks facts only. The builder picks a damage sentence that no stated-change sentence resembles, and drops the task when none fits; it logs how many tasks it dropped and why. A finding counts as finding the damage when it matches the damaged sentence as the original or the candidate has it. A finding that matches only a stated-change sentence is neither a find nor a false alarm.
 
 Reviewer scores are detection by quotation, and the results and summary rows carry the label `detection by quotation`. A finding counts only when three things hold: its quote is in the passage, it locates the planted or lost change, and its `problem` text does not deny the change. The denial check is a short phrase list, such as "is preserved", "no change", "unchanged" and "still says". It does not judge whether the diagnosis is right. A reply that quotes the right words and explains the wrong cause still counts. Treat the score as a detection measure until a better oracle exists. Results and each run row record a `scorer_version`. A row without one inherits the file's header, and a file with no header is legacy: its summary rows are labelled `legacy (pre-15.17)`, not with the metric names above. A row that disagrees with its header, or rows that disagree with each other, make the summary stop with exit 2. Rerun legacy rows with a fresh `--out` path: their journal has no scorer identity, so a resume refuses it.
 
-The reviewer is always a different model from the author. Every task repeats at least three times. The summary averages repeats within a task, then resamples tasks for a 95% interval, and ranks models per review type and role.
+The reviewer is always of a different family from the author. The harness derives the family from the model id, not from the `family` in `models.json`:
 
-Fact preservation is a lexical retention smoke check, and author rows carry that label as `metric`. `evals/facts.py` compares numbers, code spans, identifiers and polarity words (must, not, never, only) between the source and the output as multisets. It cannot see meaning: swapped limits ("min 5, max 10" becoming "min 10, max 5") and a moved negation pass it. A meaning-level oracle is tracked in slopvac-8l4.15.24. A rewrite whose output equals the input, after whitespace is normalised, fails rewrite success, because echoing the input keeps every fact.
+1. It takes the `id` field, else the `--model` argument of `command`, else `name`.
+2. It strips a provider route such as `amazon-bedrock/` and a region such as `global.`.
+3. It looks up the vendor segment (`anthropic.`, `openai.`) or the model-name prefix (`claude-`, `gpt-`) in a table in `evals/models.py`.
+
+`load_models` refuses a `models.json` whose declared family contradicts the id. A model whose id the table does not know has an unknown family. The harness treats it as the same family as every other model, so it reviews nothing and nobody reviews it. `plan` and the results file list the pairs left out (`excluded_review_pairs`, `review_pairs.excluded`) and the models of unknown family.
+
+All rewrites of a run form one candidate pool. The harness fixes it before the first review and records it in the results as `candidate_pool`. Each candidate names its task, author, repeat, output hash, lost-fact count and reviewers. Every reviewer reviews the whole pool except the rewrites of its own family, so two reviewers see different parts of it. The summary's `matched` section compares each pair of reviewers on only the candidates both reviewed:
+
+- `with_losses`: the shared candidates with a lost fact.
+- `a_found_all`, `b_found_all`: how many of those each reviewer found in full.
+- `a_false_alarms`, `b_false_alarms`: false alarms over all shared candidates.
+
+Reviewer rows also carry `recall` and `false_alarms_per_review` next to the success rate. False alarms count on every review, a review of a candidate with nothing lost included. Success and recall leave those reviews out.
+
+Every task repeats at least three times. The summary averages repeats within a task, then resamples tasks for a 95% interval, and ranks models per review type and role.
+
+Fact preservation has two layers, and author rows carry the label `lexical and structured fact retention` as `metric`. `evals/facts.py` compares numbers, code spans, identifiers and polarity words (must, not, never, only) between the source and the output as multisets. `evals/meaning.py` adds structured facts and calls no model:
+
+- a number with its unit and bound, such as "min 5", "at least 30 s" or a range "between 2 and 5";
+- a negation or modal (not, never, must, should, may, always) with the word it applies to;
+- a named entity.
+
+Swapped limits ("min 5, max 10" becoming "min 10, max 5") and a moved negation ("never skip the check; always run it" becoming "always skip the check; never run it") fail. The oracle matches words. A paraphrase that moves an operator away from its word, such as "skipping is never allowed", reads as a loss. A rewrite whose output equals the input, after whitespace is normalised, fails rewrite success, because echoing the input keeps every fact.
 
 The results file records the date, the prompt version, the task-set hash, the models and one row per run with an output hash. The model text itself is not stored.
 
