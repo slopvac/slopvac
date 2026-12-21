@@ -5,12 +5,15 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import subprocess
 import sys
-import time
+from pathlib import Path
 
 import pytest
 
 from evals import diagrams, models, opencode_model, procs, runner, twins
+
+REPO = Path(__file__).resolve().parents[1]
 
 FAKE_KEY = "AKIAFAKEFAKEFAKE0000"
 FAKE_SECRET = "FAKEsecretFAKEsecretFAKEsecretFAKEsecret00"
@@ -579,24 +582,23 @@ def test_an_unknown_policy_anywhere_in_a_journal_is_refused(tmp_path):
 
 
 @pytest.mark.parametrize("joiner", ["-", "."])
-def test_redaction_of_long_dotted_and_hyphenated_text_keeps_it_and_does_linear_work(
-    joiner,
-):
-    # `re` exposes no step counter, so the work is the CPU time of one call. The test
-    # compares two sizes: 4x the text costs about 4x for linear work and about 16x for
-    # the quadratic scan, so a bound of 8x separates them without a time ceiling.
-    def cpu(parts: int) -> float:
-        text = joiner.join(["ab"] * parts)
-        best = float("inf")
-        for _ in range(2):
-            start = time.process_time()
-            out = procs.redact_credentials(text)
-            best = min(best, time.process_time() - start)
-            assert out == text
-        return best
-
-    small, large = cpu(2_000), cpu(8_000)
-    assert large < 8 * max(small, 1e-3), f"4x the text cost {large / small:.1f}x"
+def test_redaction_of_long_dotted_and_hyphenated_text_finishes_and_keeps_it(joiner):
+    # 200,000 joined parts: linear redaction takes well under a second, and the quadratic
+    # scan this guards against needs on the order of 10^11 steps, so it cannot finish.
+    # The call runs in a child process; the wait bounds a hang, not a speed.
+    code = (
+        "import sys\n"
+        "from evals import procs\n"
+        f"text = {joiner!r}.join(['ab'] * 200_000)\n"
+        "sys.exit(0 if procs.redact_credentials(text) == text else 3)\n"
+    )
+    try:
+        done = subprocess.run(
+            [sys.executable, "-c", code], cwd=REPO, timeout=120, check=False
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail("hung: redaction of long joined text did not finish (quadratic scan?)")
+    assert done.returncode == 0, "redaction changed text that holds no credential"
 
 
 @pytest.mark.parametrize(
