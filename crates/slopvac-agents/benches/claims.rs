@@ -6,31 +6,27 @@
 //!
 //! The comparison aligns every sentence of the original with every sentence of the revision, so
 //! its cost grows with the square of the sentence count. The benchmarks use repeated sentences,
-//! the worst case for the alignment: `repeated_sentences` compares a text with an identical
-//! copy, `near_repeated_sentences` with a copy that changes one term in each sentence (the
-//! pair of `tests/claims.rs`, "a terminology edit across repeated requirements"). The
-//! sizes stay within the comparison's work budget. Both texts are built before the timer
-//! starts.
-#![allow(
-    clippy::expect_used,
-    reason = "bench code: a panic is a failed run"
-)]
+//! the worst case for the alignment. `repeated_sentences` compares a text with an identical
+//! copy: it takes the identity fast path (`Matching::identity`), with no pair scoring.
+//! `near_repeated_sentences` compares a text with a copy that changes one term in each
+//! sentence (the pair of `tests/claims.rs`, "a terminology edit across repeated requirements"):
+//! it is the dense alignment case. The sizes stay within the comparison's work budget. Both
+//! texts are built before the timer starts.
+#![allow(clippy::expect_used, reason = "bench code: a panic is a failed run")]
 
-// The `codspeed` feature swaps the benchmark harness for CodSpeed's compat crate. The alias has
-// its own name: an alias named `divan` mixes the types of the compat crate and of the plain
-// dev-dependency, which has that name.
+// The `codspeed` feature swaps the benchmark harness for CodSpeed's compat crate. The macros of
+// both crates expand to `::divan`, so the compat crate takes that name here, in place of the
+// plain dev-dependency.
 #[cfg(feature = "codspeed")]
-use codspeed_divan_compat as harness;
-#[cfg(not(feature = "codspeed"))]
-use divan as harness;
-use harness::{Bencher, black_box};
+extern crate codspeed_divan_compat as divan;
+use divan::{Bencher, black_box};
 use slopvac_agents::claims::compare;
 
 /// Sentences on each side of a comparison.
 const SIZES: [usize; 3] = [50, 200, 500];
 
 fn main() {
-    harness::main();
+    divan::main();
 }
 
 /// A text of `n` copies of `sentence`, which ends with a space.
@@ -45,14 +41,14 @@ fn run(bencher: Bencher<'_, '_>, original: &str, revised: &str) {
 }
 
 /// The original and an identical revision.
-#[harness::bench(args = SIZES, sample_count = 10)]
+#[divan::bench(args = SIZES, sample_count = 10)]
 fn repeated_sentences(bencher: Bencher<'_, '_>, n: usize) {
     let text = repeated("The service logs the event. ", n);
     run(bencher, &text, &text);
 }
 
 /// The original and a revision that changes one word in every sentence.
-#[harness::bench(args = SIZES, sample_count = 10)]
+#[divan::bench(args = SIZES, sample_count = 10)]
 fn near_repeated_sentences(bencher: Bencher<'_, '_>, n: usize) {
     let original = repeated("The service logs the event. ", n);
     let revised = repeated("The service records the event. ", n);
