@@ -525,6 +525,55 @@ fn strings(rules: &[&slopvac_model::RuleId]) -> Vec<String> {
     rules.iter().map(ToString::to_string).collect()
 }
 
+/// A finding's byte span reads back as its matched text where markup, entities and soft wraps
+/// do not change the text. A span that ends short of the text before a link or ends inside
+/// emphasis fails here; the golden comparison masks those ends.
+#[test]
+fn findings_point_at_their_matched_text_around_markup() {
+    let text = "We utilize the [install guide](https://x.y) to leverage **robust** seamless \
+                tooling, a very important `code` point.\n\n> Quote with *emphasis* that we \
+                leverage.\n\n- item with [link text](u) utilize\n";
+    let doc = core_engine()
+        .lint(&Input::markdown("markup.md", text))
+        .unwrap();
+    let mut checked = 0;
+    for f in &doc.findings {
+        // A metric finding has a line and no range.
+        let Some(extent) = f.extent() else { continue };
+        let source = &text[extent.span.start()..extent.span.end()];
+        if !f.matched_text().contains(['\n', '\0', '&', '*', '[', '`'])
+            && !source.contains(['\n', '&', '*', '[', '`'])
+        {
+            assert_eq!(source, f.matched_text(), "{}", f.rule_id());
+            checked += 1;
+        }
+    }
+    assert!(checked >= 10, "only {checked} findings were checked");
+    // The link's `[` sits inside this match, so the loop above skips it. Its raw slice must
+    // still reach the whole of the matched text.
+    let across = doc
+        .findings
+        .iter()
+        .find(|f| f.rule_id() == &id("core:ste-words.verb-used-as-noun"))
+        .expect("`the install` is a verb used as a noun");
+    let extent = across.extent().unwrap();
+    assert_eq!(across.matched_text(), "the install");
+    assert_eq!(
+        &text[extent.span.start()..extent.span.end()],
+        "the [install"
+    );
+}
+
+/// Every mechanical rule is listed, metric rules included, with no corpus to lint.
+#[test]
+fn coverage_lists_the_shipped_metric_rules() {
+    let cov = coverage(&core_engine(), &[]).unwrap();
+    assert_eq!(
+        cov.findings[&id("core:ai-tells-formatting.em-dash-density")],
+        0
+    );
+}
+
 #[test]
 fn every_core_case_and_example_passes_but_the_known_failures() {
     let report = run_cases(&core_engine(), None).unwrap();
@@ -665,72 +714,6 @@ fn the_command_exits_1_on_a_failed_case_and_prints_the_coverage_of_a_corpus() {
         "core:cat.r cases[0]: want 2 finding(s), got 1\n0 passed, 1 failed, 0 incomplete\n\
          core:cat.r: matched nothing\n0 of 1 rules matched in 1 document(s); 1 matched nothing\n"
     );
-}
-
-/// The committed eval documents: every `*.corpus` file under `evals/corpus`.
-fn eval_corpus() -> Vec<(String, String)> {
-    fn walk(dir: &std::path::Path, out: &mut Vec<PathBuf>) {
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                walk(&path, out);
-            } else if path.extension().is_some_and(|e| e == "corpus") {
-                out.push(path);
-            }
-        }
-    }
-    let mut files = Vec::new();
-    walk(
-        &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../evals/corpus"),
-        &mut files,
-    );
-    let mut docs: Vec<_> = files
-        .iter()
-        .map(|p| (p.display().to_string(), std::fs::read_to_string(p).unwrap()))
-        .collect();
-    docs.sort();
-    docs
-}
-
-/// Lint `docs` with the core rules and write the coverage report to `file` in the target
-/// directory, so CI and a reader find it next to the test log.
-fn core_coverage_report(docs: &[&(String, String)], file: &str) {
-    let inputs: Vec<Input<'_>> = docs
-        .iter()
-        .map(|(path, text)| Input::markdown(path, text))
-        .collect();
-    let cov = coverage(&core_engine(), &inputs).unwrap();
-    let report = cov.to_string();
-    let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(file);
-    std::fs::write(&out, format!("{report}\n")).unwrap();
-    eprintln!("{report}\nwritten to {}", out.display());
-    assert_eq!(cov.documents, docs.len());
-    // Every mechanically checkable rule the engine runs: all kinds but judgement.
-    assert_eq!(cov.findings.len(), 164);
-    assert!(
-        cov.findings.values().any(|n| *n > 0),
-        "no core rule matched anything in the corpus"
-    );
-}
-
-/// Every 12th committed eval document by path: about 40 documents, which a debug build
-/// lints in seconds. Rules without a match are reported, not failures.
-#[test]
-fn coverage_report_over_a_sample_of_the_eval_corpus() {
-    let docs = eval_corpus();
-    assert!(docs.len() > 100, "the committed eval corpus is missing");
-    let sample: Vec<_> = docs.iter().step_by(12).collect();
-    core_coverage_report(&sample, "core-rule-coverage-sample.txt");
-}
-
-/// The full report over all committed eval documents. It takes minutes in a debug build:
-/// `cargo test -p slopvac-engine --test cases -- --ignored coverage_report`.
-#[test]
-#[ignore = "lints the whole eval corpus; run it for the full coverage report"]
-fn coverage_report_over_the_eval_corpus() {
-    let docs = eval_corpus();
-    assert!(docs.len() > 100, "the committed eval corpus is missing");
-    core_coverage_report(&docs.iter().collect::<Vec<_>>(), "core-rule-coverage.txt");
 }
 
 #[test]

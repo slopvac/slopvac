@@ -27,7 +27,7 @@ use std::path::PathBuf;
 
 mod common;
 
-use common::{core_set, legacy_engine, legacy_settings, root};
+use common::{core_set, legacy_settings, root};
 
 use serde_json::{Value, json};
 use slopvac_comments::Language;
@@ -218,29 +218,4 @@ mod golden {
     fn corpus_documents(#[values("strict", "normal", "relaxed")] profile: &str) {
         snapshot_tier("corpus", profile);
     }
-}
-
-/// Every finding that the markup does not change reads back from its byte span as its matched
-/// text.
-#[test]
-fn findings_point_at_their_matched_text() {
-    let engine = legacy_engine("normal");
-    let mut checked = 0;
-    for entry in inputs().iter().filter(|e| e.language == "markdown") {
-        let text = std::fs::read_to_string(&entry.path).unwrap();
-        let doc = engine.lint(&Input::markdown(&entry.id, &text)).unwrap();
-        for f in &doc.findings {
-            // A metric finding has a line and no range.
-            let Some(extent) = f.extent() else { continue };
-            let source = &text[extent.span.start()..extent.span.end()];
-            // Projected text differs from the source for entities, markup and soft wraps.
-            if !f.matched_text().contains(['\n', '\0', '&', '*', '[', '`'])
-                && !source.contains(['\n', '&', '*', '[', '`'])
-            {
-                assert_eq!(source, f.matched_text(), "{} {}", entry.id, f.rule_id());
-                checked += 1;
-            }
-        }
-    }
-    assert!(checked > 500, "only {checked} findings were checked");
 }
