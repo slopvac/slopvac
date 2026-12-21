@@ -41,13 +41,14 @@ on:
 permissions: {}
 
 concurrency:
+  # yamllint disable-line rule:line-length
   group: ${{ (github.event_name == 'pull_request' && !(github.event.action == 'labeled' && github.event.label.name != 'bench:macro')) && format('codspeed-pr-{0}', github.event.pull_request.number) || format('codspeed-run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   benches:
     # Pinned to the ci-workflows#133 merge commit: re-pin to v3.0.0 on release.
-    uses: sjors-agentic/ci-workflows/.github/workflows/codspeed.yml@457e991bf9830f60a947b665b385bbd8af46a424 # v2.1.0 + #133 merge; re-pin to v3.0.0 on release
+    uses: sjors-agentic/ci-workflows/.github/workflows/codspeed.yml@457e991bf9830f60a947b665b385bbd8af46a424 # v2.1.0+133
     permissions:
       contents: read
       id-token: write
@@ -70,7 +71,7 @@ jobs:
       timeout-minutes: 45
 
   exec:
-    uses: sjors-agentic/ci-workflows/.github/workflows/codspeed.yml@457e991bf9830f60a947b665b385bbd8af46a424 # v2.1.0 + #133 merge; re-pin to v3.0.0 on release
+    uses: sjors-agentic/ci-workflows/.github/workflows/codspeed.yml@457e991bf9830f60a947b665b385bbd8af46a424 # v2.1.0+133
     permissions:
       contents: read
       id-token: write
