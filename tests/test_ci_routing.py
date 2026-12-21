@@ -114,22 +114,6 @@ def test_glob_translation_matches_picomatch_semantics(pattern, path, matches):
     assert bool(glob_to_regex(pattern).match(path)) is matches
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
-        "schemas/v3/common.schema.json",
-        "docs/contract/policies.md",
-        "evals/gate.py",
-        "packages/slopvac-lint/src/slopvac/cli.py",
-        "packages/slopvac-lint/vale/styles-verified/x.yml",
-        "scripts/install_vale.py",
-        ".github/workflows/evals-ratchet.yml",
-    ],
-)
-def test_evals_class_includes(path):
-    assert in_class("evals", path)
-
-
 @pytest.mark.parametrize("event", ["pull_request", "merge_group"])
 def test_the_hooks_run_on_every_pull_request_and_merge_group(event):
     # The shared lint block runs prek on a pull request's changed files, so no path class
@@ -182,13 +166,6 @@ def test_rust_class_runs_the_user_text_literal_coverage_test(path):
 )
 def test_docs_site_class_includes(path):
     assert in_class("docs-site", path)
-
-
-@pytest.mark.parametrize(
-    "path", ["README.md", "site-notes.txt", "docs/design/x.md", "action.yml"]
-)
-def test_evals_class_excludes_unrelated_paths(path):
-    assert not in_class("evals", path)
 
 
 @pytest.mark.parametrize(
@@ -275,17 +252,12 @@ def evaluate(
         (set(), False),
         ({"force_all"}, True),
         ({"__class__"}, True),
-        ({"code", "rust", "docs", "package"}, False),
+        ({"code", "rust", "docs"}, False),
     ],
 )
 def test_folded_job_runs_exactly_when_routed(job, klass, true_outputs, runs):
     outputs = {klass if o == "__class__" else o for o in true_outputs}
     assert evaluate(JOBS[job]["if"], outputs) is runs
-
-
-@pytest.mark.parametrize(("job", "other"), [("docs-site", "evals")])
-def test_folded_job_ignores_the_other_class(job, other):
-    assert evaluate(JOBS[job]["if"], {other}) is False
 
 
 @pytest.mark.parametrize(
@@ -562,14 +534,12 @@ PLAN_STEP = next(s for s in JOBS["changes"]["steps"] if s.get("id") == "plan")
 FLAG_ENV = {
     "FORCE_ALL": "force_all",
     "CODE": "code",
-    "PACKAGE": "package",
     "RUST": "rust",
     "FUZZ_LOCKS": "fuzz-locks",
     "GENERATED": "generated",
     "ACTION": "action",
     "LINT": "lint",
     "DOCS": "docs",
-    "EVALS": "evals",
     "DOCS_SITE": "docs-site",
     "DIAGRAM_ADAPTER": "diagram-adapter",
     "PLUGINS": "plugins",
@@ -676,10 +646,6 @@ def test_the_plan_names_every_gated_job():
     assert set(plan) == PLAN_KEYS
 
 
-def test_gate_needs_include_the_folded_jobs():
-    assert {"docs-site"} <= set(GATE_NEEDS)
-
-
 RUST_JOBS = {"rust-static", "rust", "rust-musl-build", "rust-msrv", "rust-macos-check"}
 
 
@@ -687,10 +653,8 @@ RUST_JOBS = {"rust-static", "rust", "rust-musl-build", "rust-msrv", "rust-macos-
     ("flags", "jobs"),
     [
         (set(), set()),
-        ({"evals"}, set()),
         ({"docs-site"}, {"docs-site"}),
         ({"action"}, {"action-contract"}),
-        ({"evals", "docs-site"}, {"docs-site"}),
         ({"diagram-adapter"}, {"diagram-adapter"}),
         ({"plugins"}, {"plugins"}),
         ({"a11y"}, {"a11y"}),
@@ -698,7 +662,6 @@ RUST_JOBS = {"rust-static", "rust", "rust-musl-build", "rust-msrv", "rust-macos-
         ({"generated"}, {"generated"}),
         ({"rust"}, RUST_JOBS),
         ({"code"}, {"test"}),
-        ({"package"}, set()),
         ({"docs"}, {"markdown-audit"}),
         ({"lint"}, {"lint"}),
     ],

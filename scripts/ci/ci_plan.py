@@ -29,14 +29,12 @@ import sys
 # output names in upper case, with dashes as underscores.
 FLAGS = (
     "code",
-    "package",
     "rust",
     "fuzz-locks",
     "generated",
     "action",
     "lint",
     "docs",
-    "evals",
     "diagram-adapter",
     "a11y",
     "docs-site",

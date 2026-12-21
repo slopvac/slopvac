@@ -183,17 +183,6 @@ diagram-adapter:
   - 'tests/test_evals_diagrams.py'
   - 'tests/fixtures/diagram_eval_output.json'
 
-# Reference-engine eval ratchet. Rule data, the Python engine, the eval corpus
-# and the contracts the corpus is scored against.
-evals:
-  - '.github/workflows/**'
-  - 'evals/**'
-  - 'packages/slopvac-lint/src/**'
-  - 'packages/slopvac-lint/vale/**'
-  - 'scripts/install_vale.py'
-  - 'schemas/**'
-  - 'docs/contract/**'
-
 # Docs site build (generated reference pages, Starlight, rustdoc, link check).
 # Pull requests build only; the Pages deploy lives in docs-deploy.yml.
 docs-site:
@@ -226,17 +215,6 @@ docs-site:
   # The tests build the Rust examples with the pinned toolchain and the checkout's cargo settings.
   - '.cargo/**'
   - 'scripts/ci/install-rust-toolchain.sh'
-
-package:
-  - '.github/workflows/**'
-  - 'pyproject.toml'
-  - 'uv.lock'
-  - 'packages/slopvac-lint/pyproject.toml'
-  - 'packages/slopvac-lint/src/**'
-  - 'packages/slopvac-lint/tests/**'
-  - 'packages/slopvac-lint/vale/styles-verified/**'
-  - 'packages/slopvac-lint/docs/rules.md'
-  - 'scripts/install_vale.py'
 
 # The composite action at the repository root, run with the binary built from
 # this checkout.

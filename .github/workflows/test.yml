@@ -73,11 +73,9 @@ jobs:
     timeout-minutes: 10
     outputs:
       code: ${{ steps.filter.outputs.code }}
-      package: ${{ steps.filter.outputs.package }}
       rust: ${{ steps.filter.outputs.rust }}
       fuzz-locks: ${{ steps.filter.outputs.fuzz-locks }}
       generated: ${{ steps.filter.outputs.generated }}
-      evals: ${{ steps.filter.outputs.evals }}
       diagram-adapter: ${{ steps.filter.outputs.diagram-adapter }}
       a11y: ${{ steps.filter.outputs.a11y }}
       docs-site: ${{ steps.filter.outputs.docs-site }}
@@ -196,14 +194,12 @@ jobs:
           RUST_MODIFIED: ${{ steps.scope.outputs.rust_modified }}
           RUST_AFFECTED: ${{ steps.scope.outputs.rust_affected }}
           CODE: ${{ steps.filter.outputs.code }}
-          PACKAGE: ${{ steps.filter.outputs.package }}
           RUST: ${{ steps.filter.outputs.rust }}
           FUZZ_LOCKS: ${{ steps.filter.outputs.fuzz-locks }}
           GENERATED: ${{ steps.filter.outputs.generated }}
           ACTION: ${{ steps.filter.outputs.action }}
           LINT: ${{ steps.filter.outputs.lint }}
           DOCS: ${{ steps.filter.outputs.docs }}
-          EVALS: ${{ steps.filter.outputs.evals }}
           DIAGRAM_ADAPTER: ${{ steps.filter.outputs.diagram-adapter }}
           A11Y: ${{ steps.filter.outputs.a11y }}
           DOCS_SITE: ${{ steps.filter.outputs.docs-site }}

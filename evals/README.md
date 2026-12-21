@@ -352,7 +352,7 @@ The interval is the wider of the Wilson interval and the root-parent bootstrap i
 
 Tuning and holdout are compared separately against their own baselines. Tune rules against `tuning`. Use `holdout` to check that a gain generalises.
 
-The 2.x ratchet runs by hand only: no CI job scores it, and `evals-ratchet.yml` keeps one placeholder job so `test.yml`'s call stays valid. Run it locally with `just eval-ratchet`, which builds the derived cache and then runs the commands below, or by hand:
+The 2.x ratchet runs by hand only: no CI job scores it. Run it locally with `just eval-ratchet`, which builds the derived cache and then runs the commands below, or by hand:
 
 ```sh
 uv run python -m evals.build_derived --materialise --cache evals/.cache
