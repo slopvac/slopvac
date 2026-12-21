@@ -2733,3 +2733,28 @@
 {"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "fb43d5773c23", "source": "removed", "to": null}
 {"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "fc3e6e66ee0c", "source": "removed", "to": null}
 {"date": "2026-12-20", "from": "tp", "from_source": "tiebreak", "item": "ff805314ee8f", "source": "removed", "to": null}
+{"date": "2026-12-21", "from": "tp", "item": "2ecc7a324174", "reason": "Normal sentence", "reviewer": "sjors", "source": "human", "to": "fp"}
+{"date": "2026-12-21", "from": "tp", "item": "fc012719fbaf", "reason": "spot check, no reason given", "reviewer": "sjors", "source": "human", "to": "fp"}
+{"date": "2026-12-21", "from": "tp", "item": "445e64edefd0", "reason": "spot check, no reason given", "reviewer": "sjors", "source": "human", "to": "fp"}
+{"date": "2026-12-21", "from": "fp", "item": "f216f10c9d93", "reason": "Em dash should never be allowed", "reviewer": "sjors", "source": "human", "to": "tp"}
+{"date": "2026-12-21", "from": "fp", "item": "6969e5a3f893", "reason": "spot check, no reason given", "reviewer": "sjors", "source": "human", "to": "tp"}
+{"date": "2026-12-21", "from": "tp", "item": "909dbe7ad5be", "reason": "spot check, no reason given", "reviewer": "sjors", "source": "human", "to": "fp"}
+{"date": "2026-12-21", "from": "tp", "item": "27518981b6fc", "reason": "spot check, no reason given", "reviewer": "sjors", "source": "human", "to": "fp"}
+{"date": "2026-12-21", "from": "tp", "item": "3e4c24472bb6", "reason": "spot check, no reason given", "reviewer": "sjors", "source": "human", "to": "fp"}
+{"date": "2026-12-21", "from": "tp", "item": "70dcb5355828", "reason": "spot check, no reason given", "reviewer": "sjors", "source": "human", "to": "fp"}
+{"date": "2026-12-21", "from": "tp", "item": "88c70791f5c8", "reason": "spot check, no reason given", "reviewer": "sjors", "source": "human", "to": "fp"}
+{"date": "2026-12-21", "from": "fp", "item": "8bdffc1e985e", "reason": "spot check, no reason given", "reviewer": "sjors", "source": "human", "to": "tp"}
+{"date": "2026-12-21", "from": "tp", "item": "c323ebfcbc0d", "reason": "spot check, no reason given", "reviewer": "sjors", "source": "human", "to": "fp"}
+{"date": "2026-12-21", "from": "tp", "item": "aa09e165ead8", "reason": "spot check, no reason given", "reviewer": "sjors", "source": "human", "to": "fp"}
+{"date": "2026-12-21", "from": "fp", "item": "49f62a322627", "reason": "spot check, no reason given", "reviewer": "sjors", "source": "human", "to": "tp"}
+{"date": "2026-12-21", "from": "tp", "item": "9e03fb0a6c11", "reason": "Figurative speech where the actual date isn’t too relevant. They’re not referring to a specific date and more a time period.", "reviewer": "sjors", "source": "human", "to": "fp"}
+{"date": "2026-12-21", "from": "fp", "item": "7052985bd47e", "reason": "spot check, no reason given", "reviewer": "sjors", "source": "human", "to": "tp"}
+{"date": "2026-12-21", "from": "fp", "item": "08050f419afa", "reason": "spot check, no reason given", "reviewer": "sjors", "source": "human", "to": "tp"}
+{"date": "2026-12-21", "from": "fp", "item": "0ccfb8083846", "reason": "spot check, no reason given", "reviewer": "sjors", "source": "human", "to": "tp"}
+{"date": "2026-12-21", "from": "fp", "item": "0a56ac0e8022", "reason": "spot check, no reason given", "reviewer": "sjors", "source": "human", "to": "tp"}
+{"date": "2026-12-21", "from": "fp", "item": "178c936b2c65", "reason": "spot check, no reason given", "reviewer": "sjors", "source": "human", "to": "tp"}
+{"date": "2026-12-21", "from": "fp", "item": "9375db9362bb", "reason": "spot check, no reason given", "reviewer": "sjors", "source": "human", "to": "tp"}
+{"date": "2026-12-21", "from": "fp", "item": "c6268a1fe208", "reason": "spot check, no reason given", "reviewer": "sjors", "source": "human", "to": "tp"}
+{"date": "2026-12-21", "from": "fp", "item": "6f9df239228e", "reason": "spot check, no reason given", "reviewer": "sjors", "source": "human", "to": "tp"}
+{"date": "2026-12-21", "from": "fp", "item": "581d6683c211", "reason": "spot check, no reason given", "reviewer": "sjors", "source": "human", "to": "tp"}
+{"date": "2026-12-21", "from": "tp", "item": "780bf48f55af", "reason": "This is a British website. I think spelling may need to be dropped altogether?", "reviewer": "sjors", "source": "human", "to": "fp"}
