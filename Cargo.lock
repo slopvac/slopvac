@@ -764,6 +764,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "divan"
+version = "0.1.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e0583193020b29b03682d8d33bb53a5b0f50df6daacece12ca99b904cfdcb8c4"
+dependencies = [
+ "cfg-if",
+ "clap",
+ "condtype",
+ "divan-macros",
+ "libc",
+ "regex-lite",
+]
+
+[[package]]
 name = "divan-macros"
 version = "0.1.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2666,6 +2680,7 @@ dependencies = [
  "codspeed-divan-compat",
  "crc32fast",
  "crossbeam-channel",
+ "divan",
  "flate2",
  "frontmatter-spans",
  "insta",
@@ -2723,6 +2738,8 @@ dependencies = [
  "aho-corasick",
  "cap-std",
  "clap",
+ "codspeed-divan-compat",
+ "divan",
  "minijinja",
  "proptest",
  "pulldown-cmark",
@@ -2845,6 +2862,7 @@ dependencies = [
  "clap",
  "codspeed-divan-compat",
  "crossbeam-channel",
+ "divan",
  "frontmatter-spans",
  "globset",
  "ignore",

@@ -38,14 +38,18 @@ close_fds = "=0.3.2"
 comfy-table = { version = "8.0.1", default-features = false, features = [
   "custom_styling",
 ] }
+# CodSpeed's drop-in for `divan`, behind the `codspeed` feature of each crate with a bench. It
+# stays out of default builds: its clap dependency turns on `wrap_help`, which would change
+# the slopvac help output. Keep its version equal to `cargo-codspeed` in the workflow.
+codspeed-divan-compat = { version = "6.2.0", default-features = false }
 # Test-only: the PNG chunk checksums of the CLI binary-routing tests.
 crc32fast = "1.5"
 crossbeam-channel = "0.5"
-# The benchmarks (`just bench`, and CodSpeed in CI through .github/workflows/codspeed.yml).
-# CodSpeed's compat crate keeps the divan API, so the benches `use divan`. Keep its version
-# equal to `cargo-codspeed` in the workflow. `wrap_help` (a default feature) would reach the
-# slopvac help output through feature unification, so it stays off.
-divan = { package = "codspeed-divan-compat", version = "6.2.0", default-features = false }
+# Local benchmarks (`just bench`). `wrap_help` (a default feature) would reach the slopvac help
+# output through feature unification, so it stays off. The version is the one that
+# `codspeed-divan-compat` 6.2.0 builds on: both need `divan-macros` at an exact version, and the
+# lock file holds one. Raise it with the compat crate.
+divan = { version = "=0.1.17", default-features = false }
 etcetera = "0.11"
 flate2 = "1.1"
 fluent-uri = "0.1.4"

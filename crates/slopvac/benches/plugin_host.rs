@@ -22,7 +22,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
 
-use divan::{Bencher, black_box};
+// The `codspeed` feature swaps the benchmark harness for CodSpeed's compat crate. The alias has
+// its own name: an alias named `divan` mixes the types of the compat crate and of the plain
+// dev-dependency, which has that name.
+#[cfg(feature = "codspeed")]
+use codspeed_divan_compat as harness;
+#[cfg(not(feature = "codspeed"))]
+use divan as harness;
+use harness::{Bencher, black_box};
 
 /// The slopvac binary that this package builds.
 const BINARY: &str = env!("CARGO_BIN_EXE_slopvac");
@@ -106,13 +113,13 @@ fn main() -> io::Result<()> {
     scenario.run(&["--offline", "plugins", "trust", "provider"])?;
     // `main` runs once, so the cell is empty.
     let _ = SCENARIO.set(scenario);
-    divan::main();
+    harness::main();
     scratch.close()
 }
 
 /// `slopvac review new.md --original old.md`: start the provider plugin, send it one request
 /// and read the answer.
-#[divan::bench(sample_count = 10)]
+#[harness::bench(sample_count = 10)]
 fn review_with_plugin(bencher: Bencher<'_, '_>) {
     let scenario = SCENARIO.get().expect("main prepared the scenario");
     bencher.bench_local(|| {

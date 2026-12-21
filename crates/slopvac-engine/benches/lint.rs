@@ -1,7 +1,8 @@
 //! Benchmarks for the engine's lint hot path, with the shipped core rules.
 //!
 //! Run them with `just bench`, or `cargo bench -p slopvac-engine --bench lint`. `CodSpeed` runs
-//! them in CI (`.github/workflows/codspeed.yml`) and reports; no benchmark asserts a time.
+//! them in CI (`.github/workflows/codspeed.yml`) with `--features codspeed`, which swaps divan
+//! for its compat crate, and reports; no benchmark asserts a time.
 //! `docs/testing-rust.md`, "Benchmarks", says how to read them.
 //!
 //! Each benchmark lints one input with an engine built once, outside the timed loop, so the
@@ -22,10 +23,21 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use divan::{Bencher, black_box};
+// The `codspeed` feature swaps the benchmark harness for CodSpeed's compat crate. The alias has
+// its own name: an alias named `divan` mixes the types of the compat crate and of the plain
+// dev-dependency, which has that name.
+#[cfg(feature = "codspeed")]
+use codspeed_divan_compat as harness;
+#[cfg(not(feature = "codspeed"))]
+use divan as harness;
+use harness::{Bencher, black_box};
 use serde_json::Value;
-use slopvac_engine::{CORE_PACK, Engine, Input, Settings, diagram_rule_set};
-use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PackId};
+use slopvac_engine::{
+    CORE_PACK, CategoryDials, Engine, Input, Level, Settings, diagram_rule_set,
+};
+use slopvac_model::{
+    CategoryName, GenreRef, GenreResult, GenreSource, NonEmptyString, PackId, Severity,
+};
 use slopvac_rules::{CompileOptions, RuleSet};
 
 /// The core category files, read once by `main` before any bench runs.
@@ -51,7 +63,7 @@ fn main() -> io::Result<()> {
     let _ = CORE_SOURCES.set(sources);
     let _ = FIXTURES.set(read_fixtures()?);
     let _ = CORPUS_SUBSET.set(read_corpus_subset()?);
-    divan::main();
+    harness::main();
     Ok(())
 }
 
@@ -92,15 +104,24 @@ fn core_sources() -> Vec<(PathBuf, String)> {
 
 /// The settings of every benchmark: the `normal` profile and the `reference` genre, set here
 /// and not taken from the defaults, so a change of a default never moves a number.
+///
+/// The `spelling` category is turned on at its shipped severity, `warning`. The binary ships it
+/// off since #1562, so an unset category would leave the workload to whatever the engine
+/// defaults to. Setting it keeps the workload the same as before that change.
 fn pinned_settings() -> Settings {
-    Settings::new(
+    let mut settings = Settings::new(
         NonEmptyString::new("normal").expect("non-empty"),
         GenreResult {
             id: GenreRef::new("reference").expect("genre id"),
             source: GenreSource::Default,
             reasons: Vec::new(),
         },
-    )
+    );
+    settings.categories.insert(
+        CategoryName::new("spelling").expect("category name"),
+        CategoryDials::default().with_level(Some(Level::On(Severity::Warning))),
+    );
+    settings
 }
 
 /// An engine with `sources` compiled as the `core` pack (`crates/slopvac/src/rule_catalog.rs`,
@@ -202,7 +223,7 @@ fn fixture(name: &str) -> &'static str {
 
 /// Lint a Markdown fixture of `scripts/perf/fixtures`: `clean.md` (252 bytes) and `readme.md`
 /// (27 KB), the inputs of the binary scenarios `lint fixture` and `lint README`.
-#[divan::bench(args = FIXTURE_NAMES, sample_count = 20)]
+#[harness::bench(args = FIXTURE_NAMES, sample_count = 20)]
 fn lint_markdown(bencher: Bencher<'_, '_>, name: &str) {
     let engine = core_engine(core_sources());
     let text = fixture(name);
@@ -217,7 +238,7 @@ fn lint_markdown(bencher: Bencher<'_, '_>, name: &str) {
 
 /// Build the engine: compile the core rules and set up the engine. The category files are
 /// read outside the timer, so the number holds no file I/O.
-#[divan::bench(sample_count = 10)]
+#[harness::bench(sample_count = 10)]
 fn build_core_engine(bencher: Bencher<'_, '_>) {
     bencher
         .with_inputs(core_sources)
@@ -233,7 +254,7 @@ const LABELS: &str = "flowchart TD\n  A[Load Balancer] --> B[API Gateway]\n  B -
 /// Lint a document of `paragraphs` paragraphs that each restate the labels of the diagram that
 /// follows them, so every paragraph is a finding of the restatement check. The sizes show how
 /// the check grows with the paragraph count.
-#[divan::bench(args = [25, 100, 400], sample_count = 10)]
+#[harness::bench(args = [25, 100, 400], sample_count = 10)]
 fn diagram_restatement(bencher: Bencher<'_, '_>, paragraphs: usize) {
     let engine = diagram_engine();
     let text = format!("{RESTATING_PARAGRAPH}\n\n```mermaid\n{LABELS}```\n\n").repeat(paragraphs);
@@ -255,7 +276,7 @@ fn diagram_restatement(bencher: Bencher<'_, '_>, paragraphs: usize) {
 /// Lint a text of the lexical rules' own `bad` examples, four to a paragraph, repeated `copies`
 /// times: `tokens`, `pattern` and `substitution` rules all find a match. The copies give the
 /// text two sizes.
-#[divan::bench(args = [1, 2], sample_count = 10)]
+#[harness::bench(args = [1, 2], sample_count = 10)]
 fn lexical_rules(bencher: Bencher<'_, '_>, copies: usize) {
     let engine = core_engine(core_sources());
     let sentences = LEXICAL_SENTENCES.get().expect("main built the sentences");
@@ -275,7 +296,7 @@ fn lexical_rules(bencher: Bencher<'_, '_>, copies: usize) {
 
 /// Lint one committed document of each genre of the eval corpus, one after the other. The
 /// documents are read before the timer, and the engine is the core pack at the pinned settings.
-#[divan::bench(sample_count = 10)]
+#[harness::bench(sample_count = 10)]
 fn accuracy_subset(bencher: Bencher<'_, '_>) {
     let engine = core_engine(core_sources());
     let documents = CORPUS_SUBSET.get().expect("main read the corpus subset");

@@ -12,11 +12,17 @@ publish.workspace = true
 # Counts the block visits that find the prose near each diagram, for tests that check the
 # lookup is linear. Off in ordinary builds, which then carry no shared atomic.
 test-counters = []
+# Builds the benchmarks on CodSpeed's divan compat crate (`cargo codspeed build --features
+# codspeed`). Off, `cargo bench` uses divan. A feature and not a dev-dependency swap, because
+# the compat crate turns on clap's `wrap_help` and would change the slopvac help output.
+codspeed = ["dep:codspeed-divan-compat"]
 
 [dependencies]
 cap-fs-ext.workspace = true
 cap-std.workspace = true
 clap = { workspace = true }
+# Optional: the `codspeed` feature only, for the benchmark.
+codspeed-divan-compat = { workspace = true, optional = true }
 crossbeam-channel = { workspace = true }
 frontmatter-spans = { workspace = true }
 globset.workspace = true
