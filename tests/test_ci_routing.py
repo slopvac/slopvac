@@ -1241,6 +1241,16 @@ def test_the_rust_shards_read_their_scope_on_the_steps_that_use_it():
             assert not step.get("env")
 
 
+def test_the_rust_shards_link_without_debug_sections_but_keep_line_tables():
+    env = JOBS["rust"]["env"]
+    assert env["CARGO_PROFILE_DEV_SPLIT_DEBUGINFO"] == "unpacked"
+    # Backtraces keep file and line only while the profile keeps line tables; debug = 0 loses them.
+    assert "CARGO_PROFILE_DEV_DEBUG" not in env
+    assert tomllib.loads((ROOT / "Cargo.toml").read_text())["profile"]["dev"]["debug"] == "line-tables-only"
+    (cache,) = [s for s in JOBS["rust"]["steps"] if s.get("uses", "").startswith("Swatinem/rust-cache@")]
+    assert cache["with"]["save-if"] == "${{ github.ref == 'refs/heads/main' && matrix.part == '1' }}"
+
+
 def nextest_config() -> dict:
     return tomllib.loads((ROOT / ".config" / "nextest.toml").read_text())
 
