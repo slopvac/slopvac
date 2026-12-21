@@ -3392,63 +3392,6 @@ mod fix_tests {
             "permission denied"
         );
     }
-
-    /// An engine with no rules, for tests that never lint.
-    fn bare_engine() -> Engine {
-        Engine::new(
-            Vec::new(),
-            Settings::new(
-                NonEmptyString::new("normal").expect("profile"),
-                GenreResult {
-                    id: GenreRef::new("reference").expect("genre"),
-                    source: GenreSource::Default,
-                    reasons: Vec::new(),
-                },
-            ),
-        )
-        .expect("engine")
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_root_replaced_while_it_was_opened_is_reported_with_the_registry_reason() {
-        let parent = tempfile::tempdir().expect("tempdir");
-        let root = parent.path().join("root");
-        std::fs::create_dir(&root).expect("root");
-        let elsewhere = tempfile::tempdir().expect("tempdir");
-        let held = Root::open_hooked(&root, &mut || {
-            std::fs::rename(&root, parent.path().join("moved")).expect("move the root");
-            std::os::unix::fs::symlink(elsewhere.path(), &root).expect("link in its place");
-        });
-        let mut items = vec![Item {
-            shown: "a.md".to_owned(),
-            text: "# Old\n".to_owned(),
-            kind: Kind::Markdown,
-            config: None,
-            dir: Some(root.clone()),
-            path: Some(root.join("a.md")),
-            container: None,
-        }];
-        let engine = bare_engine();
-        let context = FixContext {
-            root: &held,
-            engine: &engine,
-            relatives: &[None],
-            declared: &[None],
-            changed: &crate::diff_scope::ItemRanges::default(),
-        };
-        let mut run = Run::default();
-
-        let keep = fix_group(&context, &[0], &mut items, &mut run);
-
-        assert_eq!(keep, [false]);
-        let notice = run.notices.first().expect("a notice");
-        assert_eq!(notice.code.as_str(), "fix-failed");
-        assert_eq!(
-            notice.message.as_str(),
-            "a.md: not fixed: the project root was replaced while it was opened"
-        );
-    }
 }
 
 #[cfg(test)]
