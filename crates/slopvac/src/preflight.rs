@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use clap::ArgMatches;
-use slopvac_config::{ConfigError, Discovery, LoadedConfig};
+use slopvac_config::{ConfigError, Discovery, LoadedConfig, UpgradeHelp};
 
 use crate::errors::CliError;
 
@@ -113,20 +113,31 @@ pub(crate) struct Preflight {
     /// `None` when the invocation skips the preflight.
     outcome: Option<Result<Option<Arc<LoadedConfig>>, ConfigError>>,
     network: Network,
+    /// The help of a refusal for a file newer than this build, looked up once per run.
+    upgrade: UpgradeHelp,
 }
 
 impl Preflight {
-    /// Resolve the configuration of `cwd` for an invocation in `mode`.
-    pub(crate) fn run(mode: Mode, cwd: &Path, explicit: Option<PathBuf>) -> Self {
+    /// Resolve the configuration of `cwd` for an invocation in `mode`. A config newer than this
+    /// build is refused with `upgrade` as its help, which the run's other loaders take from
+    /// [`Preflight::upgrade`].
+    pub(crate) fn run(
+        mode: Mode,
+        cwd: &Path,
+        explicit: Option<PathBuf>,
+        upgrade: UpgradeHelp,
+    ) -> Self {
         if mode == Mode::Skip {
             return Self {
                 mode,
                 explicit,
                 outcome: None,
                 network: Network::default(),
+                upgrade,
             };
         }
-        let discovery = Discovery::new(crate::lint_settings::presets());
+        let discovery =
+            Discovery::new(crate::lint_settings::presets()).with_upgrade(upgrade.clone());
         let outcome = match &explicit {
             Some(given) => discovery.explicit_in(cwd, given).map(Some),
             None => discovery.nearest(cwd),
@@ -147,7 +158,13 @@ impl Preflight {
             explicit,
             outcome: Some(outcome),
             network,
+            upgrade,
         }
+    }
+
+    /// The help of a refusal for a file newer than this build.
+    pub(crate) fn upgrade(&self) -> &UpgradeHelp {
+        &self.upgrade
     }
 
     /// The network settings to run with.

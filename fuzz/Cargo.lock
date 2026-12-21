@@ -2142,6 +2142,7 @@ dependencies = [
  "slopvac-model",
  "tar",
  "thiserror",
+ "toml",
  "ureq",
 ]
 

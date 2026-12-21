@@ -30,6 +30,8 @@ slopvac-messages.workspace = true
 slopvac-model.workspace = true
 tar.workspace = true
 thiserror.workspace = true
+# Reads uv's tool receipt for the upgrade advice (already a workspace dependency).
+toml.workspace = true
 ureq.workspace = true
 
 [dev-dependencies]

@@ -820,6 +820,8 @@ fn project_offline_blocks_self_update_before_any_request() {
     fs::write(
         receipts.path().join("slopvac-receipt.json"),
         serde_json::json!({
+            "binaries": ["slopvac"],
+            "install_layout": "flat",
             "install_prefix": prefix,
             "source": {"app_name": "slopvac"},
         })
@@ -962,6 +964,8 @@ fn offline_in_an_extended_file_blocks_self_update_and_a_later_false_does_not_und
     fs::write(
         receipts.path().join("slopvac-receipt.json"),
         serde_json::json!({
+            "binaries": ["slopvac"],
+            "install_layout": "flat",
             "install_prefix": prefix,
             "source": {"app_name": "slopvac"},
         })

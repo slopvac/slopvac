@@ -113,8 +113,9 @@ pub struct Blocklist {
 
 #[derive(Deserialize)]
 struct Raw {
-    // Kept as a value so a quoted `"3"` stays a string instead of coercing to 3.
-    schema_version: Option<serde_json::Value>,
+    // Checked through [`Version`] first; named here so `other` does not hold it.
+    #[serde(rename = "schema_version")]
+    _schema_version: Option<serde::de::IgnoredAny>,
     entries: Option<Vec<RawEntry>>,
     #[serde(flatten)]
     #[allow(
@@ -155,13 +156,43 @@ fn check_version(path: &str, declared: Option<&serde_json::Value>) -> Result<(),
     }
 }
 
-/// Read the text of a blocklist file into its raw records.
-fn read_raw(path: &str, format: &str, text: &str) -> Result<Raw, TermsError> {
+/// The `schema_version` of a blocklist file, read on its own so a file from a newer slopvac is
+/// refused for its version before its other fields are decoded.
+#[derive(Deserialize)]
+struct Version {
+    // Kept as a value so a quoted `"3"` stays a string instead of coercing to 3.
+    schema_version: Option<serde_json::Value>,
+}
+
+/// Read a blocklist file's raw records after checking its `schema_version`.
+///
+/// A declared version that is not this build's is refused before the other fields are decoded,
+/// so a file from a newer slopvac gets the version refusal. A missing version (a 2.x blocklist)
+/// is checked after decoding, so the migrator still sees the file's own type errors at their
+/// lines.
+fn read_versioned(path: &str, format: &str, text: &str) -> Result<Raw, TermsError> {
+    let version: Version = read_raw(path, format, text)?;
+    if version.schema_version.is_some() {
+        check_version(path, version.schema_version.as_ref())?;
+    }
+    let raw: Raw = read_raw(path, format, text)?;
+    if version.schema_version.is_none() {
+        check_version(path, None)?;
+    }
+    Ok(raw)
+}
+
+/// Read the text of a blocklist file into `T`.
+fn read_raw<T: serde::de::DeserializeOwned>(
+    path: &str,
+    format: &str,
+    text: &str,
+) -> Result<T, TermsError> {
     let parse_err = |message: String| TermsError::Parse {
         path: path.to_owned(),
         message,
     };
-    let raw: Raw = match format {
+    let raw: T = match format {
         "toml" => toml::from_str(text).map_err(|e| parse_err(e.to_string()))?,
         "json" => serde_json::from_str(text).map_err(|e| parse_err(e.to_string()))?,
         // `no_schema` rejects unquoted numbers and booleans in string fields,
@@ -247,8 +278,7 @@ impl Blocklist {
     /// # Errors
     /// As [`Blocklist::load`].
     pub fn parse(path: &str, format: &str, text: &str) -> Result<Self, TermsError> {
-        let raw = read_raw(path, format, text)?;
-        check_version(path, raw.schema_version.as_ref())?;
+        let raw = read_versioned(path, format, text)?;
         let Some(records) = raw.entries else {
             let named = raw
                 .other

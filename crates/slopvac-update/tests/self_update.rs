@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use slopvac_update::command::{self, Runtime, Supported};
 use slopvac_update::fetch::{FetchError, Fetcher};
+use slopvac_update::install;
 use slopvac_update::verify::{
     ArtifactVerifier, MinisignVerifier, ReleaseFile, ReleaseVerifier, VerifyError,
 };
@@ -79,10 +80,25 @@ struct Fixture {
 
 /// An installer-managed install: a receipt that names the install prefix.
 fn installed() -> Fixture {
+    installed_under(false)
+}
+
+/// An installer-managed install whose receipt names the prefix through a symlink when `linked`.
+/// The fixture's `exe` is the resolved path, as the running binary sees itself.
+fn installed_under(linked: bool) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
-    let prefix = dir.path().join("home/.cargo");
-    std::fs::create_dir_all(prefix.join("bin")).unwrap();
-    let exe = prefix.join("bin/slopvac");
+    let real = std::fs::canonicalize(dir.path())
+        .unwrap()
+        .join("home/.cargo");
+    std::fs::create_dir_all(real.join("bin")).unwrap();
+    let prefix = if linked {
+        let link = dir.path().join("link");
+        link_dir(&real, &link);
+        link
+    } else {
+        real.clone()
+    };
+    let exe = real.join("bin/slopvac");
     std::fs::write(&exe, b"old binary").unwrap();
     // An executable mode, so an update that reset it to 0644 would show in the snapshots.
     #[cfg(unix)]
@@ -93,11 +109,23 @@ fn installed() -> Fixture {
     let cfg = dir.path().join("cfg/slopvac");
     std::fs::create_dir_all(&cfg).unwrap();
     let receipt = serde_json::json!({
+        "binaries": ["slopvac"],
+        "install_layout": "cargo-home",
         "install_prefix": prefix,
         "source": {"app_name": "slopvac", "owner": "slopvac", "name": "slopvac", "release_type": "github"},
     });
     std::fs::write(cfg.join("slopvac-receipt.json"), receipt.to_string()).unwrap();
     Fixture { dir, exe }
+}
+
+#[cfg(unix)]
+fn link_dir(target: &Path, link: &Path) {
+    std::os::unix::fs::symlink(target, link).unwrap();
+}
+
+#[cfg(windows)]
+fn link_dir(target: &Path, link: &Path) {
+    std::os::windows::fs::symlink_dir(target, link).unwrap();
 }
 
 fn runtime(fx: &Fixture, server: Arc<Server>, verifier: Box<dyn ArtifactVerifier>) -> Runtime {
@@ -248,6 +276,29 @@ fn installer_install_updates_after_verification() {
     assert_eq!(content(&fx.exe), b"new binary");
     // The answer is cached, so the next notice needs no request.
     assert_eq!(rt.cache.as_ref().unwrap().read().unwrap().latest, "3.1.0");
+}
+
+/// A receipt that names the install prefix through a symlink owns the resolved binary for both
+/// `self update` and the upgrade advice, which names `self update` only for a binary that
+/// `self update` accepts.
+#[cfg(unix)]
+#[test]
+fn a_receipt_with_a_symlinked_prefix_updates_and_gets_the_self_update_advice() {
+    let fx = installed_under(true);
+    let cfg = fx.dir.path().join("cfg").display().to_string();
+    let path = fx.dir.path().join("link/bin").display().to_string();
+    let var = move |k: &str| match k {
+        k if k == CONFIG_HOME_VAR => Some(cfg.clone()),
+        "PATH" => Some(path.clone()),
+        _ => None,
+    };
+    assert_eq!(
+        install::upgrade_advice(&fx.exe, fx.dir.path(), &var),
+        install::UpgradeAdvice::Command("slopvac self update".to_owned())
+    );
+    let rt = runtime(&fx, server("3.1.0"), Box::new(Fixed(Ok(()))));
+    assert_eq!(update(&rt).unwrap(), "Updated slopvac 3.0.0 to 3.1.0.\n");
+    assert_eq!(content(&fx.exe), b"new binary");
 }
 
 #[test]

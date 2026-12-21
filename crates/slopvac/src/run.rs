@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::ArgMatches;
+use slopvac_config::UpgradeHelp;
 use slopvac_report::Format;
 
 use crate::cli;
@@ -165,6 +166,7 @@ where
         invocation.preflight_mode(),
         &cwd,
         invocation.explicit_config(),
+        crate::upgrade_help::lookup(env, &cwd),
     );
     let refusal = preflight.refusal(&cwd);
     // `lint` reports the failure in its own form, so `--format json` still prints the report.
@@ -298,6 +300,8 @@ struct Resolved {
     offline: bool,
     /// The changed-line scope, if the command line asks for one.
     diff_scope: Option<crate::diff_scope::Scope>,
+    /// The help of a refusal for a file newer than this build.
+    upgrade: UpgradeHelp,
 }
 
 /// The changed-line scope of a `lint` invocation that asks for one, resolved from `cwd`.
@@ -457,9 +461,9 @@ fn dispatch(
         Some(("init", m)) => init::run(m, out),
         Some(("rules", m)) => inspect::rules(m, out, err_out),
         Some(("explain", m)) => inspect::explain(m, out, err_out),
-        Some(("terms", m)) => owners::terms(m, out),
+        Some(("terms", m)) => owners::terms(m, context.preflight.upgrade(), out),
         Some(("genre", m)) => owners::genre(m, out, err_out),
-        Some(("validate", m)) => owners::validate(m, out),
+        Some(("validate", m)) => owners::validate(m, context.preflight.upgrade(), out),
         Some(("setup", m)) => owners::setup(m, out),
         Some(("prime", m)) => {
             owners::prime(m, strict_config(context.preflight).as_deref(), env, out)
@@ -1339,6 +1343,7 @@ fn lint(
         Resolved {
             offline: globals.offline,
             diff_scope: context.diff_scope.clone(),
+            upgrade: context.preflight.upgrade().clone(),
         },
         &mut std::io::stdin().lock(),
         &EngineLinter,
@@ -1504,10 +1509,6 @@ fn lint_with(
     out: &mut dyn std::io::Write,
     err_out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
-    let Resolved {
-        offline,
-        diff_scope,
-    } = resolved;
     reject_removed(m, cli::removed_names("lint"))?;
     reject_explain_config_options(m)?;
     let stdin = if m.get_flag("stdin") {
@@ -1541,7 +1542,7 @@ fn lint_with(
         code_comments: m.get_one::<String>("mode").map(String::as_str) == Some("code-comments"),
         fix: m.get_flag("fix"),
         out: m.get_one::<PathBuf>("out").cloned(),
-        offline,
+        offline: resolved.offline,
         overrides: lint_settings::Overrides {
             min_score: m.get_one::<f64>("min-score").copied(),
             max_per_100_words: m.get_one::<f64>("max-per-100-words").copied(),
@@ -1556,7 +1557,8 @@ fn lint_with(
             locale: m.get_one::<String>("locale").cloned(),
         },
         binary_clock: Some(console.env.clock()),
-        diff_scope,
+        diff_scope: resolved.diff_scope,
+        upgrade: resolved.upgrade,
     };
     if m.get_flag("explain-config") {
         let explained = linter.explain_config(&request);
@@ -1707,6 +1709,7 @@ mod tests {
             Resolved {
                 offline: crate::resolve_globals(m, env).offline,
                 diff_scope: None,
+                upgrade: UpgradeHelp::default(),
             },
             &mut &*input,
             &recorder,
@@ -1865,7 +1868,7 @@ mod plugin_dir_tests {
         std::fs::write(&file, "schema_version = 3\n").unwrap();
         let sub = project.join("sub");
         std::fs::create_dir(&sub).unwrap();
-        let preflight = Preflight::run(preflight::Mode::Strict, &sub, None);
+        let preflight = Preflight::run(preflight::Mode::Strict, &sub, None, UpgradeHelp::default());
         std::fs::remove_file(&file).unwrap();
         let config = strict_config(&preflight);
         assert_eq!(project_root(&sub, config.as_deref()), project);
