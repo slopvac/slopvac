@@ -41,12 +41,10 @@ def models():
     return pytest.importorskip("slopvac_plugin.models")
 
 
-def test_the_generator_pin_matches_the_dev_extra_and_ci() -> None:
+def test_the_generator_pin_matches_the_dev_extra() -> None:
     root = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     pin = f"datamodel-code-generator=={gen_sdk_models.GENERATOR_VERSION}"
     assert pin in root["project"]["optional-dependencies"]["dev"]
-    workflow = (ROOT / ".github" / "workflows" / "test.yml").read_text(encoding="utf-8")
-    assert f'"{pin}"' in workflow
 
 
 def test_the_models_extra_requires_pydantic_2_5() -> None:

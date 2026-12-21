@@ -6,7 +6,10 @@ import tomllib
 from pathlib import Path
 
 import pytest
-from slopvac.profiles import _NORMAL
+
+# Every test here compares with the 2.x profiles. The recurring run does not install the 2.x
+# package, so the module skips there; `pytest -m pre30_2x` runs it once before 3.0.
+_NORMAL = pytest.importorskip("slopvac.profiles")._NORMAL
 
 REMOVED_RULES = frozenset(
     entry["id"]

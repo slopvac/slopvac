@@ -10,10 +10,17 @@ from __future__ import annotations
 import copy
 import tomllib
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
-from slopvac.reporting import REPORT_CATEGORIES, REPOSITORY_SLUG, ReportCategory
+
+# The whole module compares the 2.x report registry. The recurring run does not install the 2.x
+# package, so the module skips there; `pytest -m pre30_2x` runs it once before 3.0.
+reporting = pytest.importorskip("slopvac.reporting")
+REPORT_CATEGORIES = reporting.REPORT_CATEGORIES
+REPOSITORY_SLUG = reporting.REPOSITORY_SLUG
+pytestmark = pytest.mark.pre30_2x
 
 ROOT = Path(__file__).resolve().parents[1]
 FORM_ROOT = ROOT / ".github" / "ISSUE_TEMPLATE"
@@ -42,7 +49,7 @@ def _field_form(field):
     }
 
 
-def _registry_form(category: ReportCategory) -> dict:
+def _registry_form(category: Any) -> dict:
     """Build one throwaway issue form with the schema declared by the registry."""
     return {
         "name": category.form_name,
@@ -55,7 +62,7 @@ def _registry_form(category: ReportCategory) -> dict:
     }
 
 
-def _assert_form_matches(category: ReportCategory, form: dict, form_path: Path) -> None:
+def _assert_form_matches(category: Any, form: dict, form_path: Path) -> None:
     assert form.get("name") == category.form_name, f"{form_path}: form name differs"
     assert form.get("title") == category.title_prefix, (
         f"{form_path}: title differs from {category.title_prefix!r}"

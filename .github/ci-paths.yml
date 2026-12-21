@@ -16,6 +16,7 @@ code:
   - 'packages/slopvac-lint/pyproject.toml'
   - 'packages/slopvac-lint/src/**'
   - 'packages/slopvac-lint/tests/**'
+  - 'packages/slopvac-lint/vale/styles-verified/**'
   - 'packages/slopvac-lint/tests/**'
   - 'packages/slopvac-lint/vale/styles-verified/**'
   - 'packages/slopvac-plugin/**'
@@ -53,6 +54,106 @@ code:
   - 'crates/slopvac-migrate/tests/fixtures/**'
   - 'evals/**'
   - 'crates/slopvac-agents/data/model-evals.json'
+
+# The pytest lanes (scripts/ci/pytest_lanes.py). Each lane is its own job, so a change runs
+# only the lanes whose inputs it touches. `code` above stays the broad class: a change that
+# matches `code` and none of these three is unknown, and the plan runs every lane
+# (scripts/ci/ci_plan.py). tests/test_ci_pytest_lanes.py checks that every tracked file of
+# `code` reaches at least one lane. A lane may overlap another: the lanes run side by side,
+# so a wider class costs runner minutes and no wall time.
+#
+# The SDK lane: the plugin SDK package and what its tests read from the repository.
+py-sdk:
+  - '.github/workflows/test.yml'
+  - 'packages/slopvac-plugin/**'
+  - 'schemas/**'
+  - 'crates/slopvac-sanitize/**'
+  - 'scripts/gen_sdk_models.py'
+  - 'pyproject.toml'
+  - 'uv.lock'
+  - 'scripts/ci/pytest_lanes.py'
+  - '**/conftest.py'
+
+# The repository tooling lane: tests/*.py read workflows, scripts, manifests, docs and the
+# crate manifests, and none needs the built binary.
+py-tools:
+  - '.github/workflows/**'
+  - '.github/action-fixtures/**'
+  - 'CLA.md'
+  - 'pyproject.toml'
+  - 'uv.lock'
+  - 'mise.toml'
+  - 'scripts/**'
+  - 'tests/*.py'
+  - 'tests/fixtures/**'
+  - 'tests/a11y/**'
+  - 'fuzz/**'
+  - 'action.yml'
+  - 'Cargo.toml'
+  - 'Cargo.lock'
+  - 'rust-toolchain.toml'
+  - '.cargo/**'
+  - 'crates/**'
+  - 'docs/site.toml'
+  - 'docs/contract/**'
+  - 'docs/reference/cli.md'
+  - 'docs/reference/rules.md'
+  - 'docs/model-recommendations.md'
+  - 'docs/migrate-2-to-3.md'
+  - 'tests/docs/**'
+  - 'evals/**'
+  - 'schemas/**'
+  - 'packages/slopvac-lint/pyproject.toml'
+  - 'packages/slopvac-lint/src/**'
+  - 'packages/slopvac-lint/tests/**'
+  - 'packages/slopvac-lint/vale/styles-verified/**'
+  - 'keys/**'
+  - '**/conftest.py'
+
+# The binary-backed lane: the built binary, the contract tests and the data they compare.
+py-contracts:
+  - '.github/workflows/test.yml'
+  # tests/contract/test_pattern_unicode_mode.py pins this workflow's Node version.
+  - '.github/workflows/a11y.yml'
+  - '.github/action-fixtures/**'
+  - 'action.yml'
+  - 'crates/**'
+  - 'Cargo.toml'
+  - 'Cargo.lock'
+  - 'rust-toolchain.toml'
+  - '.cargo/**'
+  - 'schemas/**'
+  - 'docs/contract/**'
+  - 'docs/site.toml'
+  - 'docs/reference/cli.md'
+  - 'docs/reference/rules.md'
+  - 'scripts/contract/**'
+  - 'scripts/action_v3.py'
+  - 'scripts/install_vale.py'
+  - 'scripts/release_gate.py'
+  - 'scripts/perf/**/*.py'
+  - 'scripts/ci/install-rust-toolchain.sh'
+  - 'scripts/ci/gate_prime_prose.sh'
+  - 'scripts/ci/pytest_lanes.py'
+  - 'tests/contract/**'
+  - 'tests/golden/**'
+  - 'tests/fixtures/**'
+  - 'tests/real_binary.py'
+  - 'tests/test_action_v3.py'
+  - 'tests/test_binary_bench.py'
+  - 'tests/test_evals_runner.py'
+  - 'tests/test_evals_strings.py'
+  - 'tests/test_fork_review.py'
+  - 'tests/test_prime_prose_gate.py'
+  - 'evals/**'
+  - 'packages/slopvac-lint/pyproject.toml'
+  - 'packages/slopvac-lint/src/**'
+  - 'packages/slopvac-lint/tests/**'
+  - 'packages/slopvac-plugin/**'
+  - 'mise.toml'
+  - 'pyproject.toml'
+  - 'uv.lock'
+  - '**/conftest.py'
 
 # Rust workspace under crates/. Build, format, lint and test run across three
 # operating systems.

@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
 
+import scripts.perf.perf as perf
 from scripts.perf.perf import (
     ROOT,
     _run_hyperfine,
@@ -35,6 +37,11 @@ def test_regression_requires_ratio_and_absolute_delta(
 
 def test_benchmarks_never_run_in_the_repository(tmp_path: Path, monkeypatch) -> None:
     """`setup` and `init` scenarios write steering files to their cwd."""
+    # Stub the 2.x `init` subprocess: only the benchmark's working directory is under test.
+    def fake_scratch(_python: str, parent: Path) -> Path:
+        return Path(tempfile.mkdtemp(prefix="slopvac-perf-project-", dir=parent))
+
+    monkeypatch.setattr(perf, "_prepare_scratch", fake_scratch)
     record = tmp_path / "cwd.txt"
     fake = tmp_path / "hyperfine"
     fake.write_text(

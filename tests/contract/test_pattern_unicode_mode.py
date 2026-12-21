@@ -120,23 +120,28 @@ def test_the_walk_finds_the_lock_source_pattern() -> None:
     assert sources == ["/$defs/Locked/properties/source"]
 
 
-def _ci_test_job() -> dict:
+_PYTEST_LANES = ("test-sdk", "test-tools", "test-contracts")
+
+
+def _ci_test_job(lane: str) -> dict:
     workflow = (_ROOT / ".github/workflows/test.yml").read_text(encoding="utf-8")
-    return yaml.safe_load(workflow)["jobs"]["test"]
+    return yaml.safe_load(workflow)["jobs"][lane]
 
 
-def test_the_full_test_suite_job_requires_node() -> None:
+@pytest.mark.parametrize("lane", _PYTEST_LANES)
+def test_every_pytest_lane_requires_node(lane: str) -> None:
     # Without this the compile check could skip in CI and nothing would notice.
-    assert _ci_test_job()["env"]["SLOPVAC_REQUIRE_NODE"] == "1"
+    assert _ci_test_job(lane)["env"]["SLOPVAC_REQUIRE_NODE"] == "1"
 
 
-def test_the_full_test_suite_job_installs_the_mise_node() -> None:
+@pytest.mark.parametrize("lane", _PYTEST_LANES)
+def test_every_pytest_lane_installs_the_mise_node(lane: str) -> None:
     mise = (_ROOT / "mise.toml").read_text(encoding="utf-8")
     pinned = re.search(r'^node = "([^"]+)"', mise, re.MULTILINE)
     assert pinned, "mise.toml pins no node version"
     installs = [
         step["with"]["node-version"]
-        for step in _ci_test_job()["steps"]
+        for step in _ci_test_job(lane)["steps"]
         if step.get("uses", "").startswith("actions/setup-node@")
     ]
     assert installs == [pinned.group(1)]

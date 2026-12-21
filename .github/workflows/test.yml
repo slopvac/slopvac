@@ -11,9 +11,8 @@ name: CI
 # A nightly schedule, and a manual dispatch, run every suite on main. The full security
 # scans of main and CodeQL run in nightly.yml.
 # The heavy test tier, the whole Rust suite on linux-x64 and on every other platform leg, lives in
-# heavy.yml. This workflow calls it on a manual dispatch and on a pull request with the
-# `ci:heavy` label; nightly.yml calls it every night main moved, and publish-pypi.yml on
-# every release candidate. The scanners, the hooks and the required gate
+# heavy.yml. This workflow calls it on a manual dispatch only; nightly.yml calls it every
+# night main moved, and publish-pypi.yml on every release candidate. The scanners, the hooks and the required gate
 # are shared workflows from sjors-agentic/ci-workflows; the other jobs stay local because
 # they run this repository's own steps (see each job).
 # Jobs that need no x64-only tool, image or target and stay hosted run on
@@ -25,14 +24,10 @@ on:
   # Draft pull requests do no work: the root jobs below skip, and the gate fails
   # so no required check turns green. Marking the PR ready starts the real run.
   # Converting a PR to a draft starts a draft run, which cancels the ready run in
-  # the same concurrency group. Adding a label starts a new run too, so that the
-  # `ci:heavy` label turns the heavy tier on (sjors-agentic/ci-workflows docs/test-tiers.md).
-  # A run for any other label does no work: `changes`, Quick lint and the
-  # gates skip, and the run takes a concurrency group of its own, so it never cancels the
-  # real run. Its gate jobs skip under other names, so the required `Tests gate`, `gate`
-  # and `security-gate` keep the result of the real run.
+  # the same concurrency group. A label starts no run: the `ci:heavy` label is gone, because
+  # the heavy tier runs on a dispatch, nightly and every release candidate only.
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   push:
     branches: [main]
   # The merge queue builds each entry on gh-readonly-queue/main/pr-N-<sha>. The
@@ -53,26 +48,23 @@ permissions:
 # the PR number and head SHA. Those runs therefore never share a group, and they
 # are never cancelled: a shared group would still drop a pending run. Scheduled
 # and dispatched runs key on their ref, so two full runs on main never overlap.
-# A run for a label other than `ci:heavy` keys on its own run id, so it cancels nothing.
 concurrency:
   group: >-
     ci-${{ github.event.pull_request.number ||
-    (github.event_name == 'push' && github.sha) || github.ref }}${{
-    (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy')
-    && format('-label-{0}', github.run_id) || '' }}
+    (github.event_name == 'push' && github.sha) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
     name: Classify changes
-    # A `labeled` run goes on only for the `ci:heavy` label (see `on:` above).
-    if: >-
-      github.event.pull_request.draft != true &&
-      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy')
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
       code: ${{ steps.filter.outputs.code }}
+      py-sdk: ${{ steps.filter.outputs.py-sdk }}
+      py-tools: ${{ steps.filter.outputs.py-tools }}
+      py-contracts: ${{ steps.filter.outputs.py-contracts }}
       rust: ${{ steps.filter.outputs.rust }}
       fuzz-locks: ${{ steps.filter.outputs.fuzz-locks }}
       generated: ${{ steps.filter.outputs.generated }}
@@ -96,9 +88,17 @@ jobs:
       plan: ${{ steps.plan.outputs.plan }}
       # `fast` or `slow` per plan key, for fast-gate and ci-gate (scripts/ci/ci_plan.py).
       stages: ${{ steps.plan.outputs.stages }}
-      # `true` when this run calls heavy.yml: a manual dispatch, or a pull request with the
-      # `ci:heavy` label. The plan's `heavy` entry, written apart for the job condition.
+      # `true` when this run calls heavy.yml: a manual dispatch. The plan's `heavy` entry,
+      # written apart for the job condition.
       heavy: ${{ steps.plan.outputs.heavy }}
+      # The pytest lanes, with unknown changes widened to all three (scripts/ci/ci_plan.py).
+      test-sdk: ${{ steps.plan.outputs.test-sdk }}
+      test-tools: ${{ steps.plan.outputs.test-tools }}
+      test-contracts: ${{ steps.plan.outputs.test-contracts }}
+      # The Rust test matrix: the parts of the shard list, how many, and the nextest profile.
+      rust_parts: ${{ steps.plan.outputs.rust_parts }}
+      rust_parts_total: ${{ steps.plan.outputs.rust_parts_total }}
+      rust_profile: ${{ steps.plan.outputs.rust_profile }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -189,11 +189,13 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           FORCE_ALL: ${{ steps.force.outputs.force_all }}
-          HEAVY_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:heavy') }}
           RUST_SCOPE: ${{ steps.scope.outputs.rust_scope }}
           RUST_MODIFIED: ${{ steps.scope.outputs.rust_modified }}
           RUST_AFFECTED: ${{ steps.scope.outputs.rust_affected }}
           CODE: ${{ steps.filter.outputs.code }}
+          PY_SDK: ${{ steps.filter.outputs.py-sdk }}
+          PY_TOOLS: ${{ steps.filter.outputs.py-tools }}
+          PY_CONTRACTS: ${{ steps.filter.outputs.py-contracts }}
           RUST: ${{ steps.filter.outputs.rust }}
           FUZZ_LOCKS: ${{ steps.filter.outputs.fuzz-locks }}
           GENERATED: ${{ steps.filter.outputs.generated }}
@@ -212,8 +214,7 @@ jobs:
     name: Quick lint
     if: >-
       ${{ github.event_name != 'push' &&
-      github.event.pull_request.draft != true &&
-      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy') }}
+      github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -496,19 +497,22 @@ jobs:
       - name: Regenerate and compare
         run: python3 scripts/generated.py
 
-  # The PR tier of the Rust suite on linux-x64, on every event, in four hash shards: the `ci-pr`
-  # nextest profile, which leaves out the heavy tests. The heavy tests, and the other platform
-  # legs (linux-arm64, the musl targets and macOS), are the heavy tier in heavy.yml: they
-  # run on a dispatch, the `ci:heavy` label, the nightly run and every release candidate.
+  # The Rust suite on linux-x64, on every event. A pull request runs the `ci-pr` nextest
+  # profile, which leaves out the heavy tests, in hash shards of its affected crates: one leg
+  # for a small selection, four otherwise. The merge queue runs the full `ci` profile, the
+  # heavy tests included, in six shards sized from JUnit timings (scripts/ci/ci_plan.py). The
+  # other platform legs (linux-arm64, the musl targets and macOS) are the heavy tier in
+  # heavy.yml: they run on a dispatch, the nightly run and every release candidate.
   # rust-musl-build and the macOS cross-check stay here as the cheap stand-ins that catch a
   # musl or macOS build break on each change. The shards are one gated job: ci-gate sees
   # the result of the whole matrix.
   rust:
-    name: Rust (linux-x64${{ github.event_name != 'push' && format(' {0}/4', matrix.part) || '' }})
-    needs: [changes, fast-gate]
+    name: >-
+      Rust (linux-x64${{ github.event_name != 'push' &&
+      format(' {0}/{1}', matrix.part, needs.changes.outputs.rust_parts_total) || '' }})
+    needs: changes
     if: >-
-      !cancelled() &&
-      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') && (
+      !cancelled() && (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.rust == 'true'
       )
@@ -516,14 +520,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Four hash shards of the PR selection. A push to main only builds the tests to warm
+        # The shard list comes from the plan. A push to main only builds the tests to warm
         # the cache, so one runner does that.
-        part: ${{ fromJSON(github.event_name == 'push' && '[1]' || '[1, 2, 3, 4]') }}
+        part: ${{ fromJSON(github.event_name == 'push' && '[1]' || needs.changes.outputs.rust_parts) }}
     # The limit only catches a stuck build or runner. nextest's ci profile ends a hung test
     # on its own (slow-timeout 60s, terminate-after 5, so 5 minutes per test).
     timeout-minutes: 30
     env:
       PART: ${{ matrix.part }}
+      PARTS: ${{ needs.changes.outputs.rust_parts_total }}
+      PROFILE: ${{ needs.changes.outputs.rust_profile }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -608,18 +614,18 @@ jobs:
           esac
 
       # The ci-pr profile is the `ci` profile without the heavy tests (.config/nextest.toml).
-      # The heavy tests run in heavy.yml: nightly, every release candidate, a dispatch and
-      # the `ci:heavy` label. The hash shards split what is left; each shard builds the
-      # tests itself from the cache, because an archive job would add an upload and a queue
-      # hop to a build of about three minutes.
+      # A pull request runs it; the merge queue runs the `ci` profile, heavy tests included.
+      # The hash shards split the selection; each shard builds the tests itself from the
+      # cache, because an archive job would add an upload and a queue hop to a build of
+      # about three minutes.
       - name: Test
         if: github.event_name != 'push'
         env:
           RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
         run: |
           # shellcheck disable=SC2086
-          cargo nextest run $RUST_AFFECTED --locked --profile ci-pr --no-tests=pass \
-            --partition "hash:$PART/4"
+          cargo nextest run $RUST_AFFECTED --locked --profile "$PROFILE" --no-tests=pass \
+            --partition "hash:$PART/$PARTS"
 
       - name: Doctests
         if: github.event_name != 'push' && matrix.part == '1'
@@ -634,7 +640,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: junit-linux-x64-shard-${{ matrix.part }}
-          path: target/nextest/ci-pr/junit.xml
+          path: target/nextest/${{ env.PROFILE }}/junit.xml
           if-no-files-found: ignore
 
   # A static musl build on every event the other Rust checks run on. The musl test legs are
@@ -644,10 +650,9 @@ jobs:
   # check` would not link. A push to main builds too, to save the cache.
   rust-musl-build:
     name: Rust musl build
-    needs: [changes, fast-gate]
+    needs: changes
     if: >-
-      !cancelled() &&
-      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') && (
+      !cancelled() && (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.rust == 'true'
       )
@@ -684,9 +689,9 @@ jobs:
         env:
           RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
 
-  # The heavy test tier (heavy.yml) on a manual dispatch and on a pull request with the
-  # `ci:heavy` label. Every other run skips it, the merge queue included, and ci-gate counts
-  # that skip as a pass. The job id is `heavy`, so its gate is `heavy / heavy-gate`.
+  # The heavy test tier (heavy.yml) on a manual dispatch. Every other run skips it, the merge
+  # queue included, and ci-gate counts that skip as a pass. It still waits for the fast gate:
+  # it is slow, and no pull request waits for it. The job id is `heavy`, so its gate is `heavy / heavy-gate`.
   heavy:
     needs: [changes, fast-gate]
     if: >-
@@ -699,10 +704,9 @@ jobs:
   # The declared rust-version is a promise; build with exactly that toolchain.
   rust-msrv:
     name: Rust MSRV
-    needs: [changes, fast-gate]
+    needs: changes
     if: >-
-      !cancelled() &&
-      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') && (
+      !cancelled() && (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.rust == 'true'
       )
@@ -752,10 +756,9 @@ jobs:
   # the queue, which tests macos-x64 but not macos-arm64, and on main to save its cache.
   rust-macos-check:
     name: Rust macOS cross-check
-    needs: [changes, fast-gate]
+    needs: changes
     if: >-
-      !cancelled() &&
-      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') && (
+      !cancelled() && (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.rust == 'true'
       )
@@ -817,37 +820,111 @@ jobs:
         python uv rust actionlint shellcheck typos taplo ast-grep
         aqua:EmbarkStudios/cargo-deny github:Boshen/cargo-shear cargo:cargo-sort
 
-  # Full repository test discovery on the newest supported Python. The root
-  # pytest configuration includes both package tests and any repository-level
-  # tests, so new test directories cannot silently sit outside CI.
-  test:
-    name: Full test suite
-    needs: [changes, fast-gate]
+  # The pytest suite, in three lanes that run side by side after `changes`
+  # (scripts/ci/pytest_lanes.py). Each lane installs only the tools its tests use, and a
+  # change runs only the lanes its paths reach (.github/ci-paths.yml, scripts/ci/ci_plan.py).
+  # The merge queue, the nightly run and a dispatch select all three, so the full roots run
+  # there. The hosted runner is non-root, so the permission-refusal tests
+  # (tests/test_prime_prose_gate.py, tests/test_tree_snapshot.py) run instead of skipping.
+  # The locked environment leaves out the 2.x `slopvac` package where no test in the lane
+  # imports it.
+
+  # The plugin SDK: pure Python, uv and Node. No Rust, no binary.
+  test-sdk:
+    name: Pytest SDK
+    needs: changes
     if: >-
-      !cancelled() &&
-      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') && (
+      !cancelled() && github.event_name != 'push' && (
         needs.changes.outputs.force_all == 'true' ||
-        needs.changes.outputs.code == 'true'
+        needs.changes.outputs['test-sdk'] == 'true'
       )
-    # The hosted runner is non-root, so the permission-refusal tests
-    # (tests/test_prime_prose_gate.py, tests/test_tree_snapshot.py) run instead of skipping
-    # as they do under root.
     runs-on: ubuntu-latest
-    # The suite takes 19 to 27 minutes on a hosted runner.
-    timeout-minutes: 45
+    timeout-minutes: 20
     env:
-      # The Action and fork-review tests run this binary. They fail in CI when it is missing.
-      SLOPVAC_BIN: ${{ github.workspace }}/target/debug/slopvac
-      SLOPVAC_REQUIRE_BIN: "1"
-      # tests/test_rust_scope.py runs the pinned cargo-delta on a throwaway workspace.
-      SLOPVAC_REQUIRE_CARGO_DELTA: "1"
-      # tests/contract/test_release_gate_refuses_a_failing_row.py runs the gate's nextest command.
-      SLOPVAC_REQUIRE_NEXTEST: "1"
-      # tests/contract/test_pattern_unicode_mode.py compiles every published schema pattern in
-      # Node. It fails here instead of skipping when node is missing.
-      SLOPVAC_REQUIRE_NODE: "1"
+      UV_PYTHON: "3.14"
       # packages/slopvac-plugin/tests/test_wheel_schemas.py builds the SDK wheel with uv.
       SLOPVAC_REQUIRE_UV: "1"
+      SLOPVAC_REQUIRE_NODE: "1"
+      # No binary is built here, so a test that needs one fails instead of skipping.
+      SLOPVAC_REQUIRE_BIN: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.4"
+          enable-cache: true
+
+      - name: Set up Python
+        if: github.event_name != 'push'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      # Keep the version in step with mise.toml; tests/contract/test_pattern_unicode_mode.py
+      # checks that it is.
+      - name: Install Node
+        if: github.event_name != 'push'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.22.3"
+
+      # The permission-refusal tests skip under root, and a skip passes. Fail here instead, so
+      # that a runner image that runs as root again cannot hide them.
+      - name: Check that the job does not run as root
+        if: github.event_name != 'push'
+        run: |
+          echo "uid=$(id -u) user=$(id -un)"
+          test "$(id -u)" -ne 0
+
+      # Four workers, one per CPU of a hosted runner. `loadfile` keeps all tests of one file on
+      # one worker. The options go on this command, not in PYTEST_ADDOPTS, so the pytest runs
+      # that tests start keep their serial output. The roots come from scripts/ci/pytest_lanes.py,
+      # which tests/test_ci_pytest_lanes.py checks against the tree, so a new test file cannot sit
+      # outside every lane. The locked environment is uv.lock with hashes.
+      - name: Run the sdk pytest lane
+        if: github.event_name != 'push'
+        run: |
+          set -euo pipefail
+          mapfile -t roots < <(python3 scripts/ci/pytest_lanes.py sdk)
+          uv sync --locked --extra dev --no-install-package slopvac
+          uv run --no-sync python -m pytest -n 4 --dist loadfile --durations=50 \
+            "${roots[@]}" --junitxml="$RUNNER_TEMP/pytest-junit.xml"
+
+      - name: Upload the pytest JUnit report
+        if: always() && github.event_name != 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-pytest-sdk
+          path: ${{ runner.temp }}/pytest-junit.xml
+          if-no-files-found: ignore
+
+  # The repository tooling: workflows, scripts, manifests and release helpers. It needs the
+  # pinned toolchain, cargo-delta, nextest and minisign, and builds no binary.
+  test-tools:
+    name: Pytest tooling
+    needs: changes
+    if: >-
+      !cancelled() && github.event_name != 'push' && (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs['test-tools'] == 'true'
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      UV_PYTHON: "3.14"
+      # tests/test_rust_scope.py runs the pinned cargo-delta on a throwaway workspace.
+      SLOPVAC_REQUIRE_CARGO_DELTA: "1"
+      # The release gate tests run its nextest command.
+      SLOPVAC_REQUIRE_NEXTEST: "1"
+      SLOPVAC_REQUIRE_NODE: "1"
+      SLOPVAC_REQUIRE_UV: "1"
+      # No binary is built here, so a test that needs one fails instead of skipping.
+      SLOPVAC_REQUIRE_BIN: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -861,6 +938,124 @@ jobs:
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: "0.13.4"
+          enable-cache: true
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with:
+          tool: nextest@0.9.152
+
+      - name: Set up Python
+        if: github.event_name != 'push'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      # Keep the version in step with mise.toml; tests/contract/test_pattern_unicode_mode.py
+      # checks that it is.
+      - name: Install Node
+        if: github.event_name != 'push'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.22.3"
+
+      - name: Install cargo-delta
+        run: bash scripts/install_cargo_delta.sh
+
+      # The release signing tests run the real binary; the script checks its sha256.
+      - name: Install minisign
+        run: bash scripts/install_minisign.sh
+
+      # The permission-refusal tests skip under root, and a skip passes. Fail here instead, so
+      # that a runner image that runs as root again cannot hide them.
+      - name: Check that the job does not run as root
+        if: github.event_name != 'push'
+        run: |
+          echo "uid=$(id -u) user=$(id -un)"
+          test "$(id -u)" -ne 0
+
+      # Four workers, one per CPU of a hosted runner. `loadfile` keeps all tests of one file on
+      # one worker. The options go on this command, not in PYTEST_ADDOPTS, so the pytest runs
+      # that tests start keep their serial output. The roots come from scripts/ci/pytest_lanes.py,
+      # which tests/test_ci_pytest_lanes.py checks against the tree, so a new test file cannot sit
+      # outside every lane. The locked environment is uv.lock with hashes.
+      - name: Run the tools pytest lane
+        if: github.event_name != 'push'
+        run: |
+          set -euo pipefail
+          mapfile -t roots < <(python3 scripts/ci/pytest_lanes.py tools)
+          uv sync --locked --extra dev --no-install-package slopvac
+          uv run --no-sync python -m pytest -n 4 --dist loadfile --durations=50 \
+            "${roots[@]}" --junitxml="$RUNNER_TEMP/pytest-junit.xml"
+
+      - name: Upload the pytest JUnit report
+        if: always() && github.event_name != 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-pytest-tools
+          path: ${{ runner.temp }}/pytest-junit.xml
+          if-no-files-found: ignore
+
+      # Needs history for the baseline, so this step alone fetches in full. A pull
+      # request compares with its merge-base; a merge-queue entry compares with the
+      # base commit the queue built it on.
+      - name: Schema additive-only check
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = merge_group ]; then
+            git fetch --no-tags --unshallow origin || git fetch --no-tags origin
+            base="$QUEUE_BASE_SHA"
+          else
+            git fetch --no-tags --unshallow origin "$BASE_REF" \
+              || git fetch --no-tags origin "$BASE_REF"
+            base="$(git merge-base "origin/$BASE_REF" HEAD)"
+          fi
+          git cat-file -e "$base^{commit}"
+          uv run --no-sync python scripts/contract/schema_compat.py --base "$base"
+
+  # The binary-backed contracts: tests/contract and the tests that run the built binary or the
+  # pinned Vale. The one lane that builds Rust. Its locked environment keeps the 2.x `slopvac`
+  # package, because tests/contract/test_compat_matrix.py, test_golden_v3.py and
+  # test_rules_fixtures.py import it.
+  test-contracts:
+    name: Pytest contracts
+    needs: changes
+    if: >-
+      !cancelled() && (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs['test-contracts'] == 'true'
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      UV_PYTHON: "3.14"
+      # The Action and fork-review tests run this binary. They fail in CI when it is missing.
+      SLOPVAC_BIN: ${{ github.workspace }}/target/debug/slopvac
+      SLOPVAC_REQUIRE_BIN: "1"
+      # tests/contract/test_release_gate_refuses_a_failing_row.py runs the gate's nextest command.
+      SLOPVAC_REQUIRE_NEXTEST: "1"
+      # tests/contract/test_pattern_unicode_mode.py compiles every published schema pattern in
+      # Node. It fails here instead of skipping when node is missing.
+      SLOPVAC_REQUIRE_NODE: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.4"
+          enable-cache: true
 
       - name: Install cargo-nextest
         if: github.event_name != 'push'
@@ -906,32 +1101,6 @@ jobs:
         if: github.event_name != 'push'
         run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Install cargo-delta
-        if: github.event_name != 'push'
-        run: bash scripts/install_cargo_delta.sh
-
-      - name: Install minisign
-        if: github.event_name != 'push'
-        # The release signing tests run the real binary; the script checks its sha256.
-        run: bash scripts/install_minisign.sh
-
-      - name: Install package and test dependencies
-        if: github.event_name != 'push'
-        # docutils is pinned, with hashes, for the RST sample of the golden suite
-        # (tests/golden/v3); it is the file the Rust and release jobs install. The
-        # generator and pcre2 pins match the root dev extra: the SDK models drift test runs the
-        # first, and the rule conversion test compiles every converted pattern with the second.
-        run: |
-          python3 -m pip install --quiet -e "./packages/slopvac-lint[dev]" \
-            "datamodel-code-generator==0.106.0" "pcre2==0.7.1"
-          python3 -m pip install --quiet --require-hashes \
-            -r crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip
-
-      - name: Install the hook runners
-        if: github.event_name != 'push'
-        # tests/test_pre_commit_hooks.py runs the published hook through both.
-        run: python3 -m pip install --quiet pre-commit==4.7.0 prek==0.5.11
-
       # The permission-refusal tests skip under root, and a skip passes. Fail here instead, so
       # that a runner image that runs as root again cannot hide them.
       - name: Check that the job does not run as root
@@ -940,62 +1109,34 @@ jobs:
           echo "uid=$(id -u) user=$(id -un)"
           test "$(id -u)" -ne 0
 
-      # Four workers, one per CPU of the heavy class (a hosted
-      # runner has 4 vCPUs). `loadfile` keeps all tests of one file on one worker. Pinned to 4
-      # cores on a shared host, with the same tests passing and failing: 16.0 minutes serial,
-      # 5.3 with `loadfile`, 7.4 with the default distribution, and 2 GB peak memory for the
-      # whole process tree. The options go on this command, not in PYTEST_ADDOPTS, so the
-      # pytest runs that tests start keep their serial output.
-      # tests/docs runs in docs-site.yml, where the Rust cache is warm: its first test compiles five
-      # reference examples (116 s of the 6 minute job, on one worker).
-      # The roots are named, not read from testpaths: packages/slopvac-lint is the 2.x package, and its
-      # suite runs once before 3.0, in pre-3.0-2x.yml (a pytest --ignore does not drop a testpath).
-      - name: Run every discovered pytest suite
+      # Four workers, one per CPU of a hosted runner. `loadfile` keeps all tests of one file on
+      # one worker. The options go on this command, not in PYTEST_ADDOPTS, so the pytest runs
+      # that tests start keep their serial output. The roots come from scripts/ci/pytest_lanes.py,
+      # which tests/test_ci_pytest_lanes.py checks against the tree, so a new test file cannot sit
+      # outside every lane. The locked environment is uv.lock with hashes.
+      - name: Run the contracts pytest lane
         if: github.event_name != 'push'
-        run: >-
-          python3 -m pytest -n 4 --dist loadfile --durations=50
-          --ignore=tests/docs tests packages/slopvac-plugin/tests
-          --junitxml="$RUNNER_TEMP/pytest-junit.xml"
+        run: |
+          set -euo pipefail
+          mapfile -t roots < <(python3 scripts/ci/pytest_lanes.py contracts)
+          uv run --locked --extra dev python -m pytest -n 4 --dist loadfile --durations=50 \
+            "${roots[@]}" --junitxml="$RUNNER_TEMP/pytest-junit.xml"
 
-      # The per-test durations of the suite, for the next round of cuts. A failed run keeps its
-      # report too.
       - name: Upload the pytest JUnit report
         if: always() && github.event_name != 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: junit-pytest
+          name: junit-pytest-contracts
           path: ${{ runner.temp }}/pytest-junit.xml
           if-no-files-found: ignore
 
-      # Needs history for the baseline, so this step alone fetches in full. A pull
-      # request compares with its merge-base; a merge-queue entry compares with the
-      # base commit the queue built it on.
-      - name: Schema additive-only check
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
-        run: |
-          set -euo pipefail
-          if [ "$EVENT_NAME" = merge_group ]; then
-            git fetch --no-tags --unshallow origin || git fetch --no-tags origin
-            base="$QUEUE_BASE_SHA"
-          else
-            git fetch --no-tags --unshallow origin "$BASE_REF" \
-              || git fetch --no-tags origin "$BASE_REF"
-            base="$(git merge-base "origin/$BASE_REF" HEAD)"
-          fi
-          git cat-file -e "$base^{commit}"
-          python3 scripts/contract/schema_compat.py --base "$base"
 
   diagram-adapter:
     name: Live diagram adapter
-    needs: [changes, fast-gate]
+    needs: changes
     if: >-
       !cancelled() &&
       github.event_name != 'push' &&
-      needs.fast-gate.outputs.verdict == 'pass' &&
       (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs['diagram-adapter'] == 'true'
@@ -1028,12 +1169,11 @@ jobs:
   # which release-gate.yml calls too, so a tag run enforces the same check.
   a11y:
     name: HTML report accessibility
-    needs: [changes, fast-gate]
+    needs: changes
     if: >-
       !cancelled() &&
       github.event_name != 'push' &&
       github.event.pull_request.draft != true &&
-      needs.fast-gate.outputs.verdict == 'pass' &&
       (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.a11y == 'true'
@@ -1044,11 +1184,9 @@ jobs:
 
   action-contract:
     name: Composite action contract
-    needs: [changes, fast-gate]
-    # A push runs no gate, so it tests `changes` itself.
+    needs: changes
     if: >-
-      !cancelled() && needs.changes.result == 'success' &&
-      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') && (
+      !cancelled() && needs.changes.result == 'success' && (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.action == 'true'
       )
@@ -1083,11 +1221,10 @@ jobs:
 
   markdown-audit:
     name: Markdown audit
-    needs: [changes, fast-gate]
+    needs: changes
     if: >-
       !cancelled() &&
       github.event_name != 'push' &&
-      needs.fast-gate.outputs.verdict == 'pass' &&
       (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.docs == 'true'
@@ -1232,11 +1369,9 @@ jobs:
 
   docs-site:
     name: Docs site build
-    needs: [changes, fast-gate]
-    # A push runs no gate, so it tests `changes` itself.
+    needs: changes
     if: >-
-      !cancelled() && needs.changes.result == 'success' &&
-      (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') && (
+      !cancelled() && needs.changes.result == 'success' && (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs['docs-site'] == 'true'
       )
@@ -1377,9 +1512,7 @@ jobs:
       - secrets-tree
       - queue-dependency-review
       - plugins
-    if: >-
-      ${{ always() && github.event_name != 'push' &&
-      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy') }}
+    if: ${{ always() && github.event_name != 'push' }}
     uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions: {}
     with:
@@ -1407,7 +1540,9 @@ jobs:
       - secrets-tree
       - queue-dependency-review
       - codeql
-      - test
+      - test-sdk
+      - test-tools
+      - test-contracts
       - diagram-adapter
       - a11y
       - rust-static
@@ -1423,9 +1558,7 @@ jobs:
       - markdown-audit
       - docs-site
       - plugins
-    if: >-
-      ${{ always() && github.event_name != 'push' &&
-      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy') }}
+    if: ${{ always() && github.event_name != 'push' }}
     uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions: {}
     with:
@@ -1436,20 +1569,14 @@ jobs:
       stages: ${{ needs.changes.outputs.stages }}
 
   # The contexts the main ruleset requires today: `Tests gate`, `gate` and `security-gate`.
-  # Each mirrors ci-gate and holds no policy of its own. Once the ruleset requires
-  # `ci-gate / verdict` instead, these three go.
-  # A run for a label other than `ci:heavy` skips them under other names: a skipped check
-  # counts as a pass, and the newest check of a name wins, so a skipped `Tests gate` would
-  # hide the result of the real run. GitHub does not evaluate the `name:` of a skipped job:
-  # the check shows the expression text, which is not a required name either.
+  # Each mirrors ci-gate and holds no policy of its own.
+  # TODO(owner action): switch the main ruleset to require `ci-gate / verdict`, then delete
+  # these three mirror jobs (`gate`, `lint-gate-compat`, `security-gate-compat`). Do not
+  # remove them first: the ruleset would wait for checks that never report.
   gate:
-    name: >-
-      ${{ (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy')
-      && 'Tests gate (label ignored)' || 'Tests gate' }}
+    name: Tests gate
     needs: ci-gate
-    if: >-
-      ${{ always() && github.event_name != 'push' &&
-      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy') }}
+    if: ${{ always() && github.event_name != 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions: {}
@@ -1460,13 +1587,9 @@ jobs:
         run: test "$RESULT" = "success"
 
   lint-gate-compat:
-    name: >-
-      ${{ (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy')
-      && 'gate (label ignored)' || 'gate' }}
+    name: gate
     needs: ci-gate
-    if: >-
-      ${{ always() && github.event_name != 'push' &&
-      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy') }}
+    if: ${{ always() && github.event_name != 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions: {}
@@ -1477,13 +1600,9 @@ jobs:
         run: test "$RESULT" = "success"
 
   security-gate-compat:
-    name: >-
-      ${{ (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy')
-      && 'security-gate (label ignored)' || 'security-gate' }}
+    name: security-gate
     needs: ci-gate
-    if: >-
-      ${{ always() && github.event_name != 'push' &&
-      (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy') }}
+    if: ${{ always() && github.event_name != 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions: {}

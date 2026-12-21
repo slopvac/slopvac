@@ -5,7 +5,7 @@ name: Action contract
 # reports it feeds to reviewdog, code scanning and the Code Climate artifact.
 # test.yml calls it as the `action-contract` job, routed by the `action` class
 # in .github/ci-paths.yml, so a change to the renderers runs it too. The pytest
-# suites that run the same binary are in test.yml's `Full test suite` job. A
+# suites that run the same binary are in test.yml's `test-contracts` job. A
 # fork pull request cannot be simulated here: the event is whatever triggered
 # the run. The pytest suites cover the fork path with the reporter choice and
 # the fork-review artifact check.

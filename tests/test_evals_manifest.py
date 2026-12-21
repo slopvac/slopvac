@@ -13,9 +13,6 @@ import tomllib
 from collections import Counter
 
 import pytest
-from slopvac.compile_vale import compile_ruleset
-from slopvac.config import Config, resolve_for
-from slopvac.rules import load_ruleset
 
 from evals import build_derived, runner, scoring, twins
 from evals import corpuslib as lib
@@ -286,6 +283,10 @@ def test_the_eval_blocklist_flags_no_committed_human_document():
 
 def _python_native_rules(tmp_path):
     """Rule ids the Python compiler leaves native when it is given no blocklist."""
+    # The 2.x package is imported here, not at the top: the recurring run does not install it.
+    from slopvac.compile_vale import compile_ruleset
+    from slopvac.config import Config, resolve_for
+    from slopvac.rules import load_ruleset
     source = tmp_path / "a.md"
     source.write_text("text\n", "utf-8")
     result = compile_ruleset(
