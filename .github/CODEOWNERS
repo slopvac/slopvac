@@ -44,6 +44,6 @@ osv-scanner.toml @srobroek
 
 # Security policy and the threat model.
 /SECURITY.md @srobroek
+/THREAT_MODEL.md @srobroek
 /docs/contract/threat-model.md @srobroek
 /docs/contract/policies.md @srobroek
-/.codex/threat-model.md @srobroek

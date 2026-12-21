@@ -1,0 +1,73 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 0,
+  "findings": [
+    {
+      "column": 388,
+      "end_column": 400,
+      "end_line": 13,
+      "fix": null,
+      "line": 13,
+      "matched_text": "would likely",
+      "rule_id": "core:prose-inflation.hedge-stack",
+      "severity": "suggestion",
+      "span": {
+        "end": 609,
+        "start": 597
+      }
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 23,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 36,
+      "end_column": 61,
+      "end_line": 23,
+      "fix": null,
+      "line": 23,
+      "matched_text": "implements authentication",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 1760,
+        "start": 1735
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 11,
+      "end_line": 25,
+      "fix": null,
+      "line": 25,
+      "matched_text": "In summary",
+      "rule_id": "core:ai-tells-structure.summary-closer-frames",
+      "severity": "suggestion",
+      "span": {
+        "end": 2024,
+        "start": 2014
+      }
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reason_count": 0
+  },
+  "paragraphs": 14,
+  "score": 97.6,
+  "sentences": 26,
+  "suggestions": 4,
+  "total_findings": 4,
+  "warnings": 0,
+  "words": 416
+}

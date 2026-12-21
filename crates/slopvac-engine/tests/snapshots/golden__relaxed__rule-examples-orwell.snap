@@ -1,0 +1,174 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 0,
+  "findings": [
+    {
+      "column": 14,
+      "end_column": 33,
+      "end_line": 1,
+      "fix": null,
+      "line": 1,
+      "matched_text": "unlock the power of",
+      "rule_id": "core:orwell.stale-figure",
+      "severity": "suggestion",
+      "span": {
+        "end": 32,
+        "start": 13
+      }
+    },
+    {
+      "column": 19,
+      "end_column": 43,
+      "end_line": 5,
+      "fix": null,
+      "line": 5,
+      "matched_text": "the elephant in the room",
+      "rule_id": "core:orwell.stale-figure",
+      "severity": "suggestion",
+      "span": {
+        "end": 127,
+        "start": 103
+      }
+    },
+    {
+      "column": 23,
+      "end_column": 43,
+      "end_line": 5,
+      "fix": null,
+      "line": 5,
+      "matched_text": "elephant in the room",
+      "rule_id": "core:prose-inflation.business-jargon",
+      "severity": "warning",
+      "span": {
+        "end": 127,
+        "start": 107
+      }
+    },
+    {
+      "column": 3,
+      "end_column": 9,
+      "end_line": 17,
+      "fix": null,
+      "line": 17,
+      "matched_text": "robust",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "suggestion",
+      "span": {
+        "end": 317,
+        "start": 311
+      }
+    },
+    {
+      "column": 3,
+      "end_column": 9,
+      "end_line": 17,
+      "fix": null,
+      "line": 17,
+      "matched_text": "robust",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "warning",
+      "span": {
+        "end": 317,
+        "start": 311
+      }
+    },
+    {
+      "column": 22,
+      "end_column": 35,
+      "end_line": 17,
+      "fix": null,
+      "line": 17,
+      "matched_text": "comprehensive",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "suggestion",
+      "span": {
+        "end": 343,
+        "start": 330
+      }
+    },
+    {
+      "column": 22,
+      "end_column": 35,
+      "end_line": 17,
+      "fix": null,
+      "line": 17,
+      "matched_text": "comprehensive",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "warning",
+      "span": {
+        "end": 343,
+        "start": 330
+      }
+    },
+    {
+      "column": 3,
+      "end_column": 11,
+      "end_line": 21,
+      "fix": null,
+      "line": 21,
+      "matched_text": "seamless",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "suggestion",
+      "span": {
+        "end": 426,
+        "start": 418
+      }
+    },
+    {
+      "column": 3,
+      "end_column": 11,
+      "end_line": 21,
+      "fix": null,
+      "line": 21,
+      "matched_text": "seamless",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "warning",
+      "span": {
+        "end": 426,
+        "start": 418
+      }
+    },
+    {
+      "column": 13,
+      "end_column": 21,
+      "end_line": 21,
+      "fix": null,
+      "line": 21,
+      "matched_text": "powerful",
+      "rule_id": "core:orwell.unsupported-evaluative",
+      "severity": "suggestion",
+      "span": {
+        "end": 436,
+        "start": 428
+      }
+    },
+    {
+      "column": 13,
+      "end_column": 21,
+      "end_line": 21,
+      "fix": null,
+      "line": 21,
+      "matched_text": "powerful",
+      "rule_id": "core:prose-inflation.slop-lexicon",
+      "severity": "warning",
+      "span": {
+        "end": 436,
+        "start": 428
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reason_count": 1
+  },
+  "paragraphs": 12,
+  "score": 74.2,
+  "sentences": 12,
+  "suggestions": 6,
+  "total_findings": 11,
+  "warnings": 5,
+  "words": 87
+}

@@ -1,0 +1,258 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 0,
+  "findings": [
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 29,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 42,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 52,
+      "end_column": 7,
+      "end_line": 56,
+      "fix": null,
+      "line": 55,
+      "matched_text": "a permission mode never grants",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "suggestion",
+      "span": {
+        "end": 2360,
+        "start": 2330
+      }
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 59,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 63,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": 24,
+      "end_line": 123,
+      "fix": null,
+      "line": 123,
+      "matched_text": "The server also refuses",
+      "rule_id": "core:prose-agency.anthropomorphism",
+      "severity": "suggestion",
+      "span": {
+        "end": 5389,
+        "start": 5366
+      }
+    },
+    {
+      "column": 20,
+      "end_column": 45,
+      "end_line": 128,
+      "fix": null,
+      "line": 128,
+      "matched_text": "A mode change never stops",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "suggestion",
+      "span": {
+        "end": 5780,
+        "start": 5755
+      }
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 134,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 176,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 278,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 5,
+      "end_column": 24,
+      "end_line": 282,
+      "fix": null,
+      "line": 282,
+      "matched_text": "A mode never grants",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "suggestion",
+      "span": {
+        "end": 14203,
+        "start": 14184
+      }
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 295,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 306,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 307,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": 41,
+      "end_line": 320,
+      "fix": null,
+      "line": 320,
+      "matched_text": "An allow-always decision never overrides",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "suggestion",
+      "span": {
+        "end": 16139,
+        "start": 16099
+      }
+    },
+    {
+      "column": 44,
+      "end_column": 74,
+      "end_line": 331,
+      "fix": null,
+      "line": 331,
+      "matched_text": "Later chat assent never starts",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "suggestion",
+      "span": {
+        "end": 16756,
+        "start": 16726
+      }
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 458,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 474,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 508,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 529,
+      "matched_text": "",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": null
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reason_count": 0
+  },
+  "paragraphs": 68,
+  "score": 98.6,
+  "sentences": 311,
+  "suggestions": 20,
+  "total_findings": 20,
+  "warnings": 0,
+  "words": 3621
+}

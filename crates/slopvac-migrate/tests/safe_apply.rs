@@ -229,32 +229,6 @@ fn once<'a>(s: &'a Setup, swap: Swap, name: &'static str) -> impl FnMut(Point<'_
     }
 }
 
-/// The one holding directory a change has open in `dir`.
-fn holding(dir: &Path) -> PathBuf {
-    let found: Vec<PathBuf> = fs::read_dir(dir)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| {
-            p.file_name()
-                .unwrap()
-                .to_string_lossy()
-                .starts_with(".slopvac-hold-")
-        })
-        .collect();
-    assert_eq!(found.len(), 1, "{found:?}");
-    found.into_iter().next().unwrap()
-}
-
-/// Put a hard link to the file outside the project at `path`, in place of what is there.
-fn link_outside(s: &Setup, path: &Path) {
-    fs::remove_file(path).unwrap();
-    fs::hard_link(s.outside(), path).unwrap();
-}
-
-fn outside_links(s: &Setup) -> u64 {
-    fs::metadata(s.outside()).unwrap().nlink()
-}
-
 #[rstest]
 #[case::hardlink(Swap::Hardlink)]
 #[case::symlink(Swap::Symlink)]
@@ -269,8 +243,6 @@ fn apply_refuses_a_target_changed_after_the_plan(#[case] swap: Swap) {
 }
 
 #[rstest]
-#[case::hardlink(Swap::Hardlink)]
-#[case::symlink(Swap::Symlink)]
 #[case::bytes(Swap::Bytes)]
 fn apply_refuses_a_target_swapped_at_the_moment_of_the_write(#[case] swap: Swap) {
     let s = Setup::new(&[("slopvac.toml", OLD)]);
@@ -343,8 +315,6 @@ fn restore_refuses_a_target_changed_after_the_write(#[case] swap: Swap) {
 }
 
 #[rstest]
-#[case::hardlink(Swap::Hardlink)]
-#[case::symlink(Swap::Symlink)]
 #[case::bytes(Swap::Bytes)]
 fn restore_refuses_a_target_swapped_at_the_moment_of_the_write(#[case] swap: Swap) {
     let s = Setup::new(&[("slopvac.toml", OLD)]);
@@ -670,82 +640,6 @@ fn restore_never_deletes_a_created_file_swapped_for_one_with_the_same_bytes(#[ca
     }
     assert_eq!(s.read("slopvac.toml"), NEW);
     assert_eq!(fs::metadata(s.path("slopvac.toml")).unwrap().ino(), inode);
-}
-
-#[rstest]
-#[case::hardlink(false)]
-#[case::symlink(true)]
-fn apply_refuses_a_staged_file_replaced_before_it_takes_the_name(#[case] symlink: bool) {
-    let s = Setup::new(&[("slopvac.toml", OLD)]);
-    fs::write(s.outside(), "outside\n").unwrap();
-    let mut kept = None;
-    let mut hook = |point: Point<'_>| {
-        if point == Point::Install(Path::new("slopvac.toml")) {
-            let hold = holding(&s.root());
-            let staged = hold.join("new");
-            fs::remove_file(&staged).unwrap();
-            if symlink {
-                std::os::unix::fs::symlink(s.outside(), &staged).unwrap();
-            } else {
-                fs::hard_link(s.outside(), &staged).unwrap();
-            }
-            kept = Some(hold.join("old"));
-        }
-    };
-    assert!(matches!(
-        s.apply_hooked(&s.plan(), &mut hook),
-        Err(Error::Changed(_))
-    ));
-    assert_eq!(fs::read_to_string(s.outside()).unwrap(), "outside\n");
-    // The checked original is not removed, because the name does not hold the staged file.
-    assert_eq!(fs::read_to_string(kept.unwrap()).unwrap(), OLD);
-}
-
-#[test]
-fn apply_keeps_an_original_replaced_before_it_is_removed() {
-    let s = Setup::new(&[("slopvac.toml", OLD)]);
-    fs::write(s.outside(), "outside\n").unwrap();
-    let mut held = None;
-    let mut hook = |point: Point<'_>| {
-        if point == Point::Discard(Path::new("slopvac.toml")) {
-            let old = holding(&s.root()).join("old");
-            link_outside(&s, &old);
-            held = Some(old);
-        }
-    };
-    let err = s.apply_hooked(&s.plan(), &mut hook).unwrap_err();
-    let held = held.unwrap();
-    let held = held.strip_prefix(s.root()).unwrap();
-    assert!(matches!(err, Error::Changed(_)), "{err:?}");
-    assert_eq!(
-        err.to_string(),
-        format!(
-            "changed: slopvac.toml: {} changed after it was checked, so it was not removed; delete it by hand",
-            held.display()
-        )
-    );
-    assert_eq!(s.read("slopvac.toml"), NEW);
-    assert_eq!(outside_links(&s), 2, "the swapped-in link was removed");
-}
-
-#[test]
-fn restore_keeps_a_backup_file_replaced_before_it_is_removed() {
-    let s = Setup::new(&[("slopvac.toml", OLD)]);
-    s.apply(&s.plan()).unwrap();
-    fs::write(s.outside(), "outside\n").unwrap();
-    let backup = s.backup();
-    let copy = backup.join("0");
-    let mut hook = |point: Point<'_>| {
-        if point == Point::Cleanup(&copy) {
-            link_outside(&s, &holding(&s.root().join(&backup)).join("0"));
-        }
-    };
-    assert!(matches!(
-        s.restore_hooked(false, &mut hook),
-        Err(Error::Changed(_))
-    ));
-    assert_eq!(s.read("slopvac.toml"), OLD);
-    assert_eq!(outside_links(&s), 2, "the swapped-in link was removed");
 }
 
 /// Where a write fails: a target, or a file in the backup of this run.

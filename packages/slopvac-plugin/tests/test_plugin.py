@@ -147,8 +147,12 @@ def test_crash_in_a_hook_is_internal_error_and_the_log_omits_the_message(start):
     handshake(s)
     error_of(s.request("tagger/tag", tag_params("crash")), -32603, "internal-error")
     result_of(s.request("tagger/tag", tag_params("features")))  # still alive
-    assert "secret document text" not in s.stderr_tail()
-    assert "RuntimeError" in s.stderr_tail()
+    result_of(s.request("shutdown"))
+    s.notify("exit")
+    assert s.wait(5) == 0
+    tail = s.stderr_after_exit(5)
+    assert "secret document text" not in tail
+    assert "RuntimeError" in tail
 
 
 def test_reply_over_the_limit_becomes_message_too_large(start):
@@ -174,7 +178,7 @@ def test_stdout_stays_clean_when_a_hook_prints_logs_and_spawns_children(start):
     s.notify("exit")
     assert s.wait(5) == 0
     assert [kind for kind, _ in s.drain_events()] == ["eof"]
-    assert "print to stdout" in s.stderr_tail()
+    assert "print to stdout" in s.stderr_after_exit(5)
 
 
 def test_two_requests_run_at_once_when_max_in_flight_is_two(start):

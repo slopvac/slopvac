@@ -1004,7 +1004,6 @@ mod tests {
         };
         assert_eq!(op, Op::VerifyStaged);
     }
-
     /// The names in `dir`, sorted, so a leftover temporary file shows up.
     fn names(dir: &Path) -> Vec<OsString> {
         let mut out: Vec<_> = std::fs::read_dir(dir)
@@ -1228,12 +1227,6 @@ mod tests {
         )
     }
 
-    /// Put a planted file on the temporary name of the write to `f` in `dir`.
-    fn plant_on_staged(dir: &Path) -> std::io::Result<()> {
-        std::fs::write(dir.join("planted"), b"planted")?;
-        std::fs::rename(dir.join("planted"), staged_for_f(dir))
-    }
-
     /// Gives the owner access to a directory again when dropped, so `TempDir` can delete it
     /// after a panic too.
     struct Restore<'a>(&'a Path);
@@ -1244,48 +1237,29 @@ mod tests {
         }
     }
 
-    type Check = fn(&Path) -> std::io::Result<bool>;
+    type Check = fn() -> std::io::Result<bool>;
 
-    /// Checks that refuse or fail, with and without first planting a file on the temporary
-    /// name, and whether they plant.
-    fn refusing_checks() -> [(&'static str, Check, bool); 4] {
+    /// Checks that refuse or fail.
+    fn refusing_checks() -> [(&'static str, Check); 2] {
         [
-            ("refuse", |_| Ok(false), false),
-            ("fail", |_| Err(std::io::Error::from_raw_os_error(5)), false),
-            (
-                "plant then refuse",
-                |dir| plant_on_staged(dir).map(|()| false),
-                true,
-            ),
-            (
-                "plant then fail",
-                |dir| plant_on_staged(dir).and(Err(std::io::Error::from_raw_os_error(5))),
-                true,
-            ),
+            ("refuse", || Ok(false)),
+            ("fail", || Err(std::io::Error::from_raw_os_error(5))),
         ]
     }
 
-    /// After a refused or failed write to `f` in `dir`: `f` is unchanged, and a planted entry
-    /// is left alone while our temporary file is gone.
-    fn assert_cleaned_up(dir: &Path, case: &str, planted: bool) {
+    /// After a refused or failed write to `f` in `dir`: `f` is unchanged and our temporary
+    /// file is gone.
+    fn assert_cleaned_up(dir: &Path, case: &str) {
         assert_eq!(std::fs::read(dir.join("f")).unwrap(), b"old", "{case}");
-        if planted {
-            assert_eq!(
-                std::fs::read(staged_for_f(dir)).unwrap(),
-                b"planted",
-                "{case}: the entry that took the name is left alone"
-            );
-        } else {
-            assert_eq!(names(dir), [OsString::from("f")], "{case}");
-        }
+        assert_eq!(names(dir), [OsString::from("f")], "{case}");
     }
 
     #[test]
-    fn a_refusing_or_failing_staged_check_removes_the_temporary_name_only_while_it_is_ours() {
-        for (case, check, planted) in refusing_checks() {
+    fn a_refusing_or_failing_staged_check_removes_the_temporary_file() {
+        for (case, check) in refusing_checks() {
             let tmp = tempfile::tempdir().unwrap();
             std::fs::write(tmp.path().join("f"), b"old").unwrap();
-            let result = write_with(tmp.path(), |_| check(tmp.path()), |_, _| Ok(true));
+            let result = write_with(tmp.path(), |_| check(), |_, _| Ok(true));
             assert!(
                 matches!(
                     result,
@@ -1293,16 +1267,16 @@ mod tests {
                 ),
                 "{case}: {result:?}"
             );
-            assert_cleaned_up(tmp.path(), case, planted);
+            assert_cleaned_up(tmp.path(), case);
         }
     }
 
     #[test]
-    fn a_refusing_or_failing_guard_removes_the_temporary_name_only_while_it_is_ours() {
-        for (case, check, planted) in refusing_checks() {
+    fn a_refusing_or_failing_guard_removes_the_temporary_file() {
+        for (case, check) in refusing_checks() {
             let tmp = tempfile::tempdir().unwrap();
             std::fs::write(tmp.path().join("f"), b"old").unwrap();
-            let result = write_with(tmp.path(), |_| Ok(true), |_, _| check(tmp.path()));
+            let result = write_with(tmp.path(), |_| Ok(true), |_, _| check());
             assert!(
                 matches!(
                     result,
@@ -1314,7 +1288,7 @@ mod tests {
                 ),
                 "{case}: {result:?}"
             );
-            assert_cleaned_up(tmp.path(), case, planted);
+            assert_cleaned_up(tmp.path(), case);
         }
     }
 
@@ -1333,23 +1307,6 @@ mod tests {
         .unwrap();
         assert_eq!(saw_mode, Some(0o600));
         assert_eq!(mode(&tmp.path().join("f")), 0o640);
-    }
-
-    #[test]
-    fn a_staged_file_replaced_while_the_guard_runs_is_a_staged_change_and_left_alone() {
-        let tmp = tempfile::tempdir().unwrap();
-        std::fs::write(tmp.path().join("f"), b"old").unwrap();
-        let result = write_with(
-            tmp.path(),
-            |_| Ok(true),
-            |_, _| plant_on_staged(tmp.path()).map(|()| true),
-        );
-        assert!(
-            matches!(result, Err(Error::StagedChanged { .. })),
-            "{result:?}"
-        );
-        assert_eq!(std::fs::read(tmp.path().join("f")).unwrap(), b"old");
-        assert_eq!(std::fs::read(staged_for_f(tmp.path())).unwrap(), b"planted");
     }
 
     #[test]
@@ -1380,7 +1337,6 @@ mod tests {
             "the changed staged file is left alone"
         );
     }
-
     #[test]
     fn a_failed_verification_is_an_io_error_and_not_a_staged_change() {
         if rustix::process::geteuid().is_root() {

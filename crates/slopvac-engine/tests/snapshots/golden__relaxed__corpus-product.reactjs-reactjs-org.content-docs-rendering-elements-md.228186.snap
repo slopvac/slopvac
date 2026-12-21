@@ -1,0 +1,48 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 0,
+  "findings": [
+    {
+      "column": 128,
+      "end_column": 153,
+      "end_line": 35,
+      "fix": null,
+      "line": 35,
+      "matched_text": "may have as many isolated",
+      "rule_id": "core:prose-discipline.hedged-hedge",
+      "severity": "suggestion",
+      "span": {
+        "end": 1226,
+        "start": 1201
+      }
+    },
+    {
+      "column": 28,
+      "end_column": 43,
+      "end_line": 49,
+      "fix": null,
+      "line": 49,
+      "matched_text": "the only way to",
+      "rule_id": "core:ai-tells-structure.absolute-assertion-core",
+      "severity": "suggestion",
+      "span": {
+        "end": 1954,
+        "start": 1939
+      }
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reason_count": 0
+  },
+  "paragraphs": 20,
+  "score": 98.7,
+  "sentences": 33,
+  "suggestions": 2,
+  "total_findings": 2,
+  "warnings": 0,
+  "words": 390
+}

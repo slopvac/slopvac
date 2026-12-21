@@ -1,0 +1,550 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 1,
+  "findings": [
+    {
+      "column": 1,
+      "end_column": 26,
+      "end_line": 1,
+      "fix": null,
+      "line": 1,
+      "matched_text": "The operator will utilize",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "warning",
+      "span": {
+        "end": 25,
+        "start": 0
+      }
+    },
+    {
+      "column": 14,
+      "end_column": 19,
+      "end_line": 1,
+      "fix": null,
+      "line": 1,
+      "matched_text": "will ",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "suggestion",
+      "span": {
+        "end": 18,
+        "start": 13
+      }
+    },
+    {
+      "column": 19,
+      "end_column": 26,
+      "end_line": 1,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 25,
+              "start": 18
+            },
+            "text": "use"
+          }
+        ]
+      },
+      "line": 1,
+      "matched_text": "utilize",
+      "rule_id": "core:prose-craft.wordiness",
+      "severity": "warning",
+      "span": {
+        "end": 25,
+        "start": 18
+      }
+    },
+    {
+      "column": 19,
+      "end_column": 26,
+      "end_line": 1,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 25,
+              "start": 18
+            },
+            "text": "use"
+          }
+        ]
+      },
+      "line": 1,
+      "matched_text": "utilize",
+      "rule_id": "core:ste-words.approved-word-substitution",
+      "severity": "warning",
+      "span": {
+        "end": 25,
+        "start": 18
+      }
+    },
+    {
+      "column": 12,
+      "end_column": 20,
+      "end_line": 5,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 165,
+              "start": 157
+            },
+            "text": "use"
+          }
+        ]
+      },
+      "line": 5,
+      "matched_text": "utilizes",
+      "rule_id": "core:prose-craft.wordiness",
+      "severity": "warning",
+      "span": {
+        "end": 165,
+        "start": 157
+      }
+    },
+    {
+      "column": 41,
+      "end_column": 49,
+      "end_line": 5,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 194,
+              "start": 186
+            },
+            "text": "before"
+          }
+        ]
+      },
+      "line": 5,
+      "matched_text": "prior to",
+      "rule_id": "core:orwell.compound-preposition",
+      "severity": "warning",
+      "span": {
+        "end": 194,
+        "start": 186
+      }
+    },
+    {
+      "column": 41,
+      "end_column": 49,
+      "end_line": 5,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 194,
+              "start": 186
+            },
+            "text": "before"
+          }
+        ]
+      },
+      "line": 5,
+      "matched_text": "prior to",
+      "rule_id": "core:prose-craft.wordiness",
+      "severity": "warning",
+      "span": {
+        "end": 194,
+        "start": 186
+      }
+    },
+    {
+      "column": 41,
+      "end_column": 49,
+      "end_line": 5,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 194,
+              "start": 186
+            },
+            "text": "before"
+          }
+        ]
+      },
+      "line": 5,
+      "matched_text": "prior to",
+      "rule_id": "core:ste-words.approved-word-substitution",
+      "severity": "warning",
+      "span": {
+        "end": 194,
+        "start": 186
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 67,
+      "end_line": 9,
+      "fix": null,
+      "line": 9,
+      "matched_text": "Ensure that the migration completed before you restart the worker.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 340,
+        "start": 274
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 7,
+      "end_line": 9,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 280,
+              "start": 274
+            },
+            "text": "Make sure"
+          }
+        ]
+      },
+      "line": 9,
+      "matched_text": "Ensure",
+      "rule_id": "core:ste-words.approved-word-substitution",
+      "severity": "warning",
+      "span": {
+        "end": 280,
+        "start": 274
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 70,
+      "end_line": 11,
+      "fix": null,
+      "line": 11,
+      "matched_text": "Make sure that the migration completed before you restart the worker.",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 411,
+        "start": 342
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 18,
+      "end_line": 13,
+      "fix": null,
+      "line": 13,
+      "matched_text": "The worker should",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "warning",
+      "span": {
+        "end": 430,
+        "start": 413
+      }
+    },
+    {
+      "column": 12,
+      "end_column": 18,
+      "end_line": 13,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 430,
+              "start": 424
+            },
+            "text": "must"
+          }
+        ]
+      },
+      "line": 13,
+      "matched_text": "should",
+      "rule_id": "core:ste-words.obligation-word-substitution",
+      "severity": "suggestion",
+      "span": {
+        "end": 430,
+        "start": 424
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 16,
+      "end_line": 15,
+      "fix": null,
+      "line": 15,
+      "matched_text": "The worker must",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "warning",
+      "span": {
+        "end": 494,
+        "start": 479
+      }
+    },
+    {
+      "column": 9,
+      "end_column": 15,
+      "end_line": 17,
+      "fix": null,
+      "line": 17,
+      "matched_text": "shall ",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "suggestion",
+      "span": {
+        "end": 557,
+        "start": 551
+      }
+    },
+    {
+      "column": 9,
+      "end_column": 14,
+      "end_line": 17,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 556,
+              "start": 551
+            },
+            "text": "must"
+          }
+        ]
+      },
+      "line": 17,
+      "matched_text": "shall",
+      "rule_id": "core:ste-words.obligation-word-substitution",
+      "severity": "suggestion",
+      "span": {
+        "end": 556,
+        "start": 551
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 15,
+      "end_line": 27,
+      "fix": null,
+      "line": 27,
+      "matched_text": "You can delete",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "warning",
+      "span": {
+        "end": 768,
+        "start": 754
+      }
+    },
+    {
+      "column": 31,
+      "end_column": 37,
+      "end_line": 27,
+      "fix": null,
+      "line": 27,
+      "matched_text": "easily",
+      "rule_id": "core:prose-inflation.borderline-hype",
+      "severity": "suggestion",
+      "span": {
+        "end": 790,
+        "start": 784
+      }
+    },
+    {
+      "column": 12,
+      "end_column": 19,
+      "end_line": 29,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 840,
+              "start": 833
+            },
+            "text": "sent by email"
+          }
+        ]
+      },
+      "line": 29,
+      "matched_text": "emailed",
+      "rule_id": "core:ste-words.noun-used-as-verb",
+      "severity": "warning",
+      "span": {
+        "end": 840,
+        "start": 833
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 4,
+      "end_line": 33,
+      "fix": null,
+      "line": 33,
+      "matched_text": "We ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion",
+      "span": {
+        "end": 947,
+        "start": 944
+      }
+    },
+    {
+      "column": 4,
+      "end_column": 15,
+      "end_line": 33,
+      "fix": null,
+      "line": 33,
+      "matched_text": "architected",
+      "rule_id": "core:prose-inflation.business-jargon",
+      "severity": "error",
+      "span": {
+        "end": 958,
+        "start": 947
+      }
+    },
+    {
+      "column": 4,
+      "end_column": 15,
+      "end_line": 33,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 958,
+              "start": 947
+            },
+            "text": "designed"
+          }
+        ]
+      },
+      "line": 33,
+      "matched_text": "architected",
+      "rule_id": "core:ste-words.noun-used-as-verb",
+      "severity": "warning",
+      "span": {
+        "end": 958,
+        "start": 947
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 4,
+      "end_line": 35,
+      "fix": null,
+      "line": 35,
+      "matched_text": "We ",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion",
+      "span": {
+        "end": 1001,
+        "start": 998
+      }
+    },
+    {
+      "column": 22,
+      "end_column": 28,
+      "end_line": 37,
+      "fix": null,
+      "line": 37,
+      "matched_text": "gotcha",
+      "rule_id": "core:ste-words.slang-or-jargon-term",
+      "severity": "warning",
+      "span": {
+        "end": 1076,
+        "start": 1070
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 5,
+      "end_line": 41,
+      "fix": null,
+      "line": 41,
+      "matched_text": "Nuke",
+      "rule_id": "core:ste-words.slang-or-jargon-term",
+      "severity": "warning",
+      "span": {
+        "end": 1181,
+        "start": 1177
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 37,
+      "end_line": 43,
+      "fix": null,
+      "line": 43,
+      "matched_text": "Delete the cache directory and start",
+      "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
+      "severity": "warning",
+      "span": {
+        "end": 1256,
+        "start": 1220
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 11,
+      "end_line": 49,
+      "fix": null,
+      "line": 49,
+      "matched_text": "The deploy",
+      "rule_id": "core:ste-words.verb-used-as-noun",
+      "severity": "warning",
+      "span": {
+        "end": 1428,
+        "start": 1418
+      }
+    },
+    {
+      "column": 41,
+      "end_column": 52,
+      "end_line": 49,
+      "fix": null,
+      "line": 49,
+      "matched_text": "was missing",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "suggestion",
+      "span": {
+        "end": 1469,
+        "start": 1458
+      }
+    },
+    {
+      "column": 45,
+      "end_column": 56,
+      "end_line": 51,
+      "fix": null,
+      "line": 51,
+      "matched_text": "was missing",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "suggestion",
+      "span": {
+        "end": 1527,
+        "start": 1516
+      }
+    },
+    {
+      "column": 7,
+      "end_column": 14,
+      "end_line": 53,
+      "fix": null,
+      "line": 53,
+      "matched_text": "a rerun",
+      "rule_id": "core:ste-words.verb-used-as-noun",
+      "severity": "warning",
+      "span": {
+        "end": 1543,
+        "start": 1536
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reason_count": 4
+  },
+  "paragraphs": 28,
+  "score": 53.9,
+  "sentences": 30,
+  "suggestions": 11,
+  "total_findings": 30,
+  "warnings": 18,
+  "words": 267
+}

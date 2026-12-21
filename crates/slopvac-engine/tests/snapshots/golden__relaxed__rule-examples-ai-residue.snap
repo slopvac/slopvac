@@ -1,0 +1,62 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 3,
+  "findings": [
+    {
+      "column": 1,
+      "end_column": 21,
+      "end_line": 1,
+      "fix": null,
+      "line": 1,
+      "matched_text": "As of my last update",
+      "rule_id": "core:ai-residue.chat-leakage",
+      "severity": "error",
+      "span": {
+        "end": 20,
+        "start": 0
+      }
+    },
+    {
+      "column": 1,
+      "end_column": 26,
+      "end_line": 5,
+      "fix": null,
+      "line": 5,
+      "matched_text": "As a large language model",
+      "rule_id": "core:ai-residue.chat-leakage",
+      "severity": "error",
+      "span": {
+        "end": 101,
+        "start": 76
+      }
+    },
+    {
+      "column": 28,
+      "end_column": 43,
+      "end_line": 5,
+      "fix": null,
+      "line": 5,
+      "matched_text": "I cannot browse",
+      "rule_id": "core:ai-residue.chat-leakage",
+      "severity": "error",
+      "span": {
+        "end": 118,
+        "start": 103
+      }
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reason_count": 0
+  },
+  "paragraphs": 4,
+  "score": 40.0,
+  "sentences": 4,
+  "suggestions": 0,
+  "total_findings": 3,
+  "warnings": 0,
+  "words": 29
+}

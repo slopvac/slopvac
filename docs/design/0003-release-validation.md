@@ -24,7 +24,7 @@ The repository already has these parts:
 - An eval corpus and harness in `evals/` ([README](../../evals/README.md)): a manifest, model-twin slots, a labelling workflow, scoring with Wilson and document-bootstrap intervals, a ratchet and a paired A/B.
 - Two baselines: `evals/baselines/python.json` for the 2.x Python reference engine, and `evals/baselines/rust.json` for the Rust ratchet in `crates/slopvac-engine/tests/accuracy.rs`.
 - An LLM-written diagram set in `evals/diagrams-llm/`, with 53 hand-labelled samples.
-- Five cargo-fuzz targets: `config_load`, `frontmatter_spans` and `parse_document` in `fuzz/`, `parse` in `crates/frontmatter-spans/fuzz`, and `extract` in `crates/slopvac-comments/fuzz`. `.github/workflows/rust-fuzz.yml` runs the three root targets on a nightly schedule, and `just fuzz` runs one target locally.
+- Five cargo-fuzz targets: `config_load`, `frontmatter_spans` and `parse_document` in `fuzz/`, `parse` in `crates/frontmatter-spans/fuzz`, and `extract` in `crates/slopvac-comments/fuzz`. `.github/workflows/rust-fuzz.yml` runs the three root targets on a nightly schedule, and `just fuzz` runs one target locally. Amended 2026-12-21: the root `frontmatter_spans` target repeated `crates/frontmatter-spans/fuzz/parse` and was deleted, which leaves four targets.
 - The readiness gate (`scripts/release_gate.py`), which runs the command items and reads the recorded approvals in `scripts/release-evidence.toml`.
 
 On 2026-12-11 the corpus and the rule set have these counts, from `evals/manifest.json` and `crates/slopvac-plugin-loader/core/categories/`:
@@ -277,7 +277,7 @@ Each untrusted-input boundary maps to the crate and the public entry point that 
 | Boundary | Crate | Entry point | Target on 2026-12-11 |
 | --- | --- | --- | --- |
 | Markdown, MDX and HTML | `slopvac-parse` | `parse_markdown`, `parse_mdx`, `mdx_syntax_spans`, `parse_html` | `fuzz/parse_document` |
-| Front matter spans | `frontmatter-spans` | `FrontMatter::parse` | `fuzz/frontmatter_spans`, `crates/frontmatter-spans/fuzz/parse` |
+| Front matter spans | `frontmatter-spans` | `FrontMatter::parse` | `fuzz/frontmatter_spans` (deleted 2026-12-21), `crates/frontmatter-spans/fuzz/parse` |
 | Front matter settings | `slopvac-config` | `frontmatter::read` | `fuzz/config_load` |
 | Comment extraction | `slopvac-comments` | `extract_with`, `extract_lexical` | `crates/slopvac-comments/fuzz/extract` |
 | Config TOML, one file | `slopvac-config` | `load` | `fuzz/config_load` |
@@ -363,10 +363,10 @@ The repository is public (`gh repo view slopvac/slopvac --json visibility`), so 
 | Targets | CPU-hours per target, each round | Wall time with 4 workers | CPU-hours per target, final round |
 | --- | --- | --- | --- |
 | `lint_document`, `fix_document`, `lsp_wire`, `lsp_session`, `office_extract`, `diagram_extract`, `config_extends`, `plugin_frame` | 8 | 2 hours | 16 |
-| The other 13 targets | 4 | 1 hour | 8 |
+| The other 12 targets | 4 | 1 hour | 8 |
 | `cli_args` proptest | 2,000 cases | at most 1 hour | 2,000 cases |
 
-A round spends 8 × 8 + 13 × 4 = 116 CPU-hours, and the final round spends 232. The longest final job runs 4 hours plus the build, under the 6-hour limit, which counts for each job. Jobs past the account's limit on concurrent jobs wait in the queue.
+A round spends 8 × 8 + 12 × 4 = 112 CPU-hours, and the final round spends 224. The longest final job runs 4 hours plus the build, under the 6-hour limit, which counts for each job. Jobs past the account's limit on concurrent jobs wait in the queue.
 
 Amended on 2026-12-12: fork mode replaced by 4 independent workers per job (lead ruling 2026-12-12).
 
@@ -471,7 +471,7 @@ Dependencies:
 - Each round adds a GitHub issue with its records, and run files under `docs/journeys/`. An earlier round may add a summary under `docs/release/validation/`.
 - The readiness gate gains the `release-validation` approval, so a stable tag passes the gate only after a finished campaign.
 - The labelling needs a maintainer's time for at most 120 spot-check items in each round, and only the final round waits for them.
-- A round needs 116 CPU-hours of hosted runners, and the final round needs 232.
+- A round needs 112 CPU-hours of hosted runners, and the final round needs 224.
 
 ## Open questions
 

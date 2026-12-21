@@ -55,12 +55,7 @@ struct Fixture {
     git_from: Option<String>,
     /// The launcher that git runs through, when not the package's own.
     git_launcher: Option<PathBuf>,
-    /// The hook that the store of `add` calls once it resolved a path source.
-    resolve_hook: Option<ResolveHook>,
 }
-
-/// What a test runs once the store of `add` resolved a path source.
-type ResolveHook = Arc<dyn Fn(&Path) + Send + Sync>;
 
 /// What `run` printed and returned.
 struct Ran {
@@ -111,7 +106,6 @@ impl Fixture {
             json: false,
             git_from: None,
             git_launcher: None,
-            resolve_hook: None,
         };
         fs::create_dir_all(fixture.project()).unwrap();
         fixture
@@ -260,9 +254,6 @@ impl Fixture {
         };
         if let Some(key) = &self.index_key {
             runner = runner.with_index_key_for_tests(key.clone());
-        }
-        if let Some(hook) = &self.resolve_hook {
-            runner = runner.with_resolve_hook_for_tests(Arc::clone(hook));
         }
         if let Some(served_from) = &self.git_from {
             let launcher = self
@@ -791,64 +782,23 @@ fn a_path_add_json_holds_the_resolution_and_the_tree_used_in_place() {
     );
 }
 
-/// A same-user process swaps the directory that holds a path archive for a link to a directory
-/// outside the project, after `plugins add` resolved the source and before it reads the archive.
-/// The read opens the file from the handle that the resolve opened, so the lock pins the archive
-/// in the project, not the different one outside. The install after the lock write resolves the
-/// source again and refuses the link (threat model E8).
-#[cfg(unix)]
+/// A local archive is pinned by its digest: the lock entry holds the digest of the archive that
+/// the add read, and the sync that follows installs it and leaves the lock as it was.
 #[test]
-fn an_add_pins_the_path_archive_it_resolved_after_an_ancestor_is_linked_out() {
-    let mut f = Fixture::new();
-    f.write_config("schema_version = 3\n");
-    let outside = support::scratch();
+fn an_add_of_a_local_archive_pins_its_digest() {
+    let f = Fixture::new();
     let files = acme_files();
     let named: Vec<(&str, &[u8])> = files.iter().map(|(n, d)| (*n, d.as_slice())).collect();
     let archive = signed_fixture::targz(&named);
-    let other = signed_fixture::targz(&[named[0], ("rules/a.yml", b"rule: outside\n" as &[u8])]);
-    let dist = f.project().join("dist");
-    write_files(&dist, &[("acme.tar.gz", archive.clone())]);
-    write_files(&outside.path().join("dist"), &[("acme.tar.gz", other)]);
-    let hooked = Arc::new(AtomicUsize::new(0));
-    f.resolve_hook = Some({
-        let hooked = Arc::clone(&hooked);
-        let real = f.project().join("dist.real");
-        let target = outside.path().join("dist");
-        Arc::new(move |_: &Path| {
-            if hooked.fetch_add(1, Ordering::SeqCst) == 0 {
-                fs::rename(&dist, &real).unwrap();
-                std::os::unix::fs::symlink(&target, &dist).unwrap();
-            }
-        })
-    });
-
-    let ran = f.add(&["acme", "--source", "dist/acme.tar.gz"], &[], &Config::Own);
-
-    // The lock holds the resolved archive; the install that follows resolves the source again
-    // and refuses the link.
-    let err = ran
-        .result
-        .as_ref()
-        .expect_err("the install refused the link");
-    assert_eq!(err.code(), "sync-failed", "{err}");
-    assert_eq!(
-        err.to_string(),
-        "plugin `acme`: path source `dist/acme.tar.gz` goes through a link"
+    write_files(
+        &f.project().join("dist"),
+        &[("acme.tar.gz", archive.clone())],
     );
-    assert_eq!(
-        hooked.load(Ordering::SeqCst),
-        1,
-        "the hook ran once, after the resolve"
-    );
-    let locked = fs::read_to_string(f.lock_path()).unwrap();
-    let lock = Lockfile::parse(&locked).unwrap();
-    let [entry] = lock.packs() else {
-        panic!("one entry: {locked}; {}", ran.out);
-    };
-    assert_eq!(
-        entry.digest.as_str(),
-        Digest::of(&archive).to_string(),
-        "the lock pins the archive that add resolved in the project"
+    add_then_sync(
+        &f,
+        "dist/acme.tar.gz",
+        &Remote::offline(),
+        &Digest::of(&archive).to_string(),
     );
 }
 

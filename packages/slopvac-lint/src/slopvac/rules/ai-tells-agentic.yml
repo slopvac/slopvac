@@ -65,7 +65,7 @@ rules:
       strict: enforced
       normal: advisory
       relaxed: excluded
-    pattern: '(?:^|(?<=[.!?][ \t]{1,200}))(?:the|a|an|this|that|these|those|our|your|my|his|her|its|their)\s+[\w-]+(?:\s+[\w-]+){0,3}\s+(?:is|are|was|were|does|do|did|has|have|had|can|cannot|will|would|should|must|[a-z][\w-]*(?:s|ed))\b(?:\s+[\w-]+){0,6}\s*[,;]\s+(?![^.!?\n]{0,60}(?:\b(?:need|needs|require|requires|required|must|should)\b|[`\x00]))(?:(?:it|this|that|they|these|those)\s+(?:is|are|was|were|does|do|did|has|have|had|can|cannot|will|would|should|must)\s+not|not)\s+[^.!?\n]{1,50}'
+    pattern: '(?=(?:the|a|an|this|that|these|those|our|your|my|his|her|its|their)\s)(?:^|(?<=[.!?][ \t]{1,200}))(?:the|a|an|this|that|these|those|our|your|my|his|her|its|their)\s+[\w-]+(?:\s+[\w-]+){0,3}\s+(?:is|are|was|were|does|do|did|has|have|had|can|cannot|will|would|should|must|[a-z][\w-]*(?:s|ed))\b(?:\s+[\w-]+){0,6}\s*[,;]\s+(?![^.!?\n]{0,60}(?:\b(?:need|needs|require|requires|required|must|should)\b|[`\x00]))(?:(?:it|this|that|they|these|those)\s+(?:is|are|was|were|does|do|did|has|have|had|can|cannot|will|would|should|must)\s+not|not)\s+[^.!?\n]{1,50}'
     ignore_case: true
     fix: Delete the negated half unless it records a limit the reader needs.
     examples:

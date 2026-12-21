@@ -819,8 +819,7 @@ def recased(matched: str, replacement: str) -> str:
     A match with an ASCII upper-case letter and no ASCII lower-case one gives the
     replacement with its ASCII letters upper-cased, a match that starts with an ASCII
     upper-case letter gives one whose first character is ASCII upper-cased, and any
-    other match gives the replacement as it is. ``recase_replacements`` in
-    crates/slopvac-engine/tests/golden.rs applies the same rule.
+    other match gives the replacement as it is.
 
     The rule is ASCII-only on purpose. Python 3.14 ships Unicode 16 case data and the
     pinned Rust ships Unicode 17, so Unicode-aware casing would make the two harnesses

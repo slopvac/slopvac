@@ -28,6 +28,7 @@ thiserror = { workspace = true }
 toml = { workspace = true }
 
 [dev-dependencies]
+insta = { workspace = true }
 jsonschema = { workspace = true }
 rstest = { workspace = true }
 # Enables `test-support` for this package's own test and doc builds.

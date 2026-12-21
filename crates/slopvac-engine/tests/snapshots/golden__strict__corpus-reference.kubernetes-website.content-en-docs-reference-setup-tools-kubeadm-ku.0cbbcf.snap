@@ -1,0 +1,42 @@
+---
+source: crates/slopvac-engine/tests/golden.rs
+expression: project(&doc)
+---
+{
+  "errors": 2,
+  "findings": [
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 32,
+      "matched_text": "",
+      "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
+      "severity": "error",
+      "span": null
+    },
+    {
+      "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
+      "line": 53,
+      "matched_text": "",
+      "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
+      "severity": "error",
+      "span": null
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reason_count": 3
+  },
+  "paragraphs": 11,
+  "score": 84.0,
+  "sentences": 22,
+  "suggestions": 0,
+  "total_findings": 2,
+  "warnings": 0,
+  "words": 250
+}
