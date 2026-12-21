@@ -2642,6 +2642,55 @@ def recommendations(
     }
 
 
+def combined_recommendations(
+    docs: Sequence[Mapping[str, Any]], *, publish: bool = False
+) -> dict[str, Any]:
+    """`recommendations` over several results files.
+
+    Files of one task set are joined with `merge_results` first, as `summarize`
+    joins them. Each review type then takes its rows from the newest run that
+    measured it, so a later run of some types replaces an earlier run's rows for
+    those types only. The header carries the newest date among the runs that
+    give rows, and the fewest repeats among them.
+    """
+    if not docs:
+        raise ModelEvalError("nothing to recommend")
+    groups: dict[str | None, list[Mapping[str, Any]]] = {}
+    for doc in docs:
+        groups.setdefault(doc.get("tasks_sha256"), []).append(doc)
+    parts = [
+        recommendations(merge_results(*g) if len(g) > 1 else g[0], publish=publish)
+        for g in groups.values()
+    ]
+    if len(parts) == 1:
+        return parts[0]
+    if not publish:
+        return max(parts, key=lambda p: p["date"])
+    rows: list[dict[str, Any]] = []
+    used: list[Mapping[str, Any]] = []
+    for kind in TYPES:
+        measured = [p for p in parts if any(r["review_type"] == kind for r in p["rows"])]
+        if not measured:
+            continue
+        newest = max(p["date"] for p in measured)
+        latest = [p for p in measured if p["date"] == newest]
+        if len(latest) > 1:
+            raise ModelEvalError(
+                f"cannot combine results: two task sets of {newest} measure {kind}"
+            )
+        rows.extend(r for r in latest[0]["rows"] if r["review_type"] == kind)
+        if latest[0] not in used:
+            used.append(latest[0])
+    source = used or parts
+    return {
+        "schema_version": RECOMMENDATIONS_SCHEMA,
+        "status": "published",
+        "date": max(p["date"] for p in source),
+        "repeats": min(p["repeats"] for p in source),
+        "rows": rows,
+    }
+
+
 # --- token usage and cost ----------------------------------------------------------
 
 PRICES_PATH = lib.EVALS_DIR / "prices.json"

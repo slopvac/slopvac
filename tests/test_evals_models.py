@@ -2886,10 +2886,66 @@ def test_a_clean_exclusive_review_still_counts_when_the_shared_set_is_chosen():
 
 
 def test_the_committed_recommendations_match_the_committed_results():
-    results = models.load(Path(models.RESULTS_DIR) / "2026-12-20-mech-update.json")
+    paths = [
+        Path(models.RESULTS_DIR) / name
+        for name in (
+            "2026-12-20-mech-update.json",
+            "2026-12-21-rewrite-rescore.json",
+            "2026-12-21-luna-rewrite-rescore.json",
+        )
+    ]
     data = lib.EVALS_DIR.parent / "crates/slopvac-agents/data/model-evals.json"
-    expected = json.dumps(models.recommendations(results, publish=True), indent=1, sort_keys=True)
+    combined = models.combined_recommendations(
+        [models.load(p) for p in paths], publish=True
+    )
+    expected = json.dumps(combined, indent=1, sort_keys=True)
     assert data.read_text(encoding="utf-8") == expected + "\n"
+
+
+def _typed_results(date, digest, kinds):
+    """A results file whose reviewer `m` passed every task of `kinds`."""
+    results = results_with({})
+    results.update(date=date, tasks_sha256=digest)
+    results["runs"] = [
+        {
+            "type": kind,
+            "role": "reviewer",
+            "model": "m",
+            "task": f"{kind}-1",
+            "score": {"success": ok, "planted": 1},
+        }
+        for kind, ok in kinds.items()
+    ]
+    return results
+
+
+def test_combined_recommendations_take_each_type_from_its_newest_run():
+    old = _typed_results("2026-11-14", "a", {"update": False, "rewrite": True})
+    new = _typed_results("2026-12-20", "b", {"update": True})
+    out = models.combined_recommendations([old, new], publish=True)
+    assert [(r["review_type"], r["success_rate"]) for r in out["rows"]] == [
+        ("update", 1.0),
+        ("rewrite", 1.0),
+    ]
+    assert (out["status"], out["date"]) == ("published", "2026-12-20")
+
+
+def test_combined_recommendations_refuse_two_task_sets_of_one_date_for_a_type():
+    a = _typed_results("2026-12-20", "a", {"update": True})
+    b = _typed_results("2026-12-20", "b", {"update": False})
+    with pytest.raises(models.ModelEvalError, match="two task sets"):
+        models.combined_recommendations([a, b], publish=True)
+
+
+def test_combined_recommendations_without_publish_are_pending():
+    a = _typed_results("2026-11-14", "a", {"update": True})
+    b = _typed_results("2026-12-20", "b", {"update": True})
+    out = models.combined_recommendations([a, b])
+    assert (out["status"], out["date"], out["rows"]) == (
+        "pending-reevaluation",
+        "2026-12-20",
+        [],
+    )
 
 
 def recommend_results(tmp_path):

@@ -370,8 +370,8 @@ def cmd_models(args: argparse.Namespace) -> int:
             _emit(summary, args.out)
             return 0
         if args.models_command == "recommend":
-            results = models.load(Path(args.results))
-            _emit(models.recommendations(results, publish=args.publish), args.out)
+            docs = [models.load(Path(path)) for path in args.results]
+            _emit(models.combined_recommendations(docs, publish=args.publish), args.out)
             return 0
         if args.models_command == "cost":
             report = models.estimate_cost(
@@ -1222,7 +1222,12 @@ def build_parser() -> argparse.ArgumentParser:
         "recommend",
         help="write the reviewer rows that feed the agents crate and the docs",
     )
-    rc.add_argument("results")
+    rc.add_argument(
+        "results",
+        nargs="+",
+        help="results files; files of one task set are joined, and each review type "
+        "takes the rows of the newest run that measured it",
+    )
     rc.add_argument(
         "--publish",
         action="store_true",

@@ -101,6 +101,46 @@
    "success_rate": 1.0,
    "tasks": 7,
    "tier": "frontier"
+  },
+  {
+   "comparable": true,
+   "family": "anthropic",
+   "model": "claude-haiku-5-5",
+   "review_type": "rewrite",
+   "runs": 33,
+   "success_rate": 0.4545,
+   "tasks": 11,
+   "tier": "fast"
+  },
+  {
+   "comparable": true,
+   "family": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "review_type": "rewrite",
+   "runs": 33,
+   "success_rate": 0.697,
+   "tasks": 11,
+   "tier": "frontier"
+  },
+  {
+   "comparable": true,
+   "family": "openai",
+   "model": "gpt-6-luna",
+   "review_type": "rewrite",
+   "runs": 33,
+   "success_rate": 0.5758,
+   "tasks": 11,
+   "tier": "fast"
+  },
+  {
+   "comparable": true,
+   "family": "openai",
+   "model": "gpt-6.1-sol",
+   "review_type": "rewrite",
+   "runs": 33,
+   "success_rate": 0.8182,
+   "tasks": 11,
+   "tier": "frontier"
   }
  ],
  "schema_version": 3,

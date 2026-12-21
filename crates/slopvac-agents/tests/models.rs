@@ -205,12 +205,12 @@ fn pending_data_publishes_no_ranking_in_the_table_or_in_prime() {
 }
 
 #[test]
-fn embedded_data_ranks_mechanical_and_update_but_not_rewrite() {
+fn embedded_data_ranks_every_review_type() {
     let e = Evals::embedded().unwrap();
     assert_eq!(e.status, Status::Published);
     assert_eq!(e.ranked(ReviewType::Mechanical).len(), 5);
     assert_eq!(e.ranked(ReviewType::Update).len(), 5);
-    assert_eq!(e.ranked(ReviewType::Rewrite).len(), 0);
+    assert_eq!(e.ranked(ReviewType::Rewrite).len(), 4);
     let text = prime::render(
         Some("review"),
         &Settings {
@@ -225,15 +225,15 @@ fn embedded_data_ranks_mechanical_and_update_but_not_rewrite() {
     let by_type = |k| prime_guidance(&e, Some(k));
     assert!(by_type(ReviewType::Mechanical).contains(&e.ranked(ReviewType::Mechanical)[0].model));
     assert!(by_type(ReviewType::Update).contains(&e.ranked(ReviewType::Update)[0].model));
-    assert_eq!(
-        by_type(ReviewType::Rewrite),
-        prime_guidance(
-            &Evals {
-                rows: vec![],
-                ..e.clone()
-            },
-            Some(ReviewType::Rewrite)
-        )
+    let rewrite = by_type(ReviewType::Rewrite);
+    let positions: Vec<usize> = e
+        .ranked(ReviewType::Rewrite)
+        .iter()
+        .map(|r| rewrite.find(&format!("`{}`", r.model)).unwrap())
+        .collect();
+    assert!(
+        positions.is_sorted(),
+        "prime lists the rewrite reviewers in rank order"
     );
 }
 
