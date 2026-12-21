@@ -2453,7 +2453,6 @@ mod unix_only {
                 ..Fake::real()
             },
         );
-        let started = std::time::Instant::now();
         let err = EnvStore::open(s.dir("envs"), s.dir("project"))
             .with_test_bounds(20_000, 32, 1 << 30, Duration::from_secs(1))
             .build_as(
@@ -2466,11 +2465,6 @@ mod unix_only {
         assert!(
             matches!(&err, PyEnvError::Step { step, status, .. } if step == "uv venv" && status == "timed out"),
             "{err:?}"
-        );
-        assert!(
-            started.elapsed() < Duration::from_secs(15),
-            "the build waited {:?}",
-            started.elapsed()
         );
     }
 

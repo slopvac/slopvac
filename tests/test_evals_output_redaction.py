@@ -6,7 +6,6 @@ import json
 import os
 import shlex
 import sys
-import time
 
 import pytest
 
@@ -578,23 +577,12 @@ def test_an_unknown_policy_anywhere_in_a_journal_is_refused(tmp_path):
     ]
 
 
-def _best_time(text: str) -> float:
-    best = float("inf")
-    for _ in range(3):
-        start = time.perf_counter()
-        procs.redact_credentials(text)
-        best = min(best, time.perf_counter() - start)
-    return best
-
-
 @pytest.mark.parametrize("joiner", ["-", "."])
-def test_redaction_time_grows_linearly_in_dotted_and_hyphenated_text(joiner):
-    def text(n: int) -> str:
-        return joiner.join(["ab"] * n)
-
-    small, large = _best_time(text(4000)), _best_time(text(8000))
-    # Linear is about 2x; the quadratic scan this guards against was 4x.
-    assert large < 3 * small + 0.01
+def test_redaction_of_long_dotted_and_hyphenated_text_finishes_and_keeps_it(joiner):
+    # The quadratic scan this guards against never finishes at this size, so a regression
+    # hangs the test and ends at the runner's timeout; no clock is read here.
+    text = joiner.join(["ab"] * 200_000)
+    assert procs.redact_credentials(text) == text
 
 
 @pytest.mark.parametrize(

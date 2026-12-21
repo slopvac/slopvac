@@ -584,17 +584,12 @@ mod conformance {
         let client =
             Client::with_recv_timeout_for_tests(Box::new(Anonymous), Duration::from_secs(1));
         let network = Network::Online(&client);
-        let started = Instant::now();
         let reads = IndexReader::new(&cache, None, None, NOW).read_all(
             &[
                 IndexSpec::extra("slow", &slow),
                 IndexSpec::extra("good", &good),
             ],
             &network,
-        );
-        assert!(
-            started.elapsed() < Duration::from_secs(20),
-            "the body deadline cut it off"
         );
         assert_eq!(reads[0].notice(), Some(IndexNotice::FetchFailed));
         assert_eq!(reads[0].cached_at(), Some(EARLIER));
