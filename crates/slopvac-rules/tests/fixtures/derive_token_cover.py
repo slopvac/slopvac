@@ -14,7 +14,11 @@ deterministic:
 2. Every corpus text with U+0130 (İ) or U+0131 (ı) is added, because the two characters
    fold differently across regex engines (`divergences.md`).
 3. A `tokens` rule can declare a token that no corpus text matches. Each such token gets one
-   probe text, `Probe: <token>.`, so a dropped token changes the snapshot.
+   probe text, `Probe: <token>.`, so a dropped token changes the snapshot. A corpus text
+   covers a token only when one of the rule's matched forms equals it under simple
+   lowercasing (`str.lower`), not full case folding: PCRE2's caseless matching does not
+   treat `ß` as `ss`, so a token that equals a matched form only after full folding, such as
+   `seamleß` next to `seamless`, gets its own probe.
 
 Texts keep corpus order; the probes follow, in category file, rule and token order.
 
@@ -41,11 +45,14 @@ def derive() -> tuple[list[str], int, list[tuple[str, str, bool]]]:
     parity = json.loads(PARITY.read_text(encoding="utf-8"))
     texts: list[str] = parity["texts"]
     pairs: dict[tuple[str, str], set[int]] = {}
+    # The literal witnesses of token coverage: matched forms under simple lowercasing.
+    witnessed: set[tuple[str, str]] = set()
     for rule, hits in parity["spans"].items():
         for index, spans in hits.items():
             for start, end in spans:
-                form = texts[int(index)][start:end].casefold()
-                pairs.setdefault((rule, form), set()).add(int(index))
+                matched = texts[int(index)][start:end]
+                pairs.setdefault((rule, matched.casefold()), set()).add(int(index))
+                witnessed.add((rule, matched.lower()))
     by_text: dict[int, set[tuple[str, str]]] = {}
     for pair, indexes in pairs.items():
         for index in indexes:
@@ -67,7 +74,7 @@ def derive() -> tuple[list[str], int, list[tuple[str, str, bool]]]:
                 continue
             qualified = f"{category['id']}.{rule['id']}"
             for token in matcher["tokens"]:
-                covered = (qualified, token.casefold()) in pairs
+                covered = (qualified, token.lower()) in witnessed
                 declared.append((qualified, token, covered))
                 if not covered:
                     probes.append(f"Probe: {token}.")
