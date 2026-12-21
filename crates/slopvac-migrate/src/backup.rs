@@ -80,12 +80,8 @@ pub enum Point<'a> {
     Write(&'a Path),
     /// The new bytes of this target are staged, and it is about to be taken and checked.
     Check(&'a Path),
-    /// The target was checked, and the staged file is about to take its name.
-    Install(&'a Path),
     /// The staged file took the name, and the checked original is about to be removed.
     Discard(&'a Path),
-    /// This backup file was moved into a holding directory and is about to be removed.
-    Cleanup(&'a Path),
 }
 
 /// Runs at each [`Point`]. An error from it fails the step. Tests swap objects here.
@@ -640,20 +636,14 @@ impl Drop for Holding<'_> {
 
 /// Move each of `files` from `dir` into a holding directory, check it there and remove it.
 /// A file that is no longer the one recorded stays in the holding directory, and the step
-/// fails. `at` is `dir` below the project, for messages and the hook.
-fn remove_checked(
-    dir: &Dir,
-    files: &[(OsString, Id)],
-    at: &Path,
-    hook: Hook<'_>,
-) -> Result<(), Error> {
+/// fails. `at` is `dir` below the project, for messages.
+fn remove_checked(dir: &Dir, files: &[(OsString, Id)], at: &Path) -> Result<(), Error> {
     let io = |e| Error::io_in(at, e);
     let hold = Holding::create(dir).map_err(io)?;
     for (name, id) in files {
         let rel = at.join(name);
         hold.take(dir, name, name)
             .map_err(|e| Error::io_in(&rel, e))?;
-        hook(Point::Cleanup(&rel)).map_err(|e| Error::io_in(&rel, e))?;
         if !remove_if(&hold.dir, name, *id).map_err(|e| Error::io_in(&rel, e))? {
             return Err(changed_with(
                 &rel,
@@ -751,14 +741,6 @@ fn mutate(
             Some(id)
         }
     };
-    if let Err(e) = hook(Point::Install(rel)) {
-        let e = io(e);
-        return Err(match original {
-            Some(_) => hold.give_back(&parent, &name, rel).err().unwrap_or(e),
-            None => e,
-        }
-        .into());
-    }
     if let Some(new_id) = new_id {
         if let Err(e) = hold.give(NEW, &parent, &name) {
             let e = if e.kind() == ErrorKind::AlreadyExists {
@@ -1139,7 +1121,7 @@ fn discard(root: &Dir, owned: &Owned) {
     // goes next, so nothing trusts what is left. A file that is not the one this run wrote
     // stays, and so do the directories then.
     let at = owned.location.shown();
-    let _ = remove_checked(&owned.dir, &owned.files, &at, &mut |_| Ok(()));
+    let _ = remove_checked(&owned.dir, &owned.files, &at);
     let loc = &owned.location;
     if same_dir(&owned.backups, &loc.name, loc.id) {
         // Removes only an empty directory.
@@ -1608,7 +1590,7 @@ pub fn restore_hooked(
             }
         }
     }
-    clean_up(&dir, &verified, hook)?;
+    clean_up(&dir, &verified)?;
     store.remove()?;
     Ok(out)
 }
@@ -1617,10 +1599,10 @@ pub fn restore_hooked(
 /// check it there and remove it, then remove the backup directory, and then the directories
 /// above it that the migration created, when they are empty. A file that is no longer the
 /// one that was checked stays, and so does the directory.
-fn clean_up(dir: &Dir, verified: &Verified, hook: Hook<'_>) -> Result<(), Error> {
+fn clean_up(dir: &Dir, verified: &Verified) -> Result<(), Error> {
     let loc = &verified.location;
     let shown_dir = loc.shown();
-    remove_checked(&verified.backup, &verified.files, &shown_dir, hook)?;
+    remove_checked(&verified.backup, &verified.files, &shown_dir)?;
     if !same_dir(&verified.backups, &loc.name, loc.id) {
         return Err(changed(&shown_dir, MigratePhrase::WhyChangedDuringRestore));
     }
