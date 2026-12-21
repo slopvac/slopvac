@@ -716,7 +716,7 @@ def test_schema_check_runs_on_pull_request_and_merge_group_only(context, runs):
 
 
 def run_schema_step(tmp_path: Path, context: dict) -> tuple[list[str], list[str]]:
-    """Run the step's script with stub ``git`` and ``python3``; return both call logs."""
+    """Run the step's script with stub ``git`` and ``uv``; return both call logs."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     calls = tmp_path / "calls"
@@ -726,8 +726,8 @@ def run_schema_step(tmp_path: Path, context: dict) -> tuple[list[str], list[str]
         'if [ "$1" = merge-base ]; then echo MERGEBASE; fi\n'
     )
     git.chmod(0o755)
-    python = bin_dir / "python3"
-    python.write_text(f'#!/bin/sh\necho "python3 $*" >> "{calls}"\n')
+    python = bin_dir / "uv"
+    python.write_text(f'#!/bin/sh\necho "uv $*" >> "{calls}"\n')
     python.chmod(0o755)
     env = {
         key: evaluate(value, ctx(context)) for key, value in SCHEMA_STEP["env"].items()
@@ -742,20 +742,20 @@ def run_schema_step(tmp_path: Path, context: dict) -> tuple[list[str], list[str]
     assert done.returncode == 0, done.stderr
     lines = calls.read_text().splitlines()
     return [x for x in lines if x.startswith("git")], [
-        x for x in lines if x.startswith("python3")
+        x for x in lines if x.startswith("uv")
     ]
 
 
 def test_schema_check_compares_a_queue_entry_with_the_group_base(tmp_path):
     _, python = run_schema_step(tmp_path, MERGE_GROUP)
-    assert python == [f"python3 scripts/contract/schema_compat.py --base {'b' * 40}"]
+    assert python == [f"uv run --no-sync python scripts/contract/schema_compat.py --base {'b' * 40}"]
 
 
 def test_schema_check_compares_a_pull_request_with_its_merge_base(tmp_path):
     pull = {**PULL_REQUEST, "base_ref": "main"}
     git, python = run_schema_step(tmp_path, pull)
     assert "git merge-base origin/main HEAD" in git
-    assert python == ["python3 scripts/contract/schema_compat.py --base MERGEBASE"]
+    assert python == ["uv run --no-sync python scripts/contract/schema_compat.py --base MERGEBASE"]
 
 
 # --- Rust scope: only pull requests narrow ------------------------------------
