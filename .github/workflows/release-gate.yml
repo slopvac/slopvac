@@ -97,6 +97,12 @@ jobs:
       - name: Add Vale to PATH
         run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      # The tagged tree must equal what the generators write. A candidate tag can point at a
+      # release-please branch whose own run has not passed yet. This is the one place the gate
+      # repeats the `generated` job of test.yml.
+      - name: Generated files
+        run: python3 scripts/generated.py
+
       # The `golden::` items run the RST adapter. With SLOPVAC_RST_LIVE set, its tests fail
       # instead of skipping when docutils is missing. Same step as test.yml's Rust job.
       - name: Install the pinned docutils for the RST tests

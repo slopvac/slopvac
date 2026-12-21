@@ -228,6 +228,13 @@ def main(argv: list[str] | None = None) -> int:
         if e.group == args.group and (not args.only or e.name in args.only)
     ]
     if args.changed:
+        pushed = os.environ.get("PRE_COMMIT_TO_REF", "")
+        if pushed and pushed != git("rev-parse", "HEAD").strip():
+            print(
+                "skipped: the pushed commit is not the checkout, so the work tree cannot "
+                "stand for it. CI runs the check; run `just generated` here to see it first."
+            )
+            return 0
         commits = push_range()
         chosen = with_dependents(
             [e for e in chosen if changed_since_push(e, commits)], args.group
