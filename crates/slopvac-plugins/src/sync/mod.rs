@@ -1416,8 +1416,6 @@ impl<'a> Syncer<'a> {
         };
         let (parent, name) = match confined(self.project_root, id, rel)? {
             Confined::Dir(path, dir) => {
-                #[cfg(feature = "test-support")]
-                self.store.resolved(&path);
                 let (hash, manifest) =
                     tree_hash_capturing_in(&dir, &path, MANIFEST_FILE, ExecSource::Modes).map_err(
                         |source| SyncError::Extract {
@@ -1433,9 +1431,7 @@ impl<'a> Syncer<'a> {
                 return Ok(Acquired::InPlace(path, manifest));
             }
             Confined::Other { path, parent, name } => {
-                // The test seam sees the path; every read below opens the file from `parent`.
-                #[cfg(feature = "test-support")]
-                self.store.resolved(&path);
+                // Every read below opens the file from `parent`.
                 drop(path);
                 (parent, name)
             }
@@ -1522,8 +1518,6 @@ impl<'a> Syncer<'a> {
     pub(crate) fn path_content(&self, id: &PackId, rel: &str) -> Result<Content, SyncError> {
         let (parent, name) = match confined(self.project_root, id, rel)? {
             Confined::Dir(path, dir) => {
-                #[cfg(feature = "test-support")]
-                self.store.resolved(&path);
                 let (hash, manifest) =
                     tree_hash_capturing_in(&dir, &path, MANIFEST_FILE, ExecSource::Modes).map_err(
                         |source| SyncError::Extract {
@@ -1534,9 +1528,7 @@ impl<'a> Syncer<'a> {
                 return Content::new(id, hash.as_str(), manifest, Held::Nothing);
             }
             Confined::Other { path, parent, name } => {
-                // The test seam sees the path; every read below opens the file from `parent`.
-                #[cfg(feature = "test-support")]
-                self.store.resolved(&path);
+                // Every read below opens the file from `parent`.
                 drop(path);
                 (parent, name)
             }
@@ -1822,8 +1814,6 @@ fn status_in(
             };
             let state = match in_place {
                 Some((dir, opened)) => {
-                    #[cfg(feature = "test-support")]
-                    store.resolved(&dir);
                     let passed =
                         tree_hash_capturing_in(&opened, &dir, MANIFEST_FILE, ExecSource::Modes);
                     #[cfg(feature = "test-support")]

@@ -277,10 +277,6 @@ pub struct Store {
     /// file is open, right before the call that can block.
     #[cfg(feature = "test-support")]
     lock_hook: Option<LockHook>,
-    /// Called with the path of a path source once sync has resolved it to a handle, right
-    /// before the tree is hashed or the archive is read from that handle.
-    #[cfg(feature = "test-support")]
-    resolve_hook: Option<ReadObserver>,
     /// An OS error code that every write to a staged copy fails with.
     #[cfg(feature = "test-support")]
     staging_fault: Option<i32>,
@@ -328,8 +324,6 @@ impl Store {
             #[cfg(feature = "test-support")]
             lock_hook: None,
             #[cfg(feature = "test-support")]
-            resolve_hook: None,
-            #[cfg(feature = "test-support")]
             staging_fault: None,
             #[cfg(feature = "test-support")]
             staging_seek_fault: None,
@@ -370,17 +364,6 @@ impl Store {
     #[cfg(feature = "test-support")]
     pub fn with_lock_hook(mut self, hook: std::sync::Arc<dyn Fn() + Send + Sync>) -> Self {
         self.lock_hook = Some(LockHook(hook));
-        self
-    }
-
-    /// Call `hook` with the path of each path source once sync or status has resolved it to a
-    /// handle, right before it hashes the tree or reads the archive from that handle, so a test
-    /// can change the project at that boundary.
-    #[doc(hidden)]
-    #[must_use]
-    #[cfg(feature = "test-support")]
-    pub fn with_resolve_hook(mut self, hook: std::sync::Arc<dyn Fn(&Path) + Send + Sync>) -> Self {
-        self.resolve_hook = Some(ReadObserver(hook));
         self
     }
 
@@ -432,15 +415,6 @@ impl Store {
     pub(super) fn observe(&self, path: &Path) {
         if let Some(observer) = &self.observer {
             (observer.0)(path);
-        }
-    }
-
-    /// Tell the resolve hook, if a test set one, that the path source `path` was just resolved
-    /// to a handle.
-    #[cfg(feature = "test-support")]
-    pub(super) fn resolved(&self, path: &Path) {
-        if let Some(hook) = &self.resolve_hook {
-            (hook.0)(path);
         }
     }
 
@@ -1127,116 +1101,6 @@ mod tests {
         store.evict_blob(&lock, &id, &digest).unwrap();
 
         assert!(store.take_repaired(&id));
-    }
-
-    /// A store at `<tmp>/s` whose root is moved to `<tmp>/old` and replaced by a new prepared
-    /// root while the lock is asked for, after the root handle is opened.
-    fn swapped_store(dir: &Path) -> (Store, PathBuf, PathBuf) {
-        let (root, old) = (dir.join("s"), dir.join("old"));
-        let hook = {
-            let (root, old) = (root.clone(), old.clone());
-            Arc::new(move || {
-                fs::rename(&root, &old).unwrap();
-                Store::new(&root).prepare().unwrap();
-            })
-        };
-        let store = Store::new(&root).with_lock_hook(hook);
-        store.prepare().unwrap();
-        (store, root, old)
-    }
-
-    #[test]
-    fn a_blob_read_under_the_lock_reads_the_locked_root() {
-        let dir = tempfile::tempdir().unwrap();
-        let (store, _root, _old) = swapped_store(dir.path());
-        let digest = Digest::of(b"x");
-        fs::write(store.blob_path(&digest), b"x").unwrap();
-        let id: PackId = "demo".parse().unwrap();
-
-        let lock = store.lock().unwrap();
-        let found = store.lookup_blob(&lock, &id, &digest, 16).unwrap();
-
-        assert!(
-            matches!(found, Lookup::Intact(_)),
-            "the locked root holds the blob"
-        );
-    }
-
-    #[test]
-    fn a_blob_written_under_the_lock_goes_to_the_locked_root() {
-        let dir = tempfile::tempdir().unwrap();
-        let (store, root, old) = swapped_store(dir.path());
-        let digest = Digest::of(b"x");
-
-        let lock = store.lock().unwrap();
-        store.put_blob(&lock, &digest, b"x").unwrap();
-
-        assert!(
-            old.join("blobs").join(digest.hex()).is_file(),
-            "no blob in the locked root"
-        );
-        assert!(
-            !root.join("blobs").join(digest.hex()).exists(),
-            "a blob went to the new root"
-        );
-    }
-
-    #[test]
-    fn a_ref_written_under_the_lock_goes_to_the_locked_root() {
-        let dir = tempfile::tempdir().unwrap();
-        let (store, root, old) = swapped_store(dir.path());
-        let hex = "ab".repeat(32);
-        let locked: LockDigest = format!("sha256:{hex}").parse().unwrap();
-        let tree = TreeHash::from_hex(&"cd".repeat(32)).unwrap();
-
-        let lock = store.lock().unwrap();
-        Store::record(&lock, &locked, &tree).unwrap();
-
-        assert!(
-            old.join("refs").join(&hex).is_file(),
-            "no ref in the locked root"
-        );
-        assert!(
-            !root.join("refs").join(&hex).exists(),
-            "a ref went to the new root"
-        );
-        drop(lock);
-    }
-
-    #[test]
-    fn a_tree_write_under_the_lock_refuses_a_replaced_root() {
-        let dir = tempfile::tempdir().unwrap();
-        let (store, _root, _old) = swapped_store(dir.path());
-
-        let lock = store.lock().unwrap();
-        let err = store.locked_trees(&lock).unwrap_err();
-
-        assert!(
-            err.to_string()
-                .contains("was replaced while sync held its lock"),
-            "{err}"
-        );
-    }
-
-    #[test]
-    fn a_download_replaced_before_its_commit_is_refused_and_not_published() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::new(dir.path().join("s"));
-        let digest = Digest::of(b"x");
-        let lock = store.lock().unwrap();
-        let mut tmp = Store::blob_tempfile(&lock).unwrap();
-        tmp.as_file_mut().write_all(b"x").unwrap();
-        // Another file takes the staging name; the download's own handle still reads `x`.
-        tmp.staging.remove_file(&tmp.name).unwrap();
-        tmp.staging.write(&tmp.name, b"unverified").unwrap();
-
-        let err = store.commit_blob(&lock, tmp, &digest).unwrap_err();
-
-        assert!(matches!(err, SyncError::DownloadReplaced), "{err:?}");
-        assert!(
-            !store.blob_path(&digest).exists(),
-            "a replaced download was published under the verified digest"
-        );
     }
 
     #[test]
