@@ -95,4 +95,4 @@ The command prints the review type and why, the scope, the exact payload, the mo
 
 ## Model recommendations
 
-[Reviewer model recommendations](../model-recommendations.md) ranks models by eval results. Those recommendations are pending re-evaluation. Treat them as a starting point, not as a verdict.
+[Reviewer model recommendations](../model-recommendations.md) ranks models by eval results. The published rows are the 2026-12-20 mechanical and update results, scored by detection by quotation; nearly every model scored 1.00, so they do not separate the models. The rewrite results are pending a rescore with fixed scorers. Treat the recommendations as a starting point, not as a verdict.

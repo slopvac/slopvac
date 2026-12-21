@@ -146,7 +146,7 @@ impl Evals {
     }
 }
 
-// STUB(slopvac-8l4.11.10): the data file holds no rows; they come back after the reviewer results are rescored.
+// STUB(slopvac-8l4.11.10): the data file holds no rewrite rows; they come back after the rewrite results are rescored.
 const TYPES: [ReviewType; 3] = [
     ReviewType::Mechanical,
     ReviewType::Update,
