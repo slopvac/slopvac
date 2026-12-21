@@ -74,6 +74,8 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 assert_cmd = "2.2.2"
 # The binary-routing tests checksum the PNG chunks they build.
 crc32fast.workspace = true
+# The plugin-host benchmark (CodSpeed's compat crate; see the workspace Cargo.toml).
+divan.workspace = true
 flate2.workspace = true
 insta.workspace = true
 jsonschema.workspace = true
@@ -99,6 +101,11 @@ snapbox.workspace = true
 tar.workspace = true
 # The binary-routing tests build Office Open XML, OpenDocument and EPUB packages.
 zip = { workspace = true, features = ["deflate-flate2"] }
+
+# Run with `cargo bench -p slopvac --bench plugin_host`. CodSpeed runs it as wall time only.
+[[bench]]
+name = "plugin_host"
+harness = false
 
 [lints]
 workspace = true
