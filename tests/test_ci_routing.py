@@ -1233,7 +1233,7 @@ def test_the_rust_shards_read_their_scope_on_the_steps_that_use_it():
     # miss the cache that a `--workspace` run on main saved.
     assert "RUST_AFFECTED" not in JOBS["rust"].get("env", {})
     users = [s for s in JOBS["rust"]["steps"] if "$RUST_AFFECTED" in s.get("run", "")]
-    assert [s["name"] for s in users] == ["Build the tests", "Build the examples", "Test", "Doctests"]
+    assert [s["name"] for s in users] == ["Build the tests", "Test", "Doctests"]
     for step in users:
         assert step["env"]["RUST_AFFECTED"] == "${{ needs.changes.outputs.rust_affected }}"
     for step in JOBS["rust"]["steps"]:
