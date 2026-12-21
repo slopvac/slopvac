@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 from conftest import FIXTURES, bounded, script
+from slopvac_plugin.conformance import session as session_module
 from slopvac_plugin.conformance.cases import handshake
 from slopvac_plugin.conformance.schemas import Schemas
 from slopvac_plugin.conformance.session import (
@@ -342,7 +343,7 @@ def test_drain_events_ends_at_its_window_while_frames_keep_coming(schemas: Schem
 
 
 def test_close_stops_at_the_deadline_when_the_plugin_ignores_end_of_input(
-    schemas: Schemas,
+    schemas: Schemas, monkeypatch: pytest.MonkeyPatch
 ):
     """The plugin never reads and never exits; close() ends it within the budget."""
     s = Session(hostile("deaf"), schemas, 30)
@@ -369,9 +370,18 @@ def test_close_stops_at_the_deadline_when_the_plugin_ignores_end_of_input(
             return limits[-1]
 
         s._time_left = recording  # type: ignore[method-assign]
+        killed_within: list[float] = []
+        real_kill_tree = session_module.kill_tree
+
+        def recording_kill_tree(proc, job=None, wait=10):
+            killed_within.append(wait)
+            return real_kill_tree(proc, job, wait)
+
+        monkeypatch.setattr(session_module, "kill_tree", recording_kill_tree)
         assert bounded(s.close, 30)
-        assert {0.5, 1, 2, 5} <= set(caps), "each wait of close() goes through the clamp"
+        assert {0.5, 1, 2, 5, 10} <= set(caps), "each wait of close() goes through the clamp"
         assert max(limits) <= 0.2
+        assert killed_within and max(killed_within) <= 0.2
         assert wait_for(lambda: s.proc.poll() is not None)
     finally:
         s.close()

@@ -544,9 +544,20 @@ def test_each_batch_reply_is_checked_against_its_own_request(mode, quiet_cwd):
     assert statuses(report) == {"P15": "fail"}, report.to_text()
 
 
-def test_a_case_that_outruns_its_budget_fails_instead_of_running_on(quiet_cwd):
+def test_a_case_that_outruns_its_budget_fails_instead_of_running_on(
+    quiet_cwd, monkeypatch
+):
     # 20 singleton batches at 0.3 s each would take 6 s; the budget is 1 s.
     documents = [{"id": f"d{n}", "text": "x"} for n in range(20)]
+    sent_batches = []
+    real_send = Session.send
+
+    def recording_send(self, message, **kwargs):
+        if "documents" in message.get("params", {}):
+            sent_batches.append(message)
+        return real_send(self, message, **kwargs)
+
+    monkeypatch.setattr(Session, "send", recording_send)
     report = run_conformance(
         script("raw_plugin.py", "batch1-slow"),
         inputs=tagger_input(documents),
@@ -556,6 +567,8 @@ def test_a_case_that_outruns_its_budget_fails_instead_of_running_on(quiet_cwd):
     assert statuses(report) == {"P15": "fail"}, report.to_text()
     # Not "the case ran past its time budget": that is what a run that used every batch gets.
     assert report.results[0].detail == "the time budget ran out"
+    # The loop was cut short: it started some batches, not all 20.
+    assert 0 < len(sent_batches) < 20
 
 
 def test_the_suite_budget_fails_the_cases_that_remain(quiet_cwd):
