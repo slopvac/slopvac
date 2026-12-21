@@ -201,6 +201,9 @@ docs-site:
   - 'docs/site-lint.toml'
   - 'scripts/docs/**'
   - 'tests/docs/**'
+  # The generator tests run in this job and use the locked dev environment.
+  - 'pyproject.toml'
+  - 'uv.lock'
   - 'schemas/**'
   # The site reads the plugin protocol code tables from this generated file.
   - 'docs/reference/plugin-protocol-codes.json'
