@@ -52,7 +52,8 @@ jobs:
           # shadow an import. `-P` alone would leave the environment and user site in play.
           set -uo pipefail
           status=0
-          uv run --no-project --with=markdown-it-py==4.3.0 python -I - 2>"$RUNNER_TEMP/markdown-audit.stderr" <<'PY' || status=$?
+          uv run --no-project --with=markdown-it-py==4.3.0 python -I - \
+            2>"$RUNNER_TEMP/markdown-audit.stderr" <<'PY' || status=$?
           import collections
           import json
           import os

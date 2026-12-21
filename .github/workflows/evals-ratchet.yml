@@ -4,7 +4,8 @@ name: Eval ratchet
 # corpus, and recurring CI runs no 2.x code. The 3.x ratchet is the Rust accuracy test,
 # `accuracy::no_rule_regressed_against_the_baseline` in slopvac-engine, which compares
 # with evals/baselines/rust.json. Ordinary PRs (profile `ci-pr`) exclude it; it runs in the
-# `ci` profile: PRs labelled `ci:heavy`, nightly and every release candidate. `just eval-ratchet` still runs the 2.x ratchet by hand. This
+# `ci` profile: PRs labelled `ci:heavy`, nightly and every release candidate.
+# `just eval-ratchet` still runs the 2.x ratchet by hand. This
 # workflow keeps one job only so that test.yml's `evals-ratchet` call stays valid until
 # the lane that owns test.yml removes that call; then this file goes too.
 
