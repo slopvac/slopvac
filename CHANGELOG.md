@@ -1,5 +1,27 @@
 # Changelog
 
+## [3.0.0-rc.9](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.8...rc/v3.0.0-rc.9) (2026-12-21)
+
+
+### Features
+
+* **agents:** prime lists the measured mechanical and update reviewers ([#1583](https://github.com/slopvac/slopvac/issues/1583)) ([63a6094](https://github.com/slopvac/slopvac/commit/63a6094744ee02934fe5c1c7edfbab88a4340763))
+
+
+### Bug Fixes
+
+* **evals:** one frozen pool, family-aware reviewer pairs, and a meaning-level fact oracle ([#1584](https://github.com/slopvac/slopvac/issues/1584)) ([7ee868c](https://github.com/slopvac/slopvac/commit/7ee868ce68e22c12459532b673230301b3d58529))
+
+
+### Performance
+
+* literal-first guards on core patterns that skip the JIT ([#1571](https://github.com/slopvac/slopvac/issues/1571)) ([b104a98](https://github.com/slopvac/slopvac/commit/b104a988afb16c5f0ce6c7a81f4320fe5862660d))
+
+
+### Documentation
+
+* **security:** describe the Rust program in THREAT_MODEL.md and state the same-user clauses ([#1564](https://github.com/slopvac/slopvac/issues/1564)) ([9432289](https://github.com/slopvac/slopvac/commit/9432289bd1964f17214dbf13f10ea9a6ead9a29c))
+
 ## [3.0.0-rc.8](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.7...rc/v3.0.0-rc.8) (2026-12-21)
 
 
