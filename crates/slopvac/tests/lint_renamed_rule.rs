@@ -90,7 +90,11 @@ fn config_with_rule(key: &str, level: &str) -> String {
 #[case::bare(OLD_BARE)]
 fn a_config_key_with_the_old_id_turns_the_rule_off_and_reports_the_rename(#[case] key: &str) {
     let on = project(SPELLING_ON, BODY);
-    assert_eq!(rule_ids(&lint(on.path(), &[])), [NEW, NEW], "spelling is on");
+    assert_eq!(
+        rule_ids(&lint(on.path(), &[])),
+        [NEW, NEW],
+        "spelling is on"
+    );
     let config = format!("{SPELLING_ON}\n[rules]\n\"{key}\" = \"off\"\n");
     let dir = project(&config, BODY);
     let report = lint(dir.path(), &[]);
@@ -268,7 +272,11 @@ fn assert_one_flag_notice(report: &Value, old: &str) {
 #[case::bare(OLD_BARE)]
 fn the_disable_option_takes_the_old_id_and_reports_the_rename(#[case] old: &str) {
     let dir = project(SPELLING_ON, BODY);
-    assert_eq!(rule_ids(&lint(dir.path(), &[])), [NEW, NEW], "spelling is on");
+    assert_eq!(
+        rule_ids(&lint(dir.path(), &[])),
+        [NEW, NEW],
+        "spelling is on"
+    );
     let report = lint(dir.path(), &["--disable", old]);
     assert!(rule_ids(&report).is_empty(), "{report}");
     assert_one_flag_notice(&report, old);
