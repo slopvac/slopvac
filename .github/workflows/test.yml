@@ -506,11 +506,69 @@ jobs:
   # rust-musl-build and the macOS cross-check stay here as the cheap stand-ins that catch a
   # musl or macOS build break on each change. The shards are one gated job: ci-gate sees
   # the result of the whole matrix.
+  rust-archive:
+    name: Rust archive
+    needs: changes
+    if: >-
+      !cancelled() && (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.rust == 'true'
+      )
+    runs-on: ubuntu-latest
+    # The limit only catches a stuck build or runner. nextest's ci profile ends a hung test
+    # on its own (slow-timeout 60s, terminate-after 5, so 5 minutes per test).
+    timeout-minutes: 30
+    env:
+      PROFILE: ${{ needs.changes.outputs.rust_profile }}
+      CARGO_PROFILE_DEV_SPLIT_DEBUGINFO: unpacked
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # rust-toolchain.toml pins the toolchain; the helper recovers from a partial install.
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: linux-x64
+          save-if: ${{ (github.ref == 'refs/heads/main' || github.head_ref == 'ci/rust-shard-build-time') && matrix.part == '1' }}  # EXPERIMENT
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with:
+          tool: nextest@0.9.152
+
+      # RUST_AFFECTED is `--workspace` or a checked list of `-p NAME` pairs; see rust-static.
+      # It is set on the steps that use it, not on the job: rust-cache hashes RUST_*
+      # variables into its key, so a job-level scope would keep a scoped run from restoring
+      # the cache that a `--workspace` run on main saved.
+      # A push to main builds the test binaries to warm the cache and to catch a build
+      # break, but does not run them: the merge-group run already did.
+      - name: Archive the tests
+        if: github.event_name != 'push'
+        env:
+          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
+        run: |
+          # shellcheck disable=SC2086
+          cargo nextest archive $RUST_AFFECTED --locked --profile ci-pr --archive-file "$RUNNER_TEMP/tests.tar.zst"
+
+      - name: Upload the archive
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nextest-archive
+          path: ${{ runner.temp }}/tests.tar.zst
+          compression-level: 0
+
   rust:
     name: >-
       Rust (linux-x64${{ github.event_name != 'push' &&
       format(' {0}/{1}', matrix.part, needs.changes.outputs.rust_parts_total) || '' }})
-    needs: changes
+    needs: [changes, rust-archive]
     if: >-
       !cancelled() && (
         needs.changes.outputs.force_all == 'true' ||
@@ -598,13 +656,20 @@ jobs:
       # The hash shards split the selection; each shard builds the tests itself from the
       # cache, because an archive job would add an upload and a queue hop to a build of
       # about three minutes.
+      - name: Download the archive
+        if: github.event_name != 'push'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nextest-archive
+          path: ${{ runner.temp }}
+
       - name: Test
         if: github.event_name != 'push'
         env:
           RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
         run: |
           # shellcheck disable=SC2086
-          cargo nextest run $RUST_AFFECTED --locked --profile "$PROFILE" --no-tests=pass \
+          cargo nextest run --archive-file "$RUNNER_TEMP/tests.tar.zst" --workspace-remap . --profile "$PROFILE" --no-tests=pass \
             --partition "hash:$PART/$PARTS"
 
       - name: Doctests
