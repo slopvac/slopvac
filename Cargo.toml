@@ -204,7 +204,6 @@ arithmetic_side_effects = "allow"
 # binaries. Set CARGO_PROFILE_DEV_DEBUG=true for a debugger session.
 [profile.dev]
 debug = "line-tables-only"
-split-debuginfo = "unpacked"
 
 # Release builds optimise for size (opt-level "s", fat LTO) to cut binary size and peak
 # RSS; the five hot crates on the lint path stay at opt-level 3 so lint time holds.
@@ -237,7 +236,6 @@ opt-level = 3
 inherits = "release"
 strip = "none"
 debug = "line-tables-only"
-split-debuginfo = "unpacked"
 
 # Profile for cargo-dist release builds.
 [profile.dist]
