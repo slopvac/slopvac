@@ -66,6 +66,8 @@ jobs:
       macro-command: cargo codspeed run -m walltime -p slopvac --bench plugin_host
       macro-test: ${{ inputs.macro_test || false }}
       release: ${{ startsWith(github.ref, 'refs/tags/rc/') }}
+      # Simulation plus Memory over every divan benchmark takes about 26 minutes on a hosted runner.
+      timeout-minutes: 45
 
   exec:
     uses: sjors-agentic/ci-workflows/.github/workflows/codspeed.yml@457e991bf9830f60a947b665b385bbd8af46a424 # v2.1.0 + #133 merge; re-pin to v3.0.0 on release
