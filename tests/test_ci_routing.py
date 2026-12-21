@@ -19,9 +19,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from collections.abc import Mapping
 from pathlib import Path
-from typing import NamedTuple
 
 import pytest
 import yaml
@@ -61,11 +59,10 @@ def test_every_path_class_is_a_changes_output_and_vice_versa():
     assert set(JOBS["changes"]["outputs"]) - scope_outputs == set(CLASSES)
 
 
-def test_gate_needs_every_job_except_the_routers_and_the_required_context_shims():
-    # ci-gate needs the planner and every gated job, never a router or the trust check.
+def test_gate_needs_every_job_except_the_required_context_shims():
+    # ci-gate needs the planner and every gated job.
     shims = {"gate", "lint-gate-compat", "security-gate-compat"}
-    routers = {name for name in JOBS if name in SELECTORS or name == TRUST}
-    assert set(GATE_NEEDS) == set(JOBS) - {"ci-gate"} - shims - routers
+    assert set(GATE_NEEDS) == set(JOBS) - {"ci-gate"} - shims
 
 
 # --- path classes -----------------------------------------------------------
@@ -582,13 +579,6 @@ FLAG_ENV = {
     "PLUGINS": "plugins",
     "A11Y": "a11y",
 }
-# The runner routers: every test.yml job that calls the shared select-runner workflow.
-SELECT_WORKFLOW = SHARED + "select-runner.yml@"
-SELECTORS = {
-    name: job for name, job in JOBS.items() if job.get("uses", "").startswith(SELECT_WORKFLOW)
-}
-# The merge-group trust check: it routes merge groups, and the gate never needs it.
-TRUST = "queue-trust"
 # The gated jobs that run on every pull request, merge group and dispatch, whatever the diff.
 ALWAYS = {
     "quick-lint",
@@ -794,13 +784,7 @@ def test_the_heavy_tier_runs_on_a_dispatch_and_the_label_only(event, labelled, r
 def test_the_heavy_job_calls_heavy_yml_when_the_plan_says_so():
     job = JOBS["heavy"]
     assert job["uses"] == "./.github/workflows/heavy.yml"
-    assert job["needs"] == [
-        "changes",
-        TRUST,
-        "fast-gate",
-        "select-heavy-musl",
-        "select-heavy-musl-2",
-    ]
+    assert job["needs"] == ["changes", "fast-gate"]
     assert job["permissions"] == {"contents": "read"}
     for runs in (True, False):
         context = {
@@ -841,9 +825,8 @@ def test_the_queue_and_a_dispatch_audit_the_whole_tree(event, mode):
     assert expression_value(expression, {"github.event_name": event}) == mode
 
 
-# --- runner selection ------------------------------------------------------
+# --- fast gate helpers ------------------------------------------------------
 
-ROUTING = {name: JOBS[name] for name in (TRUST, "select-runner", "quick-lint")}
 READY = {"github.event_name": "pull_request", "github.event.pull_request.draft": False}
 # A stand-in for `fast-gate` in a run_jobs scenario: the real job's `if`, with `changes` as
 # its only need. A scenario names the verdict instead of running the fast jobs.
@@ -855,806 +838,42 @@ def fast_gate_output(verdict: str = "pass") -> dict[str, dict[str, object]]:
     return {"fast-gate": {"verdict": verdict}}
 
 
-EVENTS = ["pull_request", "merge_group", "push", "schedule", "workflow_dispatch"]
-POOL = '["self-hosted","linux","x64","pool-x86"]'
-POOL_LARGE = '["self-hosted","linux","x64","pool-x86-large"]'
-REPOSITORY = "slopvac/slopvac"
-# The repository variable that skips every router and names the pool labels directly.
-FORCED = {"vars.POOL_FORCE": "true", "github.repository": REPOSITORY}
-SAME_REPO_PR = {
-    "github.event_name": "pull_request",
-    "github.event.pull_request": {"number": 7},
-    "github.event.pull_request.head.repo.full_name": REPOSITORY,
-}
-# Runs that select-runner keeps off the pool (its `untrusted` default). POOL_FORCE must
-# leave them on the hosted fallback too.
-UNTRUSTED = {
-    "dependabot": {**SAME_REPO_PR, "github.actor": "dependabot[bot]"},
-    "fork": {
-        **SAME_REPO_PR,
-        "github.event.pull_request.head.repo.full_name": "someone/slopvac",
-    },
-    "deleted-fork": {
-        "github.event_name": "pull_request",
-        "github.event.pull_request": {"number": 7},
-    },
-    # GitHub can send a fork pull request with an empty payload: no head to compare.
-    "empty-payload": {"github.event_name": "pull_request"},
-    "fork-review": {
-        **SAME_REPO_PR,
-        "github.event_name": "pull_request_review",
-        "github.event.pull_request.head.repo.full_name": "someone/slopvac",
-    },
-    "pull_request_target": {**SAME_REPO_PR, "github.event_name": "pull_request_target"},
-    # A merge group with a fork PR in it, and one whose trust check failed or was skipped.
-    "fork-queue": {
-        "github.event_name": "merge_group",
-        "needs.queue-trust.outputs.trusted": "false",
-    },
-    "unchecked-queue": {"github.event_name": "merge_group"},
-}
-TRUSTED = {
-    "same-repo-pr": SAME_REPO_PR,
-    "queue": {
-        "github.event_name": "merge_group",
-        "needs.queue-trust.outputs.trusted": "true",
-    },
-    "nightly": {"github.event_name": "schedule"},
-}
 
 
-@pytest.mark.parametrize("fail", [frozenset(), frozenset({"select-runner"})])
-def test_quick_lint_runs_on_a_ready_pull_request_even_when_selection_failed(fail):
-    assert "quick-lint" in run_jobs(ROUTING, READY, {}, fail=fail)
-
-
-@pytest.mark.parametrize(
-    "context",
-    [
-        {**READY, "github.event.pull_request.draft": True},
-        {"github.event_name": "push"},
-    ],
-    ids=["draft", "push"],
+# The gate jobs and the required-context shims run in every run, cancelled or not.
+ALWAYS_RUN = {"fast-gate", "ci-gate", "gate", "lint-gate-compat", "security-gate-compat"}
+CANCEL_EVENTS = ["pull_request", "workflow_dispatch", "push"]
+# Every other job whose condition names a status function replaces the implicit
+# `success()`, so its own condition must stop it in a cancelled run.
+STATUS_FUNCTION = re.compile(r"\b(?:always|cancelled|success|failure)\(\)")
+CANCEL_GUARDED = sorted(
+    j
+    for j in JOBS
+    if j not in ALWAYS_RUN and STATUS_FUNCTION.search(str(JOBS[j].get("if", "")))
 )
-def test_quick_lint_and_its_runner_selection_skip_a_draft_and_a_push(context):
-    assert run_jobs(ROUTING, context, {}) == set()
 
 
-@pytest.mark.parametrize(
-    "event", ["pull_request", "merge_group", "schedule", "workflow_dispatch"]
-)
-def test_every_event_quick_lint_runs_on_goes_through_the_router(event):
-    context = {**READY, "github.event_name": event}
-    trust = {TRUST} if event in ("merge_group", "workflow_dispatch") else set()
-    assert run_jobs(ROUTING, context, {}) == {"select-runner", "quick-lint", *trust}
-
-
-def test_the_routers_are_the_listed_ones():
-    assert set(SELECTORS) == {
-        "select-runner",
-        "select-rust-static",
-        "select-rust-msrv",
-        "select-rust-macos-check",
-        "select-rust-x64",
-        "select-rust-musl-build",
-        "select-heavy-musl",
-        "select-heavy-musl-2",
-        "select-test",
-        "select-python",
-        "select-docs",
-    }
-
-
-# One router per heavy job. The light classes keep one router per class.
-HEAVY_SELECTORS = {
-    "select-rust-static",
-    "select-rust-msrv",
-    "select-rust-macos-check",
-    "select-rust-x64",
-    "select-rust-musl-build",
-    "select-heavy-musl",
-    "select-heavy-musl-2",
-    "select-test",
-}
-# The routers of the heavy tier's musl partitions. They run only when this run calls
-# heavy.yml (a dispatch or the `ci:heavy` label), never in the merge queue; their routing
-# is tested in tests/test_heavy_workflow.py.
-HEAVY_TIER_SELECTORS = {"select-heavy-musl", "select-heavy-musl-2"}
-
-
-def pool_of(selector: str) -> str:
-    return POOL_LARGE if selector in HEAVY_SELECTORS else POOL
-
-
-@pytest.mark.parametrize("selector", sorted(SELECTORS))
-def test_every_router_calls_the_shared_selector_with_the_merge_queue_read_and_no_secret(selector):
-    # Since v1.7.0 select-runner.yml is a fixed split with no App token: it ignores the
-    # deprecated `min-idle` input and `app-private-key` secret, so no router passes them.
-    # The call still grants the merge queue read (contents and pull-requests, read only)
-    # that the selector's own group-trust check needs.
-    job = SELECTORS[selector]
-    assert job["uses"] == SELECT_WORKFLOW + CI_WORKFLOWS_V1_9_0
-    assert job["permissions"] == {"contents": "read", "pull-requests": "read"}
-    assert "secrets" not in job
-    heavy = selector in HEAVY_SELECTORS
-    assert job["with"]["class"] == ("heavy" if heavy else "light")
-
-
-@pytest.mark.parametrize("selector", sorted(SELECTORS))
-def test_every_router_routes_automatically_on_every_event(selector):
-    # No `force`: the merge queue routes like every other event, and POOL_FORCE skips the
-    # router instead. Fork pull requests and Dependabot keep the action's default for
-    # `untrusted`: the fallback.
-    assert set(SELECTORS[selector]["with"]) == set(selector_inputs(selector))
-
-
-def selector_inputs(selector: str) -> dict:
-    """The inputs a router passes: its class, and for a heavy router its own job key."""
-    if selector in HEAVY_SELECTORS:
-        return {"class": "heavy", "job-key": selector}
-    return {"class": "light"}
-
-
-@pytest.mark.parametrize("selector", sorted(SELECTORS))
-def test_every_router_passes_its_class_and_no_idle_check(selector):
-    # A heavy router names its own `job-key`: one key gives one answer per run attempt, so
-    # a shared key would send every heavy job of a run to the same side of POOL_SHARE.
-    assert SELECTORS[selector]["with"] == selector_inputs(selector)
-
-
-# Each routed job, listed by hand: a job that gains or loses a router fails here.
-ROUTED = {
-    ("test.yml", "quick-lint"): {"select-runner"},
-    ("test.yml", "rust-static"): {"select-rust-static"},
-    ("test.yml", "rust-msrv"): {"select-rust-msrv"},
-    ("test.yml", "rust-macos-check"): {"select-rust-macos-check"},
-    ("test.yml", "rust"): {"select-rust-x64"},
-    ("test.yml", "rust-musl-build"): {"select-rust-musl-build"},
-    ("test.yml", "test"): {"select-test"},
-    ("test.yml", "golden"): {"select-runner"},
-    ("test.yml", "lint-package"): {"select-python"},
-    ("lint.yml", "lychee"): {"select-docs"},
-    ("lint.yml", "prose"): {"select-docs"},
-    ("markdown-audit.yml", "inventory-and-audit"): {"select-docs"},
-}
-NEEDS_OUTPUT = re.compile(r"needs\.([\w-]+)\.outputs\.runs-on")
-
-
-class Routed(NamedTuple):
-    routers: frozenset[str]
-    caller: str  # the test.yml job that needs the routers
-    key: str | None  # the reusable workflow input the caller sets, if any
-    runs_on: str  # the routed job's own runs-on
-    body: dict
-
-
-def routed_jobs() -> dict[tuple[str, str], Routed]:
-    """(workflow, job) -> its routing, for each routed job.
-
-    A test.yml job is routed when its runs-on reads a router's output. A reusable
-    workflow's job is routed when its runs-on reads the input that a test.yml caller
-    sets from a router's output.
-    """
-    found = {}
-    for name, job in JOBS.items():
-        if name == "heavy":
-            continue  # two routed inputs for one matrix: tests/test_heavy_workflow.py
-        runs_on = " ".join(str(job.get("runs-on", "")).split())
-        if routers := frozenset(NEEDS_OUTPUT.findall(runs_on)):
-            found[("test.yml", name)] = Routed(routers, name, None, runs_on, job)
-        for key, value in (job.get("with") or {}).items():
-            if routers := frozenset(NEEDS_OUTPUT.findall(str(value))):
-                workflow = Path(job["uses"]).name
-                for job_id, body in load(workflow)["jobs"].items():
-                    inner = " ".join(str(body.get("runs-on", "")).split())
-                    if f"inputs.{key} " in inner:
-                        routing = Routed(routers, name, key, inner, body)
-                        found[(workflow, job_id)] = routing
-    return found
-
-
-ROUTED_JOBS_FOUND = routed_jobs()
-
-
-def rows_of(where: tuple[str, str]) -> list[dict | None]:
-    """The distinct matrix rows of a routed job; None for a job with one runner.
-
-    No routed test.yml job has a matrix of runners: the Rust platform legs are in
-    heavy.yml, whose routing is tested on its own below.
-    """
-    return [None]
-
-
-def router_of(where: tuple[str, str], row: dict | None) -> str | None:
-    """The router a routed job takes its runner from."""
-    (router,) = ROUTED[where]
-    return router
-
-
-def resolve(
-    where: tuple[str, str],
-    outputs: Mapping[str, str | None],
-    row: dict | None = None,
-    context: dict | None = None,
-) -> object:
-    """The runner a routed job gets, as Actions resolves its real runs-on expression.
-
-    `outputs` holds each router's runs-on output; a router left out was skipped and
-    has none. A reusable workflow's job reads the input its test.yml caller sets.
-    """
-    routed = ROUTED_JOBS_FOUND[where]
-    scope = dict(context or {})
-    for router, output in outputs.items():
-        if output is not None:
-            scope[f"needs.{router}.outputs.runs-on"] = output
-    for key, value in (row or {}).items():
-        scope[f"matrix.{key}"] = value
-    if routed.key is not None:
-        passed = JOBS[routed.caller]["with"][routed.key]
-        scope = {f"inputs.{routed.key}": render(passed, scope)}
-    return expression_value(routed.runs_on, scope)
-
-
-def os_of(row: dict | None) -> str:
-    """The hosted runner a matrix row names for itself."""
-    assert row is not None, "a job with one runner has no row of its own"
-    return row["os"]
-
-
-def hosted(where: tuple[str, str], row: dict | None) -> object:
-    return "ubuntu-latest" if router_of(where, row) else os_of(row)
-
-
-def fallback_of(selector: str) -> str:
-    # The shared selector's fallback is ubuntu-latest unless the call sets `fallback` or
-    # turns Blacksmith on; this public repository does neither.
-    passed = SELECTORS[selector]["with"]
-    return passed.get("fallback") or (
-        "blacksmith" if passed.get("blacksmith") == "true" else "ubuntu-latest"
-    )
-
-
-def test_the_routed_jobs_are_the_listed_ones():
-    found = {where: set(found.routers) for where, found in ROUTED_JOBS_FOUND.items()}
-    assert found == ROUTED
-
-
-@pytest.mark.parametrize("where", sorted(ROUTED))
-def test_every_routed_job_needs_its_routers(where):
-    routed = ROUTED_JOBS_FOUND[where]
-    needs = JOBS[routed.caller]["needs"]
-    assert routed.routers <= set([needs] if isinstance(needs, str) else needs)
-
-
-@pytest.mark.parametrize("where", sorted(ROUTED))
-def test_every_routed_job_falls_back_on_an_empty_output(where):
-    for router in ROUTED[where]:
-        assert fallback_of(router) == "ubuntu-latest"
-    for row in rows_of(where):
-        for output in ("", None):
-            outputs = dict.fromkeys(ROUTED[where], output)
-            assert resolve(where, outputs, row) == hosted(where, row)
-
-
-@pytest.mark.parametrize("where", sorted(ROUTED))
-def test_every_routed_job_takes_the_pool_from_its_own_router_only(where):
-    # With per-job routers, a row that reads another router's output would take a pool
-    # runner that router saw for its own job.
-    for row in rows_of(where):
-        for router in ROUTED[where]:
-            outputs = {r: (pool_of(r) if r == router else "") for r in ROUTED[where]}
-            mine = router_of(where, row) == router
-            expected = json.loads(pool_of(router)) if mine else hosted(where, row)
-            assert resolve(where, outputs, row) == expected, (row, router)
-
-
-def test_a_comma_separated_label_output_does_not_resolve():
-    with pytest.raises(json.JSONDecodeError):
-        labels = "self-hosted, linux, x64, pool-x86"
-        resolve(("test.yml", "quick-lint"), {"select-runner": labels})
-
-
-@pytest.mark.parametrize(
-    ("output", "expected"),
-    [
-        (None, "ubuntu-latest"),
-        ("", "ubuntu-latest"),
-        ('"ubuntu-latest"', "ubuntu-latest"),
-        (POOL, ["self-hosted", "linux", "x64", "pool-x86"]),
-    ],
-    ids=["absent", "empty", "hosted", "self-hosted"],
-)
-def test_quick_lint_resolves_each_router_output_to_a_runner(output, expected):
-    assert resolve(("test.yml", "quick-lint"), {"select-runner": output}) == expected
-
-
-# A routed job that a gate requires must still run when its router failed or was
-# skipped: its test.yml caller names `!cancelled()`, so it does not inherit the router's
-# result.
-@pytest.mark.parametrize("where", sorted(ROUTED))
-@pytest.mark.parametrize("outcome", ["failure", "skipped"])
-def test_every_routed_job_runs_when_its_router_fails_or_is_skipped(where, outcome):
-    routed = ROUTED_JOBS_FOUND[where]
-    assert "!cancelled()" in " ".join(str(JOBS[routed.caller]["if"]).split())
-    jobs = {"changes": {}, "fast-gate": FAST_GATE, TRUST: JOBS[TRUST]}
-    jobs[routed.caller] = JOBS[routed.caller]
-    for router in routed.routers:
-        jobs[router] = {"if": "false"} if outcome == "skipped" else SELECTORS[router]
-    context = {"github.event_name": "schedule"}
-    fail = routed.routers if outcome == "failure" else frozenset()
-    outputs = {"changes": {"force_all": "true"}, **fast_gate_output()}
-    assert routed.caller in run_jobs(jobs, context, outputs, fail=fail)
-
-
-def test_a_ready_pull_request_runs_the_linux_x64_leg_and_its_router():
-    routers = ROUTED[("test.yml", "rust")]
-    jobs = {
-        "changes": {},
-        "fast-gate": FAST_GATE,
-        TRUST: JOBS[TRUST],
-        "rust": JOBS["rust"],
-    }
-    jobs |= {r: SELECTORS[r] for r in routers}
-    outputs = {"changes": {"force_all": "true"}, **fast_gate_output()}
-    ran = run_jobs(jobs, READY, outputs)
-    assert ran == {"changes", "fast-gate", "rust", "select-rust-x64"}
-
-
-@pytest.mark.parametrize("where", sorted(ROUTED))
-def test_a_cancelled_run_skips_every_routed_job(where):
-    routed = ROUTED_JOBS_FOUND[where]
-    status = "cancelled"
-    assert not evaluate_expr(
-        str(JOBS[routed.caller]["if"]),
-        {"github.event_name": "schedule", "needs.changes.outputs.force_all": "true"},
-        status=status,
-    )
-
-
-# --- POOL_FORCE --------------------------------------------------------------
-
-
-@pytest.mark.parametrize("event", EVENTS)
-@pytest.mark.parametrize("selector", sorted(SELECTORS))
-def test_pool_force_skips_every_router(selector, event):
-    context = {**FORCED, "github.event_name": event}
-    assert not evaluate_expr(SELECTORS[selector]["if"], context)
-
-
-@pytest.mark.parametrize("trusted", sorted(TRUSTED))
-@pytest.mark.parametrize("where", sorted(ROUTED))
-def test_pool_force_sends_every_routed_job_to_its_pool(where, trusted):
-    # Every router skipped, so no output: the job names its pool labels itself.
-    context = {**FORCED, **TRUSTED[trusted]}
-    for row in rows_of(where):
-        router = router_of(where, row)
-        expected = json.loads(pool_of(router)) if router else os_of(row)
-        assert resolve(where, {}, row, context) == expected, row
-
-
-@pytest.mark.parametrize("untrusted", sorted(UNTRUSTED))
-@pytest.mark.parametrize("where", sorted(ROUTED))
-def test_pool_force_leaves_an_untrusted_run_on_the_fallback(where, untrusted):
-    context = {**FORCED, **UNTRUSTED[untrusted]}
-    for row in rows_of(where):
-        assert resolve(where, {}, row, context) == hosted(where, row), row
-
-
-@pytest.mark.parametrize("event", ["pull_request", "merge_group", "schedule"])
-@pytest.mark.parametrize("where", sorted(ROUTED))
-def test_every_routed_job_still_runs_when_pool_force_skips_its_routers(where, event):
-    routed = ROUTED_JOBS_FOUND[where]
-    context = {**FORCED, **READY, "github.event_name": event}
-    jobs = {"changes": {}, "fast-gate": FAST_GATE, TRUST: JOBS[TRUST]}
-    jobs[routed.caller] = JOBS[routed.caller]
-    jobs |= {router: SELECTORS[router] for router in routed.routers}
-    outputs = {"changes": {"force_all": "true"}, **fast_gate_output()}
-    ran = run_jobs(jobs, context, outputs)
-    assert not ran & routed.routers
-    caller_runs = evaluate(JOBS[routed.caller]["if"], {"force_all"}, event)
-    assert (routed.caller in ran) is caller_runs
-
-
-# --- manual dispatch -----------------------------------------------------------
-
-# A maintainer can dispatch CI on any ref, and a branch can hold changes staged from a
-# fork. Only a dispatch that queue-trust finds on the default branch may use the pool, in
-# either routing mode.
-DISPATCH = {"github.event_name": "workflow_dispatch"}
-
-
-def routing_mode(mode: str, where: tuple[str, str]) -> tuple[dict, dict]:
-    """The context and the router outputs of a run in `mode`.
-
-    Automatic routing: every router saw an idle pool runner. POOL_FORCE: every router
-    skipped, so none has an output.
-    """
-    if mode == "force":
-        return dict(FORCED), {}
-    return {}, {router: pool_of(router) for router in ROUTED[where]}
-
-
-@pytest.mark.parametrize("mode", ["auto", "force"])
-@pytest.mark.parametrize("where", sorted(ROUTED))
-def test_a_dispatch_on_the_default_branch_may_use_the_pool(where, mode):
-    context, outputs = routing_mode(mode, where)
-    context |= {**DISPATCH, "needs.queue-trust.outputs.trusted": "true"}
-    for row in rows_of(where):
-        router = router_of(where, row)
-        expected = json.loads(pool_of(router)) if router else os_of(row)
-        assert resolve(where, outputs, row, context) == expected, row
-
-
-# "false": another ref. "": the check failed. None: the check was skipped.
-@pytest.mark.parametrize("trusted", ["false", "", None])
-@pytest.mark.parametrize("mode", ["auto", "force"])
-@pytest.mark.parametrize("where", sorted(ROUTED))
-def test_a_dispatch_not_proven_on_the_default_branch_stays_hosted(where, mode, trusted):
-    context, outputs = routing_mode(mode, where)
-    context |= DISPATCH
-    if trusted is not None:
-        context["needs.queue-trust.outputs.trusted"] = trusted
-    for row in rows_of(where):
-        assert resolve(where, outputs, row, context) == hosted(where, row), row
-
-
-# --- merge group trust ---------------------------------------------------------
-
-QUEUE_TRUST = JOBS[TRUST]
-_TRUST_FOUND = re.search(
-    r"python3 - <<'PY'\n(.*?)\nPY\n", QUEUE_TRUST["steps"][0]["run"], re.DOTALL
-)
-assert _TRUST_FOUND, "the merge group trust step has no python3 heredoc"
-TRUST_SCRIPT = _TRUST_FOUND.group(1)
-HEAD_SHA = "56c0c0b78f013e0543f8f491a090b87f7a58cb39"
-BASE_SHA = "000627e5db9e265cc44a4a47c130c342eed36d06"
-QUEUE_REF = f"refs/heads/gh-readonly-queue/main/pr-1363-{BASE_SHA}"
-
-
-def entry(position: int, number: int, fork: bool = False, oid: str = "0" * 40) -> dict:
-    return {
-        "position": position,
-        "headCommit": {"oid": oid},
-        "pullRequest": {"number": number, "isCrossRepository": fork},
-    }
-
-
-def queue_answer(*nodes: dict, more: bool = False) -> str:
-    entries = {"pageInfo": {"hasNextPage": more}, "nodes": list(nodes)}
-    return json.dumps({"data": {"repository": {"mergeQueue": {"entries": entries}}}})
-
-
-def run_trust(
-    tmp_path: Path,
-    answer: str,
-    *,
-    exit_code: int = 0,
-    head_ref: str = QUEUE_REF,
-    event: str = "merge_group",
-    ref: str = QUEUE_REF,
-    default_branch: str = "main",
-) -> tuple[str, str, list[str]]:
-    """Run the trust step against a fake gh; return its output, its log and gh's args."""
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    gh = bin_dir / "gh"
-    gh.write_text(
-        '#!/bin/sh\nprintf "%s\\n" "$@" > "$FAKE_GH_ARGS"\n'
-        'cat "$FAKE_GH_ANSWER"\nexit "$FAKE_GH_EXIT"\n'
-    )
-    gh.chmod(0o755)
-    (tmp_path / "answer").write_text(answer)
-    out = tmp_path / "output"
-    out.touch()
-    env = {
-        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-        "FAKE_GH_ARGS": str(tmp_path / "args"),
-        "FAKE_GH_ANSWER": str(tmp_path / "answer"),
-        "FAKE_GH_EXIT": str(exit_code),
-        "GITHUB_OUTPUT": str(out),
-        "GH_TOKEN": "unused",
-        "EVENT_NAME": event,
-        "REF": ref,
-        "DEFAULT_BRANCH": default_branch,
-        "REPO": REPOSITORY,
-        "BASE_REF": "refs/heads/main",
-        "HEAD_REF": head_ref,
-        "HEAD_SHA": HEAD_SHA,
-    }
-    proc = subprocess.run(
-        [sys.executable, "-c", TRUST_SCRIPT],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    args_file = tmp_path / "args"
-    args = args_file.read_text().splitlines() if args_file.exists() else []
-    return out.read_text(), proc.stdout, args
-
-
-def test_the_trust_check_runs_hosted_with_a_read_only_token():
-    assert QUEUE_TRUST["if"] == (
-        "github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch'"
-    )
-    assert QUEUE_TRUST["runs-on"] == "ubuntu-latest"
-    assert QUEUE_TRUST["timeout-minutes"] == "5"
-    assert QUEUE_TRUST["permissions"] == {"contents": "read", "pull-requests": "read"}
-    assert QUEUE_TRUST["outputs"] == {"trusted": "${{ steps.trust.outputs.trusted }}"}
-    # No checkout and no action: nothing from the queued tree runs in the check.
-    (step,) = QUEUE_TRUST["steps"]
-    assert "uses" not in step
-    assert step["id"] == "trust"
-
-
-@pytest.mark.parametrize("event", EVENTS)
-def test_the_trust_check_runs_exactly_on_a_merge_group_and_a_dispatch(event):
-    ran = run_jobs({TRUST: QUEUE_TRUST}, {"github.event_name": event}, {})
-    checked = event in ("merge_group", "workflow_dispatch")
-    assert ran == ({TRUST} if checked else set())
-
-
-def test_a_dispatch_on_the_default_branch_is_trusted_without_a_query(tmp_path):
-    output, log, args = run_trust(
-        tmp_path, "unused", event="workflow_dispatch", ref="refs/heads/main"
-    )
-    assert output == "trusted=true\n", log
-    assert args == []
-
-
-@pytest.mark.parametrize(
-    ("ref", "default_branch"),
-    [
-        ("refs/heads/staged-fork-change", "main"),
-        # Git refs are case-sensitive; an Actions expression would match these.
-        ("refs/heads/Main", "main"),
-        ("refs/heads/MAIN", "main"),
-        ("refs/heads/main-backport", "main"),
-        ("refs/tags/v3.0.0", "main"),
-        ("refs/tags/main", "main"),
-        # A payload with no default branch fails closed.
-        ("refs/heads/main", ""),
-        ("refs/heads/", ""),
-    ],
-)
-def test_a_dispatch_on_another_ref_stays_hosted(tmp_path, ref, default_branch):
-    output, log, args = run_trust(
-        tmp_path,
-        "unused",
-        event="workflow_dispatch",
-        ref=ref,
-        default_branch=default_branch,
-    )
-    assert output == "trusted=false\n", log
-    assert args == []
-
-
-@pytest.mark.parametrize("where", sorted(ROUTED))
-def test_every_routed_job_needs_the_trust_check(where):
-    needs = JOBS[ROUTED_JOBS_FOUND[where].caller]["needs"]
-    assert TRUST in ([needs] if isinstance(needs, str) else needs)
-
-
-@pytest.mark.parametrize("trusted", ["false", "", None])
-@pytest.mark.parametrize("where", sorted(ROUTED))
-def test_an_untrusted_merge_group_ignores_its_routers(where, trusted):
-    # Automatic routing: a router that saw an idle pool runner does not send a group with a
-    # fork PR in it, or a group whose check failed, to the pool.
-    context = {"github.event_name": "merge_group"}
-    if trusted is not None:
-        context["needs.queue-trust.outputs.trusted"] = trusted
-    for row in rows_of(where):
-        outputs = {router: pool_of(router) for router in ROUTED[where]}
-        assert resolve(where, outputs, row, context) == hosted(where, row), row
-
-
-@pytest.mark.parametrize("where", sorted(ROUTED))
-def test_a_trusted_merge_group_takes_the_pool_its_routers_picked(where):
+def eligible(job: str, event: str, status: str) -> bool:
+    """Evaluate the job's real `if` with `force_all` set and the run in `status`."""
+    expr = TERM.sub("'true' == 'true'", " ".join(str(JOBS[job]["if"]).split()))
     context = {
-        "github.event_name": "merge_group",
-        "needs.queue-trust.outputs.trusted": "true",
+        "github.event_name": event,
+        "needs.changes.result": "success",
+        **fast_gate_context(event),
     }
-    for row in rows_of(where):
-        outputs = {router: pool_of(router) for router in ROUTED[where]}
-        router = router_of(where, row)
-        expected = json.loads(pool_of(router)) if router else os_of(row)
-        assert resolve(where, outputs, row, context) == expected, row
+    return evaluate_expr(expr, context, status=status)
 
 
-@pytest.mark.parametrize("where", sorted(ROUTED))
-def test_pool_force_leaves_a_merge_group_with_a_fork_pr_on_the_fallback(where):
-    context = {
-        **FORCED,
-        "github.event_name": "merge_group",
-        "needs.queue-trust.outputs.trusted": "false",
-    }
-    for row in rows_of(where):
-        assert resolve(where, {}, row, context) == hosted(where, row), row
+def test_the_cancel_guard_covers_the_slow_jobs():
+    assert {"rust-static", "rust", "test", "golden", "docs-site"} <= set(CANCEL_GUARDED)
 
 
-@pytest.mark.parametrize(
-    "nodes",
-    [
-        [entry(1, 1363, oid=HEAD_SHA)],
-        [entry(1, 1360), entry(2, 1363, oid=HEAD_SHA)],
-        # A fork PR queued behind the group is not in it.
-        [entry(1, 1363, oid=HEAD_SHA), entry(2, 1370, fork=True)],
-    ],
-    ids=["alone", "behind-same-repo", "fork-behind"],
-)
-def test_an_all_same_repository_group_may_use_the_pool(tmp_path, nodes):
-    output, log, args = run_trust(tmp_path, queue_answer(*nodes))
-    assert output == "trusted=true\n", log
-    assert args[:2] == ["api", "graphql"]
-    assert {"owner=slopvac", "name=slopvac", "branch=main"} <= set(args)
-
-
-@pytest.mark.parametrize(
-    "answer",
-    [
-        # A fork PR ahead of this one, and the group's own PR from a fork.
-        queue_answer(entry(1, 1360, fork=True), entry(2, 1363, oid=HEAD_SHA)),
-        queue_answer(entry(1, 1363, fork=True, oid=HEAD_SHA)),
-        # The flag missing or null, as a partial GraphQL answer gives it.
-        queue_answer(
-            {
-                "position": 1,
-                "headCommit": {"oid": HEAD_SHA},
-                "pullRequest": {"number": 1363},
-            }
-        ),
-        queue_answer({**entry(1, 1363, oid=HEAD_SHA), "pullRequest": None}),
-        # No entry for this group: the PR at another head, or another PR at this head.
-        queue_answer(entry(1, 1363)),
-        queue_answer(entry(1, 1364, oid=HEAD_SHA)),
-        queue_answer(),
-        # Two entries match, or one entry has no position.
-        queue_answer(entry(1, 1363, oid=HEAD_SHA), entry(2, 1363, oid=HEAD_SHA)),
-        queue_answer({**entry(1, 1360), "position": None}, entry(2, 1363, oid=HEAD_SHA)),
-        # A queue longer than one page.
-        queue_answer(entry(1, 1363, oid=HEAD_SHA), more=True),
-        # No merge queue, a GraphQL error, and output that is not JSON.
-        json.dumps({"data": {"repository": {"mergeQueue": None}}}),
-        json.dumps({"errors": [{"message": "Resource not accessible by integration"}]}),
-        "not json",
-    ],
-    ids=[
-        "fork-ahead",
-        "fork-self",
-        "flag-missing",
-        "pull-request-null",
-        "other-head",
-        "other-pr",
-        "empty-queue",
-        "ambiguous",
-        "no-position",
-        "second-page",
-        "no-queue",
-        "graphql-error",
-        "not-json",
-    ],
-)
-def test_a_group_that_is_not_proven_same_repository_stays_hosted(tmp_path, answer):
-    output, log, _ = run_trust(tmp_path, answer)
-    assert output == "trusted=false\n", log
-    assert "::notice::the run takes the hosted runners" in log
-
-
-def test_a_failed_queue_query_keeps_the_group_hosted(tmp_path):
-    answer = queue_answer(entry(1, 1363, oid=HEAD_SHA))
-    output, log, _ = run_trust(tmp_path, answer, exit_code=1)
-    assert output == "trusted=false\n", log
-    assert "query failed" in log
-
-
-@pytest.mark.parametrize(
-    "head_ref",
-    [
-        "refs/heads/main",
-        f"refs/heads/gh-readonly-queue/release/pr-1363-{BASE_SHA}",
-        "refs/heads/gh-readonly-queue/main/pr-1363-short",
-        "",
-    ],
-)
-def test_a_ref_that_is_not_this_queue_keeps_the_group_hosted(tmp_path, head_ref):
-    answer = queue_answer(entry(1, 1363, oid=HEAD_SHA))
-    output, log, args = run_trust(tmp_path, answer, head_ref=head_ref)
-    assert output == "trusted=false\n", log
-    assert args == []  # no query without a well-formed queue ref
-
-
-def python_legs(event: str) -> int:
-    axis = JOBS["lint-package"]["strategy"]["matrix"]["python"]
-    lists = [json.loads(t) for t in re.findall(r"'(\[.*?\])'", axis, re.DOTALL)]
-    by_event = {"pull_request": lists[0], "merge_group": lists[1]}
-    return len(by_event.get(event, lists[2]))
-
-
-def legs(where: tuple[str, str], router: str, event: str) -> int:
-    """The jobs that `where` sends through `router` on `event`, matrix legs included."""
-    if where == ("test.yml", "lint-package"):
-        return python_legs(event)
-    matrix = (ROUTED_JOBS_FOUND[where].body.get("strategy") or {}).get("matrix") or {}
-    return len(matrix["language"]) if "language" in matrix else 1
-
-
-def consumer_runs(where: tuple[str, str], event: str) -> bool:
-    """Whether the job runs on `event` when every path class matched."""
-    routed = ROUTED_JOBS_FOUND[where]
-    if not evaluate(JOBS[routed.caller]["if"], {"force_all"}, event):
-        return False
-    if where[0] == "test.yml" or "if" not in routed.body:
-        return True
-    triggers = load(where[0])["on"]["workflow_call"]["inputs"]
-    context = {"github.event_name": event, **{f"inputs.{k}": True for k in triggers}}
-    return evaluate_expr(routed.body["if"], context)
-
-
-def class_size(selector: str, event: str) -> int:
-    return sum(
-        legs(where, selector, event)
-        for where, routers in ROUTED.items()
-        if selector in routers and consumer_runs(where, event)
-    )
-
-
-@pytest.mark.parametrize("event", EVENTS)
-@pytest.mark.parametrize("selector", sorted(HEAVY_SELECTORS))
-def test_every_heavy_router_routes_at_most_one_job(selector, event):
-    # Each heavy router has its own job key, so it decides for one job.
-    assert class_size(selector, event) <= 1
-
-
-@pytest.mark.parametrize("event", EVENTS)
-@pytest.mark.parametrize("selector", sorted(SELECTORS))
-def test_every_router_runs_exactly_on_the_events_its_class_runs_on(selector, event):
-    # The slow routers need fast-gate: a gated event reads its `pass` verdict.
-    context = {"github.event_name": event, **fast_gate_context(event)}
-    runs = evaluate_expr(SELECTORS[selector]["if"], context)
-    assert runs is (class_size(selector, event) > 0)
-
-
-def test_the_merge_queue_routes_every_class():
-    routed = {s for s in SELECTORS if class_size(s, "merge_group") > 0}
-    assert routed == set(SELECTORS) - HEAVY_TIER_SELECTORS
-
-
-def test_the_linux_x64_rust_leg_runs_on_the_heavy_pool():
-    where = ("test.yml", "rust")
-    outputs = dict.fromkeys(ROUTED[where], POOL_LARGE)
-    assert resolve(where, outputs) == json.loads(POOL_LARGE)
-
-
-ROOT_SKIP = re.compile(r"geteuid\(\)\s*==\s*0|getuid\(\)\s*==\s*0|skipif\([^)]*\broot\b")
-# The test directories each Python-class job runs through pytest.
-PYTEST_DIRS = {
-    "test": ["tests", "packages/*/tests"],
-    "lint-package": ["packages/slopvac-lint/tests"],
-}
-
-
-def root_skipping_tests(patterns: list[str]) -> set[str]:
-    found = set()
-    for pattern in patterns:
-        for directory in ROOT.glob(pattern):
-            for path in directory.rglob("*.py"):
-                if path != Path(__file__).resolve() and ROOT_SKIP.search(path.read_text()):
-                    found.add(str(path.relative_to(ROOT)))
-    return found
-
-
-def test_the_root_skip_scan_finds_the_known_permission_tests():
-    found = root_skipping_tests(PYTEST_DIRS["test"])
-    assert {"tests/test_prime_prose_gate.py", "tests/test_tree_snapshot.py"} <= found
-
-
-@pytest.mark.parametrize("job", sorted(PYTEST_DIRS))
-def test_every_pytest_job_is_routed_to_the_pool(job):
-    # The pool image runs jobs as the non-root `runner` user, so tests guarded by
-    # geteuid() == 0 run there instead of skipping. Routed is best-effort: a hosted
-    # fallback runs them as the hosted non-root user too.
-    runs_on = " ".join(str(JOBS[job]["runs-on"]).split())
-    assert NEEDS_OUTPUT.search(runs_on)
+@pytest.mark.parametrize("job", CANCEL_GUARDED)
+def test_a_job_that_guards_on_cancelled_runs_until_the_run_is_cancelled(job):
+    events = [e for e in CANCEL_EVENTS if eligible(job, e, "success")]
+    assert events, f"{job} is never eligible in a live run"
+    for event in events:
+        assert not eligible(job, event, "cancelled")
 
 
 def test_the_full_suite_fails_when_it_runs_as_root():
@@ -1667,24 +886,6 @@ def test_the_full_suite_fails_when_it_runs_as_root():
     assert names.index(guard["name"]) < names.index(pytest_step["name"])
     assert guard["if"] == pytest_step["if"]
     assert 'test "$(id -u)" -ne 0' in guard["run"]
-
-
-def test_the_full_suite_has_its_own_heavy_class():
-    assert ROUTED[("test.yml", "test")] == {"select-test"}
-    passed = SELECTORS["select-test"]["with"]
-    assert passed == {"class": "heavy", "job-key": "select-test"}
-
-
-def test_the_rust_routers_ask_for_the_heavy_pool():
-    checks = {"select-rust-static", "select-rust-msrv", "select-rust-macos-check"}
-    for selector in ROUTED[("test.yml", "rust")] | checks:
-        assert SELECTORS[selector]["with"]["class"] == "heavy"
-
-
-def test_the_golden_check_shares_the_light_class_with_quick_lint():
-    # Both are light checks on every event but a push, so one router serves them.
-    assert ROUTED[("test.yml", "golden")] == {"select-runner"}
-    assert ROUTED[("test.yml", "quick-lint")] == {"select-runner"}
 
 
 # --- draft pull requests ----------------------------------------------------
@@ -2566,7 +1767,7 @@ def test_a_quoted_word_alone_is_still_read():
 
 # --- fast and slow stages ----------------------------------------------------
 # sjors-agentic/ci-workflows docs/test-tiers.md#stages: the fast jobs run first and `fast-gate`
-# judges them; each slow job, and each slow job's router, needs it and runs only on `pass`.
+# judges them; each slow job needs it and runs only on `pass`.
 
 FAST_KEYS = frozenset(
     {
@@ -2602,19 +1803,6 @@ SLOW_KEYS = frozenset(
         "codeql",
         "rust-musl-build",
         "heavy",
-    }
-)
-# The routers that serve slow jobs only. select-runner and select-docs also serve a fast job
-# (quick-lint, lint), so they stay roots.
-SLOW_ROUTERS = frozenset(
-    {
-        "select-rust-x64",
-        "select-rust-musl-build",
-        "select-test",
-        "select-rust-msrv",
-        "select-rust-macos-check",
-        "select-heavy-musl",
-        "select-heavy-musl-2",
     }
 )
 CI_WORKFLOWS_V1_9_0 = "8aeb68ea667aff69bbf8be6d42bab298a31d6041"
@@ -2765,31 +1953,13 @@ def test_a_slow_job_needs_the_fast_gate(job):
     assert "verdict == 'pass'" in " ".join(str(JOBS[job]["if"]).split())
 
 
-@pytest.mark.parametrize("router", sorted(SLOW_ROUTERS))
-def test_a_slow_router_needs_the_fast_gate(router):
-    assert "fast-gate" in needs_of(router)
-    assert "verdict == 'pass'" in " ".join(str(JOBS[router]["if"]).split())
-
-
-def test_the_slow_routers_are_the_routers_of_slow_jobs_only():
-    consumers: dict[str, set[str]] = {}
-    for routed in ROUTED_JOBS_FOUND.values():
-        for router in routed.routers:
-            consumers.setdefault(router, set()).add(routed.caller)
-    for router in HEAVY_TIER_SELECTORS:  # `heavy` is the one caller of both
-        consumers.setdefault(router, set()).add("heavy")
-    assert {r for r, callers in consumers.items() if callers <= SLOW_KEYS} == SLOW_ROUTERS
-    for router in set(SELECTORS) - SLOW_ROUTERS:
-        assert "fast-gate" not in ancestors(router), router
-
-
 # Whole-workflow scenarios: every test.yml job with its real `needs` and `if`, run by the
 # shared simulator. Class outputs are all true, so each job's own class never skips it.
 # The `heavy` output follows the planner: a dispatch, or a pull request with `ci:heavy`.
 BRACKET = re.compile(r"\['([\w-]+)'\]")
 ALL_CLASSES = dict.fromkeys(FLAG_ENV.values(), "true")
 GATES = {"ci-gate", *REQUIRED}
-HEAVY_TIER = {"heavy", *HEAVY_TIER_SELECTORS}
+HEAVY_TIER = {"heavy"}
 
 
 def graph(
@@ -2849,11 +2019,10 @@ def test_every_fast_job_but_the_queue_review_runs_on_a_pull_request():
 
 
 @pytest.mark.parametrize("event", ["pull_request", "merge_group", "workflow_dispatch"])
-def test_every_slow_job_and_router_runs_once_the_fast_stage_passes(event):
+def test_every_slow_job_runs_once_the_fast_stage_passes(event):
     ran = graph(event)
     assert "fast-gate" in ran
     assert SLOW_KEYS - {"codeql"} - HEAVY_TIER <= ran
-    assert SLOW_ROUTERS - HEAVY_TIER <= ran
     assert ("codeql" in ran) is (event == "workflow_dispatch")
     # The heavy tier runs where the planner selects it: a dispatch, never the queue.
     assert (HEAVY_TIER <= ran) is (event == "workflow_dispatch")
@@ -2866,11 +2035,11 @@ def test_the_heavy_tier_runs_once_the_fast_stage_passes_on_a_labelled_pull_reque
 
 
 @pytest.mark.parametrize(("event", "failed"), FAST_ON)
-def test_a_failed_fast_job_skips_every_slow_job_and_router(event, failed):
+def test_a_failed_fast_job_skips_every_slow_job(event, failed):
     before = graph(event)
     ran = graph(event, fail=frozenset({failed}))
     assert failed in ran and "fast-gate" in ran
-    assert not ran & (SLOW_KEYS | SLOW_ROUTERS)
+    assert not ran & SLOW_KEYS
     # ci-gate and the required contexts still report, so the failure is seen at once.
     assert GATES <= ran
     # The other fast jobs are not held back by it.
@@ -2880,13 +2049,13 @@ def test_a_failed_fast_job_skips_every_slow_job_and_router(event, failed):
 @pytest.mark.parametrize("event", ["pull_request", "merge_group"])
 def test_a_failed_slow_job_leaves_the_other_slow_jobs_running(event):
     ran = graph(event, fail=frozenset({"rust"}))
-    assert (SLOW_KEYS - {"codeql"} - HEAVY_TIER) | (SLOW_ROUTERS - HEAVY_TIER) <= ran
+    assert SLOW_KEYS - {"codeql"} - HEAVY_TIER <= ran
 
 
 @pytest.mark.parametrize("event", ["pull_request", "merge_group", "workflow_dispatch"])
-def test_a_fail_verdict_skips_every_slow_job_and_router_whatever_ran_before(event):
+def test_a_fail_verdict_skips_every_slow_job_whatever_ran_before(event):
     ran = graph(event, verdict="fail")
-    assert not ran & (SLOW_KEYS | SLOW_ROUTERS)
+    assert not ran & SLOW_KEYS
     assert FAST_KEYS & graph(event) == ran & FAST_KEYS
 
 
@@ -2896,26 +2065,12 @@ def test_a_draft_fails_the_fast_gate_and_leaves_only_the_gates():
 
 
 # A push to main runs no gate, so fast-gate is skipped and has no verdict: the slow jobs
-# that warm the caches there, and their routers, still run once the fast jobs end.
+# that warm the caches there still run once the fast jobs end.
 def test_a_push_to_main_runs_no_gate_and_still_warms_the_caches():
     ran = graph("push")
     assert not ran & ({"fast-gate"} | GATES)
     assert ran & PLAN_KEYS == PUSH_JOBS
-    routers = {
-        r
-        for where, rs in ROUTED.items()
-        if ROUTED_JOBS_FOUND[where].caller in PUSH_JOBS
-        for r in rs
-    }
-    assert routers & SLOW_ROUTERS == {
-        "select-rust-x64",
-        "select-rust-musl-build",
-        "select-test",
-        "select-rust-msrv",
-        "select-rust-macos-check",
-    }
-    assert routers <= ran
-    assert not ran & ((SLOW_ROUTERS - routers) | {"heavy", "codeql"})
+    assert not ran & {"heavy", "codeql"}
 
 
 # A push runs no gate, so the two cache-warming jobs that read only `changes` test its
@@ -2932,10 +2087,6 @@ def test_a_push_whose_changes_job_failed_skips_the_jobs_that_need_only_changes(j
 LABEL_TERM = "(github.event.action != 'labeled' || github.event.label.name == 'ci:heavy')"
 LABEL_GUARDED = {
     "changes",
-    "select-runner",
-    "select-rust-static",
-    "select-python",
-    "select-docs",
     "quick-lint",
     "fast-gate",
     "ci-gate",
@@ -2979,7 +2130,7 @@ def test_every_other_pull_request_run_still_runs_the_guarded_job(job, context):
 
 
 def test_a_run_for_an_ignored_label_runs_no_job_at_all():
-    # Not the planner, the routers, Quick lint, either gate or a required context.
+    # Not the planner, Quick lint, either gate or a required context.
     assert graph("pull_request", action="labeled", label="documentation") == set()
 
 

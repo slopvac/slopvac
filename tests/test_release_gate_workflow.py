@@ -37,10 +37,6 @@ RELEASE_WORKFLOWS = ("publish-pypi.yml", "release.yml")
 # never builds a 3.x artifact; the route job sends only tags before major 3 there.
 UNGATED_2X = {("release.yml", "publish-legacy-release")}
 
-# Shared reusable workflows from other repositories that read and never publish. A call
-# to any other remote workflow counts as publishing.
-READ_ONLY_SHARED = ("sjors-agentic/ci-workflows/.github/workflows/select-runner.yml@",)
-
 # Actions whose steps upload, attest, mint a write token or publish.
 PUBLISHING_ACTIONS = (
     "actions/upload-artifact@",
@@ -75,7 +71,7 @@ def publishes(job: dict, docs: dict[str, dict]) -> bool:
     called = job.get("uses")
     if called:
         if not called.startswith("./"):
-            return not called.startswith(READ_ONLY_SHARED)
+            return True  # a call to a remote workflow counts as publishing
         callee = Path(called).name
         if callee == GATE_WORKFLOW:
             return False
