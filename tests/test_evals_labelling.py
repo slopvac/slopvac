@@ -2070,14 +2070,15 @@ def test_every_pre_migration_row_is_remapped_or_archived_unchanged():
         counts[kind] = len(archived)
     assert counts == {"labels": 48, "revisions": 48, "disputes": 4}
     # Labels and revisions were one row per item (2347 before, 48 archived).
-    # Later judging added rows; pin the live-plus-archive totals exactly.
+    # Later judging added rows, and the maintainer's 120 spot-check verdicts
+    # (2026-12-21) added 25 revisions; pin the live-plus-archive totals exactly.
     totals = {}
     for kind in ("labels", "revisions"):
         live = lab.read_jsonl(LABELS_DIR / f"{kind}.jsonl")
         totals[kind] = len(live) + counts[kind]
         assert {r["item"] for r in live} <= live_ids
     assert totals["labels"] == 2451
-    assert totals["revisions"] == 2783
+    assert totals["revisions"] == 2808
 
 
 def test_duplicate_ids_are_all_named_and_judge_and_merge_refuse_cleanly(
