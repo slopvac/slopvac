@@ -89,3 +89,31 @@ repos:
         stages: [pre-push]
         pass_filenames: false
         always_run: true
+      # Generated files. scripts/generated.py lists every generator. The three that run in
+      # seconds rewrite their output at commit time, and the hook then fails so that you stage
+      # the result. The full check, which CI runs, is the pre-push hook.
+      - id: generated-text-unicode-tables
+        name: generated unicode tables (text)
+        entry: python3 scripts/generated.py --write --only text-unicode-tables
+        language: system
+        pass_filenames: false
+        files: ^(crates/slopvac-text/(tools/|src/unicode_data\.rs$)|mise\.toml$)
+      - id: generated-sanitize-tables
+        name: generated unicode tables (sanitize)
+        entry: python3 scripts/generated.py --write --only sanitize-tables
+        language: system
+        pass_filenames: false
+        files: ^(crates/slopvac-sanitize/(tools/|src/tables\.rs$)|packages/slopvac-plugin/src/slopvac_plugin/conformance/_unsafe_ranges\.py$)
+      - id: generated-release-please
+        name: generated release-please config
+        entry: python3 scripts/generated.py --write --only release-please
+        language: system
+        pass_filenames: false
+        files: ^(scripts/sync_release_please_crates\.py|release-please-config\.json|\.release-please-manifest\.json|plugins/.*|Cargo\.toml|crates/[^/]+/Cargo\.toml|(fuzz|crates/[^/]+/fuzz)/Cargo\.lock)$
+      - id: generated
+        name: generated files
+        entry: python3 scripts/generated.py --changed
+        language: system
+        stages: [pre-push]
+        pass_filenames: false
+        always_run: true

@@ -348,6 +348,7 @@ def rust_cache_steps() -> dict[tuple[str, str], dict]:
 def test_every_rust_cache_step_is_checked():
     assert set(rust_cache_steps()) == {
         ("test.yml", "rust-static"),
+        ("test.yml", "generated"),
         ("test.yml", "rust"),
         ("test.yml", "rust-musl-build"),
         ("heavy.yml", "rust"),
