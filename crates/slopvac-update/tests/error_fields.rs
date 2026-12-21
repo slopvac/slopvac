@@ -12,8 +12,9 @@ fn a_failed_download_names_its_asset_and_the_cause() {
         source: FetchError::Network("cause-sentinel".into()),
     }
     .to_string();
-    assert!(text.contains("asset-sentinel.tar.gz"), "{text}");
-    assert!(text.contains("cause-sentinel"), "{text}");
+    let asset = text.find("asset-sentinel.tar.gz").expect("names the asset");
+    let cause = text.find("cause-sentinel").expect("names the cause");
+    assert!(asset < cause, "{text}");
 }
 
 #[test]

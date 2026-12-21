@@ -271,6 +271,11 @@ mod tests {
         })
         .to_string();
         assert!(text.contains("diagram-note-long"), "{text}");
+        let text = scope_refusal(crate::ScopeRefusal::ProseCheckScope {
+            check: "diagram-meta-reference",
+        })
+        .to_string();
+        assert!(text.contains("diagram-meta-reference"), "{text}");
         let text = scope_refusal(crate::ScopeRefusal::LabelField {
             field: crate::LabelField::TextType,
         })
@@ -287,6 +292,9 @@ mod tests {
             "{text}"
         );
         let text = unchecked_syntax(crate::UncheckedSyntax::Call, 3).to_string();
-        assert!(text.contains("byte 3"), "{text}");
+        assert!(
+            text.contains("subroutine call") && text.contains("byte 3"),
+            "{text}"
+        );
     }
 }

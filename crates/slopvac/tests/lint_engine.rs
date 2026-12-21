@@ -10,6 +10,7 @@ use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+mod stderr_mode;
 mod support;
 
 /// One line of prose with several slop-lexicon words: 7 errors at the `normal` profile.
@@ -299,8 +300,13 @@ fn an_unknown_category_or_rule_name_is_a_usage_error() {
 #[test]
 fn a_quoted_unknown_selector_is_escaped_in_the_error_and_in_the_notice() {
     let (_dir, path) = project("bad.md", SLOPPY, None);
-    slopvac()
-        .args(["lint", "--disable", "a\"b"])
+    let mut cmd = slopvac();
+    // The Action relay doubles each stderr backslash, so the terminal-mode text needs the
+    // variables that switch it on removed.
+    for var in stderr_mode::TERMINAL_STDERR {
+        cmd.env_remove(var);
+    }
+    cmd.args(["lint", "--disable", "a\"b"])
         .arg(&path)
         .assert()
         .code(2)
