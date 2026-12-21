@@ -1807,7 +1807,10 @@ mod tests {
         let rel = std::path::Path::new(RECORD_DIR).join("record");
         let seen = super::look(&dir, &rel).map(|found| found.is_some());
         assert!(matches!(seen, Ok(false)), "{seen:?}");
-        assert!(tmp.path().join(RECORD_DIR).is_dir(), "the hook did not fire");
+        assert!(
+            tmp.path().join(RECORD_DIR).is_dir(),
+            "the hook did not fire"
+        );
     }
 
     proptest! {
