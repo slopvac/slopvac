@@ -114,6 +114,55 @@ fn every_core_pattern_runs_on_the_jit_where_the_target_has_one() {
     );
 }
 
+/// The core patterns that stay on the interpreter because of a variable-length lookbehind,
+/// each with the reason the interpreter is still cheap for it. A new pattern with such a
+/// lookbehind fails the test below unless an entry here says how its attempts stay cheap, for
+/// example a leading literal guard such as `(?=(?:will|shall)\s)`.
+const INTERPRETED: &[(&str, &str)] = &[
+    (
+        "core:prose-craft.future-tense",
+        "its will/shall branch starts with a `(?=(?:will|shall)\\s)` guard, so the interpreter rejects every other word boundary at once",
+    ),
+    (
+        "core:ai-tells-structure.contrastive-appositive",
+        "starts with a lookahead on the determiner list that its consuming part repeats, so most positions fail at the first check",
+    ),
+    (
+        "core:ste-procedural.condition-after-command",
+        "anchored at `^`, so the interpreter tries only line starts; its alternatives have no shared leading literal to guard on",
+    ),
+];
+
+/// A core pattern that skips the JIT must be named in [`INTERPRETED`], because the interpreter
+/// tries an unguarded pattern at every word boundary (slopvac-8l4.23.160). Adding a
+/// variable-length lookbehind to a core pattern is a deliberate choice that needs an entry.
+#[test]
+fn a_core_pattern_that_skips_the_jit_is_named_with_a_reason() {
+    let skipped: Vec<String> = matchers("core", true)
+        .into_iter()
+        .filter(|m| m.skipped)
+        .map(|m| m.id)
+        .collect();
+    let unlisted: Vec<&String> = skipped
+        .iter()
+        .filter(|id| !INTERPRETED.iter().any(|(listed, _)| listed == id))
+        .collect();
+    assert!(
+        unlisted.is_empty(),
+        "core patterns skip the JIT without an INTERPRETED entry: {unlisted:?}"
+    );
+    let stale: Vec<&str> = INTERPRETED
+        .iter()
+        .map(|(id, _)| *id)
+        .filter(|id| !skipped.iter().any(|s| s == id))
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "INTERPRETED names patterns that no longer skip: {stale:?}"
+    );
+    assert!(INTERPRETED.iter().all(|(_, why)| !why.is_empty()));
+}
+
 /// Without a JIT request nothing is skipped, so a skip is only ever a refused JIT.
 #[test]
 fn no_pattern_is_skipped_when_no_jit_was_asked_for() {
