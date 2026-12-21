@@ -2066,29 +2066,62 @@ def test_a_run_whose_lint_was_incomplete_is_unscored_and_left_out_of_the_summary
 # --- Ctrl-C stops the run -----------------------------------------------------------------
 
 
-# A running command sleeps this long unless the interrupt kills it. The test checks that
-# each command's process is gone, not how long the kill took.
-COMMAND_SLEEP = 120
+# A running command blocks until the test writes its `release` file, which the test
+# withholds while it checks that the interrupt ended the command. HANG_BOUND only
+# bounds a hang: when the interrupt does not end the command, the bound releases it
+# and the test fails as hung.
+HANG_BOUND = 30
 # The commands report ready by writing their pid files; a loaded machine may need
 # this long to start two interpreters. The wait ends as soon as both have.
 READY_SECONDS = 120
 
 
-@pytest.mark.usefixtures("sigint_raises")
-def test_ctrl_c_kills_running_model_commands_and_starts_no_more(tmp_path):
+def slow_command(tmp_path):
+    """A command that records its pid, then blocks until `tmp_path/release` exists."""
     script = tmp_path / "slow.py"
     script.write_text(
         "import os, sys, time, pathlib\n"
-        f"pathlib.Path({str(tmp_path)!r}, f'pid-{{os.getpid()}}').write_text('x')\n"
+        f"d = pathlib.Path({str(tmp_path)!r})\n"
+        "(d / f'pid-{os.getpid()}').write_text('x')\n"
         "sys.stdin.read()\n"
-        f"time.sleep({COMMAND_SLEEP})\n"
+        "while not (d / 'release').exists():\n"
+        "    time.sleep(0.02)\n"
     )
+    return f"{sys.executable} {script}"
+
+
+class HangWatchdog:
+    """Releases the blocked commands after HANG_BOUND, and records that it had to."""
+
+    def __init__(self, tmp_path):
+        self.release = tmp_path / "release"
+        self.fired = False
+        self._done = threading.Event()
+        self._thread = threading.Thread(target=self._watch, daemon=True)
+
+    def _watch(self):
+        if not self._done.wait(HANG_BOUND):
+            self.fired = True
+            self.release.write_text("")
+
+    def __enter__(self):
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._done.set()
+        self.release.write_text("")  # never leave a blocked command behind
+
+
+@pytest.mark.usefixtures("sigint_raises")
+def test_ctrl_c_kills_running_model_commands_and_starts_no_more(tmp_path):
+    command = slow_command(tmp_path)
     roster_ = [
         {
             "name": "slow",
             "family": "f",
             "tier": "t",
-            "command": f"{sys.executable} {script}",
+            "command": command,
         }
     ]
 
@@ -2100,7 +2133,7 @@ def test_ctrl_c_kills_running_model_commands_and_starts_no_more(tmp_path):
 
     threading.Thread(target=interrupt_once_two_commands_run, daemon=True).start()
     budget = models.Budget(100)
-    with pytest.raises(KeyboardInterrupt):
+    with HangWatchdog(tmp_path) as watchdog, pytest.raises(KeyboardInterrupt):
         models.execute(
             [t for t in tiny_tasks() if t["id"] == "a1"],
             roster_,
@@ -2109,6 +2142,8 @@ def test_ctrl_c_kills_running_model_commands_and_starts_no_more(tmp_path):
             workers=2,
             budget=budget,
         )
+    # The release was withheld the whole time, so only the interrupt ended them.
+    assert not watchdog.fired, "hung: the run waited for the commands to exit"
     pids = [int(p.name.removeprefix("pid-")) for p in tmp_path.glob("pid-*")]
     assert len(pids) == 2 and budget.spent == 2
     for pid in pids:
@@ -2195,17 +2230,6 @@ def test_the_committed_results_file_still_loads_and_summarises():
 # --- round 2: submission, repeated numbers, number facts, authored-review ids -----------
 
 
-def slow_command(tmp_path):
-    script = tmp_path / "slow.py"
-    script.write_text(
-        "import os, sys, time, pathlib\n"
-        f"pathlib.Path({str(tmp_path)!r}, f'pid-{{os.getpid()}}').write_text('x')\n"
-        "sys.stdin.read()\n"
-        f"time.sleep({COMMAND_SLEEP})\n"
-    )
-    return f"{sys.executable} {script}"
-
-
 def test_ctrl_c_during_job_submission_still_kills_started_commands_and_keeps_the_ledger(
     tmp_path, monkeypatch
 ):
@@ -2231,7 +2255,11 @@ def test_ctrl_c_during_job_submission_still_kills_started_commands_and_keeps_the
     roster_ = [
         {"name": "slow", "family": "f", "tier": "t", "command": slow_command(tmp_path)}
     ]
-    with models.Budget(100, ledger) as budget, pytest.raises(KeyboardInterrupt):
+    with (
+        HangWatchdog(tmp_path) as watchdog,
+        models.Budget(100, ledger) as budget,
+        pytest.raises(KeyboardInterrupt),
+    ):
         models.execute(
             [t for t in tiny_tasks() if t["id"] == "a1"],
             roster_,
@@ -2240,6 +2268,7 @@ def test_ctrl_c_during_job_submission_still_kills_started_commands_and_keeps_the
             workers=2,
             budget=budget,
         )
+    assert not watchdog.fired, "hung: the run waited for the commands to exit"
     pids = [int(p.name.removeprefix("pid-")) for p in tmp_path.glob("pid-*")]
     assert len(pids) == 2
     for pid in pids:

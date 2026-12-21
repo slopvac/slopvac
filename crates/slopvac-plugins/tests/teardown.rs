@@ -205,7 +205,8 @@ fn a_hung_table_helper_neither_blocks_the_kill_nor_outlives_it() {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (dir, cfg) = seam(
         "hung",
-        "echo $$ > \"$1/helper\"\nexec /bin/sleep 60\n",
+        // Blocks until the test writes `release`, which it withholds while it asserts.
+        "echo $$ > \"$1/helper\"\nwhile [ ! -e \"$1/release\" ]; do sleep 0.01; done\n",
         WALK,
     );
     let p = start_mode("children", &dir, &cfg);
@@ -213,20 +214,35 @@ fn a_hung_table_helper_neither_blocks_the_kill_nor_outlives_it() {
     let pids = pids_from(&dir.join("pids"));
     // The child that left the group is the test's to end, on unwind too.
     let guard = EndOnPanic(pids[1..].to_vec());
-    let _ = kill_all_live();
+    // The helper never exits by itself, so only the walk deadline can end it.
+    // The kill runs on a thread so a teardown that waits for the helper fails
+    // as hung instead of stalling the binary.
+    let (tx, rx) = mpsc::channel();
+    let killer = std::thread::spawn(move || {
+        let _ = kill_all_live();
+        tx.send(()).unwrap();
+    });
+    let returned = rx.recv_timeout(NO_HANG).is_ok();
     let helper: i32 = std::fs::read_to_string(dir.join("helper"))
         .unwrap()
         .trim()
         .parse()
         .unwrap();
-    let group_gone = wait_gone(&pids[..1]);
-    let helper_gone = wait_gone(&[helper]);
+    // All of this is checked while the release is still withheld.
+    let group_gone = returned && wait_gone(&pids[..1]);
+    let helper_gone = returned && wait_gone(&[helper]);
+    std::fs::write(dir.join("release"), "").unwrap();
+    killer.join().unwrap();
     // The walk failed, so the child that left the group is the test's to end.
     let _ = std::process::Command::new("kill")
         .args(["-9", &pids[1].to_string()])
         .status();
     guard.disarm();
     drop(p);
+    assert!(
+        returned,
+        "the kill hung: it waited for the helper's own exit"
+    );
     assert!(group_gone, "the group member {} survived", pids[0]);
     assert!(helper_gone, "the helper {helper} survived its deadline");
 }

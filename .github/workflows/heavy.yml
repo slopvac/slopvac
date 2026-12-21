@@ -18,8 +18,8 @@ name: heavy
 #   passed candidate, so the stable provenance gate (scripts/release_provenance.py)
 #   refuses to promote its tree. A stable tag runs no heavy tier: its candidate did.
 #
-# Each caller routes the two linux-x64-musl partitions through its own routers and passes
-# the picks in. Routing is best-effort: an empty input reads as ubuntu-latest.
+# This workflow takes no inputs: callers pass nothing in, and every leg runs on the hosted
+# image its matrix row names.
 # Every leg tests the whole workspace: the heavy tier takes no path filter. A pull
 # request that edits this file runs it only with the `ci:heavy` label or a dispatch of
 # test.yml on its branch.

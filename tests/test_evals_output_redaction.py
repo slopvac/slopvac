@@ -6,6 +6,7 @@ import json
 import os
 import shlex
 import sys
+import time
 
 import pytest
 
@@ -578,11 +579,24 @@ def test_an_unknown_policy_anywhere_in_a_journal_is_refused(tmp_path):
 
 
 @pytest.mark.parametrize("joiner", ["-", "."])
-def test_redaction_of_long_dotted_and_hyphenated_text_finishes_and_keeps_it(joiner):
-    # The quadratic scan this guards against never finishes at this size, so a regression
-    # hangs the test and ends at the runner's timeout; no clock is read here.
-    text = joiner.join(["ab"] * 200_000)
-    assert procs.redact_credentials(text) == text
+def test_redaction_of_long_dotted_and_hyphenated_text_keeps_it_and_does_linear_work(
+    joiner,
+):
+    # `re` exposes no step counter, so the work is the CPU time of one call. The test
+    # compares two sizes: 4x the text costs about 4x for linear work and about 16x for
+    # the quadratic scan, so a bound of 8x separates them without a time ceiling.
+    def cpu(parts: int) -> float:
+        text = joiner.join(["ab"] * parts)
+        best = float("inf")
+        for _ in range(2):
+            start = time.process_time()
+            out = procs.redact_credentials(text)
+            best = min(best, time.process_time() - start)
+            assert out == text
+        return best
+
+    small, large = cpu(2_000), cpu(8_000)
+    assert large < 8 * max(small, 1e-3), f"4x the text cost {large / small:.1f}x"
 
 
 @pytest.mark.parametrize(
