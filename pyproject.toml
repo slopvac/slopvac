@@ -37,6 +37,7 @@ testpaths = [
 ]
 addopts = "-q"
 markers = [
+  "pre30_2x: compares with the 2.x implementation; runs once before 3.0 in pre-3.0-2x.yml, never in a recurring workflow",
   "compat(*row_ids): proves the named preserve rows of docs/contract/compat/matrix.md (the Python tag; Rust tests use `/// Compat:`)",
 ]
 pythonpath = [".", "packages/slopvac-plugin/src"]

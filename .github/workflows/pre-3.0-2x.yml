@@ -2,7 +2,8 @@
 #
 # Every comparison with the 2.x implementation runs here and nowhere else: the 2.x fixture
 # generators in `--check` mode, the golden parity and preserve checks while golden.py exists,
-# and the tests that carry the `pre30_2x` marker (pytest) or the `pre30_2x_` prefix (nextest).
+# the 2.x package suite, the Rust parity tests of the `pre30` nextest profile, and the tests
+# that carry the `pre30_2x` marker (pytest).
 # No pull request, merge group, push, schedule or release gate runs them. Dispatch it once,
 # on the release candidate commit, and read the result before 3.0 goes out. Delete this file
 # with the 2.x code after the release.
@@ -77,12 +78,13 @@ jobs:
       - name: Golden check (preserve)
         run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode preserve
 
-      # Exit 5 means no test carries the marker (yet): the selection is empty, not a failure.
       - name: Python tests marked pre30_2x
-        run: |
-          status=0
-          uv run --locked --extra dev python -m pytest -q -m pre30_2x tests packages || status=$?
-          [ "$status" -eq 5 ] || exit "$status"
+        run: uv run --locked --extra dev python -m pytest -q -m pre30_2x tests packages/slopvac-plugin/tests
 
-      - name: Rust tests named pre30_2x_
-        run: cargo nextest run --workspace --locked --profile ci --no-tests=pass -E 'test(/^pre30_2x_/)'
+      # The `pre30` profile of .config/nextest.toml selects the 2.x parity tests, and only them.
+      - name: Rust tests that compare with the 2.x data
+        run: cargo nextest run --workspace --locked --profile pre30 --no-tests=fail
+
+      # The 2.x package's own suite, with Vale and its own dev environment.
+      - name: The 2.x package suite
+        run: uv run --locked --extra dev python -m pytest packages/slopvac-lint/tests -q

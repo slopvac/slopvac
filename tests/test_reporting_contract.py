@@ -18,6 +18,8 @@ from slopvac.reporting import REPORT_CATEGORIES, REPOSITORY_SLUG, ReportCategory
 ROOT = Path(__file__).resolve().parents[1]
 FORM_ROOT = ROOT / ".github" / "ISSUE_TEMPLATE"
 
+pytestmark = pytest.mark.pre30_2x  # compares with the 2.x implementation; runs once before 3.0
+
 
 def _field_form(field):
     attributes = {"label": field.label}

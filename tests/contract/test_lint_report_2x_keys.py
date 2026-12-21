@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
 from slopvac.model import (
     AiRegisterSummary,
     CategoryScore,
@@ -29,6 +30,8 @@ MODELS = (
     AiRegisterSummary,
 )
 FATES = {"preserve", "rename", "remove"}
+
+pytestmark = pytest.mark.pre30_2x  # compares with the 2.x implementation; runs once before 3.0
 
 
 def _spec_rows() -> dict[str, str]:

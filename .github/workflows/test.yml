@@ -965,10 +965,12 @@ jobs:
       # 5.3 with `loadfile`, 7.4 with the default distribution, and 2 GB peak memory for the
       # whole process tree. The options go on this command, not in PYTEST_ADDOPTS, so the
       # pytest runs that tests start keep their serial output.
+      # The 2.x package's own suite (packages/slopvac-lint) runs once before 3.0, in pre-3.0-2x.yml.
       - name: Run every discovered pytest suite
         if: github.event_name != 'push'
         run: >-
           python3 -m pytest -n 4 --dist loadfile --durations=50
+          --ignore=packages/slopvac-lint -m 'not pre30_2x'
           --junitxml="$RUNNER_TEMP/pytest-junit.xml"
 
       # The per-test durations of the suite, for the next round of cuts. A failed run keeps its
@@ -1114,10 +1116,6 @@ jobs:
         run: python3 scripts/install_vale.py --prefix "$HOME/.local/bin" --cache-dir "$RUNNER_TEMP/vale-cache"
       - name: Add Vale to PATH
         run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      - name: pytest
-        working-directory: packages/slopvac-lint
-        run: python3 -m pytest tests -q
 
       # The 2.x CLI looks for slopvac.toml from the working directory upward, and the
       # repository's own slopvac.toml is a 3.x file that it rejects (exit 2). The three
