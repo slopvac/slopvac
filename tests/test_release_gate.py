@@ -27,6 +27,7 @@ COMMANDS = {
     "compat-preserve": [*NEXTEST, "test(/^compat::preserve/)"],
     "compat-preserve-python": ["python3", "-m", "pytest", "-q", "-m", "compat"],
     "conformance": [*NEXTEST, "test(/^conformance::/)"],
+    "conformance-sdk": ["python3", "-m", "pytest", "-q", "-m", "conformance"],
     "html-snapshots": [
         *NEXTEST,
         "package(slopvac-report) & binary(snapshots_all_formats) & test(/^(binary_)?html$/)",
@@ -607,9 +608,9 @@ def cli(monkeypatch, capsys):
 
 def test_main_exits_zero_and_lists_every_item(cli, evidence):
     code, rows = cli(evidence)
-    # 3 tracker items + suites-configured + compat-pending + 10 commands + 11 approvals.
+    # 3 tracker items + suites-configured + compat-pending + 11 commands + 11 approvals.
     assert code == 0
-    assert len(rows) == 26
+    assert len(rows) == 27
     assert {r["status"] for r in rows} == {"pass"}
 
 
@@ -625,6 +626,9 @@ def test_main_exits_two_when_only_the_tracker_is_unavailable(cli, evidence):
     def no_bd(argv):
         if argv[0] == "bd":
             raise FileNotFoundError(2, "missing", "bd")
+        target = junit_path(argv)
+        if target is not None:
+            target.write_text(junit("pass"), encoding="utf-8")
         return subprocess.CompletedProcess(argv, 0, "", "")
 
     code, rows = cli(evidence, runner=no_bd)
@@ -649,7 +653,7 @@ def test_main_prints_a_table_by_default(monkeypatch, capsys, evidence):
     )
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "| Item | Status | Evidence |"
-    assert len(out) == 2 + 26
+    assert len(out) == 2 + 27
 
 
 # --- command-only mode -------------------------------------------------------
@@ -692,7 +696,7 @@ def commands_only_cli(monkeypatch, capsys, tmp_path):
     return run
 
 
-def test_commands_only_runs_the_ten_items_and_nothing_else(commands_only_cli):
+def test_commands_only_runs_the_eleven_items_and_nothing_else(commands_only_cli):
     code, rows, _ = commands_only_cli()
     assert code == 0
     assert [r["id"] for r in rows] == ["suites-configured", "compat-pending", *COMMANDS]
@@ -702,7 +706,9 @@ def test_commands_only_runs_the_ten_items_and_nothing_else(commands_only_cli):
 def test_commands_only_never_runs_the_tracker_or_reads_the_evidence(commands_only_cli):
     _, rows, calls = commands_only_cli()
     assert [c for c in calls if c[0] == "bd"] == []
-    assert calls == list(COMMANDS.values())
+    # The SDK conformance item adds a JUnit report option to its pinned argv.
+    plain = [[a for a in c if not a.startswith("--junitxml=")] for c in calls]
+    assert plain == list(COMMANDS.values())
     assert not [r for r in rows if r["id"].startswith("evidence")]
 
 
@@ -883,9 +889,11 @@ def compat_python_exits(code: int, report: str | None = None):
             return fake_git()(argv)
         if argv[0] == "bd":
             return subprocess.CompletedProcess(argv, 0, "[]", "")
-        if list(argv[: len(COMPAT_PYTHON)]) != COMPAT_PYTHON:
-            return subprocess.CompletedProcess(argv, 0, "", "")
         target = junit_path(argv)
+        if list(argv[: len(COMPAT_PYTHON)]) != COMPAT_PYTHON:
+            if target is not None:
+                target.write_text(junit("pass"), encoding="utf-8")
+            return subprocess.CompletedProcess(argv, 0, "", "")
         if target is not None and report != "":
             target.write_text(report or junit("pass"), encoding="utf-8")
         return subprocess.CompletedProcess(argv, code, "", "")
@@ -1592,3 +1600,32 @@ def test_pinned_bench_with_a_missing_binary_still_fails(tmp_path):
     result = _pinned_bench(tmp_path, tmp_path / "absent", os.environ["PATH"])
     assert "exit 2" in result.evidence
     assert result.status == "fail"
+
+
+SDK_ENTRY = {
+    "id": "conformance-sdk",
+    "title": "Python SDK conformance test",
+    "run": COMMANDS["conformance-sdk"],
+}
+
+
+@pytest.mark.parametrize(
+    ("code", "report", "status"),
+    [
+        (0, junit("pass"), "pass"),
+        (0, junit("pass", "skip"), "fail"),
+        (0, junit("skip"), "fail"),
+        (0, junit(), "fail"),
+        (5, None, "fail"),
+        (1, junit("fail"), "fail"),
+    ],
+    ids=["passed", "one-skipped", "all-skipped", "none-ran", "not-collected", "failed"],
+)
+def test_the_sdk_conformance_item_fails_on_a_skip_or_noncollection(code, report, status):
+    def runner(argv):
+        target = junit_path(argv)
+        if target is not None and report is not None:
+            target.write_text(report, encoding="utf-8")
+        return subprocess.CompletedProcess(argv, code, "", "")
+
+    assert gate.check_command(runner, SDK_ENTRY).status == status

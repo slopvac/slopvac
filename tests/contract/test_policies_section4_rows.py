@@ -19,6 +19,7 @@ The checks that read the repository and the checks of the checker itself (on tre
 
 from __future__ import annotations
 
+import ast
 import functools
 import importlib.util
 import re
@@ -60,29 +61,9 @@ class Ungated:
 # claim coverage that the marked test does not prove. Each entry names the work that gates it.
 UNGATED = (
     Ungated(
-        "V6",
-        "no test compares the code lock with the previous release's lock",
-        "slopvac-8l4.13.140",
-    ),
-    Ungated(
-        "V9",
-        "the release gate does not run the Python SDK conformance test",
-        "slopvac-8l4.13.141",
-    ),
-    Ungated(
-        "V10",
-        "the row needs the section 5.2 mapping correction",
-        "slopvac-8l4.13.142",
-    ),
-    Ungated(
         "C5",
         "the pretty renderer is borderless, so the row text needs a decision before a test can prove it",
         "slopvac-8l4.13.143",
-    ),
-    Ungated(
-        "R3",
-        "lint logs the directory argument, not the documents found under it",
-        "slopvac-8l4.13.146",
     ),
 )
 
@@ -109,6 +90,33 @@ def table_rows(policies: Path) -> list[str]:
 def markers(root: Path) -> list[Marked]:
     """Every `/// Conformance:` doc line under `root/crates/*/tests`, with the test it sits on."""
     return rust_markers.markers(root, rust_markers.CONFORMANCE)
+
+
+def python_markers(root: Path) -> list[tuple[Path, int, str, list[str]]]:
+    """Every `@pytest.mark.conformance("<ID>", ...)` test under `root`: file, line, name, IDs.
+
+    Python tests carry the marker as Rust tests carry `/// Conformance:`. The release gate's
+    `conformance-sdk` item runs them with `-m conformance` and fails on a skip. A test with a
+    `skip` or `skipif` decorator is left out, so a row it alone covers has no test.
+    """
+    found: list[tuple[Path, int, str, list[str]]] = []
+    for base in (root / "packages/slopvac-plugin/tests", root / "tests"):
+        for path in sorted(base.rglob("test_*.py")) if base.is_dir() else []:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.FunctionDef) or not node.name.startswith("test"):
+                    continue
+                ids: list[str] = []
+                skipped = False
+                for dec in node.decorator_list:
+                    call = dec if isinstance(dec, ast.Call) else None
+                    name = ast.unparse(call.func if call else dec)
+                    if name == "pytest.mark.conformance" and call:
+                        ids += [str(a.value) for a in call.args if isinstance(a, ast.Constant)]
+                    skipped = skipped or name in ("pytest.mark.skip", "pytest.mark.skipif")
+                if ids:
+                    found.append((path, node.lineno, node.name, [] if skipped else ids))
+    return found
 
 
 @dataclass
@@ -155,7 +163,10 @@ def check(
     rows = table_rows(root / "docs/contract/policies.md")
     found = markers(root)
     problems = Problems()
-    covered = {i for m in found if m.counts for i in m.ids}
+    py_found = python_markers(root)
+    covered = {i for m in found if m.counts for i in m.ids} | {
+        i for *_, ids in py_found for i in ids
+    }
     problems.table_without_gated_rows = not any(_family(r) in families for r in rows)
     seen: set[str] = set()
     for entry in ungated:
@@ -171,6 +182,11 @@ def check(
                 problems.ungated_rows_with_a_marker.append(row)
         elif row not in covered:
             problems.rows_without_a_test.append(row)
+    for path, line, test, ids in py_found:
+        unknown = [i for i in ids if i not in rows]
+        if unknown:
+            where = f"{path.relative_to(root)}:{line} {test}"
+            problems.markers_naming_an_unknown_row.append(f"{where}: {', '.join(unknown)}")
     for m in found:
         where = f"{m.path.relative_to(root)}:{m.line} {m.test}"
         unknown = [i for i in m.ids if i not in rows] or ([] if m.ids else ["(no ID)"])

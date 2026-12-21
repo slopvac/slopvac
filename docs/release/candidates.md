@@ -99,6 +99,8 @@ To promote `X.Y.Z`:
    python3 scripts/release_gate.py --candidate rc/vX.Y.Z-rc.N
    ```
 
+   The gate hands `--candidate` to the error-code comparison (V6) as the release identity when it has no `--tag`, so the comparison reads the lock of the tag before the candidate. That needs the earlier `rc/v3.*` and `v3.*` tags in the clone: run `git fetch --tags` first. Without a tag before it, the gate fails the comparison; it never falls back to the checked-out candidate.
+
    Then squash-merge the release PR. Release-please tags the merge commit `vX.Y.Z`. Its tree equals the candidate's tree, so the provenance gate accepts it.
 
 When release-please updates the release PR or `main` moves before step 7, the trees no longer match. Repeat from step 4 with the next candidate number.

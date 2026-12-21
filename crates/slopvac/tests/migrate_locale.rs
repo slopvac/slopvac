@@ -26,11 +26,12 @@ fn migrate(config: &str) -> (tempfile::TempDir, snapbox::cmd::OutputAssert) {
 
 const SECRET_URL: &str = "https://user:s3cret@example.com/x";
 
-/// Tests toward row V10 of policies.md section 4. The row stays ungated until it cites the
-/// section that holds the mapping table and a test covers each disposition.
+/// Tests of row V10 of policies.md section 4 for the locale rows of the mapping table (config.md,
+/// section 5.2). The other dispositions are in `crates/slopvac-migrate/tests/conformance_v10.rs`.
 mod conformance {
     use super::*;
 
+    /// Conformance: V10
     #[rstest]
     #[case::top_level(
         "[locale]\ndefault = \"fr-FR\"\n",
@@ -69,6 +70,7 @@ mod conformance {
         assert!(!dir.path().join("slopvac.toml").exists());
     }
 
+    /// Conformance: V10
     #[rstest]
     #[case::en_us("en-US")]
     #[case::en_gb("en-GB")]

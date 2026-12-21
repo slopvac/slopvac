@@ -419,7 +419,57 @@ def test_the_gate_checks_out_the_pull_request_head_or_the_callers_commit(docs):
     assert checkout["with"] == {
         "persist-credentials": "false",
         "ref": GATE_CHECKOUT_REF,
+        # V6 reads the previous release's lock from its tag, so the tags must be there.
+        "fetch-tags": "true",
     }
+
+
+def _release_tag_seen_by_a_command(tag_args: list[str], monkeypatch) -> str | None:
+    """The SLOPVAC_RELEASE_TAG that a command started by `release_gate.main` inherits."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("gate_under_test", ROOT / "scripts/release_gate.py")
+    assert spec is not None and spec.loader is not None
+    gate = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, gate)
+    spec.loader.exec_module(gate)
+    seen: list[str | None] = []
+
+    def record(argv, **kwargs):
+        seen.append(kwargs["env"].get("SLOPVAC_RELEASE_TAG"))
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    def run_gate(config, runner, *_args, **_kwargs):
+        runner(["true"])
+        return []
+
+    monkeypatch.setattr(gate.subprocess, "run", record)
+    monkeypatch.setattr(gate, "run_gate", run_gate)
+    monkeypatch.setenv("SLOPVAC_RELEASE_TAG", "stale/inherited")
+    gate.main(tag_args)
+    assert os.environ["SLOPVAC_RELEASE_TAG"] == "stale/inherited", "main leaks its change"
+    assert len(seen) == 1
+    return seen[0]
+
+
+def test_the_gate_hands_its_tag_to_the_commands_as_the_release_identity(monkeypatch):
+    assert _release_tag_seen_by_a_command(["--tag", "v3.1.0"], monkeypatch) == "v3.1.0"
+
+
+def test_a_candidate_only_promotion_hands_the_candidate_on_as_the_release_identity(
+    monkeypatch,
+):
+    args = ["--candidate", "rc/v3.0.0-rc.10"]
+    assert _release_tag_seen_by_a_command(args, monkeypatch) == "rc/v3.0.0-rc.10"
+
+
+def test_an_explicit_tag_wins_over_the_candidate_as_the_release_identity(monkeypatch):
+    args = ["--tag", "v3.0.0", "--candidate", "rc/v3.0.0-rc.10"]
+    assert _release_tag_seen_by_a_command(args, monkeypatch) == "v3.0.0"
+
+
+def test_a_gate_run_without_a_tag_hands_no_release_identity_on(monkeypatch):
+    assert _release_tag_seen_by_a_command([], monkeypatch) is None
 
 
 def test_the_gate_installs_the_tools_the_contract_tests_require(docs):
@@ -740,6 +790,8 @@ JOB_ENV_FOR_THE_GATE = {
     "SLOPVAC_REQUIRE_NEXTEST",
     "SLOPVAC_RST_LIVE",
 }
+# What `scripts/release_gate.py` itself adds to the environment of every command it runs.
+GATE_SCRIPT_ENV = {"SLOPVAC_REQUIRE_PREVIOUS_RELEASE_LOCK", "SLOPVAC_RELEASE_TAG"}
 GITHUB_FILE_WRITE = re.compile(
     r'^echo\s+"(?P<value>[^"]*)"\s*>>\s*"\$GITHUB_(?P<file>ENV|PATH)"\s*(#.*)?$'
 )
@@ -752,6 +804,12 @@ STUB = """#!/bin/sh
   /usr/bin/env -0
   printf 'END\\0'
 }} >> "{log}"
+# A pytest run asked for a JUnit report gets one passed test, as a real run would write.
+for arg in "$@"; do
+  case "$arg" in
+    --junitxml=*) printf '<testsuite tests="1"><testcase name="t"/></testsuite>' > "${{arg#--junitxml=}}" ;;
+  esac
+done
 exit 0
 """
 
@@ -889,7 +947,19 @@ def test_the_gate_step_reports_every_command_row_under_the_jobs_setup(docs, tmp_
     assert not [r for r in rows if r["status"] != "pass"], rows
     # Each command ran once, through the stub, with exactly its configured argv; the
     # tools inherit only the variables the job's setup adds.
-    ran = [[Path(c["tool"]).name, *c["argv"]] for c in calls]
+    # Only the SDK conformance item adds a JUnit report option, exactly one, to its pinned
+    # argv; every other command (this untagged run included) has none and its exact argv.
+    sdk = next(e["run"] for e in configured if e["id"] == "conformance-sdk")
+    ran = []
+    for c in calls:
+        argv = [Path(c["tool"]).name, *c["argv"]]
+        reports = [a for a in argv if a.startswith("--junitxml=")]
+        if argv[: len(sdk)] == list(sdk):
+            assert len(reports) == 1 and argv[-1] == reports[0], argv
+            argv = argv[:-1]
+        else:
+            assert not reports, argv
+        ran.append(argv)
     expected = [[entry["run"][0], *entry["run"][1:]] for entry in configured]
     assert sorted(ran) == sorted(expected)
     # Any other variable (a pytest or nextest filter, a toolchain override) is a change
@@ -916,4 +986,4 @@ def test_the_gate_step_reports_every_command_row_under_the_jobs_setup(docs, tmp_
     host = {w.decode().split("=", 1)[0] for w in baseline_env.split(b"\0") if w}
     for call in calls:
         assert call["tool"].startswith(str(tmp_path)), call["tool"]
-        assert set(call["env"]) - host <= JOB_ENV_FOR_THE_GATE
+        assert set(call["env"]) - host <= JOB_ENV_FOR_THE_GATE | GATE_SCRIPT_ENV

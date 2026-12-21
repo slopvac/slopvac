@@ -282,9 +282,15 @@ mod lock_rules {
     }
 }
 
-/// Tests toward row V6 of policies.md section 4: the codes are unique and kebab-case, and the
-/// committed lock keeps every shipped code. The row stays ungated: nothing compares the lock with
-/// the one of the previous release.
+/// Tests of row V6 of policies.md section 4: the codes are unique and kebab-case, and a later
+/// release keeps every code of the earlier one. The earlier release is the newest `rc/v3.*` or
+/// `v3.*` tag, read with `git show`, which needs no network. A clone without that tag (a shallow
+/// checkout) skips the comparison, unless `SLOPVAC_REQUIRE_PREVIOUS_RELEASE_LOCK` is set, as the
+/// release gate does: then a missing tag fails the test.
+///
+/// `SLOPVAC_RELEASE_TAG` names the release the run is for (the gate sets it from `--tag`). The
+/// earlier release is the greatest tag that precedes it by version, with every `-rc.N` before
+/// its final, so a tagged candidate never compares against its own lock.
 mod conformance {
     use super::*;
 
@@ -315,6 +321,151 @@ mod conformance {
     #[test]
     fn the_committed_lock_keeps_every_shipped_code() {
         assert_eq!(check_lock(LOCK, &catalogs(), RETIRED), Vec::<String>::new());
+    }
+
+    /// Every `code kind` line of `previous` is in `current`, and its code is registered or
+    /// retired. Returns one problem per line that is not.
+    fn dropped_since(previous: &str, current: &str) -> Vec<String> {
+        let now: BTreeSet<&str> = current
+            .lines()
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .collect();
+        let registered: BTreeSet<&str> = ALL
+            .iter()
+            .flat_map(|(_, f)| f().iter().map(|e| e.code))
+            .chain(RETIRED.iter().map(|r| r.code))
+            .collect();
+        previous
+            .lines()
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .filter_map(|line| {
+                let code = line.split(' ').next().unwrap_or(line);
+                if !now.contains(line) {
+                    Some(format!(
+                        "`{line}` of the previous release is not in the lock"
+                    ))
+                } else if !registered.contains(code) {
+                    Some(format!(
+                        "`{code}` of the previous release is neither registered nor retired"
+                    ))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    /// The sort key of an `rc/v3.X.Y-rc.N` or `v3.X.Y` tag: the version, then 0 for an
+    /// `-rc.N` (ordered by N) and `u64::MAX` for the final, so an RC precedes its final.
+    fn release_key(tag: &str) -> Option<([u64; 3], u64)> {
+        let (version, rc) = match tag.strip_prefix("rc/v") {
+            Some(rest) => {
+                let (v, n) = rest.split_once("-rc.")?;
+                (v, n.parse::<u64>().ok().filter(|n| *n > 0)?)
+            }
+            None => (tag.strip_prefix('v')?, u64::MAX),
+        };
+        let mut parts = version.split('.').map(|p| p.parse::<u64>().ok());
+        let key = [parts.next()??, parts.next()??, parts.next()??];
+        (parts.next().is_none() && key[0] == 3).then_some((key, rc))
+    }
+
+    /// The greatest tag of `tags` that precedes `release`, or the greatest of all when
+    /// `release` is None. A tag that is `release` itself, or follows it, is never chosen.
+    fn predecessor<'a>(tags: &[&'a str], release: Option<&str>) -> Option<&'a str> {
+        let bound = release.map(release_key);
+        if matches!(bound, Some(None)) {
+            return None;
+        }
+        tags.iter()
+            .filter_map(|t| release_key(t).map(|k| (k, *t)))
+            .filter(|(k, _)| bound.flatten().is_none_or(|b| *k < b))
+            .max()
+            .map(|(_, t)| t)
+    }
+
+    #[test]
+    fn an_rc_cut_compares_against_the_rc_before_it_never_itself() {
+        let tags = [
+            "rc/v3.1.0-rc.1",
+            "rc/v3.1.0-rc.2",
+            "v3.0.0",
+            "rc/v3.0.0-rc.1",
+        ];
+        assert_eq!(
+            predecessor(&tags, Some("rc/v3.1.0-rc.2")),
+            Some("rc/v3.1.0-rc.1")
+        );
+        assert_eq!(predecessor(&tags, Some("rc/v3.1.0-rc.1")), Some("v3.0.0"));
+    }
+
+    #[test]
+    fn a_final_cut_compares_against_its_last_rc_never_itself() {
+        let tags = [
+            "v3.1.0",
+            "rc/v3.1.0-rc.1",
+            "rc/v3.1.0-rc.10",
+            "rc/v3.1.0-rc.2",
+            "v3.0.0",
+        ];
+        assert_eq!(predecessor(&tags, Some("v3.1.0")), Some("rc/v3.1.0-rc.10"));
+    }
+
+    #[test]
+    fn no_release_identity_picks_the_greatest_tag_and_a_bad_one_picks_none() {
+        let tags = [
+            "v3.0.0",
+            "rc/v3.1.0-rc.1",
+            "v2.9.0",
+            "rc/v3.1.0-rc.0",
+            "nightly",
+        ];
+        assert_eq!(predecessor(&tags, None), Some("rc/v3.1.0-rc.1"));
+        assert_eq!(predecessor(&tags, Some("not-a-tag")), None);
+        assert_eq!(predecessor(&["v3.0.0"], Some("v3.0.0")), None);
+    }
+
+    /// The `docs/reference/error-codes.lock` of the release before `SLOPVAC_RELEASE_TAG`
+    /// (or the newest release tag), or why there is none.
+    fn previous_release_lock() -> Result<String, String> {
+        let git = |args: &[&str]| -> Result<String, String> {
+            let out = std::process::Command::new("git")
+                .args(args)
+                .current_dir(env!("CARGO_MANIFEST_DIR"))
+                .output()
+                .map_err(|e| format!("git did not run: {e}"))?;
+            if !out.status.success() {
+                return Err(String::from_utf8_lossy(&out.stderr).into_owned());
+            }
+            String::from_utf8(out.stdout).map_err(|e| e.to_string())
+        };
+        let listed = git(&["tag", "--list", "rc/v3.*", "v3.*"])?;
+        let tags: Vec<&str> = listed.lines().collect();
+        let release = std::env::var("SLOPVAC_RELEASE_TAG")
+            .ok()
+            .filter(|t| !t.is_empty());
+        let tag = predecessor(&tags, release.as_deref()).ok_or_else(|| {
+            format!("no release tag precedes {release:?} in this clone; fetch tags")
+        })?;
+        git(&["show", &format!("{tag}:docs/reference/error-codes.lock")])
+    }
+
+    /// Conformance: V6
+    #[test]
+    fn no_code_of_the_previous_release_is_dropped() {
+        let previous = match previous_release_lock() {
+            Ok(lock) => lock,
+            Err(why) if std::env::var_os("SLOPVAC_REQUIRE_PREVIOUS_RELEASE_LOCK").is_none() => {
+                eprintln!("previous release lock unavailable, comparison skipped: {why}");
+                return;
+            }
+            Err(why) => panic!("the previous release lock is required here: {why}"),
+        };
+        assert!(
+            previous.lines().count() > 100,
+            "the previous lock looks empty"
+        );
+        assert_eq!(dropped_since(&previous, LOCK), Vec::<String>::new());
     }
 }
 
