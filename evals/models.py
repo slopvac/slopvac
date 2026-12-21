@@ -153,6 +153,15 @@ ERRORS = {
     ),
     "rescore-alias": "--out {out} is also the {role}; rescore never writes its inputs",
     "rescore-call": "rescore asked {model} for an answer; it asks no model",
+    "recommend-empty": "nothing to recommend",
+    "recommend-tie": (
+        "cannot combine results: two task sets of {date} measure {kind}, "
+        "or two runs of {date} measure the same jobs of it"
+    ),
+    "recommend-separated": (
+        "--separated {value!r} must read TYPE:HIGHER>LOWER and name two reviewers "
+        "of that type, the first with the higher success rate"
+    ),
     "rescore-passage": (
         "review task {task} names no passage and its prompt does not hold one, "
         "so it cannot be scored"
@@ -2638,6 +2647,138 @@ def recommendations(
         "status": "published",
         "date": results["date"],
         "repeats": results["repeats"],
+        "rows": rows,
+    }
+
+
+def _run_key(run: Mapping[str, Any]) -> tuple[Any, ...]:
+    return (run["task"], run["model"], run.get("repeat", 0), run.get("variant"))
+
+
+def _reviewer_runs(doc: Mapping[str, Any], kind: str) -> list[Mapping[str, Any]]:
+    """The reviewer runs of `kind` in one file, each authored review naming its
+    candidate (`candidate_sha256`) from this file's author rows and pool, so the
+    author rows themselves can be left behind."""
+    ids = candidate_ids(doc)
+    out: list[Mapping[str, Any]] = []
+    for run in doc["runs"]:
+        if run["type"] != kind or run["role"] != "reviewer":
+            continue
+        if run.get("variant") == "authored" and "candidate_sha256" not in run:
+            known = ids.get((run["task"], run.get("repeat", 0)))
+            run = run | {"candidate_sha256": known}
+        out.append(run)
+    return out
+
+
+def _measured_runs(
+    docs: Sequence[Mapping[str, Any]], kind: str
+) -> dict[str | None, list[Mapping[str, Any]]]:
+    """Per task-set hash, the newest reviewer runs of `kind`, as one file each.
+
+    Only reviewer jobs count: a file that ran only authors of `kind` measured no
+    reviewer of it. The files of a task set are walked newest first, and every
+    reviewer job any of them ran is observed, whether or not it was kept. A job
+    is kept only from the newest file that ran it, so an earlier run's score of
+    a job a later file reran never returns, even through a file that is itself
+    partly rerun. Two files of one date that ran the same job raise.
+    """
+    shards: dict[str | None, dict[str, list[Mapping[str, Any]]]] = {}
+    for doc in docs:
+        runs = _reviewer_runs(doc, kind)
+        if runs:
+            by_date = shards.setdefault(doc.get("tasks_sha256"), {})
+            by_date.setdefault(doc["date"], []).append({**doc, "runs": runs})
+    accepted: dict[str | None, list[Mapping[str, Any]]] = {}
+    for digest, by_date in shards.items():
+        observed: set[tuple[Any, ...]] = set()
+        for date in sorted(by_date, reverse=True):
+            same = by_date[date]
+            keys = [{_run_key(r) for r in shard["runs"]} for shard in same]
+            if len(set().union(*keys)) < sum(len(k) for k in keys):
+                raise model_error("recommend-tie", date=date, kind=kind)
+            for shard in same:
+                runs = [r for r in shard["runs"] if _run_key(r) not in observed]
+                if runs:
+                    accepted.setdefault(digest, []).append({**shard, "runs": runs})
+            observed.update(*keys)
+    return accepted
+
+
+def _separated_rows(
+    rows: Sequence[Mapping[str, Any]], separated: Sequence[str]
+) -> list[dict[str, str]]:
+    """`TYPE:HIGHER>LOWER` flags as rows, each checked against the reviewer rows."""
+    rates = {
+        (r["review_type"], r["model"]): r["success_rate"]
+        for r in rows
+        if r["success_rate"] is not None
+    }
+    out = []
+    for value in separated:
+        kind, _, pair = value.partition(":")
+        higher, _, lower = pair.partition(">")
+        high, low = rates.get((kind, higher)), rates.get((kind, lower))
+        if high is None or low is None or high <= low:
+            raise model_error("recommend-separated", value=value)
+        out.append({"review_type": kind, "higher": higher, "lower": lower})
+    return out
+
+
+def combined_recommendations(
+    docs: Sequence[Mapping[str, Any]],
+    *,
+    publish: bool = False,
+    rescored: str | None = None,
+    separated: Sequence[str] = (),
+) -> dict[str, Any]:
+    """`recommendations` over several results files.
+
+    Each review type takes its rows from the newest reviewer runs of that type,
+    job by job, so a later run of some types or jobs replaces an earlier run's
+    rows for those only (`_measured_runs`); a file of author runs alone changes
+    nothing. The
+    header carries the newest date among the types and the fewest repeats. Each
+    type also records the dates of the files behind it, and `rescored` when every file behind it was
+    rescored from a journal. `separated` names the reviewer pairs
+    (`TYPE:HIGHER>LOWER`) whose gap a paired resample put outside noise.
+    """
+    if not docs:
+        raise model_error("recommend-empty")
+    if not publish:
+        newest = max(docs, key=lambda d: d["date"])
+        return recommendations(newest, publish=False) | {
+            "repeats": min(d["repeats"] for d in docs)
+        }
+    rows: list[dict[str, Any]] = []
+    types: dict[str, dict[str, Any]] = {}
+    repeats: list[int] = []
+    for kind in TYPES:
+        groups = _measured_runs(docs, kind)
+        if not groups:
+            continue
+        joined = [
+            (merge_results(*g) if len(g) > 1 else g[0], g) for g in groups.values()
+        ]
+        newest = max(j["date"] for j, _ in joined)
+        latest = [(j, g) for j, g in joined if j["date"] == newest]
+        if len(latest) > 1:
+            raise model_error("recommend-tie", date=newest, kind=kind)
+        doc, shards = latest[0]
+        part = recommendations(doc, publish=True)
+        rows.extend(part["rows"])
+        repeats.append(part["repeats"])
+        entry: dict[str, Any] = {"dates": sorted({s["date"] for s in shards})}
+        if rescored and all("rescored_from" in s for s in shards):
+            entry["rescored"] = rescored
+        types[kind] = entry
+    return {
+        "schema_version": RECOMMENDATIONS_SCHEMA,
+        "status": "published",
+        "date": max(t["dates"][-1] for t in types.values()),
+        "repeats": min(repeats),
+        "types": types,
+        "separated": _separated_rows(rows, separated),
         "rows": rows,
     }
 

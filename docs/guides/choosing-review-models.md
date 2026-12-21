@@ -95,4 +95,4 @@ The command prints the review type and why, the scope, the exact payload, the mo
 
 ## Model recommendations
 
-[Reviewer model recommendations](../model-recommendations.md) ranks models by eval results. The published rows are the 2026-12-20 mechanical and update results, scored by detection by quotation; nearly every model scored 1.00, so they do not separate the models. The rewrite results are pending a rescore with fixed scorers. Treat the recommendations as a starting point, not as a verdict.
+[Reviewer model recommendations](../model-recommendations.md) ranks models by eval results. The published rows are the 2026-12-20 mechanical and update results, scored by detection by quotation; nearly every model scored 1.00, so they do not separate the models. The rewrite rows come from the 2026-11 runs, rescored on 2026-12-21 with the fixed scorers and no model call. They are matched over 11 planted tasks. `gpt-6.1-sol` ranks first, but only its lead over `gpt-6-luna` is clear of noise. Treat the recommendations as a starting point, not as a verdict.
