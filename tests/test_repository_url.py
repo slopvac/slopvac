@@ -1,7 +1,7 @@
 """The project URL in the lint package metadata names the repository.
 
 The 2.x registry comparison in test_reporting_contract.py runs once before 3.0. This check does
-not import the package, so it keeps running in every recurring lane.
+not import the package, so it keeps running in the tooling lane.
 """
 
 from __future__ import annotations
