@@ -39,7 +39,7 @@ PYTHON = "3.14.8"  # keep in step with mise.toml
 # Plain Python, then the project environment with its dev extra (`slopvac`, the SDK
 # generator, pytest).
 UV_PY = ["uv", "run", "--no-project", "--python", PYTHON, "python"]
-UV_DEV = ["uv", "run", "--locked", "--extra", "dev", "python"]
+UV_DEV = ["uv", "run", "--locked", "--extra", "dev", "--python", PYTHON, "python"]
 
 RECURRING = "recurring"
 PRE_RELEASE_ONCE = "pre-release-once"
@@ -53,6 +53,10 @@ class Entry:
     outputs: tuple[str, ...]
     needs: tuple[str, ...] = ()
     group: str = RECURRING
+    # A generator that re-seeds its inputs from the repository's prose (README, docs) in write
+    # mode drifts on every doc edit. Its own check mode recomputes only the expected values for
+    # the stored inputs, so the check run passes this flag and a nonzero exit means drift.
+    check_flag: str = ""
 
 
 ENTRIES: tuple[Entry, ...] = (
@@ -111,6 +115,15 @@ ENTRIES: tuple[Entry, ...] = (
         outputs=("release-please-config.json", ".release-please-manifest.json"),
     ),
     Entry(
+        "token-cover",
+        (*UV_PY, "crates/slopvac-rules/tests/fixtures/derive_token_cover.py"),
+        inputs=(
+            "crates/slopvac-rules/tests/fixtures",
+            "crates/slopvac-plugin-loader/core/categories",
+        ),
+        outputs=("crates/slopvac-rules/tests/fixtures/token-cover.json",),
+    ),
+    Entry(
         "rst-fixtures",
         (
             "uv",
@@ -128,6 +141,111 @@ ENTRIES: tuple[Entry, ...] = (
             "crates/slopvac-engine/tests/fixtures/rst",
         ),
         outputs=("crates/slopvac-engine/tests/fixtures/rst",),
+    ),
+    # The entries below run the 2.x Python implementation (`slopvac` from the dev extra) and
+    # record what it does as committed data. Rust tests read that data and never run 2.x.
+    # They run once, by hand, before 3.0 ships (`--group pre-release-once`, bead
+    # slopvac-8l4.23.166); no workflow runs them. After 3.0, delete them with the 2.x code.
+    # The Vale fixtures and Go-built tables of slopvac-pos are not here: they need Vale and an
+    # external corpus, and 3.0 drops Vale (crates/slopvac-pos/tools).
+    *(
+        Entry(
+            name,
+            (*UV_DEV, script, *extra),
+            inputs=("packages/slopvac-lint/src", script, "uv.lock"),
+            outputs=outputs,
+            group=PRE_RELEASE_ONCE,
+            check_flag="" if name == "comments-parity" else "--check",
+        )
+        for name, script, extra, outputs in (
+            (
+                "engine-fix",
+                "crates/slopvac-engine/tests/fixtures/generate_fix.py",
+                (),
+                ("crates/slopvac-engine/tests/fixtures/fix-parity.json",),
+            ),
+            (
+                "engine-locale",
+                "crates/slopvac-engine/tests/fixtures/generate_locale.py",
+                (),
+                (
+                    "crates/slopvac-engine/tests/fixtures/locale-parity.json",
+                    "crates/slopvac-engine/data/locale-variants.json",
+                ),
+            ),
+            (
+                "engine-title-case",
+                "crates/slopvac-engine/tests/fixtures/generate_title_case.py",
+                (),
+                ("crates/slopvac-engine/tests/fixtures/title-case-differential.json",),
+            ),
+            (
+                "engine-exclude-parity",
+                "scripts/discover_exclude_parity.py",
+                (),
+                ("crates/slopvac-engine/tests/fixtures/exclude_parity.tsv",),
+            ),
+            (
+                "text-reference",
+                "crates/slopvac-text/tests/fixtures/generate.py",
+                (),
+                ("crates/slopvac-text/tests/fixtures/reference.json",),
+            ),
+            (
+                "text-word-class",
+                "crates/slopvac-text/tests/fixtures/generate_word_class.py",
+                (),
+                ("crates/slopvac-text/tests/fixtures/word_class_differential.json",),
+            ),
+            (
+                "rules",
+                "crates/slopvac-rules/tests/fixtures/generate.py",
+                (),
+                (
+                    "crates/slopvac-rules/tests/fixtures/pattern-parity.json",
+                    "crates/slopvac-plugin-loader/core/categories",
+                ),
+            ),
+            (
+                "migrate",
+                "crates/slopvac-migrate/tests/fixtures/generate.py",
+                (),
+                (
+                    "crates/slopvac-migrate/data",
+                    "crates/slopvac-migrate/tests/fixtures/preserve",
+                ),
+            ),
+            (
+                "parse",
+                "crates/slopvac-parse/tests/fixtures/generate.py",
+                (),
+                ("crates/slopvac-parse/tests/fixtures/reference.json",),
+            ),
+            (
+                "parse-html",
+                "crates/slopvac-parse/tests/fixtures/html/generate.py",
+                (),
+                ("crates/slopvac-parse/tests/fixtures/html/reference.json",),
+            ),
+            (
+                "comments-parity",
+                "crates/slopvac-comments/tests/fixtures/parity/generate_reference_2x.py",
+                ("crates/slopvac-comments/tests/fixtures/parity",),
+                ("crates/slopvac-comments/tests/fixtures/parity/reference_2x.txt",),
+            ),
+            (
+                "compat-matrix",
+                "scripts/contract/compat_matrix.py",
+                (),
+                ("docs/contract/compat/matrix.json", "docs/contract/compat/matrix.md"),
+            ),
+            (
+                "profile-mapping",
+                "scripts/contract/profile_mapping.py",
+                (),
+                ("docs/contract/compat/profiles",),
+            ),
+        )
     ),
 )
 
@@ -181,9 +299,12 @@ def with_dependents(chosen: list[Entry], group: str) -> list[Entry]:
     return [e for e in ENTRIES if e.name in names]
 
 
-def run(entry: Entry) -> tuple[Entry, int, str]:
+def run(entry: Entry, write: bool) -> tuple[Entry, int, str]:
+    command = entry.command
+    if entry.check_flag and not write:
+        command = (*command, entry.check_flag)
     done = subprocess.run(
-        entry.command,
+        command,
         cwd=ROOT,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -254,7 +375,7 @@ def main(argv: list[str] | None = None) -> int:
     failed = False
     for layer in layers(chosen):
         with ThreadPoolExecutor(max_workers=len(layer)) as pool:
-            for entry, code, output in pool.map(run, layer):
+            for entry, code, output in pool.map(lambda e: run(e, args.write), layer):
                 print(f"{'ok  ' if code == 0 else 'FAIL'} {entry.name}")
                 if code != 0:
                     failed = True
