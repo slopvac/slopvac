@@ -32,10 +32,7 @@ members = ["packages/slopvac-lint", "packages/slopvac-plugin"]
 [tool.pytest.ini_options]
 # `packages/slopvac-lint` is the 2.x package; its suite runs once with its own config
 # (`pytest packages/slopvac-lint`), so a bare root run leaves it out.
-testpaths = [
-  "packages/slopvac-plugin/tests",
-  "tests",
-]
+testpaths = ["packages/slopvac-plugin/tests", "tests"]
 # Recurring runs leave out the one-time 2.x checks; `-m pre30_2x` on the command line replaces
 # this filter and selects them.
 addopts = "-q -m 'not pre30_2x'"

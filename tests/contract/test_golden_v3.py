@@ -491,6 +491,7 @@ def _rule(rule_id):
     return next(r for r in load_ruleset().rules if r.qualified_id == rule_id)
 
 
+@pytest.mark.pre30_2x  # runs the live 2.x pipeline
 def test_the_reference_runs_metric_and_text_type_rules_natively():
     from slopvac.model import RuleKind, TextType
     from slopvac.pipeline import reference_native_rules
@@ -523,6 +524,7 @@ def _vale_finding(rule_id, matched):
     )
 
 
+@pytest.mark.pre30_2x  # runs the live 2.x pipeline
 def test_the_reference_drops_vale_all_caps_matches_of_rules_that_skip_them():
     from slopvac.pipeline import reference_vale_findings
 
@@ -545,6 +547,7 @@ def test_the_reference_drops_vale_all_caps_matches_of_rules_that_skip_them():
     ]
 
 
+@pytest.mark.pre30_2x  # runs the live 2.x pipeline
 def test_the_reference_drops_vale_findings_of_natively_run_rules():
     from slopvac.pipeline import reference_vale_findings
 
