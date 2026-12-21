@@ -74,7 +74,7 @@ Operator-authorized, so not attacks: explicit CLI targets and globs, `--config`,
 
 | Boundary | Trust |
 |---|---|
-| Registry, plugin index, release hosts, git remotes | Hostile. Each installable artifact is checked against a digest, a signature or a pinned commit. Index listings and latest-release metadata are unsigned (R18, R11). Objective 5 lists which source gets which check. |
+| Registry, plugin index, release hosts, git remotes | Hostile. Each installable artifact is checked against a digest, a signature or a pinned commit. Extra plugin indexes and latest-release metadata are unsigned (R18, R11). Objective 5 lists which source gets which check. |
 | Docker credential helpers | A program that `$DOCKER_CONFIG/config.json`, or `~/.docker/config.json` without it, names. It runs as `docker-credential-<name>` with a checked name (N6). |
 | `gh` | Slopvac looks up the fixed name `gh` in trusted `PATH` directories only (I7, R13). |
 | The slopvac process | Trusted. |
