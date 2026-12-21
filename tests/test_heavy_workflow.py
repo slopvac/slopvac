@@ -21,7 +21,6 @@ from tests.workflow_expr import value as expression_value
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 V1_9_0 = "8aeb68ea667aff69bbf8be6d42bab298a31d6041"
-POOL_LARGE = '["self-hosted","linux","x64","pool-x86-large"]'
 
 
 def load(name: str) -> dict:
@@ -37,25 +36,18 @@ HEAVY = load("heavy.yml")
 JOBS = HEAVY["jobs"]
 RUST = JOBS["rust"]
 ROWS = RUST["strategy"]["matrix"]["include"]
-# Each linux-x64-musl partition and the heavy.yml input it takes its runner from. No caller
-# sets an input, so every leg takes its hosted default.
-INPUTS = {"1": "runs-on-musl", "2": "runs-on-musl-2"}
-ROUTERS = dict.fromkeys(INPUTS.values())
 CALLERS = ("test.yml", "nightly.yml", "publish-pypi.yml")
-HOSTED = '"ubuntu-latest"'
 
 
-def test_heavy_yml_is_only_called_and_takes_a_runner_per_musl_partition():
+def test_heavy_yml_is_only_called_and_takes_no_inputs():
     assert set(HEAVY["on"]) == {"workflow_call"}
-    inputs = HEAVY["on"]["workflow_call"]["inputs"]
-    assert set(inputs) == set(ROUTERS)
-    assert all(spec["default"] == HOSTED for spec in inputs.values())
+    assert not (HEAVY["on"]["workflow_call"] or {}).get("inputs")
     assert set(JOBS) == {"rust", "heavy-gate"}
     assert HEAVY["permissions"] == {}
 
 
 @pytest.mark.parametrize("workflow", CALLERS)
-def test_every_caller_names_its_job_heavy_and_leaves_both_runners_at_their_default(workflow):
+def test_every_caller_names_its_job_heavy_and_passes_no_inputs(workflow):
     body = load(workflow)["jobs"]["heavy"]
     assert body["uses"] == "./.github/workflows/heavy.yml"
     assert body["permissions"] == {"contents": "read"}
@@ -73,36 +65,10 @@ def test_no_other_workflow_calls_heavy_yml():
     assert callers == {(workflow, "heavy") for workflow in CALLERS}
 
 
-def runner(row: dict, inputs: dict[str, str]) -> object:
+@pytest.mark.parametrize("row", ROWS, ids=lambda r: f"{r['name']}-{r.get('part', '')}")
+def test_every_leg_runs_on_the_hosted_image_its_row_names(row):
     context = {f"matrix.{key}": item for key, item in row.items()}
-    context |= {f"inputs.{key}": item for key, item in inputs.items()}
-    return expression_value(RUST["runs-on"], context)
-
-
-@pytest.mark.parametrize("row", ROWS, ids=lambda r: f"{r['name']}-{r.get('part', '')}")
-def test_each_musl_partition_takes_the_pool_from_its_own_input_only(row):
-    for key in ROUTERS:
-        inputs = {k: (POOL_LARGE if k == key else HOSTED) for k in ROUTERS}
-        mine = row["os"] == "ubuntu-latest" and INPUTS[row["part"]] == key
-        expected = json.loads(POOL_LARGE) if mine else row["os"]
-        assert runner(row, inputs) == expected, key
-
-
-@pytest.mark.parametrize("row", ROWS, ids=lambda r: f"{r['name']}-{r.get('part', '')}")
-def test_every_leg_falls_back_to_its_hosted_runner_without_an_input(row):
-    assert runner(row, {}) == row["os"]
-    assert runner(row, dict.fromkeys(ROUTERS, "")) == row["os"]
-
-
-def test_only_the_x64_musl_legs_are_routed():
-    # The pool is x64 Linux only: the glibc and musl legs, each in two partitions.
-    routed = {(r["name"], r.get("part")) for r in ROWS if r["os"] == "ubuntu-latest"}
-    assert routed == {
-        ("linux-x64", "1"),
-        ("linux-x64", "2"),
-        ("linux-x64-musl", "1"),
-        ("linux-x64-musl", "2"),
-    }
+    assert expression_value(RUST["runs-on"], context) == row["os"]
 
 
 def test_every_leg_tests_the_whole_workspace():
