@@ -165,44 +165,15 @@ jobs:
   # pull requests and the merge queue do not run (test.yml tests linux-x64). Candidates
   # only, dry runs included: a stable tag ships the tree of a candidate whose run passed
   # it. A failed leg fails this run, so the candidate does not pass, and the PyPI upload
-  # waits for it. The job id is `heavy`, so its gate is `heavy / heavy-gate`. The two
-  # linux-x64-musl partitions take a router each, best-effort: the pool when a heavy runner
-  # is idle, else hosted.
+  # waits for it. The job id is `heavy`, so its gate is `heavy / heavy-gate`.
   heavy:
-    needs: [validate, release-gate, select-heavy-musl, select-heavy-musl-2]
+    needs: [validate, release-gate]
     if: >-
       ${{ !cancelled() && needs.release-gate.result == 'success' &&
       needs.validate.outputs.active == 'true' && needs.validate.outputs.stable != 'true' }}
     permissions:
       contents: read
     uses: ./.github/workflows/heavy.yml
-    with:
-      runs-on-musl: ${{ needs.select-heavy-musl.outputs.runs-on || '"ubuntu-latest"' }}
-      runs-on-musl-2: ${{ needs.select-heavy-musl-2.outputs.runs-on || '"ubuntu-latest"' }}
-
-  select-heavy-musl:
-    name: Select runner (heavy linux-x64-musl 1/2)
-    needs: validate
-    if: ${{ needs.validate.outputs.active == 'true' && needs.validate.outputs.stable != 'true' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
-    permissions:
-      contents: read
-      pull-requests: read
-    with:
-      class: heavy
-      job-key: select-heavy-musl
-
-  select-heavy-musl-2:
-    name: Select runner (heavy linux-x64-musl 2/2)
-    needs: validate
-    if: ${{ needs.validate.outputs.active == 'true' && needs.validate.outputs.stable != 'true' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
-    permissions:
-      contents: read
-      pull-requests: read
-    with:
-      class: heavy
-      job-key: select-heavy-musl-2
 
   wheels:
     name: Wheels
@@ -480,10 +451,6 @@ jobs:
   # The job that uploads to PyPI holds only id-token. The prerelease job below has
   # broader rights and stays separate. No skip-existing: re-running an
   # already-published version must fail, not pass silently.
-  # A candidate also needs both heavy routers to succeed. A failed router job leaves its
-  # partition on the hosted fallback, so `heavy` can still pass, but it turns the run red.
-  # The stable provenance gate refuses a candidate whose run failed, so an upload then
-  # would burn the candidate's PyPI version. Re-run the failed jobs instead.
   publish:
     name: Publish to PyPI
     needs:
@@ -491,8 +458,6 @@ jobs:
       - release-gate
       - evals
       - heavy
-      - select-heavy-musl
-      - select-heavy-musl-2
       - wheels
       - archives
       - sign
@@ -509,8 +474,6 @@ jobs:
       needs.sign-stable.result == 'success' ||
       needs.validate.outputs.stable != 'true' &&
       needs.heavy.result == 'success' &&
-      needs.select-heavy-musl.result == 'success' &&
-      needs.select-heavy-musl-2.result == 'success' &&
       needs.archives.result == 'success' && needs.sign.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
