@@ -123,4 +123,15 @@ The `line` and `column` of a finding count in the extracted text of that unit, n
 
 ## Plugins
 
-The plugin protocol specifies binary extractors. A plugin can supply an extractor for a format in the list above, and the host refuses a plugin that declares any other format id. The CLI does not send binary inputs to plugin hooks yet. Today only the built-in readers above run. Routing binary files to plugins is follow-up work.
+The plugin protocol specifies binary extractors (`docs/contract/plugin-protocol.md`, section 5.5). A plugin can supply a `binary-extractor` hook for a format in the list above, and the host refuses a plugin that declares any other format id.
+
+The CLI routes a binary file to a plugin only when the config says so. Map the format to the hook in `[formats]`, with a value of the form `<plugin>:<hook>` (`docs/contract/config.md`, section 1.3.3):
+
+```toml
+[formats]
+docx = "my-plugin:docx-reader"
+```
+
+- A mapped format goes only to the mapped hook. A format without a key follows section 5.5.1: when two or more enabled hooks claim it, the run reports `binary-format-ambiguous`.
+- After the plugins load, the run checks each value. A value that names no `binary-extractor` hook of a listed plugin, or a hook that does not list the format, stops the run with `config-format-unclaimed` and exit 2. The message names the key and every hook that claims the format.
+- A mapped code plugin needs `slopvac plugins trust`. The hook starts only once the plugin is trusted, and only when the run lints a file of the mapped format.
