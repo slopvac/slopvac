@@ -422,8 +422,8 @@ def test_every_event_tests_rust_on_linux_x64_in_four_shards():
     # The heavy tests and the other platform legs are the heavy tier, in heavy.yml.
     strategy = TEST_JOBS["rust"]["strategy"]
     assert strategy["fail-fast"] == "false"
-    assert matrix_axis("rust", "part", PULL_REQUEST) == [1, 2, 3, 4]
-    assert matrix_axis("rust", "part", MERGE_GROUP) == [1, 2, 3, 4]
+    for context in (PULL_REQUEST, MERGE_GROUP, NIGHTLY, MANUAL):
+        assert matrix_axis("rust", "part", context) == [1, 2, 3, 4]
     # A push to main only warms the cache, so one runner builds.
     assert matrix_axis("rust", "part", PUSH_MAIN) == [1]
 

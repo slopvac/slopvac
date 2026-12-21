@@ -1899,7 +1899,7 @@ def rust_rows(event: str, job_id: str) -> list[dict | None]:
         assert inner, axis
         template = "${{ " + inner.group(1) + " }}"
         parts = json.loads(str(expression_value(template, {"github.event_name": event})))
-        return [{"name": "linux-x64", "part": str(part)} for part in parts]
+        return [{"part": str(part)} for part in parts]
     return [None]
 
 
@@ -1914,12 +1914,12 @@ def running_suites(event: str) -> list[tuple[str, str, str, str | None, str | No
             workflow,
             job_id,
             step["name"],
-            row["name"] if row else None,
+            row.get("name") if row else None,
             row.get("part") if row else None,
         )
         for workflow, job_id, step in discovered_suites()
         for row in rust_rows(event, job_id)
-        if step_runs_on(step, event, row["name"] if row else None, row)
+        if step_runs_on(step, event, row.get("name") if row else None, row)
     ]
 
 
@@ -1944,7 +1944,7 @@ def test_the_jobs_that_run_on_push_hold_exactly_the_listed_suites():
 @pytest.mark.parametrize("event", ["pull_request", "merge_group", "schedule"])
 def test_every_suite_step_runs_on_a_pull_request_the_queue_and_nightly(event):
     expected = {
-        (workflow, job_id, name, row and row["name"], row and row.get("part"))
+        (workflow, job_id, name, row and row.get("name"), row and row.get("part"))
         for workflow, job_id, name in REQUIRED_SUITES
         for row in rust_rows(event, job_id)
         # Doctests are not partitioned, so only the first partition of a split leg runs them.
