@@ -25,7 +25,13 @@ STABLE_DISPATCH = {
     "inputs.dry-run": False,
     "inputs.target": "pypi",
 }
-RC_PUSH = {"github.event_name": "push", "github.ref_type": "branch"}
+RC_DISPATCH = {
+    "github.event_name": "workflow_dispatch",
+    "github.ref_type": "branch",
+    "inputs.dry-run": False,
+    "inputs.target": "pypi",
+    "inputs.rc": True,
+}
 
 
 def uploads(context: dict, **build: object) -> set[str]:
@@ -35,7 +41,7 @@ def uploads(context: dict, **build: object) -> set[str]:
 
 @pytest.mark.parametrize(
     ("context", "rc", "job"),
-    [(STABLE_DISPATCH, "false", "pypi"), (RC_PUSH, "true", "pypi-rc")],
+    [(STABLE_DISPATCH, "false", "pypi"), (RC_DISPATCH, "true", "pypi-rc")],
     ids=["stable", "release-candidate"],
 )
 def test_a_version_below_major_three_uploads(context, rc, job):
@@ -44,7 +50,7 @@ def test_a_version_below_major_three_uploads(context, rc, job):
 
 @pytest.mark.parametrize(
     ("context", "rc"),
-    [(STABLE_DISPATCH, "false"), (RC_PUSH, "true")],
+    [(STABLE_DISPATCH, "false"), (RC_DISPATCH, "true")],
     ids=["stable", "release-candidate"],
 )
 @pytest.mark.parametrize("legacy", ["false", "", None], ids=["3x", "empty", "missing"])
@@ -104,17 +110,13 @@ def test_the_script_the_workflow_calls_flags_3x_versions(version, flag):
     assert done.stdout == f"{flag}\n"
 
 
-RC_BRANCH = "release-please--branches--main--components--rc"
+def test_the_frozen_2x_workflow_runs_by_hand_only():
+    # 2.x is frozen: no push, tag or schedule may start a 2.x build or upload.
+    assert list(TRIGGERS) == ["workflow_dispatch"]
 
 
-def test_release_pr_pushes_trigger_on_the_candidate_release_branch():
-    # The root package is in prerelease mode with component `rc`, so its release
-    # PR lives on release-please--branches--main--components--rc.
-    assert TRIGGERS["push"]["branches"] == [RC_BRANCH]
-
-
-def test_a_push_to_the_candidate_release_branch_builds_an_rc():
+def test_only_the_rc_input_builds_an_rc():
     resolve = next(s for s in JOBS["build"]["steps"] if s.get("name") == "Resolve the version")
-    rc = resolve["env"]["RC"]
-    assert f"github.ref_name == '{RC_BRANCH}'" in rc
-    assert "github.ref_name == 'release-please--branches--main')" not in rc
+    assert resolve["env"]["RC"] == (
+        "${{ github.event_name == 'workflow_dispatch' && inputs.rc }}"
+    )

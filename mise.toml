@@ -18,3 +18,8 @@ rust = { version = "1.99.1", components = "clippy,rustfmt", profile = "minimal" 
 "github:Boshen/cargo-shear" = "1.14.1"
 # Built from crates.io: the GitHub release has no linux-arm64 asset.
 "cargo:cargo-sort" = "2.1.4"
+# The released 3.x CLI for `slopvac prime` and ad hoc runs: the latest 3.0.0 candidate's
+# wheel from PyPI, through mise's pipx backend, which installs with the uv pinned above.
+# Bump it with each candidate, then to 3.0.0. The repository prose gate (`just lint`)
+# builds the checkout instead, as CI does.
+"pipx:slopvac" = "3.0.0rc9"

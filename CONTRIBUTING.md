@@ -2,28 +2,25 @@
 
 ## Development setup
 
-Install the pinned development tools and project dependencies from the repository root:
+Slopvac 3.x is a Rust program. The engine and the CLI are a Cargo workspace under `crates/`. Install the pinned tools from the repository root:
 
 ```sh
 mise install
-uv sync --extra dev
 ```
 
-`mise.toml` pins Python, uv, Vale, and other development tools. The project supports Python 3.11 or later. Vale 3.18 or later enables complete linting. On Linux, the binary performance harness `scripts/perf/binary_bench.py` and its tests also need a C compiler, `cc`, on `PATH`. Run `mise install` to install pinned tools.
+`mise.toml` pins the Rust toolchain, cargo-nextest, `just`, the supply-chain tools, and the released 3.x `slopvac` CLI for `slopvac prime` and ad hoc runs. `rust-toolchain.toml` pins the same Rust version, so a global mise `rust` setting does not override it. Run `just --list` to see the recipes.
 
-Run the test suite from the repository root:
+Python remains for three parts: the eval harness under `evals/` and the repository scripts and their tests under `tests/`, the plugin SDK in `packages/slopvac-plugin`, and the rule-data generators, which read the 2.x package in `packages/slopvac-lint`. The 2.x package is frozen and gets no fixes. Install the Python environment with `uv sync --extra dev` and run the Python tests from the repository root:
 
 ```sh
-mise exec -- uv run pytest
+mise exec -- uv run pytest tests packages/slopvac-plugin/tests
 ```
 
-Run it through `mise exec --` so `vale` resolves to the version pinned in `mise.toml`. Tests marked `vale` run only when a `vale` is on `PATH`. If the `vale` on `PATH` is not the pin (for example a Homebrew install), the run stops with a usage error. CI installs the same pin.
-
-The root `pyproject.toml` configures pytest to discover `packages/slopvac-lint/tests` and `tests`. CI runs the full suite with `python -m pytest` from the repository root. For documentation changes, CI runs the Slopvac prose gate and Markdown checks.
+Run it through `mise exec --` so the tools resolve to the versions pinned in `mise.toml`. These are the roots CI tests. The 2.x suite under `packages/slopvac-lint/tests` runs once before 3.0, by hand, in `pre-3.0-2x.yml`.
 
 ## Rust workspace
 
-The 3.0 engine is a Cargo workspace under `crates/`. It sits beside the Python package, which stays the reference implementation. `rust-toolchain.toml` pins the toolchain, `mise.toml` pins the same version so a global mise `rust` setting does not override it, and `mise install` adds cargo-nextest. Run these from the repository root:
+Run these from the repository root before you push:
 
 ```sh
 cargo fmt --all --check
@@ -33,7 +30,11 @@ cargo nextest run --workspace --no-tests=pass
 cargo test --workspace --doc --locked
 ```
 
-A new crate needs a `Cargo.lock` entry in `extra-files` in `release-please-config.json`, or the release PR does not bump its version. After you add or remove a crate, run `just sync-release-please` (or `python3 scripts/sync_release_please_crates.py`) to rewrite those entries. The `just generated` check covers that script too.
+Run one crate's tests with `cargo nextest run -p <crate>`. nextest does not run doctests, so `cargo test --doc` stays in the list. Pull requests run the `ci-pr` nextest profile, which leaves out the heavy tests listed in `.config/nextest.toml`. Nightly and every release candidate run the whole suite. Rust test conventions are in [`docs/testing-rust.md`](docs/testing-rust.md). Install the snapshot reviewer with `cargo binstall cargo-insta` (or `cargo install cargo-insta --locked`) before you change a snapshot.
+
+Requirements for every Rust change, and the checklist reviewers use, are in [`docs/engineering.md`](docs/engineering.md).
+
+A new crate needs a `Cargo.lock` entry in `extra-files` in `release-please-config.json`, or the release PR does not bump its version. After you add or remove a crate, run `just sync-release-please` to rewrite those entries. The `just generated` check covers that script too.
 
 `just generated` checks every committed generated file, in CI and in the pre-push hook. It regenerates each file in place and fails on any git difference. It covers these files:
 
@@ -46,7 +47,7 @@ Run `just generated --write` to regenerate without the check. A generator owns i
 
 The fixtures that record what the 2.x implementation does are not in that check. Run them once, by hand, before 3.0 ships: `just generated --group pre-release-once`. No workflow runs them (bead slopvac-8l4.23.166).
 
-A first-party plugin under `plugins/<name>/` needs its own release-please package. After you add or remove a plugin directory, run the same command. The [plugin versions](docs/release/distribution.md#plugin-versions) section describes the package it generates.
+A first-party plugin under `plugins/<name>/` needs its own release-please package. After you add or remove a plugin directory, run `just sync-release-please` too. The [plugin versions](docs/release/distribution.md#plugin-versions) section describes the package it generates.
 
 ## Prose checks
 
@@ -56,11 +57,7 @@ Run Slopvac's repository prose gate on the files you changed:
 cargo run -p slopvac -- lint <files>
 ```
 
-This builds the 3.x binary from your checkout and applies the root `slopvac.toml`. The `prose` job in `lint.yml` runs the same binary on `README.md`, `packages/slopvac-lint/README.md`, and the supported files under `docs/` and `packages/slopvac-lint/docs/`, subject to the `slopvac.toml` exclusions, so a new doc is gated as soon as it is added. Exit 1 means a finding failed the gate. Exit 2 means the run was incomplete or the invocation was invalid, for example a `slopvac.toml` with no `schema_version`. Exit 2 is not clean, and the `prose` job fails on it. Fix the cause and rerun. Fix findings before you open a pull request.
-
-Requirements for every Rust change, and the checklist reviewers use, are in [`docs/engineering.md`](docs/engineering.md).
-
-Rust test conventions are in [`docs/testing-rust.md`](docs/testing-rust.md). Install the snapshot reviewer with `cargo binstall cargo-insta` (or `cargo install cargo-insta --locked`) before you change a snapshot.
+This builds the 3.x binary from your checkout and applies the root `slopvac.toml`. `just lint` with no arguments runs the same binary on the set that the `prose` job in `lint.yml` gates: `README.md`, `packages/slopvac-lint/README.md`, and the supported files under `docs/` and `packages/slopvac-lint/docs/`, subject to the `slopvac.toml` exclusions. A new doc is gated as soon as it is added. Exit 1 means a finding failed the gate. Exit 2 means the run was incomplete or the invocation was invalid, for example a `slopvac.toml` with no `schema_version`. Exit 2 is not clean, and the `prose` job fails on it. Fix the cause and rerun. Fix findings before you open a pull request.
 
 ## Rust checks
 
@@ -72,29 +69,23 @@ Licences: `deny.toml` allows permissive licences only. The CC BY-SA 4.0 part-of-
 
 ## Rules
 
-Rule definitions live in [`packages/slopvac-lint/src/slopvac/rules/`](packages/slopvac-lint/src/slopvac/rules/). Each YAML file defines a category and its rules. Add examples of text the rule should flag and text it should leave alone.
+The 3.x core rules are the category files under [`crates/slopvac-plugin-loader/core/categories/`](crates/slopvac-plugin-loader/core/categories/). They are converted from the YAML sources in [`packages/slopvac-lint/src/slopvac/rules/`](packages/slopvac-lint/src/slopvac/rules/) by `scripts/contract/convert_rules_v2_to_v3.py`. Each YAML file defines a category and its rules. Add examples of text the rule should flag and text it should leave alone.
 
-Run the ruleset tests after changing examples:
+Run the rule-data tests after changing a rule or its examples:
 
 ```sh
-mise exec -- uv run pytest packages/slopvac-lint/tests/test_ruleset.py
+mise exec -- uv run pytest packages/slopvac-lint/tests/test_ruleset.py tests/contract
 ```
 
-These tests check that each lexical rule's `bad` example matches its pattern. A `good` example must not match. The tests check that each lexical rule has an example. For substitutions, the tests check that each example resolves to a replacement.
+The ruleset tests check that each lexical rule has an example, that each `bad` example matches its pattern and that no `good` example matches. For substitutions, they check that each example resolves to a replacement. The contract tests convert every rule, validate the result, and fail when the committed category files drift from the conversion.
 
 ## Stable releases and release candidates
 
-Merge the release PR. Then run `just release X.Y.Z` to start publishing from
-the matching `vX.Y.Z` tag. For 3.0.0 and later, the recipe starts
-`publish-pypi.yml`, which publishes the binary wheels once a passed candidate
-has tested the same tree. Earlier versions start `publish-lint.yml`. Either
-workflow waits for approval in the `pypi` environment before it publishes to
-PyPI.
+Merge the release PR. Then run `just release X.Y.Z` to start publishing from the matching `vX.Y.Z` tag. For 3.0.0 and later, the recipe starts `publish-pypi.yml`, which publishes the binary wheels once a passed candidate has tested the same tree. The workflow waits for approval in the `pypi` environment before it publishes to PyPI.
 
-For 2.x, release candidates build from each update to the release PR branch.
-They also wait for `pypi` approval. They get no tag or changelog entry.
+You cut a 3.x candidate by pushing an `rc/vX.Y.Z-rc.N` tag. See [release candidates](docs/release/candidates.md).
 
-For 3.x, you cut a candidate by pushing an `rc/vX.Y.Z-rc.N` tag. See [release candidates](docs/release/candidates.md).
+2.x is frozen. `publish-lint.yml` still publishes a 2.x release, by hand only, if a security fix ever needs one. `just release` starts it for a version below 3.0.0.
 
 Plain installs and `slopvac@latest` stay on the latest stable release. The package README lists how to opt in to a candidate.
 

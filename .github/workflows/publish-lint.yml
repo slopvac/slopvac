@@ -1,5 +1,10 @@
 name: Publish slopvac
 
+# 2.x IS FROZEN. The owner stopped 2.x fixes on 2025-11-25. This workflow builds and
+# publishes the pure-Python 2.x package from packages/slopvac-lint, so it runs by hand
+# only: it has no push or schedule trigger. It stays for a 2.x security release, if
+# one is ever needed. 3.x publishes from publish-pypi.yml.
+#
 # Publishes the linter to PyPI through Trusted Publishing (OIDC), so no API token
 # is stored anywhere. The identity PyPI must be configured to trust is the
 # combination below, and every field has to match exactly:
@@ -17,25 +22,18 @@ name: Publish slopvac
 # environment name as part of the trusted identity, so renaming it breaks
 # publishing.
 #
-# TRIGGER. Release-please keeps stable versions in its release PR. After merging
-# that PR, start stable publishing manually on the matching `vX.Y.Z` tag with
+# TRIGGER. Manual only. Start stable publishing on the matching `vX.Y.Z` tag with
 # `just release X.Y.Z`. The workflow queues the upload for approval in `pypi`;
 # stable publishing never starts from a tag push.
 #
-# RELEASE CANDIDATES. The root package is in release-please prerelease mode, so
-# its release PR branch is `release-please--branches--main--components--rc` and
-# its version files carry `X.Y.Z-rc.N`. Every push to that branch builds the
-# next `X.Y.ZrcN` of the pending `X.Y.Z`, chosen by scripts/rc_version.py, and
-# queues it for PyPI behind the same `pypi` environment approval. This workflow
-# tags no RC. The stable job
-# runs only on a tag that is exactly `vX.Y.Z` and equals the package version, so
-# it cannot fire for an RC. The version is rewritten in this workspace only;
-# nothing is committed.
+# RELEASE CANDIDATES. Dispatch with `rc` set to build the next `X.Y.ZrcN` of the
+# selected ref's pending version, chosen by scripts/rc_version.py, and queue it
+# for PyPI behind the same `pypi` environment approval. This workflow tags no RC.
+# The stable job runs only on a tag that is exactly `vX.Y.Z` and equals the
+# package version, so it cannot fire for an RC. The version is rewritten in this
+# workspace only; nothing is committed.
 
 on:
- push:
-  branches:
-   - release-please--branches--main--components--rc
  workflow_dispatch:
   inputs:
    dry-run:
@@ -57,11 +55,8 @@ permissions:
 
 concurrency:
  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
- # A newer release PR update replaces an RC still waiting for approval. Manual
- # runs have their own groups and are never cancelled. A push that lands during
- # an approved upload can cancel it part-way; the next RC takes the following
- # number, because rc_version.py counts every number already on PyPI.
- cancel-in-progress: ${{ github.event_name == 'push' && github.ref_type == 'branch' }}
+ # Manual runs are never cancelled.
+ cancel-in-progress: false
 
 jobs:
  build:
@@ -93,10 +88,7 @@ jobs:
    - name: Resolve the version
      id: version
      env:
-      RC: >-
-       ${{ (github.event_name == 'push' && github.ref_type == 'branch' &&
-       github.ref_name == 'release-please--branches--main--components--rc') ||
-       (github.event_name == 'workflow_dispatch' && inputs.rc) }}
+      RC: ${{ github.event_name == 'workflow_dispatch' && inputs.rc }}
       DRY_RUN: ${{ inputs.dry-run }}
       TARGET: ${{ inputs.target }}
      run: |
@@ -256,8 +248,7 @@ jobs:
   if: >-
    needs.build.outputs.legacy == 'true' &&
    needs.build.outputs.rc == 'true' &&
-   (github.event_name == 'push' ||
-    (!inputs.dry-run && inputs.target == 'pypi'))
+   !inputs.dry-run && inputs.target == 'pypi'
   runs-on: ubuntu-latest
   timeout-minutes: 15
   environment:
@@ -293,8 +284,8 @@ jobs:
   name: Publish to PyPI
   needs: build
   # Stable publishing is manual and only from a tag the build step accepted as
-  # exactly v<package version>. A push to the release PR branch is an RC and
-  # never reaches this job. Only a version below 3.0.0 gets here.
+  # exactly v<package version>. An RC dispatch never reaches this job. Only a
+  # version below 3.0.0 gets here.
   if: >-
    needs.build.outputs.legacy == 'true' &&
    needs.build.outputs.rc != 'true' &&
