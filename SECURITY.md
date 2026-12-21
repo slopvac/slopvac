@@ -11,7 +11,7 @@ Use [GitHub's private reporting feature](https://github.com/slopvac/slopvac/secu
 Include these details in your report:
 
 - Affected Slopvac version and component
-- Operating system and Python version
+- Operating system, architecture and install channel
 - Steps to reproduce
 - Expected behavior and observed behavior
 - Impact
@@ -25,9 +25,9 @@ The maintainer aims to acknowledge reports within seven days and assess them wit
 
 This policy covers:
 
-- The Slopvac CLI
-- The [published Python package](https://pypi.org/project/slopvac/)
+- The Slopvac binary, including its plugin host and updater
+- The [published package on PyPI](https://pypi.org/project/slopvac/) and the release archives
 - The GitHub Action in [`action.yml`](action.yml)
 - The pre-commit hooks in [`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml)
 
-See the [Codex Security threat model](.codex/threat-model.md) for the project's security objectives, trust boundaries, and review priorities.
+See the [threat model](THREAT_MODEL.md) for the project's security objectives, trust boundaries, and what is out of scope. The [threat register](docs/contract/threat-model.md) holds the controls and residual risks.

@@ -2,6 +2,8 @@
 
 Status: contract for 3.0. Plan: [slopvac-3.md](../design/slopvac-3.md). Decision: [0001-slopvac-3-architecture.md](../design/0001-slopvac-3-architecture.md), decisions 8 and 9. Related contracts: [plugin-protocol.md](plugin-protocol.md) and [policies.md](policies.md).
 
+Posture and scope, including the same-user clauses for T6 and R6, are set in [THREAT_MODEL.md](../../THREAT_MODEL.md). That file wins when the two disagree. This document is the register.
+
 This document models the 3.0 supply chain and plugin runtime. It covers what slopvac fetches, verifies, extracts, trusts and runs. It sets the controls that slopvac must build, and the tests that prove each control. An independent review signs off against this text (section 9).
 
 "Must" binds the component named in the sentence. Numbers marked "proposed" are starting values. A change to one needs a reason recorded in this file.
@@ -60,9 +62,9 @@ Method. Section 2 lists assets, section 3 actors, and section 4 boundaries and f
 | T7 | Trusted plugin that turns hostile after an update | Has trust for an earlier hash. |
 | T8 | Malicious or confused provider output | Text that came from a model. |
 
-A local attacker with the user's full rights (T6) is only partly in scope. Slopvac cannot defend a store that the attacker may write. The model records where the design still raises the cost (section 8, R6).
+T6 is split. An honest mistake, a bug, a crash or an ordinary concurrent edit by a process of the same user is in scope: slopvac fails closed or leaves a complete file. A deliberate same-user attacker is out of scope, because slopvac cannot defend a store that the attacker may write. The model records where the design still raises the cost (section 8, R6). See [THREAT_MODEL.md](../../THREAT_MODEL.md).
 
-This includes a process that writes to a destination directory, its parent or a temporary file's directory while a `slopvac-fs` operation runs. Such a process can swap the destination or its parent, or replace a temporary name. `slopvac-fs` compares the staged file with its name before the rename and fails the write on a mismatch. This narrows the window, so a replaced temporary file fails closed, but it does not close the window (R6).
+This includes a process that writes to a destination directory, its parent or a temporary file's directory while a `slopvac-fs` operation runs. When that is an accident or a crash, the compare below fails the write. When it is a deliberate attacker, the residual risk stands. Such a process can swap the destination or its parent, or replace a temporary name. `slopvac-fs` compares the staged file with its name before the rename and fails the write on a mismatch. This narrows the window, so a replaced temporary file fails closed, but it does not close the window (R6).
 
 ## 4. Trust boundaries and flows
 
