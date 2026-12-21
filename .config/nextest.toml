@@ -11,14 +11,6 @@ filter = "binary_id(slopvac-engine::accuracy) & test(=accuracy::no_rule_regresse
 threads-required = "num-cpus"
 slow-timeout = { period = "120s", terminate-after = 5 }
 
-# The 1 MB repeated-sentence comparison tokenizes and pairs about 175,000 segments. It took
-# about 25 s in a debug build on a 16-core Linux host, and a macOS x64 runner can be 5 to 10
-# times slower, which is close to the 300 s default cap. It gets 600 s. A hang still ends the
-# run: the test counts work, so a healthy run finishes inside the new cap with room to spare.
-[[profile.default.overrides]]
-filter = "binary_id(slopvac-agents::claims) & test(=alignment_work::a_megabyte_of_repeated_sentences_is_compared_in_bounded_work)"
-slow-timeout = { period = "120s", terminate-after = 5 }
-
 # Timing-sensitive budget tests (module prefix `perf_budget::`) are noisy on the
 # shared matrix runners. The `ci` profile leaves them out. The `perf` profile and
 # the release gate's `perf-budgets` item (default profile) run them one at a time,
@@ -60,10 +52,6 @@ slow-timeout = { period = "60s", terminate-after = 5 }
 [[profile.ci.overrides]]
 filter = "binary_id(slopvac-engine::accuracy) & test(=accuracy::no_rule_regressed_against_the_baseline)"
 threads-required = "num-cpus"
-slow-timeout = { period = "120s", terminate-after = 5 }
-
-[[profile.ci.overrides]]
-filter = "binary_id(slopvac-agents::claims) & test(=alignment_work::a_megabyte_of_repeated_sentences_is_compared_in_bounded_work)"
 slow-timeout = { period = "120s", terminate-after = 5 }
 
 [profile.ci.junit]
@@ -124,7 +112,7 @@ not test(/^perf_budget::/) & not (
       test(=und_builds_no_rule_and_an_unknown_tag_says_so_as_2x_does) |
       test(=locale_findings_match_the_2x_engine_on_the_interim_fixture)
     )) |
-  binary_id(slopvac-engine::accuracy) |
+  (binary_id(slopvac-engine::accuracy) & test(=accuracy::no_rule_regressed_against_the_baseline)) |
   binary_id(slopvac-engine::budget_messages) |
   (binary_id(slopvac-engine::golden) & test(/^golden::(stacklok_pages|corpus_documents)::/)) |
   binary_id(slopvac-engine::tag_build_budget) |
@@ -142,7 +130,6 @@ not test(/^perf_budget::/) & not (
     test(=claims::align::tests::a_text_pairs_with_itself_as_the_original_did)
   )) |
   (binary_id(slopvac-agents::claims) & (
-    test(=alignment_work::a_megabyte_of_repeated_sentences_is_compared_in_bounded_work) |
     test(=a_paragraph_of_very_short_sentences_is_refused_with_the_budget_code_and_names_the_budget) |
     test(=many_paragraphs_that_together_pass_the_budget_are_refused_with_the_budget_code) |
     test(=alignment_work::many_unaligned_literals_are_found_lost_or_kept_in_one_pass) |
@@ -337,8 +324,6 @@ not test(/^perf_budget::/) & not (
     test(=rewrite::tests::shared::a_pattern_that_reaches_the_match_limit_through_the_shared_class_is_an_error) |
     test(=pattern::tests::rule_data_that_exhausts_a_limit_is_a_text_error_on_every_entry_point)
   )) |
-  (binary_id(slopvac-update) & test(=install::tests::a_hung_worker_is_released_and_still_fails_even_when_its_result_arrives_late)) |
-  (binary_id(slopvac-update::capped_io) & test(=a_hung_worker_is_released_and_still_fails_even_when_its_result_arrives_late)) |
   (binary_id(slopvac::claims) & (
     test(=a_refused_input_behind_a_symlink_out_of_the_project_shows_only_its_file_name::case_2_direct_link) |
     test(=a_refused_input_behind_a_symlink_out_of_the_project_shows_only_its_file_name::case_1_through_dot_dot) |

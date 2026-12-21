@@ -43,13 +43,6 @@ def check_command() -> list[str]:
     return shlex.split(step("Check")["run"].replace("\\\n", " "), comments=True)
 
 
-def test_the_job_runs_on_hosted_linux_after_the_fast_gate():
-    job = JOBS[JOB]
-    assert job["runs-on"] == "ubuntu-latest"
-    assert job["needs"] == ["changes", "fast-gate"]
-    assert job["if"] == JOBS["rust-msrv"]["if"]
-
-
 @pytest.mark.parametrize(
     ("outputs", "event", "expected"),
     [

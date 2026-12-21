@@ -32,7 +32,7 @@ mod accuracy {
     use slopvac_model::PackId;
     use slopvac_rules::{CompileOptions, RuleSet};
     use stats::{
-        Counts, RecordContext, Scorecard, check_baseline, check_gated, check_inputs,
+        Comparison, Counts, RecordContext, Scorecard, check_baseline, check_gated, check_inputs,
         check_manifest, check_record_allowed, check_recordable, compare, recording_requested,
     };
 
@@ -425,40 +425,52 @@ mod accuracy {
         let path = baseline_path();
         let baseline: Baseline = serde_json::from_str(&read(&path))
             .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        assert_eq!(
-            baseline.schema, BASELINE_SCHEMA,
-            "unsupported baseline schema"
-        );
+        match decide(&baseline, &run) {
+            Ok(result) => {
+                eprintln!(
+                    "{} rate(s) rest on too few cases or adjudicated positives and were not gated",
+                    result.uncertain.len()
+                );
+                eprintln!(
+                    "{} rule(s) are not in the baseline: {}",
+                    result.new_rules.len(),
+                    result.new_rules.join(", ")
+                );
+            }
+            Err(why) => panic!("{why}"),
+        }
+    }
+
+    /// The decision on one run against a baseline: `Ok` when no rule got worse, `Err` with the
+    /// reason when the baseline or run cannot back the gate or a rule regressed.
+    fn decide(baseline: &Baseline, run: &Run) -> Result<Comparison, String> {
+        if baseline.schema != BASELINE_SCHEMA {
+            return Err(format!(
+                "unsupported baseline schema (found {}, expected {BASELINE_SCHEMA})",
+                baseline.schema
+            ));
+        }
         if let Err(m) = check_manifest(&baseline.manifest_sha256, &run.manifest_sha256) {
-            panic!(
+            return Err(format!(
                 "the baseline was recorded from another corpus manifest (baseline {}, current {}); \
                  record it again with `just accuracy-baseline`",
                 m.baseline, m.current
-            );
+            ));
         }
-        if let Err(why) = check_baseline(&baseline.card) {
-            panic!("the baseline is unusable: {}", why.describe());
-        }
-        if let Err(why) = check_inputs(run.documents, run.bank_entries, &run.card) {
-            panic!("the run is unusable: {}", why.describe());
-        }
+        check_baseline(&baseline.card)
+            .map_err(|why| format!("the baseline is unusable: {}", why.describe()))?;
+        check_inputs(run.documents, run.bank_entries, &run.card)
+            .map_err(|why| format!("the run is unusable: {}", why.describe()))?;
         let result = compare(&baseline.card, &run.card, &run.positives);
-        if let Err(why) = check_gated(&result) {
-            panic!("the baseline cannot back the gate: {}", why.describe());
+        check_gated(&result)
+            .map_err(|why| format!("the baseline cannot back the gate: {}", why.describe()))?;
+        if result.regressions.is_empty() {
+            return Ok(result);
         }
-        eprintln!(
-            "{} rate(s) rest on too few cases or adjudicated positives and were not gated",
-            result.uncertain.len()
-        );
-        let new_rules = result.new_rules.join(", ");
-        eprintln!(
-            "{} rule(s) are not in the baseline: {new_rules}",
-            result.new_rules.len()
-        );
-        assert!(
-            result.regressions.is_empty(),
+        Err(format!(
             "{} regression(s) against the baseline recorded at {}:\n{}\n\
-             {} rule(s) are not in the baseline: {new_rules}",
+             {} rate(s) rest on too few cases or adjudicated positives and were not gated\n\
+             {} rule(s) are not in the baseline: {}",
             result.regressions.len(),
             baseline.commit,
             result
@@ -467,8 +479,10 @@ mod accuracy {
                 .map(stats::Regression::describe)
                 .collect::<Vec<_>>()
                 .join("\n"),
+            result.uncertain.len(),
             result.new_rules.len(),
-        );
+            result.new_rules.join(", "),
+        ))
     }
 
     fn finding(rule: &str, line: usize, text: &str) -> (String, usize, String) {
@@ -547,5 +561,98 @@ mod accuracy {
             tracked_category_files(repo.path()),
             [PathBuf::from("a.json")]
         );
+    }
+
+    /// The decision on small scorecards, with no corpus read.
+    mod decision {
+        use std::collections::BTreeMap;
+
+        use super::{BASELINE_SCHEMA, Baseline, Run, Scorecard, decide};
+        use crate::accuracy::stats::{Counts, RuleCard};
+
+        fn card(hits: u64, n: u64) -> Scorecard {
+            let rule = RuleCard {
+                recall: Some(Counts { hits, n }),
+                ..RuleCard::default()
+            };
+            Scorecard {
+                human_words: 10_000,
+                rules: BTreeMap::from([("core/r".to_owned(), rule)]),
+            }
+        }
+
+        fn baseline(card: Scorecard) -> Baseline {
+            Baseline {
+                schema: BASELINE_SCHEMA,
+                commit: "abc".to_owned(),
+                manifest_sha256: "m".to_owned(),
+                card,
+            }
+        }
+
+        fn run(card: Scorecard) -> Run {
+            Run {
+                manifest_sha256: "m".to_owned(),
+                card,
+                positives: BTreeMap::new(),
+                documents: 1,
+                bank_entries: 1,
+            }
+        }
+
+        #[test]
+        fn an_unchanged_run_passes_and_gates_the_rule() {
+            let result = decide(&baseline(card(40, 40)), &run(card(40, 40))).unwrap();
+            assert_eq!(result.gated, 1);
+        }
+
+        #[test]
+        fn a_recall_drop_fails_with_the_baseline_commit_and_the_rule() {
+            let why = decide(&baseline(card(40, 40)), &run(card(10, 40))).unwrap_err();
+            assert!(why.contains("recorded at abc"), "{why}");
+            assert!(why.contains("core/r"), "{why}");
+            assert!(why.contains("not gated"), "{why}");
+        }
+
+        #[test]
+        fn another_manifest_asks_for_a_new_baseline() {
+            let mut r = run(card(40, 40));
+            r.manifest_sha256 = "other".to_owned();
+            let why = decide(&baseline(card(40, 40)), &r).unwrap_err();
+            assert!(why.contains("another corpus manifest"), "{why}");
+        }
+
+        #[test]
+        fn another_schema_is_refused() {
+            let mut b = baseline(card(40, 40));
+            b.schema = BASELINE_SCHEMA + 1;
+            let why = decide(&b, &run(card(40, 40))).unwrap_err();
+            assert!(why.contains("unsupported baseline schema"), "{why}");
+            assert!(
+                why.contains(&format!("found {}", BASELINE_SCHEMA + 1))
+                    && why.contains(&format!("expected {BASELINE_SCHEMA}")),
+                "{why}"
+            );
+        }
+
+        #[test]
+        fn a_baseline_without_rules_or_a_run_without_documents_is_unusable() {
+            let empty = Scorecard {
+                human_words: 10_000,
+                rules: BTreeMap::new(),
+            };
+            let why = decide(&baseline(empty), &run(card(40, 40))).unwrap_err();
+            assert!(why.contains("baseline is unusable"), "{why}");
+            let mut r = run(card(40, 40));
+            r.documents = 0;
+            let why = decide(&baseline(card(40, 40)), &r).unwrap_err();
+            assert!(why.contains("run is unusable"), "{why}");
+        }
+
+        #[test]
+        fn a_comparison_that_gates_nothing_cannot_back_the_gate() {
+            let why = decide(&baseline(card(2, 3)), &run(card(2, 3))).unwrap_err();
+            assert!(why.contains("cannot back the gate"), "{why}");
+        }
     }
 }
