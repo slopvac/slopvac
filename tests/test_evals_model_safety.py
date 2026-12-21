@@ -1607,8 +1607,8 @@ def test_a_superseded_review_is_still_charged_and_both_cost_views_agree(tmp_path
     a = usage_command(tmp_path, "a", fail_through=3, tokens=100, answer=REWRITE_SOURCE)
     b = usage_command(tmp_path, "b", fail_through=0, tokens=7)
     pair = [
-        {"name": "a", "family": "fa", "tier": "t", "command": a},
-        {"name": "b", "family": "fb", "tier": "t", "command": b},
+        {"name": "a", "family": "anthropic", "id": "anthropic.a", "tier": "t", "command": a},
+        {"name": "b", "family": "openai", "id": "openai.b", "tier": "t", "command": b},
     ]
     journal_path, out = tmp_path / "j.jsonl", tmp_path / "r.json"
     results: dict[str, Any] = {}

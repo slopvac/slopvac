@@ -468,8 +468,8 @@ def test_an_old_journal_resumes_with_zero_repeat_calls(tmp_path, monkeypatch):
     rewrite = dict(FIXTURE_TASK, type="rewrite", prompt="Rewrite the passage")
     rewrite["source"] = "Cache 40 items."
     two = [
-        {"name": "a", "family": "f", "tier": "t", "command": "unused"},
-        {"name": "b", "family": "g", "tier": "t", "command": "unused"},
+        {"name": "a", "family": "anthropic", "id": "anthropic.a", "tier": "t", "command": "unused"},
+        {"name": "b", "family": "openai", "id": "openai.b", "tier": "t", "command": "unused"},
     ]
     answer = f"Cache 40 items. my_key: {RANDOM} now."
     calls: list[str] = []
@@ -512,8 +512,8 @@ def test_a_partial_old_journal_redacts_new_replies_with_the_current_policy(
     rewrite = dict(FIXTURE_TASK, type="rewrite", prompt="Rewrite the passage")
     rewrite["source"] = "Cache 40 items."
     two = [
-        {"name": "a", "family": "f", "tier": "t", "command": "unused"},
-        {"name": "b", "family": "g", "tier": "t", "command": "unused"},
+        {"name": "a", "family": "anthropic", "id": "anthropic.a", "tier": "t", "command": "unused"},
+        {"name": "b", "family": "openai", "id": "openai.b", "tier": "t", "command": "unused"},
     ]
     answer = f"Cache 40 items. my_key: {RANDOM} now."
     calls: list[str] = []

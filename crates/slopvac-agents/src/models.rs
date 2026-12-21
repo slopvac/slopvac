@@ -2,7 +2,8 @@
 //!
 //! `python -m evals models recommend` turns an eval results file into
 //! `data/model-evals.json`: one row per reviewer model and review type, with the
-//! success rate over the eval tasks. This module turns that file into the dated
+//! success rate over the candidates every reviewer of that type reviewed. A row
+//! whose reviewers shared no candidate is not comparable and is not ranked. This module turns that file into the dated
 //! table in `docs/model-recommendations.md` and the "pick the first available"
 //! lines in `slopvac prime review`. Both come from one file, so they cannot
 //! disagree. A test fails when the checked-in table differs from the generated one.
@@ -19,7 +20,7 @@ use crate::review::ReviewType;
 pub const EMBEDDED: &str = include_str!("../data/model-evals.json");
 
 /// Version of the file format the eval harness writes.
-const SCHEMA_VERSION: u8 = 2;
+const SCHEMA_VERSION: u8 = 3;
 
 /// Fewest repeat runs a result needs to count.
 pub const MIN_REPEATS: u32 = 3;
@@ -38,8 +39,12 @@ pub struct Run {
     pub tier: String,
     /// Model name as a harness reports it.
     pub model: String,
-    /// Share of reviewer tasks passed, from 0 to 1. Repeats of a task are averaged first.
-    pub success_rate: f64,
+    /// Whether the rate was measured on candidates shared with the other reviewers
+    /// of the type. A row that is not comparable has no rate and is not ranked.
+    pub comparable: bool,
+    /// Share of the shared reviewer tasks passed, from 0 to 1, or none when the
+    /// row is not comparable. Repeats of a task are averaged first.
+    pub success_rate: Option<f64>,
     /// Distinct eval tasks behind the rate.
     pub tasks: u32,
     /// Runs behind the rate, repeats included.
@@ -112,7 +117,7 @@ impl Evals {
                     .to_string(),
                 ));
             }
-            if !(0.0..=1.0).contains(&r.success_rate) {
+            if r.comparable && !r.success_rate.is_some_and(|v| (0.0..=1.0).contains(&v)) {
                 return Err(invalid(
                     AgentsText::EvalsSuccessRate {
                         model: r.model.clone(),
@@ -129,20 +134,28 @@ impl Evals {
         Self::parse(EMBEDDED)
     }
 
-    /// Results for one review type, best score first, ties by model name.
+    /// Comparable results for one review type, best score first, ties by model name.
+    /// A row that is not comparable is left out.
     #[must_use]
     pub fn ranked(&self, kind: ReviewType) -> Vec<&Run> {
         let mut runs: Vec<&Run> = self
             .rows
             .iter()
-            .filter(|r| r.review_type == kind.name())
+            .filter(|r| r.review_type == kind.name() && r.comparable)
             .collect();
         runs.sort_by(|a, b| {
-            b.success_rate
-                .total_cmp(&a.success_rate)
+            b.rate()
+                .total_cmp(&a.rate())
                 .then_with(|| a.model.cmp(&b.model))
         });
         runs
+    }
+}
+
+impl Run {
+    /// The success rate; `parse` guarantees one on a comparable row.
+    fn rate(&self) -> f64 {
+        self.success_rate.unwrap_or(0.0)
     }
 }
 
@@ -210,7 +223,7 @@ pub fn markdown(evals: &Evals) -> String {
                 r.model,
                 r.family,
                 r.tier,
-                r.success_rate,
+                r.rate(),
                 r.tasks,
                 r.runs
             );
