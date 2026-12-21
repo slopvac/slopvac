@@ -147,7 +147,6 @@ impl Evals {
 }
 
 // STUB(slopvac-8l4.11.10): the data file holds no rows; they come back after the reviewer results are rescored.
-// STUB(slopvac-8l4.11.11): mechanical and update reviewer rows come from the 15.8 run
 const TYPES: [ReviewType; 3] = [
     ReviewType::Mechanical,
     ReviewType::Update,
