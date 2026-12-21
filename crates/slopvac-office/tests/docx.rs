@@ -300,6 +300,17 @@ fn many_distinct_paragraph_ids_each_name_their_paragraph() {
 }
 
 #[test]
+fn the_same_bytes_give_the_same_segments() {
+    let bytes = Docx::new(&format!("{}{TEXT_BOX}", p("One.")))
+        .part("header", "header1.xml", "hdr", &p("Two."))
+        .build();
+    assert_eq!(
+        extract(BinaryFormat::Docx, &bytes),
+        extract(BinaryFormat::Docx, &bytes)
+    );
+}
+
+#[test]
 fn a_stored_part_gives_the_span_of_its_text() {
     let bytes = Docx::new(&p("Spanned text.")).stored().build();
     let extraction = read(BinaryFormat::Docx, &bytes);

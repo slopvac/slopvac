@@ -781,6 +781,21 @@ fn a_repeated_or_malformed_reference_gets_its_position() {
 }
 
 #[test]
+fn the_same_bytes_give_the_same_segments() {
+    let bytes = Xlsx::with_rows(&row(
+        1,
+        &format!("{}{}", shared("A1", 0), inline("B1", "x")),
+    ))
+    .strings(&["Shared."])
+    .threaded(1, &threaded("A1", ROOT_ID, "", "Thread."))
+    .build();
+    assert_eq!(
+        extract(BinaryFormat::Xlsx, &bytes),
+        extract(BinaryFormat::Xlsx, &bytes)
+    );
+}
+
+#[test]
 fn two_sheets_may_reuse_a_reference() {
     let xlsx = Xlsx::new()
         .sheet(1, "One", &sheet_xml(&row(1, &inline("A1", "One.")), ""))

@@ -269,6 +269,20 @@ fn a_decimal_comment_id_names_the_comment() {
 }
 
 #[test]
+fn the_same_bytes_give_the_same_segments() {
+    let bytes = Pptx::new()
+        .slide(1, &format!("{}{TABLE}", sp("5", "", &["One."])))
+        .notes(1, &sp("3", "body", &["Note."]))
+        .comments(1, LEGACY)
+        .modern_comments(1, MODERN)
+        .build();
+    assert_eq!(
+        extract(BinaryFormat::Pptx, &bytes),
+        extract(BinaryFormat::Pptx, &bytes)
+    );
+}
+
+#[test]
 fn two_slides_may_reuse_a_shape_id() {
     let pptx = Pptx::new()
         .slide(1, &sp("5", "", &["One."]))
