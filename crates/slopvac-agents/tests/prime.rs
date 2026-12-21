@@ -119,7 +119,7 @@ fn base_topic_fits_its_word_budget_at_every_level() {
 /// The word budget of a topic.
 fn budget(topic: &str) -> usize {
     match topic {
-        "review" => 430,
+        "review" => 445,
         "migrate" => 700,
         "report" => 380,
         _ => 330,

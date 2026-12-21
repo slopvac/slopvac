@@ -20,6 +20,11 @@ path = "src/lib.rs"
 name = "slopvac"
 path = "src/main.rs"
 
+[features]
+# Builds the plugin-host benchmark on CodSpeed's divan compat crate; see the feature of
+# slopvac-engine.
+codspeed = ["dep:codspeed-divan-compat"]
+
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["fs", "process", "system", "termios"] }
 
@@ -30,6 +35,8 @@ caseless.workspace = true
 clap.workspace = true
 clap_complete = "4"
 clap_mangen = "0.3.3"
+# Optional: the `codspeed` feature only, for the benchmark.
+codspeed-divan-compat = { workspace = true, optional = true }
 crossbeam-channel.workspace = true
 # The line index of the shared `doc_blocks` scanner, which docs/engineering.md names, and
 # the contained-panic flag that the panic hook in `main.rs` reads.
@@ -74,6 +81,8 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 assert_cmd = "2.2.2"
 # The binary-routing tests checksum the PNG chunks they build.
 crc32fast.workspace = true
+# The plugin-host benchmark.
+divan.workspace = true
 flate2.workspace = true
 insta.workspace = true
 jsonschema.workspace = true
@@ -99,6 +108,12 @@ snapbox.workspace = true
 tar.workspace = true
 # The binary-routing tests build Office Open XML, OpenDocument and EPUB packages.
 zip = { workspace = true, features = ["deflate-flate2"] }
+
+# Run with `cargo bench -p slopvac --bench plugin_host`. CodSpeed runs it as wall time only,
+# built with `--features codspeed`.
+[[bench]]
+name = "plugin_host"
+harness = false
 
 [lints]
 workspace = true

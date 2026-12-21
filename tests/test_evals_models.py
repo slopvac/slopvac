@@ -2908,10 +2908,162 @@ def test_a_clean_exclusive_review_still_counts_when_the_shared_set_is_chosen():
 
 
 def test_the_committed_recommendations_match_the_committed_results():
-    results = models.load(Path(models.RESULTS_DIR) / "2026-12-20-mech-update.json")
+    paths = [
+        Path(models.RESULTS_DIR) / name
+        for name in (
+            "2026-12-20-mech-update.json",
+            "2026-12-21-rewrite-rescore.json",
+            "2026-12-21-luna-rewrite-rescore.json",
+        )
+    ]
     data = lib.EVALS_DIR.parent / "crates/slopvac-agents/data/model-evals.json"
-    expected = json.dumps(models.recommendations(results, publish=True), indent=1, sort_keys=True)
+    combined = models.combined_recommendations(
+        [models.load(p) for p in paths],
+        publish=True,
+        rescored="2026-12-21",
+        separated=["rewrite:gpt-6.1-sol>gpt-6-luna"],
+    )
+    expected = json.dumps(combined, indent=1, sort_keys=True)
     assert data.read_text(encoding="utf-8") == expected + "\n"
+
+
+def _typed_results(date, digest, kinds):
+    """A results file whose reviewer `m` passed every task of `kinds`."""
+    results = results_with({})
+    results.update(date=date, tasks_sha256=digest, schema=1)
+    results["runs"] = [
+        {
+            "type": kind,
+            "role": "reviewer",
+            "model": "m",
+            "task": f"{kind}-1",
+            "repeat": 0,
+            "score": {"success": ok, "planted": 1},
+        }
+        for kind, ok in kinds.items()
+    ]
+    return results
+
+
+def test_combined_recommendations_take_each_type_from_its_newest_run():
+    old = _typed_results("2026-11-14", "a", {"update": False, "rewrite": True})
+    new = _typed_results("2026-12-20", "b", {"update": True})
+    out = models.combined_recommendations([old, new], publish=True)
+    assert [(r["review_type"], r["success_rate"]) for r in out["rows"]] == [
+        ("update", 1.0),
+        ("rewrite", 1.0),
+    ]
+    assert (out["status"], out["date"]) == ("published", "2026-12-20")
+
+
+def test_a_newer_shard_of_another_type_does_not_displace_a_types_score():
+    """A later file of the same task set that measured only `mechanical` is a
+    shard of the run, not a newer run of `rewrite`."""
+    rewrite = _typed_results("2026-11-14", "h", {"rewrite": True})
+    other_set = _typed_results("2026-12-20", "g", {"rewrite": False})
+    shard = _typed_results("2026-12-21", "h", {"mechanical": True})
+    out = models.combined_recommendations([rewrite, other_set, shard], publish=True)
+    scores = {r["review_type"]: r["success_rate"] for r in out["rows"]}
+    assert scores == {"mechanical": 1.0, "rewrite": 0.0}
+    assert {k: v["dates"] for k, v in out["types"].items()} == {
+        "mechanical": ["2026-12-21"],
+        "rewrite": ["2026-12-20"],
+    }
+
+
+def test_a_newer_rerun_of_the_same_tasks_wins_without_a_duplicate_key_error():
+    first = _typed_results("2026-11-14", "h", {"update": False})
+    rerun = _typed_results("2026-12-21", "h", {"update": True})
+    out = models.combined_recommendations([first, rerun], publish=True)
+    assert [(r["review_type"], r["success_rate"]) for r in out["rows"]] == [
+        ("update", 1.0)
+    ]
+    assert out["types"] == {"update": {"dates": ["2026-12-21"]}}
+
+
+def test_a_rerun_of_one_type_keeps_the_earlier_shard_of_another():
+    both = _typed_results("2026-11-14", "h", {"update": False, "rewrite": False})
+    rerun = _typed_results("2026-12-21", "h", {"update": True})
+    out = models.combined_recommendations([both, rerun], publish=True)
+    assert {r["review_type"]: r["success_rate"] for r in out["rows"]} == {
+        "update": 1.0,
+        "rewrite": 0.0,
+    }
+
+
+def _graded(date, digest, scores, *, kind="mechanical", role="reviewer"):
+    """A results file in which each model of `scores` ran `kind`-1 with that score."""
+    results = _typed_results(date, digest, {})
+    results["models"] = [{"name": m, "family": m, "tier": "t"} for m in scores]
+    results["runs"] = [
+        {
+            "type": kind,
+            "role": role,
+            "model": model,
+            "task": f"{kind}-1",
+            "repeat": 0,
+            "score": {"success": ok, "planted": 1, "found": int(ok)},
+        }
+        for model, ok in scores.items()
+    ]
+    return results
+
+
+def test_a_job_a_newer_file_reran_never_returns_from_an_older_file():
+    """The middle file is partly rerun by the newest, but its run of `a` still
+    replaces the oldest file's."""
+    files = [
+        _graded("2026-11-01", "h", {"a": True}),
+        _graded("2026-11-02", "h", {"a": False, "b": False}),
+        _graded("2026-11-03", "h", {"b": False}),
+    ]
+    out = models.combined_recommendations(files, publish=True)
+    assert {r["model"]: r["success_rate"] for r in out["rows"]} == {"a": 0.0, "b": 0.0}
+    assert out["types"] == {"mechanical": {"dates": ["2026-11-02", "2026-11-03"]}}
+
+
+def test_two_files_of_one_date_that_share_a_job_raise_even_when_rerun_later():
+    files = [
+        _graded("2026-11-01", "h", {"a": True}),
+        _graded("2026-11-01", "h", {"a": False}),
+        _graded("2026-11-03", "h", {"a": False}),
+    ]
+    with pytest.raises(models.ModelEvalError, match="same jobs"):
+        models.combined_recommendations(files, publish=True)
+
+
+def test_a_newer_author_only_run_keeps_the_older_reviewer_rows():
+    reviewers = _graded("2026-11-01", "h", {"a": True})
+    authors = _graded("2026-11-05", "g", {"a": False}, role="author")
+    out = models.combined_recommendations([reviewers, authors], publish=True)
+    assert [(r["model"], r["success_rate"]) for r in out["rows"]] == [("a", 1.0)]
+    assert out["types"] == {"mechanical": {"dates": ["2026-11-01"]}}
+
+def test_the_rescore_date_and_separated_pairs_are_recorded_and_checked():
+    doc = _typed_results("2026-11-14", "h", {"rewrite": True}) | {"rescored_from": {}}
+    out = models.combined_recommendations([doc], publish=True, rescored="2026-12-21")
+    assert out["types"] == {"rewrite": {"dates": ["2026-11-14"], "rescored": "2026-12-21"}}
+    assert out["separated"] == []
+    with pytest.raises(models.ModelEvalError, match="--separated"):
+        models.combined_recommendations([doc], publish=True, separated=["rewrite:m>x"])
+
+
+def test_combined_recommendations_refuse_two_task_sets_of_one_date_for_a_type():
+    a = _typed_results("2026-12-20", "a", {"update": True})
+    b = _typed_results("2026-12-20", "b", {"update": False})
+    with pytest.raises(models.ModelEvalError, match="two task sets"):
+        models.combined_recommendations([a, b], publish=True)
+
+
+def test_combined_recommendations_without_publish_are_pending():
+    a = _typed_results("2026-11-14", "a", {"update": True})
+    b = _typed_results("2026-12-20", "b", {"update": True})
+    out = models.combined_recommendations([a, b])
+    assert (out["status"], out["date"], out["rows"]) == (
+        "pending-reevaluation",
+        "2026-12-20",
+        [],
+    )
 
 
 def recommend_results(tmp_path):

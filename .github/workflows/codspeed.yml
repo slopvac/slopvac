@@ -1,0 +1,87 @@
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
+---
+name: codspeed
+
+# Uploads the benchmarks to CodSpeed (docs/testing-rust.md, "Benchmarks"). Report-only: keep it
+# out of every ruleset and every ci-gate need. It never runs on merge_group, which the CodSpeed
+# runner rejects.
+#
+# benches  simulation and Memory on a hosted runner, from divan benchmarks:
+#          crates/slopvac-engine/benches/lint.rs and crates/slopvac-agents/benches/claims.rs.
+#          Walltime on a Gen 1 macro runner (arm64): crates/slopvac/benches/plugin_host.rs, which
+#          starts subprocesses and lints a directory of files in parallel, system time that the
+#          simulation leaves out. Each benchmark there carries a `walltime-justified:` line.
+#          Walltime runs nightly, on a release-candidate tag, on a pull request with the label
+#          bench:macro, and on a dispatch with macro_test (gen picks the generation).
+# exec     simulation and Memory of the shipped binary, from the `exec` entries of codspeed.yml
+#          at the repository root: process start-up and a lint of one fixture.
+#
+# Push to main, the nightly run and a release candidate run every benchmark, so the baseline
+# that CodSpeed fills a partial pull request run from stays complete.
+on:
+  push:
+    branches: [main]
+    tags: ["rc/v[0-9]*"]
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      macro_test:
+        description: Also run the walltime benchmarks on a macro runner.
+        type: boolean
+        default: false
+      gen:
+        description: Macro runner generation for a dispatch with macro_test, gen2 being x64.
+        type: choice
+        options: [gen1, gen2]
+        default: gen1
+
+permissions: {}
+
+concurrency:
+  # yamllint disable-line rule:line-length
+  group: ${{ (github.event_name == 'pull_request' && !(github.event.action == 'labeled' && github.event.label.name != 'bench:macro')) && format('codspeed-pr-{0}', github.event.pull_request.number) || format('codspeed-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  benches:
+    # Pinned to the ci-workflows#133 merge commit: re-pin to v3.0.0 on release.
+    uses: sjors-agentic/ci-workflows/.github/workflows/codspeed.yml@457e991bf9830f60a947b665b385bbd8af46a424 # v2.1.0+133
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      # The tool list of mise.toml: `rust` is the toolchain that rust-toolchain.toml pins (1.99.1).
+      setup: '{"tools":"rust","install":"none"}'
+      # The block installs cargo-codspeed 6.2.0, the version of codspeed-divan-compat in Cargo.lock.
+      cargo-codspeed: 6.2.0
+      mode: simulation,memory
+      build: cargo codspeed build -m simulation -m memory --locked --features codspeed -p slopvac-engine -p slopvac-agents
+      command: cargo codspeed run -p slopvac-engine -p slopvac-agents
+      arch: '["x64"]'
+      macro: ${{ inputs.gen || 'gen1' }}
+      macro-schedule: "17 3 * * *"
+      macro-build: cargo codspeed build -m walltime --locked --features codspeed -p slopvac --bench plugin_host
+      macro-command: cargo codspeed run -m walltime -p slopvac --bench plugin_host
+      macro-test: ${{ inputs.macro_test || false }}
+      release: ${{ startsWith(github.ref, 'refs/tags/rc/') }}
+      # Simulation plus Memory over every divan benchmark takes about 26 minutes on a hosted runner.
+      timeout-minutes: 45
+
+  exec:
+    uses: sjors-agentic/ci-workflows/.github/workflows/codspeed.yml@457e991bf9830f60a947b665b385bbd8af46a424 # v2.1.0+133
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      setup: '{"tools":"rust","install":"none"}'
+      mode: simulation,memory
+      # A glibc build that keeps its symbols: the release profile strips them, and simulation
+      # rejects a static executable. The `codspeed` profile (Cargo.toml) inherits the release
+      # settings. No `command`: the action runs the `exec` entries of ./codspeed.yml.
+      build: cargo build --profile codspeed --locked -p slopvac
+      arch: '["x64"]'
+      macro: none
+      timeout-minutes: 60
