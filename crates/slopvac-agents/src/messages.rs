@@ -486,10 +486,34 @@ pub(crate) enum AgentsText {
     #[code("models-coverage")]
     #[text("Results exist only for the {types} reviewer.")]
     ModelsCoverage { types: String },
-    /// The first line of the reviewer model list in prime.
-    #[code("models-prime-header")]
-    #[text("Reviewer models from evals dated {date}. Pick the first available:")]
-    ModelsPrimeHeader { date: String },
+    /// What a review type's eval dates are, in the generated page and in prime.
+    #[code("models-type-dated")]
+    #[text("{dates}")]
+    ModelsTypeDated { dates: String },
+    /// The page's line above a review type's table.
+    #[code("models-evaluated")]
+    #[text("Evaluated {label}.")]
+    ModelsEvaluated { label: String },
+    /// The same, for results scored again from their archived answers.
+    #[code("models-type-rescored")]
+    #[text("{dates}, rescored {rescored}")]
+    ModelsTypeRescored { dates: String, rescored: String },
+    /// A gap the paired resample separates from noise.
+    #[code("models-separated")]
+    #[text("Only {higher} over {lower} on {review_type} is clear of noise.")]
+    ModelsSeparated {
+        review_type: String,
+        higher: String,
+        lower: String,
+    },
+    /// A separated pair names a reviewer the rows do not rank in that order.
+    #[code("models-evals-separated")]
+    #[text("separated pair {higher} over {lower} on {review_type} is not in the rows")]
+    EvalsSeparated {
+        review_type: String,
+        higher: String,
+        lower: String,
+    },
     /// The coverage sentence in prime, with the advice for other types.
     #[code("models-prime-other-types")]
     #[text("{coverage} For other types, pick another family.")]
@@ -758,6 +782,18 @@ pub(crate) enum AgentsPhrase {
         "Reviewer model recommendations await re-evaluation. Pick a model from a different family than the author's."
     )]
     ModelsPending,
+    /// The first line of the reviewer model list in prime.
+    #[code("models-prime-header")]
+    #[text("Reviewer models in score order. Pick the first available:")]
+    ModelsPrimeHeader,
+    /// The reminder that the other gaps are within noise, after the separated ones.
+    #[code("models-others-noise")]
+    #[text("Other gaps are within noise.")]
+    ModelsOthersNoise,
+    /// No gap is separated from noise.
+    #[code("models-none-separated")]
+    #[text("No gap is clear of noise.")]
+    ModelsNoneSeparated,
     /// The line when no review type has eval results.
     #[code("models-none")]
     #[text("No eval results yet. Pick a model from a different family than the author's.")]

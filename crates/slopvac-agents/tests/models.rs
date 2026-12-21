@@ -63,7 +63,9 @@ fn ranking_sorts_by_success_rate_then_model_name() {
 #[test]
 fn markdown_table_lists_each_type_with_ranks_and_empty_types_say_so() {
     let md = markdown(&sample());
-    assert!(md.contains("Eval results dated 2026-11-14."));
+    // No per-type dates in the data: each table is dated with the file's date.
+    assert!(md.contains(&sample().dated(ReviewType::Update)));
+    assert!(sample().dated(ReviewType::Update).contains("2026-11-14"));
     assert!(md.contains("| 1 | `model-a` | alpha | frontier | 0.95 | 4 | 15 |"));
     assert!(md.contains("| 3 | `model-c` | alpha | small | 0.80 | 4 | 12 |"));
     let mechanical = md
@@ -82,7 +84,7 @@ fn partial_coverage_is_stated_in_the_table_and_in_prime() {
     assert!(markdown(&rewrite_only()).contains(sentence));
     let prime = prime_guidance(&rewrite_only(), None);
     assert!(prime.contains(sentence));
-    assert!(prime.contains("- rewrite: `model-a` (alpha, frontier), `model-b` (beta, fast)"));
+    assert!(prime.contains("`model-a` (alpha, frontier), `model-b` (beta, fast)"));
     // Two of three types is still partial, and the sentence names both.
     assert!(
         markdown(&sample()).contains("Results exist only for the update and rewrite reviewer.")
@@ -115,15 +117,77 @@ fn prime_guidance_says_pick_the_first_available_and_limits_the_list() {
         })
         .collect();
     let text = prime_guidance(&evals(&many), Some(ReviewType::Update));
-    assert!(
-        text.starts_with("Reviewer models from evals dated 2026-11-14. Pick the first available:")
-    );
     assert!(text.contains("`m4` (f, t)"));
     assert!(!text.contains("`m5`"));
     let all = prime_guidance(&sample(), None);
-    assert!(all.contains("- update: `model-a` (alpha, frontier), `model-b`"));
-    assert!(all.contains("- rewrite: `model-a`"));
+    assert!(all.contains("`model-a` (alpha, frontier), `model-b`"));
+    assert!(all.contains("- rewrite ("));
     assert!(!all.contains("- mechanical"));
+}
+
+fn dated_file(extra: &str) -> String {
+    let rows = [
+        run("update", "model-a", "alpha", "frontier", 0.95, 15),
+        run("rewrite", "model-a", "alpha", "frontier", 0.90, 12),
+        run("rewrite", "model-b", "beta", "fast", 0.60, 12),
+    ];
+    format!(
+        r#"{{"schema_version":3,"status":"published","date":"2026-12-20","repeats":3,{extra}"rows":[{}]}}"#,
+        rows.join(",")
+    )
+}
+
+const TYPES_AND_SEPARATED: &str = r#""types":{"update":{"dates":["2026-12-20"]},"rewrite":{"dates":["2026-11-14","2026-11-17"],"rescored":"2026-12-21"}},"separated":[{"review_type":"rewrite","higher":"model-a","lower":"model-b"}],"#;
+
+#[test]
+fn each_type_is_dated_by_its_own_runs_in_the_page_and_in_prime() {
+    let e = Evals::parse(&dated_file(TYPES_AND_SEPARATED)).unwrap();
+    assert_eq!(e.types["rewrite"].dates, ["2026-11-14", "2026-11-17"]);
+    assert_eq!(e.types["rewrite"].rescored.as_deref(), Some("2026-12-21"));
+    let (update, rewrite) = (e.dated(ReviewType::Update), e.dated(ReviewType::Rewrite));
+    assert!(update.contains("2026-12-20") && !update.contains("2026-12-21"));
+    for date in ["2026-11-14", "2026-11-17", "2026-12-21"] {
+        assert!(rewrite.contains(date), "{rewrite}");
+    }
+    assert!(!rewrite.contains("2026-12-20"));
+    let (md, prime) = (markdown(&e), prime_guidance(&e, None));
+    for text in [&update, &rewrite] {
+        assert!(md.contains(text.as_str()));
+        assert!(prime.contains(text.as_str()));
+    }
+}
+
+#[test]
+fn only_the_separated_gap_is_named_as_evidence_and_none_says_so() {
+    let e = Evals::parse(&dated_file(TYPES_AND_SEPARATED)).unwrap();
+    assert_eq!(e.separated.len(), 1);
+    let evidence = e.evidence();
+    assert!(evidence.contains("model-a") && evidence.contains("model-b"));
+    assert!(markdown(&e).contains(&evidence));
+    assert!(prime_guidance(&e, None).ends_with(&evidence));
+    let none = Evals::parse(&dated_file("")).unwrap();
+    assert_eq!(none.separated, []);
+    assert_ne!(none.evidence(), evidence);
+    assert!(!none.evidence().contains("model-a"));
+    assert!(markdown(&none).contains(&none.evidence()));
+}
+
+#[test]
+fn a_separated_pair_must_be_ranked_in_that_order_and_types_must_be_known() {
+    let pair = |h: &str, l: &str| {
+        format!(r#""separated":[{{"review_type":"rewrite","higher":"{h}","lower":"{l}"}}],"#)
+    };
+    for extra in [
+        pair("model-b", "model-a"),
+        pair("model-a", "model-z"),
+        r#""types":{"other":{"dates":["2026-12-20"]}},"#.to_owned(),
+    ] {
+        assert_eq!(
+            Evals::parse(&dated_file(&extra)).unwrap_err().code(),
+            "models-eval-invalid",
+            "{extra}"
+        );
+    }
 }
 
 #[test]
@@ -211,6 +275,11 @@ fn embedded_data_ranks_every_review_type() {
     assert_eq!(e.ranked(ReviewType::Mechanical).len(), 5);
     assert_eq!(e.ranked(ReviewType::Update).len(), 5);
     assert_eq!(e.ranked(ReviewType::Rewrite).len(), 4);
+    assert_eq!(e.types["mechanical"].dates, ["2026-12-20"]);
+    assert_eq!(e.types["update"].dates, ["2026-12-20"]);
+    assert_eq!(e.types["rewrite"].dates, ["2026-11-14", "2026-11-17"]);
+    assert_eq!(e.types["rewrite"].rescored.as_deref(), Some("2026-12-21"));
+    assert_eq!(e.separated.len(), 1);
     let text = prime::render(
         Some("review"),
         &Settings {

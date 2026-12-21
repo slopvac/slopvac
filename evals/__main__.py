@@ -371,7 +371,15 @@ def cmd_models(args: argparse.Namespace) -> int:
             return 0
         if args.models_command == "recommend":
             docs = [models.load(Path(path)) for path in args.results]
-            _emit(models.combined_recommendations(docs, publish=args.publish), args.out)
+            _emit(
+                models.combined_recommendations(
+                    docs,
+                    publish=args.publish,
+                    rescored=args.rescored,
+                    separated=args.separated,
+                ),
+                args.out,
+            )
             return 0
         if args.models_command == "cost":
             report = models.estimate_cost(
@@ -1226,12 +1234,25 @@ def build_parser() -> argparse.ArgumentParser:
         "results",
         nargs="+",
         help="results files; files of one task set are joined, and each review type "
-        "takes the rows of the newest run that measured it",
+        "takes the rows of the newest run that measured it (files of one run that measured other jobs are merged)",
     )
     rc.add_argument(
         "--publish",
         action="store_true",
         help="write the rows; without it the file is pending re-evaluation, with no rows",
+    )
+    rc.add_argument(
+        "--rescored",
+        metavar="DATE",
+        help="the date the rescored files were rescored; recorded for the types "
+        "measured only by rescored files",
+    )
+    rc.add_argument(
+        "--separated",
+        action="append",
+        default=[],
+        metavar="TYPE:HIGHER>LOWER",
+        help="a reviewer pair whose gap a paired resample puts outside noise; repeatable",
     )
     rc.add_argument("--out")
     rc.set_defaults(func=cmd_models)

@@ -144,5 +144,31 @@
   }
  ],
  "schema_version": 3,
- "status": "published"
+ "separated": [
+  {
+   "higher": "gpt-6.1-sol",
+   "lower": "gpt-6-luna",
+   "review_type": "rewrite"
+  }
+ ],
+ "status": "published",
+ "types": {
+  "mechanical": {
+   "dates": [
+    "2026-12-20"
+   ]
+  },
+  "rewrite": {
+   "dates": [
+    "2026-11-14",
+    "2026-11-17"
+   ],
+   "rescored": "2026-12-21"
+  },
+  "update": {
+   "dates": [
+    "2026-12-20"
+   ]
+  }
+ }
 }

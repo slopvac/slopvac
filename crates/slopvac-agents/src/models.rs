@@ -8,6 +8,7 @@
 //! lines in `slopvac prime review`. Both come from one file, so they cannot
 //! disagree. A test fails when the checked-in table differs from the generated one.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use serde::Deserialize;
@@ -51,6 +52,27 @@ pub struct Run {
     pub runs: u32,
 }
 
+/// When the results of one review type were measured.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+pub struct TypeDates {
+    /// Dates of the runs behind the type's rows, oldest first, `YYYY-MM-DD`.
+    pub dates: Vec<String>,
+    /// Date the results were scored again from their archived answers, if they were.
+    #[serde(default)]
+    pub rescored: Option<String>,
+}
+
+/// A gap between two reviewers that a paired resample puts outside noise.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+pub struct Separated {
+    /// `mechanical`, `update` or `rewrite`.
+    pub review_type: String,
+    /// The reviewer with the higher success rate.
+    pub higher: String,
+    /// The reviewer with the lower success rate.
+    pub lower: String,
+}
+
 /// Whether the file may be shown to users as recommendations.
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
@@ -72,6 +94,12 @@ pub struct Evals {
     pub date: String,
     /// Repeats of each task in the eval run.
     pub repeats: u32,
+    /// When each review type was measured; a type without an entry has `date`.
+    #[serde(default)]
+    pub types: BTreeMap<String, TypeDates>,
+    /// The only gaps the paired resample separates from noise.
+    #[serde(default)]
+    pub separated: Vec<Separated>,
     /// Reviewer results.
     pub rows: Vec<Run>,
 }
@@ -126,7 +154,75 @@ impl Evals {
                 ));
             }
         }
+        for kind in evals.types.keys() {
+            if ReviewType::parse(kind).is_none() {
+                return Err(invalid(
+                    AgentsText::EvalsReviewType {
+                        review_type: quoted(kind),
+                    }
+                    .to_string(),
+                ));
+            }
+        }
+        for pair in &evals.separated {
+            if !evals.ranks_above(pair) {
+                return Err(invalid(
+                    AgentsText::EvalsSeparated {
+                        review_type: pair.review_type.clone(),
+                        higher: pair.higher.clone(),
+                        lower: pair.lower.clone(),
+                    }
+                    .to_string(),
+                ));
+            }
+        }
         Ok(evals)
+    }
+
+    /// Whether both reviewers of `pair` have a comparable row, the higher one scoring more.
+    fn ranks_above(&self, pair: &Separated) -> bool {
+        let rate = |model: &str| {
+            self.rows
+                .iter()
+                .find(|r| r.review_type == pair.review_type && r.model == model && r.comparable)
+                .map(Run::rate)
+        };
+        matches!((rate(&pair.higher), rate(&pair.lower)), (Some(h), Some(l)) if h > l)
+    }
+
+    /// When the results of a review type were measured, as a label for the page and prime.
+    #[must_use]
+    pub fn dated(&self, kind: ReviewType) -> String {
+        let (dates, rescored) = self.types.get(kind.name()).map_or_else(
+            || (self.date.clone(), None),
+            |t| (t.dates.join(" and "), t.rescored.clone()),
+        );
+        match rescored {
+            Some(rescored) => AgentsText::ModelsTypeRescored { dates, rescored }.to_string(),
+            None => AgentsText::ModelsTypeDated { dates }.to_string(),
+        }
+    }
+
+    /// What the statistics support: the separated gaps, or that there are none.
+    #[must_use]
+    pub fn evidence(&self) -> String {
+        if self.separated.is_empty() {
+            return AgentsPhrase::ModelsNoneSeparated.as_static().to_owned();
+        }
+        let mut parts: Vec<String> = self
+            .separated
+            .iter()
+            .map(|p| {
+                AgentsText::ModelsSeparated {
+                    review_type: p.review_type.clone(),
+                    higher: p.higher.clone(),
+                    lower: p.lower.clone(),
+                }
+                .to_string()
+            })
+            .collect();
+        parts.push(AgentsPhrase::ModelsOthersNoise.as_static().to_owned());
+        parts.join(" ")
     }
 
     /// The embedded results.
@@ -197,13 +293,11 @@ pub fn markdown(evals: &Evals) -> String {
         out.push_str(GUIDE_LINK);
         return out;
     }
-    // The recommendations page is generated content, not a message.
-    // ast-grep-ignore: user-text-literal
-    let _ = write!(out, "Eval results dated {}. ", evals.date);
     if let Some(sentence) = coverage(evals) {
         let _ = write!(out, "{sentence} ");
     }
-    out.push_str("Pick the first available model in a table. Use a reviewer from a different family than the author's model.\n");
+    let _ = write!(out, "{} ", evals.evidence());
+    out.push_str("Use a reviewer from a different family than the author's model.\n");
     out.push_str(GUIDE_LINK);
     for kind in TYPES {
         let _ = write!(out, "\n## {}\n\n", kind.name());
@@ -213,6 +307,10 @@ pub fn markdown(evals: &Evals) -> String {
             out.push('\n');
             continue;
         }
+        let label = AgentsText::ModelsEvaluated {
+            label: evals.dated(kind),
+        };
+        let _ = write!(out, "{label}\n\n");
         out.push_str("| Rank | Model | Family | Tier | Success rate | Tasks | Runs |\n| --- | --- | --- | --- | --- | --- | --- |\n");
         for (i, r) in ranked.iter().enumerate() {
             let _ = writeln!(
@@ -245,7 +343,14 @@ pub fn prime_guidance(evals: &Evals, kind: Option<ReviewType>) -> String {
             .take(PRIME_LIMIT)
             .map(|r| format!("`{}` ({}, {})", r.model, r.family, r.tier))
             .collect();
-        (!names.is_empty()).then(|| format!("{}: {}", kind.name(), names.join(", ")))
+        (!names.is_empty()).then(|| {
+            format!(
+                "{} ({}): {}",
+                kind.name(),
+                evals.dated(kind),
+                names.join(", ")
+            )
+        })
     };
     let lines: Vec<String> = match kind {
         Some(k) => line(k).into_iter().collect(),
@@ -254,10 +359,7 @@ pub fn prime_guidance(evals: &Evals, kind: Option<ReviewType>) -> String {
     if lines.is_empty() {
         return AgentsPhrase::ModelsNone.as_static().into();
     }
-    let mut out = AgentsText::ModelsPrimeHeader {
-        date: evals.date.clone(),
-    }
-    .to_string();
+    let mut out = AgentsPhrase::ModelsPrimeHeader.as_static().to_owned();
     out.push('\n');
     if let Some(sentence) = coverage(evals) {
         let other = AgentsText::ModelsPrimeOtherTypes { coverage: sentence };
@@ -266,5 +368,6 @@ pub fn prime_guidance(evals: &Evals, kind: Option<ReviewType>) -> String {
     for l in lines {
         let _ = writeln!(out, "- {l}");
     }
+    out.push_str(&evals.evidence());
     out.trim_end().to_owned()
 }
