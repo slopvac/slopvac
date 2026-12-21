@@ -9,7 +9,6 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::time::{Duration, Instant};
 
 /// The cargo profile this test binary was built with, from its path:
 /// `target/<dir>/deps/<test>`, where `debug` is the `dev` profile.
@@ -21,11 +20,6 @@ fn profile() -> String {
         other => other.to_owned(),
     }
 }
-
-/// How long a test waits for the build lock and the build together. With the 120 s deadline
-/// of [`run`], a test stays under nextest's 300 s slow-timeout, and plain `cargo test`, which
-/// has no timeout of its own, cannot hang on a stalled build.
-const BUILD_BUDGET: Duration = Duration::from_secs(150);
 
 /// Builds the example once for this test run and returns its executable. The test harness
 /// does not build examples on its own, and the crate has no helper that does.
@@ -45,29 +39,11 @@ fn example() -> &'static Path {
 static ALIVE: std::sync::OnceLock<std::fs::File> = std::sync::OnceLock::new();
 
 fn build_example() -> PathBuf {
-    // One budget for the process: after a build that panicked, the next test's attempt has
-    // only what is left of it, so plain `cargo test` cannot wait once per test.
-    static DEADLINE: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
-    let deadline = *DEADLINE.get_or_init(|| Instant::now() + BUILD_BUDGET);
-    assert!(
-        Instant::now() < deadline,
-        "no diagram_eval build finished within {BUILD_BUDGET:?}"
-    );
     let tmp = Path::new(env!("CARGO_TARGET_TMPDIR"));
     let lock = std::fs::File::create(tmp.join("slopvac-engine-diagram-eval.lock")).unwrap();
-    loop {
-        match lock.try_lock() {
-            Ok(()) => break,
-            Err(std::fs::TryLockError::WouldBlock) => {
-                assert!(
-                    Instant::now() < deadline,
-                    "the diagram_eval build lock was not free within {BUILD_BUDGET:?}"
-                );
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            Err(std::fs::TryLockError::Error(e)) => panic!("take the build lock: {e}"),
-        }
-    }
+    // Waits as long as another process of this run builds. nextest's slow-timeout
+    // (`.config/nextest.toml`) ends a test that hangs.
+    lock.lock().expect("take the build lock");
     // A nextest run is owned by the nextest process that started this test; without a run id
     // (plain `cargo test`) the run is this process.
     let (run, owner) = match std::env::var("NEXTEST_RUN_ID") {
@@ -86,18 +62,16 @@ fn build_example() -> PathBuf {
     if exe.is_file() {
         return exe;
     }
-    let output = bounded(
-        Command::new(env!("CARGO"))
-            .args(["build", "-q", "--locked", "-p", "slopvac-engine"])
-            .args(["--example", "diagram_eval"])
-            .args(["--profile", &profile(), "--message-format=json"])
-            .args([
-                "--manifest-path",
-                concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"),
-            ]),
-        deadline,
-        "cargo build of diagram_eval",
-    );
+    let output = Command::new(env!("CARGO"))
+        .args(["build", "-q", "--locked", "-p", "slopvac-engine"])
+        .args(["--example", "diagram_eval"])
+        .args(["--profile", &profile(), "--message-format=json"])
+        .args([
+            "--manifest-path",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"),
+        ])
+        .output()
+        .expect("run cargo build of diagram_eval");
     assert!(
         output.status.success(),
         "building diagram_eval failed:\n{}",
@@ -144,65 +118,13 @@ fn remove_ended_runs(runs: &Path, mine: &Path) {
     }
 }
 
-/// Read both pipes of `cmd` on threads while it runs, so output cannot fill a pipe and stall
-/// it, and kill it at `deadline`. The child leads a process group of its own, and the whole
-/// group is killed, so a `rustc` that Cargo started cannot keep the pipes open. A killed child
-/// fails the test with what it printed to stderr so far.
-fn bounded(cmd: &mut Command, deadline: Instant, what: &str) -> Output {
-    use std::io::Read;
-    use std::os::unix::process::CommandExt;
-    use std::process::Stdio;
-    fn drain(mut pipe: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
-        std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            let _ = pipe.read_to_end(&mut buf);
-            buf
-        })
-    }
-    let mut child = cmd
-        .process_group(0)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap_or_else(|e| panic!("start {what}: {e}"));
-    let stdout = drain(child.stdout.take().unwrap());
-    let stderr = drain(child.stderr.take().unwrap());
-    let status = loop {
-        if let Some(status) = child.try_wait().expect("poll") {
-            break status;
-        }
-        if Instant::now() > deadline {
-            let group = format!("-{}", child.id());
-            let killed = Command::new("/bin/sh")
-                .args(["-c", "kill -KILL -- \"$1\"", "sh", &group])
-                .status();
-            if !killed.is_ok_and(|s| s.success()) {
-                child.kill().expect("kill the child this test started");
-            }
-            child.wait().expect("reap");
-            panic!(
-                "{what} did not exit by its deadline; its stderr:\n{}",
-                String::from_utf8_lossy(&stderr.join().unwrap())
-            );
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    };
-    Output {
-        status,
-        stdout: stdout.join().unwrap(),
-        stderr: stderr.join().unwrap(),
-    }
-}
-
-/// Runs the built example with `arg`. The deadline is shorter than nextest's 300 s
-/// slow-timeout, so a hang kills the child and fails this test alone.
+/// Runs the built example with `arg`. nextest's slow-timeout (`.config/nextest.toml`) ends
+/// a test whose child hangs.
 fn run(arg: &std::ffi::OsStr) -> Output {
-    let exe = example();
-    bounded(
-        Command::new(exe).arg(arg),
-        Instant::now() + Duration::from_secs(120),
-        "diagram_eval",
-    )
+    Command::new(example())
+        .arg(arg)
+        .output()
+        .expect("run diagram_eval")
 }
 
 #[test]
