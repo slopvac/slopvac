@@ -299,6 +299,12 @@ jobs:
           CLI_ARGS_TEST: every_invocation_exits_0_1_or_2_and_writes_nothing_outside_its_case
         run: |
           set -euo pipefail
+          # proptest reads PROPTEST_CASES itself and falls back to its default of 256 when
+          # it is unset, so check the effective count before the run starts.
+          if [ "${PROPTEST_CASES:-}" != "2000" ]; then
+            echo "::error::PROPTEST_CASES is '${PROPTEST_CASES:-}', not 2000."
+            exit 1
+          fi
           mkdir -p "$CLI_ARGS_LOGS"
           "$CLI_ARGS_EXE" --exact "$CLI_ARGS_TEST" --ignored 2>&1 | tee "$CLI_ARGS_LOGS/libtest.log"
           if ! grep -Eq '^test result: ok\. 1 passed; 0 failed;' "$CLI_ARGS_LOGS/libtest.log"; then

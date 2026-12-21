@@ -445,7 +445,10 @@ mod accuracy {
     /// reason when the baseline or run cannot back the gate or a rule regressed.
     fn decide(baseline: &Baseline, run: &Run) -> Result<Comparison, String> {
         if baseline.schema != BASELINE_SCHEMA {
-            return Err("unsupported baseline schema".to_owned());
+            return Err(format!(
+                "unsupported baseline schema (found {}, expected {BASELINE_SCHEMA})",
+                baseline.schema
+            ));
         }
         if let Err(m) = check_manifest(&baseline.manifest_sha256, &run.manifest_sha256) {
             return Err(format!(
@@ -466,6 +469,7 @@ mod accuracy {
         }
         Err(format!(
             "{} regression(s) against the baseline recorded at {}:\n{}\n\
+             {} rate(s) rest on too few cases or adjudicated positives and were not gated\n\
              {} rule(s) are not in the baseline: {}",
             result.regressions.len(),
             baseline.commit,
@@ -475,6 +479,7 @@ mod accuracy {
                 .map(stats::Regression::describe)
                 .collect::<Vec<_>>()
                 .join("\n"),
+            result.uncertain.len(),
             result.new_rules.len(),
             result.new_rules.join(", "),
         ))
@@ -606,6 +611,7 @@ mod accuracy {
             let why = decide(&baseline(card(40, 40)), &run(card(10, 40))).unwrap_err();
             assert!(why.contains("recorded at abc"), "{why}");
             assert!(why.contains("core/r"), "{why}");
+            assert!(why.contains("not gated"), "{why}");
         }
 
         #[test]
@@ -622,6 +628,11 @@ mod accuracy {
             b.schema = BASELINE_SCHEMA + 1;
             let why = decide(&b, &run(card(40, 40))).unwrap_err();
             assert!(why.contains("unsupported baseline schema"), "{why}");
+            assert!(
+                why.contains(&format!("found {}", BASELINE_SCHEMA + 1))
+                    && why.contains(&format!("expected {BASELINE_SCHEMA}")),
+                "{why}"
+            );
         }
 
         #[test]

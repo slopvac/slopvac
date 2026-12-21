@@ -112,7 +112,7 @@ not test(/^perf_budget::/) & not (
       test(=und_builds_no_rule_and_an_unknown_tag_says_so_as_2x_does) |
       test(=locale_findings_match_the_2x_engine_on_the_interim_fixture)
     )) |
-  binary_id(slopvac-engine::accuracy) |
+  (binary_id(slopvac-engine::accuracy) & test(=accuracy::no_rule_regressed_against_the_baseline)) |
   binary_id(slopvac-engine::budget_messages) |
   (binary_id(slopvac-engine::golden) & test(/^golden::(stacklok_pages|corpus_documents)::/)) |
   binary_id(slopvac-engine::tag_build_budget) |
@@ -324,8 +324,6 @@ not test(/^perf_budget::/) & not (
     test(=rewrite::tests::shared::a_pattern_that_reaches_the_match_limit_through_the_shared_class_is_an_error) |
     test(=pattern::tests::rule_data_that_exhausts_a_limit_is_a_text_error_on_every_entry_point)
   )) |
-  (binary_id(slopvac-update) & test(=install::tests::a_hung_worker_is_released_and_still_fails_even_when_its_result_arrives_late)) |
-  (binary_id(slopvac-update::capped_io) & test(=a_hung_worker_is_released_and_still_fails_even_when_its_result_arrives_late)) |
   (binary_id(slopvac::claims) & (
     test(=a_refused_input_behind_a_symlink_out_of_the_project_shows_only_its_file_name::case_2_direct_link) |
     test(=a_refused_input_behind_a_symlink_out_of_the_project_shows_only_its_file_name::case_1_through_dot_dot) |

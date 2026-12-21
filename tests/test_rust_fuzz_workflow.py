@@ -749,7 +749,12 @@ def test_the_job_builds_with_the_pinned_toolchain():
 PROPERTY = "every_invocation_exits_0_1_or_2_and_writes_nothing_outside_its_case"
 
 
-def run_proptest_step(tmp_path: Path, libtest_output: str, code: int = 0) -> int:
+def run_proptest_step(
+    tmp_path: Path,
+    libtest_output: str,
+    code: int = 0,
+    cases: str | None = CLI_ARGS["env"]["PROPTEST_CASES"],
+) -> int:
     """Run the proptest step with a stand-in test binary that prints `libtest_output`."""
     exe = tmp_path / "cli_args-0123"
     exe.write_text(
@@ -767,6 +772,8 @@ def run_proptest_step(tmp_path: Path, libtest_output: str, code: int = 0) -> int
         "CLI_ARGS_LOGS": str(tmp_path / "logs"),
         "CLI_ARGS_TEST": run["env"]["CLI_ARGS_TEST"],
     }
+    if cases is not None:
+        env["PROPTEST_CASES"] = cases
     return subprocess.run(
         ["bash", "-e", "-c", run["run"]], env=env, cwd=work, check=False
     ).returncode
@@ -784,6 +791,16 @@ def test_the_proptest_step_passes_only_one_passed_property(tmp_path):
     argv = (tmp_path / "argv").read_text().split()
     assert argv == ["--exact", PROPERTY, "--ignored"]
     assert (tmp_path / "logs" / "libtest.log").read_text().startswith("running 1 test")
+
+
+@pytest.mark.parametrize("cases", [None, "", "256", "20000"])
+def test_the_proptest_step_refuses_to_run_with_another_case_count(tmp_path, cases):
+    assert run_proptest_step(tmp_path, ONE_PASSED, cases=cases) != 0
+    assert not (tmp_path / "argv").exists()
+
+
+def test_the_job_sets_two_thousand_cases():
+    assert CLI_ARGS["env"]["PROPTEST_CASES"] == "2000"
 
 
 @pytest.mark.parametrize(

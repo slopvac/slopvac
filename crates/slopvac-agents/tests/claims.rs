@@ -671,8 +671,9 @@ mod alignment_work {
         assert_eq!(done.literal_passes, 1);
     }
 
-    /// The same text twice scores no pair, however often a sentence repeats in it. Scaling to
-    /// 1 MB is left to the claims benchmark.
+    /// The same text twice scores no pair, however often a sentence repeats in it. The old
+    /// 1 MB case is not kept: the claims benchmark tops out near 13.5 kB and does not assert
+    /// zero pairs, so a fault specific to large input is not covered here or there.
     #[test]
     fn identical_repeated_sentences_score_no_pair() {
         let text = "Word. ".repeat(200);
