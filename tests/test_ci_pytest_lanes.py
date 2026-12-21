@@ -1,0 +1,122 @@
+"""The pytest lanes cover every test file once, and each change reaches the lanes it needs.
+
+The roots of each lane come from scripts/ci/pytest_lanes.py. The routing outcomes come from
+the plan that scripts/ci/ci_plan.py writes for a class of changed paths.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import subprocess
+
+import pytest
+
+from tests.test_ci_routing import LANES, ROOT, classes_of, in_class, lanes_for
+
+SPEC = importlib.util.spec_from_file_location("pytest_lanes", ROOT / "scripts/ci/pytest_lanes.py")
+assert SPEC is not None and SPEC.loader is not None
+pytest_lanes = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(pytest_lanes)
+
+LANE_OF_JOB = {"test-sdk": "sdk", "test-tools": "tools", "test-contracts": "contracts"}
+
+
+def tracked(*patterns: str) -> list[str]:
+    out = subprocess.run(
+        ["git", "ls-files", "-z", "--", *patterns],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    return [path for path in out.split("\0") if path and (ROOT / path).exists()]
+
+
+def collects(args: list[str], path: str) -> bool:
+    """Whether pytest called with `args` collects the test file `path`."""
+    roots = [a for a in args if not a.startswith("--")]
+    ignored = [a.removeprefix("--ignore=") for a in args if a.startswith("--ignore=")]
+
+    def under(base: str) -> bool:
+        return path == base or path.startswith(base + "/")
+
+    return any(under(r) for r in roots) and not any(under(i) for i in ignored)
+
+
+TEST_FILES = [
+    path
+    for path in tracked("tests/**/test_*.py", "packages/slopvac-plugin/tests/**/test_*.py")
+    if not path.startswith("tests/docs/")
+]
+
+
+@pytest.mark.parametrize("path", TEST_FILES)
+def test_every_test_file_is_in_exactly_one_lane(path):
+    lanes = [lane for lane in LANE_OF_JOB.values() if collects(pytest_lanes.lane_args(lane), path)]
+    assert len(lanes) == 1, f"{path} is in lanes {lanes}"
+    assert collects(pytest_lanes.lane_args("full"), path)
+
+
+def test_the_listed_binary_backed_files_exist():
+    assert all((ROOT / path).is_file() for path in pytest_lanes.CONTRACT_FILES)
+
+
+def test_the_docs_tests_stay_with_the_docs_site_job():
+    assert not any(collects(pytest_lanes.lane_args(lane), "tests/docs/test_x.py") for lane in pytest_lanes.LANES)
+
+
+# --- routing outcomes ---------------------------------------------------------
+
+
+def test_every_tracked_file_of_the_code_class_reaches_a_lane():
+    unrouted = [
+        path
+        for path in tracked()
+        if in_class("code", path)
+        and not any(in_class(k, path) for k in ("py-sdk", "py-tools", "py-contracts"))
+    ]
+    assert unrouted == []
+
+
+@pytest.mark.parametrize(
+    ("paths", "lanes"),
+    [
+        (["packages/slopvac-plugin/src/slopvac_plugin/models.py"], {"test-sdk", "test-contracts"}),
+        (["scripts/ci/check_rust_pins.py"], {"test-tools"}),
+        (["tests/test_rust_scope.py"], {"test-tools"}),
+        (["tests/contract/test_schemas.py"], {"test-contracts"}),
+        (["tests/test_action_v3.py"], {"test-tools", "test-contracts"}),
+        (["crates/slopvac-engine/src/lib.rs"], {"test-tools", "test-contracts"}),
+        (["README.md"], set()),
+        (["docs/design/x.md"], set()),
+    ],
+)
+def test_a_change_runs_the_lanes_that_read_its_inputs(paths, lanes):
+    assert lanes_for(paths) == lanes
+
+
+def test_a_code_change_that_no_lane_claims_runs_every_lane():
+    # The plan sees `code` and no lane class: an unknown change.
+    from tests.test_ci_routing import selected
+
+    assert selected({"code"}) & LANES == LANES
+
+
+def test_a_claimed_code_change_does_not_widen():
+    from tests.test_ci_routing import selected
+
+    assert selected({"code", "py-sdk"}) & LANES == {"test-sdk"}
+
+
+@pytest.mark.parametrize("event", ["merge_group", "workflow_dispatch", "schedule"])
+def test_the_queue_the_dispatch_and_the_schedule_run_every_lane(event):
+    assert lanes_for([], event) == set()  # no diff alone selects nothing on a pull request
+    from tests.test_ci_routing import selected
+
+    assert selected({"force_all"}, event) & LANES == LANES
+
+
+def test_the_workflow_roots_of_the_full_run_are_the_union_of_the_lanes():
+    for path in TEST_FILES:
+        assert collects(pytest_lanes.lane_args("full"), path)
+    assert classes_of(["tests/contract/x.py"]) >= {"py-contracts"}

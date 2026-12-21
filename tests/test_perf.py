@@ -33,6 +33,7 @@ def test_regression_requires_ratio_and_absolute_delta(
     assert regression(base, head, ratio, delta_ms) is expected
 
 
+@pytest.mark.pre30_2x
 def test_benchmarks_never_run_in_the_repository(tmp_path: Path, monkeypatch) -> None:
     """`setup` and `init` scenarios write steering files to their cwd."""
     record = tmp_path / "cwd.txt"

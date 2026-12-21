@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.ci_plan_runner import run_plan_outputs
 from tests.workflow_expr import evaluate as evaluate_expr
 from tests.workflow_expr import render
 
@@ -290,39 +291,17 @@ def test_concurrency_group_is_unique_per_run():
     ]
 
 
-def labelled(label: str, action: str = "labeled") -> dict:
-    """A pull request run that a `labeled` (or other) `action` started."""
-    event = {"action": action, "label": {"name": label}, "pull_request": {"number": 7}}
-    return {**PULL_REQUEST, "run_id": "9001", "event": event}
-
-
-# A run for a label other than `ci:heavy` does no work, and its group never meets the
-# real run's, so it cancels nothing.
-def test_a_run_for_an_ignored_label_takes_a_group_of_its_own():
-    template = load("test.yml")["concurrency"]["group"]
-    assert render(template, flat(labelled("documentation"))) == "ci-7-label-9001"
-
-
 @pytest.mark.parametrize(
-    "context",
-    [
-        labelled("ci:heavy"),
-        labelled("documentation", "opened"),
-        labelled("documentation", "synchronize"),
-        labelled("documentation", "ready_for_review"),
-    ],
-    ids=["heavy-label", "opened", "synchronize", "ready_for_review"],
+    "action", ["opened", "synchronize", "reopened", "ready_for_review"]
 )
-def test_every_other_pull_request_run_keeps_the_group_of_its_pull_request(context):
+def test_every_pull_request_run_keeps_the_group_of_its_pull_request(action):
     template = load("test.yml")["concurrency"]["group"]
-    assert render(template, flat(context)) == "ci-7"
+    event = {"action": action, "pull_request": {"number": 7}}
+    assert render(template, flat({**PULL_REQUEST, "event": event})) == "ci-7"
 
 
-def test_the_ignored_label_run_never_shares_a_group_with_another_run():
-    template = load("test.yml")["concurrency"]["group"]
-    first = render(template, flat(labelled("documentation")))
-    second = render(template, flat({**labelled("bug"), "run_id": "9002"}))
-    assert len({first, second, render(template, flat(READY_PR))}) == 3
+def test_a_label_starts_no_ci_run():
+    assert "labeled" not in load("test.yml")["on"]["pull_request"]["types"]
 
 
 # A false expression yields the boolean false, which Actions renders as 'false'.
@@ -354,7 +333,7 @@ def test_every_rust_cache_step_is_checked():
         ("heavy.yml", "rust"),
         ("test.yml", "rust-msrv"),
         ("test.yml", "rust-macos-check"),
-        ("test.yml", "test"),
+        ("test.yml", "test-contracts"),
         ("test.yml", "plugins"),
         ("docs-site.yml", "build"),
         ("action-test.yml", "action"),
@@ -377,12 +356,33 @@ def test_rust_cache_is_saved_only_from_main(where, context, saves):
 TEST_JOBS = load("test.yml")["jobs"]
 
 
+def planned_rust(event: str, affected: str = "--workspace") -> dict[str, str]:
+    """The Rust matrix outputs that ci_plan.py writes for `event` (a push writes none)."""
+    scope = "all" if affected == "--workspace" else "scoped"
+    written, printed = run_plan_outputs(
+        {
+            "EVENT_NAME": event,
+            "FORCE_ALL": "true" if scope == "all" else "false",
+            "RUST": "true",
+            "RUST_SCOPE": scope,
+            "RUST_MODIFIED": affected,
+            "RUST_AFFECTED": affected,
+        }
+    )
+    assert written is not None, printed
+    return written
+
+
 def matrix_axis(job: str, axis: str, context: dict) -> list:
     template = " ".join(TEST_JOBS[job]["strategy"]["matrix"][axis].split())
     found = re.fullmatch(r"\$\{\{ fromJSON\((.*)\) \}\}", template)
     assert found, f"{job}.{axis} is not a fromJSON matrix: {template!r}"
     inner = found.group(1)
-    return json.loads(evaluate("${{ " + inner + " }}", ctx(context)))
+    outputs = {}
+    if context["event_name"] != "push":
+        outputs = planned_rust(context["event_name"])
+    needs = {"changes": {"outputs": {"rust_parts": outputs.get("rust_parts", "")}}}
+    return json.loads(evaluate("${{ " + inner + " }}", {**ctx(context), "needs": needs}))
 
 
 # Leg name -> (runner, cross target). Copied from the static matrix this replaced.
@@ -409,21 +409,48 @@ def test_the_rust_shards_save_the_cache_from_one_part_on_main_only(context, savi
     assert saved == saving_parts
 
 
-def test_the_rust_shards_request_four_different_partitions():
+def test_the_rust_shards_take_their_count_and_profile_from_the_plan():
+    env = TEST_JOBS["rust"]["env"]
+    assert env["PART"] == "${{ matrix.part }}"
+    assert env["PARTS"] == "${{ needs.changes.outputs.rust_parts_total }}"
+    assert env["PROFILE"] == "${{ needs.changes.outputs.rust_profile }}"
     test = next(s for s in TEST_JOBS["rust"]["steps"] if s.get("name") == "Test")
     words = test["run"].split()
-    assert words[words.index("--partition") + 1] == '"hash:$PART/4"'
-    assert words[words.index("--profile") + 1] == "ci-pr"
-    assert TEST_JOBS["rust"]["env"]["PART"] == "${{ matrix.part }}"
-    assert [str(p) for p in matrix_axis("rust", "part", PULL_REQUEST)] == ["1", "2", "3", "4"]
+    assert words[words.index("--partition") + 1] == '"hash:$PART/$PARTS"'
+    assert words[words.index("--profile") + 1] == '"$PROFILE"'
 
 
-def test_every_event_tests_rust_on_linux_x64_in_four_shards():
-    # The heavy tests and the other platform legs are the heavy tier, in heavy.yml.
+@pytest.mark.parametrize(
+    ("event", "affected", "parts", "profile"),
+    [
+        ("pull_request", "--workspace", 4, "ci-pr"),
+        ("pull_request", "-p a -p b", 1, "ci-pr"),
+        ("pull_request", "-p a -p b -p c", 1, "ci-pr"),
+        ("pull_request", "-p a -p b -p c -p d", 4, "ci-pr"),
+        ("merge_group", "--workspace", 6, "ci"),
+        ("workflow_dispatch", "--workspace", 4, "ci-pr"),
+        ("schedule", "--workspace", 4, "ci-pr"),
+    ],
+)
+def test_the_plan_sizes_the_rust_shards_and_picks_the_profile(event, affected, parts, profile):
+    written = planned_rust(event, affected)
+    assert json.loads(written["rust_parts"]) == list(range(1, parts + 1))
+    assert written["rust_parts_total"] == str(parts)
+    assert written["rust_profile"] == profile
+
+
+def test_the_junit_report_is_uploaded_from_the_profile_that_ran():
+    upload = next(s for s in TEST_JOBS["rust"]["steps"] if s.get("name") == "Upload JUnit report")
+    assert upload["with"]["path"] == "target/nextest/${{ env.PROFILE }}/junit.xml"
+
+
+def test_every_event_tests_rust_on_linux_x64_in_the_planned_shards():
+    # The other platform legs are the heavy tier, in heavy.yml.
     strategy = TEST_JOBS["rust"]["strategy"]
     assert strategy["fail-fast"] == "false"
-    for context in (PULL_REQUEST, MERGE_GROUP, NIGHTLY, MANUAL):
+    for context in (PULL_REQUEST, NIGHTLY, MANUAL):
         assert matrix_axis("rust", "part", context) == [1, 2, 3, 4]
+    assert matrix_axis("rust", "part", MERGE_GROUP) == [1, 2, 3, 4, 5, 6]
     # A push to main only warms the cache, so one runner builds.
     assert matrix_axis("rust", "part", PUSH_MAIN) == [1]
 
@@ -568,7 +595,6 @@ def test_every_pull_request_workflow_runs_when_a_draft_is_marked_ready():
             "reopened",
             "ready_for_review",
             "converted_to_draft",
-            *(["labeled"] if name == "test.yml" else []),
         ], name
 
 
@@ -675,7 +701,7 @@ def test_a_guard_comparing_draft_to_a_string_is_caught(operator):
 
 SCHEMA_STEP = next(
     s
-    for s in load("test.yml")["jobs"]["test"]["steps"]
+    for s in load("test.yml")["jobs"]["test-tools"]["steps"]
     if s.get("name") == "Schema additive-only check"
 )
 

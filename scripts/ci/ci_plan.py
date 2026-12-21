@@ -9,14 +9,24 @@ The Rust scope only narrows a pull request. The queue and main, and any run whos
 routing was edited, must cover the whole workspace; a scope that breaks that rule fails
 this script, and with it the plan.
 
-The `heavy` entry is the heavy test tier (heavy.yml): a manual dispatch, or a pull
-request with the `ci:heavy` label. The merge queue and the schedule never run it here;
-nightly.yml and publish-pypi.yml call heavy.yml themselves.
+The `heavy` entry is the heavy test tier (heavy.yml): a manual dispatch only. Pull
+requests, the merge queue and the schedule never run it here; nightly.yml and
+publish-pypi.yml call heavy.yml themselves.
+
+The pytest suite is three plan keys, `test-sdk`, `test-tools` and `test-contracts`
+(scripts/ci/pytest_lanes.py). Each has a path class. A change that matches `code` but no
+lane class is unknown and selects all three lanes.
+
+The Rust shards are sized here too: `rust_parts` (a JSON list for the matrix) and
+`rust_profile`. A pull request whose affected crates are few runs one leg. The merge queue
+runs the full `ci` profile in QUEUE_PARTS shards, sized from the JUnit timings of the
+linux-arm64 `ci` leg of nightly run 50609044911 (3,291 summed test-seconds, longest test
+113 s): about 550 test-seconds per shard, so the slowest shard stays under 9 minutes.
 
 The `stages` output names the stage of each plan key (sjors-agentic/ci-workflows
-docs/test-tiers.md#stages). The fast jobs run first and `fast-gate` judges them; each slow
-job needs `fast-gate` and runs only when it passes. A fast job must fit the fast budget,
-about 5 minutes from the start of the run.
+docs/test-tiers.md#stages). `fast-gate` judges the fast jobs and ci-gate names the stage
+gate, but no job waits for it: the slow jobs start right after `changes`, in parallel with
+the static checks, and ci-gate still needs every selected result.
 """
 
 from __future__ import annotations
@@ -29,6 +39,9 @@ import sys
 # output names in upper case, with dashes as underscores.
 FLAGS = (
     "code",
+    "py-sdk",
+    "py-tools",
+    "py-contracts",
     "rust",
     "fuzz-locks",
     "generated",
@@ -61,6 +74,19 @@ FAST = frozenset(
 )
 
 
+# The merge queue runs the whole suite, so it takes more shards than a pull request.
+PR_PARTS = 4
+QUEUE_PARTS = 6
+# A pull request whose affected crates number at most this many runs one leg.
+SMALL_SELECTION = 3
+
+LANE_KEYS = {
+    "test-sdk": "py-sdk",
+    "test-tools": "py-tools",
+    "test-contracts": "py-contracts",
+}
+
+
 def env_name(flag: str) -> str:
     return flag.upper().replace("-", "_")
 
@@ -80,10 +106,10 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
     def on(*names: str) -> bool:
         return force_all or any(flag(environ, n) for n in names)
 
-    # HEAVY_LABEL is `true` when the pull request carries the `ci:heavy` label.
-    heavy = event == "workflow_dispatch" or (
-        event == "pull_request" and environ.get("HEAVY_LABEL", "") == "true"
-    )
+    heavy = event == "workflow_dispatch"
+    # Any `code` change that no lane class claims is unknown: run every lane.
+    unknown = flag(environ, "code") and not any(flag(environ, c) for c in LANE_KEYS.values())
+    lanes = {key: on(klass) or unknown for key, klass in LANE_KEYS.items()}
 
     return {
         "heavy": heavy,
@@ -95,7 +121,7 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         "secrets-tree": scans,
         "queue-dependency-review": event == "merge_group",
         "codeql": event == "workflow_dispatch",
-        "test": on("code"),
+        **lanes,
         "diagram-adapter": on("diagram-adapter"),
         "a11y": on("a11y"),
         "rust-static": on("rust"),
@@ -111,6 +137,18 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         "docs-site": on("docs-site"),
         "plugins": on("plugins"),
     }
+
+
+def rust_shards(environ: dict[str, str]) -> tuple[list[int], str]:
+    """The matrix parts and the nextest profile of the Rust test job."""
+    event = environ.get("EVENT_NAME", "")
+    if event == "merge_group":
+        return list(range(1, QUEUE_PARTS + 1)), "ci"
+    affected = environ.get("RUST_AFFECTED", "")
+    crates = affected.count("-p ") if affected.startswith("-p ") else None
+    if event == "pull_request" and crates is not None and crates <= SMALL_SELECTION:
+        return [1], "ci-pr"
+    return list(range(1, PR_PARTS + 1)), "ci-pr"
 
 
 def stages(gated: dict[str, bool]) -> dict[str, str]:
@@ -151,6 +189,7 @@ def main() -> int:
     result = plan(environ)
     text = json.dumps(result, separators=(",", ":"), sort_keys=True)
     stage_text = json.dumps(stages(result), separators=(",", ":"), sort_keys=True)
+    parts, profile = rust_shards(environ)
     for job, runs in sorted(result.items()):
         print(f"{job}: {'run' if runs else 'skip'} ({stages(result)[job]})")
     output = environ.get("GITHUB_OUTPUT")
@@ -159,6 +198,11 @@ def main() -> int:
             out.write(f"plan={text}\n")
             out.write(f"stages={stage_text}\n")
             out.write(f"heavy={'true' if result['heavy'] else 'false'}\n")
+            for key in LANE_KEYS:
+                out.write(f"{key}={'true' if result[key] else 'false'}\n")
+            out.write(f"rust_parts={json.dumps(parts)}\n")
+            out.write(f"rust_parts_total={len(parts)}\n")
+            out.write(f"rust_profile={profile}\n")
     else:
         print(text)
     return 0

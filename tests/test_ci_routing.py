@@ -49,6 +49,10 @@ def load(name: str) -> dict:
 def test_every_path_class_is_a_changes_output_and_vice_versa():
     scope_outputs = {
         "force_all",
+        *LANES,
+        "rust_parts",
+        "rust_parts_total",
+        "rust_profile",
         "rust_scope",
         "rust_modified",
         "rust_affected",
@@ -271,11 +275,11 @@ def test_folded_job_runs_exactly_when_routed(job, klass, true_outputs, runs):
     ],
 )
 def test_live_adapter_path_also_runs_the_python_suite(path):
-    # Main classifies these paths as `code`, so the Python suite runs with the adapter.
+    # Main classifies these paths as `code`, so a pytest lane runs with the adapter.
     outputs = classes_of([path])
     assert {"diagram-adapter", "code"} <= outputs
     assert evaluate(JOBS["diagram-adapter"]["if"], outputs) is True
-    assert evaluate(JOBS["test"]["if"], outputs) is True
+    assert lanes_for([path])
 
 
 def test_adapter_class_alone_runs_the_adapter_and_not_the_python_suite():
@@ -283,14 +287,14 @@ def test_adapter_class_alone_runs_the_adapter_and_not_the_python_suite():
     # Python suite does not fire on it.
     outputs = {"diagram-adapter"}
     assert evaluate(JOBS["diagram-adapter"]["if"], outputs) is True
-    assert evaluate(JOBS["test"]["if"], outputs) is False
+    assert selected(outputs) & LANES == set()
 
 
 @pytest.mark.parametrize("path", ["README.md", "docs/design/slopvac-3.md"])
 def test_prose_change_runs_neither_the_adapter_nor_the_python_suite(path):
     outputs = classes_of([path])
     assert evaluate(JOBS["diagram-adapter"]["if"], outputs) is False
-    assert evaluate(JOBS["test"]["if"], outputs) is False
+    assert lanes_for([path]) == set()
 
 
 def test_live_diagram_adapter_pytest_step_requires_the_real_engine():
@@ -335,6 +339,11 @@ def classes_of(paths: list[str]) -> set[str]:
     return {klass for klass in CLASSES for path in paths if in_class(klass, path)}
 
 
+def lanes_for(paths: list[str], event: str = "pull_request") -> set[str]:
+    """The pytest lanes the plan selects for a change to `paths`."""
+    return selected(classes_of(paths), event) & LANES
+
+
 DOCS_ONLY = ["README.md", "docs/design/slopvac-3.md", "packages/slopvac-lint/README.md"]
 PYTHON_ONLY = [
     "packages/slopvac-lint/src/slopvac/report.py",
@@ -346,7 +355,6 @@ HEAVY = [
     "rust",
     "rust-msrv",
     "rust-macos-check",
-    "test",
 ]
 
 
@@ -354,7 +362,7 @@ HEAVY = [
     ("paths", "expected"),
     [
         (DOCS_ONLY, dict.fromkeys(HEAVY, False)),
-        (PYTHON_ONLY, {**dict.fromkeys(HEAVY, False), "test": True}),
+        (PYTHON_ONLY, dict.fromkeys(HEAVY, False)),
     ],
     ids=["docs-only", "python-only"],
 )
@@ -418,26 +426,20 @@ def test_schema_changes_route_to_rust(path):
     ],
 )
 def test_fixtures_read_by_contract_tests_run_the_full_suite(path):
-    outputs = classes_of([path])
-    assert "code" in outputs
-    assert evaluate(JOBS["test"]["if"], outputs) is True
+    assert "test-contracts" in lanes_for([path])
 
 
 @pytest.mark.parametrize(
     "path", ["crates/slopvac/src/main.rs", "crates/slopvac-config/src/lib.rs"]
 )
-def test_a_cli_crate_change_alone_runs_the_full_suite(path):
-    # The CLI crates hold behaviour that the Python suites drive through the binary.
-    outputs = classes_of([path])
-    assert "code" in outputs
-    assert evaluate(JOBS["test"]["if"], outputs) is True
+def test_a_cli_crate_change_runs_the_binary_backed_lane(path):
+    # The CLI crates hold behaviour that the Python contracts drive through the binary.
+    assert "test-contracts" in lanes_for([path])
 
 
-def test_a_download_script_change_runs_the_full_suite():
+def test_a_download_script_change_runs_the_tooling_lane():
     # tests/test_ci_tool_downloads.py reads scripts/*.sh.
-    outputs = classes_of(["scripts/install_release_archive.sh"])
-    assert "code" in outputs
-    assert evaluate(JOBS["test"]["if"], outputs) is True
+    assert lanes_for(["scripts/install_release_archive.sh"]) == {"test-tools"}
 
 
 @pytest.mark.parametrize(
@@ -453,15 +455,15 @@ def test_a_download_script_change_runs_the_full_suite():
 def test_a_change_to_the_binary_sources_runs_the_real_binary_suites(path):
     outputs = classes_of([path])
     assert {"code", "action"} <= outputs
-    assert evaluate(JOBS["test"]["if"], outputs) is True
+    assert "test-contracts" in lanes_for([path])
     assert evaluate(JOBS["action-contract"]["if"], outputs) is True
 
 
 def test_a_change_to_the_action_alone_runs_its_contract_tests():
-    # tests/test_action_v3.py reads action.yml, so the full suite must run.
+    # tests/test_action_v3.py reads action.yml, so the binary-backed lane must run.
     outputs = classes_of(["action.yml"])
     assert {"code", "action"} <= outputs
-    assert evaluate(JOBS["test"]["if"], outputs) is True
+    assert "test-contracts" in lanes_for(["action.yml"])
     assert evaluate(JOBS["action-contract"]["if"], outputs) is True
 
 
@@ -470,15 +472,24 @@ def test_prose_only_changes_skip_the_action_contract_job(path):
     assert evaluate(JOBS["action-contract"]["if"], classes_of([path])) is False
 
 
-def test_the_pytest_job_builds_the_binary_before_it_runs_the_suites():
-    steps = JOBS["test"]["steps"]
+def test_the_contracts_job_builds_the_binary_before_it_runs_the_suites():
+    steps = JOBS["test-contracts"]["steps"]
     build = next(s for s in steps if s["name"] == "Build the slopvac binary")
     assert build["run"] == "cargo build --locked -p slopvac"
-    assert JOBS["test"]["env"]["SLOPVAC_BIN"].endswith("/target/debug/slopvac")
+    assert JOBS["test-contracts"]["env"]["SLOPVAC_BIN"].endswith("/target/debug/slopvac")
     names = [s["name"] for s in steps]
     assert names.index("Build the slopvac binary") < names.index(
-        "Run every discovered pytest suite"
+        "Run the contracts pytest lane"
     )
+
+
+@pytest.mark.parametrize("job", ["test-sdk", "test-tools"])
+def test_the_lanes_without_a_binary_fail_a_test_that_needs_one(job):
+    # With no binary built, SLOPVAC_REQUIRE_BIN turns a skip into a failure.
+    env = JOBS[job]["env"]
+    assert env["SLOPVAC_REQUIRE_BIN"] == "1"
+    assert "SLOPVAC_BIN" not in env
+    assert not any(s.get("name") == "Build the slopvac binary" for s in JOBS[job]["steps"])
 
 
 @pytest.mark.parametrize(
@@ -534,6 +545,9 @@ PLAN_STEP = next(s for s in JOBS["changes"]["steps"] if s.get("id") == "plan")
 FLAG_ENV = {
     "FORCE_ALL": "force_all",
     "CODE": "code",
+    "PY_SDK": "py-sdk",
+    "PY_TOOLS": "py-tools",
+    "PY_CONTRACTS": "py-contracts",
     "RUST": "rust",
     "FUZZ_LOCKS": "fuzz-locks",
     "GENERATED": "generated",
@@ -556,7 +570,6 @@ ALWAYS = {
 }
 SCANS = {"supply-chain", "workflow-security", "secrets-scan", "secrets-tree"}
 # Gated jobs that run on one event only, whatever the classification.
-# `heavy` also runs on a pull request with the `ci:heavy` label (tested on its own below).
 EVENT_ONLY = {
     "queue-dependency-review": "merge_group",
     "codeql": "workflow_dispatch",
@@ -575,12 +588,10 @@ def plan_env(
     flags: set[str],
     event: str,
     scope: tuple[str, str, str] = ("all", "--workspace", "--workspace"),
-    labelled: bool = False,
 ) -> dict[str, str]:
     """The environment of the `plan` step when the classification set `flags`."""
     env = {k: "true" if v in flags else "false" for k, v in FLAG_ENV.items()}
     env["EVENT_NAME"] = event
-    env["HEAVY_LABEL"] = "true" if labelled else "false"
     env["RUST_SCOPE"], env["RUST_MODIFIED"], env["RUST_AFFECTED"] = scope
     return env
 
@@ -589,13 +600,9 @@ def plan_for(
     flags: set[str],
     event: str = "pull_request",
     scope: tuple[str, str, str] = ("all", "--workspace", "--workspace"),
-    labelled: bool = False,
 ) -> tuple[dict | None, str]:
-    """The plan the `changes` job writes when the classification set `flags`.
-
-    `labelled` says whether the pull request carries the `ci:heavy` label.
-    """
-    return run_plan(plan_env(flags, event, scope, labelled))
+    """The plan the `changes` job writes when the classification set `flags`."""
+    return run_plan(plan_env(flags, event, scope))
 
 
 def selected(flags: set[str], event: str = "pull_request") -> set[str]:
@@ -607,7 +614,6 @@ def selected(flags: set[str], event: str = "pull_request") -> set[str]:
 def test_the_plan_step_passes_every_flag_and_the_scope():
     declared = set(FLAG_ENV) | {
         "EVENT_NAME",
-        "HEAVY_LABEL",
         "RUST_SCOPE",
         "RUST_MODIFIED",
         "RUST_AFFECTED",
@@ -621,9 +627,8 @@ def test_the_plan_step_passes_every_flag_and_the_scope():
     assert JOBS["changes"]["outputs"]["plan"] == "${{ steps.plan.outputs.plan }}"
     assert JOBS["changes"]["outputs"]["heavy"] == "${{ steps.plan.outputs.heavy }}"
     assert JOBS["changes"]["outputs"]["stages"] == "${{ steps.plan.outputs.stages }}"
-    assert PLAN_STEP["env"]["HEAVY_LABEL"] == (
-        "${{ contains(github.event.pull_request.labels.*.name, 'ci:heavy') }}"
-    )
+    for output in ("test-sdk", "test-tools", "test-contracts", "rust_parts", "rust_profile"):
+        assert JOBS["changes"]["outputs"][output] == "${{ steps.plan.outputs." + output + " }}"
 
 
 def test_ci_gate_reads_the_plan_of_the_changes_job():
@@ -646,6 +651,9 @@ def test_the_plan_names_every_gated_job():
     assert set(plan) == PLAN_KEYS
 
 
+LANES = {"test-sdk", "test-tools", "test-contracts"}
+# Plan entries that a job condition reads as its own `changes` output.
+PLAN_OUTPUTS = {"heavy", *LANES}
 RUST_JOBS = {"rust-static", "rust", "rust-musl-build", "rust-msrv", "rust-macos-check"}
 
 
@@ -661,7 +669,11 @@ RUST_JOBS = {"rust-static", "rust", "rust-musl-build", "rust-msrv", "rust-macos-
         ({"fuzz-locks"}, {"fuzz-locks"}),
         ({"generated"}, {"generated"}),
         ({"rust"}, RUST_JOBS),
-        ({"code"}, {"test"}),
+        ({"code"}, LANES),
+        ({"py-sdk"}, {"test-sdk"}),
+        ({"py-tools"}, {"test-tools"}),
+        ({"py-contracts"}, {"test-contracts"}),
+        ({"code", "py-tools"}, {"test-tools"}),
         ({"docs"}, {"markdown-audit"}),
         ({"lint"}, {"lint"}),
     ],
@@ -688,9 +700,8 @@ FLAG_SETS = [set(), {"force_all"}, *({flag} for flag in FLAG_ENV.values() if fla
 def test_the_plan_agrees_with_every_gated_job_condition(flags, event):
     plan, printed = plan_for(flags, event)
     assert plan is not None, printed
-    # The `heavy` job reads the plan's own `heavy` output; the label test below checks
-    # that output against the plan.
-    outputs = flags | ({"heavy"} if plan["heavy"] else set())
+    # The `heavy` job and the pytest lanes read the plan's own outputs.
+    outputs = flags | {key for key in PLAN_OUTPUTS if plan[key]}
     for job, runs in plan.items():
         assert evaluate(JOBS[job]["if"], outputs, event) is runs, job
 
@@ -698,7 +709,7 @@ def test_the_plan_agrees_with_every_gated_job_condition(flags, event):
 # --- the heavy tier ----------------------------------------------------------
 
 
-def heavy_output(event: str, labelled: bool) -> str:
+def heavy_output(event: str) -> str:
     """The `heavy` line ci_plan.py writes to GITHUB_OUTPUT."""
     with tempfile.TemporaryDirectory() as where:
         out = Path(where) / "github-output"
@@ -706,7 +717,6 @@ def heavy_output(event: str, labelled: bool) -> str:
         env = {k: "false" for k in FLAG_ENV}
         env |= {
             "EVENT_NAME": event,
-            "HEAVY_LABEL": "true" if labelled else "false",
             "RUST_SCOPE": "all",
             "RUST_MODIFIED": "--workspace",
             "RUST_AFFECTED": "--workspace",
@@ -723,21 +733,20 @@ def heavy_output(event: str, labelled: bool) -> str:
 
 
 @pytest.mark.parametrize(
-    ("event", "labelled", "runs"),
+    ("event", "runs"),
     [
-        ("pull_request", False, False),
-        ("pull_request", True, True),
-        ("merge_group", False, False),
-        ("schedule", False, False),
-        ("workflow_dispatch", False, True),
+        ("pull_request", False),
+        ("merge_group", False),
+        ("schedule", False),
+        ("workflow_dispatch", True),
     ],
 )
-def test_the_heavy_tier_runs_on_a_dispatch_and_the_label_only(event, labelled, runs):
-    # The merge queue never runs it, and the schedule leaves it to nightly.yml.
-    plan, printed = plan_for({"force_all"}, event, labelled=labelled)
+def test_the_heavy_tier_runs_on_a_dispatch_only(event, runs):
+    # A pull request and the merge queue never run it, and the schedule leaves it to nightly.yml.
+    plan, printed = plan_for({"force_all"}, event)
     assert plan is not None, printed
     assert plan["heavy"] is runs
-    assert heavy_output(event, labelled) == ("true" if runs else "false")
+    assert heavy_output(event) == ("true" if runs else "false")
 
 
 def test_the_heavy_job_calls_heavy_yml_when_the_plan_says_so():
@@ -761,8 +770,8 @@ def test_the_heavy_job_calls_heavy_yml_when_the_plan_says_so():
     assert evaluate_expr(job["if"], context) is False
 
 
-def test_a_label_starts_a_pull_request_run():
-    assert "labeled" in TEST["on"]["pull_request"]["types"]
+def test_a_label_starts_no_run():
+    assert "labeled" not in TEST["on"]["pull_request"]["types"]
 
 
 @pytest.mark.parametrize(("event", "runs"), [("schedule", False), ("workflow_dispatch", True)])
@@ -824,7 +833,7 @@ def eligible(job: str, event: str, status: str) -> bool:
 
 
 def test_the_cancel_guard_covers_the_slow_jobs():
-    assert {"rust-static", "rust", "test", "docs-site"} <= set(CANCEL_GUARDED)
+    assert {"rust-static", "rust", *LANES, "docs-site"} <= set(CANCEL_GUARDED)
 
 
 @pytest.mark.parametrize("job", CANCEL_GUARDED)
@@ -835,13 +844,14 @@ def test_a_job_that_guards_on_cancelled_runs_until_the_run_is_cancelled(job):
         assert not eligible(job, event, "cancelled")
 
 
-def test_the_full_suite_fails_when_it_runs_as_root():
+@pytest.mark.parametrize("job", sorted(LANES))
+def test_every_pytest_lane_fails_when_it_runs_as_root(job):
     # The permission-refusal tests skip under root, and a skip passes. The guard must come
     # before pytest, run on the same events, and reject uid 0.
-    steps = JOBS["test"]["steps"]
+    steps = JOBS[job]["steps"]
     names = [step.get("name") for step in steps]
     guard = steps[names.index("Check that the job does not run as root")]
-    pytest_step = steps[names.index("Run every discovered pytest suite")]
+    pytest_step = steps[names.index(f"Run the {job.removeprefix('test-')} pytest lane")]
     assert names.index(guard["name"]) < names.index(pytest_step["name"])
     assert guard["if"] == pytest_step["if"]
     assert 'test "$(id -u)" -ne 0' in guard["run"]
@@ -869,29 +879,16 @@ def test_a_draft_runs_no_suite_and_still_reaches_the_gate():
 REQUIRED = {"gate": "Tests gate", "lint-gate-compat": "gate", "security-gate-compat": "security-gate"}
 
 
-# The label guard of the ignored-label run skips the gates under other names (see
-# test.yml): a required name is never skipped, but a run for another label owns no
-# required name at all.
 CHECKS = {**REQUIRED, "ci-gate": "ci-gate"}
 GATED_EVENTS = [
     {"github.event_name": "pull_request", "github.event.action": action}
     for action in ("opened", "synchronize", "reopened", "ready_for_review")
 ] + [
     {"github.event_name": "pull_request", "github.event.pull_request.draft": True},
-    {
-        "github.event_name": "pull_request",
-        "github.event.action": "labeled",
-        "github.event.label.name": "ci:heavy",
-    },
     {"github.event_name": "merge_group"},
     {"github.event_name": "workflow_dispatch"},
     {"github.event_name": "schedule"},
 ]
-IGNORED_LABEL = {
-    "github.event_name": "pull_request",
-    "github.event.action": "labeled",
-    "github.event.label.name": "documentation",
-}
 
 
 @pytest.mark.parametrize("job", sorted(CHECKS))
@@ -905,31 +902,6 @@ def test_required_checks_are_never_skipped(job, context):
 @pytest.mark.parametrize("job", sorted(CHECKS))
 def test_no_gate_runs_on_a_push(job):
     assert evaluate_expr(JOBS[job]["if"], {"github.event_name": "push"}) is False
-
-
-@pytest.mark.parametrize("job", sorted(CHECKS))
-def test_a_run_for_an_ignored_label_skips_every_gate(job):
-    assert evaluate_expr(JOBS[job]["if"], IGNORED_LABEL) is False
-
-
-@pytest.mark.parametrize("job", sorted(REQUIRED))
-def test_a_skipped_gate_of_an_ignored_label_never_carries_a_required_name(job):
-    # A skipped check counts as passing and the newest check of a name wins, so the
-    # ignored run must not skip a job named `Tests gate`, `gate` or `security-gate`.
-    # GitHub does not evaluate the name of a skipped job: run 50607861219 shows the
-    # expression text. Neither that text nor the rendered name is a required name.
-    raw = " ".join(JOBS[job]["name"].split())
-    shown = raw.removeprefix("${{").removesuffix("}}").strip()
-    assert shown not in REQUIRED.values()
-    assert render(JOBS[job]["name"], IGNORED_LABEL) == REQUIRED[job] + " (label ignored)"
-    assert render(JOBS[job]["name"], IGNORED_LABEL) not in REQUIRED.values()
-
-
-@pytest.mark.parametrize("job", sorted(REQUIRED))
-def test_a_run_for_the_heavy_label_keeps_the_required_names(job):
-    context = {**IGNORED_LABEL, "github.event.label.name": "ci:heavy"}
-    assert evaluate_expr(JOBS[job]["if"], context) is True
-    assert render(JOBS[job]["name"], context) == REQUIRED[job]
 
 
 @pytest.mark.parametrize(("job", "context"), sorted(REQUIRED.items()))
@@ -1005,7 +977,7 @@ def test_every_routed_job_runs_on_the_queue_with_no_class_matched(job, tmp_path)
 # These jobs warm a cache that only main saves; the merge-group run already tested the
 # same tree, and the nightly run scans main, so every other routed job skips on push.
 PUSH_JOBS = {
-    "test",
+    "test-contracts",
     "rust-static",
     "rust",
     "rust-musl-build",
@@ -1045,10 +1017,10 @@ def step_runs_on(
     return evaluate(step["if"], set(), event, leg, row) if "if" in step else True
 
 
-def discovered_suites() -> list[tuple[str, str, dict]]:
+def discovered_suites(jobs: set[str] = PUSH_JOBS) -> list[tuple[str, str, dict]]:
     return [
         (workflow, job_id, step)
-        for job in sorted(PUSH_JOBS)
+        for job in sorted(jobs)
         for workflow, job_id, step in steps_of(job)
         if SUITE_COMMAND.search(step.get("run", "")) and "--no-run" not in step["run"]
     ]
@@ -1061,7 +1033,10 @@ def rust_rows(event: str, job_id: str) -> list[dict | None]:
         inner = re.fullmatch(r"\$\{\{ fromJSON\((.*)\) \}\}", axis)
         assert inner, axis
         template = "${{ " + inner.group(1) + " }}"
-        parts = json.loads(str(expression_value(template, {"github.event_name": event})))
+        written, printed = run_plan_outputs(plan_env({"force_all"}, event))
+        planned = written["rust_parts"] if written else ""
+        context = {"github.event_name": event, "needs.changes.outputs.rust_parts": planned}
+        parts = json.loads(str(expression_value(template, context)))
         return [{"part": str(part)} for part in parts]
     return [None]
 
@@ -1080,7 +1055,7 @@ def running_suites(event: str) -> list[tuple[str, str, str, str | None, str | No
             row.get("name") if row else None,
             row.get("part") if row else None,
         )
-        for workflow, job_id, step in discovered_suites()
+        for workflow, job_id, step in discovered_suites(PUSH_JOBS | LANES)
         for row in rust_rows(event, job_id)
         if step_runs_on(step, event, row.get("name") if row else None, row)
     ]
@@ -1089,7 +1064,9 @@ def running_suites(event: str) -> list[tuple[str, str, str, str | None, str | No
 # Every suite a pull request and the queue must run, listed by hand. Deleting a suite
 # step, or adding one that is not listed here, fails the inventory test.
 REQUIRED_SUITES = {
-    ("test.yml", "test", "Run every discovered pytest suite"),
+    ("test.yml", "test-sdk", "Run the sdk pytest lane"),
+    ("test.yml", "test-tools", "Run the tools pytest lane"),
+    ("test.yml", "test-contracts", "Run the contracts pytest lane"),
     ("test.yml", "rust", "Test"),
     ("test.yml", "rust", "Doctests"),
     ("test.yml", "rust-static", "No-hand-json checker tests"),
@@ -1099,9 +1076,14 @@ REQUIRED_SUITES = {
 
 
 def test_the_jobs_that_run_on_push_hold_exactly_the_listed_suites():
+    # Only the contracts lane runs on a push, to warm the cache; the other two lanes skip it.
+    on_push = REQUIRED_SUITES - {
+        ("test.yml", "test-sdk", "Run the sdk pytest lane"),
+        ("test.yml", "test-tools", "Run the tools pytest lane"),
+    }
     found = [(w, j, step["name"]) for w, j, step in discovered_suites()]
-    assert len(found) == len(REQUIRED_SUITES)
-    assert set(found) == REQUIRED_SUITES
+    assert len(found) == len(on_push)
+    assert set(found) == on_push
 
 
 @pytest.mark.parametrize("event", ["pull_request", "merge_group", "schedule"])
@@ -1165,7 +1147,7 @@ def test_a_push_to_main_compiles_the_rust_tests_it_does_not_run():
 
 @pytest.mark.parametrize(
     ("job", "step_name"),
-    [("test", "Build the slopvac binary"), ("docs-site", "Build the site")],
+    [("test-contracts", "Build the slopvac binary"), ("docs-site", "Build the site")],
 )
 def test_a_push_to_main_keeps_the_other_cache_warming_builds(job, step_name):
     assert step_runs_on(warm_up_step(job, step_name), "push") is True
@@ -1496,23 +1478,6 @@ def builds_the_binary(step: dict) -> bool:
     return False
 
 
-def runs_whole_pytest_suite(step: dict) -> bool:
-    whole = (["python3", "-m", "pytest"], ["python3", "-m", "pytest", "-n", "4", "--dist", "loadfile"])
-    # The reports options change what is written, not what runs.
-    reporting = ("--durations=", "--junitxml=")
-    # The 2.x package runs once, in pre-3.0-2x.yml; the roots below are every testpath of
-    # pyproject.toml that is not the 2.x package. The `pre30_2x` marker is deselected by addopts.
-    two_x = ("--ignore=tests/docs", "tests packages/slopvac-plugin/tests")
-
-    def stripped(words: list[str]) -> list[str]:
-        text = " ".join(word for word in words if not word.startswith(reporting))
-        for part in two_x:
-            text = text.replace(part, "")
-        return text.split()
-
-    return any(stripped(w) in whole for w in commands(step.get("run", "")))
-
-
 def gate_location() -> tuple[str, dict]:
     """The test.yml job that calls the job whose steps run the gate script, and that job."""
     for name, job in JOBS.items():
@@ -1570,15 +1535,14 @@ def test_every_input_of_the_rendered_prime_text_runs_the_prime_gate(path):
         ".cargo/config.toml",
         # build.rs of slopvac-report reads docs/site.toml, so it feeds the built binary.
         "docs/site.toml",
-        # The `test` job builds the binary with the pinned toolchain this script installs.
+        # The contracts job builds the binary with the pinned toolchain this script installs.
         "scripts/ci/install-rust-toolchain.sh",
     ],
 )
 def test_every_input_of_the_prime_gate_runs_its_coverage_tests(path):
-    # The `test` job runs the whole root pytest suite, tests/test_prime_prose_gate.py
-    # included, against the built binary.
-    assert any(runs_whole_pytest_suite(s) for s in JOBS["test"]["steps"])
-    assert evaluate(JOBS["test"]["if"], classes_of([path])) is True
+    # tests/test_prime_prose_gate.py runs in the contracts lane, against the built binary
+    # (scripts/ci/pytest_lanes.py).
+    assert "test-contracts" in lanes_for([path])
 
 
 @pytest.mark.parametrize(
@@ -1721,8 +1685,10 @@ def test_a_quoted_word_alone_is_still_read():
 
 
 # --- fast and slow stages ----------------------------------------------------
-# sjors-agentic/ci-workflows docs/test-tiers.md#stages: the fast jobs run first and `fast-gate`
-# judges them; each slow job needs it and runs only on `pass`.
+# sjors-agentic/ci-workflows docs/test-tiers.md#stages: `fast-gate` judges the fast jobs and
+# ci-gate still names it. The selected slow jobs no longer wait for it: they start after `changes`,
+# in parallel with the static checks. Only the dispatch-only jobs wait.
+FAST_GATED = {"heavy", "codeql"}
 
 FAST_KEYS = frozenset(
     {
@@ -1743,7 +1709,7 @@ FAST_KEYS = frozenset(
 SLOW_KEYS = frozenset(
     {
         "rust",
-        "test",
+        *LANES,
         "rust-msrv",
         "rust-macos-check",
         "markdown-audit",
@@ -1817,7 +1783,15 @@ def test_the_stages_do_not_depend_on_what_the_plan_selects():
 def test_the_plan_and_stages_are_written_side_by_side():
     written, printed = run_plan_outputs(plan_env({"force_all"}, "pull_request"))
     assert written is not None, printed
-    assert set(written) == {"plan", "stages", "heavy"}
+    assert set(written) == {
+        "plan",
+        "stages",
+        "heavy",
+        *LANES,
+        "rust_parts",
+        "rust_parts_total",
+        "rust_profile",
+    }
     assert written["stages"] == json.dumps(
         json.loads(written["stages"]), separators=(",", ":"), sort_keys=True
     )
@@ -1898,15 +1872,22 @@ def test_a_fast_job_does_not_wait_for_the_fast_gate(job):
     assert "fast-gate" not in ancestors(job)
 
 
-@pytest.mark.parametrize("job", sorted(SLOW_KEYS))
-def test_a_slow_job_needs_the_fast_gate(job):
+@pytest.mark.parametrize("job", sorted(SLOW_KEYS - FAST_GATED))
+def test_a_selected_slow_job_starts_right_after_the_planner(job):
+    assert "fast-gate" not in ancestors(job)
+    assert "changes" in needs_of(job)
+    assert "verdict" not in " ".join(str(JOBS[job].get("if", "")).split())
+
+
+@pytest.mark.parametrize("job", sorted(FAST_GATED))
+def test_a_dispatch_only_job_waits_for_the_fast_gate(job):
     assert "fast-gate" in needs_of(job)
     assert "verdict == 'pass'" in " ".join(str(JOBS[job]["if"]).split())
 
 
 # Whole-workflow scenarios: every test.yml job with its real `needs` and `if`, run by the
 # shared simulator. Class outputs are all true, so each job's own class never skips it.
-# The `heavy` output follows the planner: a dispatch, or a pull request with `ci:heavy`.
+# The `heavy` output follows the planner: a dispatch only.
 BRACKET = re.compile(r"\['([\w-]+)'\]")
 ALL_CLASSES = dict.fromkeys(FLAG_ENV.values(), "true")
 GATES = {"ci-gate", *REQUIRED}
@@ -1916,9 +1897,6 @@ HEAVY_TIER = {"heavy"}
 def graph(
     event: str,
     *,
-    action: str | None = None,
-    label: str | None = None,
-    labelled: bool | None = None,
     draft: bool = False,
     fail: frozenset[str] = frozenset(),
     verdict: str | None = None,
@@ -1928,16 +1906,11 @@ def graph(
     `fast-gate` ends `fail` for a draft and when a fast job fails, else `pass`; `verdict`
     overrides that. A `fail` verdict fails the `fast-gate` job too, as the shared gate
     exits 1 on it. A skipped job exposes no outputs, so a skipped `changes` or
-    `fast-gate` is null to its readers. `labelled` says whether the pull request carries
-    `ci:heavy`; by default it does when the run is for that label.
+    `fast-gate` is null to its readers.
     """
     context: dict[str, object] = {"github.event_name": event}
     if event == "pull_request":
         context["github.event.pull_request.draft"] = draft
-        if action is not None:
-            context["github.event.action"] = action
-        if label is not None:
-            context["github.event.label.name"] = label
     jobs = {
         name: {
             "needs": job.get("needs", []),
@@ -1949,10 +1922,12 @@ def graph(
         verdict = "fail" if draft or fail & FAST_KEYS else "pass"
     if verdict == "fail":
         fail = fail | {"fast-gate"}
-    if labelled is None:
-        labelled = label == "ci:heavy"
-    heavy = event == "workflow_dispatch" or (event == "pull_request" and labelled)
-    changes = {**ALL_CLASSES, "heavy": "true" if heavy else "false"}
+    heavy = event == "workflow_dispatch"
+    changes = {
+        **ALL_CLASSES,
+        "heavy": "true" if heavy else "false",
+        **dict.fromkeys(LANES, "true"),
+    }
     outputs = {"changes": changes, "fast-gate": {"verdict": verdict}}
     return run_jobs(jobs, context, outputs, fail=fail)
 
@@ -1970,44 +1945,31 @@ def test_every_fast_job_but_the_queue_review_runs_on_a_pull_request():
 
 
 @pytest.mark.parametrize("event", ["pull_request", "merge_group", "workflow_dispatch"])
-def test_every_slow_job_runs_once_the_fast_stage_passes(event):
-    ran = graph(event)
-    assert "fast-gate" in ran
-    assert SLOW_KEYS - {"codeql"} - HEAVY_TIER <= ran
-    assert ("codeql" in ran) is (event == "workflow_dispatch")
-    # The heavy tier runs where the planner selects it: a dispatch, never the queue.
-    assert (HEAVY_TIER <= ran) is (event == "workflow_dispatch")
-    assert (ran & HEAVY_TIER == set()) is (event != "workflow_dispatch")
-
-
-def test_the_heavy_tier_runs_once_the_fast_stage_passes_on_a_labelled_pull_request():
-    assert HEAVY_TIER <= graph("pull_request", labelled=True)
-    assert not graph("pull_request", labelled=True, verdict="fail") & HEAVY_TIER
+def test_every_selected_slow_job_runs_whatever_the_fast_stage_says(event):
+    for verdict in ("pass", "fail"):
+        ran = graph(event, verdict=verdict)
+        assert "fast-gate" in ran
+        assert SLOW_KEYS - FAST_GATED <= ran
+    # The dispatch-only jobs still wait for a passing fast gate.
+    assert (FAST_GATED <= graph(event)) is (event == "workflow_dispatch")
+    assert not graph(event, verdict="fail") & FAST_GATED
 
 
 @pytest.mark.parametrize(("event", "failed"), FAST_ON)
-def test_a_failed_fast_job_skips_every_slow_job(event, failed):
+def test_a_failed_fast_job_does_not_hold_back_the_slow_jobs(event, failed):
     before = graph(event)
     ran = graph(event, fail=frozenset({failed}))
     assert failed in ran and "fast-gate" in ran
-    assert not ran & SLOW_KEYS
+    assert SLOW_KEYS - FAST_GATED <= ran
     # ci-gate and the required contexts still report, so the failure is seen at once.
     assert GATES <= ran
-    # The other fast jobs are not held back by it.
     assert before & FAST_KEYS == ran & FAST_KEYS
 
 
 @pytest.mark.parametrize("event", ["pull_request", "merge_group"])
 def test_a_failed_slow_job_leaves_the_other_slow_jobs_running(event):
     ran = graph(event, fail=frozenset({"rust"}))
-    assert SLOW_KEYS - {"codeql"} - HEAVY_TIER <= ran
-
-
-@pytest.mark.parametrize("event", ["pull_request", "merge_group", "workflow_dispatch"])
-def test_a_fail_verdict_skips_every_slow_job_whatever_ran_before(event):
-    ran = graph(event, verdict="fail")
-    assert not ran & SLOW_KEYS
-    assert FAST_KEYS & graph(event) == ran & FAST_KEYS
+    assert SLOW_KEYS - FAST_GATED <= ran
 
 
 def test_a_draft_fails_the_fast_gate_and_leaves_only_the_gates():
@@ -2030,89 +1992,3 @@ def test_a_push_to_main_runs_no_gate_and_still_warms_the_caches():
 def test_a_push_whose_changes_job_failed_skips_the_jobs_that_need_only_changes(job):
     assert job in graph("push")
     assert job not in graph("push", fail=frozenset({"changes"}))
-
-
-# --- the label guard ---------------------------------------------------------
-# A `labeled` run for a label other than `ci:heavy` does no work (test.yml, `on:`).
-
-LABEL_TERM = "(github.event.action != 'labeled' || github.event.label.name == 'ci:heavy')"
-LABEL_GUARDED = {
-    "changes",
-    "quick-lint",
-    "fast-gate",
-    "ci-gate",
-    *REQUIRED,
-}
-OPEN_PR = {"github.event_name": "pull_request", "github.event.pull_request.draft": False}
-NOT_IGNORED = [
-    {**OPEN_PR, "github.event.action": "opened"},
-    {**OPEN_PR, "github.event.action": "synchronize"},
-    {**OPEN_PR, "github.event.action": "reopened"},
-    {**OPEN_PR, "github.event.action": "ready_for_review"},
-    {**OPEN_PR, "github.event.action": "labeled", "github.event.label.name": "ci:heavy"},
-    OPEN_PR,
-]
-IGNORED = {**OPEN_PR, **IGNORED_LABEL}
-
-
-def test_exactly_the_listed_jobs_carry_the_label_guard():
-    guarded = {
-        name
-        for name, job in JOBS.items()
-        if LABEL_TERM in " ".join(str(job.get("if", "")).split())
-    }
-    assert guarded == LABEL_GUARDED
-
-
-@pytest.mark.parametrize("job", sorted(LABEL_GUARDED))
-def test_a_run_for_an_ignored_label_skips_the_guarded_job(job):
-    assert evaluate_expr(JOBS[job]["if"], IGNORED) is False
-
-
-@pytest.mark.parametrize(
-    "context", NOT_IGNORED, ids=lambda c: str(c.get("github.event.action"))
-)
-@pytest.mark.parametrize("job", sorted(LABEL_GUARDED - {"quick-lint"}))
-def test_every_other_pull_request_run_still_runs_the_guarded_job(job, context):
-    assert (
-        evaluate_expr(JOBS[job]["if"], {**context, **fast_gate_context("pull_request")})
-        is True
-    )
-
-
-def test_a_run_for_an_ignored_label_runs_no_job_at_all():
-    # Not the planner, Quick lint, either gate or a required context.
-    assert graph("pull_request", action="labeled", label="documentation") == set()
-
-
-@pytest.mark.parametrize(
-    "run",
-    [
-        {"action": "opened"},
-        {"action": "synchronize"},
-        {"action": "reopened"},
-        {"action": "ready_for_review"},
-        {"action": "labeled", "label": "ci:heavy"},
-        {},
-    ],
-    ids=[
-        "opened",
-        "synchronize",
-        "reopened",
-        "ready_for_review",
-        "heavy-label",
-        "no-action",
-    ],
-)
-def test_every_other_pull_request_run_runs_what_it_did_before(run):
-    ran = graph("pull_request", **run)
-    heavy = run.get("label") == "ci:heavy"
-    assert ran == graph("pull_request", labelled=heavy)
-    assert ran & PLAN_KEYS == every_suite("pull_request") | ({"heavy"} if heavy else set())
-    assert {"changes", "fast-gate", *GATES} <= ran
-
-
-@pytest.mark.parametrize("event", ["merge_group", "workflow_dispatch", "schedule"])
-def test_other_events_ignore_the_label_guard(event):
-    ran = graph(event)
-    assert {"changes", "fast-gate", *GATES} <= ran

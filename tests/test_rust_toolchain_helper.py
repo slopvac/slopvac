@@ -300,6 +300,8 @@ _NO_RUST_GROUPS = {
         ("release-provenance.yml", "provenance"),
         ("release-smoke.yml", "resolve"),
         ("test.yml", "quick-lint"),
+        # The SDK tests build a wheel with uv and call no cargo or rustfmt.
+        ("test.yml", "test-sdk"),
         # Node and Chromium only: axe-core runs on the committed report snapshots.
         ("a11y.yml", "a11y"),
         ("release.yml", "route"),

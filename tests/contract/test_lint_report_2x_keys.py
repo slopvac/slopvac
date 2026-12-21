@@ -11,24 +11,31 @@ import re
 from pathlib import Path
 
 import pytest
-from slopvac.model import (
-    AiRegisterSummary,
-    CategoryScore,
-    DocumentScore,
-    Finding,
-)
-from slopvac.report import CategorySummary, LintReport, RunSummary
 
 SPEC = Path(__file__).resolve().parents[2] / "docs" / "contract" / "lint-report.md"
-MODELS = (
-    LintReport,
-    RunSummary,
-    CategorySummary,
-    DocumentScore,
-    CategoryScore,
-    Finding,
-    AiRegisterSummary,
-)
+
+
+def _models() -> tuple[type, ...]:
+    # The 2.x package is imported here, not at the top: the recurring run does not install it.
+    from slopvac.model import (
+        AiRegisterSummary,
+        CategoryScore,
+        DocumentScore,
+        Finding,
+    )
+    from slopvac.report import CategorySummary, LintReport, RunSummary
+
+    return (
+        LintReport,
+        RunSummary,
+        CategorySummary,
+        DocumentScore,
+        CategoryScore,
+        Finding,
+        AiRegisterSummary,
+    )
+
+
 FATES = {"preserve", "rename", "remove"}
 
 
@@ -43,7 +50,7 @@ def _spec_rows() -> dict[str, str]:
 
 @pytest.mark.pre30_2x
 def test_spec_lists_exactly_the_2x_keys() -> None:
-    expected = {f"{m.__name__}.{name}" for m in MODELS for name in m.model_fields}
+    expected = {f"{m.__name__}.{name}" for m in _models() for name in m.model_fields}
     assert set(_spec_rows()) == expected
 
 

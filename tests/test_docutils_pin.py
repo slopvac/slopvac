@@ -17,7 +17,9 @@ RST = ROOT / "crates/slopvac-engine/tests/fixtures/rst"
 PIN_FILE = "crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip"
 # Each job that runs docutils must install the hashed pin file.
 JOBS_WITH_DOCUTILS = {
-    "test.yml": ["rust", "test"],
+    # The pytest lanes take docutils from the locked dev extra, which the tests below pin
+    # to the same version.
+    "test.yml": ["rust"],
     "release-gate.yml": ["release-gate"],
 }
 
@@ -107,11 +109,11 @@ def test_a_job_without_the_install_step_is_reported():
     workflow["jobs"]["rust"]["steps"] = [
         s for s in steps if PIN_FILE not in str(s.get("run", ""))
     ]
-    assert jobs_without_hashed_install(workflow, ["rust", "test"]) == ["rust"]
+    assert jobs_without_hashed_install(workflow, ["rust"]) == ["rust"]
     unhashed = copy.deepcopy(load("test.yml"))
-    for step in unhashed["jobs"]["test"]["steps"]:
+    for step in unhashed["jobs"]["rust"]["steps"]:
         step["run"] = str(step.get("run", "")).replace("--require-hashes", "")
-    assert jobs_without_hashed_install(unhashed, ["test"]) == ["test"]
+    assert jobs_without_hashed_install(unhashed, ["rust"]) == ["rust"]
 
 
 def test_no_workflow_pins_docutils_inline():
