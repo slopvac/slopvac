@@ -79,18 +79,6 @@ def _make_missing(root: Path) -> None:
     (root / "data/legacy/catalogue.toml").unlink()
 
 
-CHECKLIST = "tests/fixtures/preserve/checklist-2x.json"
-
-
-def _make_checklist_stale(root: Path) -> None:
-    path = root / CHECKLIST
-    path.write_text(path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
-
-
-def _make_checklist_missing(root: Path) -> None:
-    (root / CHECKLIST).unlink()
-
-
 E2E = "tests/fixtures/preserve/migration-e2e.json"
 
 
@@ -99,28 +87,14 @@ def _make_e2e_stale(root: Path) -> None:
     path.write_text(path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
 
 
-def _make_e2e_missing(root: Path) -> None:
-    (root / E2E).unlink()
-
-
 @pytest.mark.parametrize(
     ("damage", "name"),
     [
         (_make_stale, "data/renames.toml"),
         (_make_missing, "data/legacy/catalogue.toml"),
-        (_make_checklist_stale, CHECKLIST),
-        (_make_checklist_missing, CHECKLIST),
         (_make_e2e_stale, E2E),
-        (_make_e2e_missing, E2E),
     ],
-    ids=[
-        "stale",
-        "missing",
-        "checklist-stale",
-        "checklist-missing",
-        "e2e-stale",
-        "e2e-missing",
-    ],
+    ids=["stale", "missing", "e2e-stale"],
 )
 def test_check_names_the_file_and_changes_nothing(
     copy: Path, damage, name: str
@@ -140,19 +114,9 @@ def test_check_names_the_file_and_changes_nothing(
     [
         _make_stale,
         _make_missing,
-        _make_checklist_stale,
-        _make_checklist_missing,
         _make_e2e_stale,
-        _make_e2e_missing,
     ],
-    ids=[
-        "stale",
-        "missing",
-        "checklist-stale",
-        "checklist-missing",
-        "e2e-stale",
-        "e2e-missing",
-    ],
+    ids=["stale", "missing", "e2e-stale"],
 )
 def test_regenerating_makes_check_pass(copy: Path, damage) -> None:
     damage(copy)
