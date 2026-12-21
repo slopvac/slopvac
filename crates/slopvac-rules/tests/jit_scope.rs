@@ -430,13 +430,22 @@ const GUARDED: &[(&str, bool, &str)] = &[
 
 /// The guards of [`GUARDED`] keep the interpreter cheap (slopvac-8l4.23.161). PCRE2 reports
 /// no start property for them (an alternation or a lookbehind follows), so this counts work
-/// instead of time: the interpreter match limit counts internal `match()` calls. On 3.9 KB of
-/// prose with no `will`, `shall` or determiner, the guarded patterns need 33 and 16 calls and
-/// the same patterns without the guard need 867 and 224, so a limit of 100 holds with the
-/// guards and fails without either. The subject has no match, so the spans do not matter.
-#[test]
-fn the_guards_keep_the_interpreter_within_a_small_match_budget() {
+/// instead of time. The interpreter match limit caps the internal `match()` calls of one match
+/// attempt, and PCRE2 resets the count at each start position, so this bounds the work per
+/// attempt, not the total over the scan. On 3.9 KB of prose with no `will`, `shall` or
+/// determiner, one attempt of the guarded patterns needs at most 33 and 16 calls, and the same
+/// patterns without the guard need 867 and 224, so a limit of 100 holds with the guards and
+/// fails without either. The subject has no match, so the spans do not matter. Each rule is
+/// its own case, so removing both guards reports both failures.
+#[rstest::rstest]
+#[case::future_tense("core:prose-craft.future-tense")]
+#[case::contrastive_appositive("core:ai-tells-structure.contrastive-appositive")]
+fn the_guards_keep_the_interpreter_within_a_small_match_budget(#[case] id: &str) {
     const BUDGET: u32 = 100;
+    let (_, caseless, _guard) = GUARDED
+        .iter()
+        .find(|(guarded, _, _)| *guarded == id)
+        .unwrap_or_else(|| panic!("{id} is in GUARDED"));
     let subject = "Rust compiles code quickly. Tests run often, builds finish soon. ".repeat(60);
     let set = RuleSet::from_sources(
         &PackId::new("core").expect("pack id"),
@@ -448,22 +457,20 @@ fn the_guards_keep_the_interpreter_within_a_small_match_budget() {
         },
     )
     .expect("the core files load");
-    for (id, caseless, _guard) in GUARDED {
-        let source = set
-            .categories()
-            .iter()
-            .flat_map(slopvac_rules::LoadedCategory::rules)
-            .find(|r| r.id().to_string() == *id)
-            .and_then(|r| r.matcher())
-            .map_or_else(
-                || panic!("{id} is a lexical core rule"),
-                |m| m.source().to_owned(),
-            );
-        let pattern = Pattern::with_match_limit(&source, *caseless, BUDGET)
-            .unwrap_or_else(|e| panic!("{id} compiles: {e}"));
-        let spans = pattern
-            .find_all(&subject)
-            .unwrap_or_else(|e| panic!("{id} needs more than {BUDGET} match calls: {e}"));
-        assert!(spans.is_empty(), "{id} matches the probe text: {spans:?}");
-    }
+    let source = set
+        .categories()
+        .iter()
+        .flat_map(slopvac_rules::LoadedCategory::rules)
+        .find(|r| r.id().to_string() == id)
+        .and_then(|r| r.matcher())
+        .map_or_else(
+            || panic!("{id} is a lexical core rule"),
+            |m| m.source().to_owned(),
+        );
+    let pattern = Pattern::with_match_limit(&source, *caseless, BUDGET)
+        .unwrap_or_else(|e| panic!("{id} compiles: {e}"));
+    let spans = pattern
+        .find_all(&subject)
+        .unwrap_or_else(|e| panic!("{id} needs more than {BUDGET} match calls: {e}"));
+    assert!(spans.is_empty(), "{id} matches the probe text: {spans:?}");
 }
