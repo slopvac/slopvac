@@ -27,6 +27,7 @@ tables depend on the interpreter's Unicode version, and their generator exits 77
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -65,18 +66,26 @@ ENTRIES: tuple[Entry, ...] = (
             "docs/reference/error-codes.json",
             "docs/migrate-2-to-3.md",
         ),
+        # The schema crate compiles the Rust that the table generators rewrite, and the
+        # sanitize table feeds the `source` pattern of the lock schema.
+        needs=("text-unicode-tables", "sanitize-tables"),
     ),
     Entry(
         "sdk-models",
         (*UV_DEV, "scripts/gen_sdk_models.py"),
-        inputs=("scripts/gen_sdk_models.py", "uv.lock", "pyproject.toml"),
+        inputs=(
+            "scripts/gen_sdk_models.py",
+            "schemas/v3",
+            "uv.lock",
+            "pyproject.toml",
+        ),
         outputs=("packages/slopvac-plugin/src/slopvac_plugin/_models.py",),
         needs=("schemas",),
     ),
     Entry(
         "text-unicode-tables",
         (*UV_PY, "crates/slopvac-text/tools/generate_unicode.py"),
-        inputs=("crates/slopvac-text/tools", "mise.toml"),
+        inputs=("crates/slopvac-text/tools", "mise.toml", "rust-toolchain.toml"),
         outputs=("crates/slopvac-text/src/unicode_data.rs",),
     ),
     Entry(
@@ -136,19 +145,40 @@ def status(paths: tuple[str, ...]) -> str:
     return git("status", "--porcelain", "--untracked-files=all", "--", *paths)
 
 
-def changed_since_push(entry: Entry) -> bool:
-    """Whether the entry's inputs or outputs differ from the push base or the work tree."""
+def push_range() -> str:
+    """The commits being pushed: the hook's own refs, else the upstream, else main."""
+    old = os.environ.get("PRE_COMMIT_FROM_REF", "")
+    new = os.environ.get("PRE_COMMIT_TO_REF", "")
+    if new and old.strip("0"):
+        return f"{old}...{new}"
     probe = subprocess.run(
         ["git", "rev-parse", "--verify", "--quiet", "@{push}"],
         cwd=ROOT,
         capture_output=True,
         check=False,
     )
-    base = "@{push}" if probe.returncode == 0 else "origin/main"
+    return f"{'@{push}' if probe.returncode == 0 else 'origin/main'}...{new or 'HEAD'}"
+
+
+def changed_since_push(entry: Entry, commits: str) -> bool:
+    """Whether the entry's inputs or outputs changed in `commits` or in the work tree."""
     paths = (*entry.inputs, *entry.outputs)
-    return bool(
-        git("diff", "--name-only", f"{base}...HEAD", "--", *paths).strip()
-    ) or bool(status(paths).strip())
+    return bool(git("diff", "--name-only", commits, "--", *paths).strip()) or bool(
+        status(paths).strip()
+    )
+
+
+def with_dependents(chosen: list[Entry], group: str) -> list[Entry]:
+    """`chosen` plus every entry of the group that needs one of them, directly or not."""
+    names = {e.name for e in chosen}
+    grew = True
+    while grew:
+        grew = False
+        for e in ENTRIES:
+            if e.group == group and e.name not in names and names & set(e.needs):
+                names.add(e.name)
+                grew = True
+    return [e for e in ENTRIES if e.name in names]
 
 
 def run(entry: Entry) -> tuple[Entry, int, str]:
@@ -195,10 +225,13 @@ def main(argv: list[str] | None = None) -> int:
     chosen = [
         e
         for e in ENTRIES
-        if e.group == args.group
-        and (not args.only or e.name in args.only)
-        and (not args.changed or changed_since_push(e))
+        if e.group == args.group and (not args.only or e.name in args.only)
     ]
+    if args.changed:
+        commits = push_range()
+        chosen = with_dependents(
+            [e for e in chosen if changed_since_push(e, commits)], args.group
+        )
     if not chosen:
         print("no generator to run")
         return 0
