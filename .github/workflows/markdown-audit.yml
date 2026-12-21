@@ -109,8 +109,6 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BASE_REV: HEAD^1
         run: python3 scripts/ci/docs_scope.py --out "$RUNNER_TEMP/markdown-audit-scope.json"
-      - name: Install the pinned toolchain
-        run: bash scripts/ci/install-rust-toolchain.sh
       - name: Restore the trusted-main debug binary
         id: binary
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

@@ -195,7 +195,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BASE_REV: HEAD^1
         run: |
-          python3 scripts/ci/docs_scope.py --out "$RUNNER_TEMP/prose-scope.json" \
+          python3 scripts/ci/docs_scope.py --out "$RUNNER_TEMP/prose-scope.json" --prose \
             --under README.md --under packages/slopvac-lint/README.md \
             --under docs/ --under packages/slopvac-lint/docs/
       # The gate runs the 3.x binary built from this checkout. No release exists to pin

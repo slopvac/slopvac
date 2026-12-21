@@ -164,6 +164,15 @@ def test_a_change_to_the_binary_or_a_crate_it_builds_on_selects_every_exec_entry
     assert pr(path)["exec_entries"] == ALL_ENTRIES
 
 
+def test_a_schema_the_config_crate_embeds_selects_the_exec_build_and_both_families():
+    # The binary embeds schemas/v3/config.schema.json through slopvac-config, so a change or a
+    # deletion of it must build and run the exec entries and the families.
+    plan = pr("schemas/v3/config.schema.json")
+    assert plan["exec_entries"] == ALL_ENTRIES
+    assert plan["exec_build"]
+    assert packages(plan["command"]) == ["slopvac-engine", "slopvac-agents"]
+
+
 @pytest.mark.parametrize(
     ("path", "entries"),
     [

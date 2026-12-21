@@ -49,6 +49,23 @@ def test_the_prose_gate_keeps_only_the_documents_it_covers():
     assert result.files == ("README.md", "docs/a.md", "packages/slopvac-lint/docs/g.md")
 
 
+def test_the_prose_gate_covers_every_suffix_the_cli_walk_lints():
+    changed = ["docs/notes.txt", "docs/a.RST", "docs/p.html", "docs/b.md", "docs/x.json"]
+    result = docs_scope.scope(
+        "pull_request", changed, PROSE_PATHS, suffixes=docs_scope.PROSE_SUFFIXES
+    )
+    assert result.files == ("docs/a.RST", "docs/b.md", "docs/notes.txt", "docs/p.html")
+    # The Markdown audit keeps the default and reads Markdown only.
+    assert docs_scope.scope("pull_request", changed, PROSE_PATHS).files == ("docs/b.md",)
+
+
+def test_the_lint_workflow_asks_for_the_prose_suffixes():
+    step = next(
+        s for s in _load("lint.yml")["jobs"]["prose"]["steps"] if s.get("name") == "Scope the prose gate"
+    )
+    assert "--prose" in step["run"]
+
+
 def test_a_changed_starter_config_runs_its_own_gate_and_widens_nothing_else():
     # The starter config is a routing input of the whole tree, so it keeps the full scan.
     assert docs_scope.scope("pull_request", [docs_scope.TEMPLATE]).mode == "full"

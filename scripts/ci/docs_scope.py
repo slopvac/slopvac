@@ -14,6 +14,7 @@ widens the scope to the whole tree: this script never lints less than it can pro
 Inputs, from the environment or the flags:
   EVENT_NAME   the GitHub event; only `pull_request` is ever narrowed
   BASE_REV     the pull request's base: `HEAD^1`, the first parent of the merge commit
+  --prose      keep every suffix the CLI lints (.txt, .rst, .html too), not Markdown only
   --under P    keep only changed documents under the path P (a file or a directory/); repeatable
   --out FILE   the JSON that the gate reads: {"mode": "full"|"changed", "files": [...],
                "template": bool}
@@ -33,6 +34,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DOCUMENT_SUFFIXES = (".md", ".markdown", ".mdx")
+# The suffixes the CLI's directory walk lints (crates/slopvac-fs/src/walk.rs, `PROSE`). The
+# prose gate lints all of them; the Markdown audit reads Markdown only.
+PROSE_SUFFIXES = (*DOCUMENT_SUFFIXES, ".txt", ".rst", ".html")
 # The starter config, which the prose gate lints in code-comments mode.
 TEMPLATE = "crates/slopvac/templates/slopvac.toml"
 # Paths whose change moves findings in documents the diff does not touch: the routing and
@@ -78,6 +82,7 @@ def scope(
     changed: Iterable[str] | None,
     under: Sequence[str] = (),
     exists: Callable[[str], bool] | None = None,
+    suffixes: tuple[str, ...] = DOCUMENT_SUFFIXES,
 ) -> Scope:
     """The scope for `event`, given the changed paths (None when the diff is unknown).
 
@@ -92,7 +97,7 @@ def scope(
     documents = tuple(
         p
         for p in paths
-        if p.lower().endswith(DOCUMENT_SUFFIXES)
+        if p.lower().endswith(suffixes)
         and _under(p, under)
         and (exists is None or exists(p))
     )
@@ -120,6 +125,7 @@ def changed_paths(base: str) -> list[str] | None:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--under", action="append", default=[])
+    parser.add_argument("--prose", action="store_true")
     parser.add_argument("--out", required=True)
     args = parser.parse_args(argv)
     event = os.environ.get("EVENT_NAME", "")
@@ -128,6 +134,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         changed_paths(os.environ.get("BASE_REV", "")),
         args.under,
         exists=lambda path: Path(path).is_file(),
+        suffixes=PROSE_SUFFIXES if args.prose else DOCUMENT_SUFFIXES,
     )
     Path(args.out).write_text(json.dumps(result.as_json()), encoding="utf-8")
     print(f"docs scope: {result.mode} ({len(result.files)} documents)")

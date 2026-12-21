@@ -21,7 +21,7 @@ v6.2.0, crates/divan_compat/src/compat/uri.rs), for example
 
 A family or entry is affected when the diff touches its crate, a workspace crate that it depends
 on (read from the Cargo.toml files, dev-dependencies included), a fixture or data file that it
-reads, or a global input: the lockfile, the toolchain, the workflow or this script. The diff
+reads, a file that a crate embeds from outside its directory (`EMBEDDED_INPUTS`), or a global input: the lockfile, the toolchain, the workflow or this script. The diff
 lists both sides of a deletion or rename. A diff that cannot be read, a path under `crates/`
 that no workspace crate owns, or an unknown event selects everything: this script never runs
 less than it can prove safe. Every `exec` entry runs the `slopvac` binary, so a change to any
@@ -66,6 +66,9 @@ GLOBAL_PATHS = (
 CORE_RULES = "crates/slopvac-plugin-loader/core/"
 FIXTURES = "scripts/perf/fixtures/"
 EXEC_CONFIG = "codspeed.yml"
+# Files outside any crate directory that a crate embeds at compile time (`include_str!`), so
+# a change moves every binary that builds on that crate.
+EMBEDDED_INPUTS = {"slopvac-config": ("schemas/v3/",)}
 
 
 @dataclass(frozen=True)
@@ -166,7 +169,8 @@ def affected(
     if any(p.startswith("crates/") and not p.startswith(owned) for p in paths):
         return True
     members = set().union(*(closure(c, graph) for c in crates))
-    return touches(paths, [directories[m] for m in members]) or touches(paths, reads)
+    embedded = [p for m in sorted(members) for p in EMBEDDED_INPUTS.get(m, ())]
+    return touches(paths, [directories[m] for m in members]) or touches(paths, [*embedded, *reads])
 
 
 def plan(event: str, paths: Sequence[str] | None, root: Path = ROOT) -> dict[str, object]:
