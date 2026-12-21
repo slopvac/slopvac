@@ -782,6 +782,26 @@ fn a_path_add_json_holds_the_resolution_and_the_tree_used_in_place() {
     );
 }
 
+/// A local archive is pinned by its digest: the lock entry holds the digest of the archive that
+/// the add read, and the sync that follows installs it and leaves the lock as it was.
+#[test]
+fn an_add_of_a_local_archive_pins_its_digest() {
+    let f = Fixture::new();
+    let files = acme_files();
+    let named: Vec<(&str, &[u8])> = files.iter().map(|(n, d)| (*n, d.as_slice())).collect();
+    let archive = signed_fixture::targz(&named);
+    write_files(
+        &f.project().join("dist"),
+        &[("acme.tar.gz", archive.clone())],
+    );
+    add_then_sync(
+        &f,
+        "dist/acme.tar.gz",
+        &Remote::offline(),
+        &Digest::of(&archive).to_string(),
+    );
+}
+
 /// A lock with an access ACL refuses the add before the config is written: the config file
 /// is the same file, not one written and put back, and the lock keeps its bytes and ACL.
 #[cfg(any(target_os = "linux", target_os = "android"))]

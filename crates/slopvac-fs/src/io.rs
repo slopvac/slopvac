@@ -979,6 +979,31 @@ mod tests {
         assert_eq!(std::fs::read(tmp.path().join("f")).unwrap(), b"old");
     }
 
+    #[test]
+    fn a_staged_file_replaced_before_the_rename_fails_closed() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("f"), b"old").unwrap();
+        std::fs::write(tmp.path().join("other"), b"planted").unwrap();
+        let base = tmp.path().to_path_buf();
+        // Another file takes the temporary name, as a local attacker might.
+        BEFORE_VERIFY.set(Some(Box::new(move |temp| {
+            std::fs::rename(base.join("other"), base.join(temp)).unwrap();
+        })));
+        let result = write(&tmp, "f", b"new", WriteOptions::default());
+        BEFORE_VERIFY.set(None);
+        assert_eq!(std::fs::read(tmp.path().join("f")).unwrap(), b"old");
+        let planted: Vec<_> = std::fs::read_dir(tmp.path())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.file_name().is_some_and(|n| n != "f"))
+            .collect();
+        assert_eq!(planted.len(), 1, "the replacing file is left alone");
+        assert_eq!(std::fs::read(&planted[0]).unwrap(), b"planted");
+        let Err(Error::Io { op, .. }) = result else {
+            panic!("expected Error::Io, got {result:?}");
+        };
+        assert_eq!(op, Op::VerifyStaged);
+    }
     /// The names in `dir`, sorted, so a leftover temporary file shows up.
     fn names(dir: &Path) -> Vec<OsString> {
         let mut out: Vec<_> = std::fs::read_dir(dir)
@@ -1284,6 +1309,34 @@ mod tests {
         assert_eq!(mode(&tmp.path().join("f")), 0o640);
     }
 
+    #[test]
+    fn a_staged_file_rewritten_in_place_after_the_guard_is_a_staged_change() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("f"), b"old").unwrap();
+        let result = write_with(
+            tmp.path(),
+            |_| Ok(true),
+            |_, _| {
+                // The same file and the same length, so only the bytes tell.
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .open(staged_for_f(tmp.path()))?
+                    .write_all(b"evil")?;
+                Ok(true)
+            },
+        );
+        assert!(
+            matches!(result, Err(Error::StagedChanged { .. })),
+            "{result:?}"
+        );
+        assert_eq!(result.unwrap_err().path(), Some(Path::new("f")));
+        assert_eq!(std::fs::read(tmp.path().join("f")).unwrap(), b"old");
+        assert_eq!(
+            std::fs::read(staged_for_f(tmp.path())).unwrap(),
+            b"evil",
+            "the changed staged file is left alone"
+        );
+    }
     #[test]
     fn a_failed_verification_is_an_io_error_and_not_a_staged_change() {
         if rustix::process::geteuid().is_root() {

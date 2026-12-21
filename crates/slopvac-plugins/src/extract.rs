@@ -4101,6 +4101,40 @@ mod publish_tests {
         verify_tree_as(&published, &hash, ExecSource::Listed).unwrap();
     }
 
+    /// A tree that changes once it is in the store, before the install returns, is refused and
+    /// removed, so no tree is left under a hash it does not have.
+    #[test]
+    fn a_tree_changed_after_it_was_published_is_refused_and_removed() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let scratch = Scratch::new();
+        let (root, store, hash) = staged(scratch.path());
+        let mut seen = None;
+
+        let result = install_observed(
+            &root,
+            &store,
+            &hash,
+            &HashSet::new(),
+            ExecSource::Listed,
+            &mut |at, dir| {
+                if at == Stage::Published {
+                    let file = dir.join("a.txt");
+                    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+                    fs::write(&file, b"swapped").unwrap();
+                    seen = Some(dir.to_owned());
+                }
+                Ok(())
+            },
+        );
+
+        assert!(
+            matches!(result, Err(ExtractError::Tampered { .. })),
+            "{result:?}"
+        );
+        let published = seen.expect("the tree was published");
+        assert!(!published.exists(), "the changed tree is left in the store");
+    }
+
     /// A published tree that cannot be read during the second check is an I/O failure, not
     /// tampering: the install fails closed with the I/O error, and the tree, which may be
     /// valid, is not removed (#940 review).

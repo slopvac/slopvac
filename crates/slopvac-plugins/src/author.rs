@@ -844,6 +844,45 @@ mod tests {
         assert!(index.contains("\"0.1.0\""), "{index}");
     }
 
+    /// A blob that another process replaces in the moved-aside layout after the second check
+    /// keeps its new bytes. The new layout takes its place, and the result names the directory
+    /// that still holds the replacement.
+    #[test]
+    fn a_blob_replaced_after_the_second_check_stays_and_its_directory_is_named() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugin = handle(tmp.path());
+        let target = tmp.path().join(TARGET_DIR);
+        let _ = built()
+            .write_layout(&plugin, "0.1.0", "oci://r.example/acme/x")
+            .unwrap();
+        let swapped = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let (t, seen) = (target.clone(), std::rc::Rc::clone(&swapped));
+        at(Seam::Rechecked, move || {
+            let digests = only_entry(&t, ASIDE_PREFIX)
+                .join(BLOBS_DIR)
+                .join(SHA256_DIR);
+            let blob = fs::read_dir(&digests)
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap()
+                .path();
+            fs::remove_file(&blob).unwrap();
+            fs::write(&blob, "replaced").unwrap();
+            *seen.borrow_mut() = Some(blob);
+        });
+        let wrote = built()
+            .write_layout(&plugin, "0.2.0", "oci://r.example/acme/x")
+            .unwrap();
+        let blob = swapped.borrow().clone().unwrap();
+        let aside = blob.ancestors().nth(3).unwrap().file_name().unwrap();
+        assert_eq!(
+            wrote.leftover,
+            Some(format!("{TARGET_DIR}/{}", aside.to_string_lossy()))
+        );
+        assert_eq!(fs::read_to_string(&blob).unwrap(), "replaced");
+    }
+
     /// A file that another process adds to the moved-aside layout after the second check is
     /// left in place with its bytes. The new layout takes its place, and the result names the
     /// directory that still holds the earlier one.

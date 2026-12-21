@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use rstest::rstest;
 use slopvac_migrate::{
     Change, ChangeKind, Error, NullLinter, Options, Plan, Point, RenameTable, Restored, apply,
-    apply_hooked, command, plan, restore, run,
+    apply_hooked, command, plan, restore, restore_hooked, run,
 };
 
 /// The project's slopvac directory, and the directory below it that holds one backup per run.
@@ -100,6 +100,17 @@ impl Setup {
 
     fn restore(&self, force: bool) -> Result<Restored, Error> {
         restore(&self.root(), self.cache.path(), force)
+    }
+
+    fn restore_hooked(
+        &self,
+        force: bool,
+        hook: &mut dyn FnMut(Point<'_>),
+    ) -> Result<Restored, Error> {
+        restore_hooked(&self.root(), self.cache.path(), force, &mut |point| {
+            hook(point);
+            Ok(())
+        })
     }
 
     /// The names in the backup directory, sorted. Empty when it does not exist.
@@ -301,6 +312,17 @@ fn restore_refuses_a_target_changed_after_the_write(#[case] swap: Swap) {
     swap.run(&s, "slopvac.toml");
     assert!(swap.refused(&s.restore(true)));
     swap.assert_untouched(&s, "slopvac.toml", NEW);
+}
+
+#[rstest]
+#[case::bytes(Swap::Bytes)]
+fn restore_refuses_a_target_swapped_at_the_moment_of_the_write(#[case] swap: Swap) {
+    let s = Setup::new(&[("slopvac.toml", OLD)]);
+    s.apply(&s.plan()).unwrap();
+    let result = s.restore_hooked(false, &mut once(&s, swap, "slopvac.toml"));
+    assert!(swap.refused(&result));
+    swap.assert_untouched(&s, "slopvac.toml", NEW);
+    assert!(s.backup_exists());
 }
 
 #[test]

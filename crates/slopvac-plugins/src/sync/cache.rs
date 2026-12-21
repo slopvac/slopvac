@@ -277,6 +277,10 @@ pub struct Store {
     /// file is open, right before the call that can block.
     #[cfg(feature = "test-support")]
     lock_hook: Option<LockHook>,
+    /// Called with the path of a path source once sync has resolved it to a handle, right
+    /// before the tree is hashed or the archive is read from that handle.
+    #[cfg(feature = "test-support")]
+    resolve_hook: Option<ReadObserver>,
     /// An OS error code that every write to a staged copy fails with.
     #[cfg(feature = "test-support")]
     staging_fault: Option<i32>,
@@ -324,6 +328,8 @@ impl Store {
             #[cfg(feature = "test-support")]
             lock_hook: None,
             #[cfg(feature = "test-support")]
+            resolve_hook: None,
+            #[cfg(feature = "test-support")]
             staging_fault: None,
             #[cfg(feature = "test-support")]
             staging_seek_fault: None,
@@ -364,6 +370,17 @@ impl Store {
     #[cfg(feature = "test-support")]
     pub fn with_lock_hook(mut self, hook: std::sync::Arc<dyn Fn() + Send + Sync>) -> Self {
         self.lock_hook = Some(LockHook(hook));
+        self
+    }
+
+    /// Call `hook` with the path of each path source once sync or status has resolved it to a
+    /// handle, right before it hashes the tree or reads the archive from that handle, so a test
+    /// can change the project at that boundary.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_resolve_hook(mut self, hook: std::sync::Arc<dyn Fn(&Path) + Send + Sync>) -> Self {
+        self.resolve_hook = Some(ReadObserver(hook));
         self
     }
 
@@ -415,6 +432,15 @@ impl Store {
     pub(super) fn observe(&self, path: &Path) {
         if let Some(observer) = &self.observer {
             (observer.0)(path);
+        }
+    }
+
+    /// Tell the resolve hook, if a test set one, that the path source `path` was just resolved
+    /// to a handle.
+    #[cfg(feature = "test-support")]
+    pub(super) fn resolved(&self, path: &Path) {
+        if let Some(hook) = &self.resolve_hook {
+            (hook.0)(path);
         }
     }
 
