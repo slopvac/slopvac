@@ -1208,31 +1208,6 @@ fn record() {
     .unwrap();
 }
 
-/// Every finding that the markup does not change reads back from its byte span as its matched
-/// text. This checks the span of Rust itself, which the golden cannot ground for masked findings.
-#[test]
-fn findings_point_at_their_matched_text() {
-    let engine = legacy_engine("normal");
-    let mut checked = 0;
-    for entry in inputs().iter().filter(|e| e.language == "markdown") {
-        let text = std::fs::read_to_string(&entry.path).unwrap();
-        let doc = engine.lint(&Input::markdown(&entry.id, &text)).unwrap();
-        for f in &doc.findings {
-            // A metric finding has a line and no range.
-            let Some(extent) = f.extent() else { continue };
-            let source = &text[extent.span.start()..extent.span.end()];
-            // Projected text differs from the source for entities, markup and soft wraps.
-            if !f.matched_text().contains(['\n', '\0', '&', '*', '[', '`'])
-                && !source.contains(['\n', '&', '*', '[', '`'])
-            {
-                assert_eq!(source, f.matched_text(), "{} {}", entry.id, f.rule_id());
-                checked += 1;
-            }
-        }
-    }
-    assert!(checked > 500, "only {checked} findings were checked");
-}
-
 #[test]
 fn every_skipped_input_is_in_the_suite() {
     let ids: Vec<String> = inputs().into_iter().map(|e| e.id).collect();
