@@ -319,7 +319,7 @@ Keep only the em dashes that mark a real aside
 - **Kind.** metric (a counted measurement against a threshold)
 - **Ships as.** warning
 - **Scope.** document
-- **Fix.** Convert each dash that is not marking a real aside into a comma, a colon, or two sentences.
+- **Fix.** Convert each dash that is not marking a real aside into a comma, a colon, or two sentences. Every em or en dash is also flagged by `prose-format.no-unicode-dash`, on by default.
 - **Reference.** <https://techcrunch.com/2025/11/14/openai-says-its-fixed-chatgpts-em-dash-problem/>
 - **AI register signal.** `weak` (catalog)
 
@@ -1581,7 +1581,7 @@ Weight **1.0**. Recommended for `consumer`, `reference`, `internal`, `change-com
 Use en-US spelling
 
 - **Kind.** substitution (a from/to map; the message names the replacement)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** prose
 - **Fix.** Use the en-US spelling.
 - **Suppressible with.** `identifier-fidelity`, `quotation`, `code-span`, `proper-noun`, `api-name`. Any other reason is reported, not honoured.

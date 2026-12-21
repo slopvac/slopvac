@@ -1410,6 +1410,53 @@ SPELLING_REASON = (
 # What the reason of a delta that a change adds or alters must cite: the approval.
 RULING_CITATION = "lead ruling"
 
+SPELLING_OFF_REASON = (
+    "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the "
+    "3.0 default styles, so the spelling findings of this document or run leave its "
+    "counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21)."
+)
+
+
+def _spelling_removed(profile: str, reviewed: list[dict]) -> bool:
+    """Whether a reviewed `rule` delta removes the spelling rule at ``profile``."""
+    rule = V3_RENAMED["ste-words.spelling"][0]
+    return any(
+        d.get("kind") == "rule"
+        and d.get("profile") == profile
+        and d.get("rule_id") == rule
+        and d.get("removed")
+        for d in reviewed
+    )
+
+
+def _had_spelling(profile: str, input_id: str, reviewed: list[dict]) -> bool:
+    """Whether the expected policy document, without the spelling removal, has a spelling finding.
+
+    That is the 2.x golden with the reviewed deltas applied, so it holds the spelling findings
+    2.x reported and those a reviewed delta adds (2.x relaxed had spelling off).
+    """
+    if not golden_path(profile, input_id).is_file():
+        return False
+    rule = V3_RENAMED["ste-words.spelling"][0]
+    kept = [
+        d
+        for d in reviewed
+        if not (d.get("kind") == "rule" and d.get("rule_id") == rule and d.get("removed"))
+    ]
+    doc = expected("policy", profile, input_id, reviewed=kept)["document"]
+    return any(f.get("rule_id") == rule for f in doc.get("findings", []))
+
+
+def _derived_reason(profile: str, input_id: str, delta: dict, reviewed: list[dict]) -> str:
+    """The reason of a derived `policy` delta: the ruling that moves it, when one does."""
+    if _names_spelling(delta):
+        return SPELLING_REASON
+    if _spelling_removed(profile, reviewed) and (
+        "run" in delta or _had_spelling(profile, input_id, reviewed)
+    ):
+        return SPELLING_OFF_REASON
+    return DERIVED_REASON
+
 
 def uncited_deltas(
     base: list[dict], head: list[dict], citation: str = RULING_CITATION
@@ -1732,7 +1779,7 @@ def cmd_derive(args: argparse.Namespace) -> int:
         (i, p, d, SPELLING_REASON, ["parity", "preserve"])
         for i, p, d in spelling_deltas(args.candidate, reviewed)
     ] + [
-        (i, p, d, SPELLING_REASON if _names_spelling(d) else DERIVED_REASON, None)
+        (i, p, d, _derived_reason(p, i, d, reviewed), None)
         for i, p, d in derived_deltas(args.candidate, reviewed)
     ]
     for input_id, profile, delta, reason, modes in derived:

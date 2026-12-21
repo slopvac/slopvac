@@ -144,12 +144,16 @@ fn a_preserved_2x_config_keeps_the_ste_rules() {
     assert_eq!(level_of(&found, PASSIVE), Some("suggestion"), "{found:?}");
 }
 
-/// The spelling rule is in the `spelling` category, and it reports by default.
+/// The spelling rule is in the `spelling` category, and it ships off: a `rules` entry turns it on.
 #[test]
-fn the_spelling_rule_still_reports_by_default() {
+fn the_spelling_rule_ships_off_and_a_rules_entry_turns_it_on() {
+    let doc = "# Logo\n\nThe colour of the logo is blue.\n";
+    let (_dir, root) = project_with("schema_version = 3\n", doc);
+    let found = ste_findings(&root);
+    assert_eq!(level_of(&found, SPELLING), None, "{found:?}");
     let (_dir, root) = project_with(
-        "schema_version = 3\n",
-        "# Logo\n\nThe colour of the logo is blue.\n",
+        &format!("schema_version = 3\n\n[rules]\n\"{SPELLING}\" = \"warning\"\n"),
+        doc,
     );
     let found = ste_findings(&root);
     assert_eq!(level_of(&found, SPELLING), Some("warning"), "{found:?}");

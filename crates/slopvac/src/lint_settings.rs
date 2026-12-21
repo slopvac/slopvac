@@ -29,7 +29,7 @@ use slopvac_config::{
     unknown_rules,
 };
 use slopvac_context::GenreAssignment;
-use slopvac_engine::{CategoryDials, Kind, Level, Settings};
+use slopvac_engine::{CORE_PACK, CategoryDials, Kind, Level, Settings};
 use slopvac_messages::Catalog as _;
 use slopvac_model::{
     CategoryName, ConfigLayer, ConfigSource, GenreRef, GenreResult, GenreSource, KebabName,
@@ -1337,8 +1337,21 @@ pub(crate) struct CategoryKey<'a> {
     /// The category id, when a bare key may name it.
     pub(crate) bare: Option<&'a str>,
     /// The rules of the category ship off. Only a config `rules` or `categories` entry turns
-    /// one on. A style or genre level does not.
+    /// one on. A genre level does not, and a style level does only when `style_enables`.
     pub(crate) off_by_default: bool,
+    /// A style level turns the category on. The `core:legacy-*` styles state the 2.x levels of
+    /// the spelling rule, so a project on one of them keeps the check it had.
+    pub(crate) style_enables: bool,
+}
+
+/// Whether a style level turns on `category`, which ships off: only the spelling category.
+pub(crate) fn style_enables(category: &CategoryName) -> bool {
+    // A core category is named bare or qualified.
+    let name = category.as_str();
+    let name = name
+        .strip_prefix(CORE_PACK)
+        .map_or(name, |rest| rest.trim_start_matches(':'));
+    name == slopvac_engine::locale::CATEGORY
 }
 
 /// The level that a layer gives one rule, as lint applies it.
@@ -1398,7 +1411,8 @@ pub(crate) fn layered_level(
     let keys = by_rank(keys);
     let named = resolved.level_by_any_unfloored(&keys, &categories)?;
     let inherited = is_inherited(named.source.layer);
-    if inherited && category.off_by_default {
+    let style_on = category.style_enables && named.source.layer == ConfigLayer::Style;
+    if inherited && category.off_by_default && !style_on {
         return None;
     }
     let by_category = named.from == LevelFrom::Category;
@@ -1644,6 +1658,7 @@ fn build_keyed(
             qualified: &qualified,
             bare: bare_category.then_some(name),
             off_by_default: settings.off_by_default.contains(&reported),
+            style_enables: style_enables(&reported),
         };
         let floor = category_floor(resolved, &key);
         // An off category counts for nothing in the score, as in 2.x (docs/contract/profiles.md,
