@@ -1,0 +1,52 @@
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
+---
+name: codspeed
+
+# Uploads the engine benchmarks to CodSpeed (docs/testing-rust.md, "Benchmarks"). Report-only:
+# keep it out of every ruleset and every ci-gate need. It never runs on merge_group, which the
+# CodSpeed runner rejects.
+#
+# simulation  crates/slopvac-engine/benches/lint.rs, on a hosted runner. Push to main records the
+#             baseline, a pull request reports, and a nightly run keeps the history.
+# walltime    crates/slopvac/benches/plugin_host.rs (a subprocess, so no simulation) on a CodSpeed
+#             Gen 2 x64 macro runner: nightly, a manual dispatch with macro_test, or a pull
+#             request with the label bench:macro.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      macro_test:
+        description: Also run the walltime benchmark on the Gen 2 macro runner.
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: codspeed-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  codspeed:
+    # Test pin of ci-workflows#133: re-pin to the release.
+    uses: sjors-agentic/ci-workflows/.github/workflows/codspeed.yml@323f81349b90b100ba91c9b8b1c1ee91a775f18d # test-pin of ci-workflows#133; re-pin to the release
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      # The tool list of mise.toml: `rust` is the toolchain that rust-toolchain.toml pins (1.99.1).
+      setup: '{"tools":"rust","install":"none"}'
+      # Keep equal to codspeed-divan-compat in Cargo.lock.
+      cargo-codspeed: 6.2.0
+      build: cargo codspeed build -m simulation --locked -p slopvac-engine
+      command: cargo codspeed run -m simulation -p slopvac-engine
+      arch: '["x64"]'
+      macro: gen2
+      macro-build: cargo codspeed build -m walltime --locked -p slopvac --bench plugin_host
+      macro-command: cargo codspeed run -m walltime -p slopvac --bench plugin_host
+      macro-test: ${{ inputs.macro_test || false }}
