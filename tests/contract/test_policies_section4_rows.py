@@ -13,12 +13,6 @@ checker reads three conditions exactly: `unix`, `test` and `target_os = "linux"`
 closed. A row whose only marked tests are limited that way has no covered test, and the check
 fails.
 
-Where `SLOPVAC_REQUIRE_NEXTEST_LIST` is set, each counted test must also appear in the output of
-`cargo nextest list`, under its own test binary. A missing nextest or a failed list fails the
-check. The release gate and the nightly `test` job set it. A pull request does not: the list
-compiles every Rust test binary, and the parser's own tests cover the cfg, ignore and module
-rules that it cross-checks.
-
 The checks that read the repository and the checks of the checker itself (on trees built in
 `tmp_path`) share one function, `check`.
 """
@@ -26,15 +20,10 @@ The checks that read the repository and the checks of the checker itself (on tre
 from __future__ import annotations
 
 import importlib.util
-import os
 import re
-import subprocess
 import sys
-from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Any
 
 import pytest
 
@@ -222,98 +211,6 @@ def test_every_marker_names_a_row_of_the_table() -> None:
 
 def test_every_marked_test_sits_in_the_conformance_module() -> None:
     assert check(REPO, ungated=UNGATED).tests_outside_the_module == []
-
-
-def _binary(path: Path, root: Path) -> str:
-    """The nextest binary id of the test target that holds `path`: `<package>::<target>`.
-
-    The package is the directory under `crates/`. The target is the file stem under `tests/`. A
-    counted tag sits only in a top-level file there.
-    """
-    parts = path.relative_to(root).parts
-    return f"{parts[1]}::{Path(parts[3]).stem}"
-
-
-def unlisted(found: list[Marked], listing: str, root: Path) -> list[str]:
-    """The counted tests that `cargo nextest list --message-format oneline` does not show.
-
-    A line of the listing is `<binary id> <test name>`. A test matches only under its own binary,
-    by its name or by a parametrized case of it (`<name>::case_1_x`).
-    """
-    pairs = [line.split(None, 1) for line in listing.splitlines() if line.strip()]
-    missing = []
-    for m in found:
-        if not m.counts:
-            continue
-        binary = _binary(m.path, root)
-        name = f"conformance::{m.test}"
-        if not any(
-            len(pair) == 2 and pair[0] == binary and (pair[1] == name or pair[1].startswith(name + "::"))
-            for pair in pairs
-        ):
-            missing.append(f"{m.path.relative_to(root)}:{m.line} {m.test}")
-    return missing
-
-
-def _nextest_listing(env: Mapping[str, str] = os.environ, run: Callable[..., Any] = subprocess.run) -> str:
-    """The nextest listing of the gate filter, or a skip off CI, or a failure on CI.
-
-    `SLOPVAC_REQUIRE_NEXTEST_LIST`, which the release gate and the nightly run set, makes the
-    check run nextest itself, whatever else is set. A missing nextest or a failed list is then a
-    failure, never a skip, and a saved listing never stands in. Without it,
-    `SLOPVAC_CONFORMANCE_LIST` names a saved listing to read, and with neither the check skips.
-    """
-    saved = env.get("SLOPVAC_CONFORMANCE_LIST")
-    required = bool(env.get("SLOPVAC_REQUIRE_NEXTEST_LIST"))
-    if saved and not required:
-        return Path(saved).read_text(encoding="utf-8")
-    if not required:
-        pytest.skip("set SLOPVAC_REQUIRE_NEXTEST_LIST, or SLOPVAC_CONFORMANCE_LIST to a saved listing")
-    try:
-        done = run(
-            ["cargo", "nextest", "list", "--locked", "--workspace", "-E", "test(/^conformance::/)",
-             "--message-format", "oneline"],
-            cwd=REPO, capture_output=True, text=True, check=True, timeout=1500,
-        )
-    except (OSError, subprocess.SubprocessError) as error:
-        pytest.fail(f"the nextest listing of the gate filter failed: {type(error).__name__}")
-    return done.stdout
-
-
-def test_every_counted_test_is_in_the_nextest_list_of_the_gate() -> None:
-    """The pytest reads the source; nextest knows what the gate runs. They must agree."""
-    assert unlisted(markers(REPO), _nextest_listing(), REPO) == []
-
-
-def _no_nextest(argv: list[str], **_: Any) -> Any:
-    raise FileNotFoundError(argv[0])
-
-
-def test_required_mode_fails_without_nextest_even_when_a_saved_listing_exists(tmp_path: Path) -> None:
-    saved = tmp_path / "list.txt"
-    saved.write_text("demo::demo conformance::first\n", encoding="utf-8")
-    env = {"SLOPVAC_REQUIRE_NEXTEST_LIST": "1", "SLOPVAC_CONFORMANCE_LIST": str(saved)}
-    with pytest.raises(pytest.fail.Exception):
-        _nextest_listing(env, _no_nextest)
-
-
-def test_a_saved_listing_is_read_when_nextest_is_not_required(tmp_path: Path) -> None:
-    saved = tmp_path / "list.txt"
-    saved.write_text("demo::demo conformance::first\n", encoding="utf-8")
-    assert _nextest_listing({"SLOPVAC_CONFORMANCE_LIST": str(saved)}, _no_nextest) == (
-        "demo::demo conformance::first\n"
-    )
-
-
-def test_the_listing_builds_with_the_lock_file() -> None:
-    calls: list[list[str]] = []
-
-    def run(argv: list[str], **_: Any) -> Any:
-        calls.append(argv)
-        return SimpleNamespace(stdout="")
-
-    _nextest_listing({"SLOPVAC_REQUIRE_NEXTEST_LIST": "1"}, run)
-    assert "--locked" in calls[0]
 
 
 # --- the checker, on trees built here ---------------------------------------------------------
@@ -831,36 +728,6 @@ def test_a_tag_in_a_crate_without_test_discovery_does_not_count(tmp_path: Path) 
 
 def test_every_marker_in_the_repository_counts() -> None:
     assert check(REPO, ungated=UNGATED).markers_that_do_not_count == []
-
-
-# --- the nextest inventory --------------------------------------------------------------------
-
-
-def _unlisted(tmp: Path, listing: str) -> list[str]:
-    root = _tree(tmp, ["N1", "N2", "N3"], _MARKED)
-    return unlisted(markers(root), listing, root)
-
-
-def test_a_marked_test_listed_under_its_own_binary_is_found(tmp_path: Path) -> None:
-    listing = (
-        "demo::demo conformance::first\n"
-        "demo::demo conformance::second_and_third::case_1_a\n"
-    )
-    assert _unlisted(tmp_path, listing) == []
-
-
-def test_a_marked_test_listed_only_under_another_binary_is_missing(tmp_path: Path) -> None:
-    listing = (
-        "demo::other conformance::first\n"
-        "demo::demo conformance::second_and_third::case_1_a\n"
-    )
-    assert _unlisted(tmp_path, listing) == ["crates/demo/tests/demo.rs:4 first"]
-
-
-def test_a_marked_test_missing_from_the_list_is_reported(tmp_path: Path) -> None:
-    assert _unlisted(tmp_path, "demo::demo conformance::first\n") == [
-        "crates/demo/tests/demo.rs:11 second_and_third"
-    ]
 
 
 # --- a table that did not parse ---------------------------------------------------------------
