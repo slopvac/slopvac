@@ -124,10 +124,9 @@ def test_check_names_the_files_and_changes_nothing(copy: Path, damages) -> None:
     before = _snapshot(copy)
     result = _generate("--check", "--out", str(copy))
     assert result.returncode == 1, result.stderr or result.stdout
-    names = {name for _, name in damages}
-    assert all(name in result.stderr for name in names), result.stderr
-    others = [o for o in OUTPUTS if o not in names]
-    assert not any(o in result.stderr for o in others), result.stderr
+    # The message ends with the comma-separated list of stale or missing outputs.
+    reported = result.stderr.strip().rsplit(": ", 1)[1].split(", ")
+    assert sorted(reported) == sorted(name for _, name in damages), result.stderr
     assert _snapshot(copy) == before
 
 
