@@ -5,7 +5,6 @@ from __future__ import annotations
 import tomllib
 from pathlib import Path
 
-import pytest
 from slopvac.profiles import _NORMAL
 
 REMOVED_RULES = frozenset(
@@ -25,8 +24,6 @@ PRESET = (
     / "presets"
     / "ste.toml"
 )
-
-pytestmark = pytest.mark.pre30_2x  # compares with the 2.x implementation; runs once before 3.0
 
 
 def test_ste_preset_reproduces_normal_profile_ste_categories() -> None:

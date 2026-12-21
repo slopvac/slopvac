@@ -247,7 +247,6 @@ OWNER_RULE = "ste-words.word-outside-controlled-vocabulary"
 EVAL_BLOCKLIST = lib.EVALS_DIR / "eval-blocklist.toml"
 
 
-@pytest.mark.pre30_2x
 def test_unemittable_rules_are_exactly_the_bank_rules_that_need_a_blocklist(tmp_path):
     needing_blocklist = {e["rule"] for e in BANK["entries"] if e["kind"] == "vocabulary"}
     assert set(build_derived.UNEMITTABLE_RULES) == needing_blocklist

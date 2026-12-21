@@ -33,8 +33,6 @@ NO_RULE_CATEGORIES = {"meta", "orwell-voice", "prose-density", "ste-vocabulary"}
 # 2.x rules that 3.0 removed: the styles carry no entry, so the 2.x state has no 3.0 twin.
 REMOVED = set(mapping.load_removed_rules())
 
-pytestmark = pytest.mark.pre30_2x  # compares with the 2.x implementation; runs once before 3.0
-
 
 def _style(profile: str, suffix: str = "") -> dict:
     path = mapping.OUT / f"{mapping.style_name(profile)}{suffix}.toml"

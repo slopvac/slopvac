@@ -39,7 +39,6 @@ def test_each_entry_has_a_one_line_reason_and_a_source():
         assert entry["source"].strip(), entry["id"]
 
 
-@pytest.mark.pre30_2x
 def test_every_removed_id_is_a_2x_rule():
     from slopvac.rules import load_ruleset
 

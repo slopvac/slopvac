@@ -89,7 +89,7 @@ run = [
 [[command]]
 id = "conformance-contract"
 title = "Contract tests (schemas, positions, lint report, compatibility matrix)"
-run = ["python3", "-m", "pytest", "-q", "-m", "not pre30_2x", "tests/contract"]
+run = ["python3", "-m", "pytest", "-q", "tests/contract"]
 
 [[command]]
 id = "migration-e2e"

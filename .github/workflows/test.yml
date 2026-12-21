@@ -971,7 +971,7 @@ jobs:
         if: github.event_name != 'push'
         run: >-
           python3 -m pytest -n 4 --dist loadfile --durations=50
-          -m 'not pre30_2x' tests packages/slopvac-plugin/tests
+          tests packages/slopvac-plugin/tests
           --junitxml="$RUNNER_TEMP/pytest-junit.xml"
 
       # The per-test durations of the suite, for the next round of cuts. A failed run keeps its

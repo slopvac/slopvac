@@ -78,6 +78,8 @@ jobs:
       - name: Golden check (preserve)
         run: python3 scripts/contract/golden.py check --candidate "$PWD/target/release/slopvac" --mode preserve
 
+      # The marker comes from the lead's part 2 (slopvac-8l4.23.167), which also deselects it by
+      # default in pyproject.toml; `-m` here replaces that filter.
       - name: Python tests marked pre30_2x
         run: uv run --locked --extra dev python -m pytest -q -m pre30_2x tests packages/slopvac-plugin/tests
 
