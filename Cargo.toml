@@ -200,18 +200,6 @@ arithmetic_side_effects = "allow"
 [profile.dev]
 debug = "line-tables-only"
 
-# CI's Rust test build (`cargo nextest run --cargo-profile ci-test`). The slow tests are
-# CPU-bound work on large inputs, which a plain debug build runs several times slower.
-# Assertions and overflow checks stay on, as in the dev profile.
-[profile.ci-test]
-inherits = "test"
-opt-level = 1
-debug-assertions = true
-overflow-checks = true
-
-[profile.ci-test.package."*"]
-opt-level = 2
-
 # Release builds optimise for size (opt-level "s", fat LTO) to cut binary size and peak
 # RSS; the five hot crates on the lint path stay at opt-level 3 so lint time holds.
 # Same-job A/B on ubuntu-24.04: GitHub Actions run 47628730561.

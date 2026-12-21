@@ -70,6 +70,377 @@ slow-timeout = { period = "120s", terminate-after = 5 }
 [profile.ci.junit]
 path = "junit.xml"
 
+# The PR and merge-queue selection: the `ci` profile without the heavy tests. The heavy tests
+# (summed 1,714 s of the 2,950 s suite, measured on the merge-group runs 50732549950 and
+# 50722695596) run in the `ci` profile only: nightly and every release candidate run the whole
+# suite with `--profile ci`. This list is a parking lot, not a destination: each test on it
+# needs a verdict (delete, simplify below 1 s, or keep nightly with a reason) within 48 h.
+# Removing a test from the list puts it back in the PR tier: the lead's simplify PRs delete
+# only their own lines here. A test of 1 s or more that a PR must catch carries a
+# `PR-justified:` reason on its entry and stays out of this list.
+#
+# Verdicts: all entries are "verdict pending" (bead slopvac-8l4.23.160). The entries are
+# the tests of 1 s or more, the five corpus and budget binaries in whole, and the 5 s tests
+# the lead listed. `slopvac-engine::diagram_eval_example` and `slopvac-terms::reference` are
+# not here: CI prebuilds their examples (`cargo build --examples`), which takes them
+# under 1 s.
+[profile.ci-pr]
+inherits = "ci"
+default-filter = '''
+not test(/^perf_budget::/) & not (
+  binary_id(slopvac-engine::accuracy) |
+  binary_id(slopvac-engine::budget_messages) |
+  binary_id(slopvac-engine::golden) |
+  binary_id(slopvac-engine::tag_build_budget) |
+  binary_id(slopvac-rules::core_rules) |
+  (binary_id(frontmatter-spans::limits) & test(=flat_single_line_input_parses_in_linear_time)) |
+  (binary_id(frontmatter-spans::spans) & test(=a_very_wide_single_line_flow_array_parses_in_linear_time)) |
+  (binary_id(slopvac) & (
+    test(=lsp_project::tests::a_hot_engine_is_not_rebuilt_after_cold_misses) |
+    test(=lsp_project::tests::many_distinct_terms_files_leave_a_bounded_number_of_spelling_sets) |
+    test(=engine::jit_parity_tests::a_lint_on_the_jit_and_one_on_the_interpreter_give_the_same_outcome) |
+    test(=engine::binary_read_tests::a_failed_genre_is_reported_without_a_second_extraction)
+  )) |
+  (binary_id(slopvac-agents) & (
+    test(=claims::align::tests::the_index_pairs_what_the_original_all_pairs_pass_paired) |
+    test(=claims::align::tests::a_text_pairs_with_itself_as_the_original_did)
+  )) |
+  (binary_id(slopvac-agents::claims) & (
+    test(=alignment_work::a_megabyte_of_repeated_sentences_is_compared_in_bounded_work) |
+    test(=a_paragraph_of_very_short_sentences_is_refused_with_the_budget_code_and_names_the_budget) |
+    test(=many_paragraphs_that_together_pass_the_budget_are_refused_with_the_budget_code) |
+    test(=alignment_work::many_unaligned_literals_are_found_lost_or_kept_in_one_pass) |
+    test(=alignment_work::identical_segments_are_paired_without_scoring_any_pair) |
+    test(=alignment_work::one_wide_segment_against_many_one_token_segments_takes_linear_work)
+  )) |
+  (binary_id(slopvac-comments::limits) & test(=padded_unterminated_comment_openers_hit_the_read_budget_in_c_and_go)) |
+  (binary_id(slopvac-config::directives) & (
+    test(=a_multi_line_block_directive_read_line_by_line_keeps_every_field::case_3_same_line_refused_c) |
+    test(=a_multi_line_block_directive_read_line_by_line_keeps_every_field::case_6_next_line_refused_c) |
+    test(=a_line_marker_inside_a_block_comment_is_no_directive::case_3_refused_c) |
+    test(=a_source_the_extractor_refuses_still_yields_its_directives)
+  )) |
+  (binary_id(slopvac-context::genre) & (
+    test(=error_sources::a_glob_set_that_fails_to_build_keeps_its_source) |
+    test(=error_sources::pattern_errors_keep_their_source)
+  )) |
+  (binary_id(slopvac-context::tag_index) & test(=repeated_wide_gate_misses_charge_each_layout_once_whatever_the_gate_width)) |
+  (binary_id(slopvac-diagrams::extraction_work) & test(=plantuml_blocks_after_the_fragment_cap_are_not_detected)) |
+  (binary_id(slopvac-diagrams::png) & test(=the_carried_plantuml_text_counts_toward_the_retained_byte_budget)) |
+  (binary_id(slopvac-engine::binary) & test(=a_failed_genre_does_not_hide_an_unsupported_format)) |
+  (binary_id(slopvac-engine::cases) & (
+    test(=coverage_report_over_a_sample_of_the_eval_corpus) |
+    test(=the_core_rules_without_an_executable_check_are_listed) |
+    test(=every_core_case_and_example_passes_but_the_known_failures)
+  )) |
+  (binary_id(slopvac-engine::context_lookup_scaling) & (
+    test(=doubling_the_document_less_than_two_and_a_half_times_the_context_lookup_work::case_1_lexical_findings) |
+    test(=doubling_the_document_less_than_two_and_a_half_times_the_context_lookup_work::case_2_diagram_findings)
+  )) |
+  (binary_id(slopvac-engine::declared_contexts) & (
+    test(=declared_tags_count_against_the_tag_ceiling::case_1_at_the_ceiling) |
+    test(=wrapped::pieces_of_a_declared_tag_count_against_the_ceiling_after_the_split::case_1_no_declared_context)
+  )) |
+  (binary_id(slopvac-engine::diagram_extraction) & test(=a_budget_notice_names_the_cap_and_its_limit::case_2_retained_bytes)) |
+  (binary_id(slopvac-engine::fix) & test(=fixed_text_matches_the_2x_reference)) |
+  (binary_id(slopvac-engine::html_file) & test(=every_finding_span_is_inside_the_source_on_character_boundaries)) |
+  (binary_id(slopvac-engine::lint_work) & test(=a_lint_of_a_document_with_many_sections_takes_steps_in_proportion_to_its_size)) |
+  (binary_id(slopvac-engine::matching) & test(=a_document_rule_builds_no_sentence_the_blocks_already_hold)) |
+  (binary_id(slopvac-engine::preparsed) & test(=a_document_over_the_sentence_budget_gets_a_genre_and_is_refused_by_lint)) |
+  (binary_id(slopvac-engine::restatement_skip_work) & test(=each_restatement_compares_a_logarithmic_number_of_code_spans)) |
+  (binary_id(slopvac-engine::rule_contexts) & test(=every_context_fixture_case_holds)) |
+  (binary_id(slopvac-engine::tag_lookup_budget) & (
+    test(=finding_contexts_on_a_cell_of_many_kinds_cost_looks_that_grow_with_findings_not_kinds) |
+    test(=a_gate_that_names_every_kind_on_a_wrapped_cell_is_checked_in_linear_work)
+  )) |
+  (binary_id(slopvac-engine::tag_spans) & (
+    test(=a_sentence_tag_sits_on_the_source_range_of_its_sentence) |
+    test(=the_sentence_of_a_table_cell_is_the_source_range_of_its_text)
+  )) |
+  (binary_id(slopvac-engine::tagging_work) & test(=mapping_the_sentences_of_a_paragraph_costs_a_bounded_amount_of_work_each)) |
+  (binary_id(slopvac-extract::conformance) & test(=binary_caps_cases_replay_through_the_validator)) |
+  (binary_id(slopvac-extract::validate) & test(=skipped_entries_count_against_the_segment_budget)) |
+  (binary_id(slopvac-lsp::frame_alloc) & (
+    test(=a_64_mib_body_of_small_array_elements_is_refused_without_building_values) |
+    test(=a_body_of_the_64_mib_cap_holds_its_length)
+  )) |
+  (binary_id(slopvac-lsp::server) & (
+    test(=serve_returns_after_exit_while_a_lint_never_ends) |
+    test(=a_clean_exit_does_not_wait_for_a_client_that_stopped_reading)
+  )) |
+  (binary_id(slopvac-messages::ui) & test(=the_derive_rejects_bad_catalogs_at_compile_time)) |
+  (binary_id(slopvac-migrate::directive_placement) & test(=the_rewrite_changes_no_suppression_target)) |
+  (binary_id(slopvac-migrate::lint_errors) & test(=a_document_the_engine_refuses_keeps_the_engine_error_as_the_source)) |
+  (binary_id(slopvac-migrate::preserve_2x) & test(=every_migrated_config_resolves_to_the_measured_2x_levels)) |
+  (binary_id(slopvac-model::safety_net) & (
+    test(=decoded_mutations_reserialize_schema_valid) |
+    test(=constructor_built_reports_serialize_schema_valid)
+  )) |
+  (binary_id(slopvac-office::bounded_memory) & (
+    test(=relationships_the_reader_ignores_are_not_resolved) |
+    test(=a_shared_string_expansion_is_refused_before_its_copy_is_allocated)
+  )) |
+  (binary_id(slopvac-office::docx) & test(=many_distinct_paragraph_ids_each_name_their_paragraph)) |
+  (binary_id(slopvac-parse::html_differential) & test(=generated_documents_match_html5ever)) |
+  (binary_id(slopvac-parse::html_robustness) & (
+    test(=counting_the_open_elements_costs_the_cap_per_tag_at_most) |
+    test(=hostile_input_shapes_cost_linear_work_within_the_bound_and_stay_valid) |
+    test(=nested_tables_cost_a_fixed_amount_each)
+  )) |
+  (binary_id(slopvac-parse::regressions) & (
+    test(=a_deeply_braced_mdx_expression_still_parses) |
+    test(=a_large_data_expression_does_not_disturb_earlier_expressions)
+  )) |
+  (binary_id(slopvac-pcre2::limits) & (
+    test(=find_all_find_and_captures_report_the_same_limit) |
+    test(=regexes_with_different_limits_do_not_share_a_stale_context) |
+    test(=a_limit_verb_ten_times_the_policy_leaves_the_applied_match_limit_at_the_policy)
+  )) |
+  (binary_id(slopvac-plugin-loader::synced) & test(=dependencies_always_load_before_their_dependents)) |
+  (binary_id(slopvac-plugins) & (
+    test(=extract::single_read_tests::an_executable_list_over_the_manifest_cap_still_hashes) |
+    test(=binary::tests::the_final_gate_measures_the_vector_frames_as_serialized) |
+    test(=extract::publish_tests::the_sweep_bounds_the_staged_tree_and_its_snapshot_each_on_its_own)
+  )) |
+  (binary_id(slopvac-plugins::binary_extract) & (
+    test(=an_answer_before_a_blocked_write_does_not_lift_the_hook_deadline) |
+    test(=a_plugin_that_closes_its_input_is_killed_and_the_call_ends_with_its_exit) |
+    test(=a_request_behind_a_full_budget_waits_past_its_hook_timer_until_room_comes_back) |
+    test(=a_plugin_that_does_not_answer_in_time_is_a_timeout)
+  )) |
+  (binary_id(slopvac-plugins::extract) & (
+    test(=a_raised_expanded_limit_stops_at_the_verification_ceiling_with_a_size_error) |
+    test(=a_node_limit_above_the_verification_ceiling_is_clamped_to_it) |
+    test(=an_empty_quarantine_uses_up_budget) |
+    test(=repeated_sweeps_make_progress_on_a_staging_quarantine_in_a_full_store) |
+    test(=a_sweep_removes_a_bounded_number_of_entries_and_the_next_one_goes_on) |
+    test(=hostile_store::tm46_an_oversized_cached_tree_is_quarantined_not_walked_on_reinstall)
+  )) |
+  (binary_id(slopvac-plugins::host) & (
+    test(=tm4_a_child_outside_the_group_with_a_name_that_is_not_utf8_dies_with_the_plugin) |
+    test(=h4_silent_initialize_times_out) |
+    test(=tm5_the_lifetime_cap_kills_an_idle_plugin_and_its_children) |
+    test(=tm5_the_lifetime_cap_fails_a_request_that_is_waiting) |
+    test(=h32_a_request_the_plugin_never_reads_ends_in_a_timeout_without_blocking_the_host) |
+    test(=h13_the_hung_process_is_dead_after_the_kill) |
+    test(=h13_a_request_past_its_deadline_that_ignores_cancel_kills_the_plugin) |
+    test(=h33_a_frame_that_stops_halfway_ends_in_a_timeout) |
+    test(=h17_a_plugin_that_ignores_shutdown_is_killed_with_its_children) |
+    test(=a_plugin_killed_at_shutdown_reports_the_kill_as_its_exit_status)
+  )) |
+  (binary_id(slopvac-plugins::index) & test(=parse_refuses_a_compact_document_under_the_cap_whose_canonical_form_is_over_it)) |
+  (binary_id(slopvac-plugins::index_cache) & test(=a_compact_document_near_the_limit_round_trips_and_keeps_its_floor)) |
+  (binary_id(slopvac-plugins::index_fetch) & (
+    test(=conformance::i27_a_slow_index_is_a_failed_fetch_and_the_good_one_answers::case_1_stalls) |
+    test(=conformance::i27_a_slow_index_is_a_failed_fetch_and_the_good_one_answers::case_2_trickles)
+  )) |
+  (binary_id(slopvac-plugins::limits) & (
+    test(=tm5_a_fork_loop_ends_at_the_wall_clock_cap_and_every_fork_dies) |
+    test(=tm5_an_allocation_loop_ends_at_the_memory_limit_with_a_diagnostic) |
+    test(=an_idle_plugin_without_a_partial_frame_is_not_stalled) |
+    test(=tm5_a_busy_loop_ends_at_the_cpu_time_limit_with_a_diagnostic) |
+    test(=a_frame_buffered_while_the_limits_are_installed_is_not_stalled) |
+    test(=a_partial_reply_that_pauses_past_the_stall_limit_within_its_deadline_succeeds)
+  )) |
+  (binary_id(slopvac-plugins::oci) & (
+    test(=helpers::tm38_a_timeout_kills_the_helpers_descendants) |
+    test(=helpers::tm38_a_timeout_after_the_helper_exited_kills_the_descendant_holding_stdout) |
+    test(=an_upload_to_a_registry_that_stops_reading_fails_instead_of_blocking) |
+    test(=helpers::tm38_a_helper_that_exits_but_leaves_a_descendant_holding_stdout_times_out) |
+    test(=helpers::tm38_a_helper_that_hangs_times_out)
+  )) |
+  (binary_id(slopvac-plugins::pyenv) & (
+    test(=live::live_tm50_each_dependency_change_changes_the_trust_hash) |
+    test(=live::live_a_locked_wheel_environment_builds_verifies_and_runs) |
+    test(=live::live_tm52_a_modified_file_in_a_real_environment_refuses_the_spawn) |
+    test(=live::live_a_caret_requirement_from_the_manifest_builds_an_environment) |
+    test(=unix_only::tm52_a_changed_or_removed_file_refuses_the_spawn) |
+    test(=unix_only::the_environment_listing_and_the_interpreter_identity_are_in_the_trust_hash) |
+    test(=unix_only::a_rebuild_replaces_a_tampered_environment) |
+    test(=unix_only::tm52_a_same_size_edit_with_the_old_mtime_is_caught_by_the_full_check) |
+    test(=unix_only::a_hostile_file_name_is_escaped_once_through_trust_and_the_spawn_gate) |
+    test(=unix_only::tm51_pythonpath_and_usercustomize_have_no_effect_on_the_run) |
+    test(=unix_only::an_environment_within_the_bounds_builds) |
+    test(=unix_only::an_offline_build_succeeds_and_never_offers_uv_a_download) |
+    test(=unix_only::tm49_a_startup_hook_from_a_wheel_does_not_run_during_the_build) |
+    test(=unix_only::tm53_a_python_earlier_on_path_does_not_run) |
+    test(=unix_only::a_wired_plugin_is_refused_after_its_environment_changes) |
+    test(=unix_only::a_managed_plugin_starts_and_works_through_the_trust_gate) |
+    test(=unix_only::a_step_past_its_deadline_is_killed_and_fails_the_build) |
+    test(=unix_only::a_python_plugin_starts_through_the_managed_interpreter) |
+    test(=unix_only::tm50_a_new_pth_file_refuses_the_spawn)
+  )) |
+  (binary_id(slopvac-plugins::revoke) & test(=k20_rendezvous_stalled_after_both_fifos_connect_times_out)) |
+  (binary_id(slopvac-plugins::sync) & (
+    test(=python::status_verifies_a_built_environment_with_the_full_check) |
+    test(=python::sync_passes_uv_the_pep_440_form_of_a_semver_requirement) |
+    test(=python::sync_and_status_find_a_manifest_under_the_name_the_contract_gives) |
+    test(=python::status_reports_an_edit_that_only_the_full_check_sees) |
+    test(=python::status_checks_the_environment_of_the_manifest_bytes_that_were_accepted) |
+    test(=a_tampered_tree_too_large_to_delete_is_reported_as_quarantined_online)
+  )) |
+  (binary_id(slopvac-plugins::sync_git) & test(=a_deep_delta_chain_to_a_huge_object_is_stopped_by_the_memory_cap)) |
+  (binary_id(slopvac-plugins::teardown) & (
+    test(=a_hung_table_helper_neither_blocks_the_kill_nor_outlives_it) |
+    test(=dropping_a_plugin_waits_for_a_teardown_in_flight) |
+    test(=an_interrupt_waits_for_a_teardown_in_flight)
+  )) |
+  (binary_id(slopvac-plugins::trust) & test(=unix_only::a_stale_copy_of_a_tree_at_the_node_limit_is_removed_not_quarantined)) |
+  (binary_id(slopvac-pos) & (
+    test(=tests::the_budget_rejects_a_context_rebuilt_for_every_word) |
+    test(=tokenize::work_tests::the_budget_rejects_the_old_quadratic_code) |
+    test(=tests::tagging_stays_within_a_linear_work_budget_on_adversarial_inputs) |
+    test(=tokenize::work_tests::the_budget_rejects_a_quadratic_contraction_scan) |
+    test(=tests::the_budget_rejects_tagging_every_sentence_with_all_the_words_before_it) |
+    test(=tokenize::differential_tests::linear_tokenizer_matches_the_quadratic_oracle_on_random_text) |
+    test(=tokenize::work_tests::tokenizing_stays_within_a_linear_work_budget_on_adversarial_inputs)
+  )) |
+  (binary_id(slopvac-terms::token_memory) & test(=the_token_check_allocates_for_the_token_and_not_per_byte_of_text)) |
+  (binary_id(slopvac-text) & (
+    test(=rewrite::tests::shared::a_pattern_that_reaches_the_match_limit_through_the_shared_class_is_an_error) |
+    test(=pattern::tests::rule_data_that_exhausts_a_limit_is_a_text_error_on_every_entry_point)
+  )) |
+  (binary_id(slopvac-update) & test(=install::tests::a_hung_worker_is_released_and_still_fails_even_when_its_result_arrives_late)) |
+  (binary_id(slopvac-update::capped_io) & test(=a_hung_worker_is_released_and_still_fails_even_when_its_result_arrives_late)) |
+  (binary_id(slopvac::claims) & (
+    test(=a_refused_input_behind_a_symlink_out_of_the_project_shows_only_its_file_name::case_2_direct_link) |
+    test(=a_refused_input_behind_a_symlink_out_of_the_project_shows_only_its_file_name::case_1_through_dot_dot) |
+    test(=a_text_refusal_escapes_control_characters_in_the_file_name) |
+    test(=a_json_refusal_notice_names_the_file_as_it_is_and_stderr_escapes_it) |
+    test(=a_text_refusal_names_the_input_and_the_limit::case_1_original) |
+    test(=a_json_report_of_a_text_over_the_sentence_budget_is_a_refusal_notice_with_the_budget) |
+    test(=a_refusal_of_the_original_names_the_original_file) |
+    test(=a_text_refusal_names_the_input_and_the_limit::case_2_revised)
+  )) |
+  (binary_id(slopvac::cli) & test(=lsp_exits_after_shutdown_although_the_client_stopped_reading_stdout)) |
+  (binary_id(slopvac::cli_args) & test(=generator::at_least_80_percent_of_the_cases_get_past_clap)) |
+  (binary_id(slopvac::conformance_output) & (
+    test(=conformance::no_format_carries_an_escape_byte_on_a_pipe) |
+    test(=conformance::colour_off_removes_every_escape_from_both_streams_with_logging_on::case_2_color_never)
+  )) |
+  (binary_id(slopvac::conformance_versions) & test(=conformance::each_removed_2x_option_fails_with_an_error_and_exit_2)) |
+  (binary_id(slopvac::doctor) & test(=stored_trust_text_is_validated_before_it_is_printed)) |
+  (binary_id(slopvac::explain_config_json) & test(=an_unregistered_assignment_leaves_the_detected_genre_of_its_siblings)) |
+  (binary_id(slopvac::format_shorthands) & (
+    test(=every_lint_shorthand_equals_its_format) |
+    test(=rules_explain_and_doctor_shorthands_equal_their_formats)
+  )) |
+  (binary_id(slopvac::inspect) & test(=a_style_level_is_shifted_by_the_profile_in_explain_and_lint)) |
+  (binary_id(slopvac::lint_binary_threats) & (
+    test(=a_png_text_bomb_exits_2) |
+    test(=the_text_cap_counts_across_the_sheets_of_one_workbook) |
+    test(=shared_string_references_stop_at_the_text_cap) |
+    test(=many_small_labels_stop_at_the_fragment_cap) |
+    test(=a_hostile_sheet_name_leaves_no_raw_control_character) |
+    test(=a_hostile_part_name_in_a_notice_leaves_no_raw_control_character) |
+    test(=a_draw_io_page_name_with_a_control_character_refuses_the_document) |
+    test(=escaped_draw_io_page_names_stay_distinct) |
+    test(=a_docx_part_with_a_hostile_shape_is_a_budget_failure::case_1_attributes)
+  )) |
+  (binary_id(slopvac::lint_category_weights) & test(=disabling_a_category_gives_it_no_share_of_the_score::case_2_qualified)) |
+  (binary_id(slopvac::lint_diff_scope) & test(=an_unchanged_oversized_file_is_left_out_before_it_is_read)) |
+  (binary_id(slopvac::lint_engine) & (
+    test(=a_genre_tolerance_survives_a_severity_shift) |
+    test(=the_legacy_profile_style_applies_only_when_the_config_lists_it)
+  )) |
+  (binary_id(slopvac::lint_fix) & (
+    test(=an_over_budget_document_reports_the_same_code_with_and_without_fix::case_2_lint_fix) |
+    test(=each_refused_budget_is_named_in_the_notice_data::case_1_tags) |
+    test(=a_refused_budget_notice_carries_exactly_budget_limit_and_the_relative_path) |
+    test(=an_over_budget_document_reports_the_same_code_with_and_without_fix::case_1_lint) |
+    test(=each_refused_budget_is_named_in_the_notice_data::case_2_sentences) |
+    test(=each_refused_budget_is_named_in_the_notice_data::case_3_table_cells)
+  )) |
+  (binary_id(slopvac::lint_formats) & test(=every_format_carries_the_finding_and_the_root_notice)) |
+  (binary_id(slopvac::lint_formats_routing) & test(=a_failure_of_the_mapped_hook_leaves_its_document_unchecked::case_3_timed_out_at_the_start)) |
+  (binary_id(slopvac::lint_match_limit) & test(=a_rule_that_hits_the_match_limit_exits_2_and_names_the_rule_but_no_document_text)) |
+  (binary_id(slopvac::lint_settings_layers) & (
+    test(=front_matter_category_and_rule_levels_reach_lint) |
+    test(=an_off_category_scores_as_a_category_of_weight_zero)
+  )) |
+  (binary_id(slopvac::lint_summary_passed) & test(=a_run_stopped_by_the_match_limit_does_not_pass)) |
+  (binary_id(slopvac::lint_synced_plugins) & (
+    test(=the_composite_text_a_plugin_document_rule_reads_draws_on_the_count_of_the_prose::case_2_a_document_rule_with_padding) |
+    test(=the_composite_text_a_plugin_document_rule_reads_draws_on_the_count_of_the_prose::case_3_a_sentence_rule) |
+    test(=the_composite_text_a_plugin_document_rule_reads_draws_on_the_count_of_the_prose::case_1_a_document_rule) |
+    test(=a_code_block_a_plugin_tagger_reads_draws_on_the_count_of_the_prose::case_2_prose_and_an_untagged_code_block) |
+    test(=a_synced_plugin_budget_refusal_carries_its_budget_limit_and_path::case_5_run_bytes_at_a_manifest_charge) |
+    test(=a_code_block_a_plugin_tagger_reads_draws_on_the_count_of_the_prose::case_1_prose_and_a_tagged_code_block) |
+    test(=a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_2_parent) |
+    test(=a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_5_parent_before_unknown) |
+    test(=a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_1_listed) |
+    test(=a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_4_parent_after_unknown) |
+    test(=a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_3_after_unknown) |
+    test(=lint_rules_and_explain_accept_a_config_that_names_a_synced_style) |
+    test(=rules_genre_inherits_the_category_but_not_a_parent_only_rule_restriction) |
+    test(=a_synced_plugin_budget_refusal_carries_its_budget_limit_and_path::case_2_per_run_rules_store) |
+    test(=doctor_names_the_code_plugin_a_data_plugin_awaits_trust_for) |
+    test(=a_plugin_style_that_the_config_lists_applies::case_2_bare) |
+    test(=a_plugin_style_that_the_config_lists_applies::case_1_qualified) |
+    test(=a_plugin_style_that_allows_a_word_gives_the_notice_and_core_spelling_still_reports_it)
+  )) |
+  (binary_id(slopvac::lsp_framing) & test(=a_child_that_never_reads_stdin_fails_by_timeout)) |
+  (binary_id(slopvac::migrate_blocklist) & (
+    test(=a_later_off_category_over_an_earlier_vocabulary_rule_migrates_at_the_2x_level) |
+    test(=a_moved_blocklist_reports_at_the_2x_level_in_every_file::case_08_inherited_rule_level_under_a_moved_path) |
+    test(=a_moved_blocklist_reports_at_the_2x_level_in_every_file::case_11_category_off_then_on_in_an_override) |
+    test(=a_moved_blocklist_reports_at_the_2x_level_in_every_file::case_07_override_changes_path) |
+    test(=a_moved_blocklist_reports_at_the_2x_level_in_every_file::case_09_inherited_off_under_a_moved_path) |
+    test(=a_moved_blocklist_reports_at_the_2x_level_in_every_file::case_10_category_floor) |
+    test(=a_moved_blocklist_reports_at_the_2x_level_in_every_file::case_01_normal) |
+    test(=a_moved_blocklist_reports_at_the_2x_level_in_every_file::case_06_category_off) |
+    test(=a_moved_blocklist_reports_at_the_2x_level_in_every_file::case_04_rule_raised) |
+    test(=a_moved_blocklist_reports_at_the_2x_level_in_every_file::case_05_rule_off) |
+    test(=a_moved_blocklist_reports_at_the_2x_level_in_every_file::case_02_strict) |
+    test(=a_moved_blocklist_reports_at_the_2x_level_in_every_file::case_03_relaxed)
+  )) |
+  (binary_id(slopvac::migrate_blocklist_levels) & test(=a_layout_the_migration_keeps_reports_the_2x_level_in_each_file::case_1_a_later_category_level_over_an_earlier_off_rule)) |
+  (binary_id(slopvac::migrate_plugin_category) & (
+    test(=the_migrated_override_loads_beside_a_plugin_that_ships_a_diagram_and_a_terms_category) |
+    test(=a_bare_added_category_key_beside_such_a_plugin_is_ambiguous)
+  )) |
+  (binary_id(slopvac::migrate_review_checklist) & test(=each_genre_selects_the_2x_review_checklist_under_each_migrated_profile)) |
+  (binary_id(slopvac::migrate_settings) & (
+    test(=the_after_side_lints_a_document_as_slopvac_lint_does::case_2_detected_in_mdx) |
+    test(=the_after_side_lints_a_document_as_slopvac_lint_does::case_1_explicit_genre) |
+    test(=the_after_side_lints_a_document_as_slopvac_lint_does::case_3_detected_in_upper_case_mdx) |
+    test(=the_after_side_lints_a_document_as_slopvac_lint_does::case_4_no_block)
+  )) |
+  (binary_id(slopvac::migration_e2e) & (
+    test(=migration_e2e::restore_keeps_the_record_of_another_project) |
+    test(=migration_e2e::preserve_keeps_the_2x_level_of_every_rule_in_each_document::case_3_pyproject) |
+    test(=migration_e2e::preserve_keeps_the_2x_level_of_every_rule_in_each_document::case_1_blocklist_guard)
+  )) |
+  (binary_id(slopvac::output_failure) & test(=lint_report_write_and_flush_failures_exit_2_with_a_code)) |
+  (binary_id(slopvac::owners) & (
+    test(=genre_reads_a_file_exactly_at_the_document_cap) |
+    test(=genre_escapes_the_name_of_a_file_the_engine_refuses) |
+    test(=genre_reports_the_files_around_one_the_engine_refuses)
+  )) |
+  (binary_id(slopvac::plugins) & (
+    test(=conformance::prime_prints_no_snippet_when_the_load_refuses_a_later_plugin::case_2_floor_signature_dropped) |
+    test(=conformance::prime_prints_no_snippet_when_the_load_refuses_a_later_plugin::case_4_key_id_of_another_key) |
+    test(=conformance::prime_prints_no_snippet_when_the_load_refuses_a_later_plugin::case_3_unsigned_without_floor) |
+    test(=conformance::a_refused_prime_prints_only_the_built_in_guidance) |
+    test(=conformance::prime_prints_no_snippet_when_the_load_refuses_a_later_plugin::case_1_floor_path_source) |
+    test(=conformance::prime_prints_no_snippet_when_the_load_refuses_a_later_plugin::case_5_pin_removed) |
+    test(=conformance::prime_prints_no_snippet_when_the_load_refuses_a_later_plugin::case_6_revocation_list_unverified) |
+    test(=conformance::tm97_load_refusal_names_no_flag_that_lint_and_doctor_do_not_take::case_1_path_source) |
+    test(=conformance::tm97_load_refusal_names_no_flag_that_lint_and_doctor_do_not_take::case_2_signature_dropped) |
+    test(=conformance::tm97_load_refusal_names_no_flag_that_lint_and_doctor_do_not_take::case_3_invalid_reference) |
+    test(=conformance::tm97_prime_refuses_a_lock_entry_below_its_provenance_floor::case_1_path_source) |
+    test(=conformance::tm97_prime_refuses_a_lock_entry_below_its_provenance_floor::case_2_signature_dropped) |
+    test(=conformance::tm97_prime_refuses_a_lock_entry_below_its_provenance_floor::case_3_invalid_reference) |
+    test(=conformance::lint_loads_a_signed_entry_that_no_floor_covers_and_records_none)
+  )) |
+  (binary_id(slopvac::review_provider) & test(=conformance::a_plugin_that_hangs_is_ended_by_the_timer_and_the_run_exits_2)) |
+  (binary_id(slopvac::testing_toolkit) & (
+    test(=arbitrary_arguments_never_crash) |
+    test(=hanging_command_fails_the_case_within_the_bound)
+  ))
+)
+'''
+
 [profile.perf]
 fail-fast = false
 retries = 0
