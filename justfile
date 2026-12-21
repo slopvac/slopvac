@@ -32,6 +32,23 @@ release VERSION:
 sync-release-please:
     python3 scripts/sync_release_please_crates.py
 
+# Run the repository prose gate with the 3.x binary built from this checkout, on FILES or,
+# without FILES, on the set the `prose` job in lint.yml gates. Exit 2 is incomplete, not clean.
+lint *FILES:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    export SLOPVAC_NO_UPDATE_CHECK=1 SLOPVAC_OFFLINE=1
+    if (( $# > 0 )); then
+        exec cargo run --locked -q -p slopvac -- lint "$@"
+    fi
+    status=0
+    cargo run --locked -q -p slopvac -- lint \
+        README.md packages/slopvac-lint/README.md docs packages/slopvac-lint/docs || status=$?
+    comments=0
+    cargo run --locked -q -p slopvac -- lint --mode code-comments \
+        crates/slopvac/templates/slopvac.toml || comments=$?
+    exit $(( status > comments ? status : comments ))
+
 # Regenerate schemas/v3 from the Rust types.
 schemas:
     cargo run -p slopvac-schemas -- write

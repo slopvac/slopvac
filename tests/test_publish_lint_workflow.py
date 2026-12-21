@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -9,7 +10,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.workflow_expr import run_jobs
+from tests.workflow_expr import render, run_jobs
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "publish-lint.yml"
@@ -25,7 +26,13 @@ STABLE_DISPATCH = {
     "inputs.dry-run": False,
     "inputs.target": "pypi",
 }
-RC_PUSH = {"github.event_name": "push", "github.ref_type": "branch"}
+RC_DISPATCH = {
+    "github.event_name": "workflow_dispatch",
+    "github.ref_type": "branch",
+    "inputs.dry-run": False,
+    "inputs.target": "pypi",
+    "inputs.rc": True,
+}
 
 
 def uploads(context: dict, **build: object) -> set[str]:
@@ -35,7 +42,7 @@ def uploads(context: dict, **build: object) -> set[str]:
 
 @pytest.mark.parametrize(
     ("context", "rc", "job"),
-    [(STABLE_DISPATCH, "false", "pypi"), (RC_PUSH, "true", "pypi-rc")],
+    [(STABLE_DISPATCH, "false", "pypi"), (RC_DISPATCH, "true", "pypi-rc")],
     ids=["stable", "release-candidate"],
 )
 def test_a_version_below_major_three_uploads(context, rc, job):
@@ -44,13 +51,11 @@ def test_a_version_below_major_three_uploads(context, rc, job):
 
 @pytest.mark.parametrize(
     ("context", "rc"),
-    [(STABLE_DISPATCH, "false"), (RC_PUSH, "true")],
+    [(STABLE_DISPATCH, "false"), (RC_DISPATCH, "true")],
     ids=["stable", "release-candidate"],
 )
 @pytest.mark.parametrize("legacy", ["false", "", None], ids=["3x", "empty", "missing"])
-def test_a_version_from_major_three_or_an_unknown_one_never_uploads(
-    context, rc, legacy
-):
+def test_a_version_from_major_three_or_an_unknown_one_never_uploads(context, rc, legacy):
     build = {"rc": rc} if legacy is None else {"rc": rc, "legacy": legacy}
     assert uploads(context, **build) == set()
 
@@ -104,17 +109,49 @@ def test_the_script_the_workflow_calls_flags_3x_versions(version, flag):
     assert done.stdout == f"{flag}\n"
 
 
-RC_BRANCH = "release-please--branches--main--components--rc"
+def test_the_frozen_2x_workflow_runs_by_hand_only():
+    # 2.x is frozen: no push, tag or schedule may start a 2.x build or upload.
+    assert list(TRIGGERS) == ["workflow_dispatch"]
 
 
-def test_release_pr_pushes_trigger_on_the_candidate_release_branch():
-    # The root package is in prerelease mode with component `rc`, so its release
-    # PR lives on release-please--branches--main--components--rc.
-    assert TRIGGERS["push"]["branches"] == [RC_BRANCH]
+def resolve_version(tmp_path: Path, context: dict, ref: str) -> dict[str, str]:
+    """Run the workflow's version step for real, with the version scripts stubbed."""
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "rc_version.py").write_text('print("2.0.0rc1")\n')
+    pyproject = tmp_path / "packages" / "slopvac-lint" / "pyproject.toml"
+    pyproject.parent.mkdir(parents=True)
+    pyproject.write_text('version = "2.0.0"\n')
+    step = next(s for s in JOBS["build"]["steps"] if s.get("id") == "version")
+    out = tmp_path / "output"
+    env = {k: render(v, context) for k, v in step["env"].items()}
+    env |= {
+        "PATH": os.environ["PATH"],
+        "GITHUB_OUTPUT": str(out),
+        "GITHUB_REF_TYPE": context["github.ref_type"],
+        "GITHUB_REF_NAME": ref,
+        "GITHUB_EVENT_NAME": context["github.event_name"],
+    }
+    subprocess.run(
+        ["bash", "-c", step["run"]],
+        cwd=tmp_path,
+        env=env,
+        check=True,
+        capture_output=True,
+    )
+    return dict(line.split("=", 1) for line in out.read_text().splitlines())
 
 
-def test_a_push_to_the_candidate_release_branch_builds_an_rc():
-    resolve = next(s for s in JOBS["build"]["steps"] if s.get("name") == "Resolve the version")
-    rc = resolve["env"]["RC"]
-    assert f"github.ref_name == '{RC_BRANCH}'" in rc
-    assert "github.ref_name == 'release-please--branches--main')" not in rc
+@pytest.mark.parametrize(
+    ("context", "ref", "version", "rc", "job"),
+    [
+        ({**STABLE_DISPATCH, "inputs.rc": False}, "v2.0.0", "2.0.0", "false", "pypi"),
+        (RC_DISPATCH, "main", "2.0.0rc1", "true", "pypi-rc"),
+    ],
+    ids=["rc-false", "rc-true"],
+)
+def test_only_the_rc_input_builds_and_uploads_an_rc(
+    tmp_path, context, ref, version, rc, job
+):
+    built = resolve_version(tmp_path, context, ref)
+    assert built == {"version": version, "rc": rc}
+    assert uploads(context, legacy="true", **built) == {job}

@@ -287,8 +287,6 @@ def test_a_verified_bootstrap_installs_the_toolchain_and_exports_cargo_bin(
 _NO_RUST_GROUPS = {
     "Python-only or installed-package job; no cargo": [
         ("publish-pypi.yml", "validate"),
-        ("cli-e2e.yml", "e2e"),
-        ("cli-e2e.yml", "smoke"),
         ("publish-lint.yml", "build"),
         ("publish-lint.yml", "pypi-rc"),
         ("publish-lint.yml", "pypi"),

@@ -19,7 +19,7 @@ Flag: none
 | `cargo nextest run --workspace` | |
 | `cargo test --doc --workspace` | |
 | `prek run --all-files` | |
-| Tests: `mise exec -- uv run pytest` | |
+| Tests: `mise exec -- uv run pytest tests packages/slopvac-plugin/tests` | |
 | Prose gate: `cargo run -p slopvac -- lint <files>` (exit 1 fails, exit 2 is incomplete) | |
 
 ## Notes for reviewers

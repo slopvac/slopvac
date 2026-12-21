@@ -124,7 +124,7 @@ The runner reads committed documents first, then derived documents in `cache/doc
 
 The runner stages documents in manifest order, so a plain `just eval-run` reports the generated twins whose text is missing from the cache and skips them. A full run needs the recorded twin cache: restore it into `cache/twins`. `python -m evals.twins generate` cannot help, because it fills only `pending` slots, and the skipped twins are `generated`.
 
-A fresh checkout runs the subset it has text for with `uv run python -m evals run --available --out evals/.cache/results/a.json`, the form that `.github/workflows/evals-ratchet.yml` uses. Without `--available`, a generated twin whose text is missing from `cache/twins` is skipped with one stderr warning that names the count and the first ids. The count covers only twins that `--only` selects and the engine can read, and `--available` prints no warning. A full run needs the original twin cache.
+A fresh checkout runs the subset it has text for with `uv run python -m evals run --available --out evals/.cache/results/a.json`, the form that `just eval-ratchet` uses. No CI job runs it: the 2.x ratchet is by hand only. Without `--available`, a generated twin whose text is missing from `cache/twins` is skipped with one stderr warning that names the count and the first ids. The count covers only twins that `--only` selects and the engine can read, and `--available` prints no warning. A full run needs the original twin cache.
 
 `python -m evals.twins generate` gives each provider call 900 seconds by default (`--timeout`), which covers the `opencode_model` credential wait, one credential export and the model call. A call that times out is a failed invocation: the ledger records it, the command kills the provider's whole process group so no child keeps running, and `generate` exits 2. A provider that exits 0 with output that is not valid UTF-8 is a failed invocation too: `generate` reports `provider output was not valid UTF-8` and exits 2. On resume, either failed call counts against `--max-invocations`, as [Model twins](#model-twins) describes. `python -m evals.opencode_model` exits 2 when it has neither an AWS profile nor a region, before it starts any child, and exits 1 for a failed model call.
 
@@ -352,7 +352,15 @@ The interval is the wider of the Wilson interval and the root-parent bootstrap i
 
 Tuning and holdout are compared separately against their own baselines. Tune rules against `tuning`. Use `holdout` to check that a gain generalises.
 
-The ratchet starts in report mode. The workflow `evals-ratchet.yml` runs from `test.yml` on rule, engine and eval changes and writes the table to the job summary. Set the repository variable `SLOPVAC_EVALS_GATE` to `enforce`, or pass `--mode enforce`, to fail the run. The run is deterministic for a given engine and corpus, and a baseline from another manifest is rejected with exit 2. After a corpus or label change, rebuild the baseline in the same pull request and say why.
+The 2.x ratchet runs by hand only: no CI job scores it, and `evals-ratchet.yml` keeps one placeholder job so `test.yml`'s call stays valid. Run it locally with `just eval-ratchet`, which builds the derived cache and then runs the commands below, or by hand:
+
+```sh
+uv run python -m evals.build_derived --materialise --cache evals/.cache
+uv run python -m evals run --available --cache evals/.cache --out evals/.cache/results/latest.json
+uv run python -m evals gate evals/.cache/results/latest.json --baseline evals/baselines/python.json --mode report   # or --mode enforce to fail
+```
+
+Report mode is the default and prints the table. `just eval-ratchet enforce` or `--mode enforce` fails the run on a regression. The repository variable `SLOPVAC_EVALS_GATE` no longer has an effect in CI. Rule accuracy in CI is guarded by the Rust ratchet below: `crates/slopvac-engine/tests/accuracy.rs` against `evals/baselines/rust.json`, run by `just accuracy-baseline` to record it and `cargo nextest run -p slopvac-engine --test accuracy` to check it. The `ci-pr` nextest profile (`.config/nextest.toml:127`) excludes it, so an ordinary PR does not run it. It runs on a PR with the `ci:heavy` label (`heavy` job in `test.yml`, `--profile ci` in `heavy.yml`), nightly and at every release candidate. The run is deterministic for a given engine and corpus, and a baseline from another manifest is rejected with exit 2. After a corpus or label change, rebuild the baseline in the same pull request and say why.
 
 ### Rust ratchet
 
