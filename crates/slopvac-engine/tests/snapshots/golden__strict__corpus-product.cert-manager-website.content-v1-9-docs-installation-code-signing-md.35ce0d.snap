@@ -3,172 +3,319 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 9,
   "findings": [
     {
       "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
       "line": 6,
       "matched_text": "",
       "rule_id": "core:prose-craft.sentence-length",
-      "severity": "warning"
+      "severity": "warning",
+      "span": null
     },
     {
       "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
       "line": 6,
       "matched_text": "",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
-      "severity": "error"
+      "severity": "error",
+      "span": null
     },
     {
       "column": 11,
+      "end_column": 39,
+      "end_line": 7,
+      "fix": null,
       "line": 7,
       "matched_text": "are cryptographically signed",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 262,
+        "start": 234
+      }
     },
     {
       "column": 1,
+      "end_column": 21,
+      "end_line": 8,
+      "fix": null,
       "line": 8,
       "matched_text": "is actually built by",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 359,
+        "start": 339
+      }
     },
     {
       "column": 4,
+      "end_column": 12,
+      "end_line": 8,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 350,
+              "start": 342
+            },
+            "text": "in fact"
+          }
+        ]
+      },
       "line": 8,
       "matched_text": "actually",
       "rule_id": "core:ste-practices.false-friend-term",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 350,
+        "start": 342
+      }
     },
     {
       "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
       "line": 10,
       "matched_text": "",
       "rule_id": "core:prose-craft.sentence-length",
-      "severity": "warning"
+      "severity": "warning",
+      "span": null
     },
     {
       "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
       "line": 10,
       "matched_text": "",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
-      "severity": "error"
+      "severity": "error",
+      "span": null
     },
     {
       "column": 103,
+      "end_column": 104,
+      "end_line": 10,
+      "fix": null,
       "line": 10,
       "matched_text": ";",
       "rule_id": "core:ste-punctuation.semicolon-used",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 510,
+        "start": 509
+      }
     },
     {
       "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
       "line": 13,
       "matched_text": "",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
-      "severity": "error"
+      "severity": "error",
+      "span": null
     },
     {
       "column": 83,
+      "end_column": 89,
+      "end_line": 13,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 696,
+              "start": 690
+            },
+            "text": "current"
+          }
+        ]
+      },
       "line": 13,
       "matched_text": "actual",
       "rule_id": "core:ste-practices.false-friend-term",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 696,
+        "start": 690
+      }
     },
     {
       "column": 4,
+      "end_column": 29,
+      "end_line": 17,
+      "fix": null,
       "line": 17,
       "matched_text": "Container Images / Cosign",
       "rule_id": "core:ai-tells-formatting.title-case-heading",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 889,
+        "start": 864
+      }
     },
     {
       "column": 86,
+      "end_column": 96,
+      "end_line": 19,
+      "fix": null,
       "line": 19,
       "matched_text": "are signed",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 986,
+        "start": 976
+      }
     },
     {
       "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
       "line": 21,
       "matched_text": "",
       "rule_id": "core:ste-punctuation.colon-terminates-sentence-for-count",
-      "severity": "warning"
+      "severity": "warning",
+      "span": null
     },
     {
       "column": 12,
+      "end_column": 26,
+      "end_line": 33,
+      "fix": null,
       "line": 33,
       "matched_text": "fully-featured",
       "rule_id": "core:prose-craft.hyphens",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 2043,
+        "start": 2029
+      }
     },
     {
       "column": 4,
+      "end_column": 15,
+      "end_line": 37,
+      "fix": null,
       "line": 37,
       "matched_text": "Helm Charts",
       "rule_id": "core:ai-tells-formatting.title-case-heading",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 2321,
+        "start": 2310
+      }
     },
     {
       "column": 46,
+      "end_column": 47,
+      "end_line": 40,
+      "fix": null,
       "line": 40,
       "matched_text": ";",
       "rule_id": "core:ste-punctuation.semicolon-used",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 2393,
+        "start": 2392
+      }
     },
     {
       "column": 67,
+      "end_column": 72,
+      "end_line": 42,
+      "fix": null,
       "line": 42,
       "matched_text": "will ",
       "rule_id": "core:prose-craft.future-tense",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 2495,
+        "start": 2490
+      }
     },
     {
       "column": 68,
+      "end_column": 78,
+      "end_line": 45,
+      "fix": null,
       "line": 45,
       "matched_text": "are signed",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 2586,
+        "start": 2576
+      }
     },
     {
       "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
       "line": 47,
       "matched_text": "",
       "rule_id": "core:ste-punctuation.colon-terminates-sentence-for-count",
-      "severity": "warning"
+      "severity": "warning",
+      "span": null
     },
     {
       "column": 79,
+      "end_column": 88,
+      "end_line": 47,
+      "fix": null,
       "line": 47,
       "matched_text": "be passed",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 2712,
+        "start": 2703
+      }
     },
     {
       "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
       "line": 56,
       "matched_text": "",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
-      "severity": "error"
+      "severity": "error",
+      "span": null
     },
     {
       "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
       "line": 56,
       "matched_text": "",
       "rule_id": "core:ste-punctuation.colon-terminates-sentence-for-count",
-      "severity": "warning"
+      "severity": "warning",
+      "span": null
     }
   ],
   "gate": {
     "passed": false,
-    "reasons": [
-      "9 error(s), limit 0",
-      "5.33 severity-weighted findings per 100 words, budget 1.5",
-      "score 8.6, minimum 85.0",
-      "ste-descriptive at 1.47 severity-weighted findings per 100 words, budget 0.4",
-      "ste-punctuation at 0.92 severity-weighted findings per 100 words, budget 0.5",
-      "ste-verbs at 1.84 severity-weighted findings per 100 words, budget 0.4"
-    ]
+    "reason_count": 6
   },
-  "score": 8.6
+  "paragraphs": 11,
+  "score": 8.6,
+  "sentences": 17,
+  "suggestions": 2,
+  "total_findings": 22,
+  "warnings": 11,
+  "words": 272
 }

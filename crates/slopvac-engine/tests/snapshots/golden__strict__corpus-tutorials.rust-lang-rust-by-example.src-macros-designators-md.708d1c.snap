@@ -3,35 +3,60 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 1,
   "findings": [
     {
       "column": 26,
+      "end_column": 41,
+      "end_line": 3,
+      "fix": null,
       "line": 3,
       "matched_text": "are prefixed by",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 55,
+        "start": 40
+      }
     },
     {
       "column": 1,
+      "end_column": 10,
+      "end_line": 51,
+      "fix": null,
       "line": 51,
       "matched_text": "These are",
       "rule_id": "core:prose-craft.unclear-antecedent",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 1301,
+        "start": 1292
+      }
     },
     {
       "column": 1,
+      "end_column": 10,
+      "end_line": 51,
+      "fix": null,
       "line": 51,
       "matched_text": "These are",
       "rule_id": "core:ste-practices.unclear-demonstrative-this",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 1301,
+        "start": 1292
+      }
     }
   ],
   "gate": {
     "passed": false,
-    "reasons": [
-      "1 error(s), limit 0",
-      "score 67.5, minimum 85.0"
-    ]
+    "reason_count": 2
   },
-  "score": 67.5
+  "paragraphs": 3,
+  "score": 67.5,
+  "sentences": 12,
+  "suggestions": 1,
+  "total_findings": 3,
+  "warnings": 1,
+  "words": 59
 }

@@ -3,13 +3,15 @@
 //!
 //! Each input is linted at each profile, with the profile thresholds and the
 //! `core:legacy-<profile>` style, and reduced to a small projection: for each finding the rule
-//! id, severity, line, column and matched text, and for the document its gate and score. The
-//! projection holds no path, timing or version, so a snapshot changes only when the engine
+//! id, severity, positions, byte span, matched text and fix, and for the document its tallies,
+//! gate verdict and score. The projection holds no path, timing or version, so a snapshot
+//! changes only when the engine
 //! reports something else. One snapshot per input and profile lives in `tests/snapshots/`;
 //! review a change with `cargo insta review`.
 //!
 //! The rule examples, issue samples and format samples are the pull request tier. The stacklok
-//! pages and the human corpus documents are ignored by default, for the nightly tier.
+//! pages and the human corpus documents are the same binary and run nightly: nextest excludes
+//! the `golden` binary from pull request runs.
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -134,8 +136,10 @@ fn lint(engine: &Engine, entry: &Entry) -> Option<Document> {
     )
 }
 
-/// The snapshot projection of a document: its gate and score, and for each finding, in the
-/// engine's order, the rule id, severity, line, column and matched text.
+/// The snapshot projection of a document: its tallies, gate verdict and reason count, and score,
+/// and for each finding, in the engine's order, the rule id, severity, start and end line and
+/// column, byte span, matched text and fix. The gate reasons are rendered prose, so only their
+/// count is pinned.
 fn project(doc: &Document) -> Value {
     let value = serde_json::to_value(doc).unwrap();
     let findings: Vec<Value> = value["findings"]
@@ -148,11 +152,29 @@ fn project(doc: &Document) -> Value {
                 "severity": f["severity"],
                 "line": f["line"],
                 "column": f["column"],
+                "end_line": f["end_line"],
+                "end_column": f["end_column"],
+                "span": f["span"],
                 "matched_text": f["matched_text"],
+                "fix": f["fix"],
             })
         })
         .collect();
-    json!({"gate": value["gate"], "score": value["score"], "findings": findings})
+    json!({
+        "words": value["words"],
+        "sentences": value["sentences"],
+        "paragraphs": value["paragraphs"],
+        "total_findings": value["total_findings"],
+        "errors": value["errors"],
+        "warnings": value["warnings"],
+        "suggestions": value["suggestions"],
+        "gate": {
+            "passed": value["gate"]["passed"],
+            "reason_count": value["gate"]["reasons"].as_array().unwrap().len(),
+        },
+        "score": value["score"],
+        "findings": findings,
+    })
 }
 
 /// Snapshot every input of `tier` at `profile`, as `<profile>__<input id>`.
@@ -188,13 +210,11 @@ mod golden {
     }
 
     #[rstest]
-    #[ignore = "nightly: the stacklok pages"]
     fn stacklok_pages(#[values("strict", "normal", "relaxed")] profile: &str) {
         snapshot_tier("stacklok", profile);
     }
 
     #[rstest]
-    #[ignore = "nightly: the human corpus documents"]
     fn corpus_documents(#[values("strict", "normal", "relaxed")] profile: &str) {
         snapshot_tier("corpus", profile);
     }

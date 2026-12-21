@@ -3,42 +3,74 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 1,
   "findings": [
     {
       "column": 1,
+      "end_column": 32,
+      "end_line": 1,
+      "fix": null,
       "line": 1,
       "matched_text": "Every Number Traces To A Record",
       "rule_id": "core:ai-tells-agentic.formulaic-universal-heading",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 31,
+        "start": 0
+      }
     },
     {
       "column": 1,
+      "end_column": 32,
+      "end_line": 1,
+      "fix": null,
       "line": 1,
       "matched_text": "Every Number Traces To A Record",
       "rule_id": "core:ai-tells-structure.absolute-assertion-core",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 31,
+        "start": 0
+      }
     },
     {
       "column": 1,
+      "end_column": 27,
+      "end_line": 5,
+      "fix": null,
       "line": 5,
       "matched_text": "Every Change Tells A Story",
       "rule_id": "core:ai-tells-agentic.formulaic-universal-heading",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 114,
+        "start": 88
+      }
     },
     {
       "column": 1,
+      "end_column": 28,
+      "end_line": 9,
+      "fix": null,
       "line": 9,
       "matched_text": "Every Request Finds Its Way",
       "rule_id": "core:ai-tells-agentic.formulaic-universal-heading",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 185,
+        "start": 158
+      }
     }
   ],
   "gate": {
     "passed": false,
-    "reasons": [
-      "1 error(s), limit 0",
-      "score 50.0, minimum 70.0"
-    ]
+    "reason_count": 2
   },
-  "score": 50.0
+  "paragraphs": 6,
+  "score": 50.0,
+  "sentences": 6,
+  "suggestions": 0,
+  "total_findings": 4,
+  "warnings": 3,
+  "words": 21
 }

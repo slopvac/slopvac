@@ -3,141 +3,273 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 10,
   "findings": [
     {
       "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
       "line": 1,
       "matched_text": "",
       "rule_id": "core:ste-nouns.multiword-noun-too-long",
-      "severity": "error"
+      "severity": "error",
+      "span": null
     },
     {
       "column": 3,
+      "end_column": 46,
+      "end_line": 1,
+      "fix": null,
       "line": 1,
       "matched_text": "Use Markdown Architectural Decision Records",
       "rule_id": "core:ai-tells-formatting.title-case-heading",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 45,
+        "start": 2
+      }
     },
     {
       "column": 4,
+      "end_column": 33,
+      "end_line": 6,
+      "fix": null,
       "line": 6,
       "matched_text": "Context and Problem Statement",
       "rule_id": "core:ai-tells-formatting.title-case-heading",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 118,
+        "start": 89
+      }
     },
     {
       "column": 1,
+      "end_column": 4,
+      "end_line": 8,
+      "fix": null,
       "line": 8,
       "matched_text": "We ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 123,
+        "start": 120
+      }
     },
     {
       "column": 28,
+      "end_column": 34,
+      "end_line": 9,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 217,
+              "start": 211
+            },
+            "text": "must"
+          }
+        ]
+      },
       "line": 9,
       "matched_text": "should",
       "rule_id": "core:ste-words.obligation-word-substitution",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 217,
+        "start": 211
+      }
     },
     {
       "column": 4,
+      "end_column": 22,
+      "end_line": 11,
+      "fix": null,
       "line": 11,
       "matched_text": "Considered Options",
       "rule_id": "core:ai-tells-formatting.title-case-heading",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 262,
+        "start": 244
+      }
     },
     {
       "column": 45,
+      "end_column": 46,
+      "end_line": 14,
+      "fix": null,
       "line": 14,
       "matched_text": "–",
       "rule_id": "core:prose-format.no-unicode-dash",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 377,
+        "start": 374
+      }
     },
     {
       "column": 109,
+      "end_column": 110,
+      "end_line": 15,
+      "fix": null,
       "line": 15,
       "matched_text": "–",
       "rule_id": "core:prose-format.no-unicode-dash",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 542,
+        "start": 539
+      }
     },
     {
       "column": 116,
+      "end_column": 117,
+      "end_line": 16,
+      "fix": null,
       "line": 16,
       "matched_text": "–",
       "rule_id": "core:prose-format.no-unicode-dash",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 701,
+        "start": 698
+      }
     },
     {
       "column": 12,
+      "end_column": 13,
+      "end_line": 18,
+      "fix": null,
       "line": 18,
       "matched_text": "–",
       "rule_id": "core:prose-format.no-unicode-dash",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 831,
+        "start": 828
+      }
     },
     {
       "column": 4,
+      "end_column": 20,
+      "end_line": 20,
+      "fix": null,
       "line": 20,
       "matched_text": "Decision Outcome",
       "rule_id": "core:ai-tells-formatting.title-case-heading",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 897,
+        "start": 881
+      }
     },
     {
       "column": 24,
+      "end_column": 30,
+      "end_line": 24,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 988,
+              "start": 982
+            },
+            "text": "must"
+          }
+        ]
+      },
       "line": 24,
       "matched_text": "should",
       "rule_id": "core:ste-words.obligation-word-substitution",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 988,
+        "start": 982
+      }
     },
     {
       "column": 31,
+      "end_column": 38,
+      "end_line": 24,
+      "fix": null,
       "line": 24,
       "matched_text": "be made",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 996,
+        "start": 989
+      }
     },
     {
       "column": 36,
+      "end_column": 40,
+      "end_line": 27,
+      "fix": null,
       "line": 27,
       "matched_text": "our ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 1243,
+        "start": 1239
+      }
     },
     {
       "column": 44,
+      "end_column": 55,
+      "end_line": 28,
+      "fix": null,
       "line": 28,
       "matched_text": "facilitates",
       "rule_id": "core:prose-craft.wordiness",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 1316,
+        "start": 1305
+      }
     },
     {
       "column": 71,
+      "end_column": 75,
+      "end_line": 30,
+      "fix": null,
       "line": 30,
       "matched_text": "ADRs",
       "rule_id": "core:docs-discipline.internal-refs",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 1441,
+        "start": 1437
+      }
     },
     {
       "column": 24,
+      "end_column": 46,
+      "end_line": 33,
+      "fix": null,
       "line": 33,
       "matched_text": "performs the following",
       "rule_id": "core:ste-verbs.nominalized-action",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 1543,
+        "start": 1521
+      }
     }
   ],
   "gate": {
     "passed": false,
-    "reasons": [
-      "10 error(s), limit 0",
-      "4 Unicode dash(es), limit 0",
-      "6.35 severity-weighted findings per 100 words, budget 1.5",
-      "score 0.0, minimum 85.0",
-      "docs-discipline at 0.55 severity-weighted findings per 100 words, budget 0.2",
-      "prose-craft at 0.83 severity-weighted findings per 100 words, budget 0.8",
-      "prose-format at 2.21 severity-weighted findings per 100 words, budget 0.2",
-      "ste-nouns at 0.55 severity-weighted findings per 100 words, budget 0.3",
-      "ste-verbs at 1.10 severity-weighted findings per 100 words, budget 0.4",
-      "ste-words at 1.10 severity-weighted findings per 100 words, budget 0.5"
-    ]
+    "reason_count": 10
   },
-  "score": 0.0
+  "paragraphs": 3,
+  "score": 0.0,
+  "sentences": 27,
+  "suggestions": 4,
+  "total_findings": 17,
+  "warnings": 3,
+  "words": 181
 }

@@ -12,12 +12,12 @@ A 3.0 binary takes its profile from the config, because `--profile` is removed i
 
 ## Engine snapshots
 
-`crates/slopvac-engine/tests/golden.rs` lints every input at each profile with the 3.0 engine and the `core:legacy-<profile>` style. It compares a small projection of each document with an `insta` snapshot in `crates/slopvac-engine/tests/snapshots/`, one per input and profile. For each finding, the projection keeps the rule id, severity, line, column and matched text, and for the document the gate and score. The rule examples, issue samples and format samples run on every pull request. The stacklok and corpus tests are ignored by default and run in the nightly tier.
+`crates/slopvac-engine/tests/golden.rs` lints every input at each profile with the 3.0 engine and the `core:legacy-<profile>` style. It compares a small projection of each document with an `insta` snapshot in `crates/slopvac-engine/tests/snapshots/`, one per input and profile. For each finding, the projection keeps the rule id, severity, start and end line and column, byte span, matched text and fix, and for the document the word, sentence, paragraph and severity tallies, the gate verdict with its reason count, and the score. The rule examples, issue samples and format samples run on every pull request. The stacklok and corpus tests carry no `#[ignore]`: they run in the nightly tier because nextest excludes the `golden` binary from pull request runs, and a filterset such as `test(/^golden::(stacklok_pages|corpus_documents)/)` selects them.
 
 Review a changed snapshot with `cargo insta review`, and say in the pull request why the output moved. Check every tier with:
 
 ```sh
-cargo insta test --check --test-runner nextest -p slopvac-engine --test golden -- --include-ignored
+cargo insta test --check --test-runner nextest -p slopvac-engine --test golden
 ```
 
 The RST sample needs docutils 0.21.2 on `PATH`. Without it the test skips the sample, unless `SLOPVAC_RST_LIVE` is set.

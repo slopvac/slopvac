@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-rules/tests/token_spans.rs
+source: crates/slopvac-rules/tests/core_rules.rs
 expression: "spans(&core(), &texts, 0..texts.len())"
 ---
 0	core:ai-residue.chat-leakage	0..20	"As of my last update"

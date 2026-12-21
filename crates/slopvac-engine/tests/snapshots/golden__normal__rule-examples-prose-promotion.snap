@@ -3,157 +3,298 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 11,
   "findings": [
     {
       "column": 13,
+      "end_column": 29,
+      "end_line": 1,
+      "fix": null,
       "line": 1,
       "matched_text": "has emerged as a",
       "rule_id": "core:prose-promotion.promotional-puffery",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 28,
+        "start": 12
+      }
     },
     {
       "column": 13,
+      "end_column": 24,
+      "end_line": 1,
+      "fix": null,
       "line": 1,
       "matched_text": "has emerged",
       "rule_id": "core:ste-verbs.complex-tense",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 23,
+        "start": 12
+      }
     },
     {
       "column": 13,
+      "end_column": 34,
+      "end_line": 5,
+      "fix": null,
       "line": 5,
       "matched_text": "left a lasting impact",
       "rule_id": "core:prose-promotion.promotional-puffery",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 135,
+        "start": 114
+      }
     },
     {
       "column": 34,
+      "end_column": 40,
+      "end_line": 7,
+      "fix": null,
       "line": 7,
       "matched_text": "800 ms",
       "rule_id": "core:prose-scope.implementation-leak",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 188,
+        "start": 182
+      }
     },
     {
       "column": 44,
+      "end_column": 50,
+      "end_line": 7,
+      "fix": null,
       "line": 7,
       "matched_text": "120 ms",
       "rule_id": "core:prose-scope.implementation-leak",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 198,
+        "start": 192
+      }
     },
     {
       "column": 10,
+      "end_column": 21,
+      "end_line": 9,
+      "fix": null,
       "line": 9,
       "matched_text": "is renowned",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 221,
+        "start": 210
+      }
     },
     {
       "column": 13,
+      "end_column": 29,
+      "end_line": 9,
+      "fix": null,
       "line": 9,
       "matched_text": "renowned for its",
       "rule_id": "core:prose-promotion.promotional-puffery",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 229,
+        "start": 213
+      }
     },
     {
       "column": 17,
+      "end_column": 36,
+      "end_line": 13,
+      "fix": null,
       "line": 13,
       "matched_text": "continues to thrive",
       "rule_id": "core:prose-promotion.promotional-puffery",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 327,
+        "start": 308
+      }
     },
     {
       "column": 36,
+      "end_column": 37,
+      "end_line": 15,
+      "fix": null,
       "line": 15,
       "matched_text": ";",
       "rule_id": "core:ste-punctuation.semicolon-used",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 366,
+        "start": 365
+      }
     },
     {
       "column": 18,
+      "end_column": 27,
+      "end_line": 17,
+      "fix": null,
       "line": 17,
       "matched_text": "data moat",
       "rule_id": "core:prose-promotion.strategy-buzzwords",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 426,
+        "start": 417
+      }
     },
     {
       "column": 58,
+      "end_column": 62,
+      "end_line": 19,
+      "fix": null,
       "line": 19,
       "matched_text": "our ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 490,
+        "start": 486
+      }
     },
     {
       "column": 20,
+      "end_column": 35,
+      "end_line": 21,
+      "fix": null,
       "line": 21,
       "matched_text": "growth flywheel",
       "rule_id": "core:prose-promotion.strategy-buzzwords",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 538,
+        "start": 523
+      }
     },
     {
       "column": 4,
+      "end_column": 24,
+      "end_line": 25,
+      "fix": null,
       "line": 25,
       "matched_text": "intricate dependency",
       "rule_id": "core:prose-promotion.promotional-adjective-noun",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 630,
+        "start": 610
+      }
     },
     {
       "column": 1,
+      "end_column": 8,
+      "end_line": 29,
+      "fix": null,
       "line": 29,
       "matched_text": "This is",
       "rule_id": "core:prose-craft.unclear-antecedent",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 682,
+        "start": 675
+      }
     },
     {
       "column": 11,
+      "end_column": 26,
+      "end_line": 29,
+      "fix": null,
       "line": 29,
       "matched_text": "pivotal release",
       "rule_id": "core:prose-promotion.promotional-adjective-noun",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 700,
+        "start": 685
+      }
     },
     {
       "column": 1,
+      "end_column": 13,
+      "end_line": 31,
+      "fix": null,
       "line": 31,
       "matched_text": "This release",
       "rule_id": "core:prose-craft.relative-date",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 715,
+        "start": 703
+      }
     },
     {
       "column": 10,
+      "end_column": 19,
+      "end_line": 33,
+      "fix": null,
       "line": 33,
       "matched_text": "showcases",
       "rule_id": "core:prose-promotion.promotional-verbs",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 775,
+        "start": 766
+      }
     },
     {
       "column": 1,
+      "end_column": 4,
+      "end_line": 37,
+      "fix": null,
       "line": 37,
       "matched_text": "We ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 842,
+        "start": 839
+      }
     },
     {
       "column": 4,
+      "end_column": 10,
+      "end_line": 37,
+      "fix": null,
       "line": 37,
       "matched_text": "embark",
       "rule_id": "core:prose-promotion.promotional-verbs",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 848,
+        "start": 842
+      }
     },
     {
       "column": 10,
+      "end_column": 20,
+      "end_line": 41,
+      "fix": null,
       "line": 41,
       "matched_text": "spearheads",
       "rule_id": "core:prose-promotion.promotional-verbs",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 919,
+        "start": 909
+      }
     }
   ],
   "gate": {
     "passed": false,
-    "reasons": [
-      "11 error(s), limit 0",
-      "7.91 severity-weighted findings per 100 words, budget 3.0",
-      "score 22.3, minimum 70.0",
-      "prose-promotion at 6.96 severity-weighted findings per 100 words, budget 0.4",
-      "prose-scope at 0.63 severity-weighted findings per 100 words, budget 0.6"
-    ]
+    "reason_count": 5
   },
-  "score": 22.3
+  "paragraphs": 22,
+  "score": 22.3,
+  "sentences": 22,
+  "suggestions": 6,
+  "total_findings": 20,
+  "warnings": 3,
+  "words": 158
 }

@@ -3,269 +3,556 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 19,
   "findings": [
     {
       "column": 12,
+      "end_column": 32,
+      "end_line": 1,
+      "fix": null,
       "line": 1,
       "matched_text": "performs an analysis",
       "rule_id": "core:prose-discipline.frozen-verb",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 31,
+        "start": 11
+      }
     },
     {
       "column": 12,
+      "end_column": 32,
+      "end_line": 1,
+      "fix": null,
       "line": 1,
       "matched_text": "performs an analysis",
       "rule_id": "core:prose-inflation.nominalized-verb",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 31,
+        "start": 11
+      }
     },
     {
       "column": 1,
+      "end_column": 25,
+      "end_line": 5,
+      "fix": null,
       "line": 5,
       "matched_text": "Conduct an investigation",
       "rule_id": "core:prose-discipline.frozen-verb",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 123,
+        "start": 99
+      }
     },
     {
       "column": 1,
+      "end_column": 25,
+      "end_line": 5,
+      "fix": null,
       "line": 5,
       "matched_text": "Conduct an investigation",
       "rule_id": "core:prose-inflation.nominalized-verb",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 123,
+        "start": 99
+      }
     },
     {
       "column": 1,
+      "end_column": 25,
+      "end_line": 5,
+      "fix": null,
       "line": 5,
       "matched_text": "Conduct an investigation",
       "rule_id": "core:ste-verbs.nominalized-action",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 123,
+        "start": 99
+      }
     },
     {
       "column": 10,
+      "end_column": 29,
+      "end_line": 9,
+      "fix": null,
       "line": 9,
       "matched_text": "provides validation",
       "rule_id": "core:prose-discipline.frozen-verb",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 207,
+        "start": 188
+      }
     },
     {
       "column": 10,
+      "end_column": 29,
+      "end_line": 9,
+      "fix": null,
       "line": 9,
       "matched_text": "provides validation",
       "rule_id": "core:ste-verbs.nominalized-action",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 207,
+        "start": 188
+      }
     },
     {
       "column": 10,
+      "end_column": 32,
+      "end_line": 13,
+      "fix": null,
       "line": 13,
       "matched_text": "provide an explanation",
       "rule_id": "core:prose-discipline.frozen-verb",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 289,
+        "start": 267
+      }
     },
     {
       "column": 10,
+      "end_column": 32,
+      "end_line": 13,
+      "fix": null,
       "line": 13,
       "matched_text": "provide an explanation",
       "rule_id": "core:ste-verbs.nominalized-action",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 289,
+        "start": 267
+      }
     },
     {
       "column": 32,
+      "end_column": 49,
+      "end_line": 15,
+      "fix": null,
       "line": 15,
       "matched_text": "provide migration",
       "rule_id": "core:ste-verbs.nominalized-action",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 375,
+        "start": 358
+      }
     },
     {
       "column": 11,
+      "end_column": 32,
+      "end_line": 17,
+      "fix": null,
       "line": 17,
       "matched_text": "make a recommendation",
       "rule_id": "core:prose-discipline.frozen-verb",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 415,
+        "start": 394
+      }
     },
     {
       "column": 11,
+      "end_column": 32,
+      "end_line": 17,
+      "fix": null,
       "line": 17,
       "matched_text": "make a recommendation",
       "rule_id": "core:ste-verbs.nominalized-action",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 415,
+        "start": 394
+      }
     },
     {
       "column": 39,
+      "end_column": 55,
+      "end_line": 17,
+      "fix": null,
       "line": 17,
       "matched_text": "provide guidance",
       "rule_id": "core:ste-verbs.nominalized-action",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 438,
+        "start": 422
+      }
     },
     {
       "column": 36,
+      "end_column": 52,
+      "end_line": 19,
+      "fix": null,
       "line": 19,
       "matched_text": "provide guidance",
       "rule_id": "core:ste-verbs.nominalized-action",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 503,
+        "start": 487
+      }
     },
     {
       "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
       "line": 21,
       "matched_text": "",
       "rule_id": "core:prose-discipline.run-on",
-      "severity": "error"
+      "severity": "error",
+      "span": null
     },
     {
       "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
       "line": 21,
       "matched_text": "",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
-      "severity": "warning"
+      "severity": "warning",
+      "span": null
     },
     {
       "column": 55,
+      "end_column": 56,
+      "end_line": 21,
+      "fix": null,
       "line": 21,
       "matched_text": ";",
       "rule_id": "core:ste-punctuation.semicolon-used",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 572,
+        "start": 571
+      }
     },
     {
       "column": 1,
+      "end_column": 8,
+      "end_line": 25,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 847,
+              "start": 840
+            },
+            "text": "Start"
+          }
+        ]
+      },
       "line": 25,
       "matched_text": "Spin up",
       "rule_id": "core:prose-discipline.phrasal-verb",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 847,
+        "start": 840
+      }
     },
     {
       "column": 1,
+      "end_column": 8,
+      "end_line": 25,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 847,
+              "start": 840
+            },
+            "text": "Start"
+          }
+        ]
+      },
       "line": 25,
       "matched_text": "Spin up",
       "rule_id": "core:ste-practices.phrasal-verb",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 847,
+        "start": 840
+      }
     },
     {
       "column": 1,
+      "end_column": 36,
+      "end_line": 27,
+      "fix": null,
       "line": 27,
       "matched_text": "Start a replica before you migrate.",
       "rule_id": "core:ste-procedural.condition-after-command",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 914,
+        "start": 879
+      }
     },
     {
       "column": 1,
+      "end_column": 4,
+      "end_line": 29,
+      "fix": null,
       "line": 29,
       "matched_text": "We ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 919,
+        "start": 916
+      }
     },
     {
       "column": 4,
+      "end_column": 15,
+      "end_line": 29,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 930,
+              "start": 919
+            },
+            "text": "asked"
+          }
+        ]
+      },
       "line": 29,
       "matched_text": "reached out",
       "rule_id": "core:prose-discipline.phrasal-verb",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 930,
+        "start": 919
+      }
     },
     {
       "column": 1,
+      "end_column": 4,
+      "end_line": 31,
+      "fix": null,
       "line": 31,
       "matched_text": "We ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 955,
+        "start": 952
+      }
     },
     {
       "column": 1,
+      "end_column": 13,
+      "end_line": 33,
+      "fix": null,
       "line": 33,
       "matched_text": "This section",
       "rule_id": "core:prose-craft.self-reference",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 991,
+        "start": 979
+      }
     },
     {
       "column": 14,
+      "end_column": 21,
+      "end_line": 33,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 999,
+              "start": 992
+            },
+            "text": "explain"
+          }
+        ]
+      },
       "line": 33,
       "matched_text": "unpacks",
       "rule_id": "core:prose-discipline.phrasal-verb",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 999,
+        "start": 992
+      }
     },
     {
       "column": 1,
+      "end_column": 13,
+      "end_line": 35,
+      "fix": null,
       "line": 35,
       "matched_text": "This section",
       "rule_id": "core:prose-craft.self-reference",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 1030,
+        "start": 1018
+      }
     },
     {
       "column": 3,
+      "end_column": 10,
+      "end_line": 37,
+      "fix": null,
       "line": 37,
       "matched_text": "turnkey",
       "rule_id": "core:prose-discipline.marketing-lexicon",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 1067,
+        "start": 1060
+      }
     },
     {
       "column": 12,
+      "end_column": 24,
+      "end_line": 37,
+      "fix": null,
       "line": 37,
       "matched_text": "future-proof",
       "rule_id": "core:prose-discipline.marketing-lexicon",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 1081,
+        "start": 1069
+      }
     },
     {
       "column": 25,
+      "end_column": 26,
+      "end_line": 39,
+      "fix": null,
       "line": 39,
       "matched_text": ";",
       "rule_id": "core:ste-punctuation.semicolon-used",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 1126,
+        "start": 1125
+      }
     },
     {
       "column": 11,
+      "end_column": 53,
+      "end_line": 41,
+      "fix": null,
       "line": 41,
       "matched_text": "may improve response time, though it might",
       "rule_id": "core:prose-discipline.bidirectional-hedge",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 1220,
+        "start": 1178
+      }
     },
     {
       "column": 10,
+      "end_column": 37,
+      "end_line": 45,
+      "fix": null,
       "line": 45,
       "matched_text": "can reduce cost, but it may",
       "rule_id": "core:prose-discipline.bidirectional-hedge",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 1365,
+        "start": 1338
+      }
     },
     {
       "column": 36,
+      "end_column": 41,
+      "end_line": 47,
+      "fix": null,
       "line": 47,
       "matched_text": "15 ms",
       "rule_id": "core:prose-scope.implementation-leak",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 1428,
+        "start": 1423
+      }
     },
     {
       "column": 6,
+      "end_column": 53,
+      "end_line": 49,
+      "fix": null,
       "line": 49,
       "matched_text": "could potentially help reduce some of the noise",
       "rule_id": "core:prose-discipline.hedged-hedge",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 1494,
+        "start": 1447
+      }
     },
     {
       "column": 6,
+      "end_column": 23,
+      "end_line": 49,
+      "fix": null,
       "line": 49,
       "matched_text": "could potentially",
       "rule_id": "core:prose-inflation.hedge-stack",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 1464,
+        "start": 1447
+      }
     },
     {
       "column": 54,
+      "end_column": 70,
+      "end_line": 49,
+      "fix": null,
       "line": 49,
       "matched_text": "in certain cases",
       "rule_id": "core:prose-discipline.hedged-hedge",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 1511,
+        "start": 1495
+      }
     },
     {
       "column": 10,
+      "end_column": 41,
+      "end_line": 53,
+      "fix": null,
       "line": 53,
       "matched_text": "may help avoid certain failures",
       "rule_id": "core:prose-discipline.hedged-hedge",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 1613,
+        "start": 1582
+      }
     }
   ],
   "gate": {
     "passed": false,
-    "reasons": [
-      "19 error(s), limit 0",
-      "7.43 severity-weighted findings per 100 words, budget 3.0",
-      "score 21.6, minimum 70.0",
-      "prose-discipline at 5.95 severity-weighted findings per 100 words, budget 0.8",
-      "prose-inflation at 1.11 severity-weighted findings per 100 words, budget 0.6"
-    ]
+    "reason_count": 5
   },
-  "score": 21.6
+  "paragraphs": 28,
+  "score": 21.6,
+  "sentences": 30,
+  "suggestions": 15,
+  "total_findings": 36,
+  "warnings": 2,
+  "words": 269
 }

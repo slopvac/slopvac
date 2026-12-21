@@ -3,55 +3,102 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 0,
   "findings": [
     {
       "column": 13,
+      "end_column": 29,
+      "end_line": 1,
+      "fix": null,
       "line": 1,
       "matched_text": "has emerged as a",
       "rule_id": "core:prose-promotion.promotional-puffery",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 28,
+        "start": 12
+      }
     },
     {
       "column": 13,
+      "end_column": 34,
+      "end_line": 5,
+      "fix": null,
       "line": 5,
       "matched_text": "left a lasting impact",
       "rule_id": "core:prose-promotion.promotional-puffery",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 135,
+        "start": 114
+      }
     },
     {
       "column": 13,
+      "end_column": 29,
+      "end_line": 9,
+      "fix": null,
       "line": 9,
       "matched_text": "renowned for its",
       "rule_id": "core:prose-promotion.promotional-puffery",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 229,
+        "start": 213
+      }
     },
     {
       "column": 17,
+      "end_column": 36,
+      "end_line": 13,
+      "fix": null,
       "line": 13,
       "matched_text": "continues to thrive",
       "rule_id": "core:prose-promotion.promotional-puffery",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 327,
+        "start": 308
+      }
     },
     {
       "column": 18,
+      "end_column": 27,
+      "end_line": 17,
+      "fix": null,
       "line": 17,
       "matched_text": "data moat",
       "rule_id": "core:prose-promotion.strategy-buzzwords",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 426,
+        "start": 417
+      }
     },
     {
       "column": 20,
+      "end_column": 35,
+      "end_line": 21,
+      "fix": null,
       "line": 21,
       "matched_text": "growth flywheel",
       "rule_id": "core:prose-promotion.strategy-buzzwords",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 538,
+        "start": 523
+      }
     }
   ],
   "gate": {
     "passed": false,
-    "reasons": [
-      "prose-promotion at 1.90 severity-weighted findings per 100 words, budget 1.0"
-    ]
+    "reason_count": 1
   },
-  "score": 92.9
+  "paragraphs": 22,
+  "score": 92.9,
+  "sentences": 22,
+  "suggestions": 0,
+  "total_findings": 6,
+  "warnings": 6,
+  "words": 158
 }

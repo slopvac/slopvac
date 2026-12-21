@@ -3,67 +3,147 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 7,
   "findings": [
     {
       "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
       "line": 1,
       "matched_text": "",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
-      "severity": "error"
+      "severity": "error",
+      "span": null
     },
     {
       "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
       "line": 1,
       "matched_text": "",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
-      "severity": "error"
+      "severity": "error",
+      "span": null
     },
     {
       "column": 98,
+      "end_column": 106,
+      "end_line": 1,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 105,
+              "start": 97
+            },
+            "text": "forward"
+          }
+        ]
+      },
       "line": 1,
       "matched_text": "forwards",
       "rule_id": "core:spelling.locale-variant",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 105,
+        "start": 97
+      }
     },
     {
       "column": 108,
+      "end_column": 116,
+      "end_line": 3,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 299,
+              "start": 291
+            },
+            "text": "forward"
+          }
+        ]
+      },
       "line": 3,
       "matched_text": "forwards",
       "rule_id": "core:spelling.locale-variant",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 299,
+        "start": 291
+      }
     },
     {
       "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
       "line": 5,
       "matched_text": "",
       "rule_id": "core:ste-descriptive.paragraph-too-many-sentences",
-      "severity": "error"
+      "severity": "error",
+      "span": null
     },
     {
       "column": 140,
+      "end_column": 148,
+      "end_line": 5,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 525,
+              "start": 517
+            },
+            "text": "forward"
+          }
+        ]
+      },
       "line": 5,
       "matched_text": "forwards",
       "rule_id": "core:spelling.locale-variant",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 525,
+        "start": 517
+      }
     },
     {
       "column": 62,
+      "end_column": 70,
+      "end_line": 8,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 720,
+              "start": 712
+            },
+            "text": "forward"
+          }
+        ]
+      },
       "line": 8,
       "matched_text": "forwards",
       "rule_id": "core:spelling.locale-variant",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 720,
+        "start": 712
+      }
     }
   ],
   "gate": {
     "passed": false,
-    "reasons": [
-      "7 error(s), limit 0",
-      "5.56 severity-weighted findings per 100 words, budget 1.5",
-      "score 6.9, minimum 85.0",
-      "spelling at 3.17 severity-weighted findings per 100 words, budget 0.5",
-      "ste-descriptive at 1.59 severity-weighted findings per 100 words, budget 0.4",
-      "ste-sentences at 0.79 severity-weighted findings per 100 words, budget 0.5"
-    ]
+    "reason_count": 6
   },
-  "score": 6.9
+  "paragraphs": 4,
+  "score": 6.9,
+  "sentences": 16,
+  "suggestions": 0,
+  "total_findings": 7,
+  "warnings": 0,
+  "words": 126
 }

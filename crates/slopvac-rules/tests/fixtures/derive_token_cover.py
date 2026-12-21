@@ -17,11 +17,16 @@ deterministic:
    probe text, `Probe: <token>.`, so a dropped token changes the snapshot.
 
 Texts keep corpus order; the probes follow, in category file, rule and token order.
+
+`--check` changes nothing: it derives the file in memory, exits 1 if `token-cover.json`
+differs, and exits 1 if a declared token has neither a covering corpus text nor a probe.
+`tests/contract/test_rules_fixtures.py` runs it.
 """
 
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -31,7 +36,8 @@ CORE = ROOT / "crates/slopvac-plugin-loader/core/categories"
 OUT = HERE / "token-cover.json"
 
 
-def main() -> None:
+def derive() -> tuple[list[str], int, list[tuple[str, str, bool]]]:
+    """The cover texts, the count of corpus texts, and each declared token with its coverage."""
     parity = json.loads(PARITY.read_text(encoding="utf-8"))
     texts: list[str] = parity["texts"]
     pairs: dict[tuple[str, str], set[int]] = {}
@@ -52,6 +58,7 @@ def main() -> None:
         uncovered -= by_text[best]
     chosen |= {i for i, t in enumerate(texts) if "\u0130" in t or "\u0131" in t}
     probes: list[str] = []
+    declared: list[tuple[str, str, bool]] = []
     for path in sorted(CORE.glob("*.json")):
         category = json.loads(path.read_text(encoding="utf-8"))
         for rule in category["rules"]:
@@ -60,13 +67,45 @@ def main() -> None:
                 continue
             qualified = f"{category['id']}.{rule['id']}"
             for token in matcher["tokens"]:
-                if (qualified, token.casefold()) not in pairs:
+                covered = (qualified, token.casefold()) in pairs
+                declared.append((qualified, token, covered))
+                if not covered:
                     probes.append(f"Probe: {token}.")
-    out = {"texts": [texts[i] for i in sorted(chosen)] + list(dict.fromkeys(probes))}
-    dump = json.dumps(out, ensure_ascii=False, indent=0)
-    OUT.write_text(dump + "\n", encoding="utf-8")
-    print(f"{len(chosen)} corpus texts, {len(out['texts']) - len(chosen)} probes")
+    cover = [texts[i] for i in sorted(chosen)] + list(dict.fromkeys(probes))
+    return cover, len(chosen), declared
+
+
+def uncovered_tokens(cover: list[str], declared: list[tuple[str, str, bool]]) -> list[str]:
+    """Declared tokens with no covering corpus text and no probe in ``cover``."""
+    return [
+        f"{rule}: {token!r}"
+        for rule, token, covered in declared
+        if not covered and f"Probe: {token}." not in cover
+    ]
+
+
+def render(cover: list[str]) -> str:
+    return json.dumps({"texts": cover}, ensure_ascii=False, indent=0) + "\n"
+
+
+def main() -> int:
+    cover, corpus_texts, declared = derive()
+    check = "--check" in sys.argv[1:]
+    # A check reads the committed file, so a token it lacks fails even before the diff.
+    held = json.loads(OUT.read_text(encoding="utf-8"))["texts"] if check and OUT.exists() else cover
+    missing = uncovered_tokens(held, declared)
+    if missing:
+        print("tokens with no covering text and no probe:", *missing, sep="\n  ", file=sys.stderr)
+        return 1
+    if check:
+        if not OUT.exists() or OUT.read_text(encoding="utf-8") != render(cover):
+            print(f"{OUT.name} is stale: run {Path(__file__).name} and commit it", file=sys.stderr)
+            return 1
+        return 0
+    OUT.write_text(render(cover), encoding="utf-8")
+    print(f"{corpus_texts} corpus texts, {len(cover) - corpus_texts} probes")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

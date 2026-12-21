@@ -3,165 +3,312 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 19,
   "findings": [
     {
       "column": 19,
+      "end_column": 28,
+      "end_line": 1,
+      "fix": null,
       "line": 1,
       "matched_text": "is coming",
       "rule_id": "core:ste-verbs.complex-tense",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 27,
+        "start": 18
+      }
     },
     {
       "column": 22,
+      "end_column": 33,
+      "end_line": 1,
+      "fix": null,
       "line": 1,
       "matched_text": "coming soon",
       "rule_id": "core:docs-discipline.status-language",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 32,
+        "start": 21
+      }
     },
     {
       "column": 20,
+      "end_column": 39,
+      "end_line": 5,
+      "fix": null,
       "line": 5,
       "matched_text": "not yet implemented",
       "rule_id": "core:docs-discipline.status-language",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 107,
+        "start": 88
+      }
     },
     {
       "column": 16,
+      "end_column": 21,
+      "end_line": 9,
+      "fix": null,
       "line": 9,
       "matched_text": "draft",
       "rule_id": "core:docs-discipline.status-language",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 158,
+        "start": 153
+      }
     },
     {
       "column": 15,
+      "end_column": 20,
+      "end_line": 13,
+      "fix": null,
       "line": 13,
       "matched_text": "draft",
       "rule_id": "core:docs-discipline.status-language",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 264,
+        "start": 259
+      }
     },
     {
       "column": 12,
+      "end_column": 32,
+      "end_line": 17,
+      "fix": null,
       "line": 17,
       "matched_text": "was previously named",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 325,
+        "start": 305
+      }
     },
     {
       "column": 16,
+      "end_column": 26,
+      "end_line": 17,
+      "fix": null,
       "line": 17,
       "matched_text": "previously",
       "rule_id": "core:docs-discipline.history-narration",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 319,
+        "start": 309
+      }
     },
     {
       "column": 12,
+      "end_column": 30,
+      "end_line": 21,
+      "fix": null,
       "line": 21,
       "matched_text": "no longer resolves",
       "rule_id": "core:docs-discipline.no-longer-change",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 398,
+        "start": 380
+      }
     },
     {
       "column": 10,
+      "end_column": 31,
+      "end_line": 25,
+      "fix": null,
       "line": 25,
       "matched_text": "is no longer required",
       "rule_id": "core:docs-discipline.no-longer-change",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 465,
+        "start": 444
+      }
     },
     {
       "column": 14,
+      "end_column": 29,
+      "end_line": 29,
+      "fix": null,
       "line": 29,
       "matched_text": "no longer reads",
       "rule_id": "core:docs-discipline.no-longer-change",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 519,
+        "start": 504
+      }
     },
     {
       "column": 1,
+      "end_column": 45,
+      "end_line": 31,
+      "fix": null,
       "line": 31,
       "matched_text": "Stop polling when the run is no longer live.",
       "rule_id": "core:ste-procedural.condition-after-command",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 576,
+        "start": 532
+      }
     },
     {
       "column": 15,
+      "end_column": 21,
+      "end_line": 33,
+      "fix": null,
       "line": 33,
       "matched_text": "is set",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 598,
+        "start": 592
+      }
     },
     {
       "column": 22,
+      "end_column": 34,
+      "end_line": 33,
+      "fix": null,
       "line": 33,
       "matched_text": "per the spec",
       "rule_id": "core:docs-discipline.internal-refs",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 611,
+        "start": 599
+      }
     },
     {
       "column": 38,
+      "end_column": 44,
+      "end_line": 33,
+      "fix": null,
       "line": 33,
       "matched_text": "specs/",
       "rule_id": "core:docs-discipline.internal-refs",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 621,
+        "start": 615
+      }
     },
     {
       "column": 26,
+      "end_column": 40,
+      "end_line": 37,
+      "fix": null,
       "line": 37,
       "matched_text": "commit 3f9a2c1",
       "rule_id": "core:docs-discipline.history-internal-reference",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 694,
+        "start": 680
+      }
     },
     {
       "column": 22,
+      "end_column": 28,
+      "end_line": 39,
+      "fix": null,
       "line": 39,
       "matched_text": "200 ms",
       "rule_id": "core:prose-scope.implementation-leak",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 741,
+        "start": 735
+      }
     },
     {
       "column": 35,
+      "end_column": 41,
+      "end_line": 41,
+      "fix": null,
       "line": 41,
       "matched_text": "PR 482",
       "rule_id": "core:docs-discipline.history-internal-reference",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 801,
+        "start": 795
+      }
     },
     {
       "column": 34,
+      "end_column": 43,
+      "end_line": 45,
+      "fix": null,
       "line": 45,
       "matched_text": "PLAT-1042",
       "rule_id": "core:docs-discipline.history-internal-reference",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 878,
+        "start": 869
+      }
     },
     {
       "column": 34,
+      "end_column": 44,
+      "end_line": 49,
+      "fix": null,
       "line": 49,
       "matched_text": "issue #596",
       "rule_id": "core:docs-discipline.history-internal-reference",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 963,
+        "start": 953
+      }
     },
     {
       "column": 1,
+      "end_column": 14,
+      "end_line": 53,
+      "fix": null,
       "line": 53,
       "matched_text": "We refactored",
       "rule_id": "core:docs-discipline.history-internal-reference",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 1019,
+        "start": 1006
+      }
     },
     {
       "column": 1,
+      "end_column": 4,
+      "end_line": 53,
+      "fix": null,
       "line": 53,
       "matched_text": "We ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 1009,
+        "start": 1006
+      }
     }
   ],
   "gate": {
     "passed": false,
-    "reasons": [
-      "19 error(s), limit 0",
-      "10.32 severity-weighted findings per 100 words, budget 1.5",
-      "score 0.0, minimum 85.0",
-      "docs-discipline at 7.94 severity-weighted findings per 100 words, budget 0.2",
-      "prose-scope at 0.53 severity-weighted findings per 100 words, budget 0.3",
-      "ste-verbs at 1.59 severity-weighted findings per 100 words, budget 0.4"
-    ]
+    "reason_count": 6
   },
-  "score": 0.0
+  "paragraphs": 28,
+  "score": 0.0,
+  "sentences": 28,
+  "suggestions": 1,
+  "total_findings": 21,
+  "warnings": 1,
+  "words": 189
 }

@@ -3,164 +3,352 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 12,
   "findings": [
     {
       "column": 1,
+      "end_column": 13,
+      "end_line": 1,
+      "fix": null,
       "line": 1,
       "matched_text": "This release",
       "rule_id": "core:prose-craft.relative-date",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 12,
+        "start": 0
+      }
     },
     {
       "column": 14,
+      "end_column": 33,
+      "end_line": 1,
+      "fix": null,
       "line": 1,
       "matched_text": "unlock the power of",
       "rule_id": "core:orwell.stale-figure",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 32,
+        "start": 13
+      }
     },
     {
       "column": 19,
+      "end_column": 43,
+      "end_line": 5,
+      "fix": null,
       "line": 5,
       "matched_text": "the elephant in the room",
       "rule_id": "core:orwell.stale-figure",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 127,
+        "start": 103
+      }
     },
     {
       "column": 23,
+      "end_column": 43,
+      "end_line": 5,
+      "fix": null,
       "line": 5,
       "matched_text": "elephant in the room",
       "rule_id": "core:prose-inflation.business-jargon",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 127,
+        "start": 107
+      }
     },
     {
       "column": 28,
+      "end_column": 41,
+      "end_line": 7,
+      "fix": null,
       "line": 7,
       "matched_text": "are unhandled",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 170,
+        "start": 157
+      }
     },
     {
       "column": 15,
+      "end_column": 29,
+      "end_line": 9,
+      "fix": null,
       "line": 9,
       "matched_text": "not unexpected",
       "rule_id": "core:orwell.not-un",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 201,
+        "start": 187
+      }
     },
     {
       "column": 11,
+      "end_column": 21,
+      "end_line": 13,
+      "fix": null,
       "line": 13,
       "matched_text": "is cleared",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 249,
+        "start": 239
+      }
     },
     {
       "column": 22,
+      "end_column": 30,
+      "end_line": 13,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 258,
+              "start": 250
+            },
+            "text": "before"
+          }
+        ]
+      },
       "line": 13,
       "matched_text": "prior to",
       "rule_id": "core:orwell.compound-preposition",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 258,
+        "start": 250
+      }
     },
     {
       "column": 22,
+      "end_column": 30,
+      "end_line": 13,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 258,
+              "start": 250
+            },
+            "text": "before"
+          }
+        ]
+      },
       "line": 13,
       "matched_text": "prior to",
       "rule_id": "core:prose-craft.wordiness",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 258,
+        "start": 250
+      }
     },
     {
       "column": 22,
+      "end_column": 30,
+      "end_line": 13,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 258,
+              "start": 250
+            },
+            "text": "before"
+          }
+        ]
+      },
       "line": 13,
       "matched_text": "prior to",
       "rule_id": "core:ste-words.approved-word-substitution",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 258,
+        "start": 250
+      }
     },
     {
       "column": 11,
+      "end_column": 21,
+      "end_line": 15,
+      "fix": null,
       "line": 15,
       "matched_text": "is cleared",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 290,
+        "start": 280
+      }
     },
     {
       "column": 3,
+      "end_column": 9,
+      "end_line": 17,
+      "fix": null,
       "line": 17,
       "matched_text": "robust",
       "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 317,
+        "start": 311
+      }
     },
     {
       "column": 3,
+      "end_column": 9,
+      "end_line": 17,
+      "fix": null,
       "line": 17,
       "matched_text": "robust",
       "rule_id": "core:prose-inflation.slop-lexicon",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 317,
+        "start": 311
+      }
     },
     {
       "column": 22,
+      "end_column": 35,
+      "end_line": 17,
+      "fix": null,
       "line": 17,
       "matched_text": "comprehensive",
       "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 343,
+        "start": 330
+      }
     },
     {
       "column": 22,
+      "end_column": 35,
+      "end_line": 17,
+      "fix": null,
       "line": 17,
       "matched_text": "comprehensive",
       "rule_id": "core:prose-inflation.slop-lexicon",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 343,
+        "start": 330
+      }
     },
     {
       "column": 22,
+      "end_column": 35,
+      "end_line": 17,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 343,
+              "start": 330
+            },
+            "text": "complete"
+          }
+        ]
+      },
       "line": 17,
       "matched_text": "comprehensive",
       "rule_id": "core:ste-practices.false-friend-term",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 343,
+        "start": 330
+      }
     },
     {
       "column": 42,
+      "end_column": 43,
+      "end_line": 19,
+      "fix": null,
       "line": 19,
       "matched_text": ";",
       "rule_id": "core:ste-punctuation.semicolon-used",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 397,
+        "start": 396
+      }
     },
     {
       "column": 3,
+      "end_column": 11,
+      "end_line": 21,
+      "fix": null,
       "line": 21,
       "matched_text": "seamless",
       "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 426,
+        "start": 418
+      }
     },
     {
       "column": 3,
+      "end_column": 11,
+      "end_line": 21,
+      "fix": null,
       "line": 21,
       "matched_text": "seamless",
       "rule_id": "core:prose-inflation.slop-lexicon",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 426,
+        "start": 418
+      }
     },
     {
       "column": 13,
+      "end_column": 21,
+      "end_line": 21,
+      "fix": null,
       "line": 21,
       "matched_text": "powerful",
       "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 436,
+        "start": 428
+      }
     },
     {
       "column": 13,
+      "end_column": 21,
+      "end_line": 21,
+      "fix": null,
       "line": 21,
       "matched_text": "powerful",
       "rule_id": "core:prose-inflation.slop-lexicon",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 436,
+        "start": 428
+      }
     }
   ],
   "gate": {
     "passed": false,
-    "reasons": [
-      "12 error(s), limit 0",
-      "16.09 severity-weighted findings per 100 words, budget 3.0",
-      "score 0.0, minimum 70.0",
-      "orwell at 8.62 severity-weighted findings per 100 words, budget 0.8",
-      "prose-inflation at 5.75 severity-weighted findings per 100 words, budget 0.6"
-    ]
+    "reason_count": 5
   },
-  "score": 0.0
+  "paragraphs": 12,
+  "score": 0.0,
+  "sentences": 12,
+  "suggestions": 5,
+  "total_findings": 21,
+  "warnings": 4,
+  "words": 87
 }

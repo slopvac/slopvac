@@ -3,27 +3,46 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 0,
   "findings": [
     {
       "column": 20,
+      "end_column": 21,
+      "end_line": 1,
+      "fix": null,
       "line": 1,
       "matched_text": "—",
       "rule_id": "core:prose-format.no-unicode-dash",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 22,
+        "start": 19
+      }
     },
     {
       "column": 4,
+      "end_column": 5,
+      "end_line": 5,
+      "fix": null,
       "line": 5,
       "matched_text": "🚀",
       "rule_id": "core:prose-format.emoji-heading",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 68,
+        "start": 64
+      }
     }
   ],
   "gate": {
     "passed": false,
-    "reasons": [
-      "1 Unicode dash(es), limit 0"
-    ]
+    "reason_count": 1
   },
-  "score": 95.0
+  "paragraphs": 2,
+  "score": 95.0,
+  "sentences": 4,
+  "suggestions": 2,
+  "total_findings": 2,
+  "warnings": 0,
+  "words": 10
 }

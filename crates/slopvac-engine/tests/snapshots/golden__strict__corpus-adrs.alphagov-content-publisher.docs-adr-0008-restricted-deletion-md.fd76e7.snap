@@ -3,272 +3,626 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 16,
   "findings": [
     {
       "column": 3,
+      "end_column": 25,
+      "end_line": 1,
+      "fix": null,
       "line": 1,
       "matched_text": "8. Restricted Deletion",
       "rule_id": "core:ai-tells-formatting.title-case-heading",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 24,
+        "start": 2
+      }
     },
     {
       "column": 1,
+      "end_column": 4,
+      "end_line": 7,
+      "fix": null,
       "line": 7,
       "matched_text": "We ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 59,
+        "start": 56
+      }
     },
     {
       "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
       "line": 7,
       "matched_text": "",
       "rule_id": "core:ste-nouns.multiword-noun-too-long",
-      "severity": "error"
+      "severity": "error",
+      "span": null
     },
     {
       "column": 1,
+      "end_column": 10,
+      "end_line": 15,
+      "fix": null,
       "line": 15,
       "matched_text": "There are",
       "rule_id": "core:prose-craft.dead-opener",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 363,
+        "start": 354
+      }
     },
     {
       "column": 29,
+      "end_column": 39,
+      "end_line": 15,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 392,
+              "start": 382
+            },
+            "text": "behaviors"
+          }
+        ]
+      },
       "line": 15,
       "matched_text": "behaviours",
       "rule_id": "core:spelling.locale-variant",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 392,
+        "start": 382
+      }
     },
     {
       "column": 85,
+      "end_column": 91,
+      "end_line": 27,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 871,
+              "start": 865
+            },
+            "text": "must"
+          }
+        ]
+      },
       "line": 27,
       "matched_text": "should",
       "rule_id": "core:ste-words.obligation-word-substitution",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 871,
+        "start": 865
+      }
     },
     {
       "column": 92,
+      "end_column": 105,
+      "end_line": 27,
+      "fix": null,
       "line": 27,
       "matched_text": "be restricted",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 885,
+        "start": 872
+      }
     },
     {
       "column": 156,
+      "end_column": 159,
+      "end_line": 27,
+      "fix": null,
       "line": 27,
       "matched_text": "we ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 939,
+        "start": 936
+      }
     },
     {
       "column": 159,
+      "end_column": 165,
+      "end_line": 27,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 945,
+              "start": 939
+            },
+            "text": "must"
+          }
+        ]
+      },
       "line": 27,
       "matched_text": "should",
       "rule_id": "core:ste-words.obligation-word-substitution",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 945,
+        "start": 939
+      }
     },
     {
       "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
       "line": 28,
       "matched_text": "",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
-      "severity": "error"
+      "severity": "error",
+      "span": null
     },
     {
       "column": 73,
+      "end_column": 77,
+      "end_line": 28,
+      "fix": null,
       "line": 28,
       "matched_text": "our ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 1100,
+        "start": 1096
+      }
     },
     {
       "column": 90,
+      "end_column": 99,
+      "end_line": 28,
+      "fix": null,
       "line": 28,
       "matched_text": "currently",
       "rule_id": "core:docs-discipline.status-language",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 1122,
+        "start": 1113
+      }
     },
     {
       "column": 100,
+      "end_column": 107,
+      "end_line": 28,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 1130,
+              "start": 1123
+            },
+            "text": "need"
+          }
+        ]
+      },
       "line": 28,
       "matched_text": "require",
       "rule_id": "core:ste-words.approved-word-substitution",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 1130,
+        "start": 1123
+      }
     },
     {
       "column": 203,
+      "end_column": 206,
+      "end_line": 28,
+      "fix": null,
       "line": 28,
       "matched_text": "we ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 1229,
+        "start": 1226
+      }
     },
     {
       "column": 107,
+      "end_column": 110,
+      "end_line": 29,
+      "fix": null,
       "line": 29,
       "matched_text": "we ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 1369,
+        "start": 1366
+      }
     },
     {
       "column": 145,
+      "end_column": 148,
+      "end_line": 29,
+      "fix": null,
       "line": 29,
       "matched_text": "we ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 1407,
+        "start": 1404
+      }
     },
     {
       "column": 1,
+      "end_column": 10,
+      "end_line": 33,
+      "fix": null,
       "line": 33,
       "matched_text": "Currently",
       "rule_id": "core:docs-discipline.status-language",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 1509,
+        "start": 1500
+      }
     },
     {
       "column": 12,
+      "end_column": 15,
+      "end_line": 33,
+      "fix": null,
       "line": 33,
       "matched_text": "we ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 1514,
+        "start": 1511
+      }
     },
     {
       "column": 100,
+      "end_column": 103,
+      "end_line": 33,
+      "fix": null,
       "line": 33,
       "matched_text": "we ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 1602,
+        "start": 1599
+      }
     },
     {
       "column": 103,
+      "end_column": 109,
+      "end_line": 33,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 1608,
+              "start": 1602
+            },
+            "text": "must"
+          }
+        ]
+      },
       "line": 33,
       "matched_text": "should",
       "rule_id": "core:ste-words.obligation-word-substitution",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 1608,
+        "start": 1602
+      }
     },
     {
       "column": 196,
+      "end_column": 204,
+      "end_line": 33,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 1703,
+              "start": 1695
+            },
+            "text": "in fact"
+          }
+        ]
+      },
       "line": 33,
       "matched_text": "actually",
       "rule_id": "core:ste-practices.false-friend-term",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 1703,
+        "start": 1695
+      }
     },
     {
       "column": 222,
+      "end_column": 225,
+      "end_line": 33,
+      "fix": null,
       "line": 33,
       "matched_text": "we ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 1724,
+        "start": 1721
+      }
     },
     {
       "column": 225,
+      "end_column": 231,
+      "end_line": 33,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 1730,
+              "start": 1724
+            },
+            "text": "must"
+          }
+        ]
+      },
       "line": 33,
       "matched_text": "should",
       "rule_id": "core:ste-words.obligation-word-substitution",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 1730,
+        "start": 1724
+      }
     },
     {
       "column": 39,
+      "end_column": 44,
+      "end_line": 42,
+      "fix": null,
       "line": 42,
       "matched_text": "will ",
       "rule_id": "core:prose-craft.future-tense",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 1882,
+        "start": 1877
+      }
     },
     {
       "column": 95,
+      "end_column": 98,
+      "end_line": 42,
+      "fix": null,
       "line": 42,
       "matched_text": "we ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 1936,
+        "start": 1933
+      }
     },
     {
       "column": 104,
+      "end_column": 115,
+      "end_line": 42,
+      "fix": null,
       "line": 42,
       "matched_text": "be required",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 1953,
+        "start": 1942
+      }
     },
     {
       "column": 140,
+      "end_column": 151,
+      "end_line": 42,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 1989,
+              "start": 1978
+            },
+            "text": "to"
+          }
+        ]
+      },
       "line": 42,
       "matched_text": "in order to",
       "rule_id": "core:orwell.compound-preposition",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 1989,
+        "start": 1978
+      }
     },
     {
       "column": 140,
+      "end_column": 151,
+      "end_line": 42,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 1989,
+              "start": 1978
+            },
+            "text": "to"
+          }
+        ]
+      },
       "line": 42,
       "matched_text": "in order to",
       "rule_id": "core:prose-craft.wordiness",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 1989,
+        "start": 1978
+      }
     },
     {
       "column": 140,
+      "end_column": 151,
+      "end_line": 42,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 1989,
+              "start": 1978
+            },
+            "text": "to"
+          }
+        ]
+      },
       "line": 42,
       "matched_text": "in order to",
       "rule_id": "core:ste-words.approved-word-substitution",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 1989,
+        "start": 1978
+      }
     },
     {
       "column": 180,
+      "end_column": 183,
+      "end_line": 42,
+      "fix": null,
       "line": 42,
       "matched_text": "We ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 2021,
+        "start": 2018
+      }
     },
     {
       "column": 21,
+      "end_column": 24,
+      "end_line": 44,
+      "fix": null,
       "line": 44,
       "matched_text": "we ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 2105,
+        "start": 2102
+      }
     },
     {
       "column": 54,
+      "end_column": 58,
+      "end_line": 44,
+      "fix": null,
       "line": 44,
       "matched_text": "our ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 2139,
+        "start": 2135
+      }
     },
     {
       "column": 84,
+      "end_column": 92,
+      "end_line": 44,
+      "fix": null,
       "line": 44,
       "matched_text": "This can",
       "rule_id": "core:ste-practices.unclear-demonstrative-this",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 2173,
+        "start": 2165
+      }
     },
     {
       "column": 98,
+      "end_column": 112,
+      "end_line": 44,
+      "fix": null,
       "line": 44,
       "matched_text": "be achieved by",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 2193,
+        "start": 2179
+      }
     },
     {
       "column": 138,
+      "end_column": 141,
+      "end_line": 44,
+      "fix": null,
       "line": 44,
       "matched_text": "we ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 2222,
+        "start": 2219
+      }
     },
     {
       "column": 141,
+      "end_column": 147,
+      "end_line": 44,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 2228,
+              "start": 2222
+            },
+            "text": "must"
+          }
+        ]
+      },
       "line": 44,
       "matched_text": "should",
       "rule_id": "core:ste-words.obligation-word-substitution",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 2228,
+        "start": 2222
+      }
     }
   ],
   "gate": {
     "passed": false,
-    "reasons": [
-      "16 error(s), limit 0",
-      "8.80 severity-weighted findings per 100 words, budget 1.5",
-      "score 0.0, minimum 85.0",
-      "docs-discipline at 0.70 severity-weighted findings per 100 words, budget 0.2",
-      "prose-craft at 2.99 severity-weighted findings per 100 words, budget 0.8",
-      "ste-nouns at 0.35 severity-weighted findings per 100 words, budget 0.3",
-      "ste-verbs at 1.06 severity-weighted findings per 100 words, budget 0.4",
-      "ste-words at 2.46 severity-weighted findings per 100 words, budget 0.5"
-    ]
+    "reason_count": 8
   },
-  "score": 0.0
+  "paragraphs": 8,
+  "score": 0.0,
+  "sentences": 25,
+  "suggestions": 2,
+  "total_findings": 36,
+  "warnings": 18,
+  "words": 284
 }

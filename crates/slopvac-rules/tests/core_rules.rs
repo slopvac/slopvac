@@ -1,6 +1,7 @@
 //! The shipped core rules, converted from the 2.x files (`crates/slopvac-plugin-loader/core/categories`, written by
 //! `fixtures/generate.py`), load and compile, and their examples agree with their patterns.
-//! `token_spans.rs` pins the spans they find.
+//! `token_spans.rs` pins the spans they find in the covering texts, and `full_corpus` here pins them in every text
+//! of `fixtures/pattern-parity.json`. Nextest excludes this binary from pull request runs.
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -17,7 +18,7 @@ mod common;
 
 use std::path::PathBuf;
 
-use common::{generated, manifest, published};
+use common::{generated, manifest, published, spans, texts};
 use serde_json::Value;
 use slopvac_model::{PackId, RuleId};
 use slopvac_rules::{CompileOptions, MatchKind, RuleSet, Scope, category_schema};
@@ -211,4 +212,13 @@ fn a_rule_without_a_pattern_has_no_spans() {
     let set = core();
     let judgement = set.rules_of_kind(MatchKind::Judgement).next().unwrap();
     assert_eq!(judgement.find_all("anything").unwrap(), no_spans());
+}
+
+/// The spans of every lexical core rule in every text of the parity corpus, pinned as a
+/// snapshot. It takes about 16 s, so it lives in this binary, which nightly runs and pull
+/// requests skip.
+#[test]
+fn full_corpus() {
+    let texts = texts("pattern-parity.json");
+    insta::assert_snapshot!("full_corpus", spans(&core(), &texts, 0..texts.len()));
 }

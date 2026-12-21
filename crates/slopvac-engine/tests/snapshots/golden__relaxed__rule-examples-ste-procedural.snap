@@ -3,18 +3,29 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 0,
   "findings": [
     {
       "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
       "line": 1,
       "matched_text": "",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": null
     }
   ],
   "gate": {
     "passed": true,
-    "reasons": []
+    "reason_count": 0
   },
-  "score": 99.3
+  "paragraphs": 36,
+  "score": 99.3,
+  "sentences": 42,
+  "suggestions": 1,
+  "total_findings": 1,
+  "warnings": 0,
+  "words": 366
 }

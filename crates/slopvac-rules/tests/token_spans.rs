@@ -6,26 +6,25 @@
 //! data drops changes a snapshot, and so does a pattern edit that moves a span. The texts are
 //! split into four shards so that nextest runs them in parallel.
 //!
-//! The ignored `full_corpus` test runs the same projection over every text of
-//! `fixtures/pattern-parity.json`, for the nightly tier.
+//! `core_rules.rs` runs the same projection over every text of `fixtures/pattern-parity.json`
+//! (`full_corpus`), in a binary that nextest excludes from pull request runs.
 #![allow(
+    clippy::expect_used,
     clippy::panic,
     clippy::unwrap_used,
     reason = "test code: a panic is a failed test"
 )]
 
-use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use serde_json::Value;
 use slopvac_model::PackId;
 use slopvac_rules::{CompileOptions, RuleSet};
 
-const SHARDS: usize = 4;
+mod common;
 
-fn fixtures() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
-}
+use common::{spans, texts};
+
+const SHARDS: usize = 4;
 
 /// The core data, loaded with the options of the embedded core load (trusted, on the JIT).
 fn core() -> RuleSet {
@@ -38,42 +37,6 @@ fn core() -> RuleSet {
     };
     RuleSet::load_dir(&PackId::new("core").unwrap(), &dir, &options)
         .unwrap_or_else(|e| panic!("core rules must load:\n{e}"))
-}
-
-fn texts(file: &str) -> Vec<String> {
-    let value: Value =
-        serde_json::from_str(&std::fs::read_to_string(fixtures().join(file)).unwrap()).unwrap();
-    value["texts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|t| t.as_str().unwrap().to_owned())
-        .collect()
-}
-
-/// One line per span: text index, rule id, byte range and matched text, in text, rule and
-/// span order. A text without a span has no line.
-fn spans(set: &RuleSet, texts: &[String], indexes: std::ops::Range<usize>) -> String {
-    let lexical: Vec<_> = set.rules().filter(|r| r.matcher().is_some()).collect();
-    assert!(!lexical.is_empty(), "the core data has no lexical rule");
-    let mut out = String::new();
-    for index in indexes {
-        let text = &texts[index];
-        for rule in &lexical {
-            for span in rule.find_all(text).unwrap() {
-                writeln!(
-                    out,
-                    "{index}\t{}\t{}..{}\t{:?}",
-                    rule.id(),
-                    span.start,
-                    span.end,
-                    &text[span.clone()]
-                )
-                .unwrap();
-            }
-        }
-    }
-    out
 }
 
 /// The texts of one shard: runs of consecutive texts with about the same byte count, since
@@ -112,11 +75,4 @@ fn token_cover_spans(#[case] shard: usize) {
         format!("token_cover_shard_{shard}"),
         spans(&core(), &texts, range)
     );
-}
-
-#[test]
-#[ignore = "nightly: every text of pattern-parity.json"]
-fn full_corpus() {
-    let texts = texts("pattern-parity.json");
-    insta::assert_snapshot!("full_corpus", spans(&core(), &texts, 0..texts.len()));
 }

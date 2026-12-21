@@ -3,136 +3,256 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 15,
   "findings": [
     {
       "column": 1,
+      "end_column": 14,
+      "end_line": 1,
+      "fix": null,
       "line": 1,
       "matched_text": "Let's be real",
       "rule_id": "core:ai-tells-register.faux-candor-core",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 13,
+        "start": 0
+      }
     },
     {
       "column": 1,
+      "end_column": 6,
+      "end_line": 1,
+      "fix": null,
       "line": 1,
       "matched_text": "Let's",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 5,
+        "start": 0
+      }
     },
     {
       "column": 12,
+      "end_column": 21,
+      "end_line": 5,
+      "fix": null,
       "line": 5,
       "matched_text": "genuinely",
       "rule_id": "core:ai-tells-register.intensifier-tics-core",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 108,
+        "start": 99
+      }
     },
     {
       "column": 1,
+      "end_column": 18,
+      "end_line": 9,
+      "fix": null,
       "line": 9,
       "matched_text": "It's worth noting",
       "rule_id": "core:ai-tells-register.corporate-analytic-filler-core",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 189,
+        "start": 172
+      }
     },
     {
       "column": 25,
+      "end_column": 36,
+      "end_line": 9,
+      "fix": null,
       "line": 9,
       "matched_text": "at its core",
       "rule_id": "core:ai-tells-register.corporate-analytic-filler-core",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 207,
+        "start": 196
+      }
     },
     {
       "column": 1,
+      "end_column": 15,
+      "end_line": 13,
+      "fix": null,
       "line": 13,
       "matched_text": "Great question",
       "rule_id": "core:ai-tells-register.sycophantic-meta-residue",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 282,
+        "start": 268
+      }
     },
     {
       "column": 17,
+      "end_column": 31,
+      "end_line": 17,
+      "fix": null,
       "line": 17,
       "matched_text": "earns its keep",
       "rule_id": "core:ai-tells-register.anthropomorphised-justification-core",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 378,
+        "start": 364
+      }
     },
     {
       "column": 17,
+      "end_column": 31,
+      "end_line": 17,
+      "fix": null,
       "line": 17,
       "matched_text": "earns its keep",
       "rule_id": "core:ai-tells-register.figurative-verb-verdict-core",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 378,
+        "start": 364
+      }
     },
     {
       "column": 32,
+      "end_column": 52,
+      "end_line": 21,
+      "fix": null,
       "line": 21,
       "matched_text": "cannot be overstated",
       "rule_id": "core:ai-tells-register.urgency-inflation-core",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 489,
+        "start": 469
+      }
     },
     {
       "column": 39,
+      "end_column": 52,
+      "end_line": 21,
+      "fix": null,
       "line": 21,
       "matched_text": "be overstated",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 489,
+        "start": 476
+      }
     },
     {
       "column": 26,
+      "end_column": 45,
+      "end_line": 25,
+      "fix": null,
       "line": 25,
       "matched_text": "falls out naturally",
       "rule_id": "core:ai-tells-register.organic-consequence-core",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 601,
+        "start": 582
+      }
     },
     {
       "column": 19,
+      "end_column": 31,
+      "end_line": 29,
+      "fix": null,
       "line": 29,
       "matched_text": "load-bearing",
       "rule_id": "core:ai-tells-register.anthropomorphised-justification-core",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 704,
+        "start": 692
+      }
     },
     {
       "column": 1,
+      "end_column": 41,
+      "end_line": 33,
+      "fix": null,
       "line": 33,
       "matched_text": "This configuration change makes no claim",
       "rule_id": "core:ai-tells-structure.negative-guarantee-core",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 810,
+        "start": 770
+      }
     },
     {
       "column": 27,
+      "end_column": 41,
+      "end_line": 33,
+      "fix": null,
       "line": 33,
       "matched_text": "makes no claim",
       "rule_id": "core:ai-tells-register.disclaimed-claim-core",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 810,
+        "start": 796
+      }
     },
     {
       "column": 13,
+      "end_column": 36,
+      "end_line": 37,
+      "fix": null,
       "line": 37,
       "matched_text": "does not establish that",
       "rule_id": "core:ai-tells-register.disclaimed-claim-core",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 915,
+        "start": 892
+      }
     },
     {
       "column": 32,
+      "end_column": 48,
+      "end_line": 41,
+      "fix": null,
       "line": 41,
       "matched_text": "without claiming",
       "rule_id": "core:ai-tells-register.disclaimed-claim-core",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 1055,
+        "start": 1039
+      }
     },
     {
       "column": 45,
+      "end_column": 72,
+      "end_line": 45,
+      "fix": null,
       "line": 45,
       "matched_text": "cannot independently verify",
       "rule_id": "core:ai-tells-register.disclaimed-claim-core",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 1226,
+        "start": 1199
+      }
     }
   ],
   "gate": {
     "passed": false,
-    "reasons": [
-      "15 error(s), limit 0",
-      "7.80 severity-weighted findings per 100 words, budget 1.5",
-      "score 0.0, minimum 85.0",
-      "ai-tells-register at 6.83 severity-weighted findings per 100 words, budget 0.3",
-      "ste-verbs at 0.49 severity-weighted findings per 100 words, budget 0.4"
-    ]
+    "reason_count": 5
   },
-  "score": 0.0
+  "paragraphs": 24,
+  "score": 0.0,
+  "sentences": 26,
+  "suggestions": 0,
+  "total_findings": 17,
+  "warnings": 2,
+  "words": 205
 }

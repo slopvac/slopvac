@@ -3,88 +3,182 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 1,
   "findings": [
     {
       "column": 3,
+      "end_column": 9,
+      "end_line": 5,
+      "fix": null,
       "line": 5,
       "matched_text": "robust",
       "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 68,
+        "start": 62
+      }
     },
     {
       "column": 3,
+      "end_column": 9,
+      "end_line": 5,
+      "fix": null,
       "line": 5,
       "matched_text": "robust",
       "rule_id": "core:prose-inflation.slop-lexicon",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 68,
+        "start": 62
+      }
     },
     {
       "column": 11,
+      "end_column": 24,
+      "end_line": 5,
+      "fix": null,
       "line": 5,
       "matched_text": "comprehensive",
       "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 83,
+        "start": 70
+      }
     },
     {
       "column": 11,
+      "end_column": 24,
+      "end_line": 5,
+      "fix": null,
       "line": 5,
       "matched_text": "comprehensive",
       "rule_id": "core:prose-inflation.slop-lexicon",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 83,
+        "start": 70
+      }
     },
     {
       "column": 41,
+      "end_column": 52,
+      "end_line": 5,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 111,
+              "start": 100
+            },
+            "text": "return to this"
+          }
+        ]
+      },
       "line": 5,
       "matched_text": "circle back",
       "rule_id": "core:prose-discipline.phrasal-verb",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 111,
+        "start": 100
+      }
     },
     {
       "column": 41,
+      "end_column": 52,
+      "end_line": 5,
+      "fix": null,
       "line": 5,
       "matched_text": "circle back",
       "rule_id": "core:prose-inflation.business-jargon",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 111,
+        "start": 100
+      }
     },
     {
       "column": 60,
+      "end_column": 77,
+      "end_line": 5,
+      "fix": null,
       "line": 5,
       "matched_text": "low-hanging fruit",
       "rule_id": "core:orwell.stale-figure",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 136,
+        "start": 119
+      }
     },
     {
       "column": 60,
+      "end_column": 77,
+      "end_line": 5,
+      "fix": null,
       "line": 5,
       "matched_text": "low-hanging fruit",
       "rule_id": "core:prose-inflation.business-jargon",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 136,
+        "start": 119
+      }
     },
     {
       "column": 10,
+      "end_column": 30,
+      "end_line": 7,
+      "fix": null,
       "line": 7,
       "matched_text": "As of my last update",
       "rule_id": "core:ai-residue.chat-leakage",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 168,
+        "start": 148
+      }
     },
     {
       "column": 15,
+      "end_column": 20,
+      "end_line": 9,
+      "fix": null,
       "line": 9,
       "matched_text": "very ",
       "rule_id": "core:prose-inflation.intensifier",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 226,
+        "start": 221
+      }
     },
     {
       "column": 26,
+      "end_column": 48,
+      "end_line": 9,
+      "fix": null,
       "line": 9,
       "matched_text": "Not only fast but also",
       "rule_id": "core:prose-inflation.additive-hedge",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 254,
+        "start": 232
+      }
     }
   ],
   "gate": {
     "passed": true,
-    "reasons": []
+    "reason_count": 0
   },
-  "score": 17.5
+  "paragraphs": 4,
+  "score": 17.5,
+  "sentences": 7,
+  "suggestions": 5,
+  "total_findings": 11,
+  "warnings": 5,
+  "words": 41
 }

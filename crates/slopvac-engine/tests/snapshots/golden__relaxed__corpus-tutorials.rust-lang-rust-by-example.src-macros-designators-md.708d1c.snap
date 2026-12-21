@@ -3,10 +3,17 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 0,
   "findings": [],
   "gate": {
     "passed": true,
-    "reasons": []
+    "reason_count": 0
   },
-  "score": 100.0
+  "paragraphs": 3,
+  "score": 100.0,
+  "sentences": 12,
+  "suggestions": 0,
+  "total_findings": 0,
+  "warnings": 0,
+  "words": 59
 }

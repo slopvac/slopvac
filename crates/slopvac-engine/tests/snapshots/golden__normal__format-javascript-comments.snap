@@ -3,77 +3,144 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 8,
   "findings": [
     {
       "column": 6,
+      "end_column": 12,
+      "end_line": 1,
+      "fix": null,
       "line": 1,
       "matched_text": "robust",
       "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 11,
+        "start": 5
+      }
     },
     {
       "column": 6,
+      "end_column": 12,
+      "end_line": 1,
+      "fix": null,
       "line": 1,
       "matched_text": "robust",
       "rule_id": "core:prose-inflation.slop-lexicon",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 11,
+        "start": 5
+      }
     },
     {
       "column": 14,
+      "end_column": 27,
+      "end_line": 1,
+      "fix": null,
       "line": 1,
       "matched_text": "comprehensive",
       "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 26,
+        "start": 13
+      }
     },
     {
       "column": 14,
+      "end_column": 27,
+      "end_line": 1,
+      "fix": null,
       "line": 1,
       "matched_text": "comprehensive",
       "rule_id": "core:prose-inflation.slop-lexicon",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 26,
+        "start": 13
+      }
     },
     {
       "column": 14,
+      "end_column": 27,
+      "end_line": 1,
+      "fix": null,
       "line": 1,
       "matched_text": "comprehensive",
       "rule_id": "core:ste-practices.false-friend-term",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 26,
+        "start": 13
+      }
     },
     {
       "column": 9,
+      "end_column": 20,
+      "end_line": 2,
+      "fix": null,
       "line": 2,
       "matched_text": "can help to",
       "rule_id": "core:prose-inflation.hedge-stack",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 54,
+        "start": 43
+      }
     },
     {
       "column": 6,
+      "end_column": 31,
+      "end_line": 4,
+      "fix": null,
       "line": 4,
       "matched_text": "As a large language model",
       "rule_id": "core:ai-residue.chat-leakage",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 140,
+        "start": 115
+      }
     },
     {
       "column": 33,
+      "end_column": 48,
+      "end_line": 4,
+      "fix": null,
       "line": 4,
       "matched_text": "I cannot browse",
       "rule_id": "core:ai-residue.chat-leakage",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 157,
+        "start": 142
+      }
     },
     {
       "column": 31,
+      "end_column": 53,
+      "end_line": 5,
+      "fix": null,
       "line": 5,
       "matched_text": "Not only fast but also",
       "rule_id": "core:prose-inflation.additive-hedge",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 227,
+        "start": 205
+      }
     }
   ],
   "gate": {
     "passed": false,
-    "reasons": [
-      "8 error(s), limit 0",
-      "score 0.0, minimum 70.0"
-    ]
+    "reason_count": 2
   },
-  "score": 0.0
+  "paragraphs": 4,
+  "score": 0.0,
+  "sentences": 5,
+  "suggestions": 1,
+  "total_findings": 9,
+  "warnings": 0,
+  "words": 34
 }

@@ -3,237 +3,474 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 2,
   "findings": [
     {
       "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
       "line": 19,
       "matched_text": "",
       "rule_id": "core:ste-nouns.multiword-noun-too-long",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": null
     },
     {
       "column": 79,
+      "end_column": 82,
+      "end_line": 23,
+      "fix": null,
       "line": 23,
       "matched_text": "We ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 623,
+        "start": 620
+      }
     },
     {
       "column": 82,
+      "end_column": 87,
+      "end_line": 23,
+      "fix": null,
       "line": 23,
       "matched_text": "will ",
       "rule_id": "core:prose-craft.future-tense",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 628,
+        "start": 623
+      }
     },
     {
       "column": 111,
+      "end_column": 128,
+      "end_line": 23,
+      "fix": null,
       "line": 23,
       "matched_text": "the next section",
       "rule_id": "core:prose-craft.self-reference",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 669,
+        "start": 652
+      }
     },
     {
       "column": 212,
+      "end_column": 215,
+      "end_line": 23,
+      "fix": null,
       "line": 23,
       "matched_text": "we ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 756,
+        "start": 753
+      }
     },
     {
       "column": 237,
+      "end_column": 249,
+      "end_line": 23,
+      "fix": null,
       "line": 23,
       "matched_text": "this section",
       "rule_id": "core:prose-craft.self-reference",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 790,
+        "start": 778
+      }
     },
     {
       "column": 4,
+      "end_column": 37,
+      "end_line": 25,
+      "fix": null,
       "line": 25,
       "matched_text": "Rendering an Element into the DOM",
       "rule_id": "core:ai-tells-formatting.title-case-heading",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 850,
+        "start": 817
+      }
     },
     {
       "column": 4,
+      "end_column": 24,
+      "end_line": 25,
+      "fix": null,
       "line": 25,
       "matched_text": "Rendering an Element",
       "rule_id": "core:prose-craft.gerund-heading",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 837,
+        "start": 817
+      }
     },
     {
       "column": 1,
+      "end_column": 6,
+      "end_line": 27,
+      "fix": null,
       "line": 27,
       "matched_text": "Let's",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 894,
+        "start": 889
+      }
     },
     {
       "column": 1,
+      "end_column": 4,
+      "end_line": 33,
+      "fix": null,
       "line": 33,
       "matched_text": "We ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 986,
+        "start": 983
+      }
     },
     {
       "column": 61,
+      "end_column": 66,
+      "end_line": 33,
+      "fix": null,
       "line": 33,
       "matched_text": "will ",
       "rule_id": "core:prose-craft.future-tense",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 1048,
+        "start": 1043
+      }
     },
     {
       "column": 66,
+      "end_column": 79,
+      "end_line": 33,
+      "fix": null,
       "line": 33,
       "matched_text": "be managed by",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 1061,
+        "start": 1048
+      }
     },
     {
       "column": 36,
+      "end_column": 43,
+      "end_line": 35,
+      "fix": null,
       "line": 35,
       "matched_text": "usually",
       "rule_id": "core:prose-inflation.vague-quantifier",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 1116,
+        "start": 1109
+      }
     },
     {
       "column": 80,
+      "end_column": 95,
+      "end_line": 35,
+      "fix": null,
       "line": 35,
       "matched_text": "are integrating",
       "rule_id": "core:ste-verbs.complex-tense",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 1168,
+        "start": 1153
+      }
     },
     {
       "column": 128,
+      "end_column": 153,
+      "end_line": 35,
+      "fix": null,
       "line": 35,
       "matched_text": "may have as many isolated",
       "rule_id": "core:prose-discipline.hedged-hedge",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 1226,
+        "start": 1201
+      }
     },
     {
       "column": 4,
+      "end_column": 33,
+      "end_line": 45,
+      "fix": null,
       "line": 45,
       "matched_text": "Updating the Rendered Element",
       "rule_id": "core:ai-tells-formatting.title-case-heading",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 1628,
+        "start": 1599
+      }
     },
     {
       "column": 4,
+      "end_column": 25,
+      "end_line": 45,
+      "fix": null,
       "line": 45,
       "matched_text": "Updating the Rendered",
       "rule_id": "core:prose-craft.gerund-heading",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 1620,
+        "start": 1599
+      }
     },
     {
       "column": 234,
+      "end_column": 247,
+      "end_line": 47,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 1909,
+              "start": 1896
+            },
+            "text": "time"
+          }
+        ]
+      },
       "line": 47,
       "matched_text": "point in time",
       "rule_id": "core:prose-craft.wordiness",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 1909,
+        "start": 1896
+      }
     },
     {
       "column": 6,
+      "end_column": 10,
+      "end_line": 49,
+      "fix": null,
       "line": 49,
       "matched_text": "our ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 1921,
+        "start": 1917
+      }
     },
     {
       "column": 28,
+      "end_column": 43,
+      "end_line": 49,
+      "fix": null,
       "line": 49,
       "matched_text": "the only way to",
       "rule_id": "core:ai-tells-structure.absolute-assertion-core",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 1954,
+        "start": 1939
+      }
     },
     {
       "column": 84,
+      "end_column": 87,
+      "end_line": 61,
+      "fix": null,
       "line": 61,
       "matched_text": "we ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 2479,
+        "start": 2476
+      }
     },
     {
       "column": 87,
+      "end_column": 92,
+      "end_line": 61,
+      "fix": null,
       "line": 61,
       "matched_text": "will ",
       "rule_id": "core:prose-craft.future-tense",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 2484,
+        "start": 2479
+      }
     },
     {
       "column": 2,
+      "end_column": 5,
+      "end_line": 63,
+      "fix": null,
       "line": 63,
       "matched_text": "We ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 2588,
+        "start": 2585
+      }
     },
     {
       "column": 4,
+      "end_column": 39,
+      "end_line": 65,
+      "fix": null,
       "line": 65,
       "matched_text": "React Only Updates What's Necessary",
       "rule_id": "core:ai-tells-formatting.title-case-heading",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 2698,
+        "start": 2663
+      }
     },
     {
       "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
       "line": 67,
       "matched_text": "",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
-      "severity": "warning"
+      "severity": "warning",
+      "span": null
     },
     {
       "column": 1,
+      "end_column": 15,
+      "end_line": 69,
+      "fix": null,
       "line": 69,
       "matched_text": "You can verify",
       "rule_id": "core:ste-procedural.instruction-not-imperative",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 2904,
+        "start": 2890
+      }
     },
     {
       "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
       "line": 73,
       "matched_text": "",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
-      "severity": "warning"
+      "severity": "warning",
+      "span": null
     },
     {
       "column": 13,
+      "end_column": 16,
+      "end_line": 73,
+      "fix": null,
       "line": 73,
       "matched_text": "we ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 3114,
+        "start": 3111
+      }
     },
     {
       "column": 112,
+      "end_column": 124,
+      "end_line": 73,
+      "fix": null,
       "line": 73,
       "matched_text": "have changed",
       "rule_id": "core:ste-verbs.complex-tense",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 3222,
+        "start": 3210
+      }
     },
     {
       "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
       "line": 75,
       "matched_text": "",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
-      "severity": "warning"
+      "severity": "warning",
+      "span": null
     },
     {
       "column": 4,
+      "end_column": 8,
+      "end_line": 75,
+      "fix": null,
       "line": 75,
       "matched_text": "our ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 3258,
+        "start": 3254
+      }
     },
     {
       "column": 46,
+      "end_column": 52,
+      "end_line": 75,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 3302,
+              "start": 3296
+            },
+            "text": "must"
+          }
+        ]
+      },
       "line": 75,
       "matched_text": "should",
       "rule_id": "core:ste-words.obligation-word-substitution",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 3302,
+        "start": 3296
+      }
     }
   ],
   "gate": {
     "passed": false,
-    "reasons": [
-      "2 error(s), limit 0"
-    ]
+    "reason_count": 1
   },
-  "score": 71.2
+  "paragraphs": 20,
+  "score": 71.2,
+  "sentences": 33,
+  "suggestions": 23,
+  "total_findings": 32,
+  "warnings": 7,
+  "words": 390
 }

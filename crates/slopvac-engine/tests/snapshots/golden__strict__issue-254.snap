@@ -3,34 +3,57 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 0,
   "findings": [
     {
       "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
       "line": 1,
       "matched_text": "",
       "rule_id": "core:ai-tells-formatting.bold-spray",
-      "severity": "warning"
+      "severity": "warning",
+      "span": null
     },
     {
       "column": 44,
+      "end_column": 45,
+      "end_line": 11,
+      "fix": null,
       "line": 11,
       "matched_text": ";",
       "rule_id": "core:ste-punctuation.semicolon-used",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 278,
+        "start": 277
+      }
     },
     {
       "column": 1,
+      "end_column": 59,
+      "end_line": 13,
+      "fix": null,
       "line": 13,
       "matched_text": "Choose `auto` when you want the checker to block findings.",
       "rule_id": "core:ste-procedural.condition-after-command",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 374,
+        "start": 316
+      }
     }
   ],
   "gate": {
     "passed": false,
-    "reasons": [
-      "score 77.5, minimum 85.0"
-    ]
+    "reason_count": 1
   },
-  "score": 77.5
+  "paragraphs": 4,
+  "score": 77.5,
+  "sentences": 8,
+  "suggestions": 1,
+  "total_findings": 3,
+  "warnings": 2,
+  "words": 57
 }

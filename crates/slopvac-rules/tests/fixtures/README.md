@@ -2,7 +2,7 @@
 
 | Path | What it is |
 | --- | --- |
-| `pattern-parity.json` | A frozen corpus and the spans Python's `regex` module finds in it for every lexical rule. Written by `generate.py`. The ignored `full_corpus` test in `tests/token_spans.rs` snapshots the 3.0 spans over all of its texts, for the nightly tier. |
+| `pattern-parity.json` | A frozen corpus and the spans Python's `regex` module finds in it for every lexical rule. Written by `generate.py`. The `full_corpus` test in `tests/core_rules.rs` snapshots the 3.0 spans over all of its texts; nextest excludes that binary from pull request runs, so it runs nightly. |
 | `token-cover.json` | The texts of the pull request span snapshots in `tests/token_spans.rs`. Written once by `derive_token_cover.py` from `pattern-parity.json` and the core category files. |
 | `derive_token_cover.py` | Selects the texts that cover every rule and matched-form pair of the corpus, adds every text with U+0130 or U+0131, and adds a probe for each declared token that no corpus text matches. |
 | `divergences.md` | Where PCRE2 and Python differ, and why. |

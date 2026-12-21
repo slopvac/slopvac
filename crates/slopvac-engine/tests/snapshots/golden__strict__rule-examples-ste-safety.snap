@@ -3,30 +3,46 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 2,
   "findings": [
     {
       "column": 1,
+      "end_column": 15,
+      "end_line": 1,
+      "fix": null,
       "line": 1,
       "matched_text": "WARNING: There",
       "rule_id": "core:ste-safety.safety-block-does-not-start-with-command",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 14,
+        "start": 0
+      }
     },
     {
       "column": 1,
+      "end_column": 13,
+      "end_line": 5,
+      "fix": null,
       "line": 5,
       "matched_text": "CAUTION: The",
       "rule_id": "core:ste-safety.safety-block-does-not-start-with-command",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 194,
+        "start": 182
+      }
     }
   ],
   "gate": {
     "passed": false,
-    "reasons": [
-      "2 error(s), limit 0",
-      "2.02 severity-weighted findings per 100 words, budget 1.5",
-      "score 61.9, minimum 85.0",
-      "ste-safety at 2.02 severity-weighted findings per 100 words, budget 0.0"
-    ]
+    "reason_count": 4
   },
-  "score": 61.9
+  "paragraphs": 6,
+  "score": 61.9,
+  "sentences": 9,
+  "suggestions": 0,
+  "total_findings": 2,
+  "warnings": 0,
+  "words": 99
 }

@@ -3,25 +3,43 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 0,
   "findings": [
     {
       "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
       "line": 25,
       "matched_text": "",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": null
     },
     {
       "column": 104,
+      "end_column": 119,
+      "end_line": 25,
+      "fix": null,
       "line": 25,
       "matched_text": "a wide range of",
       "rule_id": "core:ai-tells-content-shape.fake-specificity",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 924,
+        "start": 909
+      }
     }
   ],
   "gate": {
     "passed": true,
-    "reasons": []
+    "reason_count": 0
   },
-  "score": 98.6
+  "paragraphs": 8,
+  "score": 98.6,
+  "sentences": 27,
+  "suggestions": 1,
+  "total_findings": 2,
+  "warnings": 1,
+  "words": 303
 }

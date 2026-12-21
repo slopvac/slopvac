@@ -3,18 +3,32 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 0,
   "findings": [
     {
       "column": 4,
+      "end_column": 15,
+      "end_line": 33,
+      "fix": null,
       "line": 33,
       "matched_text": "architected",
       "rule_id": "core:prose-inflation.business-jargon",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 958,
+        "start": 947
+      }
     }
   ],
   "gate": {
     "passed": true,
-    "reasons": []
+    "reason_count": 0
   },
-  "score": 99.3
+  "paragraphs": 28,
+  "score": 99.3,
+  "sentences": 30,
+  "suggestions": 0,
+  "total_findings": 1,
+  "warnings": 1,
+  "words": 267
 }

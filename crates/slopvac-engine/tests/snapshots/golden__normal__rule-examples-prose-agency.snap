@@ -3,190 +3,368 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 0,
   "findings": [
     {
       "column": 1,
+      "end_column": 24,
+      "end_line": 1,
+      "fix": null,
       "line": 1,
       "matched_text": "The complaint becomes a",
       "rule_id": "core:prose-agency.false-agency",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 23,
+        "start": 0
+      }
     },
     {
       "column": 1,
+      "end_column": 26,
+      "end_line": 5,
+      "fix": null,
       "line": 5,
       "matched_text": "The suggestion turns into",
       "rule_id": "core:prose-agency.false-agency",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 85,
+        "start": 60
+      }
     },
     {
       "column": 1,
+      "end_column": 18,
+      "end_line": 9,
+      "fix": null,
       "line": 9,
       "matched_text": "The data tells us",
       "rule_id": "core:prose-agency.false-agency",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 167,
+        "start": 150
+      }
     },
     {
       "column": 19,
+      "end_column": 37,
+      "end_line": 9,
+      "fix": null,
       "line": 9,
       "matched_text": "the market rewards",
       "rule_id": "core:prose-agency.false-agency",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 186,
+        "start": 168
+      }
     },
     {
       "column": 1,
+      "end_column": 15,
+      "end_line": 13,
+      "fix": null,
       "line": 13,
       "matched_text": "It was decided",
       "rule_id": "core:prose-agency.agentless-passive",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 260,
+        "start": 246
+      }
     },
     {
       "column": 4,
+      "end_column": 15,
+      "end_line": 13,
+      "fix": null,
       "line": 13,
       "matched_text": "was decided",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 260,
+        "start": 249
+      }
     },
     {
       "column": 1,
+      "end_column": 19,
+      "end_line": 17,
+      "fix": null,
       "line": 17,
       "matched_text": "Mistakes were made",
       "rule_id": "core:prose-agency.agentless-passive",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 349,
+        "start": 331
+      }
     },
     {
       "column": 10,
+      "end_column": 19,
+      "end_line": 17,
+      "fix": null,
       "line": 17,
       "matched_text": "were made",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 349,
+        "start": 340
+      }
     },
     {
       "column": 1,
+      "end_column": 19,
+      "end_line": 21,
+      "fix": null,
       "line": 21,
       "matched_text": "It is assumed that",
       "rule_id": "core:prose-agency.agentless-passive",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 427,
+        "start": 409
+      }
     },
     {
       "column": 4,
+      "end_column": 14,
+      "end_line": 21,
+      "fix": null,
       "line": 21,
       "matched_text": "is assumed",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 422,
+        "start": 412
+      }
     },
     {
       "column": 4,
+      "end_column": 14,
+      "end_line": 23,
+      "fix": null,
       "line": 23,
       "matched_text": "is assumed",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 464,
+        "start": 454
+      }
     },
     {
       "column": 1,
+      "end_column": 16,
+      "end_line": 25,
+      "fix": null,
       "line": 25,
       "matched_text": "This was agreed",
       "rule_id": "core:prose-agency.agentless-passive",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 508,
+        "start": 493
+      }
     },
     {
       "column": 1,
+      "end_column": 9,
+      "end_line": 25,
+      "fix": null,
       "line": 25,
       "matched_text": "This was",
       "rule_id": "core:prose-craft.unclear-antecedent",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 501,
+        "start": 493
+      }
     },
     {
       "column": 6,
+      "end_column": 16,
+      "end_line": 25,
+      "fix": null,
       "line": 25,
       "matched_text": "was agreed",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 508,
+        "start": 498
+      }
     },
     {
       "column": 19,
+      "end_column": 31,
+      "end_line": 27,
+      "fix": null,
       "line": 27,
       "matched_text": "was rejected",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 562,
+        "start": 550
+      }
     },
     {
       "column": 39,
+      "end_column": 53,
+      "end_line": 27,
+      "fix": null,
       "line": 27,
       "matched_text": "was determined",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 584,
+        "start": 570
+      }
     },
     {
       "column": 1,
+      "end_column": 17,
+      "end_line": 29,
+      "fix": null,
       "line": 29,
       "matched_text": "The parser knows",
       "rule_id": "core:prose-agency.anthropomorphism",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 620,
+        "start": 604
+      }
     },
     {
       "column": 1,
+      "end_column": 20,
+      "end_line": 33,
+      "fix": null,
       "line": 33,
       "matched_text": "The app understands",
       "rule_id": "core:prose-agency.anthropomorphism",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 695,
+        "start": 676
+      }
     },
     {
       "column": 1,
+      "end_column": 7,
+      "end_line": 37,
+      "fix": null,
       "line": 37,
       "matched_text": "Look, ",
       "rule_id": "core:prose-agency.narrator-distance",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 754,
+        "start": 748
+      }
     },
     {
       "column": 7,
+      "end_column": 25,
+      "end_line": 37,
+      "fix": null,
       "line": 37,
       "matched_text": "developers tend to",
       "rule_id": "core:prose-agency.narrator-distance",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 772,
+        "start": 754
+      }
     },
     {
       "column": 1,
+      "end_column": 18,
+      "end_line": 41,
+      "fix": null,
       "line": 41,
       "matched_text": "It is recommended",
       "rule_id": "core:prose-agency.unattributed-recommendation",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 876,
+        "start": 859
+      }
     },
     {
       "column": 1,
+      "end_column": 19,
+      "end_line": 41,
+      "fix": null,
       "line": 41,
       "matched_text": "It is recommended ",
       "rule_id": "core:prose-craft.dead-opener",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 877,
+        "start": 859
+      }
     },
     {
       "column": 4,
+      "end_column": 18,
+      "end_line": 41,
+      "fix": null,
       "line": 41,
       "matched_text": "is recommended",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 876,
+        "start": 862
+      }
     },
     {
       "column": 1,
+      "end_column": 28,
+      "end_line": 45,
+      "fix": null,
       "line": 45,
       "matched_text": "The recommended approach is",
       "rule_id": "core:prose-agency.unattributed-recommendation",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 955,
+        "start": 928
+      }
     },
     {
       "column": 24,
+      "end_column": 39,
+      "end_line": 47,
+      "fix": null,
       "line": 47,
       "matched_text": "are recommended",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 1017,
+        "start": 1002
+      }
     }
   ],
   "gate": {
     "passed": false,
-    "reasons": [
-      "4.39 severity-weighted findings per 100 words, budget 3.0",
-      "score 44.6, minimum 70.0",
-      "prose-agency at 4.09 severity-weighted findings per 100 words, budget 0.8"
-    ]
+    "reason_count": 3
   },
-  "score": 44.6
+  "paragraphs": 24,
+  "score": 44.6,
+  "sentences": 24,
+  "suggestions": 10,
+  "total_findings": 25,
+  "warnings": 15,
+  "words": 171
 }

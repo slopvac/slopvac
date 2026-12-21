@@ -56,6 +56,20 @@ def test_rules_fixtures_are_current() -> None:
     assert result.returncode == 0, result.stderr or result.stdout
 
 
+COVER_SCRIPT = SCRIPT.with_name("derive_token_cover.py")
+
+
+def test_token_cover_is_current() -> None:
+    """`token-cover.json` matches the corpus and categories, and every declared token is covered."""
+    result = subprocess.run(
+        [sys.executable, str(COVER_SCRIPT), "--check"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr or result.stdout
+
+
 def _generate_module():
     import importlib.util
 

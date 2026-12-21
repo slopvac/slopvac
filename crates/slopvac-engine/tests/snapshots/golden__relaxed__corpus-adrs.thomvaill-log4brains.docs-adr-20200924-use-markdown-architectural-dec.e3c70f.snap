@@ -3,41 +3,74 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 0,
   "findings": [
     {
       "column": 45,
+      "end_column": 46,
+      "end_line": 14,
+      "fix": null,
       "line": 14,
       "matched_text": "–",
       "rule_id": "core:prose-format.no-unicode-dash",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 377,
+        "start": 374
+      }
     },
     {
       "column": 109,
+      "end_column": 110,
+      "end_line": 15,
+      "fix": null,
       "line": 15,
       "matched_text": "–",
       "rule_id": "core:prose-format.no-unicode-dash",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 542,
+        "start": 539
+      }
     },
     {
       "column": 116,
+      "end_column": 117,
+      "end_line": 16,
+      "fix": null,
       "line": 16,
       "matched_text": "–",
       "rule_id": "core:prose-format.no-unicode-dash",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 701,
+        "start": 698
+      }
     },
     {
       "column": 12,
+      "end_column": 13,
+      "end_line": 18,
+      "fix": null,
       "line": 18,
       "matched_text": "–",
       "rule_id": "core:prose-format.no-unicode-dash",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 831,
+        "start": 828
+      }
     }
   ],
   "gate": {
     "passed": false,
-    "reasons": [
-      "4 Unicode dash(es), limit 0"
-    ]
+    "reason_count": 1
   },
-  "score": 94.5
+  "paragraphs": 3,
+  "score": 94.5,
+  "sentences": 27,
+  "suggestions": 4,
+  "total_findings": 4,
+  "warnings": 0,
+  "words": 181
 }

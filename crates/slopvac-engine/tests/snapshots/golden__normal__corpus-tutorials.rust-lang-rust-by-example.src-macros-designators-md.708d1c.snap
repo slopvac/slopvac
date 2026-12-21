@@ -3,25 +3,46 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 0,
   "findings": [
     {
       "column": 26,
+      "end_column": 41,
+      "end_line": 3,
+      "fix": null,
       "line": 3,
       "matched_text": "are prefixed by",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 55,
+        "start": 40
+      }
     },
     {
       "column": 1,
+      "end_column": 10,
+      "end_line": 51,
+      "fix": null,
       "line": 51,
       "matched_text": "These are",
       "rule_id": "core:prose-craft.unclear-antecedent",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 1301,
+        "start": 1292
+      }
     }
   ],
   "gate": {
     "passed": true,
-    "reasons": []
+    "reason_count": 0
   },
-  "score": 95.0
+  "paragraphs": 3,
+  "score": 95.0,
+  "sentences": 12,
+  "suggestions": 2,
+  "total_findings": 2,
+  "warnings": 0,
+  "words": 59
 }

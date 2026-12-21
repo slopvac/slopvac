@@ -3,151 +3,295 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 0,
   "findings": [
     {
       "column": 1,
+      "end_column": 15,
+      "end_line": 1,
+      "fix": null,
       "line": 1,
       "matched_text": "If configured,",
       "rule_id": "core:ste-sentences.omitted-subject",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 14,
+        "start": 0
+      }
     },
     {
       "column": 14,
+      "end_column": 27,
+      "end_line": 3,
+      "fix": null,
       "line": 3,
       "matched_text": "is configured",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 78,
+        "start": 65
+      }
     },
     {
       "column": 1,
+      "end_column": 14,
+      "end_line": 5,
+      "fix": null,
       "line": 5,
       "matched_text": "Once enabled,",
       "rule_id": "core:ste-sentences.omitted-subject",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 123,
+        "start": 110
+      }
     },
     {
       "column": 16,
+      "end_column": 26,
+      "end_line": 7,
+      "fix": null,
       "line": 7,
       "matched_text": "is enabled",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 180,
+        "start": 170
+      }
     },
     {
       "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
       "line": 9,
       "matched_text": "",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
-      "severity": "warning"
+      "severity": "warning",
+      "span": null
     },
     {
       "column": 20,
+      "end_column": 21,
+      "end_line": 28,
+      "fix": null,
       "line": 28,
       "matched_text": ";",
       "rule_id": "core:ste-punctuation.semicolon-used",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 666,
+        "start": 665
+      }
     },
     {
       "column": 1,
+      "end_column": 38,
+      "end_line": 36,
+      "fix": null,
       "line": 36,
       "matched_text": "Restart worker after you edit config.",
       "rule_id": "core:ste-procedural.condition-after-command",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 819,
+        "start": 782
+      }
     },
     {
       "column": 1,
+      "end_column": 15,
+      "end_line": 36,
+      "fix": null,
       "line": 36,
       "matched_text": "Restart worker",
       "rule_id": "core:ste-sentences.missing-article-or-determiner",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 796,
+        "start": 782
+      }
     },
     {
       "column": 1,
+      "end_column": 46,
+      "end_line": 38,
+      "fix": null,
       "line": 38,
       "matched_text": "Restart the worker after you edit the config.",
       "rule_id": "core:ste-procedural.condition-after-command",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 866,
+        "start": 821
+      }
     },
     {
       "column": 1,
+      "end_column": 40,
+      "end_line": 40,
+      "fix": null,
       "line": 40,
       "matched_text": "Delete branch when the merge completes.",
       "rule_id": "core:ste-procedural.condition-after-command",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 907,
+        "start": 868
+      }
     },
     {
       "column": 1,
+      "end_column": 14,
+      "end_line": 40,
+      "fix": null,
       "line": 40,
       "matched_text": "Delete branch",
       "rule_id": "core:ste-sentences.missing-article-or-determiner",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 881,
+        "start": 868
+      }
     },
     {
       "column": 1,
+      "end_column": 44,
+      "end_line": 42,
+      "fix": null,
       "line": 42,
       "matched_text": "Delete the branch when the merge completes.",
       "rule_id": "core:ste-procedural.condition-after-command",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 952,
+        "start": 909
+      }
     },
     {
       "column": 1,
+      "end_column": 33,
+      "end_line": 44,
+      "fix": null,
       "line": 44,
       "matched_text": "Restart cache before you deploy.",
       "rule_id": "core:ste-procedural.condition-after-command",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 986,
+        "start": 954
+      }
     },
     {
       "column": 1,
+      "end_column": 14,
+      "end_line": 44,
+      "fix": null,
       "line": 44,
       "matched_text": "Restart cache",
       "rule_id": "core:ste-sentences.missing-article-or-determiner",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 967,
+        "start": 954
+      }
     },
     {
       "column": 1,
+      "end_column": 40,
+      "end_line": 48,
+      "fix": null,
       "line": 48,
       "matched_text": "Restart index after the schema changes.",
       "rule_id": "core:ste-procedural.condition-after-command",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 1050,
+        "start": 1011
+      }
     },
     {
       "column": 1,
+      "end_column": 14,
+      "end_line": 48,
+      "fix": null,
       "line": 48,
       "matched_text": "Restart index",
       "rule_id": "core:ste-sentences.missing-article-or-determiner",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 1024,
+        "start": 1011
+      }
     },
     {
       "column": 1,
+      "end_column": 12,
+      "end_line": 52,
+      "fix": null,
       "line": 52,
       "matched_text": "Note worker",
       "rule_id": "core:ste-sentences.missing-article-or-determiner",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 1110,
+        "start": 1099
+      }
     },
     {
       "column": 1,
+      "end_column": 38,
+      "end_line": 56,
+      "fix": null,
       "line": 56,
       "matched_text": "Restart runner after the build fails.",
       "rule_id": "core:ste-procedural.condition-after-command",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 1210,
+        "start": 1173
+      }
     },
     {
       "column": 1,
+      "end_column": 15,
+      "end_line": 56,
+      "fix": null,
       "line": 56,
       "matched_text": "Restart runner",
       "rule_id": "core:ste-sentences.missing-article-or-determiner",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 1187,
+        "start": 1173
+      }
     },
     {
       "column": 1,
+      "end_column": 5,
+      "end_line": 58,
+      "fix": null,
       "line": 58,
       "matched_text": "Our ",
       "rule_id": "core:prose-craft.first-person-plural",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 1216,
+        "start": 1212
+      }
     }
   ],
   "gate": {
     "passed": true,
-    "reasons": []
+    "reason_count": 0
   },
-  "score": 82.5
+  "paragraphs": 22,
+  "score": 82.5,
+  "sentences": 37,
+  "suggestions": 19,
+  "total_findings": 20,
+  "warnings": 1,
+  "words": 197
 }

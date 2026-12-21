@@ -3,18 +3,32 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 0,
   "findings": [
     {
       "column": 15,
+      "end_column": 26,
+      "end_line": 22,
+      "fix": null,
       "line": 22,
       "matched_text": "can help to",
       "rule_id": "core:prose-inflation.hedge-stack",
-      "severity": "suggestion"
+      "severity": "suggestion",
+      "span": {
+        "end": 784,
+        "start": 773
+      }
     }
   ],
   "gate": {
     "passed": true,
-    "reasons": []
+    "reason_count": 0
   },
-  "score": 98.8
+  "paragraphs": 6,
+  "score": 98.8,
+  "sentences": 19,
+  "suggestions": 1,
+  "total_findings": 1,
+  "warnings": 0,
+  "words": 208
 }

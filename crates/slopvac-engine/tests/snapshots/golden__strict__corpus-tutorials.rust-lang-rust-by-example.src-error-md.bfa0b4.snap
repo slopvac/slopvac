@@ -3,94 +3,169 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
+  "errors": 8,
   "findings": [
     {
       "column": 7,
+      "end_column": 14,
+      "end_line": 5,
+      "fix": null,
       "line": 5,
       "matched_text": "clearly",
       "rule_id": "core:prose-inflation.borderline-hype",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 181,
+        "start": 174
+      }
     },
     {
       "column": 36,
+      "end_column": 43,
+      "end_line": 6,
+      "fix": null,
       "line": 6,
       "matched_text": "various",
       "rule_id": "core:prose-inflation.vague-quantifier",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 286,
+        "start": 279
+      }
     },
     {
       "column": 1,
+      "end_column": 10,
+      "end_line": 8,
+      "fix": null,
       "line": 8,
       "matched_text": "There are",
       "rule_id": "core:prose-craft.dead-opener",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 307,
+        "start": 298
+      }
     },
     {
       "column": 11,
+      "end_column": 18,
+      "end_line": 8,
+      "fix": null,
       "line": 8,
       "matched_text": "various",
       "rule_id": "core:prose-inflation.vague-quantifier",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 315,
+        "start": 308
+      }
     },
     {
       "column": 59,
+      "end_column": 72,
+      "end_line": 8,
+      "fix": null,
       "line": 8,
       "matched_text": "are described",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 369,
+        "start": 356
+      }
     },
     {
       "column": 1,
+      "end_column": null,
+      "end_line": null,
+      "fix": null,
       "line": 13,
       "matched_text": "",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
-      "severity": "error"
+      "severity": "error",
+      "span": null
     },
     {
       "column": 9,
+      "end_column": 25,
+      "end_line": 14,
+      "fix": null,
       "line": 14,
       "matched_text": "been implemented",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 681,
+        "start": 665
+      }
     },
     {
       "column": 1,
+      "end_column": 9,
+      "end_line": 19,
+      "fix": null,
       "line": 19,
       "matched_text": "have one",
       "rule_id": "core:ste-verbs.complex-tense",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 984,
+        "start": 976
+      }
     },
     {
       "column": 42,
+      "end_column": 55,
+      "end_line": 20,
+      "fix": null,
       "line": 20,
       "matched_text": "is guaranteed",
       "rule_id": "core:ste-verbs.passive-voice",
-      "severity": "error"
+      "severity": "error",
+      "span": {
+        "end": 1112,
+        "start": 1099
+      }
     },
     {
       "column": 68,
+      "end_column": 74,
+      "end_line": 25,
+      "fix": null,
       "line": 25,
       "matched_text": "please",
       "rule_id": "core:prose-craft.politeness",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 1397,
+        "start": 1391
+      }
     },
     {
       "column": 75,
+      "end_column": 15,
+      "end_line": 26,
+      "fix": null,
       "line": 25,
       "matched_text": "don't do that unless",
       "rule_id": "core:prose-craft.negative-requirement",
-      "severity": "warning"
+      "severity": "warning",
+      "span": {
+        "end": 1418,
+        "start": 1398
+      }
     }
   ],
   "gate": {
     "passed": false,
-    "reasons": [
-      "8 error(s), limit 0",
-      "3.70 severity-weighted findings per 100 words, budget 1.5",
-      "score 35.8, minimum 85.0",
-      "prose-inflation at 1.17 severity-weighted findings per 100 words, budget 0.3",
-      "ste-verbs at 1.56 severity-weighted findings per 100 words, budget 0.4"
-    ]
+    "reason_count": 5
   },
-  "score": 35.8
+  "paragraphs": 6,
+  "score": 35.8,
+  "sentences": 17,
+  "suggestions": 0,
+  "total_findings": 11,
+  "warnings": 3,
+  "words": 257
 }
