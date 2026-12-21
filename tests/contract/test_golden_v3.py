@@ -284,12 +284,14 @@ def _marker_command(tmp_path):
     return str(script), marker
 
 
+@pytest.mark.pre30_2x
 def test_the_launcher_reports_the_slopvac_source_it_imports():
     argv = [*shlex.split(golden.REFERENCE_COMMAND), "--print-slopvac-source"]
     proc = golden.subprocess.run(argv, capture_output=True, text=True, check=True)
     assert Path(proc.stdout.strip()) == golden.REFERENCE_SRC
 
 
+@pytest.mark.pre30_2x
 def test_the_default_reference_from_the_checkout_passes():
     assert golden.installed_reference_problems(golden.REFERENCE_COMMAND) == []
 
@@ -450,6 +452,7 @@ def test_staged_files_keep_their_real_extension(captured):
 
 
 @pytest.mark.parametrize("mode", ["parity"])
+@pytest.mark.pre30_2x
 def test_the_python_reference_matches_its_golden(mode):
     assert golden.compare(mode, golden.REFERENCE_COMMAND, flavor="2x") == []
 
@@ -488,6 +491,7 @@ def _rule(rule_id):
     return next(r for r in load_ruleset().rules if r.qualified_id == rule_id)
 
 
+@pytest.mark.pre30_2x  # runs the live 2.x pipeline
 def test_the_reference_runs_metric_and_text_type_rules_natively():
     from slopvac.model import RuleKind, TextType
     from slopvac.pipeline import reference_native_rules
@@ -520,6 +524,7 @@ def _vale_finding(rule_id, matched):
     )
 
 
+@pytest.mark.pre30_2x  # runs the live 2.x pipeline
 def test_the_reference_drops_vale_all_caps_matches_of_rules_that_skip_them():
     from slopvac.pipeline import reference_vale_findings
 
@@ -542,6 +547,7 @@ def test_the_reference_drops_vale_all_caps_matches_of_rules_that_skip_them():
     ]
 
 
+@pytest.mark.pre30_2x  # runs the live 2.x pipeline
 def test_the_reference_drops_vale_findings_of_natively_run_rules():
     from slopvac.pipeline import reference_vale_findings
 
@@ -586,11 +592,13 @@ def _named(text):
     return {i for i in SMALL_SUITE if f"/{i}:" in text}
 
 
+@pytest.mark.pre30_2x
 def test_the_small_suite_is_clean_for_the_reference(small_suite, capsys):
     code = golden.main(["check", "--candidate", REFERENCE, "--flavor", "2x"])
     assert code == 0, capsys.readouterr().err
 
 
+@pytest.mark.pre30_2x
 def test_diff_of_a_binary_with_itself_is_empty(small_suite):
     assert (
         golden.main(["diff", "--a", REFERENCE, "--b", REFERENCE, "--flavor", "2x"]) == 0
@@ -608,6 +616,7 @@ def _shim(tmp_path, body):
     return f"{sys.executable} {shim}"
 
 
+@pytest.mark.pre30_2x
 def test_diff_reports_a_changed_severity(small_suite, tmp_path, capsys):
     shim = _shim(
         tmp_path,
@@ -625,6 +634,7 @@ def test_diff_reports_a_changed_severity(small_suite, tmp_path, capsys):
     assert _named(out) == set(SMALL_SUITE), out
 
 
+@pytest.mark.pre30_2x
 def test_check_fails_for_a_candidate_with_a_different_gate(
     small_suite, tmp_path, capsys
 ):
@@ -639,6 +649,7 @@ def test_check_fails_for_a_candidate_with_a_different_gate(
     assert _named(err) == set(SMALL_SUITE), err
 
 
+@pytest.mark.pre30_2x
 def test_check_fails_when_only_the_run_summary_differs(small_suite, tmp_path, capsys):
     shim = _shim(
         tmp_path,
@@ -653,6 +664,7 @@ def test_check_fails_when_only_the_run_summary_differs(small_suite, tmp_path, ca
     assert _named(err) == set()
 
 
+@pytest.mark.pre30_2x
 def test_check_fails_when_only_the_process_exit_status_differs(
     small_suite, tmp_path, capsys
 ):

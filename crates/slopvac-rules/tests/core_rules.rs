@@ -132,8 +132,9 @@ fn every_core_category_file_validates_against_both_schemas() {
     assert_eq!(n, 27);
 }
 
+/// Reads the 2.x rule YAML, so it runs once before 3.0 (the `pre30_2x_` prefix).
 #[test]
-fn the_core_pack_loads_every_category_and_rule() {
+fn pre30_2x_the_core_pack_loads_every_category_and_rule() {
     let set = core();
     assert_eq!(set.categories().len(), 27);
     let (rules, judgement) = yaml_counts();

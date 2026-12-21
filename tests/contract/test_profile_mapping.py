@@ -1,10 +1,10 @@
-"""The 2.x profile mapping reproduces every 2.x gate input.
+"""The generated legacy styles and the reference expansion follow the 2.x engine.
 
-The 2.x engine is the ground truth. The reference resolver in
-``preserve_expansion`` applies the 3.0 precedence to the generated
-``core:legacy-<profile>`` styles. It must agree with the engine on every rule
-(checked and judgement), category budget, weight and threshold, for strict, normal
-and relaxed, and for configs with profile overrides and authored settings.
+The reference resolver in ``preserve_expansion`` applies the 3.0 precedence to the
+generated ``core:legacy-<profile>`` styles, and its ``expand`` is the reference for
+``slopvac migrate --preserve-behavior``. The tests marked ``pre30_2x`` check both against
+the 2.x engine, once before the 3.0 release. The recurring check of the promise runs the
+3.0 binary against frozen 2.x results: ``test_preserve_behavior_frozen_2x.py``.
 """
 
 from __future__ import annotations
@@ -24,12 +24,11 @@ from preserve_expansion import (
     style_layer,
     to_2x_config,
 )
+from profile_mapping_2x import NO_RULE_CATEGORIES, SCENARIOS
 from referencing import Registry, Resource
 
 SCHEMAS = ROOT / "schemas" / "v3"
 PROFILES = mapping.PROFILES
-# Categories that the 2.x profile tables name but no 2.x rule belongs to.
-NO_RULE_CATEGORIES = {"meta", "orwell-voice", "prose-density", "ste-vocabulary"}
 # 2.x rules that 3.0 removed: the styles carry no entry, so the 2.x state has no 3.0 twin.
 REMOVED = set(mapping.load_removed_rules())
 
@@ -77,7 +76,8 @@ def test_no_shipped_legacy_preset_sets_a_removed_rule():
 # --- default config, every rule -------------------------------------------
 
 
-def test_every_rule_resolves_to_its_2x_state(truth):
+@pytest.mark.pre30_2x
+def test_reference_resolver_gives_every_rule_its_2x_state(truth):
     profile, ruleset, _, states = truth
     layers = [style_layer(profile)]
     wrong = {}
@@ -96,12 +96,14 @@ def test_every_rule_resolves_to_its_2x_state(truth):
     assert wrong == {}
 
 
+@pytest.mark.pre30_2x
 def test_the_catalogue_includes_judgement_rules(truth):
     _, ruleset, _, states = truth
     assert len(ruleset.judgement_rules) > 0
     assert set(states) == {r.qualified_id for r in ruleset.all_rules}
 
 
+@pytest.mark.pre30_2x
 def test_judgement_level_follows_the_tier(truth):
     profile, ruleset, _, _ = truth
     style = _style(profile)
@@ -119,6 +121,7 @@ def test_a_judgement_rule_in_an_off_category_keeps_its_tier_level():
     assert style["rules"]["prose-scope.code-change-prose-scope"] == "suggestion"
 
 
+@pytest.mark.pre30_2x
 def test_checklist_selection_matches_2x(truth):
     profile, ruleset, _, _ = truth
     from slopvac.enums import Tier  # noqa: F401  (documents the tier source)
@@ -141,23 +144,6 @@ def test_checklist_selection_matches_2x(truth):
         assert got == want, genre.name
 
 
-def test_category_budgets_and_weights_match_2x(truth):
-    profile, _, resolved, _ = truth
-    dials = _style(profile)["categories"]
-    # `spelling` is the 3.0 home of the generated spelling rule, checked below.
-    added = set(mapping.ADDED_IN_3) | {mapping.SPELLING_CATEGORY_3X}
-    assert set(dials) - added == set(resolved.categories) - NO_RULE_CATEGORIES
-    for name in mapping.ADDED_IN_3:
-        # 2.x had no such category: the style sets it off, so it weighs 0.
-        assert dials[name] == {"severity": "off"}, name
-    # 2.x gave the generated spelling rule the dials of `ste-words`.
-    assert dials[mapping.SPELLING_CATEGORY_3X] == dials[mapping.SPELLING_CATEGORY_2X]
-    for name in set(dials) - added:
-        settings = resolved.categories[name]
-        assert dials[name].get("max_per_100_words") == settings.max_per_100_words, name
-        assert dials[name].get("weight") == settings.weight, name
-
-
 @pytest.mark.parametrize("category", ["diagram", "terms"])
 @pytest.mark.parametrize("profile", PROFILES)
 def test_a_legacy_style_sets_a_3x_category_off(profile, category):
@@ -168,6 +154,7 @@ def test_a_legacy_style_sets_a_3x_category_off(profile, category):
     assert severity == "off", f"{profile}: categories.{category} is {entry!r}, not off"
 
 
+@pytest.mark.pre30_2x
 def test_a_legacy_style_names_exactly_the_2x_rules_and_categories(truth):
     profile, ruleset, resolved, _ = truth
     style = _style(profile)
@@ -206,6 +193,7 @@ def test_the_vocabulary_companion_keeps_the_2x_level_of_each_vocabulary_rule(
     }
 
 
+@pytest.mark.pre30_2x
 @pytest.mark.parametrize("profile", PROFILES)
 def test_a_legacy_style_turns_every_vocabulary_rule_off(profile):
     # Vocabulary checking is opt-in: a style cannot set a blocklist, and an
@@ -223,6 +211,7 @@ def test_a_legacy_style_turns_every_vocabulary_rule_off(profile):
     )
 
 
+@pytest.mark.pre30_2x
 @pytest.mark.parametrize(
     ("profile", "level"), [("strict", None), ("normal", None), ("relaxed", "off")]
 )
@@ -233,19 +222,6 @@ def test_spelling_follows_the_2x_tier(profile, level):
     assert entries.get(mapping.SPELLING_3X) == level
     assert "ste-words.spelling" not in entries
     assert (states["ste-words.spelling"][1] == "off") is (profile == "relaxed")
-
-
-def test_mapping_json_thresholds_match_2x(truth):
-    profile, _, resolved, _ = truth
-    entry = json.loads((mapping.OUT / "mapping.json").read_text("utf-8"))["profiles"][
-        profile
-    ]
-    dumped = resolved.thresholds.model_dump()
-    assert entry["thresholds"] == {
-        k: v for k, v in dumped.items() if v is not None and k in mapping.THRESHOLD_KEYS
-    }
-    assert entry["severity_shift"] == 0
-    assert entry["style"] == f"core:legacy-{profile}"
 
 
 def test_per_rule_default_under_an_error_category_keeps_its_warning():
@@ -302,210 +278,10 @@ def test_generated_style_validates_against_the_style_schema(profile, name):
 
 # --- configs with overrides and authored settings -------------------------
 
-SCENARIOS = {
-    "profile-override": (
-        {
-            "profile": "normal",
-            "overrides": [{"files": ["docs/**"], "profile": "relaxed"}],
-        },
-        ["docs/a.md", "src/a.md"],
-    ),
-    "authored-category-severity": (
-        {"profile": "normal", "categories": {"prose-craft": {"severity": "error"}}},
-        ["a.md"],
-    ),
-    "authored-category-floor-only": (
-        {
-            "profile": "normal",
-            "categories": {"ste-verbs": {"minimum_severity": "warning"}},
-        },
-        ["a.md"],
-    ),
-    "authored-category-off": (
-        {"profile": "strict", "categories": {"prose-inflation": "off"}},
-        ["a.md"],
-    ),
-    "authored-category-revives-off": (
-        {"profile": "relaxed", "categories": {"prose-craft": "warning"}},
-        ["a.md"],
-    ),
-    "authored-rule": (
-        {"profile": "normal", "rules": {"prose-craft.spacing": "error"}},
-        ["a.md"],
-    ),
-    "rule-default-survives-authored-category": (
-        {"profile": "normal", "categories": {"prose-inclusive": "error"}},
-        ["a.md"],
-    ),
-    "override-authors-category": (
-        {
-            "profile": "normal",
-            "overrides": [
-                {"files": ["docs/**"], "categories": {"prose-craft": "error"}}
-            ],
-        },
-        ["docs/a.md", "src/a.md"],
-    ),
-    "profile-override-keeps-top-authored-category": (
-        {
-            "profile": "normal",
-            "categories": {"prose-craft": {"severity": "warning", "weight": 3.0}},
-            "overrides": [{"files": ["docs/**"], "profile": "relaxed"}],
-        },
-        ["docs/a.md", "src/a.md"],
-    ),
-    "profile-override-keeps-top-authored-rule": (
-        {
-            "profile": "normal",
-            "rules": {"ste-verbs.passive-voice": "error"},
-            "overrides": [{"files": ["docs/**"], "profile": "relaxed"}],
-        },
-        ["docs/a.md"],
-    ),
-    "profile-override-with-own-category": (
-        {
-            "profile": "normal",
-            "overrides": [
-                {
-                    "files": ["docs/**"],
-                    "profile": "strict",
-                    "categories": {"orwell-voice": "error"},
-                }
-            ],
-        },
-        ["docs/a.md"],
-    ),
-    "judgement-entries-are-ignored": (
-        {
-            "profile": "normal",
-            "rules": {"orwell.concrete-floor": "off"},
-            "overrides": [
-                {"files": ["docs/**"], "rules": {"orwell.concrete-floor": "error"}}
-            ],
-        },
-        ["a.md", "docs/a.md"],
-    ),
-    "top-rule-ignored-at-baseline-valid-in-override": (
-        {
-            "profile": "relaxed",
-            "rules": {"orwell.not-un": "error"},
-            "overrides": [{"files": ["docs/**"], "profile": "strict"}],
-        },
-        ["a.md", "docs/a.md"],
-    ),
-    "top-rule-valid-at-baseline-ignored-in-override": (
-        {
-            "profile": "strict",
-            "rules": {"orwell.not-un": "warning"},
-            "overrides": [{"files": ["docs/**"], "profile": "relaxed"}],
-        },
-        ["a.md", "docs/a.md"],
-    ),
-    "override-revives-category-and-rule": (
-        {
-            "profile": "relaxed",
-            "overrides": [
-                {
-                    "files": ["docs/**"],
-                    "categories": {"prose-craft": "warning"},
-                    "rules": {"prose-craft.spacing": "error"},
-                }
-            ],
-        },
-        ["a.md", "docs/a.md"],
-    ),
-    "budget-cleared-after-an-earlier-switch": (
-        {
-            "profile": "strict",
-            "overrides": [
-                {"files": ["docs/**"], "profile": "normal"},
-                {"files": ["docs/api/**"], "profile": "strict"},
-            ],
-        },
-        ["docs/api/a.md", "docs/b.md", "c.md"],
-    ),
-    "budget-restored-by-the-reverse-switch": (
-        {
-            "profile": "strict",
-            "overrides": [{"files": ["docs/**"], "profile": "normal"}],
-        },
-        ["docs/a.md", "c.md"],
-    ),
-    "authored-budget-survives-a-switch": (
-        {
-            "profile": "normal",
-            "categories": {"orwell-voice": {"max_per_100_words": 2.0}},
-            "overrides": [{"files": ["docs/**"], "profile": "strict"}],
-        },
-        ["docs/a.md", "c.md"],
-    ),
-    "later-block-rule-ignored-by-an-earlier-profile-switch": (
-        {
-            "profile": "relaxed",
-            "overrides": [
-                {"files": ["docs/**"], "profile": "strict"},
-                {"files": ["docs/api/**"], "rules": {"orwell.not-un": "warning"}},
-            ],
-        },
-        ["docs/api/a.md", "docs/b.md", "c.md"],
-    ),
-    "later-block-rule-revived-by-an-earlier-category": (
-        {
-            "profile": "relaxed",
-            "overrides": [
-                {"files": ["docs/**"], "categories": {"prose-craft": "warning"}},
-                {"files": ["docs/api/**"], "rules": {"prose-craft.spacing": "error"}},
-            ],
-        },
-        ["docs/api/a.md", "docs/b.md", "c.md"],
-    ),
-    "later-block-rule-ignored-after-a-switch-to-relaxed": (
-        {
-            "profile": "strict",
-            "overrides": [
-                {"files": ["docs/**"], "profile": "relaxed"},
-                {"files": ["docs/api/**"], "rules": {"orwell.not-un": "warning"}},
-            ],
-        },
-        ["docs/api/a.md", "docs/b.md", "c.md"],
-    ),
-    "top-rule-ignored-only-in-a-nested-scope": (
-        {
-            "profile": "strict",
-            "rules": {"orwell.not-un": "warning"},
-            "overrides": [
-                {"files": ["docs/**"], "profile": "normal"},
-                {"files": ["docs/api/**"], "profile": "relaxed"},
-            ],
-        },
-        ["docs/api/a.md", "docs/b.md", "c.md"],
-    ),
-    "literal-path-also-matches-its-descendants": (
-        {
-            "profile": "strict",
-            "rules": {"orwell.not-un": "warning"},
-            "overrides": [
-                {"files": ["docs/api"], "profile": "relaxed"},
-                {"files": ["docs/api/**"], "profile": "strict"},
-            ],
-        },
-        ["docs/api", "docs/api/a.md", "docs/b.md"],
-    ),
-    "two-profile-overrides": (
-        {
-            "profile": "normal",
-            "overrides": [
-                {"files": ["docs/**"], "profile": "relaxed"},
-                {"files": ["docs/api/**"], "profile": "strict"},
-            ],
-        },
-        ["docs/api/a.md", "docs/b.md", "c.md"],
-    ),
-}
 
-
+@pytest.mark.pre30_2x
 @pytest.mark.parametrize("name", sorted(SCENARIOS))
-def test_expansion_reproduces_2x_for_each_file(name, ruleset):
+def test_reference_expansion_reproduces_2x_for_each_file(name, ruleset):
     config2, paths = SCENARIOS[name]
     config3 = expand(config2, ruleset)
     styles = {p: style_layer(p) for p in PROFILES}
@@ -541,6 +317,7 @@ def test_expansion_reproduces_2x_for_each_file(name, ruleset):
             assert category_dial(layers, cat, "weight") == settings.weight, (path, cat)
 
 
+@pytest.mark.pre30_2x
 def test_ignored_2x_rule_entry_is_dropped(ruleset):
     excluded = next(
         r for r in ruleset.rules if r.tier_for("relaxed").value == "excluded"
@@ -551,6 +328,7 @@ def test_ignored_2x_rule_entry_is_dropped(ruleset):
     assert states[excluded.qualified_id] == (False, "off")
 
 
+@pytest.mark.pre30_2x
 def test_a_profile_override_clears_a_budget_with_none(ruleset):
     # ai-tells-agentic has a budget at normal and none at relaxed.
     config3 = expand(
@@ -655,6 +433,7 @@ def test_every_hand_derived_layout_has_a_scenario():
     assert set(LAYOUTS) <= set(held)
 
 
+@pytest.mark.pre30_2x
 @pytest.mark.parametrize("name", sorted(LAYOUTS))
 def test_block_order_and_guard_folding_follow_the_e3_rule(name, ruleset):
     config2 = LAYOUT_ONLY[name] if name in LAYOUT_ONLY else SCENARIOS[name][0]
@@ -662,6 +441,7 @@ def test_block_order_and_guard_folding_follow_the_e3_rule(name, ruleset):
     assert got == LAYOUTS[name]
 
 
+@pytest.mark.pre30_2x
 @pytest.mark.parametrize(
     "files",
     [
@@ -721,6 +501,7 @@ REGION_PATHS = [
 ]
 
 
+@pytest.mark.pre30_2x
 @pytest.mark.parametrize(
     "blocks",
     [

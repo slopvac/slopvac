@@ -89,6 +89,7 @@ def _generate_module():
     return module
 
 
+@pytest.mark.pre30_2x  # generate.py imports the 2.x package
 def test_merge_corpus_keeps_every_stored_text_in_order_and_appends_new_ones() -> None:
     merge = _generate_module().merge_corpus
     stored = ["b", "a", "stale"]
@@ -96,6 +97,7 @@ def test_merge_corpus_keeps_every_stored_text_in_order_and_appends_new_ones() ->
     assert merge(stored, built) == ["b", "a", "stale", "new"]
 
 
+@pytest.mark.pre30_2x  # generate.py imports the 2.x package
 def test_refresh_keeps_a_stored_corpus_and_appends_the_new_rule_examples(tmp_path) -> None:
     import json
 
@@ -114,6 +116,7 @@ def test_refresh_keeps_a_stored_corpus_and_appends_the_new_rule_examples(tmp_pat
     assert len(texts) == len(set(texts))
 
 
+@pytest.mark.pre30_2x  # generate.py imports the 2.x package
 def test_refresh_seeds_the_corpus_with_the_stored_and_the_rebuilt_texts(tmp_path) -> None:
     import json
 
@@ -133,6 +136,7 @@ def test_refresh_seeds_the_corpus_with_the_stored_and_the_rebuilt_texts(tmp_path
     assert set(rebuilt) <= set(texts)
 
 
+@pytest.mark.pre30_2x  # generate.py imports the 2.x package
 def test_refresh_appends_repository_prose_missing_from_the_stored_corpus(tmp_path) -> None:
     import json
 
@@ -155,6 +159,7 @@ def test_refresh_appends_repository_prose_missing_from_the_stored_corpus(tmp_pat
     assert set(prose_only) <= set(texts)
 
 
+@pytest.mark.pre30_2x  # generate.py imports the 2.x package
 def test_output_paths_default_to_the_shipped_files_and_out_moves_both(tmp_path) -> None:
     module = _generate_module()
     assert module.output_paths(None) == (module.CORE, module.PARITY)
@@ -164,6 +169,7 @@ def test_output_paths_default_to_the_shipped_files_and_out_moves_both(tmp_path) 
     )
 
 
+@pytest.mark.pre30_2x  # generate.py imports the 2.x package
 def test_a_bare_out_is_a_usage_error_not_a_traceback(tmp_path) -> None:
     result = _run_generator(tmp_path, "--out")
     assert result.returncode == 2
@@ -171,6 +177,7 @@ def test_a_bare_out_is_a_usage_error_not_a_traceback(tmp_path) -> None:
     assert "Traceback" not in result.stderr
 
 
+@pytest.mark.pre30_2x  # generate.py imports the 2.x package
 def test_a_repeated_out_is_a_usage_error_and_writes_nothing(tmp_path) -> None:
     first, second = tmp_path / "sandbox", tmp_path / "existing"
     first.mkdir()
@@ -185,6 +192,7 @@ def test_a_repeated_out_is_a_usage_error_and_writes_nothing(tmp_path) -> None:
     assert keep.read_text(encoding="utf-8") == "{}"
 
 
+@pytest.mark.pre30_2x  # generate.py imports the 2.x package
 def test_an_empty_out_is_a_usage_error_and_writes_nothing(tmp_path) -> None:
     (tmp_path / "categories").mkdir()
     keep = tmp_path / "categories" / "keep.json"
@@ -196,6 +204,7 @@ def test_an_empty_out_is_a_usage_error_and_writes_nothing(tmp_path) -> None:
     assert keep.read_text(encoding="utf-8") == "{}"
 
 
+@pytest.mark.pre30_2x  # generate.py imports the 2.x package
 def test_out_equals_form_selects_a_directory_that_starts_with_a_dash(tmp_path) -> None:
     import json
 
