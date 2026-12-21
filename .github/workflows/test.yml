@@ -530,8 +530,6 @@ jobs:
       PART: ${{ matrix.part }}
       PARTS: ${{ needs.changes.outputs.rust_parts_total }}
       PROFILE: ${{ needs.changes.outputs.rust_profile }}
-      # VARIANT-1 (throwaway): no debuginfo in the test build.
-      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

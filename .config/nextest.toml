@@ -1,3 +1,5 @@
+experimental = ["setup-scripts"]
+
 [profile.default]
 fail-fast = true
 # Matches CI, so a hung test ends a local run in minutes.
@@ -53,6 +55,16 @@ slow-timeout = { period = "60s", terminate-after = 5 }
 filter = "binary_id(slopvac-engine::accuracy) & test(=accuracy::no_rule_regressed_against_the_baseline)"
 threads-required = "num-cpus"
 slow-timeout = { period = "120s", terminate-after = 5 }
+
+# Two test files build an example inside the run. One setup script builds both before
+# the first of those tests starts, and only when the selection includes one of them.
+[scripts.setup.build-examples]
+command = "bash scripts/ci/build-examples.sh"
+slow-timeout = { period = "120s", terminate-after = 3 }
+
+[[profile.ci.scripts]]
+filter = "binary_id(slopvac-engine::diagram_eval_example) | binary_id(slopvac-terms::reference)"
+setup = "build-examples"
 
 [profile.ci.junit]
 path = "junit.xml"

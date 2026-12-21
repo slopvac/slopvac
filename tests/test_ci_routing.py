@@ -1241,6 +1241,40 @@ def test_the_rust_shards_read_their_scope_on_the_steps_that_use_it():
             assert not step.get("env")
 
 
+def nextest_config() -> dict:
+    return tomllib.loads((ROOT / ".config" / "nextest.toml").read_text())
+
+
+def example_builds() -> set[tuple[str, str]]:
+    """The (package, example) pairs scripts/ci/build-examples.sh builds, from its cargo lines."""
+    pairs = set()
+    for line in (ROOT / "scripts" / "ci" / "build-examples.sh").read_text().splitlines():
+        words = shlex.split(line, comments=True)
+        if words[:2] == ["cargo", "build"]:
+            pairs.add((words[words.index("-p") + 1], words[words.index("--example") + 1]))
+    return pairs
+
+
+def test_the_examples_the_tests_build_are_built_once_by_a_nextest_setup_script():
+    # The shards build no example in a step; the setup script does, once per run and only
+    # when a selected test needs one, so no test pays for the compile.
+    assert "Build the examples" not in [s.get("name") for s in JOBS["rust"]["steps"]]
+    config = nextest_config()
+    assert config["experimental"] == ["setup-scripts"]
+    script = config["scripts"]["setup"]["build-examples"]
+    assert script["command"] == "bash scripts/ci/build-examples.sh"
+    (assignment,) = config["profile"]["ci"]["scripts"]
+    assert assignment["setup"] == "build-examples"
+    for binary in ("slopvac-engine::diagram_eval_example", "slopvac-terms::reference"):
+        assert f"binary_id({binary})" in assignment["filter"].split(" | ")
+    assert example_builds() == {
+        ("slopvac-engine", "diagram_eval"),
+        ("slopvac-terms", "slopvac_terms_reference"),
+    }
+    for _package, example in example_builds():
+        assert list(ROOT.glob(f"crates/*/examples/{example}.rs"))
+
+
 # --- inputs the Rust crates embed or read from outside crates/ ----------------
 
 INCLUDE = re.compile(
