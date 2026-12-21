@@ -1,1 +1,0 @@
-error[usage]: --genre "Not A Genre" is not a genre id.
