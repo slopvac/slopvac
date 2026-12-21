@@ -66,6 +66,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-tags: true
 
       - name: Install the pinned toolchain
         run: bash scripts/ci/install-rust-toolchain.sh

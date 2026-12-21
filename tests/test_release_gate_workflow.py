@@ -419,7 +419,45 @@ def test_the_gate_checks_out_the_pull_request_head_or_the_callers_commit(docs):
     assert checkout["with"] == {
         "persist-credentials": "false",
         "ref": GATE_CHECKOUT_REF,
+        # V6 reads the previous release's lock from its tag, so the tags must be there.
+        "fetch-tags": "true",
     }
+
+
+def _release_tag_seen_by_a_command(tag_args: list[str], monkeypatch) -> str | None:
+    """The SLOPVAC_RELEASE_TAG that a command started by `release_gate.main` inherits."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("gate_under_test", ROOT / "scripts/release_gate.py")
+    assert spec is not None and spec.loader is not None
+    gate = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, gate)
+    spec.loader.exec_module(gate)
+    seen: list[str | None] = []
+
+    def record(argv, **kwargs):
+        seen.append(kwargs["env"].get("SLOPVAC_RELEASE_TAG"))
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    def run_gate(config, runner, *_args, **_kwargs):
+        runner(["true"])
+        return []
+
+    monkeypatch.setattr(gate.subprocess, "run", record)
+    monkeypatch.setattr(gate, "run_gate", run_gate)
+    monkeypatch.setenv("SLOPVAC_RELEASE_TAG", "stale/inherited")
+    gate.main(tag_args)
+    assert os.environ["SLOPVAC_RELEASE_TAG"] == "stale/inherited", "main leaks its change"
+    assert len(seen) == 1
+    return seen[0]
+
+
+def test_the_gate_hands_its_tag_to_the_commands_as_the_release_identity(monkeypatch):
+    assert _release_tag_seen_by_a_command(["--tag", "v3.1.0"], monkeypatch) == "v3.1.0"
+
+
+def test_a_gate_run_without_a_tag_hands_no_release_identity_on(monkeypatch):
+    assert _release_tag_seen_by_a_command([], monkeypatch) is None
 
 
 def test_the_gate_installs_the_tools_the_contract_tests_require(docs):
@@ -741,7 +779,7 @@ JOB_ENV_FOR_THE_GATE = {
     "SLOPVAC_RST_LIVE",
 }
 # What `scripts/release_gate.py` itself adds to the environment of every command it runs.
-GATE_SCRIPT_ENV = {"SLOPVAC_REQUIRE_PREVIOUS_RELEASE_LOCK"}
+GATE_SCRIPT_ENV = {"SLOPVAC_REQUIRE_PREVIOUS_RELEASE_LOCK", "SLOPVAC_RELEASE_TAG"}
 GITHUB_FILE_WRITE = re.compile(
     r'^echo\s+"(?P<value>[^"]*)"\s*>>\s*"\$GITHUB_(?P<file>ENV|PATH)"\s*(#.*)?$'
 )
@@ -897,11 +935,19 @@ def test_the_gate_step_reports_every_command_row_under_the_jobs_setup(docs, tmp_
     assert not [r for r in rows if r["status"] != "pass"], rows
     # Each command ran once, through the stub, with exactly its configured argv; the
     # tools inherit only the variables the job's setup adds.
-    # The SDK conformance item adds a JUnit report option to its pinned argv.
-    ran = [
-        [Path(c["tool"]).name, *(a for a in c["argv"] if not a.startswith("--junitxml="))]
-        for c in calls
-    ]
+    # Only the SDK conformance item adds a JUnit report option, exactly one, to its pinned
+    # argv; every other command (this untagged run included) has none and its exact argv.
+    sdk = next(e["run"] for e in configured if e["id"] == "conformance-sdk")
+    ran = []
+    for c in calls:
+        argv = [Path(c["tool"]).name, *c["argv"]]
+        reports = [a for a in argv if a.startswith("--junitxml=")]
+        if argv[: len(sdk)] == list(sdk):
+            assert len(reports) == 1 and argv[-1] == reports[0], argv
+            argv = argv[:-1]
+        else:
+            assert not reports, argv
+        ran.append(argv)
     expected = [[entry["run"][0], *entry["run"][1:]] for entry in configured]
     assert sorted(ran) == sorted(expected)
     # Any other variable (a pytest or nextest filter, a toolchain override) is a change

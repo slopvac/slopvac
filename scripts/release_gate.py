@@ -34,6 +34,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
+from unittest import mock
 from urllib.parse import urlparse
 
 # The tag forms come from the release workflows' own parser, so the two cannot drift.
@@ -135,6 +136,7 @@ def run_process(argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
     """Run a gate command from the repository root, whatever the caller's directory."""
     # The error-code comparison with the previous release (policies.md section 4, V6) must
     # find that release's tag here instead of skipping, so the gate sets the variable.
+    # `--tag` reaches it as SLOPVAC_RELEASE_TAG, so a tagged cut skips its own tag.
     env = {**os.environ, "SLOPVAC_REQUIRE_PREVIOUS_RELEASE_LOCK": "1"}
     return subprocess.run(
         argv, capture_output=True, text=True, check=False, cwd=REPO_ROOT, env=env
@@ -719,15 +721,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     config = load_toml(args.config)
-    results = run_gate(
-        config,
-        run_process,
-        args.evidence,
-        commands_only=args.commands_only,
-        tag=args.tag,
-        pending=args.pending,
-        candidate=args.candidate,
-    )
+    with mock.patch.dict(os.environ):
+        if args.tag:
+            os.environ["SLOPVAC_RELEASE_TAG"] = args.tag
+        else:
+            os.environ.pop("SLOPVAC_RELEASE_TAG", None)
+        results = run_gate(
+            config,
+            run_process,
+            args.evidence,
+            commands_only=args.commands_only,
+            tag=args.tag,
+            pending=args.pending,
+            candidate=args.candidate,
+        )
     if args.json:
         print(json.dumps([asdict(r) for r in results], indent=2))
     else:

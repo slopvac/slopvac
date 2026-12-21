@@ -14,10 +14,10 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use slopvac_cli::env::MapEnv;
-use slopvac_cli::main_with_io;
+use slopvac_cli::log_inputs;
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Metadata, Subscriber};
@@ -54,17 +54,15 @@ impl Subscriber for Capture {
     fn exit(&self, _: &Id) {}
 }
 
-/// The `document` fields of the `lint input` events of one lint run on `operands`, and every
-/// field value of every event.
+/// The `document` fields of the `lint input` events of one run on `operands`, and every field
+/// value of every event. The run is `log_inputs`, the call `lint` makes with its operands before
+/// the engine lints them, so the test pays for no lint: the events do not depend on it.
 fn trace_of(operands: &[&str]) -> (Vec<String>, Vec<String>) {
     let capture = Arc::new(Capture::default());
     let dispatch = tracing::Dispatch::new(Arc::clone(&capture));
-    let args = ["slopvac", "lint", "--format", "json"]
-        .into_iter()
-        .chain(operands.iter().copied());
-    tracing::dispatcher::with_default(&dispatch, || {
-        main_with_io(args, &MapEnv::default(), &mut Vec::new(), &mut Vec::new())
-    });
+    let targets: Vec<PathBuf> = operands.iter().map(PathBuf::from).collect();
+    let root = std::env::current_dir().expect("project directory");
+    tracing::dispatcher::with_default(&dispatch, || log_inputs(&targets, false, &root));
     let events = capture.0.lock().unwrap();
     let documents = events
         .iter()
