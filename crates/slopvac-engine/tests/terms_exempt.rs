@@ -570,7 +570,7 @@ fn rst_probe_lines(options: slopvac_engine::rst::RstOptions, source: &str) -> Ve
 const RST_FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/rst");
 
 /// An rST code block, a literal block, a doctest and code in a list or with options are
-/// exempt, with their lines from the real driver, which docutils 0.21.2 recorded in
+/// exempt, with their lines from the real driver, which docutils 0.23.2 recorded in
 /// `code.json`. Math and a comment are not. The fake interpreter prints the recorded output,
 /// so the test needs no docutils.
 #[cfg(unix)]
@@ -640,7 +640,7 @@ fn rst_neighbor_lines(options: slopvac_engine::rst::RstOptions, source: &str) ->
 
 /// A `code-block` directive in a grid-table cell is not a structural code block, as before
 /// the term exemption: its lines cover the whole row, so a block over them would drop the
-/// finding in the prose cell beside it. The recorded run is docutils 0.21.2's.
+/// finding in the prose cell beside it. The recorded run is docutils 0.23.2's.
 #[cfg(unix)]
 #[test]
 fn a_code_block_in_a_table_cell_does_not_hide_the_prose_beside_it() {

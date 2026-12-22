@@ -1,5 +1,5 @@
 {
- "docutils": "0.21.2",
+ "docutils": "0.23.2",
  "nodes": [
   {
    "tag": "paragraph",
@@ -50,7 +50,7 @@
    "code": true,
    "start": 11,
    "end": 13,
-   "exact": true,
+   "exact": false,
    "text": ">>> a\nb\nc",
    "lang": null,
    "containers": []

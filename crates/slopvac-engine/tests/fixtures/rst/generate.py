@@ -7,7 +7,7 @@ changed files by suffix) do not pick them up.
 The Rust tests feed this JSON to the position mapper through a fake interpreter, so the
 mapping runs on real docutils output without docutils on the test machine.
 
-    uv run --with docutils==0.21.2 python generate.py
+    uv run --with docutils==0.23.2 python generate.py
 
 `just generated` runs it and fails on a git difference. It owns every `*.json` here: one whose
 `*.rst.in` source is gone is deleted, so the removal shows up in git.
@@ -25,7 +25,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 DRIVER = HERE.parents[2] / "src" / "rst" / "driver.py"
-DOCUTILS_VERSION = "0.21.2"
+DOCUTILS_VERSION = "0.23.2"
 
 
 def convert(source: Path) -> str:

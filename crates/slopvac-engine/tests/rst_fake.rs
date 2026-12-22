@@ -1,7 +1,7 @@
 //! The RST adapter against fake interpreters.
 //!
 //! Each fake is a shell script, so these tests run on Unix. The JSON fixtures under
-//! `tests/fixtures/rst` come from the real driver on docutils 0.21.2 (`generate.py`), so the
+//! `tests/fixtures/rst` come from the real driver on docutils 0.23.2 (`generate.py`), so the
 //! position mapping runs on real docutils output without Python on the test machine.
 #![allow(
     clippy::expect_used,
@@ -532,7 +532,7 @@ fn the_result_names_the_interpreter_and_docutils() {
     let interpreter = fakes.path("json-sections");
     let parsed = parse_rst(&read_source("sections"), &using(&interpreter)).unwrap();
     assert_eq!(parsed.interpreter, interpreter);
-    assert_eq!(parsed.docutils, "0.21.2");
+    assert_eq!(parsed.docutils, "0.23.2");
 }
 
 // --- mapping on docutils output ----------------------------------------------------------
