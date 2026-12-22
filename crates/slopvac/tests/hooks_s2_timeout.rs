@@ -4,6 +4,10 @@
 //! Run them with `cargo test -p slopvac --features test-hook-timeout --test hooks_s2_timeout`.
 #![cfg(all(unix, feature = "test-hook-timeout"))]
 #![allow(
+    clippy::format_push_string,
+    clippy::needless_pass_by_value,
+    clippy::cast_possible_truncation,
+    clippy::assert_is_empty,
     clippy::expect_used,
     clippy::panic,
     clippy::unwrap_used,

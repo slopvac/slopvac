@@ -42,7 +42,7 @@ pub(crate) struct PluginTagger {
 }
 
 impl CodeTagger for PluginTagger {
-    fn hook(&self) -> &str {
+    fn label(&self) -> &str {
         &self.label
     }
 
@@ -87,7 +87,7 @@ pub(crate) struct PluginScorer {
 }
 
 impl CodeScorer for PluginScorer {
-    fn hook(&self) -> &str {
+    fn label(&self) -> &str {
         &self.label
     }
 
@@ -127,6 +127,6 @@ impl CodeScorer for PluginScorer {
             findings,
             document: document(Some(path), text),
         };
-        Ok(self.host.score(&self.hook, doc)?)
+        self.host.score(&self.hook, doc)
     }
 }

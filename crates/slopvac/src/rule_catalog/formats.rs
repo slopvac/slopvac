@@ -192,6 +192,8 @@ impl std::fmt::Debug for Routing {
         f.debug_struct("Routing")
             .field("ambiguous", &self.ambiguous)
             .field("plugins", &self.plugins.len())
+            .field("taggers", &self.taggers.len())
+            .field("scorers", &self.scorers.len())
             .finish()
     }
 }

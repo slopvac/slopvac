@@ -17,7 +17,7 @@ use crate::messages::{EngineNotice, EngineText};
 /// A tagger hook of a code plugin.
 pub trait CodeTagger: Send + Sync {
     /// The hook as `<plugin>:<hook>`.
-    fn hook(&self) -> &str;
+    fn label(&self) -> &str;
 
     /// The validated tags of the document `text`.
     ///
@@ -30,7 +30,7 @@ pub trait CodeTagger: Send + Sync {
 /// A scorer hook of a code plugin, with the minimum the config sets for it.
 pub trait CodeScorer: Send + Sync {
     /// The hook as `<plugin>:<hook>`.
-    fn hook(&self) -> &str;
+    fn label(&self) -> &str;
 
     /// The configured minimum.
     fn min(&self) -> Option<f64>;
@@ -101,7 +101,7 @@ pub(crate) fn run_taggers(
     for tagger in taggers {
         match tagger.tags(text) {
             Ok(tags) => replays.push(Replay(tags)),
-            Err(failure) => notices.push(failure_notice(tagger.hook(), failure)),
+            Err(failure) => notices.push(failure_notice(tagger.label(), failure)),
         }
     }
     (replays, notices)
@@ -127,7 +127,7 @@ pub(crate) fn run_scorers(
         reasons: Vec::new(),
     };
     for scorer in scorers {
-        let hook = scorer.hook();
+        let hook = scorer.label();
         let min = scorer.min();
         let (score, status) = match scorer.score(path, text, findings) {
             Err(failure) => {
@@ -175,7 +175,10 @@ pub(crate) fn run_scorers(
 }
 
 /// Add the scorers' entries and gate reasons to `document`.
-pub(crate) fn apply_scores(document: &mut Document, scored: Scored) {
+pub(crate) fn apply_scores(document: &mut Document, scored: Option<Scored>) {
+    let Some(scored) = scored else {
+        return;
+    };
     document.plugin_scores = Some(scored.scores);
     if !scored.reasons.is_empty() {
         let mut reasons = document.gate.reasons().to_vec();

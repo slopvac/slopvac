@@ -1443,16 +1443,8 @@ impl Engine {
             self.not_run_notices(&genre.id, input.kind)
         };
         notices.extend(extra);
-        let scored = (!self.code_scorers.is_empty()).then(|| {
-            crate::hooks::run_scorers(&self.code_scorers, input.path, input.source, &findings)
-        });
-        if let Some(scored) = &scored {
-            notices.extend(scored.notices.iter().cloned());
-        }
-        let mut document = self.document(input, &prepared, seen, genre, findings, notices);
-        if let Some(scored) = scored {
-            crate::hooks::apply_scores(&mut document, scored);
-        }
+        let document =
+            self.document_with_scores(input, &prepared, seen, genre, findings, notices);
         Ok(Linted {
             document,
             notices: diagram_notices,
@@ -1461,6 +1453,32 @@ impl Engine {
             withheld_fixes,
             lines,
         })
+    }
+
+    /// The report of one document, after the scorer hooks of the run have scored its final
+    /// findings. A scorer that failed puts its entry in `unchecked` before the gate is built.
+    fn document_with_scores(
+        &self,
+        input: &Input<'_>,
+        prepared: &Prepared<'_>,
+        seen: Vec<&str>,
+        genre: GenreResult,
+        findings: Vec<Finding>,
+        mut notices: Vec<Notice>,
+    ) -> Document {
+        let scored = (!self.code_scorers.is_empty()).then(|| {
+            let scored = crate::hooks::run_scorers(
+                &self.code_scorers,
+                input.path,
+                input.source,
+                &findings,
+            );
+            notices.extend(scored.notices.iter().cloned());
+            scored
+        });
+        let mut document = self.document(input, prepared, seen, genre, findings, notices);
+        crate::hooks::apply_scores(&mut document, scored);
+        document
     }
 
     /// The genre of one document and its context tags. The genre comes first: the contexts
@@ -1491,6 +1509,12 @@ impl Engine {
         } else {
             crate::hooks::run_taggers(&self.code_taggers, input.source)
         };
+        // The genre-declared contexts, then the code taggers, over the same view.
+        let extra: Vec<&dyn slopvac_context::Tagger> = declared
+            .iter()
+            .map(|d| d as &dyn slopvac_context::Tagger)
+            .chain(replays.iter().map(|r| r as &dyn slopvac_context::Tagger))
+            .collect();
         let tags = tagging::tag(
             registry,
             input.path,
@@ -1498,8 +1522,7 @@ impl Engine {
             parsed,
             prepared,
             front_matter,
-            declared.as_ref(),
-            &replays,
+            &extra,
         )
         .map_err(EngineError::from_tag)?;
         Ok((genre, tags, hook_notices))
