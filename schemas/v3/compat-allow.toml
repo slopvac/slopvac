@@ -3719,3 +3719,122 @@ pointer = "/conformance/valid/code-plugin.toml"
 kind = "corpus-rejected"
 reason = "The valid corpus file code-plugin.toml declares a tagger hook; S1 requires `tags` on it, so the file gains `tags` (slopvac-8l4.9.214.8). Only the tagger declaration was affected, and no tagger hook was dispatched before S1."
 approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/Call/allOf/8/then/properties/params/$ref(plugin-protocol.schema.json#/$defs/FixParams)/properties/documents/items/allOf/1/properties/findings/items/$ref(plugin-protocol.schema.json#/$defs/PluginFinding)/properties/span/$ref(plugin-protocol.schema.json#/$defs/WireSpan)/patternProperties/^x-"
+kind = "pattern-property-removed"
+reason = "The open WireSpan accepts every unknown key, so PluginFinding.span no longer needs its own ^x- extension pattern; contract text approved in corpus bundle B (B1)."
+approved_by = "owner, corpus bundle B, 2026-12-22 (slopvac-8l4.9.216.13)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/Call/allOf/9/then/properties/params/$ref(plugin-protocol.schema.json#/$defs/ScoreParams)/properties/documents/items/allOf/1/properties/findings/items/$ref(plugin-protocol.schema.json#/$defs/PluginFinding)/properties/span/$ref(plugin-protocol.schema.json#/$defs/WireSpan)/patternProperties/^x-"
+kind = "pattern-property-removed"
+reason = "The open WireSpan accepts every unknown key, so PluginFinding.span no longer needs its own ^x- extension pattern; contract text approved in corpus bundle B (B1)."
+approved_by = "owner, corpus bundle B, 2026-12-22 (slopvac-8l4.9.216.13)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/ExtractResult/properties/results/items/allOf/1/properties/segments/items/$ref(plugin-protocol.schema.json#/$defs/Segment)/properties/span/$ref(plugin-protocol.schema.json#/$defs/WireSpan)/patternProperties/^x-"
+kind = "pattern-property-removed"
+reason = "The open WireSpan accepts every unknown key, so Segment.span no longer needs its own ^x- extension pattern; contract text approved in corpus bundle B (B1)."
+approved_by = "owner, corpus bundle B, 2026-12-22 (slopvac-8l4.9.216.13)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/FixEdit/properties/span/$ref(plugin-protocol.schema.json#/$defs/WireSpan)/additionalProperties"
+kind = "constraint-loosened"
+reason = "FixEdit.span now accepts unknown keys, as the approved WireSpan contract text says the host must; no span a plugin sends today is refused (B1)."
+approved_by = "owner, corpus bundle B, 2026-12-22 (slopvac-8l4.9.216.13)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/FixEdit/properties/span/$ref(plugin-protocol.schema.json#/$defs/WireSpan)/patternProperties/^x-"
+kind = "pattern-property-removed"
+reason = "The open WireSpan accepts every unknown key, so FixEdit.span no longer needs its own ^x- extension pattern; contract text approved in corpus bundle B (B1)."
+approved_by = "owner, corpus bundle B, 2026-12-22 (slopvac-8l4.9.216.13)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/FixParams/properties/documents/items/allOf/1/properties/findings/items/$ref(plugin-protocol.schema.json#/$defs/PluginFinding)/properties/span/$ref(plugin-protocol.schema.json#/$defs/WireSpan)/patternProperties/^x-"
+kind = "pattern-property-removed"
+reason = "The open WireSpan accepts every unknown key, so PluginFinding.span no longer needs its own ^x- extension pattern; contract text approved in corpus bundle B (B1)."
+approved_by = "owner, corpus bundle B, 2026-12-22 (slopvac-8l4.9.216.13)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/FixResult/properties/results/items/allOf/1/properties/edits/items/$ref(plugin-protocol.schema.json#/$defs/FixEdit)/properties/span/$ref(plugin-protocol.schema.json#/$defs/WireSpan)/patternProperties/^x-"
+kind = "pattern-property-removed"
+reason = "The open WireSpan accepts every unknown key, so FixEdit.span no longer needs its own ^x- extension pattern; contract text approved in corpus bundle B (B1)."
+approved_by = "owner, corpus bundle B, 2026-12-22 (slopvac-8l4.9.216.13)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/PluginFinding/properties/span/$ref(plugin-protocol.schema.json#/$defs/WireSpan)/additionalProperties"
+kind = "constraint-loosened"
+reason = "PluginFinding.span now accepts unknown keys, as the approved WireSpan contract text says the host must; no span a plugin sends today is refused (B1)."
+approved_by = "owner, corpus bundle B, 2026-12-22 (slopvac-8l4.9.216.13)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/PluginFinding/properties/span/$ref(plugin-protocol.schema.json#/$defs/WireSpan)/patternProperties/^x-"
+kind = "pattern-property-removed"
+reason = "The open WireSpan accepts every unknown key, so PluginFinding.span no longer needs its own ^x- extension pattern; contract text approved in corpus bundle B (B1)."
+approved_by = "owner, corpus bundle B, 2026-12-22 (slopvac-8l4.9.216.13)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/ScoreParams/properties/documents/items/allOf/1/properties/findings/items/$ref(plugin-protocol.schema.json#/$defs/PluginFinding)/properties/span/$ref(plugin-protocol.schema.json#/$defs/WireSpan)/patternProperties/^x-"
+kind = "pattern-property-removed"
+reason = "The open WireSpan accepts every unknown key, so PluginFinding.span no longer needs its own ^x- extension pattern; contract text approved in corpus bundle B (B1)."
+approved_by = "owner, corpus bundle B, 2026-12-22 (slopvac-8l4.9.216.13)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/Segment/properties/span/$ref(plugin-protocol.schema.json#/$defs/WireSpan)/additionalProperties"
+kind = "constraint-loosened"
+reason = "Segment.span now accepts unknown keys, as the approved WireSpan contract text says the host must; no span a plugin sends today is refused (B1)."
+approved_by = "owner, corpus bundle B, 2026-12-22 (slopvac-8l4.9.216.13)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/Segment/properties/span/$ref(plugin-protocol.schema.json#/$defs/WireSpan)/patternProperties/^x-"
+kind = "pattern-property-removed"
+reason = "The open WireSpan accepts every unknown key, so Segment.span no longer needs its own ^x- extension pattern; contract text approved in corpus bundle B (B1)."
+approved_by = "owner, corpus bundle B, 2026-12-22 (slopvac-8l4.9.216.13)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/Tag/properties/span/$ref(plugin-protocol.schema.json#/$defs/WireSpan)/additionalProperties"
+kind = "constraint-loosened"
+reason = "Tag.span now accepts unknown keys, as the approved WireSpan contract text says the host must; no span a plugin sends today is refused (B1)."
+approved_by = "owner, corpus bundle B, 2026-12-22 (slopvac-8l4.9.216.13)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/Tag/properties/span/$ref(plugin-protocol.schema.json#/$defs/WireSpan)/patternProperties/^x-"
+kind = "pattern-property-removed"
+reason = "The open WireSpan accepts every unknown key, so Tag.span no longer needs its own ^x- extension pattern; contract text approved in corpus bundle B (B1)."
+approved_by = "owner, corpus bundle B, 2026-12-22 (slopvac-8l4.9.216.13)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/TagResult/properties/results/items/allOf/1/properties/tags/items/$ref(plugin-protocol.schema.json#/$defs/Tag)/properties/span/$ref(plugin-protocol.schema.json#/$defs/WireSpan)/patternProperties/^x-"
+kind = "pattern-property-removed"
+reason = "The open WireSpan accepts every unknown key, so Tag.span no longer needs its own ^x- extension pattern; contract text approved in corpus bundle B (B1)."
+approved_by = "owner, corpus bundle B, 2026-12-22 (slopvac-8l4.9.216.13)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/allOf/0/then/$ref(plugin-protocol.schema.json#/$defs/Call)/allOf/8/then/properties/params/$ref(plugin-protocol.schema.json#/$defs/FixParams)/properties/documents/items/allOf/1/properties/findings/items/$ref(plugin-protocol.schema.json#/$defs/PluginFinding)/properties/span/$ref(plugin-protocol.schema.json#/$defs/WireSpan)/patternProperties/^x-"
+kind = "pattern-property-removed"
+reason = "The open WireSpan accepts every unknown key, so PluginFinding.span no longer needs its own ^x- extension pattern; contract text approved in corpus bundle B (B1)."
+approved_by = "owner, corpus bundle B, 2026-12-22 (slopvac-8l4.9.216.13)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/allOf/0/then/$ref(plugin-protocol.schema.json#/$defs/Call)/allOf/9/then/properties/params/$ref(plugin-protocol.schema.json#/$defs/ScoreParams)/properties/documents/items/allOf/1/properties/findings/items/$ref(plugin-protocol.schema.json#/$defs/PluginFinding)/properties/span/$ref(plugin-protocol.schema.json#/$defs/WireSpan)/patternProperties/^x-"
+kind = "pattern-property-removed"
+reason = "The open WireSpan accepts every unknown key, so PluginFinding.span no longer needs its own ^x- extension pattern; contract text approved in corpus bundle B (B1)."
+approved_by = "owner, corpus bundle B, 2026-12-22 (slopvac-8l4.9.216.13)"
