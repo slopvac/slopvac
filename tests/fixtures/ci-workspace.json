@@ -18,6 +18,7 @@
     "slopvac-office": "crates/slopvac-office",
     "slopvac-parse": "crates/slopvac-parse",
     "slopvac-pcre2": "crates/slopvac-pcre2",
+    "slopvac-plugin": "crates/slopvac-plugin",
     "slopvac-plugin-loader": "crates/slopvac-plugin-loader",
     "slopvac-plugins": "crates/slopvac-plugins",
     "slopvac-pos": "crates/slopvac-pos",
@@ -164,6 +165,7 @@
       "slopvac-model"
     ],
     "slopvac-pcre2": [],
+    "slopvac-plugin": [],
     "slopvac-plugin-loader": [
       "slopvac-config",
       "slopvac-context",
@@ -182,6 +184,7 @@
       "slopvac-fs",
       "slopvac-messages",
       "slopvac-model",
+      "slopvac-plugin",
       "slopvac-sanitize",
       "slopvac-update"
     ],
