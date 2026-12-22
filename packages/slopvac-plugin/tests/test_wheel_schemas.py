@@ -16,7 +16,12 @@ import pytest
 REPO = Path(__file__).parents[3]
 PACKAGE = REPO / "packages" / "slopvac-plugin"
 SCHEMAS = REPO / "schemas" / "v3"
-VENDORED = ("plugin-protocol.schema.json", "common.schema.json")
+VENDORED = (
+    "plugin-protocol.schema.json",
+    "common.schema.json",
+    "conformance/plugin-protocol/binary-extractor-inputs.json",
+    "conformance/plugin-protocol/binary-unknown-format.json",
+)
 
 
 def find_uv() -> str:

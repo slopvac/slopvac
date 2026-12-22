@@ -152,7 +152,7 @@ def run_conformance(
     case_budget: float = 120.0,
     suite_budget: float = 900.0,
 ) -> Report:
-    """Run P1 to P19 against ``command``. Raises SuiteError when it cannot start.
+    """Run P1 to P24 against ``command``. Raises SuiteError when it cannot start.
 
     ``case_budget`` and ``suite_budget`` are wall-clock seconds the host spends on one
     case and on the whole run. Every wait is cut to the time left, and a case that
@@ -181,6 +181,11 @@ def run_conformance(
                 for h in reply["capabilities"]["hooks"]
                 if h["kind"] in ALL_KINDS
             ]
+            env.formats = {
+                h["id"]: tuple(h.get("formats", ()))
+                for h in reply["capabilities"]["hooks"]
+                if h["kind"] == "binary-extractor"
+            }
     except CaseFailure:
         pass  # P1 reports the cause. Hooks read before a failed close still count.
     report = Report()

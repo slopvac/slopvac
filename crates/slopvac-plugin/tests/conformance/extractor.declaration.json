@@ -1,0 +1,16 @@
+{
+  "network": false,
+  "hooks": [
+    {
+      "kind": "extractor",
+      "id": "paragraphs",
+      "suffixes": [
+        ".para"
+      ]
+    }
+  ],
+  "features": {
+    "required": [],
+    "optional": []
+  }
+}

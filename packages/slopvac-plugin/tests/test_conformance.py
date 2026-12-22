@@ -19,7 +19,9 @@ from slopvac_plugin.conformance import (
 from slopvac_plugin.conformance.cases import CASES, check_edits, handshake
 from slopvac_plugin.conformance.session import CaseFailure, CaseSkip, Session
 
-ALL_IDS = [f"P{i}" for i in range(1, 20)]
+ALL_IDS = [f"P{i}" for i in range(1, 25)]
+# The binary-extractor cases. The 0.2 SDK has no binary extractor, so they skip for it.
+BINARY_IDS = [f"P{i}" for i in range(20, 25)]
 REPO = Path(__file__).resolve().parents[3]
 PACK_SCHEMA = REPO / "schemas" / "v3" / "plugin-manifest.schema.json"
 
@@ -48,9 +50,9 @@ def test_example_plugin_passes_every_applicable_case(quiet_cwd):
     )
     assert report.failed == []
     assert report.exit_code == 0
-    # The example declares a tagger only, so the provider, recipe and fixer cases skip.
+    # The example declares a tagger only, so the provider, recipe, fixer and binary cases skip.
     skipped = {r.id for r in report.results if r.status == "skip"}
-    assert skipped == {"P16", "P17", "P18"}
+    assert skipped == {"P16", "P17", "P18", "P20", "P21", "P22", "P23", "P24"}
     assert [r.id for r in report.results] == ALL_IDS
 
 
@@ -76,7 +78,8 @@ def test_plugin_with_every_hook_kind_passes_all_19_cases(tmp_path, quiet_cwd):
         inputs=ALL_HOOKS_INPUTS,
         pass_env=SDK_ENV,
     )
-    assert statuses(report) == dict.fromkeys(ALL_IDS, "pass"), report.to_text()
+    want = {i: "skip" if i in BINARY_IDS else "pass" for i in ALL_IDS}
+    assert statuses(report) == want, report.to_text()
 
 
 def test_plugin_with_a_one_document_batch_limit_passes_the_suite(quiet_cwd):

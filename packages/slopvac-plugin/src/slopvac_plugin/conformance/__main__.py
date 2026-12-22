@@ -17,7 +17,7 @@ USAGE_EXIT = 2
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="slopvac-plugin-conformance",
-        description="Drive plugin protocol v1 cases P1 to P19 against a plugin command. "
+        description="Drive plugin protocol v1 cases P1 to P24 against a plugin command. "
         "Exit 0 when every applicable case passes, 1 when a case fails, 2 when the suite cannot run.",
     )
     parser.add_argument(

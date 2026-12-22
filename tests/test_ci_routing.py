@@ -1460,6 +1460,17 @@ def test_the_shards_and_the_doctests_job_split_the_profile_selection():
         assert assignment["filter"] in build_tree
 
 
+def test_the_doctests_job_installs_uv_before_the_build_tree_tests():
+    # slopvac-plugin::conformance runs the Python conformance suite through `uv run`, and in
+    # CI it fails when uv is missing. The step is the rust job's uv step, pin and inputs alike.
+    steps = JOBS["rust-doctests"]["steps"]
+    names = [s.get("name") for s in steps]
+    uv = steps[names.index("Install uv for the plugin conformance suite")]
+    (shard_uv,) = [s for s in JOBS["rust"]["steps"] if s.get("uses", "").startswith("astral-sh/setup-uv@")]
+    assert (uv["uses"], uv["with"]) == (shard_uv["uses"], shard_uv["with"])
+    assert names.index(uv["name"]) < names.index("Test the binaries that need the build tree")
+
+
 BUILD_TREE_SCRIPT = "scripts/ci/build-tree-tests.sh"
 
 # The binaries in BUILD_TREE_TESTS, as (package, test target).
@@ -1469,6 +1480,7 @@ BUILD_TREE_BINARIES = {
     ("slopvac-messages", "ui"),
     ("slopvac-comments", "scanners"),
     ("slopvac-plugins", "core_driver_edge"),
+    ("slopvac-plugin", "conformance"),
 }
 
 RECORDING_CARGO = """#!/usr/bin/env bash
@@ -1576,6 +1588,7 @@ def test_a_change_to_the_build_tree_script_selects_the_rust_job():
 EXAMPLE_BINARIES = {
     "slopvac-engine": ("diagram_eval_example", "diagram_eval"),
     "slopvac-terms": ("reference_example", "slopvac_terms_reference"),
+    "slopvac-plugin": ("conformance", "binary_extractor"),
 }
 
 
@@ -1632,6 +1645,9 @@ FIXTURE_FILES = {
         "reference_example": "it",
         "reference": "every_builtin_term_appears_with_its_variants_and_mode",
         "unrelated": "it",
+    },
+    "slopvac-plugin": {
+        "conformance": "it",
     },
 }
 
@@ -1766,11 +1782,12 @@ def test_nextest_builds_no_example_for_the_page_only_terms_tests(nextest_fixture
     assert executed == ["reference"]
 
 
-def test_nextest_builds_both_examples_once_when_both_are_selected(nextest_fixture):
+def test_nextest_builds_every_example_once_when_all_are_selected(nextest_fixture):
     result, builds, _executed = nextest_fixture.run("all()")
     assert result.returncode == 0, result.stderr
     assert sorted(builds) == [
         "build --locked -p slopvac-engine --example diagram_eval",
+        "build --locked -p slopvac-plugin --example binary_extractor",
         "build --locked -p slopvac-terms --example slopvac_terms_reference",
     ]
 

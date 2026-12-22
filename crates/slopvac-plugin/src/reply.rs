@@ -194,7 +194,7 @@ pub fn is_kebab(s: &str) -> bool {
 
 /// Whether `s` is a `slopvac_code`: kebab-case words of lowercase letters and digits, the first
 /// starting with a letter.
-fn is_slopvac_code(s: &str) -> bool {
+pub(crate) fn is_slopvac_code(s: &str) -> bool {
     let mut parts = s.split('-');
     parts.next().is_some_and(|p| {
         p.starts_with(|c: char| c.is_ascii_lowercase())
@@ -290,6 +290,12 @@ fn offset_is_valid(text: &str, offset: usize) -> bool {
 }
 
 impl Span {
+    /// The range from `start` to `end`.
+    #[must_use]
+    pub const fn new(start: u64, end: u64) -> Self {
+        Self { end, start }
+    }
+
     /// Whether the span lies inside `text` on valid offsets: character boundaries, outside a
     /// leading BOM, not between the CR and LF of a CRLF.
     #[must_use]

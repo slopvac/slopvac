@@ -1,0 +1,13 @@
+{
+  "network": false,
+  "hooks": [
+    {
+      "kind": "reporter",
+      "id": "lines"
+    }
+  ],
+  "features": {
+    "required": [],
+    "optional": []
+  }
+}

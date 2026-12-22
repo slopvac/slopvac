@@ -45,7 +45,7 @@ permissions:
 
 env:
   # The nextest filter of the test binaries that need the build machine, not just their
-  # archive: two build an example with cargo (a setup script in .config/nextest.toml builds
+  # archive: three build or run an example (a setup script in .config/nextest.toml builds
   # it first), one compiles a crate with trybuild, one reads the grammar crates' sources from
   # the cargo registry, and one runs `cargo tree` to check the host's resolved features of the
   # plugin core. `rust-doctests` runs them, with the build cache, and the shards of `rust` leave
@@ -55,7 +55,8 @@ env:
     binary_id(slopvac-terms::reference_example) |
     binary_id(slopvac-messages::ui) |
     binary_id(slopvac-comments::scanners) |
-    binary_id(slopvac-plugins::core_driver_edge)
+    binary_id(slopvac-plugins::core_driver_edge) |
+    binary_id(slopvac-plugin::conformance)
 
 # Pull requests key on their number, and a newer push cancels the older run. Every other
 # event (a push to main, a merge-queue entry, the nightly run or a dispatch) gets a group of
@@ -733,6 +734,17 @@ jobs:
         run: |
           # shellcheck disable=SC2086
           cargo test $RUST_AFFECTED --doc --locked
+
+      # slopvac-plugin::conformance runs the pure-Python conformance suite, which needs
+      # jsonschema, through `uv run`. In CI the test fails when uv is missing.
+      - name: Install uv for the plugin conformance suite
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.4"
+          enable-cache: true
+          cache-python: true
+          cache-suffix: rust-pyenv
+          ignore-nothing-to-cache: true
 
       # The profile's setup scripts build the examples before the first test of their binary.
       # The script passes the binaries as cargo target selectors, so cargo compiles no other

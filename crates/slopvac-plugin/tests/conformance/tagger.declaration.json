@@ -1,0 +1,16 @@
+{
+  "network": false,
+  "hooks": [
+    {
+      "kind": "tagger",
+      "id": "fences",
+      "tags": [
+        "code"
+      ]
+    }
+  ],
+  "features": {
+    "required": [],
+    "optional": []
+  }
+}

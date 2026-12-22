@@ -43,3 +43,5 @@ packages = ["src/slopvac_plugin"]
 [tool.hatch.build.targets.sdist.force-include]
 "../../schemas/v3/plugin-protocol.schema.json" = "schemas/plugin-protocol.schema.json"
 "../../schemas/v3/common.schema.json" = "schemas/common.schema.json"
+"../../schemas/v3/conformance/plugin-protocol/binary-extractor-inputs.json" = "schemas/conformance/plugin-protocol/binary-extractor-inputs.json"
+"../../schemas/v3/conformance/plugin-protocol/binary-unknown-format.json" = "schemas/conformance/plugin-protocol/binary-unknown-format.json"

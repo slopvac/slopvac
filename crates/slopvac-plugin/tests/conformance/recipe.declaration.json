@@ -1,0 +1,16 @@
+{
+  "network": false,
+  "hooks": [
+    {
+      "kind": "recipe",
+      "id": "demo",
+      "harnesses": [
+        "demo"
+      ]
+    }
+  ],
+  "features": {
+    "required": [],
+    "optional": []
+  }
+}
