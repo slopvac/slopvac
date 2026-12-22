@@ -583,6 +583,28 @@ impl<'a> Runner<'a> {
         locked_code_in(&read_lock(self, false)?, id)
     }
 
+    /// Whether a run loads the plugin `id`: the config lists it, or a plugin that a run loads
+    /// requires it, as the lock records. A plugin that is locked but no longer listed or
+    /// required is not loaded, so no route can reach it.
+    ///
+    /// # Errors
+    /// The lock cannot be read.
+    pub fn loads(&self, id: &str) -> Result<bool, RunError> {
+        let lock = read_lock(self, false)?;
+        let mut pending: Vec<&PackId> = self.configured.iter().map(|p| &p.id).collect();
+        let mut seen: BTreeSet<&PackId> = BTreeSet::new();
+        while let Some(next) = pending.pop() {
+            if !seen.insert(next) {
+                continue;
+            }
+            if next.as_str() == id {
+                return Ok(true);
+            }
+            pending.extend(lock.get(next).iter().flat_map(|p| &p.requires));
+        }
+        Ok(false)
+    }
+
     /// The trust state of a loaded code plugin, from the gate that [`Runner::start`] spawns
     /// through: the same trust store, `SLOPVAC_TRUST` hashes, revocation cache and managed
     /// Python launch. Nothing is spawned, so a run can refuse an untrusted or revoked plugin
@@ -3047,15 +3069,10 @@ fn run_trust_data(
     if revoked(runner, &pack, &current.list) {
         return Err(RunError::Revoked { id: line(id) });
     }
-    let installed = statuses(runner, lock)?
-        .iter()
-        .any(|s| s.id == pack.id && s.is_recorded());
-    if !installed {
-        return Err(RunError::TrustInputs {
-            id: line(id),
-            detail: render(&CliText::WhyNotInstalled),
-        });
-    }
+    // Only this pack is checked, and against the lock: the tree a load reads must hash to what
+    // the lock pins, from the cached archive or the project directory, never from a store
+    // record (threat model E8). Trust that a load cannot verify is not recorded.
+    verify_data_tree(runner, &pack)?;
     let (kind, source) = provenance(&runner.dirs.project_root, &pack);
     let record = runner
         .trust_store()
@@ -3090,6 +3107,38 @@ fn run_trust_data(
         },
     )?;
     Ok(0)
+}
+
+/// Check that the installed tree of the data plugin `pack` is the one the lock pins, as a load
+/// checks it: [`Store::installed_tree`] resolves the tree and its hash from the lock and the
+/// cached archive, and the tree must hash to it.
+///
+/// # Errors
+/// `plugins-trust-inputs` when the tree or its archive is missing or hashes to something else;
+/// the sync failure when the store cannot be read.
+fn verify_data_tree(runner: &Runner<'_>, pack: &LockedPack) -> Result<(), RunError> {
+    let root = &runner.dirs.project_root;
+    let not_installed = || RunError::TrustInputs {
+        id: line(pack.id.as_str()),
+        detail: render(&CliText::WhyNotInstalled),
+    };
+    let failed = |e: &SyncError| RunError::Failed {
+        source: cause::sync(root, e),
+    };
+    let store = Store::new(&runner.dirs.cache_dir);
+    let tree = match store.installed_tree(root, pack, crate::extract::Limits::default()) {
+        Ok(Some(tree)) => tree,
+        Ok(None) | Err(SyncError::DigestMismatch { .. }) => return Err(not_installed()),
+        Err(e) => return Err(failed(&e)),
+    };
+    match tree.hash_capturing(crate::pyenv::MANIFEST_FILE) {
+        Ok((hash, _)) if hash == tree.hash => Ok(()),
+        Ok(_) => Err(not_installed()),
+        Err(source) => Err(failed(&SyncError::Extract {
+            id: pack.id.clone(),
+            source,
+        })),
+    }
 }
 
 /// The trust state of the data plugin `pack`, for `plugins status`: its content hash named in

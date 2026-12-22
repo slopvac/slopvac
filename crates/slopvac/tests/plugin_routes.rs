@@ -26,10 +26,16 @@ use std::fs;
 use review_plugin::{World, stderr};
 use serde_json::{Value, json};
 
-/// The manifest hooks of the plugin: a `binary-extractor` hook `office` that reads docx, and a
-/// `tagger` hook `sentinel` that may emit `acme-sentinel`.
+/// The manifest hooks of the plugin: a `binary-extractor` hook `office` that reads docx, a
+/// `tagger` hook `sentinel` that may emit `acme-sentinel`, and one correctly declared hook of
+/// each other kind that `[hooks]` routes.
 const HOOKS: &str = "[{ kind = \"binary-extractor\", id = \"office\", formats = [\"docx\"] }, \
-     { kind = \"tagger\", id = \"sentinel\", tags = [\"acme-sentinel\"] }]";
+     { kind = \"tagger\", id = \"sentinel\", tags = [\"acme-sentinel\"] }, \
+     { kind = \"extractor\", id = \"adoc\", suffixes = [\".adoc\"] }, \
+     { kind = \"scorer\", id = \"grade\" }, \
+     { kind = \"fixer\", id = \"mend\" }, \
+     { kind = \"reporter\", id = \"html\" }, \
+     { kind = \"recipe\", id = \"setup\", harnesses = [\"zed\"] }]";
 
 /// A locator that only the plugin's reply holds, so its presence in the report proves that the
 /// plugin read the file.
@@ -43,8 +49,8 @@ fn config(extra: &str) -> String {
     )
 }
 
-/// A world whose plugin offers both hooks and answers each extract with [`SENTINEL`] as the
-/// locator. The plugin is synced but not trusted.
+/// A world whose plugin offers the `office` and `sentinel` hooks and answers each extract with
+/// [`SENTINEL`] as the locator. The plugin is synced but not trusted.
 fn world(extra: &str) -> World {
     let world = World::with_hooks(("", ""), &config(extra), HOOKS);
     world.script(&json!({
@@ -145,12 +151,12 @@ fn doctor_routes(world: &World) -> Value {
 const ROUTED: &str =
     "[formats]\ndocx = \"provider:office\"\n\n[hooks]\ntaggers = [\"provider:sentinel\"]\n";
 
-/// One host serves every kind the run routes to a plugin: with a `[formats]` route and a
-/// `[hooks]` route to the same trusted plugin, the plugin starts once, its extract request is in
-/// its log, and the locator that only its reply holds is in the JSON report.
+/// A `[formats]` route to a trusted plugin: the plugin starts once, its extract request is in
+/// its log, and the locator that only its reply holds is in the JSON report. The host's unit
+/// tests cover one host serving several kinds, since `lint` calls no `[hooks]` kind yet.
 #[test]
 fn a_trusted_plugin_starts_once_and_its_reply_reaches_the_report() {
-    let world = world(ROUTED);
+    let world = world("[formats]\ndocx = \"provider:office\"\n");
     world
         .slopvac()
         .args(["--offline", "plugins", "trust", "provider"])
@@ -182,11 +188,11 @@ fn a_trusted_plugin_starts_once_and_its_reply_reaches_the_report() {
 }
 
 /// A `[hooks]` route to a plugin that is not trusted stops `lint` before any document and any
-/// spawn, with `plugin-untrusted`. Once trusted, the same run passes the preflight, and the
-/// tagger, which `lint` does not call yet, starts nothing: the host starts a plugin only for a
-/// request.
+/// spawn, with `plugin-untrusted`: trust is checked before the kind. Once trusted, the same run
+/// passes the preflight and stops with `config-hook-unsupported`, because `lint` does not call
+/// a tagger yet, and still starts nothing.
 #[test]
-fn an_untrusted_hooks_route_stops_lint_and_a_trusted_one_starts_nothing_unasked() {
+fn an_untrusted_hooks_route_stops_lint_and_a_trusted_one_stops_as_unsupported_unspawned() {
     let world = world("[hooks]\ntaggers = [\"provider:sentinel\"]\n");
 
     let (code, report, err) = lint_files(&world, &["notes.md"]);
@@ -203,49 +209,150 @@ fn an_untrusted_hooks_route_stops_lint_and_a_trusted_one_starts_nothing_unasked(
         .success();
     let (code, report, err) = lint_files(&world, &["notes.md"]);
 
-    assert_ne!(code, Some(2), "{report}\n{err}");
+    assert_eq!(code, Some(2), "{err}");
+    assert_eq!(
+        notice_codes(&report),
+        ["config-hook-unsupported"],
+        "{report}"
+    );
+    assert_eq!(report["documents"], json!([]), "{report}");
     assert_eq!(world.spawns(), 0, "a tagger route started the plugin");
+
+    // `--explain-config` loads as `lint` does, so it stops at the same route.
+    let out = world
+        .slopvac()
+        .args(["lint", "--explain-config", "--format", "json", "notes.md"])
+        .output()
+        .expect("run");
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+
+    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
+    assert_eq!(
+        notice_codes(&report),
+        ["config-hook-unsupported"],
+        "{report}\n{}",
+        stderr(&out)
+    );
+    assert_eq!(world.spawns(), 0);
 }
 
-/// A route that the manifest does not declare with the kind or the claim the key needs stops
-/// `lint` with `config-hook-unclaimed` before any spawn, and so does an options table for a hook
-/// that no reporter or recipe list names, with `config-hook-options-invalid`.
-#[rstest::rstest]
-#[case::unknown_hook("[hooks]\ntaggers = [\"provider:nope\"]\n", "config-hook-unclaimed")]
-#[case::wrong_kind("[hooks]\ntaggers = [\"provider:office\"]\n", "config-hook-unclaimed")]
-#[case::unlisted_plugin("[hooks]\ntaggers = [\"acme:sentinel\"]\n", "config-hook-unclaimed")]
-#[case::unclaimed_suffix(
-    "[hooks.extractors]\n\".adoc\" = \"provider:sentinel\"\n",
-    "config-hook-unclaimed"
-)]
-#[case::built_in_suffix(
-    "[hooks.extractors]\n\".tpl.md\" = \"provider:sentinel\"\n",
-    "config-invalid-value"
-)]
-#[case::options_without_a_selector(
-    "[hooks]\ntaggers = [\"provider:sentinel\"]\n\n[hooks.options.\"provider:sentinel\"]\nx = 1\n",
-    "config-hook-options-invalid"
-)]
-fn a_route_the_manifest_does_not_claim_stops_lint_before_any_spawn(
-    #[case] extra: &str,
-    #[case] want: &str,
-) {
-    let world = world(extra);
+/// Lint `world` with each `(name, extra config)` in `cases` after the plugin entry, and assert
+/// that each run exits 2 with the one notice `want` of its case, lints no document and starts
+/// nothing. The plugin is synced and trusted once, since its trust does not depend on the config.
+fn assert_each_stops_lint(world: &World, cases: &[(&str, &str, &str)]) {
     world
         .slopvac()
         .args(["--offline", "plugins", "trust", "provider"])
         .assert()
         .success();
+    fs::write(world.project().join("guide.docx"), docx("Plain words.")).unwrap();
+    for (name, extra, want) in cases {
+        world.write_config(&config(extra));
 
-    let (code, report, err) = lint(&world);
+        let (code, report, err) = lint_files(world, &["guide.docx", "notes.md"]);
 
-    assert_eq!(code, Some(2), "{err}");
-    assert_eq!(notice_codes(&report), [want], "{report}\n{err}");
-    assert_eq!(world.spawns(), 0);
+        assert_eq!(code, Some(2), "{name}: {err}");
+        assert_eq!(notice_codes(&report), [*want], "{name}: {report}\n{err}");
+        assert_eq!(report["documents"], json!([]), "{name}: {report}");
+        assert_eq!(world.spawns(), 0, "{name}");
+    }
+}
+
+/// A `[hooks]` route of each kind that `lint` does not call yet stops the run with
+/// `config-hook-unsupported` before any document and any spawn, though the plugin is trusted and
+/// its manifest declares the hook as the route needs: no route is accepted and then ignored.
+#[test]
+fn a_trusted_and_declared_route_of_a_kind_lint_does_not_call_stops_lint_before_any_spawn() {
+    let world = world("");
+
+    assert_each_stops_lint(
+        &world,
+        &[
+            (
+                "tagger",
+                "[hooks]\ntaggers = [\"provider:sentinel\"]\n",
+                UNSUPPORTED,
+            ),
+            (
+                "extractor",
+                "[hooks.extractors]\n\".adoc\" = \"provider:adoc\"\n",
+                UNSUPPORTED,
+            ),
+            (
+                "scorer",
+                "[[hooks.scorers]]\nhook = \"provider:grade\"\nmin = 1\n",
+                UNSUPPORTED,
+            ),
+            (
+                "fixer",
+                "[[hooks.fixers]]\nhook = \"provider:mend\"\nrules = [\"provider:*\"]\n",
+                UNSUPPORTED,
+            ),
+            (
+                "reporter",
+                "[hooks]\nreporters = [\"provider:html\"]\n",
+                UNSUPPORTED,
+            ),
+            (
+                "recipe",
+                "[hooks]\nrecipes = [\"provider:setup\"]\n",
+                UNSUPPORTED,
+            ),
+        ],
+    );
+}
+
+const UNSUPPORTED: &str = "config-hook-unsupported";
+
+/// A route that the manifest does not declare with the kind or the claim the key needs stops
+/// `lint` with `config-hook-unclaimed` before any spawn, and so does an options table for a hook
+/// that no reporter or recipe list names, with `config-hook-options-invalid`. Each check comes
+/// before the kind check, so none of these runs reports `config-hook-unsupported`.
+#[test]
+fn a_route_the_manifest_does_not_claim_stops_lint_before_any_spawn() {
+    let world = world("");
+
+    assert_each_stops_lint(
+        &world,
+        &[
+            (
+                "unknown_hook",
+                "[hooks]\ntaggers = [\"provider:nope\"]\n",
+                "config-hook-unclaimed",
+            ),
+            (
+                "wrong_kind",
+                "[hooks]\ntaggers = [\"provider:office\"]\n",
+                "config-hook-unclaimed",
+            ),
+            (
+                "unlisted_plugin",
+                "[hooks]\ntaggers = [\"acme:sentinel\"]\n",
+                "config-hook-unclaimed",
+            ),
+            (
+                "unclaimed_suffix",
+                "[hooks.extractors]\n\".zzq\" = \"provider:adoc\"\n",
+                "config-hook-unclaimed",
+            ),
+            (
+                "built_in_suffix",
+                "[hooks.extractors]\n\".tpl.md\" = \"provider:adoc\"\n",
+                "config-invalid-value",
+            ),
+            (
+                "options_without_a_selector",
+                "[hooks]\ntaggers = [\"provider:sentinel\"]\n\n\
+                 [hooks.options.\"provider:sentinel\"]\nx = 1\n",
+                "config-hook-options-invalid",
+            ),
+        ],
+    );
 }
 
 /// `slopvac doctor` reports each route with its status, before and after trust, and starts no
-/// plugin.
+/// plugin. A trusted tagger route is `unsupported`, as `lint` refuses it, and a route to a
+/// trusted plugin that the config no longer lists is `unclaimed`, as `lint` refuses it.
 #[test]
 fn doctor_reports_each_route_and_starts_nothing() {
     let world = world(ROUTED);
@@ -257,6 +364,10 @@ fn doctor_reports_each_route_and_starts_nothing() {
         .assert()
         .success();
     let after = doctor_routes(&world);
+    // The plugin stays locked and trusted, but the config no longer lists it, so a run does not
+    // load it and refuses its routes as unclaimed.
+    world.write_config(&format!("schema_version = 3\n\n{ROUTED}"));
+    let unlisted = doctor_routes(&world);
 
     assert_eq!(
         before,
@@ -269,56 +380,17 @@ fn doctor_reports_each_route_and_starts_nothing() {
         after,
         json!([
             {"kind": "binary-extractor", "hook": "provider:office", "status": "ready"},
-            {"kind": "tagger", "hook": "provider:sentinel", "status": "ready"},
+            {"kind": "tagger", "hook": "provider:sentinel", "status": "unsupported"},
+        ])
+    );
+    assert_eq!(
+        unlisted,
+        json!([
+            {"kind": "binary-extractor", "hook": "provider:office", "status": "unclaimed"},
+            {"kind": "tagger", "hook": "provider:sentinel", "status": "unclaimed"},
         ])
     );
     assert_eq!(world.spawns(), 0);
-}
-
-/// `[hooks]` is project-scoped, and a later layer replaces each list: a project config that
-/// extends a base sets its own `taggers`, and `--explain-config` names the project file as the
-/// source and the base value as replaced.
-#[test]
-fn a_later_layer_replaces_a_hooks_list_and_explain_config_names_both() {
-    let world = world("");
-    fs::write(
-        world.project().join("base.toml"),
-        "schema_version = 3\n\n[hooks]\ntaggers = [\"provider:office\"]\n",
-    )
-    .unwrap();
-    world.write_config(
-        "schema_version = 3\nextends = [\"base.toml\"]\n\n[[plugins]]\nid = \"provider\"\n\
-         source = \"plugins/provider\"\n\n[hooks]\ntaggers = [\"provider:sentinel\"]\n",
-    );
-    fs::write(world.project().join("notes.md"), "# Notes\n").unwrap();
-    world
-        .slopvac()
-        .args(["--offline", "plugins", "trust", "provider"])
-        .assert()
-        .success();
-
-    let out = world
-        .slopvac()
-        .args(["lint", "--explain-config", "--format", "json", "notes.md"])
-        .output()
-        .expect("run");
-    let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
-    let setting = doc["inputs"][0]["settings"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|s| s["key"] == "hooks.taggers")
-        .unwrap_or_else(|| panic!("no hooks.taggers: {doc}"))
-        .clone();
-
-    assert_eq!(setting["value"], json!(["provider:sentinel"]), "{setting}");
-    assert_eq!(setting["source"]["file"], "slopvac.toml", "{setting}");
-    assert_eq!(
-        setting["replaced"][0]["value"],
-        json!(["provider:office"]),
-        "{setting}"
-    );
-    assert_eq!(setting["replaced"][0]["source"]["file"], "base.toml");
 }
 
 /// `[review] provider` is an allowlist of its own: a `[hooks]` table that does not name the

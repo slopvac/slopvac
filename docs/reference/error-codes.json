@@ -201,6 +201,14 @@
       "summary": "A `[hooks]` entry names a hook that no plugin the config lists declares with the kind, or the claim, that its key needs."
     },
     {
+      "catalog": "rule catalog",
+      "code": "config-hook-unsupported",
+      "kind": "error",
+      "retired": false,
+      "source": "RuleCatalogError",
+      "summary": "A `[hooks]` entry routes a hook of a kind that slopvac does not call yet."
+    },
+    {
       "code": "config-invalid-toml",
       "kind": "error",
       "retired": true

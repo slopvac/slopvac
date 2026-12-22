@@ -45,6 +45,21 @@ pub(crate) enum RuleCatalogError {
         /// The hook the key needs, from [`HookClaimPhrase`].
         wanted: String,
     },
+    /// A `[hooks]` entry routes a hook of a kind that slopvac does not call yet.
+    #[code("config-hook-unsupported")]
+    #[message(
+        "{place}: `{key}` names the {kind} hook `{hook}`, but slopvac does not call {kind} hooks yet; remove the entry"
+    )]
+    HookUnsupported {
+        /// Where the config sets the key, as `<file>:<line>:<column>`, escaped for one line.
+        place: String,
+        /// The config key, such as `hooks.taggers`, escaped for one line.
+        key: String,
+        /// The hook as the config writes it, escaped for one line.
+        hook: String,
+        /// The manifest kind, such as `tagger`.
+        kind: String,
+    },
     /// A `[hooks.options]` table names a hook that neither `reporters` nor `recipes` lists.
     #[code("config-hook-options-invalid")]
     #[message(

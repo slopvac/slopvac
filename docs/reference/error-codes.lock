@@ -402,6 +402,7 @@ config-help-use-one-of text
 config-hook-options-invalid error
 config-hook-suffix-built-in text
 config-hook-unclaimed error
+config-hook-unsupported error
 config-hook-wanted text
 config-hook-wanted-claim text
 config-invalid-toml error

@@ -235,8 +235,9 @@ struct RouteEntry {
     hook: String,
     /// `ready` when the plugin may start. `untrusted`, `revoked` or `hash-mismatch` for a trust
     /// hash that is not authorized, `not-installed` for a plugin that is not locked or
-    /// installed, `unclaimed` for a manifest that does not declare the hook as the route needs,
-    /// and `offline-refused` for a network plugin in offline mode.
+    /// installed, `unclaimed` for a plugin that a run does not load or whose manifest does not
+    /// declare the hook as the route needs, `offline-refused` for a network plugin in offline
+    /// mode, and `unsupported` for a route of a kind that slopvac does not call yet.
     #[schemars(schema_with = "schema::route_status")]
     status: &'static str,
 }

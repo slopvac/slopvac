@@ -234,17 +234,23 @@ impl<'de> Deserialize<'de> for HookDecl {
             Other(serde::de::IgnoredAny),
         }
 
+        /// A key that is present, `null` included, is `Some`: only an absent key is `None`, so
+        /// an explicit `null` claim list is refused as the schema refuses it.
+        fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Formats>, D::Error> {
+            Formats::deserialize(d).map(Some)
+        }
+
         #[derive(Deserialize)]
         struct Wire {
             kind: String,
             id: String,
-            #[serde(default)]
+            #[serde(default, deserialize_with = "present")]
             formats: Option<Formats>,
-            #[serde(default)]
+            #[serde(default, deserialize_with = "present")]
             tags: Option<Formats>,
-            #[serde(default)]
+            #[serde(default, deserialize_with = "present")]
             suffixes: Option<Formats>,
-            #[serde(default)]
+            #[serde(default, deserialize_with = "present")]
             harnesses: Option<Formats>,
         }
 
@@ -475,11 +481,12 @@ mod tests {
     }
 
     #[test]
-    fn a_reply_claim_list_that_is_empty_or_repeats_is_refused() {
+    fn a_reply_claim_list_that_is_empty_null_or_repeats_is_refused() {
         for body in [
             r#"{"kind":"tagger","id":"t","tags":[]}"#,
             r#"{"kind":"tagger","id":"t","tags":["a","a"]}"#,
             r#"{"kind":"recipe","id":"r","harnesses":"zed"}"#,
+            r#"{"kind":"extractor","id":"e","suffixes":null}"#,
         ] {
             assert!(serde_json::from_str::<HookDecl>(body).is_err(), "{body}");
         }

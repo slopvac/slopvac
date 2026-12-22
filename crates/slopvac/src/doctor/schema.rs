@@ -125,7 +125,8 @@ pub(super) fn route_status(_: &mut SchemaGenerator) -> Schema {
             "hash-mismatch",
             "not-installed",
             "unclaimed",
-            "offline-refused"
+            "offline-refused",
+            "unsupported"
         ],
         "x-slopvac-extensible": true
     })

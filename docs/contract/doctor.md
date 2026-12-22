@@ -86,11 +86,22 @@ Each entry in `plugins.items` has the plugin `id`, `version` and `kind` (`data` 
 
 An entry whose state is `recorded` or `in-place` also has a `load`. Doctor loads the plugin, and each plugin that it requires, as a `lint` run whose root config lists that plugin alone (config.md, section 1.3.1). The load checks the same things as in a run: the lock, the store, the pinned keys, the cached revocation list, trust and `SLOPVAC_TRUST`. It also checks every budget and refuses rule ids and taggers that collide with the built-in ones. It reads files only. `load.status` is `loaded` when the load succeeds, and `code` is then null. It is `refused` when the load fails, and `code` is the code a run reports for the refusal, such as `plugin-untrusted` or `plugin-revoked`. Doctor checks each plugin on its own, whether a config lists it, so a plugin that collides only with another plugin still shows `loaded`. An entry in any other state has no `load`, because its state already says why it cannot load. The set of statuses can grow.
 
-Doctor reads the cause of a refusal from the loader, not from its code. A plugin awaits trust when the only cause is a code plugin with no recorded approval, which `plugins trust` would clear. That code plugin is the plugin itself or one it requires. Its load is `refused` with the code `plugin-untrusted`. Awaiting trust is a normal state, so it does not make `ok` false. The text line says `awaiting trust` and names the `plugins trust` command for that code plugin. For a data plugin that requires an untrusted code plugin, it names the code plugin, because `plugins trust` takes code plugins only.
+Doctor reads the cause of a refusal from the loader, not from its code. A plugin awaits trust when the only cause is a code plugin with no recorded approval, which `plugins trust` would clear. That code plugin is the plugin itself or one it requires. Its load is `refused` with the code `plugin-untrusted`. Awaiting trust is a normal state, so it does not make `ok` false. The text line says `awaiting trust` and names the `plugins trust` command for that code plugin. A data plugin with no recorded approval awaits trust in the same way, and the line names `plugins trust` for the data plugin itself, because `plugins trust` covers data plugins too. For a data plugin that requires an untrusted code plugin, the line names that code plugin.
 
 Every other cause is a refusal that makes `ok` false, and doctor exits 2. Examples are a plugin file that does not load, a rule id that collides, a revoked plugin and a signature that does not verify. A code plugin whose launch no trust can cover is a refusal too, such as one whose program is missing. A run reports it as `plugin-untrusted`, but `plugins trust` cannot record it. The text line of a refusal says `refused` with the code and gives no trust advice. A refusal whose cause is a lock entry below its provenance floor also gives the load's own sentence, which names the remedy, on the indented line directly under it. The remedy depends on the cause. An entry that now has another source, registry host or namespace names `slopvac plugins sync --allow-provenance-downgrade`. An OCI entry that lost its signature names no flag, because sync refuses an unsigned OCI entry with the flag too, and tells the user to restore the lock entry that records the verified signature. An OCI entry that keeps its signature but whose source is no longer a valid reference with a tag or digest also names no flag, because sync rejects that reference with the flag too, and tells the user to correct or restore the lock entry's source. `lint` prints the same sentence for the same cause.
 
 Doctor reads the trust file like every other project file: without blocking, only as a regular file, and under the 8 MiB limit of the store. A missing file is `absent`. A permission error, a non-regular file, an oversize file or a damaged file is `unreadable`. `trust.trusted_plugins` counts the approvals in the trust store. `trust.pinned_keys` lists each pinned namespace with the SHA-256 fingerprint of its key. Doctor prints no stored text as it stands. It parses each stored key and derives the fingerprint itself, so a stored fingerprint that disagrees fails. The namespace must match `^[a-z][a-z0-9-]{0,63}$`. A store with an invalid pin is `unreadable` with the fixed error `the trust store holds an invalid pinned key`, and `pinned_keys` is empty.
+
+`routes` lists each route of the project config: each `[formats]` mapping to a plugin hook, then each `[hooks]` entry (config.md, section 1.3.4). An entry has the manifest `kind` of the hook, the `hook` as `<plugin>:<hook>`, and a `status`. Doctor checks a route with the checks a run makes before it lints, and starts no plugin. The status names the check that fails:
+
+- `unclaimed`: a run does not load the plugin, because the config neither lists it nor lists a plugin that requires it, or the manifest does not declare the hook with the route's kind and claim. A plugin that is locked and trusted but no longer listed is `unclaimed`.
+- `not-installed`: the plugin is not locked or installed.
+- `offline-refused`: the plugin declares network use and the run is offline.
+- `untrusted`, `revoked` or `hash-mismatch`: its trust hash is not authorized, the revocation list names it, or its tree differs from the lock or from what trust recorded.
+- `unsupported`: every other check passes, but slopvac does not call a hook of the route's kind yet, so a run stops with `config-hook-unsupported`.
+- `ready`: every check passes, and the plugin may start.
+
+A route that is `ready`, `untrusted` or `offline-refused` needs no repair. Every other status makes `ok` false. The set of statuses can grow.
 
 `ok` is false when any of these holds:
 
@@ -99,6 +110,7 @@ Doctor reads the trust file like every other project file: without blocking, onl
 - A plugin is `tampered`.
 - The load refuses a plugin for a cause other than awaiting trust.
 - The trust store is `unreadable`.
+- A route's status is other than `ready`, `untrusted` or `offline-refused`.
 
 ### 2.5 Directories
 

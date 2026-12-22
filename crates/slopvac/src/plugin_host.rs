@@ -24,7 +24,7 @@ use slopvac_config::LoadedConfig;
 use slopvac_engine::HookFailure;
 use slopvac_extract::{BinaryFormat, Reply};
 use slopvac_plugin_loader::{
-    BINARY_EXTRACTOR_KIND, EXTRACTOR_KIND, HookDecl, Packs, RECIPE_KIND, TAGGER_KIND,
+    BINARY_EXTRACTOR_KIND, EXTRACTOR_KIND, Packs, RECIPE_KIND, TAGGER_KIND,
 };
 use slopvac_plugins::trust::TrustState;
 use slopvac_plugins::{HookKind, HostConfig, Plugin, PluginError, StderrLog};
@@ -85,6 +85,24 @@ impl RouteKind {
     /// A reporter is checked when `--format` selects it, and a recipe when `setup` runs it.
     pub(crate) const fn lint_calls(self) -> bool {
         !matches!(self, Self::Reporter | Self::Recipe)
+    }
+
+    /// Whether slopvac calls a hook of this kind. A route of a kind it does not call yet stops
+    /// the run with `config-hook-unsupported`, so no route is accepted and then ignored. Each
+    /// slice of the hook-wiring epic removes its kinds here as it wires their consumer: S2 the
+    /// tagger, extractor and scorer, S3 the reporter, S4 the fixer, and S6 the recipe.
+    pub(crate) const fn is_called(self) -> bool {
+        match self {
+            Self::BinaryExtractor => true,
+            // S2 wires the tagger, extractor and scorer into the lint pipeline, S3 the reporter
+            // into `--format`, S4 the fixer into `lint --fix`, and S6 the recipe into `setup`.
+            Self::Tagger
+            | Self::Extractor
+            | Self::Scorer
+            | Self::Reporter
+            | Self::Fixer
+            | Self::Recipe => false,
+        }
     }
 }
 
@@ -272,18 +290,55 @@ pub(crate) fn check_suffixes(routes: &[Route]) -> Result<(), CliError> {
     Ok(())
 }
 
-/// The declared hook of `packs` that `route` names, when the plugin is loaded and declares a
-/// hook with that id and the route's kind.
-fn declared<'p>(packs: Option<&'p Packs>, route: &Route) -> Option<&'p HookDecl> {
-    let pack = packs?
-        .packs()
-        .iter()
-        .find(|p| p.manifest().id.as_str() == route.plugin)?;
-    pack.manifest()
-        .plugin
-        .iter()
-        .flat_map(|p| &p.hooks)
-        .find(|h| h.id == route.hook && h.kind == route.kind.manifest_kind())
+/// Refuse a route of a kind that slopvac does not call yet ([`RouteKind::is_called`]), after the
+/// other checks pass, so the route is never accepted and then ignored.
+///
+/// # Errors
+/// `config-hook-unsupported` for the first such route, in route order.
+pub(crate) fn check_called(routes: &[Route]) -> Result<(), CliError> {
+    match routes.iter().find(|r| !r.kind.is_called()) {
+        Some(route) => Err(unsupported(route)),
+        None => Ok(()),
+    }
+}
+
+/// The error of a route of a kind that slopvac does not call yet.
+fn unsupported(route: &Route) -> CliError {
+    CliError::from(RuleCatalogError::HookUnsupported {
+        place: route.place.clone(),
+        key: route.key.clone(),
+        hook: route.label(),
+        kind: route.kind.manifest_kind().to_owned(),
+    })
+}
+
+/// Whether one of `hooks`, each `(kind, id, claims)`, is the hook that `route` names, with the
+/// route's kind and, when the route needs one, its claim. A run and `slopvac doctor` decide a
+/// route's claim with this one check.
+fn claims_route<'h>(
+    route: &Route,
+    hooks: impl IntoIterator<Item = (&'h str, &'h str, &'h [String])>,
+) -> bool {
+    hooks.into_iter().any(|(kind, id, claims)| {
+        id == route.hook
+            && kind == route.kind.manifest_kind()
+            && route
+                .claim
+                .as_ref()
+                .is_none_or(|claim| claims.contains(claim))
+    })
+}
+
+/// The claims of a hook of the protocol declaration: the list of its kind, as
+/// [`slopvac_plugin_loader::HookDecl::claims`] gives it for the manifest.
+fn declared_claims(hook: &slopvac_plugins::protocol::HookDecl) -> &[String] {
+    match hook.kind.as_str() {
+        TAGGER_KIND => &hook.tags,
+        EXTRACTOR_KIND => &hook.suffixes,
+        RECIPE_KIND => &hook.harnesses,
+        BINARY_EXTRACTOR_KIND => &hook.formats,
+        _ => &[],
+    }
 }
 
 /// Check each route against the manifests the load read, which are the bytes the trust hash
@@ -294,13 +349,13 @@ fn declared<'p>(packs: Option<&'p Packs>, route: &Route) -> Option<&'p HookDecl>
 /// `config-hook-unclaimed` for the first route that fails, in route order.
 pub(crate) fn check_claims(routes: &[Route], packs: Option<&Packs>) -> Result<(), CliError> {
     for route in routes {
-        let claimed = declared(packs, route).is_some_and(|decl| {
-            route
-                .claim
-                .as_ref()
-                .is_none_or(|claim| decl.claims().contains(claim))
-        });
-        if !claimed {
+        let hooks = packs
+            .into_iter()
+            .flat_map(Packs::packs)
+            .filter(|p| p.manifest().id.as_str() == route.plugin)
+            .flat_map(|p| p.manifest().plugin.iter().flat_map(|p| &p.hooks))
+            .map(|h| (h.kind.as_str(), h.id.as_str(), h.claims()));
+        if !claims_route(route, hooks) {
             return Err(unclaimed(route));
         }
     }
@@ -346,6 +401,9 @@ pub(crate) enum RouteStatus {
     Unclaimed,
     /// It declares network use and the run is offline.
     OfflineRefused,
+    /// Every check passes, but slopvac does not call a hook of its kind yet, so a run stops
+    /// with `config-hook-unsupported`.
+    Unsupported,
 }
 
 impl RouteStatus {
@@ -357,6 +415,7 @@ impl RouteStatus {
             "plugin-hash-mismatch" | "plugin-tampered" => Self::HashMismatch,
             "config-hook-unclaimed" => Self::Unclaimed,
             "offline-network-needed" => Self::OfflineRefused,
+            "config-hook-unsupported" => Self::Unsupported,
             _ => Self::NotInstalled,
         }
     }
@@ -371,6 +430,7 @@ impl RouteStatus {
             Self::NotInstalled => "not-installed",
             Self::Unclaimed => "unclaimed",
             Self::OfflineRefused => "offline-refused",
+            Self::Unsupported => "unsupported",
         }
     }
 }
@@ -389,61 +449,65 @@ pub(crate) fn preflight(
     config: Option<&LoadedConfig>,
     offline_flag: bool,
 ) -> Result<(), CliError> {
-    inspect(id, config, offline_flag).map(drop)
+    inspect(id, config, offline_flag, None).map(drop)
 }
 
-/// Where the route `route` of a run over `config` stands, for `slopvac doctor`: the checks of
-/// [`preflight`], then the route's kind and claim against the declaration that trust covers.
-/// Nothing is spawned.
+/// Where the route `route` of a run over `config` stands, for `slopvac doctor`, checked in the
+/// order and with the checks of a run: the plugin is one the run loads and declares the hook as
+/// the route needs ([`check_claims`]), then the checks of [`preflight`], then the kind is one
+/// slopvac calls ([`check_called`]). Nothing is spawned.
 pub(crate) fn route_status(
     route: &Route,
     config: Option<&LoadedConfig>,
     offline_flag: bool,
 ) -> RouteStatus {
-    match inspect(&route.plugin, config, offline_flag) {
+    match inspect(&route.plugin, config, offline_flag, Some(route)) {
         Err(error) => RouteStatus::of_code(error.code),
-        Ok(declaration) => {
-            let claimed = declaration.hooks.iter().any(|h| {
-                h.id == route.hook
-                    && h.kind == route.kind.manifest_kind()
-                    && route.claim.as_ref().is_none_or(|claim| {
-                        [&h.formats, &h.tags, &h.suffixes, &h.harnesses]
-                            .iter()
-                            .any(|list| list.contains(claim))
-                    })
-            });
-            if claimed {
-                RouteStatus::Ready
-            } else {
-                RouteStatus::Unclaimed
-            }
-        }
+        Ok(()) if !route.kind.is_called() => RouteStatus::Unsupported,
+        Ok(()) => RouteStatus::Ready,
     }
 }
 
-/// The checks of [`preflight`], with the declaration of the plugin when they pass.
+/// The checks of [`preflight`]. With `route`, the route's claim is checked first, as a run
+/// checks it: a plugin that the run does not load, or whose declaration lacks the hook, fails
+/// with `config-hook-unclaimed`.
 fn inspect(
     id: &str,
     config: Option<&LoadedConfig>,
     offline_flag: bool,
-) -> Result<slopvac_plugins::PluginDeclaration, CliError> {
+    route: Option<&Route>,
+) -> Result<(), CliError> {
     let root = config.map_or_else(PathBuf::new, |c| c.root.clone());
     let env = crate::env::SystemEnv;
     let offline = crate::offline::project(offline_flag, &env, config);
     crate::run::with_plugin_runner(true, &env, &root, config, |runner, loader| {
         let refused = |e: &slopvac_plugins::RunError| CliError::new(e.code(), e.to_string());
+        if let Some(route) = route
+            && !runner.loads(id).map_err(|e| refused(&e))?
+        {
+            return Err(unclaimed(route));
+        }
         runner.require_trust_env().map_err(|e| refused(&e))?;
         let locked = runner.locked_code(id).map_err(|e| refused(&e))?;
         let (plugin, spec) = loader
             .try_load(&locked)
             .map_err(|e| CliError::new(e.code(), e.to_string()))?;
+        if let Some(route) = route {
+            let hooks = spec
+                .declaration
+                .hooks
+                .iter()
+                .map(|h| (h.kind.as_str(), h.id.as_str(), declared_claims(h)));
+            if !claims_route(route, hooks) {
+                return Err(unclaimed(route));
+            }
+        }
         if offline && spec.declaration.network {
             let refusal = PluginError::Offline(slopvac_sanitize::line(id));
             return Err(CliError::new(refusal.slopvac_code(), refusal.to_string()));
         }
-        let declaration = spec.declaration.clone();
         match runner.trust_state(&plugin, spec).map_err(|e| refused(&e))? {
-            TrustState::Trusted | TrustState::TrustedByEnv => Ok(declaration),
+            TrustState::Trusted | TrustState::TrustedByEnv => Ok(()),
             TrustState::Revoked => {
                 let refusal = slopvac_plugins::sync::revoked_refusal(&locked);
                 Err(CliError::new(

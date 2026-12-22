@@ -109,12 +109,12 @@ pub(crate) enum CliText {
     /// Help for `plugins trust`.
     #[code("plugins-help-trust")]
     #[text(
-        "Record trust for the trust hash of an installed code plugin, after checking it against the lock and its provenance. Refuse an entry below its provenance floor with `lock-provenance-downgrade` unless `--allow-provenance-downgrade` is passed. Exit 2 and record no trust when the plugin, the lock or a check is not valid."
+        "Record trust for an installed plugin, after checking it against the lock and its provenance: the trust hash of a code plugin, or the content hash that the lock pins for a data plugin. Refuse an entry below its provenance floor with `lock-provenance-downgrade` unless `--allow-provenance-downgrade` is passed. Exit 2 and record no trust when the plugin, the lock or a check is not valid."
     )]
     HelpTrust,
     /// Help for `plugins untrust`.
     #[code("plugins-help-untrust")]
-    #[text("Remove the trust recorded for a code plugin.")]
+    #[text("Remove the trust recorded for a code plugin or a data plugin.")]
     HelpUntrust,
     /// Help for `plugins pin`.
     #[code("plugins-help-pin")]

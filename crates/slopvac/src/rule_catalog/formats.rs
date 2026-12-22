@@ -236,7 +236,9 @@ impl Routing {
     /// # Errors
     /// `config-format-unclaimed` for a mapping that names no hook that lists the format, a
     /// built-in one included; `config-hook-options-invalid`, `config-hook-unclaimed`, and the
-    /// refusal of a routed plugin's preflight, such as `plugin-untrusted` or `plugin-revoked`.
+    /// refusal of a routed plugin's preflight, such as `plugin-untrusted` or `plugin-revoked`;
+    /// then `config-hook-unsupported` for a `[hooks]` route of a kind that slopvac does not call
+    /// yet.
     pub(crate) fn new(packs: Option<&Packs>, map: &FormatMap) -> Result<Self, CliError> {
         let claims = claims(packs);
         let mut routing = Self::default();
@@ -255,6 +257,7 @@ impl Routing {
             }
         }
         let hosts = hosts(map)?;
+        plugin_host::check_called(&map.hooks)?;
         for mapped in &map.entries {
             let claimants = claims
                 .get(mapped.format.as_str())

@@ -80,6 +80,7 @@
 "BinaryExtractResult--locator-too-long.json" = "/results/0/segments/0/locator"
 "BinaryExtractResult--negative-span.json" = "/results/0/segments/0/span/start"
 "InitializeResult--binary-extractor-without-formats.json" = "/capabilities/hooks/0"
+"InitializeResult--tagger-null-tags.json" = "/capabilities/hooks/0/tags"
 "PluginDeclaration--binary-extractor-without-formats.json" = "/hooks/0"
 "PluginDeclaration--binary-extractor-empty-formats.json" = "/hooks/0/formats"
 "PluginDeclaration--binary-extractor-duplicate-formats.json" = "/hooks/0/formats"

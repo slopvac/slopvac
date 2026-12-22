@@ -523,7 +523,7 @@ fn the_group_lists_the_contract_subcommands() {
 fn the_help_names_every_subcommand_with_its_text() {
     let help = command().render_help().to_string();
     assert!(
-        help.contains("Record trust for the trust hash of an installed code plugin, after checking it against the lock and its provenance."),
+        help.contains("Record trust for an installed plugin, after checking it against the lock and its provenance"),
         "{help}"
     );
     assert!(help.contains("untrust"), "{help}");
