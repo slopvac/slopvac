@@ -23,11 +23,15 @@
 //!   so a large body needs no large fixture), and `request` (`text`, `findings`, `documents`,
 //!   `items`, `byte_length`, `root`, `stdin`) for the cases that need the request they answer.
 //!
-//! # Reusing the harness
+//! # Two readers
 //!
-//! A reader implements [`ProtocolReader`]: one `read` per case, bytes in, [`Outcome`] out. The
-//! builder of the `slopvac-plugin` crate points the corpus at the new crate by implementing the
-//! trait for it and changing [`reader`]; no case changes.
+//! A reader implements [`ProtocolReader`]: one `read` per case, bytes in, [`Outcome`] out. Every
+//! case runs through the host ([`HostReader`]) and, where the core owns the rules, through the
+//! `slopvac-plugin` core alone ([`CoreReader`]). A case fails when either reader leaves its
+//! `expect` and `code`, so the two cannot drift apart. [`SHARED_KINDS`] go through both,
+//! [`CORE_ONLY_KINDS`] through the core, and [`HOST_ONLY_KINDS`] through the host until bead
+//! `slopvac-8l4.9.216.19` moves their validators to the core. A kind in none of the lists fails
+//! `the_corpus_is_well_formed`, so no case drops out of either run.
 #![cfg(unix)]
 
 #[expect(
@@ -101,10 +105,41 @@ pub trait ProtocolReader {
     fn read(&mut self, case: &Case) -> Outcome;
 }
 
-/// The reader under test: the host's current public reader and validators.
-#[must_use]
-pub fn reader() -> impl ProtocolReader {
-    HostReader::default()
+/// The case kinds that the core reads, and so both readers read.
+const SHARED_KINDS: &[&str] = &["frame", "message", "reply:error"];
+
+/// The case kinds that only the core reads: the host's own requests, which a plugin reads. The
+/// host's side of section 6 has host tests (see the map).
+const CORE_ONLY_KINDS: &[&str] = &["requests"];
+
+/// The case kinds whose validators stay in the host until bead `slopvac-8l4.9.216.19` moves the
+/// per-hook validators, the wire types and the manifest and path checks to the core.
+const HOST_ONLY_KINDS: &[&str] = &[
+    "declaration",
+    "path:document",
+    "path:resolve",
+    "reply:binary-extractor",
+    "reply:extractor",
+    "reply:fixer",
+    "reply:initialize",
+    "reply:provider",
+    "reply:recipe",
+    "reply:reporter",
+    "reply:scorer",
+    "reply:tagger",
+];
+
+/// The readers a case of `kind` goes through: (host, core).
+fn readers_of(kind: &str) -> Option<(bool, bool)> {
+    if SHARED_KINDS.contains(&kind) {
+        Some((true, true))
+    } else if CORE_ONLY_KINDS.contains(&kind) {
+        Some((false, true))
+    } else if HOST_ONLY_KINDS.contains(&kind) {
+        Some((true, false))
+    } else {
+        None
+    }
 }
 
 const VIOLATION: &str = "plugin-protocol-violation";
@@ -159,6 +194,109 @@ impl ProtocolReader for HostReader {
                 let hook = kind.strip_prefix("reply:").expect("a known kind");
                 self.hook_reply(hook, case)
             }
+        }
+    }
+}
+
+/// The `slopvac-plugin` core alone: its codec, strict reader, envelope check, error object,
+/// code table and in-flight table, with no host type in the way.
+struct CoreReader;
+
+impl ProtocolReader for CoreReader {
+    #[expect(clippy::panic, reason = "test code: a panic is a failed test")]
+    fn read(&mut self, case: &Case) -> Outcome {
+        match case.kind() {
+            "frame" => core_frames(case),
+            "message" => match slopvac_plugin::parse_strict(&case.bytes).map(|v| {
+                slopvac_plugin::read_envelope(&v, &slopvac_plugin::Overflow::default()).map(drop)
+            }) {
+                Ok(Ok(())) => Outcome::Accept(None),
+                Ok(Err(_)) | Err(_) => Outcome::Refuse(VIOLATION.into()),
+            },
+            "reply:error" => {
+                let Ok(v) = slopvac_plugin::parse_strict(&case.bytes) else {
+                    return Outcome::Refuse(VIOLATION.into());
+                };
+                match slopvac_plugin::parse_error_object(&v) {
+                    Ok(e) => {
+                        Outcome::Accept(Some(slopvac_plugin::rpc_code_name(e.code).to_owned()))
+                    }
+                    Err(_) => Outcome::Refuse(OUTPUT_INVALID.into()),
+                }
+            }
+            "requests" => core_requests(case),
+            other => panic!("the core reads no {other} case"),
+        }
+    }
+}
+
+#[expect(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test code: a panic is a failed test"
+)]
+fn core_frames(case: &Case) -> Outcome {
+    let limit = case.meta["limit"]
+        .as_u64()
+        .map_or(DEFAULT_LIMIT, |l| usize::try_from(l).expect("limit"));
+    let mut r = BufReader::new(&case.bytes[..]);
+    let mut bodies = Vec::new();
+    loop {
+        match slopvac_plugin::read_frame(&mut r, limit) {
+            Ok(Some(body)) => bodies.push(describe_body(&body)),
+            Ok(None) => {
+                return Outcome::Accept(Some(format!(
+                    "frames={} bodies={}",
+                    bodies.len(),
+                    bodies.join(",")
+                )));
+            }
+            Err(slopvac_plugin::FrameError::Framing(_)) => {
+                return Outcome::Refuse(VIOLATION.into());
+            }
+            Err(e) => panic!("{e}"),
+        }
+    }
+}
+
+/// The plugin side of section 6: the host's frames read through the core's in-flight table under
+/// the case's `maxInFlight`. A host fault is a refusal; otherwise the value lists the ids a
+/// cancel answered at once, `cancelled=<id>,...`.
+#[expect(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test code: a panic is a failed test"
+)]
+fn core_requests(case: &Case) -> Outcome {
+    let max = usize::try_from(case.meta["max_in_flight"].as_u64().expect("max_in_flight"))
+        .expect("max_in_flight");
+    let mut table = slopvac_plugin::InFlight::new(max);
+    let mut cancelled = Vec::new();
+    let mut r = BufReader::new(&case.bytes[..]);
+    loop {
+        let body = match slopvac_plugin::read_frame(&mut r, DEFAULT_LIMIT) {
+            Ok(Some(body)) => body,
+            Ok(None) => {
+                return Outcome::Accept(Some(format!("cancelled={}", cancelled.join(","))));
+            }
+            Err(slopvac_plugin::FrameError::Framing(_)) => {
+                return Outcome::Refuse(VIOLATION.into());
+            }
+            Err(e) => panic!("{e}"),
+        };
+        let msg = slopvac_plugin::parse_strict(&body).expect("a host message");
+        let method = msg["method"]
+            .as_str()
+            .expect("a host request or notification");
+        if method == "$/cancelRequest" {
+            let id = msg["params"]["id"].as_u64().expect("cancelled id");
+            if let Some(answer) = table.cancel(id) {
+                cancelled.push(answer.id.to_string());
+            }
+        } else if let Some(id) = msg["id"].as_u64()
+            && table.admit(id).is_err()
+        {
+            return Outcome::Refuse(VIOLATION.into());
         }
     }
 }
@@ -558,10 +696,11 @@ fn spec_matches(outcome: &Outcome, spec: &Value) -> bool {
     }
 }
 
-/// Run every case of `areas` through one reader.
+/// Run every case of `areas` through the readers its kind names.
+#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
 fn run_areas(areas: &[&str]) {
-    let mut reader = reader();
-    reader.prepare();
+    let mut host = HostReader::default();
+    let mut core = CoreReader;
     let mut failures = Vec::new();
     for area in areas {
         let cases = load(area);
@@ -570,12 +709,27 @@ fn run_areas(areas: &[&str]) {
         let started = std::time::Instant::now();
         for case in &cases {
             let t = std::time::Instant::now();
-            let got = reader.read(case);
-            slowest = slowest.max((t.elapsed(), case.name.clone()));
+            let (on_host, on_core) = readers_of(case.kind()).expect("a listed kind");
             let spec = &case.meta;
-            if !spec_matches(&got, spec) {
-                failures.push(format!("{area}/{}: got {got:?}, want {spec}", case.name));
+            let mut check = |side: &str, reader: &mut dyn ProtocolReader| {
+                let got = reader.read(case);
+                if !spec_matches(&got, spec) {
+                    failures.push(format!(
+                        "{area}/{} ({side}): got {got:?}, want {spec}",
+                        case.name
+                    ));
+                }
+            };
+            if on_host {
+                if host.replay.is_none() && case.kind().starts_with("reply:") {
+                    host.prepare();
+                }
+                check("host", &mut host);
             }
+            if on_core {
+                check("core", &mut core);
+            }
+            slowest = slowest.max((t.elapsed(), case.name.clone()));
         }
         // Timing is reported, never asserted: set PROTOCOL_ACCEPTANCE_TIMING=1 and run with --no-capture.
         if std::env::var_os("PROTOCOL_ACCEPTANCE_TIMING").is_some() {
@@ -607,6 +761,7 @@ local_areas! {
     strict_json => "strict-json",
     envelope => "envelope",
     errors => "errors",
+    in_flight => "in-flight",
 }
 
 /// The areas that run hook replies through the replay plugin share one plugin process, so its
@@ -628,7 +783,14 @@ fn hook_replies() {
     run_areas(REPLY_AREAS);
 }
 
-const LOCAL_AREAS: &[&str] = &["framing", "size-cap", "strict-json", "envelope", "errors"];
+const LOCAL_AREAS: &[&str] = &[
+    "framing",
+    "size-cap",
+    "strict-json",
+    "envelope",
+    "errors",
+    "in-flight",
+];
 
 /// Every file belongs to a case with both halves, every case to a known area, and every case
 /// names a contract sentence and a valid expectation.
@@ -663,15 +825,10 @@ fn the_corpus_is_well_formed() {
             problems.push(format!("{stem}: no contract sentence"));
         }
         let kind = meta["kind"].as_str().unwrap_or_default();
-        let known = [
-            "frame",
-            "message",
-            "declaration",
-            "path:document",
-            "path:resolve",
-        ];
-        if !(known.contains(&kind) || kind.starts_with("reply:")) {
-            problems.push(format!("{stem}: unknown kind {kind:?}"));
+        if readers_of(kind).is_none() {
+            problems.push(format!(
+                "{stem}: kind {kind:?} is in none of SHARED_KINDS, CORE_ONLY_KINDS and HOST_ONLY_KINDS"
+            ));
         }
         let shape_ok = |s: &Value| match s["expect"].as_str() {
             Some("accept") => true,

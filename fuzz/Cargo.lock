@@ -1973,6 +1973,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "slopvac-plugin"
+version = "3.0.0-rc.10"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "slopvac-plugin-loader"
 version = "3.0.0-rc.10"
 dependencies = [
@@ -2021,6 +2030,7 @@ dependencies = [
  "slopvac-fs",
  "slopvac-messages",
  "slopvac-model",
+ "slopvac-plugin",
  "slopvac-sanitize",
  "slopvac-update",
  "tar",

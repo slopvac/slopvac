@@ -1,0 +1,8 @@
+{
+  "area": "in-flight",
+  "kind": "requests",
+  "expect": "accept",
+  "contract": "A request that the plugin answered, `request-cancelled` included (section 6.2), is no longer pending.",
+  "value": "cancelled=1",
+  "max_in_flight": 1
+}

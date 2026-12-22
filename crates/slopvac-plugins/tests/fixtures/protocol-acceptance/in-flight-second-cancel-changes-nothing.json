@@ -1,0 +1,8 @@
+{
+  "area": "in-flight",
+  "kind": "requests",
+  "expect": "accept",
+  "contract": "A plugin may answer `request-cancelled` as soon as the cancel arrives, before its handler returns. It then sends no other response for that id and drops any result the handler returns later.",
+  "value": "cancelled=1",
+  "max_in_flight": 1
+}

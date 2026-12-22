@@ -1,0 +1,8 @@
+{
+  "area": "in-flight",
+  "kind": "requests",
+  "expect": "accept",
+  "contract": "A cancel for an unknown or finished id is ignored.",
+  "value": "cancelled=",
+  "max_in_flight": 1
+}

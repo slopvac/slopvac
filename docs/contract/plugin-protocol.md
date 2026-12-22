@@ -364,12 +364,15 @@ Residual of the CLI: `slopvac lint` reads a binary file whole, capped at 64 MiB,
 
 - Request ids are integers from 1 to 2^53-1. The host counts up from 1 and never reuses an id on a connection, including the ids of finished and cancelled requests. A late answer to a cancelled request then cannot match a newer request. When the counter reaches the maximum, the host treats it as a fatal host error (`request-id-exhausted`), shuts the plugin down, and does not wrap.
 - A plugin states `maxInFlight` in its reply. The host keeps at most that many requests pending. The host also has ceilings of its own: `maxInFlight` 16, `maxBatchDocuments` as proposed in `initialize`, and `maxMessageBytes` as proposed. A reply value above a host ceiling is `plugin-output-invalid`, and the host does not clamp it silently. The default plugin value in the Python SDK is 1.
+- A host that sends a hook request while `maxInFlight` requests are pending breaks the protocol. The plugin treats it as a host fault, as it treats a framing error from the host: it exits with status 1. A request that the plugin answered, `request-cancelled` included (section 6.2), is no longer pending.
 - A plugin may answer in any order.
 - A response with an id that matches no pending request is ignored and logged. Two responses to one id: the second is ignored.
 
 ### 6.2 Cancellation
 
 The host sends `$/cancelRequest` with the `id` it does not want. The plugin should stop work on that request and answer it, with the result or with `request-cancelled` (-32005). The host discards either answer. The timeout rule covers a plugin that does not reply.
+
+A plugin may answer `request-cancelled` as soon as the cancel arrives, before its handler returns. It then sends no other response for that id and drops any result the handler returns later. The host takes the early answer like any other answer, and it ignores a later response to the same id (section 6.1).
 
 Cancellation is advisory. A cancel for an unknown or finished id is ignored. The cancel does not change a deadline outcome. A request that passed its deadline is a `plugin-timeout` and exits 2, whatever the plugin answers to the cancel afterwards. The host sends a cancel when a deadline passes, when the user interrupts the run, and when another failure makes the result useless.
 

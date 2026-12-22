@@ -1,0 +1,28 @@
+[package]
+name = "slopvac-plugin"
+description = "The slopvac plugin protocol core: frame codec, strict JSON, typed decode, envelope and reply checks, shared with the host and every plugin SDK."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+default = ["driver"]
+# The stdin and stdout driver and the hook trait API (bead slopvac-8l4.9.216.3). The core is
+# always built. The host depends on this crate with `default-features = false`, so it never
+# compiles the driver.
+driver = []
+
+[dependencies]
+serde.workspace = true
+# `RawValue` lets the strict reader see each number's literal before it is converted.
+serde_json = { workspace = true, features = ["raw_value"] }
+thiserror.workspace = true
+
+[dev-dependencies]
+rstest.workspace = true
+
+[lints]
+workspace = true

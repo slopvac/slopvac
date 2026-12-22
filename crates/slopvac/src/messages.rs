@@ -143,6 +143,11 @@ pub struct Retired {
 /// Codes removed from the catalogs. Never reuse one.
 pub static RETIRED: &[Retired] = &[
     Retired {
+        code: "plugins-strict-phrase-expecting",
+        kind: Kind::Text,
+        note: "The strict JSON reader moved into the slopvac-plugin core, whose visitors never show what they expect: every JSON value is one they take.",
+    },
+    Retired {
         code: "lsp-failed",
         kind: Kind::Error,
         note: "Replaced in 3.0 by the server's own codes: lsp-setup-failed, lsp-io-failed and the codes of a server failure, such as lsp-initialize-invalid.",

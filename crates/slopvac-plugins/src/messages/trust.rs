@@ -949,10 +949,6 @@ pub(crate) enum StrictPhrase {
     #[code("plugins-strict-phrase-non-finite")]
     #[text("non-finite number")]
     NonFinite,
-    /// What the reader expects at a position.
-    #[code("plugins-strict-phrase-expecting")]
-    #[text("a JSON value")]
-    Expecting,
 }
 
 // ---- trust store ----

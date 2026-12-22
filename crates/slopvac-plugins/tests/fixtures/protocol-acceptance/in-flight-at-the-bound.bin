@@ -1,0 +1,5 @@
+Content-Length: 112
+
+{"jsonrpc":"2.0","id":1,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 112
+
+{"jsonrpc":"2.0","id":2,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}

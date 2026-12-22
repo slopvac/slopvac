@@ -63,6 +63,9 @@ slopvac-extract.workspace = true
 slopvac-fs.workspace = true
 slopvac-messages.workspace = true
 slopvac-model.workspace = true
+# The protocol core the SDKs share: codec, strict JSON, envelope and reply checks. The
+# workspace entry sets `default-features = false`, so the host never builds the driver.
+slopvac-plugin.workspace = true
 slopvac-sanitize.workspace = true
 slopvac-update.workspace = true
 tar.workspace = true

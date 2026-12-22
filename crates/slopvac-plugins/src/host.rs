@@ -50,12 +50,7 @@ use crate::protocol::{
 use crate::run_copy::RunCopy;
 use crate::strict::{self, Overflow};
 
-/// Body limit that applies until `initialize` completes.
-pub const PRE_INIT_MAX_BODY: usize = 1 << 20;
-/// Smallest `maxMessageBytes` a plugin may negotiate.
-pub const MIN_MESSAGE_BYTES: u64 = 65_536;
-/// Largest request id (2^53-1).
-pub const MAX_REQUEST_ID: u64 = (1 << 53) - 1;
+pub use slopvac_plugin::{MAX_REQUEST_ID, MIN_MESSAGE_BYTES, PRE_INIT_MAX_BODY};
 const STDERR_RING: usize = 64 * 1024;
 const STDERR_SHOWN: usize = 4 * 1024;
 /// Longest stderr line logged; the rest of a longer line is dropped.
@@ -319,7 +314,7 @@ impl Default for HostConfig {
             features: vec![FEATURE_DOCUMENT_PATH.into()],
             max_message_bytes: 16 << 20,
             max_batch_documents: 64,
-            max_in_flight: 16,
+            max_in_flight: slopvac_plugin::MAX_IN_FLIGHT_CEILING,
             timeouts: Timeouts::default(),
             caps: RunCaps::default(),
             budget: Arc::default(),
@@ -792,38 +787,38 @@ pub(crate) fn check_envelope(msg: &Value) -> Result<Envelope, String> {
 /// id breaks the envelope; one in the error object fails that reply; one in the result goes
 /// with it to the typed reader.
 fn read_envelope(msg: &Value, overflow: &Overflow) -> Result<Envelope, String> {
-    if !overflow.under("/id").is_empty() {
-        return Err(HostPhrase::BadId.as_static().into());
-    }
-    let obj = msg.as_object().ok_or(HostPhrase::NotObject.as_static())?;
-    if obj.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
-        return Err(HostPhrase::BadJsonrpc.as_static().into());
-    }
-    if obj.contains_key("method") {
+    let envelope = slopvac_plugin::read_envelope(msg, overflow).map_err(envelope_text)?;
+    let slopvac_plugin::Envelope::Reply { id, body } = envelope else {
         return Ok(Envelope::Unsolicited);
-    }
-    let id = match obj.get("id") {
-        Some(Value::Null) => return Ok(Envelope::Unsolicited),
-        Some(v) => v
-            .as_u64()
-            .filter(|&i| (1..=MAX_REQUEST_ID).contains(&i))
-            .ok_or(HostPhrase::BadId.as_static())?,
-        None => return Err(HostPhrase::NoMethodOrId.as_static().into()),
     };
-    let reply = match (obj.get("result"), obj.get("error")) {
-        (Some(r), None) => Ok(Wire {
-            value: r.clone(),
-            overflow: overflow.under("/result"),
-        }),
-        (None, Some(e)) => Err(
+    let reply = match body {
+        slopvac_plugin::ReplyBody::Error(e) => Err(
             match checked(e, &overflow.under("/error"), parse_error_object) {
                 Ok(rpc) => PluginError::Rpc(rpc),
                 Err(e) => e,
             },
         ),
+        slopvac_plugin::ReplyBody::Result(r) => Ok(Wire {
+            value: r.clone(),
+            overflow: overflow.under("/result"),
+        }),
         _ => return Err(HostPhrase::ResultOrError.as_static().into()),
     };
     Ok(Envelope::Reply { id, reply })
+}
+
+/// The host's text for a broken envelope rule that the core names.
+fn envelope_text(e: slopvac_plugin::EnvelopeError) -> String {
+    use slopvac_plugin::EnvelopeError as E;
+    let phrase = match e {
+        E::NotObject => HostPhrase::NotObject,
+        E::BadJsonrpc => HostPhrase::BadJsonrpc,
+        E::BadId => HostPhrase::BadId,
+        E::NoMethodOrId => HostPhrase::NoMethodOrId,
+        E::ResultOrError => HostPhrase::ResultOrError,
+        other => return other.to_string(),
+    };
+    phrase.as_static().to_owned()
 }
 
 /// Fuzzing seam: run [`check_envelope`] on `msg` and keep only whether it passed.

@@ -1,0 +1,8 @@
+{
+  "area": "in-flight",
+  "kind": "requests",
+  "expect": "refuse",
+  "code": "plugin-protocol-violation",
+  "contract": "A cancel for an unknown or finished id is ignored.",
+  "max_in_flight": 1
+}
