@@ -796,6 +796,21 @@ fn check_taggers(packs: &[LoadedPack], reserved: &[String]) -> Result<(), PackEr
                 });
             }
         }
+        // A code tagger is held to the same reserved kinds, and its id may not repeat a
+        // declarative tagger of its plugin. Two plugins may emit one plugin tag, and code
+        // taggers are qualified by plugin, so their ids never meet.
+        let declared: HashSet<&str> = pack.taggers.iter().map(|t| t.id.as_str()).collect();
+        let hooks = pack.manifest.plugin.iter().flat_map(|p| &p.hooks);
+        for hook in hooks.filter(|h| h.kind == crate::TAGGER_KIND) {
+            if hook.tags.iter().any(|t| core_tags.contains(t.as_str()))
+                || declared.contains(hook.id.as_str())
+            {
+                return Err(PackError::TaggerCollision {
+                    plugin: pack.manifest.id.to_string(),
+                    tagger: hook.id.clone(),
+                });
+            }
+        }
     }
     Ok(())
 }
