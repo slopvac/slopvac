@@ -5,12 +5,14 @@
 The guides are linted with the repository's own ``slopvac.toml`` (profile ``normal``),
 not the relaxed ``docs/site-lint.toml`` that covers generated rule-data pages. The run
 fails on exit 1 or 2, on a staged page count of zero, and when the count differs from
-the guide inventory of the build.
+the guide inventory of the build, and when the lint report does not name every staged
+page as a document.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import subprocess
 import sys
 import tempfile
@@ -37,16 +39,35 @@ def inventory_count(pages: dict[str, str]) -> int:
 
 
 def lint(binary: Path, staged: list[Path], expected: int) -> int:
+    """Lint the staged pages and check the report names every one of them.
+
+    A page that the config skips would leave a clean run with incomplete coverage, so the
+    structured report must hold one document per staged page and nothing else.
+    """
     if not staged or len(staged) != expected:
         print(f"staged {len(staged)} guide pages, inventory has {expected}", file=sys.stderr)
         return 2
     config = build_site.ROOT / "slopvac.toml"
+    cwd = staged[0].parent
     with tempfile.TemporaryDirectory() as home:
         env = scenarios.scenario_env(Path(home), binary)
         done = subprocess.run(
-            [str(binary), "--offline", "lint", "--config", str(config), *map(str, staged)],
-            env=env, cwd=staged[0].parent, check=False,
+            [str(binary), "--offline", "lint", "--format", "json", "--config", str(config),
+             *map(str, staged)],
+            env=env, cwd=cwd, capture_output=True, text=True, check=False,
         )
+    try:
+        report = json.loads(done.stdout)
+        linted = sorted((cwd / d["path"]).resolve() for d in report["documents"])
+    except (ValueError, KeyError, TypeError):
+        print(f"no lint report on standard output; exit {done.returncode}\n{done.stderr}", file=sys.stderr)
+        return 2
+    for doc in report["documents"] if done.returncode else ():
+        for f in doc["findings"]:
+            print(f"{doc['path']}:{f['line']}: {f['rule_id']}: {f['message']}", file=sys.stderr)
+    if linted != sorted(p.resolve() for p in staged):
+        print(f"linted {len(linted)} documents, staged {len(staged)} pages", file=sys.stderr)
+        return 2
     return done.returncode
 
 

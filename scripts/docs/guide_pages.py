@@ -11,17 +11,21 @@ fragment exists, and it does three things:
   stops the build.
 - The provenance gate: a fenced block that shows a command, config, manifest,
   workflow or API must not be hand-written. A guide holds only the blocks of its
-  recorded baseline in ``provenance-baseline.toml``, and the baseline can only fall.
+  recorded baseline in ``provenance-baseline.toml``, pinned by content digest. The
+  baseline can only shrink: ``growth_problems`` checks it against the merge base.
 
 The page ``guides/index.md`` lists every ``guides/*.md`` page of the inventory.
 """
 
 from __future__ import annotations
 
+import hashlib
 import posixpath
 import re
+import subprocess
 import tomllib
-from collections.abc import Collection, Mapping
+from collections import Counter
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 
 import mdlinks
@@ -62,31 +66,85 @@ GUIDE_ORDER = (
 BASELINE = "provenance-baseline.toml"
 
 
-def hand_written_fences(text: str) -> int:
-    """Fenced blocks in the source that show something runnable and are not generated."""
-    return sum(
-        1 for m in _FENCE.finditer(_EMBED.sub("", text))
-        if m[2].strip().split(" ")[0].lower() not in _INERT
-    )
+# A line that runs something, even in a block that is labelled as plain output.
+_COMMANDISH = re.compile(r"^\s*(?:\$\s|slopvac(?:\s|$)|pip\s|npm\s|cargo\s|uv\s)", re.M)
 
 
-def provenance_problems(counts: Mapping[str, int], baseline: Mapping[str, int]) -> list[str]:
+def _normalized(block: str) -> str:
+    lines = [line.rstrip() for line in block.replace("\r\n", "\n").split("\n")]
+    return "\n".join(lines).strip()
+
+
+def hand_written_fences(text: str) -> list[str]:
+    """Digests of the fenced blocks in the source that show something runnable.
+
+    A block counts unless it is generated (an embed) or labelled as plain output with no
+    command in it. The digest covers the whole block, so a replaced block changes it.
+    """
+    found = []
+    for m in _FENCE.finditer(_EMBED.sub("", text)):
+        label = m[2].strip().split(" ")[0].lower()
+        if label in _INERT and not _COMMANDISH.search(m[0]):
+            continue
+        found.append("sha256:" + hashlib.sha256(_normalized(m[0]).encode()).hexdigest())
+    return found
+
+
+def provenance_problems(
+    fences: Mapping[str, Sequence[str]], baseline: Mapping[str, Sequence[str]]
+) -> list[str]:
+    """Each hand-written block must be pinned by digest, and no pin may outlive its block."""
     problems = []
-    for slug in sorted(set(counts) | set(baseline)):
-        have, allowed = counts.get(slug, 0), baseline.get(slug, 0)
-        if have > allowed:
+    for slug in sorted(set(fences) | set(baseline)):
+        have, pinned = Counter(fences.get(slug, ())), Counter(baseline.get(slug, ()))
+        for digest in sorted((have - pinned).elements()):
             problems.append(
-                f"{slug}: {have} hand-written fenced block(s), baseline allows {allowed}; "
+                f"{slug}: hand-written fenced block {digest} is not in the baseline; "
                 "embed a generated fragment or scenario instead"
             )
-        elif have < allowed:
-            problems.append(f"{slug}: baseline allows {allowed} but only {have} remain; lower it")
+        for digest in sorted((pinned - have).elements()):
+            problems.append(f"{slug}: baseline pins {digest}, which no block matches; remove it")
     return problems
 
 
-def load_baseline(guides_dir: Path) -> dict[str, int]:
+def growth_problems(
+    baseline: Mapping[str, Sequence[str]], at_base: Mapping[str, Sequence[str]]
+) -> list[str]:
+    """Pins that the merge base did not hold as hand-written blocks: the baseline only shrinks."""
+    problems = []
+    for slug in sorted(baseline):
+        added = Counter(baseline[slug]) - Counter(at_base.get(slug, ()))
+        problems.extend(
+            f"{slug}: baseline pins {digest}, which the merge base does not hold; "
+            "a new hand-written block cannot be grandfathered"
+            for digest in sorted(added.elements())
+        )
+    return problems
+
+
+def load_baseline(guides_dir: Path) -> dict[str, list[str]]:
     path = guides_dir / BASELINE
-    return dict(tomllib.loads(path.read_text())) if path.exists() else {}
+    return {k: list(v) for k, v in tomllib.loads(path.read_text()).items()} if path.exists() else {}
+
+
+def base_fences(repo: Path, slugs: Collection[str], ref: str) -> dict[str, list[str]]:
+    """The hand-written blocks of each guide as ``ref`` holds it (none for a guide it lacks)."""
+    found: dict[str, list[str]] = {}
+    for slug in sorted(slugs):
+        shown = subprocess.run(
+            ["git", "-C", str(repo), "show", f"{ref}:docs/guides/{slug}.md"],
+            capture_output=True, text=True, check=False,
+        )
+        found[slug] = hand_written_fences(shown.stdout.lstrip("\n")) if shown.returncode == 0 else []
+    return found
+
+
+def merge_base(repo: Path, ref: str) -> str | None:
+    done = subprocess.run(
+        ["git", "-C", str(repo), "merge-base", "HEAD", ref],
+        capture_output=True, text=True, check=False,
+    )
+    return done.stdout.strip() if done.returncode == 0 and done.stdout.strip() else None
 
 
 def _target(
@@ -149,6 +207,7 @@ def generate_guides(
     inventory: Collection[str] = (),
     extra: Mapping[str, str] | None = None,
     enforce_provenance: bool = True,
+    base_blocks: Mapping[str, Sequence[str]] | None = None,
 ) -> Pages:
     """The guide pages and their index, keyed by site path. No guides give no pages.
 
@@ -171,7 +230,7 @@ def generate_guides(
     known = set(inventory) | {f"guides/{p.name}" for p in files} | set(extra) | {"guides/index.md"}
     pages: Pages = dict(extra)
     titles = {posixpath.basename(p).removesuffix(".md"): _title(Path(p), t) for p, t in extra.items()}
-    counts: dict[str, int] = {}
+    counts: dict[str, list[str]] = {}
     for path in files:
         text = path.read_text().lstrip("\n")
         _refuse_angle_destinations(path, text)
@@ -181,7 +240,10 @@ def generate_guides(
         rewritten = _rewrite(text, source, slugs, routes, known, repo_url, tag)
         pages[f"guides/{path.name}"] = _expand(rewritten, source, embeds)
     if enforce_provenance:
-        problems = provenance_problems(counts, load_baseline(guides_dir))
+        baseline = load_baseline(guides_dir)
+        problems = provenance_problems(counts, baseline)
+        if base_blocks is not None:
+            problems += growth_problems(baseline, base_blocks)
         if problems:
             raise SystemExit("provenance gate:\n" + "\n".join(problems))
     pages["guides/index.md"] = guide_index(titles)

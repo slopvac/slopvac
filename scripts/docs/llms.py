@@ -12,7 +12,10 @@ Unshipped features stay out: a page that names one is refused (see ``FORBIDDEN``
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
+from urllib.parse import urlsplit
 
+import capabilities
 import guide_pages
 
 Pages = dict[str, str]
@@ -24,6 +27,11 @@ FORBIDDEN = (
     re.compile(r"\bPyO3\b"),
     re.compile(r"\bnapi-rs\b", re.I),
     re.compile(r"\bcrates/slopvac-plugin\b"),
+    # The plugin SDK guidance waits for its own release slice.
+    re.compile(r"\bpackages/slopvac-plugin\b"),
+    re.compile(r"\bslopvac-plugin-conformance\b"),
+    re.compile(r"\bpip install\b[^\n]*\bslopvac-plugin\b"),
+    re.compile(r"\bPython SDK\b|\bplugin SDK\b", re.I),
 )
 REFERENCE_PAGES = (
     ("Command line", "cli/index.md"),
@@ -53,18 +61,48 @@ def _guide_pages(pages: Pages) -> list[str]:
     return [f"guides/{s}.md" for s in sorted(slugs, key=guide_pages._order)]
 
 
-def forbidden_problems(pages: Pages, names: list[str]) -> list[str]:
+def effective_site_url(site_url: str, docs_base: str | None) -> str:
+    """The site URL with the base that Astro will use: ``DOCS_BASE`` replaces the path."""
+    if docs_base is None:
+        return site_url
+    parts = urlsplit(site_url)
+    base = "/" + docs_base.strip("/") + "/" if docs_base.strip("/") else "/"
+    return f"{parts.scheme}://{parts.netloc}{base}"
+
+
+def forbidden_problems(
+    pages: Pages, names: Sequence[str], patterns: Sequence[re.Pattern[str]] | None = None
+) -> list[str]:
+    """Pages that name something this release does not ship.
+
+    The default patterns are the fixed phrases plus every hook kind that no code uses yet
+    (``capabilities.unwired_kind_patterns``).
+    """
+    if patterns is None:
+        patterns = (*FORBIDDEN, *capabilities.unwired_kind_patterns())
     return [
         f"{name}: names an unshipped feature ({rx.pattern})"
-        for name in names for rx in FORBIDDEN if rx.search(pages[name])
+        for name in names for rx in patterns if rx.search(pages[name])
     ]
 
 
-def generate_llms(pages: Pages, site_url: str, api_version: str) -> Pages:
-    """``llms.txt`` and ``llms-full.txt`` keyed by their path at the site base."""
+def generate_llms(
+    pages: Pages,
+    site_url: str,
+    api_version: str,
+    *,
+    docs_base: str | None = None,
+    patterns: Sequence[re.Pattern[str]] | None = None,
+) -> Pages:
+    """``llms.txt`` and ``llms-full.txt`` keyed by their path at the site base.
+
+    ``docs_base`` is the ``DOCS_BASE`` value that the Astro build runs with, so links
+    follow the routes the site really serves.
+    """
+    site_url = effective_site_url(site_url, docs_base)
     guides = _guide_pages(pages)
     covered = [*guides, *(p for _, p in REFERENCE_PAGES)]
-    problems = forbidden_problems(pages, covered)
+    problems = forbidden_problems(pages, covered, patterns)
     if problems:
         raise SystemExit("llms files: " + "; ".join(problems))
     index = ["# slopvac", "", "> Lint prose and source comments for AI writing patterns and general prose quality.", ""]

@@ -5,7 +5,7 @@ A plugin adds rules, styles, genres, terms or taggers to slopvac. This guide tak
 ## Pick a kind
 
 - A **data plugin** holds declarative files and runs no code. Start here.
-- A **code plugin** also names a command that slopvac runs as a subprocess. Use it for a tagger, extractor, reporter, fixer, scorer, provider or recipe that declarative files cannot express.
+- A **code plugin** also names a command that slopvac runs as a subprocess. Use it for a tagger, an extractor or a provider that declarative files cannot express.
 
 Code plugins need the user's trust before anything loads (`slopvac plugins trust`). A data plugin needs none.
 
@@ -30,32 +30,19 @@ These commands read no project config, lockfile or network. A `slopvac.toml` nea
 
 ## Write a code plugin
 
-`plugins new --kind code` is refused with `plugin-kind-unsupported`. Write the manifest by hand. [`examples/fence-tagger`](../../packages/slopvac-plugin/examples/fence-tagger) is a complete tagger. Its manifest declares `kind = "code"`, a `[plugin]` table with `command`, `args` and `network`, and one `[[plugin.hooks]]` entry per hook.
+`plugins new --kind code` is refused with `plugin-kind-unsupported`. Write the manifest by hand. The `fence-tagger` example is a tagger. Its manifest declares `kind = "code"`, a `[plugin]` table with `command`, `args` and `network`, and one `[[plugin.hooks]]` entry per hook.
 
-The manifest of `examples/fence-tagger`, with `command` naming the plugin's own executable file:
+The manifest of the `fence-tagger` example, with `command` naming the plugin's own executable file:
 
 <!-- embed: file/fence-tagger-manifest -->
 
-The Python SDK in [`packages/slopvac-plugin`](../../packages/slopvac-plugin/README.md) handles framing, the lifecycle, cancellation and output checks. This is the plugin file of the same example. Its conformance run passes, and the signatures are in the package's own reference:
-
-<!-- embed: file/fence-tagger-plugin -->
-
-Two values must match the manifest: `Plugin(network=...)` equals `network`, and the hooks you register are a subset of the declared hooks. Spans are UTF-8 byte offsets. `Document.span` converts character offsets.
-
-Test the protocol with the conformance suite, which accepts a plugin in any language:
-
-```sh
-pip install "slopvac-plugin[conformance]"
-slopvac-plugin-conformance --manifest slopvac-plugin.toml -- python plugin.py
-```
-
-Exit 0 means every applicable case passed, 1 means a case failed, and 2 means the suite could not run.
+Spans are UTF-8 byte offsets. The protocol is in [plugin-protocol.md](../contract/plugin-protocol.md).
 
 ### Make the command packable
 
 `plugins build` refuses a code plugin whose `command` is not a file of the plugin, and it fails with `plugin-input-missing`. The fence-tagger example passes because `command = "plugin.py"` names its executable script. Pick one of these:
 
-- `runtime = "native"` (the default): `command` names an executable file in the plugin, such as a script with a shebang. Set the execute bit yourself (`chmod +x`) before you test a directory or git source locally: sync preserves the file's mode for those sources and does not change it. Only archive and OCI installs set the bit automatically. The host must provide the interpreter and the SDK.
+- `runtime = "native"` (the default): `command` names an executable file in the plugin, such as a script with a shebang. Set the execute bit yourself (`chmod +x`) before you test a directory or git source locally: sync preserves the file's mode for those sources and does not change it. Only archive and OCI installs set the bit automatically. The host must provide the interpreter.
 - `runtime = "python"`: set `python` to an interpreter version such as `3.12`, name the script in `command`, and ship a `pylock.toml` with its wheels. Sync builds the environment from them. This path follows the contract and this guide did not run it.
 
 Every field of the `[plugin]` table is part of the content hash that `plugins trust` records, so any change needs new trust.

@@ -116,28 +116,38 @@ def load_all(directory: Path = SCENARIOS_DIR) -> dict[str, Scenario]:
     return {p.stem: load_scenario(p) for p in sorted(directory.glob("*.toml"))}
 
 
-_NETWORK_PREFIX: list[str] | None = None
+_NETWORK_DENIED: bool | None = None
+_NETNS = ["unshare", "-rn"]
 
 
-def network_prefix(required: bool | None = None) -> list[str]:
-    """``unshare -rn`` when the kernel lets this user create a network namespace.
+def network_prefix(allow_network: bool | None = None) -> list[str]:
+    """``unshare -rn``: the argv prefix that denies a step every network.
 
-    ``SLOPVAC_DOCS_REQUIRE_NETNS=1`` turns a missing namespace into a failure, so CI
-    cannot lose the network denial unnoticed.
+    Denial is mandatory. When this host cannot create a network namespace the job fails
+    with a message; it never falls back to host networking, because ``--offline`` does
+    not confine a plugin (``docs/contract/plugin-protocol.md``). ``allow_network`` (or
+    ``SLOPVAC_DOCS_ALLOW_NETWORK=1``) is a local development opt-out and no gate sets it.
     """
-    global _NETWORK_PREFIX
-    if required is None:
-        required = os.environ.get("SLOPVAC_DOCS_REQUIRE_NETNS") == "1"
-    if _NETWORK_PREFIX is None:
-        probe = ["unshare", "-rn", "true"]
+    global _NETWORK_DENIED
+    if allow_network is None:
+        allow_network = os.environ.get("SLOPVAC_DOCS_ALLOW_NETWORK") == "1"
+    if allow_network:
+        return []
+    if _NETWORK_DENIED is None:
         try:
-            ok = subprocess.run(probe, capture_output=True, timeout=10, check=False).returncode == 0
+            probe = subprocess.run(
+                [*_NETNS, "true"], capture_output=True, timeout=10, check=False
+            )
+            _NETWORK_DENIED = probe.returncode == 0
         except (OSError, subprocess.TimeoutExpired):
-            ok = False
-        _NETWORK_PREFIX = ["unshare", "-rn"] if ok else []
-    if required and not _NETWORK_PREFIX:
-        raise SystemExit("no network namespace (unshare -rn) and SLOPVAC_DOCS_REQUIRE_NETNS=1")
-    return list(_NETWORK_PREFIX)
+            _NETWORK_DENIED = False
+    if not _NETWORK_DENIED:
+        raise SystemExit(
+            "cannot create a network namespace (unshare -rn): the scenarios must run "
+            "with the network denied. Enable unprivileged user namespaces on this host. "
+            "For local development only, set SLOPVAC_DOCS_ALLOW_NETWORK=1."
+        )
+    return list(_NETNS)
 
 
 def scenario_env(home: Path, binary: Path) -> dict[str, str]:
@@ -166,7 +176,7 @@ def _inventory(work: Path) -> tuple[str, ...]:
 def _put(work: Path, files: dict[str, str]) -> None:
     for name, text in files.items():
         target = work / name
-        if target.resolve().parent != target.parent.resolve() and work.resolve() not in target.resolve().parents:
+        if not target.resolve().is_relative_to(work.resolve()):
             raise SystemExit(f"{name}: a scenario file stays inside its working directory")
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
@@ -179,9 +189,12 @@ def run_scenario(scenario: Scenario, binary: Path, root: Path | None = None) -> 
         work, home = base / "work", base / "home"
         work.mkdir()
         home.mkdir()
+        # A `.git` entry ends the upward config walk (docs/contract/config.md, section 2,
+        # rule 3), so no ancestor `slopvac.toml` of the temporary root can reach a step.
+        (work / ".git").mkdir()
+        prefix = network_prefix()
         _put(work, scenario.files)
         env = scenario_env(home, binary)
-        prefix = network_prefix()
         results = []
         for step in scenario.steps:
             _put(work, step.write)

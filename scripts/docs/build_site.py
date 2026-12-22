@@ -766,14 +766,36 @@ def build(
         routes={**ROUTES, **{k: k for k in pages if k.startswith('schemas/') and k.endswith('.json')}},
         inventory=set(pages),
         extra=examples,
+        base_blocks=_grandfathered_blocks(guides_dir),
     )
     for path, text in guides.items():
         if path in pages:
             raise SystemExit(f"two generators wrote {path}")
         pages[path] = text
     pages["index.md"] = index_page(set(pages))
-    pages.update(llms.generate_llms(pages, site.url, site.api_version))
+    pages.update(llms.generate_llms(
+            pages, site.url, site.api_version, docs_base=os.environ.get("DOCS_BASE")
+        ))
     return pages
+
+
+def _grandfathered_blocks(guides_dir: Path) -> dict[str, list[str]] | None:
+    """Hand-written blocks the merge base holds, to check that the baseline never grows.
+
+    Only the repository's own guides are checked. Without a resolvable base ref the build
+    warns and goes on, unless ``SLOPVAC_DOCS_REQUIRE_BASE=1`` makes that a failure (CI).
+    """
+    if guides_dir != GUIDES_DIR:
+        return None
+    ref = os.environ.get("SLOPVAC_DOCS_BASE_REF", "origin/main")
+    base = guide_pages.merge_base(ROOT, ref)
+    if base is None:
+        message = f"provenance gate: no merge base with {ref}; baseline growth is unchecked"
+        if os.environ.get("SLOPVAC_DOCS_REQUIRE_BASE") == "1":
+            raise SystemExit(message)
+        print(f"warning: {message}", file=sys.stderr)
+        return None
+    return guide_pages.base_fences(ROOT, guide_pages.load_baseline(guides_dir), base)
 
 
 def broken_links(pages: Pages) -> list[str]:
