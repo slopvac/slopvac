@@ -1722,7 +1722,7 @@ SLOW_KEYS = frozenset(
         "heavy",
     }
 )
-CI_WORKFLOWS_V1_9_0 = "8aeb68ea667aff69bbf8be6d42bab298a31d6041"
+CI_WORKFLOWS_V3_1_0 = "9f86604649a5cad272cb04a3dac973af9d42e1a5"
 STAGE_EVENTS = ["pull_request", "merge_group", "workflow_dispatch", "schedule", "push"]
 
 
@@ -1827,9 +1827,9 @@ def test_ci_gate_needs_every_plan_key_the_planner_and_the_fast_gate():
     assert set(GATE_NEEDS) == set(plan) | {"changes", "fast-gate"}
 
 
-def test_fast_gate_is_the_shared_ci_gate_at_the_v1_9_0_pin_with_stage_fast():
+def test_fast_gate_is_the_shared_ci_gate_at_the_v3_1_0_pin_with_stage_fast():
     job = JOBS["fast-gate"]
-    assert job["uses"] == SHARED + "ci-gate.yml@" + CI_WORKFLOWS_V1_9_0
+    assert job["uses"] == SHARED + "ci-gate.yml@" + CI_WORKFLOWS_V3_1_0
     assert job["with"] == {
         "needs": "${{ toJSON(needs) }}",
         "plan": "${{ needs.changes.outputs.plan }}",
@@ -1842,18 +1842,18 @@ def test_fast_gate_is_the_shared_ci_gate_at_the_v1_9_0_pin_with_stage_fast():
 
 
 def test_ci_gate_is_the_same_shared_workflow_and_waits_for_the_fast_gate():
-    assert GATE["uses"] == SHARED + "ci-gate.yml@" + CI_WORKFLOWS_V1_9_0
+    assert GATE["uses"] == SHARED + "ci-gate.yml@" + CI_WORKFLOWS_V3_1_0
     assert GATE["with"]["stage-gate"] == "fast-gate"
     assert GATE["with"]["stages"] == "${{ needs.changes.outputs.stages }}"
     assert "stage" not in GATE["with"]
 
 
-def test_every_ci_workflows_call_in_test_yml_uses_the_v1_9_0_pin():
+def test_every_ci_workflows_call_in_test_yml_uses_the_v3_1_0_pin():
     calls = {
         n: j["uses"] for n, j in JOBS.items() if j.get("uses", "").startswith(SHARED)
     }
     assert calls
-    assert {uses.split("@")[1] for uses in calls.values()} == {CI_WORKFLOWS_V1_9_0}
+    assert {uses.split("@")[1] for uses in calls.values()} == {CI_WORKFLOWS_V3_1_0}
 
 
 @pytest.mark.parametrize(

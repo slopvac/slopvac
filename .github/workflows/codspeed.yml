@@ -84,8 +84,7 @@ jobs:
   benches:
     needs: plan
     if: ${{ needs.plan.outputs.benches == 'true' }}
-    # Pinned to the ci-workflows#133 merge commit: re-pin to v3.0.0 on release.
-    uses: sjors-agentic/ci-workflows/.github/workflows/codspeed.yml@457e991bf9830f60a947b665b385bbd8af46a424 # v2.1.0+133
+    uses: sjors-agentic/ci-workflows/.github/workflows/codspeed.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
     permissions:
       contents: read
       id-token: write
@@ -113,7 +112,7 @@ jobs:
   exec:
     needs: plan
     if: ${{ needs.plan.outputs.exec == 'true' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/codspeed.yml@457e991bf9830f60a947b665b385bbd8af46a424 # v2.1.0+133
+    uses: sjors-agentic/ci-workflows/.github/workflows/codspeed.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
     permissions:
       contents: read
       id-token: write
