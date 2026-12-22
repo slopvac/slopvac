@@ -1,11 +1,13 @@
+# The SDK is a mixed project: the Python package in src/slopvac_plugin and the native driver
+# from crates/slopvac-plugin-py, built into slopvac_plugin._core as one abi3 wheel per target.
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
+requires = ["maturin>=1.17,<2"]
+build-backend = "maturin"
 
 [project]
 name = "slopvac-plugin"
 version = "0.2.0"
-description = "Python SDK and conformance suite for slopvac plugin protocol v1."
+description = "Python SDK and conformance suite for slopvac plugin protocol v1, on the slopvac-plugin Rust driver."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11"
@@ -19,8 +21,11 @@ classifiers = [
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
+  "Programming Language :: Rust",
+  "Operating System :: POSIX :: Linux",
+  "Operating System :: MacOS",
 ]
-# The SDK uses the standard library only.
+# The SDK has no Python dependency: its engine is the native module.
 dependencies = []
 
 [project.optional-dependencies]
@@ -33,15 +38,11 @@ models = ["pydantic>=2.5,<3"]
 [project.scripts]
 slopvac-plugin-conformance = "slopvac_plugin.conformance.__main__:main"
 
-[tool.hatch.build.targets.wheel]
-packages = ["src/slopvac_plugin"]
-
-# The schemas are the contract, so the wheel carries a copy of them. hatch_build.py
-# takes them from the sdist copy below, or from the repository in a checkout.
-[tool.hatch.build.targets.wheel.hooks.custom]
-
-[tool.hatch.build.targets.sdist.force-include]
-"../../schemas/v3/plugin-protocol.schema.json" = "schemas/plugin-protocol.schema.json"
-"../../schemas/v3/common.schema.json" = "schemas/common.schema.json"
-"../../schemas/v3/conformance/plugin-protocol/binary-extractor-inputs.json" = "schemas/conformance/plugin-protocol/binary-extractor-inputs.json"
-"../../schemas/v3/conformance/plugin-protocol/binary-unknown-format.json" = "schemas/conformance/plugin-protocol/binary-unknown-format.json"
+[tool.maturin]
+manifest-path = "../../crates/slopvac-plugin-py/Cargo.toml"
+python-source = "src"
+module-name = "slopvac_plugin._core"
+# Release builds keep debug info out of the extension.
+strip = true
+# The wheel and the sdist carry the schemas through src/slopvac_plugin/schemas, a copy that
+# scripts/gen_sdk_models.py writes and `just generated` keeps in step with schemas/v3.

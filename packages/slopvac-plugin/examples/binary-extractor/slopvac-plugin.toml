@@ -1,0 +1,26 @@
+schema_version = 3
+id = "example-binary-extractor"
+version = "1.0.0"
+slopvac_api = 1
+kind = "code"
+description = "Example binary extractor plugin that reads stored .docx files and draw.io PNG labels."
+license = "Apache-2.0"
+
+[plugin]
+command = "plugin.py"
+args = []
+network = false
+
+[[plugin.hooks]]
+kind = "binary-extractor"
+id = "office"
+formats = ["docx"]
+
+[[plugin.hooks]]
+kind = "binary-extractor"
+id = "drawio"
+formats = ["drawio-png"]
+
+[plugin.features]
+required = []
+optional = []

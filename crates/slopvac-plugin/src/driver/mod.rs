@@ -116,7 +116,7 @@ pub enum SetupError {
         /// The refused value.
         value: String,
     },
-    /// A hook that must list tags, suffixes, harnesses or formats lists none.
+    /// A binary extractor lists no formats.
     #[error("hook `{id}` lists no values")]
     NoValues {
         /// The hook id.
@@ -193,9 +193,10 @@ fn suffix(s: &str) -> bool {
 fn values(
     id: &str,
     list: &[&str],
+    required: bool,
     valid: impl Fn(&str) -> bool,
 ) -> Result<Vec<String>, SetupError> {
-    if list.is_empty() {
+    if required && list.is_empty() {
         return Err(SetupError::NoValues { id: id.to_owned() });
     }
     let mut out: Vec<String> = Vec::with_capacity(list.len());
@@ -359,16 +360,19 @@ impl Plugin {
         Ok(self)
     }
 
-    /// Register a tagger that emits the context `tags` its manifest entry lists.
+    /// Register a tagger that emits the context `tags` its manifest entry lists. An empty
+    /// list leaves `tags` out of the `initialize` reply, and the manifest's list binds
+    /// (section 4).
     ///
     /// # Errors
     /// An invalid or repeated id or tag.
     pub fn tagger(self, id: &str, tags: &[&str], hook: impl Tagger) -> Result<Self, SetupError> {
-        let tags = values(id, tags, slug)?;
+        let tags = values(id, tags, false, slug)?;
         self.hook(id, Handler::Tagger(Box::new(hook)), |d| d.tags = tags)
     }
 
     /// Register an extractor for the file `suffixes` its manifest entry lists, such as `.adoc`.
+    /// An empty list leaves `suffixes` out of the reply.
     ///
     /// # Errors
     /// An invalid or repeated id or suffix.
@@ -378,13 +382,14 @@ impl Plugin {
         suffixes: &[&str],
         hook: impl Extractor,
     ) -> Result<Self, SetupError> {
-        let suffixes = values(id, suffixes, suffix)?;
+        let suffixes = values(id, suffixes, false, suffix)?;
         self.hook(id, Handler::Extractor(Box::new(hook)), |d| {
             d.suffixes = suffixes;
         })
     }
 
-    /// Register a recipe for the `harnesses` its manifest entry lists.
+    /// Register a recipe for the `harnesses` its manifest entry lists. An empty list leaves
+    /// `harnesses` out of the reply.
     ///
     /// # Errors
     /// An invalid or repeated id or harness.
@@ -394,7 +399,7 @@ impl Plugin {
         harnesses: &[&str],
         hook: impl Recipe,
     ) -> Result<Self, SetupError> {
-        let harnesses = values(id, harnesses, slug)?;
+        let harnesses = values(id, harnesses, false, slug)?;
         self.hook(id, Handler::Recipe(Box::new(hook)), |d| {
             d.harnesses = harnesses;
         })
@@ -410,7 +415,7 @@ impl Plugin {
         formats: &[&str],
         hook: impl BinaryExtractor,
     ) -> Result<Self, SetupError> {
-        let formats = values(id, formats, |f| BINARY_FORMATS.contains(&f))?;
+        let formats = values(id, formats, true, |f| BINARY_FORMATS.contains(&f))?;
         self.hook(id, Handler::BinaryExtractor(Box::new(hook)), |d| {
             d.formats = formats;
         })

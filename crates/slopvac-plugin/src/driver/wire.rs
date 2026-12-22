@@ -180,6 +180,7 @@ impl ErrorObject {
             BinaryError::Encrypted => Self::new(BINARY_ENCRYPTED, ENCRYPTED),
             BinaryError::Malformed => Self::new(EXTRACT_MALFORMED, MALFORMED),
             BinaryError::Budget { budget, limit } => Self::budget(*budget, *limit),
+            BinaryError::Failed => Self::internal(HOOK_FAILED),
             BinaryError::Cancelled => return None,
         })
     }

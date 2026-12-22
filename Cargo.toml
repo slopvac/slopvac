@@ -86,6 +86,16 @@ percent-encoding = "2.3"
 proc-macro2 = "1"
 proptest = "1.12.0"
 pulldown-cmark = { version = "0.13", default-features = false }
+# The Python plugin SDK binding (`slopvac-plugin-py`) only. Pinned exactly: its macros emit
+# `unsafe` that docs/engineering.md (approved departures) audits for each pinned version, so a
+# bump needs a new audit. `abi3-py311` builds one wheel per target for CPython 3.11 and later.
+# `extension-module` leaves libpython unlinked, as an extension module must, so the workspace
+# builds without a Python development library.
+pyo3 = { version = "=0.30.1", default-features = false, features = [
+  "macros",
+  "abi3-py311",
+  "extension-module",
+] }
 # No default features: the XML pre-scan needs only the pull reader.
 quick-xml = { version = "0.42", default-features = false }
 quote = "1"
