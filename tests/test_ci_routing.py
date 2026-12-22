@@ -1244,7 +1244,7 @@ def warm_up_step(job: str, name: str) -> dict:
 
 
 def test_a_push_to_main_compiles_the_rust_tests_it_does_not_run():
-    step = warm_up_step("rust-cache-warm", "Build the test binaries")
+    step, _ = nextest_step("rust-cache-warm", "--no-run")
     assert step_runs_on(step, "push") is True
 
 
@@ -1379,6 +1379,25 @@ def test_no_job_builds_uploads_or_downloads_a_test_archive():
     assert names == ["junit-linux-x64-shard-${{ matrix.part }}"]
 
 
+def cache_step_runs_on(step: dict, event: str) -> bool:
+    """Whether a step is eligible: no falsy step `if` (a bare `false` included)."""
+    if "if" not in step:
+        return True
+    return evaluate(str(step["if"]).lower(), set(), event)
+
+
+def nextest_step(job: str, *flags: str) -> tuple[dict, list[str]]:
+    """The step of `job` whose cargo nextest command carries `flags`, found by command."""
+    found = [
+        (step, command)
+        for step in JOBS[job]["steps"]
+        for command in commands(step.get("run", ""))
+        if command[:3] == ["cargo", "nextest", "run"] and all(f in command for f in flags)
+    ]
+    assert len(found) == 1, (job, flags)
+    return found[0]
+
+
 def test_every_shard_restores_the_warm_cache_and_builds_for_itself():
     shard = JOBS["rust"]
     # No dependency on a build job: the shard needs only the plan.
@@ -1388,10 +1407,12 @@ def test_every_shard_restores_the_warm_cache_and_builds_for_itself():
     # The cache key hashes these, so the shard sets what the warm-up job sets.
     for key in ("CARGO_PROFILE_DEV_DEBUG", "CARGO_PROFILE_DEV_STRIP"):
         assert shard["env"][key] == JOBS["rust-cache-warm"]["env"][key]
-    names = [s.get("name") for s in shard["steps"]]
-    assert names.index(cache["name"]) < names.index("Test")
-    (test,) = [s for s in shard["steps"] if s.get("name") == "Test"]
-    (command,) = [c for c in commands(test["run"]) if c[:3] == ["cargo", "nextest", "run"]]
+    test, command = nextest_step("rust", "--partition")
+    # The restore must execute, and before the step that runs the tests.
+    for event in ("pull_request", "merge_group"):
+        assert cache_step_runs_on(cache, event) is True
+        assert cache_step_runs_on(test, event) is True
+    assert shard["steps"].index(cache) < shard["steps"].index(test)
     assert "--archive-file" not in command
     assert "$RUST_AFFECTED" in command and "--locked" in command
     assert command[command.index("--partition") + 1] == "hash:$PART/$PARTS"
@@ -1404,6 +1425,8 @@ def test_exactly_one_job_saves_the_rust_cache_on_a_push_to_main():
         for step in body.get("steps", []):
             if step.get("uses", "").startswith("Swatinem/rust-cache@"):
                 if step["with"].get("shared-key") == "linux-x64" and step["with"]["save-if"] != "false":
+                    # A saver that is declared but never executes saves nothing.
+                    assert cache_step_runs_on(step, "push") is True, job
                     savers.append(job)
     assert savers == ["rust-cache-warm"]
     # It runs on a push only; the shards and the merge groups restore without saving.
@@ -1413,13 +1436,12 @@ def test_exactly_one_job_saves_the_rust_cache_on_a_push_to_main():
 
 
 def test_the_shards_and_the_doctests_job_split_the_profile_selection():
-    # The archive leaves out the binaries that need the build tree, so the shards run the
-    # profile's selection without them; rust-doctests runs exactly those. Together they run what the profile selects.
-    (build,) = [s for s in JOBS["rust-cache-warm"]["steps"] if s.get("name") == "Build the test binaries"]
-    (warm,) = [c for c in commands(build["run"]) if c[:3] == ["cargo", "nextest", "run"]]
-    assert warm[warm.index("-E") + 1] == "not ($BUILD_TREE_TESTS)"
-    (test,) = [s for s in JOBS["rust"]["steps"] if s.get("name") == "Test"]
-    (shard,) = [c for c in commands(test["run"]) if c[:3] == ["cargo", "nextest", "run"]]
+    # The shards run the profile's selection without the binaries that need the build
+    # tree; rust-doctests runs exactly those. Together they run what the profile selects.
+    # The warm-up build compiles the workspace and selects no test, so it has no filter.
+    _, warm = nextest_step("rust-cache-warm", "--no-run")
+    assert "-E" not in warm
+    _, shard = nextest_step("rust", "--partition")
     assert shard[shard.index("-E") + 1] == "not ($BUILD_TREE_TESTS)"
     (step,) = [
         s for s in JOBS["rust-doctests"]["steps"]

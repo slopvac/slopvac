@@ -587,7 +587,7 @@ jobs:
           RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
         run: |
           # shellcheck disable=SC2086
-          cargo nextest run --no-run $RUST_AFFECTED --locked -E "not ($BUILD_TREE_TESTS)"
+          cargo nextest run --no-run $RUST_AFFECTED --locked
 
   rust:
     name: Rust (linux-x64 ${{ matrix.part }}/${{ needs.changes.outputs.rust_parts_total }})
@@ -664,8 +664,9 @@ jobs:
 
       # The ci-pr profile is the `ci` profile without the heavy tests (.config/nextest.toml).
       # A pull request runs it; the merge queue runs the `ci` profile, heavy tests included.
-      # The shard builds the selection but BUILD_TREE_TESTS, then the hash partition picks
-      # its tests; rust-doctests runs the binaries that need the build tree, unsharded.
+      # The shard runs the selection but BUILD_TREE_TESTS (-E filters execution, not the
+      # build), then the hash partition picks its tests; rust-doctests runs the binaries
+      # that need the build tree, unsharded.
       # RUST_AFFECTED is `--workspace` or a checked list of `-p NAME` pairs; it is set on
       # this step, not on the job, because rust-cache hashes RUST_* variables into its key.
       - name: Test

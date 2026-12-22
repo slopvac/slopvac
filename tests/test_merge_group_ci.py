@@ -375,6 +375,17 @@ def test_the_shards_and_doctests_restore_the_cache_the_warm_up_job_saves():
     # main under the same shared key, so six shards never race to save it.
     warm = RUST_CACHE_STEPS[("test.yml", "rust-cache-warm")]["with"]
     assert warm["shared-key"] == "linux-x64"
+    # A cache step that never executes warms nothing: no falsy step condition anywhere.
+    for event, where in (
+        ("push", ("test.yml", "rust-cache-warm")),
+        ("pull_request", ("test.yml", "rust")),
+        ("merge_group", ("test.yml", "rust")),
+        ("pull_request", ("test.yml", "rust-doctests")),
+        ("merge_group", ("test.yml", "rust-doctests")),
+    ):
+        step = RUST_CACHE_STEPS[where]
+        if "if" in step:
+            assert evaluate_expr(str(step["if"]).lower(), {"github.event_name": event}) is True, where
     for where in (("test.yml", "rust"), ("test.yml", "rust-doctests")):
         restore = RUST_CACHE_STEPS[where]["with"]
         assert restore["shared-key"] == warm["shared-key"]
