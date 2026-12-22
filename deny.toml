@@ -41,12 +41,20 @@ allow = [
 #
 # libfuzzer-sys (fuzz/ only, never shipped) bundles LLVM's libFuzzer under the permissive
 # NCSA licence; rust-fuzz.yml checks fuzz/Cargo.lock against this file.
+#
+# colored (MPL-2.0, file-level copyleft) reaches the workspace only through codspeed, behind
+# the optional `codspeed` benchmark feature of slopvac-engine and slopvac-agents. The release
+# binaries are built without that feature, so it never ships; an `--all-features` audit still
+# resolves it.
 exceptions = [
   { crate = "slopvac-pos-model", allow = [
     "CC-BY-SA-4.0",
   ] },
   { crate = "libfuzzer-sys", allow = [
     "NCSA",
+  ] },
+  { crate = "colored", allow = [
+    "MPL-2.0",
   ] },
 ]
 
