@@ -189,3 +189,29 @@ def test_install_routes_wait_for_dist_builds_and_brew_for_the_latest_release():
     for name in ("archive", "shell-installer", "homebrew"):
         assert "needs.resolve.outputs.dist == 'true'" in jobs[name]["if"], name
     assert "needs.resolve.outputs.latest == 'true'" in jobs["homebrew"]["if"]
+
+
+def test_every_installer_run_uses_the_bytes_whose_signature_was_verified():
+    jobs = _workflow()["jobs"]
+    signature = jobs["installer-signature"]
+    runs = [step.get("run", "") for step in signature["steps"]]
+    verify = next(i for i, run in enumerate(runs) if "release_signing.py verify" in run)
+    assert "sha256" in signature["outputs"]
+    assert "slopvac-installer.sh.minisig" in next(
+        r for r in runs if "gh release download" in r
+    )
+    assert any("install_minisign.sh" in run for run in runs[:verify])
+
+    job = jobs["shell-installer"]
+    assert "installer-signature" in job["needs"]
+    assert "needs.installer-signature.outputs.sha256" in job["env"]["INSTALLER_SHA256"]
+    runs = [step.get("run", "") for step in job["steps"]]
+    pinned = next(i for i, run in enumerate(runs) if "verify-sha256" in run)
+    installs = [
+        i for i, run in enumerate(runs) if "slopvac-installer.sh" in run and i != pinned
+    ]
+    first_run = min(i for i in installs if "gh release download" not in runs[i])
+    assert pinned < first_run
+    assert any("release_smoke.py check-installer" in run for run in runs)
+    assert "slopvac-*.tar.gz" in next(r for r in runs if "gh release download" in r)
+    assert {"macos-15", "ubuntu-24.04"} <= set(job["strategy"]["matrix"]["os"])

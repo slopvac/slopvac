@@ -567,8 +567,10 @@ NOT_DRAFT_IDS = ["ready", "queue", "main", "tag"]
 
 
 # codspeed.yml is report-only: it runs on a draft too, so the benchmark report shows before a
-# pull request is ready, and it never runs in the merge queue. It has its own test below.
-REPORT_ONLY_WORKFLOWS = {"codspeed.yml"}
+# pull request is ready, and it never runs in the merge queue. mutation.yml is report-only as
+# well (no gate): its diff job skips a draft and it never runs in the queue. Each has its own
+# test below.
+REPORT_ONLY_WORKFLOWS = {"codspeed.yml", "mutation.yml"}
 # pr-title.yml checks the title and nothing else, on a draft too, and passes at once in the
 # queue. It has its own test below.
 TITLE_WORKFLOWS = {"pr-title.yml"}
@@ -927,3 +929,21 @@ def test_codeql_and_the_full_security_scans_run_nightly_and_on_manual_dispatch_o
         assert not evaluate_expr(codeql["if"], gated(context))
     assert evaluate_expr(codeql["if"], gated(MANUAL))
     assert not evaluate_expr(codeql["if"], gated(MANUAL, "fail"))
+
+
+def test_the_mutation_workflow_is_report_only_and_never_runs_in_the_queue():
+    workflow = load("mutation.yml")
+    assert "merge_group" not in workflow["on"]
+    assert workflow["on"]["pull_request"]["types"] == [
+        "opened",
+        "synchronize",
+        "reopened",
+        "ready_for_review",
+        "converted_to_draft",
+    ]
+    diff = workflow["jobs"]["diff"]
+    assert not runs(diff["if"], DRAFT_PR)
+    assert not runs(diff["if"], CONVERTED)
+    assert runs(diff["if"], PULL_REQUEST)
+    # No job sets the shared workflow's gate, so a low score reports and never fails.
+    assert all("gate" not in job.get("with", {}) for job in workflow["jobs"].values())

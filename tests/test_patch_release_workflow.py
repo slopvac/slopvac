@@ -678,12 +678,18 @@ def test_artifacts_are_signed_after_cleanup_and_uploaded_as_signatures(workflow)
             "Confirm the tag still points at the built commit",
             "Fetch artifacts",
             "Cleanup",
+            "Check the installer's checksums against the built archives",
             "Install minisign",
             "Sign the release artifacts",
             "Upload the signatures",
         )
     ]
     assert order == sorted(order)
+    check = _steps(workflow, "sign")[order[3]]
+    assert check["run"].strip() == (
+        "python3 scripts/release/patch_installer.py --check-digests "
+        "artifacts/slopvac-installer.sh artifacts"
+    )
     upload = _steps(workflow, "sign")[order[-1]]
     assert upload["with"]["path"] == "artifacts/*.minisig"
     assert upload["with"]["if-no-files-found"] == "error"

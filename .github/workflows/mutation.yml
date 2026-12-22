@@ -1,0 +1,58 @@
+name: Mutation testing
+
+# cargo-mutants through the shared mutation workflow. It reports surviving mutants (code the
+# tests do not pin down) and gates nothing: a pull request is never blocked, and the Tests job
+# does not wait for it (slopvac-8l4.14.12, slopvac-8l4.23.188).
+#
+#   pull request  the changed lines, and the code that a test the change touches or deletes
+#                 covers (mode pr), within the shared 15 minute budget.
+#   schedule      the whole workspace (mode release), weekly, and on a manual dispatch.
+#
+# The job summary and the `results` output list at most 50 survivors and give the total. The
+# shared workflow uploads no `mutants.out` artifact; run `just mutants` locally for the full
+# output.
+#
+# Neither run sets `gate`: no baseline mutation score is recorded yet, so any min-score would
+# be a guess. Set `gate: true` on the full run once a baseline exists. Settings of the tool live
+# in .cargo/mutants.toml.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    paths:
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".cargo/mutants.toml"
+      - ".github/workflows/mutation.yml"
+  schedule:
+    - cron: "17 4 * * 0"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: mutation-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  diff:
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft != true }}
+    uses: sjors-agentic/ci-workflows/.github/workflows/mutation.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
+    permissions:
+      contents: read
+    with:
+      tool: cargo-mutants
+      mode: pr
+      setup: '{"tools": "rust", "install": "none", "cargo-tools": "nextest@0.9.152"}'
+
+  full:
+    if: ${{ github.event_name != 'pull_request' }}
+    uses: sjors-agentic/ci-workflows/.github/workflows/mutation.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
+    permissions:
+      contents: read
+    with:
+      tool: cargo-mutants
+      mode: release
+      timeout-minutes: 360
+      setup: '{"tools": "rust", "install": "none", "cargo-tools": "nextest@0.9.152"}'

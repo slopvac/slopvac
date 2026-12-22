@@ -315,6 +315,9 @@ jobs:
           echo "EOF" >> "$GITHUB_OUTPUT"
 
           cp dist-manifest.json "$BUILD_MANIFEST_NAME"
+      - name: Harden the shell installer
+        shell: bash
+        run: python3 scripts/release/patch_installer.py target/distrib/slopvac-installer.sh
       - id: cargo-cyclonedx
         shell: bash
         run: |
@@ -373,6 +376,10 @@ jobs:
           rm -f artifacts/*-dist-manifest.json
           # The plan job uploads this one itself; it is not a signed release asset
           rm -f artifacts/dist-manifest.json
+      # Reads the installer as text and hashes the archives; it runs nothing dist built.
+      - name: Check the installer's checksums against the built archives
+        run: |
+          python3 scripts/release/patch_installer.py --check-digests artifacts/slopvac-installer.sh artifacts
       - name: Install minisign
         run: bash scripts/install_minisign.sh
       - name: Sign the release artifacts

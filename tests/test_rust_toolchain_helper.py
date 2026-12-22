@@ -298,6 +298,7 @@ _NO_RUST_GROUPS = {
         ("plugin-release.yml", "index-sign"),
         ("plugin-release.yml", "index-push"),
         ("release-provenance.yml", "provenance"),
+        ("release-smoke.yml", "installer-signature"),
         ("release-smoke.yml", "resolve"),
         ("test.yml", "quick-lint"),
         # The SDK tests build a wheel with uv and call no cargo or rustfmt.
