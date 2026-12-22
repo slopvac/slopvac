@@ -530,7 +530,7 @@ pub(crate) enum CliPhrase {
     HelpLintFix,
     /// Help for `lint --dry-run`.
     #[code("cli-help-lint-dry-run")]
-    #[text("With `--fix`, print the diff of each fix and write nothing.")]
+    #[text("With `--fix`, print the diff of each fix and write nothing. It takes a text-shaped format and refuses `--out` and `--open`.")]
     HelpLintDryRun,
     /// Help for `lint --format`.
     #[code("cli-help-lint-format")]
