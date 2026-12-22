@@ -70,6 +70,16 @@ markup5ever_rcdom = "0.40"
 minijinja = "3"
 minisign = { version = "0.10", default-features = false }
 minisign-verify = "0.3"
+# The TypeScript SDK binding (`slopvac-plugin-node`) only: Node-API glue, its proc macros and
+# the build script that sets the addon's link arguments. They emit `unsafe`, so the binding
+# keeps them in one module (docs/engineering.md, approved departures). No `tokio_rt` or
+# `async` feature: handlers are JS callbacks the binding resolves itself.
+napi = { version = "3.18", default-features = false, features = [
+  "napi4",
+  "dyn-symbols",
+] }
+napi-build = "2"
+napi-derive = { version = "3.9", default-features = false }
 # Pinned: 0.2.10 vendors PCRE2 10.46; the rules need >= 10.43 (slopvac-8l4.3.20).
 pcre2-sys = "=0.2.10"
 percent-encoding = "2.3"

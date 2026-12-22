@@ -1,0 +1,63 @@
+[package]
+name = "slopvac-plugin-node"
+description = "The Node-API addon of the TypeScript plugin SDK (@slopvac/plugin): JS hook callbacks over the slopvac-plugin driver."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+napi = { workspace = true }
+napi-derive = { workspace = true }
+# `fs` clears O_NONBLOCK on the host's pipes before the driver's blocking reader and writer
+# take them (`src/stdio.rs`).
+rustix = { workspace = true, features = ["fs"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+slopvac-plugin = { workspace = true, features = ["driver"] }
+
+[build-dependencies]
+napi-build = { workspace = true }
+
+# The workspace sets `unsafe_code = "forbid"`, which no `allow` can override, so this crate
+# cannot inherit the table, as for `slopvac-pcre2`. The Node-API macros emit `unsafe`, so
+# the table says `deny` and only `src/ffi.rs`, which holds every `#[napi]` item, opts in
+# (docs/engineering.md, approved departures). Keep the other entries in step with the root
+# Cargo.toml.
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+unreachable_pub = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.rustdoc]
+broken_intra_doc_links = "deny"
+private_intra_doc_links = "deny"
+invalid_html_tags = "deny"
+bare_urls = "deny"
+missing_crate_level_docs = "deny"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"
+dbg_macro = "warn"
+allow_attributes_without_reason = "warn"
+clone_on_ref_ptr = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+arithmetic_side_effects = "allow"
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"
