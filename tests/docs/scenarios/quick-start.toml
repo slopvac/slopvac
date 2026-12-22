@@ -25,7 +25,11 @@ name = "Lint the note"
 argv = ["lint", "note.md", "--format", "json"]
 exit = 1
 parse = "json"
-rule_ids = ["core:orwell.unsupported-evaluative", "core:prose-craft.first-person-plural", "core:prose-inflation.slop-lexicon"]
+rule_ids = [
+  "core:orwell.unsupported-evaluative",
+  "core:prose-craft.first-person-plural",
+  "core:prose-inflation.slop-lexicon",
+]
 [steps.expect]
 "summary.passed" = false
 "documents.0.gate.passed" = false

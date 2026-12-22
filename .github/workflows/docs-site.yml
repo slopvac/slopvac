@@ -51,6 +51,37 @@ jobs:
       # The generator reads the rule listing from this binary, and the lint step runs it.
       - name: Build the slopvac binary
         run: cargo build --locked -p slopvac
+      # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor. The docs
+      # scenarios run with the network denied in a user namespace (`unshare -rn`), which
+      # needs one. Lift the restriction and prove that the namespace can be made, so a
+      # missing sandbox fails the job instead of letting scenarios reach the network.
+      - name: Allow unprivileged user namespaces for the docs scenarios
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          unshare -rn true
+      # The provenance gate compares the hand-written baseline with the merge base, and
+      # the checkout is shallow. Fetch the base commit of this pull request or merge-queue
+      # entry, then resolve the merge base. A missing base fails the job; it never reads
+      # as no change. Other events compare with main.
+      - name: Resolve the merge base for the provenance gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          set -euo pipefail
+          case "$EVENT_NAME" in
+            pull_request) BASE_SHA="$PR_BASE_SHA" ;;
+            merge_group) BASE_SHA="$QUEUE_BASE_SHA" ;;
+            *)
+              git fetch --no-tags --depth=50 origin main
+              BASE_SHA="$(git rev-parse FETCH_HEAD)"
+              ;;
+          esac
+          if [ -z "$BASE_SHA" ]; then echo "::error::no base commit for $EVENT_NAME"; exit 1; fi
+          git fetch --no-tags --depth=50 origin "$BASE_SHA" "$GITHUB_SHA"
+          if ! base=$(git merge-base HEAD "$BASE_SHA"); then echo "::error::no merge base"; exit 1; fi
+          echo "SLOPVAC_DOCS_BASE_REF=$base" >> "$GITHUB_ENV"
       # The caller's event applies here: a push to main skips the test, because the
       # merge-group run already ran it on this tree, and still builds the site.
       - name: Test the generator
