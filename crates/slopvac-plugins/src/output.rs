@@ -27,11 +27,6 @@ use slopvac_model::{
         {
             "required": ["result"],
             "not": {"required": ["error"]},
-            "properties": {"command": {"const": "list"}, "result": {"$ref": "#/$defs/ListResult"}}
-        },
-        {
-            "required": ["result"],
-            "not": {"required": ["error"]},
             "properties": {"command": {"const": "sync"}, "result": {"$ref": "#/$defs/SyncResult"}}
         },
         {
@@ -58,6 +53,11 @@ use slopvac_model::{
             "required": ["result"],
             "not": {"required": ["error"]},
             "properties": {"command": {"const": "publish"}, "result": {"$ref": "#/$defs/PublishResult"}}
+        },
+        {
+            "required": ["result"],
+            "not": {"required": ["error"]},
+            "properties": {"command": {"const": "list"}, "result": {"$ref": "#/$defs/ListResult"}}
         }
     ])
 )]
@@ -88,8 +88,6 @@ pub struct PluginsOutput {
 #[serde(rename_all = "kebab-case")]
 #[schemars(extend("x-slopvac-extensible" = true))]
 pub enum CommandName {
-    /// `plugins list`.
-    List,
     /// `plugins sync`.
     Sync,
     /// `plugins add`.
@@ -102,6 +100,8 @@ pub enum CommandName {
     Search,
     /// `plugins publish`.
     Publish,
+    /// `plugins list`.
+    List,
 }
 
 impl CommandName {
@@ -109,13 +109,13 @@ impl CommandName {
     #[must_use]
     pub fn of(name: &str) -> Option<Self> {
         match name {
-            "list" => Some(Self::List),
             "sync" => Some(Self::Sync),
             "add" => Some(Self::Add),
             "update" => Some(Self::Update),
             "outdated" => Some(Self::Outdated),
             "search" => Some(Self::Search),
             "publish" => Some(Self::Publish),
+            "list" => Some(Self::List),
             _ => None,
         }
     }
@@ -127,8 +127,6 @@ impl CommandName {
 #[serde(untagged)]
 #[schemars(extend("x-slopvac-extensible" = true))]
 pub(crate) enum CommandResult {
-    /// `plugins list`.
-    List(ListResult),
     /// `plugins sync`.
     Sync(SyncResult),
     /// `plugins add`.
@@ -141,6 +139,8 @@ pub(crate) enum CommandResult {
     Search(SearchResult),
     /// `plugins publish`.
     Publish(PublishResult),
+    /// `plugins list`.
+    List(ListResult),
 }
 
 /// What `plugins list` found: the built-in core, each locked plugin and each configured plugin

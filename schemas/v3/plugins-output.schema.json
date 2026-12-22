@@ -67,22 +67,18 @@
     "CommandName": {
       "description": "A subcommand that prints the document. The set grows as more subcommands take `--format json`, so a consumer must tolerate a new value.",
       "enum": [
-        "list",
         "sync",
         "add",
         "update",
         "outdated",
         "search",
-        "publish"
+        "publish",
+        "list"
       ],
       "x-slopvac-extensible": true
     },
     "CommandResult": {
       "anyOf": [
-        {
-          "$ref": "#/$defs/ListResult",
-          "description": "`plugins list`."
-        },
         {
           "$ref": "#/$defs/SyncResult",
           "description": "`plugins sync`."
@@ -106,6 +102,10 @@
         {
           "$ref": "#/$defs/PublishResult",
           "description": "`plugins publish`."
+        },
+        {
+          "$ref": "#/$defs/ListResult",
+          "description": "`plugins list`."
         }
       ],
       "description": "The result of one command, by the shape of its `command`. The set grows with the subcommands that print the document.",
@@ -825,24 +825,6 @@
       },
       "properties": {
         "command": {
-          "const": "list"
-        },
-        "result": {
-          "$ref": "#/$defs/ListResult"
-        }
-      },
-      "required": [
-        "result"
-      ]
-    },
-    {
-      "not": {
-        "required": [
-          "error"
-        ]
-      },
-      "properties": {
-        "command": {
           "const": "sync"
         },
         "result": {
@@ -937,6 +919,24 @@
         },
         "result": {
           "$ref": "#/$defs/PublishResult"
+        }
+      },
+      "required": [
+        "result"
+      ]
+    },
+    {
+      "not": {
+        "required": [
+          "error"
+        ]
+      },
+      "properties": {
+        "command": {
+          "const": "list"
+        },
+        "result": {
+          "$ref": "#/$defs/ListResult"
         }
       },
       "required": [
