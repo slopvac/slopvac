@@ -18,10 +18,15 @@ The pytest suite is three plan keys, `test-sdk`, `test-tools` and `test-contract
 lane class is unknown and selects all three lanes.
 
 The Rust shards are sized here too: `rust_parts` (a JSON list for the matrix) and
-`rust_profile`. A pull request whose affected crates are few runs one leg. The merge queue
-runs the full `ci` profile in QUEUE_PARTS shards, sized from the JUnit timings of the
-linux-arm64 `ci` leg of nightly run 50609044911 (3,291 summed test-seconds, longest test
-113 s): about 550 test-seconds per shard, so the slowest shard stays under 9 minutes.
+`rust_profile`. The `rust-build` job compiles the test binaries once into a nextest archive,
+and each shard only runs its hash partition from that archive, so a shard costs its setup
+and its tests, not a build. A pull request whose affected crates are few runs one leg; a
+wider one runs PR_PARTS. The merge queue runs the full `ci` profile in QUEUE_PARTS shards.
+The counts come from the JUnit timings of PR run 51054148120 (`ci-pr`, 2,266 summed
+test-seconds) and queue run 51056326953 (`ci`, 3,701 summed test-seconds, longest test
+44 s), with each test mapped to its hash partition; the PR body of the archive change
+holds the arithmetic. `rust-doctests` runs the doctests and the test binaries that build
+code inside the run, unsharded.
 
 The `stages` output names the stage of each plan key (sjors-agentic/ci-workflows
 docs/test-tiers.md#stages). `fast-gate` judges the fast jobs and ci-gate names the stage
@@ -56,27 +61,29 @@ FLAGS = (
 
 # The fast stage: lint, static checks and the quick supply-chain and secrets scans. Every
 # other plan key is slow: it runs more than about 2 minutes, or starts late in the queue.
+# `quick-lint` also holds the fuzz-lock check, the tree secrets scan and the merge-group
+# dependency review, as steps, so those checks take no runner of their own.
 FAST = frozenset(
     {
         "quick-lint",
         "hooks",
         "lint",
         "rust-static",
-        "fuzz-locks",
         "generated",
         "supply-chain",
         "workflow-security",
         "secrets-scan",
-        "secrets-tree",
-        "queue-dependency-review",
         "plugins",
     }
 )
 
 
-# The merge queue runs the whole suite, so it takes more shards than a pull request.
-PR_PARTS = 4
-QUEUE_PARTS = 6
+# A shard no longer compiles, so it costs its setup, the archive download and its tests.
+# Eight shards is the knee for both profiles: the hash partition of the timed tests puts at
+# most 308 test-seconds (ci-pr) and 478 (ci) on one shard, and ten or twelve shards save
+# 20 to 35 s more of wall for two to four more runners, each paying the same setup again.
+PR_PARTS = 8
+QUEUE_PARTS = 8
 # A pull request whose affected crates number at most this many runs one leg.
 SMALL_SELECTION = 3
 
@@ -118,16 +125,15 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         "supply-chain": scans,
         "workflow-security": scans,
         "secrets-scan": scans,
-        "secrets-tree": scans,
-        "queue-dependency-review": event == "merge_group",
         "codeql": event == "workflow_dispatch",
         **lanes,
         "diagram-adapter": on("diagram-adapter"),
         "a11y": on("a11y"),
         "rust-static": on("rust"),
-        "fuzz-locks": on("fuzz-locks"),
         "generated": on("generated"),
+        "rust-build": on("rust"),
         "rust": on("rust"),
+        "rust-doctests": on("rust"),
         "rust-musl-build": on("rust"),
         "rust-msrv": on("rust"),
         "rust-macos-check": on("rust"),

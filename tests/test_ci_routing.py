@@ -282,6 +282,8 @@ def evaluate(
     context = {
         "github.event_name": event,
         "needs.changes.result": "success",
+        # The shards need the archive; graph() below models a failed build.
+        "needs.rust-build.result": "success",
         **fast_gate_context(event, verdict),
     }
     if leg is not None:
@@ -300,7 +302,6 @@ def evaluate(
         ("diagram-adapter", "diagram-adapter"),
         ("plugins", "plugins"),
         ("a11y", "a11y"),
-        ("fuzz-locks", "fuzz-locks"),
         ("generated", "generated"),
     ],
 )
@@ -316,6 +317,25 @@ def evaluate(
 def test_folded_job_runs_exactly_when_routed(job, klass, true_outputs, runs):
     outputs = {klass if o == "__class__" else o for o in true_outputs}
     assert evaluate(JOBS[job]["if"], outputs) is runs
+
+
+@pytest.mark.parametrize(
+    ("true_outputs", "runs"),
+    [
+        (set(), False),
+        ({"force_all"}, True),
+        ({"fuzz-locks"}, True),
+        ({"code", "rust", "docs"}, False),
+    ],
+)
+def test_the_fuzz_lock_step_runs_exactly_when_routed(true_outputs, runs):
+    # The check is a step of quick-lint, which runs on every pull request and queue entry.
+    (step,) = [
+        s for s in JOBS["quick-lint"]["steps"]
+        if s.get("name") == "Fuzz locks match the workspace lock"
+    ]
+    assert evaluate(JOBS["quick-lint"]["if"], true_outputs) is True
+    assert evaluate(step["if"], true_outputs) is runs
 
 
 @pytest.mark.parametrize(
@@ -620,12 +640,10 @@ ALWAYS = {
     "supply-chain",
     "workflow-security",
     "secrets-scan",
-    "secrets-tree",
 }
-SCANS = {"supply-chain", "workflow-security", "secrets-scan", "secrets-tree"}
+SCANS = {"supply-chain", "workflow-security", "secrets-scan"}
 # Gated jobs that run on one event only, whatever the classification.
 EVENT_ONLY = {
-    "queue-dependency-review": "merge_group",
     "codeql": "workflow_dispatch",
     "heavy": "workflow_dispatch",
 }
@@ -708,7 +726,15 @@ def test_the_plan_names_every_gated_job():
 LANES = {"test-sdk", "test-tools", "test-contracts"}
 # Plan entries that a job condition reads as its own `changes` output.
 PLAN_OUTPUTS = {"heavy", *LANES}
-RUST_JOBS = {"rust-static", "rust", "rust-musl-build", "rust-msrv", "rust-macos-check"}
+RUST_JOBS = {
+    "rust-static",
+    "rust-build",
+    "rust",
+    "rust-doctests",
+    "rust-musl-build",
+    "rust-msrv",
+    "rust-macos-check",
+}
 
 
 @pytest.mark.parametrize(
@@ -720,7 +746,8 @@ RUST_JOBS = {"rust-static", "rust", "rust-musl-build", "rust-msrv", "rust-macos-
         ({"diagram-adapter"}, {"diagram-adapter"}),
         ({"plugins"}, {"plugins"}),
         ({"a11y"}, {"a11y"}),
-        ({"fuzz-locks"}, {"fuzz-locks"}),
+        # The fuzz-lock check is a step of quick-lint, which always runs.
+        ({"fuzz-locks"}, set()),
         ({"generated"}, {"generated"}),
         ({"rust"}, RUST_JOBS),
         ({"code"}, LANES),
@@ -881,6 +908,7 @@ def eligible(job: str, event: str, status: str) -> bool:
     context = {
         "github.event_name": event,
         "needs.changes.result": "success",
+        "needs.rust-build.result": "success",
         **fast_gate_context(event),
     }
     return evaluate_expr(expr, context, status=status)
@@ -1009,13 +1037,16 @@ def test_every_routed_job_runs_on_the_queue_with_no_class_matched(job, tmp_path)
 PUSH_JOBS = {
     "test-contracts",
     "rust-static",
-    "rust",
+    "rust-build",
     "rust-musl-build",
     "rust-msrv",
     "rust-macos-check",
     "action-contract",
     "docs-site",
 }
+# The jobs whose steps hold a suite: the push jobs, the pytest lanes, the archive shards and
+# the doctests job. The last two skip a push; rust-build only compiles there.
+SUITE_JOBS = PUSH_JOBS | {"test-sdk", "test-tools", "rust", "rust-doctests"}
 
 
 @pytest.mark.parametrize("job", ROUTED_JOBS)
@@ -1057,7 +1088,11 @@ def discovered_suites(jobs: set[str] = PUSH_JOBS) -> list[tuple[str, str, dict]]
 
 
 def rust_rows(event: str, job_id: str) -> list[dict | None]:
-    # The rows of the `rust` job come from its `part` axis for this event.
+    # The rows of the `rust` job come from its `part` axis for this event. A push plans no
+    # shards, and the job's condition skips it there.
+    if job_id == "rust" and event == "push":
+        assert evaluate(JOBS["rust"]["if"], {"force_all", "rust"}, "push") is False
+        return []
     if job_id == "rust":
         axis = " ".join(JOBS["rust"]["strategy"]["matrix"]["part"].split())
         inner = re.fullmatch(r"\$\{\{ fromJSON\((.*)\) \}\}", axis)
@@ -1085,7 +1120,10 @@ def running_suites(event: str) -> list[tuple[str, str, str, str | None, str | No
             row.get("name") if row else None,
             row.get("part") if row else None,
         )
-        for workflow, job_id, step in discovered_suites(PUSH_JOBS | LANES)
+        for workflow, job_id, step in discovered_suites(SUITE_JOBS)
+        # A test.yml job whose own condition skips this event runs none of its steps.
+        if workflow != "test.yml" or "if" not in JOBS[job_id]
+        or evaluate(JOBS[job_id]["if"], {"force_all"}, event)
         for row in rust_rows(event, job_id)
         if step_runs_on(step, event, row.get("name") if row else None, row)
     ]
@@ -1098,7 +1136,8 @@ REQUIRED_SUITES = {
     ("test.yml", "test-tools", "Run the tools pytest lane"),
     ("test.yml", "test-contracts", "Run the contracts pytest lane"),
     ("test.yml", "rust", "Test"),
-    ("test.yml", "rust", "Doctests"),
+    ("test.yml", "rust-doctests", "Doctests"),
+    ("test.yml", "rust-doctests", "Test the binaries that build in the run"),
     ("test.yml", "rust-static", "No-hand-json checker tests"),
     ("test.yml", "rust-static", "User-text-literal coverage tests"),
     ("docs-site.yml", "build", "Test the generator"),
@@ -1106,10 +1145,12 @@ REQUIRED_SUITES = {
 
 
 def test_the_jobs_that_run_on_push_hold_exactly_the_listed_suites():
-    # Only the contracts lane runs on a push, to warm the cache; the other two lanes skip it.
-    on_push = REQUIRED_SUITES - {
-        ("test.yml", "test-sdk", "Run the sdk pytest lane"),
-        ("test.yml", "test-tools", "Run the tools pytest lane"),
+    # Only the contracts lane runs on a push, to warm the cache; the other two lanes, the
+    # archive shards and the doctests job skip it.
+    on_push = {
+        suite
+        for suite in REQUIRED_SUITES
+        if suite[1] not in {"test-sdk", "test-tools", "rust", "rust-doctests"}
     }
     found = [(w, j, step["name"]) for w, j, step in discovered_suites()]
     assert len(found) == len(on_push)
@@ -1122,8 +1163,6 @@ def test_every_suite_step_runs_on_a_pull_request_the_queue_and_nightly(event):
         (workflow, job_id, name, row and row.get("name"), row and row.get("part"))
         for workflow, job_id, name in REQUIRED_SUITES
         for row in rust_rows(event, job_id)
-        # Doctests are not partitioned, so only the first partition of a split leg runs them.
-        if not (name == "Doctests" and row and row.get("part") not in (None, "1"))
     }
     running = running_suites(event)
     assert len(running) == len(expected)
@@ -1171,8 +1210,10 @@ def warm_up_step(job: str, name: str) -> dict:
 
 
 def test_a_push_to_main_compiles_the_rust_tests_it_does_not_run():
-    step = warm_up_step("rust", "Build the tests")
+    step = warm_up_step("rust-build", "Build the test archive")
     assert step_runs_on(step, "push") is True
+    upload = warm_up_step("rust-build", "Upload the test archive")
+    assert step_runs_on(upload, "push") is False
 
 
 @pytest.mark.parametrize(
@@ -1258,21 +1299,106 @@ def test_rust_static_reads_its_scope_from_the_changes_job():
     assert "$RUST_MODIFIED" in step_runs("rust-static")
 
 
-def test_the_rust_shards_read_their_scope_on_the_steps_that_use_it():
+@pytest.mark.parametrize(
+    ("job", "users"),
+    [
+        ("rust-build", ["Build the test archive"]),
+        ("rust-doctests", ["Doctests", "Test the binaries that build in the run"]),
+        # The shards take their selection from the archive.
+        ("rust", []),
+    ],
+)
+def test_the_rust_test_jobs_read_their_scope_on_the_steps_that_use_it(job, users):
     # Not on the job: rust-cache hashes RUST_* variables into its key, so a scoped run would
     # miss the cache that a `--workspace` run on main saved.
-    assert "RUST_AFFECTED" not in JOBS["rust"].get("env", {})
-    users = [s for s in JOBS["rust"]["steps"] if "$RUST_AFFECTED" in s.get("run", "")]
-    assert [s["name"] for s in users] == ["Build the tests", "Test", "Doctests"]
-    for step in users:
+    assert "RUST_AFFECTED" not in JOBS[job].get("env", {})
+    found = [s for s in JOBS[job]["steps"] if "$RUST_AFFECTED" in s.get("run", "")]
+    assert [s["name"] for s in found] == users
+    for step in found:
         assert step["env"]["RUST_AFFECTED"] == "${{ needs.changes.outputs.rust_affected }}"
-    for step in JOBS["rust"]["steps"]:
+    for step in JOBS[job]["steps"]:
         if step.get("uses", "").startswith("Swatinem/rust-cache@"):
             assert not step.get("env")
 
 
 def nextest_config() -> dict:
     return tomllib.loads((ROOT / ".config" / "nextest.toml").read_text())
+
+
+# --- the Rust shards run from one nextest archive -----------------------------
+
+ARCHIVE = "nextest.tar.zst"
+
+
+def steps_using(job: str, action: str) -> list[dict]:
+    return [s for s in JOBS[job]["steps"] if s.get("uses", "").startswith(action + "@")]
+
+
+def test_one_job_builds_the_test_archive_and_uploads_it():
+    (build,) = [s for s in JOBS["rust-build"]["steps"] if s.get("name") == "Build the test archive"]
+    (command,) = [c for c in commands(build["run"]) if c[:3] == ["cargo", "nextest", "archive"]]
+    assert command[command.index("--archive-file") + 1] == f"$RUNNER_TEMP/{ARCHIVE}"
+    assert "$RUST_AFFECTED" in command and "--locked" in command
+    (upload,) = steps_using("rust-build", "actions/upload-artifact")
+    assert upload["with"]["name"] == "nextest-archive"
+    assert upload["with"]["path"] == "${{ runner.temp }}/" + ARCHIVE
+    assert upload["with"]["if-no-files-found"] == "error"
+    # No other job builds an archive.
+    others = [
+        job for job, body in JOBS.items() if job != "rust-build"
+        for step in body.get("steps", []) if "nextest archive" in step.get("run", "")
+    ]
+    assert others == []
+
+
+def test_every_shard_needs_the_archive_job_and_downloads_its_archive():
+    shard = JOBS["rust"]
+    assert "rust-build" in needs_of("rust")
+    # Without a built archive no shard runs, even under !cancelled().
+    assert "needs.rust-build.result == 'success'" in " ".join(shard["if"].split())
+    (download,) = steps_using("rust", "actions/download-artifact")
+    assert download["with"]["name"] == "nextest-archive"
+    names = [s.get("name") for s in shard["steps"]]
+    assert names.index(download["name"]) < names.index("Test")
+    (test,) = [s for s in shard["steps"] if s.get("name") == "Test"]
+    (command,) = [c for c in commands(test["run"]) if c[:3] == ["cargo", "nextest", "run"]]
+    archive = command[command.index("--archive-file") + 1]
+    assert archive == f"$RUNNER_TEMP/nextest-archive/{ARCHIVE}"
+    assert download["with"]["path"] == "${{ runner.temp }}/nextest-archive"
+    assert command[command.index("--workspace-remap") + 1] == "."
+
+
+def test_no_shard_compiles():
+    # A shard runs the archived binaries only: no cargo build, test or check, no nextest run
+    # without --archive-file, and no build cache to restore.
+    shard = JOBS["rust"]
+    assert steps_using("rust", "Swatinem/rust-cache") == []
+    for step in shard["steps"]:
+        for command in commands(step.get("run", "")):
+            if command[:1] != ["cargo"]:
+                continue
+            assert command[1:3] == ["nextest", "run"], command
+            assert "--archive-file" in command, command
+
+
+def test_the_shards_and_the_doctests_job_split_the_profile_selection():
+    # The shards run the profile's selection without the binaries that build in the run;
+    # rust-doctests runs exactly those. Together they run what the profile selects.
+    (test,) = [s for s in JOBS["rust"]["steps"] if s.get("name") == "Test"]
+    (shard,) = [c for c in commands(test["run"]) if c[:3] == ["cargo", "nextest", "run"]]
+    assert shard[shard.index("-E") + 1] == "not ($IN_RUN_BUILDS)"
+    (step,) = [
+        s for s in JOBS["rust-doctests"]["steps"]
+        if s.get("name") == "Test the binaries that build in the run"
+    ]
+    (run,) = [c for c in commands(step["run"]) if c[:3] == ["cargo", "nextest", "run"]]
+    assert run[run.index("-E") + 1] == "$IN_RUN_BUILDS"
+    for command in (shard, run):
+        assert command[command.index("--profile") + 1] == "$PROFILE"
+    # The examples that a setup script builds are in the set the doctests job runs.
+    in_run = TEST["env"]["IN_RUN_BUILDS"]
+    for assignment in nextest_config()["profile"]["ci"]["scripts"]:
+        assert assignment["filter"] in in_run
 
 
 EXAMPLE_BINARIES = {
@@ -1284,7 +1410,8 @@ EXAMPLE_BINARIES = {
 def test_each_example_has_its_own_binary_filtered_setup_script():
     # The shards build no example in a step; a setup script per example builds it once per
     # run, and only when a selected test needs it, so no test pays for the compile.
-    assert "Build the examples" not in [s.get("name") for s in JOBS["rust"]["steps"]]
+    for job in ("rust", "rust-doctests"):
+        assert "Build the examples" not in [s.get("name") for s in JOBS[job]["steps"]]
     config = nextest_config()
     assert config["experimental"] == ["setup-scripts"]
     assignments = config["profile"]["ci"]["scripts"]
@@ -1909,9 +2036,10 @@ def test_a_seed_only_change_runs_the_lock_check_but_no_rust_job():
     assert "rust" not in outputs
 
 
-def test_the_fuzz_lock_job_needs_no_rust_cache_or_workspace_build():
-    steps = JOBS["fuzz-locks"]["steps"]
+def test_the_fuzz_lock_step_needs_no_rust_cache_or_workspace_build():
+    steps = JOBS["quick-lint"]["steps"]
     assert not any("rust-cache" in step.get("uses", "") for step in steps)
+    assert not any(re.search(r"\bcargo (build|test|nextest)\b", s.get("run", "")) for s in steps)
 
 
 @pytest.mark.parametrize(
@@ -1947,19 +2075,18 @@ FAST_KEYS = frozenset(
         "hooks",
         "lint",
         "rust-static",
-        "fuzz-locks",
         "generated",
         "supply-chain",
         "workflow-security",
         "secrets-scan",
-        "secrets-tree",
-        "queue-dependency-review",
         "plugins",
     }
 )
 SLOW_KEYS = frozenset(
     {
+        "rust-build",
         "rust",
+        "rust-doctests",
         *LANES,
         "rust-msrv",
         "rust-macos-check",
@@ -2190,8 +2317,8 @@ FAST_ON = [
 ]
 
 
-def test_every_fast_job_but_the_queue_review_runs_on_a_pull_request():
-    assert FAST_KEYS & graph("pull_request") == FAST_KEYS - {"queue-dependency-review"}
+def test_every_fast_job_runs_on_a_pull_request_and_the_queue():
+    assert FAST_KEYS & graph("pull_request") == FAST_KEYS
     assert FAST_KEYS & graph("merge_group") == FAST_KEYS
 
 

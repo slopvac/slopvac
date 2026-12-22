@@ -339,7 +339,8 @@ def test_every_rust_cache_step_is_checked():
     assert set(rust_cache_steps()) == {
         ("test.yml", "rust-static"),
         ("test.yml", "generated"),
-        ("test.yml", "rust"),
+        ("test.yml", "rust-build"),
+        ("test.yml", "rust-doctests"),
         ("test.yml", "rust-musl-build"),
         ("heavy.yml", "rust"),
         ("test.yml", "rust-msrv"),
@@ -355,10 +356,21 @@ def test_every_rust_cache_step_is_checked():
     ("context", "saves"),
     [(PUSH_MAIN, "true"), (NIGHTLY, "true"), (PULL_REQUEST, "false"), (MERGE_GROUP, "false")],
 )
-@pytest.mark.parametrize("where", sorted(set(rust_cache_steps()) - {("test.yml", "rust")}))
+@pytest.mark.parametrize(
+    "where", sorted(set(rust_cache_steps()) - {("test.yml", "rust-doctests")})
+)
 def test_rust_cache_is_saved_only_from_main(where, context, saves):
     step = rust_cache_steps()[where]
     assert evaluate(step["with"]["save-if"], ctx(context)) == saves
+
+
+def test_the_doctests_job_restores_the_cache_the_archive_job_saves():
+    # rust-doctests skips a push, so it never saves; it reads the cache rust-build saves on
+    # main under the same shared key.
+    build = rust_cache_steps()[("test.yml", "rust-build")]["with"]
+    doctests = rust_cache_steps()[("test.yml", "rust-doctests")]["with"]
+    assert build["shared-key"] == doctests["shared-key"] == "linux-x64"
+    assert doctests["save-if"] == "false"
 
 
 # --- per-event matrices -------------------------------------------------------
@@ -409,17 +421,6 @@ EVERY_PYTHON = ["3.11", "3.12", "3.13", "3.14"]
 HEAVY_RUST = load("heavy.yml")["jobs"]["rust"]
 
 
-@pytest.mark.parametrize(
-    ("context", "saving_parts"),
-    [(PUSH_MAIN, ["1"]), (NIGHTLY, ["1"]), (PULL_REQUEST, []), (MERGE_GROUP, [])],
-)
-def test_the_rust_shards_save_the_cache_from_one_part_on_main_only(context, saving_parts):
-    save_if = rust_cache_steps()[("test.yml", "rust")]["with"]["save-if"]
-    parts = [str(part) for part in matrix_axis("rust", "part", context)]
-    saved = [p for p in parts if evaluate(save_if, {**ctx(context), "matrix": {"part": p}}) == "true"]
-    assert saved == saving_parts
-
-
 def test_the_rust_shards_take_their_count_and_profile_from_the_plan():
     env = TEST_JOBS["rust"]["env"]
     assert env["PART"] == "${{ matrix.part }}"
@@ -434,13 +435,13 @@ def test_the_rust_shards_take_their_count_and_profile_from_the_plan():
 @pytest.mark.parametrize(
     ("event", "affected", "parts", "profile"),
     [
-        ("pull_request", "--workspace", 4, "ci-pr"),
+        ("pull_request", "--workspace", 8, "ci-pr"),
         ("pull_request", "-p a -p b", 1, "ci-pr"),
         ("pull_request", "-p a -p b -p c", 1, "ci-pr"),
-        ("pull_request", "-p a -p b -p c -p d", 4, "ci-pr"),
-        ("merge_group", "--workspace", 6, "ci"),
-        ("workflow_dispatch", "--workspace", 4, "ci-pr"),
-        ("schedule", "--workspace", 4, "ci-pr"),
+        ("pull_request", "-p a -p b -p c -p d", 8, "ci-pr"),
+        ("merge_group", "--workspace", 8, "ci"),
+        ("workflow_dispatch", "--workspace", 8, "ci-pr"),
+        ("schedule", "--workspace", 8, "ci-pr"),
     ],
 )
 def test_the_plan_sizes_the_rust_shards_and_picks_the_profile(event, affected, parts, profile):
@@ -460,10 +461,8 @@ def test_every_event_tests_rust_on_linux_x64_in_the_planned_shards():
     strategy = TEST_JOBS["rust"]["strategy"]
     assert strategy["fail-fast"] == "false"
     for context in (PULL_REQUEST, NIGHTLY, MANUAL):
-        assert matrix_axis("rust", "part", context) == [1, 2, 3, 4]
-    assert matrix_axis("rust", "part", MERGE_GROUP) == [1, 2, 3, 4, 5, 6]
-    # A push to main only warms the cache, so one runner builds.
-    assert matrix_axis("rust", "part", PUSH_MAIN) == [1]
+        assert matrix_axis("rust", "part", context) == list(range(1, 9))
+    assert matrix_axis("rust", "part", MERGE_GROUP) == list(range(1, 9))
 
 
 def rust_row(name, part=None):
@@ -671,7 +670,6 @@ ROOT_JOBS = [
     ("release-gate.yml", "a11y"),
     ("release.yml", "route"),
     ("test.yml", "changes"),
-    ("test.yml", "quick-lint"),
     ("wheels.yml", "build"),
 ]
 
@@ -695,9 +693,7 @@ def test_root_jobs_skip_a_draft(workflow, job, context):
 @pytest.mark.parametrize("context", NOT_DRAFT, ids=NOT_DRAFT_IDS)
 @pytest.mark.parametrize(("workflow", "job"), ROOT_JOBS)
 def test_root_jobs_run_for_everything_but_a_draft(workflow, job, context):
-    # Quick lint skips on a push to main: the queue run already linted that commit.
-    expected = context["event_name"] != "push" if job == "quick-lint" else True
-    assert runs(load(workflow)["jobs"][job]["if"], context) is expected
+    assert runs(load(workflow)["jobs"][job]["if"], context) is True
 
 
 # The shared ci-gate (ci-workflows v3.1.0, ci-gate.yml) reads a draft from this expression.
@@ -887,7 +883,7 @@ def test_the_changes_job_fetches_history_for_the_diff_base():
 
 QUEUE_REVIEW = next(
     step
-    for step in TEST_JOBS["queue-dependency-review"]["steps"]
+    for step in TEST_JOBS["quick-lint"]["steps"]
     if step.get("uses", "").startswith("actions/dependency-review-action@")
 )
 

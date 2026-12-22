@@ -43,6 +43,16 @@ permissions:
   contents: read
   pull-requests: read
 
+env:
+  # The nextest filter of the test binaries that build code inside the run: two build an
+  # example with cargo (a setup script in .config/nextest.toml builds it first) and one
+  # compiles a crate with trybuild. They need the build cache, so `rust-doctests` runs them
+  # and the archive shards of `rust` leave them out.
+  IN_RUN_BUILDS: >-
+    binary_id(slopvac-engine::diagram_eval_example) |
+    binary_id(slopvac-terms::reference_example) |
+    binary_id(slopvac-messages::ui)
+
 # Pull requests key on their number, and a newer push cancels the older run. Every other
 # event (a push to main, a merge-queue entry, the nightly run or a dispatch) gets a group of
 # its own run, so it is never cancelled and never drops a pending run of the same kind. This
@@ -209,19 +219,56 @@ jobs:
         run: python3 scripts/ci/ci_plan.py
 
   # Deliberately small and always on. This catches basic Python regressions and
-  # malformed hook manifests even for docs/config-only changes.
+  # malformed hook manifests even for docs/config-only changes. The other checks that take
+  # a runner for seconds run here as steps, so they cost no runner slot of their own: the
+  # fuzz-lock check, the tree secrets scan and the merge-group dependency review. Each
+  # step keeps the condition its job had.
   quick-lint:
-    name: Quick lint
+    name: Quick checks
+    needs: changes
     if: >-
       ${{ github.event_name != 'push' &&
       github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256_X64: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      GITLEAKS_SHA256_ARM64: e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
     steps:
+      # The tree scan reads the checked-out tree (on a pull request, its merge result) with
+      # the same pinned gitleaks and .gitleaks.toml policy as the range scan. The shared
+      # secrets-scan has no tree mode, so this stays local. gitleaks is installed before the
+      # checkout, so no file in the checkout reaches the install, and its ignore list is an
+      # empty file on the runner, so a .gitleaksignore in the change cannot hide a finding.
+      - name: Install gitleaks
+        if: github.event_name != 'schedule'
+        run: |
+          set -euo pipefail
+          case "$(uname -m)" in
+            x86_64) arch=x64; sum="$GITLEAKS_SHA256_X64" ;;
+            aarch64 | arm64) arch=arm64; sum="$GITLEAKS_SHA256_ARM64" ;;
+            *) echo "::error::no pinned gitleaks build for $(uname -m)"; exit 1 ;;
+          esac
+          dir="$RUNNER_TEMP/gitleaks"
+          mkdir -p "$dir"
+          cd "$dir"
+          file="gitleaks_${GITLEAKS_VERSION}_linux_${arch}.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-all-errors -o "$file" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$file"
+          echo "$sum  $file" | sha256sum --check --strict -
+          tar -xzf "$file" gitleaks
+          : > "$dir/ignore"
+          echo "$dir" >> "$GITHUB_PATH"
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # rust-toolchain.toml pins the toolchain; the fuzz-lock check runs cargo metadata.
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
 
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
@@ -244,6 +291,40 @@ jobs:
 
       - name: Rust pins agree
         run: python3 scripts/ci/check_rust_pins.py
+
+      # The fuzz crates sit outside the workspace and keep locks of their own. A lock that
+      # resolves a crate to another version than Cargo.lock fuzzes code that does not ship:
+      # toml_parser 1.1.7 panics on inputs that the shipped 1.1.5 rejects. The script names
+      # each crate that differs, and cargo metadata fails on a lock that a manifest change
+      # left stale. It has a path class of its own, so a seed-only change runs no Rust job.
+      - name: Fuzz locks match the workspace lock
+        if: >-
+          needs.changes.outputs.force_all == 'true' ||
+          needs.changes.outputs['fuzz-locks'] == 'true'
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/check_fuzz_locks.py
+          for manifest in fuzz crates/slopvac-comments/fuzz crates/frontmatter-spans/fuzz; do
+            cargo metadata --locked --format-version 1 --manifest-path "$manifest/Cargo.toml" > /dev/null
+          done
+
+      - name: Scan the tree for secrets
+        if: github.event_name != 'schedule'
+        run: |
+          gitleaks dir . --redact --no-banner --exit-code 1 \
+            --config .gitleaks.toml \
+            --gitleaks-ignore-path "$RUNNER_TEMP/gitleaks/ignore"
+
+      # The shared supply-chain block runs dependency-review on pull requests only. A merge
+      # group compares its own base and head here, so an advisory against a dependency the
+      # group brings in still blocks it. That includes the pinned actions, which no lockfile
+      # scan reads.
+      - name: Review dependency changes (merge group)
+        if: github.event_name == 'merge_group'
+        uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+        with:
+          base-ref: ${{ github.event.merge_group.base_sha }}
+          head-ref: ${{ github.event.merge_group.head_sha }}
 
   # Rust workspace checks. Static checks run once on Linux; tests run on every
   # supported target because platform behaviour (paths, line endings, PCRE2
@@ -423,40 +504,6 @@ jobs:
         if: github.event_name != 'push'
         run: cargo check --manifest-path crates/slopvac-comments/fuzz/Cargo.toml --locked
 
-  # The fuzz crates sit outside the workspace and keep locks of their own. A lock that
-  # resolves a crate to another version than Cargo.lock fuzzes code that does not ship:
-  # toml_parser 1.1.7 panics on inputs that the shipped 1.1.5 rejects. The script names each
-  # crate that differs, and cargo metadata fails on a lock that a manifest change left stale.
-  # A light job on its own path class, so a seed-only change does not run the Rust jobs.
-  fuzz-locks:
-    name: Fuzz locks
-    needs: changes
-    if: >-
-      github.event_name != 'push' &&
-      (
-        needs.changes.outputs.force_all == 'true' ||
-        needs.changes.outputs['fuzz-locks'] == 'true'
-      )
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # rust-toolchain.toml pins the toolchain; the helper recovers from a partial install.
-      - name: Install the pinned toolchain
-        run: bash scripts/ci/install-rust-toolchain.sh
-
-      - name: Fuzz locks match the workspace lock
-        run: |
-          set -euo pipefail
-          python3 scripts/ci/check_fuzz_locks.py
-          for manifest in fuzz crates/slopvac-comments/fuzz crates/frontmatter-spans/fuzz; do
-            cargo metadata --locked --format-version 1 --manifest-path "$manifest/Cargo.toml" > /dev/null
-          done
-
   # Every committed generated file has one check: regenerate it in place, then fail on a git
   # difference (scripts/generated.py lists the generators). It replaces the schema, fixture and
   # table drift tests, the release-please `--check` step and the RST `--check` runs. The
@@ -522,19 +569,22 @@ jobs:
             -r "$fixtures/requirements-docutils-floor.pip"
           "$RUNNER_TEMP/rst-floor/bin/python" "$fixtures/generate.py" --compat
 
-  # The Rust suite on linux-x64, on every event. A pull request runs the `ci-pr` nextest
-  # profile, which leaves out the heavy tests, in hash shards of its affected crates: one leg
-  # for a small selection, four otherwise. The merge queue runs the full `ci` profile, the
-  # heavy tests included, in six shards sized from JUnit timings (scripts/ci/ci_plan.py). The
-  # other platform legs (linux-arm64, the musl targets and macOS) are the heavy tier in
-  # heavy.yml: they run on a dispatch, the nightly run and every release candidate.
-  # rust-musl-build and the macOS cross-check stay here as the cheap stand-ins that catch a
-  # musl or macOS build break on each change. The shards are one gated job: ci-gate sees
-  # the result of the whole matrix.
-  rust:
-    name: >-
-      Rust (linux-x64${{ github.event_name != 'push' &&
-      format(' {0}/{1}', matrix.part, needs.changes.outputs.rust_parts_total) || '' }})
+  # The Rust suite on linux-x64, on every event. `rust-build` compiles the test binaries once
+  # into a nextest archive, and each `rust` shard only runs its hash partition from that
+  # archive: before, every shard compiled the same binaries for about three and a half
+  # minutes. A pull request runs the `ci-pr` nextest profile, which leaves out the heavy
+  # tests, in hash shards of its affected crates: one leg for a small selection, more
+  # otherwise. The merge queue runs the full `ci` profile, the heavy tests included. The
+  # shard counts come from JUnit timings (scripts/ci/ci_plan.py). Three test binaries build
+  # code inside the run (cargo builds an example, or trybuild compiles a crate), so they need
+  # the build cache that the shards no longer restore; `rust-doctests` runs them with the
+  # doctests, unsharded. The other platform legs (linux-arm64, the musl targets and macOS)
+  # are the heavy tier in heavy.yml: they run on a dispatch, the nightly run and every
+  # release candidate. rust-musl-build and the macOS cross-check stay here as the cheap
+  # stand-ins that catch a musl or macOS build break on each change. ci-gate sees the build,
+  # the whole shard matrix and the doctests as three gated jobs.
+  rust-build:
+    name: Rust test build
     needs: changes
     if: >-
       !cancelled() && (
@@ -542,19 +592,15 @@ jobs:
         needs.changes.outputs.rust == 'true'
       )
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        # The shard list comes from the plan. A push to main only builds the tests to warm
-        # the cache, so one runner does that.
-        part: ${{ fromJSON(github.event_name == 'push' && '[1]' || needs.changes.outputs.rust_parts) }}
-    # The limit only catches a stuck build or runner. nextest's ci profile ends a hung test
-    # on its own (slow-timeout 60s, terminate-after 5, so 5 minutes per test).
+    # The limit only catches a stuck build or runner.
     timeout-minutes: 30
+    # The test binaries carry no debug info and no symbol table: each shard downloads and
+    # extracts the archive, and stripping cut it from 5.0 GB to 1.5 GB (26 GB to about 8 GB
+    # unpacked). A panic still prints its message and location; a backtrace shows no frame
+    # names. rust-doctests sets the same, so the cache both restore holds the same build.
     env:
-      PART: ${{ matrix.part }}
-      PARTS: ${{ needs.changes.outputs.rust_parts_total }}
-      PROFILE: ${{ needs.changes.outputs.rust_profile }}
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_DEV_STRIP: symbols
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -565,16 +611,93 @@ jobs:
       - name: Install the pinned toolchain
         run: bash scripts/ci/install-rust-toolchain.sh
 
+      # The shared key lets rust-doctests restore the cache this job saves on main.
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: linux-x64
-          save-if: ${{ github.ref == 'refs/heads/main' && matrix.part == '1' }}
+          shared-key: linux-x64
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install cargo-nextest
         uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
         with:
           tool: nextest@0.9.152
+
+      # RUST_AFFECTED is `--workspace` or a checked list of `-p NAME` pairs; see rust-static.
+      # It is set on the step that uses it, not on the job: rust-cache hashes RUST_*
+      # variables into its key, so a job-level scope would keep a scoped run from restoring
+      # the cache that a `--workspace` run on main saved. The archive holds every test
+      # binary of the selection, the binaries they run and the build-script outputs; the
+      # nextest profile picks the tests when a shard runs them. A push to main builds it
+      # to warm the cache and to catch a build break, and uploads nothing: the merge-group
+      # run already ran the tests.
+      - name: Build the test archive
+        env:
+          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
+        run: |
+          # shellcheck disable=SC2086
+          cargo nextest archive $RUST_AFFECTED --locked --archive-file "$RUNNER_TEMP/nextest.tar.zst"
+          ls -l "$RUNNER_TEMP/nextest.tar.zst"
+
+      # The archive is zstd already, so the upload stores it as is. The shards of this run
+      # download it, so one day of retention is enough.
+      - name: Upload the test archive
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nextest-archive
+          path: ${{ runner.temp }}/nextest.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  rust:
+    name: Rust (linux-x64 ${{ matrix.part }}/${{ needs.changes.outputs.rust_parts_total }})
+    needs: [changes, rust-build]
+    # A shard runs only from a built archive. A failed build skips every shard, and ci-gate
+    # fails both, because the plan selected them.
+    if: >-
+      !cancelled() && github.event_name != 'push' &&
+      needs.rust-build.result == 'success' && (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.rust == 'true'
+      )
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.changes.outputs.rust_parts) }}
+    # The limit only catches a stuck runner. nextest's ci profile ends a hung test on its own
+    # (slow-timeout 60s, terminate-after 5, so 5 minutes per test).
+    timeout-minutes: 20
+    env:
+      PART: ${{ matrix.part }}
+      PARTS: ${{ needs.changes.outputs.rust_parts_total }}
+      PROFILE: ${{ needs.changes.outputs.rust_profile }}
+    steps:
+      # The tests read fixtures from the checkout, and the binaries keep the paths they were
+      # built with, so the checkout sits where the build job's did.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The shard compiles nothing, but a test in slopvac-plugins::oci compiles a tiny helper
+      # with rustc, and cargo-nextest runs under the rustup proxy, which reads
+      # rust-toolchain.toml.
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with:
+          tool: nextest@0.9.152
+
+      - name: Download the test archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nextest-archive
+          path: ${{ runner.temp }}/nextest-archive
 
       # The RST adapter runs docutils. With SLOPVAC_RST_LIVE set, its live tests fail
       # instead of skipping when docutils is missing. The `generated` job checks that the
@@ -603,47 +726,88 @@ jobs:
       - name: Require the managed-Python tests
         run: echo "SLOPVAC_PYENV_LIVE=1" >> "$GITHUB_ENV"
 
-      # RUST_AFFECTED is `--workspace` or a checked list of `-p NAME` pairs; see rust-static.
-      # It is set on the steps that use it, not on the job: rust-cache hashes RUST_*
-      # variables into its key, so a job-level scope would keep a scoped run from restoring
-      # the cache that a `--workspace` run on main saved.
-      # A push to main builds the test binaries to warm the cache and to catch a build
-      # break, but does not run them: the merge-group run already did.
-      - name: Build the tests
-        if: github.event_name == 'push'
-        env:
-          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
-        run: |
-          # shellcheck disable=SC2086
-          cargo nextest run $RUST_AFFECTED --locked --profile ci-pr --no-run
-
       # The ci-pr profile is the `ci` profile without the heavy tests (.config/nextest.toml).
       # A pull request runs it; the merge queue runs the `ci` profile, heavy tests included.
-      # The hash shards split the selection; each shard builds the tests itself from the
-      # cache, because an archive job would add an upload and a queue hop to a build of
-      # about three minutes.
+      # The archive extracts into the checkout, so `target/` holds the binaries at the paths
+      # they were built with, and the profile's default filter still applies. The hash
+      # shards split the selection; the binaries that build code in the run are left to
+      # rust-doctests.
       - name: Test
-        if: github.event_name != 'push'
-        env:
-          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
         run: |
-          # shellcheck disable=SC2086
-          cargo nextest run $RUST_AFFECTED --locked --profile "$PROFILE" --no-tests=pass \
-            --partition "hash:$PART/$PARTS"
-
-      - name: Doctests
-        if: github.event_name != 'push' && matrix.part == '1'
-        env:
-          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
-        run: |
-          # shellcheck disable=SC2086
-          cargo test $RUST_AFFECTED --doc --locked
+          cargo nextest run --archive-file "$RUNNER_TEMP/nextest-archive/nextest.tar.zst" \
+            --workspace-remap . --extract-to . --extract-overwrite \
+            --profile "$PROFILE" --no-tests=pass \
+            -E "not ($IN_RUN_BUILDS)" --partition "hash:$PART/$PARTS"
 
       - name: Upload JUnit report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: junit-linux-x64-shard-${{ matrix.part }}
+          path: target/nextest/${{ env.PROFILE }}/junit.xml
+          if-no-files-found: ignore
+
+  # nextest does not run doctests, and three test binaries build code inside the run
+  # (IN_RUN_BUILDS), which needs the build cache. This job restores the cache rust-build
+  # saves on main and runs both, unsharded, next to the build, so it is off the shards'
+  # path.
+  rust-doctests:
+    name: Rust doctests
+    needs: changes
+    if: >-
+      !cancelled() && github.event_name != 'push' && (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.rust == 'true'
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PROFILE: ${{ needs.changes.outputs.rust_profile }}
+      # As in rust-build, whose cache this job restores: the same profile keeps it fresh.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_DEV_STRIP: symbols
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: linux-x64
+          save-if: "false"
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with:
+          tool: nextest@0.9.152
+
+      # RUST_AFFECTED is `--workspace` or a checked list of `-p NAME` pairs; see rust-static.
+      - name: Doctests
+        env:
+          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
+        run: |
+          # shellcheck disable=SC2086
+          cargo test $RUST_AFFECTED --doc --locked
+
+      # The profile's setup scripts build the examples before the first test of their binary.
+      - name: Test the binaries that build in the run
+        env:
+          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
+        run: |
+          # shellcheck disable=SC2086
+          cargo nextest run $RUST_AFFECTED --locked --profile "$PROFILE" --no-tests=pass \
+            -E "$IN_RUN_BUILDS"
+
+      - name: Upload JUnit report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-linux-x64-in-run-builds
           path: target/nextest/${{ env.PROFILE }}/junit.xml
           if-no-files-found: ignore
 
@@ -1287,27 +1451,6 @@ jobs:
     permissions:
       contents: read
 
-  # The shared supply-chain block runs dependency-review on pull requests only. A merge
-  # group compares its own base and head here, as the old security.yml did, so an
-  # advisory against a dependency the group brings in still blocks it. That includes the
-  # pinned actions, which no lockfile scan reads.
-  queue-dependency-review:
-    name: Dependency review (merge group)
-    needs: changes
-    if: github.event_name == 'merge_group'
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Review dependency changes
-        uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
-        with:
-          base-ref: ${{ github.event.merge_group.base_sha }}
-          head-ref: ${{ github.event.merge_group.head_sha }}
-
   # A manual dispatch of CI runs CodeQL too, as the old security.yml did; nightly.yml runs
   # it on the schedule. The shared codeql.yml runs on dispatch and the schedule only.
   codeql:
@@ -1323,53 +1466,6 @@ jobs:
       actions: read
     with:
       languages: '["actions", "python", "rust"]'
-
-  # The range scan reads each commit's patch, which leaves out what a merge commit
-  # resolves. This job scans the checked-out tree itself (on a pull request, its merge
-  # result) with the same pinned gitleaks and the same .gitleaks.toml policy. The shared
-  # secrets-scan has no tree mode, so it stays local. Its ignore list is an empty file on
-  # the runner, so a .gitleaksignore in the change cannot hide a finding from it.
-  secrets-tree:
-    name: Secrets in the tree
-    needs: changes
-    if: github.event_name != 'push' && github.event_name != 'schedule'
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
-    env:
-      GITLEAKS_VERSION: 8.30.1
-      GITLEAKS_SHA256_X64: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-      GITLEAKS_SHA256_ARM64: e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
-    steps:
-      # Installed before the checkout, so no file in the checkout reaches the install.
-      - name: Install gitleaks
-        run: |
-          set -euo pipefail
-          case "$(uname -m)" in
-            x86_64) arch=x64; sum="$GITLEAKS_SHA256_X64" ;;
-            aarch64 | arm64) arch=arm64; sum="$GITLEAKS_SHA256_ARM64" ;;
-            *) echo "::error::no pinned gitleaks build for $(uname -m)"; exit 1 ;;
-          esac
-          dir="$RUNNER_TEMP/gitleaks"
-          mkdir -p "$dir"
-          cd "$dir"
-          file="gitleaks_${GITLEAKS_VERSION}_linux_${arch}.tar.gz"
-          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-all-errors -o "$file" \
-            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$file"
-          echo "$sum  $file" | sha256sum --check --strict -
-          tar -xzf "$file" gitleaks
-          : > "$dir/ignore"
-          echo "$dir" >> "$GITHUB_PATH"
-
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Scan the tree
-        run: |
-          gitleaks dir . --redact --no-banner --exit-code 1 \
-            --config .gitleaks.toml \
-            --gitleaks-ignore-path "$RUNNER_TEMP/gitleaks/ignore"
 
   docs-site:
     name: Docs site build
@@ -1508,13 +1604,10 @@ jobs:
       - hooks
       - lint
       - rust-static
-      - fuzz-locks
       - generated
       - supply-chain
       - workflow-security
       - secrets-scan
-      - secrets-tree
-      - queue-dependency-review
       - plugins
     if: ${{ always() && github.event_name != 'push' }}
     uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
@@ -1541,8 +1634,6 @@ jobs:
       - supply-chain
       - workflow-security
       - secrets-scan
-      - secrets-tree
-      - queue-dependency-review
       - codeql
       - test-sdk
       - test-tools
@@ -1550,9 +1641,10 @@ jobs:
       - diagram-adapter
       - a11y
       - rust-static
-      - fuzz-locks
       - generated
+      - rust-build
       - rust
+      - rust-doctests
       - rust-musl-build
       - heavy
       - rust-msrv

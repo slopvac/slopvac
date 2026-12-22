@@ -8,7 +8,7 @@ Worked examples of each tool live in [`crates/slopvac/tests/testing_toolkit.rs`]
 
 | Need | Tool | Where |
 |---|---|---|
-| Run tests | `cargo nextest run` | Everywhere. Pull requests run `--profile ci-pr`, in one leg for three affected crates or fewer and four shards otherwise, which leaves out the heavy tests in `.config/nextest.toml`; the merge queue runs `--profile ci` in six shards, heavy tests included; nightly and every release candidate run `--profile ci`, the whole suite on every platform leg. |
+| Run tests | `cargo nextest run` | Everywhere. Pull requests run `--profile ci-pr`, in one leg for three affected crates or fewer and eight shards otherwise, which leaves out the heavy tests in `.config/nextest.toml`; the merge queue runs `--profile ci` in eight shards, heavy tests included. The shards run from one nextest archive that `Rust test build` compiles; nightly and every release candidate run `--profile ci`, the whole suite on every platform leg. |
 | Doctests | `cargo test --doc` | nextest does not run them. |
 | Command-line behaviour | snapbox | `crates/<crate>/tests/*.rs`, driving the built binary. |
 | Large or structured output | insta | Beside the test, in `snapshots/`. |

@@ -299,7 +299,6 @@ _NO_RUST_GROUPS = {
         ("plugin-release.yml", "index-push"),
         ("release-provenance.yml", "provenance"),
         ("release-smoke.yml", "resolve"),
-        ("test.yml", "quick-lint"),
         # The SDK tests build a wheel with uv and call no cargo or rustfmt.
         ("test.yml", "test-sdk"),
         # Node and Chromium only: axe-core runs on the committed report snapshots.
@@ -311,8 +310,6 @@ _NO_RUST_GROUPS = {
     "runs only third-party actions or linters on files": [
         ("lint.yml", "markdownlint"),
         ("lint.yml", "pinact"),
-        ("test.yml", "secrets-tree"),
-        ("test.yml", "queue-dependency-review"),
         ("lint.yml", "complexity"),
         ("lint.yml", "shell-lint"),
         # Python and git only: it chooses benchmarks from Cargo.toml files.
