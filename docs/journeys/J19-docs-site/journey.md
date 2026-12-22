@@ -1,0 +1,283 @@
+---
+id: J19
+title: Learn slopvac from the documentation site
+version: 1
+status: draft
+last_reviewed: 2026-12-22
+actors: [new-user]
+surfaces: [site, reference, lint, init, explain]
+interfaces: [cli-rc-wheel, site-http]
+trace: [docs/site.md, docs/site.toml, docs/guides/quick-start.md, tests/docs/scenarios/quick-start.toml, scripts/docs/scenarios.py, scripts/docs/probe_site.py, README.md, CHANGELOG.md]
+---
+
+## Goal
+
+A new user lands on `https://slopvac.dev/` and finds the install command. The user follows the quick start against the installed release and reads the page of a rule that the lint reported. Then the user searches the site, fetches `llms.txt`, and follows an old link from before the move to slopvac.dev. Done means these hold:
+
+- The install command agrees with the release that the site links.
+- Every published quick-start command equals the checked-in argv that the page is generated from, and the candidate gives each exit code and fact of that argv.
+- The rule page matches `slopvac explain`.
+- The deploy probe passes, and each site section of `docs/site.md` answers 200 at its own address.
+- In a browser, the search finds the rule page first, and each old deep link reaches the new page with its fragment.
+
+No step executes content fetched from the site on the operator's host.
+
+## Preconditions
+
+- P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the release under test. The steps use `$REPO`, `$VENV`, `$SLOPVAC`, `$JROOT` and `$DENY` from that recipe. `$REPO` is the checkout under test. The steps read its checked-in quick-start scenario (`tests/docs/scenarios/quick-start.toml`), its scenario runner (`scripts/docs/scenarios.py`), its deploy probe (`scripts/docs/probe_site.py`) and `docs/site.toml`. They write nothing there.
+- P2: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh` in the checkout under test. The steps source it for `sv_run LABEL OUT CMD...`.
+- P3: The `site-http` profile of `docs/journeys/README.md` applies. The steps fetch the live site over HTTPS with `$VENV/bin/python` and the standard library, and they only parse what they fetch. The candidate runs only under `"$DENY"`, with the argv of the checked-in scenario. S7 runs the page scripts of the site in the isolated browser of that profile, named by `CONTAINER` and the image `slopvac-journey-browser:1`. Without that browser S7 is `blocked`, with triage `environment`.
+- P4: The site is the one that `docs-deploy.yml` last published from `main`. A run records the date and the `Last-Modified` header of the home page, because the site can change between runs without a new release.
+- P5: This block creates the work directory and the fetch helper. `fetch.py URL OUT` writes the body to `OUT` and prints the status, the final URL after HTTP redirects, and the media type:
+
+```sh
+case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
+J="$JROOT/work/j19"; rm -rf "$J"; mkdir -p "$J"; cd "$J"
+cat > fetch.py <<'EOF'
+import sys, urllib.error, urllib.request
+req = urllib.request.Request(sys.argv[1], headers={"User-Agent": "slopvac-journey-j19"})
+try:
+    with urllib.request.urlopen(req, timeout=30) as r:
+        body, status, final, ctype = r.read(), r.status, r.geturl(), r.headers.get_content_type()
+except urllib.error.HTTPError as e:
+    body, status, final, ctype = e.read(), e.code, e.geturl(), e.headers.get_content_type()
+open(sys.argv[2], "wb").write(body)
+print(status, final, ctype)
+EOF
+F() { "$VENV/bin/python" "$J/fetch.py" "$@"; }
+```
+
+- P6: Step state: shared. All steps of this journey run in one session, in the order of the step list, after the setup block of P5. A step reads what the setup block and earlier steps created, including the function `F`, so a step run alone in a new session can fail or give a wrong result. To re-check one step, run the journey again from S1.
+
+## Steps
+
+### S1 — Land on the home page {#S1}
+
+- **Do:** fetch `https://slopvac.dev/` and read its title and the links of its main content.
+
+```sh
+J="$JROOT/work/j19"; cd "$J"
+F https://slopvac.dev/ home.html
+"$VENV/bin/python" -c 'import re; s=open("home.html").read(); print(re.findall(r"<title>([^<]*)</title>", s)); print("v3/guides/quick-start/" in re.findall(r"href=\"([^\"]+)\"", s.split("<main",1)[1]))'
+```
+
+- **Expect:** `200 https://slopvac.dev/ text/html`, the title `['slopvac | slopvac']`, and `True`: the main content links to the quick start.
+- **Trace:** `docs/site.md` (Hosting: `site_url` is `https://slopvac.dev/`).
+
+### S2 — Find the install command {#S2}
+
+- **Do:** fetch the quick start and take the README link it gives. Read the release from that link, fetch the README, and read its first install command, pinned or not.
+
+```sh
+J="$JROOT/work/j19"; cd "$J"
+F https://slopvac.dev/v3/guides/quick-start/ qs.html
+"$VENV/bin/python" - > linked.txt <<'PY'
+import re
+m = re.search(r"github\.com/slopvac/slopvac/blob/(rc/v(\d+\.\d+\.\d+)-rc\.(\d+)|v(\d+\.\d+\.\d+))/README\.md", open("qs.html").read())
+print(m.group(1), m.group(2) + "rc" + m.group(3) if m.group(2) else m.group(4))
+PY
+read -r ref release < linked.txt; echo "ref=$ref release=$release"
+F "https://raw.githubusercontent.com/slopvac/slopvac/$ref/README.md" readme.md
+"$VENV/bin/python" - "$release" <<'PY'
+import re, sys
+release = sys.argv[1]
+m = re.search(r"uv tool install (?:'slopvac==([^']+)'|slopvac)(?=[`\s])", open("readme.md").read())
+if not m:
+    sys.exit("no install command")
+pin = m.group(1)
+print(repr(m.group(0)), "pin", pin, "agrees", pin == (release if "rc" in release else None))
+PY
+echo "under test: $SLOPVAC_RC"
+```
+
+- **Expect:** the quick start answers 200, and the README link names a release tag of `slopvac/slopvac`: `v<version>` for a final release, `rc/v<version>-rc.<n>` for a candidate build. The README answers 200. For 3.0 the first install command is `'uv tool install slopvac'`, with `pin None`, and the line ends with `agrees True`. When the site links a candidate, the first command is `'uv tool install 'slopvac==V''`, where `V` is that candidate, and the line also ends with `agrees True`. The last line records the version that the run installed. The run compares it with `release`; a difference needs the date of P4 before it is triaged (G3), and S2 does not fail on it.
+- **Expect (negative):** the README that the site links does not pin a release other than the one it belongs to.
+- **Trace:** `docs/guides/quick-start.md` ("The README covers installation"), `README.md` (Install: "From 3.0.0, drop the pin"), `scripts/docs/build_site.py` (`release_ref`).
+
+### S3 — Follow the quick start {#S3}
+
+- **Do:** load the checked-in quick-start scenario of the checkout. Check that each command, input file and exit code that the page publishes equals the one that `scripts/docs/scenarios.py` renders from it. Then run the candidate with the argv of each step, under `"$DENY"`, and check its facts with the scenario's own `check_step`. After the first `init`, append a sentinel line to `slopvac.toml` and compare its bytes after the second `init`. Nothing from the page runs.
+
+```sh
+J="$JROOT/work/j19"; rm -rf "$J/qs"; mkdir -p "$J/qs/.git"; cd "$J/qs"
+"$VENV/bin/python" - "$REPO" "$J/qs.html" "$DENY" "$SLOPVAC" <<'PY'
+import html, json, re, subprocess, sys
+from pathlib import Path
+repo, page, deny, binary = sys.argv[1:5]
+sys.path.insert(0, f"{repo}/scripts/docs")
+import scenarios as sc
+s = sc.load_scenario(Path(repo, "tests/docs/scenarios/quick-start.toml"))
+text = open(page).read()
+blocks = [(lang, html.unescape(code).replace("\x7f", "\n").rstrip("\n"))
+          for lang, code in re.findall(r'<pre data-language="(\w+)">.*?data-code="([^"]*)"', text, re.S)]
+published = ([c for lang, c in blocks if lang == "sh"], [c for lang, c in blocks if lang == "markdown"],
+             [int(n) for n in re.findall(r"Exit code: (\d+)\.", text)])
+checked_in = ([sc._argv(step) for step in s.steps],
+              [t.rstrip("\n") for t in [*s.files.values(), *(t for step in s.steps for t in step.write.values())]],
+              [step.exit for step in s.steps])
+print("page equals the checked-in scenario:", published == checked_in)
+if published != checked_in:
+    sys.exit(1)
+work = Path.cwd()
+sc._put(work, s.files)
+for n, step in enumerate(s.steps):
+    sc._put(work, step.write)
+    done = subprocess.run([deny, binary, *step.argv], capture_output=True, text=True, timeout=60)
+    parsed = json.loads(done.stdout) if step.parse == "json" else None
+    result = sc.StepResult(done.returncode, done.stdout, parsed, sc._inventory(work))
+    print(sc._argv(step), "-> exit", done.returncode, sc.check_step(step, result))
+    if n == 0:
+        with open("slopvac.toml", "a") as f:
+            f.write("# j19 sentinel\n")
+        kept = Path("slopvac.toml").read_bytes()
+    if n == 1:
+        print("second init kept the bytes:", Path("slopvac.toml").read_bytes() == kept)
+PY
+```
+
+- **Expect:** `page equals the checked-in scenario: True`. Then five lines, each with an empty list of problems: `slopvac init --skip-agents -> exit 0 []` twice, `slopvac lint note.md --format json -> exit 1 []`, `slopvac lint note.md --format json -> exit 0 []` and `slopvac lint missing.md --format json -> exit 2 []`. `check_step` compares the exit code, the report fields, the rule ids, the notice codes and the file inventory with the scenario. After the second `init` the line is `second init kept the bytes: True`.
+- **Expect (negative):** a command, input or exit code that the page publishes and the scenario does not hold stops the step before any run, and the step fails. The second `init` rewrites no byte of the first `slopvac.toml`.
+- **Trace:** `docs/guides/quick-start.md` (the `scenario/quick-start` embed), `scripts/docs/scenarios.py` ("Markdown is never executed"), `crates/slopvac/src/init/mod.rs` (`publish` keeps an existing file without `--force`), `docs/contract/cli.md` (exit codes).
+
+### S4 — Read the page of a reported rule {#S4}
+
+- **Do:** ask the candidate for the page of `core:prose-inflation.slop-lexicon`, which S3 reported, and fetch that page.
+
+```sh
+. "$JLIB"
+J="$JROOT/work/j19"; cd "$J"
+sv_run "explain" ex.txt "$DENY" "$SLOPVAC" explain core:prose-inflation.slop-lexicon --format json
+"$VENV/bin/python" -c 'import json; d=json.load(open("ex.txt")); print(d["url"]); print(d["name"], "|", d["severity"], "|", d["kind"])'
+url=$("$VENV/bin/python" -c 'import json; print(json.load(open("ex.txt"))["url"])')
+F "$url" rule.html
+"$VENV/bin/python" - "$url" <<'PY'
+import re, sys
+s = open("rule.html").read()
+print(re.findall(r"<title>([^<]*)</title>", s)[0])
+print(re.findall(r'rel="canonical" href="([^"]+)"', s) == [sys.argv[1]])
+t = re.sub(r"<[^>]+>", " ", s.split("<main", 1)[1])
+print("prose-inflation.slop-lexicon" in t, re.search(r"Severity\s+error", t) is not None, re.search(r"Kind\s+pattern", t) is not None)
+PY
+```
+
+- **Expect:** `explain exit=0` and the URL `https://slopvac.dev/v3/rules/prose-inflation/slop-lexicon/`, then `Replace a marketing adjective with a measurable claim | error | pattern`. The fetch gives `200` with the same URL as the final URL. The title is `Replace a marketing adjective with a measurable claim | slopvac`, the canonical check prints `True`, and the last line is `True True True`: the page names the rule id, the severity and the kind that `explain` gives.
+- **Trace:** `docs/site.md` (URL layout: `/v3/rules/<category>/<rule>/`; rule links in output use `site_url`).
+
+### S5 — Run the deploy probe {#S5}
+
+- **Do:** run the deploy probe of the checkout once against the live site.
+
+```sh
+. "$JLIB"
+J="$JROOT/work/j19"; cd "$J"
+sv_run "probe" probe.txt "$VENV/bin/python" "$REPO/scripts/docs/probe_site.py" --config "$REPO/docs/site.toml" --attempts 1; cat probe.txt
+ls "$REPO"/schemas/v3/*.schema.json | wc -l
+```
+
+- **Expect:** `probe exit=0` and `docs probe: M checks passed`, where `M` is 4 plus twice the schema count on the last line. The probe covers the home page, a rule page and `llms.txt`. For every schema it checks the `$id` from `schema_base`, and at the old address it checks that the bytes of each schema equal the new copy. It also checks that an old rule page reaches the same page at the new address, by its meta refresh or, without one, by HTTP redirects.
+- **Trace:** `docs/site.md` (Hosting: the probe after each deploy), `scripts/docs/probe_site.py`.
+
+### S6 — Fetch `llms.txt`, its links and each site section {#S6}
+
+- **Do:** fetch each section of the URL layout of `docs/site.md` and `llms-full.txt`, then every link of `llms.txt`, and the `llms.txt` copy under `/slopvac/`.
+
+```sh
+J="$JROOT/work/j19"; cd "$J"
+"$VENV/bin/python" - <<'PY'
+import re, urllib.error, urllib.request
+S = "https://slopvac.dev/"
+def get(u):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "slopvac-journey-j19"}), timeout=30) as r:
+            return r.status, r.geturl(), r.headers.get_content_type(), r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.geturl(), "", b""
+    except OSError as e:
+        return 0, u, str(e), b""
+html, js, text = "text/html", "application/json", "text/plain"
+table = {"v3/rules/": html, "v3/rules/prose-inflation/": html, "v3/guides/": html, "v3/styles/": html,
+         "v3/genres/": html, "v3/plugins/protocol/": html, "v3/plugins/bundled/": html, "api/slopvac/": html,
+         "schemas/v3/lint-report.schema.json": js, "llms.txt": text, "llms-full.txt": text}
+got = {p: get(S + p) for p in table}
+print(len(table), "sections", [(p, g[:3]) for p, g in got.items() if g[:3] != (200, S + p, table[p])])
+llms = got["llms.txt"][3]
+print(llms.decode().splitlines()[0])
+links = re.findall(r"\]\((https://[^)]+)\)", llms.decode())
+bad = [(u, st, fin) for u in links for st, fin, _, _ in [get(u)]
+       if st != 200 or not u.startswith(S + "v3/") or not fin.startswith(S + "v3/")]
+print(len(links), "links", bad)
+legacy = get(S + "slopvac/llms.txt")
+print("legacy llms.txt identical:", legacy[0] == 200 and legacy[3] == llms)
+PY
+```
+
+- **Expect:** `11 sections []`: each section answers 200 at its own address with the media type of the table. Then the first line `# slopvac` and a count of at least 15 links with an empty list: every link is under `https://slopvac.dev/v3/`, answers 200, and ends under `https://slopvac.dev/v3/` after redirects. The last line is `legacy llms.txt identical: True`.
+- **Expect (negative):** no link of `llms.txt` leaves `/v3/`, before or after a redirect.
+- **Trace:** `docs/site.md` (URL layout; the `llms` files; the `/slopvac/` copies).
+
+### S7 — Search and follow old deep links in a browser {#S7}
+
+- **Do:** in the isolated browser of the `site-http` profile, open the quick start, search for `slop lexicon` in the search dialog, and read the result links. Then open the quick start with the fragment `#exit-codes` at its `/slopvac/` address and at its old address, and read where each one ends.
+
+```sh
+J="$JROOT/work/j19"; cd "$J"
+cat > browser.py <<'EOF'
+import os, re, sys
+from playwright.sync_api import sync_playwright
+secret = [k for k in os.environ if re.search(r"TOKEN|SECRET|KEY|PASS|AUTH|CRED|AWS|GH_|GITHUB|SSH", k)]
+mounts = [line.split()[4] for line in open("/proc/self/mountinfo")]
+host = [m for m in mounts if not re.match(r"^/$|^/(proc|sys|dev|tmp)(/|$)|^/etc/(hostname|hosts|resolv\.conf)$", m)]
+print("isolation", "ok" if not secret and not host else "FAILED", secret, host)
+if secret or host:
+    sys.exit(125)
+SITE, GUIDE = "https://slopvac.dev/", "v3/guides/quick-start/"
+with sync_playwright() as pw:
+    browser = pw.chromium.launch()
+    page = browser.new_page()
+    page.goto(SITE + GUIDE)
+    page.click("site-search button[data-open-modal]")
+    page.fill("#starlight__search input", "slop lexicon")
+    page.wait_for_selector("#starlight__search .pagefind-ui__result-link", timeout=30000)
+    links = page.eval_on_selector_all("#starlight__search .pagefind-ui__result-link", "els => els.map(e => e.href)")
+    print("search", links[:1])
+    for start in (SITE + "slopvac/" + GUIDE, "https://slopvac.github.io/slopvac/" + GUIDE):
+        page.goto(start + "#exit-codes")
+        page.wait_for_url(SITE + GUIDE + "#exit-codes", timeout=30000)
+        print("fragment", start, "->", page.url)
+    browser.close()
+EOF
+CONTAINER=$(command -v podman || command -v docker || true)
+"${CONTAINER:?S7 is blocked: no isolated browser}" run --rm -i --pull never --network bridge --read-only \
+  --tmpfs /tmp --shm-size 1g --cap-drop ALL --security-opt no-new-privileges --user pwuser -e HOME=/tmp \
+  slopvac-journey-browser:1 python3 - < browser.py
+echo "browser exit=$?"
+```
+
+- **Expect:** `isolation ok [] []`: the container sees no credential-like variable and no host directory. Then `search ['https://slopvac.dev/v3/rules/prose-inflation/slop-lexicon/']`: the first result is the rule page of S4. Then two lines, each ending `-> https://slopvac.dev/v3/guides/quick-start/#exit-codes`. The `/slopvac/` copy gets there by its redirect page. The old address first follows the HTTP redirect of GitHub Pages to the `/slopvac/` copy on slopvac.dev, then that page. The last line is `browser exit=0`.
+- **Expect (negative):** neither old address ends on a 404, on another page or without its fragment. An `isolation FAILED` line, or exit 125, makes the step `blocked` with triage `environment`: the script stops before it opens a page.
+- **Trace:** `docs/site.md` (Hosting: the inline script of the redirect page keeps the fragment; the site generator is Starlight, which builds the Pagefind search).
+
+## Success criteria
+
+- SC1: The install command of S2 agrees with the release that the site links: no pin for a final release, the same candidate for a candidate build.
+- SC2: In S3, 5 of 5 published commands, 2 of 2 input files and 5 of 5 exit codes equal the checked-in scenario. 5 of 5 candidate runs give no `check_step` problem, and the second `init` keeps the sentinel bytes.
+- SC3: The rule URL from `explain` (S4) answers 200 at `https://slopvac.dev/` with no redirect, and it is the page's canonical URL. The page agrees with `explain` on 3 of 3 fields: id, severity and kind.
+- SC4: The deploy probe passes all of its checks (S5).
+- SC5: 11 of 11 sections answer 200 at their own address with their media type, 0 links of `llms.txt` fail or leave `https://slopvac.dev/v3/`, and the `/slopvac/llms.txt` copy is byte-identical (S6).
+- SC6: In the isolated browser the first search result for `slop lexicon` is the rule page of S4, and both old deep links end on the new page with the fragment `#exit-codes` (S7).
+
+## Known gaps
+
+- G1: Only one rule page, one category index and one guide are read. The other pages are left to `probe_site.py` and the lychee check of the site build (`docs/site.md`). Unconfirmed.
+- G2: `/api/` itself has no index page, so S6 fetches `/api/slopvac/`. `docs/site.md` lists `/api/` as the Rustdoc path. Unconfirmed.
+- G3: The site and the release are published separately. A run can meet a site built from a later `main`, so a difference between the release that S2 reads and the version under test needs the date of P4 before it is triaged. Unconfirmed.
+- G4: The README install line covers `uv tool install` only. J16 covers `uvx`, `pip` and the installers. Out of scope.
+- G5: The quick start uses `init --skip-agents` and `lint --format json` only. J06 covers `init --force`, `--path`, `--harness` and `--no-skills`. J04 covers `explain --config` and its text, Markdown, `--json` and `--md` forms. J17 covers `reference` to standard output, `--write` and `--check`. J02 and J03 cover the other `lint` options and formats, and J01 covers `--offline`, `--color` and `--no-color`. Out of scope.
+
+## Delta log
+
+<!-- Window since last_reviewed. Format:
+- **Δ<version>** <date> · <step ids> · behavior-change
+  <what changed, user-visibly>
+  Evidence: <PR/spec/commit refs> · by: <author>
+-->
