@@ -1167,7 +1167,7 @@ impl Engine {
     fn lint_read(&self, input: &BinaryInput<'_>, read: &Read, chosen: &ChosenGenre) -> LintOutcome {
         let validated = match read {
             Read::Ended(effects) => {
-                return Ok(self.without_segments(input, chosen, effects.clone()));
+                return Ok(self.without_segments(input, chosen, effects.clone(), false));
             }
             Read::Validated(validated) => validated,
         };
@@ -1189,9 +1189,10 @@ impl Engine {
                 input,
                 chosen,
                 no_source_effects(input.name.unwrap_or(input.path)),
+                true,
             ),
             // `Empty`, or an outcome added later with no segments.
-            _ => self.without_segments(input, chosen, Effects::default()),
+            _ => self.without_segments(input, chosen, Effects::default(), true),
         };
         // One notice per skipped entry (plugin-protocol.md section 5.5.4), even when two
         // entries render the same.
@@ -1213,20 +1214,29 @@ impl Engine {
     }
 
     /// The document of a container that ends without segments: no words, no findings, the
-    /// genre `chosen` and the effects of its outcome.
+    /// genre `chosen` and the effects of its outcome. When `score` is set, as for a container
+    /// read with no text, the scorers read the empty text, so a minimum can fail it; a
+    /// container that was not read is not scored.
     fn without_segments(
         &self,
         input: &BinaryInput<'_>,
         chosen: &ChosenGenre,
         effects: Effects,
+        score: bool,
     ) -> (slopvac_model::Document, Vec<Notice>) {
         let genre = chosen.0.clone();
         let mut unchecked = effects.unchecked;
         let mut notices = effects.notices;
+        let scored = score
+            .then(|| self.score_segments(input.path, "", &[]))
+            .flatten();
+        if let Some(scored) = &scored {
+            unchecked.extend(scored.notices.iter().cloned());
+        }
         for n in unchecked.iter_mut().chain(notices.iter_mut()) {
             n.path = Some(input.path.to_owned());
         }
-        let document = self.scored(
+        let mut document = self.scored(
             input.path,
             genre,
             Contexts::default(),
@@ -1234,6 +1244,7 @@ impl Engine {
             Vec::new(),
             unchecked,
         );
+        crate::hooks::apply_scores(&mut document, scored);
         (document, notices)
     }
 
@@ -1261,7 +1272,7 @@ impl Engine {
             }
             None => self.container_genre(input, "")?,
         };
-        Ok(self.without_segments(input, &chosen, Effects::unchecked(entry)))
+        Ok(self.without_segments(input, &chosen, Effects::unchecked(entry), false))
     }
 
     /// Lint each segment as its own text run and merge the results into one document.
@@ -1271,7 +1282,9 @@ impl Engine {
         chosen: &ChosenGenre,
         segments: &[ValidSegment],
     ) -> LintOutcome {
-        let mut findings: Vec<(usize, Finding)> = Vec::new();
+        // Each finding with its place in the text the scorers read.
+        let mut findings: Vec<(usize, Finding, Finding)> = Vec::new();
+        let mut scoring = crate::hooks::SegmentScoring::default();
         let mut counts = Counts::default();
         let mut seen: BTreeSet<String> = BTreeSet::new();
         let mut unchecked = NoticeSet::default();
@@ -1285,6 +1298,8 @@ impl Engine {
             text.declared_genre = input.declared_genre;
             text.genre = Some(chosen);
             text.segment_context = Some(segment.context());
+            text.skip_scorers = true;
+            scoring.push(segment.text());
             let linted = self.lint_outcome(&text)?;
             let document = linted.document;
             counts.words += document.words;
@@ -1300,6 +1315,9 @@ impl Engine {
             unchecked.extend(document.unchecked);
             notices.extend(linted.notices);
             for mut finding in document.findings {
+                let placed = scoring
+                    .place(&finding)
+                    .map_err(|e| EngineError::Internal(e.to_string()))?;
                 // A binary host takes no fix, and a finding with an origin carries none.
                 finding.clear_fix();
                 // The match range moves to the origin, and `span` becomes the segment's
@@ -1319,10 +1337,10 @@ impl Engine {
                     .origin(range)
                     .ok_or_else(|| EngineError::Internal(EnginePhrase::BinaryRange.text()))?;
                 let finding = finding.with_extent(extent).with_origin(Some(origin))?;
-                findings.push((ordinal, finding));
+                findings.push((ordinal, finding, placed));
             }
         }
-        findings.sort_by(|(a, fa), (b, fb)| {
+        findings.sort_by(|(a, fa, _), (b, fb, _)| {
             (a, fa.start(), fa.rule_id().as_str()).cmp(&(b, fb.start(), fb.rule_id().as_str()))
         });
         let contexts_seen = Contexts::new(
@@ -1331,14 +1349,29 @@ impl Engine {
                 .collect(),
         )
         .unwrap_or_default();
-        let document = self.scored(
+        let (findings, placed): (Vec<Finding>, Vec<Finding>) =
+            findings.into_iter().map(|(_, f, p)| (f, p)).unzip();
+        // Once per container, on the segment texts in reading order.
+        let scored = self.score_segments(input.path, scoring.text(), &placed);
+        if let Some(scored) = &scored {
+            unchecked.extend(
+                scored
+                    .notices
+                    .iter()
+                    .cloned()
+                    .map(|n| n.with_path(input.path))
+                    .collect(),
+            );
+        }
+        let mut document = self.scored(
             input.path,
             chosen.0.clone(),
             contexts_seen,
             counts,
-            findings.into_iter().map(|(_, f)| f).collect(),
+            findings,
             unchecked.into_vec(),
         );
+        crate::hooks::apply_scores(&mut document, scored);
         Ok((document, notices.into_vec()))
     }
 }

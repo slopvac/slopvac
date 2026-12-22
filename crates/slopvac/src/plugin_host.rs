@@ -605,11 +605,17 @@ pub(crate) trait Hosted: Send {
         bytes: &[u8],
     ) -> Result<Reply, &'static str>;
 
-    /// Tag one document through the tagger `hook`.
+    /// Tag one document through the tagger `hook`, taking at most `room` tags. `None` when
+    /// the reply holds more, and then no tag of it is built.
     ///
     /// # Errors
     /// The code of the failure, such as `plugin-timeout` or `plugin-output-invalid`.
-    fn tag(&self, hook: &str, doc: Document) -> Result<Vec<PluginTag>, &'static str>;
+    fn tag(
+        &self,
+        hook: &str,
+        doc: Document,
+        room: usize,
+    ) -> Result<Option<Vec<PluginTag>>, &'static str>;
 
     /// Split one document into segments through the extractor `hook`.
     ///
@@ -653,8 +659,13 @@ impl Hosted for Plugin {
         Self::binary_extract(self, hook, format, bytes, None).map_err(|e| e.slopvac_code())
     }
 
-    fn tag(&self, hook: &str, doc: Document) -> Result<Vec<PluginTag>, &'static str> {
-        only(Self::tag(self, hook, &[doc]))
+    fn tag(
+        &self,
+        hook: &str,
+        doc: Document,
+        room: usize,
+    ) -> Result<Option<Vec<PluginTag>>, &'static str> {
+        only(Self::tag_within(self, hook, &[doc], room))
     }
 
     fn extract_text(&self, hook: &str, doc: Document) -> Result<Vec<Segment>, &'static str> {
@@ -774,12 +785,18 @@ impl PluginHost {
 }
 
 impl PluginHost {
-    /// Tag one document through the tagger `hook`.
+    /// Tag one document through the tagger `hook`, taking at most `room` tags. `None` when
+    /// the reply holds more.
     ///
     /// # Errors
     /// The host's failure, such as `plugin-timeout` or `plugin-hook-missing`.
-    pub(crate) fn tag(&self, hook: &str, doc: Document) -> Result<Vec<PluginTag>, HookFailure> {
-        self.with_started(HookKind::Tagger, hook, |plugin| plugin.tag(hook, doc))
+    pub(crate) fn tag(
+        &self,
+        hook: &str,
+        doc: Document,
+        room: usize,
+    ) -> Result<Option<Vec<PluginTag>>, HookFailure> {
+        self.with_started(HookKind::Tagger, hook, |plugin| plugin.tag(hook, doc, room))
     }
 
     /// Split one document into segments through the extractor `hook`.
@@ -907,7 +924,12 @@ mod tests {
             }
         }
 
-        fn tag(&self, _hook: &str, _doc: Document) -> Result<Vec<PluginTag>, &'static str> {
+        fn tag(
+            &self,
+            _hook: &str,
+            _doc: Document,
+            _room: usize,
+        ) -> Result<Option<Vec<PluginTag>>, &'static str> {
             Err("plugin-hook-missing")
         }
 

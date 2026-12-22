@@ -1503,16 +1503,22 @@ impl Engine {
         } else {
             &self.tagger
         };
-        let (replays, hook_notices) = if matches!(input.kind, Kind::Diagram(_)) {
-            (Vec::new(), Vec::new())
+        let failures = std::sync::Mutex::new(Vec::new());
+        let live = if matches!(input.kind, Kind::Diagram(_)) {
+            Vec::new()
         } else {
-            crate::hooks::run_taggers(&self.code_taggers, input.source)
+            crate::hooks::live_taggers(&self.code_taggers, input.source, &failures)
         };
-        // The genre-declared contexts, then the code taggers, over the same view.
-        let extra: Vec<&dyn slopvac_context::Tagger> = declared
+        let charge = input
+            .segment_context
+            .map(|_| crate::hooks::SegmentContextCharge);
+        // The segment's context, the genre-declared contexts, then the code taggers, over the
+        // same view and sink.
+        let extra: Vec<&dyn slopvac_context::Tagger> = charge
             .iter()
-            .map(|d| d as &dyn slopvac_context::Tagger)
-            .chain(replays.iter().map(|r| r as &dyn slopvac_context::Tagger))
+            .map(|c| c as &dyn slopvac_context::Tagger)
+            .chain(declared.iter().map(|d| d as &dyn slopvac_context::Tagger))
+            .chain(live.iter().map(|r| r as &dyn slopvac_context::Tagger))
             .collect();
         let tags = tagging::tag(
             registry,
@@ -1524,6 +1530,11 @@ impl Engine {
             &extra,
         )
         .map_err(EngineError::from_tag)?;
+        drop(extra);
+        drop(live);
+        let hook_notices = failures
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         Ok((genre, tags, hook_notices))
     }
 

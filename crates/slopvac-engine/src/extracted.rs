@@ -16,6 +16,7 @@ use slopvac_model::{
 };
 
 use crate::binary::HookFailure;
+use crate::hooks::{SEGMENT_JOIN, SegmentScoring};
 use crate::lint::{Counts, Engine, EngineError, Input, Kind, LintOutcome, notice};
 use crate::messages::EngineNotice;
 
@@ -138,7 +139,8 @@ impl Engine {
     /// Lint `input` from what its extractor hook returned: `read` holds the segments, or the
     /// failure of the request. Each segment is its own text run. A failed request, or segments
     /// that break the span rules, leave the file unchecked under the failure's code. No
-    /// segments pass with the `extract-empty` notice.
+    /// segments pass with the `extract-empty` notice. The scorers score the file once, on the
+    /// segment texts in order joined by a blank line, and an empty extraction on empty text.
     ///
     /// # Errors
     /// The errors of [`Engine::lint`] for a segment, and of genre selection.
@@ -156,11 +158,12 @@ impl Engine {
             .iter()
             .map(|s| text_of(input.source, s))
             .collect::<Vec<_>>()
-            .join("\n\n");
+            .join(SEGMENT_JOIN);
         let mut detect = Input::new(input.path, &joined).with_bom(BomMode::Buffer);
         detect.relative_path = input.relative_path;
         detect.declared_genre = input.declared_genre;
         let chosen = self.choose_genre(&detect)?;
+        let mut notices: Vec<Notice> = Vec::new();
         if segments.is_empty() {
             let mut empty = notice(
                 NoticeLevel::Info,
@@ -169,26 +172,21 @@ impl Engine {
                 },
             );
             empty.path = Some(input.path.to_owned());
-            let document = self.scored(
-                input.path,
-                chosen.0,
-                Contexts::default(),
-                Counts::default(),
-                Vec::new(),
-                Vec::new(),
-            );
-            return Ok((document, vec![empty]));
+            notices.push(empty);
         }
         let index = SourceIndex::new(input.source, BomMode::Disk);
-        let mut findings: Vec<Finding> = Vec::new();
+        let internal = |e: &dyn std::fmt::Display| EngineError::Internal(e.to_string());
+        // Each finding at its place in the file, and at its place in the text the scorers read.
+        let mut findings: Vec<(Finding, Finding)> = Vec::new();
+        let mut scoring = SegmentScoring::default();
         let mut counts = Counts::default();
         let mut seen: BTreeSet<String> = BTreeSet::new();
         let mut unchecked: Vec<Notice> = Vec::new();
-        let mut notices: Vec<Notice> = Vec::new();
         for segment in &segments {
-            let context = ContextTag::new(segment.context.as_str())
-                .map_err(|e| EngineError::Internal(e.to_string()))?;
-            let mut text = Input::new(input.path, text_of(input.source, segment))
+            let context = ContextTag::new(segment.context.as_str()).map_err(|e| internal(&e))?;
+            let segment_text = text_of(input.source, segment);
+            scoring.push(segment_text);
+            let mut text = Input::new(input.path, segment_text)
                 .with_kind(Kind::Markdown)
                 .with_bom(BomMode::Buffer);
             text.relative_path = input.relative_path;
@@ -211,18 +209,20 @@ impl Engine {
             push_unique(&mut unchecked, document.unchecked);
             push_unique(&mut notices, linted.notices);
             for finding in document.findings {
-                findings.push(map_finding(&index, segment, &finding)?);
+                let placed = scoring.place(&finding).map_err(|e| internal(&e))?;
+                findings.push((map_finding(&index, segment, &finding)?, placed));
             }
         }
-        findings.sort_by(|a, b| {
+        findings.sort_by(|(a, _), (b, _)| {
             (a.start(), a.rule_id().as_str()).cmp(&(b.start(), b.rule_id().as_str()))
         });
         if let Some(ranges) = input.changed_lines {
-            crate::diff_scope::retain_in_scope(&mut findings, ranges);
+            findings.retain(|(f, _)| crate::diff_scope::finding_in_scope(f, ranges));
         }
-        let scored = (!self.code_scorers.is_empty()).then(|| {
-            crate::hooks::run_scorers(&self.code_scorers, input.path, input.source, &findings)
-        });
+        let (findings, placed): (Vec<Finding>, Vec<Finding>) = findings.into_iter().unzip();
+        // Once per file, on the extracted text: an empty extraction is scored too, so a
+        // minimum can fail it.
+        let scored = self.score_segments(input.path, scoring.text(), &placed);
         if let Some(scored) = &scored {
             push_unique(&mut unchecked, scored.notices.clone());
         }

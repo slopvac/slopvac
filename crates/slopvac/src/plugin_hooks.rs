@@ -46,11 +46,14 @@ impl CodeTagger for PluginTagger {
         &self.label
     }
 
-    /// Every tag of the reply is checked before any is built: its kind is one the hook
-    /// declares, and its span and confidence were checked by the protocol parser. One bad tag
-    /// rejects the whole reply.
-    fn tags(&self, text: &str) -> Result<Vec<Tag>, HookFailure> {
-        let reply = self.host.tag(&self.hook, document(None, text))?;
+    /// The reply's tag count is checked against `room` before any tag is parsed. Every tag of
+    /// the reply is then checked before any is built: its kind is one the hook declares, and
+    /// its span and confidence were checked by the protocol parser. One bad tag rejects the
+    /// whole reply.
+    fn tags(&self, text: &str, room: usize) -> Result<Option<Vec<Tag>>, HookFailure> {
+        let Some(reply) = self.host.tag(&self.hook, document(None, text), room)? else {
+            return Ok(None);
+        };
         if reply.iter().any(|t| !self.declared.contains(&t.kind)) {
             return Err(HookFailure::new(OUTPUT_INVALID));
         }
@@ -72,7 +75,8 @@ impl CodeTagger for PluginTagger {
                     _ => Err(HookFailure::new(OUTPUT_INVALID)),
                 }
             })
-            .collect()
+            .collect::<Result<_, _>>()
+            .map(Some)
     }
 }
 

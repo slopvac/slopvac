@@ -9,7 +9,7 @@ use crate::error::{CompleteError, PluginError, RpcError};
 use crate::hooks::{
     CompleteRequest, Completion, Document, FindingsDocument, FixEdit, RecipeFile, Rendered,
     Segment, Tag, check_completions, match_entries, parse_edits, parse_error_object, parse_recipe,
-    parse_rendered, parse_score, parse_segments, parse_tags,
+    parse_rendered, parse_score, parse_segments, parse_tags, tag_count,
 };
 use crate::host::Plugin;
 use crate::messages::host::{HostPhrase, HostText};
@@ -175,6 +175,27 @@ impl Plugin {
         hook: &str,
         docs: &[Document],
     ) -> Result<Vec<DocOutcome<Vec<Tag>>>, PluginError> {
+        let tagged = self.tag_within(hook, docs, usize::MAX)?;
+        Ok(tagged
+            .into_iter()
+            .map(|d| DocOutcome {
+                id: d.id,
+                outcome: d.outcome.map(Option::unwrap_or_default),
+            })
+            .collect())
+    }
+
+    /// Tag documents, taking at most `room` tags for each. An entry that holds more tags than
+    /// `room` is `None`, and none of its tags is built or checked.
+    ///
+    /// # Errors
+    /// A request-level failure. Per-document failures sit in the outcomes.
+    pub fn tag_within(
+        &self,
+        hook: &str,
+        docs: &[Document],
+        room: usize,
+    ) -> Result<Vec<DocOutcome<Option<Vec<Tag>>>>, PluginError> {
         let kind = HookKind::Tagger;
         let empty: &[Document] = &[];
         let overhead = request_len(
@@ -194,7 +215,12 @@ impl Plugin {
                 },
             )
         };
-        self.documents_call(overhead, docs, &send, &|e, d| parse_tags(e, &d.text))
+        self.documents_call(overhead, docs, &send, &|e, d| {
+            if tag_count(e)? > room {
+                return Ok(None);
+            }
+            parse_tags(e, &d.text).map(Some)
+        })
     }
 
     /// Split documents into prose segments.

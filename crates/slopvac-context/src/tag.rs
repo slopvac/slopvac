@@ -51,6 +51,8 @@ pub trait Tagger: Send + Sync {
 pub struct TagSink {
     tags: Vec<Tag>,
     limit: usize,
+    /// Emissions charged against the ceiling whose tag the caller keeps elsewhere.
+    charged: usize,
     /// Address of the evidence of the last tag pushed, so that the work counter can tell a
     /// piece that shares it from a tag that holds text of its own.
     #[cfg(feature = "work-counters")]
@@ -64,6 +66,7 @@ impl TagSink {
         Self {
             tags: Vec::new(),
             limit,
+            charged: 0,
             #[cfg(feature = "work-counters")]
             last_evidence: 0,
         }
@@ -76,9 +79,9 @@ impl TagSink {
     }
 
     /// Charge one tag, then build it with `make` and keep it. Fails with [`Error::TagLimit`],
-    /// without calling `make`, when the sink already holds `limit` tags.
+    /// without calling `make`, when the sink already holds or has charged `limit` tags.
     pub fn push_with(&mut self, make: impl FnOnce() -> Tag) -> Result<(), Error> {
-        if self.tags.len() >= self.limit {
+        if self.room() == 0 {
             return Err(Error::TagLimit { limit: self.limit });
         }
         work::materialised(1);
@@ -93,6 +96,29 @@ impl TagSink {
         }
         self.tags.push(tag);
         Ok(())
+    }
+
+    /// The tags it can still take.
+    #[must_use]
+    pub fn room(&self) -> usize {
+        self.limit
+            .saturating_sub(self.tags.len().saturating_add(self.charged))
+    }
+
+    /// Charge one emission whose tag the caller keeps outside the sink, such as the context
+    /// of an extracted segment. Fails with [`Error::TagLimit`] when the sink is full.
+    pub fn charge(&mut self) -> Result<(), Error> {
+        if self.room() == 0 {
+            return Err(Error::TagLimit { limit: self.limit });
+        }
+        self.charged += 1;
+        Ok(())
+    }
+
+    /// The most tags it takes.
+    #[must_use]
+    pub const fn limit(&self) -> usize {
+        self.limit
     }
 
     /// The tags kept so far.
