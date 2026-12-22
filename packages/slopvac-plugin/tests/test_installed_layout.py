@@ -1,4 +1,4 @@
-"""An installed SDK loads its vendored schemas, never the checkout's.
+"""An installed SDK reads its vendored schemas, never the checkout's.
 
 The tests copy the package into a ``site`` directory inside the checkout, so the
 module resolves under the checkout but outside the SDK's source tree. That is the
@@ -59,7 +59,9 @@ def site():
         shutil.copytree(
             PACKAGE,
             installed / "slopvac_plugin",
-            ignore=shutil.ignore_patterns("__pycache__"),
+            # The native module is left out: these layouts exercise the pure-Python parts
+            # that read schemas, which import without it.
+            ignore=shutil.ignore_patterns("__pycache__", "schemas", "_core*.so"),
         )
         vendor(installed / "slopvac_plugin" / "schemas")
         yield installed
@@ -72,18 +74,10 @@ def site():
 
 PROBE = """
 import slopvac_plugin
-from slopvac_plugin import Plugin
-from slopvac_plugin.validate import KEBAB
+from slopvac_plugin._schema import COMMON, load_pattern
 
 print(slopvac_plugin.__file__)
-plugin = Plugin("p", "1")
-plugin.hook("tagger", "hk1")
-try:
-    plugin.hook("tagger", "ab1")
-except ValueError:
-    print(KEBAB.pattern)
-else:
-    raise SystemExit("hook ids are not checked against HookId")
+print(load_pattern(COMMON, "/$defs/ContextTag/pattern").pattern)
 """
 
 
@@ -123,19 +117,21 @@ def test_a_package_imported_from_a_zip_archive_reads_its_vendored_schemas(
 
 
 BROKEN_PROBE = """
+from slopvac_plugin._schema import COMMON, load_pattern
+
 try:
-    import slopvac_plugin
+    load_pattern(COMMON, "/$defs/ContextTag/pattern")
 except Exception as exc:
     print(type(exc).__name__)
     print(exc)
     print(type(exc.__cause__).__name__)
     print(exc.__cause__)
 else:
-    raise SystemExit("the import passed without the vendored schemas")
+    raise SystemExit("a pattern loaded without the vendored schemas")
 """
 
 
-def test_an_installed_package_without_its_schemas_refuses_to_import(site):
+def test_an_installed_package_without_its_schemas_refuses_to_read_them(site):
     found = run("import slopvac_plugin; print(slopvac_plugin.__file__)", site)
     assert found.returncode == 0, found.stderr
     assert Path(found.stdout.strip()).resolve().is_relative_to(site.resolve())

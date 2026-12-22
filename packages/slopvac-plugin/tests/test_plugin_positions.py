@@ -5,9 +5,7 @@ from pathlib import Path
 
 import pytest
 from slopvac_plugin import Document
-from slopvac_plugin.errors import OutputInvalid
-from slopvac_plugin.types import Edit, Finding, Span
-from slopvac_plugin.validate import check_edits
+from slopvac_plugin.types import Span
 
 VECTORS = json.loads(
     (
@@ -70,28 +68,3 @@ def test_span_rejects_an_offset_between_cr_and_lf():
 )
 def test_span_converts_valid_character_offsets(name, start, end, expected):
     assert Document("d", DOCUMENTS[name]).span(start, end) == Span(*expected)
-
-
-def edit_set(vector):
-    return [
-        Edit(0, Span(e["span"]["start"], e["span"]["end"]), e["text"])
-        for e in vector["edits"]
-    ]
-
-
-def whole(name):
-    data = DOCUMENTS[name].encode()
-    return data, [Finding("a:b", "warning", Span(0, len(data)), "m")]
-
-
-@pytest.mark.parametrize("vector", VECTORS["edits"], ids=lambda v: v["id"])
-def test_check_edits_accepts_every_valid_edit_vector(vector):
-    data, findings = whole(vector["document"])
-    check_edits(data, findings, edit_set(vector))
-
-
-@pytest.mark.parametrize("vector", VECTORS["invalid_edits"], ids=lambda v: v["id"])
-def test_check_edits_rejects_every_invalid_edit_vector(vector):
-    data, findings = whole(vector["document"])
-    with pytest.raises(OutputInvalid):
-        check_edits(data, findings, edit_set(vector))

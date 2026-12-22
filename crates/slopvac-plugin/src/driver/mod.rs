@@ -104,7 +104,7 @@ pub enum SetupError {
         /// The refused name.
         name: String,
     },
-    /// A feature is listed twice, or as both required and optional.
+    /// A feature is listed twice in the required or in the optional list.
     #[error("feature `{name}` listed twice")]
     DuplicateFeature {
         /// The repeated name.
@@ -249,22 +249,19 @@ impl Plugin {
                 name: name.to_owned(),
             });
         }
-        if self
-            .required
-            .iter()
-            .chain(&self.optional)
-            .any(|f| f == name)
-        {
+        // Each list is checked on its own, as the host checks it (`FeatureSet`): a feature
+        // may be both required and optional.
+        let list = if required {
+            &mut self.required
+        } else {
+            &mut self.optional
+        };
+        if list.iter().any(|f| f == name) {
             return Err(SetupError::DuplicateFeature {
                 name: name.to_owned(),
             });
         }
-        if required {
-            &mut self.required
-        } else {
-            &mut self.optional
-        }
-        .push(name.to_owned());
+        list.push(name.to_owned());
         Ok(self)
     }
 

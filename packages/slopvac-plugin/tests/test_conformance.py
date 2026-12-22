@@ -411,10 +411,10 @@ def _fence_conversion_work(monkeypatch, blocks: int) -> tuple[int, int, int]:
     The conversion work is the number of characters the offset index visits, counted
     through the generator the index is built from, so no clock is read.
     """
-    from slopvac_plugin import Document, types
+    from slopvac_plugin import Document, _text
 
     visited = 0
-    real = types.accumulate
+    real = _text.accumulate
 
     def counting(values):
         nonlocal visited
@@ -422,7 +422,7 @@ def _fence_conversion_work(monkeypatch, blocks: int) -> tuple[int, int, int]:
             visited += 1
             yield value
 
-    monkeypatch.setattr(types, "accumulate", counting)
+    monkeypatch.setattr(_text, "accumulate", counting)
     example = _load_example()
     doc = Document("d", "```\né\n```\n" * blocks)
     out = list(example.tag_fences(doc, _context()))

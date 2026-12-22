@@ -1,11 +1,10 @@
-"""The SDK's name and path patterns come from the schemas, not from a copy."""
+"""The conformance suite's name and path patterns come from the schemas, not from a copy."""
 
 import json
 import re
 from pathlib import Path
 
 import pytest
-from slopvac_plugin import plugin, validate
 from slopvac_plugin._schema import (
     COMMON,
     PROTOCOL,
@@ -34,24 +33,20 @@ def schema_pattern(document, *pointer):
 
 
 @pytest.mark.parametrize(
-    ("compiled", "document", "pointer"),
+    ("document", "pointer"),
     [
-        (validate.KEBAB, "common.schema.json", ("$defs", "ContextTag")),
-        (plugin.HOOK_ID, "plugin-protocol.schema.json", ("$defs", "HookId")),
+        ("common.schema.json", ("$defs", "ContextTag")),
+        ("plugin-protocol.schema.json", ("$defs", "HookId")),
         (
-            validate.RELATIVE_PATH,
             "plugin-protocol.schema.json",
             ("$defs", "RecipeFile", "properties", "path"),
         ),
-        (
-            plugin.FEATURE_NAME,
-            "plugin-protocol.schema.json",
-            ("$defs", "FeatureName"),
-        ),
+        ("plugin-protocol.schema.json", ("$defs", "FeatureName")),
     ],
     ids=["context-tag", "hook-id", "relative-path", "feature-name"],
 )
-def test_pattern_equals_the_schema_pattern(compiled, document, pointer):
+def test_pattern_equals_the_schema_pattern(document, pointer):
+    compiled = load_pattern(document, "/" + "/".join((*pointer, "pattern")))
     expected = expected_sdk_pattern(schema_pattern(document, *pointer))
     assert compiled.pattern == expected
 
@@ -114,8 +109,9 @@ def test_a_missing_schema_file_names_the_file_and_pointer_and_keeps_the_cause(
 
 @pytest.mark.parametrize("char", ["\n", "\r", "\u2028", "\u2029"])
 def test_relative_path_refuses_the_line_terminators_that_ecma_dot_refuses(char):
-    assert validate.RELATIVE_PATH.match("a" + char + "b") is None
-    assert validate.RELATIVE_PATH.match("ab") is not None
+    relative_path = load_pattern(PROTOCOL, "/$defs/RecipeFile/properties/path/pattern")
+    assert relative_path.match("a" + char + "b") is None
+    assert relative_path.match("ab") is not None
 
 
 def test_a_dot_in_a_class_or_escaped_is_left_alone(tmp_path):

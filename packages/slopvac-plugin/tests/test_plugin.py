@@ -135,17 +135,27 @@ def test_granted_features_reach_the_hook(start):
     assert result["results"][0]["tags"][0]["evidence"] == "document-path"
 
 
+def document_error(reply, code, slopvac_code):
+    """The error of the one document of a batch reply; the request itself succeeds."""
+    (entry,) = result_of(reply)["results"]
+    assert entry["error"]["code"] == code, entry
+    assert entry["error"]["data"]["slopvac_code"] == slopvac_code, entry
+    return entry["error"]
+
+
 def test_span_past_the_end_is_never_sent(start):
     s = start(script("behaviour_plugin.py"))
     handshake(s)
     reply = s.request("tagger/tag", tag_params("bad-span"))
-    error_of(reply, -32603, "internal-error")
+    # Section 5.3: output that breaks a rule fails its document; the others stand.
+    document_error(reply, -32603, "internal-error")
 
 
 def test_crash_in_a_hook_is_internal_error_and_the_log_omits_the_message(start):
     s = start(script("behaviour_plugin.py"))
     handshake(s)
-    error_of(s.request("tagger/tag", tag_params("crash")), -32603, "internal-error")
+    reply = s.request("tagger/tag", tag_params("crash"))
+    document_error(reply, -32603, "internal-error")
     result_of(s.request("tagger/tag", tag_params("features")))  # still alive
     result_of(s.request("shutdown"))
     s.notify("exit")
@@ -210,18 +220,17 @@ def test_a_plugin_with_a_busy_hook_still_ends_at_once(start, ending):
     assert s.wait(10) == 1
 
 
-def test_a_peer_that_floods_while_a_hook_stalls_is_not_read_without_bound(start):
-    """Section 6.1: the plugin never holds more than maxInFlight requests at once."""
+def test_a_request_over_max_in_flight_ends_the_plugin_with_status_1(start):
+    """Section 6.1: a host that keeps more than maxInFlight requests pending is at fault.
+
+    The 0.2 SDK stopped reading until a slot freed; a core-based SDK exits with status 1,
+    as for a framing error, and does not wait for the stuck handler.
+    """
     s = start(script("behaviour_plugin.py"))  # maxInFlight 1
     handshake(s)
-    padding = {"id": "d1", "text": "x" * 10_000}
-    params = {"tagger": "stuck", "documents": [padding]}
-    s.start_request("tagger/tag", params)  # the hook stalls for 30 s
-    # 300 requests are 3 MB. An unbounded inbox takes them all; a bounded one stops
-    # reading after the pipe buffer and a few frames, and a write blocks.
-    with pytest.raises(CaseFailure, match="did not read its input"):
-        for _ in range(300):
-            s.start_request("tagger/tag", params, timeout=1)
+    s.start_request("tagger/tag", tag_params("stuck"))  # the hook stalls for 30 s
+    s.start_request("tagger/tag", tag_params("features"))
+    assert s.wait(10) == 1
 
 
 @pytest.mark.parametrize(

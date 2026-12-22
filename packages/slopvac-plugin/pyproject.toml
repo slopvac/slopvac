@@ -46,3 +46,13 @@ module-name = "slopvac_plugin._core"
 strip = true
 # The wheel and the sdist carry the schemas through src/slopvac_plugin/schemas, a copy that
 # scripts/gen_sdk_models.py writes and `just generated` keeps in step with schemas/v3.
+
+# uv rebuilds the editable install, and so the native module, when the driver's sources change.
+[tool.uv]
+cache-keys = [
+  { file = "pyproject.toml" },
+  { file = "../../Cargo.lock" },
+  { file = "../../crates/slopvac-plugin/src/**/*.rs" },
+  { file = "../../crates/slopvac-plugin-py/Cargo.toml" },
+  { file = "../../crates/slopvac-plugin-py/src/**/*.rs" },
+]
