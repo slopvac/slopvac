@@ -1249,8 +1249,11 @@ plugins-api-binary-raw-call text
 plugins-api-binary-too-large text
 plugins-api-document-too-large text
 plugins-api-encode-document text
+plugins-api-feature-names-shape text
 plugins-api-format-not-declared text
 plugins-api-hook-claims-shape text
+plugins-api-hook-id-shape text
+plugins-api-name-version-empty text
 plugins-apply-acl-present text
 plugins-apply-case-collision text
 plugins-apply-ci-workflow text

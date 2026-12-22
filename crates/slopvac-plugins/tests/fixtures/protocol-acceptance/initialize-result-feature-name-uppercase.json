@@ -1,14 +1,8 @@
 {
   "area": "shapes",
   "kind": "reply:initialize",
-  "expect": "host-disagrees",
+  "expect": "refuse",
   "contract": "Optional capability name.",
-  "host": {
-    "expect": "accept"
-  },
-  "contract_says": {
-    "expect": "refuse",
-    "code": "plugin-output-invalid"
-  },
-  "note": "FeatureName is `^[a-z][a-z0-9-]*` or `^x-[a-z0-9-]+`. The host compares names with the manifest later."
+  "code": "plugin-output-invalid",
+  "note": "FeatureName is `^[a-z][a-z0-9-]*` or `^x-[a-z0-9-]+`. The host checks each name when it decodes the reply, before it compares the names with the manifest."
 }

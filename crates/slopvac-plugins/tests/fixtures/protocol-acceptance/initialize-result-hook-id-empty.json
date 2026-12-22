@@ -1,14 +1,8 @@
 {
   "area": "shapes",
   "kind": "reply:initialize",
-  "expect": "host-disagrees",
+  "expect": "refuse",
   "contract": "Plugin-local hook identifier.",
-  "host": {
-    "expect": "accept"
-  },
-  "contract_says": {
-    "expect": "refuse",
-    "code": "plugin-output-invalid"
-  },
+  "code": "plugin-output-invalid",
   "note": "As initialize-result-hook-id-uppercase."
 }

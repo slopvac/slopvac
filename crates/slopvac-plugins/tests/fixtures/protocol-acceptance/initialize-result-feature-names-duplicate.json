@@ -1,14 +1,8 @@
 {
   "area": "shapes",
   "kind": "reply:initialize",
-  "expect": "host-disagrees",
+  "expect": "refuse",
   "contract": "Optional capability name.",
-  "host": {
-    "expect": "accept"
-  },
-  "contract_says": {
-    "expect": "refuse",
-    "code": "plugin-output-invalid"
-  },
-  "note": "The schema sets uniqueItems on both feature lists; the host does not check."
+  "code": "plugin-output-invalid",
+  "note": "The schema sets uniqueItems on both feature lists. The host refuses a repeated name when it decodes the reply."
 }

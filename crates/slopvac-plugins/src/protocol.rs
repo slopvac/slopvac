@@ -274,6 +274,11 @@ impl<'de> Deserialize<'de> for HookDecl {
             suffixes,
             harnesses,
         } = Wire::deserialize(deserializer)?;
+        if !crate::hooks::is_kebab(&id) {
+            return Err(serde::de::Error::custom(
+                crate::messages::host::HostPhrase::HookIdShape.as_static(),
+            ));
+        }
         let parsed = HookKind::parse(&kind);
         let tags = if parsed == Some(HookKind::Tagger) {
             claim(tags)?
@@ -324,7 +329,10 @@ impl JsonSchema for HookDecl {
 }
 
 /// Features a plugin requires or would like.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+///
+/// Decoding refuses a name that is not a kebab-case `FeatureName`, and a name that one list
+/// holds twice, as the schema does (`uniqueItems`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, JsonSchema)]
 #[schemars(inline, transform = bare_entry)]
 pub struct FeatureSet {
     /// Features that must be granted.
@@ -333,6 +341,32 @@ pub struct FeatureSet {
     /// Features used when granted.
     #[schemars(with = "UniqueItems<FeatureNameSchema>")]
     pub optional: Vec<String>,
+}
+
+impl<'de> Deserialize<'de> for FeatureSet {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Wire {
+            required: Vec<String>,
+            optional: Vec<String>,
+        }
+
+        /// Every name is kebab-case and appears once.
+        fn names_ok(names: &[String]) -> bool {
+            let mut seen = std::collections::BTreeSet::new();
+            names
+                .iter()
+                .all(|n| crate::hooks::is_kebab(n) && seen.insert(n.as_str()))
+        }
+
+        let Wire { required, optional } = Wire::deserialize(deserializer)?;
+        if !(names_ok(&required) && names_ok(&optional)) {
+            return Err(serde::de::Error::custom(
+                crate::messages::host::HostPhrase::FeatureNamesShape.as_static(),
+            ));
+        }
+        Ok(Self { required, optional })
+    }
 }
 
 /// The pre-spawn declaration in the trusted manifest (section 4.3).
@@ -382,8 +416,8 @@ impl<'de> Deserialize<'de> for PluginDeclaration {
     }
 }
 
-/// Name and version pair.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+/// Name and version pair. Decoding refuses an empty name or version (`minLength` 1).
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 #[schemars(rename = "Name", description = text::NAME, transform = bare_fields)]
 pub struct NameVersion {
     /// Program name.
@@ -392,6 +426,24 @@ pub struct NameVersion {
     /// Program version.
     #[schemars(length(min = 1))]
     pub version: String,
+}
+
+impl<'de> Deserialize<'de> for NameVersion {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Wire {
+            name: String,
+            version: String,
+        }
+
+        let Wire { name, version } = Wire::deserialize(deserializer)?;
+        if name.is_empty() || version.is_empty() {
+            return Err(serde::de::Error::custom(
+                crate::messages::host::HostPhrase::NameVersionEmpty.as_static(),
+            ));
+        }
+        Ok(Self { name, version })
+    }
 }
 
 /// Capabilities in the plugin's `initialize` reply.

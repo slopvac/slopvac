@@ -915,7 +915,7 @@ mod conformance {
         for secret in [
             "PLUGIN-SECRET-MESSAGE",
             "PLUGIN-SECRET-KEY",
-            "PLUGIN-SECRET-FEATURE",
+            "plugin-secret-feature",
         ] {
             assert!(!err.contains(secret), "{secret} on stderr:\n{err}");
         }
