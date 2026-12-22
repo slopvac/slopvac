@@ -1,0 +1,542 @@
+"""The docs site pipeline: embeds, links, the provenance gate, llms files and fragments.
+
+Tests that need the binary run the real build once (module scope) and assert on the
+generated page inventory. They compare sets and parsed fields, never prose.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts" / "docs"))
+
+import build_site
+import capabilities
+import fragments
+import guide_pages
+import lint_guides
+import llms
+import starlight
+import yaml
+
+from tests.real_binary import slopvac_binary  # noqa: F401  (fixture)
+
+REPO = "https://github.com/example/repo"
+TAG = "v9.9.9"
+
+
+def _guides(tmp_path: Path, **files: str) -> Path:
+    directory = tmp_path / "guides"
+    directory.mkdir(parents=True)
+    for name, text in files.items():
+        (directory / f"{name}.md").write_text(text)
+    return directory
+
+
+def _gen(directory: Path, **kwargs):
+    return guide_pages.generate_guides(directory, REPO, tag=TAG, **kwargs)
+
+
+# --- embeds and links --------------------------------------------------------
+
+
+def test_embed_marker_expands_to_the_fragment(tmp_path: Path) -> None:
+    d = _guides(tmp_path, a="# A\n\n<!-- embed: frag/one -->\n\nAfter.\n")
+    pages = _gen(d, embeds={"frag/one": "FRAGMENT\n"})
+    assert pages["guides/a.md"] == "# A\n\nFRAGMENT\n\nAfter.\n"
+
+
+def test_unknown_embed_fails_the_build(tmp_path: Path) -> None:
+    d = _guides(tmp_path, a="# A\n\n<!-- embed: nope -->\n")
+    with pytest.raises(SystemExit, match="unknown embed 'nope'"):
+        _gen(d)
+
+
+def test_links_resolve_to_a_route_before_the_tag_and_never_to_main(tmp_path: Path) -> None:
+    d = _guides(tmp_path, a="# A\n\n[x](../reference/cli.md) [y](../contract/y.md)\n")
+    pages = _gen(d, routes={"docs/reference/cli.md": "cli/index.md"}, inventory={"cli/index.md"})
+    body = pages["guides/a.md"]
+    assert "[x](../cli/index.md)" in body
+    assert f"({REPO}/blob/{TAG}/docs/contract/y.md)" in body
+    assert "blob/main" not in body
+
+
+def test_a_release_candidate_links_at_its_rc_ref_and_a_final_at_its_tag() -> None:
+    assert build_site.release_ref("3.0.0-rc.9") == "rc/v3.0.0-rc.9"
+    assert build_site.release_ref("3.0.0") == "v3.0.0"
+    # The real build links repository files at the ref the repository really publishes.
+    assert build_site.RELEASE_TAG == build_site.release_ref(build_site.CORE_VERSION)
+
+
+def test_a_route_to_a_missing_page_fails(tmp_path: Path) -> None:
+    d = _guides(tmp_path, a="# A\n\n[x](../reference/cli.md)\n")
+    with pytest.raises(SystemExit, match="not published"):
+        _gen(d, routes={"docs/reference/cli.md": "cli/index.md"}, inventory=set())
+
+
+def test_index_lists_extra_pages_in_the_fixed_order(tmp_path: Path) -> None:
+    d = _guides(tmp_path, zeta="# Zeta\n", ci="# CI\n", **{"quick-start": "# Quick\n"})
+    pages = _gen(d, extra={"guides/examples.md": "# Examples\n"})
+    links = [line for line in pages["guides/index.md"].splitlines() if line.startswith("- ")]
+    assert links == [
+        "- [Quick](quick-start.md)",
+        "- [Examples](examples.md)",
+        "- [CI](ci.md)",
+        "- [Zeta](zeta.md)",
+    ]
+
+
+# --- provenance gate ------------------------------------------------------------
+
+
+def test_a_hand_written_command_block_fails_the_gate(tmp_path: Path) -> None:
+    """The red run: any fence language counts, and so does a command in a plain-text block."""
+    for lang, body in (
+        ("sh", "x"), ("yaml", "x"), ("toml", "x"), ("python", "x"), ("", "x"),
+        ("text", "$ slopvac lint a.md"), ("markdown", "slopvac lint a.md"),
+    ):
+        d = _guides(tmp_path / (lang or "bare") / body[:2], a=f"# A\n\n```{lang}\n{body}\n```\n")
+        with pytest.raises(SystemExit, match="provenance gate"):
+            _gen(d)
+
+
+def test_an_embed_and_an_inert_block_pass_the_gate(tmp_path: Path) -> None:
+    d = _guides(tmp_path, a="# A\n\n<!-- embed: e -->\n\n```text\nplain\n```\n")
+    assert "guides/a.md" in _gen(d, embeds={"e": "```sh\nslopvac lint\n```\n"})
+
+
+def _pin(directory: Path, slug: str, *blocks: str) -> None:
+    digests = [guide_pages.hand_written_fences(f"```sh\n{b}\n```\n")[0] for b in blocks]
+    pins = ", ".join(f'"{x}"' for x in digests)
+    (directory / guide_pages.BASELINE).write_text(f'"{slug}" = [{pins}]\n')
+
+
+def test_a_pinned_block_passes_and_a_same_count_replacement_fails(tmp_path: Path) -> None:
+    d = _guides(tmp_path / "ok", a="# A\n\n```sh\nold\n```\n")
+    _pin(d, "a", "old")
+    assert "guides/a.md" in _gen(d)
+    # One block before, one after, so a count-only gate would pass. The content differs.
+    swapped = _guides(tmp_path / "swap", a="# A\n\n```sh\nnew\n```\n")
+    _pin(swapped, "a", "old")
+    with pytest.raises(SystemExit, match="not in the baseline") as raised:
+        _gen(swapped)
+    assert "no block matches" in str(raised.value)
+
+
+def test_a_second_copy_of_a_pinned_block_fails(tmp_path: Path) -> None:
+    d = _guides(tmp_path, a="# A\n\n```sh\nold\n```\n\n```sh\nold\n```\n")
+    _pin(d, "a", "old")
+    with pytest.raises(SystemExit, match="not in the baseline"):
+        _gen(d)
+
+
+def test_a_pin_without_its_block_is_stale(tmp_path: Path) -> None:
+    d = _guides(tmp_path, a="# A\n")
+    _pin(d, "a", "gone")
+    with pytest.raises(SystemExit, match="remove it"):
+        _gen(d)
+
+
+@pytest.mark.parametrize(
+    "fence_close",
+    ["````", "```` "],
+)
+def test_a_longer_closing_fence_still_hashes_the_block(fence_close: str) -> None:
+    """CommonMark closes a three-backtick block at four backticks; the block renders as code."""
+    text = f"# A\n\n```sh\nslopvac lint .\n{fence_close}\n"
+    assert len(guide_pages.hand_written_fences(text)) == 1
+    assert len(guide_pages.hand_written_fences("# A\n\n~~~sh\nslopvac lint .\n~~~~~\n")) == 1
+
+
+def test_fence_parsing_follows_commonmark_lengths(tmp_path: Path) -> None:
+    # A shorter or other-character line inside a block does not close it: one block, one digest.
+    inner = "# A\n\n````sh\nslopvac lint .\n```\n~~~~\nstill inside\n````\n"
+    assert len(guide_pages.hand_written_fences(inner)) == 1
+    # An unclosed block runs to the end of the guide and still counts.
+    assert len(guide_pages.hand_written_fences("# A\n\n```sh\nslopvac lint .\n")) == 1
+    d = _guides(tmp_path, a="# A\n\n```sh\nslopvac lint .\n````\n")
+    with pytest.raises(SystemExit, match="provenance gate"):
+        _gen(d)
+
+
+@pytest.mark.parametrize(
+    ("env", "required"),
+    [
+        ({}, False), ({"CI": "false"}, False), ({"CI": "true"}, True),
+        ({"GITHUB_ACTIONS": "true"}, True), ({"SLOPVAC_DOCS_REQUIRE_BASE": "1"}, True),
+    ],
+)
+def test_a_missing_merge_base_is_an_error_only_in_ci(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    env: dict[str, str], required: bool,
+) -> None:
+    for name in ("CI", "GITHUB_ACTIONS", "SLOPVAC_DOCS_REQUIRE_BASE"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(guide_pages, "merge_base", lambda repo, ref: None)
+    if required:
+        with pytest.raises(SystemExit, match="no merge base"):
+            build_site._grandfathered_blocks(build_site.GUIDES_DIR)
+    else:
+        assert build_site._grandfathered_blocks(build_site.GUIDES_DIR) is None
+        assert "no merge base" in capsys.readouterr().err
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.org", *args],
+        check=True, capture_output=True,
+    )
+
+
+def test_the_baseline_cannot_grow_against_the_merge_base(tmp_path: Path) -> None:
+    guides = tmp_path / "docs" / "guides"
+    guides.mkdir(parents=True)
+    (guides / "a.md").write_text("# A\n\n```sh\nold\n```\n")
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-q", "-m", "base")
+    at_base = guide_pages.base_fences(tmp_path, ["a", "b"], "HEAD")
+    old = guide_pages.hand_written_fences("```sh\nold\n```\n")
+    new = guide_pages.hand_written_fences("```sh\nnew\n```\n")
+    assert guide_pages.growth_problems({"a": old}, at_base) == []
+    assert guide_pages.growth_problems({"a": []}, at_base) == []
+    # A replaced block, an added block and a block of a new guide are all growth.
+    assert len(guide_pages.growth_problems({"a": new}, at_base)) == 1
+    assert len(guide_pages.growth_problems({"a": [*old, *old]}, at_base)) == 1
+    assert len(guide_pages.growth_problems({"b": old}, at_base)) == 1
+
+
+def test_the_build_checks_baseline_growth_with_the_merge_base_blocks(tmp_path: Path) -> None:
+    d = _guides(tmp_path, a="# A\n\n```sh\nnew\n```\n")
+    _pin(d, "a", "new")
+    with pytest.raises(SystemExit, match="merge base does not hold"):
+        _gen(d, base_blocks={"a": []})
+    assert "guides/a.md" in _gen(d, base_blocks={"a": guide_pages.hand_written_fences("```sh\nnew\n```\n")})
+
+
+# --- llms files and the raw text writer --------------------------------------------
+
+
+def _pages() -> dict[str, str]:
+    return {
+        "guides/index.md": "# Guides\n",
+        "guides/quick-start.md": "# Quick start\n\nText.\n",
+        "cli/index.md": "# Command line\n",
+        "reference/error-codes.md": "# Error codes\n",
+        "config/index.md": "# Configuration\n",
+    }
+
+
+@pytest.mark.parametrize(
+    ("docs_base", "root"),
+    [(None, "https://x.org/base/"), ("/", "https://x.org/"), ("/preview/", "https://x.org/preview/")],
+)
+def test_llms_pair_has_canonical_links_and_v3_pages_only(docs_base: str | None, root: str) -> None:
+    out = llms.generate_llms(_pages(), "https://x.org/base/", "v3", docs_base=docs_base)
+    assert set(out) == {"llms.txt", "llms-full.txt"}
+    links = re.findall(r"\]\((\S+)\)", out["llms.txt"])
+    assert links
+    assert all(link.startswith(f"{root}v3/") for link in links)
+    assert f"{root}v3/guides/quick-start/" in links
+    assert f"Source: {root}v3/guides/quick-start/" in out["llms-full.txt"]
+    assert "/base/" not in out["llms-full.txt"] or root.endswith("/base/")
+
+
+@pytest.mark.parametrize(("docs_base", "root"), [(None, "https://x.org/base/"), ("/", "https://x.org/")])
+def test_llms_full_body_links_point_at_their_canonical_pages(docs_base: str | None, root: str) -> None:
+    pages = _pages()
+    pages["guides/quick-start.md"] += (
+        '[a](agent-setup.md#top "Setup") [c](../cli/index.md) [e](../reference/error-codes.md)\n'
+    )
+    pages["guides/agent-setup.md"] = "# Agent setup\n"
+    out = llms.generate_llms(pages, "https://x.org/base/", "v3", docs_base=docs_base)
+    body = out["llms-full.txt"]
+    assert f'[a]({root}v3/guides/agent-setup/#top "Setup")' in body
+    assert f"[c]({root}v3/cli/)" in body
+    assert f"[e]({root}v3/reference/error-codes/)" in body
+    assert not re.search(r"\]\((?!https://)", body)
+    pages["guides/quick-start.md"] += "[x](nowhere.md)\n"
+    with pytest.raises(SystemExit, match="not published"):
+        llms.generate_llms(pages, "https://x.org/", "v3")
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "recipe apply", "Recipe  Apply", "built on PyO3",
+        "A recipe hook plans files.", "Write a recipe.", "a fixer hook", "scorer plugins",
+        "Use it for a tagger, extractor, reporter or provider.",
+        "Install the Python SDK.", 'pip install "slopvac-plugin[conformance]"',
+        "run slopvac-plugin-conformance",
+        'Set `kind = "fixer"` in `[[plugin.hooks]]`.', "kind = 'scorer'",
+    ],
+)
+def test_llms_refuses_an_unshipped_feature(phrase: str) -> None:
+    pages = _pages()
+    pages["guides/quick-start.md"] += phrase + "\n"
+    with pytest.raises(SystemExit, match="unshipped"):
+        llms.generate_llms(pages, "https://x.org/", "v3")
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Use reviewdog with `-reporter=github-pr-review`.", "A binary-extractor hook, a provider plugin.",
+     "Edit `slopvac-plugin.toml`.", 'Set `kind = "binary-extractor"` in `[[plugin.hooks]]`.'],
+)
+def test_llms_keeps_words_that_name_no_unshipped_hook(text: str) -> None:
+    pages = _pages()
+    pages["guides/quick-start.md"] += text + "\n"
+    assert "llms.txt" in llms.generate_llms(pages, "https://x.org/", "v3")
+
+
+def _plant_plugin_crates(root: Path, kinds: tuple[str, ...], used: tuple[str, ...]) -> None:
+    plugins = root / "crates" / "slopvac-plugins" / "src"
+    plugins.mkdir(parents=True)
+    variants = "".join(f"    /// doc\n    {k},\n" for k in kinds)
+    (plugins / "protocol.rs").write_text(f"pub enum HookKind {{\n{variants}}}\n")
+    (plugins / "api.rs").write_text(
+        "impl Plugin {\n    pub fn tag(&self) {\n        call(HookKind::Tagger);\n    }\n"
+        "    pub fn recipe(&self) {\n        call(HookKind::Recipe);\n    }\n}\n"
+    )
+    app = root / "crates" / "slopvac" / "src"
+    app.mkdir(parents=True)
+    (app / "main.rs").write_text("".join(f"let _ = HookKind::{k};\n" for k in used))
+
+
+def test_wired_hook_kinds_come_from_code_outside_the_plugin_api(tmp_path: Path) -> None:
+    _plant_plugin_crates(tmp_path, ("Tagger", "Recipe", "Scorer"), used=("Tagger",))
+    assert capabilities.hook_kinds(tmp_path) == ["Tagger", "Recipe", "Scorer"]
+    assert capabilities.wired_hook_kinds(tmp_path) == {"Tagger"}
+    # Wiring the kind changes what the pages may say, with no wording list to edit.
+    patterns = capabilities.unwired_kind_patterns(tmp_path)
+    assert any(p.search("a recipe hook") for p in patterns)
+    assert not any(p.search("a tagger hook") for p in patterns)
+    _plant_plugin_crates(tmp_path / "shipped", ("Tagger", "Recipe"), used=("Tagger", "Recipe"))
+    assert not capabilities.unwired_kind_patterns(tmp_path / "shipped")
+
+
+def test_starlight_writes_txt_files_to_public(tmp_path: Path) -> None:
+    out = llms.generate_llms(_pages(), "https://x.org/base/", "v3")
+    starlight.write_site({**_pages(), **out}, tmp_path, "v3", "https://x.org", "/base/")
+    assert (tmp_path / "public" / "llms.txt").read_text() == out["llms.txt"]
+    assert not (tmp_path / "src/content/docs/v3/llms.txt").exists()
+
+
+# --- the real build ----------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def site() -> dict[str, str]:
+    return build_site.build(build_site.load_site())
+
+
+def test_real_build_publishes_one_llms_pair_and_no_main_links(site: dict[str, str]) -> None:
+    assert sorted(p for p in site if p.endswith(".txt")) == ["llms-full.txt", "llms.txt"]
+    assert "blob/main" not in "".join(t for p, t in site.items() if p.startswith("guides/"))
+    assert build_site.broken_links(site) == []
+    guides = {p for p in site if p.startswith("guides/") and p != "guides/index.md"}
+    for page in guides:
+        slug = page.removeprefix("guides/").removesuffix(".md")
+        assert f"/v3/guides/{slug}/" in site["llms.txt"]
+
+
+def test_the_real_build_links_llms_files_under_the_docs_base(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """DOCS_BASE changes the Astro routes, so both llms files follow it."""
+    monkeypatch.setenv("DOCS_BASE", "/")
+    pages = build_site.build(build_site.load_site())
+    for name in ("llms.txt", "llms-full.txt"):
+        urls = re.findall(r"https://\S+?/v3/\S*", pages[name])
+        assert urls
+        assert all(u.startswith("https://slopvac.github.io/v3/") for u in urls), name
+
+
+def test_this_release_wires_exactly_these_hook_kinds() -> None:
+    """Independent of the gate: a kind that gets wired must come with its guide in the same change."""
+    assert capabilities.wired_hook_kinds() == {"Provider", "BinaryExtractor"}
+    assert set(capabilities.hook_kinds()) - capabilities.wired_hook_kinds() == {
+        "Tagger", "Extractor", "Reporter", "Fixer", "Scorer", "Recipe"
+    }
+
+
+def test_a_route_kind_is_wired_only_when_the_host_calls_it(tmp_path: Path) -> None:
+    """The host refuses a route kind it does not call, even where other code names the kind."""
+    _plant_plugin_crates(tmp_path, ("Tagger", "Recipe", "Provider"), used=("Tagger", "Recipe", "Provider"))
+    host = tmp_path / "crates/slopvac/src/plugin_host.rs"
+    host.parent.mkdir(parents=True, exist_ok=True)
+    host.write_text(
+        "pub(crate) enum RouteKind {\n    /// doc\n    Tagger,\n    Recipe,\n}\n\n"
+        "impl RouteKind {\n    pub(crate) const fn is_called(self) -> bool {\n        match self {\n"
+        "            Self::Tagger => true,\n            // later\n            Self::Recipe => false,\n"
+        "        }\n    }\n}\n"
+    )
+    assert capabilities.wired_hook_kinds(tmp_path) == {"Tagger", "Provider"}
+
+
+def test_real_guides_and_llms_teach_no_unwired_hook_and_no_sdk(site: dict[str, str]) -> None:
+    # llms-full.txt also carries the generated reference pages, which list every error code
+    # the binary holds, including those that refuse an unwired hook kind. The guides and the
+    # index are what teach, so those are checked; the guides reach llms-full.txt unchanged.
+    names = [p for p in site if p.startswith("guides/")] + ["llms.txt"]
+    assert llms.forbidden_problems(site, names) == []
+    # A direct check that does not use the gate's own patterns.
+    unreleased = re.compile(r"recipe|\bSDK\b|slopvac-plugin-conformance|packages/slopvac-plugin", re.I)
+    assert [n for n in names if unreleased.search(site[n])] == []
+
+
+def test_index_orders_start_integrate_extend_reference(site: dict[str, str]) -> None:
+    heads = [line for line in site["index.md"].splitlines() if line.startswith("## ")]
+    assert heads == ["## Start", "## Integrate", "## Extend", "## Reference"]
+
+
+def _retired_by_kind() -> dict[str, str]:
+    """The retired codes and their kinds, from the ``RETIRED`` table in the source."""
+    text = (ROOT / "crates/slopvac/src/messages.rs").read_text()
+    table = text[text.index("pub static RETIRED"):].split("\n];")[0]
+    return {
+        code: kind.lower()
+        for code, kind in re.findall(r'code: "([^"]+)",\s*kind: Kind::(\w+),', table)
+    }
+
+
+def test_error_code_page_equals_the_committed_registry(site: dict[str, str]) -> None:
+    registry = json.loads((ROOT / "docs/reference/error-codes.json").read_text())["codes"]
+    active = {c["code"] for c in registry if not c["retired"]}
+    registry_retired = {c["code"]: c["kind"] for c in registry if c["retired"]}
+    head, _, tail = site["reference/error-codes.md"].partition("## Retired codes")
+    tail = tail.split("\n## ")[0]
+    row = re.compile(r"^\| `([a-z0-9-]+)` \|", re.M)
+    page_active, page_retired = set(row.findall(head)), set(row.findall(tail))
+    retired = _retired_by_kind()
+    assert page_active == active
+    # The page lists every retirement, text ids included. The JSON lists only the retired
+    # error and notice codes, because a text id is not a code (`messages.rs`, `code_kind`).
+    assert page_retired == set(retired)
+    assert registry_retired == {c: k for c, k in retired.items() if k in ("error", "notice")}
+    lock = dict(
+        line.split()[:2] for line in (ROOT / "docs/reference/error-codes.lock").read_text().splitlines()
+        if line and not line.startswith("#")
+    )
+    assert {c: lock[c] for c in retired} == retired
+
+
+def test_cli_pages_cover_the_commands_of_the_cli_reference(site: dict[str, str]) -> None:
+    heading = re.compile(r"^#{1,6} `?slopvac ([^`\n]+?)`?$", re.M)
+    reference = set(heading.findall((ROOT / "docs/reference/cli.md").read_text()))
+    pages = {
+        c
+        for path, text in site.items()
+        if path.startswith("cli/") and path != "cli/index.md"
+        for c in heading.findall(text)
+    }
+    assert pages == reference
+
+
+# --- fragments --------------------------------------------------------------------
+
+
+def test_action_inputs_table_names_every_input_of_action_yml() -> None:
+    names = fragments.action_input_names(build_site.ACTION_YML)
+    table = fragments.action_inputs(build_site.ACTION_YML)
+    assert set(re.findall(r"^\| `([\w-]+)` \|", table, re.M)) == names
+
+
+def test_example_workflows_use_only_real_action_inputs_and_no_dead_paths() -> None:
+    names = fragments.action_input_names(build_site.ACTION_YML)
+    for example in sorted((ROOT / "examples").glob("github-workflow-*.yml")):
+        workflow = yaml.safe_load(example.read_text())
+        for job in workflow["jobs"].values():
+            for step in job["steps"]:
+                if str(step.get("uses", "")).startswith("slopvac/slopvac@"):
+                    inputs = step.get("with", {})
+                    assert set(inputs) <= names, example.name
+                    assert not ("paths" in inputs and inputs.get("changed-files-only")), example.name
+
+
+def test_format_table_matches_the_formats_of_lint_help() -> None:
+    help_text = (
+        "      --format <FORMAT>\n          Report. [possible values: text, json, sarif]\n"
+        "      --json\n          Alias for --format json.\n"
+    )
+    formats, aliases = fragments.lint_formats(help_text)
+    assert formats == ["text", "json", "sarif"]
+    assert aliases == {"json": "--json"}
+    assert "| `text` | none |" in fragments.format_table(help_text)
+
+
+def test_real_format_table_has_every_clap_format(site: dict[str, str]) -> None:
+    text = site["guides/output-formats.md"]
+    formats = ["text", "pretty", "full", "json", "github", "sarif", "rdjsonl", "codeclimate",
+               "junit", "checkstyle", "markdown", "html"]
+    for fmt in formats:
+        assert re.search(rf"^\| `{fmt}` \|", text, re.M), fmt
+
+
+def test_prime_fragments_ignore_project_and_user_notes(tmp_path: Path, slopvac_binary: Path) -> None:  # noqa: F811
+    """The synthetic note appears in a project run, and never in the generated fragment."""
+    marker = "SYNTHETIC-NOTE-7f3a"
+    (tmp_path / ".slopvac").mkdir()
+    (tmp_path / ".slopvac" / "PRIME.md").write_text(f"<!-- slopvac:topic write -->\n{marker}\n")
+    planted = fragments.cli(slopvac_binary, "prime", "write", cwd=tmp_path)
+    assert marker in planted  # the plant works, so the absence below proves something
+    generated = fragments.cli_fragments(slopvac_binary)
+    assert marker not in "".join(generated.values())
+
+
+def test_prime_fragments_are_built_in_guidance_for_both_topics(slopvac_binary: Path) -> None:  # noqa: F811
+    generated = fragments.cli_fragments(slopvac_binary)
+    assert {"prime/write", "prime/review", "format-table", "harness-table"} <= generated.keys()
+    assert all(generated[k].startswith("`") for k in ("prime/write", "prime/review"))
+
+
+# --- staged guide lint --------------------------------------------------------------
+
+
+def test_staging_writes_guide_pages_only_and_counts_them(tmp_path: Path) -> None:
+    pages = {"guides/a.md": "# A\n", "guides/index.md": "# G\n", "cli/index.md": "# C\n"}
+    staged = lint_guides.stage(pages, tmp_path)
+    assert sorted(p.relative_to(tmp_path).as_posix() for p in staged) == ["guides/a.md", "guides/index.md"]
+    assert lint_guides.inventory_count(pages) == 2
+
+
+def test_lint_refuses_a_zero_or_mismatched_page_count(tmp_path: Path) -> None:
+    assert lint_guides.lint(Path("/bin/false"), [], 0) == 2
+    assert lint_guides.lint(Path("/bin/false"), [tmp_path / "a.md"], 2) == 2
+
+
+def _fake_linter(tmp_path: Path, report: dict, code: int) -> Path:
+    script = tmp_path / "fake-slopvac"
+    script.write_text(f"#!/bin/sh\ncat <<'EOF'\n{json.dumps(report)}\nEOF\nexit {code}\n")
+    script.chmod(0o755)
+    return script
+
+
+def test_lint_checks_the_documents_the_report_names(tmp_path: Path) -> None:
+    staged = lint_guides.stage({"guides/a.md": "# A\n", "guides/b.md": "# B\n"}, tmp_path)
+    both = {"documents": [{"path": p.name, "findings": []} for p in staged]}
+    assert lint_guides.lint(_fake_linter(tmp_path, both, 0), staged, 2) == 0
+    # A skipped page leaves a clean exit with partial coverage: that must fail.
+    one = {"documents": both["documents"][:1]}
+    assert lint_guides.lint(_fake_linter(tmp_path, one, 0), staged, 2) == 2
+    # The right count with the wrong page fails too.
+    wrong = {"documents": [both["documents"][0], {"path": "c.md", "findings": []}]}
+    assert lint_guides.lint(_fake_linter(tmp_path, wrong, 0), staged, 2) == 2
+    assert lint_guides.lint(_fake_linter(tmp_path, both, 1), staged, 2) == 1
+
+
+def test_binary_extractor_wording_is_not_the_extractor_kind(tmp_path: Path) -> None:
+    """The binary extractor is wired while the segment extractor is not, so only the latter is flagged."""
+    _plant_plugin_crates(tmp_path, ("Extractor", "BinaryExtractor"), used=("BinaryExtractor",))
+    patterns = capabilities.unwired_kind_patterns(tmp_path)
+    assert not any(p.search("A trusted binary-extractor plugin receives the container") for p in patterns)
+    assert any(p.search("Write an extractor plugin") for p in patterns)

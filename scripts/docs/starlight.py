@@ -25,7 +25,7 @@ _TITLE = re.compile(r"\A# (.+)\n+")
 
 def _route(path: str, api_version: str) -> str:
     """Site-relative route (no leading slash) for a neutral page path."""
-    if path.endswith(".json"):
+    if path.endswith((".json", ".txt")):
         return path
     stem = path.removesuffix(".md")
     if posixpath.basename(stem) == "index":
@@ -69,7 +69,7 @@ def write_site(
             shutil.rmtree(directory)
         directory.mkdir(parents=True)
     for path, text in pages.items():
-        if path.endswith(".json"):
+        if path.endswith((".json", ".txt")):
             target = site_dir / "public" / path
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(text)

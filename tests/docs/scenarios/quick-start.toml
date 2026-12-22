@@ -1,0 +1,54 @@
+id = "quick-start"
+title = "Lint a note, fix it and lint again"
+summary = "A note with padded wording fails the gate. The fix passes it. A path that does not exist is an incomplete run, exit 2."
+example = true
+hooks = ["built-in core rules"]
+
+[files]
+"note.md" = "We delve into a rich tapestry of robust, seamless solutions.\n"
+
+[[steps]]
+name = "Write the config"
+argv = ["init", "--skip-agents"]
+exit = 0
+files_after = ["note.md", "slopvac.toml"]
+
+[[steps]]
+name = "Keep an existing config"
+argv = ["init", "--skip-agents"]
+exit = 0
+files_after = ["note.md", "slopvac.toml"]
+note = "A second run keeps the file. Pass `--force` to overwrite it."
+
+[[steps]]
+name = "Lint the note"
+argv = ["lint", "note.md", "--format", "json"]
+exit = 1
+parse = "json"
+rule_ids = [
+  "core:orwell.unsupported-evaluative",
+  "core:prose-craft.first-person-plural",
+  "core:prose-inflation.slop-lexicon",
+]
+[steps.expect]
+"summary.passed" = false
+"documents.0.gate.passed" = false
+
+[[steps]]
+name = "Fix the note and lint again"
+argv = ["lint", "note.md", "--format", "json"]
+exit = 0
+parse = "json"
+rule_ids = []
+[steps.write]
+"note.md" = "The parser reads 40 files per second.\n"
+[steps.expect]
+"summary.passed" = true
+
+[[steps]]
+name = "Lint a path that does not exist"
+argv = ["lint", "missing.md", "--format", "json"]
+exit = 2
+parse = "json"
+notice_codes = ["input-unreadable"]
+note = "Exit 2 means the run was incomplete. Treat it as a failure."

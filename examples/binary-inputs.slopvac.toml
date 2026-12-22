@@ -1,0 +1,2 @@
+[formats]
+docx = "my-plugin:docx-reader"

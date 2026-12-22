@@ -1,0 +1,31 @@
+# Hand-written fenced blocks that remain in each guide, pinned by content digest.
+# Each block of the merge base that a guide still holds is listed once. A new or edited
+# block is not in this list and fails the gate, a pin whose block is gone fails it too,
+# and the build refuses a pin that the merge base does not hold. The file only shrinks.
+# Replace a block with an embed of a generated fragment or scenario, then delete its pin.
+"binary-inputs" = [
+  "sha256:6229711a41cb1f5d5de80fd0eb7ee99b3f6326ce720fd2e9c0440cbc9474a482",
+]
+"choosing-review-models" = [
+  "sha256:a25279627577584d1d63dbfc135937f2f55a0d8f61dfa9d64091171c92a4672c",
+]
+"eval-results" = [
+  "sha256:671befc5c964f89ce4685be8ac14d89d5bcff3e8f218a381a916d6630110e6fe",
+]
+"output-formats" = [
+  "sha256:12070266cb8d3cbeceee0292658992339250f9e2117e3b18cc534ac3763daa67",
+]
+"publishing-plugins" = [
+  "sha256:87c8e8ea1b6de4c58639d044ce121260a72b6b72d8622e9b3c07097bc7375b4b",
+  "sha256:38da885373f8d394d073c1002159f19b9f1312af335fe3b83867ccc447fe4a56",
+  "sha256:792ee2714ab27be2ed456a77bf7c9be9399e66f334eb33d70a7a113a6f8d883c",
+  "sha256:3fe377290f583966a14a2fa12639af9b4f922b2c7c0b0f81e91230e7a3139762",
+]
+"reviewdog-setup" = [
+  "sha256:f6dca19248c83f7e7179d0ba46dec5ddef8f4f06dfad05766a19fd1c99bce82d",
+  "sha256:fe06bc0ff8cf895b889494fc1cee3fcb9be9d4e5dd452a8edee5c656e18d090f",
+]
+"writing-plugins" = [
+  "sha256:047623252263ef7c785266682ad36d62f97ce50a5cf3b2067ab306155e407679",
+  "sha256:9b4c5cb6a982e2e895c01f5303c624ead9726190364c55cc6b415fc278f43816",
+]

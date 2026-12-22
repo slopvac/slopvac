@@ -37,16 +37,20 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import example_pages
+import fragments
 import guide_pages
+import llms
 import mdlinks
 import pack_inventory
 import plugin_pages
+import scenarios
 import starlight
 from mdtext import cell as _cell
 from mdtext import code, untrusted, untrusted_cell
@@ -72,6 +76,28 @@ CORE_ROOTS = {
 }
 REFERENCE_DIR = ROOT / "docs" / "reference"
 GUIDES_DIR = ROOT / "docs" / "guides"
+ACTION_YML = ROOT / "action.yml"
+# Repository files that the site publishes as a page. A guide link to one of these
+# resolves to the page. Any other repository file is linked at the release tag.
+ROUTES = {
+    "docs/reference/cli.md": "cli/index.md",
+    "docs/reference/error-codes.md": "reference/error-codes.md",
+    "docs/contract/plugin-protocol.md": "plugins/protocol.md",
+}
+# Files of the repository that a guide may embed whole, by embed id.
+FILE_EMBEDS = {
+    "file/fence-tagger-manifest": ("packages/slopvac-plugin/examples/fence-tagger/slopvac-plugin.toml", "toml"),
+    "file/fence-tagger-plugin": ("packages/slopvac-plugin/examples/fence-tagger/plugin.py", "python"),
+    "file/workflow-lint": ("examples/github-workflow-lint.yml", "yaml"),
+    "file/workflow-reviewdog": ("examples/github-workflow-reviewdog.yml", "yaml"),
+    "file/binary-inputs-config": ("examples/binary-inputs.slopvac.toml", "toml"),
+}
+def release_ref(version: str) -> str:
+    """The Git ref that holds a release: candidates are tagged ``rc/v<version>``, finals ``v<version>``."""
+    return f"rc/v{version}" if "-rc." in version else f"v{version}"
+
+
+RELEASE_TAG = release_ref(CORE_VERSION)
 REPO_URL = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["repository"]
 SITE_CONFIG = ROOT / "docs" / "site.toml"
 CARGO = "cargo"
@@ -633,12 +659,63 @@ SECTIONS = (
 )
 
 
-def index_page(guides: bool = True) -> str:
-    """The reference index. It links the guide index only when guides exist."""
+INDEX_GROUPS = (
+    ("Start", ("guides/quick-start.md", "guides/examples.md")),
+    ("Integrate", ("guides/ci.md", "guides/agent-integration.md", "guides/agent-setup.md", "guides/output-formats.md", "guides/reviewdog-setup.md")),
+    ("Extend", ("guides/writing-plugins.md", "guides/publishing-plugins.md", "guides/binary-inputs.md")),
+)
+
+
+def index_page(pages: Collection[str] | bool = True) -> str:
+    """The reference index: start, integrate, extend, then the reference sections.
+
+    It links only pages that exist. A boolean stands for "guides exist" (tests).
+    """
+    have = (lambda p: pages) if isinstance(pages, bool) else (lambda p: p in pages)
     lines = ["# slopvac reference", ""]
-    sections = (("Guides", "guides/index.md"),) * guides + SECTIONS
-    lines += [f"- [{title}]({path})" for title, path in sections]
+    placed = set()
+    for group, members in INDEX_GROUPS:
+        shown = [m for m in members if have(m)]
+        if shown:
+            lines += [f"## {group}", ""]
+            lines += [f"- [{_page_title(m)}]({m})" for m in shown]
+            lines.append("")
+            placed.update(shown)
+    if have("guides/index.md"):
+        lines += ["- [Guides](guides/index.md)", ""]
+    lines += ["## Reference", ""]
+    lines += [f"- [{title}]({path})" for title, path in SECTIONS]
     return "\n".join(lines) + "\n"
+
+
+def _page_title(path: str) -> str:
+    slug = path.removeprefix("guides/").removesuffix(".md")
+    return TITLES.get(slug) or slug.replace("-", " ").capitalize()
+
+
+TITLES = {
+    "quick-start": "Quick start",
+    "examples": "Examples",
+    "ci": "Lint in CI",
+    "agent-integration": "Integrate with an agent",
+    "agent-setup": "Set up an agent harness",
+    "output-formats": "Choose an output format",
+    "reviewdog-setup": "Report through reviewdog",
+    "writing-plugins": "Write a plugin",
+    "publishing-plugins": "Publish a plugin",
+    "binary-inputs": "Lint binary inputs",
+}
+
+
+def guide_embeds(binary: Path | None) -> dict[str, str]:
+    """Every id a guide may embed: CLI fragments, the Action inputs, files and scenarios."""
+    out = dict(fragments.cli_fragments(binary or slopvac_binary()))
+    out["action-inputs"] = fragments.action_inputs(ACTION_YML)
+    for key, (path, lang) in FILE_EMBEDS.items():
+        out[key] = fragments.fence((ROOT / path).read_text(encoding="utf-8"), lang)
+    for sid, scenario in scenarios.load_all().items():
+        out[f"scenario/{sid}"] = scenarios.render_scenario(scenario, 3)
+    return out
 
 
 def build(
@@ -649,6 +726,7 @@ def build(
     reference_dir: Path = REFERENCE_DIR,
     core: tuple[Path, dict[str, Path]] | None = (CORE_DIR, CORE_ROOTS),
     guides_dir: Path = GUIDES_DIR,
+    embeds: Mapping[str, str] | None = None,
 ) -> Pages:
     pages: Pages = {}
     schemas = plugin_pages.SchemaSet(schemas_dir)
@@ -658,7 +736,6 @@ def build(
         path = rule_page_path(category, f"{category}.{rule_name(category, rule)}")
         return path if path in rule_pages else None
 
-    guides = guide_pages.generate_guides(guides_dir, REPO_URL)
     generated = (
         rule_pages,
         generate_schemas(site, schemas_dir),
@@ -678,15 +755,60 @@ def build(
         generate_cli(),
         generate_error_codes(),
         generate_config(schemas_dir),
-        guides,
-        {"index.md": index_page(bool(guides))},
     )
     for group in generated:
         for path, text in group.items():
             if path in pages:
                 raise SystemExit(f"two generators wrote {path}")
             pages[path] = text
+    # Guides come last: they need the inventory, the examples and every fragment.
+    examples = example_pages.generate_examples(scenarios.load_all())
+    guides = guide_pages.generate_guides(
+        guides_dir,
+        REPO_URL,
+        tag=RELEASE_TAG,
+        embeds=embeds if embeds is not None else guide_embeds(None),
+        routes={**ROUTES, **{k: k for k in pages if k.startswith('schemas/') and k.endswith('.json')}},
+        inventory=set(pages),
+        extra=examples,
+        base_blocks=_grandfathered_blocks(guides_dir),
+    )
+    for path, text in guides.items():
+        if path in pages:
+            raise SystemExit(f"two generators wrote {path}")
+        pages[path] = text
+    pages["index.md"] = index_page(set(pages))
+    pages.update(llms.generate_llms(
+            pages, site.url, site.api_version, docs_base=os.environ.get("DOCS_BASE")
+        ))
     return pages
+
+
+def base_required(env: Mapping[str, str]) -> bool:
+    """Whether a missing merge base must fail the build: always in CI."""
+    if env.get("SLOPVAC_DOCS_REQUIRE_BASE") == "1":
+        return True
+    return any(env.get(k, "").strip().lower() in {"1", "true"} for k in ("CI", "GITHUB_ACTIONS"))
+
+
+def _grandfathered_blocks(guides_dir: Path) -> dict[str, list[str]] | None:
+    """Hand-written blocks the merge base holds, to check that the baseline never grows.
+
+    Only the repository's own guides are checked. Without a resolvable base ref the build
+    warns and goes on, except in CI (``CI`` or ``GITHUB_ACTIONS`` set to a true value, or
+    ``SLOPVAC_DOCS_REQUIRE_BASE=1``), where the missing base is an error.
+    """
+    if guides_dir != GUIDES_DIR:
+        return None
+    ref = os.environ.get("SLOPVAC_DOCS_BASE_REF", "origin/main")
+    base = guide_pages.merge_base(ROOT, ref)
+    if base is None:
+        message = f"provenance gate: no merge base with {ref}; baseline growth is unchecked"
+        if base_required(os.environ):
+            raise SystemExit(message)
+        print(f"warning: {message}", file=sys.stderr)
+        return None
+    return guide_pages.base_fences(ROOT, guide_pages.load_baseline(guides_dir), base)
 
 
 def broken_links(pages: Pages) -> list[str]:

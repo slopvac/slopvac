@@ -4,22 +4,24 @@
 
 ## Pick a format
 
-`--format <name>` selects a format. Each machine format also has a shorthand flag, except `text`, `pretty` and `full`.
+`--format <name>` selects a format. Each machine format also has a shorthand flag. The table comes from the command line itself:
 
-| Format | Shorthand | Use it for |
-| --- | --- | --- |
-| `text` | none | Logs, scripts and diffs. One line per finding: `path:line:column severity rule-id message`. Stable and without color. |
-| `pretty` | none | A person at a terminal. Grouped by document. The layout can change in any release. |
-| `full` | none | `pretty` with the source line quoted under a caret. No shorthand. |
-| `json` | `--json` | Programs. The complete report, described by `schemas/v3/lint-report.schema.json`. |
-| `github` | `--github` | Workflow commands (`::error file=...`) that GitHub shows as annotations. |
-| `sarif` | `--sarif` | GitHub code scanning and other SARIF consumers. |
-| `rdjsonl` | `--rdjsonl` | reviewdog. One diagnostic per line. |
-| `codeclimate` | `--codeclimate` | GitLab code quality and Code Climate consumers. |
-| `junit` | `--junit` | Test dashboards. |
-| `checkstyle` | `--checkstyle` | Tools that read Checkstyle XML. |
-| `markdown` | `--markdown` | A PR comment or a job summary. |
-| `html` | `--html` | A report to open in a browser. |
+<!-- embed: format-table -->
+
+What each format fits:
+
+- `text`: logs, scripts and diffs. One line per finding. Stable and without color.
+- `pretty`: a person at a terminal, grouped by document. The layout can change in any release.
+- `full`: `pretty` with the source line quoted under a caret.
+- `json`: programs. The complete report, described by `schemas/v3/lint-report.schema.json`.
+- `github`: workflow commands that GitHub shows as annotations.
+- `sarif`: GitHub code scanning and other SARIF consumers.
+- `rdjsonl`: reviewdog, one diagnostic per line.
+- `codeclimate`: GitLab code quality and Code Climate consumers.
+- `junit`: test dashboards.
+- `checkstyle`: tools that read Checkstyle XML.
+- `markdown`: a PR comment or a job summary.
+- `html`: a report to open in a browser.
 
 ## Defaults
 

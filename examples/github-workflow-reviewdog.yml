@@ -1,0 +1,27 @@
+name: slopvac
+on: pull_request
+permissions:
+  contents: read # the workflow token stays read-only
+jobs:
+  slopvac:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Mint the review comment token
+        id: comment-token
+        # Fork and Dependabot runs cannot read the App key, so skip them.
+        if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.REVIEW_APP_CLIENT_ID }}
+          private-key: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-pull-requests: write
+      - uses: slopvac/slopvac@<full commit SHA of the v3.0.0 tag> # v3.0.0
+        with:
+          version: "3.0.0" # the CLI version to install
+          changed-files-only: true
+          github-token: ${{ steps.comment-token.outputs.token || github.token }}
+          sarif: false # the SARIF upload needs security-events: write
