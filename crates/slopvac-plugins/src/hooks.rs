@@ -455,8 +455,10 @@ pub(crate) fn non_finite() -> PluginError {
     invalid(crate::messages::trust::StrictPhrase::NonFinite.as_static())
 }
 
+/// Decode `v` as `T` through [`crate::typed::from_value`], so a struct given as an array is
+/// refused at any depth.
 pub(crate) fn from<T: for<'de> Deserialize<'de>>(v: &Value, what: &str) -> Result<T, PluginError> {
-    T::deserialize(v).map_err(|e| {
+    crate::typed::from_value::<T>(v).map_err(|e| {
         invalid(
             HostText::ParseFailed {
                 what: what.to_owned(),
