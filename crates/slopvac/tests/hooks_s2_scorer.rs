@@ -46,9 +46,14 @@ fn world(ids: &[&str], entries: &[(&str, Option<&str>)]) -> World {
     world
 }
 
-/// The scorer `id` answers every document with `result`.
+/// The scorer `id` answers every document with `result`. `{"omit": true}` answers with an
+/// entry that holds no `score`, which is `missing`. `{"leave_out": true}` leaves the document's
+/// entry out of the result, which breaks protocol section 5.3 and is `failed`.
 fn answers(id: &str, result: &Value) -> Value {
     if result.get("omit").is_some() {
+        return json!({"hooks": {id: {"default": {}}}});
+    }
+    if result.get("leave_out").is_some() {
         return json!({"hooks": {id: {"omit_when": "Plain"}}});
     }
     json!({"hooks": {id: {"default": result}}})
@@ -260,9 +265,8 @@ fn a_scorer_listed_twice_is_config_invalid_value() {
     assert_eq!(world.spawns(), 0);
 }
 
-/// **Outcomes.** `missing`: the result has no entry for the document. Without `min`, nothing
-/// else changes. (Section 5.3 calls a missing entry invalid; section 5 of the design names
-/// it `missing`. The design wins here, and the contract text must reconcile the two.)
+/// **Outcomes.** `missing`: the document's entry is present and has no `score`. Without
+/// `min`, nothing else changes.
 #[test]
 fn a_missing_score_without_min_changes_nothing() {
     let world = world(&["quality"], &[("acme:quality", None)]);
@@ -278,6 +282,25 @@ fn a_missing_score_without_min_changes_nothing() {
     );
     assert_eq!(run.unchecked("doc.md"), Vec::<String>::new());
     assert_eq!(run.code, Some(0));
+}
+
+/// **Outcomes.** `failed`: an entry that the result leaves out breaks protocol section 5.3, so
+/// the result is invalid. Each document of the request is `failed` with `plugin-output-invalid`,
+/// with or without `min`, and the run exits 2.
+#[rstest]
+#[case::without_min(None)]
+#[case::with_min(Some("50"))]
+fn an_entry_that_the_result_leaves_out_is_failed_and_exits_2(#[case] min: Option<&str>) {
+    let world = world(&["quality"], &[("acme:quality", min)]);
+    world.script(&answers("quality", &json!({"leave_out": true})));
+
+    let run = world.lint(&["doc.md"]);
+
+    let entry = &plugin_scores(&run)[0];
+    assert_eq!(entry["status"], "failed", "{}", run.report);
+    assert!(entry.get("score").is_none(), "{entry}");
+    assert_eq!(run.unchecked("doc.md"), ["plugin-output-invalid"]);
+    assert_eq!(run.code, Some(2));
 }
 
 /// **Outcomes.** `missing`: with `min`, `scorer-score-missing` goes into `unchecked`, and the
