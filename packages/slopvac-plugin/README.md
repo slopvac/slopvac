@@ -104,7 +104,8 @@ The suite sends built-in documents, findings and recipe options. To test with yo
 - Keys under a hook kind replace the matching request params.
 - `invalid_document` turns on P7. The suite sends it with a valid document and expects an error for it alone.
 - For a binary extractor that declares `docx`, P7 needs no input: the suite sends the corrupt file of `binary-extractor-inputs.json` with a valid file.
-- Under `binary-extractor`, `oversized_document` replaces the P22 document that does not fit. `unsupported_document` replaces the P24 file with an embedded object, and it needs `unsupported_part`, the part name the extractor must list in `unsupported`.
+- Under `binary-extractor`, `documents` replaces the P20 samples of the formats it covers. Every other declared format keeps its built-in sample, and each document must get an outcome, not an error.
+- Under `binary-extractor`, `oversized_document` replaces the P22 document that does not fit. `unsupported_document` replaces the P24 file with an embedded object, and it needs `unsupported_part`, the part name the extractor must list in `unsupported`. When one is given without the other, the suite exits 2 and names the missing key.
 - A `provider` key lets the suite call the provider hook, which may reach a model. Without it, only P16 touches a provider, and only with offline mode on.
 
 ### What the cases cannot see

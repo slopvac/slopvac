@@ -280,17 +280,12 @@ def params_for(
 ) -> dict[str, Any]:
     """Default params for one hook, with the plugin's own values laid over them.
 
-    A binary extractor gets one sample document for each format it declared.
+    A binary extractor gets one sample document for each format it declared. Documents
+    from ``inputs`` replace the samples of their formats only, so each declared format
+    keeps a probe.
     """
     params: dict[str, Any]
     if kind == "binary-extractor":
-        params = {
-            "extractor": hook_id,
-            "documents": [
-                binary_document(f"bin-{i}", fmt, binary_sample(fmt))
-                for i, fmt in enumerate(formats, 1)
-            ],
-        }
         override = {
             k: v
             for k, v in inputs.get(kind, {}).items()
@@ -301,6 +296,18 @@ def params_for(
                 "unsupported_document",
                 "unsupported_part",
             )
+        }
+        given = override.pop("documents", [])
+        covered = {d.get("format") for d in given}
+        taken = {d.get("id") for d in given}
+        samples = [
+            binary_document(f"bin-{i}", fmt, binary_sample(fmt))
+            for i, fmt in enumerate(formats, 1)
+            if fmt not in covered
+        ]
+        params = {
+            "extractor": hook_id,
+            "documents": [*given, *(d for d in samples if d["id"] not in taken)],
         }
         return {**params, **override, "extractor": hook_id}
     if kind in DOCUMENT_KINDS:

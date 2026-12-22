@@ -25,7 +25,7 @@ from .samples import (
     params_for,
 )
 from .schemas import MAX_UNIQUE_ITEMS, Schemas
-from .session import CaseFailure, CaseSkip, Session, serialise
+from .session import CaseFailure, CaseSkip, Session, SuiteError, serialise
 
 ALL_KINDS = (
     "tagger",
@@ -806,8 +806,20 @@ def p20(env: Env) -> None:
         for hook_id, _formats in hooks:
             params = env.params("binary-extractor", hook_id)
             first = send_hook(env, s, "binary-extractor", params)
+            # Each sample is a valid file of its format, so an error, however repeatable,
+            # is not the outcome P20 asks for.
+            for entry in first["results"]:
+                require(
+                    "error" not in entry and entry.get("outcome") in BINARY_OUTCOMES,
+                    f"binary-extractor/{hook_id}: the valid sample {entry['document']} "
+                    f"got {entry.get('error') or entry.get('outcome')}, not an outcome",
+                )
             second = send_hook(env, s, "binary-extractor", params)
             require(first == second, f"binary-extractor/{hook_id} gave different results")
+
+
+# The outcomes of section 5.5.4.
+BINARY_OUTCOMES = ("extracted", "empty", "no-source")
 
 
 # The reply each P21 input gets (binary-extractor-inputs.json, expected_case).
@@ -914,12 +926,11 @@ def p24(env: Env) -> None:
     if override is not None:
         hook_id = hook_for(env, override["format"])
         if hook_id is None:
-            raise CaseSkip("no hook declares the format of unsupported_document")
-        part = env.inputs["binary-extractor"].get("unsupported_part")
-        if not part:
-            raise CaseSkip(
-                "give inputs.binary-extractor.unsupported_part, the embedded part"
+            raise SuiteError(
+                "inputs.binary-extractor.unsupported_document has format "
+                f"{override['format']!r}, which no binary-extractor hook declares"
             )
+        part = env.inputs["binary-extractor"]["unsupported_part"]
         document = override
     else:
         hook_id, fmt = zipped[0]

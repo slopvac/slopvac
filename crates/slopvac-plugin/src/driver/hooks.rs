@@ -15,6 +15,7 @@ use serde_json::{Map, Value};
 
 use crate::limits::{MAX_EDITS_PER_DOCUMENT, MAX_INSERTED_BYTES};
 use crate::reply::Span;
+use crate::strict::Overflow;
 use crate::typed::from_value;
 
 use super::api::{
@@ -266,6 +267,46 @@ fn fit<T: Serialize>(id: u64, result: Result<T, Outcome>, max_body: usize) -> Ou
         Ok(_) => Outcome::Error(ErrorObject::too_large()),
         Err(_) => Outcome::Error(ErrorObject::internal(OUTPUT_INVALID)),
     }
+}
+
+/// Whether the reader of a `kind` request reads a place in `overflow`, the numbers under
+/// `params` that no finite `f64` holds. Such a request is invalid; a number in a field that
+/// no reader reads, such as an unknown or `x-` key, is ignored (sections 2.2 and 9).
+pub(crate) fn reads_overflow(kind: Kind, params: &Value, overflow: &Overflow) -> bool {
+    if overflow.is_empty() {
+        return false;
+    }
+    // The handler gets these whole, so it may read any place in them.
+    let whole: &[&str] = match kind {
+        Kind::Reporter => &["/report", "/options"],
+        Kind::Recipe => &["/options"],
+        _ => &[],
+    };
+    whole.iter().any(|at| !overflow.under(at).is_empty())
+        || overflow.is_read_by(params, |v| read_params(kind, v))
+}
+
+/// The params decoding of [`run`] for `kind`, without the handler call.
+fn read_params(kind: Kind, params: &Value) -> Result<(), ()> {
+    params.get(kind.key()).and_then(Value::as_str).ok_or(())?;
+    let ok = match kind {
+        Kind::Tagger | Kind::Extractor | Kind::Fixer | Kind::Scorer => {
+            from_value::<DocumentParams>(params).is_ok()
+        }
+        Kind::Reporter => {
+            params
+                .get("report")
+                .filter(|r| r.is_object())
+                .is_some_and(|r| from_value::<ReportVersion>(r).is_ok())
+                && options(params).is_some()
+        }
+        Kind::Provider => from_value::<ProviderParams>(params).is_ok(),
+        Kind::Recipe => {
+            params.get("harness").and_then(Value::as_str).is_some() && options(params).is_some()
+        }
+        Kind::BinaryExtractor => from_value::<BinaryParams>(params).is_ok(),
+    };
+    if ok { Ok(()) } else { Err(()) }
 }
 
 fn bad_params() -> Outcome {

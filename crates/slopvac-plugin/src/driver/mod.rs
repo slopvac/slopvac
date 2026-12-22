@@ -52,7 +52,7 @@ use crate::limits::{
     DEFAULT_MAX_MESSAGE_BYTES, MAX_IN_FLIGHT_CEILING, MAX_REQUEST_ID, MIN_MESSAGE_BYTES,
     PRE_INIT_MAX_BODY,
 };
-use crate::strict::{StrictRule, parse_wire};
+use crate::strict::{Overflow, StrictRule, parse_wire};
 use crate::typed::from_value;
 
 pub use api::{
@@ -709,7 +709,7 @@ impl Reader {
         let params = msg.get("params").cloned().unwrap_or(Value::Null);
         match id {
             None => self.notification(method, &params),
-            Some(id) => self.request(id, method, params, overflow.under("/params").is_empty()),
+            Some(id) => self.request(id, method, params, &overflow.under("/params")),
         }
     }
 
@@ -747,7 +747,13 @@ impl Reader {
         }
     }
 
-    fn request(&mut self, id: u64, method: &str, params: Value, exact: bool) -> Option<i32> {
+    fn request(
+        &mut self,
+        id: u64,
+        method: &str,
+        params: Value,
+        overflow: &Overflow,
+    ) -> Option<i32> {
         if method == "initialize" {
             match self.state {
                 State::New => self.initialize(id, &params),
@@ -783,9 +789,8 @@ impl Reader {
             self.reply_error(Some(id), &ErrorObject::method_not_found());
             return None;
         };
-        if !exact {
-            // A number in the params that no finite f64 holds: the reader cannot tell whether a
-            // handler would read it, so the request is refused whole.
+        if hooks::reads_overflow(kind, &params, overflow) {
+            // A number that no finite f64 holds, in a field the hook's reader reads.
             self.reply_error(Some(id), &ErrorObject::invalid_params(wire::BAD_PARAMS));
             return None;
         }

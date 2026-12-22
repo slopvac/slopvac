@@ -139,6 +139,23 @@ def load_declaration(path: Path) -> dict[str, Any]:
     return declaration
 
 
+# Override inputs that only work together: the P24 file and the part it must list.
+PAIRED_INPUTS = (("unsupported_document", "unsupported_part"),)
+
+
+def check_inputs(inputs: dict[str, Any]) -> None:
+    """Refuse an override that lacks its partner, so no applicable case skips for it."""
+    binary = inputs.get("binary-extractor", {})
+    for pair in PAIRED_INPUTS:
+        given = [k for k in pair if binary.get(k)]
+        if given and len(given) < len(pair):
+            (missing,) = set(pair) - set(given)
+            raise SuiteError(
+                f"inputs.binary-extractor.{given[0]} needs "
+                f"inputs.binary-extractor.{missing}"
+            )
+
+
 def run_conformance(
     command: Sequence[str],
     *,
@@ -160,6 +177,7 @@ def run_conformance(
     """
     started = time.monotonic()
     suite_end = started + suite_budget
+    check_inputs(inputs or {})
     env = Env(
         command,
         Schemas(),

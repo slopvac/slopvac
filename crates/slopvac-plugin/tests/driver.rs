@@ -2,8 +2,8 @@
 //! a deferred cancel, end of input with a stuck handler, a panicking handler, a host over
 //! `maxInFlight`, and a binary reply that does not fit.
 
-use std::io::{BufRead, BufReader, PipeReader, PipeWriter, Write};
-use std::sync::mpsc::{Receiver, channel};
+use std::io::{BufRead, BufReader, PipeReader, PipeWriter, Read, Write};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
 
 use serde_json::{Value, json};
@@ -17,7 +17,7 @@ mod host {
     use super::*;
 
     /// A gate that handlers wait on until the test opens it. It counts the handlers that
-    /// reached it and the ones that passed it.
+    /// reached it and the handler threads that ended.
     #[derive(Clone, Default)]
     pub(super) struct Gate(Arc<(Mutex<GateState>, Condvar)>);
 
@@ -25,11 +25,28 @@ mod host {
     pub(super) struct GateState {
         open: bool,
         entered: usize,
-        left: usize,
+        exited: usize,
+    }
+
+    /// Counts a handler thread as exited when the thread ends. A thread-local destructor runs
+    /// after the driver's worker closure returns, so after it queued or dropped the result.
+    struct OnExit(Gate);
+
+    impl Drop for OnExit {
+        fn drop(&mut self) {
+            let (state, changed) = &*(self.0).0;
+            state.lock().unwrap().exited += 1;
+            changed.notify_all();
+        }
+    }
+
+    thread_local! {
+        static ON_EXIT: std::cell::RefCell<Option<OnExit>> = const { std::cell::RefCell::new(None) };
     }
 
     impl Gate {
         pub(super) fn wait(&self) {
+            ON_EXIT.with(|on_exit| *on_exit.borrow_mut() = Some(OnExit(self.clone())));
             let (state, changed) = &*self.0;
             let mut state = state.lock().unwrap();
             state.entered += 1;
@@ -37,8 +54,6 @@ mod host {
             while !state.open {
                 state = changed.wait(state).unwrap();
             }
-            state.left += 1;
-            changed.notify_all();
         }
 
         /// Wait until `n` handlers wait at the gate.
@@ -50,11 +65,11 @@ mod host {
             }
         }
 
-        /// Wait until `n` handlers passed the open gate.
-        pub(super) fn left(&self, n: usize) {
+        /// Wait until the threads of `n` handlers that reached the gate ended.
+        pub(super) fn exited(&self, n: usize) {
             let (state, changed) = &*self.0;
             let mut state = state.lock().unwrap();
-            while state.left < n {
+            while state.exited < n {
                 state = changed.wait(state).unwrap();
             }
         }
@@ -186,11 +201,13 @@ mod host {
             .unwrap()
     }
 
-    /// A writer that never finishes a write: a host that stopped reading the plugin's output.
-    pub(super) struct Stalled;
+    /// A writer that blocks in its first write for good, the host that stopped reading the
+    /// plugin's output. It reports once it holds that write.
+    pub(super) struct Blocked(pub(super) Sender<()>);
 
-    impl Write for Stalled {
+    impl Write for Blocked {
         fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+            let _ = self.0.send(());
             loop {
                 std::thread::park();
             }
@@ -200,9 +217,35 @@ mod host {
             Ok(())
         }
     }
+
+    /// Input the test hands over in chunks, with the input held open between them. Each
+    /// time the reader asks for more after it took every byte so far, the input reports it,
+    /// so the test knows the reader handled every message it was sent. A dropped sender is
+    /// end of input.
+    pub(super) struct Chunked {
+        pub(super) chunks: Receiver<Vec<u8>>,
+        pub(super) current: std::io::Cursor<Vec<u8>>,
+        pub(super) drained: Sender<()>,
+    }
+
+    impl Read for Chunked {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            loop {
+                let n = self.current.read(buf)?;
+                if n > 0 || buf.is_empty() {
+                    return Ok(n);
+                }
+                let _ = self.drained.send(());
+                match self.chunks.recv() {
+                    Ok(chunk) => self.current = std::io::Cursor::new(chunk),
+                    Err(_) => return Ok(0),
+                }
+            }
+        }
+    }
 }
 
-use host::{Gate, Host, Stalled, answer, entry, plugin};
+use host::{Blocked, Chunked, Gate, Host, answer, entry, plugin};
 
 const CANCELLED: Option<i64> = Some(-32005);
 
@@ -219,7 +262,8 @@ fn a_cancel_is_answered_at_once_and_the_late_result_is_dropped() {
     host.tag(3, "fast");
     assert_eq!(answer(&host.recv()), (3, None));
     gate.open();
-    gate.left(1);
+    // The worker's thread ended, so it queued or dropped the late result before shutdown.
+    gate.exited(1);
     let rest: Vec<_> = host.terminate(4).iter().map(answer).collect();
     assert_eq!(rest, [(4, None)], "request 2 got no second answer");
     assert_eq!(host.status.recv().unwrap(), 0);
@@ -318,6 +362,34 @@ fn a_duplicate_key_is_a_framing_error_and_ends_with_status_1() {
     let mut host = Host::start(plugin(&Gate::default(), 1));
     host.send_body(br#"{"jsonrpc":"2.0","jsonrpc":"2.0","method":"x"}"#);
     assert_eq!(host.status.recv().unwrap(), 1);
+}
+
+#[test]
+fn a_non_finite_number_in_an_unknown_params_field_is_ignored() {
+    let mut host = Host::start(plugin(&Gate::default(), 1));
+    host.initialize(1 << 24);
+    host.send_body(
+        br#"{"jsonrpc":"2.0","id":2,"method":"tagger/tag","params":{"tagger":"t","x-future":1e999,"documents":[{"id":"d","text":"fast","ext":[1e999]}]}}"#,
+    );
+    let reply = host.recv();
+    assert_eq!(answer(&reply), (2, None), "{reply}");
+    assert_eq!(
+        entry(&reply, "d")["tags"].as_array().map(Vec::len),
+        Some(1),
+        "{reply}"
+    );
+}
+
+#[test]
+fn a_non_finite_number_in_a_field_the_hook_reads_gets_invalid_params() {
+    let mut host = Host::start(plugin(&Gate::default(), 1));
+    host.initialize(1 << 24);
+    host.send_body(
+        br#"{"jsonrpc":"2.0","id":2,"method":"tagger/tag","params":{"tagger":"t","documents":[{"id":"d","text":"fast","path":1e999}]}}"#,
+    );
+    assert_eq!(answer(&host.recv()), (2, Some(-32602)));
+    host.tag(3, "fast");
+    assert_eq!(answer(&host.recv()), (3, None), "the session goes on");
 }
 
 #[test]
@@ -427,20 +499,48 @@ fn a_binary_document_with_invalid_output_fails_alone() {
 }
 
 #[test]
-fn serve_returns_when_the_host_closes_its_input_without_reading_the_answers() {
-    // Each request before `initialize` gets an error from the reader, more than the writer
-    // can hold while the host reads nothing.
-    let mut input = Vec::new();
-    for id in 1..=1000 {
-        let body = json!({"jsonrpc": "2.0", "id": id, "method": "x"});
-        input.extend(encode_frame(&serde_json::to_vec(&body).unwrap()));
-    }
+fn the_257th_reader_answer_the_host_does_not_read_ends_serve_before_end_of_input() {
+    // Each request before `initialize` gets an error from the reader. The writer holds the
+    // first in a write that never ends, so the next answers wait in the control lane.
+    let frames = |ids: std::ops::RangeInclusive<u64>| -> Vec<u8> {
+        ids.flat_map(|id| {
+            let body = json!({"jsonrpc": "2.0", "id": id, "method": "x"});
+            encode_frame(&serde_json::to_vec(&body).unwrap())
+        })
+        .collect()
+    };
+    let wait = std::time::Duration::from_secs(10);
+    let (chunks, from_test) = channel();
+    let (drained_tx, drained) = channel();
+    let (writing_tx, writing) = channel();
+    let input = Chunked {
+        chunks: from_test,
+        current: std::io::Cursor::new(Vec::new()),
+        drained: drained_tx,
+    };
     let plugin = plugin(&Gate::default(), 1);
     let (done, status) = channel();
-    std::thread::spawn(move || done.send(plugin.serve(std::io::Cursor::new(input), Stalled)));
-    assert_eq!(
-        status.recv_timeout(std::time::Duration::from_secs(10)),
-        Ok(1),
-        "serve returns with the host-fault status"
+    std::thread::spawn(move || done.send(plugin.serve(BufReader::new(input), Blocked(writing_tx))));
+    drained.recv_timeout(wait).unwrap();
+    chunks.send(frames(1..=1)).unwrap();
+    writing
+        .recv_timeout(wait)
+        .expect("the writer holds the first answer");
+    drained.recv_timeout(wait).unwrap();
+    chunks.send(frames(2..=257)).unwrap();
+    // The reader asks for more input: it took all 256 and queued every answer.
+    drained
+        .recv_timeout(wait)
+        .expect("256 queued answers keep the session going");
+    assert!(
+        status.try_recv().is_err(),
+        "serve ended at 256 queued answers"
     );
+    chunks.send(frames(258..=258)).unwrap();
+    assert_eq!(
+        status.recv_timeout(wait),
+        Ok(1),
+        "the 257th queued answer ends serve with the host-fault status, input still open"
+    );
+    drop(chunks);
 }
