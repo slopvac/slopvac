@@ -388,7 +388,7 @@ impl Drop for Staging<'_> {
 /// Whether `temp` in `parent` still names the open `file` (see [`names_file`]) and the file
 /// still holds `bytes`, read back through `file`, so a staged file whose final mode has no read
 /// bit verifies too. A name that is missing or is no longer a regular file does not match.
-fn staged_holds(
+pub(crate) fn staged_holds(
     parent: &Dir,
     temp: &OsStr,
     file: &mut File,
@@ -420,7 +420,7 @@ fn names_file(parent: &Dir, temp: &OsStr, file: &File) -> std::io::Result<bool> 
 
 /// Remove `temp` from `parent` only while it still names the staged `file`, so an entry that
 /// took the name is left alone. Best effort: a failed check or removal leaves the name.
-fn remove_if_ours(parent: &Dir, temp: &OsStr, file: &File) {
+pub(crate) fn remove_if_ours(parent: &Dir, temp: &OsStr, file: &File) {
     if names_file(parent, temp, file).unwrap_or(false) {
         let _ = parent.remove_file(temp);
     }
@@ -457,7 +457,7 @@ pub fn same_file(a: &impl FileIdentity, b: &impl FileIdentity) -> bool {
 ///
 /// Every directory sync goes through here. Under test, a thread-local hook can fail a chosen
 /// call, because a real directory sync cannot be made to fail from a test.
-fn sync_dir(dir: &Dir) -> std::io::Result<()> {
+pub(crate) fn sync_dir(dir: &Dir) -> std::io::Result<()> {
     #[cfg(any(test, feature = "test-support"))]
     crate::fault::inject_sync_failure()?;
     dir.open(".")?.sync_all()
@@ -480,7 +480,7 @@ pub fn sync_dir_at(path: &Path) -> std::io::Result<()> {
 ///
 /// Under test, a thread-local hook can fail the write, because a full disk cannot be made
 /// portably from a test.
-fn write_to(mut writer: impl Write, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_to(mut writer: impl Write, bytes: &[u8]) -> std::io::Result<()> {
     #[cfg(test)]
     tests::inject_write_failure()?;
     writer.write_all(bytes)
@@ -539,7 +539,10 @@ fn create_temp(parent: &Dir, name: &OsStr) -> std::io::Result<(File, OsString)> 
 
 /// [`create_temp`], with the file open for reading too, so [`write_atomic_with`] can read it
 /// back whatever mode it ends with.
-fn create_readable_temp(parent: &Dir, name: &OsStr) -> std::io::Result<(File, OsString)> {
+pub(crate) fn create_readable_temp(
+    parent: &Dir,
+    name: &OsStr,
+) -> std::io::Result<(File, OsString)> {
     let mut options = OpenOptions::new();
     options
         .read(true)
