@@ -334,19 +334,7 @@ impl Routing {
         if purpose == Purpose::Match {
             plugin_host::check_called(&map.hooks)?;
         }
-        routing.reporter = map.reporter.as_ref().and_then(|selected| {
-            let host = hosts.get(&selected.plugin)?;
-            let options = map.config().map_or_else(
-                || serde_json::Value::Object(serde_json::Map::new()),
-                |config| plugin_host::reporter_options(config, &selected.key()),
-            );
-            Some(Reporter::new(
-                Arc::clone(host),
-                &selected.plugin,
-                &selected.hook,
-                options,
-            ))
-        });
+        routing.reporter = reporter(map, &hosts);
         for mapped in &map.entries {
             let claimants = claims
                 .get(mapped.format.as_str())
@@ -408,15 +396,7 @@ impl Routing {
                 _ => {}
             }
         }
-        let protected = map
-            .config()
-            .map(LoadedConfig::dependencies)
-            .unwrap_or_default();
-        routing.fixers = Arc::new(Fixers {
-            entries: fixers,
-            policy: Policy::new(Vec::new(), protected),
-            root: map.config().map(|config| config.root.clone()),
-        });
+        routing.fixers = Arc::new(fixers_of(map, fixers));
         for (format, claimants) in claims.into_values() {
             if claimants.len() > 1 && map.get(format).is_none() {
                 let labels = claimants.iter().map(Claimant::label).collect();
@@ -494,6 +474,37 @@ fn unclaimed(mapped: &Mapped, claimants: &[&Claimant]) -> CliError {
         hook: slopvac_sanitize::line(&format!("{}:{}", mapped.plugin, mapped.hook)),
         claimants: labels.join(", "),
     })
+}
+
+/// The reporter that `--format plugin:<plugin>:<hook>` selects, with its options, when its
+/// plugin has a host.
+fn reporter(map: &FormatMap, hosts: &BTreeMap<String, Arc<PluginHost>>) -> Option<Reporter> {
+    let selected = map.reporter.as_ref()?;
+    let host = hosts.get(&selected.plugin)?;
+    let options = map.config().map_or_else(
+        || serde_json::Value::Object(serde_json::Map::new()),
+        |config| plugin_host::reporter_options(config, &selected.key()),
+    );
+    Some(Reporter::new(
+        Arc::clone(host),
+        &selected.plugin,
+        &selected.hook,
+        options,
+    ))
+}
+
+/// The fixers `entries`, with the policy that protects the root config and its `extends`
+/// graph from them.
+fn fixers_of(map: &FormatMap, entries: Vec<PluginFixer>) -> Fixers {
+    let protected = map
+        .config()
+        .map(LoadedConfig::dependencies)
+        .unwrap_or_default();
+    Fixers {
+        entries,
+        policy: Policy::new(Vec::new(), protected),
+        root: map.config().map(|config| config.root.clone()),
+    }
 }
 
 /// One host for each plugin that a route of the run reaches through `lint`, after its

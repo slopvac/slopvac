@@ -93,7 +93,8 @@ impl RouteKind {
     /// Whether slopvac calls a hook of this kind. A route of a kind it does not call yet stops
     /// the run with `config-hook-unsupported`, so no route is accepted and then ignored. Each
     /// slice of the hook-wiring epic removes its kinds here as it wires their consumer: S3
-    /// the reporter and S6 the recipe.
+    /// the reporter, S4 the fixer and S6 the recipe. Every kind is wired as of S4; this stays
+    /// the seam for a future kind.
     // One line per arm: `scripts/docs/capabilities.py` reads the arms to tell which kinds are wired.
     #[rustfmt::skip]
     pub(crate) const fn is_called(self) -> bool {
