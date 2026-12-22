@@ -292,7 +292,7 @@ cd ..; mkdir -p badcfg; cp bad.toml badcfg/slopvac.toml; cd badcfg
 sv_run "invalid" "$JROOT/work/j04/rc.out" "$SLOPVAC" validate; "$VENV/bin/python" "$JREP" codes "$JROOT/work/j04/rc.out"; grep -cxF ' --> slopvac.toml:2:1' "$JROOT/work/j04/rc.out" || true
 ```
 
-- **Expect:** `valid exit=0` and `absent config exit=0` print. The invalid run prints `invalid exit=2`, the code `config-unknown-key` and the location count `1`, for the line ` --> slopvac.toml:2:1`.
+- **Expect:** `valid exit=0` and `absent config exit=0` print. The invalid run prints `invalid exit=2`, the code `config-unknown-key` and the location count `1`, for the line that holds one space and `--> slopvac.toml:2:1`.
 - **Expect (negative):** no run lints a document, because no path was given.
 - **Trace:** `slopvac validate --help` (none checks the config alone), `docs/contract/config.md` section 4 (unknown keys are errors with file, line and column).
 
@@ -375,7 +375,7 @@ cd "$JROOT/work/j04"
 - G3: The documents give no exit code for `validate` problems in a document. S13, S15 and S17 observe 1, and S14 observes 2 for a config that does not load. Unconfirmed.
 - G4: The steps cover the core catalogue only. Rules, genres and categories from plugins belong to J08. Unconfirmed.
 - G5: Resolved by the genre-rules-listing fix (PR #1306). `rules --genre` inherits recommended categories through `extends`, so six genres list rules and `ui-copy` lists none because no shipped category names it.
-- G6: `genre` and `validate` have no JSON format, so S11, S12 and S14 read the documented `path: genre (source)` line and the ` --> file:line:column` location line. Unconfirmed.
+- G6: `genre` and `validate` have no JSON format, so S11, S12 and S14 read the documented `path: genre (source)` line and the `--> file:line:column` location line. Unconfirmed.
 
 ## Delta log
 
