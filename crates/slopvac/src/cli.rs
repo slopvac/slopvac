@@ -24,6 +24,42 @@ pub const LINT_FORMATS: [&str; 12] = [
     "html",
 ];
 
+/// The value parser of `lint --format`: one of [`LINT_FORMATS`], or `plugin:<PLUGIN>:<HOOK>` to
+/// render with a reporter hook (plugin-protocol.md, section 5.2). Help and completions list the
+/// built-in names. The value stays a string, and [`crate::output::PluginFormat`] reads the
+/// plugin form from it.
+#[derive(Clone, Copy)]
+struct LintFormatParser;
+
+impl clap::builder::TypedValueParser for LintFormatParser {
+    type Value = String;
+
+    fn parse_ref(
+        &self,
+        cmd: &Command,
+        arg: Option<&Arg>,
+        value: &std::ffi::OsStr,
+    ) -> Result<String, clap::Error> {
+        if value
+            .to_str()
+            .is_some_and(|v| crate::output::PluginFormat::parse(v).is_some())
+        {
+            return Ok(value.to_string_lossy().into_owned());
+        }
+        clap::builder::PossibleValuesParser::new(LINT_FORMATS).parse_ref(cmd, arg, value)
+    }
+
+    fn possible_values(
+        &self,
+    ) -> Option<Box<dyn Iterator<Item = clap::builder::PossibleValue> + '_>> {
+        Some(Box::new(
+            LINT_FORMATS
+                .iter()
+                .map(|name| clap::builder::PossibleValue::new(*name)),
+        ))
+    }
+}
+
 /// Formats for `rules` and `explain`.
 pub const INSPECT_FORMATS: [&str; 3] = ["text", "json", "md"];
 
@@ -218,10 +254,10 @@ fn lint(removed: Removed) -> Command {
                 .action(ArgAction::Append)
                 .help(CliPhrase::HelpLintDisable.as_static()),
         )
-        .arg(format_arg(
-            &LINT_FORMATS,
-            CliPhrase::HelpLintFormat.as_static(),
-        ))
+        .arg(
+            format_arg(&LINT_FORMATS, CliPhrase::HelpLintFormat.as_static())
+                .value_parser(LintFormatParser),
+        )
         .arg(
             Arg::new("out")
                 .long("out")

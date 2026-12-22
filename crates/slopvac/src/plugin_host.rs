@@ -31,7 +31,9 @@ use slopvac_plugins::trust::TrustState;
 use slopvac_plugins::{HookKind, HostConfig, Plugin, PluginError, StderrLog};
 
 use crate::errors::CliError;
-use crate::rule_catalog::messages::{HookClaimPhrase, HookSuffixRefusal, RuleCatalogError};
+use crate::rule_catalog::messages::{
+    HookClaimPhrase, HookFailurePhrase, HookSuffixRefusal, RuleCatalogError,
+};
 
 /// The code of a request to a plugin that a timeout ended earlier in the run.
 const TIMEOUT: &str = "plugin-timeout";
@@ -98,9 +100,10 @@ impl RouteKind {
             | Self::Tagger
             | Self::Extractor
             | Self::Scorer
-            | Self::Recipe => true,
-            // S3 wires the reporter into `--format` and S4 the fixer into `lint --fix`.
-            Self::Reporter | Self::Fixer => false,
+            | Self::Recipe
+            | Self::Reporter => true,
+            // S4 wires the fixer into `lint --fix`.
+            Self::Fixer => false,
         }
     }
 }
@@ -667,6 +670,18 @@ pub(crate) trait Hosted: Send {
     /// The code of the failure.
     fn score(&self, hook: &str, doc: FindingsDocument) -> Result<Option<f64>, &'static str>;
 
+    /// Render `report`, the schema-3 lint report, through the reporter `hook`, and return its
+    /// `output`. The `media_type` of the result changes nothing.
+    ///
+    /// # Errors
+    /// The code of the failure, such as `plugin-timeout` or `plugin-output-invalid`.
+    fn render(
+        &self,
+        hook: &str,
+        report: &serde_json::Value,
+        options: &serde_json::Value,
+    ) -> Result<String, &'static str>;
+
     /// The run is over, or the plugin is no longer used.
     fn shutdown(self: Box<Self>);
 }
@@ -711,6 +726,17 @@ impl Hosted for Plugin {
 
     fn score(&self, hook: &str, doc: FindingsDocument) -> Result<Option<f64>, &'static str> {
         only(Self::score(self, hook, &[doc]))
+    }
+
+    fn render(
+        &self,
+        hook: &str,
+        report: &serde_json::Value,
+        options: &serde_json::Value,
+    ) -> Result<String, &'static str> {
+        Self::render(self, hook, report, options)
+            .map(|rendered| rendered.output)
+            .map_err(|e| e.slopvac_code())
     }
 
     fn shutdown(self: Box<Self>) {
@@ -819,6 +845,138 @@ impl PluginHost {
             plugin.binary_extract(hook, format, bytes)
         })
     }
+
+    /// Render `report` through the reporter `hook`, and return the `output` text, which is
+    /// untrusted.
+    ///
+    /// # Errors
+    /// The host's failure, such as `plugin-timeout`, `plugin-exited`, `plugin-output-invalid` or
+    /// `plugin-hook-missing`.
+    pub(crate) fn render(
+        &self,
+        hook: &str,
+        report: &serde_json::Value,
+        options: &serde_json::Value,
+    ) -> Result<String, HookFailure> {
+        self.with_started(HookKind::Reporter, hook, |plugin| {
+            plugin.render(hook, report, options)
+        })
+    }
+}
+
+/// The reporter hook that a run's `--format plugin:<plugin>:<hook>` selected, with the host that
+/// serves it and the `options` the config sends it.
+#[derive(Clone)]
+pub(crate) struct Reporter {
+    host: Arc<PluginHost>,
+    hook: String,
+    label: String,
+    options: serde_json::Value,
+}
+
+impl std::fmt::Debug for Reporter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Reporter")
+            .field("label", &self.label)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Reporter {
+    /// The reporter `hook` of `plugin`, served by `host`, with `options` as its settings.
+    pub(crate) fn new(
+        host: Arc<PluginHost>,
+        plugin: &str,
+        hook: &str,
+        options: serde_json::Value,
+    ) -> Self {
+        Self {
+            host,
+            hook: hook.to_owned(),
+            label: slopvac_sanitize::line(&format!("{plugin}:{hook}")),
+            options,
+        }
+    }
+
+    /// Render `report`, the schema-3 report that `--format json` writes, and return the
+    /// plugin's `output`. The text is untrusted: a caller escapes it before a terminal write.
+    ///
+    /// # Errors
+    /// The plugin's code, such as `plugin-timeout`, `plugin-exited` or `plugin-output-invalid`,
+    /// with the text of the failed reporter. Nothing was written.
+    pub(crate) fn render(&self, report: &serde_json::Value) -> Result<String, CliError> {
+        self.host
+            .render(&self.hook, report, &self.options)
+            .map_err(|failure| {
+                let phrase = HookFailurePhrase::Reporter {
+                    hook: self.label.clone(),
+                };
+                CliError::new(failure.code(), slopvac_messages::render(&phrase))
+            })
+    }
+}
+
+/// The `[hooks.options."<key>"]` table of `config` as a JSON object, empty when the config sets
+/// none. Each setting is one leaf below the table, and a later layer's leaf replaces an earlier
+/// one at the same path.
+pub(crate) fn reporter_options(config: &LoadedConfig, key: &str) -> serde_json::Value {
+    let mut table = serde_json::Map::new();
+    for setting in config.files.iter().flat_map(|f| f.settings.iter()) {
+        if let [hooks, options, hook, path @ ..] = setting.path.as_slice()
+            && hooks == "hooks"
+            && options == "options"
+            && hook == key
+        {
+            insert_at(&mut table, path, &setting.value);
+        }
+    }
+    serde_json::Value::Object(table)
+}
+
+/// Set `value` in `table` at `path`, replacing a value that is in the way of a parent.
+fn insert_at(
+    table: &mut serde_json::Map<String, serde_json::Value>,
+    path: &[String],
+    value: &serde_json::Value,
+) {
+    match path {
+        [] => {}
+        [leaf] => {
+            table.insert(leaf.clone(), value.clone());
+        }
+        [parent, rest @ ..] => {
+            let entry = table
+                .entry(parent.clone())
+                .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+            if !entry.is_object() {
+                *entry = serde_json::Value::Object(serde_json::Map::new());
+            }
+            if let Some(inner) = entry.as_object_mut() {
+                insert_at(inner, rest, value);
+            }
+        }
+    }
+}
+
+/// Refuse a reporter that `--format plugin:<plugin>:<hook>` selects when `[hooks] reporters`
+/// does not list it (config.md, section 1.3.4).
+///
+/// # Errors
+/// `hook-not-allowed`, before anything is spawned.
+pub(crate) fn check_selected(
+    routes: &[Route],
+    selected: &crate::output::PluginFormat,
+) -> Result<(), CliError> {
+    let listed = routes.iter().any(|r| {
+        r.kind == RouteKind::Reporter && r.plugin == selected.plugin && r.hook == selected.hook
+    });
+    if listed {
+        return Ok(());
+    }
+    Err(CliError::from(RuleCatalogError::HookNotAllowed {
+        hook: slopvac_sanitize::line(&selected.key()),
+        key: "hooks.reporters".to_owned(),
+    }))
 }
 
 impl PluginHost {
@@ -946,7 +1104,8 @@ mod tests {
 
     impl Hosted for Fake {
         fn offers(&self, kind: HookKind, hook: &str) -> bool {
-            kind == HookKind::BinaryExtractor && self.offered.iter().any(|h| h == hook)
+            let _ = kind;
+            self.offered.iter().any(|h| h == hook)
         }
 
         fn binary_extract(
@@ -976,6 +1135,18 @@ mod tests {
 
         fn score(&self, _hook: &str, _doc: FindingsDocument) -> Result<Option<f64>, &'static str> {
             Err("plugin-hook-missing")
+        }
+
+        fn render(
+            &self,
+            _hook: &str,
+            report: &serde_json::Value,
+            options: &serde_json::Value,
+        ) -> Result<String, &'static str> {
+            match self.answers.lock().unwrap().pop() {
+                Some(code) => Err(code),
+                None => Ok(format!("{report}|{options}")),
+            }
         }
 
         fn shutdown(self: Box<Self>) {}
@@ -1079,5 +1250,164 @@ mod tests {
 
         assert_eq!(codes, [Some("plugin-spawn-failed"); 2]);
         assert_eq!(starts.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_reporter_gets_the_report_and_options_and_returns_the_output() {
+        let host = Arc::new(reporter_host(&["html"], &[]));
+        let reporter = Reporter::new(host, "acme", "html", serde_json::json!({"a": 1}));
+
+        let output = reporter.render(&serde_json::json!({"r": true}));
+
+        assert_eq!(output.unwrap(), "{\"r\":true}|{\"a\":1}");
+    }
+
+    #[test]
+    fn a_failed_render_keeps_the_plugin_code_and_names_the_reporter() {
+        let host = Arc::new(reporter_host(&["html"], &["plugin-exited"]));
+        let reporter = Reporter::new(host, "acme", "html", serde_json::json!({}));
+
+        let error = reporter.render(&serde_json::json!({})).unwrap_err();
+
+        assert_eq!(error.code, "plugin-exited");
+        assert!(error.message.contains("acme:html"), "{}", error.message);
+    }
+
+    #[test]
+    fn a_reporter_the_reply_omits_is_hook_missing() {
+        let host = Arc::new(reporter_host(&["other"], &[]));
+        let reporter = Reporter::new(host, "acme", "html", serde_json::json!({}));
+
+        let error = reporter.render(&serde_json::json!({})).unwrap_err();
+
+        assert_eq!(error.code, "plugin-hook-missing");
+    }
+
+    #[test]
+    fn a_timed_out_render_ends_the_plugin_for_every_later_request() {
+        let host = Arc::new(reporter_host(&["html"], &[TIMEOUT]));
+        let reporter = Reporter::new(host, "acme", "html", serde_json::json!({}));
+
+        let first = reporter.render(&serde_json::json!({})).unwrap_err().code;
+        let second = reporter.render(&serde_json::json!({})).unwrap_err().code;
+
+        assert_eq!((first, second), (TIMEOUT, TIMEOUT));
+    }
+
+    /// A host routed to the reporter `html`, whose plugin offers `offered` and answers each
+    /// request with the next code of `answers`, or a reply once they run out.
+    fn reporter_host(offered: &[&str], answers: &[&'static str]) -> PluginHost {
+        let offered: Vec<String> = offered.iter().map(|s| (*s).to_owned()).collect();
+        let answers: Vec<&'static str> = answers.iter().rev().copied().collect();
+        PluginHost::new(
+            vec![(HookKind::Reporter, "html".to_owned())],
+            Box::new(move || {
+                Ok(Box::new(Fake {
+                    offered: offered.clone(),
+                    answers: Mutex::new(answers.clone()),
+                }) as Box<dyn Hosted>)
+            }),
+        )
+    }
+
+    fn route(kind: RouteKind, hook: &str) -> Route {
+        Route {
+            kind,
+            plugin: "acme".to_owned(),
+            hook: hook.to_owned(),
+            claim: None,
+            min: None,
+            key: "hooks.reporters".to_owned(),
+            place: String::new(),
+        }
+    }
+
+    #[rstest::rstest]
+    #[case::listed(RouteKind::Reporter, "html", None)]
+    #[case::other_hook(RouteKind::Reporter, "other", Some("hook-not-allowed"))]
+    #[case::other_kind(RouteKind::Tagger, "html", Some("hook-not-allowed"))]
+    fn a_selected_reporter_must_be_listed(
+        #[case] kind: RouteKind,
+        #[case] hook: &str,
+        #[case] code: Option<&str>,
+    ) {
+        let selected = crate::output::PluginFormat::parse("plugin:acme:html").unwrap();
+
+        let result = check_selected(&[route(kind, hook)], &selected);
+
+        assert_eq!(result.err().map(|e| e.code), code);
+    }
+
+    #[test]
+    fn an_empty_route_table_allows_no_reporter() {
+        let selected = crate::output::PluginFormat::parse("plugin:acme:html").unwrap();
+
+        assert_eq!(
+            check_selected(&[], &selected).err().map(|e| e.code),
+            Some("hook-not-allowed")
+        );
+    }
+
+    /// A config of `text`, as the loader reads a `slopvac.toml` in `dir`.
+    fn config_of(dir: &std::path::Path, text: &str) -> LoadedConfig {
+        slopvac_config::load_text(
+            &dir.join("slopvac.toml"),
+            "slopvac.toml",
+            text.to_owned(),
+            crate::lint_settings::presets(),
+        )
+        .expect("the config loads")
+    }
+
+    #[test]
+    fn the_options_table_becomes_one_object_and_no_table_gives_an_empty_one() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let config = config_of(
+            dir.path(),
+            "schema_version = 3\n[hooks]\nreporters = [\"acme:html\"]\n\
+             [hooks.options.\"acme:html\"]\ntitle = \"Weekly\"\ntags = [\"a\", \"b\"]\n\
+             [hooks.options.\"acme:html\".theme]\ndark = true\n",
+        );
+
+        let options = reporter_options(&config, "acme:html");
+        let none = reporter_options(&config, "acme:other");
+
+        assert_eq!(
+            options.to_string(),
+            r#"{"tags":["a","b"],"theme":{"dark":true},"title":"Weekly"}"#
+        );
+        assert_eq!(none.to_string(), "{}");
+    }
+
+    #[rstest::rstest]
+    #[case::listed("reporters = [\"acme:html\"]", None)]
+    #[case::other_reporter("reporters = [\"acme:other\"]", Some("config-hook-options-invalid"))]
+    #[case::listed_as_tagger("taggers = [\"acme:html\"]", Some("config-hook-options-invalid"))]
+    fn an_options_table_needs_a_listed_reporter_or_recipe(
+        #[case] list: &str,
+        #[case] code: Option<&str>,
+    ) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let config = config_of(
+            dir.path(),
+            &format!(
+                "schema_version = 3\n[hooks]\n{list}\n[hooks.options.\"acme:html\"]\ntitle = \"x\"\n"
+            ),
+        );
+        let routes = hook_routes(&config);
+
+        let result = check_options(&config, &routes);
+
+        assert_eq!(result.err().map(|e| e.code), code);
+    }
+
+    #[test]
+    fn a_reporter_route_needs_a_reporter_hook_of_that_id() {
+        let route = route(RouteKind::Reporter, "html");
+        let none: &[String] = &[];
+
+        assert!(claims_route(&route, [("reporter", "html", none)]));
+        assert!(!claims_route(&route, [("tagger", "html", none)]));
+        assert!(!claims_route(&route, [("reporter", "other", none)]));
     }
 }

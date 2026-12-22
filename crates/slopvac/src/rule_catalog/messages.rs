@@ -123,6 +123,24 @@ pub(crate) enum HookClaimPhrase {
     },
 }
 
+/// The text of a failed hook call that reaches the user as the plugin's own code.
+#[derive(Debug, Clone, PartialEq, Eq, Catalog)]
+pub(crate) enum HookFailurePhrase {
+    /// A reporter did not render the report.
+    #[code("hook-reporter-failed")]
+    #[text("the reporter `{hook}` did not render the report, so no report was written")]
+    Reporter {
+        /// The hook as `<plugin>:<hook>`.
+        hook: String,
+    },
+}
+
+/// The entries of `HookFailurePhrase`, for the registry.
+#[must_use]
+pub fn hook_failure_entries() -> &'static [Entry] {
+    <HookFailurePhrase as Catalog>::entries()
+}
+
 /// Why a `[hooks.extractors]` key is refused with `config-invalid-value`.
 #[derive(Debug, Clone, PartialEq, Eq, Catalog)]
 pub(crate) enum HookSuffixRefusal {

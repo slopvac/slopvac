@@ -1085,12 +1085,11 @@ fn reject_explain_config_options(m: &ArgMatches) -> Result<(), CliError> {
     if !m.get_flag("explain-config") {
         return Ok(());
     }
-    if let Some(format) = output::explicit_format(m)
-        && format != Format::Text
-        && format != Format::Json
-    {
+    let other_format = output::explicit_format(m)
+        .is_some_and(|format| format != Format::Text && format != Format::Json);
+    if other_format || output::plugin_format(m).is_some() {
         return Err(LintOptionError::ExplainConfigFormat {
-            flag: output::format_flag(m).unwrap_or_default(),
+            flag: output::flag_for_message(m),
         }
         .into());
     }
@@ -1329,6 +1328,8 @@ fn lint(
         env,
         color: globals.color,
     };
+    // Before the run lints, so a refused command never writes a fix.
+    output::refuse_open_with_plugin(m)?;
     // Before any path can deliver a report, even the refused report of a config that does
     // not load, so no report replaces an input that the command line names. Options that
     // `--stdin` refuses are a usage error, and the run reports that first.
@@ -1566,6 +1567,7 @@ fn lint_with(
         binary_clock: Some(console.env.clock()),
         diff_scope: resolved.diff_scope,
         upgrade: resolved.upgrade,
+        reporter: output::plugin_format(m),
     };
     if m.get_flag("explain-config") {
         let explained = linter.explain_config(&request);
@@ -1639,6 +1641,28 @@ mod tests {
         assert!(!super::removed_option_given(&parse(&[
             "slopvac", "lint", "--out", "a.md", "a.md"
         ])));
+    }
+
+    /// `--explain-config` refuses a plugin format under its typed code, and a selector that
+    /// holds a bidirectional control reaches the message escaped.
+    #[test]
+    fn explain_config_refuses_a_plugin_format_with_the_selector_escaped() {
+        for (selector, shown) in [
+            ("plugin:acme:html", "plugin:acme:html"),
+            ("plugin:acme:h\u{202e}tml", "plugin:acme:h\\u{202e}tml"),
+        ] {
+            let matches = crate::cli::command()
+                .try_get_matches_from(["slopvac", "lint", "--explain-config", "--format", selector])
+                .expect("parses");
+
+            let refusal = super::explain_config_refusal(&matches).expect("refused");
+
+            assert_eq!(refusal.code, "explain-config-format-unsupported");
+            assert!(
+                refusal.to_string().contains(&format!("`--format {shown}`")),
+                "{refusal}"
+            );
+        }
     }
 
     /// Every `RunError` reaches the user under its own locked code, and the reason that it

@@ -64,7 +64,56 @@ fn shorthand_given(m: &ArgMatches, name: &str) -> bool {
     m.try_get_one::<bool>(name).ok().flatten().copied() == Some(true)
 }
 
-/// The format the arguments of a `lint` run name, or `None` when they name none.
+/// A reporter hook that `--format plugin:<plugin>:<hook>` selects (plugin-protocol.md, section
+/// 5.2). The hook must be one that `[hooks] reporters` lists.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginFormat {
+    /// The plugin id.
+    pub plugin: String,
+    /// The plugin-local hook id.
+    pub hook: String,
+}
+
+impl PluginFormat {
+    /// The prefix of the plugin form of `--format`.
+    const PREFIX: &'static str = "plugin:";
+
+    /// The reporter that `value` selects, or `None` when it is not `plugin:<plugin>:<hook>`
+    /// with two non-empty parts, no further colon and no whitespace or control character. Whether
+    /// the hook exists is for the route table to decide.
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        let (plugin, hook) = value.strip_prefix(Self::PREFIX)?.split_once(':')?;
+        let plain = |part: &str| {
+            !part.is_empty()
+                && !part.contains(':')
+                && !part.contains(|c: char| c.is_control() || c.is_whitespace())
+        };
+        (plain(plugin) && plain(hook)).then(|| Self {
+            plugin: plugin.to_owned(),
+            hook: hook.to_owned(),
+        })
+    }
+
+    /// `<plugin>:<hook>`, the key of the hook in `[hooks]`.
+    #[must_use]
+    pub fn key(&self) -> String {
+        format!("{}:{}", self.plugin, self.hook)
+    }
+}
+
+/// The reporter hook that the arguments of a `lint` run select with `--format plugin:...`, or
+/// `None` for a built-in format or none.
+#[must_use]
+pub fn plugin_format(m: &ArgMatches) -> Option<PluginFormat> {
+    if m.value_source("format") != Some(ValueSource::CommandLine) {
+        return None;
+    }
+    PluginFormat::parse(m.get_one::<String>("format")?)
+}
+
+/// The format the arguments of a `lint` run name, or `None` when they name none, or name a
+/// reporter ([`plugin_format`]).
 ///
 /// # Panics
 /// When the clap tree offers a format that `slopvac-report` does not know.
@@ -77,7 +126,17 @@ pub fn explicit_format(m: &ArgMatches) -> Option<Format> {
         return None;
     }
     let name = m.get_one::<String>("format")?;
+    if PluginFormat::parse(name).is_some() {
+        return None;
+    }
     Some(Format::from_name(name).expect("every --format value has a renderer"))
+}
+
+/// The format option as the user wrote it, escaped for a message: the text may hold terminal
+/// controls, which a diagnostic must not pass to the terminal.
+#[must_use]
+pub fn flag_for_message(m: &ArgMatches) -> String {
+    slopvac_sanitize::line(&format_flag(m).unwrap_or_default())
 }
 
 /// The option of a `lint` run that names its format, as the user wrote it: `--sarif` for a
@@ -87,12 +146,12 @@ pub fn format_flag(m: &ArgMatches) -> Option<String> {
     if let Some(name) = crate::cli::lint_shorthands().find(|name| shorthand_given(m, name)) {
         return Some(format!("--{name}"));
     }
-    explicit_format(m).map(|format| {
-        IoMessage::FormatOption {
-            format: format.name().to_owned(),
-        }
-        .text()
-    })
+    let name = match (plugin_format(m), explicit_format(m)) {
+        (Some(plugin), _) => format!("plugin:{}", plugin.key()),
+        (None, Some(format)) => format.name().to_owned(),
+        (None, None) => return None,
+    };
+    Some(IoMessage::FormatOption { format: name }.text())
 }
 
 /// The format a `lint` run uses. The first rule that applies decides:
@@ -194,10 +253,13 @@ pub fn deliver_with(
     ci: bool,
 ) -> Result<(), CliError> {
     let open = m.get_flag("open");
+    if plugin_format(m).is_some() {
+        return deliver_plugin(m, outcome, out);
+    }
     let format = resolve_format(m, console.env);
     if open && format != Format::Html {
         return Err(IoMessage::usage(&IoMessage::OpenNeedsHtml {
-            flag: format_flag(m).unwrap_or_default(),
+            flag: flag_for_message(m),
         }));
     }
     let failed = |err: std::io::Error| {
@@ -262,6 +324,80 @@ pub fn deliver_with(
         );
     }
     Ok(())
+}
+
+/// Refuse `--open` with a plugin format, before the run lints anything, so a refused command
+/// writes no input, which `--fix` would otherwise do.
+///
+/// # Errors
+/// `usage` when `--open` is given with `--format plugin:<plugin>:<hook>`.
+pub fn refuse_open_with_plugin(m: &ArgMatches) -> Result<(), CliError> {
+    if m.get_flag("open") && plugin_format(m).is_some() {
+        return Err(IoMessage::usage(&IoMessage::OpenNeedsHtml {
+            flag: flag_for_message(m),
+        }));
+    }
+    Ok(())
+}
+
+/// Deliver the report through the reporter hook that `--format plugin:<plugin>:<hook>` named.
+///
+/// The reporter gets the schema-3 report that `--format json` writes. Its `output` goes to
+/// standard output through [`slopvac_sanitize::terminal`], so a control character, a backslash
+/// and a workflow-command introducer are escaped. `--out` is the only raw path: the file gets
+/// the bytes of `output`, and standard output gets the `report: <path>` line. A run with no
+/// reporter, which stopped before it linted, renders nothing. [`refuse_open_with_plugin`]
+/// has already refused `--open`, before the run began.
+///
+/// # Errors
+/// The plugin's own code (`plugin-timeout`, `plugin-exited`, `plugin-output-invalid`) when the
+/// reporter fails, and `output-failed` or `render-failed` when the report cannot be written. A
+/// failure leaves standard output empty and writes no file.
+fn deliver_plugin(
+    m: &ArgMatches,
+    outcome: &RunOutcome,
+    out: &mut dyn std::io::Write,
+) -> Result<(), CliError> {
+    let Some(reporter) = &outcome.reporter else {
+        tracing::debug!("no reporter ran: the run stopped before it linted");
+        return Ok(());
+    };
+    let failed = |err: std::io::Error| {
+        IoMessage::output_failed(&IoMessage::ReportWriteFailed {
+            kind: err.kind().to_string(),
+        })
+    };
+    let json = render_human(
+        Format::Json,
+        &outcome.report,
+        &outcome.sources,
+        &RenderOptions::default(),
+        HumanStyle::default(),
+    )
+    .map_err(|err| IoMessage::render_error(&err))?;
+    let report: serde_json::Value =
+        serde_json::from_str(&json).map_err(|err| IoMessage::render_failed(err.to_string()))?;
+    let rendered = reporter.render(&report)?;
+    match m.get_one::<PathBuf>("out") {
+        Some(path) => {
+            let written = write_out(
+                path,
+                rendered.as_bytes(),
+                WriteOptions::new().forced_mode(0o600),
+            )
+            .map_err(|err| {
+                IoMessage::output_failed(&IoMessage::ReportWriteFailed { kind: err.reason })
+            })?;
+            let line = IoMessage::OutputReportPath {
+                path: written.shown,
+            };
+            writeln!(out, "{}", line.text()).map_err(failed)?;
+        }
+        None => out
+            .write_all(slopvac_sanitize::terminal(&rendered).as_bytes())
+            .map_err(failed)?,
+    }
+    out.flush().map_err(failed)
 }
 
 /// `rendered` the way the console takes it: passed through [`anstream::AutoStream`] with the
@@ -504,5 +640,261 @@ mod tests {
         assert!(err.to_string().contains("render-failed"), "{err}");
         let cause = err.source().expect("a render cause");
         assert_eq!(cause.to_string(), "render-missing-source");
+    }
+
+    /// A reporter plugin in process: it answers each render with `output`, or with the code of
+    /// `failure`, and keeps the report it received.
+    struct Canned {
+        output: &'static str,
+        failure: Option<&'static str>,
+        seen: std::sync::Arc<std::sync::Mutex<Vec<serde_json::Value>>>,
+    }
+
+    impl crate::plugin_host::Hosted for Canned {
+        fn offers(&self, _: slopvac_plugins::HookKind, _: &str) -> bool {
+            true
+        }
+
+        fn binary_extract(
+            &self,
+            _: &str,
+            _: slopvac_extract::BinaryFormat,
+            _: &[u8],
+        ) -> Result<slopvac_extract::Reply, &'static str> {
+            Err("plugin-hook-missing")
+        }
+
+        fn tag(
+            &self,
+            _: &str,
+            _: slopvac_plugins::hooks::Document,
+            _: usize,
+        ) -> Result<Option<Vec<slopvac_plugins::hooks::Tag>>, &'static str> {
+            Err("plugin-hook-missing")
+        }
+
+        fn extract_text(
+            &self,
+            _: &str,
+            _: slopvac_plugins::hooks::Document,
+        ) -> Result<Vec<slopvac_plugins::hooks::Segment>, &'static str> {
+            Err("plugin-hook-missing")
+        }
+
+        fn score(
+            &self,
+            _: &str,
+            _: slopvac_plugins::hooks::FindingsDocument,
+        ) -> Result<Option<f64>, &'static str> {
+            Err("plugin-hook-missing")
+        }
+
+        fn render(
+            &self,
+            _: &str,
+            report: &serde_json::Value,
+            _: &serde_json::Value,
+        ) -> Result<String, &'static str> {
+            self.seen.lock().expect("lock").push(report.clone());
+            self.failure.map_or_else(|| Ok(self.output.to_owned()), Err)
+        }
+
+        fn shutdown(self: Box<Self>) {}
+    }
+
+    type Seen = std::sync::Arc<std::sync::Mutex<Vec<serde_json::Value>>>;
+
+    /// An outcome whose reporter answers `output`, or fails with `failure`.
+    fn outcome_with(output: &'static str, failure: Option<&'static str>) -> (RunOutcome, Seen) {
+        let seen = Seen::default();
+        let kept = std::sync::Arc::clone(&seen);
+        let host = crate::plugin_host::PluginHost::new(
+            vec![(slopvac_plugins::HookKind::Reporter, "html".to_owned())],
+            Box::new(move || {
+                Ok(Box::new(Canned {
+                    output,
+                    failure,
+                    seen: std::sync::Arc::clone(&kept),
+                }))
+            }),
+        );
+        let outcome = RunOutcome {
+            reporter: Some(crate::plugin_host::Reporter::new(
+                std::sync::Arc::new(host),
+                "acme",
+                "html",
+                serde_json::Value::Object(serde_json::Map::new()),
+            )),
+            ..RunOutcome::default()
+        };
+        (outcome, seen)
+    }
+
+    fn lint_matches(args: &[&str]) -> ArgMatches {
+        let mut words = vec!["slopvac", "lint", "--format", "plugin:acme:html"];
+        words.extend_from_slice(args);
+        let matches = crate::cli::command()
+            .try_get_matches_from(words)
+            .expect("arguments parse");
+        matches.subcommand().expect("lint").1.clone()
+    }
+
+    fn deliver_plugin_to(m: &ArgMatches, outcome: &RunOutcome) -> (Result<(), CliError>, Vec<u8>) {
+        let mut out = Vec::new();
+        assert!(plugin_format(m).is_some(), "a plugin format");
+        let result = deliver_plugin(m, outcome, &mut out);
+        (result, out)
+    }
+
+    #[rstest::rstest]
+    #[case::plain("plugin:acme:html", Some(("acme", "html")))]
+    #[case::hyphens("plugin:my-plugin:to-html", Some(("my-plugin", "to-html")))]
+    #[case::no_hook("plugin:acme", None)]
+    #[case::empty_hook("plugin:acme:", None)]
+    #[case::empty_plugin("plugin::html", None)]
+    #[case::extra_part("plugin:acme:html:extra", None)]
+    #[case::no_prefix("acme:html", None)]
+    #[case::built_in("html", None)]
+    #[case::space("plugin:acme:ht ml", None)]
+    #[case::control("plugin:acme:ht\u{1b}ml", None)]
+    fn the_plugin_form_needs_two_plain_parts(
+        #[case] value: &str,
+        #[case] want: Option<(&str, &str)>,
+    ) {
+        let parsed = PluginFormat::parse(value);
+
+        let parsed = parsed
+            .as_ref()
+            .map(|p| (p.plugin.as_str(), p.hook.as_str()));
+        assert_eq!(parsed, want);
+    }
+
+    #[rstest::rstest]
+    #[case::built_in(&["--format", "sarif"], true)]
+    #[case::plugin(&["--format", "plugin:acme:html"], true)]
+    #[case::malformed(&["--format", "plugin:acme"], false)]
+    #[case::unknown(&["--format", "nope"], false)]
+    fn the_parser_takes_a_built_in_name_or_the_plugin_form(
+        #[case] args: &[&str],
+        #[case] accepted: bool,
+    ) {
+        let mut argv = vec!["slopvac", "lint"];
+        argv.extend_from_slice(args);
+
+        let parsed = crate::cli::command().try_get_matches_from(argv);
+
+        assert_eq!(parsed.is_ok(), accepted);
+        if let Err(err) = parsed {
+            assert_eq!(err.kind(), clap::error::ErrorKind::InvalidValue);
+        }
+    }
+
+    #[test]
+    fn a_plugin_format_is_no_built_in_format() {
+        let m = lint_matches(&[]);
+
+        assert_eq!(explicit_format(&m), None);
+        assert_eq!(
+            plugin_format(&m).map(|p| p.key()),
+            Some("acme:html".to_owned())
+        );
+        assert_eq!(
+            format_flag(&m).as_deref(),
+            Some("--format plugin:acme:html")
+        );
+    }
+
+    #[test]
+    fn standard_output_gets_the_escaped_output() {
+        let raw = "a\u{1b}[31m\tb\\c\n::x\n##[group]";
+        let (outcome, _) = outcome_with(raw, None);
+
+        let (result, out) = deliver_plugin_to(&lint_matches(&[]), &outcome);
+
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(
+            String::from_utf8(out).expect("utf-8"),
+            slopvac_sanitize::terminal(raw)
+        );
+        assert!(!slopvac_sanitize::terminal(raw).contains('\u{1b}'));
+    }
+
+    #[test]
+    fn out_gets_the_raw_bytes_and_standard_output_the_path_line() {
+        let raw = "a\u{1b}[31m\r\nb\\c ##[x\n";
+        let (outcome, _) = outcome_with(raw, None);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let target = dir.path().join("r.out");
+        let m = lint_matches(&["--out", target.to_str().expect("utf-8")]);
+
+        let (result, out) = deliver_plugin_to(&m, &outcome);
+
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(std::fs::read(&target).expect("written"), raw.as_bytes());
+        assert!(!out.contains(&0x1b));
+        assert!(
+            String::from_utf8(out)
+                .expect("utf-8")
+                .starts_with("report: ")
+        );
+    }
+
+    #[test]
+    fn a_failed_reporter_keeps_its_code_and_writes_nothing() {
+        let (outcome, _) = outcome_with("unused", Some("plugin-exited"));
+        let dir = tempfile::tempdir().expect("tempdir");
+        let fresh = dir.path().join("fresh.out");
+        let old = dir.path().join("old.out");
+        std::fs::write(&old, b"previous\n").expect("write");
+
+        for (target, existed) in [(&fresh, false), (&old, true)] {
+            let m = lint_matches(&["--out", target.to_str().expect("utf-8")]);
+
+            let (result, out) = deliver_plugin_to(&m, &outcome);
+
+            assert_eq!(result.expect_err("fails").code, "plugin-exited");
+            assert_eq!(out, Vec::<u8>::new());
+            assert_eq!(target.exists(), existed);
+        }
+        assert_eq!(std::fs::read(&old).expect("kept"), b"previous\n");
+        let (result, out) = deliver_plugin_to(&lint_matches(&[]), &outcome);
+        assert_eq!(result.expect_err("fails").code, "plugin-exited");
+        assert_eq!(out, Vec::<u8>::new());
+    }
+
+    #[test]
+    fn open_with_a_plugin_format_is_refused_at_command_entry() {
+        let refused = refuse_open_with_plugin(&lint_matches(&["--open"]));
+
+        assert_eq!(refused.expect_err("refused").code, "usage");
+        assert!(refuse_open_with_plugin(&lint_matches(&[])).is_ok());
+    }
+
+    #[test]
+    fn a_run_with_no_reporter_renders_nothing() {
+        let (result, out) = deliver_plugin_to(&lint_matches(&[]), &RunOutcome::default());
+
+        assert!(result.is_ok());
+        assert_eq!(out, Vec::<u8>::new());
+    }
+
+    #[test]
+    fn the_reporter_gets_the_report_that_format_json_writes() {
+        let (outcome, seen) = outcome_with("ok", None);
+        let json = render_human(
+            Format::Json,
+            &outcome.report,
+            &outcome.sources,
+            &RenderOptions::default(),
+            HumanStyle::default(),
+        )
+        .expect("renders");
+
+        let (result, _) = deliver_plugin_to(&lint_matches(&[]), &outcome);
+
+        assert!(result.is_ok());
+        let sent = seen.lock().expect("lock").clone();
+        let want: serde_json::Value = serde_json::from_str(&json).expect("JSON");
+        assert_eq!(sent, [want]);
     }
 }

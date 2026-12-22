@@ -30,7 +30,8 @@ pub(crate) use synced::test_trust;
 pub(crate) use formats::ConfigRoutes;
 use messages::RuleCatalogError;
 pub use messages::{
-    claimant_entries, hook_claim_entries, hook_suffix_entries, message_entries, notice_entries,
+    claimant_entries, hook_claim_entries, hook_failure_entries, hook_suffix_entries,
+    message_entries, notice_entries,
 };
 pub(crate) use not_applied::{
     MAKES_RUN_INCOMPLETE, error as content_error, message as content_message,
@@ -527,6 +528,11 @@ impl Catalog {
     /// The mapped extractor route for a file named `name`, the longest suffix first.
     pub(crate) fn extractor_for(&self, name: &str) -> Option<&ExtractorRoute> {
         self.context.as_ref()?.extractor_for(name)
+    }
+
+    /// The reporter that the run's `--format` selected, or `None` for a built-in format.
+    pub(crate) fn reporter(&self) -> Option<crate::plugin_host::Reporter> {
+        self.context.as_ref().and_then(|c| c.binary.reporter())
     }
 
     /// The genres and taggers of the run's synced plugins, or `None` when the engines use

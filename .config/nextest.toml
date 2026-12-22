@@ -370,6 +370,15 @@ not test(/^perf_budget::/) & not (
     test(=conformance::colour_off_removes_every_escape_from_both_streams_with_logging_on::case_2_color_never)
   )) |
   (binary_id(slopvac::conformance_versions) & test(=conformance::each_removed_2x_option_fails_with_an_error_and_exit_2)) |
+  (binary_id(slopvac::hooks_s3_reporter) & not (
+    test(=a_listed_reporter_selected_by_format_renders_the_run_with_its_options) |
+    test(=an_unlisted_reporter_pick_stops_before_any_spawn) |
+    test(=a_listed_reporter_of_an_untrusted_plugin_stops_before_any_spawn) |
+    test(=standard_output_is_the_escaped_output) |
+    test(=out_writes_the_output_byte_for_byte) |
+    test(=open_with_a_plugin_format_is_refused_before_any_fix_is_written) |
+    test(=a_failed_render_exits_2_and_creates_and_changes_no_out_file)
+  )) |
   (binary_id(slopvac::doctor) & test(=stored_trust_text_is_validated_before_it_is_printed)) |
   (binary_id(slopvac::explain_config_json) & test(=an_unregistered_assignment_leaves_the_detected_genre_of_its_siblings)) |
   (binary_id(slopvac::format_shorthands) & (

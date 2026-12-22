@@ -102,6 +102,11 @@ pub fn rename_rules(settings: &mut [Setting], bare_old: bool) {
     }
 }
 
+/// Whether `path` is an option object below `hooks.options."<plugin>:<hook>"`.
+fn is_option_object(path: &[String]) -> bool {
+    matches!(path, [hooks, options, _, _, ..] if hooks == "hooks" && options == "options")
+}
+
 fn walk(
     node: &Node,
     path: &mut Vec<String>,
@@ -127,6 +132,15 @@ fn walk(
         let bare_profile = path.as_slice() == ["profile"];
         let bare_category = matches!(path.as_slice(), [c, _] if c == "categories");
         match &e.node.value {
+            Value::Table(inner) if inner.is_empty() && is_option_object(path) => {
+                // A plugin sees an empty option object as `{}`, which differs from an absent one.
+                out.push(Setting {
+                    path: path.clone(),
+                    value: e.node.to_json(),
+                    source,
+                    renamed: None,
+                });
+            }
             Value::Table(_) => walk(&e.node, path, skip, origin, lines, out),
             _ if bare_profile || bare_category => {
                 let mut full = path.clone();
@@ -214,6 +228,18 @@ mod tests {
             json!("warning")
         );
         assert_eq!(find(&s, &["categories", "ste", "weight"]).value, json!(0.5));
+    }
+
+    #[test]
+    fn an_empty_option_object_is_a_setting_and_another_empty_table_is_not() {
+        let s = settings(
+            "[hooks.options.\"acme:html\"]\ntheme = {}\nname = \"x\"\n\n[thresholds]\nempty = {}\n",
+        );
+        assert_eq!(
+            find(&s, &["hooks", "options", "acme:html", "theme"]).value,
+            json!({})
+        );
+        assert_eq!(s.len(), 2, "{s:?}");
     }
 
     #[test]
