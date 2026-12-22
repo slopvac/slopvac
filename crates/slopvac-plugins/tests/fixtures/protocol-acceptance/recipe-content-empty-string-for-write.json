@@ -1,0 +1,6 @@
+{
+  "area": "absent-null",
+  "kind": "reply:recipe",
+  "expect": "accept",
+  "contract": "content is required for write and merge."
+}

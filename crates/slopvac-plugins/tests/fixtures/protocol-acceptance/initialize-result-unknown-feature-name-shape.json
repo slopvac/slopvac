@@ -1,0 +1,8 @@
+{
+  "area": "shapes",
+  "kind": "reply:initialize",
+  "expect": "refuse",
+  "contract": "A name that is neither registered nor prefixed is ignored as unknown, and as a required feature it stops the load.",
+  "code": "required-feature-missing",
+  "note": "Run through the handshake: the manifest lists the feature as required and the host grants no such feature, so the load stops."
+}

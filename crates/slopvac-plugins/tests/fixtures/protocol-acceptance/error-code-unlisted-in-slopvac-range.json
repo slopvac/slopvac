@@ -1,0 +1,7 @@
+{
+  "area": "errors",
+  "kind": "reply:error",
+  "expect": "accept",
+  "contract": "The host reserves the rest of the range.",
+  "value": "internal-error"
+}

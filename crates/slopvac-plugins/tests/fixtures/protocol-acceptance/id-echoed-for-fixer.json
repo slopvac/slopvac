@@ -1,0 +1,16 @@
+{
+  "area": "id-echo",
+  "kind": "reply:fixer",
+  "expect": "refuse",
+  "contract": "A result holds exactly one entry per document, and each entry echoes the document `id`.",
+  "code": "plugin-output-invalid",
+  "request": {
+    "text": "hello",
+    "findings": [
+      [
+        0,
+        5
+      ]
+    ]
+  }
+}

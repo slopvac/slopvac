@@ -1,0 +1,10 @@
+{
+  "area": "paths",
+  "kind": "path:document",
+  "expect": "accept",
+  "contract": "A granted `path` is relative to the project root. For standard input it is `<stdin>`, and for a file outside the root it is `<external>/<file name>`",
+  "value": "a/b/c.md",
+  "request": {
+    "root": "/project"
+  }
+}

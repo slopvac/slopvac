@@ -1,0 +1,7 @@
+{
+  "area": "id-echo",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "A result holds exactly one entry per document, and each entry echoes the document `id`.",
+  "code": "plugin-output-invalid"
+}

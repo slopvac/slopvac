@@ -1,0 +1,7 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "The reasons form the closed [`BinaryDeclineReason`](../../schemas/v3/plugin-protocol.schema.json#/$defs/BinaryDeclineReason) enum.",
+  "code": "plugin-output-invalid"
+}

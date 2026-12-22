@@ -1,0 +1,7 @@
+{
+  "area": "errors",
+  "kind": "reply:error",
+  "expect": "accept",
+  "contract": "A reader ignores a field it does not know, in every message and at every depth.",
+  "value": "internal-error"
+}

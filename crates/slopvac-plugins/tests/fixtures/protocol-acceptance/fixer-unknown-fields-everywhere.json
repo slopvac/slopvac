@@ -1,0 +1,15 @@
+{
+  "area": "ignored-fields",
+  "kind": "reply:fixer",
+  "expect": "accept",
+  "contract": "A reader ignores a field it does not know, in every message and at every depth.",
+  "request": {
+    "text": "hello",
+    "findings": [
+      [
+        0,
+        5
+      ]
+    ]
+  }
+}

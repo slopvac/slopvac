@@ -1,0 +1,7 @@
+{
+  "area": "strict-json",
+  "kind": "message",
+  "expect": "refuse",
+  "contract": "| -32700 | `parse-error` | The body is not valid JSON. |",
+  "code": "plugin-protocol-violation"
+}

@@ -1,0 +1,6 @@
+{
+  "area": "envelope",
+  "kind": "message",
+  "expect": "accept",
+  "contract": "Success or error response."
+}

@@ -1,0 +1,7 @@
+{
+  "area": "shapes",
+  "kind": "declaration",
+  "expect": "refuse",
+  "contract": "The list is required for this kind.",
+  "code": "plugin-output-invalid"
+}

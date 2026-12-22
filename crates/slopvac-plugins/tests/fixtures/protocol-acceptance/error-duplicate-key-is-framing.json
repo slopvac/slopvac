@@ -1,0 +1,7 @@
+{
+  "area": "errors",
+  "kind": "reply:error",
+  "expect": "refuse",
+  "contract": "A duplicate key in an object is a framing error in v1, because readers disagree about which value wins.",
+  "code": "plugin-protocol-violation"
+}

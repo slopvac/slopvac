@@ -1,0 +1,7 @@
+{
+  "area": "envelope",
+  "kind": "message",
+  "expect": "accept",
+  "contract": "Success or error response.",
+  "note": "The envelope check only needs a result key; each method's result shape is checked later."
+}

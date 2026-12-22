@@ -1,0 +1,8 @@
+{
+  "area": "size-cap",
+  "kind": "frame",
+  "expect": "accept",
+  "contract": "A header line has at most 1024 bytes",
+  "value": "frames=1 bodies=7:7b2261223a317d",
+  "limit": 7
+}

@@ -1,0 +1,17 @@
+{
+  "area": "spans",
+  "kind": "reply:extractor",
+  "expect": "host-disagrees",
+  "contract": "Segments are in source order and do not overlap.",
+  "host": {
+    "expect": "accept"
+  },
+  "contract_says": {
+    "expect": "refuse",
+    "code": "plugin-output-invalid"
+  },
+  "request": {
+    "text": "hello"
+  },
+  "note": "The schema states the order and non-overlap of an extractor's segments as a fact about its result. The host does not check either."
+}

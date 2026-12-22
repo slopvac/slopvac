@@ -1,0 +1,7 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "| `part` | Part name | 1024 characters | Unicode code points |",
+  "code": "extract-budget"
+}

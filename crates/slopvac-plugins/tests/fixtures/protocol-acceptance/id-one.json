@@ -1,0 +1,6 @@
+{
+  "area": "envelope",
+  "kind": "message",
+  "expect": "accept",
+  "contract": "Request ids are integers from 1 to 2^53-1."
+}

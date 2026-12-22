@@ -1,0 +1,7 @@
+{
+  "area": "framing",
+  "kind": "frame",
+  "expect": "accept",
+  "contract": "`Content-Length` is required. It is a decimal number with no sign and no leading zeros, except for the single digit 0.",
+  "value": "frames=1 bodies=0:"
+}

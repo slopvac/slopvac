@@ -1,0 +1,7 @@
+{
+  "area": "id-echo",
+  "kind": "reply:tagger",
+  "expect": "refuse",
+  "contract": "| -32006 | `document-invalid` |",
+  "code": "document-invalid"
+}

@@ -1,0 +1,7 @@
+{
+  "area": "ignored-fields",
+  "kind": "reply:provider",
+  "expect": "refuse",
+  "contract": "A reader ignores a field it does not know, in every message and at every depth.",
+  "code": "internal-error"
+}

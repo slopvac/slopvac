@@ -1,0 +1,14 @@
+{
+  "area": "shapes",
+  "kind": "reply:initialize",
+  "expect": "host-disagrees",
+  "contract": "Plugin-local hook identifier.",
+  "host": {
+    "expect": "accept"
+  },
+  "contract_says": {
+    "expect": "refuse",
+    "code": "plugin-output-invalid"
+  },
+  "note": "HookId is `^[a-z][a-z0-9-]*`. The host matches the id against the manifest later, so a wrong id fails there as a declaration mismatch."
+}

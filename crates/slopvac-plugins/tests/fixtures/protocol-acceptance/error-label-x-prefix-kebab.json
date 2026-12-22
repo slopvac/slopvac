@@ -1,0 +1,7 @@
+{
+  "area": "errors",
+  "kind": "reply:error",
+  "expect": "accept",
+  "contract": "`data.slopvac_code` is the stable kebab-case string",
+  "value": "internal-error"
+}

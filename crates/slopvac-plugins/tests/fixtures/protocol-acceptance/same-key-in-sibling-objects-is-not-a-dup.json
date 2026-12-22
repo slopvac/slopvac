@@ -1,0 +1,6 @@
+{
+  "area": "strict-json",
+  "kind": "message",
+  "expect": "accept",
+  "contract": "A duplicate key in an object is a framing error in v1, because readers disagree about which value wins."
+}

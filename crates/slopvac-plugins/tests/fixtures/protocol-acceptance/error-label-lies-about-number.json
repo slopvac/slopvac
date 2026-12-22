@@ -1,0 +1,7 @@
+{
+  "area": "errors",
+  "kind": "reply:error",
+  "expect": "accept",
+  "contract": "A numeric code never changes meaning.",
+  "value": "extract-malformed"
+}

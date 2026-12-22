@@ -1,0 +1,6 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "accept",
+  "contract": "Two or more segments may share one span, and spans may overlap."
+}

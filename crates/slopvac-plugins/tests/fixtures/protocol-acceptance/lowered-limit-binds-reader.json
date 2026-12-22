@@ -1,0 +1,9 @@
+{
+  "area": "size-cap",
+  "kind": "frame",
+  "expect": "refuse",
+  "contract": "the plugin may lower it in its reply, not raise it. The lower value binds both directions.",
+  "code": "plugin-protocol-violation",
+  "limit": 70000,
+  "append_spaces": 99998
+}

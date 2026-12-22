@@ -1,0 +1,8 @@
+{
+  "area": "strict-json",
+  "kind": "message",
+  "expect": "refuse",
+  "contract": "A duplicate key in an object is a framing error in v1, because readers disagree about which value wins.",
+  "code": "plugin-protocol-violation",
+  "note": "The key `a` written two ways is one key after decoding."
+}

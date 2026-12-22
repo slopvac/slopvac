@@ -1,0 +1,7 @@
+{
+  "area": "framing",
+  "kind": "frame",
+  "expect": "accept",
+  "contract": "A header line has at most 1024 bytes, and a header block has at most 8 lines.",
+  "value": "frames=1 bodies=7:7b2261223a317d"
+}

@@ -1,0 +1,6 @@
+{
+  "area": "ignored-fields",
+  "kind": "reply:binary-extractor",
+  "expect": "accept",
+  "contract": "it is an open object like every protocol message (section 9)."
+}

@@ -1,0 +1,6 @@
+{
+  "area": "absent-null",
+  "kind": "reply:binary-extractor",
+  "expect": "accept",
+  "contract": "locator, when present, the place inside it"
+}

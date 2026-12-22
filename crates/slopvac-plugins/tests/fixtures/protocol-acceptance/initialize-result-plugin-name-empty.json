@@ -1,0 +1,14 @@
+{
+  "area": "shapes",
+  "kind": "reply:initialize",
+  "expect": "host-disagrees",
+  "contract": "Program name and version of the host or the plugin.",
+  "host": {
+    "expect": "accept"
+  },
+  "contract_says": {
+    "expect": "refuse",
+    "code": "plugin-output-invalid"
+  },
+  "note": "The schema gives Name.name and Name.version minLength 1; the host does not check it. Both are for logs only."
+}

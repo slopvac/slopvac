@@ -1,0 +1,7 @@
+{
+  "area": "strict-json",
+  "kind": "message",
+  "expect": "refuse",
+  "contract": "The body is one JSON value in UTF-8 without a byte order mark.",
+  "code": "plugin-protocol-violation"
+}

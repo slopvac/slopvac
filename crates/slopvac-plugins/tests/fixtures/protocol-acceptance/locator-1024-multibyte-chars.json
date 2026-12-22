@@ -1,0 +1,6 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "accept",
+  "contract": "Unicode code points of the form that breached"
+}

@@ -1,0 +1,6 @@
+{
+  "area": "ignored-fields",
+  "kind": "reply:tagger",
+  "expect": "accept",
+  "contract": "A key with the prefix `x-` is ignored everywhere."
+}

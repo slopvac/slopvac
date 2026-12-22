@@ -1,0 +1,7 @@
+{
+  "area": "errors",
+  "kind": "reply:error",
+  "expect": "accept",
+  "contract": "| -32700 | `parse-error` |",
+  "value": "parse-error"
+}

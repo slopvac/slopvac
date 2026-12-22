@@ -1,0 +1,7 @@
+{
+  "area": "shapes",
+  "kind": "reply:initialize",
+  "expect": "refuse",
+  "contract": "Protocol version. An integer of 1 or more, with no upper bound.",
+  "code": "plugin-output-invalid"
+}

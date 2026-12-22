@@ -1,0 +1,7 @@
+{
+  "area": "framing",
+  "kind": "frame",
+  "expect": "refuse",
+  "contract": "Lines end in `\\r\\n`. A bare `\\n` is a framing error.",
+  "code": "plugin-protocol-violation"
+}

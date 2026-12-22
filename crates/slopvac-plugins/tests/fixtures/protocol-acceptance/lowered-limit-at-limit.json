@@ -1,0 +1,9 @@
+{
+  "area": "size-cap",
+  "kind": "frame",
+  "expect": "accept",
+  "contract": "the plugin may lower it in its reply, not raise it. The lower value binds both directions.",
+  "value": "frames=1 bodies=70000:7b7d202020202020202020202020202020202020202020202020202020202020..20202020202020202020202020202020",
+  "limit": 70000,
+  "append_spaces": 69998
+}

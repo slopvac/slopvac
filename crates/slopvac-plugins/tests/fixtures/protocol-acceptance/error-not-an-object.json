@@ -1,0 +1,7 @@
+{
+  "area": "errors",
+  "kind": "reply:error",
+  "expect": "refuse",
+  "contract": "Errors use the JSON-RPC error object.",
+  "code": "plugin-output-invalid"
+}

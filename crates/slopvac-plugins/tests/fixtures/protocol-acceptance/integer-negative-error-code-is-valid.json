@@ -1,0 +1,6 @@
+{
+  "area": "strict-json",
+  "kind": "message",
+  "expect": "accept",
+  "contract": "Signed values are valid where the schema allows them, such as the negative JSON-RPC error `code`."
+}

@@ -1,0 +1,1 @@
+{"results":[{"document":"d1","outcome":"extracted","segments":[{"part":"p","locator":"l","span":{"start":0,"end":5.5},"text":"t","context":"prose","role":"body"}]}]}

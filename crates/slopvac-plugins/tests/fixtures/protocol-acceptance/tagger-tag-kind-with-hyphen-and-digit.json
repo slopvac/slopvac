@@ -1,0 +1,6 @@
+{
+  "area": "shapes",
+  "kind": "reply:tagger",
+  "expect": "accept",
+  "contract": "context labels the region, for example prose or code."
+}

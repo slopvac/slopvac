@@ -1,0 +1,7 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "outcome extracted carries one or more segments in reading order; empty and no-source carry none.",
+  "code": "plugin-output-invalid"
+}

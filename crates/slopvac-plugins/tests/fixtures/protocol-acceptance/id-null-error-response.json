@@ -1,0 +1,6 @@
+{
+  "area": "envelope",
+  "kind": "message",
+  "expect": "accept",
+  "contract": "id is null only when the sender could not read the request id, for example after a parse error."
+}

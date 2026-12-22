@@ -1,0 +1,13 @@
+{
+  "area": "id-echo",
+  "kind": "reply:provider",
+  "expect": "accept",
+  "contract": "The `item` of each entry must match exactly one requested item. A missing, extra, or duplicate item makes the whole result invalid",
+  "value": "i1=ok,i2=offline",
+  "request": {
+    "items": [
+      "i1",
+      "i2"
+    ]
+  }
+}

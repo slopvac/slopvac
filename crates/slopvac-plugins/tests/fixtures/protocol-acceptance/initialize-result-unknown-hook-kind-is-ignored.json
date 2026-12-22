@@ -1,0 +1,6 @@
+{
+  "area": "shapes",
+  "kind": "reply:initialize",
+  "expect": "accept",
+  "contract": "A hook kind that the host does not know is ignored."
+}

@@ -1,0 +1,7 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "Fields for sizes, counts, spans and finding indices also require 0 or more",
+  "code": "plugin-output-invalid"
+}

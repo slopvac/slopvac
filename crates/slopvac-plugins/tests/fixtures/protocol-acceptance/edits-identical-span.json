@@ -1,0 +1,20 @@
+{
+  "area": "fixer-envelope",
+  "kind": "reply:fixer",
+  "expect": "refuse",
+  "contract": "The host rejects every edit of a document when one edit names a missing finding, lies outside its finding span, or overlaps another edit.",
+  "code": "plugin-output-invalid",
+  "request": {
+    "text": "hello world",
+    "findings": [
+      [
+        0,
+        5
+      ],
+      [
+        6,
+        11
+      ]
+    ]
+  }
+}

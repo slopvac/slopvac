@@ -1,0 +1,8 @@
+{
+  "area": "shapes",
+  "kind": "reply:initialize",
+  "expect": "refuse",
+  "contract": "The floor is 64 KiB (65536).",
+  "code": "plugin-output-invalid",
+  "note": "Run through the handshake: the host refuses the value in its reply check, before initialization completes."
+}

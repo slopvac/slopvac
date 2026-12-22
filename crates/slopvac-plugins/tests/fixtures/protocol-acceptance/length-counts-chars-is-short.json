@@ -1,0 +1,8 @@
+{
+  "area": "framing",
+  "kind": "frame",
+  "expect": "refuse",
+  "contract": "`Content-Length` counts the body bytes.",
+  "code": "plugin-protocol-violation",
+  "note": "The sender counted characters (9), not bytes (10). The reader takes 9 bytes; the leftover byte is not a frame."
+}

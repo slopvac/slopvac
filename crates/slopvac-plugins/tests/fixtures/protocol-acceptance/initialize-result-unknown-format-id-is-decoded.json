@@ -1,0 +1,7 @@
+{
+  "area": "shapes",
+  "kind": "reply:initialize",
+  "expect": "accept",
+  "contract": "A reply that lists a format the manifest does not list for the same hook is `plugin-declaration-mismatch` (section 4.3).",
+  "note": "Shape only: the host compares the formats with the manifest afterwards."
+}

@@ -1,0 +1,8 @@
+{
+  "area": "errors",
+  "kind": "reply:error",
+  "expect": "accept",
+  "contract": "A numeric code never changes meaning.",
+  "value": "method-not-found",
+  "note": "The host reports the code that the number names. The label the plugin sends never decides."
+}

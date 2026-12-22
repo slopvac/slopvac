@@ -1,0 +1,6 @@
+{
+  "area": "ignored-fields",
+  "kind": "reply:binary-extractor",
+  "expect": "accept",
+  "contract": "The set is extensible (section 9), and a reader keeps a role it does not know."
+}

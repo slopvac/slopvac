@@ -1,0 +1,9 @@
+{
+  "area": "spans",
+  "kind": "reply:tagger",
+  "expect": "accept",
+  "contract": "It does not fall between the CR and LF of one CRLF.",
+  "request": {
+    "text": "a\r"
+  }
+}

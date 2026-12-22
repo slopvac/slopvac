@@ -1,0 +1,7 @@
+{
+  "area": "shapes",
+  "kind": "declaration",
+  "expect": "refuse",
+  "contract": "Plugin-defined formats are not part of 3.0. A hook may declare only ids from this list. The host validates the manifest before spawn and refuses a manifest that declares any other id",
+  "code": "plugin-output-invalid"
+}

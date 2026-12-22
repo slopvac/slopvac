@@ -1,0 +1,7 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "`extract-unsupported` always means a skipped part. It is never a per-document error, and the schema rejects it as one.",
+  "code": "plugin-output-invalid"
+}

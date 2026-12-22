@@ -1,0 +1,7 @@
+{
+  "area": "ignored-fields",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "A breach of any budget is `extract-budget` (-32010).",
+  "code": "extract-budget"
+}

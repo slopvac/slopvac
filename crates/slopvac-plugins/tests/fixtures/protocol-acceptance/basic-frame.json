@@ -1,0 +1,7 @@
+{
+  "area": "framing",
+  "kind": "frame",
+  "expect": "accept",
+  "contract": "`Content-Length` counts the body bytes.",
+  "value": "frames=1 bodies=7:7b2261223a317d"
+}

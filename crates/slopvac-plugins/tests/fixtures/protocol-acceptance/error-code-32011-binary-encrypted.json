@@ -1,0 +1,7 @@
+{
+  "area": "errors",
+  "kind": "reply:error",
+  "expect": "accept",
+  "contract": "| -32011 | `binary-encrypted` |",
+  "value": "binary-encrypted"
+}

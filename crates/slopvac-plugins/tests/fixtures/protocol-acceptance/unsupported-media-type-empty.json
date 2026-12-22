@@ -1,0 +1,7 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "media_type is the content type the container declares for it, when it declares one.",
+  "code": "plugin-output-invalid"
+}

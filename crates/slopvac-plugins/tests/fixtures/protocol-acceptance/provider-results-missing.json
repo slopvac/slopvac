@@ -1,0 +1,7 @@
+{
+  "area": "shapes",
+  "kind": "reply:provider",
+  "expect": "refuse",
+  "contract": "A required field that is missing or has the wrong type makes the message invalid, however lenient the rest of the rules are.",
+  "code": "plugin-output-invalid"
+}

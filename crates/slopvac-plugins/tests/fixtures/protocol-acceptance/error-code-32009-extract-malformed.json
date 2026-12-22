@@ -1,0 +1,7 @@
+{
+  "area": "errors",
+  "kind": "reply:error",
+  "expect": "accept",
+  "contract": "| -32009 | `extract-malformed` |",
+  "value": "extract-malformed"
+}

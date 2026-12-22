@@ -1,0 +1,7 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "A reason outside it is a protocol violation, and the host reports `plugin-output-invalid`.",
+  "code": "plugin-output-invalid"
+}

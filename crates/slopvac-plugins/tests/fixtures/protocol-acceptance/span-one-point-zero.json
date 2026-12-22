@@ -1,0 +1,7 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "`1.0` and `1e2` are invalid.",
+  "code": "plugin-output-invalid"
+}

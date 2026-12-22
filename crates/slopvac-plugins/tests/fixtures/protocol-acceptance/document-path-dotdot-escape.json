@@ -1,0 +1,10 @@
+{
+  "area": "paths",
+  "kind": "path:document",
+  "expect": "accept",
+  "contract": "It is relative, and has no `..` segment, no drive letter and no backslash.",
+  "value": "<external>/x",
+  "request": {
+    "root": "/project"
+  }
+}

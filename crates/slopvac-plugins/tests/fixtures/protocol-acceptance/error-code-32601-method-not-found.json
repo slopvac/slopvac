@@ -1,0 +1,7 @@
+{
+  "area": "errors",
+  "kind": "reply:error",
+  "expect": "accept",
+  "contract": "| -32601 | `method-not-found` |",
+  "value": "method-not-found"
+}
