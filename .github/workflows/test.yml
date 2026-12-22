@@ -43,15 +43,15 @@ permissions:
   contents: read
   pull-requests: read
 
-# Pull requests key on their number, and a newer push cancels the older run.
-# Pushes to main key on the commit and queue entries on their ref, which embeds
-# the PR number and head SHA. Those runs therefore never share a group, and they
-# are never cancelled: a shared group would still drop a pending run. Scheduled
-# and dispatched runs key on their ref, so two full runs on main never overlap.
+# Pull requests key on their number, and a newer push cancels the older run. Every other
+# event (a push to main, a merge-queue entry, the nightly run or a dispatch) gets a group of
+# its own run, so it is never cancelled and never drops a pending run of the same kind. This
+# is the shape of sjors-agentic/ci-workflows docs/test-tiers.md#triggers-and-concurrency.
 concurrency:
   group: >-
-    ci-${{ github.event.pull_request.number ||
-    (github.event_name == 'push' && github.sha) || github.ref }}
+    ${{ github.event_name == 'pull_request' &&
+    format('ci-pr-{0}', github.event.pull_request.number) ||
+    format('ci-{0}-{1}-{2}', github.event_name, github.sha, github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -814,7 +814,7 @@ jobs:
     name: Hooks
     needs: changes
     if: github.event_name != 'push'
-    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
     permissions:
       contents: read
     with:
@@ -1257,7 +1257,7 @@ jobs:
     name: Supply chain
     needs: changes
     if: github.event_name != 'push' && github.event_name != 'schedule'
-    uses: sjors-agentic/ci-workflows/.github/workflows/supply-chain.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/supply-chain.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
     permissions:
       contents: read
     with:
@@ -1270,7 +1270,7 @@ jobs:
     name: Workflow security
     needs: changes
     if: github.event_name != 'push' && github.event_name != 'schedule'
-    uses: sjors-agentic/ci-workflows/.github/workflows/security.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/security.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
     # The shared scan job asks for actions: read; a call must grant it.
     permissions:
       contents: read
@@ -1283,7 +1283,7 @@ jobs:
     name: Secrets scan
     needs: changes
     if: github.event_name != 'push' && github.event_name != 'schedule'
-    uses: sjors-agentic/ci-workflows/.github/workflows/secrets-scan.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/secrets-scan.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
     permissions:
       contents: read
 
@@ -1316,7 +1316,7 @@ jobs:
     if: >-
       ${{ !cancelled() && github.event_name == 'workflow_dispatch' &&
       needs.fast-gate.outputs.verdict == 'pass' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
     permissions:
       contents: read
       security-events: write
@@ -1517,7 +1517,7 @@ jobs:
       - queue-dependency-review
       - plugins
     if: ${{ always() && github.event_name != 'push' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}
@@ -1563,7 +1563,7 @@ jobs:
       - docs-site
       - plugins
     if: ${{ always() && github.event_name != 'push' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}

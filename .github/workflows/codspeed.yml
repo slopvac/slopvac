@@ -22,7 +22,8 @@ name: codspeed
 #
 # A pull request builds and runs only what its diff can move, on small cases (`plan`,
 # scripts/ci/codspeed_plan.py, tested in tests/test_codspeed_plan.py): the small lint fixture,
-# the 50-sentence claims cases and the affected `exec` entries. It never starts a walltime job:
+# the 50-sentence claims cases and the affected `exec` entries, in Simulation only: Memory runs
+# on a push to main, the nightly run and a release candidate. It never starts a walltime job:
 # `macro` is `none` on every pull request, `bench:macro` included, so walltime runs only on the
 # nightly run, a release candidate and a dispatch. Target time of a pull request, from the start
 # of the run to its last job: `plan` 1 minute, `benches` 5 minutes, `exec` 5 minutes.
@@ -31,7 +32,9 @@ on:
     branches: [main]
     tags: ["rc/v[0-9]*"]
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    # No `labeled`: a label measures nothing new, because the shared block skips a labeled run
+    # and a pull request never runs walltime.
+    types: [opened, synchronize, reopened]
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
@@ -49,8 +52,10 @@ on:
 permissions: {}
 
 concurrency:
-  # yamllint disable-line rule:line-length
-  group: ${{ (github.event_name == 'pull_request' && !(github.event.action == 'labeled' && github.event.label.name != 'bench:macro')) && format('codspeed-pr-{0}', github.event.pull_request.number) || format('codspeed-run-{0}', github.run_id) }}
+  group: >-
+    ${{ github.event_name == 'pull_request' &&
+    format('codspeed-pr-{0}', github.event.pull_request.number) ||
+    format('codspeed-run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -84,8 +89,7 @@ jobs:
   benches:
     needs: plan
     if: ${{ needs.plan.outputs.benches == 'true' }}
-    # Pinned to the ci-workflows#133 merge commit: re-pin to v3.0.0 on release.
-    uses: sjors-agentic/ci-workflows/.github/workflows/codspeed.yml@457e991bf9830f60a947b665b385bbd8af46a424 # v2.1.0+133
+    uses: sjors-agentic/ci-workflows/.github/workflows/codspeed.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
     permissions:
       contents: read
       id-token: write
@@ -94,8 +98,10 @@ jobs:
       setup: '{"tools":"rust","install":"none"}'
       # The block installs cargo-codspeed 6.2.0, the version of codspeed-divan-compat in Cargo.lock.
       cargo-codspeed: 6.2.0
-      # Simulation alone on a pull request; the baseline runs add Memory.
-      mode: ${{ github.event_name == 'pull_request' && 'simulation' || 'simulation,memory' }}
+      # Simulation alone on a pull request (`pr-mode` replaces `mode` there); Memory runs on a push
+      # to main, the nightly run, a release candidate and a dispatch.
+      mode: simulation,memory
+      pr-mode: simulation
       # The whole of both benchmarks off a pull request, the affected small cases on one.
       build: ${{ needs.plan.outputs.build }}
       command: ${{ needs.plan.outputs.command }}
@@ -113,14 +119,16 @@ jobs:
   exec:
     needs: plan
     if: ${{ needs.plan.outputs.exec == 'true' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/codspeed.yml@457e991bf9830f60a947b665b385bbd8af46a424 # v2.1.0+133
+    uses: sjors-agentic/ci-workflows/.github/workflows/codspeed.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
     permissions:
       contents: read
       id-token: write
     with:
       setup: '{"tools":"rust","install":"none"}'
-      # Simulation alone on a pull request; the baseline runs add Memory.
-      mode: ${{ github.event_name == 'pull_request' && 'simulation' || 'simulation,memory' }}
+      # Simulation alone on a pull request (`pr-mode` replaces `mode` there); Memory runs on a push
+      # to main, the nightly run, a release candidate and a dispatch.
+      mode: simulation,memory
+      pr-mode: simulation
       # A glibc build that keeps its symbols: the release profile strips them, and simulation
       # rejects a static executable. The `codspeed` profile (Cargo.toml) inherits the release
       # settings. No `command`: the action runs the `exec` entries of ./codspeed.yml. On a pull

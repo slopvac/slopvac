@@ -275,18 +275,11 @@ def test_walltime_keeps_its_generation_off_a_pull_request(context, gen):
     assert value(JOBS["benches"]["with"]["macro"], context) == gen
 
 
+# The shared block reads `pr-mode` on a pull request and `mode` on every other event.
 @pytest.mark.parametrize("job", ["benches", "exec"])
-@pytest.mark.parametrize(
-    ("event", "mode"),
-    [
-        ("pull_request", "simulation"),
-        ("push", "simulation,memory"),
-        ("schedule", "simulation,memory"),
-        ("workflow_dispatch", "simulation,memory"),
-    ],
-)
-def test_a_pull_request_measures_simulation_only(job, event, mode):
-    assert value(JOBS[job]["with"]["mode"], {"github.event_name": event, "inputs.gen": None}) == mode
+def test_a_pull_request_measures_simulation_only_and_other_events_add_memory(job):
+    assert JOBS[job]["with"]["pr-mode"] == "simulation"
+    assert JOBS[job]["with"]["mode"] == "simulation,memory"
 
 
 def test_the_benchmark_jobs_take_their_commands_from_the_plan():

@@ -279,15 +279,26 @@ MANUAL = {**NIGHTLY, "event_name": "workflow_dispatch"}
 
 def test_concurrency_group_is_unique_per_run():
     template = load("test.yml")["concurrency"]["group"]
-    contexts = (PULL_REQUEST, MERGE_GROUP, OTHER_ENTRY, PUSH_MAIN, NEXT_PUSH, NIGHTLY)
+    # Every run but a pull request keys on its own run id, so two queue entries, two pushes
+    # or two full runs on one commit never share a group.
+    contexts = (
+        PULL_REQUEST,
+        {**MERGE_GROUP, "sha": "c" * 40, "run_id": 11},
+        {**OTHER_ENTRY, "sha": "e" * 40, "run_id": 12},
+        {**PUSH_MAIN, "run_id": 13},
+        {**NEXT_PUSH, "run_id": 14},
+        {**NIGHTLY, "run_id": 15},
+        {**MANUAL, "run_id": 16},
+    )
     groups = [render(template, flat(c)) for c in contexts]
     assert groups == [
-        "ci-7",
-        "ci-refs/heads/gh-readonly-queue/main/pr-7-aaaa",
-        "ci-refs/heads/gh-readonly-queue/main/pr-8-dddd",
-        "ci-" + "1" * 40,
-        "ci-" + "2" * 40,
-        "ci-refs/heads/main",
+        "ci-pr-7",
+        "ci-merge_group-" + "c" * 40 + "-11",
+        "ci-merge_group-" + "e" * 40 + "-12",
+        "ci-push-" + "1" * 40 + "-13",
+        "ci-push-" + "2" * 40 + "-14",
+        "ci-schedule-" + "1" * 40 + "-15",
+        "ci-workflow_dispatch-" + "1" * 40 + "-16",
     ]
 
 
@@ -297,7 +308,7 @@ def test_concurrency_group_is_unique_per_run():
 def test_every_pull_request_run_keeps_the_group_of_its_pull_request(action):
     template = load("test.yml")["concurrency"]["group"]
     event = {"action": action, "pull_request": {"number": 7}}
-    assert render(template, flat({**PULL_REQUEST, "event": event})) == "ci-7"
+    assert render(template, flat({**PULL_REQUEST, "event": event})) == "ci-pr-7"
 
 
 def test_a_label_starts_no_ci_run():
@@ -558,12 +569,15 @@ NOT_DRAFT_IDS = ["ready", "queue", "main", "tag"]
 # codspeed.yml is report-only: it runs on a draft too, so the benchmark report shows before a
 # pull request is ready, and it never runs in the merge queue. It has its own test below.
 REPORT_ONLY_WORKFLOWS = {"codspeed.yml"}
+# pr-title.yml checks the title and nothing else, on a draft too, and passes at once in the
+# queue. It has its own test below.
+TITLE_WORKFLOWS = {"pr-title.yml"}
 
 
 def pull_request_workflows() -> dict[str, dict]:
     found = {}
     for path in sorted(WORKFLOWS.glob("*.yml")):
-        if path.name in REPORT_ONLY_WORKFLOWS:
+        if path.name in REPORT_ONLY_WORKFLOWS | TITLE_WORKFLOWS:
             continue
         workflow = load(path.name)
         triggers = workflow["on"]
@@ -605,8 +619,12 @@ def test_the_codspeed_workflow_reports_on_a_draft_and_never_runs_in_the_queue():
         "opened",
         "synchronize",
         "reopened",
-        "labeled",
     ]
+    # A pull request's runs share one group, so a push cancels the older run. Every other
+    # event keys on its own run.
+    group = workflow["concurrency"]["group"]
+    assert render(group, flat(PULL_REQUEST)) == "codspeed-pr-7"
+    assert render(group, flat({**PUSH_MAIN, "run_id": 13})) == "codspeed-run-13"
     # No other workflow or gate needs it: its own `plan` job is the only `needs`, and no
     # workflow needs it.
     assert workflow["permissions"] == {}
@@ -620,6 +638,30 @@ def test_the_codspeed_workflow_reports_on_a_draft_and_never_runs_in_the_queue():
     for path in WORKFLOWS.glob("*.yml"):
         for job in load(path.name)["jobs"].values():
             assert "codspeed" not in str(job.get("needs", ""))
+
+
+def test_the_title_check_reruns_on_a_retitle_and_reports_in_the_queue():
+    workflow = load("pr-title.yml")
+    assert workflow["on"] == {
+        "pull_request": {
+            "types": ["opened", "edited", "synchronize", "reopened", "ready_for_review"]
+        },
+        "merge_group": {"types": ["checks_requested"]},
+    }
+    assert workflow["permissions"] == {}
+    # One job, `pr-title`, calls the shared block's `check` job: the context `pr-title / check`.
+    (name, job), = workflow["jobs"].items()
+    assert name == "pr-title"
+    assert job["uses"].startswith("sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@")
+    assert job["permissions"] == {}
+    group = workflow["concurrency"]["group"]
+    edited = {**PULL_REQUEST, "event": {"action": "edited", "pull_request": {"number": 7}}}
+    assert render(group, flat(edited)) == render(group, flat(PULL_REQUEST)) == "title-pr-7"
+    entry = {**MERGE_GROUP, "sha": "c" * 40, "run_id": 11}
+    assert render(group, flat(entry)) == "title-" + "c" * 40 + "-11"
+    cancels = workflow["concurrency"]["cancel-in-progress"]
+    assert evaluate(cancels, ctx(PULL_REQUEST)) == "true"
+    assert evaluate(cancels, ctx(MERGE_GROUP)) == "false"
 
 
 # The slow jobs need `fast-gate`, so they are no root: a draft fails the gate, which
@@ -658,7 +700,7 @@ def test_root_jobs_run_for_everything_but_a_draft(workflow, job, context):
     assert runs(load(workflow)["jobs"][job]["if"], context) is expected
 
 
-# The shared ci-gate (ci-workflows v1.9.0, ci-gate.yml) reads a draft from this expression.
+# The shared ci-gate (ci-workflows v3.1.0, ci-gate.yml) reads a draft from this expression.
 GATE_DRAFT = "${{ github.event.pull_request.draft == true }}"
 
 
