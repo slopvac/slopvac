@@ -132,8 +132,9 @@ def files_below(root: Path) -> list[str]:
 def legacy_dir(dist: Path, site: Site) -> Path | None:
     """The directory of the old-base tree inside ``dist``, or None without ``legacy_url``.
 
-    Refuses a base with an empty, ``.`` or ``..`` segment, and a base that resolves,
-    through a link or otherwise, to ``dist`` itself or to a place outside it.
+    Refuses a base with an empty, ``.`` or ``..`` segment, and a base any of whose
+    segments below ``dist`` is a link: a link could alias the canonical tree or a place
+    outside the artifact, so the rewrite would delete or overwrite it.
     """
     if site.legacy_base is None:
         return None
@@ -142,10 +143,11 @@ def legacy_dir(dist: Path, site: Site) -> Path | None:
         raise SystemExit(
             f"legacy base {site.legacy_base!r} must be plain path segments, without . or .."
         )
-    root = dist.resolve()
-    target = root.joinpath(*parts).resolve()
-    if target == root or not target.is_relative_to(root):
-        raise SystemExit(f"legacy base {site.legacy_base!r} does not stay below {dist}")
+    target = dist.resolve()
+    for part in parts:
+        target = target / part
+        if target.is_symlink():
+            raise SystemExit(f"legacy base {site.legacy_base!r} passes through link {target}")
     return target
 
 

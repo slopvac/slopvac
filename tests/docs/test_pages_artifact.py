@@ -7,7 +7,11 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
+import time
+from collections.abc import Iterator
 from html.parser import HTMLParser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -150,19 +154,29 @@ def test_a_legacy_base_with_dot_segments_deletes_nothing(tmp_path: Path, base: s
     assert _files(tmp_path) == before
 
 
-def test_a_legacy_base_that_leaves_the_artifact_through_a_link_deletes_nothing(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("link", "points_to", "base"),
+    [
+        ("old", "../outside", "/old/"),
+        ("slopvac", "v3", "/slopvac/"),
+        ("a", "v3", "/a/rules/"),
+    ],
+    ids=["leaves-the-artifact", "aliases-the-canonical-tree", "aliases-a-parent"],
+)
+def test_a_legacy_base_through_a_link_writes_and_deletes_nothing(
+    tmp_path: Path, link: str, points_to: str, base: str
 ) -> None:
     dist = _write_site(tmp_path / "dist")
     (tmp_path / "outside").mkdir()
     (tmp_path / "outside/keep.txt").write_text("keep")
-    (dist / "old").symlink_to(tmp_path / "outside", target_is_directory=True)
+    (dist / link).symlink_to(points_to, target_is_directory=True)
+    before = {p: (tmp_path / p).read_bytes() for p in _files(tmp_path)}
     site = build_site.Site(
-        url=SITE.url, api_version="v3", schema_base=SITE.schema_base, legacy_base="/old/"
+        url=SITE.url, api_version="v3", schema_base=SITE.schema_base, legacy_base=base
     )
     with pytest.raises(SystemExit, match="legacy"):
         pages_artifact.finish(dist, site)
-    assert (tmp_path / "outside/keep.txt").read_text() == "keep"
+    assert {p: (tmp_path / p).read_bytes() for p in _files(tmp_path)} == before
 
 
 @pytest.mark.parametrize(
@@ -457,3 +471,57 @@ def test_the_default_deadline_ends_before_the_job_timeout() -> None:
     minutes = int(probe_job.split("timeout-minutes:", 1)[1].split()[0])
     # The fetch that starts last may run its full timeout after the deadline check.
     assert probe_site.DEFAULT_DEADLINE + probe_site.FETCH_TIMEOUT < minutes * 60 - 60
+
+
+class _Handler(BaseHTTPRequestHandler):
+    """``/ok`` answers whole, ``/gone`` 404s, ``/short`` ends early, ``/slow`` trickles."""
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+    def do_GET(self) -> None:
+        if self.path == "/gone":
+            self.send_error(404)
+            return
+        body = b"0123456789"
+        self.send_response(200)
+        self.send_header("Content-Length", str(100 if self.path == "/short" else len(body)))
+        self.end_headers()
+        if self.path != "/slow":
+            self.wfile.write(body)
+            return
+        # Each byte arrives well inside one socket timeout, but the whole body does not
+        # arrive inside the fetch's time.
+        for byte in body:
+            self.wfile.write(bytes([byte]))
+            self.wfile.flush()
+            time.sleep(0.02)
+
+
+@pytest.fixture(scope="module")
+def server() -> Iterator[str]:
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    httpd.daemon_threads = True
+    thread = threading.Thread(target=httpd.serve_forever, args=(0.01,), daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{httpd.server_address[1]}"
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def test_a_real_fetch_returns_the_status_and_body(server: str) -> None:
+    assert probe_site.fetch(f"{server}/ok", 5.0) == probe_site.Response(200, b"0123456789")
+    assert probe_site.fetch(f"{server}/gone", 5.0) == probe_site.Response(404, b"")
+
+
+def test_a_truncated_body_is_a_retryable_failure(server: str) -> None:
+    response = probe_site.fetch(f"{server}/short", 5.0)
+    assert (response.status, response.body) == (0, b"")
+    assert response.error
+
+
+def test_a_body_still_arriving_at_the_deadline_is_a_failure(server: str) -> None:
+    # The body takes 0.2 s in all; the fetch has 0.05 s.
+    response = probe_site.fetch(f"{server}/slow", 0.05)
+    assert (response.status, response.body) == (0, b"")
+    assert response.error == probe_site.FETCH_TIMED_OUT

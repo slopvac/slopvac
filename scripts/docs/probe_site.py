@@ -19,8 +19,10 @@ the standard library, so it runs without the project environment.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import sys
+import threading
 import time
 import tomllib
 import urllib.error
@@ -37,6 +39,7 @@ FETCH_TIMEOUT = 30.0  # seconds one request may take
 # timeout; a test keeps this value and one fetch below it.
 DEFAULT_DEADLINE = 480.0
 DEADLINE_PASSED = "not checked: the probe deadline passed"
+FETCH_TIMED_OUT = "timed out: the response did not finish within the fetch time"
 
 
 @dataclass(frozen=True)
@@ -150,15 +153,40 @@ def problem(check: Check, response: Response, same: Response | None = None) -> P
     return None
 
 
-def fetch(url: str, timeout: float) -> Response:
+def _fetch_once(url: str, timeout: float, end: float) -> Response:
     request = urllib.request.Request(url, headers={"User-Agent": "slopvac-docs-probe"})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as reply:
-            return Response(reply.status, reply.read())
+            chunks: list[bytes] = []
+            while chunk := reply.read1(65536):
+                if time.monotonic() >= end:
+                    return Response(0, b"", error=FETCH_TIMED_OUT)
+                chunks.append(chunk)
+            if reply.length:  # a declared Content-Length the body fell short of
+                raise http.client.IncompleteRead(b"".join(chunks), reply.length)
+            return Response(reply.status, b"".join(chunks))
     except urllib.error.HTTPError as error:
         return Response(error.code, b"")
-    except (urllib.error.URLError, OSError) as error:
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
         return Response(0, b"", error=str(error) or type(error).__name__)
+
+
+def fetch(url: str, timeout: float) -> Response:
+    """GET ``url``; give up ``timeout`` seconds after the call, however the bytes arrive.
+
+    A socket timeout bounds each wait, not the whole response, so the request runs in
+    a daemon thread and the call returns at the deadline. A transport error or a body
+    shorter than its ``Content-Length`` is a failure with ``error`` set, which the
+    next round retries.
+    """
+    end = time.monotonic() + timeout
+    result: list[Response] = []
+    worker = threading.Thread(
+        target=lambda: result.append(_fetch_once(url, timeout, end)), daemon=True
+    )
+    worker.start()
+    worker.join(timeout)
+    return result[0] if result else Response(0, b"", error=FETCH_TIMED_OUT)
 
 
 def probe(
