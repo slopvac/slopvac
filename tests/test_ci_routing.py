@@ -166,13 +166,17 @@ def test_rust_class_runs_the_user_text_literal_coverage_test(path):
         "Cargo.lock",
         "rust-toolchain.toml",
         "mise.toml",
-        "plugins/terms/slopvac-plugin.toml",
         "plugins/terms/terms/vendor.toml",
         ".github/workflows/docs-site.yml",
     ],
 )
 def test_docs_site_class_includes(path):
     assert in_class("docs-site", path)
+
+
+def test_the_pages_deploy_runs_on_a_push_under_plugins():
+    workflow = (ROOT / ".github/workflows/docs-deploy.yml").read_text()
+    assert '      - "plugins/**"\n' in workflow
 
 
 @pytest.mark.parametrize(

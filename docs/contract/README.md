@@ -23,6 +23,7 @@ The schemas in schemas/v3 are generated from the Rust types by slopvac-schemas. 
 - [doctor.md](doctor.md) specifies the `doctor` command and its JSON report.
 - [plugin-index.md](plugin-index.md) specifies the plugin index and `plugins search`.
 - [policies.md](policies.md) sets the network, accessibility and API lifecycle policies.
+- [cli.md](cli.md) records how the commands write file paths in JSON output, and the open decision on their escaping.
 - [plugins.md](plugins.md) specifies data plugins and code plugins, the `slopvac plugins` commands, namespaces, signing keys, styles, genres, taggers, terms and the lockfile.
 - [profiles.md](profiles.md) maps 2.x profiles and tiers onto the 3.0 model.
 - [compat/](compat/) holds the 2.x to 3.0 compatibility matrix and its dispositions.

@@ -293,7 +293,7 @@ The second listing has two limits. It visits at most 10,000 entries under the pa
 
 `plugins validate` reports either refusal with exit 1. `plugins test` and `plugins build` exit 2.
 
-The `target` directory that `plugins build` writes counts for nothing to the listing above, but it counts for the digest of a locked path plugin. The digest covers every file in the plugin's directory, so a build inside a plugin that the project locks with a path source changes the content. The next `plugins sync` refuses it with `digest-mismatch` and exit 2. This is deliberate: the lock pins the content, and a changed content is not the content that the project locked. To accept the new content, lock it again. `plugins update` does not lock a path source again, so remove the `[[plugins]]` entry of the plugin from the config and run `plugins add <id> --source <path>`. The message of `digest-mismatch` names this command for a path source.
+The `target` directory that `plugins build` writes counts for nothing to the listing above, but it counts for the digest of a locked path plugin. The digest covers every file in the plugin's directory, so a build inside a plugin that the project locks with a path source changes the content. The next `plugins sync` refuses it with `digest-mismatch` and exit 2. This is deliberate: the lock pins the content, and a changed content is not the content that the project locked. To accept the new content, lock it again. `plugins update` does not lock a path source again, so note the `source` and any `version` of the plugin's `[[plugins]]` entry, remove the entry from the config, and run `plugins add <id> --source <source>` with the same source spelling, plus `--version <requirement>` when the entry set `version`. Without `--version`, `add` writes `^<manifest-version>` and drops the original requirement. The message of `digest-mismatch` names this command for a path source.
 
 A named pipe, a socket or a device is not a file of the plugin, and the layer leaves it out, as the load does. The build reads each file through a handle on `path`, and opens every directory on the way without following a link. It refuses a file that is a link or has a second hard link, checked on the opened file. The layer holds one entry per file, in byte order of the relative path, with these fixed fields:
 
@@ -396,6 +396,8 @@ No release shipped the earlier names, so no old code is retired: each one goes.
 ### 8.1 Machine output
 
 `plugins list`, `plugins sync`, `plugins add`, `plugins update`, `plugins outdated`, `plugins search` and `plugins publish` take `--format text|json`. `--json` stands for `--format json`, and a command takes one of the two, not both. Text is the default, and its output is the same with or without the flag. With `--format json`, standard output carries one JSON document and nothing else. `schemas/v3/plugins-output.schema.json` describes it. The other commands of the group take neither flag. The JSON spells C1 controls and bidirectional characters as `\uXXXX` escapes, as [the lint report](lint-report.md#read-a-report) describes.
+
+Paths in the `plugins list` JSON are written as the manifest holds them. Their escaping convention is pending under bead `.21.42`; see [cli.md](cli.md).
 
 The document has these members:
 

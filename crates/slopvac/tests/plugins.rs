@@ -257,60 +257,72 @@ mod conformance {
     }
 
     /// A locked path plugin whose files change, as `plugins build` changes them with its
-    /// `target` directory, fails `sync` with `digest-mismatch` until the owner locks it again by
-    /// the steps the message gives: drop its config entry, then `plugins add` it.
+    /// `target` directory, fails `sync` with `digest-mismatch`. `plugins update` leaves the lock
+    /// as it was, and the steps of the message lock the plugin again, `version` kept, for a source
+    /// path that holds a space.
     #[test]
     fn a_changed_locked_path_plugin_fails_sync_until_it_is_added_again() {
         let sandbox = Sandbox::new();
-        let plugin = sandbox.project().join("plugins/style");
+        let plugin = sandbox.project().join("plugins/house style");
         fs::create_dir_all(&plugin).unwrap();
         fs::write(
             plugin.join("slopvac-plugin.toml"),
             data_manifest("style", "1.0.0"),
         )
         .unwrap();
-        let config =
-            "schema_version = 3\n[[plugins]]\nid = \"style\"\nsource = \"plugins/style\"\n";
-        fs::write(sandbox.project().join("slopvac.toml"), config).unwrap();
+        let config = "schema_version = 3\n[[plugins]]\nid = \"style\"\nsource = \"plugins/house style\"\nversion = \"=1.0.0\"\n";
         let offline =
             |sandbox: &Sandbox, args: &[&str]| ran(sandbox.slopvac().arg("--offline").args(args));
-        let (exit, _, stderr) = offline(
-            &sandbox,
-            &["plugins", "add", "style", "--source", "plugins/style"],
-        );
-        assert_eq!(exit, Some(2), "the config already names it: {stderr}");
+        let lock = || fs::read_to_string(sandbox.project().join(".slopvac/plugins.lock")).unwrap();
+        let add = |sandbox: &Sandbox| {
+            offline(
+                sandbox,
+                &[
+                    "plugins",
+                    "add",
+                    "style",
+                    "--source",
+                    "plugins/house style",
+                    "--version",
+                    "=1.0.0",
+                ],
+            )
+        };
         fs::write(
             sandbox.project().join("slopvac.toml"),
             "schema_version = 3\n",
         )
         .unwrap();
-        let (exit, _, stderr) = offline(
-            &sandbox,
-            &["plugins", "add", "style", "--source", "plugins/style"],
-        );
+        let (exit, _, stderr) = add(&sandbox);
         assert_eq!(exit, Some(0), "{stderr}");
         fs::write(sandbox.project().join("slopvac.toml"), config).unwrap();
+        let locked = lock();
 
         fs::create_dir_all(plugin.join("target/plugin")).unwrap();
         fs::write(plugin.join("target/plugin/index.json"), "{}").unwrap();
         let (exit, _, stderr) = offline(&sandbox, &["plugins", "sync"]);
         assert_eq!(exit, Some(2), "{stderr}");
         assert!(stderr.starts_with("error[digest-mismatch]: "), "{stderr}");
-        // The message names the steps that lock the plugin again.
+        // The path is shown apart from the command, so a space cannot split an argument.
         assert!(
-            stderr.contains("`slopvac plugins add style --source plugins/style`"),
+            stderr.contains("`slopvac plugins add style --source <source>`"),
             "{stderr}"
         );
+        assert!(stderr.contains("(`plugins/house style`)"), "{stderr}");
+        assert!(stderr.contains("`--version <requirement>`"), "{stderr}");
+
+        // `update` does not lock a path source again: the lock and the failure stay.
+        let _ = offline(&sandbox, &["plugins", "update"]);
+        assert_eq!(lock(), locked, "update must not change the lock");
+        let (exit, _, _) = offline(&sandbox, &["plugins", "sync"]);
+        assert_eq!(exit, Some(2));
 
         fs::write(
             sandbox.project().join("slopvac.toml"),
             "schema_version = 3\n",
         )
         .unwrap();
-        let (exit, _, stderr) = offline(
-            &sandbox,
-            &["plugins", "add", "style", "--source", "plugins/style"],
-        );
+        let (exit, _, stderr) = add(&sandbox);
         assert_eq!(exit, Some(0), "{stderr}");
         let (exit, _, stderr) = offline(&sandbox, &["plugins", "sync"]);
         assert_eq!(exit, Some(0), "{stderr}");

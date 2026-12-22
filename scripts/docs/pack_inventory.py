@@ -13,7 +13,7 @@ import os
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from pathlib import Path
 
 RUN_TIMEOUT = 60  # seconds one `slopvac` call may run
@@ -29,19 +29,6 @@ Inventory = Mapping[str, Provided]
 
 class InventoryError(SystemExit):
     """The binary gave no usable inventory. Stops the build."""
-
-
-def _ignoring(top: Path) -> Callable[[str, list[str]], list[str]]:
-    """The copy filter for the pack at ``top``: the entries that the loader's listing passes
-    over, which are the dot names and a top-level ``target``."""
-
-    def ignore(directory: str, names: list[str]) -> list[str]:
-        skipped = [n for n in names if n.startswith(".")]
-        if Path(directory) == top and "target" in names:
-            skipped.append("target")
-        return skipped
-
-    return ignore
 
 
 def _run(binary: Path, root: Path, home: Path, *args: str) -> str:
@@ -99,7 +86,8 @@ def collect(binary: Path, packs: Mapping[str, Path]) -> Inventory:
         (root / "slopvac.toml").write_text("schema_version = 3\n", encoding="utf-8")
         for pack_id, source in packs.items():
             target = root / "packs" / pack_id
-            shutil.copytree(source, target, ignore=_ignoring(source))
+            # The whole tree, links kept as links: the loader's listing skips only the manifest.
+            shutil.copytree(source, target, symlinks=True)
             _run(binary, root, home, "plugins", "add", pack_id, "--source", f"packs/{pack_id}")
         text = _run(binary, root, home, "plugins", "list", "--format", "json")
     try:

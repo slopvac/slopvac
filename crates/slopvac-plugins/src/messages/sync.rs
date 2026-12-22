@@ -105,7 +105,7 @@ pub(crate) enum SyncText {
     /// content changed, and `plugins update` does not lock a path source again.
     #[code("plugins-sync-digest-relock")]
     #[text(
-        ". If you changed the plugin on purpose, lock it again: remove its `[[plugins]]` entry from the config, then run `slopvac plugins add {id} --source {path}`"
+        ". If you changed the plugin on purpose, lock it again: remove its `[[plugins]]` entry from the config, then run `slopvac plugins add {id} --source <source>` with the source of that entry (`{path}`), and add `--version <requirement>` when the entry set `version`"
     )]
     Relock {
         id: String,
