@@ -82,10 +82,22 @@ jobs:
           git fetch --no-tags --depth=50 origin "$BASE_SHA" "$GITHUB_SHA"
           if ! base=$(git merge-base HEAD "$BASE_SHA"); then echo "::error::no merge base"; exit 1; fi
           echo "SLOPVAC_DOCS_BASE_REF=$base" >> "$GITHUB_ENV"
+      # The action runs once, only to install the pinned lychee onto PATH. `--version` is the
+      # whole command, so the action's eval sees no glob and no config-derived path.
+      - name: Install lychee
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          args: --version
+          fail: false
+          failIfEmpty: false
+          jobSummary: false
+          output: lychee/install.md
       # The caller's event applies here: a push to main skips the test, because the
       # merge-group run already ran it on this tree, and still builds the site.
       - name: Test the generator
         if: github.event_name != 'push'
+        env:
+          SLOPVAC_REQUIRE_LYCHEE: "1"
         run: uv run --extra dev pytest tests/docs
       # The pages go outside the checkout. The linter skips ignored paths, and
       # build/ is ignored.
@@ -115,6 +127,15 @@ jobs:
             --config docs/site-lint.toml || status=$?
           echo "slopvac exited $status"
           exit "$status"
+      # The guides are hand-written, and the step above lints them with the relaxed
+      # docs/site-lint.toml. This gate lints the assembled guides with the repository's own
+      # slopvac.toml. It fails on exit 1 or 2, on no staged page, and when the staged page
+      # count differs from the guide inventory or from the pages the lint report names.
+      - name: Lint the assembled guides
+        env:
+          SLOPVAC_NO_UPDATE_CHECK: "1"
+          SLOPVAC_OFFLINE: "1"
+        run: uv run python scripts/docs/lint_guides.py --binary target/debug/slopvac
       - name: Build the site
         working-directory: site
         env:
@@ -130,21 +151,47 @@ jobs:
         run: |
           rm -rf site/dist/api
           cp -R target/doc site/dist/api
-      - name: Install cargo-binstall
-        run: bash scripts/install_cargo_binstall.sh
-      - name: Install lychee
-        run: cargo binstall lychee@0.24.2 --no-confirm
-      # The site is built for the /slopvac base path. A symlink gives lychee a root
-      # where /slopvac/... resolves. Offline mode checks internal links only.
-      - name: Check internal links
+      # Lychee checks the built site offline, so only internal links count; external links
+      # are not fetched here (lint.yml checks the README against the network). The site is
+      # checked at both bases: today's Pages base, and the root base that the custom-domain
+      # cutover uses. `DOCS_BASE` sets the base for the generator and for Astro. A symlink
+      # named after the base gives lychee a root where /slopvac/... resolves.
+      # The pinned action only installs lychee (see "Install lychee"). The check itself is
+      # scripts/ci/check_site_links.sh, which takes its paths from the environment and
+      # builds the page list with find, so no glob goes through the action's eval.
+      - name: Prepare the link-check root for the Pages base
+        id: pages-root
         run: |
           set -euo pipefail
           base="$(python3 -c 'import json; print(json.load(open("site/generated/site.json"))["base"].strip("/"))')"
           mkdir -p "$RUNNER_TEMP/lychee-root"
           ln -sfn "$PWD/site/dist" "$RUNNER_TEMP/lychee-root/$base"
-          lychee --offline --no-progress --root-dir "$RUNNER_TEMP/lychee-root" \
-            "$RUNNER_TEMP/lychee-root/$base/index.html" \
-            "$RUNNER_TEMP/lychee-root/$base/v3/**/*.html"
+          echo "root=$RUNNER_TEMP/lychee-root" >> "$GITHUB_OUTPUT"
+          echo "index=$RUNNER_TEMP/lychee-root/$base" >> "$GITHUB_OUTPUT"
+      - name: Check internal links at the Pages base
+        env:
+          LINK_ROOT: ${{ steps.pages-root.outputs.root }}
+          LINK_SITE: ${{ steps.pages-root.outputs.index }}
+          LINK_OUT: lychee/pages-base.md
+        run: bash scripts/ci/check_site_links.sh
+      - name: Generate the pages at the root base
+        env:
+          DOCS_BASE: /
+        run: >-
+          uv run python scripts/docs/build_site.py
+          --out "$RUNNER_TEMP/site-src-root" --starlight site
+      - name: Build the site at the root base
+        working-directory: site
+        env:
+          ASTRO_TELEMETRY_DISABLED: "1"
+          DOCS_BASE: /
+        run: npm run build -- --outDir "$RUNNER_TEMP/dist-root"
+      - name: Check internal links at the root base
+        env:
+          LINK_ROOT: ${{ runner.temp }}/dist-root
+          LINK_SITE: ${{ runner.temp }}/dist-root
+          LINK_OUT: lychee/root-base.md
+        run: bash scripts/ci/check_site_links.sh
       - name: Upload the Pages artifact
         if: ${{ inputs.upload }}
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

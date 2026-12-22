@@ -3,7 +3,7 @@
   "jobs": {
     "announce": "682a90138310a6a4cbb98acba3e0fa3068fedd21f40a1380b1aa4e18f76ad802",
     "build-global-artifacts": "562ef33393ece284a4819450a2e3105b34a2f56bf31ddcf6930f75185d2c9603",
-    "build-local-artifacts": "8c2207e956e271ab8da69daa3f131a19e952a520f32e7bd2d4a15e8908f0e11c",
+    "build-local-artifacts": "92f6bf4f1f41a5f341d6cf02ec05a6c11c06fc27943f8e939b7fc012b1786e8f",
     "custom-release-provenance": "68185475fddf543b263c43f51bbfb73baff0db502e94b9f37f0c64e110c56435",
     "host": "edfa2dcbd0d59afadee50be7332ee36155733795e3180ca25740f2f94f383564",
     "plan": "3ce21960ce825546f6c2f09d3a8e9e30926733e33d9e94daf692c7f461a72297",

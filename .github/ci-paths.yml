@@ -292,7 +292,10 @@ docs-site:
   - 'site/**'
   - 'docs/site.toml'
   - 'docs/site-lint.toml'
+  # The link checks read it.
+  - '.lychee.toml'
   - 'scripts/docs/**'
+  - 'scripts/ci/check_site_links.sh'
   - 'tests/docs/**'
   # The generator tests run in this job and use the locked dev environment.
   - 'pyproject.toml'
@@ -300,6 +303,14 @@ docs-site:
   - 'schemas/**'
   # The site reads the plugin protocol code tables from this generated file.
   - 'docs/reference/plugin-protocol-codes.json'
+  # The hand-written guides and the reference files are page sources of the site, and the
+  # assembled-guide lint reads slopvac.toml. The site reads the plugin protocol page,
+  # and a fragment of the guides reads action.yml.
+  - 'docs/guides/**'
+  - 'docs/reference/**'
+  - 'docs/contract/plugin-protocol.md'
+  - 'slopvac.toml'
+  - 'action.yml'
   # The site also reads the removed-rules contract and the plugin examples.
   - 'docs/contract/compat/removed-rules.toml'
   # docs/site-lint.toml selects a shipped legacy profile, which the binary embeds.

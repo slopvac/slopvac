@@ -23,7 +23,8 @@ name: codspeed
 # A pull request builds and runs only what its diff can move, on small cases (`plan`,
 # scripts/ci/codspeed_plan.py, tested in tests/test_codspeed_plan.py): the small lint fixture,
 # the 50-sentence claims cases and the affected `exec` entries, in Simulation only: Memory runs
-# on a push to main, the nightly run and a release candidate. It never starts a walltime job:
+# on a push to main, the nightly run, a release candidate and a manual dispatch, even when
+# `macro_test` is false. It never starts a walltime job:
 # `macro` is `none` on every pull request, `bench:macro` included, so walltime runs only on the
 # nightly run, a release candidate and a dispatch. Target time of a pull request, from the start
 # of the run to its last job: `plan` 1 minute, `benches` 5 minutes, `exec` 5 minutes.
