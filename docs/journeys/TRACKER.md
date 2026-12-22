@@ -183,6 +183,9 @@ unconfirmed: the step S11 is retired, so the only evidence is the earlier run, i
 
 **Triage rationale.** Intent evidence: `docs/contract/plugins.md` section 2 ("A git or directory plugin keeps the modes of its source, which its digest covers") and section 8 (`plugins add` writes one `[[plugins]]` entry); `docs/contract/plugins.md:44` and `:149` say that `plugins add` of a valid path plugin succeeds. The earlier run disagrees with both, as far as the step checked it: the config. A maintainer reproduces it before it is treated as a regression.
 
+**Recheck 2026-12-22.** Not reproduced offline. Step J08/S27, which replaces the retired S11 and runs under `"$DENY"` with `SLOPVAC_OFFLINE=1`, adds a code plugin whose command has mode 0755 with exit 0 and a `code` lock entry, on `3.0.0rc10` and on a local build of origin/main `dc1da624` (`docs/journeys/J08-plugins/runs/2026-12-22T19-40Z.md`, section S27). The earlier run was online, where `plugins add` refreshes the revocation list first, so the finding stays open until an online run or a maintainer confirms the cause.
+
+
 ## JV-0008 -- The help of `plugins trust` says that the command refuses
 
 <!-- journey-finding
@@ -195,7 +198,7 @@ triage: suspected-regression
 severity: P3
 -->
 
-status: open
+status: fixed
 
 unconfirmed: the claim that the command records trust rests on the retired step S12, which is in the git history only.
 
@@ -205,9 +208,12 @@ unconfirmed: the claim that the command records trust rests on the retired step 
 
 **Expected vs observed.** Expected: a help text that describes recording trust for the content hash of a code plugin. Observed: the first help line ends with the sentence about refusing, and `grep -c refuses` prints `1`.
 
-**Evidence.** The current record of J08, section S12a. For the behaviour: the earlier record `docs/journeys/J08-plugins/runs/2026-12-13T11-37Z.md`, section S12, at commit `bf612c931c`.
+**Evidence.** The record `docs/journeys/J08-plugins/runs/2026-12-13T12-44Z.md`, section S12a, at commit `dc1da624` (removed from the tree with the retirement of S12a). For the behaviour: the earlier record `docs/journeys/J08-plugins/runs/2026-12-13T11-37Z.md`, section S12, at commit `bf612c931c`.
 
 **Triage rationale.** Intent evidence: `docs/contract/plugins.md` section 8 (`plugins trust` records trust for the trust hash of a code plugin). The help text disagrees with it. Product finding on the help text: `docs/reference/cli.md:512` carries the same sentence. The reference page is generated from it, so one fix covers both.
+
+**Fixed.** #1277 (`3afa42f3`, in `rc/v3.0.0-rc.7` and later) corrects the help of `plugins trust` to match the contract. On `3.0.0rc10` the help no longer says that the command refuses, and on 3.0 the command takes data plugins too (#1608). Step S12a is retired, because a help text is wording; J08/S22 checks the trust record instead.
+
 
 ## JV-0009 -- `plugins build` in the directory of a locked path plugin makes `plugins sync` fail with `digest-mismatch`
 
@@ -235,6 +241,9 @@ unconfirmed: the step S16a is retired, so the only evidence is the earlier run, 
 **Evidence.** The earlier run record `docs/journeys/J08-plugins/runs/2026-12-13T11-37Z.md`, section S16a, at commit `bf612c931c` (removed from the tree with the retirement of S16a).
 
 **Triage rationale.** `docs/contract/plugins.md` section 8 states the pass-over rule for `plugins validate` and `plugins build` only. Section 7 does not say which files the digest of a path source covers. A plugin author who builds in the working tree of a plugin that the same project locks may get a mismatch. A maintainer decides whether the digest passes over `target` too.
+
+**Recheck 2026-12-22.** Reproduced with egress denied: on `3.0.0rc10` and on a local build of origin/main `dc1da624`, `plugins build` of a locked path plugin in place, then `"$DENY" slopvac plugins sync`, exits 2 with `digest-mismatch`. No step asserts it, because the expected answer is the product decision (J08 G8).
+
 
 ## JV-0010 -- `plugins search` cannot read the default index `slopvac`
 
@@ -287,6 +296,9 @@ status: open
 **Evidence.** `docs/journeys/J12-diagrams/runs/2026-12-13T17-42Z.md`, section S10.
 
 **Triage rationale.** Product question. `docs/guides/binary-inputs.md` promises that slopvac lints the extracted prose of a binary input, and `docs/reference/rules.md` (Diagram labels) says the diagram rules run on Excalidraw and draw.io sources. The engine reads the extracted PNG segments as Markdown, not as diagram sources, so the two readings disagree and neither is clearly right. `docs/contract/policies.md` makes a stand-alone diagram file `input-unsupported` (G4 of J12). A maintainer decides whether the PNG sources are in scope for the diagram rules. The step stays failing until then.
+
+**Recheck 2026-12-22.** Unchanged on `3.0.0rc10`: J12/S10 reports prose findings and no `core:diagram.` finding for the three PNG sources (`docs/journeys/J12-diagrams/runs/2026-12-22T19-40Z.md`, section S10).
+
 
 ## JV-0012 -- `prime --rules-dir` and `doctor --binary` answer `usage`, not `removed-option`
 
@@ -350,6 +362,15 @@ step: S5
 journey_version: 1
 commit: dc1da624a1de9e1f42cc7967017f84b28c241f58
 run: 2026-12-22T19-49Z
+
+## JV-0020 -- `lint` does not read `.slopvac/terms.toml` unless `terms.files` names it
+
+<!-- journey-finding
+journey: J07
+step: S13
+journey_version: 1
+commit: 4a18e3fb620dbde55c6b4554729f3e1e03226284
+run: 2026-12-22T19-40Z
 triage: product-question
 severity: P2
 flag: product-decision
@@ -392,3 +413,14 @@ status: open
 **Evidence.** `docs/journeys/J19-docs-site/runs/2026-12-22T19-42Z.md`, section S2.
 
 **Triage rationale.** Intent evidence: `docs/guides/quick-start.md` sends the reader to the README for installation, and the README's install table names a pinned candidate until 3.0.0. Nothing states that the pin may lag the tag, so the stale pin is a suspected regression of the release step that bumps it.
+
+**Summary.** `slopvac terms check` reads `.slopvac/terms.toml` by default, and `slopvac lint` does not. With the term `Zorblax` only in `.slopvac/terms.toml`, `terms check z.md` reports `zorblax -> Zorblax` and exits 1, and `lint z.md --category terms --format json` reports no finding. With `[terms] files = [".slopvac/terms.toml"]` in `slopvac.toml`, `lint` reports `core:terms.casing` at the same position. The same holds on a local build of origin/main `dc1da624`. J07/S6 did not show it, because its terms are also built in.
+
+**Repro.** Replay step J07/S13 of the journey against `slopvac==3.0.0rc10`.
+
+**Expected vs observed.** Expected: `default exit=0` and `[('core:terms.casing', 1, 22)]`. Observed: `default exit=0` and `[]`.
+
+**Evidence.** `docs/journeys/J07-terms/runs/2026-12-22T19-40Z.md`, section S13. `crates/slopvac/src/lint_terms.rs:136-175`: `inputs` reads only the paths of `terms.files` and `terms.blocklists`; no code outside `crates/slopvac-terms` names `.slopvac/terms.toml`.
+
+**Triage rationale.** `docs/contract/plugins.md` section 6 (line 119: "The project file `.slopvac/terms.toml` and the terms files from plugins and styles merge") and `README.md:130` ("Terms live in `.slopvac/terms.toml` ... A term sets the spelling that the casing rule checks") say that `lint` reads the project file. The code reads it only through `terms.files`, and no change record says which is intended. A maintainer decides whether `lint` reads the default file or the documents name `terms.files`.
+

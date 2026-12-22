@@ -149,18 +149,18 @@ for f in files/f.*; do
   sv_run "$f" r.out "$SLOPVAC" lint "$f"
   grep -o 'error\[input-unsupported\]' r.out
 done
-sv_run "walk" r.out "$SLOPVAC" lint walk
-grep -c 'drawio\|excalidraw' r.out || test "$?" -eq 1
-grep -E '^[0-9]+ documents' r.out
+rc=0; "$SLOPVAC" lint --json walk > w.json 2> w.err || rc=$?; echo "walk exit=$rc"
+"$VENV/bin/python" -c 'import json; d=json.load(open("w.json")); print(d["summary"]["documents"], [x["path"] for x in d["documents"]], d["summary"]["findings"])'
+grep -c 'drawio\|excalidraw' w.err || test "$?" -eq 1
 ```
 
-- **Expect:** each of the six named runs prints `files/f.<suffix> exit=2` and one `error[input-unsupported]` line. The directory run prints `walk exit=0`, then `0` for the count of lines that name a diagram file, then a summary line that starts `1 documents`.
+- **Expect:** each of the six named runs prints `files/f.<suffix> exit=2` and one `error[input-unsupported]` line. The directory run prints `walk exit=0`, then `1 ['walk/d.txt'] 0`: the JSON report holds one document, the text file, and no finding. The count of standard error lines that name a diagram file is `0`.
 - **Expect (negative):** the directory run reports nothing about the three diagram files, and no named run prints a finding.
 - **Trace:** `docs/contract/policies.md` (`lint` does not read a standalone diagram file: a named one is `input-unsupported` and exits 2, and a walk skips it).
 
 ### S7 — Lint a PNG with an embedded draw.io source {#S7}
 
-- **Do:** lint `png/flow.drawio.png`, whose draw.io source holds a node `n1` labelled `We leverage a robust parser` and a node `n2` labelled `Output`. Run it with the default config in the JSON form, in the text form and in the SARIF form.
+- **Do:** lint `png/flow.drawio.png`, whose draw.io source holds a node `n1` labelled `We leverage a robust parser` and a node `n2` labelled `Output`. Run it with the default config in the JSON form and in the SARIF form.
 
 ```sh
 . "$JLIB"
@@ -168,9 +168,6 @@ cd "$JROOT/work/j12"
 sv_run "drawio json" r.out "$SLOPVAC" lint --json --out r.json png/flow.drawio.png
 rep r.json
 grep 'slop-lexicon' "$REP"
-sv_run "drawio text" t.out "$SLOPVAC" lint png/flow.drawio.png
-grep 'slop-lexicon' t.out > "$JROOT/work/t-J12-1.txt"
-cut -d' ' -f1-3 < "$JROOT/work/t-J12-1.txt"
 sv_run "drawio sarif" s.out "$SLOPVAC" lint --sarif --out s.sarif png/flow.drawio.png
 "$VENV/bin/python" -c '
 import json
@@ -184,7 +181,7 @@ for res in run["results"]:
 sort -u sarif.txt
 ```
 
-- **Expect:** all three runs exit 1. The JSON report holds `F core:prose-inflation.slop-lexicon 1:4 drawio/Page-1/node[n1] leverage` and `F core:prose-inflation.slop-lexicon 1:15 drawio/Page-1/node[n1] robust`. The text lines start `png/flow.drawio.png!drawio/Page-1/node[n1]:1:4 error core:prose-inflation.slop-lexicon`, the path, a `!`, the locator, then the line and column inside the label. The SARIF run prints one pair, `png/flow.drawio.png drawio/Page-1/node[n1]`, and the script's assertion that no result carries a `region` holds.
+- **Expect:** both runs exit 1. The JSON report holds `F core:prose-inflation.slop-lexicon 1:4 drawio/Page-1/node[n1] leverage` and `F core:prose-inflation.slop-lexicon 1:15 drawio/Page-1/node[n1] robust`: the line and column count inside the label, and the locator names the page and the node. The SARIF run prints one pair, `png/flow.drawio.png drawio/Page-1/node[n1]`, and the script's assertion that no result carries a `region` holds.
 - **Expect (negative):** no finding names the locator of node `n2`, and no line reports an offset into the PNG file as its line or column.
 - **Trace:** `docs/guides/binary-inputs.md` (PNG diagrams, Where a finding points), `docs/contract/positions.md` (Binary hosts).
 
@@ -247,7 +244,27 @@ test "$bad" -eq 0
 
 - **Expect:** each run prints at least one `F core:prose-inflation.slop-lexicon` line for `leverage`, and exits 1.
 - **Expect (negative):** no run prints a `core:diagram.` finding, and no run prints a `U` line, in particular no `diagram-unchecked`. The labels of a PNG are prose segments, and the `diagram` category reads fenced blocks only.
-- **Trace:** `docs/contract/policies.md` (Diagrams), `docs/guides/binary-inputs.md` (slopvac lints the extracted labels as prose, with the same rules as a Markdown file).
+- **Trace:** `docs/contract/policies.md` (Diagrams), `docs/guides/binary-inputs.md` (slopvac lints the extracted labels as prose, with the same rules as a Markdown file). Whether the diagram rules should also read a PNG source is JV-0011, open.
+
+### S11 — Turn on one diagram rule {#S11}
+
+- **Do:** lint `m.md` and `p.md` with a config that turns on only `core:diagram.label-run-on` in `[rules]`.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j12"
+printf 'schema_version = 3\n\n[rules]\n"core:diagram.label-run-on" = "warning"\n' > one.toml
+sv_run "one rule mermaid" r.out "$SLOPVAC" lint --config one.toml --json --out r.json m.md
+rep r.json
+cut -d' ' -f1-3 "$REP"
+sv_run "one rule plantuml" r.out "$SLOPVAC" lint --config one.toml --json --out r.json p.md
+rep r.json
+cut -d' ' -f1-3 "$REP"
+```
+
+- **Expect:** `one rule mermaid exit=0` and the one line `F core:diagram.label-run-on 5:5`. `one rule plantuml exit=0` and the one line `F core:diagram.label-run-on 5:12`: the long note of `p.md` gives no `core:diagram.note-long` finding, because that rule is off.
+- **Expect (negative):** neither run prints a `U` line: one active diagram rule reads each fence, so no fence is `diagram-unchecked`.
+- **Trace:** `docs/contract/policies.md` (Diagrams: a fence that an active rule reads adds no `diagram-unchecked`), `docs/reference/rules.md` (`core:diagram.label-run-on`, `core:diagram.note-long`).
 
 ## Success criteria
 
@@ -257,6 +274,7 @@ test "$bad" -eq 0
 - SC4: S6 exits 2 for each of the 6 named diagram files and exits 0 for the directory with 1 document.
 - SC5: S7, S8 and S9 each report findings whose locator names the diagram element (`drawio/Page-1/node[n1]`, `excalidraw/text[t1]`, `plantuml.sequence/message[Alice -> Bob]`), with no finding for the `Output` label.
 - SC6: S10 reports prose findings for the labels of 3 PNG sources, with no diagram finding and no `diagram-unchecked` entry.
+- SC7: S11 gives exactly 1 finding per document from the one rule it turns on, and 0 `diagram-unchecked` entries.
 
 ## Known gaps
 

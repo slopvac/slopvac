@@ -1,13 +1,13 @@
 ---
 id: J09
 title: Lint in an editor through the language server
-version: 1
+version: 2
 status: draft
 last_reviewed: 2026-12-13
 actors: [editor-user]
 surfaces: [lsp]
 interfaces: [lsp-stdio]
-trace: [docs/design/0003-release-validation.md#inventory, docs/reference/cli.md, docs/contract/policies.md, docs/contract/positions.md, docs/contract/config.md, CHANGELOG.md]
+trace: [docs/design/0003-release-validation.md#inventory, docs/reference/cli.md, docs/contract/policies.md, docs/contract/positions.md, docs/contract/config.md, docs/contract/plugins.md, CHANGELOG.md, "#1608"]
 ---
 
 ## Goal
@@ -18,7 +18,7 @@ A user's editor starts `slopvac lsp` and shows findings while the user edits a f
 
 - P1: The `lsp-stdio` environment of `docs/journeys/README.md` is set up for the candidate under test, from the `cli-rc-wheel` recipe. The steps use `$VENV`, `$SLOPVAC` and `$JROOT`, and the step shell exports `SLOPVAC`.
 - P2: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh`, and `JDIR` holds the absolute path of `docs/journeys/J09-lsp` in the checkout under test. The client `lsp_client.py` in that directory uses only the standard library. Its header lists the actions. It writes, reads standard output and drains standard error on separate threads. It stops with exit 3 and kills the server when a reply takes longer than 30 seconds or the whole session takes longer than 120 seconds, with exit 4 when `shutdown` gets anything but a reply with `"result": null`, and with exit 5 and the error text when `hover` or `codeAction` gets a JSON-RPC error or a reply with no `result`. It starts the server in its own process group and kills the group at the end, so that a child of the server cannot hold the client past its deadline; `lsp_selftest.py` in the same directory checks that with a fake server. It ends the server before it exits. Every step runs it through `sv_run`, so the exit status of the client is printed and a failed client never hides behind a filter.
-- P3: `LSP` runs the client from the project root. Steps S1 to S10 share the project `$JROOT/work/j09/p`. This block creates it, with a document that holds three kinds of finding:
+- P3: `LSP` runs the client from the project root. Steps S1 to S11 share the project `$JROOT/work/j09/p`, and S12 and S13 share `$JROOT/work/j09/q`, which S12 creates. S11 to S13 use `$DENY` from the recipe. This block creates it, with a document that holds three kinds of finding:
 
 ```sh
 case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
@@ -52,22 +52,31 @@ sv_run "" o.out LSP init initialized shutdown exit; cat o.out
 
 ### S2 — Publish diagnostics when a document opens {#S2}
 
-- **Do:** open `a.md`, and lint the same file with the CLI. Compare the rule ids and the positions.
+- **Do:** open `a.md`, and lint the same file with the CLI in JSON. Compare the rule ids, the start positions and the severities.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j09/p"
 sv_run client s2.out LSP init initialized open=a.md wait=3 shutdown exit; client_rc=$sv_rc
-cat s2.out
-sv_run lint l.out "$SLOPVAC" lint a.md --format text; lint_rc=$sv_rc
-grep -o 'core:[a-z.-]*' l.out | sort -u > cli.ids
-grep '^  core:' s2.out | awk '{print $1}' | sort -u > lsp.ids
-[ "$client_rc" = 0 ] && [ "$lint_rc" = 1 ] && cmp cli.ids lsp.ids && echo "same rule ids"
-grep 'a.md:1:4 .*wordiness' l.out | cut -d' ' -f1,3
-grep '^  core:prose-craft.wordiness' s2.out
+grep '^diagnostics' s2.out | cut -d' ' -f1-3
+rc=0; "$SLOPVAC" lint a.md --format json > l.json 2> l.err || rc=$?; echo "lint exit=$rc"
+"$VENV/bin/python" - <<'EOF2'
+import json
+d = json.load(open("l.json"))
+cli = sorted((f["rule_id"], f["line"] - 1, f["column"] - 1, {"error": 1, "warning": 2}.get(f["severity"], 3)) for f in d["documents"][0]["findings"])
+lsp = []
+for line in open("s2.out"):
+    if line.startswith("  "):
+        rule, sev, rng = line.split()
+        start = rng.split("-")[0].split(":")
+        lsp.append((rule, int(start[0]), int(start[1]), int(sev.split("=")[1])))
+print("same diagnostics" if cli == sorted(lsp) else f"DIFFER {cli} {sorted(lsp)}")
+print(sorted({(r, s) for r, _, _, s in lsp}))
+EOF2
+[ "$client_rc" = 0 ] && echo "client ok"
 ```
 
-- **Expect:** `client exit=0`. The client prints one line `diagnostics a.md count=4` with four codes, then one line per diagnostic. `lint exit=1`, because two of its findings are errors, and `same rule ids` prints only when the client exited 0, `lint` exited 1 and the two id lists are equal: the language server and `lint` give the same four rule ids. The CLI position `a.md:1:4` for the wordiness finding is the LSP range `0:3-0:10`: lines and columns count from 0 in LSP and from 1 in the CLI. The two warning rules (`first-person-plural` and `wordiness`) have severity 2, and the two rules for `seamless` have severity 1, an error.
+- **Expect:** `client exit=0` and the one line `diagnostics a.md count=4`. `lint exit=1`, because two of its findings are errors. `same diagnostics` prints: the language server and `lint` give the same four findings, each LSP start position is the CLI `line` and `column` less 1 (LSP counts from 0, the CLI from 1), and an `error` is severity 1 and a `warning` severity 2. The severity line is `[('core:orwell.unsupported-evaluative', 1), ('core:prose-craft.first-person-plural', 2), ('core:prose-craft.wordiness', 2), ('core:prose-inflation.slop-lexicon', 1)]`. The last line is `client ok`.
 - **Expect (negative):** no diagnostic carries a code that `lint` did not report.
 - **Trace:** `docs/reference/cli.md` (`slopvac lsp`), `README.md` (the language server reports the same findings as `lint`), `docs/contract/positions.md` (LSP positions are 0-based).
 
@@ -94,10 +103,11 @@ grep -E '^(diagnostics|server-exit)' o.out
 . "$JLIB"
 cd "$JROOT/work/j09/p"
 sv_run client o.out LSP init initialized open=a.md wait=2 hover=a.md:0:5 hover=a.md:0:25 shutdown exit
-grep -E '^(hover|server-exit)' o.out
+grep -E '^(hover|server-exit)' o.out | sed 's/^\(hover\) .*/\1/' | uniq -c | tr -s ' '
+grep '^hover \*\*' o.out | grep -c 'core:prose-craft.wordiness.*prose-craft.*utilize'
 ```
 
-- **Expect:** `client exit=0`. The first hover prints the rule id `core:prose-craft.wordiness`, its category `prose-craft`, the matched text `utilize` and a fix that replaces it with `use`. The second hover prints `hover none`, which the client prints only for a reply with an explicit `"result": null`. The last line is `server-exit=0`.
+- **Expect:** `client exit=0`. The counts are 2 `hover` lines and 1 `server-exit=0`, and the match count is `1`: the first hover names the rule id `core:prose-craft.wordiness`, its category `prose-craft` and the matched text `utilize`. The second hover prints `hover none`, which the client prints only for a reply with an explicit `"result": null`. The last line is `server-exit=0`.
 - **Expect (negative):** the hover on text without a finding gives no rule text.
 - **Trace:** `docs/reference/cli.md` (`slopvac lsp`), `docs/contract/policies.md` (the language server publishes the findings of `lint`).
 
@@ -110,11 +120,12 @@ grep -E '^(hover|server-exit)' o.out
 cd "$JROOT/work/j09/p"
 cp a.md a.before
 sv_run client o.out LSP init initialized open=a.md wait=2 action=a.md:0:5 action=b.md:0:5 shutdown exit
-grep -E '^(actions|  action|server-exit)' o.out
+grep -E '^(actions|server-exit)' o.out
+grep '^  action' o.out | awk '{print $2, $3, ($0 ~ /core:prose-craft.wordiness/)}'
 cmp a.md a.before && echo "document unchanged"
 ```
 
-- **Expect:** `client exit=0`. The first request gives `actions count=2`: a `quickfix` that applies the fix of `core:prose-craft.wordiness` and a `quickfix` that allows the rule with the reason `quotation`, each with 1 edit. The second request, for a file that the client never opened, gives `actions count=0`, from a reply with an explicit empty `result`. The last lines are `server-exit=0` and `document unchanged`.
+- **Expect:** `client exit=0`. The first request gives `actions count=2`, and each action line is `kind=quickfix edits=1 1`: both actions are quick fixes with one edit, and both name the rule `core:prose-craft.wordiness` (one applies its fix, one allows the rule in the document). The second request, for a file that the client never opened, gives `actions count=0`, from a reply with an explicit empty `result`. The last lines are `server-exit=0` and `document unchanged`.
 - **Expect (negative):** a code action request changes no file on disk. Only an edit that the client applies changes a document.
 - **Trace:** `docs/contract/policies.md` (the code actions of the language server offer the fix of a finding).
 
@@ -211,6 +222,44 @@ sv_run "" d.out env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK "$DENY" "$VENV
 - **Expect (negative):** the session needs no network: no reply is missing, late or an error, and the server writes nothing to standard error. An exit of 125 means the sandbox failed, and the step is `blocked` with triage `environment`.
 - **Trace:** `docs/contract/policies.md` (`slopvac lsp` opens no connection), `docs/reference/cli.md` (`slopvac lsp`).
 
+### S12 — Load a data plugin only after trust {#S12}
+
+- **Do:** in a second project, add a data plugin under `"$DENY"` and open a document that its rule matches, first untrusted and then trusted. The client runs under `"$DENY"`, because the server reads the lock, the store and the trust answers that `lint` reads.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j09"; rm -rf q; mkdir q; cd q; git init -q; printf 'schema_version = 3\n' > slopvac.toml
+"$SLOPVAC" plugins new demo-data --dir plug/demo-data > /dev/null
+"$DENY" "$SLOPVAC" plugins add demo-data --source plug/demo-data > /dev/null 2>&1
+printf 'We utilize it.\n' > u.md
+DLSP() { "$DENY" "$VENV/bin/python" "$JDIR/lsp_client.py" . "$@"; }
+sv_run untrusted o.out DLSP init initialized open=u.md wait=3 shutdown exit; grep -E '^(diagnostics|server-exit)' o.out | cut -d' ' -f1-4
+sv_run trust t.out "$DENY" "$SLOPVAC" plugins trust demo-data
+sv_run trusted o.out DLSP init initialized open=u.md wait=3 shutdown exit; grep -E '^(diagnostics|server-exit)' o.out | cut -d' ' -f1-4
+```
+
+- **Expect:** `untrusted exit=0`, with `diagnostics slopvac.toml count=1 codes=plugin-untrusted` and `diagnostics u.md count=1 codes=lsp-lint-incomplete`, then `server-exit=0`: the server does not show a document as clean on a config whose plugin it may not load. `trust exit=0`. `trusted exit=0`, with one `diagnostics u.md count=3` line whose codes include `demo-data:words.utilize`, then `server-exit=0`.
+- **Expect (negative):** the untrusted session shows no finding of the plugin, and no session needs the network.
+- **Trace:** `crates/slopvac/src/lsp_project.rs:377-381` (the plugins of the project config, loaded through the lock, the store and the trust answers that `slopvac lint` reads), `docs/contract/plugins.md` section 8 (a data plugin loads only after the user trusts it), `docs/contract/config.md` section 2 (`lsp-lint-incomplete`). Behaviour of 3.0 after #1608.
+
+### S13 — Say once that the language server runs no code hook {#S13}
+
+- **Do:** in the project of S12, list a reporter hook in `[hooks]` and open the document. Lint the same file with the CLI.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j09/q"
+cp slopvac.toml cfg.keep; printf '\n[hooks]\nreporters = ["demo-data:rep"]\n' >> slopvac.toml
+sv_run hooks o.out "$DENY" "$VENV/bin/python" "$JDIR/lsp_client.py" . init initialized open=u.md wait=3 open=b.md:u.md wait=2 shutdown exit
+grep -c '^server-message window/showMessage' o.out; grep '^diagnostics' o.out | cut -d' ' -f1-3
+sv_run lint l.out "$DENY" "$SLOPVAC" lint u.md; grep -o '^error\[[a-z0-9-]*\]' l.out | head -1
+cp cfg.keep slopvac.toml
+```
+
+- **Expect:** `hooks exit=0`, one `window/showMessage` for the workspace, and the lines `diagnostics u.md count=3` and `diagnostics b.md count=3`: the language server drops the `[hooks]` routes, says so once per workspace with the notice `hooks-not-in-lsp`, and lints with the declarative rules of the plugin. `lint exit=2` with `error[config-hook-unclaimed]`, because `lint` checks every hook it may call before it lints.
+- **Expect (negative):** the server starts no plugin process and sends the notice no more than once.
+- **Trace:** `docs/contract/policies.md` (the `hooks-not-in-lsp` row: the language server runs no code hook in 3.0, so its findings can differ from `slopvac lint`, and it reports the notice once per workspace), `crates/slopvac/src/lsp_project.rs:379-404`, `docs/contract/config.md` section 1.3.4. Behaviour of 3.0 after #1608.
+
 ## Success criteria
 
 - SC1: In S2 the rule ids of the language server equal the rule ids of `lint` for the same file: 4 of 4, and 0 extra.
@@ -219,11 +268,12 @@ sv_run "" d.out env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK "$DENY" "$VENV
 - SC4: In S9 4 of 4 broken sessions exit 2 with their documented code, and no session hangs: the client never reaches its 30 second limit.
 - SC5: No session leaves a server process running: each step ends with `server-exit` printed or with the client killing the server.
 - SC6: Step S11 gives the same session as S2 with egress denied, and exits 0.
+- SC7: In S12 an untrusted data plugin gives 0 plugin findings and 1 `lsp-lint-incomplete` diagnostic, and the trusted plugin gives its rule; in S13 a `[hooks]` route gives exactly 1 `window/showMessage`.
 
 ## Known gaps
 
 - G1: The stub scenario "exit 2 with `lsp-failed`" is stale: `docs/contract/policies.md` retires `lsp-failed`. S9 covers its replacements `lsp-protocol-error`, `lsp-initialize-invalid` and `lsp-io-failed`. `lsp-connection-closed` and `lsp-worker-panicked` are not reachable from a client. Unconfirmed.
-- G2: `workspace/didChangeWatchedFiles` is sent by the client script whether or not the server registered a watcher. The dynamic registration request of the server is not checked. A change to a terms file that the config names, a plugin that fails to load, a document over 64 MiB (`document-too-large`) and the Information diagnostic for `extract-unsupported` are not covered. Unconfirmed.
+- G2: `workspace/didChangeWatchedFiles` is sent by the client script whether or not the server registered a watcher. The dynamic registration request of the server is not checked. The client does not offer `workspace.didChangeWatchedFiles.dynamicRegistration`, so the server sends no `client/registerCapability` in these sessions. A change to a terms file that the config names, a change to the lock, a document over 64 MiB (`document-too-large`) and the Information diagnostic for `extract-unsupported` are not covered. Unconfirmed.
 - G3: `docs/contract/policies.md` lists a broken `shutdown` sequence under `lsp-protocol-error` and does not say that `exit` without `shutdown` exits 1 with no error. S10 asserts the LSP specification and the CLI test. Whether the policy page should name the case is open. Unconfirmed.
 - G4: Resolved in part: step S11 runs a full session under `"$DENY"` and shows that the server needs no network. An attempt to connect that the server drops without a trace is not observable, so no step proves that the server opens no connection. Unconfirmed.
 
@@ -234,3 +284,6 @@ sv_run "" d.out env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK "$DENY" "$VENV
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+- **Δ2** 2026-12-22 · +S12, +S13 · behavior-change
+  The language server loads a listed data plugin only when it is trusted, and shows `plugin-untrusted` on the config and `lsp-lint-incomplete` on each open document otherwise. It runs no code hook, drops `[hooks]` routes and says so once per workspace with `hooks-not-in-lsp`.
+  Evidence: PR #1608, `docs/contract/policies.md` (`hooks-not-in-lsp`), `docs/contract/plugins.md` section 8 · by: coder agent (intent-gated)
