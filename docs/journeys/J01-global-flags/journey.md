@@ -283,20 +283,36 @@ rc=0; env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK "$DENY" "$SLOPVAC" docto
 
 ### S17 — Accept the global flags on every command {#S17}
 
-- **Do:** give `--offline`, `--color never` and `--no-color` before and after the name of each local command that this journey does not lint with: `rules`, `explain`, `validate`, `genre`, `doctor` and `setup --list`.
+- **Do:** test each global flag in each position on its own, with a control for each. Part 1 reads `offline.sources` from `doctor` with `SLOPVAC_OFFLINE` unset, so an inherited offline mode cannot hide a dropped `--offline`. Part 2 counts the escape bytes of a failing lint with `CLICOLOR_FORCE=1`, which forces color unless a flag turns it off. Part 3 runs each local command that this journey does not lint with, once per flag and position. Every run is under `"$DENY"`.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j01"
+esc=$(printf '\033')
+echo "part 1"
+d() { rc=0; env -u SLOPVAC_OFFLINE "$DENY" "$SLOPVAC" "$@" > d.json || rc=$?; echo "$*: exit=$rc $("$VENV/bin/python" "$JREP" get d.json offline.effective offline.sources | tr '\n' ' ')"; }
+d doctor --json
+d --offline doctor --json
+d doctor --json --offline
+echo "part 2"
+k() { rc=0; env CLICOLOR_FORCE=1 "$SLOPVAC" "$@" > k.out || rc=$?; echo "$*: exit=$rc escapes=$(grep -c "$esc" k.out || true)"; }
+k lint slop.md --format pretty
+for f in "--color never" "--no-color"; do
+  k $f lint slop.md --format pretty
+  k lint slop.md --format pretty $f
+done
+echo "part 3"
 for c in "rules" "explain core:orwell.unsupported-evaluative" "validate" "genre clean.md" "doctor" "setup --list"; do
-  sv_run "$c, flags first:" sv.out "$SLOPVAC" --offline --color never $c
-  sv_run "$c, flags last:" sv.out "$SLOPVAC" $c --offline --no-color
+  for f in "--offline" "--color never" "--no-color"; do
+    sv_run "$c, $f first:" sv.out env -u SLOPVAC_OFFLINE "$DENY" "$SLOPVAC" $f $c
+    sv_run "$c, $f last:" sv.out env -u SLOPVAC_OFFLINE "$DENY" "$SLOPVAC" $c $f
+  done
 done
 ```
 
-- **Expect:** each of the twelve runs prints `exit=0`.
-- **Expect (negative):** no run exits 2 with the code `usage`, so no command refuses a global flag in either position.
-- **Trace:** `slopvac --help` (`--offline`, `--color` and `--no-color` are global options), `docs/reference/cli.md`.
+- **Expect:** part 1 prints `doctor --json: exit=0 false []` for the control and `exit=0 true ["flag"]` for each position of `--offline`. Part 2 prints `exit=1` with an escape count above 0 for the first run, the control, and `exit=1 escapes=0` for `--color never` and `--no-color`, each first and last. Part 3 prints `exit=0` for each of the thirty-six runs. An exit of 125 means the sandbox failed, and the step is `blocked` with triage `environment`.
+- **Expect (negative):** the control of part 1 does not report `flag`, so a source that no flag set cannot satisfy the position checks. The control of part 2 has escape bytes, so a count of 0 proves that the flag removed them. No run exits 2 with the code `usage`, so no command refuses a global flag in either position.
+- **Trace:** `slopvac --help` (`--offline`, `--color` and `--no-color` are global options), `docs/contract/policies.md` sections 1.3 and 2.1, `docs/reference/cli.md`.
 
 ## Success criteria
 
@@ -305,7 +321,7 @@ done
 - SC3: Step S10 gives 0 escape bytes for all ten machine formats.
 - SC4: Steps S11 to S14 end with exit code 0 once for lint, 1 once and 2 for the five incomplete or invalid runs, and `summary.passed` is `true` only for the exit 0 run.
 - SC5: Step S15 exits 2 with `offline-network-needed` for both sources of offline mode, and step S16 reports offline mode as off, both with egress denied.
-- SC6: Step S17 gives exit 0 for all 12 runs.
+- SC6: Step S17 reports `offline.sources` as `["flag"]` for `--offline` in each position and `[]` for the control, gives 0 escape bytes for `--color never` and `--no-color` in each position against a control above 0, and gives exit 0 for all 36 command runs.
 
 ## Known gaps
 

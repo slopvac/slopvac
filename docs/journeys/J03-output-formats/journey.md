@@ -276,13 +276,14 @@ cmp h1.html h2.html && echo "same bytes"
 head -c 15 h1.html; echo
 grep -c '<html lang="en">' h1.html || true
 grep -o '<h1' h1.html | wc -l
-grep -ci 'skip to findings' h1.html || true
+target=$(grep -o '<a class="skip" href="#[^"]*"' h1.html | sed 's/.*href="#//; s/"$//'); echo "skip target=${target:-none}"
+grep -c "id=\"${target:-none}\"" h1.html || true
 grep -c '<main' h1.html || true
 grep -ciE '<script|src="http|href="http|@import|url\(http' h1.html || true
 grep -c 'r&amp;d.md' h1.html || true
 ```
 
-- **Expect:** `format exit=1` and `shorthand exit=1` print, and `same bytes` prints. The file starts with `<!doctype html>`. The counts for `lang="en"`, the single `<h1`, the skip link, `<main` and the escaped path are each at least 1, and the `<h1` count is exactly 1. The count of scripts and remote resources is 0.
+- **Expect:** `format exit=1` and `shorthand exit=1` print, and `same bytes` prints. The file starts with `<!doctype html>`. The counts for `lang="en"`, the single `<h1`, `<main` and the escaped path are each at least 1, and the `<h1` count is exactly 1. The skip link is checked by its target, not its wording: `skip target=findings` prints, and the next count, of elements with `id="findings"`, is exactly 1, so the link points at an element that exists. The count of scripts and remote resources is 0.
 - **Expect (negative):** the page has no JavaScript and no remote font, script or image.
 - **Trace:** `docs/contract/policies.md` section 2.3, `docs/reference/cli.md` (`--html`).
 

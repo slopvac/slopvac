@@ -59,11 +59,11 @@ rc=0; "$SLOPVAC" lint root/a.md root/sub/b.md other/c.md --explain-config --form
 cd "$JROOT/work/j05"
 "$SLOPVAC" lint other/c.md --config root/sub/slopvac.toml --explain-config --format json > e.json
 "$VENV/bin/python" "$JREP" explain e.json | grep -E '^(I|C) |slop-lexicon'
-for c in "--config root/sub/slopvac.toml" ""; do rc=0; "$SLOPVAC" lint other/c.md $c --json > l.json || rc=$?; echo "lint ${c:-nearest}: exit=$rc $("$VENV/bin/python" "$JREP" lint l.json | grep -c 'slop-lexicon' || true)"; done
+for c in "--config root/sub/slopvac.toml" ""; do rc=0; "$SLOPVAC" lint other/c.md $c --json > l.json || rc=$?; jrc=0; "$VENV/bin/python" "$JREP" lint l.json > l.txt || jrc=$?; echo "lint ${c:-nearest}: exit=$rc report=$jrc slop-lexicon=$(grep -c 'slop-lexicon' l.txt || true)"; done
 sv_run "missing" rc.out "$SLOPVAC" lint other/c.md --config root/missing.toml; "$VENV/bin/python" "$JREP" codes rc.out
 ```
 
-- **Expect:** the explanation gives `root=root/sub`, a `C other/c.md project slopvac.toml` line and the value `"off"` for `core:prose-inflation.slop-lexicon`. The lint with `--config` prints `exit=1 0`, and the lint without it prints `exit=1` and a count above 0. A missing config file prints `missing exit=2` and the code `config-not-found`.
+- **Expect:** the explanation gives `root=root/sub`, a `C other/c.md project slopvac.toml` line and the value `"off"` for `core:prose-inflation.slop-lexicon`. Both lints print `exit=1 report=0`. The lint with `--config` ends with `slop-lexicon=0`, and the lint without it ends with a count above 0. A count is valid only after `report=0`: the helper exits 1 on a missing or malformed report, so an empty report prints `report=1`, never a bare zero. A missing config file prints `missing exit=2` and the code `config-not-found`.
 - **Expect (negative):** the run with `--config` does not read `root/slopvac.toml`, so its explanation has no `profile.name "relaxed"` line.
 - **Trace:** `docs/contract/config.md` section 2, rule 6.
 
@@ -277,9 +277,11 @@ h built-in-suffix '[hooks]\nextractors = { ".md" = "acme:extract" }\n'
 h no-plugin '[hooks]\ntaggers = ["tags"]\n'
 h unknown-key '[hooks]\nbogus = ["acme:tags"]\n'
 h none '[hooks]\n'
+h orphan-options '[hooks.options."acme:report"]\nlevel = 1\n'
 ```
 
-- **Expect:** `unclaimed exit=2` prints with `config-hook-unclaimed`, `built-in-suffix exit=2` and `no-plugin exit=2` with `config-invalid-value`, and `unknown-key exit=2` with `config-unknown-key`. An empty `[hooks]` table prints `none exit=0` and no code.
+- **Expect:** `unclaimed exit=2` prints with `config-hook-unclaimed`, `built-in-suffix exit=2` and `no-plugin exit=2` with `config-invalid-value`, and `unknown-key exit=2` with `config-unknown-key`. An empty `[hooks]` table prints `none exit=0` and no code. `orphan-options exit=2` prints with `config-hook-options-invalid`, because no `reporters` or `recipes` list names `acme:report` (contract line 105).
+- **Known failure (bead `slopvac-8l4.9.214.15`):** the `orphan-options` case is an expected FAIL on the 3.0 builds that carry the defect. A config with only `[hooks.options]` and no route list prints `orphan-options exit=0` and no code, because `FormatMap::of` drops the config when there are no routes (`crates/slopvac/src/rule_catalog/formats.rs:123`) and so skips the options check (line 319). Record the step as `failed` with the bead id until the bead closes. Do not weaken the expectation.
 - **Expect (negative):** no refused run lints the document or starts a plugin process.
 - **Trace:** `docs/contract/config.md` section 1.3.4 (each value names one hook as `<plugin>:<hook>`; the extractor key rules; every hook is checked before the lint and a failure exits 2 before any spawn).
 
@@ -289,7 +291,7 @@ h none '[hooks]\n'
 - SC2: Steps S4 to S8 change the lint result as the explanation says: the locale, genre, profile and style that `--explain-config` names are the ones that the lint run applies.
 - SC3: Step S9 refuses all 7 inputs over a cap or budget with exit 2, and accepts the 3 inputs at the cap.
 - SC4: Step S10 refuses 6 of the 7 invalid configs with exit 2, and accepts the unknown rule with a notice and exit 0.
-- SC5: Step S11 refuses all 4 invalid `[hooks]` tables with exit 2 and a code, and accepts the empty table with exit 0.
+- SC5: Step S11 refuses all 4 invalid `[hooks]` tables and the orphan options table with exit 2 and a code, and accepts the empty table with exit 0. The orphan options case is an expected FAIL on a build with bead `slopvac-8l4.9.214.15` open.
 
 ## Known gaps
 
@@ -297,7 +299,7 @@ h none '[hooks]\n'
 - G2: Config values from a plugin (`<plugin>:<name>` in `extends`, plugin genres and plugin styles) belong to J08. Unconfirmed.
 - G3: `[formats]`, `[guidance]`, `[review]` and `[network] update_check` are not covered here. `[network]` runs in J01 and J06. Unconfirmed.
 - G4: `--explain-config` names the layer `project` for a config that `--config` names, while `doctor` names it `explicit`. The evidence does not say which name the explanation should use, so S2 does not assert the difference. Unconfirmed.
-- G5: A `[hooks]` route that a plugin claims, the `config-hook-options-invalid`, `config-hook-unsupported` and repeated-scorer refusals, and scorer, fixer and reporter results need an installed and trusted code plugin, which belongs to J08. S11 covers the refusals that need no plugin. A `[hooks.options."<plugin>:<hook>"]` table with no `[hooks]` list exits 0 on a build of the 3.0 branch, although `docs/contract/config.md` section 1.3.4 says that a table for a hook that `reporters` or `recipes` does not list is refused. Unconfirmed: the maintainer has not said which is intended.
+- G5: A `[hooks]` route that a plugin claims, the `config-hook-unsupported` and repeated-scorer refusals, the `config-hook-options-invalid` refusal of a table for a hook that a plugin claims, and scorer, fixer and reporter results need an installed and trusted code plugin, which belongs to J08. S11 covers the refusals that need no plugin, including the orphan options table, which needs none: it is an expected FAIL tracked by bead `slopvac-8l4.9.214.15`.
 
 ## Delta log
 

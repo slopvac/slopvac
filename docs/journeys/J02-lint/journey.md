@@ -49,11 +49,11 @@ git add -A; git -c user.email=a@b.c -c user.name=journey commit -qm base
 
 ```sh
 cd "$JROOT/work/j02"
-for t in "docs/a.md" "docs/a.md docs/b.md" "docs"; do rc=0; "$SLOPVAC" lint $t --json > r.json || rc=$?; echo "$t: exit=$rc"; "$VENV/bin/python" "$JREP" lint r.json | grep -E '^(S|D) ' | cut -d' ' -f1-3; done
+for t in "docs/a.md" "docs/a.md docs/b.md" "docs"; do rc=0; "$SLOPVAC" lint $t --json > r.json || rc=$?; echo "$t: exit=$rc"; jrc=0; "$VENV/bin/python" "$JREP" lint r.json > r.txt || jrc=$?; echo "report=$jrc"; grep -E '^(S|D) ' r.txt | cut -d' ' -f1-3; echo "findings in clean documents: $(grep -cE '^F docs/(b\.md|c\.txt) ' r.txt || true)"; done
 ```
 
 - **Expect:** each run prints `exit=1`. The one-file run gives `S passed=false documents=1` and `D docs/a.md passed=false`. The two-file run adds `D docs/b.md passed=true`. The directory run gives `documents=3` and the documents `docs/a.md` (fail), `docs/b.md` (pass) and `docs/c.txt` (pass).
-- **Expect (negative):** no `F` line of any run names `docs/b.md` or `docs/c.txt`.
+- **Expect (negative):** each run prints `report=0` first, and the count line `findings in clean documents: 0`. The count counts every `F` line of `docs/b.md` and `docs/c.txt`, whatever the rule, so a finding that does not fail the gate still turns the count above 0. The helper exits 1 on a missing or malformed report, so an unreadable report prints `report=1` and never a clean count.
 - **Trace:** `docs/reference/cli.md` (`<TARGETS>`: files or directories to lint).
 
 ### S2 — Lint bare paths {#S2}

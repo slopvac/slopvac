@@ -28,9 +28,11 @@ The value prints as JSON. A source without a file prints `-` as its location.
 A KEY of `get` names object members and list indexes with dots, such as
 `documents.0.genre.id`. A missing key prints `<absent>`. Values print as JSON,
 so a boolean is `true` or `false` and a string keeps its quotes.
-When FILE does not hold one JSON value of the expected shape, the helper prints
-`invalid-json` and exits 0, so a `set -e` session keeps running and the line is
-the observation. It exits 2 only for a usage error.
+The helper fails closed. When FILE is missing, is not one JSON value, or lacks the
+expected shape, it prints `invalid-json` to standard output and the cause to standard
+error, and exits 1. A pipeline that counts lines from an invalid report therefore cannot
+report a clean zero: run the helper to a file first and check its exit code. It exits 2
+for a usage error. `get` still prints `<absent>` for a missing key of a valid report.
 """
 
 import json
@@ -41,19 +43,25 @@ ABSENT = "<absent>"
 CODE = re.compile(r"^(?:error|warning|notice)\[([a-z0-9-]+)\]")
 
 
+class Invalid(Exception):
+    """The report is missing, unreadable or malformed."""
+
+
 def read(path):
-    if path == "-":
-        return sys.stdin.read()
-    with open(path, encoding="utf-8") as handle:
-        return handle.read()
+    try:
+        if path == "-":
+            return sys.stdin.read()
+        with open(path, encoding="utf-8") as handle:
+            return handle.read()
+    except (OSError, ValueError) as error:
+        raise Invalid(f"cannot read {path}: {error}") from error
 
 
 def load(path):
     try:
         return json.loads(read(path))
-    except (OSError, ValueError):
-        print("invalid-json")
-        sys.exit(0)
+    except ValueError as error:
+        raise Invalid(f"{path} is not one JSON value: {error}") from error
 
 
 def dump(value):
@@ -134,23 +142,27 @@ def main(argv):
         print("usage: jreport.py lint|explain|get|codes FILE [KEY...]", file=sys.stderr)
         return 2
     command, path = argv[0], argv[1]
-    if command == "codes":
-        for line in read(path).splitlines():
-            match = CODE.match(line)
-            if match:
-                print(match.group(1))
-        return 0
-    value = load(path)
-    if command in ("lint", "explain"):
-        try:
-            (lint if command == "lint" else explain)(value)
-        except (KeyError, TypeError):
-            print("invalid-json")
+    try:
+        if command == "codes":
+            for line in read(path).splitlines():
+                match = CODE.match(line)
+                if match:
+                    print(match.group(1))
             return 0
+        value = load(path)
+        if command in ("lint", "explain"):
+            try:
+                (lint if command == "lint" else explain)(value)
+            except (KeyError, TypeError, AttributeError) as error:
+                raise Invalid(f"{path} has an unexpected shape: {error!r}") from error
+            return 0
+        for key in argv[2:]:
+            print(lookup(value, key))
         return 0
-    for key in argv[2:]:
-        print(lookup(value, key))
-    return 0
+    except Invalid as error:
+        print("invalid-json")
+        print(f"jreport: {error}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
