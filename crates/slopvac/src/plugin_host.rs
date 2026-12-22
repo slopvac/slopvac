@@ -404,11 +404,13 @@ pub(crate) enum RouteStatus {
     /// Every check passes, but slopvac does not call a hook of its kind yet, so a run stops
     /// with `config-hook-unsupported`.
     Unsupported,
+    /// A check refuses it with a code that no other status names, such as `trust-env-invalid`.
+    Refused(&'static str),
 }
 
 impl RouteStatus {
     /// The status of a refusal with `code`.
-    pub(crate) fn of_code(code: &str) -> Self {
+    pub(crate) fn of_code(code: &'static str) -> Self {
         match code {
             "plugin-untrusted" => Self::Untrusted,
             "plugin-revoked" => Self::Revoked,
@@ -416,7 +418,18 @@ impl RouteStatus {
             "config-hook-unclaimed" => Self::Unclaimed,
             "offline-network-needed" => Self::OfflineRefused,
             "config-hook-unsupported" => Self::Unsupported,
-            _ => Self::NotInstalled,
+            "plugins-unknown-plugin" | "plugin-not-locked" | "plugin-not-installed" => {
+                Self::NotInstalled
+            }
+            other => Self::Refused(other),
+        }
+    }
+
+    /// The code of a [`Self::Refused`] status, which the report keeps beside the status.
+    pub(crate) const fn code(self) -> Option<&'static str> {
+        match self {
+            Self::Refused(code) => Some(code),
+            _ => None,
         }
     }
 
@@ -431,6 +444,7 @@ impl RouteStatus {
             Self::Unclaimed => "unclaimed",
             Self::OfflineRefused => "offline-refused",
             Self::Unsupported => "unsupported",
+            Self::Refused(_) => "refused",
         }
     }
 }

@@ -20,6 +20,7 @@ use slopvac_engine::{BinaryExtractor, Engine, EngineError, HookFailure};
 use slopvac_extract::{BinaryFormat, Deadline, Extractor, Failure, Family, Reply};
 use slopvac_plugin_loader::{BINARY_EXTRACTOR_KIND, Packs};
 
+use super::Purpose;
 use super::messages::{ClaimantLabel, RuleCatalogError};
 use crate::errors::CliError;
 use crate::plugin_host::{self, PluginHost, Route, RouteKind};
@@ -233,13 +234,20 @@ impl Routing {
     /// as the route needs, offline mode allows its launch, and its trust hash is authorized
     /// (config.md, section 1.3.4). One host per plugin serves every route to it.
     ///
+    /// A [`Purpose::Describe`] run calls no hook, so it keeps a `[hooks]` route of a kind that
+    /// slopvac does not call yet: `lint --explain-config` shows the route that `lint` refuses.
+    ///
     /// # Errors
     /// `config-format-unclaimed` for a mapping that names no hook that lists the format, a
     /// built-in one included; `config-hook-options-invalid`, `config-hook-unclaimed`, and the
     /// refusal of a routed plugin's preflight, such as `plugin-untrusted` or `plugin-revoked`;
-    /// then `config-hook-unsupported` for a `[hooks]` route of a kind that slopvac does not call
-    /// yet.
-    pub(crate) fn new(packs: Option<&Packs>, map: &FormatMap) -> Result<Self, CliError> {
+    /// then, for a [`Purpose::Match`] run, `config-hook-unsupported` for a `[hooks]` route of a
+    /// kind that slopvac does not call yet.
+    pub(crate) fn new(
+        packs: Option<&Packs>,
+        map: &FormatMap,
+        purpose: Purpose,
+    ) -> Result<Self, CliError> {
         let claims = claims(packs);
         let mut routing = Self::default();
         if let Some(config) = map.config() {
@@ -257,7 +265,9 @@ impl Routing {
             }
         }
         let hosts = hosts(map)?;
-        plugin_host::check_called(&map.hooks)?;
+        if purpose == Purpose::Match {
+            plugin_host::check_called(&map.hooks)?;
+        }
         for mapped in &map.entries {
             let claimants = claims
                 .get(mapped.format.as_str())
@@ -403,7 +413,7 @@ impl ConfigRoutes {
 }
 
 impl crate::doctor::RouteProbe for ConfigRoutes {
-    fn routes(&self) -> Vec<(&'static str, String, &'static str)> {
+    fn routes(&self) -> Vec<crate::doctor::RouteLine> {
         let Some(config) = self.config.as_deref() else {
             return Vec::new();
         };
@@ -412,7 +422,12 @@ impl crate::doctor::RouteProbe for ConfigRoutes {
             .iter()
             .map(|route| {
                 let status = plugin_host::route_status(route, Some(config), self.offline);
-                (route.kind.manifest_kind(), route.label(), status.as_str())
+                crate::doctor::RouteLine {
+                    kind: route.kind.manifest_kind(),
+                    hook: route.label(),
+                    status: status.as_str(),
+                    code: status.code(),
+                }
             })
             .collect()
     }

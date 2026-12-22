@@ -137,15 +137,25 @@ fn extracts(world: &World) -> Vec<(String, String)> {
         .collect()
 }
 
-/// `slopvac doctor --format json`: the `routes` of the report.
-fn doctor_routes(world: &World) -> Value {
+/// `slopvac doctor --format json` with `env` set: the `routes` of the report, which must fit the
+/// published schema.
+fn doctor_routes_with(world: &World, env: &[(&str, &str)]) -> Value {
     let out = world
         .slopvac()
+        .envs(env.iter().copied())
         .args(["doctor", "--format", "json"])
         .output()
         .expect("run");
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let schema = support::published_validator("doctor-report.schema.json");
+    let errors: Vec<String> = schema.iter_errors(&report).map(|e| e.to_string()).collect();
+    assert!(errors.is_empty(), "{errors:#?}\n{report}");
     report["routes"].clone()
+}
+
+/// `slopvac doctor --format json`: the `routes` of the report.
+fn doctor_routes(world: &World) -> Value {
+    doctor_routes_with(world, &[])
 }
 
 const ROUTED: &str =
@@ -190,7 +200,8 @@ fn a_trusted_plugin_starts_once_and_its_reply_reaches_the_report() {
 /// A `[hooks]` route to a plugin that is not trusted stops `lint` before any document and any
 /// spawn, with `plugin-untrusted`: trust is checked before the kind. Once trusted, the same run
 /// passes the preflight and stops with `config-hook-unsupported`, because `lint` does not call
-/// a tagger yet, and still starts nothing.
+/// a tagger yet, and still starts nothing. `--explain-config` of that run shows the route with
+/// its source and the value it replaced, and starts nothing either.
 #[test]
 fn an_untrusted_hooks_route_stops_lint_and_a_trusted_one_stops_as_unsupported_unspawned() {
     let world = world("[hooks]\ntaggers = [\"provider:sentinel\"]\n");
@@ -218,22 +229,42 @@ fn an_untrusted_hooks_route_stops_lint_and_a_trusted_one_stops_as_unsupported_un
     assert_eq!(report["documents"], json!([]), "{report}");
     assert_eq!(world.spawns(), 0, "a tagger route started the plugin");
 
-    // `--explain-config` loads as `lint` does, so it stops at the same route.
+    // `--explain-config` matches no text and calls no hook, so it shows the route that `lint`
+    // refuses, with its source and the value that it replaced, and still starts nothing.
+    fs::write(
+        world.project().join("base.toml"),
+        "schema_version = 3\n\n[hooks]\ntaggers = [\"provider:office\"]\n",
+    )
+    .unwrap();
+    world.write_config(
+        "schema_version = 3\nextends = [\"base.toml\"]\n\n[[plugins]]\nid = \"provider\"\n\
+         source = \"plugins/provider\"\n\n[hooks]\ntaggers = [\"provider:sentinel\"]\n",
+    );
     let out = world
         .slopvac()
         .args(["lint", "--explain-config", "--format", "json", "notes.md"])
         .output()
         .expect("run");
-    let report: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+    let doc: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
 
-    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
+    assert_eq!(out.status.code(), Some(0), "{doc}\n{}", stderr(&out));
+    let taggers = doc["inputs"][0]["settings"]
+        .as_array()
+        .and_then(|s| s.iter().find(|s| s["key"] == "hooks.taggers"))
+        .unwrap_or_else(|| panic!("no hooks.taggers setting: {doc}"));
     assert_eq!(
-        notice_codes(&report),
-        ["config-hook-unsupported"],
-        "{report}\n{}",
-        stderr(&out)
+        (&taggers["value"], &taggers["source"], &taggers["replaced"]),
+        (
+            &json!(["provider:sentinel"]),
+            &json!({"layer": "project", "file": "slopvac.toml", "line": 9, "column": 1}),
+            &json!([{
+                "value": ["provider:office"],
+                "source": {"layer": "extends", "file": "base.toml", "line": 4, "column": 1},
+            }]),
+        ),
+        "{taggers}"
     );
-    assert_eq!(world.spawns(), 0);
+    assert_eq!(world.spawns(), 0, "the explanation started the plugin");
 }
 
 /// Lint `world` with each `(name, extra config)` in `cases` after the plugin entry, and assert
@@ -352,7 +383,9 @@ fn a_route_the_manifest_does_not_claim_stops_lint_before_any_spawn() {
 
 /// `slopvac doctor` reports each route with its status, before and after trust, and starts no
 /// plugin. A trusted tagger route is `unsupported`, as `lint` refuses it, and a route to a
-/// trusted plugin that the config no longer lists is `unclaimed`, as `lint` refuses it.
+/// trusted plugin that the config no longer lists is `unclaimed`, as `lint` refuses it. A
+/// malformed `SLOPVAC_TRUST` makes each route `refused` with the code `trust-env-invalid`, not
+/// `not-installed`, since the plugin is installed.
 #[test]
 fn doctor_reports_each_route_and_starts_nothing() {
     let world = world(ROUTED);
@@ -364,30 +397,40 @@ fn doctor_reports_each_route_and_starts_nothing() {
         .assert()
         .success();
     let after = doctor_routes(&world);
+    let bad_trust = doctor_routes_with(&world, &[("SLOPVAC_TRUST", "not-a-hash")]);
     // The plugin stays locked and trusted, but the config no longer lists it, so a run does not
     // load it and refuses its routes as unclaimed.
     world.write_config(&format!("schema_version = 3\n\n{ROUTED}"));
     let unlisted = doctor_routes(&world);
 
+    let entry = |kind: &str, hook: &str, status: &str| json!({"kind": kind, "hook": hook, "status": status, "code": null});
     assert_eq!(
         before,
         json!([
-            {"kind": "binary-extractor", "hook": "provider:office", "status": "untrusted"},
-            {"kind": "tagger", "hook": "provider:sentinel", "status": "untrusted"},
+            entry("binary-extractor", "provider:office", "untrusted"),
+            entry("tagger", "provider:sentinel", "untrusted"),
         ])
     );
     assert_eq!(
         after,
         json!([
-            {"kind": "binary-extractor", "hook": "provider:office", "status": "ready"},
-            {"kind": "tagger", "hook": "provider:sentinel", "status": "unsupported"},
+            entry("binary-extractor", "provider:office", "ready"),
+            entry("tagger", "provider:sentinel", "unsupported"),
+        ])
+    );
+    let refused = |kind: &str, hook: &str| json!({"kind": kind, "hook": hook, "status": "refused", "code": "trust-env-invalid"});
+    assert_eq!(
+        bad_trust,
+        json!([
+            refused("binary-extractor", "provider:office"),
+            refused("tagger", "provider:sentinel"),
         ])
     );
     assert_eq!(
         unlisted,
         json!([
-            {"kind": "binary-extractor", "hook": "provider:office", "status": "unclaimed"},
-            {"kind": "tagger", "hook": "provider:sentinel", "status": "unclaimed"},
+            entry("binary-extractor", "provider:office", "unclaimed"),
+            entry("tagger", "provider:sentinel", "unclaimed"),
         ])
     );
     assert_eq!(world.spawns(), 0);

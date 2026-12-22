@@ -92,16 +92,17 @@ Every other cause is a refusal that makes `ok` false, and doctor exits 2. Exampl
 
 Doctor reads the trust file like every other project file: without blocking, only as a regular file, and under the 8 MiB limit of the store. A missing file is `absent`. A permission error, a non-regular file, an oversize file or a damaged file is `unreadable`. `trust.trusted_plugins` counts the approvals in the trust store. `trust.pinned_keys` lists each pinned namespace with the SHA-256 fingerprint of its key. Doctor prints no stored text as it stands. It parses each stored key and derives the fingerprint itself, so a stored fingerprint that disagrees fails. The namespace must match `^[a-z][a-z0-9-]{0,63}$`. A store with an invalid pin is `unreadable` with the fixed error `the trust store holds an invalid pinned key`, and `pinned_keys` is empty.
 
-`routes` lists each route of the project config: each `[formats]` mapping to a plugin hook, then each `[hooks]` entry (config.md, section 1.3.4). An entry has the manifest `kind` of the hook, the `hook` as `<plugin>:<hook>`, and a `status`. Doctor checks a route with the checks a run makes before it lints, and starts no plugin. The status names the check that fails:
+`routes` lists each route of the project config: each `[formats]` mapping to a plugin hook, then each `[hooks]` entry (config.md, section 1.3.4). An entry has the manifest `kind` of the hook, the `hook` as `<plugin>:<hook>`, a `status` and a `code`. Doctor checks a route with the checks a run makes before it lints, and starts no plugin. The status names the check that fails:
 
 - `unclaimed`: a run does not load the plugin, because the config neither lists it nor lists a plugin that requires it, or the manifest does not declare the hook with the route's kind and claim. A plugin that is locked and trusted but no longer listed is `unclaimed`.
 - `not-installed`: the plugin is not locked or installed.
 - `offline-refused`: the plugin declares network use and the run is offline.
 - `untrusted`, `revoked` or `hash-mismatch`: its trust hash is not authorized, the revocation list names it, or its tree differs from the lock or from what trust recorded.
 - `unsupported`: every other check passes, but slopvac does not call a hook of the route's kind yet, so a run stops with `config-hook-unsupported`.
+- `refused`: a check refuses the route with a code that no other status names, such as `trust-env-invalid` for a malformed `SLOPVAC_TRUST`. `code` is the code a run reports for the refusal.
 - `ready`: every check passes, and the plugin may start.
 
-A route that is `ready`, `untrusted` or `offline-refused` needs no repair. Every other status makes `ok` false. The set of statuses can grow.
+`code` is null for every status except `refused`. A route that is `ready`, `untrusted` or `offline-refused` needs no repair. Every other status makes `ok` false. The set of statuses can grow.
 
 `ok` is false when any of these holds:
 

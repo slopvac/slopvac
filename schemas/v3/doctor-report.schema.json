@@ -400,6 +400,18 @@
         "^x-": true
       },
       "properties": {
+        "code": {
+          "description": "The code a lint run reports for a `refused` route, such as `trust-env-invalid`. Null for every other status.",
+          "oneOf": [
+            {
+              "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(?![\\s\\S])",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "hook": {
           "description": "The hook as `<plugin>:<hook>`.",
           "minLength": 1,
@@ -411,7 +423,7 @@
           "type": "string"
         },
         "status": {
-          "description": "`ready` when the plugin may start. `untrusted`, `revoked` or `hash-mismatch` for a trust hash that is not authorized, `not-installed` for a plugin that is not locked or installed, `unclaimed` for a plugin that a run does not load or whose manifest does not declare the hook as the route needs, `offline-refused` for a network plugin in offline mode, and `unsupported` for a route of a kind that slopvac does not call yet.",
+          "description": "`ready` when the plugin may start. `untrusted`, `revoked` or `hash-mismatch` for a trust hash that is not authorized, `not-installed` for a plugin that is not locked or installed, `unclaimed` for a plugin that a run does not load or whose manifest does not declare the hook as the route needs, `offline-refused` for a network plugin in offline mode, `unsupported` for a route of a kind that slopvac does not call yet, and `refused` for a refusal that no other status names, with its code in `code`.",
           "enum": [
             "ready",
             "untrusted",
@@ -420,7 +432,8 @@
             "not-installed",
             "unclaimed",
             "offline-refused",
-            "unsupported"
+            "unsupported",
+            "refused"
           ],
           "x-slopvac-extensible": true
         }
@@ -428,7 +441,8 @@
       "required": [
         "kind",
         "hook",
-        "status"
+        "status",
+        "code"
       ],
       "type": "object"
     },

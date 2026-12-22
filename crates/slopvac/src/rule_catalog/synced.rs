@@ -150,7 +150,7 @@ impl RunPlugins {
     ) -> Result<Synced, Refused> {
         if self.ids.is_empty() {
             // No plugin claims a format, so a mapping can name a built-in extractor only.
-            super::formats::Routing::new(None, &self.formats)?;
+            super::formats::Routing::new(None, &self.formats, purpose)?;
             return Ok(Synced::default());
         }
         let packs = self.checked(reserved, LoadFor::Run(built_in, purpose))?;
@@ -159,7 +159,7 @@ impl RunPlugins {
         let ignored = packs.ignored_settings();
         // The core pack comes first. The binary's core rules come from the catalogue itself.
         let sets = packs.shared_rule_sets().into_iter().skip(1).collect();
-        let context = RunContext::of(Arc::new(packs), &self.ids, &self.formats)?;
+        let context = RunContext::of(Arc::new(packs), &self.ids, &self.formats, purpose)?;
         Ok(Synced {
             sets,
             not_applied,

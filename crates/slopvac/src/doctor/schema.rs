@@ -126,7 +126,8 @@ pub(super) fn route_status(_: &mut SchemaGenerator) -> Schema {
             "not-installed",
             "unclaimed",
             "offline-refused",
-            "unsupported"
+            "unsupported",
+            "refused"
         ],
         "x-slopvac-extensible": true
     })

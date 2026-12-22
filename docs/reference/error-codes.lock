@@ -90,6 +90,7 @@ cli-doctor-line-plugins text
 cli-doctor-line-plugins-error text
 cli-doctor-line-problems text
 cli-doctor-line-route text
+cli-doctor-line-route-refused text
 cli-doctor-line-trust text
 cli-doctor-line-update-available-releases text
 cli-doctor-line-update-available-upgrade text

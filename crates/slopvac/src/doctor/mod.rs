@@ -175,11 +175,23 @@ pub struct Inputs<'a> {
     pub routes: &'a dyn RouteProbe,
 }
 
+/// One route of a project's config and where it stands, as a [`RouteProbe`] gives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RouteLine {
+    /// The manifest kind of the hook.
+    pub kind: &'static str,
+    /// The hook as `<plugin>:<hook>`.
+    pub hook: String,
+    /// A route status name of doctor.md, section 2.4.
+    pub status: &'static str,
+    /// The stable code of the refusal when the status is `refused`, otherwise `None`.
+    pub code: Option<&'static str>,
+}
+
 /// The routes of a project's config and where each stands, for the report's `routes`.
 pub trait RouteProbe {
-    /// Each route as `(kind, <plugin>:<hook>, status)`, in route order. The kind is the
-    /// manifest kind, and the status a route status name of doctor.md, section 2.4.
-    fn routes(&self) -> Vec<(&'static str, String, &'static str)>;
+    /// Each route, in route order.
+    fn routes(&self) -> Vec<RouteLine>;
 }
 
 /// A project with no route.
@@ -187,7 +199,7 @@ pub trait RouteProbe {
 pub struct NoRoutes;
 
 impl RouteProbe for NoRoutes {
-    fn routes(&self) -> Vec<(&'static str, String, &'static str)> {
+    fn routes(&self) -> Vec<RouteLine> {
         Vec::new()
     }
 }
@@ -237,9 +249,14 @@ struct RouteEntry {
     /// hash that is not authorized, `not-installed` for a plugin that is not locked or
     /// installed, `unclaimed` for a plugin that a run does not load or whose manifest does not
     /// declare the hook as the route needs, `offline-refused` for a network plugin in offline
-    /// mode, and `unsupported` for a route of a kind that slopvac does not call yet.
+    /// mode, `unsupported` for a route of a kind that slopvac does not call yet, and `refused`
+    /// for a refusal that no other status names, with its code in `code`.
     #[schemars(schema_with = "schema::route_status")]
     status: &'static str,
+    /// The code a lint run reports for a `refused` route, such as `trust-env-invalid`. Null for
+    /// every other status.
+    #[schemars(schema_with = "schema::nullable_code")]
+    code: Option<&'static str>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -805,7 +822,12 @@ fn routes_report(probe: &dyn RouteProbe) -> (Vec<RouteEntry>, bool) {
     let routes: Vec<RouteEntry> = probe
         .routes()
         .into_iter()
-        .map(|(kind, hook, status)| RouteEntry { kind, hook, status })
+        .map(|r| RouteEntry {
+            kind: r.kind,
+            hook: r.hook,
+            status: r.status,
+            code: r.code,
+        })
         .collect();
     let ok = routes
         .iter()
@@ -849,14 +871,21 @@ impl Report {
         self.text_config(&mut out);
         self.text_plugins(&mut out);
         for route in &self.routes {
-            push_line(
-                &mut out,
-                &Doctor::LineRoute {
-                    kind: route.kind.to_owned(),
-                    hook: slopvac_sanitize::line(&route.hook),
+            let kind = route.kind.to_owned();
+            let hook = slopvac_sanitize::line(&route.hook);
+            let line = match route.code {
+                Some(code) => Doctor::LineRouteRefused {
+                    kind,
+                    hook,
+                    code: code.to_owned(),
+                },
+                None => Doctor::LineRoute {
+                    kind,
+                    hook,
                     status: route.status.to_owned(),
                 },
-            );
+            };
+            push_line(&mut out, &line);
         }
         let trust = Doctor::LineTrust {
             status: self.trust.status.to_owned(),

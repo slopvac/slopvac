@@ -231,6 +231,17 @@ pub(super) enum Doctor {
         /// The route status name.
         status: String,
     },
+    /// One route of the project config that a check refuses with a code no other status names.
+    #[code("cli-doctor-line-route-refused")]
+    #[text("route: {kind} {hook}: refused: {code}")]
+    LineRouteRefused {
+        /// The manifest kind of the hook.
+        kind: String,
+        /// The hook as `<plugin>:<hook>`, escaped for one line.
+        hook: String,
+        /// The stable code of the refusal.
+        code: String,
+    },
     /// The trust store line.
     #[code("cli-doctor-line-trust")]
     #[text("trust: {status} ({approvals} plugin approvals, {pins} pinned keys)")]
