@@ -132,6 +132,7 @@ cli-help-lint-category text
 cli-help-lint-diff-base text
 cli-help-lint-diff-working-tree text
 cli-help-lint-disable text
+cli-help-lint-dry-run text
 cli-help-lint-explain-config text
 cli-help-lint-fix text
 cli-help-lint-format text
@@ -635,6 +636,9 @@ doctor-config-unreadable text
 doctor-config-unsupported-version text
 document-invalid error
 document-too-large error
+dry-run-format-unsupported error
+dry-run-needs-fix error
+dry-run-out-unsupported error
 engine-bad-range text
 engine-binary-budget text
 engine-binary-declined-format text
@@ -703,6 +707,8 @@ engine-discover-unsupported text
 engine-duplicate-detector text
 engine-exclude-invalid text
 engine-extraction-failed text
+engine-fix-plugin-limit-edits text
+engine-fix-plugin-limit-inserted text
 engine-fix-rst text
 engine-gate-category text
 engine-gate-dashes text
@@ -836,6 +842,8 @@ fix-html-unavailable notice
 fix-not-owner error
 fix-not-regular error
 fix-outside-root error
+fix-plugin-budget notice
+fix-plugin-protected notice
 fix-refused text
 fix-symlink error
 fix-unsafe-directory error

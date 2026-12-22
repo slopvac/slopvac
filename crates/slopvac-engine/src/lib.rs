@@ -99,10 +99,18 @@ pub use directives::{
 #[doc(hidden)]
 pub use exceptions::proper_noun_scans;
 pub use exceptions::{Detector, Detectors, DuplicateDetector, MatchSite, TextOrigin};
-pub use extracted::{ExtractedInput, ExtractedSegment, fix_extracted_unavailable};
-pub use file::{FileContext, FileFix, FileResult, fix_file, fix_file_in};
-pub use fix::{FixError, FixReport, SkipReason, Skipped, fix_document, unified_diff};
-pub use hooks::{CodeScorer, CodeTagger};
+pub use extracted::{
+    ExtractedInput, ExtractedSegment, FixPluginLimit, fix_extracted_unavailable, fix_plugin_budget,
+    fix_plugin_protected,
+};
+pub use file::{
+    FileContext, FileFix, FileResult, PluginFixes, fix_file, fix_file_in, fix_file_with,
+};
+pub use fix::{
+    FixError, FixReport, PluginFix, SkipReason, Skipped, fix_document, fix_document_with,
+    unified_diff,
+};
+pub use hooks::{CodeScorer, CodeTagger, hook_failed_text};
 pub use lint::{Engine, EngineError, Input, Kind, LintOutcome, Preparsed, extract_code};
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]

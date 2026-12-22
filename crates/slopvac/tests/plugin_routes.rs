@@ -287,24 +287,8 @@ fn assert_each_stops_lint(world: &World, cases: &[(&str, &str, &str)]) {
     }
 }
 
-/// A `[hooks]` route of each kind that `lint` does not call yet (the fixer) stops the run with
-/// `config-hook-unsupported` before any document and any spawn, though the plugin is trusted and
-/// its manifest declares the hook as the route needs: no route is accepted and then ignored.
-#[test]
-fn a_trusted_and_declared_route_of_a_kind_lint_does_not_call_stops_lint_before_any_spawn() {
-    let world = world("");
-
-    assert_each_stops_lint(
-        &world,
-        &[(
-            "fixer",
-            "[[hooks.fixers]]\nhook = \"provider:mend\"\nrules = [\"provider:*\"]\n",
-            UNSUPPORTED,
-        )],
-    );
-}
-
-const UNSUPPORTED: &str = "config-hook-unsupported";
+// Every route kind is wired as of S4, so no route of a kind that `lint` does not call is left
+// to test; `RouteKind::is_called` stays the seam for a future kind.
 
 /// A route that the manifest does not declare with the kind or the claim the key needs stops
 /// `lint` with `config-hook-unclaimed` before any spawn, and so does an options table for a hook

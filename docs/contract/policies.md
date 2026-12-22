@@ -565,6 +565,8 @@ The plugin protocol bead defines the message shapes.
   | `plugin-test-no-rules` | info | `plugins test` found no rule in the plugin, such as a data plugin that provides only terms files, so no rule ran and no test case was checked. The run is complete and exits 0. |
   | `extract-empty` | info | An extractor hook returned no segments for the file, so no text was checked. The document passes. |
   | `fix-extracted-unavailable` | info | `--fix` read a file that an extractor hook splits into segments. Findings in such a file carry no fix, so nothing was applied. |
+  | `fix-plugin-protected` | info | `--fix` left a file to the built-in fixes, because it is a protected path: a file that `setup` refuses or needs `--allow-path` for, the root config or a file of its `extends` graph. No fixer plugin received it. |
+  | `fix-plugin-budget` | info | The edits of one fixer hook were dropped whole, because they would push the document's fixer edits over 1,000 or its inserted text over 1 MiB. The other fixers still apply. |
   | `fix-html-unavailable` | info | `--fix` read a standalone HTML file whose findings would carry a fix. Findings in such a file carry no fix, so nothing was applied. |
   | `scorer-score-missing` | warning | A scorer hook answered for the document with no `score`, and the config sets a `min` for it. The document's `plugin_scores` entry is `missing`, and the run exits 2. |
   <!-- codes:lint-notices end -->

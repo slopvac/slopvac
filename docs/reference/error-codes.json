@@ -435,6 +435,30 @@
       "summary": "A document is larger than the document size cap."
     },
     {
+      "catalog": "lint options",
+      "code": "dry-run-format-unsupported",
+      "kind": "error",
+      "retired": false,
+      "source": "LintOptionError",
+      "summary": "`--dry-run` was given with a format that is not text-shaped."
+    },
+    {
+      "catalog": "lint options",
+      "code": "dry-run-needs-fix",
+      "kind": "error",
+      "retired": false,
+      "source": "LintOptionError",
+      "summary": "`--dry-run` was given without `--fix`."
+    },
+    {
+      "catalog": "lint options",
+      "code": "dry-run-out-unsupported",
+      "kind": "error",
+      "retired": false,
+      "source": "LintOptionError",
+      "summary": "`--dry-run` was given with `--out` or `--open`: a preview writes no file."
+    },
+    {
       "catalog": "lint terms",
       "code": "engine-unavailable",
       "kind": "error",
@@ -577,6 +601,22 @@
       "retired": false,
       "source": "FixRefusal",
       "summary": "A fix target is outside the project root."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
+      "code": "fix-plugin-budget",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "The result of a fixer plugin was dropped whole because it would push the document's edits or inserted text over a limit."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
+      "code": "fix-plugin-protected",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "The edits of a fixer plugin were withheld because the file is a protected target."
     },
     {
       "catalog": "slopvac-engine-refusals",

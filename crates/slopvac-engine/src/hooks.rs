@@ -102,6 +102,15 @@ pub(crate) fn failure_notice(hook: &str, failure: HookFailure) -> Notice {
     coded(failure.code(), &text)
 }
 
+/// The text of the notice for a host failure of the hook `hook`.
+#[must_use]
+pub fn hook_failed_text(hook: &str) -> String {
+    EngineText::HookFailed {
+        hook: slopvac_sanitize::line(hook),
+    }
+    .to_string()
+}
+
 fn coded(code: &'static str, text: &str) -> Notice {
     #[expect(
         clippy::expect_used,

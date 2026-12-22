@@ -1106,6 +1106,42 @@ fn reject_explain_config_options(m: &ArgMatches) -> Result<(), CliError> {
     Ok(())
 }
 
+/// Refuse `--dry-run` without `--fix`, with `--out`, and with a format that is not text-shaped: the diff goes
+/// to standard output, so it must not share it with a machine report.
+fn reject_dry_run_options(m: &ArgMatches, env: &dyn crate::env::Env) -> Result<(), CliError> {
+    use crate::lint_messages::LintOptionError;
+    if !m.get_flag("dry-run") {
+        return Ok(());
+    }
+    if !m.get_flag("fix") {
+        return Err(LintOptionError::DryRunNeedsFix.into());
+    }
+    // A preview writes nothing, so a file destination is refused whatever the format: the
+    // report delivery would write it, and `--open` writes a temporary page.
+    if m.get_one::<std::path::PathBuf>("out").is_some() {
+        return Err(LintOptionError::DryRunOut {
+            option: "--out".to_owned(),
+        }
+        .into());
+    }
+    if m.get_flag("open") {
+        return Err(LintOptionError::DryRunOut {
+            option: "--open".to_owned(),
+        }
+        .into());
+    }
+    if !matches!(
+        output::resolve_format(m, env),
+        Format::Text | Format::Pretty | Format::Full
+    ) {
+        return Err(LintOptionError::DryRunFormat {
+            flag: output::format_flag(m).unwrap_or_else(|| "--out".to_owned()),
+        }
+        .into());
+    }
+    Ok(())
+}
+
 /// Options that `--explain-config` refuses: command-line settings, rule selection, the
 /// changed-line scope and the report destination. Explaining the command-line layer is
 /// separate work.
@@ -1336,6 +1372,9 @@ fn lint(
     if m.get_flag("stdin") {
         stdin::plan(m)?;
     }
+    // The preview options are checked here too, so a preview never writes a report: neither
+    // the refused report of a config that does not load nor an `--out` collision's.
+    reject_dry_run_options(m, env)?;
     let out_check = match &context.out_check {
         Some(probe) => probe.clone(),
         None => out_names_operand(m, &std::env::current_dir().unwrap_or_default()),
@@ -1519,6 +1558,7 @@ fn lint_with(
 ) -> Result<u8, CliError> {
     reject_removed(m, cli::removed_names("lint"))?;
     reject_explain_config_options(m)?;
+    reject_dry_run_options(m, console.env)?;
     let stdin = if m.get_flag("stdin") {
         let plan = stdin::plan(m)?;
         tracing::debug!(language = plan.language, mode = plan.mode, "stdin plan");
@@ -1549,6 +1589,7 @@ fn lint_with(
         config: m.get_one::<PathBuf>("config").cloned(),
         code_comments: m.get_one::<String>("mode").map(String::as_str) == Some("code-comments"),
         fix: m.get_flag("fix"),
+        dry_run: m.get_flag("dry-run"),
         out: m.get_one::<PathBuf>("out").cloned(),
         offline: resolved.offline,
         overrides: lint_settings::Overrides {
@@ -1606,6 +1647,10 @@ fn lint_with(
     for err in &outcome.incomplete {
         let _ = writeln!(err_out, "{err}");
     }
+    if !outcome.diff.is_empty() {
+        // The diff holds source lines, which can carry terminal controls: escape at delivery.
+        write_stdout(out, slopvac_sanitize::terminal(&outcome.diff).as_bytes())?;
+    }
     output::deliver(m, &outcome, console, out, err_out)?;
     tracing::info!(documents = outcome.documents, "lint done");
     Ok(if !outcome.incomplete.is_empty() {
@@ -1662,6 +1707,49 @@ mod tests {
                 refusal.to_string().contains(&format!("`--format {shown}`")),
                 "{refusal}"
             );
+        }
+    }
+
+    /// `--dry-run` is refused with its own typed code for each cause: no `--fix`, a file
+    /// destination (whatever the format) and a machine format.
+    #[test]
+    fn a_dry_run_option_error_has_one_code_per_cause() {
+        let env = crate::env::MapEnv::new(&[], false);
+        let code = |args: &[&str]| {
+            let mut argv = vec!["slopvac", "lint"];
+            argv.extend_from_slice(args);
+            let matches = crate::cli::command().try_get_matches_from(argv).unwrap();
+            let (_, m) = matches.subcommand().unwrap();
+            super::reject_dry_run_options(m, &env).err().map(|e| e.code)
+        };
+        assert_eq!(code(&["--fix", "--dry-run", "a.md"]), None);
+        assert_eq!(code(&["--dry-run", "a.md"]), Some("dry-run-needs-fix"));
+        assert_eq!(
+            code(&["--fix", "--dry-run", "--format", "json", "a.md"]),
+            Some("dry-run-format-unsupported")
+        );
+        for out in [
+            &["--fix", "--dry-run", "--out", "r.txt", "a.md"][..],
+            &[
+                "--fix",
+                "--dry-run",
+                "--format",
+                "text",
+                "--out",
+                "r.txt",
+                "a.md",
+            ][..],
+            &[
+                "--fix",
+                "--dry-run",
+                "--format",
+                "json",
+                "--out",
+                "r.txt",
+                "a.md",
+            ][..],
+        ] {
+            assert_eq!(code(out), Some("dry-run-out-unsupported"), "{out:?}");
         }
     }
 

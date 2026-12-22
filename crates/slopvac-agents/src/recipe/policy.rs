@@ -149,6 +149,12 @@ fn folded(path: &str) -> Vec<Vec<String>> {
         .collect()
 }
 
+/// Whether `path` is in a row of the deny table, whatever `--allow-path` says: a target that a
+/// plugin recipe refuses or needs a flag for, which a plugin fixer never edits.
+pub(crate) fn is_listed(path: &str) -> bool {
+    row(path).is_some()
+}
+
 /// The deny-table row of `path`, matched per component after case folding. A directory row
 /// matches a component at any depth with something below it; a file row matches a component
 /// at any depth.

@@ -91,6 +91,7 @@ FILE_EMBEDS = {
     "file/workflow-lint": ("examples/github-workflow-lint.yml", "yaml"),
     "file/workflow-reviewdog": ("examples/github-workflow-reviewdog.yml", "yaml"),
     "file/binary-inputs-config": ("examples/binary-inputs.slopvac.toml", "toml"),
+    "file/fixer-config": ("examples/fixer.slopvac.toml", "toml"),
 }
 def release_ref(version: str) -> str:
     """The Git ref that holds a release: candidates are tagged ``rc/v<version>``, finals ``v<version>``."""

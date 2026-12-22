@@ -173,38 +173,109 @@ pub fn fix_document(
     doc: &Document,
     changed_lines: Option<&[RangeInclusive<usize>]>,
 ) -> Result<FixReport, FixError> {
-    let mut tables = Vec::new();
-    // A standalone HTML file is not edited. Its findings carry no fix (the lint run drops
-    // them), so this refuses only a fix that a caller built itself. The comments of a source
-    // file are edited only where the reader knows every literal form of the language.
-    let language = match input.kind {
-        Kind::Comments(language) => Some(language),
-        _ => None,
-    };
-    let refuse = input.kind == Kind::Html || language.is_some_and(|l| !l.fix_safe());
-    // In a source file, the runs of comment text that an edit must stay inside.
-    let mut runs = Vec::new();
-    let protected = if refuse {
-        Vec::new()
-    } else if let Some(language) = language {
-        let text = comments::read(input.source, language)?;
-        runs = text.text;
-        comment_destinations(&text.parsed)
-    } else if input.kind != Kind::Rst {
-        protected_spans(input)?
-    } else if doc.findings.iter().any(|f| f.fix().is_some()) {
-        let parsed = engine.rst_adapter().parse(input.source)?;
-        tables = parsed
-            .document
-            .blocks
-            .iter()
-            .filter(|b| b.kind == BlockKind::Table)
-            .map(|b| b.span)
-            .collect();
-        parsed.protected
-    } else {
-        Vec::new()
-    };
+    fix_document_with(engine, input, doc, changed_lines, &[])
+}
+
+/// What a fix must keep out of: the spans of a document that no edit may touch, and how the
+/// document is read.
+struct Guards {
+    /// The RST tables, where an edit keeps the width of the text.
+    tables: Vec<Span>,
+    /// The language of a source file.
+    language: Option<slopvac_comments::Language>,
+    /// No fix is taken: a standalone HTML file, or a source file whose literals are unknown.
+    refuse: bool,
+    /// In a source file, the runs of comment text that an edit must stay inside.
+    runs: Vec<std::ops::Range<usize>>,
+    /// Front matter, code and link targets.
+    protected: Vec<Span>,
+}
+
+impl Guards {
+    /// The guards of `input`. `proposed` says that a caller has fixes of its own, so an RST
+    /// file is read even when no finding carries a built-in fix.
+    fn of(
+        engine: &Engine,
+        input: &Input<'_>,
+        doc: &Document,
+        proposed: bool,
+    ) -> Result<Self, FixError> {
+        let mut tables = Vec::new();
+        // A standalone HTML file is not edited. Its findings carry no fix (the lint run drops
+        // them), so this refuses only a fix that a caller built itself. The comments of a source
+        // file are edited only where the reader knows every literal form of the language.
+        let language = match input.kind {
+            Kind::Comments(language) => Some(language),
+            _ => None,
+        };
+        let refuse = input.kind == Kind::Html || language.is_some_and(|l| !l.fix_safe());
+        // In a source file, the runs of comment text that an edit must stay inside.
+        let mut runs = Vec::new();
+        let protected = if refuse {
+            Vec::new()
+        } else if let Some(language) = language {
+            let text = comments::read(input.source, language)?;
+            runs = text.text;
+            comment_destinations(&text.parsed)
+        } else if input.kind != Kind::Rst {
+            protected_spans(input)?
+        } else if doc.findings.iter().any(|f| f.fix().is_some()) || proposed {
+            let parsed = engine.rst_adapter().parse(input.source)?;
+            tables = parsed
+                .document
+                .blocks
+                .iter()
+                .filter(|b| b.kind == BlockKind::Table)
+                .map(|b| b.span)
+                .collect();
+            parsed.protected
+        } else {
+            Vec::new()
+        };
+        Ok(Self {
+            tables,
+            language,
+            refuse,
+            runs,
+            protected,
+        })
+    }
+}
+
+/// One fix that a plugin proposed for the finding at index `finding` of the document's
+/// findings: the edits that name it, taken or skipped as one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginFix {
+    /// The index of the finding in [`Document::findings`].
+    pub finding: usize,
+    /// The edits, in the offsets of the linted text.
+    pub edits: Vec<Edit>,
+}
+
+/// [`fix_document`] with the fixes of plugin fixers, in the order they are tried.
+///
+/// The fixes of `plugin` follow every built-in fix. Each goes through the same checks as a
+/// built-in fix, and is skipped whole with the same [`SkipReason`] when one fails. A fix for
+/// a finding index past the findings, or for a finding that has a built-in fix, is ignored.
+/// For a plugin fix, two insertions at one offset overlap: the later one is skipped as
+/// [`SkipReason::Overlap`], though [`fix_document`] treats two empty spans as disjoint.
+///
+/// # Errors
+/// As [`fix_document`].
+pub fn fix_document_with(
+    engine: &Engine,
+    input: &Input<'_>,
+    doc: &Document,
+    changed_lines: Option<&[RangeInclusive<usize>]>,
+    plugin: &[PluginFix],
+) -> Result<FixReport, FixError> {
+    let Guards {
+        tables,
+        language,
+        refuse,
+        runs,
+        protected,
+    } = Guards::of(engine, input, doc, !plugin.is_empty())?;
     let index = SourceIndex::new(input.source, input.bom);
     let mut edits: Vec<Edit> = Vec::new();
     let mut accepted: Vec<Taken<'_>> = Vec::new();
@@ -214,8 +285,25 @@ pub fn fix_document(
         start: finding.start(),
         reason,
     };
-    for (at, finding) in doc.findings.iter().enumerate() {
-        let Some(fix) = &finding.fix() else { continue };
+    // The built-in fixes come first, in report order, then the plugin fixes in the order given.
+    // A plugin fix whose edits cannot form a fix overlaps itself.
+    let mut own: Vec<(usize, &Finding, Fix)> = Vec::new();
+    for p in plugin {
+        let Some(finding) = doc.findings.get(p.finding).filter(|f| f.fix().is_none()) else {
+            continue;
+        };
+        match Fix::new(p.edits.clone()) {
+            Ok(fix) => own.push((p.finding, finding, fix)),
+            Err(_) => skipped.push((p.finding, skip(finding, SkipReason::Overlap))),
+        }
+    }
+    let built_in = doc
+        .findings
+        .iter()
+        .enumerate()
+        .filter_map(|(at, f)| Some((at, f, f.fix()?, false)));
+    let proposed = own.iter().map(|(at, f, fix)| (*at, *f, fix, true));
+    for (at, finding, fix, by_plugin) in built_in.chain(proposed) {
         if refuse {
             skipped.push((at, skip(finding, SkipReason::Protected)));
             continue;
@@ -232,7 +320,14 @@ pub fn fix_document(
             &protected,
             &edits,
             changed_lines,
+            by_plugin,
         );
+        if reason.is_none()
+            && by_plugin
+            && (ties_itself(fix.edits()) || ties_an_insertion(fix.edits(), &edits))
+        {
+            reason = Some(SkipReason::Overlap);
+        }
         // A table cell keeps the width of its text, or the borders no longer line up.
         if reason.is_none()
             && fix.edits().iter().any(|e| {
@@ -386,6 +481,10 @@ fn same_width(old: &str, new: &str) -> bool {
     old == new || (old.is_ascii() && new.is_ascii() && old.len() == new.len())
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is one fact about the text and the fixes taken so far"
+)]
 fn refusal(
     finding: &Finding,
     fix: &[Edit],
@@ -394,6 +493,7 @@ fn refusal(
     protected: &[Span],
     accepted: &[Edit],
     changed_lines: Option<&[RangeInclusive<usize>]>,
+    same_snapshot: bool,
 ) -> Option<SkipReason> {
     // A span from another version of the text may end inside a character or past the end.
     if fix.iter().any(|e| {
@@ -403,7 +503,10 @@ fn refusal(
     }) {
         return Some(SkipReason::Stale);
     }
-    if let [edit] = fix
+    // A fix proposed against this very text cannot be stale, and the matched text of a finding
+    // that spans lines is not the source text byte for byte.
+    if !same_snapshot
+        && let [edit] = fix
         && finding.extent().map(|e| e.span) == Some(edit.span)
         && source[edit.span.start()..edit.span.end()] != *finding.matched_text()
     {
@@ -422,6 +525,26 @@ fn refusal(
         return Some(SkipReason::OutsideChangedLines);
     }
     None
+}
+
+/// Whether an insertion of `fix` sits at the offset of an insertion already in `accepted`.
+fn ties_an_insertion(fix: &[Edit], accepted: &[Edit]) -> bool {
+    fix.iter().any(|e| {
+        e.span.start() == e.span.end()
+            && accepted
+                .iter()
+                .any(|a| a.span.start() == a.span.end() && a.span.start() == e.span.start())
+    })
+}
+
+/// Whether two insertions of `fix` sit at one offset: they overlap, as two fixes' would.
+fn ties_itself(fix: &[Edit]) -> bool {
+    fix.iter().enumerate().any(|(i, e)| {
+        e.span.start() == e.span.end()
+            && fix[..i]
+                .iter()
+                .any(|a| a.span.start() == a.span.end() && a.span.start() == e.span.start())
+    })
 }
 
 fn overlaps_any(span: Span, others: &[Span]) -> bool {

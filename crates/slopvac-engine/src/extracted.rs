@@ -18,7 +18,7 @@ use slopvac_model::{
 use crate::binary::HookFailure;
 use crate::hooks::{SEGMENT_JOIN, SegmentScoring};
 use crate::lint::{Counts, Engine, EngineError, Input, Kind, LintOutcome, notice};
-use crate::messages::EngineNotice;
+use crate::messages::{EngineNotice, EngineText};
 
 /// The code of a reply that breaks the contract's rules for the hook.
 const OUTPUT_INVALID: &str = "plugin-output-invalid";
@@ -98,6 +98,60 @@ pub fn fix_extracted_unavailable(path: &str) -> Notice {
         NoticeLevel::Info,
         &EngineNotice::FixExtractedUnavailable {
             path: path.to_owned(),
+        },
+    );
+    notice.path = Some(path.to_owned());
+    notice
+}
+
+/// The notice that fixer plugins left `path` alone, because it is a protected path.
+#[must_use]
+pub fn fix_plugin_protected(path: &str) -> Notice {
+    let mut notice = notice(
+        NoticeLevel::Info,
+        &EngineNotice::FixPluginProtected {
+            path: path.to_owned(),
+        },
+    );
+    notice.path = Some(path.to_owned());
+    notice
+}
+
+/// The limit that the result of a fixer plugin would pass for one document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FixPluginLimit {
+    /// The most edits that the fixers of one document may return in all.
+    Edits {
+        /// The limit, in edits.
+        max: usize,
+    },
+    /// The most text that the fixers of one document may insert in all.
+    InsertedMib {
+        /// The limit, in MiB.
+        max: usize,
+    },
+}
+
+impl FixPluginLimit {
+    /// The limit as the notice names it, from the message registry.
+    fn text(self) -> String {
+        match self {
+            Self::Edits { max } => EngineText::FixPluginLimitEdits { max }.to_string(),
+            Self::InsertedMib { max } => EngineText::FixPluginLimitInserted { max }.to_string(),
+        }
+    }
+}
+
+/// The notice that the fixes of the fixer `hook` were dropped whole for `path`, because they
+/// would push the document over `limit`.
+#[must_use]
+pub fn fix_plugin_budget(path: &str, hook: &str, limit: FixPluginLimit) -> Notice {
+    let mut notice = notice(
+        NoticeLevel::Info,
+        &EngineNotice::FixPluginBudget {
+            path: path.to_owned(),
+            hook: hook.to_owned(),
+            limit: limit.text(),
         },
     );
     notice.path = Some(path.to_owned());

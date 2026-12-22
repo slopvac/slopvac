@@ -44,7 +44,7 @@ use std::path::{Component, Path, PathBuf};
 use slopvac_model::{Document, Notice, NoticeLevel};
 
 use crate::commit::{Refusal, Root, Step, open, read};
-use crate::fix::{FixError, FixReport, fix_document, unified_diff};
+use crate::fix::{FixError, FixReport, PluginFix, fix_document_with, unified_diff};
 use crate::lint::{Engine, Input, Kind};
 use crate::messages::EngineNotice;
 
@@ -76,6 +76,16 @@ pub struct FileResult {
     /// The notices of the fix run, for the root `notices` of the report: one
     /// `fix-html-unavailable` at level `info` for a standalone HTML file whose findings would
     /// otherwise carry a fix.
+    pub notices: Vec<Notice>,
+}
+
+/// What a plugin fixer callback returns for one snapshot: the fixes to merge after the built-in
+/// ones, and the notices of the run.
+#[derive(Debug, Clone, Default)]
+pub struct PluginFixes {
+    /// The fixes, in the order they are tried.
+    pub fixes: Vec<PluginFix>,
+    /// Notices to add to the fix run's notices.
     pub notices: Vec<Notice>,
 }
 
@@ -169,7 +179,7 @@ pub fn fix_file(
 /// the findings that lint run reported. `root` is the project root the caller trusts;
 /// `path` is absolute inside it or relative to it, with no `..`. `dry_run` is as in
 /// [`fix_file`]. `changed_lines` limits fixes to edits whose every line is in one of the
-/// one-based inclusive ranges, as in [`fix_document`].
+/// one-based inclusive ranges, as in [`fix_document`](crate::fix_document).
 ///
 /// `hook` runs before each write step, named by the [`Step`] it receives. An error from it
 /// fails that step: it becomes a [`FixError`], except at the group step, where it is a
@@ -218,6 +228,43 @@ pub fn fix_file_in(
     changed_lines: Option<&[RangeInclusive<usize>]>,
     hook: &mut dyn FnMut(Step) -> std::io::Result<()>,
 ) -> Result<FileFix, FixError> {
+    fix_file_with(
+        engine,
+        root,
+        path,
+        context,
+        dry_run,
+        changed_lines,
+        hook,
+        &mut |_, _| PluginFixes::default(),
+    )
+}
+
+/// [`fix_file_in`] with a callback for plugin fixers.
+///
+/// After the snapshot lint, `plugins` receives the snapshot's [`Input`] and [`Document`] and
+/// returns the plugin fixes. Everything is selected, checked and merged against that one
+/// snapshot, and the commit passes the snapshot's bytes as the expected original, so a file
+/// that changed since the read is [`Refusal::Changed`]. The callback runs for a dry run, which
+/// needs the edits for its diff, and never for a standalone HTML file or a source file, which
+/// get no plugin fix. The [`Step`] hook keeps its type and its steps.
+///
+/// # Errors
+/// As [`fix_file_in`].
+#[expect(
+    clippy::too_many_arguments,
+    reason = "fix_file_in's parameters and one callback"
+)]
+pub fn fix_file_with(
+    engine: &Engine,
+    root: &Root,
+    path: &Path,
+    context: &FileContext<'_>,
+    dry_run: bool,
+    changed_lines: Option<&[RangeInclusive<usize>]>,
+    hook: &mut dyn FnMut(Step) -> std::io::Result<()>,
+    plugins: &mut dyn FnMut(&Input<'_>, &Document) -> PluginFixes,
+) -> Result<FileFix, FixError> {
     let kind = context.kind;
     let Some(relative) = relative_to(root, path) else {
         return Ok(FileFix::Refused(Refusal::OutsideRoot));
@@ -263,9 +310,15 @@ pub fn fix_file_in(
         None => input.clone(),
     };
     let linted = engine.lint_outcome(&scoped)?;
-    let notices = fix_notices(&input, linted.withheld_fixes);
+    let mut notices = fix_notices(&input, linted.withheld_fixes);
     let document = linted.document;
-    let report = fix_document(engine, &input, &document, changed_lines)?;
+    let proposed = if matches!(kind, Kind::Html | Kind::Comments(_)) {
+        PluginFixes::default()
+    } else {
+        plugins(&scoped, &document)
+    };
+    notices.extend(proposed.notices);
+    let report = fix_document_with(engine, &input, &document, changed_lines, &proposed.fixes)?;
     let diff = unified_diff(&shown, &source, &report.text);
     let mut handle = match handle {
         Some(handle) if !dry_run && report.text != source => handle,
