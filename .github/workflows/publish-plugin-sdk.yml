@@ -134,37 +134,55 @@ jobs:
             exit 1
           fi
 
-      # Without --sdist or --wheel, uv builds the sdist and then the wheel from
-      # it, the way pip builds from source when no wheel fits.
-      - name: Build
-        run: uv build --out-dir dist packages/slopvac-plugin
+  # One abi3 wheel per release target and the sdist, each smoke-tested with the conformance
+  # suite against the SDK's examples (wheels.yml). It builds the commit this run checked out.
+  wheels:
+    name: Build
+    needs: build
+    permissions:
+      contents: read
+    uses: ./.github/workflows/wheels.yml
+    with:
+      package: plugin-sdk
+      ref: ${{ (github.event_name == 'push' || !inputs.dry-run) && github.sha || inputs.tag }}
 
+  collect:
+    name: Collect the distributions
+    needs: [build, wheels]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      # No cache on the publishing path: a poisoned cache entry would reach PyPI.
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.4"
+          enable-cache: false
+
+      - name: Download distributions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: plugin-sdk-*
+          merge-multiple: true
+          path: dist
+
+      # One wheel per target of wheels.yml, judged by each wheel's platform tag, and the sdist.
       - name: Check the distributions
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
           set -euo pipefail
-          rm -f dist/.gitignore
           python3 scripts/release_provenance.py check-dist dist \
-            --version "$VERSION" --project slopvac_plugin --sdist --wheels 1
+            --version "$VERSION" --project slopvac_plugin --sdist \
+            --wheel-targets-from .github/workflows/wheels.yml
           uvx twine==7.0.0 check --strict dist/*
-
-      # Install the built wheel in a clean environment and run the conformance
-      # suite against the example plugin, copied out of the checkout so nothing
-      # but the wheel provides slopvac_plugin or its schemas.
-      - name: Smoke-test the built wheel
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -euo pipefail
-          smoke="$RUNNER_TEMP/smoke"
-          uv venv "$smoke/venv"
-          VIRTUAL_ENV="$smoke/venv" uv pip install "dist/slopvac_plugin-$VERSION-py3-none-any.whl[conformance]"
-          cp -R packages/slopvac-plugin/examples/fence-tagger "$smoke/fence-tagger"
-          cd "$smoke/fence-tagger"
-          "$smoke/venv/bin/slopvac-plugin-conformance" \
-            --manifest slopvac-plugin.toml --inputs conformance-inputs.json \
-            -- "$smoke/venv/bin/python" plugin.py
 
       - name: Upload distributions
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -175,7 +193,7 @@ jobs:
 
   pypi:
     name: Publish to PyPI
-    needs: build
+    needs: [build, collect]
     if: ${{ needs.build.outputs.publish == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -203,7 +221,8 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
         run: >-
           python3 scripts/release_provenance.py check-dist dist
-          --version "$VERSION" --project slopvac_plugin --sdist --wheels 1
+          --version "$VERSION" --project slopvac_plugin --sdist
+          --wheel-targets-from .github/workflows/wheels.yml
 
       # The approval can take hours. A tag moved meanwhile must not publish under
       # its name what the build made from another commit.

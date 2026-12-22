@@ -3,7 +3,11 @@ name = "slopvac-workspace"
 version = "0.0.0"
 description = "Repository workspace configuration for Slopvac"
 requires-python = ">=3.11"
-dependencies = ["slopvac", "slopvac-plugin[conformance,models]"]
+# The plugin SDK is a workspace member but not a dependency: its native module needs a Rust
+# build, so only `uv sync --all-packages` installs it (the SDK pytest lane, the SDK
+# conformance test). The repository's tools import its pure-Python parts from
+# packages/slopvac-plugin/src (pytest `pythonpath` below) and need only these two extras.
+dependencies = ["slopvac", "jsonschema>=4.18", "pydantic>=2.5,<3"]
 
 [project.optional-dependencies]
 dev = [
@@ -44,6 +48,9 @@ markers = [
 pythonpath = [".", "packages/slopvac-plugin/src"]
 
 [dependency-groups]
+# The Python SDK's API reference: `pdoc` renders it from the package's docstrings and stubs
+# into the docs site (scripts/docs/python_api.sh). Only the docs build installs it.
+docs = ["pdoc==16.0.0"]
 profile = [
   "line-profiler>=5.1.0",
   "memray>=1.20.0",

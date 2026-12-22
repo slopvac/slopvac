@@ -30,6 +30,7 @@ Everything below the API major lives under `/v3/`, so a future major version get
 | `/v3/plugins/bundled/` | Reference pages for the bundled plugins. |
 | `/schemas/v3/<name>.schema.json` | Published JSON Schema files. |
 | `/api/` | Rustdoc for the workspace crates. |
+| `/api/python/` | The Python plugin SDK reference, which pdoc renders from the `slopvac_plugin` docstrings and stubs (`scripts/docs/python_api.sh`). |
 
 ## Build
 

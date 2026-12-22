@@ -49,14 +49,16 @@ env:
   # it first), one compiles a crate with trybuild, one reads the grammar crates' sources from
   # the cargo registry, and one runs `cargo tree` to check the host's resolved features of the
   # plugin core. `rust-doctests` runs them, with the build cache, and the shards of `rust` leave
-  # them out.
+  # them out. The Python SDK's conformance test runs its examples on the repository's uv
+  # environment, which a setup script builds with the SDK's native module.
   BUILD_TREE_TESTS: >-
     binary_id(slopvac-engine::diagram_eval_example) |
     binary_id(slopvac-terms::reference_example) |
     binary_id(slopvac-messages::ui) |
     binary_id(slopvac-comments::scanners) |
     binary_id(slopvac-plugins::core_driver_edge) |
-    binary_id(slopvac-plugin::conformance)
+    binary_id(slopvac-plugin::conformance) |
+    binary_id(slopvac-plugin-py::conformance)
 
 # Pull requests key on their number, and a newer push cancels the older run. Every other
 # event (a push to main, a merge-queue entry, the nightly run or a dispatch) gets a group of
@@ -321,6 +323,10 @@ jobs:
 
       # rust-toolchain.toml pins the toolchain; the fuzz-lock check runs cargo metadata.
       - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Install the pinned toolchain
+        if: github.event_name != 'push'
         run: bash scripts/ci/install-rust-toolchain.sh
 
       - name: Install uv
@@ -947,6 +953,8 @@ jobs:
 
       # slopvac-plugin::conformance runs the pure-Python conformance suite, which needs
       # jsonschema, through `uv run`. In CI the test fails when uv is missing.
+      # slopvac-plugin-py::conformance runs it on the repository's uv environment, which its
+      # setup script builds, with the Python SDK and its native module.
       - name: Install uv for the plugin conformance suite
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
@@ -1172,7 +1180,8 @@ jobs:
   # The locked environment leaves out the 2.x `slopvac` package where no test in the lane
   # imports it.
 
-  # The plugin SDK: pure Python, uv and Node. No Rust, no binary.
+  # The plugin SDK: Python, uv and Node, and the Rust toolchain that builds the SDK's native
+  # module. No slopvac binary.
   test-sdk:
     name: Pytest SDK
     needs: changes
@@ -1185,7 +1194,6 @@ jobs:
     timeout-minutes: 20
     env:
       UV_PYTHON: "3.14"
-      # packages/slopvac-plugin/tests/test_wheel_schemas.py builds the SDK wheel with uv.
       SLOPVAC_REQUIRE_UV: "1"
       SLOPVAC_REQUIRE_NODE: "1"
       # No binary is built here, so a test that needs one fails instead of skipping.
@@ -1234,7 +1242,8 @@ jobs:
         run: |
           set -euo pipefail
           mapfile -t roots < <(python3 scripts/ci/pytest_lanes.py sdk)
-          uv sync --locked --extra dev --no-install-package slopvac
+          # --all-packages installs the SDK itself, so maturin builds its native module.
+          uv sync --locked --extra dev --all-packages --no-install-package slopvac
           uv run --no-sync python -m pytest -n 4 --dist loadfile --durations=50 \
             "${roots[@]}" --junitxml="$RUNNER_TEMP/pytest-junit.xml"
 

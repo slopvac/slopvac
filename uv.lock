@@ -456,6 +456,15 @@ linkify = [
 ]
 
 [[package]]
+name = "markdown2"
+version = "2.5.6"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/33/71/d9aa82acea3a2a36681aa1e0b5e50ffa66c2008465613c428a88d67b53d4/markdown2-2.5.6.tar.gz", hash = "sha256:44242359111d68fd6fc8bf9d04f4dc86f61937dcb70d248cd509228cb36e39bf", size = 176705, upload-time = "2026-12-01T21:30:55.698Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/8b/7c/52033efbade3d9cdb29d2edc5c47d6694cd0a60e6d8715e0f684ef4b3bbc/markdown2-2.5.6-py3-none-any.whl", hash = "sha256:6008cc1b170ed25492ead055ad6057ec967167d35e4d8e1c91c7f338f24d1f37", size = 59693, upload-time = "2026-12-01T21:30:54.725Z" },
+]
+
+[[package]]
 name = "markupsafe"
 version = "3.0.4"
 source = { registry = "https://pypi.org/simple" }
@@ -925,6 +934,21 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/2b/c7/2d84a81a8220accc5d71b0f4207a9f290fb2a2872f36c33210e35d67caf6/pcre2-0.7.1-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:a862ed0203d25b129a3ceddc98986a93fe51fc62655814d2d7854765a287b560", size = 7748329, upload-time = "2026-07-26T13:46:47.865Z" },
     { url = "https://files.pythonhosted.org/packages/fb/87/34f607de3897d7da14af8cd902e1610ab8e6bad705b9dfeaa22b12d5e6ef/pcre2-0.7.1-cp314-cp314-win_amd64.whl", hash = "sha256:c370e19593d06792828b29591c610e20fd9a20e2aac682689e2492b852e77e1e", size = 7536253, upload-time = "2026-07-26T13:46:49.404Z" },
     { url = "https://files.pythonhosted.org/packages/47/ba/af7f6bc5fd776442f8c034eede3cff6f30906529c3dcdd118764eb5cf02c/pcre2-0.7.1-cp314-cp314-win_arm64.whl", hash = "sha256:c3a023279dad6fdfecb873bd3085f0e5ddcc77506cb594edf025bc1d419f1bca", size = 7458887, upload-time = "2026-07-26T13:46:50.955Z" },
+]
+
+[[package]]
+name = "pdoc"
+version = "16.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "jinja2" },
+    { name = "markdown2" },
+    { name = "markupsafe" },
+    { name = "pygments" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ac/fe/ab3f34a5fb08c6b698439a2c2643caf8fef0d61a86dd3fdcd5501c670ab8/pdoc-16.0.0.tar.gz", hash = "sha256:fdadc40cc717ec53919e3cd720390d4e3bcd40405cb51c4918c119447f913514", size = 111890, upload-time = "2025-10-27T16:02:16.345Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/16/a1/56a17b7f9e18c2bb8df73f3833345d97083b344708b97bab148fdd7e0b82/pdoc-16.0.0-py3-none-any.whl", hash = "sha256:070b51de2743b9b1a4e0ab193a06c9e6c12cf4151cf9137656eebb16e8556628", size = 100014, upload-time = "2025-10-27T16:02:15.007Z" },
 ]
 
 [[package]]
@@ -1687,7 +1711,7 @@ wheels = [
 
 [[package]]
 name = "slopvac"
-version = "3.0.0-rc.10"
+version = "3.0.0rc10"
 source = { editable = "packages/slopvac-lint" }
 dependencies = [
     { name = "click" },
@@ -1750,8 +1774,9 @@ name = "slopvac-workspace"
 version = "0.0.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "jsonschema" },
+    { name = "pydantic" },
     { name = "slopvac" },
-    { name = "slopvac-plugin", extra = ["conformance", "models"] },
 ]
 
 [package.optional-dependencies]
@@ -1767,6 +1792,9 @@ dev = [
 ]
 
 [package.dev-dependencies]
+docs = [
+    { name = "pdoc" },
+]
 profile = [
     { name = "line-profiler" },
     { name = "memray" },
@@ -1781,18 +1809,20 @@ profile = [
 requires-dist = [
     { name = "datamodel-code-generator", marker = "extra == 'dev'", specifier = "==0.106.0" },
     { name = "docutils", marker = "extra == 'dev'", specifier = "==0.23.2" },
+    { name = "jsonschema", specifier = ">=4.18" },
     { name = "pcre2", marker = "extra == 'dev'", specifier = "==0.7.1" },
     { name = "pre-commit", marker = "extra == 'dev'", specifier = "==4.7.0" },
     { name = "prek", marker = "extra == 'dev'", specifier = "==0.5.11" },
+    { name = "pydantic", specifier = ">=2.5,<3" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.2" },
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=5.0" },
     { name = "pytest-xdist", marker = "extra == 'dev'", specifier = ">=3.6" },
     { name = "slopvac", editable = "packages/slopvac-lint" },
-    { name = "slopvac-plugin", extras = ["conformance", "models"], editable = "packages/slopvac-plugin" },
 ]
 provides-extras = ["dev"]
 
 [package.metadata.requires-dev]
+docs = [{ name = "pdoc", specifier = "==16.0.0" }]
 profile = [
     { name = "line-profiler", specifier = ">=5.1.0" },
     { name = "memray", specifier = ">=1.20.0" },

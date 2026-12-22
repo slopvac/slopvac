@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -47,7 +46,7 @@ def test_only_the_publish_job_gets_an_oidc_token(workflow: dict) -> None:
 def test_the_upload_waits_for_the_pypi_environment(workflow: dict) -> None:
     pypi = workflow["jobs"]["pypi"]
     assert pypi["environment"]["name"] == "pypi"
-    assert pypi["needs"] == "build"
+    assert pypi["needs"] == ["build", "collect"]
     assert pypi["if"] == "${{ needs.build.outputs.publish == 'true' }}"
     publish = _step(pypi, "Publish")
     assert publish["uses"].startswith("pypa/gh-action-pypi-publish@")
@@ -106,16 +105,21 @@ def test_publishing_needs_a_commit_on_main(workflow: dict) -> None:
     gate = _step(build, "Require the commit to be on main")
     assert gate["if"] == "${{ steps.mode.outputs.publish == 'true' }}"
     assert "origin/main" in gate["run"]
-    names = [s.get("name") for s in build["steps"]]
-    assert names.index("Require the commit to be on main") < names.index("Build")
+    # The wheels build only after the gate, from the commit the gate checked.
+    wheels = workflow["jobs"]["wheels"]
+    assert wheels["needs"] == "build"
+    assert wheels["uses"] == "./.github/workflows/wheels.yml"
+    assert wheels["with"] == {"package": "plugin-sdk", "ref": BUILD_REF}
 
 
-def test_the_smoke_test_runs_the_example_from_the_installed_wheel(workflow: dict) -> None:
-    run = _step(workflow["jobs"]["build"], "Smoke-test the built wheel")["run"]
-    assert "uv pip install \"dist/slopvac_plugin-$VERSION-py3-none-any.whl[conformance]\"" in run
-    assert re.search(r"cp -R packages/slopvac-plugin/examples/fence-tagger \"\$smoke/", run)
-    assert "slopvac-plugin-conformance\"" in run
-    assert "--manifest slopvac-plugin.toml --inputs conformance-inputs.json" in run
+def test_every_distribution_is_smoke_tested_before_it_is_collected(workflow: dict) -> None:
+    wheels = yaml.safe_load(
+        (ROOT / ".github" / "workflows" / "wheels.yml").read_text(encoding="utf-8")
+    )["jobs"]
+    for job in ("plugin-sdk", "plugin-sdk-sdist"):
+        runs = " ".join(str(s.get("run", "")) for s in wheels[job]["steps"])
+        assert "scripts/ci/plugin-sdk-smoke.sh" in runs, job
+    assert workflow["jobs"]["collect"]["needs"] == ["build", "wheels"]
 
 
 def test_release_please_tags_the_sdk_as_this_workflow_expects() -> None:

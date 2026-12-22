@@ -75,5 +75,6 @@ def __getattr__(name: str) -> Any:
     if name == "Plugin":
         from .plugin import Plugin
 
+        globals()["Plugin"] = Plugin
         return Plugin
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
