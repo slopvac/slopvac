@@ -371,7 +371,7 @@ sv_run "missing" o.txt "$SLOPVAC" claims missing.md --original old.md
 cd "$JROOT/work/j10/p"
 snap() { find . -type f -exec shasum -a 256 {} + | sort -k 2 > "../$1"; }
 snap snap0.txt
-sv_run "" ../onboard.txt "$SLOPVAC" onboard; first_rc=$sv_rc; wc -l < ../onboard.txt | tr -d ' ' 
+sv_run "" ../onboard.txt "$SLOPVAC" onboard; first_rc=$sv_rc; wc -l < ../onboard.txt | tr -d ' '
 snap snap1.txt
 sv_run "again" ../onboard.txt "$SLOPVAC" onboard; again_rc=$sv_rc
 snap snap2.txt

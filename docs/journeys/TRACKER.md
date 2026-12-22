@@ -202,7 +202,7 @@ status: fixed
 
 unconfirmed: the claim that the command records trust rests on the retired step S12, which is in the git history only.
 
-**Summary.** `slopvac plugins trust --help` and `docs/reference/cli.md` say "This build cannot load plugin files yet, so it refuses." Step J08/S12a shows that text in the current run (`grep -c refuses` prints `1`). The earlier run of the retired step S12 showed the opposite for one plugin: `plugins trust demo-trust` exited 0, printed the content hash and recorded one trust record. That plugin had a different plugin id (`demo-trust`) and path (`plug/demo-trust`) from the plugin of S11, and a different mode of its script (0644). S12 added the plugin with `plugins add`, so it is retired (G16 of J08) and the behaviour claim is unconfirmed.
+**Summary.** `slopvac plugins trust --help` and `docs/reference/cli.md` said "This build cannot load plugin files yet, so it refuses." Step J08/S12a showed that text in the rc6 run (`grep -c refuses` printed `1`). The generated reference and the registry were fixed in `3afa42f3`. The earlier run of the retired step S12 showed the opposite for one plugin: `plugins trust demo-trust` exited 0, printed the content hash and recorded one trust record. That plugin had a different plugin id (`demo-trust`) and path (`plug/demo-trust`) from the plugin of S11, and a different mode of its script (0644). S12 added the plugin with `plugins add`, so it is retired (G16 of J08) and the behaviour claim is unconfirmed.
 
 **Repro.** Replay step J08/S12a of the journey against `slopvac==3.0.0rc6`. The step shows the help text only.
 
