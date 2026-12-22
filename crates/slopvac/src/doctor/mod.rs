@@ -767,7 +767,7 @@ impl Report {
     /// Pretty JSON with a trailing newline.
     #[must_use]
     pub fn to_json(&self) -> String {
-        let mut text = serde_json::to_string_pretty(self).expect("the report serialises");
+        let mut text = slopvac_model::json::to_string_pretty(self).expect("the report serialises");
         text.push('\n');
         text
     }

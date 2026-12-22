@@ -8,6 +8,8 @@
 //! JSON parser reads back the exact string, and a terminal shows the escape
 //! instead of its effect.
 
+use std::fmt::Write as _;
+
 use serde::Serialize;
 
 /// Whether the writer spells `c` as a `\uXXXX` escape.
@@ -35,7 +37,8 @@ pub fn escape(text: String) -> String {
     let mut out = String::with_capacity(text.len() + 16);
     for c in text.chars() {
         if is_escaped(c) {
-            out.push_str(&format!("\\u{:04x}", u32::from(c)));
+            // Writing to a `String` cannot fail.
+            let _ = write!(out, "\\u{:04x}", u32::from(c));
         } else {
             out.push(c);
         }

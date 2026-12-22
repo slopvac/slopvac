@@ -14,7 +14,7 @@ slopvac doctor [--format text|json | --json] [--config FILE] [--offline]
 - `--config FILE` names one configuration file and skips discovery, as it does for `lint`. A relative path is relative to the working directory.
 - `--binary` is gone. It named the Vale executable, and 3.0 has no Vale. The option exits 2 with `error[removed-option]`, as the other removed 2.x options do.
 
-The exit code is 0 when `ok` is true and 2 when it is false. Doctor prints the report in both cases, so a script reads the cause from the document. Exit 1 never occurs.
+The exit code is 0 when `ok` is true and 2 when it is false. Doctor prints the report in both cases, so a script reads the cause from the document. Exit 1 never occurs. The JSON report spells C1 controls and bidirectional characters in a path as `\uXXXX` escapes, as [the lint report](lint-report.md#read-a-report) describes.
 
 ## 2. Report
 

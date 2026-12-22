@@ -105,7 +105,7 @@ Every resolved value carries a `ConfigSource` (`common.schema.json#/$defs/Config
 
 #### 1.4.1 `--explain-config` output
 
-`slopvac lint --explain-config <targets>` prints how the settings of each input resolve, then exits. It lints nothing: no report, no gate and no summary. It prints text by default and JSON with `--format json`.
+`slopvac lint --explain-config <targets>` prints how the settings of each input resolve, then exits. It lints nothing: no report, no gate and no summary. It prints text by default and JSON with `--format json`. The JSON spells C1 controls and bidirectional characters in a path as `\uXXXX` escapes, as [the lint report](lint-report.md#read-a-report) describes.
 
 - It writes to standard output and exits 0. A target that cannot be read is reported on standard error as for a lint run, the exit code is 2, and the input is left out of the output.
 - An input can name a genre that no layer registers, in its `slopvac:` block or an inline directive. Standard error reports it with the code `config-invalid-value`, as for a lint run, and the exit code is 2. A lint run skips that input, so the output leaves it out. The other inputs keep their records.
