@@ -12,7 +12,7 @@ trace: [docs/design/0003-release-validation.md#inventory, docs/reference/cli.md,
 
 ## Goal
 
-An agent reads slopvac guidance, installs project steering for its harness, and plans a review of a revision. Done means each command prints or writes the documented output for each topic, level, harness and review type, the JSON documents of `setup`, `review --dry-run` and `claims` hold the documented fields, each refusal exits 2 with its code, and no step calls a model provider.
+An agent reads slopvac guidance, installs project steering for its harness, and plans a review of a revision. Done means each command prints or writes the documented output for each topic, level, harness and review type, the JSON documents of `setup`, `review --dry-run` and `claims` hold the documented fields, each refusal exits 2 with its code, and no step calls a hosted model provider.
 
 ## Preconditions
 
@@ -36,7 +36,7 @@ open("big-fact.md", "w").write(old.replace("module 5 and reports the count", "mo
 PY
 ```
 
-- P4: The review type and claims steps (S12, S13, S15) make no model call. S14 does not run: it needs a paid model provider. S18 runs `setup` under `"$DENY"` from the recipe, because a plugin recipe reads the plugin state. `setup`, `claims` and `review --dry-run` print JSON with `--format json` (`claims` and `review` by default), and the steps read it with `$VENV/bin/python`; `prime` and `onboard` print guidance text, which the steps check by exit code, headings, sizes and hashes, never by wording.
+- P4: The review type and claims steps (S12, S13, S15) make no model call. S14 does not run: it needs a hosted model provider. S19 calls a scripted local provider. S18 runs `setup` under `"$DENY"` from the recipe, because a plugin recipe reads the plugin state. `setup`, `claims` and `review --dry-run` print JSON with `--format json` (`claims` and `review` by default), and the steps read it with `$VENV/bin/python`; `prime` and `onboard` print guidance text, which the steps check by exit code, headings, sizes and hashes, never by wording.
 
 - P5: Step state: shared. All steps of this journey run in one session, in the order of the step list, after the setup blocks of the preconditions. A step reads what the setup blocks and earlier steps created, so a step run alone in a new session can fail or give a wrong result. To re-check one step, run the journey again from S1.
 
@@ -327,11 +327,11 @@ sv_run "same" o.txt "$SLOPVAC" review big-fact.md --original big-old.md --dry-ru
 - **Expect:** `light exit=2` with `error[review-type-ineligible]`. `scope exit=2` with `error[review-scope-approval]`. `noorig exit=2` with `error[usage]`. `missing exit=2` with `1` error line. `same exit=0`, and the notice codes include `review-model-same`.
 - **Trace:** `slopvac prime review` (scope: ask above the budget, then rerun with `--scope-approved`; "A match adds the notice `review-model-same`"), `docs/reference/cli.md` (`slopvac review`).
 
-### S14 — Run a review with a provider {#S14}
+### S14 — Run a review against a live provider {#S14}
 
-- **Do:** this step does not run. `review` without `--dry-run` calls a model provider, and the campaign makes no paid call.
-- **Expect:** none. The step is `blocked` with triage `environment` and the reason "paid model call, outside the S3 brief". The refusal of a run without a provider stays a Known gap (G1), because its only protection from the network would be the offline guard.
-- **Trace:** `slopvac prime review` (a model provider is a plugin that runs only after `slopvac plugins trust` and a `[review] provider` entry).
+- **Do:** this step does not run in a forecast run. `review` without `--dry-run` against a hosted model sends the document to a vendor and may cost money, and a validation run makes no live call. S19 runs the same command against a scripted local provider.
+- **Expect:** none. The step is `blocked` with triage `environment` and the reason "live model call, outside the forecast runs". A validator with an approved budget runs it once per release: it trusts a provider plugin that holds the credentials, sets `[review] provider` and `model`, and checks the exit code and the keys of the JSON, never the wording of the model's answer.
+- **Trace:** `slopvac prime review` (a model provider is a plugin that runs only after `slopvac plugins trust` and a `[review] provider` entry), `docs/contract/policies.md` lines 160-167.
 
 ### S15 — List the claims that a revision changed {#S15}
 
@@ -438,6 +438,111 @@ find . -type f -not -path './.git/*' -not -name o.txt | sort
 - **Expect (negative):** no refused call writes a file or starts a plugin process.
 - **Trace:** `docs/contract/config.md` section 1.3.4 (`recipes` lists the recipe hooks that `setup` may run; a selector that names an unlisted hook exits 2 with `hook-not-allowed`), `docs/reference/cli.md` (`slopvac setup`: `--apply`, `--allow-path`, `--diff` act on a plugin recipe), `crates/slopvac/src/rule_catalog/messages.rs:93`. Behaviour of 3.0 after #1611 and #1618.
 
+### S19 — Run a review against a scripted local provider {#S19}
+
+- **Do:** build two scripted provider plugins in a new project: `provp` answers with the model that the host asked for, and `provm` answers with another model. Trust both, name `provp` under `[review] provider` and run the review. Then override the reviewer model, set the author model equal to it, switch the provider to `provm`, remove the model, and remove the provider. The spawn runs with the offline guard unset and every proxy variable set to a closed port, because `"$DENY"` cannot start a plugin on Linux (G3).
+
+```sh
+. "$JLIB"
+J="$JROOT/work/j10"; rm -rf "$J/s19"; mkdir "$J/s19"; cd "$J/s19"; git init -q; printf 'schema_version = 3\n' > slopvac.toml
+JPLUG="$(dirname "$JFIX")/jplugin.py"
+printf '# Cache\n\nThe cache holds 10 entries. It evicts the oldest entry first.\n' > old.md
+printf '# Cache\n\nThe cache holds 20 entries. It evicts the least recently used entry first.\n' > new.md
+prov() {
+  "$SLOPVAC" plugins new "$1" --dir "plug/$1" > /dev/null
+  rm -f "plug/$1/categories/"*.json; rmdir "plug/$1/categories"
+  printf 'schema_version = 3\nid = "%s"\nversion = "0.1.0"\nslopvac_api = 1\nkind = "code"\ndescription = "A provider."\n\n[plugin]\nnetwork = false\nhooks = [{ kind = "provider", id = "prov" }]\nfeatures = { required = [], optional = [] }\ncommand = "run"\n' "$1" > "plug/$1/slopvac-plugin.toml"
+  cp "$JPLUG" "plug/$1/jplugin.py"
+  printf '#!/bin/sh\nexec "%s" "${0%%/*}/jplugin.py"\n' "$VENV/bin/python" > "plug/$1/run"; chmod 755 "plug/$1/run"
+  printf '{"name": "%s", "hooks": [{"kind": "provider", "id": "prov"}], "results": {}, "text": "The numbers match."%s}\n' "$1" "$2" > "plug/$1/spec.json"
+  sv_run "add $1" o.txt "$DENY" "$SLOPVAC" plugins add "$1" --source "plug/$1"
+  sv_run "trust $1" o.txt "$DENY" "$SLOPVAC" plugins trust "$1"
+}
+prov provp ''; prov provm ', "returned_model": "other"'
+printf '\n[review]\nprovider = "provp"\nmodel = "m1"\nauthor_model = "m2"\n' >> slopvac.toml
+RV() { env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9 "$SLOPVAC" review new.md --original old.md "$@"; }
+show() { "$VENV/bin/python" -c 'import json; d=json.load(open("o.txt")); print(d["uses_provider"], d["reviewer_model_checked"], d["reviewer_model"], d["author_model"], sorted({n["code"] for n in d["notices"]}), "The numbers match." in d["report"])'; }
+code() { grep -o '^error\[[a-z0-9-]*\]' o.txt | head -1; }
+sv_run "run" o.txt RV; show
+sv_run "override" o.txt RV --reviewer-model m3; show
+sv_run "same" o.txt RV --author-model m1; show
+sed -i.bak 's/^provider = .*/provider = "provm"/' slopvac.toml; rm slopvac.toml.bak
+sv_run "mismatch" o.txt RV; show
+sed -i.bak '/^model = /d' slopvac.toml; rm slopvac.toml.bak
+sv_run "no model" o.txt RV; code
+sed -i.bak '/^provider = /d' slopvac.toml; rm slopvac.toml.bak
+sv_run "no provider" o.txt RV --reviewer-model m1; code
+```
+
+- **Expect:** `add provp exit=0`, `trust provp exit=0`, `add provm exit=0` and `trust provm exit=0`. `run exit=0` and the line `True True m1 m2 [] True`: the review calls the provider, the reviewer model `m1` differs from the author model `m2`, the provider returned the requested model, and the report holds the provider's text. `override exit=0` and the line `True True m3 m2 [] True`: the flag beats `[review] model`. `same exit=0` and the line `True True m1 m1 ['review-model-same'] True`: the run goes on, and the notice says that the reviewer is not an independent check. `mismatch exit=0` and the line `True True m1 m2 ['review-model-reported-mismatch'] True`: the provider reported `other` for the items, so the review stays complete and an `info` notice says that the reviewer model is unverified. `no model exit=2` with `error[review-model-missing]`. `no provider exit=2` with `error[review-provider-missing]`.
+- **Expect (negative):** no run reaches a registry or a model host, because the provider is a local script. The two refused runs print no report.
+- **Trace:** `docs/contract/policies.md` lines 160-167 (a provider is a trusted plugin named under `[review] provider`; the reviewer model comes from `--reviewer-model` or `[review] model`; `review-model-missing` before the provider starts), `docs/contract/plugin-protocol.md` section 5.1 (`provider/complete`) and line 143 (the provider reports its model), `docs/reference/cli.md` (`review --reviewer-model`, `--author-model`).
+
+### S20 — Plan, apply and remove a plugin recipe {#S20}
+
+- **Do:** build a scripted recipe plugin that plans two files, `notes/recipe.md` and `.github/workflows/slop.yml`. Trust it and list `rcp:rec` under `[hooks] recipes`. Plan with `--diff --root`, apply, apply again with `--allow-path` for the workflow file, and remove with the journal.
+
+```sh
+. "$JLIB"
+J="$JROOT/work/j10"; rm -rf "$J/s20"; mkdir "$J/s20"; cd "$J/s20"; git init -q; printf 'schema_version = 3\n' > slopvac.toml
+JPLUG="$(dirname "$JFIX")/jplugin.py"
+"$SLOPVAC" plugins new rcp --dir plug/rcp > /dev/null
+rm -f plug/rcp/categories/*.json; rmdir plug/rcp/categories
+printf 'schema_version = 3\nid = "rcp"\nversion = "0.1.0"\nslopvac_api = 1\nkind = "code"\ndescription = "A recipe."\n\n[plugin]\nnetwork = false\nhooks = [{ kind = "recipe", id = "rec", harnesses = ["agents"] }]\nfeatures = { required = [], optional = [] }\ncommand = "run"\n' > plug/rcp/slopvac-plugin.toml
+cp "$JPLUG" plug/rcp/jplugin.py
+printf '#!/bin/sh\nexec "%s" "${0%%/*}/jplugin.py"\n' "$VENV/bin/python" > plug/rcp/run; chmod 755 plug/rcp/run
+printf '{"name": "rcp", "hooks": [{"kind": "recipe", "id": "rec", "harnesses": ["agents"]}], "results": {"recipe/plan": {"files": [{"path": "notes/recipe.md", "action": "write", "content": "recipe\\n"}, {"path": ".github/workflows/slop.yml", "action": "write", "content": "on: push\\n"}]}}}\n' > plug/rcp/spec.json
+sv_run "validate" o.txt "$SLOPVAC" plugins validate plug/rcp
+sv_run "add" o.txt "$DENY" "$SLOPVAC" plugins add rcp --source plug/rcp
+sv_run "trust" o.txt "$DENY" "$SLOPVAC" plugins trust rcp
+printf '\n[hooks]\nrecipes = ["rcp:rec"]\n' >> slopvac.toml
+code() { grep -o '^error\[[a-z0-9-]*\]' o.txt | head -1; }
+files() { find . -type f -not -path './.git/*' -not -path './plug/*' -not -path './.slopvac/*' -not -name o.txt -not -name slopvac.toml | sort | tr '\n' ' '; echo; }
+SU() { env HTTPS_PROXY=http://127.0.0.1:9 "$SLOPVAC" --offline setup "$@"; }
+sv_run "plan" o.txt SU rcp:agents --diff --root .; files
+sv_run "apply" o.txt SU rcp:agents --apply --root .; code; files
+sv_run "allow" o.txt SU rcp:agents --apply --root . --allow-path .github/workflows/slop.yml; code; files
+sv_run "remove" o.txt SU rcp:agents --remove --root .; code; files
+```
+
+- **Expect:** `validate exit=0`, `add exit=0` and `trust exit=0`. `plan exit=0`, and the file list is empty: the plan writes nothing, and its text shows the content of both files. `apply exit=2` with `error[recipe-path-needs-allow]`, and an empty file list: a plan that holds a file the path policy holds back writes none of its files. `allow exit=0` and the list `./.github/workflows/slop.yml ./notes/recipe.md`. `remove exit=0` and an empty list: the journal names the files the recipe wrote, and removal deletes exactly those.
+- **Expect (negative):** the `apply` without `--allow-path` leaves no `notes/recipe.md`: the refusal comes before the first write.
+- **Trace:** `docs/reference/cli.md` (`slopvac setup`: `--apply`, `--diff`, `--allow-path`, `--remove`, `--root`), `docs/contract/plugin-protocol.md` section 11 (the setup journal and `recipe-path-needs-allow`, `recipe-remove-unowned`), `docs/reference/error-codes.json` (`recipe-path-needs-allow`). Behaviour of 3.0 after #1611 and #1618.
+
+### S21 — Keep the level, the project notes and the plugin notes apart {#S21}
+
+- **Do:** print the base guide without a `[guidance]` table, with `[guidance] level = "standard"`, and with `--level default`. Write `.slopvac/PRIME.md`, print the guide, print a topic, and replace the notes file by a link. Then list a data plugin that ships a `prime` snippet and trusts it.
+
+```sh
+. "$JLIB"
+J="$JROOT/work/j10"; rm -rf "$J/s21"; mkdir "$J/s21"; cd "$J/s21"; git init -q; printf 'schema_version = 3\n' > slopvac.toml
+sv_run "none" base.txt "$SLOPVAC" prime
+sv_run "default" def.txt "$SLOPVAC" prime --level default; cmp base.txt def.txt && echo "default equals none"
+printf 'schema_version = 3\n\n[guidance]\nlevel = "standard"\n' > std.toml
+sv_run "standard" std.txt "$SLOPVAC" prime --config std.toml; cmp base.txt std.txt && echo "standard equals none"
+mkdir .slopvac; printf 'Project marker line.\n' > .slopvac/PRIME.md
+sv_run "notes" n.txt "$SLOPVAC" prime; grep -c '^## Project notes' n.txt; grep -c 'Project marker line' n.txt
+head -c "$(wc -c < base.txt)" n.txt | cmp - base.txt && echo "built-in text first and whole"
+sv_run "topic" t.txt "$SLOPVAC" prime write; grep -c 'Project marker line' t.txt || true
+rm .slopvac/PRIME.md; ln -s ../base.txt .slopvac/PRIME.md
+sv_run "link" l.txt "$SLOPVAC" prime; grep -c 'prime-override-symlink' l.txt
+grep -c 'Project notes' l.txt || true
+rm .slopvac/PRIME.md
+"$SLOPVAC" plugins new notep --dir plug/notep > /dev/null
+mkdir plug/notep/prime; printf 'Plugin marker line.\n' > plug/notep/prime/notes.md
+sed -i.bak 's#^categories = .*#categories = ["categories/*.json"]\nprime = ["prime/*.md"]#' plug/notep/slopvac-plugin.toml; rm plug/notep/slopvac-plugin.toml.bak
+sv_run "validate" o.txt "$SLOPVAC" plugins validate plug/notep
+sv_run "add" o.txt "$DENY" "$SLOPVAC" plugins add notep --source plug/notep
+sv_run "trust" o.txt "$DENY" "$SLOPVAC" plugins trust notep
+sv_run "plugin notes" p.txt "$SLOPVAC" prime; grep -c '^## Plugin notes' p.txt; grep -c 'Plugin marker line' p.txt
+head -c "$(wc -c < base.txt)" p.txt | cmp - base.txt && echo "built-in text first and whole"
+sv_run "plugin topic" q.txt "$SLOPVAC" prime write; grep -c 'Plugin marker line' q.txt || true
+```
+
+- **Expect:** `none exit=0`. `default equals none` and `standard equals none`: `standard` is the level that applies with no `[guidance]` table, and the flag spells it `default`. `notes exit=0`, then `1`, `1` and `built-in text first and whole`: the built-in text comes first and stays whole, and the notes follow under one `## Project notes` heading. `topic exit=0` and `0`: a named topic prints no notes. `link exit=0`, then `1` and `0`: a notes file that is a link is ignored with the notice `prime-override-symlink`, and no notes appear. `validate exit=0`, `add exit=0`, `trust exit=0`. `plugin notes exit=0`, then `1`, `1` and `built-in text first and whole`. `plugin topic exit=0` and `0`.
+- **Expect (negative):** no step asserts a paragraph of the guidance. No run writes a file, and a refused notes file does not change the built-in text.
+- **Trace:** `docs/contract/config.md` line 290 (`guidance.level` defaults to `standard`), `docs/contract/threat-model.md` lines 492-499 (`.slopvac/PRIME.md`), `docs/contract/plugins.md` lines 28-36 (plugin `prime` snippets).
+
 ## Success criteria
 
 - SC1: Every command of S1 to S5 and S16 exits 0, except the refusals that their Expects name (S2 `unknown`, S3 `bad`, S4 `bad`), which exit 2. No command writes a file in the project, and the 8 topics of S2 each print a heading.
@@ -445,18 +550,19 @@ find . -type f -not -path './.git/*' -not -name o.txt | sort
 - SC3: S8 gives 6 of 6 harnesses whose files equal the `--list` row, and 2 of 2 `--agent` installs add the reviewer file.
 - SC4: S7, S9 and S10 leave the text of the user outside the managed block byte for byte as it was.
 - SC5: S12 gives 3 of 3 automatic review types for the three revisions and keeps each of the 3 explicit types it is given. S13 gives 4 of 4 refusals with exit 2, and its plan with the same model on both sides exits 0 with a notice.
-- SC6: No step calls a model provider: S14 is the only step that would, and it is `blocked`.
+- SC6: No step calls a hosted model provider: S14 is the only step that would, and it is `blocked`. S19 gives 6 of 6 runs with the documented result against a scripted local provider, and 0 runs reach a model host.
 - SC7: S17 gives 7 of 7 setup documents whose `exit` equals the exit code and whose file states match the Expect, and S18 gives 5 of 5 refusals with exit 2 and no file written.
+- SC8: S20 plans 0 files, refuses the workflow file without `--allow-path` with 0 files written, writes both with it and removes both. S21 gives the same bytes for no `[guidance]` table, `level = "standard"` and `--level default`, and the notes follow the built-in text under their own heading.
 
 ## Known gaps
 
-- G1: `review` without `--dry-run` is never run (S14): it needs a paid model provider, and its refusal without a provider has only the offline guard as protection. The `[review] provider` settings, the provider plugins and `review-model-unchecked` notices are open. Unconfirmed.
+- G1: `review` without `--dry-run` against a hosted model is never run in a forecast run (S14). S19 covers the provider path with a scripted local provider, the `[review]` settings and the model notices. Unconfirmed.
 - G2: The text of the guidance is checked by headings, counts and sizes. The accuracy of each sentence against the behaviour of the binary is not covered. Unconfirmed.
-- G3: `setup` with a symlinked steering file or a read-only directory, the `--root` option, `--diff`, and `init --harness` (J06) are not covered. A plugin recipe that plans, applies and removes files (`--apply`, `--allow-path`, the recipe path policy and the ownership journal) needs a trusted code plugin with a recipe hook that answers the protocol; S18 covers only the refusals before any spawn. Unconfirmed.
+- G3: `setup` with a symlinked steering file or a read-only directory, and `init --harness` (J06), are not covered. `"$DENY"` cannot start a plugin on Linux: inside its user namespace every directory above the project is owned by `nobody`, and the host refuses to prepare the run directory of a plugin below directories that another user owns (`plugin-spawn-failed`, "another user can replace a directory above it"). S19 and S20 therefore run the spawn with the offline guard (S20) or with every proxy variable set to a closed port (S19), and both stay unconfirmed gaps in the sense of the README. Unconfirmed.
 - G4: The documents give no exit code for `claims` or `review` with a file that does not exist. S13 and S15 assert exit 2 only. Unconfirmed.
 - G6: The level names differ: the flag takes `minimal`, `default` and `full`, and `docs/contract/config.md` names the config value `standard`. S3 uses `full` and `minimal`, which both sides accept. Whether `default` and `standard` are one level is open. Unconfirmed.
 - G7: S12 runs `--type update` and `--type rewrite` on a small wording change only. The documents do not say when `--type update` is too light for a change, so a refusal of `update` is not covered. Unconfirmed.
-- G5: `prime` topics for plugin notes (`## Plugin notes`, `.slopvac/PRIME.md`) need a synced plugin or a notes file. Unconfirmed.
+- G5: Resolved by S21: the notes of `.slopvac/PRIME.md` and the plugin notes are covered, and no step asserts a paragraph of them.
 
 ## Delta log
 

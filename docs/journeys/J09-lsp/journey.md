@@ -270,6 +270,114 @@ cp cfg.keep slopvac.toml
 - **Expect (negative):** the server starts no plugin process and sends the notice no more than once.
 - **Trace:** `docs/contract/policies.md` (the `hooks-not-in-lsp` row: the language server runs no code hook in 3.0, so its findings can differ from `slopvac lint`, and it reports the notice once per workspace), `crates/slopvac/src/lsp_project.rs:379-404`, `docs/contract/config.md` section 1.3.4. Behaviour of 3.0 after #1608.
 
+### S14 — Register the file watchers only for a client that supports it {#S14}
+
+- **Do:** initialize once with a client that offers dynamic registration of `workspace/didChangeWatchedFiles` (`init=utf-16+watch`) and once with a client that does not. Open a document in both sessions and read the request that the server sends.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j09"; rm -rf r; mkdir r; cd r; git init -q; printf 'schema_version = 3\n' > slopvac.toml
+printf 'We utilize the cache.\n' > a.md
+sv_run "watch" o.out LSP init=utf-16+watch initialized open=a.md wait=2 shutdown exit
+grep -c '^server-request client/registerCapability workspace/didChangeWatchedFiles ' o.out || true
+"$VENV/bin/python" - <<'EOF'
+import json, pathlib
+line = [l for l in open("o.out") if l.startswith("server-request client/registerCapability")][0]
+globs = json.loads(line.split("globs=", 1)[1])
+print(sorted(g.rsplit("/", 1)[-1] for g in globs), "**/slopvac.toml" in globs)
+want = sorted(str(pathlib.Path(p).resolve()) for p in ("slopvac.toml", ".slopvac/plugins.lock"))
+print(sorted(g for g in globs if g.startswith("/")) == want)
+EOF
+sv_run "plain" o.out LSP init initialized open=a.md wait=2 shutdown exit
+grep -c '^server-request' o.out || true
+```
+
+- **Expect:** `watch exit=0`, the count `1`, and the lines `['plugins.lock', 'slopvac.toml', 'slopvac.toml'] True` and `True`: one registration for `workspace/didChangeWatchedFiles`, whose globs are the pattern `**/slopvac.toml` and the absolute paths of the project config and of `.slopvac/plugins.lock`. `plain exit=0` and the count `0`: a client without dynamic registration gets no request.
+- **Expect (negative):** the server sends no registration to the client that did not offer it, and the `plain` session still publishes diagnostics.
+- **Trace:** `docs/contract/config.md` section 2 (the server asks for file watching only when the client supports dynamic registration of it), `crates/slopvac-lsp/src/server.rs:435-490` (`sync_watch`). The client script prints each registration as a `server-request` line.
+
+### S15 — Reload the config when a terms file changes {#S15}
+
+- **Do:** in a project whose `terms.files` names `t.toml`, open a document with the terms file malformed, replace it with a good one and report a change to the config through file watching. Replace it with another good one and save the config..
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j09"; rm -rf s; mkdir s; cd s; git init -q
+printf 'schema_version = 3\n\n[terms]\nfiles = ["t.toml"]\n' > slopvac.toml
+printf 'schema_version = 3\nterms = [\n' > t.bad
+printf 'schema_version = 3\n\n[[terms]]\nterm = "Zorblax"\n' > t.zorblax
+printf 'schema_version = 3\n\n[[terms]]\nterm = "Quuxify"\n' > t.quuxify
+printf 'Use zorblax and quuxify here.\n' > z.md
+cp t.bad t.toml
+sv_run "fix" o.out LSP init initialized open=z.md wait=3 copy=t.zorblax:t.toml watch=slopvac.toml wait=3 shutdown exit
+grep -E '^diagnostics' o.out | cut -d' ' -f1-4
+cp t.zorblax t.toml
+sv_run "swap" o.out LSP init initialized open=z.md wait=3 copy=t.quuxify:t.toml save=slopvac.toml wait=3 shutdown exit
+grep -E '^diagnostics' o.out | cut -d' ' -f1-4
+"$VENV/bin/python" -c 'import re,sys; print(sorted(set(re.findall(r"core:terms.casing severity=\d (\d+:\d+)", open("o.out").read()))))'
+```
+
+- **Expect:** `fix exit=0`, and the diagnostics lines `diagnostics z.md count=1` with the code `lsp-lint-incomplete` (the malformed terms file), then `diagnostics z.md count=1` with the code `core:terms.casing` (the good file). The watch event names `slopvac.toml`, not the terms file: the server reads the config and the terms files that it names again when the client reports a change to a config file. `swap exit=0` and two `diagnostics z.md count=1` lines with the code `core:terms.casing`, then the line `['0:16', '0:4']`: the first at `0:4`, the position of `zorblax`, and the second at `0:16`, the position of `quuxify` after the terms file changed.
+- **Expect (negative):** while the terms file does not load, the document shows no finding, so it is never shown as clean.
+- **Trace:** `docs/contract/config.md` section 2 (a terms file that does not load gives one `lsp-lint-incomplete` per open document; the server reads the config again when the client saves a config file or reports a change to one). The server reads a terms file again with the config and does not watch the terms file: a change to `t.toml` alone, reported through file watching, does not reload it, and this step does not assert otherwise.
+
+### S16 — Refuse a document over the size cap {#S16}
+
+- **Do:** open a document of 64 MiB and one byte.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j09"; rm -rf big; mkdir big; cd big; git init -q; printf 'schema_version = 3\n' > slopvac.toml
+"$VENV/bin/python" -c 'open("big.md", "w").write("a" * (64 * 1024 * 1024 + 1) + "\n")'
+printf 'We utilize the cache.\n' > small.md
+sv_run "big" o.out LSP init initialized open=big.md wait=3 open=small.md wait=3 shutdown exit
+grep -E '^(diagnostics|server-exit|stderr|error)' o.out | cut -c1-120
+```
+
+- **Expect:** `big exit=0` and, on 3.0, a diagnostic notice with the code `document-too-large` for `big.md`, no finding for it, then `diagnostics small.md count=4` and `server-exit=0` (`docs/contract/policies.md` line 220: the server drops the document and publishes the notice instead of findings).
+- **Expect (negative):** the session does not end with an error because one document is too large.
+- **Trace:** `docs/contract/policies.md` line 220 (document cap, language server), `crates/slopvac-lsp/src/frame.rs:39-40` (the frame cap is the document cap). Finding JV-0021.
+
+### S17 — Show an unsupported diagram as an information diagnostic {#S17}
+
+- **Do:** open a document with a Mermaid `gitGraph` fence and a PlantUML mind map, with the default config and with the diagram category on.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j09"; rm -rf d; mkdir d; cd d; git init -q
+printf '# Unsupported\n\n```mermaid\ngitGraph\n  commit\n```\n\n```plantuml\n@startmindmap\n* root\n@endmindmap\n```\n' > u.md
+printf 'schema_version = 3\n' > slopvac.toml
+sv_run "default" o.out LSP init initialized open=u.md wait=3 shutdown exit
+grep -E '^(diagnostics|  )' o.out | cut -c1-100
+printf 'schema_version = 3\n\n[categories]\ndiagram = "warning"\n' > slopvac.toml
+sv_run "on" o.out LSP init initialized open=u.md wait=3 shutdown exit
+grep -E '^(diagnostics|  )' o.out | cut -c1-100
+```
+
+- **Expect:** `default exit=0` and `diagnostics u.md count=2 codes=diagram-unchecked`, each of the two lines with `severity=2` (a warning: no rule read the fence). `on exit=0` and `diagnostics u.md count=2 codes=extract-unsupported`, each of the two lines with `severity=3` (information) at `0:0-0:0`: a diagram type that no extractor reads is a root notice at the start of the document, and the document stays complete.
+- **Expect (negative):** with the category on, no `diagram-unchecked` diagnostic remains, and the unsupported notice is not an error or a warning.
+- **Trace:** `docs/contract/policies.md` line 528 (`extract-unsupported` is an `info` notice), `crates/slopvac-lsp/src/analysis.rs:136-150`.
+
+### S18 — Reload the plugins when the lock changes {#S18}
+
+- **Do:** in a project with a trusted data plugin, open a document that its rule matches. Replace the lock with a file that locks nothing and report the change through file watching. Restore the lock and report it again. The client runs under `"$DENY"`.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j09"; rm -rf k; mkdir k; cd k; git init -q; printf 'schema_version = 3\n' > slopvac.toml
+"$SLOPVAC" plugins new demo-data --dir plug/demo-data > /dev/null
+sv_run "add" o.out "$DENY" "$SLOPVAC" plugins add demo-data --source plug/demo-data
+sv_run "trust" o.out "$DENY" "$SLOPVAC" plugins trust demo-data
+cp .slopvac/plugins.lock lock.full; printf 'schema_version = 3\n' > lock.empty
+printf 'We utilize it.\n' > u.md
+sv_run "lock" o.out "$DENY" "$VENV/bin/python" "$JDIR/lsp_client.py" . init initialized open=u.md wait=3 copy=lock.empty:.slopvac/plugins.lock watch=.slopvac/plugins.lock wait=3 copy=lock.full:.slopvac/plugins.lock watch=.slopvac/plugins.lock wait=3 shutdown exit
+grep -E '^diagnostics' o.out | cut -d' ' -f1-4
+```
+
+- **Expect:** `add exit=0`, `trust exit=0` and `lock exit=0`, and the lines: `diagnostics u.md count=3` (the plugin rule runs), then `diagnostics slopvac.toml count=1` and `diagnostics u.md count=1` for the lock that locks nothing, and `diagnostics slopvac.toml count=0` and `diagnostics u.md count=3` after the restore. The diagnostic on `slopvac.toml` has the code `plugins-lock-invalid` and the one on `u.md` has the code `lsp-lint-incomplete`.
+- **Expect (negative):** while the lock does not match the config, the document shows no finding of the plugin and no clean result.
+- **Trace:** `crates/slopvac/src/lsp_project.rs:359-364` (the lock pins the plugins the config lists, so a change to it loads them again), `docs/contract/plugins.md` section 8 (a data plugin loads only after the user trusts it, so the step needs `plugins trust` of a data plugin). Behaviour of 3.0 after #1608.
+
 ## Success criteria
 
 - SC1: In S2 the rule ids of the language server equal the rule ids of `lint` for the same file: 4 of 4, and 0 extra.
@@ -279,11 +387,12 @@ cp cfg.keep slopvac.toml
 - SC5: No session leaves a server process running: each step ends with `server-exit` printed or with the client killing the server.
 - SC6: Step S11 gives the same session as S2 with egress denied, and exits 0.
 - SC7: In S12 an untrusted data plugin gives 0 plugin findings and 1 `lsp-lint-incomplete` diagnostic, and the trusted plugin gives its rule; in S13 a `[hooks]` route gives exactly 1 `window/showMessage` of level 2 that names `[hooks]`, and no other `window/showMessage`.
+- SC8: In S14 a client that offers dynamic registration gets 1 `client/registerCapability` request with 3 globs, and a client that does not gets 0. In S15 and S18 the document shows 1 `lsp-lint-incomplete` while a terms file or the lock does not load, and its findings again after the fix. In S17 the unsupported diagrams are 2 diagnostics of severity 3. S16 gives the `document-too-large` notice for the 64 MiB document and keeps the server running.
 
 ## Known gaps
 
 - G1: The stub scenario "exit 2 with `lsp-failed`" is stale: `docs/contract/policies.md` retires `lsp-failed`. S9 covers its replacements `lsp-protocol-error`, `lsp-initialize-invalid` and `lsp-io-failed`. `lsp-connection-closed` and `lsp-worker-panicked` are not reachable from a client. Unconfirmed.
-- G2: `workspace/didChangeWatchedFiles` is sent by the client script whether or not the server registered a watcher. The dynamic registration request of the server is not checked. The client does not offer `workspace.didChangeWatchedFiles.dynamicRegistration`, so the server sends no `client/registerCapability` in these sessions. A change to a terms file that the config names, a change to the lock, a document over 64 MiB (`document-too-large`) and the Information diagnostic for `extract-unsupported` are not covered. Unconfirmed.
+- G2: `workspace/didChangeWatchedFiles` is sent by the client script whether or not the server registered a watcher. S14 checks the registration and the globs, and S15 and S18 check the reload. A change that the editor reports for a terms file alone, without a config event, is not asserted. Unconfirmed.
 - G3: `docs/contract/policies.md` lists a broken `shutdown` sequence under `lsp-protocol-error` and does not say that `exit` without `shutdown` exits 1 with no error. S10 asserts the LSP specification and the CLI test. Whether the policy page should name the case is open. Unconfirmed.
 - G4: Resolved in part: step S11 runs a full session under `"$DENY"` and shows that the server needs no network. An attempt to connect that the server drops without a trace is not observable, so no step proves that the server opens no connection. Unconfirmed.
 

@@ -314,6 +314,56 @@ done
 - **Expect (negative):** the control of part 1 does not report `flag`, so a source that no flag set cannot satisfy the position checks. The control of part 2 has escape bytes, so a count of 0 proves that the flag removed them. No run exits 2 with the code `usage`, so no command refuses a global flag in either position.
 - **Trace:** `slopvac --help` (`--offline`, `--color` and `--no-color` are global options), `docs/contract/policies.md` sections 1.3 and 2.1, `docs/reference/cli.md`.
 
+### S18 — Combine the flag, the variable and the config, with egress denied {#S18}
+
+- **Do:** under `"$DENY"`, read the offline state from `doctor --json` in a project that sets `[network] offline = true`, and in a project that does not, with each of the three sources alone and with all three together. Run `plugins search` with each source alone.
+
+```sh
+. "$JLIB"
+J="$JROOT/work/j01"; cd "$J"; rm -rf cfgp plain; mkdir cfgp plain
+printf 'schema_version = 3\n\n[network]\noffline = true\n' > cfgp/slopvac.toml; printf 'schema_version = 3\n' > plain/slopvac.toml
+src() { "$VENV/bin/python" -c 'import json,sys; d=json.load(open(sys.argv[1]))["offline"]; print(sys.argv[2], d["effective"], d["sources"])' d.json "$1"; }
+cd "$J/plain"
+rc=0; env -u SLOPVAC_OFFLINE "$DENY" "$SLOPVAC" doctor --json > d.json 2>/dev/null || rc=$?; echo "none exit=$rc"; src none
+rc=0; env -u SLOPVAC_OFFLINE "$DENY" "$SLOPVAC" --offline doctor --json > d.json 2>/dev/null || rc=$?; echo "flag exit=$rc"; src flag
+rc=0; env SLOPVAC_OFFLINE=1 "$DENY" "$SLOPVAC" doctor --json > d.json 2>/dev/null || rc=$?; echo "env exit=$rc"; src env
+cd "$J/cfgp"
+rc=0; env -u SLOPVAC_OFFLINE "$DENY" "$SLOPVAC" doctor --json > d.json 2>/dev/null || rc=$?; echo "config exit=$rc"; src config
+rc=0; env SLOPVAC_OFFLINE=1 "$DENY" "$SLOPVAC" --offline doctor --json > d.json 2>/dev/null || rc=$?; echo "all exit=$rc"; src all
+for where in plain cfgp; do
+  cd "$J/$where"
+  sv_run "search $where" sv.out env -u SLOPVAC_OFFLINE "$DENY" "$SLOPVAC" --offline plugins search terms; grep -o '^error\[[a-z0-9-]*\]' sv.out | head -1
+done
+```
+
+- **Expect:** each `doctor` run exits 0. The lines are `none False []`, `flag True ['flag']`, `env True ['env']`, `config True ['config']` and `all True ['flag', 'env', 'config']`: each source that is set appears in the list, and no source that is not set does. Both `plugins search` runs exit 2 with `error[offline-network-needed]`, whichever source turned offline mode on.
+- **Expect (negative):** no run reaches the network, because `"$DENY"` closes it, and no source turns offline mode off (S3).
+- **Trace:** `docs/contract/policies.md` section 1.3 (the flag, `SLOPVAC_OFFLINE` and `[network] offline` each turn offline mode on; nothing turns it off), `docs/contract/doctor.md` section 2.2 (the sources list).
+
+### S19 — Compare colored and uncolored output of a refusal {#S19}
+
+- **Do:** run a refusal with `--color always`, `--color never` and `--no-color`, and compare standard error byte for byte. Then run `lint --format pretty` with `--color always` and `--color never` and compare standard output.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j01"; rm -rf cl; mkdir cl; cd cl; printf 'schema_version = 3\n' > slopvac.toml
+printf '# Notes\n\nWe leverage a robust parser.\n' > slop.md
+ESC=$(printf '\033')
+for c in always never; do rc=0; env -u SLOPVAC_OFFLINE "$DENY" "$SLOPVAC" --offline --color $c plugins search terms > o.$c 2> e.$c || rc=$?; echo "$c exit=$rc"; done
+rc=0; env -u SLOPVAC_OFFLINE "$DENY" "$SLOPVAC" --offline --no-color plugins search terms > o.nc 2> e.nc || rc=$?; echo "no-color exit=$rc"
+cmp e.always e.never && cmp e.never e.nc && echo "stderr identical"
+grep -c "$ESC" e.always || true
+rc=0; "$SLOPVAC" lint --format pretty --color always slop.md > p.always 2> pe.always || rc=$?; echo "pretty always exit=$rc"
+rc=0; "$SLOPVAC" lint --format pretty --color never slop.md > p.never 2> pe.never || rc=$?; echo "pretty never exit=$rc"
+grep -c "$ESC" p.always p.never || true
+sed "s/$ESC\[[0-9;]*m//g" p.always | grep -o 'core:[a-z.-]*' > ids.always; grep -o 'core:[a-z.-]*' p.never > ids.never
+cmp ids.always ids.never && wc -l < ids.never | tr -d ' '; echo "same findings"
+```
+
+- **Expect:** `always exit=2`, `never exit=2` and `no-color exit=2`, then `stderr identical` and the count `0`: the refusal text carries no color on standard error, whatever the flag says. `pretty always exit=1` and `pretty never exit=1`; the counts are `p.always:` a number above `0` and `p.never:0`, and the rule ids of the two outputs are the same list of `4` ids, then `same findings`: the color changes the layout of the `pretty` form and not the findings it reports.
+- **Expect (negative):** `--color never` and `--no-color` put no escape byte in standard output or standard error.
+- **Trace:** `docs/reference/cli.md` (`--color`, `--no-color`), `docs/contract/policies.md` sections 2.1 and 2.2. The documents name standard output and the terminal; that standard error carries no color for a refusal is an observation of the candidate that the step records (G8).
+
 ## Success criteria
 
 - SC1: Steps S1 to S3 report `offline.effective` as `true` with a flag, with the environment and with the config, and `--online` exits 2 with `usage`.
@@ -322,6 +372,7 @@ done
 - SC4: Steps S11 to S14 end with exit code 0 once for lint, 1 once and 2 for the five incomplete or invalid runs, and `summary.passed` is `true` only for the exit 0 run.
 - SC5: Step S15 exits 2 with `offline-network-needed` for both sources of offline mode, and step S16 reports offline mode as off, both with egress denied.
 - SC6: Step S17 reports `offline.sources` as `["flag"]` for `--offline` in each position and `[]` for the control, gives 0 escape bytes for `--color never` and `--no-color` in each position against a control above 0, and gives exit 0 for all 36 command runs.
+- SC7: Step S18 lists each offline source that is set and none that is not, for 5 of 5 combinations, and both `plugins search` runs exit 2; step S19 gives 3 of 3 identical standard error outputs and a `pretty` output that reports the same 4 rule ids with and without color.
 
 ## Known gaps
 
@@ -332,6 +383,7 @@ done
 - G5: Resolved: the refusal of `plugins search` offline, which the retired step S4 checked, runs as step S15 under `"$DENY"`. The id S4 stays retired and is not reused.
 - G6: Resolved: the online baseline of `doctor` runs as step S16 under `"$DENY"`.
 - G7: Steps S5 to S10 count escape bytes in human output. Color has no structured form, so the count is the observation. Unconfirmed.
+- G8: `docs/contract/policies.md` section 2.1 names color on standard output. Whether standard error may carry color on a terminal is not stated, and S19 records that a refusal on a pipe carries none. Unconfirmed.
 
 ## Delta log
 

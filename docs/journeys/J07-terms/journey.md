@@ -291,18 +291,65 @@ rc=0; "$SLOPVAC" lint z.md --category terms --format json > n.json 2> n.err || r
 - **Expect (negative):** `lint` does not need a `terms.files` entry to read `.slopvac/terms.toml`, so the default run is not clean.
 - **Trace:** `docs/contract/plugins.md` section 6, `README.md` (terms), `crates/slopvac/src/lint_terms.rs:136-175` (`inputs` reads only the paths that `terms.files` names). Finding JV-0020.
 
+### S14 — Write only the first file with remove, accept and import {#S14}
+
+- **Do:** build two terms files that both hold `Beta`. Run `remove`, `suggest --accept` and `import` with both files named, and compare `b.toml` byte for byte after each run.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j07"; rm -rf f; mkdir f; cd f; git init -q; printf 'schema_version = 3\n' > slopvac.toml
+"$SLOPVAC" terms add Alpha --files a.toml > /dev/null; "$SLOPVAC" terms add Beta --files a.toml > /dev/null
+"$SLOPVAC" terms add Beta --files b.toml > /dev/null; "$SLOPVAC" terms add Gamma --files b.toml > /dev/null
+names() { "$VENV/bin/python" -c 'import sys,tomllib; print(sys.argv[1], [t["term"] for t in tomllib.load(open(sys.argv[1],"rb"))["terms"]])' "$1"; }
+cp b.toml b.keep
+sv_run "remove" sv.out "$SLOPVAC" terms remove Beta --files a.toml --files b.toml; names a.toml; cmp b.toml b.keep && echo "b unchanged"
+sv_run "remove only in b" sv.out "$SLOPVAC" terms remove Gamma --files a.toml --files b.toml; cmp b.toml b.keep && echo "b unchanged"
+printf 'Zephyr Cloud runs on Zephyr Cloud.\n' > s.md
+sv_run "accept" sv.out "$SLOPVAC" terms suggest s.md --accept 'Zephyr Cloud' --files a.toml --files b.toml; names a.toml; cmp b.toml b.keep && echo "b unchanged"
+printf 'Imported\n' > accept.txt
+sv_run "import" sv.out "$SLOPVAC" terms import --from vale accept.txt --files a.toml --files b.toml; names a.toml; cmp b.toml b.keep && echo "b unchanged"
+test -e .slopvac && echo "DEFAULT CREATED" || echo "no default file"
+```
+
+- **Expect:** `remove exit=0` and `a.toml ['Alpha']`, then `b unchanged`. `remove only in b exit=1` and `b unchanged`: `Gamma` sits only in the second file, and `remove` looks at the first file alone. `accept exit=0` and `a.toml ['Alpha', 'Zephyr Cloud']`, then `b unchanged`. `import exit=0` and `a.toml ['Alpha', 'Zephyr Cloud', 'Imported']`, then `b unchanged`. The last line is `no default file`.
+- **Expect (negative):** `b.toml` stays byte-identical through all four runs, although it holds `Beta`, and no run creates `.slopvac/terms.toml`.
+- **Trace:** `crates/slopvac-terms/src/cli.rs:285`, `cli.rs:311`, `cli.rs:415` and `cli.rs:444` (each writes `paths[0]`); S11 shows the same rule for `add`.
+
+### S15 — A capitalized multi-word term exempts its span from lexical rules {#S15}
+
+- **Do:** lint a sentence that starts with the product name `Seamless Pay`. The slop-lexicon rule flags `Seamless`. Run it without the term as the control, then with the term, then with a wrong-case copy of the sentence, and last with a single lower-case term. `terms.files` names the project file in every run, because `lint` does not read `.slopvac/terms.toml` by default (S13).
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j07"; rm -rf x; mkdir x; cd x; git init -q
+printf 'schema_version = 3\n\n[terms]\nfiles = [".slopvac/terms.toml"]\n' > slopvac.toml
+printf 'Seamless Pay is here.\n' > a.md; printf 'Try seamless pay now.\n' > b.md; printf 'Seamless is here.\n' > c.md
+lex() { rc=0; "$SLOPVAC" lint "$1" --format json > "$1.json" 2> "$1.err" || rc=$?; "$VENV/bin/python" -c 'import json,sys; d=json.load(open(sys.argv[1])); print(sys.argv[1], sorted((f["rule_id"], f["matched_text"], f["line"], f["column"]) for f in d["documents"][0]["findings"] if f["rule_id"] == "core:prose-inflation.slop-lexicon"))' "$1.json"; }
+"$SLOPVAC" terms add Zorblax > /dev/null
+echo "control"; lex a.md
+"$SLOPVAC" terms add 'Seamless Pay' > /dev/null
+echo "term"; lex a.md; lex b.md
+rm -rf .slopvac; "$SLOPVAC" terms add seamless > /dev/null
+echo "lower single"; lex c.md
+```
+
+- **Expect:** `control` (the file holds only an unrelated term, `Zorblax`) prints `a.md.json [('core:prose-inflation.slop-lexicon', 'Seamless', 1, 1)]`. Under `term`, `a.md.json` prints `[]`, and `b.md.json` prints one finding with `matched_text` `seamless` at line 1, column 5: the wrong-case spelling is not an occurrence of the case-sensitive term. Under `lower single`, `c.md.json` prints one finding for `Seamless` at 1, 1: a lower-case single-word term exempts no span (`docs/contract/plugins.md` section 6, line 117).
+- **Expect (negative):** the exemption removes only the slop-lexicon finding of the covered span. The step does not assert on any other rule.
+- **Trace:** `docs/contract/plugins.md` section 6, lines 117 and 119. Cross-reference: `terms.allow`, explicit `terms.files`, `terms.blocklists`, relative path resolution and list replacement belong to [J05](../J05-config/journey.md) (G4).
+
 ## Success criteria
 
-- SC1: Steps S2 to S12 each change the terms file, or leave it byte-identical, as the Expect says. Every refused call (S3, S7 missing term, S9 bad accept, S10 errors, S12) leaves 0 bytes changed.
+- SC1: Steps S2 to S12 and S14 each change the terms file, or leave it byte-identical, as the Expect says. Every refused call (S3, S7 missing term, S9 bad accept, S10 errors, S12) leaves 0 bytes changed.
 - SC2: Step S5 exits 1 with exactly 4 wrong-case lines for the sample document, and 0 with 0 bytes for the corrected one.
 - SC3: Step S6 gives the same set of positions for `lint --format json` and `terms check`.
-- SC4: Steps S8 and S11 read only the files that `--files` names, and S11 writes only the first one.
+- SC4: Steps S8 and S11 read only the files that `--files` names, and S11 and S14 write only the first one, for `add`, `remove`, `suggest --accept` and `import`.
 - SC5: Every exit code in S1 to S13 is 0, 1 or 2, and each one matches the Expect.
 - SC6: In S13 `lint` reports the 1 wrong-case project term that `terms check` reports, with and without `terms.files`.
+- SC7: In S14 `b.toml` stays byte-identical through `remove`, `suggest --accept` and `import` with two files named. In S15 the slop-lexicon finding for `Seamless` disappears only with the case-sensitive multi-word term `Seamless Pay`, and stays in the wrong-case and single-word lower-case controls.
 
 ## Known gaps
 
-- G1: The effect of a term on lexical rules (a term with an uppercase letter or a space hides lexical findings inside it, `docs/contract/plugins.md` section 6) is not exercised. It needs a document that triggers a lexical rule on a capitalized name. Unconfirmed.
+- G1: The `terms.allow`, explicit `terms.files`, `terms.blocklists`, relative path resolution and list replacement cases of `docs/contract/plugins.md` section 6 belong to J05, the config journey. J07 links there and does not repeat them. Unconfirmed.
 - G2: No document outside the code names the exit 1 of `terms search` with no hit or of `terms remove` of a missing term. S4 and S7 assert the code's value (`crates/slopvac-terms/src/cli.rs:257`, `cli.rs:324`). Unconfirmed.
 - G3: The built-in term list is not checked beyond its columns and a sample row. Unconfirmed.
 - G4: Terms files named in `slopvac.toml` through `terms.files` and `terms.blocklists` belong to J05. Unconfirmed.

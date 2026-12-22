@@ -18,7 +18,7 @@ A user adds data plugins and code plugins to a project, trusts them and lints wi
 
 - P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test. The steps use `$VENV`, `$SLOPVAC`, `$JROOT`, `$DENY` and `$XDG_STATE_HOME` from that recipe.
 - P2: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh` in the checkout under test. The steps source it. It defines `sv_run LABEL OUT CMD...`, which runs `CMD` with standard output and standard error in the file `OUT`, prints `LABEL exit=N` (`exit=N` for an empty label) and never stops the `set -e` session. A step filters `OUT` after it, so a pipe never hides the exit status of the CLI.
-- P3: The steps run in the order of the step list. S5 to S12, S12a, S16a and S18 are retired. The steps share one project directory, `$JROOT/work/j08/p`, which holds a `slopvac.toml` that has only `schema_version = 3`. S19 and S27 use their own directories. This block creates the project:
+- P3: The steps run in the order of the step list. S5 to S12, S12a, S16a and S18 are retired. The steps share one project directory, `$JROOT/work/j08/p`, which holds a `slopvac.toml` that has only `schema_version = 3`. S19, S27, S29 to S31 and S36 use their own directories under `$JROOT/work/j08`. This block creates the project:
 
 ```sh
 case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
@@ -460,23 +460,243 @@ cp cfg.keep slopvac.toml
 - **Expect (negative):** no refused run writes a report or changes the document, and no plugin process starts.
 - **Trace:** `docs/contract/config.md` section 1.3.4 (before it lints, the command checks every hook it may call; a selector that names an unlisted hook exits 2 with `hook-not-allowed`), `crates/slopvac/src/plugin_host.rs:408-440` and `:989-1000`. Behaviour of 3.0 after #1608, #1616 and #1621.
 
+### S29 — Search extra indexes from a cache fixture {#S29}
+
+- **Do:** in a project that turns the default index off and configures two extra indexes, `acme` and `beta`, plant a verified cache file for each. Search offline in JSON. Search again with `--index` for each name, with `--json`, and with an unknown name. Then add a third index, `gamma`, that has no cache, and search with and without `--index acme`.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j08"; rm -rf px; mkdir px; cd px; git init -q
+printf 'schema_version = 3\n\n[index]\ndefault = false\n\n[[index.extra]]\nname = "acme"\nsource = "https://plugins.acme.example/index.json"\n\n[[index.extra]]\nname = "beta"\nsource = "https://plugins.beta.example/index.json"\n' > slopvac.toml
+"$VENV/bin/python" - <<'EOF'
+import json, os
+def entry(ns, pid, ver, src, fp, desc):
+    key = {"key_id": "0123456789ABCDEF", "fingerprint": fp}
+    return {"id": pid, "namespace": ns, "name": pid, "description": desc, "version": ver, "kind": "data", "slopvac_api": 1, "source": src, "publisher_key": key}
+base = os.path.join(os.environ["XDG_CACHE_HOME"], "slopvac")
+cache = os.path.join(base, "plugin-index")
+os.makedirs(cache, exist_ok=True)
+os.chmod(base, 0o700)
+os.chmod(cache, 0o700)
+def write(name, source, entries):
+    entries.sort(key=lambda e: (e["namespace"], e["id"]))
+    doc = json.dumps({"schema_version": 3, "plugins": entries}, indent=2) + "\n"
+    record = {"schema_version": 2, "source": source, "fetched_at": "2026-12-01T00:00:00Z", "floor": None, "manifest": None, "statement": None, "minisig": None, "document": doc}
+    path = os.path.join(cache, name + ".json")
+    with open(path, "w") as f:
+        json.dump(record, f)
+    os.chmod(path, 0o600)
+a, b = "a" * 64, "b" * 64
+write("acme", "https://plugins.acme.example/index.json", [
+    entry("acme", "terms-plus", "1.2.0", "oci://registry.acme.example/acme/terms-plus", a, "Extra terms for docs"),
+    entry("acme", "style-kit", "0.3.0", "https://plugins.acme.example/style-kit-0.3.0.tar.gz", a, "Style rules")])
+write("beta", "https://plugins.beta.example/index.json", [
+    entry("acme", "terms-plus", "1.2.0", "oci://registry.beta.example/acme/terms-plus", b, "Extra terms for docs"),
+    entry("beta", "terms-plus", "2.0.0", "oci://registry.beta.example/beta/terms-plus", b, "Beta terms")])
+EOF
+rows() { "$VENV/bin/python" -c 'import json,sys; d=json.load(open(sys.argv[1])); [print(l["namespace"], l["id"], l["version"], ",".join(x["index"] for x in l["listed_by"]), l["conflicting"], l["source"].split("/")[2]) for l in d["result"]["listings"]]' "$1"; }
+sv_run "all" a.json "$DENY" "$SLOPVAC" plugins search terms --format json; rows a.json
+sv_run "acme" b.json "$DENY" "$SLOPVAC" plugins search terms --index acme --format json; rows b.json
+sv_run "beta" c.json "$DENY" "$SLOPVAC" plugins search terms --index beta --format json; rows c.json
+sv_run "alias" d.json "$DENY" "$SLOPVAC" plugins search terms --json; cmp a.json d.json && echo "alias equals format json"
+sv_run "none" e.json "$DENY" "$SLOPVAC" plugins search qqqqq --format json; rows e.json
+sv_run "unknown" o.txt "$DENY" "$SLOPVAC" plugins search terms --index nosuch; grep -o '^error\[[a-z0-9-]*\]' o.txt
+printf '\n[[index.extra]]\nname = "gamma"\nsource = "https://plugins.gamma.example/index.json"\n' >> slopvac.toml
+sv_run "gamma" o.txt "$DENY" "$SLOPVAC" plugins search terms; grep -o '^[a-z]*\[[a-z0-9-]*\]' o.txt | sort -u
+sv_run "gamma acme" f.json "$DENY" "$SLOPVAC" plugins search terms --index acme --format json; rows f.json
+```
+
+- **Expect:** `all exit=0` and three rows: `acme terms-plus 1.2.0 acme True registry.acme.example`, `acme terms-plus 1.2.0 beta True registry.beta.example` and `beta terms-plus 2.0.0 beta False registry.beta.example`: the two `acme/terms-plus` entries differ in source and key, so the search shows each as its own result and marks both `conflicting`, and it never merges them. `acme exit=0` with the one row `acme terms-plus 1.2.0 acme False registry.acme.example`: with one index selected, the other listing is out of the result, so it is not conflicting. `beta exit=0` with two rows, both `False`. `alias exit=0` and `alias equals format json`. `none exit=0` with no row. `unknown exit=2` with `error[index-unknown]`. `gamma exit=2` and the line `notice[offline-network-needed]`: the search reads the cache of each index and `gamma` has none. `gamma acme exit=0` and the same one `acme` row as before.
+- **Expect (negative):** the search opens no connection and writes no cache file, and the `gamma` run that has no cache for one index does not stop `--index acme` from reading the cache of `acme`. The step asserts no description or label text.
+- **Trace:** `docs/contract/plugin-index.md` sections 6 to 9 (`--index`, extra indexes, conflicting listings, offline reads of the cache, `index-unknown`, `offline-network-needed`), `crates/slopvac-plugins/src/index/cache.rs:46,164-175,531` (the cache record schema 2, one `<name>.json` per index, mode 0600 under a 0700 directory). The fixture writes the cache record by hand, because the 3.0 contract specifies the cache file's content and no command writes one without the network.
+
+### S30 — Search, add, outdated and update online with egress denied {#S30}
+
+- **Do:** with the S29 project and the same cache files, run `plugins search` online (the offline guard unset) under `"$DENY"`, so every fetch fails. Then refuse `plugins add` for an unknown index name, list `outdated` for a path plugin in JSON, and run `plugins update`.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j08/px"
+printf 'schema_version = 3\n\n[index]\ndefault = false\n\n[[index.extra]]\nname = "acme"\nsource = "https://plugins.acme.example/index.json"\n\n[[index.extra]]\nname = "beta"\nsource = "https://plugins.beta.example/index.json"\n' > slopvac.toml
+mkdir -p "$JROOT/docker-empty"
+OC() { env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK -u XDG_RUNTIME_DIR -u REGISTRY_AUTH_FILE -u GITHUB_TOKEN -u SLOPVAC_OCI_USER -u SLOPVAC_OCI_TOKEN DOCKER_CONFIG="$JROOT/docker-empty" "$DENY" "$SLOPVAC" "$@"; }
+sv_run "search" o.txt OC plugins search terms; grep -o '^[a-z]*\[[a-z0-9-]*\]' o.txt | sort | uniq -c | tr -s ' '
+grep -c 'cached 2026-12-01T00:00:00Z' o.txt
+sv_run "add unknown" o.txt OC plugins add terms-plus --index nosuch; grep -o '^error\[[a-z0-9-]*\]' o.txt
+test -e .slopvac && echo "STATE WRITTEN" || echo "no .slopvac"
+"$SLOPVAC" plugins new pd --dir plug/pd > /dev/null
+"$DENY" "$SLOPVAC" plugins add pd --source plug/pd --version '^0.1' > /dev/null
+sed -i.bak 's/^version = "0.1.0"/version = "0.2.0"/' plug/pd/slopvac-plugin.toml; rm plug/pd/slopvac-plugin.toml.bak
+cp .slopvac/plugins.lock lock.before
+sv_run "outdated" o.json OC plugins outdated --format json
+"$VENV/bin/python" -c 'import json; d=json.load(open("o.json")); print(d["command"], d["result"]["plugins"], d["result"]["failed"])'
+sv_run "update" o.txt OC plugins update; grep -o '^error\[[a-z0-9-]*\]' o.txt
+cmp .slopvac/plugins.lock lock.before && echo "lock unchanged"
+```
+
+- **Expect:** `search exit=2`. The notice lines are `2 notice[index-fetch-failed]`, one per index, and the output shows the three cached listings: the count of lines with `cached 2026-12-01T00:00:00Z` is `3`. `add unknown exit=2` with `error[index-unknown]`, before any fetch, and `no .slopvac`. `outdated exit=0` and the line `outdated [] []`: the pinned path source has no newer-version feed, so it is neither outdated nor failed. `update exit=2` with `error[revocation-list-unavailable]`, because the online run cannot fetch the signed revocation list. The last line is `lock unchanged`.
+- **Expect (negative):** the failed fetches reach no registry, drop no cached listing and rewrite no cache file, and the failed update does not move the lock to `0.2.0`.
+- **Trace:** `docs/contract/plugin-index.md` section 9 (an index that cannot be fetched shows its cache and the notice `index-fetch-failed`; exit 2), `docs/contract/plugins.md` section 4 (`plugins update` refreshes the revocation list first).
+
+### S31 — Refuse a publish before the push {#S31}
+
+- **Do:** build a plugin, then run `plugins publish` with no build output, a missing signature file, a file that is not a signature, a destination that differs from the build, each of `--format json` and `--json`, and with one required option left out. Every run is under `"$DENY"`.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j08"; rm -rf pp; mkdir pp; cd pp; git init -q; printf 'schema_version = 3\n' > slopvac.toml
+"$SLOPVAC" plugins new pd --dir plug/pd > /dev/null
+T=oci://ghcr.io/acme/pd
+code() { grep -o '^error\[[a-z0-9-]*\]' o.txt | head -1; }
+printf 'junk\n' > sig.minisig
+sv_run "no build" o.txt "$DENY" "$SLOPVAC" plugins publish plug/pd --to "$T" --signature sig.minisig; code
+env SOURCE_DATE_EPOCH=1700000000 "$SLOPVAC" plugins build plug/pd --to "$T" --key-id 0123456789abcdef > /dev/null
+sv_run "no signature file" o.txt "$DENY" "$SLOPVAC" plugins publish plug/pd --to "$T" --signature missing.minisig; code
+sv_run "bad signature" o.txt "$DENY" "$SLOPVAC" plugins publish plug/pd --to "$T" --signature sig.minisig; code
+sv_run "other destination" o.txt "$DENY" "$SLOPVAC" plugins publish plug/pd --to oci://ghcr.io/acme/other --signature sig.minisig; code
+rc=0; "$DENY" "$SLOPVAC" plugins publish plug/pd --to "$T" --signature sig.minisig --format json > j.json 2> j.err || rc=$?; echo "format json exit=$rc"
+rc=0; "$DENY" "$SLOPVAC" plugins publish plug/pd --to "$T" --signature sig.minisig --json > k.json 2> k.err || rc=$?; echo "json exit=$rc"
+"$VENV/bin/python" -c 'import json; a=json.load(open("j.json")); print(a["command"], a["error"]["code"], "result" in a)'
+cmp j.json k.json && echo "alias equals format json"
+sv_run "no to" o.txt "$DENY" "$SLOPVAC" plugins publish plug/pd --signature sig.minisig; code
+sv_run "no signature" o.txt "$DENY" "$SLOPVAC" plugins publish plug/pd --to "$T"; code
+sv_run "offline" o.txt env SLOPVAC_OFFLINE=1 "$DENY" "$SLOPVAC" plugins publish plug/pd --to "$T" --signature sig.minisig; code
+```
+
+- **Expect:** `no build exit=2` with `error[plugin-invalid]`. `no signature file exit=2` with `error[plugin-invalid]`. `bad signature exit=2` with `error[signature-invalid]`. `other destination exit=2` with `error[plugins-publish-destination-differs]`. `format json exit=2` and `json exit=2`, the line `publish signature-invalid False`, and `alias equals format json`. `no to exit=2` and `no signature exit=2`, each with `error[usage]`. `offline exit=2` with `error[signature-invalid]`: the signature check comes before any network need.
+- **Expect (negative):** no run pushes anything: every run is under `"$DENY"`, and each refusal comes before the first registry request. The campaign still does not run a push that succeeds (S17).
+- **Trace:** `docs/contract/plugins.md` section 8 (`plugins publish`; the trust store must pin the signing key), `crates/slopvac-plugins/src/publish.rs`, `docs/reference/cli.md` (`plugins publish`: `--to`, `--signature`, `--format`, `--json`).
+
+### S32 — Add from an index, with a namespace, an index name, a version and each source kind {#S32}
+
+- **Do:** this step does not run on a candidate. `plugins add` without a path source reads the index, then fetches the artifact from a registry or an archive from a host, and it needs the signed revocation list first.
+- **Expect:** none for the candidate. The step stays `blocked` with triage `environment`: an offline `plugins add` refuses at once (`offline-network-needed`, S29's fixture reaches only `search`), and an online one under `"$DENY"` stops at `revocation-list-unavailable` before it resolves the id, except the refusal `index-unknown` that S30 covers. A fixture would need a registry, an archive host and a revocation list that the compiled release root signs, and no candidate can forge that list. Open questions, to run on a fixture host: `add terms-plus` with an id that two namespaces list refuses until `--namespace` picks one; `--index` takes the listing of that index alone; `--version '^1'` writes that requirement to the config and locks the newest version it allows; the `oci://`, `https://` and `git+https://` sources lock their digest and kind.
+- **Trace:** `docs/reference/cli.md` (`plugins add`: `--source`, `--version`, `--namespace`, `--index`), `docs/contract/plugin-index.md` sections 5 to 7, `docs/contract/config.md` section 1.3.2.
+
+### S33 — Compare two versions with outdated and update {#S33}
+
+- **Do:** this step does not run on a candidate. `plugins outdated` and `plugins update` need two published versions of a plugin behind an `oci://` source, the signed revocation list and a verified signature.
+- **Expect:** none for the candidate. The step stays `blocked` with triage `environment`: S30 shows that `outdated` gives `[] []` for a path source and that `update` stops at `revocation-list-unavailable`. To run it on a fixture host: `outdated --format json` lists the newer version, `update` writes the new version and digest to the lock, prints the declaration diff of a moved code plugin before it writes the lock, and `--json` gives the same document as `--format json`.
+- **Trace:** `docs/reference/cli.md` (`plugins outdated`, `plugins update`), `docs/contract/plugins.md` section 8.
+
+### S34 — Override the provenance floor {#S34}
+
+- **Do:** this step does not run on a candidate. A provenance floor exists only after `plugins sync`, `update` or `add` verifies the signature of an `oci://` entry and records its source kind, registry host, namespace and key id (`docs/contract/plugins.md` line 144).
+- **Expect:** none for the candidate. The step stays `blocked` with triage `environment`: no fixture can give a verified signature without a registry and a revocation list. To run it on a fixture host: after a verified lock, change the source kind of the entry; `sync`, `update` and `trust` each refuse with `lock-provenance-downgrade`, and each passes with `--allow-provenance-downgrade`; `sync` and `trust` still refuse an unsigned `oci://` entry with the flag.
+- **Trace:** `docs/reference/cli.md` (`--allow-provenance-downgrade` of `sync`, `update` and `trust`), `docs/contract/plugins.md` line 144.
+
+### S35 — Rotate a key on a registry host {#S35}
+
+- **Do:** this step does not run on a candidate. A successful `plugins rotate acme <fingerprint> --registry <host>` needs a rotation statement that the pinned key and the new key both sign, and a revocation list that the compiled release root signed and the machine cached (`docs/contract/plugins.md` line 210).
+- **Expect:** none for the candidate. The step stays `blocked` with triage `environment`: the validator machine has no cached list, and `rotation-revocations-missing` is the documented answer to a rotation without one. To run it on a fixture host: the pin of `--registry` changes and the pin of the default registry stays; an artifact signed by the old key then fails `plugins sync` with `signature-invalid` (K16).
+- **Trace:** `docs/contract/plugins.md` lines 210 and 522 (K16), `docs/reference/cli.md` (`plugins rotate --registry`).
+
+### S36 — Serve a reporter hook from a local code plugin {#S36}
+
+- **Do:** write a code plugin that answers the protocol for one reporter hook, with a command that is a Python script. Validate, add and trust it, list the hook in `[hooks]`, and lint with the selector `--format plugin:hookdemo:rep`.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j08"; rm -rf ph; mkdir ph; cd ph; git init -q; printf 'schema_version = 3\n' > slopvac.toml
+"$SLOPVAC" plugins new hookdemo --dir plug/hookdemo > /dev/null
+rm -f plug/hookdemo/categories/*.json; rmdir plug/hookdemo/categories
+printf 'schema_version = 3\nid = "hookdemo"\nversion = "0.1.0"\nslopvac_api = 1\nkind = "code"\ndescription = "A reporter."\n\n[plugin]\nnetwork = false\nhooks = [{ kind = "reporter", id = "rep" }]\nfeatures = { required = [], optional = [] }\ncommand = "run"\n' > plug/hookdemo/slopvac-plugin.toml
+printf '#!%s/bin/python\n' "$VENV" > plug/hookdemo/run
+cat >> plug/hookdemo/run <<'EOF'
+import json, sys
+def read():
+    length = None
+    while True:
+        line = sys.stdin.buffer.readline()
+        if not line:
+            return None
+        if line in (b"\r\n", b"\n"):
+            break
+        name, _, value = line.decode().partition(":")
+        if name.lower() == "content-length":
+            length = int(value)
+    return json.loads(sys.stdin.buffer.read(length))
+def send(obj):
+    body = json.dumps(obj).encode()
+    sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+    sys.stdout.buffer.flush()
+hooks = [{"kind": "reporter", "id": "rep"}]
+caps = {"hooks": hooks, "features": {"required": [], "optional": []}, "requiresNetwork": False}
+limits = {"maxMessageBytes": 65536, "maxBatchDocuments": 64, "maxInFlight": 1}
+while True:
+    msg = read()
+    if msg is None or msg.get("method") == "exit":
+        break
+    method = msg.get("method")
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": msg["id"], "result": {"protocolVersion": 1, "pluginInfo": "hookdemo", "capabilities": caps, "limits": limits}})
+    elif method == "reporter/render":
+        send({"jsonrpc": "2.0", "id": msg["id"], "result": {"output": "hookdemo-report\n", "media_type": "text/plain"}})
+    elif method == "shutdown":
+        send({"jsonrpc": "2.0", "id": msg["id"], "result": None})
+EOF
+chmod 755 plug/hookdemo/run
+sv_run "validate" o.txt "$SLOPVAC" plugins validate plug/hookdemo
+sv_run "add" o.txt "$DENY" "$SLOPVAC" plugins add hookdemo --source plug/hookdemo
+sv_run "trust" o.txt "$DENY" "$SLOPVAC" plugins trust hookdemo
+printf 'Hello there.\n' > d.md
+printf '\n[hooks]\nreporters = ["hookdemo:rep"]\n' >> slopvac.toml
+sv_run "lint" o.txt "$DENY" "$SLOPVAC" lint d.md --format plugin:hookdemo:rep; cat o.txt
+```
+
+- **Expect:** `validate exit=0`, `add exit=0` and `trust exit=0`. On 3.0, `lint exit=0` and the output is the one line `hookdemo-report`: the host spawns the trusted plugin once, sends `initialize`, one `reporter/render` request, `shutdown` and `exit`, and prints the `output` of the result.
+- **Expect (negative):** the plugin starts only after `plugins trust`: the hash covers the declaration, so a plugin that lists another hook than its manifest declares fails with `plugin-declaration-mismatch` (S28 covers the refusals that need no spawn).
+- **Trace:** `docs/contract/plugin-protocol.md` sections 2 to 5 (framing, lifecycle, declaration, `reporter/render`), `docs/contract/config.md` section 1.3.4 (`[hooks]`), PR #1616 (the reporter selector). This step is the success case that S28 lacks.
+
+### S37 — Read the JSON alias of each plugin command {#S37}
+
+- **Do:** under `"$DENY"`, run `plugins list`, `outdated`, `update`, `sync` and `add` with `--format json` and with `--json`, each pair in a project of its own, and compare the standard output of the two runs byte for byte.
+
+```sh
+. "$JLIB"
+J="$JROOT/work/j08"; cd "$J"; rm -rf pa; mkdir pa; cd pa; git init -q; printf 'schema_version = 3\n' > slopvac.toml
+"$SLOPVAC" plugins new pd --dir plug/pd > /dev/null
+pair() {
+  a="$1"; shift
+  rc1=0; "$DENY" "$SLOPVAC" plugins "$@" --format json > "$a.f.json" 2> "$a.f.err" || rc1=$?
+  rc2=0; "$DENY" "$SLOPVAC" plugins "$@" --json > "$a.j.json" 2> "$a.j.err" || rc2=$?
+  echo "$a exit=$rc1/$rc2"; cmp "$a.f.json" "$a.j.json" && echo "$a: --json equals --format json"
+}
+pair list list
+pair outdated outdated
+pair update update
+pair sync sync
+for f in f j; do
+  case $f in f) opt="--format json" ;; *) opt="--json" ;; esac
+  cd "$J"; rm -rf "pb$f"; mkdir "pb$f"; cd "pb$f"; git init -q; printf 'schema_version = 3\n' > slopvac.toml; cp -R ../pa/plug .
+  rc=0; "$DENY" "$SLOPVAC" plugins add pd --source plug/pd $opt > add.json 2> add.err || rc=$?; echo "add $f exit=$rc"
+done
+cmp "$J/pbf/add.json" "$J/pbj/add.json" && echo "add: --json equals --format json"
+"$VENV/bin/python" -c 'import json; d=json.load(open("add.json")); print(d["command"], d["result"]["id"])'
+```
+
+- **Expect:** the pairs print `list exit=0/0`, `outdated exit=2/2`, `update exit=2/2` and `sync exit=0/0`, each followed by `<command>: --json equals --format json`. `outdated` and `update` exit 2 because the offline guard of the recipe refuses them (the JSON document holds the error `offline-network-needed`). `add f exit=0` and `add j exit=0`, `add: --json equals --format json`, and the line `add pd`.
+- **Expect (negative):** the alias gives no field that `--format json` lacks, and no run reaches the network.
+- **Trace:** `docs/reference/cli.md` (`--json`: alias for `--format json` of `plugins list`, `add`, `search`, `sync`, `outdated`, `update` and `publish`). S29 and S31 cover `search` and `publish`.
+
 ## Success criteria
 
 - SC1: The refusals of S3, S14, S15, S16, S24 and S28 give the exit code and the code that each Expect names, and 0 files change in the trust store (S14, S15), the plugin directory (S3, S16), or the config and lock (S24).
 - SC2: After S13 the user's trust file holds exactly 2 pins, `('example.com', 'acme')` and `('ghcr.io', 'acme')`.
 - SC3: S21 to S23 show the trust gate of a data plugin: `lint` exits 2 with `plugin-untrusted` before trust and after untrust, and 0 with the plugin rule after `plugins trust` or with the hash in `SLOPVAC_TRUST`.
 - SC4: S16 gives two layouts with the same digest from the same inputs, and both builds exit 0.
-- SC5: No step runs `plugins publish`, and no step reaches the network. Every step that adds, syncs, trusts or lints with a plugin runs under `"$DENY"`, and S19 ends with exit 2 for `sync`, `search` and `update`.
+- SC5: No step pushes a plugin (S31 runs `plugins publish` only to its refusals), and no step reaches the network. Every step that adds, syncs, trusts or lints with a plugin runs under `"$DENY"`, and S19 ends with exit 2 for `sync`, `search` and `update`.
 - SC6: S26 refuses a changed plugin tree in 3 of 3 commands (`sync`, `status`, `lint`) and leaves the lock byte-identical.
+- SC7: S29 gives 3 listings for the 2 extra indexes with both `acme/terms-plus` entries marked `conflicting`, `--index` limits the result to one index, and `--json` equals `--format json` byte for byte. S30 and S31 exit 2 with the documented code for every refusal, and push nothing.
 
 ## Known gaps
 
-- G1: `plugins publish` is never run: the campaign pushes to no registry (S17). The refusals before the network, and the push itself, are open. Unconfirmed.
-- G2: A successful `plugins rotate` needs a rotation statement that two minisign keys sign, and a cached revocation list. S15 covers refusals only. Unconfirmed.
-- G3: `plugins add` without `--source` (an id from an index), `--namespace`, `--index` and `[[index.extra]]` indexes need a plugin that an index lists. The default index lists none that this journey can name. Unconfirmed.
-- G4: The `oci://`, `https://` and `git+https://` sources, and `plugins update` and `plugins outdated` against a newer version, need a remote plugin. No step covers them. Unconfirmed.
-- G5: The refusals of `search`, `outdated`, `update` and `add` in offline mode (`offline-network-needed`) are not run: their only protection from the network is the candidate's own offline guard. Unconfirmed.
-- G6: The provenance floor (`lock-provenance-downgrade`), `--allow-provenance-downgrade`, the declaration diff of `plugins update`, and a code plugin that serves a hook (a tagger, scorer, extractor, fixer, reporter or recipe) are not covered. A code hook needs the Python runtime of a code plugin and a plugin that answers the protocol. S28 covers the route refusals that need no spawn. Unconfirmed.
+- G1: No step runs a `plugins publish` that pushes: the campaign pushes to no registry (S17). S31 covers every refusal that comes before the push. The push itself is open. Unconfirmed.
+- G2: A successful `plugins rotate` is S35, `blocked`: it needs a cached revocation list that the compiled release root signed. S15 covers the refusals. Unconfirmed.
+- G3: `plugins add` without `--source` (an id from an index), `--namespace`, `--index` and the sources of an index entry are S32, `blocked` with triage `environment`. S29 and S30 cover the index reads and `index-unknown`. Unconfirmed.
+- G4: The `oci://`, `https://` and `git+https://` sources, and `plugins update` and `plugins outdated` against a newer version, are S32 and S33, `blocked`. They need a registry and a signed revocation list. Unconfirmed.
+- G5: The offline refusals `offline-network-needed` of `add`, `outdated` and `update` are not run under `"$DENY"` alone: S29 covers `search` offline from a cache, and S30 covers the online runs with egress denied. Unconfirmed.
+- G6: The provenance floor (`lock-provenance-downgrade`, `--allow-provenance-downgrade`) is S34, `blocked`, and the declaration diff of `plugins update` is S33, `blocked`. S36 covers a code plugin that serves a reporter hook, and the selector needs a build after rc10. A tagger, scorer, extractor, fixer and recipe hook are not covered. Unconfirmed.
 - G7: Partly resolved: step S19 runs the online commands under `"$DENY"` with the credential inputs of the OCI client neutralised. It confirms the refusals when the network is down. The retired step S18 read the live revocation list and the default plugin index, and no step confirms that read, because a run with egress denied cannot reach them. Whether the default index is published stays JV-0010. Unconfirmed.
 - G8: The retired step S16a built a path plugin in place, then ran `plugins sync` with `target/` present. A replay under `"$DENY"` against `3.0.0rc10` gave `digest-mismatch` again (JV-0009). `docs/contract/plugins.md` section 8 says that `plugins validate` and `plugins build` pass over the top-level `target` directory, and does not say whether the lock digest of a path source covers `target`. Whether it should is a product decision, so no step asserts it. Unconfirmed.
 - G9: Resolved by S20, which runs the add of the retired step S5 under `"$DENY"`.

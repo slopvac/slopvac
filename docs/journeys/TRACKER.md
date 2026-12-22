@@ -424,3 +424,27 @@ status: open
 
 **Triage rationale.** `docs/contract/plugins.md` section 6 (line 119: "The project file `.slopvac/terms.toml` and the terms files from plugins and styles merge") and `README.md:130` ("Terms live in `.slopvac/terms.toml` ... A term sets the spelling that the casing rule checks") say that `lint` reads the project file. The code reads it only through `terms.files`, and no change record says which is intended. A maintainer decides whether `lint` reads the default file or the documents name `terms.files`.
 
+## JV-0021 -- A language server document over the 64 MiB cap ends the session instead of giving `document-too-large`
+
+<!-- journey-finding
+journey: J09
+step: S16
+journey_version: 2
+commit: 4a18e3fb620dbde55c6b4554729f3e1e03226284
+run: 2026-12-22T21-05Z
+triage: product-question
+severity: P3
+flag: product-decision
+-->
+
+status: open
+
+**Summary.** `docs/contract/policies.md` line 220 says that the language server drops a document over 64 MiB and publishes the notice `document-too-large` instead of findings. A `didOpen` with a document of 64 MiB and one byte makes the server stop: with `eof` after the open it exits 2 with `error[lsp-io-failed]: language server input or output failed: invalid data`, and with `shutdown` the client waits 30 s for a reply and gives up (exit 3).
+
+**Repro.** Replay step J09/S16 of the journey against `slopvac==3.0.0rc10`.
+
+**Expected vs observed.** Expected: `diagnostics big.md` holds the notice `document-too-large`, `diagnostics small.md count=4` follows and `server-exit=0`. Observed: `big exit=3` and `error: no reply to shutdown within 30 s; the client killed the server`.
+
+**Evidence.** `docs/journeys/J09-lsp/runs/2026-12-22T21-05Z.md`, section S16. `crates/slopvac-lsp/src/frame.rs:39-40`: `MAX_FRAME_BYTES` is `MAX_DOCUMENT_BYTES`, so the frame that carries a document over the cap is refused first, as `FrameError::TooLarge`, which is a framing error. A document of exactly the cap or less cannot fit in a frame, because the frame holds the JSON around the text. No `document-too-large` diagnostic is reachable from the wire.
+
+**Triage rationale.** No change record names the intended behavior. Either the frame cap should leave room above the document cap, so the notice can fire, or `policies.md` should say that an oversize document ends the session. A maintainer decides. The local debug build of main was not run.
