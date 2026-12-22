@@ -35,9 +35,10 @@ archive change holds the arithmetic. `rust-doctests` runs the doctests and the t
 code inside the run, unsharded.
 
 The `stages` output names the stage of each plan key (sjors-agentic/ci-workflows
-docs/test-tiers.md#stages). `fast-gate` judges the fast jobs and ci-gate names the stage
-gate, but no job waits for it: the slow jobs start right after `changes`, in parallel with
-the static checks, and ci-gate still needs every selected result.
+docs/test-tiers.md#stages). There is no fast gate job: ci-gate reads `stages` to name a
+slow job that a failed fast job skipped. The selected slow jobs start right after
+`changes`, in parallel with the static checks; only `heavy` and `codeql` need the fast jobs
+themselves.
 """
 
 from __future__ import annotations
@@ -67,7 +68,8 @@ FLAGS = (
 
 # The fast stage: lint, static checks and the quick supply-chain and secrets scans. Every
 # other plan key is slow: it runs more than about 2 minutes, or starts late in the queue.
-# `quick-lint` also holds the fuzz-lock check as a step, so it takes no runner of its own.
+# `quick-lint` also holds the fuzz-lock check, the tree secrets scan, the merge-group
+# dependency review and the plugin checks as steps, so they take no runner of their own.
 FAST = frozenset(
     {
         "quick-lint",
@@ -78,9 +80,6 @@ FAST = frozenset(
         "supply-chain",
         "workflow-security",
         "secrets-scan",
-        "secrets-tree",
-        "queue-dependency-review",
-        "plugins",
     }
 )
 
@@ -138,8 +137,6 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         "supply-chain": scans,
         "workflow-security": scans,
         "secrets-scan": scans,
-        "secrets-tree": scans,
-        "queue-dependency-review": event == "merge_group",
         "codeql": event == "workflow_dispatch",
         **lanes,
         "diagram-adapter": on("diagram-adapter"),
@@ -157,7 +154,6 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         "lint": on("lint"),
         "markdown-audit": on("docs"),
         "docs-site": on("docs-site"),
-        "plugins": on("plugins"),
     }
 
 

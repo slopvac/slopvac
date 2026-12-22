@@ -27,7 +27,9 @@ ROOT = Path(__file__).resolve().parents[1]
 TEST = yaml.safe_load((ROOT / ".github" / "workflows" / "test.yml").read_text())
 CLASSES = yaml.safe_load((ROOT / ".github" / "ci-paths.yml").read_text())
 JOBS = TEST["jobs"]
-JOB = JOBS["plugins"]
+# The plugin checks are the `Plugins: ` steps of quick-lint (Quick checks).
+JOB = JOBS["quick-lint"]
+STEPS = [s for s in JOB["steps"] if s.get("name", "").startswith("Plugins: ")]
 
 MANIFEST = """schema_version = 3
 id = "{name}"
@@ -1034,28 +1036,35 @@ def test_the_plugins_class_covers_the_plugin_tree_and_the_helper():
     assert JOBS["changes"]["outputs"]["plugins"] == "${{ steps.filter.outputs.plugins }}"
 
 
-def test_the_job_routes_on_its_class_and_skips_drafts_and_pushes():
-    condition = " ".join(JOB["if"].split())
+def test_the_steps_route_on_their_class_and_the_job_skips_drafts_and_pushes():
+    job = " ".join(JOB["if"].split())
     assert JOB["needs"] == "changes"
-    assert "github.event.pull_request.draft != true" in condition
-    assert "github.event_name != 'push'" in condition
-    assert "needs.changes.outputs.force_all == 'true'" in condition
-    assert "needs.changes.outputs.plugins == 'true'" in condition
+    assert "github.event.pull_request.draft != true" in job
+    assert "github.event_name != 'push'" in job
+    routed = [s for s in STEPS if not s["if"].startswith("steps.")]
+    assert routed
+    for step in routed:
+        assert step["if"] == (
+            "needs.changes.outputs.force_all == 'true' || needs.changes.outputs.plugins == 'true'"
+        )
 
 
-def test_the_gate_needs_and_expects_the_job():
-    assert "plugins" in JOBS["ci-gate"]["needs"]
+def test_the_gate_needs_the_job_that_holds_the_checks():
+    assert "quick-lint" in JOBS["ci-gate"]["needs"]
+    assert "plugins" not in JOBS
     plan_step = next(s for s in JOBS["changes"]["steps"] if s.get("id") == "plan")
     assert plan_step["env"]["PLUGINS"] == "${{ steps.filter.outputs.plugins }}"
     from tests.test_ci_routing import selected
 
-    assert "plugins" in selected({"plugins"})
-    assert "plugins" not in selected({"docs"})
-    assert "plugins" in selected({"force_all"}, "merge_group")
+    assert "quick-lint" in selected({"plugins"})
+    assert "quick-lint" in selected({"docs"})
+    assert "quick-lint" in selected({"force_all"}, "merge_group")
 
 
 def test_the_job_holds_read_only_permissions_and_no_other_secret():
-    assert JOB["permissions"] == {"contents": "read", "pull-requests": "read"}
+    # quick-lint sets no permissions of its own, so it holds the workflow's read-only grant.
+    assert "permissions" not in JOB
+    assert TEST["permissions"] == {"contents": "read", "pull-requests": "read"}
     text = yaml.safe_dump(JOB)
     assert set(re.findall(r"secrets\.(\w+)", text)) <= {"GITHUB_TOKEN"}
 
@@ -1066,22 +1075,25 @@ def test_the_job_name_is_no_required_context():
     assert JOB["name"] not in {"ci-gate / verdict", "license/cla"}
 
 
-def test_the_job_pins_actions_and_drops_credentials():
-    uses = [step["uses"] for step in JOB["steps"] if "uses" in step]
+def test_the_steps_pin_actions_drop_credentials_and_fetch_the_history():
+    uses = [step["uses"] for step in STEPS if "uses" in step]
     assert uses and all(re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", u) for u in uses)
     checkout = next(s for s in JOB["steps"] if s.get("uses", "").startswith("actions/checkout@"))
     assert checkout["with"]["persist-credentials"] is False
-    assert checkout["with"]["fetch-depth"] == 0
+    # The diff reads the base commit: the first plugin step deepens the shallow checkout.
+    assert "git fetch --no-tags --unshallow origin" in STEPS[0]["run"]
     assert int(JOB["timeout-minutes"]) > 0
 
 
 def test_no_event_text_is_inlined_into_a_run_script():
-    assert all("${{" not in step.get("run", "") for step in JOB["steps"])
+    assert all("${{" not in step.get("run", "") for step in STEPS)
 
 
 def test_the_metadata_step_passes_the_pr_number_and_no_title():
     # The helper reads the title through the API, so a re-run sees a corrected title.
-    step = next(s for s in JOB["steps"] if s.get("name") == "Check versions and the slopvac_api rule")
+    step = next(
+        s for s in STEPS if s.get("name") == "Plugins: Check versions and the slopvac_api rule"
+    )
     env = step["env"]
     assert env["PR_NUMBER"] == "${{ github.event.pull_request.number }}"
     assert env["QUEUE_REF"] == "${{ github.event.merge_group.head_ref }}"
@@ -1092,15 +1104,13 @@ def test_the_metadata_step_passes_the_pr_number_and_no_title():
 def test_the_build_and_release_steps_run_only_for_a_changed_plugin():
     gated = {
         step["name"]: step.get("if")
-        for step in JOB["steps"]
+        for step in STEPS
         if step.get("name") not in {
-            "Checkout",
-            "Install the pinned toolchain",
-            "Select the changed plugins",
-            "Refuse a releasing title on a plugin directory change",
+            "Plugins: Fetch the history the plugin diff reads",
+            "Plugins: Select the changed plugins",
+            "Plugins: Refuse a releasing title on a plugin directory change",
         }
     }
-    release_leg = "Validate, test and double-build with the release binary"
+    release_leg = "Plugins: Validate, test and double-build with the release binary"
     assert gated.pop(release_leg) == "steps.release.outputs.found == 'true'"
     assert set(gated.values()) == {"steps.select.outputs.changed == 'true'"}
-

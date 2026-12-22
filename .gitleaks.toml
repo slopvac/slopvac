@@ -1,5 +1,5 @@
 # gitleaks policy for the secrets scans in .github/workflows/test.yml (the shared
-# secrets-scan range scan and the secrets-tree job) and .github/workflows/nightly.yml
+# secrets-scan range scan and the tree scan of Quick checks) and .github/workflows/nightly.yml
 # (the full-history scan). The default rules apply everywhere except the paths and
 # commits below, which hold fake test tokens, eval corpora and model-manifest hashes.
 # A change here changes what every secret scan checks: CODEOWNERS lists this file.

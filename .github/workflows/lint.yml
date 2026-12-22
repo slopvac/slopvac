@@ -1,6 +1,10 @@
 name: Lint
 # Workflow, YAML, and shell hygiene, plus this repo's own prose gate run against its
-# own documentation.
+# own documentation. One job runs every suite the caller selected, each as steps of its
+# own named after the suite, so a suite's pass or fail shows as its own step. Each suite
+# step runs unless the run was cancelled, so a failed suite does not hide the result of a
+# later one. Every suite runs on the one x64 runner: the prose gate restores the debug
+# binary that markdown-audit.yml's `warm-cache` job saves on ubuntu-latest.
 on:
   workflow_call:
     inputs:
@@ -19,8 +23,8 @@ on:
       action:
         required: true
         type: boolean
-      # The docs router's runs-on output in test.yml, as JSON. Empty reads as ubuntu-latest.
-      docs_runs_on:
+      # The runner, as JSON. Empty reads as ubuntu-latest.
+      runs_on:
         required: false
         type: string
         default: ""
@@ -29,31 +33,47 @@ permissions:
   contents: read
 
 jobs:
-  workflow-lint:
-    if: ${{ inputs.ci }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+  lint-suites:
+    runs-on: ${{ fromJSON(inputs.runs_on || '"ubuntu-latest"') }}
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
+          # The agnix gate reads the full history. The prose gate needs two commits:
+          # `HEAD^1` of a pull request's merge commit is its base.
+          fetch-depth: ${{ inputs.ci && '0' || '2' }}
+
+      # The agnix gate, lychee and the prose gate run cargo.
       - name: Install the pinned toolchain
+        if: ${{ inputs.ci || inputs.docs }}
         run: bash scripts/ci/install-rust-toolchain.sh
       - name: Set up Python
+        if: ${{ inputs.ci }}
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
       - name: Install cargo-binstall
+        if: ${{ inputs.ci || inputs.docs }}
         run: bash scripts/install_cargo_binstall.sh
         env:
           BINSTALL_DISABLE_TELEMETRY: "true"
-      - name: Install agnix
+      - name: Install uv
+        if: ${{ inputs.complexity }}
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.4"
+          enable-cache: true
+
+      - name: "workflow-lint: install agnix"
+        if: ${{ !cancelled() && inputs.ci }}
         run: cargo binstall agnix-cli@0.52.2 --no-confirm
-      - name: Test staged agnix gate
+      - name: "workflow-lint: test the staged agnix gate"
+        if: ${{ !cancelled() && inputs.ci }}
         run: python3 scripts/test-agnix-hook.py
-      - name: Check PR agnix inputs
+      - name: "workflow-lint: check the PR agnix inputs"
+        if: ${{ !cancelled() && inputs.ci }}
         env:
           BASE_SHA: >-
             ${{ github.event.pull_request.base.sha ||
@@ -73,87 +93,47 @@ jobs:
           export AGNIX_DIFF_BASE="$base"
           python3 scripts/check-agnix-staged.py
 
-  lychee:
-    if: ${{ inputs.docs }}
-    runs-on: ${{ fromJSON(inputs.docs_runs_on || '"ubuntu-latest"') }}
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install the pinned toolchain
-        run: bash scripts/ci/install-rust-toolchain.sh
-
-      - name: Install cargo-binstall
-        run: bash scripts/install_cargo_binstall.sh
-      - name: Install lychee
+      - name: "lychee: install lychee"
+        if: ${{ !cancelled() && inputs.docs }}
         run: cargo binstall lychee@0.24.2 --no-confirm
-      - name: lychee
+      - name: "lychee: check the links"
+        if: ${{ !cancelled() && inputs.docs }}
         run: >-
           lychee --config .lychee.toml --no-progress README.md
           packages/slopvac-lint/README.md packages/slopvac-lint/docs/
 
-  markdownlint:
-    if: ${{ inputs.docs }}
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: markdownlint
+      - name: "markdownlint"
+        if: ${{ !cancelled() && inputs.docs }}
         run: npx --yes markdownlint-cli2@0.18.1
 
-  # pinact also requires a version comment on every SHA pin, which the shared pin check
-  # does not.
-  pinact:
-    if: ${{ inputs.ci || inputs.action }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Verify action pins
+      # pinact also requires a version comment on every SHA pin, which the shared pin check
+      # does not.
+      - name: "pinact: verify the action pins"
+        if: ${{ !cancelled() && (inputs.ci || inputs.action) }}
         uses: suzuki-shunsuke/pinact-action@b1a1f46bb10f2908950d95f626ca8cc109e2cf7d # v3.1.0
         with:
           fix: "false"
           skip_push: "true"
-  complexity:
-    if: ${{ inputs.complexity }}
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: "0.13.4"
-          enable-cache: true
-      - name: Measure target complexity
+
+      - name: "complexity: measure the target complexity"
+        if: ${{ !cancelled() && inputs.complexity }}
         run: |
           set -euo pipefail
           set +e
           uvx lizard==1.24.0 packages/slopvac-lint/src/slopvac/cli.py \
             packages/slopvac-lint/src/slopvac/score.py -C 15 \
-            > /tmp/lizard.txt
+            > "$RUNNER_TEMP/lizard.txt"
           status=$?
           set -e
           if (( status > 1 )); then
             exit "$status"
           fi
-          cat /tmp/lizard.txt
-          python3 - <<'PY'
+          cat "$RUNNER_TEMP/lizard.txt"
+          LIZARD_REPORT="$RUNNER_TEMP/lizard.txt" python3 - <<'PY'
+          import os
           from pathlib import Path
 
-          report = Path("/tmp/lizard.txt").read_text()
+          report = Path(os.environ["LIZARD_REPORT"]).read_text()
           warnings = report.split("!!!! Warnings", 1)[1] if "!!!! Warnings" in report else ""
           targets = (" lint@", " score_document@")
           failed = [line for line in warnings.splitlines() if any(t in line for t in targets)]
@@ -161,36 +141,17 @@ jobs:
               raise SystemExit("target complexity exceeded 15:\n" + "\n".join(failed))
           PY
 
-  shell-lint:
-    if: ${{ inputs.shell }}
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: shellcheck
+      - name: "shell-lint: shellcheck"
+        if: ${{ !cancelled() && inputs.shell }}
         run: |
           set -euo pipefail
           sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
           find . -name '*.sh' -not -path './.git/*' -exec shellcheck --severity=warning {} +
-  prose:
-    if: ${{ inputs.docs }}
-    runs-on: ${{ fromJSON(inputs.docs_runs_on || '"ubuntu-latest"') }}
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          # Two commits: `HEAD^1` of a pull request's merge commit is its base.
-          fetch-depth: 2
-      - name: Install the pinned toolchain
-        run: bash scripts/ci/install-rust-toolchain.sh
+
       # A pull request lints the documents it changed. The queue, a dispatch and a change to
       # routing or lint config lint the whole tree (scripts/ci/docs_scope.py).
-      - name: Scope the prose gate
+      - name: "prose: scope the prose gate"
+        if: ${{ !cancelled() && inputs.docs }}
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_REV: HEAD^1
@@ -202,8 +163,9 @@ jobs:
       # before 3.0.0, so the checkout is the version. It needs neither Vale nor uv. The binary
       # comes from the cache that the `warm-cache` job of markdown-audit.yml writes on main;
       # a change to Rust, a schema or a contract file misses it and builds.
-      - name: Restore the trusted-main debug binary
+      - name: "prose: restore the trusted-main debug binary"
         id: binary
+        if: ${{ !cancelled() && inputs.docs }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/debug/slopvac
@@ -214,15 +176,15 @@ jobs:
             'docs/contract/**', 'docs/reference/error-codes.*', 'docs/site.toml',
             'packages/slopvac-lint/examples/**') }}
       # Restore only: the `warm-cache` job writes it, on main.
-      - name: Cache cargo artifacts
-        if: ${{ steps.binary.outputs.cache-hit != 'true' }}
+      - name: "prose: cache cargo artifacts"
+        if: ${{ !cancelled() && inputs.docs && steps.binary.outputs.cache-hit != 'true' }}
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: docs-debug
           add-job-id-key: "false"
           save-if: "false"
-      - name: Build the slopvac binary
-        if: ${{ steps.binary.outputs.cache-hit != 'true' }}
+      - name: "prose: build the slopvac binary"
+        if: ${{ !cancelled() && inputs.docs && steps.binary.outputs.cache-hit != 'true' }}
         run: cargo build --locked -p slopvac
       # Off a pull request, or when routing or lint config changed, `docs` and
       # `packages/slopvac-lint/docs` are passed as directories, not as lists of files, and
@@ -234,7 +196,8 @@ jobs:
       # The step fails on exit 1 (a gate failed) and on exit 2 (the run was incomplete or
       # the invocation was invalid, for example a config that is not on schema 3). Exit 2
       # is never a pass. The step prints the real exit code and re-raises it.
-      - name: Gate this repo's own docs
+      - name: "prose: gate this repo's own docs"
+        if: ${{ !cancelled() && inputs.docs }}
         env:
           SLOPVAC_NO_UPDATE_CHECK: "1"
           SLOPVAC_OFFLINE: "1"
@@ -266,64 +229,3 @@ jobs:
           fi
           echo "slopvac exited $status"
           exit "$status"
-  # Internal consistency gate for the reusable lint suite. A skipped job is
-  # accepted only when the caller explicitly classified it as irrelevant.
-  gate:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 5
-    needs:
-      - workflow-lint
-      - lychee
-      - markdownlint
-      - pinact
-      - complexity
-      - shell-lint
-      - prose
-    if: always()
-    steps:
-      - name: Verify required lint runs and valid skips
-        env:
-          RESULTS: ${{ toJSON(needs) }}
-          DOCS: ${{ inputs.docs }}
-          CI: ${{ inputs.ci }}
-          SHELL: ${{ inputs.shell }}
-          COMPLEXITY: ${{ inputs.complexity }}
-          ACTION: ${{ inputs.action }}
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import json
-          import os
-          import sys
-
-          needs = json.loads(os.environ["RESULTS"])
-
-          def flag(name):
-              return os.environ[name].lower() == "true"
-
-          expected = {
-              "workflow-lint": flag("CI"),
-              "lychee": flag("DOCS"),
-              "markdownlint": flag("DOCS"),
-              "pinact": flag("CI") or flag("ACTION"),
-              "complexity": flag("COMPLEXITY"),
-              "shell-lint": flag("SHELL"),
-              "prose": flag("DOCS"),
-          }
-
-          problems = []
-          for name, should_run in expected.items():
-              actual = needs[name]["result"]
-              wanted = "success" if should_run else "skipped"
-              if actual != wanted:
-                  problems.append(f"{name}: got {actual}, expected {wanted}")
-              else:
-                  print(f"{name}: {actual} (expected)")
-
-          if problems:
-              for problem in problems:
-                  print(f"::error::{problem}")
-              sys.exit(1)
-
-          print("lint jobs ran or skipped exactly as classified")
-          PY

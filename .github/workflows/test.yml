@@ -15,9 +15,9 @@ name: CI
 # night main moved, and publish-pypi.yml on every release candidate. The scanners, the hooks and the required gate
 # are shared workflows from sjors-agentic/ci-workflows; the other jobs stay local because
 # they run this repository's own steps (see each job).
-# Jobs that need no x64-only tool, image or target and stay hosted run on
-# ubuntu-24.04-arm. Classify changes, the gates and every other x64 Linux job run on
-# ubuntu-latest. rust-cache keys include the runner architecture. Each cache is saved on
+# Every job defined in this file and in lint.yml runs on ubuntu-latest (x64), so a fold of short
+# jobs into one never mixes runner architectures. rust-cache keys include the runner
+# architecture. Each cache is saved on
 # push by the same job that restores it, so the save and the restore always run on the
 # same arch.
 on:
@@ -106,7 +106,7 @@ jobs:
       rust_tests_packages: ${{ steps.tests.outputs.rust_tests_packages }}
       # One boolean per gated job, for ci-gate (scripts/ci/ci_plan.py).
       plan: ${{ steps.plan.outputs.plan }}
-      # `fast` or `slow` per plan key, for fast-gate and ci-gate (scripts/ci/ci_plan.py).
+      # `fast` or `slow` per plan key, for ci-gate (scripts/ci/ci_plan.py).
       stages: ${{ steps.plan.outputs.stages }}
       # `true` when this run calls heavy.yml: a manual dispatch. The plan's `heavy` entry,
       # written apart for the job condition.
@@ -247,11 +247,15 @@ jobs:
         run: python3 scripts/ci/ci_plan.py
 
   # Deliberately small and always on. This catches basic Python regressions and
-  # malformed hook manifests even for docs/config-only changes. The fuzz-lock check takes a
-  # runner for seconds, so it runs here as a step with the condition its job had, and costs
-  # no runner slot of its own. The tree secrets scan and the merge-group dependency review
-  # keep jobs of their own: here they would run after scripts from the checkout, which can
-  # change the files and the environment the scans read.
+  # malformed hook manifests even for docs/config-only changes. The fuzz-lock check, the
+  # tree secrets scan, the merge-group dependency review and the first-party plugin checks
+  # each take a runner for seconds, so they run here as steps with the conditions their
+  # jobs had, and cost no runner slot of their own.
+  #
+  # The two security checks run first: gitleaks installs before the checkout, and the tree
+  # scan and the dependency review follow the checkout directly, before any step that runs
+  # code from it. A script from the checkout could change the files and the environment the
+  # scans read (tests/test_merge_group_ci.py checks the order).
   quick-lint:
     name: Quick checks
     needs: changes
@@ -259,12 +263,58 @@ jobs:
       ${{ github.event_name != 'push' &&
       github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256_X64: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      GITLEAKS_SHA256_ARM64: e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
     steps:
+      # Installed before the checkout, so no file in the checkout reaches the install.
+      - name: Install gitleaks
+        run: |
+          set -euo pipefail
+          case "$(uname -m)" in
+            x86_64) arch=x64; sum="$GITLEAKS_SHA256_X64" ;;
+            aarch64 | arm64) arch=arm64; sum="$GITLEAKS_SHA256_ARM64" ;;
+            *) echo "::error::no pinned gitleaks build for $(uname -m)"; exit 1 ;;
+          esac
+          dir="$RUNNER_TEMP/gitleaks"
+          mkdir -p "$dir"
+          cd "$dir"
+          file="gitleaks_${GITLEAKS_VERSION}_linux_${arch}.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-all-errors -o "$file" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$file"
+          echo "$sum  $file" | sha256sum --check --strict -
+          tar -xzf "$file" gitleaks
+          : > "$dir/ignore"
+          echo "$dir" >> "$GITHUB_PATH"
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # The range scan (secrets-scan) reads each commit's patch, which leaves out what a
+      # merge commit resolves. This step scans the checked-out tree itself (on a pull request,
+      # its merge result) with the same .gitleaks.toml policy. The shared secrets-scan has no
+      # tree mode, so it stays local. Its ignore list is an empty file on the runner, so a
+      # .gitleaksignore in the change cannot hide a finding from it.
+      - name: Scan the tree
+        run: |
+          gitleaks dir . --redact --no-banner --exit-code 1 \
+            --config .gitleaks.toml \
+            --gitleaks-ignore-path "$RUNNER_TEMP/gitleaks/ignore"
+
+      # The shared supply-chain block runs dependency-review on pull requests only. A merge
+      # group compares its own base and head here, so an advisory against a dependency the
+      # group brings in still blocks it. That includes the pinned actions, which no lockfile
+      # scan reads. A failed review fails the job, and with it the gate.
+      - name: Review dependency changes
+        if: github.event_name == 'merge_group'
+        uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+        with:
+          base-ref: ${{ github.event.merge_group.base_sha }}
+          head-ref: ${{ github.event.merge_group.head_sha }}
 
       # rust-toolchain.toml pins the toolchain; the fuzz-lock check runs cargo metadata.
       - name: Install the pinned toolchain
@@ -307,6 +357,96 @@ jobs:
           for manifest in fuzz crates/slopvac-comments/fuzz crates/frontmatter-spans/fuzz; do
             cargo metadata --locked --format-version 1 --manifest-path "$manifest/Cargo.toml" > /dev/null
           done
+
+      # First-party plugins under plugins/<name>/. scripts/ci/plugins_check.py picks the
+      # plugins that the change touches (every plugin on a scheduled or dispatched run) and
+      # does the checks; these steps only wire it. Without a changed plugin they build
+      # nothing. Each plugin is validated and tested with the binary built from this checkout
+      # and with the latest signed v3 release. Event text reaches the helper only through env
+      # vars. The plugin diff reads the base commit, so the history is fetched in full first.
+      - name: "Plugins: Fetch the history the plugin diff reads"
+        if: needs.changes.outputs.force_all == 'true' || needs.changes.outputs.plugins == 'true'
+        run: git fetch --no-tags --unshallow origin || git fetch --no-tags origin
+
+      # A releasing PR that adds or removes a plugin directory would bump the binary
+      # (docs/release/distribution.md). The title is untrusted, so it only enters through env.
+      # On a PR the script reads the current title through gh, so a re-run after a retitle
+      # sees it. In the merge queue it reads the squash commit's subject, the title that lands.
+      - name: "Plugins: Refuse a releasing title on a plugin directory change"
+        if: needs.changes.outputs.force_all == 'true' || needs.changes.outputs.plugins == 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/ci/check_plugin_title.py
+
+      - name: "Plugins: Select the changed plugins"
+        if: needs.changes.outputs.force_all == 'true' || needs.changes.outputs.plugins == 'true'
+        id: select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: python3 scripts/ci/plugins_check.py select
+
+      # The helper reads the PR title through the read-only token, so a re-run sees the
+      # current title.
+      - name: "Plugins: Check versions and the slopvac_api rule"
+        if: steps.select.outputs.changed == 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DIRS: ${{ steps.select.outputs.dirs }}
+          BASE_SHA: ${{ steps.select.outputs.base }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/plugins_check.py metadata
+
+      # The cache key includes the job, so this job keeps its own cache. Only a run on main
+      # (the nightly one, as this job skips pushes) saves it.
+      - name: "Plugins: Cache cargo artifacts"
+        if: steps.select.outputs.changed == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: plugins
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: "Plugins: Build the slopvac binary"
+        if: steps.select.outputs.changed == 'true'
+        run: cargo build --release --locked -p slopvac
+
+      - name: "Plugins: Validate, test and double-build with the HEAD binary"
+        if: steps.select.outputs.changed == 'true'
+        env:
+          DIRS: ${{ steps.select.outputs.dirs }}
+        run: >-
+          python3 scripts/ci/plugins_check.py run
+          --slopvac "$GITHUB_WORKSPACE/target/release/slopvac" --label HEAD
+
+      - name: "Plugins: Install minisign"
+        if: steps.select.outputs.changed == 'true'
+        run: bash scripts/install_minisign.sh
+
+      # With no published v3 release the helper prints a notice and the next step skips.
+      - name: "Plugins: Download and verify the latest v3 release"
+        id: release
+        if: steps.select.outputs.changed == 'true'
+        env:
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/plugins_check.py release --dest "$RUNNER_TEMP/slopvac-release"
+
+      - name: "Plugins: Validate, test and double-build with the release binary"
+        if: steps.release.outputs.found == 'true'
+        env:
+          DIRS: ${{ steps.select.outputs.dirs }}
+          RELEASE_BIN: ${{ steps.release.outputs.bin }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: python3 scripts/ci/plugins_check.py run --slopvac "$RELEASE_BIN" --label "$RELEASE_TAG" --release
 
   # Rust workspace checks. Static checks run once on Linux; tests run on every
   # supported target because platform behaviour (paths, line endings, PCRE2
@@ -872,12 +1012,23 @@ jobs:
           RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
 
   # The heavy test tier (heavy.yml) on a manual dispatch. Every other run skips it, the merge
-  # queue included, and ci-gate counts that skip as a pass. It still waits for the fast gate:
-  # it is slow, and no pull request waits for it. The job id is `heavy`, so its gate is `heavy / heavy-gate`.
+  # queue included, and ci-gate counts that skip as a pass. It still waits for the fast jobs
+  # (the plan keys scripts/ci/ci_plan.py marks fast) and runs only when none of them failed:
+  # it is slow, and no pull request waits for it. A fast job that its class skipped does not
+  # hold it back. The job id is `heavy`, so its gate is `heavy / heavy-gate`.
   heavy:
-    needs: [changes, fast-gate]
+    needs:
+      - changes
+      - quick-lint
+      - hooks
+      - lint
+      - rust-static
+      - generated
+      - supply-chain
+      - workflow-security
+      - secrets-scan
     if: >-
-      ${{ !cancelled() && needs.fast-gate.outputs.verdict == 'pass' &&
+      ${{ !cancelled() && !failure() &&
       needs.changes.outputs.heavy == 'true' }}
     uses: ./.github/workflows/heavy.yml
     permissions:
@@ -1425,7 +1576,7 @@ jobs:
     permissions:
       contents: read
     with:
-      docs_runs_on: '"ubuntu-latest"'
+      runs_on: '"ubuntu-latest"'
       docs: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.docs == 'true' }}
       ci: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.ci == 'true' }}
       shell: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.shell == 'true' }}
@@ -1496,35 +1647,24 @@ jobs:
     permissions:
       contents: read
 
-  # The shared supply-chain block runs dependency-review on pull requests only. A merge
-  # group compares its own base and head here, as the old security.yml did, so an
-  # advisory against a dependency the group brings in still blocks it. That includes the
-  # pinned actions, which no lockfile scan reads.
-  queue-dependency-review:
-    name: Dependency review (merge group)
-    needs: changes
-    if: github.event_name == 'merge_group'
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Review dependency changes
-        uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
-        with:
-          base-ref: ${{ github.event.merge_group.base_sha }}
-          head-ref: ${{ github.event.merge_group.head_sha }}
-
   # A manual dispatch of CI runs CodeQL too, as the old security.yml did; nightly.yml runs
   # it on the schedule. The shared codeql.yml runs on dispatch and the schedule only.
+  # Like `heavy`, it waits for the fast jobs and runs only when none of them failed.
   codeql:
     name: CodeQL
-    needs: [changes, fast-gate]
+    needs:
+      - changes
+      - quick-lint
+      - hooks
+      - lint
+      - rust-static
+      - generated
+      - supply-chain
+      - workflow-security
+      - secrets-scan
     if: >-
-      ${{ !cancelled() && github.event_name == 'workflow_dispatch' &&
-      needs.fast-gate.outputs.verdict == 'pass' }}
+      ${{ !cancelled() && !failure() &&
+      github.event_name == 'workflow_dispatch' }}
     uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
     permissions:
       contents: read
@@ -1532,53 +1672,6 @@ jobs:
       actions: read
     with:
       languages: '["actions", "python", "rust"]'
-
-  # The range scan reads each commit's patch, which leaves out what a merge commit
-  # resolves. This job scans the checked-out tree itself (on a pull request, its merge
-  # result) with the same pinned gitleaks and the same .gitleaks.toml policy. The shared
-  # secrets-scan has no tree mode, so it stays local. Its ignore list is an empty file on
-  # the runner, so a .gitleaksignore in the change cannot hide a finding from it.
-  secrets-tree:
-    name: Secrets in the tree
-    needs: changes
-    if: github.event_name != 'push' && github.event_name != 'schedule'
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
-    env:
-      GITLEAKS_VERSION: 8.30.1
-      GITLEAKS_SHA256_X64: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-      GITLEAKS_SHA256_ARM64: e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
-    steps:
-      # Installed before the checkout, so no file in the checkout reaches the install.
-      - name: Install gitleaks
-        run: |
-          set -euo pipefail
-          case "$(uname -m)" in
-            x86_64) arch=x64; sum="$GITLEAKS_SHA256_X64" ;;
-            aarch64 | arm64) arch=arm64; sum="$GITLEAKS_SHA256_ARM64" ;;
-            *) echo "::error::no pinned gitleaks build for $(uname -m)"; exit 1 ;;
-          esac
-          dir="$RUNNER_TEMP/gitleaks"
-          mkdir -p "$dir"
-          cd "$dir"
-          file="gitleaks_${GITLEAKS_VERSION}_linux_${arch}.tar.gz"
-          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-all-errors -o "$file" \
-            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$file"
-          echo "$sum  $file" | sha256sum --check --strict -
-          tar -xzf "$file" gitleaks
-          : > "$dir/ignore"
-          echo "$dir" >> "$GITHUB_PATH"
-
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Scan the tree
-        run: |
-          gitleaks dir . --redact --no-banner --exit-code 1 \
-            --config .gitleaks.toml \
-            --gitleaks-ignore-path "$RUNNER_TEMP/gitleaks/ignore"
 
   docs-site:
     name: Docs site build
@@ -1592,165 +1685,21 @@ jobs:
     permissions:
       contents: read
 
-  # First-party plugins under plugins/<name>/. scripts/ci/plugins_check.py picks the plugins
-  # that the change touches (every plugin on a scheduled or dispatched run) and does the
-  # checks; this job only wires its steps. Without a changed plugin the job builds nothing.
-  # Each plugin is validated and tested with the binary built from this checkout and with
-  # the latest signed v3 release. Event text reaches the helper only through env vars.
-  plugins:
-    name: Plugins
-    needs: changes
-    if: >-
-      github.event_name != 'push' &&
-      github.event.pull_request.draft != true &&
-      (
-        needs.changes.outputs.force_all == 'true' ||
-        needs.changes.outputs.plugins == 'true'
-      )
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      pull-requests: read
-    steps:
-      # The full history holds the base commit that the plugin diff reads.
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      # The toolchain guard (tests/test_rust_toolchain_helper.py) wants the pinned toolchain
-      # right after checkout, so this runs before the helper knows whether a plugin changed.
-      - name: Install the pinned toolchain
-        run: bash scripts/ci/install-rust-toolchain.sh
-
-      # A releasing PR that adds or removes a plugin directory would bump the binary
-      # (docs/release/distribution.md). The title is untrusted, so it only enters through env.
-      # On a PR the script reads the current title through gh, so a re-run after a retitle
-      # sees it. In the merge queue it reads the squash commit's subject, the title that lands.
-      - name: Refuse a releasing title on a plugin directory change
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: python3 scripts/ci/check_plugin_title.py
-
-      - name: Select the changed plugins
-        id: select
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
-        run: python3 scripts/ci/plugins_check.py select
-
-      # The helper reads the PR title through the read-only token, so a re-run sees the
-      # current title.
-      - name: Check versions and the slopvac_api rule
-        if: steps.select.outputs.changed == 'true'
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          DIRS: ${{ steps.select.outputs.dirs }}
-          BASE_SHA: ${{ steps.select.outputs.base }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          QUEUE_REF: ${{ github.event.merge_group.head_ref }}
-          REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/ci/plugins_check.py metadata
-
-      # The cache key includes the job, so this job keeps its own cache. Only a run on main
-      # (the nightly one, as this job skips pushes) saves it.
-      - name: Cache cargo artifacts
-        if: steps.select.outputs.changed == 'true'
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: plugins
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Build the slopvac binary
-        if: steps.select.outputs.changed == 'true'
-        run: cargo build --release --locked -p slopvac
-
-      - name: Validate, test and double-build with the HEAD binary
-        if: steps.select.outputs.changed == 'true'
-        env:
-          DIRS: ${{ steps.select.outputs.dirs }}
-        run: >-
-          python3 scripts/ci/plugins_check.py run
-          --slopvac "$GITHUB_WORKSPACE/target/release/slopvac" --label HEAD
-
-      - name: Install minisign
-        if: steps.select.outputs.changed == 'true'
-        run: bash scripts/install_minisign.sh
-
-      # With no published v3 release the helper prints a notice and the next step skips.
-      - name: Download and verify the latest v3 release
-        id: release
-        if: steps.select.outputs.changed == 'true'
-        env:
-          REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/ci/plugins_check.py release --dest "$RUNNER_TEMP/slopvac-release"
-
-      - name: Validate, test and double-build with the release binary
-        if: steps.release.outputs.found == 'true'
-        env:
-          DIRS: ${{ steps.select.outputs.dirs }}
-          RELEASE_BIN: ${{ steps.release.outputs.bin }}
-          RELEASE_TAG: ${{ steps.release.outputs.tag }}
-        run: python3 scripts/ci/plugins_check.py run --slopvac "$RELEASE_BIN" --label "$RELEASE_TAG" --release
-
-  # The fast gate: the shared ci-gate with stage fast (sjors-agentic/ci-workflows
-  # docs/test-tiers.md#stages). It judges the fast jobs only, the plan keys that
-  # scripts/ci/ci_plan.py marks fast, and needs `changes` and those jobs, never a router.
-  # Each slow job needs it and runs only when its verdict is
-  # `pass`, so a failed fast job skips the slow stage and ci-gate reports within minutes. It
-  # is not a required check. A push to main runs no gate; there the slow jobs run once the
-  # fast jobs end.
-  fast-gate:
-    needs:
-      - changes
-      - quick-lint
-      - hooks
-      - lint
-      - rust-static
-      - generated
-      - supply-chain
-      - workflow-security
-      - secrets-scan
-      - secrets-tree
-      - queue-dependency-review
-      - plugins
-    if: ${{ always() && github.event_name != 'push' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
-    permissions: {}
-    with:
-      needs: ${{ toJSON(needs) }}
-      plan: ${{ needs.changes.outputs.plan }}
-      planner: changes
-      stage: fast
-      stages: ${{ needs.changes.outputs.stages }}
-
   # The required gate: the shared ci-gate (sjors-agentic/ci-workflows). It passes only when
-  # `changes` succeeded with its plan, `fast-gate` passed, every job the plan selected
-  # succeeded, and every other gated job skipped; a draft pull request fails it. After a
-  # failed fast stage it names each skipped slow job. Its needs are `changes`, `fast-gate`
-  # and every gated job, and must equal the plan's
-  # keys (scripts/ci/ci_plan.py) plus `fast-gate`. Its context is `ci-gate / verdict`.
+  # `changes` succeeded with its plan, every job the plan selected succeeded, and every
+  # other gated job skipped; a draft pull request fails it. There is no fast gate: `heavy`
+  # and `codeql` need the fast jobs themselves, and `stages` lets the gate name a slow job
+  # that a failed fast job skipped (ci-workflows docs/ci-gate.md#stages). Its needs are
+  # `changes` and every gated job, and must equal the plan's keys (scripts/ci/ci_plan.py)
+  # plus `changes`. Its context is `ci-gate / verdict`.
   ci-gate:
     needs:
       - changes
-      - fast-gate
       - quick-lint
       - hooks
       - supply-chain
       - workflow-security
       - secrets-scan
-      - secrets-tree
-      - queue-dependency-review
       - codeql
       - test-sdk
       - test-tools
@@ -1770,7 +1719,6 @@ jobs:
       - lint
       - markdown-audit
       - docs-site
-      - plugins
     if: ${{ always() && github.event_name != 'push' }}
     uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
     permissions: {}
@@ -1778,5 +1726,4 @@ jobs:
       needs: ${{ toJSON(needs) }}
       plan: ${{ needs.changes.outputs.plan }}
       planner: changes
-      stage-gate: fast-gate
       stages: ${{ needs.changes.outputs.stages }}

@@ -1,4 +1,4 @@
-"""The repository's prose gate: the `prose` job's exit handling.
+"""The repository's prose gate: the exit handling of its step in the `lint-suites` job.
 
 `lint.yml` runs the 3.x binary on the repository's own docs. One property keeps that
 gate honest:
@@ -23,7 +23,7 @@ import yaml
 from real_binary import ROOT
 
 LINT = ROOT / ".github" / "workflows" / "lint.yml"
-GATE = "Gate this repo's own docs"
+GATE = "prose: gate this repo's own docs"
 FILE_SET = (
     "README.md",
     "packages/slopvac-lint/README.md",
@@ -33,7 +33,7 @@ FILE_SET = (
 
 
 def _prose_job() -> dict:
-    return yaml.safe_load(LINT.read_text(encoding="utf-8"))["jobs"]["prose"]
+    return yaml.safe_load(LINT.read_text(encoding="utf-8"))["jobs"]["lint-suites"]
 
 
 def _step(job: dict, name: str) -> dict:

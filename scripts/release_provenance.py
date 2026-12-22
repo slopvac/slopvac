@@ -320,11 +320,16 @@ def _sdist_problems(path: Path, project: str, version: str) -> list[str]:
     return _metadata_problems(data, path.name, project, version)
 
 
-_TARGET_LINE = re.compile(r"^\s+target:\s*(\S+)\s*$", re.MULTILINE)
+# One matrix row per line of the `include` list, as JSON: `{"os":...,"target":"T",...}`.
+_TARGET_LINE = re.compile(r'^\s+\{[^\n]*?"target":"([^"\s]+)"', re.MULTILINE)
 
 
 def wheel_targets(workflow: Path) -> list[str]:
-    """Return the build targets listed in a wheels workflow's matrix, in order."""
+    """Return the build targets of a wheels workflow's full matrix, in order.
+
+    The matrix lists one JSON row per line; a pull request builds only some of them, but
+    a release builds every row, so every row counts here.
+    """
     found = _TARGET_LINE.findall(workflow.read_text(encoding="utf-8"))
     if not found:
         raise ValueError(f"no build targets in {workflow}")

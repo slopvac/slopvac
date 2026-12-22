@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.workflow_expr import value as expression_value
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "release_smoke.py"
 SPEC = importlib.util.spec_from_file_location("release_smoke", SCRIPT)
@@ -240,6 +242,43 @@ def _load(name: str) -> dict:
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
+def wheel_rows(event: str) -> list[dict]:
+    """The wheels.yml build matrix rows that `event` runs."""
+    include = _load("wheels.yml")["jobs"]["build"]["strategy"]["matrix"]["include"]
+    rows = expression_value(include, {"github.event_name": event})
+    assert isinstance(rows, list), rows
+    return rows
+
+
+FULL_WHEEL_TARGETS = {
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-unknown-linux-musl",
+}
+
+
+def test_a_pull_request_builds_only_the_linux_wheels():
+    # macOS runners are slow to get; a pull request builds no macOS wheel, the Intel one
+    # included, and so never tests one.
+    rows = wheel_rows("pull_request")
+    assert {row["target"] for row in rows} == {
+        t for t in FULL_WHEEL_TARGETS if t.endswith(("-linux-gnu", "-linux-musl"))
+    }
+    assert not [row for row in rows if not row["os"].startswith("ubuntu-")]
+
+
+@pytest.mark.parametrize("event", ["push", "schedule", "workflow_dispatch"])
+def test_a_release_the_schedule_and_a_dispatch_build_every_wheel(event):
+    # A release candidate or release calls wheels.yml from its push run (workflow_call
+    # keeps the caller's event name).
+    rows = wheel_rows(event)
+    assert sorted(row["target"] for row in rows) == sorted(FULL_WHEEL_TARGETS)
+    triggers = _load("wheels.yml")[True]  # YAML reads a bare `on` as true
+    assert set(triggers) == {"workflow_call", "workflow_dispatch", "schedule", "pull_request"}
+
+
 def test_no_test_matrix_runs_on_an_intel_macos_runner():
     # Heavy tier and release smoke: every row is a test row.
     for name in ("heavy.yml", "release-smoke.yml"):
@@ -255,7 +294,7 @@ def test_no_test_matrix_runs_on_an_intel_macos_runner():
         for step in wheels["jobs"]["build"]["steps"]
         if "uvx" in step.get("run", "")
     )
-    for _job, row in _matrix_rows(wheels):
+    for row in wheel_rows("schedule"):
         if _is_intel_macos(row["os"]):
             assert not row.get("smoke"), row
             assert row["target"] == "x86_64-apple-darwin"

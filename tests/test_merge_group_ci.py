@@ -254,20 +254,6 @@ def flat(context: dict) -> dict:
     return found
 
 
-def gated(context: dict, verdict: str = "pass") -> dict:
-    """`flat(context)` plus what a job that needs `fast-gate` reads from it.
-
-    A push to main runs no gate, so `fast-gate` is skipped there and has no verdict.
-    """
-    if context["event_name"] == "push":
-        return {**flat(context), "needs.fast-gate.result": "skipped"}
-    return {
-        **flat(context),
-        "needs.fast-gate.result": "success",
-        "needs.fast-gate.outputs.verdict": verdict,
-    }
-
-
 def test_ci_runs_on_merge_group_checks_requested():
     assert load("test.yml")["on"]["merge_group"] == {"types": ["checks_requested"]}
 
@@ -352,7 +338,7 @@ def test_every_rust_cache_step_is_checked():
         ("test.yml", "rust-msrv"),
         ("test.yml", "rust-macos-check"),
         ("test.yml", "test-contracts"),
-        ("test.yml", "plugins"),
+        ("test.yml", "quick-lint"),
         ("docs-site.yml", "build"),
         ("action-test.yml", "action"),
     }
@@ -581,10 +567,10 @@ def test_no_job_condition_excludes_merge_group_by_ref_or_pull_request_only(workf
 
 
 def test_agnix_diff_base_uses_the_merge_group_base():
-    lint = load("lint.yml")["jobs"]["workflow-lint"]
-    env = next(s for s in lint["steps"] if s.get("name") == "Check PR agnix inputs")[
-        "env"
-    ]
+    lint = load("lint.yml")["jobs"]["lint-suites"]
+    env = next(
+        s for s in lint["steps"] if s.get("name") == "workflow-lint: check the PR agnix inputs"
+    )["env"]
     base = env["BASE_SHA"]
     assert evaluate(base, ctx(MERGE_GROUP)) == "b" * 40
     pr = {**PULL_REQUEST, "event": {"pull_request": {"base": {"sha": "a" * 40}}}}
@@ -708,8 +694,8 @@ def test_the_title_check_reruns_on_a_retitle_and_reports_in_the_queue():
     assert evaluate(cancels, ctx(MERGE_GROUP)) == "false"
 
 
-# The slow jobs need `fast-gate`, so they are no root: a draft fails the gate, which
-# skips them (tests/test_ci_routing.py).
+# Every other job needs one of these, so a draft that skips them skips it too
+# (tests/test_ci_routing.py).
 ROOT_JOBS = [
     ("release-gate.yml", "release-gate"),
     ("release-gate.yml", "a11y"),
@@ -924,63 +910,67 @@ def test_the_changes_job_fetches_history_for_the_diff_base():
     assert SCOPE_STEP["env"]["BASE_REF"] == "${{ github.base_ref }}"
 
 
-# --- dependency review ---------------------------------------------------------
+# --- the security checks of Quick checks -----------------------------------------
 
-QUEUE_REVIEW = next(
-    step
-    for step in TEST_JOBS["queue-dependency-review"]["steps"]
-    if step.get("uses", "").startswith("actions/dependency-review-action@")
-)
+QUICK_STEPS = TEST_JOBS["quick-lint"]["steps"]
+TREE_SCAN = [
+    "gitleaks", "dir", ".", "--redact", "--no-banner", "--exit-code", "1",
+    "--config", ".gitleaks.toml",
+    "--gitleaks-ignore-path", "$RUNNER_TEMP/gitleaks/ignore",
+]
+
+
+def _checkout_index(steps: list[dict]) -> int:
+    (checkout,) = [
+        i for i, s in enumerate(steps) if s.get("uses", "").startswith("actions/checkout@")
+    ]
+    return checkout
 
 
 def test_dependency_review_compares_the_group_base_with_the_group_head():
-    refs = QUEUE_REVIEW["with"]
+    review = QUICK_STEPS[_checkout_index(QUICK_STEPS) + 2]
+    refs = review["with"]
     assert evaluate(refs["base-ref"], ctx(MERGE_GROUP)) == "b" * 40
     assert evaluate(refs["head-ref"], ctx(MERGE_GROUP)) == "c" * 40
 
 
-@pytest.mark.parametrize(
-    ("job", "check", "action", "command"),
-    [
-        (
-            "secrets-tree",
-            "Scan the tree",
-            None,
-            [
-                "gitleaks", "dir", ".", "--redact", "--no-banner", "--exit-code", "1",
-                "--config", ".gitleaks.toml",
-                "--gitleaks-ignore-path", "$RUNNER_TEMP/gitleaks/ignore",
-            ],
-        ),
-        (
-            "queue-dependency-review",
-            "Review dependency changes",
-            "actions/dependency-review-action@",
-            None,
-        ),
-    ],
-)
-def test_each_security_check_runs_in_its_own_job_right_after_checkout(
-    job, check, action, command
-):
+def test_the_security_checks_run_before_any_code_from_the_checkout():
     # A step from the checkout (a script, a tool install from the tree) could change the
-    # files or the environment the check reads, so no such step runs before it: the check
-    # follows the checkout directly and ends the job. The step is matched by what it runs,
-    # not only its name, so a renamed or replaced scan cannot pass for it.
-    steps = TEST_JOBS[job]["steps"]
-    names = [step.get("name") for step in steps]
-    (checkout,) = [
-        i for i, s in enumerate(steps) if s.get("uses", "").startswith("actions/checkout@")
-    ]
-    assert names[checkout + 1 :] == [check]
-    scan = steps[-1]
-    if action is None:
-        assert "uses" not in scan
-        lines = scan["run"].replace("\\\n", " ").splitlines()
-        assert [shlex.split(line) for line in lines if line.strip()] == [command]
-    else:
-        assert "run" not in scan
-        assert scan["uses"].startswith(action)
+    # files or the environment the checks read, so none runs before them: gitleaks installs
+    # before the checkout, and the tree scan and the merge-group dependency review follow it
+    # directly. The steps are matched by what they run, not only their names, so a renamed
+    # or replaced scan cannot pass for one.
+    checkout = _checkout_index(QUICK_STEPS)
+    (install,) = QUICK_STEPS[:checkout]
+    assert install["name"] == "Install gitleaks"
+    assert "uses" not in install
+    # The install reads nothing from the workspace: no checkout exists yet, and it writes
+    # only below RUNNER_TEMP.
+    assert "scripts/" not in install["run"]
+    assert "GITHUB_WORKSPACE" not in install["run"]
+    scan, review = QUICK_STEPS[checkout + 1 : checkout + 3]
+    assert "uses" not in scan and "if" not in scan
+    lines = scan["run"].replace("\\\n", " ").splitlines()
+    assert [shlex.split(line) for line in lines if line.strip()] == [TREE_SCAN]
+    assert "run" not in review
+    assert review["uses"].startswith("actions/dependency-review-action@")
+
+
+@pytest.mark.parametrize(
+    ("context", "reviews"),
+    [(MERGE_GROUP, True), (PULL_REQUEST, False), (MANUAL, False)],
+    ids=["merge_group", "pull_request", "dispatch"],
+)
+def test_the_dependency_review_runs_in_the_queue_and_fails_closed(context, reviews):
+    # The review is a step of quick-lint, which every queue entry runs (the plan keeps it on),
+    # so a failed review fails the job and the gate. Nothing lets it fail softly.
+    review = QUICK_STEPS[_checkout_index(QUICK_STEPS) + 2]
+    assert condition(review["if"], ctx(context)) is reviews
+    for step in QUICK_STEPS[: _checkout_index(QUICK_STEPS) + 3]:
+        assert "continue-on-error" not in step
+    assert "continue-on-error" not in TEST_JOBS["quick-lint"]
+    assert not condition(TEST_JOBS["quick-lint"]["if"], ctx(PUSH_MAIN))
+    assert condition(TEST_JOBS["quick-lint"]["if"], ctx(MERGE_GROUP))
 
 
 @pytest.mark.parametrize(("workflow", "job"), [("test.yml", "supply-chain"), ("nightly.yml", "supply-chain")])
@@ -1005,13 +995,13 @@ def test_codeql_and_the_full_security_scans_run_nightly_and_on_manual_dispatch_o
     assert set(nightly["on"]) == {"schedule", "workflow_dispatch"}
     assert "codeql" in nightly["jobs"]
     # CI runs CodeQL on a manual dispatch only, never on a pull request or the queue.
-    # It is a slow job: it needs the fast gate, and a failed fast stage skips it.
+    # It is a slow job: it needs the fast jobs, and a failed fast job skips it.
     codeql = TEST_JOBS["codeql"]
-    assert "fast-gate" in codeql["needs"]
+    assert "quick-lint" in codeql["needs"]
     for context in (PULL_REQUEST, MERGE_GROUP, PUSH_MAIN, NIGHTLY):
-        assert not evaluate_expr(codeql["if"], gated(context))
-    assert evaluate_expr(codeql["if"], gated(MANUAL))
-    assert not evaluate_expr(codeql["if"], gated(MANUAL, "fail"))
+        assert not evaluate_expr(codeql["if"], flat(context))
+    assert evaluate_expr(codeql["if"], flat(MANUAL))
+    assert not evaluate_expr(codeql["if"], flat(MANUAL), status="failure")
 
 
 def test_the_mutation_workflow_is_report_only_and_never_runs_in_the_queue():

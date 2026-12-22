@@ -1,4 +1,4 @@
-"""scripts/ci/check_plugin_title.py and its wiring into the `plugins` job of test.yml."""
+"""scripts/ci/check_plugin_title.py and its wiring into the Quick checks job of test.yml."""
 
 from __future__ import annotations
 
@@ -140,10 +140,10 @@ def test_the_heading_the_message_names_exists_in_the_docs():
     assert f"#### {cpt.DOC_HEADING}\n" in docs
 
 
-def test_plugins_job_runs_the_check_with_title_through_env():
+def test_quick_checks_run_the_check_with_title_through_env():
     steps = [
         s
-        for s in WORKFLOW["jobs"]["plugins"]["steps"]
+        for s in WORKFLOW["jobs"]["quick-lint"]["steps"]
         if "check_plugin_title" in s.get("run", "")
     ]
     assert len(steps) == 1
