@@ -143,6 +143,17 @@ def result(id_, value):
     send({"jsonrpc": "2.0", "id": id_, "result": value})
 
 
+# A value that `raw_result` writes as the bare number 1e999, which no JSON encoder emits.
+OVERFLOW = "@@1e999@@"
+
+
+def raw_result(id_, value):
+    body = json.dumps({"jsonrpc": "2.0", "id": id_, "result": value})
+    body = body.replace(json.dumps(OVERFLOW), "1e999").encode()
+    out.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+    out.flush()
+
+
 def error(id_, code, slug, message="e"):
     send(
         {
@@ -725,19 +736,24 @@ while True:
         for doc in msg["params"]["documents"]:
             word = doc["text"].split(" ")[0]
             seg = {"span": {"start": 0, "end": len(word.encode())}, "context": "prose"}
-            res.append(
-                {"document": doc["id"], "segments": [dict(seg, text=word.upper())]}
+            # `overflow-string` converts to the text "1e999", `overflow-number` to the
+            # bare number 1e999 where the text belongs.
+            text = {"overflow-string": "1e999", "overflow-number": OVERFLOW}.get(
+                word, word.upper()
             )
-        result(id_, {"results": res})
+            res.append({"document": doc["id"], "segments": [dict(seg, text=text)]})
+        raw_result(id_, {"results": res})
     elif method == "scorer/score":
         # 1.5 per finding; a document without findings gets no score.
         res = []
         for doc in msg["params"]["documents"]:
             entry = {"document": doc["id"]}
-            if doc["findings"]:
+            if doc["text"].startswith("overflow"):
+                entry["score"] = OVERFLOW
+            elif doc["findings"]:
                 entry["score"] = 1.5 * len(doc["findings"])
             res.append(entry)
-        result(id_, {"results": res})
+        raw_result(id_, {"results": res})
     elif method == "reporter/render":
         p = msg["params"]
         out_text = "%s:%s" % (p["report"]["schema_version"], p["options"]["width"])

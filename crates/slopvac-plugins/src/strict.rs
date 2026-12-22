@@ -2,13 +2,18 @@
 //!
 //! Rejects what plugin-protocol.md section 2.2 calls invalid in v1: duplicate
 //! object keys, nesting deeper than 64 and integers outside ±(2^53-1).
+//! `serde_json` owns the grammar, number syntax included.
 //! Whether a number must be an integer is left to the typed layer: `serde`
 //! refuses `1.0` and `1e2` for an integer field.
 
 use std::collections::HashSet;
 use std::fmt;
 
+use std::marker::PhantomData;
+
+use serde::Deserialize;
 use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
+use serde_json::value::RawValue;
 use serde_json::{Map, Number, Value};
 
 use crate::messages::trust::{self as messages, StrictPhrase};
@@ -18,159 +23,142 @@ pub const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 /// Deepest container nesting a reader accepts.
 pub const MAX_DEPTH: usize = 64;
 
-/// What replaces a fractional or exponent number that no finite `f64` holds, such as `1e999`.
-/// The typed layer reads it as a string where a number belongs and rejects that one entry, so a
-/// single out-of-range value does not fail the whole message (plugin-protocol.md, section 5.3).
+/// The key of the object that stands for a fractional or exponent number that no finite `f64`
+/// holds, such as `1e999`. The object holds the number as written. It fits no field the typed
+/// layer reads, number or string, so it invalidates the one entry that holds it and not the
+/// message (plugin-protocol.md, section 2.2); the scorer reads it as a non-finite score.
 pub const OUT_OF_RANGE: &str = "slopvac-number-out-of-range";
 
 /// Parse `bytes` as one strict JSON value.
 ///
-/// A fractional or exponent number that no finite `f64` holds becomes the string
-/// [`OUT_OF_RANGE`], and every other rule stays strict.
+/// The JSON grammar is `serde_json`'s: each value is first read as its literal text, so a
+/// number keeps the form it was written in until it is converted. A fractional or exponent
+/// number that no finite `f64` holds becomes an object under [`OUT_OF_RANGE`], and every other
+/// rule stays strict.
 ///
 /// # Errors
 /// Returns the reason as text when the body is not valid JSON or breaks a v1 rule.
 pub fn parse(bytes: &[u8]) -> Result<Value, String> {
-    match parse_exact(bytes) {
-        Err(reason) if reason.contains(NUMBER_OUT_OF_RANGE) => {
-            parse_exact(&replace_overflowing_floats(bytes))
-        }
-        done => done,
-    }
+    // One pass decides almost every message. It gives up on a number whose literal it cannot
+    // see, and on any error, and then the literal reading below decides, errors included.
+    fast(bytes).or_else(|_| {
+        let text = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
+        let raw: &RawValue = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        value(raw, 0)
+    })
 }
 
-/// The text `serde_json` uses when a number does not fit an `f64`.
-const NUMBER_OUT_OF_RANGE: &str = "number out of range";
-
-fn parse_exact(bytes: &[u8]) -> Result<Value, String> {
+/// One pass over `bytes` with the same rules. It fails where only the literal can decide: a
+/// number that no finite `f64` holds, and a whole `f64` past ±(2^53-1), which `serde_json`
+/// also gives for an integer literal past the 64-bit range.
+fn fast(bytes: &[u8]) -> Result<Value, String> {
     let mut de = serde_json::Deserializer::from_slice(bytes);
-    let value = Strict { depth: 0 }
+    let value = Fast { depth: 0 }
         .deserialize(&mut de)
         .map_err(|e| e.to_string())?;
     de.end().map_err(|e| e.to_string())?;
-    check_integer_literals(bytes)?;
     Ok(value)
 }
 
-/// `bytes` with each fractional or exponent number token that parses to a non-finite `f64`
-/// replaced by the string [`OUT_OF_RANGE`]. Integer tokens stay, so the integer rule still
-/// rejects them.
-fn replace_overflowing_floats(bytes: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'"' => {
-                let start = i;
-                i += 1;
-                while i < bytes.len() && bytes[i] != b'"' {
-                    i += if bytes[i] == b'\\' { 2 } else { 1 };
-                }
-                i = (i + 1).min(bytes.len());
-                out.extend_from_slice(&bytes[start..i]);
-            }
-            b'-' | b'0'..=b'9' => {
-                let start = i;
-                while i < bytes.len()
-                    && matches!(bytes[i], b'0'..=b'9' | b'-' | b'+' | b'.' | b'e' | b'E')
-                {
-                    i += 1;
-                }
-                let token = &bytes[start..i];
-                let fractional = token.iter().any(|b| matches!(b, b'.' | b'e' | b'E'));
-                let overflows = fractional
-                    && std::str::from_utf8(token)
-                        .ok()
-                        .and_then(|t| t.parse::<f64>().ok())
-                        .is_some_and(|v| !v.is_finite());
-                if overflows {
-                    out.push(b'"');
-                    out.extend_from_slice(OUT_OF_RANGE.as_bytes());
-                    out.push(b'"');
-                } else {
-                    out.extend_from_slice(token);
-                }
-            }
-            byte => {
-                out.push(byte);
-                i += 1;
-            }
-        }
-    }
-    out
+/// Whether the value is the stand-in for an out-of-range number.
+#[must_use]
+pub fn is_out_of_range(value: &Value) -> bool {
+    value
+        .as_object()
+        .is_some_and(|o| o.len() == 1 && o.contains_key(OUT_OF_RANGE))
 }
 
-/// Reject integer literals outside ±(2^53-1) by their text.
+/// Whether `value` holds the stand-in for an out-of-range number at any depth. A typed
+/// reader refuses such a value before it decodes it, so a struct whose fields are all
+/// optional cannot take the stand-in object for itself.
+#[must_use]
+pub fn holds_out_of_range(value: &Value) -> bool {
+    match value {
+        Value::Object(o) => is_out_of_range(value) || o.values().any(holds_out_of_range),
+        Value::Array(a) => a.iter().any(holds_out_of_range),
+        _ => false,
+    }
+}
+
+/// One value of a document that already lexed, at container depth `depth`.
+fn value(raw: &RawValue, depth: usize) -> Result<Value, String> {
+    let text = raw.get();
+    match text.as_bytes().first() {
+        Some(b'{') => {
+            let depth = enter(depth)?;
+            let Entries(entries) = serde_json::from_str(text).map_err(|e| e.to_string())?;
+            let mut out = Map::new();
+            for (key, item) in entries {
+                out.insert(key, value(item, depth)?);
+            }
+            Ok(Value::Object(out))
+        }
+        Some(b'[') => {
+            let depth = enter(depth)?;
+            let items: Vec<&RawValue> = serde_json::from_str(text).map_err(|e| e.to_string())?;
+            items
+                .into_iter()
+                .map(|item| value(item, depth))
+                .collect::<Result<_, _>>()
+                .map(Value::Array)
+        }
+        Some(b'-' | b'0'..=b'9') => number(text),
+        _ => serde_json::from_str(text).map_err(|e| e.to_string()),
+    }
+}
+
+fn enter(depth: usize) -> Result<usize, String> {
+    let depth = depth + 1;
+    if depth > MAX_DEPTH {
+        return Err(messages::strict_nesting(MAX_DEPTH));
+    }
+    Ok(depth)
+}
+
+/// A number literal that already lexed as JSON.
 ///
-/// `serde_json` turns an integer past the 64-bit range into a rounded `f64`,
-/// so the visitor cannot tell it from a float. The scan runs on text that
-/// already parsed, so every token is well formed.
-fn check_integer_literals(bytes: &[u8]) -> Result<(), String> {
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'"' => {
-                i += 1;
-                while i < bytes.len() && bytes[i] != b'"' {
-                    i += if bytes[i] == b'\\' { 2 } else { 1 };
-                }
-                i += 1;
+/// An integer literal, one with no fraction or exponent, must lie within ±(2^53-1):
+/// `serde_json` rounds one past the 64-bit range to an `f64`, so the literal decides. A
+/// fractional or exponent literal fails to convert only when no finite `f64` holds it.
+#[expect(clippy::cast_precision_loss, reason = "2^53 - 1 is exact in f64")]
+fn number(text: &str) -> Result<Value, String> {
+    let integer = !text.contains(['.', 'e', 'E']);
+    let converted = serde_json::from_str::<Number>(text);
+    if integer {
+        return match converted {
+            // Every integer past 2^53 - 1 converts to an f64 of at least 2^53, and `-0` to 0.
+            Ok(n)
+                if n.as_f64()
+                    .is_some_and(|v| v.abs() <= MAX_SAFE_INTEGER as f64) =>
+            {
+                Ok(Value::Number(n))
             }
-            b'-' | b'0'..=b'9' => {
-                let start = i;
-                while i < bytes.len()
-                    && matches!(bytes[i], b'0'..=b'9' | b'-' | b'+' | b'.' | b'e' | b'E')
-                {
-                    i += 1;
-                }
-                let token = &bytes[start..i];
-                if token.iter().any(|b| matches!(b, b'.' | b'e' | b'E')) {
-                    continue;
-                }
-                let digits = token.strip_prefix(b"-").unwrap_or(token);
-                let safe = digits.len() <= 16
-                    && std::str::from_utf8(digits)
-                        .ok()
-                        .and_then(|d| d.parse::<u64>().ok())
-                        .is_some_and(|v| v <= MAX_SAFE_INTEGER);
-                if !safe {
-                    let text = String::from_utf8_lossy(token);
-                    return Err(messages::strict_integer_range(&text));
-                }
-            }
-            _ => i += 1,
-        }
+            _ => Err(messages::strict_integer_range(text)),
+        };
     }
-    Ok(())
+    Ok(converted.map_or_else(
+        |_| Value::Object(Map::from_iter([(OUT_OF_RANGE.to_owned(), text.into())])),
+        Value::Number,
+    ))
 }
 
-struct Strict {
+struct Fast {
     depth: usize,
 }
 
-impl<'de> DeserializeSeed<'de> for Strict {
+impl<'de> DeserializeSeed<'de> for Fast {
     type Value = Value;
 
     fn deserialize<D: de::Deserializer<'de>>(self, d: D) -> Result<Value, D::Error> {
-        d.deserialize_any(StrictVisitor { depth: self.depth })
+        d.deserialize_any(FastVisitor { depth: self.depth })
     }
 }
 
-struct StrictVisitor {
+struct FastVisitor {
     depth: usize,
 }
 
-impl StrictVisitor {
-    fn enter<E: de::Error>(&self) -> Result<usize, E> {
-        let depth = self.depth + 1;
-        if depth > MAX_DEPTH {
-            return Err(E::custom(messages::strict_nesting(MAX_DEPTH)));
-        }
-        Ok(depth)
-    }
-}
-
-impl<'de> Visitor<'de> for StrictVisitor {
+impl<'de> Visitor<'de> for FastVisitor {
     type Value = Value;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -195,7 +183,11 @@ impl<'de> Visitor<'de> for StrictVisitor {
         Ok(Value::Number(v.into()))
     }
 
+    #[expect(clippy::cast_precision_loss, reason = "2^53 - 1 is exact in f64")]
     fn visit_f64<E: de::Error>(self, v: f64) -> Result<Value, E> {
+        if v.fract() == 0.0 && v.abs() > MAX_SAFE_INTEGER as f64 {
+            return Err(E::custom(StrictPhrase::NonFinite.as_static()));
+        }
         Number::from_f64(v)
             .map(Value::Number)
             .ok_or_else(|| E::custom(StrictPhrase::NonFinite.as_static()))
@@ -214,25 +206,56 @@ impl<'de> Visitor<'de> for StrictVisitor {
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Value, A::Error> {
-        let depth = self.enter()?;
+        let depth = enter(self.depth).map_err(de::Error::custom)?;
         let mut items = Vec::new();
-        while let Some(item) = seq.next_element_seed(Strict { depth })? {
+        while let Some(item) = seq.next_element_seed(Fast { depth })? {
             items.push(item);
         }
         Ok(Value::Array(items))
     }
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
-        let depth = self.enter()?;
+        let depth = enter(self.depth).map_err(de::Error::custom)?;
         let mut seen = HashSet::new();
         let mut out = Map::new();
         while let Some(key) = map.next_key::<String>()? {
             if !seen.insert(key.clone()) {
                 return Err(de::Error::custom(messages::strict_duplicate_key(&key)));
             }
-            out.insert(key, map.next_value_seed(Strict { depth })?);
+            out.insert(key, map.next_value_seed(Fast { depth })?);
         }
         Ok(Value::Object(out))
+    }
+}
+
+/// The members of one object in written order, refusing a repeated key.
+struct Entries<'a>(Vec<(String, &'a RawValue)>);
+
+impl<'de: 'a, 'a> Deserialize<'de> for Entries<'a> {
+    fn deserialize<D: de::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_map(EntriesVisitor(PhantomData))
+    }
+}
+
+struct EntriesVisitor<'a>(PhantomData<&'a ()>);
+
+impl<'de: 'a, 'a> Visitor<'de> for EntriesVisitor<'a> {
+    type Value = Entries<'a>;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(StrictPhrase::Expecting.as_static())
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        while let Some(key) = map.next_key::<String>()? {
+            if !seen.insert(key.clone()) {
+                return Err(de::Error::custom(messages::strict_duplicate_key(&key)));
+            }
+            out.push((key, map.next_value()?));
+        }
+        Ok(Entries(out))
     }
 }
 
@@ -304,10 +327,14 @@ mod tests {
     }
 
     #[test]
-    fn an_out_of_range_float_becomes_a_string_and_the_message_still_parses() {
+    fn an_out_of_range_float_keeps_its_literal_and_is_neither_number_nor_string() {
         let v = parse(br#"{"a":[1e999,-1.5e999,2.5,"1e999"]}"#).unwrap();
-        assert_eq!(v["a"][0], OUT_OF_RANGE);
-        assert_eq!(v["a"][1], OUT_OF_RANGE);
+        for (i, literal) in [(0, "1e999"), (1, "-1.5e999")] {
+            assert!(is_out_of_range(&v["a"][i]), "{v}");
+            assert_eq!(v["a"][i][OUT_OF_RANGE], literal);
+            assert!(serde_json::from_value::<f64>(v["a"][i].clone()).is_err());
+            assert!(serde_json::from_value::<String>(v["a"][i].clone()).is_err());
+        }
         assert_eq!(v["a"][2], 2.5);
         assert_eq!(v["a"][3], "1e999");
     }
@@ -320,6 +347,35 @@ mod tests {
                 .contains("duplicate")
         );
         assert!(parse(b"[1e999,9007199254740992]").is_err());
+        // JSON number grammar, not Rust's float grammar, decides what is a number.
+        for text in [
+            "01e999",
+            "[1e999,01e999]",
+            "[1e999,+1]",
+            "[1e999,.5]",
+            "[1e999,1.]",
+            "1e999x",
+        ] {
+            assert!(parse(text.as_bytes()).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn the_one_pass_reading_and_the_literal_reading_agree() {
+        for text in [
+            r#"{"a":[1,-2,2.5,1.0,1e2,-0,0.0,1e-999,9007199254740991,"x",null,true,{}]}"#,
+            "[1e300,-1e300,1.5e16]",
+        ] {
+            let raw: &RawValue = serde_json::from_str(text).unwrap();
+            assert_eq!(
+                parse(text.as_bytes()).unwrap(),
+                value(raw, 0).unwrap(),
+                "{text}"
+            );
+        }
+        // A whole float past 2^53 is left to the literal: here it is a float, so it stays.
+        assert!(fast(b"1e20").is_err());
+        assert!(parse(b"1e20").unwrap().is_f64());
     }
 
     #[test]

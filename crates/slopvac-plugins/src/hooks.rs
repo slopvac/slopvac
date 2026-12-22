@@ -432,6 +432,11 @@ fn array_of<'a>(entry: &'a Value, field: &str) -> Result<&'a [Value], PluginErro
 }
 
 pub(crate) fn from<T: for<'de> Deserialize<'de>>(v: &Value, what: &str) -> Result<T, PluginError> {
+    if crate::strict::holds_out_of_range(v) {
+        return Err(invalid(
+            crate::messages::trust::StrictPhrase::NonFinite.as_static(),
+        ));
+    }
     T::deserialize(v).map_err(|e| {
         invalid(
             HostText::ParseFailed {
@@ -441,6 +446,14 @@ pub(crate) fn from<T: for<'de> Deserialize<'de>>(v: &Value, what: &str) -> Resul
             .to_string(),
         )
     })
+}
+
+/// How many tags one document entry holds, read before any of them is parsed.
+///
+/// # Errors
+/// [`PluginError::OutputInvalid`] when `tags` is present and not an array.
+pub fn tag_count(entry: &Value) -> Result<usize, PluginError> {
+    array_of(entry, "tags").map(<[Value]>::len)
 }
 
 /// Parse and check the tags of one document entry.
@@ -504,6 +517,9 @@ pub fn parse_segments(entry: &Value, text: &str) -> Result<Vec<Segment>, PluginE
 pub fn parse_score(entry: &Value) -> Result<Option<f64>, PluginError> {
     match entry.get("score") {
         None => Ok(None),
+        Some(v) if crate::strict::is_out_of_range(v) => Err(invalid(
+            crate::messages::trust::StrictPhrase::NonFinite.as_static(),
+        )),
         Some(v) => {
             let s = v
                 .as_f64()
@@ -896,6 +912,28 @@ mod tests {
         assert!(parse_segments(&null("segments"), "ab").is_err());
         assert!(parse_edits(&null("edits"), "ab", &f).is_err());
         assert!(parse_score(&null("score")).is_err());
+    }
+
+    #[test]
+    fn an_out_of_range_score_fails_its_entry_and_text_holding_its_digits_is_text() {
+        let entry = crate::strict::parse(br#"{"score":1e999,"text":"1e999"}"#).unwrap();
+        let err = parse_score(&entry).unwrap_err().to_string();
+        assert!(err.contains("non-finite"), "{err}");
+        assert_eq!(entry["text"], "1e999");
+        let sibling = crate::strict::parse(br#"{"score":2.5}"#).unwrap();
+        assert_eq!(parse_score(&sibling).unwrap(), Some(2.5));
+    }
+
+    #[test]
+    fn a_struct_of_optional_fields_refuses_the_out_of_range_stand_in() {
+        #[derive(Debug, Deserialize)]
+        struct Loose {
+            #[serde(default)]
+            _a: Option<u32>,
+        }
+        let v = crate::strict::parse(br#"{"x":1e999,"y":{"_a":1}}"#).unwrap();
+        assert!(from::<Loose>(&v["x"], "loose").is_err());
+        assert!(from::<Loose>(&v["y"], "loose").is_ok());
     }
 
     #[test]

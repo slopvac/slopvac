@@ -39,6 +39,7 @@ use crate::hooks::parse_error_object;
 use crate::in_flight::{InFlightBudget, Reservation};
 use crate::launch::Launcher;
 use crate::messages::host::{self as messages, HostPhrase, HostText};
+use crate::messages::trust::StrictPhrase;
 use crate::process::{Group, Leader, TableSource, Teardown};
 use crate::protocol::{
     CancelParams, FEATURE_DOCUMENT_PATH, HookDecl, HookKind, HostCapabilities, HostInfo,
@@ -1684,6 +1685,15 @@ impl Plugin {
             }
             Err(e) => return Err(e),
         };
+        if strict::holds_out_of_range(&result) {
+            return Err(PluginError::OutputInvalid(messages::named(
+                &spec.name,
+                &HostText::InitializeResult {
+                    error: StrictPhrase::NonFinite.as_static().to_owned(),
+                }
+                .to_string(),
+            )));
+        }
         let reply: InitializeResult = serde_json::from_value(result).map_err(|e| {
             PluginError::OutputInvalid(messages::named(
                 &spec.name,
