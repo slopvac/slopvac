@@ -154,7 +154,7 @@ pub(crate) fn render(report: &Report, sources: &dyn Sources) -> Result<String, R
             kind: "issue",
         });
     }
-    Ok(serde_json::to_string_pretty(&issues)?)
+    Ok(slopvac_model::json::to_string_pretty(&issues)?)
 }
 
 #[cfg(test)]

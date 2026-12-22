@@ -314,7 +314,7 @@ pub fn render_human(
         Format::Text => text::render(report, style),
         Format::Pretty => pretty::render(report, style),
         Format::Full => full::render(report, style, sources),
-        Format::Json => serde_json::to_string_pretty(report)?,
+        Format::Json => slopvac_model::json::to_string_pretty(report)?,
         Format::Github => github::render(report),
         Format::Sarif => sarif::render(report, sources, options)?,
         Format::Rdjsonl => rdjsonl::render(report, sources, options)?,

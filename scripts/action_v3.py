@@ -5,6 +5,8 @@
 ``sync``      run ``slopvac plugins sync`` when the project has a plugin lockfile.
 ``lint``      run the binary once per report format and keep its gate exit code.
 ``report``    post the rdjsonl findings with reviewdog; never gates the job.
+``install``   install slopvac: the pinned ``version`` input, or the latest stable
+              release pinned to its exact version and PyPI sha256 hashes.
 
 The binary renders every format itself; this script never reformats findings.
 """
@@ -18,6 +20,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import urllib.request
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -633,15 +636,82 @@ def report(env: Mapping[str, str] = os.environ) -> int:
     return 0
 
 
+PYPI_JSON_URL = "https://pypi.org/pypi/slopvac/json"
+_STABLE_VERSION = re.compile(r"[0-9]+(\.[0-9]+)*")
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+def resolve_latest_pin(url: str) -> tuple[str, list[str]]:
+    """Return the latest stable version and the sha256 of each of its files.
+
+    PyPI reports the highest non-prerelease, non-yanked version as
+    ``info.version`` and lists that release's files in ``urls``. Every failure
+    raises: the caller must never fall back to an unpinned install.
+    """
+    try:
+        with urllib.request.urlopen(url, timeout=30) as response:  # noqa: S310
+            data = json.load(response)
+        version = data["info"]["version"]
+        files = [f for f in data["urls"] if not f.get("yanked")]
+        hashes = sorted({f["digests"]["sha256"] for f in files})
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as err:
+        raise ActionError(f"could not resolve the latest slopvac release: {err}") from err
+    if not isinstance(version, str) or not _STABLE_VERSION.fullmatch(version):
+        raise ActionError("the latest slopvac release is not a stable version")
+    if not hashes or not all(_SHA256.fullmatch(h) for h in hashes):
+        raise ActionError(f"no usable sha256 hashes for slopvac {version}")
+    return version, hashes
+
+
+def install(env: Mapping[str, str] = os.environ) -> int:
+    """Install slopvac into ``$UV_TOOL_BIN_DIR``; an empty ``VERSION`` is pinned by hash."""
+    version = env.get("VERSION", "")
+    if version:
+        return subprocess.run(
+            ["uv", "tool", "install", "--quiet", f"slopvac=={version}"], check=False
+        ).returncode
+    version, hashes = resolve_latest_pin(env.get("PYPI_JSON_URL") or PYPI_JSON_URL)
+    print(f"Resolved slopvac {version}; sha256 {', '.join(hashes)}", flush=True)
+    work = Path(env.get("RUNNER_TEMP") or tempfile.gettempdir())
+    bin_dir = Path(env["UV_TOOL_BIN_DIR"])
+    venv = work / "slopvac-venv"
+    requirements = work / "slopvac-requirements.txt"
+    requirements.write_text(
+        f"slopvac=={version}"
+        + "".join(f" \\\n    --hash=sha256:{h}" for h in hashes)
+        + "\n",
+        encoding="utf-8",
+    )
+    # 3.x ships one dependency-free binary wheel per platform, so every file's
+    # hash goes in and uv checks the one it picks. `--no-deps` keeps the pin
+    # complete; a 2.x package then fails the version check that follows.
+    for command in (
+        ["uv", "venv", "--quiet", str(venv)],
+        [
+            "uv", "pip", "install", "--quiet", "--python", str(venv / "bin" / "python"),
+            "--require-hashes", "--no-deps", "-r", str(requirements),
+        ],
+    ):
+        code = subprocess.run(command, check=False).returncode
+        if code:
+            raise ActionError(f"`uv {command[1]}` failed with status {code}; refusing an unpinned install")
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    link = bin_dir / "slopvac"
+    link.unlink(missing_ok=True)
+    link.symlink_to(venv / "bin" / "slopvac")
+    return 0
+
+
 def main(argv: Sequence[str]) -> int:
     commands = {
         "resolve-targets": resolve_targets,
         "sync": sync,
         "lint": lint,
         "report": report,
+        "install": install,
     }
     if len(argv) != 2 or argv[1] not in commands:
-        print("usage: action_v3.py resolve-targets|sync|lint|report", file=sys.stderr)
+        print("usage: action_v3.py resolve-targets|sync|lint|report|install", file=sys.stderr)
         return 2
     try:
         return commands[argv[1]]()
