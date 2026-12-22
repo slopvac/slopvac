@@ -26,7 +26,7 @@ use slopvac_extract::{BinaryFormat, Reply};
 use slopvac_plugin_loader::{
     BINARY_EXTRACTOR_KIND, EXTRACTOR_KIND, Packs, RECIPE_KIND, TAGGER_KIND,
 };
-use slopvac_plugins::hooks::{Document, FindingsDocument, Segment, Tag as PluginTag};
+use slopvac_plugins::hooks::{Document, FindingsDocument, FixEdit, Segment, Tag as PluginTag};
 use slopvac_plugins::trust::TrustState;
 use slopvac_plugins::{HookKind, HostConfig, Plugin, PluginError, StderrLog};
 
@@ -93,7 +93,9 @@ impl RouteKind {
     /// Whether slopvac calls a hook of this kind. A route of a kind it does not call yet stops
     /// the run with `config-hook-unsupported`, so no route is accepted and then ignored. Each
     /// slice of the hook-wiring epic removes its kinds here as it wires their consumer: S3
-    /// the reporter, S4 the fixer, and S6 the recipe.
+    /// the reporter and S6 the recipe.
+    // One line per arm: `scripts/docs/capabilities.py` reads the arms to tell which kinds are wired.
+    #[rustfmt::skip]
     pub(crate) const fn is_called(self) -> bool {
         match self {
             Self::BinaryExtractor
@@ -101,9 +103,8 @@ impl RouteKind {
             | Self::Extractor
             | Self::Scorer
             | Self::Recipe
-            | Self::Reporter => true,
-            // S4 wires the fixer into `lint --fix`.
-            Self::Fixer => false,
+            | Self::Reporter
+            | Self::Fixer => true,
         }
     }
 }
@@ -123,6 +124,9 @@ pub(crate) struct Route {
     pub(crate) claim: Option<String>,
     /// The `min` of a scorer route.
     pub(crate) min: Option<f64>,
+    /// The `rules` of a fixer route: rule ids and `<plugin>:*` patterns, as the config writes
+    /// them. Empty for any other kind.
+    pub(crate) rules: Vec<String>,
     /// The config key that names the hook, such as `hooks.taggers`.
     pub(crate) key: String,
     /// Where the config sets the key, as `<file>:<line>:<column>`, escaped for one line.
@@ -178,6 +182,7 @@ pub(crate) fn hook_routes(config: &LoadedConfig) -> Vec<Route> {
                 hook,
                 claim: None,
                 min: None,
+                rules: Vec::new(),
                 key: format!("hooks.{key}"),
                 place: place_of(setting),
             });
@@ -195,6 +200,13 @@ pub(crate) fn hook_routes(config: &LoadedConfig) -> Vec<Route> {
                 hook,
                 claim: None,
                 min: e.get("min").and_then(serde_json::Value::as_f64),
+                rules: e
+                    .get("rules")
+                    .and_then(serde_json::Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|r| r.as_str().map(str::to_owned))
+                    .collect(),
                 key: format!("hooks.{key}"),
                 place: place_of(setting),
             });
@@ -212,6 +224,7 @@ pub(crate) fn hook_routes(config: &LoadedConfig) -> Vec<Route> {
                 hook,
                 claim: Some(suffix.clone()),
                 min: None,
+                rules: Vec::new(),
                 key: format!("hooks.extractors.{}", slopvac_sanitize::line(suffix)),
                 place: place_of(setting),
             });
@@ -682,6 +695,12 @@ pub(crate) trait Hosted: Send {
         options: &serde_json::Value,
     ) -> Result<String, &'static str>;
 
+    /// Ask the fixer `hook` for the edits of one document.
+    ///
+    /// # Errors
+    /// The code of the failure, such as `plugin-timeout` or `plugin-output-invalid`.
+    fn fix(&self, hook: &str, doc: FindingsDocument) -> Result<Vec<FixEdit>, &'static str>;
+
     /// The run is over, or the plugin is no longer used.
     fn shutdown(self: Box<Self>);
 }
@@ -737,6 +756,10 @@ impl Hosted for Plugin {
         Self::render(self, hook, report, options)
             .map(|rendered| rendered.output)
             .map_err(|e| e.slopvac_code())
+    }
+
+    fn fix(&self, hook: &str, doc: FindingsDocument) -> Result<Vec<FixEdit>, &'static str> {
+        only(Self::fix(self, hook, &[doc]))
     }
 
     fn shutdown(self: Box<Self>) {
@@ -1019,6 +1042,18 @@ impl PluginHost {
     ) -> Result<Option<f64>, HookFailure> {
         self.with_started(HookKind::Scorer, hook, |plugin| plugin.score(hook, doc))
     }
+
+    /// Ask the fixer `hook` for the edits of one document.
+    ///
+    /// # Errors
+    /// The host's failure, such as `plugin-timeout` or `plugin-output-invalid`.
+    pub(crate) fn fix(
+        &self,
+        hook: &str,
+        doc: FindingsDocument,
+    ) -> Result<Vec<FixEdit>, HookFailure> {
+        self.with_started(HookKind::Fixer, hook, |plugin| plugin.fix(hook, doc))
+    }
 }
 
 impl Drop for PluginHost {
@@ -1147,6 +1182,10 @@ mod tests {
                 Some(code) => Err(code),
                 None => Ok(format!("{report}|{options}")),
             }
+        }
+
+        fn fix(&self, _hook: &str, _doc: FindingsDocument) -> Result<Vec<FixEdit>, &'static str> {
+            Err("plugin-hook-missing")
         }
 
         fn shutdown(self: Box<Self>) {}
@@ -1319,6 +1358,7 @@ mod tests {
             min: None,
             key: "hooks.reporters".to_owned(),
             place: String::new(),
+            rules: Vec::new(),
         }
     }
 

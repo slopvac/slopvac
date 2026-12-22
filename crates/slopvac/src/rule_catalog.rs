@@ -238,6 +238,11 @@ impl RunContext {
         self.presets.as_ref()
     }
 
+    /// The fixers of `[[hooks.fixers]]`.
+    pub(crate) fn fixers(&self) -> Arc<crate::plugin_fixers::Fixers> {
+        self.binary.fixers()
+    }
+
     /// The declared conflicts between the active styles of `listed`.
     pub(crate) fn style_conflicts(&self, listed: &[String]) -> Vec<slopvac_styles::Conflict> {
         self.presets.style_conflicts(listed)

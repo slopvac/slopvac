@@ -18,7 +18,8 @@ use slopvac_engine::discover::{
 };
 use slopvac_engine::{
     AclCheckFailed, BinaryInput, BinaryRead, Engine, EngineError, ExtractedInput, ExtractedSegment,
-    FileContext, FileFix, FixError, Input, Kind, Preparsed, Root, RootChanged, fix_file_in,
+    FileContext, FileFix, FixError, Input, Kind, PluginFixes, Preparsed, Root, RootChanged,
+    fix_file_with,
 };
 use slopvac_messages::Catalog as _;
 use slopvac_model::{
@@ -31,6 +32,7 @@ use crate::cli_messages::IoMessage;
 use crate::errors::CliError;
 use crate::lint_settings::{self, DocumentBlocks, DocumentLayers, Overrides};
 use crate::lint_terms::{self, TermInputs};
+use crate::plugin_fixers::Fixers;
 use crate::redact;
 use crate::rule_catalog::{Catalog, ExtractorRoute, Purpose, RunPlugins};
 use crate::severity::messages::SeverityMessage;
@@ -44,6 +46,10 @@ pub use messages::{message_entries, phrase_entries};
 
 /// What the CLI asks the engine to lint.
 #[derive(Debug, Clone, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one command-line switch of the lint run"
+)]
 pub struct LintRequest {
     /// Project root. Paths outside it are redacted in messages.
     pub root: PathBuf,
@@ -61,6 +67,9 @@ pub struct LintRequest {
     pub overrides: Overrides,
     /// `--fix`: write the safe replacements back to each file before it is reported.
     pub fix: bool,
+    /// `--dry-run`: with `fix`, compute each fix and the diff it would make, and write nothing.
+    /// The report is then of the files as they are.
+    pub dry_run: bool,
     /// `--out`: the file the report goes to. It must not be an input.
     pub out: Option<PathBuf>,
     /// `--offline`: a mapped plugin that declares network use does not start.
@@ -99,6 +108,8 @@ pub struct RunOutcome {
     /// ready to render. `None` for a built-in format, and for a run that stopped before it
     /// linted: such a run renders nothing.
     pub(crate) reporter: Option<crate::plugin_host::Reporter>,
+    /// The unified diff of every file that a `--dry-run` fix would change, in file order.
+    pub diff: String,
 }
 
 impl Default for RunOutcome {
@@ -111,6 +122,7 @@ impl Default for RunOutcome {
             sources: HashMap::new(),
             refusal: None,
             reporter: None,
+            diff: String::new(),
         }
     }
 }
@@ -215,6 +227,8 @@ impl Fingerprint {
 /// The run so far.
 #[derive(Default)]
 struct Run {
+    /// The diffs of a dry run.
+    diff: String,
     incomplete: Vec<CliError>,
     notices: Vec<Notice>,
     /// What stops a lint run before it writes a fix or a report.
@@ -2028,12 +2042,48 @@ pub(crate) fn rst_roots(cwd: &Path, starts: impl IntoIterator<Item = PathBuf>) -
 /// What a fix run needs besides the items: the engine of the group and, for each input of
 /// the group, the lint context `lint_items` gives the engine.
 struct FixContext<'a> {
+    /// `--dry-run`: write nothing, and collect the diffs.
+    dry_run: bool,
+    /// The project root, which the protected-path table is matched below.
+    base: &'a Path,
+    /// The fixers of `[[hooks.fixers]]`, when the run has any.
+    fixers: Option<&'a Fixers>,
     /// The root handle opened before the files were collected.
     root: &'a std::io::Result<Root>,
     engine: &'a Engine,
     relatives: &'a [Option<String>],
     declared: &'a [Option<String>],
     changed: &'a crate::diff_scope::ItemRanges,
+}
+
+impl FixContext<'_> {
+    /// Whether fixer plugins may not edit `path`: a protected target (design section 4).
+    fn withholds(&self, path: &Path) -> bool {
+        let relative = path.strip_prefix(self.base).unwrap_or(path);
+        self.fixers
+            .is_some_and(|f| f.withholds(&relative.to_string_lossy(), &self.base.join(relative)))
+    }
+
+    /// The plugin fixes for one snapshot: none when the run has no fixer, a notice and no fix for
+    /// a withheld file, else what the fixers propose. The codes of failed requests go to
+    /// `failures`.
+    fn plugin_fixes(
+        &self,
+        withheld: bool,
+        shown: &str,
+        input: &Input<'_>,
+        doc: &Document,
+        failures: &mut Vec<(&'static str, String)>,
+    ) -> PluginFixes {
+        match self.fixers {
+            Some(fixers) if !fixers.is_empty() && withheld => PluginFixes {
+                fixes: Vec::new(),
+                notices: vec![slopvac_engine::fix_plugin_protected(shown)],
+            },
+            Some(fixers) if !fixers.is_empty() => fixers.propose(input, doc, failures),
+            _ => PluginFixes::default(),
+        }
+    }
 }
 
 /// The entries of `values` whose flag in `keep` is set.
@@ -2117,21 +2167,35 @@ fn fix_group(
                 continue;
             }
         };
-        let fixed = fix_file_in(
+        let withheld = context.withholds(&path);
+        let mut failures: Vec<(&'static str, String)> = Vec::new();
+        let shown = item.shown.clone();
+        let mut ask = |input: &Input<'_>, doc: &Document| {
+            context.plugin_fixes(withheld, &shown, input, doc, &mut failures)
+        };
+        let fixed = fix_file_with(
             context.engine,
             root,
             &path,
             &file_context,
-            false,
+            context.dry_run,
             context.changed.fix_lines(index),
             &mut |_| Ok(()),
+            &mut ask,
         );
+        for (code, hook) in failures {
+            run.skip(code, &item.shown, slopvac_engine::hook_failed_text(&hook));
+        }
         match fixed {
             Ok(FileFix::Done(result)) => {
                 // The fix read the file again, so its text is the one to report even when
-                // nothing was written.
+                // nothing was written. A dry run reports the file as it is.
                 let result = *result;
-                item.text = result.report.text;
+                if context.dry_run {
+                    run.diff.push_str(&result.diff);
+                } else {
+                    item.text = result.report.text;
+                }
                 // Notices of the fix run, such as a fix that a standalone HTML file does not
                 // get: shown, never a failure.
                 run.notices.extend(result.notices);
@@ -2210,7 +2274,11 @@ fn lint_items(
                 .iter()
                 .map(|&i| declared_genre(&read_block(&items[i])))
                 .collect();
+            let fixers = rules.context().map(crate::rule_catalog::RunContext::fixers);
             let context = FixContext {
+                dry_run: request.dry_run,
+                base: &request.root,
+                fixers: fixers.as_deref(),
                 root,
                 engine: &engine,
                 relatives: &relatives,
@@ -2303,6 +2371,7 @@ fn outcome_of(
         sources,
         refusal: None,
         reporter: None,
+        diff: run.diff,
     }
 }
 
@@ -3032,6 +3101,7 @@ mod read_tests {
             code_comments: false,
             overrides: Overrides::default(),
             fix: false,
+            dry_run: false,
             out: None,
             offline: false,
             binary_clock: None,
@@ -3461,6 +3531,7 @@ mod fix_tests {
             code_comments: false,
             overrides: crate::lint_settings::Overrides::default(),
             fix: true,
+            dry_run: false,
             out: None,
             offline: false,
             binary_clock: None,
@@ -3482,6 +3553,9 @@ mod fix_tests {
         .expect("engine");
         let held = Root::open(&request.root);
         let context = FixContext {
+            dry_run: false,
+            base: &request.root,
+            fixers: None,
             root: &held,
             engine: &engine,
             relatives: &[None],

@@ -21,7 +21,7 @@ const OUTPUT_INVALID: &str = "plugin-output-invalid";
 /// a run, so a plugin cannot tell two files apart by anything but their text.
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
-fn document(path: Option<&str>, text: &str) -> Document {
+pub(crate) fn document(path: Option<&str>, text: &str) -> Document {
     Document {
         id: format!("d{}", NEXT_ID.fetch_add(1, Ordering::Relaxed)),
         media_type: None,

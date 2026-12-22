@@ -36,6 +36,7 @@ mod onboard;
 pub mod output;
 pub mod owners;
 mod plugin_author;
+mod plugin_fixers;
 mod plugin_hooks;
 mod plugin_host;
 mod plugin_loader;

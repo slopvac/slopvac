@@ -15,6 +15,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use slopvac_agents::recipe::Policy;
 use slopvac_config::LoadedConfig;
 use slopvac_engine::{BinaryExtractor, CodeScorer, CodeTagger, Engine, EngineError, HookFailure};
 use slopvac_extract::{BinaryFormat, Deadline, Extractor, Failure, Family, Reply};
@@ -24,6 +25,7 @@ use super::Purpose;
 use super::messages::{ClaimantLabel, RuleCatalogError};
 use crate::errors::CliError;
 use crate::output::PluginFormat;
+use crate::plugin_fixers::{Fixers, PluginFixer};
 use crate::plugin_hooks::{PluginScorer, PluginTagger};
 use crate::plugin_host::{self, PluginHost, Reporter, Route, RouteKind};
 
@@ -171,6 +173,7 @@ impl FormatMap {
                 hook: m.hook.clone(),
                 claim: Some(m.format.as_str().to_owned()),
                 min: None,
+                rules: Vec::new(),
                 key: format!("formats.{}", m.format.as_str()),
                 place: m.place.clone(),
             });
@@ -208,6 +211,7 @@ pub(crate) struct Routing {
     scorers: Vec<Arc<dyn CodeScorer>>,
     extractors: Vec<ExtractorRoute>,
     reporter: Option<Reporter>,
+    fixers: Arc<Fixers>,
 }
 
 /// One key of `[hooks.extractors]`: the suffix, and the hook of its plugin's host that reads
@@ -232,6 +236,7 @@ impl std::fmt::Debug for Routing {
             .field("scorers", &self.scorers.len())
             .field("extractors", &self.extractors.len())
             .field("reporter", &self.reporter)
+            .field("fixers", &self.fixers.fixers.len())
             .finish()
     }
 }
@@ -361,6 +366,7 @@ impl Routing {
                     .push((mapped.format, Arc::clone(host), mapped.hook.clone()));
             }
         }
+        let mut fixers = Vec::new();
         for route in &map.hooks {
             let Some(host) = hosts.get(&route.plugin) else {
                 continue;
@@ -383,6 +389,12 @@ impl Routing {
                     label: route.label(),
                     min: route.min,
                 })),
+                RouteKind::Fixer => fixers.push(PluginFixer {
+                    host: Arc::clone(host),
+                    hook: route.hook.clone(),
+                    label: route.label(),
+                    rules: route.rules.clone(),
+                }),
                 RouteKind::Extractor => {
                     if let Some(suffix) = &route.claim {
                         routing.extractors.push(ExtractorRoute {
@@ -396,6 +408,14 @@ impl Routing {
                 _ => {}
             }
         }
+        let protected = map
+            .config()
+            .map(LoadedConfig::dependencies)
+            .unwrap_or_default();
+        routing.fixers = Arc::new(Fixers {
+            fixers,
+            policy: Policy::new(Vec::new(), protected),
+        });
         for (format, claimants) in claims.into_values() {
             if claimants.len() > 1 && map.get(format).is_none() {
                 let labels = claimants.iter().map(Claimant::label).collect();
@@ -403,6 +423,11 @@ impl Routing {
             }
         }
         Ok(routing)
+    }
+
+    /// The fixers of `[[hooks.fixers]]`, in config order.
+    pub(crate) fn fixers(&self) -> Arc<Fixers> {
+        Arc::clone(&self.fixers)
     }
 
     /// The mapped suffixes of `[hooks.extractors]`, which discovery selects.

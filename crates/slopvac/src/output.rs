@@ -699,6 +699,14 @@ mod tests {
             self.failure.map_or_else(|| Ok(self.output.to_owned()), Err)
         }
 
+        fn fix(
+            &self,
+            _: &str,
+            _: slopvac_plugins::hooks::FindingsDocument,
+        ) -> Result<Vec<slopvac_plugins::hooks::FixEdit>, &'static str> {
+            Err("plugin-hook-missing")
+        }
+
         fn shutdown(self: Box<Self>) {}
     }
 
