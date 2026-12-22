@@ -487,9 +487,10 @@ fn diff_keeps_a_finding_whose_mapped_span_touches_a_changed_line() {
     assert_eq!(hits[0]["line"], 2);
 }
 
-/// **Empty extraction.** Zero segments pass, with the `info` notice `extract-empty`.
+/// **Empty extraction.** Zero segments add the informational `extract-empty` notice; with no
+/// scorer configured the file passes.
 #[test]
-fn zero_segments_pass_with_an_info_notice() {
+fn zero_segments_add_an_info_notice() {
     let world = world();
     world.write("guide.adoc", "text\n");
     segments(&world, &[]);
