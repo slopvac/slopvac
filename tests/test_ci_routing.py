@@ -640,10 +640,12 @@ ALWAYS = {
     "supply-chain",
     "workflow-security",
     "secrets-scan",
+    "secrets-tree",
 }
-SCANS = {"supply-chain", "workflow-security", "secrets-scan"}
+SCANS = {"supply-chain", "workflow-security", "secrets-scan", "secrets-tree"}
 # Gated jobs that run on one event only, whatever the classification.
 EVENT_ONLY = {
+    "queue-dependency-review": "merge_group",
     "codeql": "workflow_dispatch",
     "heavy": "workflow_dispatch",
 }
@@ -2082,6 +2084,8 @@ FAST_KEYS = frozenset(
         "supply-chain",
         "workflow-security",
         "secrets-scan",
+        "secrets-tree",
+        "queue-dependency-review",
         "plugins",
     }
 )
@@ -2320,8 +2324,8 @@ FAST_ON = [
 ]
 
 
-def test_every_fast_job_runs_on_a_pull_request_and_the_queue():
-    assert FAST_KEYS & graph("pull_request") == FAST_KEYS
+def test_every_fast_job_but_the_queue_review_runs_on_a_pull_request():
+    assert FAST_KEYS & graph("pull_request") == FAST_KEYS - {"queue-dependency-review"}
     assert FAST_KEYS & graph("merge_group") == FAST_KEYS
 
 

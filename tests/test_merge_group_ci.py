@@ -335,8 +335,12 @@ def rust_cache_steps() -> dict[tuple[str, str], dict]:
     return found
 
 
+# Parsed once: the inventory, the save policy and the shared-key checks read the same steps.
+RUST_CACHE_STEPS = rust_cache_steps()
+
+
 def test_every_rust_cache_step_is_checked():
-    assert set(rust_cache_steps()) == {
+    assert set(RUST_CACHE_STEPS) == {
         ("test.yml", "rust-static"),
         ("test.yml", "generated"),
         ("test.yml", "rust-build"),
@@ -357,19 +361,18 @@ def test_every_rust_cache_step_is_checked():
     [(PUSH_MAIN, "true"), (NIGHTLY, "true"), (PULL_REQUEST, "false"), (MERGE_GROUP, "false")],
 )
 @pytest.mark.parametrize(
-    "where", sorted(set(rust_cache_steps()) - {("test.yml", "rust-doctests")})
+    "where", sorted(set(RUST_CACHE_STEPS) - {("test.yml", "rust-doctests")})
 )
 def test_rust_cache_is_saved_only_from_main(where, context, saves):
-    step = rust_cache_steps()[where]
+    step = RUST_CACHE_STEPS[where]
     assert evaluate(step["with"]["save-if"], ctx(context)) == saves
 
 
 def test_the_doctests_job_restores_the_cache_the_archive_job_saves():
     # rust-doctests skips a push, so it never saves; it reads the cache rust-build saves on
     # main under the same shared key.
-    steps = rust_cache_steps()
-    build = steps[("test.yml", "rust-build")]["with"]
-    doctests = steps[("test.yml", "rust-doctests")]["with"]
+    build = RUST_CACHE_STEPS[("test.yml", "rust-build")]["with"]
+    doctests = RUST_CACHE_STEPS[("test.yml", "rust-doctests")]["with"]
     assert build["shared-key"] == doctests["shared-key"] == "linux-x64"
     assert doctests["save-if"] == "false"
 
@@ -436,13 +439,13 @@ def test_the_rust_shards_take_their_count_and_profile_from_the_plan():
 @pytest.mark.parametrize(
     ("event", "affected", "parts", "profile"),
     [
-        ("pull_request", "--workspace", 8, "ci-pr"),
+        ("pull_request", "--workspace", 6, "ci-pr"),
         ("pull_request", "-p a -p b", 1, "ci-pr"),
         ("pull_request", "-p a -p b -p c", 1, "ci-pr"),
-        ("pull_request", "-p a -p b -p c -p d", 8, "ci-pr"),
-        ("merge_group", "--workspace", 8, "ci"),
-        ("workflow_dispatch", "--workspace", 8, "ci-pr"),
-        ("schedule", "--workspace", 8, "ci-pr"),
+        ("pull_request", "-p a -p b -p c -p d", 6, "ci-pr"),
+        ("merge_group", "--workspace", 6, "ci"),
+        ("workflow_dispatch", "--workspace", 6, "ci-pr"),
+        ("schedule", "--workspace", 6, "ci-pr"),
     ],
 )
 def test_the_plan_sizes_the_rust_shards_and_picks_the_profile(event, affected, parts, profile):
@@ -462,8 +465,8 @@ def test_every_event_tests_rust_on_linux_x64_in_the_planned_shards():
     strategy = TEST_JOBS["rust"]["strategy"]
     assert strategy["fail-fast"] == "false"
     for context in (PULL_REQUEST, NIGHTLY, MANUAL):
-        assert matrix_axis("rust", "part", context) == list(range(1, 9))
-    assert matrix_axis("rust", "part", MERGE_GROUP) == list(range(1, 9))
+        assert matrix_axis("rust", "part", context) == [1, 2, 3, 4, 5, 6]
+    assert matrix_axis("rust", "part", MERGE_GROUP) == [1, 2, 3, 4, 5, 6]
 
 
 def rust_row(name, part=None):
@@ -507,7 +510,7 @@ def test_the_heavy_legs_get_60_minutes_and_macos_90():
 
 
 def rust_cache_save_if(where=("heavy.yml", "rust")) -> str:
-    return rust_cache_steps()[where]["with"]["save-if"]
+    return RUST_CACHE_STEPS[where]["with"]["save-if"]
 
 
 @pytest.mark.parametrize("context", [NIGHTLY, MANUAL], ids=["nightly", "manual"])
@@ -884,7 +887,7 @@ def test_the_changes_job_fetches_history_for_the_diff_base():
 
 QUEUE_REVIEW = next(
     step
-    for step in TEST_JOBS["quick-lint"]["steps"]
+    for step in TEST_JOBS["queue-dependency-review"]["steps"]
     if step.get("uses", "").startswith("actions/dependency-review-action@")
 )
 
@@ -893,6 +896,25 @@ def test_dependency_review_compares_the_group_base_with_the_group_head():
     refs = QUEUE_REVIEW["with"]
     assert evaluate(refs["base-ref"], ctx(MERGE_GROUP)) == "b" * 40
     assert evaluate(refs["head-ref"], ctx(MERGE_GROUP)) == "c" * 40
+
+
+@pytest.mark.parametrize(
+    ("job", "check"),
+    [
+        ("secrets-tree", "Scan the tree"),
+        ("queue-dependency-review", "Review dependency changes"),
+    ],
+)
+def test_each_security_check_runs_in_its_own_job_right_after_checkout(job, check):
+    # A step from the checkout (a script, a tool install from the tree) could change the
+    # files or the environment the check reads, so no such step runs before it: the check
+    # follows the checkout directly and ends the job.
+    steps = TEST_JOBS[job]["steps"]
+    names = [step.get("name") for step in steps]
+    (checkout,) = [
+        i for i, s in enumerate(steps) if s.get("uses", "").startswith("actions/checkout@")
+    ]
+    assert names[checkout + 1 :] == [check]
 
 
 @pytest.mark.parametrize(("workflow", "job"), [("test.yml", "supply-chain"), ("nightly.yml", "supply-chain")])

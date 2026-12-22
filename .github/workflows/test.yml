@@ -221,10 +221,11 @@ jobs:
         run: python3 scripts/ci/ci_plan.py
 
   # Deliberately small and always on. This catches basic Python regressions and
-  # malformed hook manifests even for docs/config-only changes. The other checks that take
-  # a runner for seconds run here as steps, so they cost no runner slot of their own: the
-  # fuzz-lock check, the tree secrets scan and the merge-group dependency review. Each
-  # step keeps the condition its job had.
+  # malformed hook manifests even for docs/config-only changes. The fuzz-lock check takes a
+  # runner for seconds, so it runs here as a step with the condition its job had, and costs
+  # no runner slot of its own. The tree secrets scan and the merge-group dependency review
+  # keep jobs of their own: here they would run after scripts from the checkout, which can
+  # change the files and the environment the scans read.
   quick-lint:
     name: Quick checks
     needs: changes
@@ -233,36 +234,7 @@ jobs:
       github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      GITLEAKS_VERSION: 8.30.1
-      GITLEAKS_SHA256_X64: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-      GITLEAKS_SHA256_ARM64: e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
     steps:
-      # The tree scan reads the checked-out tree (on a pull request, its merge result) with
-      # the same pinned gitleaks and .gitleaks.toml policy as the range scan. The shared
-      # secrets-scan has no tree mode, so this stays local. gitleaks is installed before the
-      # checkout, so no file in the checkout reaches the install, and its ignore list is an
-      # empty file on the runner, so a .gitleaksignore in the change cannot hide a finding.
-      - name: Install gitleaks
-        if: github.event_name != 'schedule'
-        run: |
-          set -euo pipefail
-          case "$(uname -m)" in
-            x86_64) arch=x64; sum="$GITLEAKS_SHA256_X64" ;;
-            aarch64 | arm64) arch=arm64; sum="$GITLEAKS_SHA256_ARM64" ;;
-            *) echo "::error::no pinned gitleaks build for $(uname -m)"; exit 1 ;;
-          esac
-          dir="$RUNNER_TEMP/gitleaks"
-          mkdir -p "$dir"
-          cd "$dir"
-          file="gitleaks_${GITLEAKS_VERSION}_linux_${arch}.tar.gz"
-          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-all-errors -o "$file" \
-            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$file"
-          echo "$sum  $file" | sha256sum --check --strict -
-          tar -xzf "$file" gitleaks
-          : > "$dir/ignore"
-          echo "$dir" >> "$GITHUB_PATH"
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -309,24 +281,6 @@ jobs:
           for manifest in fuzz crates/slopvac-comments/fuzz crates/frontmatter-spans/fuzz; do
             cargo metadata --locked --format-version 1 --manifest-path "$manifest/Cargo.toml" > /dev/null
           done
-
-      - name: Scan the tree for secrets
-        if: github.event_name != 'schedule'
-        run: |
-          gitleaks dir . --redact --no-banner --exit-code 1 \
-            --config .gitleaks.toml \
-            --gitleaks-ignore-path "$RUNNER_TEMP/gitleaks/ignore"
-
-      # The shared supply-chain block runs dependency-review on pull requests only. A merge
-      # group compares its own base and head here, so an advisory against a dependency the
-      # group brings in still blocks it. That includes the pinned actions, which no lockfile
-      # scan reads.
-      - name: Review dependency changes (merge group)
-        if: github.event_name == 'merge_group'
-        uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
-        with:
-          base-ref: ${{ github.event.merge_group.base_sha }}
-          head-ref: ${{ github.event.merge_group.head_sha }}
 
   # Rust workspace checks. Static checks run once on Linux; tests run on every
   # supported target because platform behaviour (paths, line endings, PCRE2
@@ -597,9 +551,11 @@ jobs:
     # The limit only catches a stuck build or runner.
     timeout-minutes: 30
     # The test binaries carry no debug info and no symbol table: each shard downloads and
-    # extracts the archive, and stripping cut it from 5.0 GB to 1.5 GB (26 GB to about 8 GB
-    # unpacked). A panic still prints its message and location; a backtrace shows no frame
-    # names. rust-doctests sets the same, so the cache both restore holds the same build.
+    # extracts the archive, and stripping cut it from 5.0 GB to 1.5 GB (26 GB to about 5 GB
+    # unpacked). Keeping the symbol names without line tables (debug 0, strip none) still
+    # gave a 5.0 GB archive, so the symbols go too. A panic still prints its message and
+    # location; a backtrace shows no frame names. rust-doctests sets the same, so the cache
+    # both restore holds the same build.
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_DEV_STRIP: symbols
@@ -1455,6 +1411,27 @@ jobs:
     permissions:
       contents: read
 
+  # The shared supply-chain block runs dependency-review on pull requests only. A merge
+  # group compares its own base and head here, as the old security.yml did, so an
+  # advisory against a dependency the group brings in still blocks it. That includes the
+  # pinned actions, which no lockfile scan reads.
+  queue-dependency-review:
+    name: Dependency review (merge group)
+    needs: changes
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+        with:
+          base-ref: ${{ github.event.merge_group.base_sha }}
+          head-ref: ${{ github.event.merge_group.head_sha }}
+
   # A manual dispatch of CI runs CodeQL too, as the old security.yml did; nightly.yml runs
   # it on the schedule. The shared codeql.yml runs on dispatch and the schedule only.
   codeql:
@@ -1470,6 +1447,53 @@ jobs:
       actions: read
     with:
       languages: '["actions", "python", "rust"]'
+
+  # The range scan reads each commit's patch, which leaves out what a merge commit
+  # resolves. This job scans the checked-out tree itself (on a pull request, its merge
+  # result) with the same pinned gitleaks and the same .gitleaks.toml policy. The shared
+  # secrets-scan has no tree mode, so it stays local. Its ignore list is an empty file on
+  # the runner, so a .gitleaksignore in the change cannot hide a finding from it.
+  secrets-tree:
+    name: Secrets in the tree
+    needs: changes
+    if: github.event_name != 'push' && github.event_name != 'schedule'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256_X64: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      GITLEAKS_SHA256_ARM64: e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
+    steps:
+      # Installed before the checkout, so no file in the checkout reaches the install.
+      - name: Install gitleaks
+        run: |
+          set -euo pipefail
+          case "$(uname -m)" in
+            x86_64) arch=x64; sum="$GITLEAKS_SHA256_X64" ;;
+            aarch64 | arm64) arch=arm64; sum="$GITLEAKS_SHA256_ARM64" ;;
+            *) echo "::error::no pinned gitleaks build for $(uname -m)"; exit 1 ;;
+          esac
+          dir="$RUNNER_TEMP/gitleaks"
+          mkdir -p "$dir"
+          cd "$dir"
+          file="gitleaks_${GITLEAKS_VERSION}_linux_${arch}.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-all-errors -o "$file" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$file"
+          echo "$sum  $file" | sha256sum --check --strict -
+          tar -xzf "$file" gitleaks
+          : > "$dir/ignore"
+          echo "$dir" >> "$GITHUB_PATH"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Scan the tree
+        run: |
+          gitleaks dir . --redact --no-banner --exit-code 1 \
+            --config .gitleaks.toml \
+            --gitleaks-ignore-path "$RUNNER_TEMP/gitleaks/ignore"
 
   docs-site:
     name: Docs site build
@@ -1612,6 +1636,8 @@ jobs:
       - supply-chain
       - workflow-security
       - secrets-scan
+      - secrets-tree
+      - queue-dependency-review
       - plugins
     if: ${{ always() && github.event_name != 'push' }}
     uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
@@ -1638,6 +1664,8 @@ jobs:
       - supply-chain
       - workflow-security
       - secrets-scan
+      - secrets-tree
+      - queue-dependency-review
       - codeql
       - test-sdk
       - test-tools
