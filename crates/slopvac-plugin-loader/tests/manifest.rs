@@ -39,7 +39,7 @@ command = "bin/acme"
 args = ["--stdio"]
 env = ["ACME_REGION"]
 network = true
-hooks = [{ kind = "tagger", id = "acme" }]
+hooks = [{ kind = "tagger", id = "acme", tags = ["acme-term"] }]
 
 [plugin.features]
 required = ["document-path"]
@@ -114,6 +114,32 @@ fn a_plugin_manifest_holds_the_declaration() {
     "kind = \"data\"\n[[requires]]\nid = \"core\"\nversion = \"*\"",
     "/requires/0/version",
     "not a version requirement"
+)]
+#[case::tagger_without_tags(
+    "kind = \"code\"\n[plugin]\ncommand = \"bin/x\"\nnetwork = false\nfeatures = { required = [], optional = [] }\nhooks = [{ kind = \"tagger\", id = \"t\" }]",
+    "/plugin/hooks/0",
+    "missing required key `tags`"
+)]
+#[case::empty_tags(
+    "kind = \"code\"\n[plugin]\ncommand = \"bin/x\"\nnetwork = false\nfeatures = { required = [], optional = [] }\nhooks = [{ kind = \"tagger\", id = \"t\", tags = [] }]",
+    "/plugin/hooks/0/tags",
+    "at least one value"
+)]
+#[case::tags_on_a_scorer(
+    "kind = \"code\"\n[plugin]\ncommand = \"bin/x\"\nnetwork = false\nfeatures = { required = [], optional = [] }\nhooks = [{ kind = \"scorer\", id = \"s\", tags = [\"a\"] }]",
+    "/plugin/hooks/0",
+    "unknown key"
+)]
+#[case::bad_suffix(
+    "kind = \"code\"\n[plugin]\ncommand = \"bin/x\"\nnetwork = false\nfeatures = { required = [], optional = [] }\nhooks = [{ kind = \"extractor\", id = \"e\", suffixes = [\".ADOC\"] }]",
+    "/plugin/hooks/0/suffixes/0",
+    "lowercase letters or digits"
+)]
+#[case::repeated_harness(
+    "kind = \"code\"\n[plugin]\ncommand = \"bin/x\"\nnetwork = false\nfeatures = { required = [], optional = [] }\nhooks = [{ kind = \"recipe\", id = \"a\", harnesses = [\"zed\"] }, \
+     { kind = \"recipe\", id = \"b\", harnesses = [\"zed\"] }]",
+    "/plugin/hooks/1/harnesses",
+    "another recipe hook"
 )]
 fn a_defect_is_reported_at_its_pointer(
     #[case] extra: &str,

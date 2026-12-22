@@ -14,6 +14,7 @@ network = false
 [[plugin.hooks]]
 kind = "tagger"
 id = "fences"
+tags = ["code"]
 
 [plugin.features]
 required = []

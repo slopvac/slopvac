@@ -1041,12 +1041,33 @@ struct HookDeclFields {
 pub(crate) fn hook_decl(generator: &mut SchemaGenerator) -> Schema {
     let mut schema = HookDeclFields::json_schema(generator);
     let formats = generator.subschema_for::<Batch<BinaryFormat>>();
+    // A claim list of section 4.3: at least one value, each once. A reply may leave it out; the
+    // manifest must list it, which the manifest schema adds.
+    let claims =
+        |item: Value| json!({"type": "array", "items": item, "minItems": 1, "uniqueItems": true});
+    let slug = json!({"type": "string", "pattern": "^[a-z][a-z0-9-]*(?![\\s\\S])"});
+    let suffix = json!({
+        "type": "string",
+        "maxLength": 32,
+        "pattern": "^\\.[a-z0-9]+(\\.[a-z0-9]+)*(?![\\s\\S])"
+    });
+    let when = |kind: &str, key: &str, list: Value| {
+        json!({
+            "if": {"properties": {"kind": {"const": kind}}, "required": ["kind"]},
+            "then": {"properties": {key: list}}
+        })
+    };
     schema.insert(
         "allOf".into(),
-        json!([{
-            "if": {"properties": {"kind": {"const": "binary-extractor"}}, "required": ["kind"]},
-            "then": {"properties": {"formats": formats}, "required": ["formats"]}
-        }]),
+        json!([
+            {
+                "if": {"properties": {"kind": {"const": "binary-extractor"}}, "required": ["kind"]},
+                "then": {"properties": {"formats": formats}, "required": ["formats"]}
+            },
+            when("tagger", "tags", claims(slug.clone())),
+            when("extractor", "suffixes", claims(suffix)),
+            when("recipe", "harnesses", claims(slug)),
+        ]),
     );
     schema
 }

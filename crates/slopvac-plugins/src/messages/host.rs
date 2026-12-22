@@ -811,6 +811,11 @@ pub(crate) enum HostPhrase {
     #[code("plugins-api-binary-formats-shape")]
     #[text("a binary-extractor hook must list its formats, at least one and each once")]
     BinaryFormatsShape,
+    /// A `tagger`, `extractor` or `recipe` hook declaration lists its claims in a form that is
+    /// not a list of distinct strings (section 4.3).
+    #[code("plugins-api-hook-claims-shape")]
+    #[text("a hook's tags, suffixes or harnesses must be a list of at least one value, each once")]
+    HookClaimsShape,
     /// A `binary-extractor` hook declaration lists a format id that section 5.5.1 does not
     /// define.
     #[code("plugins-api-binary-formats-unlisted")]

@@ -50,8 +50,9 @@ pub use synced::{
 };
 
 pub use manifest::{
-    BINARY_EXTRACTOR_KIND, BINARY_FORMATS, HookDecl, MANIFEST_SCHEMA_VERSION, Manifest,
-    ManifestError, PackKind, PackPath, PluginRuntime, PluginTable, Provides, Requirement,
+    BINARY_EXTRACTOR_KIND, BINARY_FORMATS, EXTRACTOR_KIND, HookDecl, MANIFEST_SCHEMA_VERSION,
+    Manifest, ManifestError, PackKind, PackPath, PluginRuntime, PluginTable, Provides, RECIPE_KIND,
+    Requirement, TAGGER_KIND,
 };
 pub use name::{NameError, QualifiedName};
 pub use pack_id::{PackIdError, from_lock_id, to_lock_id};
