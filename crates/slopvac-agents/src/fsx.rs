@@ -112,6 +112,11 @@ impl Project {
         })
     }
 
+    /// The handle of the project root.
+    pub(crate) fn dir(&self) -> &Dir {
+        &self.dir
+    }
+
     /// The path to show a user for `rel`.
     #[must_use]
     pub fn display(&self, rel: &Path) -> String {

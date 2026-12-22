@@ -18,6 +18,7 @@ mod messages;
 pub use messages::message_entries;
 pub mod models;
 pub mod prime;
+pub mod recipe;
 pub mod review;
 pub mod reviewers;
 mod schema;

@@ -235,6 +235,12 @@ impl TreeHash {
         &self.0[7..]
     }
 
+    /// The SHA-256 of `bytes`, for a record that names a file by its content.
+    #[must_use]
+    pub fn of_bytes(bytes: &[u8]) -> Self {
+        Self(format!("sha256:{}", hex(&Sha256::digest(bytes))))
+    }
+
     /// Parse the 64 lowercase hex digits of a hash, for example read back from a record.
     #[must_use]
     pub fn from_hex(hex: &str) -> Option<Self> {
@@ -483,7 +489,7 @@ fn claim_with_parents(
 /// one character. The keys can merge more names than a given file system does,
 /// which only refuses more archives; pack paths are not limited to ASCII, so
 /// refusing non-ASCII names was not an option.
-pub(crate) fn collision_keys(path: &str) -> [String; 2] {
+pub fn collision_keys(path: &str) -> [String; 2] {
     static IGNORABLE: LazyLock<Regex> = LazyLock::new(|| {
         #[expect(
             clippy::expect_used,
