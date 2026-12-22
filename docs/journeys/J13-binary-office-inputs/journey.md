@@ -1,23 +1,23 @@
 ---
 id: J13
 title: Lint Word, PowerPoint, Excel and OpenDocument files
-version: 1
+version: 2
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
 surfaces: [binary-inputs]
 interfaces: [cli-rc-wheel]
-trace: [docs/design/0003-release-validation.md#inventory, docs/guides/binary-inputs.md, docs/contract/plugin-protocol.md, docs/contract/positions.md, docs/contract/lint-report.md]
+trace: [docs/design/0003-release-validation.md#inventory, docs/guides/binary-inputs.md, docs/contract/plugin-protocol.md, docs/contract/positions.md, docs/contract/lint-report.md, docs/contract/config.md]
 ---
 
 ## Goal
 
-A user lints office documents and PNG diagrams as [binary inputs](../../guides/binary-inputs.md) describes. Done means slopvac reads the documented parts of each format, reports each skipped part as an `extract-unsupported` notice, points each finding at its part, and refuses a file whose bytes disagree with its name.
+A user lints office documents and PNG diagrams as [binary inputs](../../guides/binary-inputs.md) describes. Done means slopvac reads the documented parts of each format, reports each skipped part as an `extract-unsupported` notice, points each finding at its part, refuses a file whose bytes disagree with its name, and checks each `[formats]` entry of the config before it lints.
 
 ## Preconditions
 
 - P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test. The steps use `$VENV` and `$SLOPVAC` from that recipe.
-- P2: `JLIB` and `JFIX` hold the absolute paths of `docs/journeys/lib/sv.sh` and `docs/journeys/lib/jfixtures.py` in the checkout under test. `sv.sh` defines `sv_run LABEL OUT CMD...`, which prints `LABEL exit=N` and never stops the `set -e` session. `jfixtures.py` uses only the Python standard library. It checks its own parser with `selftest`, and `report` exits 2 on a value of the wrong type, which the block below tests with a line that is a string. It writes the fixtures with the commands `office`, `invalid` and `diagrams`, and its `report` command prints one line per unchecked entry (`U code kind line`), notice (`N code kind`) and finding (`F rule line:column locator matched`) of a `lint --json --out` file, sorted by locator, line, column and rule. Each text part of a fixture holds one short sentence with a word that the `core:prose-inflation.slop-lexicon` rule flags (`robust`, `seamless`, `delve` or `cutting-edge`), so a finding names the part that holds it. The fixtures come from this block:
+- P2: `JLIB` and `JFIX` hold the absolute paths of `docs/journeys/lib/sv.sh` and `docs/journeys/lib/jfixtures.py` in the checkout under test. `sv.sh` defines `sv_run LABEL OUT CMD...`, which prints `LABEL exit=N` and never stops the `set -e` session. `jfixtures.py` uses only the Python standard library. It checks its own parser with `selftest`, and `report` exits 2 on a value of the wrong type, which the block below tests with a line that is a string. It writes the fixtures with the commands `office`, `invalid` and `diagrams`, and its `report` command prints one line per unchecked entry (`U code kind line`), notice (`N code kind`) and finding (`F rule line:column locator matched`) of a `lint --json --out` file, sorted by locator, line, column and rule. Each text part of a fixture holds one short sentence with a word that the `core:prose-inflation.slop-lexicon` rule flags (`robust`, `seamless`, `delve` or `cutting-edge`), so a finding names the part that holds it. `docs FILE` prints one line per document of a `lint --json --out` file (`D path pass|fail`, from `gate.passed`, sorted by path), one line per run-level notice (`M code`) and the document count from `summary.documents`. The fixtures come from this block:
 
 ```sh
 case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
@@ -25,6 +25,15 @@ C="$JROOT/work/c13"; rm -rf "$C"; mkdir -p "$C"
 REP="$C/rep.txt"
 rep() { PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" "$JFIX" report "$1" > "$REP"; }
 show() { rep "$1"; grep -E '^[NU] |slop-lexicon' "$REP" || test "$?" -eq 1; }
+docs() { PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+for x in sorted(d["documents"], key=lambda x: x["path"]):
+    print("D", x["path"], "pass" if x["gate"]["passed"] else "fail")
+for n in d["notices"]:
+    print("M", n["code"])
+print("documents", d["summary"]["documents"])
+' "$1"; }
 PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" "$JFIX" selftest
 printf '{"notices":[],"documents":[{"unchecked":[],"findings":[{"rule_id":"r","line":"3","column":1,"matched_text":"x"}]}]}' > "$JROOT/work/bad-report.json"
 rc=0
@@ -157,23 +166,23 @@ done
 
 ### S8 — Find PNG files by walk and by glob {#S8}
 
-- **Do:** lint the directory `walk`, which holds `flow.drawio.png`, `by-content.png`, `seq.png` and `plain.png`. Then lint the quoted pattern `walk/*.png`, which slopvac expands itself. Then pipe a PNG into `--stdin`.
+- **Do:** lint the directory `walk`, which holds `flow.drawio.png`, `by-content.png`, `seq.png` and `plain.png`. Then lint the quoted pattern `walk/*.png`, which slopvac expands itself. Then pipe a PNG into `--stdin`. Each run writes a JSON report, and the step reads the linted paths from it.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j13"
-sv_run "walk" "$C/r.out" "$SLOPVAC" lint walk
-grep -E '^walk/.*(FAIL|PASS)|^[0-9]+ documents' "$C/r.out" > "$JROOT/work/t-J13-1.txt"
-cut -d' ' -f1-2 < "$JROOT/work/t-J13-1.txt"
-sv_run "glob" "$C/r.out" "$SLOPVAC" lint 'walk/*.png'
-grep -E '^walk/.*(FAIL|PASS)|^[0-9]+ documents' "$C/r.out" > "$JROOT/work/t-J13-1.txt"
-cut -d' ' -f1-2 < "$JROOT/work/t-J13-1.txt"
-sv_run "stdin" "$C/r.out" "$SLOPVAC" lint --stdin < png/flow.drawio.png
+sv_run "walk" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" walk
+docs "$C/r.json"
+sv_run "glob" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" 'walk/*.png'
+docs "$C/r.json"
+sv_run "stdin" "$C/r.out" "$SLOPVAC" lint --stdin --json --out "$C/stdin.json" < png/flow.drawio.png
 grep -o 'error\[input-not-utf8\]' "$C/r.out"
+test ! -e "$C/stdin.json"
+echo "no stdin report"
 ```
 
-- **Expect:** `walk exit=1` prints `walk/flow.drawio.png: FAIL` and a summary that starts `1 documents`. `glob exit=1` prints four document lines (`walk/by-content.png: FAIL`, `walk/flow.drawio.png: FAIL`, `walk/plain.png: PASS`, `walk/seq.png: FAIL`) and a summary that starts `4 documents`. `stdin exit=2` prints `error[input-not-utf8]`.
-- **Expect (negative):** the directory walk does not report `by-content.png`, `seq.png` or `plain.png`, because a walk picks no bare `.png`. The `stdin` run reports no finding: standard input is never read as a binary format.
+- **Expect:** `walk exit=1` prints, then `D walk/flow.drawio.png fail` and `documents 1`. `glob exit=1` prints, then `D walk/by-content.png fail`, `D walk/flow.drawio.png fail`, `D walk/plain.png pass`, `D walk/seq.png fail`, `M binary-no-source` for `plain.png`, and `documents 4`. `stdin exit=2` prints, then `error[input-not-utf8]` and `no stdin report`.
+- **Expect (negative):** the directory walk does not report `by-content.png`, `seq.png` or `plain.png`, because a walk picks no bare `.png`. The `stdin` run writes no report and reports no finding: standard input is never read as a binary format.
 - **Trace:** `docs/guides/binary-inputs.md` (How slopvac finds files).
 
 ### S9 — Refuse what slopvac does not read {#S9}
@@ -263,6 +272,31 @@ echo "fix pptx changed no file"
 - **Expect (negative):** each snapshot equals the one before it in every path and every hash, and the first snapshot is not empty.
 - **Trace:** `docs/guides/binary-inputs.md` (Where a finding points: a finding that has an origin carries no automatic fix), `docs/contract/positions.md` (Binary hosts take no Edit and no fix).
 
+### S12 — Map a format to a reader in `[formats]` {#S12}
+
+- **Do:** in a new project directory with a copy of `report.docx`, map `docx` to the built-in reader `core:office` and lint the copy. Then map it to a hook that does not read `docx` (`core:diagrams`), to a hook of a plugin that the config does not list (`acme:extract`), to a value without a plugin part (`office`), and map the unknown format id `epub`, and lint the copy after each change.
+
+```sh
+. "$JLIB"
+M="$JROOT/work/j13-formats"; rm -rf "$M"; mkdir -p "$M"; cd "$M"
+cp "$JROOT/work/j13/report.docx" report.docx
+printf 'schema_version = 3\n\n[formats]\ndocx = "core:office"\n' > slopvac.toml
+sv_run "core office" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" report.docx
+show "$C/r.json" > "$C/shown.txt"
+wc -l < "$C/shown.txt" > "$JROOT/work/t-J13-1.txt"
+tr -d ' ' < "$JROOT/work/t-J13-1.txt"
+for v in 'docx = "core:diagrams"' 'docx = "acme:extract"' 'docx = "office"' 'epub = "core:office"'; do
+  printf 'schema_version = 3\n\n[formats]\n%s\n' "$v" > slopvac.toml
+  rm -f "$C/r.json"
+  sv_run "$v" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" report.docx
+  docs "$C/r.json"
+done
+```
+
+- **Expect:** `core office exit=1` prints `6`, the line count of S1: the built-in reader reads the file as without the entry. `docx = "core:diagrams" exit=2` and `docx = "acme:extract" exit=2` each print `M config-format-unclaimed` and `documents 0`. `docx = "office" exit=2` prints `M config-invalid-value` and `documents 0`. `epub = "core:office" exit=2` prints `M config-unknown-key` and `documents 0`.
+- **Expect (negative):** no refused run lints the document: no `D` line prints for it, and the report counts 0 documents.
+- **Trace:** `docs/guides/binary-inputs.md` (Plugins: a value that names no `binary-extractor` hook that reads the format stops the run with `config-format-unclaimed` and exit 2), `docs/contract/config.md` (1.3.3 Binary formats: a key that is not a format id is `config-unknown-key`, a value not of the form `<plugin>:<hook>` is `config-invalid-value`, and `core:office` names the built-in reader).
+
 ## Success criteria
 
 - SC1: S1, S3, S4 and S5 report findings for every documented part that the fixtures fill: 5 Word locators, 5 PowerPoint locators, 6 Excel locators and 10 OpenDocument locators. Each finding names its part and a line and column inside the text unit.
@@ -270,13 +304,14 @@ echo "fix pptx changed no file"
 - SC3: S6 reports the source of the 4 PNG kinds with the right locator form, and S7 reports 4 PNG outcomes with their codes and exit codes (0, 2, 2, 2).
 - SC4: S9 refuses 8 files with exit 2, each with the code that the contract gives.
 - SC5: S11 shows 11 findings with an origin, and no path or hash differs after `--fix`.
+- SC6: S12 lints 1 document under the `core:office` entry and refuses 4 `[formats]` entries with exit 2 and 0 documents linted.
 
 ## Known gaps
 
 - G1: No step covers these documented parts: Word text boxes, PowerPoint legacy and modern comment replies, handout masters, tables and grouped shapes, Excel threaded comments, chart titles, OpenDocument text boxes and the header and footer declarations of a presentation. Fixtures for them would need more XML than the other parts. A maintainer has not confirmed this gap.
 - G2: No step covers the macro-enabled and slide-show variants (`.docm`, `.pptm`, `.ppsx` and the others), the strict Open XML variant, or the encrypted OpenDocument file (`binary-encrypted` from the manifest). A maintainer has not confirmed this gap.
 - G3: No step covers the output formats other than `json`, `text` and SARIF for a binary host (rdjsonl, Checkstyle, Code Climate, GitHub annotations, JUnit, HTML). A maintainer has not confirmed this gap.
-- G4: No step covers plugin extractors for binary inputs. `docs/guides/binary-inputs.md` says the CLI does not route binary files to plugins yet. A maintainer has not confirmed this gap.
+- G4: No step routes a binary file to a plugin `binary-extractor` hook. That needs a built code plugin that the config lists and `slopvac plugins trust` trusts, and the `binary-format-ambiguous` and `plugin-untrusted` outcomes need it too. S12 covers only the checks that run without a plugin. A maintainer has not confirmed this gap.
 - G5: The budgets of the extractors (`extract-budget`) need large or crafted files, and no step runs them. A maintainer has not confirmed this gap.
 
 ## Delta log
@@ -286,3 +321,6 @@ echo "fix pptx changed no file"
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+- **Δ2** 2026-12-22 · S8, +S12 · behavior-change
+  The CLI now routes a binary format to the reader that `[formats]` names, and refuses an entry that names no reader of the format with `config-format-unclaimed`. S8 reads the linted paths from the JSON report.
+  Evidence: PR #1597 (docs: binary inputs do route to plugins), `docs/contract/config.md` 1.3.3 · by: journey-scribe (intent-gated)
