@@ -1106,6 +1106,28 @@ fn reject_explain_config_options(m: &ArgMatches) -> Result<(), CliError> {
     Ok(())
 }
 
+/// Refuse `--dry-run` without `--fix`, and with a format that is not text-shaped: the diff goes
+/// to standard output, so it must not share it with a machine report.
+fn reject_dry_run_options(m: &ArgMatches, env: &dyn crate::env::Env) -> Result<(), CliError> {
+    use crate::lint_messages::LintOptionError;
+    if !m.get_flag("dry-run") {
+        return Ok(());
+    }
+    if !m.get_flag("fix") {
+        return Err(LintOptionError::DryRunNeedsFix.into());
+    }
+    if !matches!(
+        output::resolve_format(m, env),
+        Format::Text | Format::Pretty | Format::Full
+    ) {
+        return Err(LintOptionError::DryRunFormat {
+            flag: output::format_flag(m).unwrap_or_else(|| "--out".to_owned()),
+        }
+        .into());
+    }
+    Ok(())
+}
+
 /// Options that `--explain-config` refuses: command-line settings, rule selection, the
 /// changed-line scope and the report destination. Explaining the command-line layer is
 /// separate work.
@@ -1519,6 +1541,7 @@ fn lint_with(
 ) -> Result<u8, CliError> {
     reject_removed(m, cli::removed_names("lint"))?;
     reject_explain_config_options(m)?;
+    reject_dry_run_options(m, console.env)?;
     let stdin = if m.get_flag("stdin") {
         let plan = stdin::plan(m)?;
         tracing::debug!(language = plan.language, mode = plan.mode, "stdin plan");
@@ -1549,6 +1572,7 @@ fn lint_with(
         config: m.get_one::<PathBuf>("config").cloned(),
         code_comments: m.get_one::<String>("mode").map(String::as_str) == Some("code-comments"),
         fix: m.get_flag("fix"),
+        dry_run: m.get_flag("dry-run"),
         out: m.get_one::<PathBuf>("out").cloned(),
         offline: resolved.offline,
         overrides: lint_settings::Overrides {
@@ -1605,6 +1629,9 @@ fn lint_with(
         .extend(lint_settings::override_notices(&request.overrides)?);
     for err in &outcome.incomplete {
         let _ = writeln!(err_out, "{err}");
+    }
+    if !outcome.diff.is_empty() {
+        write_stdout(out, outcome.diff.as_bytes())?;
     }
     output::deliver(m, &outcome, console, out, err_out)?;
     tracing::info!(documents = outcome.documents, "lint done");

@@ -320,6 +320,12 @@ fn lint_run_args(cmd: Command, removed: Removed) -> Command {
                 .help(CliPhrase::HelpLintFix.as_static()),
         )
         .arg(
+            Arg::new("dry-run")
+                .long("dry-run")
+                .action(ArgAction::SetTrue)
+                .help(CliPhrase::HelpLintDryRun.as_static()),
+        )
+        .arg(
             Arg::new("verbose")
                 .long("verbose")
                 .action(ArgAction::SetTrue)

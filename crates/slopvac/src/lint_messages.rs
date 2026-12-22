@@ -12,6 +12,19 @@ pub enum LintOptionError {
         /// The option as the user wrote it: `--format sarif` or the shorthand `--sarif`.
         flag: String,
     },
+    /// `--dry-run` was given without `--fix`.
+    #[code("dry-run-needs-fix")]
+    #[message("`--dry-run` previews the changes of `--fix`; add `--fix`.")]
+    DryRunNeedsFix,
+    /// `--dry-run` was given with a format that is not text-shaped.
+    #[code("dry-run-format-unsupported")]
+    #[message(
+        "`--dry-run` prints a diff, so it works with `text`, `pretty` and `full` only; remove `{flag}`."
+    )]
+    DryRunFormat {
+        /// The option as the user wrote it: `--format sarif` or the shorthand `--sarif`.
+        flag: String,
+    },
     /// `--explain-config` was given with an option it would ignore.
     #[code("explain-config-option-unsupported")]
     #[message("`--explain-config` cannot be used with `{option}`; remove it.")]
