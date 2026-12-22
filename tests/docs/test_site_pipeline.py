@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -353,12 +354,14 @@ def test_the_real_build_links_llms_files_under_the_docs_base(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """DOCS_BASE changes the Astro routes, so both llms files follow it."""
-    monkeypatch.setenv("DOCS_BASE", "/")
-    pages = build_site.build(build_site.load_site())
+    monkeypatch.setenv("DOCS_BASE", "/preview/")
+    site = build_site.load_site()
+    pages = build_site.build(site)
+    host = site.url.removesuffix(urlsplit(site.url).path)
     for name in ("llms.txt", "llms-full.txt"):
         urls = re.findall(r"https://\S+?/v3/\S*", pages[name])
         assert urls
-        assert all(u.startswith("https://slopvac.github.io/v3/") for u in urls), name
+        assert all(u.startswith(f"{host}/preview/v3/") for u in urls), name
 
 
 def test_this_release_wires_exactly_these_hook_kinds() -> None:

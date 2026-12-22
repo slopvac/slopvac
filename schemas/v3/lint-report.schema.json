@@ -1724,7 +1724,7 @@
       "type": "object"
     }
   },
-  "$id": "https://slopvac.github.io/slopvac/schemas/v3/lint-report.schema.json",
+  "$id": "https://slopvac.dev/schemas/v3/lint-report.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "The `slopvac lint --format json` payload. Spec: docs/contract/lint-report.md. Keys starting with `x-` are ignored by consumers.",

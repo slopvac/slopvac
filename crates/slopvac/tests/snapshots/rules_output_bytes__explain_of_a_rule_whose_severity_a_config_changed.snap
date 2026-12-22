@@ -44,5 +44,5 @@ expression: "raw(&[\"explain\", \"core:ai-residue.chat-leakage\", \"--format\", 
   "severity_from": "project slopvac.toml:4:1",
   "suppression": "<!-- slopvac-allow: rule=core:ai-residue.chat-leakage reason=quotation -->",
   "text_type": "any",
-  "url": "https://slopvac.github.io/slopvac/v3/rules/ai-residue/chat-leakage/"
+  "url": "https://slopvac.dev/v3/rules/ai-residue/chat-leakage/"
 }

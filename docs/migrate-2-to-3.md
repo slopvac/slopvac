@@ -110,3 +110,22 @@ Old Action tags are immutable, so they cannot warn you. For the root Action:
 - A 2.x root Action with an empty `version` and an empty `source` can resolve to 3.0.0 once it is published to PyPI.
 - 3.0 removes `--no-vale`, `--profile` and `--rules-dir`, and refuses each with exit 2. A 2.x Action passes `--no-vale` when `vale` is false (v2.1.0 and later), `--profile` when `profile` is nonempty, and `--rules-dir` when `rules-dir` is nonempty.
 - To stay on 2.x, set `version: 2.18.1` and leave `source` empty. To move to 3.0, follow the rest of this guide.
+
+## 7. Schema IDs moved to slopvac.dev
+
+The `$id` of every v3 schema moved to a new base. The file names stay the same.
+
+| Before | After |
+|---|---|
+| `https://slopvac.github.io/slopvac/schemas/v3/<name>.schema.json` | `https://slopvac.dev/schemas/v3/<name>.schema.json` |
+
+For example, `https://slopvac.github.io/slopvac/schemas/v3/config.schema.json` is now `https://slopvac.dev/schemas/v3/config.schema.json`. The move is decision D1 in [policies.md](contract/policies.md), section 3.2. No schema body changed apart from its `$id`. A `$ref` between schemas is relative, such as `common.schema.json#/$defs/...`, so it now resolves against the new base.
+
+During the redirect window the old URLs still answer. Each old schema URL serves the same bytes as the new one, so the body it returns carries the new `$id`.
+
+If you pinned a validator to the old IDs, update it:
+
+- Fetch each schema from its new URL, or copy it from `schemas/v3/` of the release you run.
+- Register each schema under the `$id` that its file carries, not under a URL you wrote down. A registry keyed by the old URLs cannot resolve a `$ref`, because the relative `$ref` now names the new base.
+- Replace the old base in any `$schema` value, `$ref` or allow list of schema URLs in your own files with `https://slopvac.dev/schemas/v3/`.
+- Search your configuration for `slopvac.github.io/slopvac/schemas/`. After these steps the search finds nothing.

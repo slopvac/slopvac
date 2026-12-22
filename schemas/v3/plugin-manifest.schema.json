@@ -242,7 +242,7 @@
       "type": "string"
     }
   },
-  "$id": "https://slopvac.github.io/slopvac/schemas/v3/plugin-manifest.schema.json",
+  "$id": "https://slopvac.dev/schemas/v3/plugin-manifest.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "allOf": [

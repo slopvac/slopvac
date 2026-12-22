@@ -40,5 +40,5 @@ expression: "raw(&[\"explain\", \"core:terms.casing\", \"--format\", \"json\"])"
   "scope": "prose",
   "severity": "warning",
   "text_type": "any",
-  "url": "https://slopvac.github.io/slopvac/v3/rules/terms/casing/"
+  "url": "https://slopvac.dev/v3/rules/terms/casing/"
 }

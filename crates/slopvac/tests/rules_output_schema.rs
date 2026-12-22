@@ -18,7 +18,7 @@ use rstest::rstest;
 use serde_json::{Value, json};
 use snapbox::cmd::{Command, cargo_bin};
 
-const OUTPUT_ID: &str = "https://slopvac.github.io/slopvac/schemas/v3/rules-output.schema.json";
+const OUTPUT_ID: &str = "https://slopvac.dev/schemas/v3/rules-output.schema.json";
 const CHAT_LEAKAGE: &str = "core:ai-residue.chat-leakage";
 
 fn validator(schema: &Value) -> Validator {

@@ -66,7 +66,7 @@ const LOCATORS: &str = concat!(
     "/../../schemas/v3/conformance/plugin-protocol/binary-locator-escape.json"
 );
 const SCHEMAS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../schemas/v3");
-const BASE: &str = "https://slopvac.github.io/slopvac/schemas/v3";
+const BASE: &str = "https://slopvac.dev/schemas/v3";
 
 fn binary_hook(id: &str, formats: &[&str]) -> HookDecl {
     HookDecl {

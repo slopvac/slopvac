@@ -58,7 +58,7 @@
       "type": "object"
     }
   },
-  "$id": "https://slopvac.github.io/slopvac/schemas/v3/terms.schema.json",
+  "$id": "https://slopvac.dev/schemas/v3/terms.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "A list of project terms: product names, acronyms and other words that rules must not flag or must spell a fixed way. The project file is .slopvac/terms.toml, and plugins ship more. Semantics are specified in docs/contract/plugins.md.",

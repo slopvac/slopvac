@@ -116,6 +116,15 @@ fn fixture_rules() -> Vec<(Vec<String>, String)> {
 
 const CHAT_LEAKAGE: &str = "core:ai-residue.chat-leakage";
 
+/// The page URL of the chat-leakage rule: `site_url` of `docs/site.toml`, which the binary
+/// compiles in, plus the rule route.
+fn chat_leakage_page() -> String {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/site.toml");
+    let site: toml::Table = std::fs::read_to_string(path).unwrap().parse().unwrap();
+    let site_url = site["site_url"].as_str().unwrap();
+    format!("{site_url}v3/rules/ai-residue/chat-leakage/")
+}
+
 #[test]
 fn rules_lists_every_core_rule_with_a_count_line() {
     let text = stdout(&["rules"]);
@@ -263,10 +272,7 @@ fn rules_json_has_plugin_categories_and_linked_rules() {
     assert_eq!(rule["category"], "ai-residue");
     assert_eq!(rule["kind"], "pattern");
     assert_eq!(rule["severity"], "error");
-    assert_eq!(
-        rule["url"],
-        "https://slopvac.github.io/slopvac/v3/rules/ai-residue/chat-leakage/"
-    );
+    assert_eq!(rule["url"], chat_leakage_page());
 }
 
 #[test]
@@ -1149,9 +1155,7 @@ mod compat {
                 "{text}"
             );
             assert!(
-                text.contains(
-                    "Page: https://slopvac.github.io/slopvac/v3/rules/ai-residue/chat-leakage/"
-                ),
+                text.contains(&format!("Page: {}", chat_leakage_page())),
                 "{text}"
             );
         }

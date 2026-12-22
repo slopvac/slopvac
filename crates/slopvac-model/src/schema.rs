@@ -11,7 +11,15 @@ use schemars::transform::RecursiveTransform;
 use serde_json::{Map, Value, json};
 
 /// Where the v3 schemas are published; each file's `$id` is this base plus its file name.
-pub(crate) const BASE: &str = "https://slopvac.github.io/slopvac/schemas/v3/";
+/// It is `schema_base` of `docs/site.toml`, which the build script reads.
+pub(crate) const BASE: &str = match option_env!("SLOPVAC_SCHEMA_BASE") {
+    Some(base) => base,
+    None => SHIPPED_BASE,
+};
+
+/// The base for a build without `docs/site.toml`, such as one from a source distribution.
+/// A test keeps it equal to `schema_base`.
+pub(crate) const SHIPPED_BASE: &str = "https://slopvac.dev/schemas/v3/";
 
 /// A lower-case letter, then lower-case letters, digits and hyphens: pack, category, genre
 /// and context ids.
@@ -230,6 +238,72 @@ fn strip_string_type(schema: &mut Schema) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `schema_base` of `docs/site.toml`, read with a TOML parser.
+    fn configured_schema_base() -> String {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/site.toml");
+        let site: toml::Table = std::fs::read_to_string(path).unwrap().parse().unwrap();
+        site["schema_base"].as_str().unwrap().to_owned()
+    }
+
+    #[test]
+    fn the_schema_base_comes_from_docs_site_toml() {
+        assert_eq!(BASE, configured_schema_base());
+        assert_eq!(
+            id("common.schema.json"),
+            format!("{BASE}common.schema.json")
+        );
+    }
+
+    /// The parser that `build.rs` runs, included here so it can see other configurations.
+    mod build_script {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/build/schema_base.rs"));
+
+        use std::io::{Error, ErrorKind};
+
+        #[test]
+        fn the_build_script_takes_whatever_base_the_file_configures() {
+            let text = concat!(
+                "site_url = \"https://docs.test/\"\n",
+                "# schema_base = \"https://commented.test/schemas/v3/\"\n",
+                "schema_base = 'https://docs.test/x/schemas/v3/' # the $id prefix\n",
+            );
+            assert_eq!(
+                schema_base(Ok(text.to_owned())),
+                Ok(Some("https://docs.test/x/schemas/v3/".to_owned()))
+            );
+        }
+
+        #[test]
+        fn the_build_script_falls_back_only_when_the_file_or_key_is_missing() {
+            let missing = Err(Error::from(ErrorKind::NotFound));
+            assert_eq!(schema_base(missing), Ok(None));
+            assert_eq!(
+                schema_base(Ok("site_url = \"https://docs.test/\"\n".to_owned())),
+                Ok(None)
+            );
+            let denied = Err(Error::from(ErrorKind::PermissionDenied));
+            assert!(schema_base(denied).is_err());
+        }
+
+        #[test]
+        fn the_build_script_rejects_a_malformed_file_or_base() {
+            for text in [
+                "schema_base = \"https://docs.test/schemas/v3/\"\nschema_base = \"x\"\n",
+                "schema_base = \"https://docs.test/schemas/v3/\n",
+                "schema_base = \"http://docs.test/schemas/v3/\"\n",
+                "schema_base = \"https://docs.test/schemas/v2/\"\n",
+                "schema_base = 3\n",
+            ] {
+                assert!(schema_base(Ok(text.to_owned())).is_err(), "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_shipped_base_equals_the_configured_one() {
+        assert_eq!(SHIPPED_BASE, configured_schema_base());
+    }
 
     #[test]
     fn number_at_most_matches_exactly_the_numbers_up_to_the_bound() {

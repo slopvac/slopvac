@@ -154,7 +154,7 @@ mod tests {
         assert_eq!(validate(GUIDE), Ok(()));
         let headings = GUIDE.lines().filter(|l| l.starts_with("## ")).count();
         let markers = GUIDE.lines().filter(|l| is_marker_like(l)).count();
-        assert_eq!(headings, 6);
+        assert_eq!(headings, 7);
         assert_eq!(markers, headings);
     }
 

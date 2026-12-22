@@ -24,7 +24,8 @@ import yaml
 from jsonschema import Draft202012Validator
 from schema_registry import SCHEMA_DIR, SCHEMA_FILES, load_schema, registry
 
-BASE = "https://slopvac.github.io/slopvac/schemas/"
+# Every $id is schema_base from docs/site.toml plus the file name (owner decision D1).
+BASE = tomllib.loads((SCHEMA_DIR.parents[1] / "docs" / "site.toml").read_text())["schema_base"]
 DIALECT = "https://json-schema.org/draft/2020-12/schema"
 CONFORMANCE = SCHEMA_DIR / "conformance"
 LOADERS = {
@@ -85,7 +86,7 @@ def test_schema_is_valid_draft_2020_12_with_stable_id(path: Path) -> None:
     schema = load_schema(path)
     Draft202012Validator.check_schema(schema)
     assert schema["$schema"] == DIALECT
-    assert schema["$id"] == f"{BASE}v3/{path.name}"
+    assert schema["$id"] == f"{BASE}{path.name}"
 
 
 def _reject_repeated_key(pairs: list[tuple[str, object]]) -> dict:

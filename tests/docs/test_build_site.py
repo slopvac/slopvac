@@ -24,8 +24,8 @@ import rules_listing
 
 GENRES_DIR = ROOT / "crates/slopvac-context/src/builtin/genres"
 REAL_SCHEMAS = ROOT / "schemas" / "v3"
-# The committed schemas use this author-side prefix; the fixture schemas share it.
-OLD_PREFIX = "https://slopvac.github.io/slopvac/schemas/v3/"
+# The committed schemas carry schema_base as their $id prefix; the fixture schemas share it.
+SCHEMA_BASE = build_site.load_site().schema_base
 
 DATA_PACK = """\
 schema_version = 3
@@ -109,7 +109,7 @@ FIXTURE_CONFIG = {
 
 
 def _schema(name: str, **extra: object) -> str:
-    body = {"$id": OLD_PREFIX + name, "title": f"{name} title", **extra}
+    body = {"$id": SCHEMA_BASE + name, "title": f"{name} title", **extra}
     return json.dumps(body, indent=2) + "\n"
 
 
@@ -133,7 +133,7 @@ def sources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
     schemas.mkdir()
     (schemas / "a.schema.json").write_text(
         _schema(
-            "a.schema.json", properties={"b": {"$ref": OLD_PREFIX + "b.schema.json"}}
+            "a.schema.json", properties={"b": {"$ref": SCHEMA_BASE + "b.schema.json"}}
         )
     )
     (schemas / "b.schema.json").write_text(_schema("b.schema.json"))
@@ -155,6 +155,7 @@ def sources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
     config = tmp_path / "site.toml"
     config.write_text(
         'site_url = "https://docs.example.org/tools/"\napi_version = "v3"\n'
+        f'schema_base = "{SCHEMA_BASE}"\n'
     )
     return {
         "schemas": schemas,
@@ -436,26 +437,34 @@ def test_committed_schemas_contract_and_example_pack_render() -> None:
     assert "Command: `plugin.py`" in packs["plugins/bundled/fence-tagger/index.md"]
 
 
-def test_schemas_are_written_at_their_published_id_path(
+def test_schemas_publish_byte_for_byte_with_ids_from_schema_base(
     sources: dict[str, Path],
 ) -> None:
+    """The site URL is not the schema base: the ids stay put, and the bytes are the committed ones."""
     assert _run(sources) == 0
     for name in ("a", "b", "plugin-protocol"):
         path = f"schemas/v3/{name}.schema.json"
-        published = json.loads(_read(sources, path))
-        assert published["$id"] == f"https://docs.example.org/tools/{path}"
+        published = _read(sources, path)
+        assert published == (sources["schemas"] / f"{name}.schema.json").read_text()
+        assert json.loads(published)["$id"] == f"{SCHEMA_BASE}{name}.schema.json"
 
 
-def test_changing_site_url_rewrites_ids_and_cross_references(
+def test_a_schema_prefix_other_than_schema_base_stops_the_build(
     sources: dict[str, Path],
 ) -> None:
-    _run(sources)
-    a = json.loads(_read(sources, "schemas/v3/a.schema.json"))
-    assert (
-        a["properties"]["b"]["$ref"]
-        == "https://docs.example.org/tools/schemas/v3/b.schema.json"
+    config = sources["config"].read_text().replace(SCHEMA_BASE, "https://example.test/schemas/v3/")
+    sources["config"].write_text(config)
+    with pytest.raises(SystemExit, match="schema_base"):
+        _run(sources)
+
+
+def test_a_schema_base_without_the_api_path_fails(sources: dict[str, Path]) -> None:
+    sources["config"].write_text(
+        'site_url = "https://example.test/"\napi_version = "v3"\n'
+        'schema_base = "https://example.test/schemas/"\n'
     )
-    assert OLD_PREFIX not in _read(sources, "schemas/v3/a.schema.json")
+    with pytest.raises(SystemExit, match="schema_base"):
+        _run(sources)
 
 
 def test_schema_index_links_resolve(sources: dict[str, Path]) -> None:
@@ -477,6 +486,7 @@ def test_schemas_with_mixed_id_prefixes_fail(sources: dict[str, Path]) -> None:
 def test_site_url_without_trailing_slash_fails(sources: dict[str, Path]) -> None:
     sources["config"].write_text(
         'site_url = "https://example.test/docs"\napi_version = "v3"\n'
+        f'schema_base = "{SCHEMA_BASE}"\n'
     )
     with pytest.raises(SystemExit, match="slash"):
         _run(sources)

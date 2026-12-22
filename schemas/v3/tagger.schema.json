@@ -148,7 +148,7 @@
       "type": "object"
     }
   },
-  "$id": "https://slopvac.github.io/slopvac/schemas/v3/tagger.schema.json",
+  "$id": "https://slopvac.dev/schemas/v3/tagger.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "anyOf": [

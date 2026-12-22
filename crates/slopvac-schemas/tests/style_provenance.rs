@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use slopvac_config::{ConfigLayer, Presets};
 use slopvac_plugin_loader::Packs;
 
-const BASE: &str = "https://slopvac.github.io/slopvac/schemas/v3/";
+const BASE: &str = "https://slopvac.dev/schemas/v3/";
 
 /// A validator for `$defs/ConfigSource` of the committed common schema.
 fn config_source() -> jsonschema::Validator {

@@ -16,7 +16,7 @@ import build_site
 import rules_listing
 
 REAL_SCHEMAS = ROOT / "schemas" / "v3"
-PREFIX = "https://slopvac.github.io/slopvac/schemas/v3/"
+PREFIX = build_site.load_site().schema_base
 
 
 def _build_site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -54,6 +54,7 @@ def _build_site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     config = tmp_path / "site.toml"
     config.write_text(
         'site_url = "https://docs.example.org/tools/"\napi_version = "v3"\n'
+        f'schema_base = "{PREFIX}"\n'
     )
     site = tmp_path / "site"
     code = build_site.main(
@@ -103,7 +104,7 @@ def test_schema_index_links_to_the_raw_files_by_relative_path(shared_site: Path)
     index = _page(shared_site, "schemas/index.md")
     assert "(../../schemas/v3/a.schema.json)" in index
     published = json.loads((shared_site / "public/schemas/v3/a.schema.json").read_text())
-    assert published["$id"] == "https://docs.example.org/tools/schemas/v3/a.schema.json"
+    assert published["$id"] == f"{PREFIX}a.schema.json"
 
 
 def test_site_config_splits_origin_and_base(shared_site: Path) -> None:

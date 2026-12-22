@@ -117,7 +117,7 @@
       ]
     }
   },
-  "$id": "https://slopvac.github.io/slopvac/schemas/v3/setup-output.schema.json",
+  "$id": "https://slopvac.dev/schemas/v3/setup-output.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "The document that `slopvac setup --format json` prints: the harnesses of `--list`, or the files of a plugin recipe's plan, check, apply or removal with the state of each. It is public output.",
   "properties": {

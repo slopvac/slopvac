@@ -86,10 +86,7 @@ pub fn published_lint_report() -> jsonschema::Validator {
     let common = read("common.schema.json");
     let report = read("lint-report.schema.json");
     let registry = jsonschema::Registry::new()
-        .add(
-            "https://slopvac.github.io/slopvac/schemas/v3/common.schema.json",
-            common,
-        )
+        .add("https://slopvac.dev/schemas/v3/common.schema.json", common)
         .unwrap()
         .prepare()
         .unwrap();

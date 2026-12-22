@@ -1804,7 +1804,7 @@
       "type": "object"
     }
   },
-  "$id": "https://slopvac.github.io/slopvac/schemas/v3/plugin-protocol.schema.json",
+  "$id": "https://slopvac.dev/schemas/v3/plugin-protocol.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "allOf": [
     {

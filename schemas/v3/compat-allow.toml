@@ -3849,3 +3849,183 @@ pointer = "/allOf/0/then/$ref(plugin-protocol.schema.json#/$defs/Call)/allOf/9/t
 kind = "pattern-property-removed"
 reason = "The open WireSpan accepts every unknown key, so PluginFinding.span no longer needs its own ^x- extension pattern; contract text approved in corpus bundle B (B1)."
 approved_by = "owner, corpus bundle B, 2026-12-22 (slopvac-8l4.9.216.13)"
+
+# Owner decision D1 (slopvac-8l4.24.19): the v3 `$id` prefix moved from
+# https://slopvac.github.io/slopvac/schemas/v3/ to https://slopvac.dev/schemas/v3/ with the
+# docs site. docs/migrate-2-to-3.md, section 7, is the migration note; the old URLs serve the
+# same files.
+
+[[allow]]
+file = "blocklist.schema.json"
+pointer = "/$id"
+kind = "id-changed"
+reason = "The schema ids moved to slopvac.dev with the docs site, a contract change with a migration note (docs/migrate-2-to-3.md, section 7). Only the prefix changed, and the old URL serves the same file."
+approved_by = "contract owner (D1, slopvac-8l4.24.19)"
+
+[[allow]]
+file = "category.schema.json"
+pointer = "/$id"
+kind = "id-changed"
+reason = "The schema ids moved to slopvac.dev with the docs site, a contract change with a migration note (docs/migrate-2-to-3.md, section 7). Only the prefix changed, and the old URL serves the same file."
+approved_by = "contract owner (D1, slopvac-8l4.24.19)"
+
+[[allow]]
+file = "claims.schema.json"
+pointer = "/$id"
+kind = "id-changed"
+reason = "The schema ids moved to slopvac.dev with the docs site, a contract change with a migration note (docs/migrate-2-to-3.md, section 7). Only the prefix changed, and the old URL serves the same file."
+approved_by = "contract owner (D1, slopvac-8l4.24.19)"
+
+[[allow]]
+file = "common.schema.json"
+pointer = "/$id"
+kind = "id-changed"
+reason = "The schema ids moved to slopvac.dev with the docs site, a contract change with a migration note (docs/migrate-2-to-3.md, section 7). Only the prefix changed, and the old URL serves the same file."
+approved_by = "contract owner (D1, slopvac-8l4.24.19)"
+
+[[allow]]
+file = "config.schema.json"
+pointer = "/$id"
+kind = "id-changed"
+reason = "The schema ids moved to slopvac.dev with the docs site, a contract change with a migration note (docs/migrate-2-to-3.md, section 7). Only the prefix changed, and the old URL serves the same file."
+approved_by = "contract owner (D1, slopvac-8l4.24.19)"
+
+[[allow]]
+file = "doctor-report.schema.json"
+pointer = "/$id"
+kind = "id-changed"
+reason = "The schema ids moved to slopvac.dev with the docs site, a contract change with a migration note (docs/migrate-2-to-3.md, section 7). Only the prefix changed, and the old URL serves the same file."
+approved_by = "contract owner (D1, slopvac-8l4.24.19)"
+
+[[allow]]
+file = "error-codes.schema.json"
+pointer = "/$id"
+kind = "id-changed"
+reason = "The schema ids moved to slopvac.dev with the docs site, a contract change with a migration note (docs/migrate-2-to-3.md, section 7). Only the prefix changed, and the old URL serves the same file."
+approved_by = "contract owner (D1, slopvac-8l4.24.19)"
+
+[[allow]]
+file = "explain-config.schema.json"
+pointer = "/$id"
+kind = "id-changed"
+reason = "The schema ids moved to slopvac.dev with the docs site, a contract change with a migration note (docs/migrate-2-to-3.md, section 7). Only the prefix changed, and the old URL serves the same file."
+approved_by = "contract owner (D1, slopvac-8l4.24.19)"
+
+[[allow]]
+file = "frontmatter.schema.json"
+pointer = "/$id"
+kind = "id-changed"
+reason = "The schema ids moved to slopvac.dev with the docs site, a contract change with a migration note (docs/migrate-2-to-3.md, section 7). Only the prefix changed, and the old URL serves the same file."
+approved_by = "contract owner (D1, slopvac-8l4.24.19)"
+
+[[allow]]
+file = "genre.schema.json"
+pointer = "/$id"
+kind = "id-changed"
+reason = "The schema ids moved to slopvac.dev with the docs site, a contract change with a migration note (docs/migrate-2-to-3.md, section 7). Only the prefix changed, and the old URL serves the same file."
+approved_by = "contract owner (D1, slopvac-8l4.24.19)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$id"
+kind = "id-changed"
+reason = "The schema ids moved to slopvac.dev with the docs site, a contract change with a migration note (docs/migrate-2-to-3.md, section 7). Only the prefix changed, and the old URL serves the same file."
+approved_by = "contract owner (D1, slopvac-8l4.24.19)"
+
+[[allow]]
+file = "plugin-index.schema.json"
+pointer = "/$id"
+kind = "id-changed"
+reason = "The schema ids moved to slopvac.dev with the docs site, a contract change with a migration note (docs/migrate-2-to-3.md, section 7). Only the prefix changed, and the old URL serves the same file."
+approved_by = "contract owner (D1, slopvac-8l4.24.19)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/$id"
+kind = "id-changed"
+reason = "The schema ids moved to slopvac.dev with the docs site, a contract change with a migration note (docs/migrate-2-to-3.md, section 7). Only the prefix changed, and the old URL serves the same file."
+approved_by = "contract owner (D1, slopvac-8l4.24.19)"
+
+[[allow]]
+file = "plugin-protocol-codes.schema.json"
+pointer = "/$id"
+kind = "id-changed"
+reason = "The schema ids moved to slopvac.dev with the docs site, a contract change with a migration note (docs/migrate-2-to-3.md, section 7). Only the prefix changed, and the old URL serves the same file."
+approved_by = "contract owner (D1, slopvac-8l4.24.19)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$id"
+kind = "id-changed"
+reason = "The schema ids moved to slopvac.dev with the docs site, a contract change with a migration note (docs/migrate-2-to-3.md, section 7). Only the prefix changed, and the old URL serves the same file."
+approved_by = "contract owner (D1, slopvac-8l4.24.19)"
+
+[[allow]]
+file = "plugins-lock.schema.json"
+pointer = "/$id"
+kind = "id-changed"
+reason = "The schema ids moved to slopvac.dev with the docs site, a contract change with a migration note (docs/migrate-2-to-3.md, section 7). Only the prefix changed, and the old URL serves the same file."
+approved_by = "contract owner (D1, slopvac-8l4.24.19)"
+
+[[allow]]
+file = "plugins-output.schema.json"
+pointer = "/$id"
+kind = "id-changed"
+reason = "The schema ids moved to slopvac.dev with the docs site, a contract change with a migration note (docs/migrate-2-to-3.md, section 7). Only the prefix changed, and the old URL serves the same file."
+approved_by = "contract owner (D1, slopvac-8l4.24.19)"
+
+[[allow]]
+file = "review-plan.schema.json"
+pointer = "/$id"
+kind = "id-changed"
+reason = "The schema ids moved to slopvac.dev with the docs site, a contract change with a migration note (docs/migrate-2-to-3.md, section 7). Only the prefix changed, and the old URL serves the same file."
+approved_by = "contract owner (D1, slopvac-8l4.24.19)"
+
+[[allow]]
+file = "rule.schema.json"
+pointer = "/$id"
+kind = "id-changed"
+reason = "The schema ids moved to slopvac.dev with the docs site, a contract change with a migration note (docs/migrate-2-to-3.md, section 7). Only the prefix changed, and the old URL serves the same file."
+approved_by = "contract owner (D1, slopvac-8l4.24.19)"
+
+[[allow]]
+file = "rules-output.schema.json"
+pointer = "/$id"
+kind = "id-changed"
+reason = "The schema ids moved to slopvac.dev with the docs site, a contract change with a migration note (docs/migrate-2-to-3.md, section 7). Only the prefix changed, and the old URL serves the same file."
+approved_by = "contract owner (D1, slopvac-8l4.24.19)"
+
+[[allow]]
+file = "setup-output.schema.json"
+pointer = "/$id"
+kind = "id-changed"
+reason = "The schema ids moved to slopvac.dev with the docs site, a contract change with a migration note (docs/migrate-2-to-3.md, section 7). Only the prefix changed, and the old URL serves the same file."
+approved_by = "contract owner (D1, slopvac-8l4.24.19)"
+
+[[allow]]
+file = "style.schema.json"
+pointer = "/$id"
+kind = "id-changed"
+reason = "The schema ids moved to slopvac.dev with the docs site, a contract change with a migration note (docs/migrate-2-to-3.md, section 7). Only the prefix changed, and the old URL serves the same file."
+approved_by = "contract owner (D1, slopvac-8l4.24.19)"
+
+[[allow]]
+file = "tagger.schema.json"
+pointer = "/$id"
+kind = "id-changed"
+reason = "The schema ids moved to slopvac.dev with the docs site, a contract change with a migration note (docs/migrate-2-to-3.md, section 7). Only the prefix changed, and the old URL serves the same file."
+approved_by = "contract owner (D1, slopvac-8l4.24.19)"
+
+[[allow]]
+file = "terms.schema.json"
+pointer = "/$id"
+kind = "id-changed"
+reason = "The schema ids moved to slopvac.dev with the docs site, a contract change with a migration note (docs/migrate-2-to-3.md, section 7). Only the prefix changed, and the old URL serves the same file."
+approved_by = "contract owner (D1, slopvac-8l4.24.19)"
+
+[[allow]]
+file = "version.schema.json"
+pointer = "/$id"
+kind = "id-changed"
+reason = "The schema ids moved to slopvac.dev with the docs site, a contract change with a migration note (docs/migrate-2-to-3.md, section 7). Only the prefix changed, and the old URL serves the same file."
+approved_by = "contract owner (D1, slopvac-8l4.24.19)"

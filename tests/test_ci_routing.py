@@ -185,7 +185,7 @@ def _docs_site_steps() -> list[dict]:
     return load("docs-site.yml")["jobs"]["build"]["steps"]
 
 
-def test_the_docs_site_checks_links_at_the_pages_base_and_the_root_base():
+def test_the_docs_site_checks_links_at_the_root_base_and_the_subpath_base():
     steps = _docs_site_steps()
     names = [s.get("name") for s in steps]
     actions = [s for s in steps if s.get("uses", "").startswith("lycheeverse/lychee-action@")]
@@ -196,17 +196,24 @@ def test_the_docs_site_checks_links_at_the_pages_base_and_the_root_base():
     assert args.split() == ["--version"]
     checks = [s for s in steps if "check_site_links.sh" in s.get("run", "")]
     assert [s["name"] for s in checks] == [
-        "Check internal links at the Pages base",
         "Check internal links at the root base",
+        "Check internal links at the subpath base",
     ]
     for step in checks:
         assert "${{" not in step["run"]  # paths reach the script through env only
         assert set(step["env"]) == {"LINK_ROOT", "LINK_SITE", "LINK_OUT"}
         assert names.index(actions[0]["name"]) < steps.index(step)
-    root_build = next(s for s in steps if s.get("name") == "Build the site at the root base")
-    assert root_build["env"]["DOCS_BASE"] == "/"
-    assert steps.index(root_build) < steps.index(checks[1])
-    assert steps.index(checks[0]) < steps.index(root_build)
+    # The main build is the root base that slopvac.dev serves; a second build checks the
+    # old Pages subpath. The root check runs after the artifact gains CNAME and redirects.
+    finish = steps[names.index("Add the custom domain and the old-base redirects")]
+    assert "scripts/docs/pages_artifact.py site/dist" in finish["run"]
+    assert steps.index(finish) < steps.index(checks[0])
+    subpath_build = next(s for s in steps if s.get("name") == "Build the site at the subpath base")
+    assert subpath_build["env"]["DOCS_BASE"] == "/slopvac/"
+    assert steps.index(checks[0]) < steps.index(subpath_build) < steps.index(checks[1])
+    upload = steps[names.index("Upload the Pages artifact")]
+    assert upload["with"]["path"] == "site/dist"
+    assert steps.index(finish) < steps.index(upload)
     # tests/docs/test_site_link_check.py plants a broken nested link at both bases; the
     # generator test step must run it with lychee required, not skipped.
     test_step = steps[names.index("Test the generator")]

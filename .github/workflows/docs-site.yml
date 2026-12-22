@@ -98,6 +98,7 @@ jobs:
         if: github.event_name != 'push'
         env:
           SLOPVAC_REQUIRE_LYCHEE: "1"
+          SLOPVAC_REQUIRE_NODE: "1"
         run: uv run --extra dev pytest tests/docs
       # The pages go outside the checkout. The linter skips ignored paths, and
       # build/ is ignored.
@@ -151,46 +152,48 @@ jobs:
         run: |
           rm -rf site/dist/api
           cp -R target/doc site/dist/api
+      # The site is served at the root of slopvac.dev. The step writes CNAME and, under
+      # the old GitHub Pages base (legacy_url in docs/site.toml), byte-identical schema
+      # and llms copies plus a redirect page for each page, so old links keep resolving.
+      - name: Add the custom domain and the old-base redirects
+        run: uv run python scripts/docs/pages_artifact.py site/dist
       # Lychee checks the built site offline, so only internal links count; external links
       # are not fetched here (lint.yml checks the README against the network). The site is
-      # checked at both bases: today's Pages base, and the root base that the custom-domain
-      # cutover uses. `DOCS_BASE` sets the base for the generator and for Astro. A symlink
-      # named after the base gives lychee a root where /slopvac/... resolves.
+      # checked at both bases: the root base that slopvac.dev serves, and the old Pages
+      # subpath, which a fork or a preview without a custom domain still uses. `DOCS_BASE`
+      # sets the base for the generator and for Astro. A symlink named after the subpath
+      # gives lychee a root where /slopvac/... resolves.
       # The pinned action only installs lychee (see "Install lychee"). The check itself is
       # scripts/ci/check_site_links.sh, which takes its paths from the environment and
       # builds the page list with find, so no glob goes through the action's eval.
-      - name: Prepare the link-check root for the Pages base
-        id: pages-root
-        run: |
-          set -euo pipefail
-          base="$(python3 -c 'import json; print(json.load(open("site/generated/site.json"))["base"].strip("/"))')"
-          mkdir -p "$RUNNER_TEMP/lychee-root"
-          ln -sfn "$PWD/site/dist" "$RUNNER_TEMP/lychee-root/$base"
-          echo "root=$RUNNER_TEMP/lychee-root" >> "$GITHUB_OUTPUT"
-          echo "index=$RUNNER_TEMP/lychee-root/$base" >> "$GITHUB_OUTPUT"
-      - name: Check internal links at the Pages base
+      - name: Check internal links at the root base
         env:
-          LINK_ROOT: ${{ steps.pages-root.outputs.root }}
-          LINK_SITE: ${{ steps.pages-root.outputs.index }}
-          LINK_OUT: lychee/pages-base.md
+          LINK_ROOT: ${{ github.workspace }}/site/dist
+          LINK_SITE: ${{ github.workspace }}/site/dist
+          LINK_OUT: lychee/root-base.md
         run: bash scripts/ci/check_site_links.sh
-      - name: Generate the pages at the root base
+      - name: Generate the pages at the subpath base
         env:
-          DOCS_BASE: /
+          DOCS_BASE: /slopvac/
         run: >-
           uv run python scripts/docs/build_site.py
-          --out "$RUNNER_TEMP/site-src-root" --starlight site
-      - name: Build the site at the root base
+          --out "$RUNNER_TEMP/site-src-subpath" --starlight site
+      - name: Build the site at the subpath base
         working-directory: site
         env:
           ASTRO_TELEMETRY_DISABLED: "1"
-          DOCS_BASE: /
-        run: npm run build -- --outDir "$RUNNER_TEMP/dist-root"
-      - name: Check internal links at the root base
+          DOCS_BASE: /slopvac/
+        run: npm run build -- --outDir "$RUNNER_TEMP/dist-subpath"
+      - name: Prepare the link-check root for the subpath base
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/lychee-root"
+          ln -sfn "$RUNNER_TEMP/dist-subpath" "$RUNNER_TEMP/lychee-root/slopvac"
+      - name: Check internal links at the subpath base
         env:
-          LINK_ROOT: ${{ runner.temp }}/dist-root
-          LINK_SITE: ${{ runner.temp }}/dist-root
-          LINK_OUT: lychee/root-base.md
+          LINK_ROOT: ${{ runner.temp }}/lychee-root
+          LINK_SITE: ${{ runner.temp }}/lychee-root/slopvac
+          LINK_OUT: lychee/subpath-base.md
         run: bash scripts/ci/check_site_links.sh
       - name: Upload the Pages artifact
         if: ${{ inputs.upload }}
