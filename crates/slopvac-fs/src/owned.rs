@@ -54,6 +54,8 @@ pub struct Node {
     pub links: u64,
     /// Its permission bits.
     pub mode: u32,
+    /// The user id of its owner.
+    pub uid: u32,
 }
 
 impl Node {
@@ -74,6 +76,7 @@ impl Node {
             len: meta.len(),
             links: meta.nlink(),
             mode: meta.mode() & 0o7777,
+            uid: meta.uid(),
         }
     }
 
@@ -82,6 +85,61 @@ impl Node {
     pub const fn id(&self) -> (u64, u64) {
         (self.device, self.inode)
     }
+
+    /// Whether the entry belongs to the effective user of this process.
+    #[must_use]
+    pub fn owned_by_user(&self) -> bool {
+        self.uid == rustix::process::geteuid().as_raw()
+    }
+}
+
+/// Open the private directory `name` in `dir` without following a link, after creating it with
+/// mode 0700 when it is absent. The directory must belong to the effective user and give group
+/// and others no access; its mode is never changed. A link at `name` fails the open, and a
+/// directory of another user or with a wider mode is `PermissionDenied`.
+///
+/// # Errors
+/// The OS error of the create or the open, and `PermissionDenied` as above.
+pub fn open_private_dir(dir: &Dir, name: &OsStr) -> std::io::Result<Dir> {
+    use cap_std::fs::DirBuilderExt as _;
+    let mut builder = cap_std::fs::DirBuilder::new();
+    builder.mode(0o700);
+    match dir.create_dir_with(name, &builder) {
+        Ok(()) => sync_dir(dir)?,
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e),
+    }
+    let opened = dir.open_dir_nofollow(name)?;
+    let node = dir_node(&opened)?;
+    if !node.owned_by_user() || node.mode & 0o077 != 0 {
+        return Err(ErrorKind::PermissionDenied.into());
+    }
+    Ok(opened)
+}
+
+/// Open the lock file `name` in `dir` for reading and writing, without following a link, after
+/// creating it with mode 0600 when it is absent. The file must be a regular file of the
+/// effective user that group and others cannot write; otherwise the open is `PermissionDenied`.
+///
+/// # Errors
+/// The OS error of the open, and `PermissionDenied` as above.
+pub fn open_lock_file(dir: &Dir, name: &OsStr) -> std::io::Result<std::fs::File> {
+    use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt as _};
+    use cap_std::fs::OpenOptionsExt as _;
+    let mut options = cap_std::fs::OpenOptions::new();
+    options
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .follow(FollowSymlinks::No)
+        .mode(0o600);
+    let file = dir.open_with(name, &options)?;
+    let node = Node::of(&file.metadata()?);
+    if node.kind != NodeKind::File || !node.owned_by_user() || node.mode & 0o022 != 0 {
+        return Err(ErrorKind::PermissionDenied.into());
+    }
+    Ok(file.into_std())
 }
 
 /// The entry `name` in `dir`, read without following a link, or `None` when there is none.
@@ -219,6 +277,28 @@ pub fn stage(dir: &Dir, name: &OsStr, bytes: &[u8], mode: u32) -> std::io::Resul
     }
 }
 
+/// A failed [`commit`], split by whether the rename had happened.
+#[derive(Debug, thiserror::Error)]
+pub enum CommitError {
+    /// The rename did not happen: the destination is as it was.
+    #[error("the staged file was not renamed into place: {0}")]
+    NotRenamed(#[source] std::io::Error),
+    /// The rename happened and a later step failed: the destination is the staged file, but the
+    /// new entry may not survive a crash.
+    #[error("the staged file was renamed into place, then a later step failed: {0}")]
+    Renamed(#[source] std::io::Error),
+}
+
+impl CommitError {
+    /// The OS error of the step that failed.
+    #[must_use]
+    pub const fn io(&self) -> &std::io::Error {
+        match self {
+            Self::NotRenamed(e) | Self::Renamed(e) => e,
+        }
+    }
+}
+
 /// Rename the staged file to `name` in `dir`, then sync `dir`.
 ///
 /// The temporary name must still name the staged file, and the file must still hold `bytes`;
@@ -228,20 +308,22 @@ pub fn stage(dir: &Dir, name: &OsStr, bytes: &[u8], mode: u32) -> std::io::Resul
 /// `replace` set an existing destination is replaced.
 ///
 /// # Errors
-/// The OS error of a step, `InvalidData` for a staged file that changed, and `AlreadyExists`
-/// as above. Every failure but a changed staged file removes the staged file.
+/// [`CommitError::NotRenamed`] with the OS error of a step before the rename, `InvalidData`
+/// for a staged file that changed, and `AlreadyExists` as above. Every such failure but a
+/// changed staged file removes the staged file. [`CommitError::Renamed`] when the rename
+/// happened and the directory sync after it failed: the destination then is the staged file.
 pub fn commit(
     dir: &Dir,
     mut staged: Staged,
     name: &OsStr,
     bytes: &[u8],
     replace: bool,
-) -> std::io::Result<()> {
-    if !staged_holds(dir, &staged.temp, &mut staged.file, bytes)? {
-        return Err(std::io::Error::new(
+) -> Result<(), CommitError> {
+    if !staged_holds(dir, &staged.temp, &mut staged.file, bytes).map_err(CommitError::NotRenamed)? {
+        return Err(CommitError::NotRenamed(std::io::Error::new(
             ErrorKind::InvalidData,
             "the staged file changed",
-        ));
+        )));
     }
     let renamed = if replace {
         dir.rename(&staged.temp, dir, name)
@@ -251,9 +333,9 @@ pub fn commit(
     };
     if let Err(e) = renamed {
         remove_if_ours(dir, &staged.temp, &staged.file);
-        return Err(e);
+        return Err(CommitError::NotRenamed(e));
     }
-    sync_dir(dir)
+    sync_dir(dir).map_err(CommitError::Renamed)
 }
 
 /// Remove the staged file, while its temporary name still names it.
@@ -330,7 +412,8 @@ mod tests {
         let temp = staged.temp_name().to_owned();
         std::fs::write(scratch.path().join("f"), b"foreign").unwrap();
         let err = commit(&dir, staged, &name("f"), b"x", false).unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::AlreadyExists);
+        assert!(matches!(err, CommitError::NotRenamed(_)), "{err:?}");
+        assert_eq!(err.io().kind(), ErrorKind::AlreadyExists);
         assert_eq!(std::fs::read(scratch.path().join("f")).unwrap(), b"foreign");
         assert!(node_at(&dir, &temp).unwrap().is_none());
     }
@@ -342,9 +425,24 @@ mod tests {
         let temp = scratch.path().join(staged.temp_name());
         std::fs::write(&temp, b"y").unwrap();
         let err = commit(&dir, staged, &name("f"), b"x", true).unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::InvalidData);
+        assert!(matches!(err, CommitError::NotRenamed(_)), "{err:?}");
+        assert_eq!(err.io().kind(), ErrorKind::InvalidData);
         assert!(temp.exists());
         assert!(!scratch.path().join("f").exists());
+    }
+
+    #[test]
+    fn a_sync_failure_after_the_rename_says_the_file_is_in_place() {
+        let (scratch, dir) = root();
+        let staged = stage(&dir, &name("f"), b"x", 0o600).unwrap();
+        let ino = staged.node().inode;
+        crate::fault::fail_directory_sync(0, 1, 5);
+        let err = commit(&dir, staged, &name("f"), b"x", false).unwrap_err();
+        crate::fault::clear_directory_sync();
+        assert!(matches!(err, CommitError::Renamed(_)), "{err:?}");
+        assert_eq!(err.io().raw_os_error(), Some(5));
+        assert_eq!(node_at(&dir, &name("f")).unwrap().unwrap().inode, ino);
+        assert_eq!(std::fs::read(scratch.path().join("f")).unwrap(), b"x");
     }
 
     #[test]
