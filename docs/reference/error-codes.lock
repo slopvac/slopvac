@@ -2017,6 +2017,7 @@ plugins-sign-rotation-not-later text
 plugins-sign-statement-too-large text
 plugins-sign-version text
 plugins-store-failed error
+plugins-strict-at-position text
 plugins-strict-duplicate-key text
 plugins-strict-integer-range text
 plugins-strict-nesting text

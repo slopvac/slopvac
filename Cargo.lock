@@ -3067,6 +3067,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "slopvac-plugin"
+version = "3.0.0-rc.10"
+dependencies = [
+ "rstest",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "slopvac-plugin-loader"
 version = "3.0.0-rc.10"
 dependencies = [
@@ -3110,6 +3120,7 @@ dependencies = [
  "frontmatter-spans",
  "getrandom 0.4.3",
  "hmac",
+ "insta",
  "jsonschema",
  "minisign",
  "minisign-verify",
@@ -3128,6 +3139,7 @@ dependencies = [
  "slopvac-fs",
  "slopvac-messages",
  "slopvac-model",
+ "slopvac-plugin",
  "slopvac-plugins",
  "slopvac-sanitize",
  "slopvac-update",

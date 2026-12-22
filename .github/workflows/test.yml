@@ -46,14 +46,16 @@ permissions:
 env:
   # The nextest filter of the test binaries that need the build machine, not just their
   # archive: two build an example with cargo (a setup script in .config/nextest.toml builds
-  # it first), one compiles a crate with trybuild, and one reads the grammar crates' sources
-  # from the cargo registry. `rust-doctests` runs them, with the build cache, and the archive
-  # shards of `rust` leave them out.
+  # it first), one compiles a crate with trybuild, one reads the grammar crates' sources from
+  # the cargo registry, and one runs `cargo tree` to check the host's resolved features of the
+  # plugin core. `rust-doctests` runs them, with the build cache, and the shards of `rust` leave
+  # them out.
   BUILD_TREE_TESTS: >-
     binary_id(slopvac-engine::diagram_eval_example) |
     binary_id(slopvac-terms::reference_example) |
     binary_id(slopvac-messages::ui) |
-    binary_id(slopvac-comments::scanners)
+    binary_id(slopvac-comments::scanners) |
+    binary_id(slopvac-plugins::core_driver_edge)
 
 # Pull requests key on their number, and a newer push cancels the older run. Every other
 # event (a push to main, a merge-queue entry, the nightly run or a dispatch) gets a group of

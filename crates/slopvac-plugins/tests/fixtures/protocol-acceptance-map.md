@@ -2,19 +2,19 @@
 
 This page maps sentences of [plugin-protocol.md](../contract/plugin-protocol.md) to the cases of the protocol acceptance corpus. The corpus is the data under `crates/slopvac-plugins/tests/fixtures/protocol-acceptance/`. The harness is `crates/slopvac-plugins/tests/protocol_acceptance.rs`. Each case is a `.bin` file of raw bytes and a `.json` sidecar with the `kind`, the `expect` outcome and the quoted `contract` sentence.
 
-The corpus holds what the contract says a reader accepts and refuses. It checks that moving the protocol codec, the strict JSON reader, the wire types and the reply validators into the `slopvac-plugin` crate changes no behaviour. The new crate implements `ProtocolReader`, and the corpus runs against it unchanged.
+The corpus holds what the contract says a reader accepts and refuses. It checks that moving the protocol codec, the strict JSON reader, the wire types and the reply validators into the `slopvac-plugin` crate changes no behaviour. The harness runs each case through two readers, the host and the `slopvac-plugin` core, and fails when either one leaves the case's `expect` and `code`. The core reads the `frame`, `message`, `reply:error` and `requests` kinds. The other kinds stay host-only until bead `slopvac-8l4.9.216.19` moves their validators to the core, and the harness fails on a kind that is in neither list.
 
 ## Reading a sidecar
 
 - `expect: accept` means the reader yields a valid result. `expect: refuse` names the `code` of the refusal. A per-document error counts as a refusal that carries the code of that error.
 - No case has `expect: host-disagrees`. Where the host and the contract differed, the host or the contract text changed (last section), and the harness refuses a case that records a disagreement.
-- `kind` is `frame`, `message` or `reply:<hook-kind>`. Four more kinds cover other contract shapes: `reply:error`, `reply:initialize`, `declaration`, and `path:document` with `path:resolve`.
+- `kind` is `frame`, `message` or `reply:<hook-kind>`. Five more kinds cover other contract shapes: `reply:error`, `reply:initialize`, `declaration`, `path:document` with `path:resolve`, and `requests`. A `requests` case is a stream of host frames that the plugin side reads under the `maxInFlight` in the sidecar; its `value` lists the ids that a cancel answered at once.
 
 ## What the corpus does not cover
 
 - The request id of a response against the pending request. The harness reads messages and results, not a live connection.
 - The handshake checks that need a process for each case: the version range, the limit ceilings and the manifest comparison.
-- Timers, cancellation and process teardown (H13 to H18, H32 and H33).
+- Timers, the host's side of cancellation and process teardown (H13 to H18, H32 and H33). The `requests` cases cover the plugin's side of section 6.
 - Host-built requests, such as the base64 frame sizes of section 5.5.6.
 
 ## Framing (section 2.1)
@@ -343,6 +343,19 @@ These cases test the body limit a caller hands to the frame reader. They do not 
 | A duplicate key in an object is a framing error in v1, because readers disagree about which value wins. | `error-duplicate-key-is-framing` |
 | `data.slopvac_code` is the stable kebab-case string | `error-label-with-digits`, `error-label-x-prefix-kebab` |
 | Messages are not an interface. | `error-message-empty-is-fine` |
+
+## Requests in flight and cancellation (section 6)
+
+8 cases. Only the core reads them, because the host never reads its own requests. The host's side of the same rules has host tests: it keeps at most `maxInFlight` requests pending, and `h24_an_answer_after_its_call_was_dropped_is_logged` in `tests/host.rs` takes an early `request-cancelled` and drops the late result.
+
+| Contract sentence | Cases |
+|---|---|
+| A host that sends a hook request while `maxInFlight` requests are pending breaks the protocol. | `in-flight-at-the-bound`, `in-flight-over-the-bound`, `in-flight-over-the-bound-of-two` |
+| A request that the plugin answered, `request-cancelled` included (section 6.2), is no longer pending. | `in-flight-early-answer-frees-the-place` |
+| A plugin may answer `request-cancelled` as soon as the cancel arrives, before its handler returns. | `in-flight-cancel-answers-early`, `in-flight-second-cancel-changes-nothing` |
+| A plugin that holds too many cancelled handlers may answer later with the result instead. The request then stays pending and counts toward `maxInFlight` until that answer. | `in-flight-cancel-past-the-handler-bound-is-deferred`, `in-flight-deferred-cancel-keeps-the-place` |
+| A cancel for an unknown or finished id is ignored. | `in-flight-cancel-unknown-id-is-ignored`, `in-flight-cancel-unknown-id-frees-nothing` |
+| The host counts up from 1 and never reuses an id on a connection. A reused pending id gets `invalid-request` and the plugin keeps running. | `in-flight-reused-pending-id-is-refused-alone` |
 
 ## Settled disagreements
 

@@ -7,7 +7,7 @@ crates/slopvac-agents/src/content.rs c7ec7232694b8749 # let _ = write!( v2, " - 
 crates/slopvac-agents/src/content.rs de44a64d2c874d59 # AgentFormat::Claude => format!( "name:
 crates/slopvac-migrate/src/backup.rs 0e39bfd6775fc926 # format!( "entry {} {} {} {:o} {} {}\n",
 crates/slopvac-migrate/src/backup.rs d2446851bb8bb3f1 # let head = format!(
-crates/slopvac-plugins/src/frame.rs e3e771a5dcef2061 # format!("Content-Length:
+crates/slopvac-plugin/src/frame.rs e3e771a5dcef2061 # format!("Content-Length:
 crates/slopvac-plugins/src/index/model.rs e4c211d65ccf6bb5 # write!(f, "{} (fingerprint {})",
 crates/slopvac-plugins/src/oci/auth.rs 441cc169d238ae9d # format!( "Basic {}",
 crates/slopvac-plugins/src/oci/client.rs 12c4b21f204e77fb # "bearer" => format!( "Bearer {}",

@@ -3,7 +3,7 @@
 //! A plugin result is never trusted: spans, ids, edits and paths are checked
 //! here before any other code sees them (plugin-protocol.md sections 5 and 8).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 
 use schemars::JsonSchema;
@@ -16,51 +16,9 @@ use crate::messages::host::{HostPhrase, HostText};
 use crate::protocol::schema::{bare_entry, bare_fields};
 use crate::protocol::text;
 use crate::strict::Overflow;
+use slopvac_plugin::ReplyError;
 
-/// Most edits a fixer may return for one document (threat model section 5.5).
-pub const MAX_EDITS_PER_DOCUMENT: usize = 1000;
-/// Hard ceiling on inserted bytes per document.
-pub const MAX_INSERTED_BYTES: usize = 1 << 20;
-
-/// A half-open byte range into a document's text.
-///
-/// Fields sit in alphabetical order, the order of the wire bytes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct Span {
-    /// One past the last byte.
-    pub end: u64,
-    /// First byte.
-    pub start: u64,
-}
-
-/// Whether `offset` is a valid position in `text` (positions.md, "Valid
-/// offsets"): on a code point boundary, outside a leading BOM and not between
-/// the CR and LF of one CRLF.
-fn offset_is_valid(text: &str, offset: usize) -> bool {
-    let bytes = text.as_bytes();
-    let inside_bom = text.starts_with('\u{feff}') && (1..3).contains(&offset);
-    let inside_crlf =
-        offset > 0 && bytes.get(offset - 1) == Some(&b'\r') && bytes.get(offset) == Some(&b'\n');
-    text.is_char_boundary(offset) && !inside_bom && !inside_crlf
-}
-
-impl Span {
-    /// Whether the span lies inside `text` on valid offsets: character
-    /// boundaries, outside a leading BOM, not between the CR and LF of a CRLF.
-    #[must_use]
-    pub fn fits(&self, text: &str) -> bool {
-        let (Ok(s), Ok(e)) = (usize::try_from(self.start), usize::try_from(self.end)) else {
-            return false;
-        };
-        s <= e && e <= text.len() && offset_is_valid(text, s) && offset_is_valid(text, e)
-    }
-
-    /// Whether `inner` lies inside `self`, endpoints included.
-    #[must_use]
-    pub fn contains(&self, inner: &Span) -> bool {
-        self.start <= inner.start && inner.end <= self.end && inner.start <= inner.end
-    }
-}
+pub use slopvac_plugin::{MAX_EDITS_PER_DOCUMENT, MAX_INSERTED_BYTES, Span, is_kebab};
 
 /// The pattern that the schema publishes for the `path` of a document and of a recipe file:
 /// relative, with no drive letter, no backslash and no `..` segment. The text is the published
@@ -321,50 +279,17 @@ fn invalid(msg: impl Into<String>) -> PluginError {
     PluginError::OutputInvalid(msg.into())
 }
 
-/// Whether `s` matches `^[a-z][a-z0-9-]*$`.
-#[must_use]
-pub fn is_kebab(s: &str) -> bool {
-    let mut chars = s.chars();
-    chars.next().is_some_and(|c| c.is_ascii_lowercase())
-        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-}
-
 /// Parse a JSON-RPC error object (also used for per-entry errors).
 ///
 /// # Errors
 /// [`PluginError::OutputInvalid`] when a required field is missing or mistyped.
 pub fn parse_error_object(v: &Value) -> Result<RpcError, PluginError> {
-    let code = v
-        .get("code")
-        .and_then(Value::as_i64)
-        .ok_or_else(|| invalid(HostPhrase::ErrorCodeMissing.as_static()))?;
-    let message = v
-        .get("message")
-        .and_then(Value::as_str)
-        .ok_or_else(|| invalid(HostPhrase::ErrorMessageMissing.as_static()))?;
-    let slopvac_code = v
-        .pointer("/data/slopvac_code")
-        .and_then(Value::as_str)
-        .filter(|s| is_slopvac_code(s))
-        .ok_or_else(|| invalid(HostPhrase::ErrorPluginCode.as_static()))?;
+    let e = slopvac_plugin::parse_error_object(v)?;
     Ok(RpcError {
-        code,
-        message: message.to_owned(),
-        plugin_code: slopvac_code.to_owned(),
-        data: v.get("data").cloned().unwrap_or(Value::Null),
-    })
-}
-
-fn is_slopvac_code(s: &str) -> bool {
-    let mut parts = s.split('-');
-    parts.next().is_some_and(|p| {
-        p.starts_with(|c: char| c.is_ascii_lowercase())
-            && p.chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
-    }) && parts.all(|p| {
-        !p.is_empty()
-            && p.chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        code: e.code,
+        message: e.message,
+        plugin_code: e.slopvac_code,
+        data: e.data,
     })
 }
 
@@ -380,43 +305,43 @@ pub fn match_entries<'a>(
     key: &str,
     sent: &[&str],
 ) -> Result<Vec<&'a Value>, PluginError> {
-    let entries = result
-        .get("results")
-        .and_then(Value::as_array)
-        .ok_or_else(|| invalid(HostPhrase::ResultsMissing.as_static()))?;
-    let mut by_id: HashMap<&str, &Value> = HashMap::new();
-    for e in entries {
-        let id = e.get(key).and_then(Value::as_str).ok_or_else(|| {
-            invalid(
-                HostText::EntryKeyMissing {
-                    key: key.to_owned(),
-                }
-                .to_string(),
-            )
-        })?;
-        if !sent.contains(&id) {
-            return Err(invalid(
-                HostText::ResultNotRequested { id: id.to_owned() }.to_string(),
-            ));
+    Ok(slopvac_plugin::match_entries(result, key, sent)?)
+}
+
+/// The host's text for a reply that breaks a shared check. The core names the check; the host
+/// renders it through its registry, so the diagnostic reads as it did before the core existed.
+fn reply_text(e: &ReplyError) -> String {
+    let phrase = match e {
+        ReplyError::EntryKeyMissing { key } => {
+            return HostText::EntryKeyMissing { key: key.clone() }.to_string();
         }
-        if by_id.insert(id, e).is_some() {
-            return Err(invalid(
-                HostText::ResultDuplicate { id: id.to_owned() }.to_string(),
-            ));
+        ReplyError::ResultNotRequested { id } => {
+            return HostText::ResultNotRequested { id: id.clone() }.to_string();
         }
+        ReplyError::ResultDuplicate { id } => {
+            return HostText::ResultDuplicate { id: id.clone() }.to_string();
+        }
+        ReplyError::ResultMissing { id } => {
+            return HostText::ResultMissing { id: id.clone() }.to_string();
+        }
+        ReplyError::NonFinite => {
+            return crate::messages::trust::StrictPhrase::NonFinite
+                .as_static()
+                .to_owned();
+        }
+        ReplyError::ErrorCodeMissing => HostPhrase::ErrorCodeMissing,
+        ReplyError::ErrorMessageMissing => HostPhrase::ErrorMessageMissing,
+        ReplyError::ErrorPluginCode => HostPhrase::ErrorPluginCode,
+        ReplyError::ResultsMissing => HostPhrase::ResultsMissing,
+        other => return other.to_string(),
+    };
+    phrase.as_static().to_owned()
+}
+
+impl From<ReplyError> for PluginError {
+    fn from(e: ReplyError) -> Self {
+        invalid(reply_text(&e))
     }
-    sent.iter()
-        .map(|id| {
-            by_id.get(id).copied().ok_or_else(|| {
-                invalid(
-                    HostText::ResultMissing {
-                        id: (*id).to_owned(),
-                    }
-                    .to_string(),
-                )
-            })
-        })
-        .collect()
 }
 
 fn array_of<'a>(entry: &'a Value, field: &str) -> Result<&'a [Value], PluginError> {
@@ -444,10 +369,7 @@ pub(crate) fn checked<T>(
     overflow: &Overflow,
     read: impl Fn(&Value) -> Result<T, PluginError>,
 ) -> Result<T, PluginError> {
-    if overflow.is_read_by(v, &read) {
-        return Err(non_finite());
-    }
-    read(v)
+    slopvac_plugin::checked(v, overflow, read)
 }
 
 /// The error for a number that no finite `f64` holds, where a typed reader reads it.

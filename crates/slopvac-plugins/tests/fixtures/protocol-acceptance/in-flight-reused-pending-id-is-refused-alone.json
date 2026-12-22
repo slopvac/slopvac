@@ -1,0 +1,8 @@
+{
+  "area": "in-flight",
+  "kind": "requests",
+  "expect": "accept",
+  "contract": "Request ids are integers from 1 to 2^53-1. The host counts up from 1 and never reuses an id on a connection, including the ids of finished and cancelled requests.",
+  "value": "cancelled= invalid=1",
+  "max_in_flight": 2
+}

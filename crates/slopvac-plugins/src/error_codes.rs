@@ -28,10 +28,11 @@ pub(crate) struct RpcCode {
 }
 
 impl RpcCode {
-    const fn new(number: i64, name: &'static str, host_maps: bool, meaning: &'static str) -> Self {
+    /// The row for `wire`, the number and name of the protocol core.
+    const fn new(wire: slopvac_plugin::RpcCode, host_maps: bool, meaning: &'static str) -> Self {
         Self {
-            number,
-            name,
+            number: wire.number,
+            name: wire.name,
             host_maps,
             meaning,
         }
@@ -55,103 +56,93 @@ impl HostCode {
 
 /// The code of a binary extractor that declines a whole document. The protocol schema names it
 /// in the rule for `data.reason`.
-pub(crate) const BINARY_INPUT_DECLINED: &str = "binary-input-declined";
+pub(crate) const BINARY_INPUT_DECLINED: &str = slopvac_plugin::BINARY_INPUT_DECLINED.name;
 /// The code of a binary extractor that hit a limit. The protocol schema names it in the rule
 /// for `data.budget` and `data.limit`.
-pub(crate) const EXTRACT_BUDGET: &str = "extract-budget";
+pub(crate) const EXTRACT_BUDGET: &str = slopvac_plugin::EXTRACT_BUDGET.name;
 /// The code of a binary extractor whose input breaks the format.
-pub(crate) const EXTRACT_MALFORMED: &str = "extract-malformed";
+pub(crate) const EXTRACT_MALFORMED: &str = slopvac_plugin::EXTRACT_MALFORMED.name;
 /// The code of a binary extractor whose input is encrypted or protected by a password.
-pub(crate) const BINARY_ENCRYPTED: &str = "binary-encrypted";
+pub(crate) const BINARY_ENCRYPTED: &str = slopvac_plugin::BINARY_ENCRYPTED.name;
 /// The notice for content that an extractor skipped. It is never a per-document error, and the
 /// protocol schema refuses it as one.
 pub(crate) const EXTRACT_UNSUPPORTED: &str = "extract-unsupported";
 
 /// The numeric JSON-RPC codes, in document order.
 pub(crate) const RPC_CODES: &[RpcCode] = &[
-    RpcCode::new(-32700, "parse-error", true, "The body is not valid JSON."),
     RpcCode::new(
-        -32600,
-        "invalid-request",
+        slopvac_plugin::PARSE_ERROR,
+        true,
+        "The body is not valid JSON.",
+    ),
+    RpcCode::new(
+        slopvac_plugin::INVALID_REQUEST,
         true,
         "The body is not a valid message, or it is a batch array, or the plugin is shut down.",
     ),
     RpcCode::new(
-        -32601,
-        "method-not-found",
+        slopvac_plugin::METHOD_NOT_FOUND,
         true,
         "Unknown method, or a hook the plugin did not declare.",
     ),
     RpcCode::new(
-        -32602,
-        "invalid-params",
+        slopvac_plugin::INVALID_PARAMS,
         true,
         "Params do not match the schema, or name an unknown hook id.",
     ),
-    RpcCode::new(-32603, "internal-error", true, "The plugin failed."),
+    RpcCode::new(slopvac_plugin::INTERNAL_ERROR, true, "The plugin failed."),
     RpcCode::new(
-        -32001,
-        "protocol-version-unsupported",
+        slopvac_plugin::PROTOCOL_VERSION_UNSUPPORTED,
         true,
         "No common version. `data.supported` holds the plugin range.",
     ),
     RpcCode::new(
-        -32002,
-        "required-feature-missing",
+        slopvac_plugin::REQUIRED_FEATURE_MISSING,
         true,
         "The host lacks a feature the plugin requires.",
     ),
     RpcCode::new(
-        -32003,
-        "not-initialized",
+        slopvac_plugin::NOT_INITIALIZED,
         true,
         "A request arrived before `initialize` finished.",
     ),
     RpcCode::new(
-        -32004,
-        "message-too-large",
+        slopvac_plugin::MESSAGE_TOO_LARGE,
         true,
         "A message exceeds `maxMessageBytes`.",
     ),
     RpcCode::new(
-        -32005,
-        "request-cancelled",
+        slopvac_plugin::REQUEST_CANCELLED,
         true,
         "The plugin stopped a request after a cancel.",
     ),
     RpcCode::new(
-        -32006,
-        "document-invalid",
+        slopvac_plugin::DOCUMENT_INVALID,
         true,
         "The plugin cannot process this document, for example binary content.",
     ),
     RpcCode::new(
-        -32007,
-        "offline",
+        slopvac_plugin::OFFLINE,
         true,
         "A provider refused the call because offline mode is on.",
     ),
     RpcCode::new(
-        -32008,
-        BINARY_INPUT_DECLINED,
+        slopvac_plugin::BINARY_INPUT_DECLINED,
         true,
         "A binary extractor declines this whole document. -32008 has no other meaning. `extract-unsupported` is a host notice with no number, and a plugin never sends it as an error. A plugin sends this number with `data.reason` `unknown-format` or `variant-unsupported` (section 5.5.4).",
     ),
     RpcCode::new(
-        -32009,
-        EXTRACT_MALFORMED,
+        slopvac_plugin::EXTRACT_MALFORMED,
         true,
         "The bytes break the format, or an embedded payload does not decode.",
     ),
     RpcCode::new(
-        -32010,
-        EXTRACT_BUDGET,
+        slopvac_plugin::EXTRACT_BUDGET,
         true,
         "A binary extractor hit a limit.",
     ),
     RpcCode::new(
-        -32011,
-        BINARY_ENCRYPTED,
+        slopvac_plugin::BINARY_ENCRYPTED,
         true,
         "The container is encrypted or protected by a password. A plugin sends it for an encrypted OpenDocument package, and the host raises it for an encrypted Office Open XML package (section 5.5.4).",
     ),

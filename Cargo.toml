@@ -118,6 +118,7 @@ slopvac-model = { path = "crates/slopvac-model" }
 slopvac-office = { path = "crates/slopvac-office" }
 slopvac-parse = { path = "crates/slopvac-parse" }
 slopvac-pcre2 = { path = "crates/slopvac-pcre2" }
+slopvac-plugin = { path = "crates/slopvac-plugin", default-features = false }
 slopvac-plugin-loader = { path = "crates/slopvac-plugin-loader" }
 slopvac-plugins = { path = "crates/slopvac-plugins" }
 slopvac-pos = { path = "crates/slopvac-pos" }

@@ -1,0 +1,8 @@
+{
+  "area": "in-flight",
+  "kind": "requests",
+  "expect": "refuse",
+  "code": "plugin-protocol-violation",
+  "contract": "A host that sends a hook request while `maxInFlight` requests are pending breaks the protocol. The plugin treats it as a host fault, as it treats a framing error from the host: it exits with status 1.",
+  "max_in_flight": 2
+}

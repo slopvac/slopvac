@@ -1,16 +1,20 @@
 //! Content-Length framing (plugin-protocol.md section 2.1).
+//!
+//! The codec is `slopvac_plugin`'s, the one copy the SDKs share. This module keeps the host's
+//! error type: it renders each framing rule the core names through the host's registry.
 
-use std::io::{self, BufRead, Read, Write};
+use std::io::{self, BufRead};
 
+use slopvac_plugin as wire;
+use slopvac_plugin::FramingError;
 use slopvac_sanitize::line as esc;
 use thiserror::Error;
 
 use crate::messages::host::{self as messages, HostPhrase, HostText};
 
-/// Longest header line, without its line ending.
-pub const MAX_HEADER_LINE: usize = 1024;
-/// Most header lines in one block.
-pub const MAX_HEADER_LINES: usize = 8;
+pub use slopvac_plugin::{
+    MAX_HEADER_LINE, MAX_HEADER_LINES, encode_frame, frame_header, write_frame,
+};
 
 /// Why a frame could not be read.
 #[derive(Debug, Error)]
@@ -23,66 +27,42 @@ pub enum FrameError {
     Io(#[from] io::Error),
 }
 
-fn framing(msg: impl Into<String>) -> FrameError {
-    FrameError::Framing(msg.into())
+/// The host's text for a broken framing rule. The core names the rule; the host renders it
+/// through its registry, so the diagnostic reads as it did before the core existed.
+fn framing_text(rule: FramingError) -> String {
+    let phrase = match rule {
+        FramingError::HeaderTooLong { max } => return HostText::HeaderTooLong { max }.to_string(),
+        FramingError::TooManyHeaders { max } => {
+            return HostText::TooManyHeaders { max }.to_string();
+        }
+        FramingError::BodyTooLong { len, max } => {
+            return HostText::BodyTooLong { len, max }.to_string();
+        }
+        FramingError::EndInHeaderLine => HostPhrase::EndInHeaderLine,
+        FramingError::NoCrlf => HostPhrase::NoCrlf,
+        FramingError::StrayCrLf => HostPhrase::StrayCrLf,
+        FramingError::LengthNotDecimal => HostPhrase::LengthNotDecimal,
+        FramingError::LengthLeadingZeros => HostPhrase::LengthLeadingZeros,
+        FramingError::LengthOverflow64 => HostPhrase::LengthOverflow64,
+        FramingError::LengthOverflowSize => HostPhrase::LengthOverflowSize,
+        FramingError::EndInHeaderBlock => HostPhrase::EndInHeaderBlock,
+        FramingError::NoColon => HostPhrase::NoColon,
+        FramingError::DuplicateLength => HostPhrase::DuplicateLength,
+        FramingError::MissingLength => HostPhrase::MissingLength,
+        FramingError::EndInBody => HostPhrase::EndInBody,
+        other => return other.to_string(),
+    };
+    phrase.as_static().to_owned()
 }
 
-/// Read one header line. `Ok(None)` is end of stream before any byte.
-fn read_line<R: BufRead>(r: &mut R) -> Result<Option<Vec<u8>>, FrameError> {
-    let mut line: Vec<u8> = Vec::new();
-    loop {
-        let buf = r.fill_buf()?;
-        if buf.is_empty() {
-            if line.is_empty() {
-                return Ok(None);
-            }
-            return Err(framing(HostPhrase::EndInHeaderLine.as_static()));
-        }
-        let (take, found) = match buf.iter().position(|&b| b == b'\n') {
-            Some(i) => (i + 1, true),
-            None => (buf.len(), false),
-        };
-        // The line ending adds two bytes beyond the content limit.
-        if line.len() + take > MAX_HEADER_LINE + 2 {
-            return Err(framing(
-                HostText::HeaderTooLong {
-                    max: MAX_HEADER_LINE,
-                }
-                .to_string(),
-            ));
-        }
-        line.extend_from_slice(&buf[..take]);
-        r.consume(take);
-        if found {
-            break;
+impl From<wire::FrameError> for FrameError {
+    fn from(e: wire::FrameError) -> Self {
+        match e {
+            wire::FrameError::Framing(rule) => Self::Framing(framing_text(rule)),
+            wire::FrameError::Io(e) => Self::Io(e),
+            other => Self::Framing(other.to_string()),
         }
     }
-    if !line.ends_with(b"\r\n") {
-        return Err(framing(HostPhrase::NoCrlf.as_static()));
-    }
-    line.truncate(line.len() - 2);
-    if line.contains(&b'\r') || line.contains(&b'\n') {
-        return Err(framing(HostPhrase::StrayCrLf.as_static()));
-    }
-    Ok(Some(line))
-}
-
-/// Parse a `Content-Length` value with checked arithmetic.
-fn parse_length(value: &[u8]) -> Result<usize, FrameError> {
-    if value.is_empty() || !value.iter().all(u8::is_ascii_digit) {
-        return Err(framing(HostPhrase::LengthNotDecimal.as_static()));
-    }
-    if value.len() > 1 && value[0] == b'0' {
-        return Err(framing(HostPhrase::LengthLeadingZeros.as_static()));
-    }
-    let mut n: u64 = 0;
-    for &d in value {
-        n = n
-            .checked_mul(10)
-            .and_then(|n| n.checked_add(u64::from(d - b'0')))
-            .ok_or_else(|| framing(HostPhrase::LengthOverflow64.as_static()))?;
-    }
-    usize::try_from(n).map_err(|_| framing(HostPhrase::LengthOverflowSize.as_static()))
 }
 
 /// Read one frame body, or `None` at a clean end of stream.
@@ -106,78 +86,7 @@ pub fn read_frame_with<R: BufRead>(
     r: &mut R,
     max_body: &dyn Fn() -> usize,
 ) -> Result<Option<Vec<u8>>, FrameError> {
-    let mut length: Option<usize> = None;
-    let mut lines = 0;
-    let mut first = true;
-    loop {
-        let Some(line) = read_line(r)? else {
-            return if first {
-                Ok(None)
-            } else {
-                Err(framing(HostPhrase::EndInHeaderBlock.as_static()))
-            };
-        };
-        first = false;
-        if line.is_empty() {
-            break;
-        }
-        lines += 1;
-        if lines > MAX_HEADER_LINES {
-            return Err(framing(
-                HostText::TooManyHeaders {
-                    max: MAX_HEADER_LINES,
-                }
-                .to_string(),
-            ));
-        }
-        let Some(colon) = line.iter().position(|&b| b == b':') else {
-            return Err(framing(HostPhrase::NoColon.as_static()));
-        };
-        let (name, value) = (&line[..colon], &line[colon + 1..]);
-        if name.eq_ignore_ascii_case(b"content-length") {
-            if length.is_some() {
-                return Err(framing(HostPhrase::DuplicateLength.as_static()));
-            }
-            length = Some(parse_length(value.trim_ascii())?);
-        }
-    }
-    let len = length.ok_or_else(|| framing(HostPhrase::MissingLength.as_static()))?;
-    let max_body = max_body();
-    if len > max_body {
-        return Err(framing(
-            HostText::BodyTooLong { len, max: max_body }.to_string(),
-        ));
-    }
-    let mut body = Vec::new();
-    let got = r.take(len as u64).read_to_end(&mut body)?;
-    if got < len {
-        return Err(framing(HostPhrase::EndInBody.as_static()));
-    }
-    Ok(Some(body))
-}
-
-/// The header of a frame whose body has `len` bytes.
-#[must_use]
-pub fn frame_header(len: usize) -> Vec<u8> {
-    // ast-grep-ignore: user-text-literal
-    format!("Content-Length: {len}\r\n\r\n").into_bytes()
-}
-
-/// Encode one frame.
-#[must_use]
-pub fn encode_frame(body: &[u8]) -> Vec<u8> {
-    let mut out = frame_header(body.len());
-    out.extend_from_slice(body);
-    out
-}
-
-/// Write one frame and flush.
-///
-/// # Errors
-/// Any write error.
-pub fn write_frame<W: Write>(w: &mut W, body: &[u8]) -> io::Result<()> {
-    w.write_all(&encode_frame(body))?;
-    w.flush()
+    Ok(wire::read_frame_with(r, max_body)?)
 }
 
 #[cfg(test)]

@@ -1468,6 +1468,7 @@ BUILD_TREE_BINARIES = {
     ("slopvac-terms", "reference_example"),
     ("slopvac-messages", "ui"),
     ("slopvac-comments", "scanners"),
+    ("slopvac-plugins", "core_driver_edge"),
 }
 
 RECORDING_CARGO = """#!/usr/bin/env bash
