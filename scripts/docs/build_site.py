@@ -38,7 +38,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Container, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -48,6 +48,7 @@ import example_pages
 import fragments
 import guide_pages
 import host_gates
+import landing
 import llms
 import mdlinks
 import pack_inventory
@@ -427,6 +428,12 @@ def core_rules(listing: dict) -> list[dict]:
     return [r for r in listing["rules"] if r["id"].startswith("core:")]
 
 
+def page_rules(listing: dict) -> list[dict]:
+    """The ``core`` rules that get a page: every one that 3.0 still ships."""
+    removed = removed_rules()
+    return [r for r in core_rules(listing) if r["id"].split(":", 1)[1] not in removed]
+
+
 def _check_rule_url(rule: dict, page: str, site: Site) -> None:
     """The ``url`` of a rule must end with the URL path of the page written for it."""
     url = rule.get("url")
@@ -453,12 +460,9 @@ def generate_rules(listing: dict, site: Site | None = None) -> Pages:
         raise RulesListingError("the rules listing has no `core:` rule, so no page can be built")
     pages: Pages = {}
     index = ["# Rules", "", "One page per rule, grouped by category.", ""]
-    removed = removed_rules()
     by_category: dict[str, list[dict]] = {}
-    for rule in core_rules(listing):
-        local = rule["id"].split(":", 1)[1]
-        if local not in removed:
-            by_category.setdefault(rule["category"], []).append(rule)
+    for rule in page_rules(listing):
+        by_category.setdefault(rule["category"], []).append(rule)
     categories = {c["id"]: c for c in listing["categories"] if c["plugin"] == "core"}
     for category_id in sorted(by_category):
         if category_id not in categories:
@@ -864,6 +868,18 @@ def build(
     return pages
 
 
+def landing_page(pages: Container[str], listing: dict | None = None) -> landing.Landing:
+    """The site's landing page, from ``docs/landing.md``, the rule listing and a real run."""
+    listing = listing if listing is not None else rules_listing()
+
+    def rule_link(finding: dict) -> str | None:
+        plugin, _, local = finding["rule_id"].partition(":")
+        path = rule_page_path(finding["category"], local)
+        return path if plugin == "core" and path in pages else None
+
+    return landing.build(pages, page_rules(listing), CORE_VERSION, slopvac_binary(), rule_link)
+
+
 def base_required(env: Mapping[str, str]) -> bool:
     """Whether a missing merge base must fail the build: always in CI."""
     if env.get("SLOPVAC_DOCS_REQUIRE_BASE") == "1":
@@ -969,6 +985,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="SITE_DIR",
         help="also adapt the pages for the Starlight project in SITE_DIR",
     )
+    parser.add_argument(
+        "--no-landing",
+        action="store_true",
+        help="with --starlight, skip the landing page (for builds from test data)",
+    )
     args = parser.parse_args(argv)
     site = load_site(args.config)
     # --plugins-dir selects the whole pack set, so it leaves out the core pack of this checkout.
@@ -993,6 +1014,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 site_url=f"{parts.scheme}://{parts.netloc}",
                 base=parts.path.rstrip("/") or "/",
             )
+            if not args.no_landing:
+                try:
+                    starlight.write_home(landing_page(set(pages)), args.starlight, site.api_version)
+                except landing.LandingError as err:
+                    problems.append(f"landing page: {err}")
     for problem in problems:
         print(problem, file=sys.stderr)
     return 1 if problems else 0

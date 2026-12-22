@@ -64,6 +64,7 @@ def _build_site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
             "--schemas-dir", str(schemas),
             "--plugins-dir", str(tmp_path / "packs"),
             "--starlight", str(site),
+            "--no-landing",
         ]
     )  # fmt: skip
     assert code == 0

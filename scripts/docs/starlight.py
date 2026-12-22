@@ -17,6 +17,7 @@ import shutil
 from pathlib import Path
 
 import mdlinks
+from landing import Landing
 
 Pages = dict[str, str]
 
@@ -56,6 +57,49 @@ def _with_front_matter(text: str) -> str:
     if not match:
         raise ValueError("generated page has no leading '# Title' line")
     return f"---\ntitle: {json.dumps(match[1])}\n---\n\n{text[match.end() :]}"
+
+
+def _root_links(text: str, api_version: str) -> str:
+    """Rewrite the neutral page links of a page served at the site root to routes."""
+    for link in reversed(mdlinks.find_links(text, any_target=True)):
+        route = _route(posixpath.normpath(link.target), api_version)
+        text = text[: link.start] + f"]({route}{link.fragment}{link.title})" + text[link.end :]
+    return text
+
+
+def home_page(landing: Landing, api_version: str) -> str:
+    """The landing page as a Starlight splash page, its hero in front matter.
+
+    Front matter values are JSON strings, which YAML reads as they are.
+    """
+    lines = [
+        "---",
+        f"title: {json.dumps(landing.title)}",
+        f"description: {json.dumps(landing.tagline)}",
+        "template: splash",
+        "hero:",
+        f"  title: {json.dumps(landing.title)}",
+        f"  tagline: {json.dumps(landing.tagline)}",
+        "  actions:",
+    ]
+    for n, (label, link) in enumerate(landing.actions):
+        target = _root_links(f"[x]({link})", api_version)[len("[x](") : -1]
+        lines += [
+            f"    - text: {json.dumps(label)}",
+            f"      link: {json.dumps(target)}",
+            f"      variant: {'primary' if n == 0 else 'minimal'}",
+        ]
+        if n == 0:
+            lines.append("      icon: right-arrow")
+    lines += ["---", "", _root_links(landing.body, api_version)]
+    return "\n".join(lines)
+
+
+def write_home(landing: Landing, site_dir: Path, api_version: str) -> None:
+    """Write the landing page to the root of the Starlight content collection."""
+    target = site_dir / "src" / "content" / "docs" / "index.md"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(home_page(landing, api_version), encoding="utf-8")
 
 
 def write_site(
