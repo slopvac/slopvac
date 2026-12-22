@@ -29,9 +29,9 @@ use crate::messages::trust::TrustPhrase;
 use crate::oci::{Client, Digest, HelperFallback, OciError};
 use crate::output::{
     self, AddResult, CommandName, CommandResult, DeclarationChange, ListResult, ListedBy,
-    ListedCore, ListedKey, ListedPlugin, ListedProvides, ListedState, OutdatedFailure,
-    OutdatedPlugin, OutdatedResult, PluginsOutput, PublishResult, SearchListing, SearchResult,
-    SyncChange, SyncResult, SyncedPlugin, UpdateOutcome, UpdateResult, UpdatedPlugin,
+    ListedCore, ListedFailure, ListedKey, ListedPlugin, ListedProvides, ListedState,
+    OutdatedFailure, OutdatedPlugin, OutdatedResult, PluginsOutput, PublishResult, SearchListing,
+    SearchResult, SyncChange, SyncResult, SyncedPlugin, UpdateOutcome, UpdateResult, UpdatedPlugin,
 };
 use crate::provenance::{DowngradeCause, HeldRecord, ProvenanceError, ProvenanceStore};
 use crate::publish::{PushError, Pushed, Verified, VerifyError};
@@ -163,12 +163,19 @@ pub trait PluginLoader {
 /// it over the loader, so the lists are the ones that a load would use: the library never
 /// expands a glob of its own.
 pub trait Inventory {
-    /// The files of the built-in core pack, or `None` when the loader cannot list them.
-    fn core(&self) -> Option<ListedProvides>;
+    /// The files of the built-in core pack, or the refusal when the loader cannot list them.
+    ///
+    /// # Errors
+    /// The failure that kept the loader from listing them.
+    fn core(&self) -> Result<ListedProvides, ListedFailure>;
 
-    /// The files of the installed plugin `locked`, or `None` when its tree is not installed, does
-    /// not hash to the lock or cannot be listed.
-    fn provides(&self, locked: &LockedPack) -> Option<ListedProvides>;
+    /// The files of the installed plugin `locked`, or the refusal when its tree does not hash to
+    /// the lock, cannot be read or holds a manifest or a glob that the loader refuses. A pack
+    /// that provides nothing is `Ok` with empty lists.
+    ///
+    /// # Errors
+    /// The failure that kept the loader from listing the files.
+    fn provides(&self, locked: &LockedPack) -> Result<ListedProvides, ListedFailure>;
 }
 
 /// Why a plugin could not be loaded. The set is closed and each text comes from the catalog, so
@@ -1935,6 +1942,24 @@ fn render_merged(hit: &MergedHit<'_>, reads: &[IndexRead]) -> String {
     text
 }
 
+/// The listing and the failure of one pack: neither when no inventory is wired, the lists when
+/// the loader produced them, the failure, with its reason on one line, when it could not.
+fn split(
+    listed: Option<Result<ListedProvides, ListedFailure>>,
+) -> (Option<ListedProvides>, Option<ListedFailure>) {
+    match listed {
+        None => (None, None),
+        Some(Ok(provides)) => (Some(provides), None),
+        Some(Err(failure)) => (
+            None,
+            Some(ListedFailure {
+                reason: line(&failure.reason),
+                ..failure
+            }),
+        ),
+    }
+}
+
 fn run_list_result(runner: &Runner<'_>) -> Result<ListResult, RunError> {
     let lock = read_lock(runner, false)?;
     let mut plugins = Vec::new();
@@ -1947,9 +1972,9 @@ fn run_list_result(runner: &Runner<'_>) -> Result<ListResult, RunError> {
             PackState::NotInstalled => ListedState::NotInstalled,
             PackState::Tampered(_) | PackState::InPlaceChanged(_) => ListedState::Changed,
         };
-        let provides = match state {
-            ListedState::Installed => runner.inventory.and_then(|i| i.provides(pack)),
-            ListedState::NotInstalled | ListedState::Changed => None,
+        let (provides, provides_failure) = match state {
+            ListedState::Installed => split(runner.inventory.map(|i| i.provides(pack))),
+            ListedState::NotInstalled | ListedState::Changed => (None, None),
         };
         plugins.push(ListedPlugin {
             id: line(s.id.as_str()),
@@ -1957,6 +1982,7 @@ fn run_list_result(runner: &Runner<'_>) -> Result<ListResult, RunError> {
             kind: kind_name(pack.kind),
             state,
             provides,
+            provides_failure,
         });
     }
     let not_locked = runner
@@ -1965,10 +1991,12 @@ fn run_list_result(runner: &Runner<'_>) -> Result<ListResult, RunError> {
         .filter(|pack| lock.get(&pack.id).is_none())
         .map(|pack| line(pack.id.as_str()))
         .collect();
+    let (provides, provides_failure) = split(runner.inventory.map(Inventory::core));
     Ok(ListResult {
         core: ListedCore {
             version: line(&runner.core_version),
-            provides: runner.inventory.and_then(Inventory::core),
+            provides,
+            provides_failure,
         },
         plugins,
         not_locked,

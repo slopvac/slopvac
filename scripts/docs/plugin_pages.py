@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 
 import yaml
 from mdtext import cell, code, text, untrusted, untrusted_cell
-from pack_inventory import Inventory, Provided
+from pack_inventory import Inventory, Provided, refuse_linked_root
 
 if TYPE_CHECKING:
     from referencing import Registry
@@ -505,6 +505,7 @@ def load_manifests(
     paths = [m for d in dirs for m in sorted(d.glob(f"*/{MANIFEST_FILE}"))] + list(extra)
     manifests: dict[str, tuple[Path, dict]] = {}
     for path in paths:
+        refuse_linked_root(path.parent, path.name)
         data = tomllib.loads(path.read_text())
         pack_id = data.get("id")
         if not isinstance(pack_id, str):

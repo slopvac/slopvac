@@ -227,6 +227,10 @@
           "$ref": "#/$defs/ListedProvides",
           "description": "What the core provides, with the globs of its manifest expanded as the loader expands them. Absent when the loader cannot list the core."
         },
+        "provides_failure": {
+          "$ref": "#/$defs/ListedFailure",
+          "description": "Why `provides` is absent although the loader should have listed the core. An empty listing is present with empty lists; a listing that could not be produced has this."
+        },
         "version": {
           "description": "The version of the binary, which is the version of the core.",
           "type": "string"
@@ -234,6 +238,29 @@
       },
       "required": [
         "version"
+      ],
+      "type": "object"
+    },
+    "ListedFailure": {
+      "additionalProperties": false,
+      "description": "A listing that the loader could not produce for a pack.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "code": {
+          "description": "The code of the refusal, a registry code.",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(?![\\s\\S])",
+          "type": "string"
+        },
+        "reason": {
+          "description": "The reason, as the loader words it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "reason"
       ],
       "type": "object"
     },
@@ -277,6 +304,10 @@
         "provides": {
           "$ref": "#/$defs/ListedProvides",
           "description": "What the plugin provides, with the globs of its manifest expanded as the loader expands them. Absent when the installed tree is missing, changed or unreadable."
+        },
+        "provides_failure": {
+          "$ref": "#/$defs/ListedFailure",
+          "description": "Why `provides` is absent for a plugin whose `state` is `installed`: the loader could not list its files, for a manifest or a glob it refuses or a tree it cannot read. A plugin that provides nothing has `provides` with empty lists and no failure; a plugin whose state is `not-installed` or `changed` has neither member."
         },
         "state": {
           "$ref": "#/$defs/ListedState",

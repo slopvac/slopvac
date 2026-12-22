@@ -81,7 +81,7 @@ pub use in_flight::InFlightBudget;
 pub use manifest_head::{MAX_PLUGIN_MANIFEST_BYTES, ManifestHead};
 pub use messages::cli::{Redacted, Reported, RunError};
 pub use messages::message_entries;
-pub use output::{CommandName, ListedProvides, PluginsOutput, PublishResult};
+pub use output::{CommandName, ListedFailure, ListedProvides, PluginsOutput, PublishResult};
 pub use process::{Teardown, kill_all_live};
 pub use protocol::{HookKind, PluginDeclaration, ProtocolMessage};
 pub use redacted::ExternalPath;

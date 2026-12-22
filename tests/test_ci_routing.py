@@ -175,8 +175,8 @@ def test_docs_site_class_includes(path):
 
 
 def test_the_pages_deploy_runs_on_a_push_under_plugins():
-    workflow = (ROOT / ".github/workflows/docs-deploy.yml").read_text()
-    assert '      - "plugins/**"\n' in workflow
+    workflow = load("docs-deploy.yml")
+    assert "plugins/**" in workflow["on"]["push"]["paths"]
 
 
 @pytest.mark.parametrize(

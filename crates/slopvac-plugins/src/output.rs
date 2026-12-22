@@ -167,6 +167,11 @@ pub(crate) struct ListedCore {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(transform = absent_not_null)]
     pub(crate) provides: Option<ListedProvides>,
+    /// Why `provides` is absent although the loader should have listed the core. An empty
+    /// listing is present with empty lists; a listing that could not be produced has this.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(transform = absent_not_null)]
+    pub(crate) provides_failure: Option<ListedFailure>,
 }
 
 /// One locked plugin as `plugins list` shows it.
@@ -186,6 +191,34 @@ pub(crate) struct ListedPlugin {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(transform = absent_not_null)]
     pub(crate) provides: Option<ListedProvides>,
+    /// Why `provides` is absent for a plugin whose `state` is `installed`: the loader could not
+    /// list its files, for a manifest or a glob it refuses or a tree it cannot read. A plugin
+    /// that provides nothing has `provides` with empty lists and no failure; a plugin whose
+    /// state is `not-installed` or `changed` has neither member.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(transform = absent_not_null)]
+    pub(crate) provides_failure: Option<ListedFailure>,
+}
+
+/// A listing that the loader could not produce for a pack.
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
+pub struct ListedFailure {
+    /// The code of the refusal, a registry code.
+    pub(crate) code: KebabName,
+    /// The reason, as the loader words it.
+    pub(crate) reason: String,
+}
+
+impl ListedFailure {
+    /// The failure with the registry code `code` and the text `reason`.
+    #[must_use]
+    pub fn new(code: &str, reason: &str) -> Self {
+        Self {
+            code: self::code(code),
+            reason: reason.to_owned(),
+        }
+    }
 }
 
 /// How the installed tree of a locked plugin stands.

@@ -86,17 +86,28 @@ impl LoadRefusal {
 /// The listing of `plugins list --format json`: the files each pack provides, as the loader
 /// expands the globs of its manifest.
 impl slopvac_plugins::Inventory for InstalledPlugins<'_> {
-    fn core(&self) -> Option<slopvac_plugins::ListedProvides> {
+    fn core(&self) -> Result<slopvac_plugins::ListedProvides, slopvac_plugins::ListedFailure> {
         slopvac_plugin_loader::core_provides()
-            .ok()
             .map(|p| listed(&p))
+            .map_err(|e| failure(e.code(), &e))
     }
 
-    fn provides(&self, locked: &LockedPack) -> Option<slopvac_plugins::ListedProvides> {
+    fn provides(
+        &self,
+        locked: &LockedPack,
+    ) -> Result<slopvac_plugins::ListedProvides, slopvac_plugins::ListedFailure> {
         slopvac_plugin_loader::installed_provides(locked, &self.project_root, &self.store)
-            .ok()
             .map(|p| listed(&p))
+            .map_err(|e| failure(e.code(), &e))
     }
+}
+
+/// The refusal `error` with its catalogued `code`, or `plugin-not-loaded` for one without.
+fn failure(code: Option<&str>, error: &dyn std::fmt::Display) -> slopvac_plugins::ListedFailure {
+    slopvac_plugins::ListedFailure::new(
+        code.unwrap_or_else(|| not_loaded_code()),
+        &error.to_string(),
+    )
 }
 
 /// `provides` as the document of `plugins list` holds it.

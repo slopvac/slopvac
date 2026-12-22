@@ -31,6 +31,18 @@ class InventoryError(SystemExit):
     """The binary gave no usable inventory. Stops the build."""
 
 
+def refuse_linked_root(root: Path, manifest_file: str = "slopvac-plugin.toml") -> None:
+    """Stop when a pack root, or the manifest in it, is a link.
+
+    ``copytree(..., symlinks=True)`` keeps the links inside a tree but follows a link at its
+    root, and a manifest read through a link names a pack outside the checkout. Both are refused
+    before anything reads the pack.
+    """
+    for path in (root, root / manifest_file):
+        if path.is_symlink():
+            raise InventoryError(f"{path} is a link; a pack is a real directory in this checkout")
+
+
 def _run(binary: Path, root: Path, home: Path, *args: str) -> str:
     env = {
         "PATH": os.environ.get("PATH", ""),
@@ -62,11 +74,26 @@ def _run(binary: Path, root: Path, home: Path, *args: str) -> str:
 
 
 def _provided(entry: object, what: str) -> dict[str, list[str]]:
+    """The lists of one listing entry.
+
+    A pack that provides nothing has ``provides`` with empty lists. A pack whose listing the
+    loader could not produce has ``provides_failure`` instead, and stops the build with its
+    reason.
+    """
     if not isinstance(entry, dict):
+        raise InventoryError(f"`slopvac plugins list` gave no listing for {what}")
+    failure = entry.get("provides_failure")
+    if isinstance(failure, dict):
+        raise InventoryError(
+            f"`slopvac plugins list` could not list the files of {what}: "
+            f"[{failure.get('code')}] {failure.get('reason')}"
+        )
+    provides = entry.get("provides")
+    if not isinstance(provides, dict):
         raise InventoryError(f"`slopvac plugins list` gave no provides for {what}")
     out: dict[str, list[str]] = {}
     for kind in KINDS:
-        files = entry.get(kind)
+        files = provides.get(kind)
         if not isinstance(files, list) or not all(isinstance(f, str) for f in files):
             raise InventoryError(f"`slopvac plugins list` gave a bad `{kind}` list for {what}")
         out[kind] = files
@@ -85,6 +112,7 @@ def collect(binary: Path, packs: Mapping[str, Path]) -> Inventory:
         home.mkdir()
         (root / "slopvac.toml").write_text("schema_version = 3\n", encoding="utf-8")
         for pack_id, source in packs.items():
+            refuse_linked_root(source)
             target = root / "packs" / pack_id
             # The whole tree, links kept as links: the loader's listing skips only the manifest.
             shutil.copytree(source, target, symlinks=True)
@@ -95,9 +123,9 @@ def collect(binary: Path, packs: Mapping[str, Path]) -> Inventory:
         result = document["result"]
     except (json.JSONDecodeError, KeyError, TypeError) as err:
         raise InventoryError("`slopvac plugins list --format json` gave no result") from err
-    inventory = {"core": _provided(result["core"].get("provides"), "the core pack")}
+    inventory = {"core": _provided(result["core"], "the core pack")}
     for plugin in result["plugins"]:
-        inventory[plugin["id"]] = _provided(plugin.get("provides"), f"pack {plugin['id']!r}")
+        inventory[plugin["id"]] = _provided(plugin, f"pack {plugin['id']!r}")
     missing = sorted(set(packs) - set(inventory))
     if missing:
         raise InventoryError(f"`slopvac plugins list` left out {', '.join(missing)}")
