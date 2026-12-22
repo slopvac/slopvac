@@ -160,9 +160,10 @@ impl ManifestHead {
         if self.kind != "code" {
             return None;
         }
-        if let Ok(declaration) =
-            toml::Value::Table(self.plugin()?.clone()).try_into::<PluginDeclaration>()
-        {
+        // Through JSON, so a table given as an array is refused as in a JSON declaration
+        // (`typed::from_value`); TOML's own decode reads a struct from an array.
+        let plugin = serde_json::to_value(self.plugin()?).ok()?;
+        if let Ok(declaration) = crate::typed::from_value::<PluginDeclaration>(&plugin) {
             Some(declaration)
         } else {
             // `plugins update` locks such a version and prints no declaration lines for it,
@@ -502,7 +503,16 @@ mod tests {
     #[case::binary_extractor_without_formats(
         "kind = \"code\"\n[plugin]\nnetwork = false\n\
         hooks = [{ kind = \"binary-extractor\", id = \"office\" }]\n\
+        features = { required = [], optional = [] }
+"
+    )]
+    // A table given as a TOML array is refused, at the top and inside a list, as in JSON.
+    #[case::hook_as_array(
+        "kind = \"code\"\n[plugin]\nnetwork = false\nhooks = [[\"tagger\", \"main\"]]\n\
         features = { required = [], optional = [] }\n"
+    )]
+    #[case::features_as_array(
+        "kind = \"code\"\n[plugin]\nnetwork = false\nhooks = []\nfeatures = [[], []]\n"
     )]
     fn a_manifest_without_a_code_declaration_has_none(#[case] text: &str) {
         assert_eq!(head(text).declaration(), None);

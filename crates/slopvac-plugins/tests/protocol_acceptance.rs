@@ -231,7 +231,7 @@ fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Outcome {
     let Ok(v) = strict::parse(bytes) else {
         return Outcome::Refuse(VIOLATION.into());
     };
-    match serde_json::from_value::<T>(v) {
+    match slopvac_plugins::typed::from_value::<T>(&v) {
         Ok(_) => Outcome::Accept(None),
         Err(_) => Outcome::Refuse(OUTPUT_INVALID.into()),
     }
