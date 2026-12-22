@@ -72,7 +72,7 @@ A plugin tag does not start `release.yml`, because `plugin-*` does not match `v*
 
 #### Pull request checks
 
-The `Plugins` job in `test.yml` checks each plugin directory that a pull request or merge-queue entry changes. A scheduled or manual run checks every plugin. The job reports through `ci-gate`, which the required `Tests gate` context mirrors, and it builds nothing when no plugin changed. `scripts/ci/plugins_check.py` holds the checks:
+The `Plugins` job in `test.yml` checks each plugin directory that a pull request or merge-queue entry changes. A scheduled or manual run checks every plugin. The job reports through `ci-gate`, whose `ci-gate / verdict` check the main ruleset requires, and it builds nothing when no plugin changed. `scripts/ci/plugins_check.py` holds the checks:
 
 - `slopvac plugins validate` and `slopvac plugins test` must exit 0 with the binary built from the PR head. Exit 2, incomplete, fails too.
 - The same two commands must pass with the latest stable v3 release. The job downloads the `aarch64-unknown-linux-gnu` archive and checks its published sha256. It then checks the minisign signature against `keys/slopvac-release.pub`, and the trusted comment must name that archive and release. While GitHub lists no v3 release, the job skips this step with a notice. A release listing that is not well-formed fails the job, and so does an API, download or verification error.

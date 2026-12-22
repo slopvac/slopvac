@@ -27,7 +27,7 @@ import yaml
 
 from tests.ci_plan_runner import run_plan, run_plan_outputs
 from tests.workflow_expr import evaluate as evaluate_expr
-from tests.workflow_expr import render, run_jobs
+from tests.workflow_expr import run_jobs
 from tests.workflow_expr import value as expression_value
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -64,10 +64,9 @@ def test_every_path_class_is_a_changes_output_and_vice_versa():
     assert set(JOBS["changes"]["outputs"]) - scope_outputs == set(CLASSES)
 
 
-def test_gate_needs_every_job_except_the_required_context_shims():
+def test_gate_needs_every_job():
     # ci-gate needs the planner and every gated job.
-    shims = {"gate", "lint-gate-compat", "security-gate-compat"}
-    assert set(GATE_NEEDS) == set(JOBS) - {"ci-gate"} - shims
+    assert set(GATE_NEEDS) == set(JOBS) - {"ci-gate"}
 
 
 # --- path classes -----------------------------------------------------------
@@ -815,8 +814,8 @@ def fast_gate_output(verdict: str = "pass") -> dict[str, dict[str, object]]:
 
 
 
-# The gate jobs and the required-context shims run in every run, cancelled or not.
-ALWAYS_RUN = {"fast-gate", "ci-gate", "gate", "lint-gate-compat", "security-gate-compat"}
+# The gate jobs run in every run, cancelled or not.
+ALWAYS_RUN = {"fast-gate", "ci-gate"}
 CANCEL_EVENTS = ["pull_request", "workflow_dispatch", "push"]
 # Every other job whose condition names a status function replaces the implicit
 # `success()`, so its own condition must stop it in a cancelled run.
@@ -883,10 +882,8 @@ def test_a_draft_runs_no_suite_and_still_reaches_the_gate():
 # A skipped job reports success to branch protection, so the required checks
 # must run on a draft to fail it. Only a push to main skips them: no branch
 # protection applies there, and the queue run already passed the gates.
-REQUIRED = {"gate": "Tests gate", "lint-gate-compat": "gate", "security-gate-compat": "security-gate"}
-
-
-CHECKS = {**REQUIRED, "ci-gate": "ci-gate"}
+# The main ruleset requires `ci-gate / verdict`: the `verdict` job of the ci-gate call.
+CHECKS = {"ci-gate": "ci-gate"}
 GATED_EVENTS = [
     {"github.event_name": "pull_request", "github.event.action": action}
     for action in ("opened", "synchronize", "reopened", "ready_for_review")
@@ -902,33 +899,11 @@ GATED_EVENTS = [
 @pytest.mark.parametrize("context", GATED_EVENTS)
 def test_required_checks_are_never_skipped(job, context):
     assert evaluate_expr(JOBS[job]["if"], context) is True
-    if job in REQUIRED:
-        assert render(JOBS[job]["name"], context) == REQUIRED[job]
 
 
 @pytest.mark.parametrize("job", sorted(CHECKS))
 def test_no_gate_runs_on_a_push(job):
     assert evaluate_expr(JOBS[job]["if"], {"github.event_name": "push"}) is False
-
-
-@pytest.mark.parametrize(("job", "context"), sorted(REQUIRED.items()))
-def test_each_required_context_mirrors_ci_gate(job, context):
-    # The main ruleset requires these three names; each one only mirrors ci-gate.
-    assert render(JOBS[job]["name"], {"github.event_name": "pull_request"}) == context
-    assert JOBS[job]["needs"] == "ci-gate"
-    assert JOBS[job]["steps"][0]["env"] == {"RESULT": "${{ needs.ci-gate.result }}"}
-
-
-@pytest.mark.parametrize(
-    ("result", "code"), [("success", 0), ("failure", 1), ("skipped", 1), ("cancelled", 1)]
-)
-@pytest.mark.parametrize("job", sorted(REQUIRED))
-def test_compat_checks_pass_only_when_the_gate_passed(job, result, code):
-    step = JOBS[job]["steps"][0]
-    proc = subprocess.run(
-        ["bash", "-c", step["run"]], env={**os.environ, "RESULT": result}, check=False
-    )
-    assert proc.returncode == code
 
 
 # --- full suite on the queue and main ---------------------------------------
@@ -2118,7 +2093,7 @@ def test_a_dispatch_only_job_waits_for_the_fast_gate(job):
 # The `heavy` output follows the planner: a dispatch only.
 BRACKET = re.compile(r"\['([\w-]+)'\]")
 ALL_CLASSES = dict.fromkeys(FLAG_ENV.values(), "true")
-GATES = {"ci-gate", *REQUIRED}
+GATES = {"ci-gate"}
 HEAVY_TIER = {"heavy"}
 
 
