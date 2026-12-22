@@ -393,7 +393,7 @@ No release shipped the earlier names, so no old code is retired: each one goes.
 
 ### 8.1 Machine output
 
-`plugins sync`, `plugins add`, `plugins update`, `plugins outdated`, `plugins search` and `plugins publish` take `--format text|json`. `--json` stands for `--format json`, and a command takes one of the two, not both. Text is the default, and its output is the same with or without the flag. With `--format json`, standard output carries one JSON document and nothing else. `schemas/v3/plugins-output.schema.json` describes it. The other commands of the group take neither flag.
+`plugins sync`, `plugins add`, `plugins update`, `plugins outdated`, `plugins search` and `plugins publish` take `--format text|json`. `--json` stands for `--format json`, and a command takes one of the two, not both. Text is the default, and its output is the same with or without the flag. With `--format json`, standard output carries one JSON document and nothing else. `schemas/v3/plugins-output.schema.json` describes it. The other commands of the group take neither flag. The JSON spells C1 controls and bidirectional characters as `\uXXXX` escapes, as [the lint report](lint-report.md#read-a-report) describes.
 
 The document has these members:
 

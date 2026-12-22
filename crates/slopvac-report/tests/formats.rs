@@ -415,6 +415,28 @@ fn text_output_has_no_raw_terminal_controls(#[case] hostile: &str) {
     assert!(rendered.contains("\\u{"), "escaped visibly: {rendered:?}");
 }
 
+/// A finding path and a notice path reach rdjsonl as `\u202e` escapes and read back exactly.
+#[test]
+fn rdjsonl_escapes_bidi_controls_in_finding_and_notice_paths() {
+    let name = "a\u{202e}b.md";
+    let mut report = report_for(Some((0, 1)), [1, 1, 1, 2], "m");
+    report.documents[0].path = name.to_owned().try_into().unwrap();
+    let mut value = serde_json::to_value(&report).unwrap();
+    value["notices"] = json!([{"code": "n-code", "level": "info", "message": "m", "path": name}]);
+    let report: Report = serde_json::from_value(value).unwrap();
+    let sources: HashMap<String, String> = HashMap::from([(name.to_owned(), "a".into())]);
+    let rendered = render(Format::Rdjsonl, &report, &sources).unwrap();
+    assert!(
+        rendered.contains("\\u202e") && !rendered.contains('\u{202e}'),
+        "{rendered}"
+    );
+    let paths: Vec<Value> = rendered
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap()["location"]["path"].clone())
+        .collect();
+    assert_eq!(paths, [json!(name), json!(name)], "{rendered}");
+}
+
 #[rstest::rstest]
 #[case::csi("\u{1b}[31mred")]
 #[case::osc_bel("\u{1b}]0;title\u{7}x")]

@@ -145,7 +145,8 @@ fn the_lint_format_row_is_exactly_the_clap_definition() {
                 `codeclimate`, `junit`, `checkstyle`, `markdown`, `html` | none | Report format. \
                 Without --format or a shorthand such as --json, --out and --open write html, a \
                 terminal gets pretty, and other output gets text. full is pretty with the source line \
-                quoted under a caret. |";
+                quoted under a caret. json, codeclimate and rdjsonl spell C1 controls and bidirectional \
+                characters as \\\\uXXXX escapes \\(docs/contract/lint-report.md\\). |";
     assert!(rows(page(&pages, "cli/lint.md")).contains(&want));
 }
 

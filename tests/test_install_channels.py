@@ -422,16 +422,6 @@ def pinned_uv() -> str:
     return str(step["with"]["version"])
 
 
-def release_pinned_default() -> str:
-    """The PyPI version of this checkout's release, from the workspace Cargo.toml."""
-    cargo = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"][
-        "version"
-    ]
-    match = re.fullmatch(r"(\d+\.\d+\.\d+)(?:-rc\.(\d+))?", cargo)
-    assert match, f"unexpected workspace version {cargo}"
-    return match[1] + (f"rc{match[2]}" if match[2] else "")
-
-
 # A stand-in for `uv tool install` that applies uv's hash rules to what it is asked
 # for. It refuses an option that the pinned uv does not accept, records the slopvac
 # request, then serves a wheel whose sha256 is $FAKE_WHEEL_SHA256: a request that
@@ -569,13 +559,13 @@ def test_the_uv_stand_in_refuses_what_the_pinned_uv_refuses(tmp_path):
 @pytest.mark.xfail(
     strict=True,
     raises=AssertionError,
-    reason="pending slopvac-8l4.13.135: expected an exact, hash-pinned install whose "
-    "empty version is the release-pinned default; today the install takes no hash, "
-    "and an empty version installs the newest release",
+    reason="pending slopvac-8l4.13.135: an explicit `version` is an exact pin but takes no "
+    "hash. An empty version resolves the latest stable release and pins its wheel hashes "
+    "(tests/test_action_install.py)",
 )
-@pytest.mark.parametrize("version", ["", "3.0.0"], ids=["empty", "explicit"])
+@pytest.mark.parametrize("version", ["3.0.0"], ids=["explicit"])
 def test_the_action_installs_only_an_exact_hash_checked_slopvac(tmp_path, version):
-    """K19: one exact version, and a wheel that does not match its hash is refused.
+    """K19: an explicit version is one exact pin, and a wheel that does not match its hash is refused.
 
     This is a structural check: the fake `uv` enforces the `--hash` values it reads from
     a requirements file, and pinned uv (0.13.4, `resolve_names`) drops that metadata
@@ -587,7 +577,7 @@ def test_the_action_installs_only_an_exact_hash_checked_slopvac(tmp_path, versio
     done, request = run_install(tmp_path, version, served=tampered)
     assert request is not None, f"uv refused the Action's request: {done.stderr}"
     assert request["exact"], f"the install is not pinned to one version: {request}"
-    assert request["version"] == (version or release_pinned_default()), request
+    assert request["version"] == version, request
     assert request["hashes"], f"the install takes no wheel hash: {request}"
     assert done.returncode != 0, "a wheel with the wrong hash was installed"
     done, _ = run_install(tmp_path, version, served=request["hashes"][0])

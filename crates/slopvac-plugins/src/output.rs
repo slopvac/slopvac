@@ -490,7 +490,9 @@ impl PluginsOutput {
             clippy::expect_used,
             reason = "the document holds strings, numbers, booleans and lists only, which always serialize"
         )]
-        let mut text = serde_json::to_string_pretty(self).expect("the document serializes");
+        let mut text = serde_json::to_string_pretty(self)
+            .map(slopvac_sanitize::json_document)
+            .expect("the document serializes");
         text.push('\n');
         text
     }
@@ -552,4 +554,19 @@ pub(crate) fn code(code: &str) -> KebabName {
         reason = "every code of the group is a registry constant, which the registry tests hold to kebab-case"
     )]
     KebabName::new(code).expect("an error code is kebab-case")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_json_document_escapes_bidi_controls_and_reads_back() {
+        let message = "bad path a\u{202e}b\u{85}c".to_owned();
+        let code = KebabName::new("plugin-failed").expect("kebab");
+        let text = PluginsOutput::failed(CommandName::Search, code, message.clone()).to_json();
+        assert!(text.contains("a\\u202eb\\u0085c"), "{text}");
+        let back: serde_json::Value = serde_json::from_str(&text).expect("json");
+        assert_eq!(back["error"]["message"], message);
+    }
 }

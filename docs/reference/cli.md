@@ -25,7 +25,7 @@ Lint prose and source comments. Bare paths run this command.
 | `--config` | Use this slopvac.toml instead of the nearest one. |
 | `--category` | Run only these categories or rules. Repeatable. A category that is not selected, directly or through one of its rules, counts for nothing in the score. |
 | `--disable` | Disable a category or a qualified rule ID. Repeatable. A disabled category counts for nothing in the score. |
-| `--format` | Report format. Without --format or a shorthand such as --json, --out and --open write html, a terminal gets pretty, and other output gets text. full is pretty with the source line quoted under a caret. |
+| `--format` | Report format. Without --format or a shorthand such as --json, --out and --open write html, a terminal gets pretty, and other output gets text. full is pretty with the source line quoted under a caret. json, codeclimate and rdjsonl spell C1 controls and bidirectional characters as \uXXXX escapes (docs/contract/lint-report.md). |
 | `--out` | Write the report here instead of standard output. |
 | `--open` | Open the HTML report in a browser. |
 | `--json` | Alias for --format json. |
@@ -56,7 +56,7 @@ Explain a rule.
 | Argument | Description |
 | --- | --- |
 | `<RULE>` | Qualified rule ID. |
-| `--format` | Output format. |
+| `--format` | Output format. JSON spells C1 controls and bidirectional characters as \uXXXX escapes (docs/contract/lint-report.md). |
 | `--config` | Use this slopvac.toml instead of the nearest one. |
 | `--json` | Alias for --format json. |
 | `--md` | Alias for --format md. |
@@ -74,7 +74,7 @@ List rules.
 | `--kind` | Only this match kind. |
 | `--genre` | Only rules in categories recommended for this genre or a genre it extends. |
 | `--include-excluded` | With --genre, keep rules whose applies_to excludes the genre. |
-| `--format` | Output format. |
+| `--format` | Output format. JSON spells C1 controls and bidirectional characters as \uXXXX escapes (docs/contract/lint-report.md). |
 | `--config` | Use this slopvac.toml instead of the nearest one. |
 | `--json` | Alias for --format json. |
 | `--md` | Alias for --format md. |
@@ -103,7 +103,7 @@ Check the binary, configuration and plugin health.
 
 | Argument | Description |
 | --- | --- |
-| `--format` | Output format. |
+| `--format` | Output format. JSON spells C1 controls and bidirectional characters as \uXXXX escapes (docs/contract/lint-report.md). |
 | `--config` | Use this slopvac.toml instead of the nearest one. |
 | `--json` | Alias for --format json. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start, and a plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
@@ -438,7 +438,7 @@ Add a plugin to the project config, lock its version and install it: the newest 
 | `--version` | The version requirement of the entry, such as `^1.2`. Without it, add locks version X.Y.Z and writes `^X.Y.Z`: the newest stable version of an `oci://` source, or the version in the manifest of any other source. |
 | `--namespace` | Take the listing in this namespace, when the indexes list the id in several. |
 | `--index` | Search only the configured index with this name. |
-| `--format` | Output format. |
+| `--format` | Output format. JSON spells C1 controls and bidirectional characters as \uXXXX escapes (docs/contract/lint-report.md). |
 | `--json` | Alias for --format json. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start, and a plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
@@ -452,7 +452,7 @@ Search the plugin indexes that the config names.
 | --- | --- |
 | `<QUERY>` | Words to look for in plugin ids and descriptions. |
 | `--index` | Search only the configured index with this name. |
-| `--format` | Output format. |
+| `--format` | Output format. JSON spells C1 controls and bidirectional characters as \uXXXX escapes (docs/contract/lint-report.md). |
 | `--json` | Alias for --format json. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start, and a plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
@@ -465,7 +465,7 @@ Install what the lock pins and verify each digest.
 | Argument | Description |
 | --- | --- |
 | `--allow-provenance-downgrade` | Skip the provenance floor check, so a lock entry with another source kind, registry or namespace than the one locked with a verified signature is accepted. `update` also accepts an entry that records no signature. `sync` and `trust` still refuse an unsigned OCI entry and verify its signature. |
-| `--format` | Output format. |
+| `--format` | Output format. JSON spells C1 controls and bidirectional characters as \uXXXX escapes (docs/contract/lint-report.md). |
 | `--json` | Alias for --format json. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start, and a plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
@@ -487,7 +487,7 @@ List newer versions from the pinned sources.
 
 | Argument | Description |
 | --- | --- |
-| `--format` | Output format. |
+| `--format` | Output format. JSON spells C1 controls and bidirectional characters as \uXXXX escapes (docs/contract/lint-report.md). |
 | `--json` | Alias for --format json. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start, and a plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
@@ -501,7 +501,7 @@ Move the lock to the newest versions that the config allows. Before it writes th
 | --- | --- |
 | `<ID>` | Update only these plugins. Default: every locked plugin. |
 | `--allow-provenance-downgrade` | Skip the provenance floor check, so a lock entry with another source kind, registry or namespace than the one locked with a verified signature is accepted. `update` also accepts an entry that records no signature. `sync` and `trust` still refuse an unsigned OCI entry and verify its signature. |
-| `--format` | Output format. |
+| `--format` | Output format. JSON spells C1 controls and bidirectional characters as \uXXXX escapes (docs/contract/lint-report.md). |
 | `--json` | Alias for --format json. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start, and a plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
@@ -617,7 +617,7 @@ Push the artifact that plugins build wrote, with its minisign signature, and tag
 | `<PATH>` | The plugin directory. Default: the current directory. |
 | `--to` | The repository to publish to: the one that plugins build was given. |
 | `--signature` | The minisign signature of the statement that plugins build wrote. |
-| `--format` | Output format. |
+| `--format` | Output format. JSON spells C1 controls and bidirectional characters as \uXXXX escapes (docs/contract/lint-report.md). |
 | `--json` | Alias for --format json. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start, and a plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
