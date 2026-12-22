@@ -92,6 +92,9 @@ def unwired_kind_patterns(root: Path = ROOT) -> list[re.Pattern[str]]:
             re.compile(rf"\b{_ALL_KIND_WORDS}s?,?\s+(?:or\s+|and\s+)?{word}s?\b", re.I),
             re.compile(rf"\b{word}s?,?\s+(?:or\s+|and\s+)?{_ALL_KIND_WORDS}s?\b", re.I),
         ]
+        # A literal manifest value: `kind = "fixer"`, also in snake or kebab case.
+        spelled = re.sub(r"(?<=[a-z])(?=[A-Z])", r"[_-]?", kind).lower()
+        patterns.append(re.compile(rf"""\bkind\s*=\s*["']{spelled}["']""", re.I))
         if kind == "Recipe":
             patterns.append(re.compile(r"\brecipes?\b", re.I))
     return patterns

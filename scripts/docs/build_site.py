@@ -92,7 +92,12 @@ FILE_EMBEDS = {
     "file/workflow-reviewdog": ("examples/github-workflow-reviewdog.yml", "yaml"),
     "file/binary-inputs-config": ("examples/binary-inputs.slopvac.toml", "toml"),
 }
-RELEASE_TAG = f"v{CORE_VERSION}"
+def release_ref(version: str) -> str:
+    """The Git ref that holds a release: candidates are tagged ``rc/v<version>``, finals ``v<version>``."""
+    return f"rc/v{version}" if "-rc." in version else f"v{version}"
+
+
+RELEASE_TAG = release_ref(CORE_VERSION)
 REPO_URL = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["repository"]
 SITE_CONFIG = ROOT / "docs" / "site.toml"
 CARGO = "cargo"
@@ -779,11 +784,19 @@ def build(
     return pages
 
 
+def base_required(env: Mapping[str, str]) -> bool:
+    """Whether a missing merge base must fail the build: always in CI."""
+    if env.get("SLOPVAC_DOCS_REQUIRE_BASE") == "1":
+        return True
+    return any(env.get(k, "").strip().lower() in {"1", "true"} for k in ("CI", "GITHUB_ACTIONS"))
+
+
 def _grandfathered_blocks(guides_dir: Path) -> dict[str, list[str]] | None:
     """Hand-written blocks the merge base holds, to check that the baseline never grows.
 
     Only the repository's own guides are checked. Without a resolvable base ref the build
-    warns and goes on, unless ``SLOPVAC_DOCS_REQUIRE_BASE=1`` makes that a failure (CI).
+    warns and goes on, except in CI (``CI`` or ``GITHUB_ACTIONS`` set to a true value, or
+    ``SLOPVAC_DOCS_REQUIRE_BASE=1``), where the missing base is an error.
     """
     if guides_dir != GUIDES_DIR:
         return None
@@ -791,7 +804,7 @@ def _grandfathered_blocks(guides_dir: Path) -> dict[str, list[str]] | None:
     base = guide_pages.merge_base(ROOT, ref)
     if base is None:
         message = f"provenance gate: no merge base with {ref}; baseline growth is unchecked"
-        if os.environ.get("SLOPVAC_DOCS_REQUIRE_BASE") == "1":
+        if base_required(os.environ):
             raise SystemExit(message)
         print(f"warning: {message}", file=sys.stderr)
         return None

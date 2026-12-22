@@ -20,7 +20,6 @@ jobs:
           fetch-depth: 0
       - uses: slopvac/slopvac@<full commit SHA of the v3.0.0 tag> # v3.0.0
         with:
-          paths: README.md docs/
           changed-files-only: true
 ```
 
@@ -68,7 +67,7 @@ To fix a `lock-mismatch`, run `slopvac plugins sync` outside CI. It updates `.sl
 
 The step prints the binary's error line, then `plugins sync failed (status <n>)`. The lint step does not run after a failed sync, and `fail-on-findings: false` does not soften it.
 
-The lint steps always run with `--offline`, so they never reach the network. Installing slopvac and syncing plugins still do.
+The lint steps always run with `--offline`. That is a launch policy: slopvac itself makes no network request, and the commands that need one refuse with `offline-network-needed`. It is not a sandbox. A trusted plugin has the user's rights and can still open a connection, and the host cannot detect that in 3.0 (see the [plugin protocol](../contract/plugin-protocol.md) and the assumptions of the [threat model](../../THREAT_MODEL.md)). Installing slopvac and syncing plugins use the network too.
 
 Set `fail-on-findings: false` to report without failing the job. That softens only exit 1. An incomplete check (exit 2), any other exit status and a crash from a signal always fail the job.
 

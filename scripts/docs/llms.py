@@ -11,12 +11,14 @@ Unshipped features stay out: a page that names one is refused (see ``FORBIDDEN``
 
 from __future__ import annotations
 
+import posixpath
 import re
 from collections.abc import Sequence
 from urllib.parse import urlsplit
 
 import capabilities
 import guide_pages
+import mdlinks
 
 Pages = dict[str, str]
 
@@ -50,6 +52,21 @@ def _url(base: str, api: str, page: str) -> str:
     stem = page.removesuffix(".md")
     stem = stem.removesuffix("/index") if stem.endswith("/index") else ("" if stem == "index" else stem)
     return f"{base}{api}/{stem}/" if stem else f"{base}{api}/"
+
+
+def _absolute_links(text: str, source: str, pages: Pages, base: str, api: str) -> str:
+    """Point each relative link of a page body at its canonical URL.
+
+    The body is read at the site base, so a link that is relative to the source route
+    would resolve in the wrong place. A page keeps its fragment and title.
+    """
+    for link in reversed(mdlinks.find_links(text)):
+        resolved = posixpath.normpath(posixpath.join(posixpath.dirname(source), link.target))
+        if resolved not in pages:
+            raise SystemExit(f"llms files: {source} links {link.target}, which is not published")
+        url = f"{base}{resolved}" if resolved.endswith(".json") else _url(base, api, resolved)
+        text = text[: link.start] + f"]({url}{link.fragment}{link.title})" + text[link.end :]
+    return text
 
 
 def _title(text: str) -> str:
@@ -113,7 +130,7 @@ def generate_llms(
         index.append(f"- [{label}]({_url(site_url, api_version, page)})")
     full = ["# slopvac", "", "> Lint prose and source comments for AI writing patterns and general prose quality.", ""]
     for page in covered:
-        body = pages[page].rstrip("\n")
+        body = _absolute_links(pages[page].rstrip("\n"), page, pages, site_url, api_version)
         full += [f"Source: {_url(site_url, api_version, page)}", "", body, ""]
     return {
         "llms.txt": "\n".join(index) + "\n",

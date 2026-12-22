@@ -30,13 +30,13 @@ may need a Python runtime for its bundled docutils adapter. A plugin can need it
 
 | Channel | Command |
 | --- | --- |
-| uv (default) | `uv tool install 'slopvac==3.0.0rc6'`, or run once with `uvx --from 'slopvac==3.0.0rc6' slopvac` |
+| uv (default) | `uv tool install 'slopvac==3.0.0rc9'`, or run once with `uvx --from 'slopvac==3.0.0rc9' slopvac` |
 | Homebrew | Not available yet. The `slopvac/tap` repository gets its formula at the 3.0.0 release, and then `brew install slopvac/tap/slopvac` works |
-| Release archive or installer | Available from 3.0.0. Download from the slopvac [GitHub releases](https://github.com/slopvac/slopvac/releases). The rc6 release assets are source snapshots only, so use the pinned wheel until then |
+| Release archive or installer | Available from 3.0.0. Download from the slopvac [GitHub releases](https://github.com/slopvac/slopvac/releases). The rc9 release assets are source snapshots only, so use the pinned wheel until then |
 
 Until 3.0.0 ships, the stable release on PyPI is 2.x, so a plain `uv tool install slopvac` installs
 2.18.1. This README teaches 3.0, so every example pins the newest published candidate,
-`3.0.0rc6`. The pin moves with each candidate. From 3.0.0, drop the pin. Release archives carry
+`3.0.0rc9`. The pin moves with each candidate. From 3.0.0, drop the pin. Release archives carry
 minisign signatures and GitHub attestations.
 
 Release builds cover macOS (arm64, x86_64) and Linux (arm64, x86_64). Windows is supported through
@@ -44,7 +44,7 @@ WSL. Inside a WSL distribution, use the Linux build:
 
 - the shell installer, available from 3.0.0. Until then, use the pinned wheel.
 - Homebrew on Linux, from the 3.0.0 release.
-- `uvx --from 'slopvac==3.0.0rc6' slopvac`.
+- `uvx --from 'slopvac==3.0.0rc9' slopvac`.
 
 Native Windows is a 3.x feature.
 
@@ -54,8 +54,8 @@ unmanaged or unknown install, it exits 2 and points to the releases page.
 
 ## Quick start
 
-Run the commands below with `slopvac` on your `PATH`, from `uv tool install 'slopvac==3.0.0rc6'`. For
-a one-off run, replace `slopvac` with `uvx --from 'slopvac==3.0.0rc6' slopvac`.
+Run the commands below with `slopvac` on your `PATH`, from `uv tool install 'slopvac==3.0.0rc9'`. For
+a one-off run, replace `slopvac` with `uvx --from 'slopvac==3.0.0rc9' slopvac`.
 
 ```sh
 slopvac init
@@ -286,13 +286,13 @@ Work in three steps. Run the `uvx` lines until 3.0.0, then drop the pin.
 
 ```sh
 # 1. Read the guide
-uvx --from 'slopvac==3.0.0rc6' slopvac prime migrate
+uvx --from 'slopvac==3.0.0rc9' slopvac prime migrate
 
 # 2. Preview. This writes nothing.
-uvx --from 'slopvac==3.0.0rc6' slopvac migrate
+uvx --from 'slopvac==3.0.0rc9' slopvac migrate
 
 # 3. After you review the diff, apply it
-uvx --from 'slopvac==3.0.0rc6' slopvac migrate --write
+uvx --from 'slopvac==3.0.0rc9' slopvac migrate --write
 ```
 
 `migrate --write` rewrites the config with comments kept. `migrate --restore` undoes the last write

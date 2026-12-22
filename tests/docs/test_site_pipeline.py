@@ -68,6 +68,13 @@ def test_links_resolve_to_a_route_before_the_tag_and_never_to_main(tmp_path: Pat
     assert "blob/main" not in body
 
 
+def test_a_release_candidate_links_at_its_rc_ref_and_a_final_at_its_tag() -> None:
+    assert build_site.release_ref("3.0.0-rc.9") == "rc/v3.0.0-rc.9"
+    assert build_site.release_ref("3.0.0") == "v3.0.0"
+    # The real build links repository files at the ref the repository really publishes.
+    assert build_site.RELEASE_TAG == build_site.release_ref(build_site.CORE_VERSION)
+
+
 def test_a_route_to_a_missing_page_fails(tmp_path: Path) -> None:
     d = _guides(tmp_path, a="# A\n\n[x](../reference/cli.md)\n")
     with pytest.raises(SystemExit, match="not published"):
@@ -137,6 +144,52 @@ def test_a_pin_without_its_block_is_stale(tmp_path: Path) -> None:
         _gen(d)
 
 
+@pytest.mark.parametrize(
+    "fence_close",
+    ["````", "```` "],
+)
+def test_a_longer_closing_fence_still_hashes_the_block(fence_close: str) -> None:
+    """CommonMark closes a three-backtick block at four backticks; the block renders as code."""
+    text = f"# A\n\n```sh\nslopvac lint .\n{fence_close}\n"
+    assert len(guide_pages.hand_written_fences(text)) == 1
+    assert len(guide_pages.hand_written_fences("# A\n\n~~~sh\nslopvac lint .\n~~~~~\n")) == 1
+
+
+def test_fence_parsing_follows_commonmark_lengths(tmp_path: Path) -> None:
+    # A shorter or other-character line inside a block does not close it: one block, one digest.
+    inner = "# A\n\n````sh\nslopvac lint .\n```\n~~~~\nstill inside\n````\n"
+    assert len(guide_pages.hand_written_fences(inner)) == 1
+    # An unclosed block runs to the end of the guide and still counts.
+    assert len(guide_pages.hand_written_fences("# A\n\n```sh\nslopvac lint .\n")) == 1
+    d = _guides(tmp_path, a="# A\n\n```sh\nslopvac lint .\n````\n")
+    with pytest.raises(SystemExit, match="provenance gate"):
+        _gen(d)
+
+
+@pytest.mark.parametrize(
+    ("env", "required"),
+    [
+        ({}, False), ({"CI": "false"}, False), ({"CI": "true"}, True),
+        ({"GITHUB_ACTIONS": "true"}, True), ({"SLOPVAC_DOCS_REQUIRE_BASE": "1"}, True),
+    ],
+)
+def test_a_missing_merge_base_is_an_error_only_in_ci(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    env: dict[str, str], required: bool,
+) -> None:
+    for name in ("CI", "GITHUB_ACTIONS", "SLOPVAC_DOCS_REQUIRE_BASE"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(guide_pages, "merge_base", lambda repo, ref: None)
+    if required:
+        with pytest.raises(SystemExit, match="no merge base"):
+            build_site._grandfathered_blocks(build_site.GUIDES_DIR)
+    else:
+        assert build_site._grandfathered_blocks(build_site.GUIDES_DIR) is None
+        assert "no merge base" in capsys.readouterr().err
+
+
 def _git(repo: Path, *args: str) -> None:
     subprocess.run(
         ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.org", *args],
@@ -198,6 +251,24 @@ def test_llms_pair_has_canonical_links_and_v3_pages_only(docs_base: str | None, 
     assert "/base/" not in out["llms-full.txt"] or root.endswith("/base/")
 
 
+@pytest.mark.parametrize(("docs_base", "root"), [(None, "https://x.org/base/"), ("/", "https://x.org/")])
+def test_llms_full_body_links_point_at_their_canonical_pages(docs_base: str | None, root: str) -> None:
+    pages = _pages()
+    pages["guides/quick-start.md"] += (
+        '[a](agent-setup.md#top "Setup") [c](../cli/index.md) [e](../reference/error-codes.md)\n'
+    )
+    pages["guides/agent-setup.md"] = "# Agent setup\n"
+    out = llms.generate_llms(pages, "https://x.org/base/", "v3", docs_base=docs_base)
+    body = out["llms-full.txt"]
+    assert f'[a]({root}v3/guides/agent-setup/#top "Setup")' in body
+    assert f"[c]({root}v3/cli/)" in body
+    assert f"[e]({root}v3/reference/error-codes/)" in body
+    assert not re.search(r"\]\((?!https://)", body)
+    pages["guides/quick-start.md"] += "[x](nowhere.md)\n"
+    with pytest.raises(SystemExit, match="not published"):
+        llms.generate_llms(pages, "https://x.org/", "v3")
+
+
 @pytest.mark.parametrize(
     "phrase",
     [
@@ -206,6 +277,7 @@ def test_llms_pair_has_canonical_links_and_v3_pages_only(docs_base: str | None, 
         "Use it for a tagger, extractor, reporter or provider.",
         "Install the Python SDK.", 'pip install "slopvac-plugin[conformance]"',
         "run slopvac-plugin-conformance",
+        'Set `kind = "fixer"` in `[[plugin.hooks]]`.', "kind = 'scorer'",
     ],
 )
 def test_llms_refuses_an_unshipped_feature(phrase: str) -> None:
@@ -218,7 +290,7 @@ def test_llms_refuses_an_unshipped_feature(phrase: str) -> None:
 @pytest.mark.parametrize(
     "text",
     ["Use reviewdog with `-reporter=github-pr-review`.", "A tagger hook, an extractor hook.",
-     "Edit `slopvac-plugin.toml`."],
+     "Edit `slopvac-plugin.toml`.", 'Set `kind = "tagger"` in `[[plugin.hooks]]`.'],
 )
 def test_llms_keeps_words_that_name_no_unshipped_hook(text: str) -> None:
     pages = _pages()

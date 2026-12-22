@@ -55,7 +55,7 @@ def _refuse_angle_destinations(path: Path, text: str) -> None:
 
 
 _EMBED = re.compile(r"^<!-- embed: ([A-Za-z0-9_./-]+) -->[ \t]*$", re.M)
-_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*([^\n`]*)\n.*?^ {0,3}\1[ \t]*$", re.S | re.M)
+_FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*([^\n]*)$")
 # Fence languages that carry no command, config or API: plain output and prose.
 _INERT = frozenset({"text", "markdown", "md", "diff"})
 # The order of the guide index: start, integrate, extend. Other guides follow by slug.
@@ -82,12 +82,36 @@ def hand_written_fences(text: str) -> list[str]:
     command in it. The digest covers the whole block, so a replaced block changes it.
     """
     found = []
-    for m in _FENCE.finditer(_EMBED.sub("", text)):
-        label = m[2].strip().split(" ")[0].lower()
-        if label in _INERT and not _COMMANDISH.search(m[0]):
+    for label, block in _fenced_blocks(_EMBED.sub("", text)):
+        if label in _INERT and not _COMMANDISH.search(block):
             continue
-        found.append("sha256:" + hashlib.sha256(_normalized(m[0]).encode()).hexdigest())
+        found.append("sha256:" + hashlib.sha256(_normalized(block).encode()).hexdigest())
     return found
+
+
+def _fenced_blocks(text: str) -> list[tuple[str, str]]:
+    """``(language label, block text)`` of each fenced block, read as CommonMark reads fences.
+
+    A closing fence uses the opener's character, is at least as long, and holds nothing
+    else. A block that never closes runs to the end of the text.
+    """
+    blocks: list[tuple[str, str]] = []
+    open_block: tuple[str, int, str, list[str]] | None = None
+    for line in text.split("\n"):
+        if open_block is None:
+            opening = _FENCE_OPEN.match(line)
+            if opening and not (opening[1][0] == "`" and "`" in opening[2]):
+                label = opening[2].strip().split(" ")[0].lower()
+                open_block = (opening[1][0], len(opening[1]), label, [line])
+            continue
+        char, length, label, lines = open_block
+        lines.append(line)
+        if re.fullmatch(rf" {{0,3}}{re.escape(char)}{{{length},}}[ \t]*", line):
+            blocks.append((label, "\n".join(lines)))
+            open_block = None
+    if open_block is not None:
+        blocks.append((open_block[2], "\n".join(open_block[3])))
+    return blocks
 
 
 def provenance_problems(
