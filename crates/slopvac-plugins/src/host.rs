@@ -788,7 +788,7 @@ pub(crate) fn check_envelope(msg: &Value) -> Result<Envelope, String> {
     read_envelope(msg, &Overflow::default())
 }
 
-/// [`check_envelope`] for a message whose out-of-range numbers sit at `overflow`. One in the
+/// `check_envelope` for a message whose out-of-range numbers sit at `overflow`. One in the
 /// id breaks the envelope; one in the error object fails that reply; one in the result goes
 /// with it to the typed reader.
 fn read_envelope(msg: &Value, overflow: &Overflow) -> Result<Envelope, String> {
