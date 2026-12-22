@@ -112,6 +112,7 @@ Anything that decides whether the host may start the plugin comes from the plugi
 - The host also decides from the declaration which features it can grant. It does not spawn a plugin whose declared required feature it lacks.
 - After spawn the host compares the reply with the declaration. The reply is valid only when `requiresNetwork` equals `network`, every hook of a known kind in the reply appears in the manifest, whether or not the host calls that kind in this run, each required feature appears in the manifest's required list, and each optional feature appears in the manifest's optional list. A feature the manifest lists as optional may not become required in the reply. A mismatch is `plugin-declaration-mismatch`. The host kills the plugin and does not reuse it.
 - A plugin may offer fewer hooks than it declared. Each hook of a known kind that it offers must match a declared hook: the same kind and id and, for a binary extractor, formats that are among the declared formats. The host ignores a hook of an unknown kind.
+- A `tagger` hook lists `tags`, an `extractor` hook lists `suffixes` and a `recipe` hook lists `harnesses` in the manifest, each with at least one value. No two recipe hooks of one plugin list the same harness. A reply that lists a value outside the manifest's list for that hook is `plugin-declaration-mismatch`. A hook that the host routes and the reply omits fails each route to it with `plugin-hook-missing`.
 
 ## 5. Hooks
 
@@ -384,7 +385,7 @@ The host owns every timeout. The plugin has no way to ask for more time.
 
 Every deadline is wall-clock time from the moment the host starts the operation. It covers the write of the request, the plugin's work, and the read of the reply. A frame that arrives only in part when the deadline passes counts as no reply. A write to a full input pipe counts the same way. The host writes on its own thread, and a blocked write ends at the deadline with a kill. A stalled frame outside any request, with no bytes for 10 s, is a `plugin-protocol-violation`.
 
-The config can change the hook timeouts for each plugin. A value of 0 is invalid. A plugin killed by a timeout is not reused in the run, and its pending requests fail with `plugin-timeout`. A run with a timeout exits 2. A timeout never changes a lint verdict into a pass.
+In 3.0 the defaults in the table apply, and the config sets no timeout. A plugin killed by a timeout serves no further request of any kind in the run, and its pending requests fail with `plugin-timeout`. A run with a timeout exits 2. A timeout never changes a lint verdict into a pass.
 
 ## 7. Standard error
 
@@ -456,7 +457,7 @@ The host raises these codes in its own diagnostics. They have no numeric code, b
 | `trust-key-mismatch` | The trust records were made under another key than the store's. |
 | `trust-key-unusable` | The trust key file is not private to the user or does not hold a key. |
 | `plugin-hash-mismatch` | The installed tree hash, which covers paths and executable flags, differs from the hash that trust recorded. The same code covers a tree snapshot or verification that does not succeed (an unreadable root or directory, or a refused entry), a mismatched launch directory, and a failed managed Python environment check. |
-| `plugin-not-code` | `slopvac plugins trust` or `untrust` named a data plugin, which runs no code and needs no trust. |
+| `plugin-not-code` | A command that would start a plugin process named a data plugin, which runs no code. |
 | `plugin-timeout` | A timer in section 6.3 expired. |
 | `plugin-exited` | The process ended with requests pending. |
 | `plugin-protocol-violation` | A framing error, a limit breach or a duplicate key. |

@@ -953,9 +953,19 @@ fn plugin_entry<'a>(doc: &'a Value, id: &str) -> &'a Value {
 fn an_intact_installed_pack_is_recorded_and_a_tampered_one_fails_the_check() {
     let w = World::new();
     let tree = install_git_pack(&w, &[("slopvac-plugin.toml", ACME_DOCS_MANIFEST)]);
-    let with_data = |c: &mut Command| w.place_dirs(c);
     let state_of = |doc: &Value, id: &str| -> String {
         plugin_entry(doc, id)["state"].as_str().unwrap().to_owned()
+    };
+    // A data plugin's content needs trust, so until the user trusts it, it awaits trust.
+    let (_, doc) = w.json(&[], |c: &mut Command| w.place_dirs(c));
+    let acme = plugin_entry(&doc, "acme-docs");
+    assert_eq!(acme["load"]["code"], "plugin-untrusted", "{acme}");
+    let lock = slopvac_plugins::lock::read_project_lock(&w.project(), false).unwrap();
+    let digest = lock.packs()[0].digest.as_str().to_owned();
+    let trust = slopvac_plugins::trust::data_trust_hash("acme-docs", &digest).to_string();
+    let with_data = |c: &mut Command| {
+        w.place_dirs(c);
+        c.env("SLOPVAC_TRUST", &trust);
     };
 
     let (code, doc) = w.json(&[], with_data);

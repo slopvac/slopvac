@@ -138,6 +138,8 @@ impl Sandbox {
         self.write("slopvac.toml", CONFIG);
         self.write(".slopvac/plugins.lock", &self.acme_lock());
         self.ok(&["--offline", "plugins", "sync"]);
+        // A data plugin's content changes lint results, so the user trusts it, as for code.
+        self.ok(&["--offline", "plugins", "trust", "acme"]);
         self.write("doc.md", DOC);
     }
 
@@ -180,6 +182,8 @@ impl Sandbox {
         self.write("slopvac.toml", CONFIG);
         self.write(".slopvac/plugins.lock", &lock);
         self.ok(&["--offline", "plugins", "sync"]);
+        self.ok(&["--offline", "plugins", "trust", "acme"]);
+        self.ok(&["--offline", "plugins", "trust", "beta"]);
         self.write("doc.md", DOC);
     }
 
@@ -592,6 +596,7 @@ fn install_rulepack(sandbox: &Sandbox) {
     );
     pin(sandbox, &key);
     sandbox.ok(&["--offline", "plugins", "sync"]);
+    sandbox.ok(&["--offline", "plugins", "trust", "rulepack"]);
     sandbox.write(
         "slopvac.toml",
         &format!(

@@ -187,11 +187,36 @@ impl Sandbox {
             .args(["--offline", "plugins", "sync"])
             .assert()
             .success();
+        // A data plugin's content changes lint results, so the user trusts it, as for code.
+        for (id, kind, ..) in entries {
+            if *kind == "data" {
+                self.trust(id);
+            }
+        }
         fs::write(
             self.project().join("doc.md"),
             format!("# Title\n\nA {WORD} here.\n"),
         )
         .unwrap();
+    }
+
+    /// `slopvac plugins trust <id>` for each data plugin that the project's lock pins, as a user
+    /// trusts each data plugin they list or require.
+    fn trust_data(&self) {
+        let lock = slopvac_plugins::lock::read_project_lock(&self.project(), false).unwrap();
+        for pack in lock.packs() {
+            if pack.kind == slopvac_plugins::lock::PackKind::Data {
+                self.trust(pack.id.as_str());
+            }
+        }
+    }
+
+    /// `slopvac plugins trust <id>`, which must succeed.
+    fn trust(&self, id: &str) {
+        self.slopvac()
+            .args(["--offline", "plugins", "trust", id])
+            .assert()
+            .success();
     }
 
     /// Put data plugin `acme` with `files` in the project as the directory `plugins/acme`, lock
@@ -230,6 +255,7 @@ impl Sandbox {
             .args(["--offline", "plugins", "sync"])
             .assert()
             .success();
+        self.trust("acme");
         fs::write(
             self.project().join("doc.md"),
             format!("# Title\n\nA {WORD} here.\n"),
@@ -2303,6 +2329,7 @@ fn lock_sources_and_sync(sandbox: &Sandbox, entries: &[(&str, String, String)]) 
         .args(["--offline", "plugins", "sync"])
         .assert()
         .success();
+    sandbox.trust_data();
     fs::write(
         sandbox.project().join("doc.md"),
         format!("# Title\n\nA {WORD} here.\n"),
@@ -2661,10 +2688,10 @@ fn a_bad_slopvac_trust_entry_leaves_lint_with_no_listed_plugin_unchanged() {
     assert_eq!(with, without, "{stderr}");
 }
 
-/// A data plugin needs no trust answer, so a bad entry changes nothing for a run that lists only
-/// data plugins: its rule still reports and the exit code is the one it has without the variable.
+/// A data plugin needs a trust answer too, so a bad entry stops a run that lists only data
+/// plugins with `trust-env-invalid`, as it stops one that lists a code plugin with data files.
 #[test]
-fn a_bad_slopvac_trust_entry_leaves_lint_with_only_data_plugins_unchanged() {
+fn a_bad_slopvac_trust_entry_stops_lint_with_only_data_plugins() {
     let sandbox = Sandbox::new();
     sandbox.install(
         "data",
@@ -2672,13 +2699,49 @@ fn a_bad_slopvac_trust_entry_leaves_lint_with_only_data_plugins_unchanged() {
         &[("categories/c.json", category())],
     );
 
-    let (without, _, _) = sandbox.lint();
-    let (with, report, stderr) = sandbox.lint_with_trust(Some(&trust_with_a_bad_second_entry()));
+    let (code, report, stderr) = sandbox.lint_with_trust(Some(&trust_with_a_bad_second_entry()));
 
-    assert_eq!(with, without, "{stderr}");
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.contains("error[trust-env-invalid]"), "{stderr}");
+    assert!(rule_ids(&report).is_empty(), "{report}");
+}
+
+/// A listed data plugin with no trust record is refused: the run exits 2 with
+/// `plugin-untrusted`, adds none of its rules, and the refusal names the trust command. Once
+/// `plugins trust` records its content hash, its rule reports.
+#[test]
+fn an_untrusted_data_plugin_is_refused_until_it_is_trusted() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/c.json\"]",
+        &[("categories/c.json", category())],
+    );
+    sandbox
+        .slopvac()
+        .args(["--offline", "plugins", "untrust", "acme"])
+        .assert()
+        .success();
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    let codes: Vec<&str> = report["notices"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|n| n["code"].as_str())
+        .collect();
+    assert!(codes.contains(&"plugin-untrusted"), "{report}\n{stderr}");
+    assert!(rule_ids(&report).is_empty(), "{report}");
+    assert!(stderr.contains("slopvac plugins trust"), "{stderr}");
+
+    sandbox.trust("acme");
+    let (code, report, stderr) = sandbox.lint();
+
     assert!(
         rule_ids(&report).iter().any(|id| id == "acme:c.hit"),
-        "no acme:c.hit finding: {report}\n{stderr}"
+        "{code:?} {report}\n{stderr}"
     );
 }
 
@@ -2878,6 +2941,7 @@ fn a_bad_slopvac_trust_entry_stops_lint_for_a_code_plugin_that_a_listed_data_plu
         .args(["--offline", "plugins", "sync"])
         .assert()
         .success();
+    sandbox.trust_data();
     fs::write(
         sandbox.project().join("doc.md"),
         format!("# Title\n\nA {WORD} here.\n"),
@@ -3631,6 +3695,7 @@ fn a_detection_tie_goes_to_the_plugin_listed_last_and_not_the_one_loaded_last() 
         .args(["--offline", "plugins", "sync"])
         .assert()
         .success();
+    sandbox.trust_data();
     fs::write(
         sandbox.project().join("doc.md"),
         format!("# Title\n\nA {WORD} here.\n"),
@@ -3862,6 +3927,7 @@ fn install_alpha_requiring_beta(sandbox: &Sandbox, list_beta: bool, beta_terms: 
         .args(["--offline", "plugins", "sync"])
         .assert()
         .success();
+    sandbox.trust_data();
     fs::write(
         sandbox.project().join("doc.md"),
         format!("# Title\n\nA {WORD} here.\n"),

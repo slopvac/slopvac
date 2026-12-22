@@ -86,6 +86,11 @@ fn project_with_synced_plugin_terms() -> (tempfile::TempDir, tempfile::TempDir) 
         .args(["--offline", "plugins", "sync"])
         .assert()
         .success();
+    // A data plugin's content changes lint results, so the user trusts it, as for code.
+    isolated(slopvac(dir.path()), home.path())
+        .args(["--offline", "plugins", "trust", "terms"])
+        .assert()
+        .success();
     (dir, home)
 }
 

@@ -21,7 +21,7 @@
       "slopvac_code": "plugin-hash-mismatch"
     },
     {
-      "cause": "`slopvac plugins trust` or `untrust` named a data plugin, which runs no code and needs no trust.",
+      "cause": "A command that would start a plugin process named a data plugin, which runs no code.",
       "slopvac_code": "plugin-not-code"
     },
     {

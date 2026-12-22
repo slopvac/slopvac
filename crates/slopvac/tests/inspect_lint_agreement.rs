@@ -117,6 +117,11 @@ fn install_suggestion_plugin(dir: &Path) {
         .args(["--offline", "plugins", "sync"])
         .assert()
         .success();
+    // A data plugin's content changes lint results, so the user trusts it, as for code.
+    slopvac(dir)
+        .args(["--offline", "plugins", "trust", "acme"])
+        .assert()
+        .success();
 }
 
 /// The category of a qualified rule id: `core:<category>.<rule>`.
@@ -1625,6 +1630,12 @@ fn with_clashing_plugin(config: &str) -> (tempfile::TempDir, Vec<(String, String
         .output()
         .expect("sync");
     assert!(sync.status.success(), "sync: {sync:?}");
+    let trust = slopvac(root)
+        .envs(env.iter().map(|(k, v)| (k, v)))
+        .args(["--offline", "plugins", "trust", "acme"])
+        .output()
+        .expect("trust");
+    assert!(trust.status.success(), "trust: {trust:?}");
     (dir, env)
 }
 

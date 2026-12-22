@@ -185,6 +185,8 @@ impl RunPlugins {
         // cache, and neither fetches.
         let (policy, revocations, trusted_env) =
             crate::run::trust_inputs(&crate::env::SystemEnv, &dirs.state_dir, &self.root)?;
+        #[cfg(test)]
+        let trusted_env = test_trust::get().unwrap_or(trusted_env);
         // The variable is checked where the load asks a trust answer, after the install's
         // integrity pass, so a plugin that the load never asks about leaves the run unchanged.
         let trust = RecordedTrust::new(&dirs.state_dir, revocations.clone(), trusted_env.clone());
@@ -320,5 +322,31 @@ fn refusal(error: SyncedError, trusted_env: &TrustEnv, root: &Path) -> CliError 
     match data {
         Some(data) => out.with_data(data),
         None => out,
+    }
+}
+
+/// `SLOPVAC_TRUST` for the loads of one thread of a unit test, in place of the process
+/// environment, so a test trusts the plugin it installs as a user would, without the user's own
+/// trust store or an environment change.
+#[cfg(test)]
+pub(crate) mod test_trust {
+    use std::cell::RefCell;
+
+    use slopvac_plugins::trust::TrustEnv;
+
+    thread_local! {
+        static VALUE: RefCell<Option<String>> = const { RefCell::new(None) };
+    }
+
+    /// Run `f` with `value` as this thread's `SLOPVAC_TRUST`.
+    pub(crate) fn with<T>(value: &str, f: impl FnOnce() -> T) -> T {
+        VALUE.with_borrow_mut(|v| *v = Some(value.to_owned()));
+        let out = f();
+        VALUE.with_borrow_mut(|v| *v = None);
+        out
+    }
+
+    pub(super) fn get() -> Option<TrustEnv> {
+        VALUE.with_borrow(|v| v.as_deref().map(|s| TrustEnv::from_os(s.as_ref())))
     }
 }

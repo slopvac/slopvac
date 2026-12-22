@@ -275,11 +275,11 @@ pub(crate) enum CliText {
     #[code("plugins-part-revoked")]
     #[text("revoked")]
     PartRevoked,
-    /// The code plugin's content hash has a trust record.
+    /// The plugin's content hash has a trust record.
     #[code("plugins-part-trusted")]
     #[text("trusted")]
     PartTrusted,
-    /// The code plugin's content hash is named in `SLOPVAC_TRUST`.
+    /// The plugin's content hash is named in `SLOPVAC_TRUST`.
     #[code("plugins-part-trusted-env")]
     #[text("trusted by SLOPVAC_TRUST")]
     PartTrustedEnv,
@@ -287,7 +287,7 @@ pub(crate) enum CliText {
     #[code("plugins-part-trust-revoked")]
     #[text("trust revoked")]
     PartTrustRevoked,
-    /// The code plugin has no trust record.
+    /// The plugin has no trust record.
     #[code("plugins-part-untrusted")]
     #[text("not trusted; run `slopvac plugins trust {id}`")]
     PartUntrusted { id: String },
@@ -328,6 +328,11 @@ pub(crate) enum CliText {
     #[code("plugins-sync-repaired")]
     #[text("{id}: a cached file was not what it should be; it was removed and fetched again")]
     SyncRepaired { id: String },
+    /// A data plugin that sync installed whose content hash has no trust record, so `lint`
+    /// refuses it until the user trusts it.
+    #[code("plugins-sync-untrusted")]
+    #[text("{id}: not trusted, so `slopvac lint` refuses it; run `slopvac plugins trust {id}`")]
+    SyncUntrusted { id: String },
     /// A code plugin whose cached files cannot be read, as the loader refuses it.
     #[code("plugins-load-store-unreadable")]
     #[text("cannot read the cached files of plugin `{id}`")]
@@ -554,6 +559,12 @@ pub(crate) enum CliText {
     #[code("plugins-why-no-loader")]
     #[text("the plugin files are not loaded")]
     WhyNoLoader,
+    /// A data plugin's installed tree is missing or does not match the lock.
+    #[code("plugins-why-not-installed")]
+    #[text(
+        "the installed plugin is missing or does not match the lock; run `slopvac plugins sync`"
+    )]
+    WhyNotInstalled,
     /// No store of managed Python environments was given.
     #[code("plugins-why-no-envs")]
     #[text("the managed Python environments are not available")]
@@ -687,7 +698,7 @@ pub enum RunError {
     },
     /// `trust` or `untrust` named a data plugin.
     #[code("plugin-not-code")]
-    #[message("`{id}` is a data plugin; it runs no code, so trust does not apply to it")]
+    #[message("`{id}` is a data plugin; it runs no code, so it has no process to start")]
     NotCode {
         /// The plugin id.
         id: String,
@@ -706,7 +717,7 @@ pub enum RunError {
         /// The plugin id.
         id: String,
     },
-    /// The files of a code plugin could not be loaded for trust.
+    /// The files of a plugin could not be loaded for trust.
     #[code("plugins-trust-inputs-failed")]
     #[message("cannot load `{id}` to record trust: {detail}")]
     TrustInputs {

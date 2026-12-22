@@ -2076,6 +2076,7 @@ plugins-sync-store-lock-open text
 plugins-sync-store-lock-take text
 plugins-sync-store-moved text
 plugins-sync-unsigned text
+plugins-sync-untrusted text
 plugins-sync-what-archive text
 plugins-sync-what-git-tree text
 plugins-sync-what-manifest text
@@ -2197,6 +2198,7 @@ plugins-update-write text
 plugins-why-coded text
 plugins-why-no-envs text
 plugins-why-no-loader text
+plugins-why-not-installed text
 pos-model-bad-magic text
 pos-model-corrupt text
 pos-model-truncated text

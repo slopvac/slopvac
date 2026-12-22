@@ -529,10 +529,11 @@ impl<'a> Runner<'a> {
     /// the floor in between.
     fn locked_code_above_floor(
         &self,
+        lock: &Lockfile,
         id: &str,
         allow_downgrade: bool,
     ) -> Result<(LockedPack, HeldRecord), RunError> {
-        let pack = self.locked_code(id)?;
+        let pack = locked_code_in(lock, id)?;
         let held = self
             .provenance_store()
             .hold()
@@ -579,18 +580,30 @@ impl<'a> Runner<'a> {
     /// `plugins-lock-invalid`), the lock has no plugin `id` (`plugins-unknown-plugin`), or the
     /// plugin is a data plugin (`plugin-not-code`).
     pub fn locked_code(&self, id: &str) -> Result<LockedPack, RunError> {
-        let lock = read_lock(self, false)?;
-        match locked_kind(&lock, id) {
-            None => return Err(RunError::UnknownPlugin { id: line(id) }),
-            Some(PackKind::Data) => return Err(RunError::NotCode { id: line(id) }),
-            Some(PackKind::Code) => {}
-        }
-        let pack_id = id
-            .parse::<PackId>()
-            .map_err(|_| RunError::UnknownPlugin { id: line(id) })?;
-        lock.get(&pack_id)
-            .cloned()
-            .ok_or_else(|| RunError::UnknownPlugin { id: line(id) })
+        locked_code_in(&read_lock(self, false)?, id)
+    }
+
+    /// The trust state of a loaded code plugin, from the gate that [`Runner::start`] spawns
+    /// through: the same trust store, `SLOPVAC_TRUST` hashes, revocation cache and managed
+    /// Python launch. Nothing is spawned, so a run can refuse an untrusted or revoked plugin
+    /// before it lints anything (plugin-protocol.md, section 1).
+    ///
+    /// # Errors
+    /// `SLOPVAC_TRUST` does not parse (`trust-env-invalid`), the plugin needs a managed
+    /// environment that is not there (`plugin-spawn-failed`), or the store cannot answer.
+    pub fn trust_state(
+        &self,
+        vp: &VerifiedPlugin,
+        spec: PluginSpec,
+    ) -> Result<TrustState, RunError> {
+        const SPAWN_FAILED: &str = "plugin-spawn-failed";
+        let env = self.trusted_hashes()?;
+        let (gate, spec) = self
+            .prepared(env, vp, spec, SPAWN_FAILED)
+            .map_err(|text| Reported::new(SPAWN_FAILED, text))?;
+        gate.state(vp, &spec)
+            .map(|(_, state)| state)
+            .map_err(|e| store_failed(&self.dirs.project_root, &e))
     }
 
     /// Start a loaded code plugin through the gate that `plugins trust` records against: the
@@ -625,6 +638,24 @@ impl<'a> Runner<'a> {
             }
         })
     }
+}
+
+/// The lock entry of the code plugin `id` in `lock`.
+///
+/// # Errors
+/// As [`Runner::locked_code`], after the read.
+fn locked_code_in(lock: &Lockfile, id: &str) -> Result<LockedPack, RunError> {
+    match locked_kind(lock, id) {
+        None => return Err(RunError::UnknownPlugin { id: line(id) }),
+        Some(PackKind::Data) => return Err(RunError::NotCode { id: line(id) }),
+        Some(PackKind::Code) => {}
+    }
+    let pack_id = id
+        .parse::<PackId>()
+        .map_err(|_| RunError::UnknownPlugin { id: line(id) })?;
+    lock.get(&pack_id)
+        .cloned()
+        .ok_or_else(|| RunError::UnknownPlugin { id: line(id) })
 }
 
 fn arg(id: &'static str, help: &CliText) -> Arg {
@@ -1504,12 +1535,12 @@ fn join(parts: &[CliText]) -> String {
 
 fn run_status(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
     let lock = read_lock(runner, false)?;
-    // A trust state is reported for each code plugin, so a bad `SLOPVAC_TRUST` stops the report
+    // A trust state is reported for each plugin, so a bad `SLOPVAC_TRUST` stops the report
     // before the install is read and before it prints a line.
-    let env: &[Digest] = if lock.packs().iter().any(|p| p.kind == PackKind::Code) {
-        runner.trusted_hashes()?
-    } else {
+    let env: &[Digest] = if lock.packs().is_empty() {
         &[]
+    } else {
+        runner.trusted_hashes()?
     };
     let statuses = statuses(runner, &lock)?;
     let current = runner
@@ -1526,9 +1557,11 @@ fn run_status(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> 
         if is_revoked {
             parts.push(CliText::PartRevoked);
         }
-        if pack.kind == PackKind::Code {
-            parts.push(trust_part(runner, env, pack));
-        }
+        parts.push(match pack.kind {
+            PackKind::Code => trust_part(runner, env, pack),
+            PackKind::Data if is_revoked => CliText::PartTrustRevoked,
+            PackKind::Data => data_trust_part(runner, env, pack),
+        });
         match &s.python {
             PythonState::NotChecked => {}
             PythonState::Verified(_) => parts.push(CliText::PartPythonVerified),
@@ -2511,6 +2544,28 @@ fn say_sync(sink: &mut Sink<'_>, report: &SyncReport) -> Result<SyncResult, RunE
     Ok(result)
 }
 
+/// One notice for each data plugin of `lock` whose content hash has no trust record, so the
+/// user learns at sync, not at the first lint, that `plugins trust` is the next step. A store
+/// or a `SLOPVAC_TRUST` that cannot answer adds no notice: `plugins status` reports it.
+fn say_untrusted_data(
+    runner: &Runner<'_>,
+    lock: &Lockfile,
+    sink: &mut Sink<'_>,
+) -> Result<(), RunError> {
+    let env = runner.trusted_hashes().unwrap_or_default();
+    let store = runner.trust_store();
+    for pack in lock.packs().iter().filter(|p| p.kind == PackKind::Data) {
+        let state = crate::trust::data_state(&store, env, pack.id.as_str(), pack.digest.as_str());
+        if let Ok((_, TrustState::Untrusted { .. })) = state {
+            let text = CliText::SyncUntrusted {
+                id: line(pack.id.as_str()),
+            };
+            sink.plain_notice(Catalog::code(&text), render(&text))?;
+        }
+    }
+    Ok(())
+}
+
 fn run_sync(
     runner: &Runner<'_>,
     allow_downgrade: bool,
@@ -2563,6 +2618,7 @@ fn run_sync(
     }
     drop(held);
     let result = say_sync(sink, &report)?;
+    say_untrusted_data(runner, &lock, sink)?;
     Ok((0, result))
 }
 
@@ -2826,11 +2882,27 @@ fn run_trust(
     allow_downgrade: bool,
     out: &mut dyn Write,
 ) -> Result<u8, RunError> {
+    let lock = read_lock(runner, false)?;
+    if locked_kind(&lock, id) == Some(PackKind::Data) {
+        run_trust_data(runner, &lock, id, allow_downgrade, out)
+    } else {
+        run_trust_code(runner, &lock, id, allow_downgrade, out)
+    }
+}
+
+/// `plugins trust` for the code plugin `id` of `lock`.
+fn run_trust_code(
+    runner: &Runner<'_>,
+    lock: &Lockfile,
+    id: &str,
+    allow_downgrade: bool,
+    out: &mut dyn Write,
+) -> Result<u8, RunError> {
     // One snapshot: this entry is checked against the revocation list and the signature, it is
     // what the loader loads, and its source is what the output reports.
     // The guard is held until trust is recorded, so no other command moves the floor of this
     // entry in between.
-    let (pack, _floor) = runner.locked_code_above_floor(id, allow_downgrade)?;
+    let (pack, _floor) = runner.locked_code_above_floor(lock, id, allow_downgrade)?;
     let pack = &pack;
     let env = runner.trusted_hashes()?;
     let refused = |detail: String| RunError::TrustInputs {
@@ -2943,6 +3015,104 @@ fn run_trust(
     Ok(0)
 }
 
+/// `plugins trust` for the data plugin `id`: record its content hash, the digest the lock pins,
+/// once the installed tree still matches the lock, the provenance floor holds and the
+/// revocation list does not name it (plugins.md, section 5). A data plugin runs no code, so no
+/// launch is loaded or hashed.
+fn run_trust_data(
+    runner: &Runner<'_>,
+    lock: &Lockfile,
+    id: &str,
+    allow_downgrade: bool,
+    out: &mut dyn Write,
+) -> Result<u8, RunError> {
+    let pack = lock
+        .packs()
+        .iter()
+        .find(|p| p.id.as_str() == id)
+        .cloned()
+        .ok_or_else(|| RunError::UnknownPlugin { id: line(id) })?;
+    // The guard is held until trust is recorded, so no other command moves the floor.
+    let held = runner
+        .provenance_store()
+        .hold()
+        .map_err(|e| provenance_failed(&e))?;
+    held.check(&runner.dirs.project_root, [&pack], allow_downgrade)
+        .map_err(|e| provenance_failed(&e))?;
+    let current = runner
+        .revocations
+        .cached()
+        .map_err(|e| revocation_failed(&e))?;
+    notices(out, &current.notices)?;
+    if revoked(runner, &pack, &current.list) {
+        return Err(RunError::Revoked { id: line(id) });
+    }
+    let installed = statuses(runner, lock)?
+        .iter()
+        .any(|s| s.id == pack.id && s.is_recorded());
+    if !installed {
+        return Err(RunError::TrustInputs {
+            id: line(id),
+            detail: render(&CliText::WhyNotInstalled),
+        });
+    }
+    let (kind, source) = provenance(&runner.dirs.project_root, &pack);
+    let record = runner
+        .trust_store()
+        .record_data(
+            pack.id.as_str(),
+            &pack.version.to_string(),
+            &format!("{kind}:{source}"),
+            pack.digest.as_str(),
+            &runner.now,
+        )
+        .map_err(|e| store_failed(&runner.dirs.project_root, &e))?;
+    drop(held);
+    say(
+        out,
+        &CliText::Trusted {
+            id: line(id),
+            hash: record.hash,
+        },
+    )?;
+    say(
+        out,
+        &match &pack.signature {
+            Some(signature) => CliText::TrustedSigned {
+                kind,
+                origin: source,
+                key_id: line(signature.key_id.as_str()),
+            },
+            None => CliText::TrustedUnsigned {
+                kind,
+                origin: source,
+            },
+        },
+    )?;
+    Ok(0)
+}
+
+/// The trust state of the data plugin `pack`, for `plugins status`: its content hash named in
+/// `env` or recorded in the store.
+fn data_trust_part(runner: &Runner<'_>, env: &[Digest], pack: &LockedPack) -> CliText {
+    match crate::trust::data_state(
+        &runner.trust_store(),
+        env,
+        pack.id.as_str(),
+        pack.digest.as_str(),
+    ) {
+        Ok((_, TrustState::Trusted)) => CliText::PartTrusted,
+        Ok((_, TrustState::TrustedByEnv)) => CliText::PartTrustedEnv,
+        Ok((_, TrustState::Revoked)) => CliText::PartTrustRevoked,
+        Ok((_, TrustState::Untrusted { .. })) => CliText::PartUntrusted {
+            id: pack.id.as_str().to_owned(),
+        },
+        Err(e) => CliText::PartTrustUnknown {
+            why: store_failed(&runner.dirs.project_root, &e).to_string(),
+        },
+    }
+}
+
 /// The kind and the redacted source of a lock entry (policies, section 1.7): no user-info, no
 /// query or fragment, and a project path shown relative to the project root.
 fn provenance(project_root: &Path, pack: &LockedPack) -> (String, String) {
@@ -3040,10 +3210,6 @@ fn run_rotate(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Resul
 }
 
 fn run_untrust(runner: &Runner<'_>, id: &str, out: &mut dyn Write) -> Result<u8, RunError> {
-    let lock = read_lock(runner, false)?;
-    if locked_kind(&lock, id) == Some(PackKind::Data) {
-        return Err(RunError::NotCode { id: line(id) });
-    }
     let store = runner.trust_store();
     let hashes: Vec<String> = store
         .records()

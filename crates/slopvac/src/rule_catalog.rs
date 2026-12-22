@@ -23,6 +23,8 @@ mod formats;
 pub(crate) mod messages;
 mod not_applied;
 mod synced;
+#[cfg(test)]
+pub(crate) use synced::test_trust;
 
 use messages::RuleCatalogError;
 pub use messages::{claimant_entries, message_entries, notice_entries};
