@@ -2,9 +2,8 @@
 //! recipe, ownership per plugin and harness, and the setup lifecycle end to end (design r3,
 //! sections 6.4 and 6.5).
 //!
-//! Setup prints no JSON. The display tests compare stdout with the output of
-//! `slopvac_sanitize::line` and `slopvac_sanitize::terminal`, which the contract names, and
-//! compare two plan lines with each other; they never match fixed wording.
+//! The display tests assert on the JSON of `--format json`. The text report is checked only for
+//! the escaping that the contract names (`slopvac_sanitize::line` and `terminal`).
 #![cfg(unix)]
 #![allow(
     clippy::expect_used,
@@ -15,7 +14,8 @@
 
 mod hooks_s6;
 
-use hooks_s6::{Plugin, Run, World, block, config, merge, remove, write};
+use hooks_s6::{Plugin, World, block, config, file, merge, remove, write};
+use serde_json::json;
 
 /// `acme` with the recipe `kit` for the harness `zed`, allowed.
 fn acme() -> World {
@@ -35,18 +35,11 @@ fn acme_two_harnesses() -> World {
     )
 }
 
-/// The one stdout line that shows `path`, with the escaped path replaced by `<path>`.
-#[track_caller]
-fn plan_line(run: &Run, path: &str) -> String {
-    let shown = slopvac_sanitize::line(path);
-    let lines = run.lines_with(&shown);
-    assert_eq!(lines.len(), 1, "want one line for {shown}\n{}", run.stdout);
-    lines[0].replace(&shown, "<path>")
-}
-
 /// "**Display.** One line per file: action, path escaped with `slopvac_sanitize::line`"
+///
+/// The JSON report names each path as the plan wrote it. The text report shows it escaped.
 #[test]
-fn the_plan_shows_one_line_per_file_with_the_path_escaped() {
+fn the_plan_shows_one_file_per_entry_with_the_path_escaped() {
     let w = acme();
     let tricky = "docs/a\u{202e}dm.txt";
     w.plan(
@@ -54,34 +47,32 @@ fn the_plan_shows_one_line_per_file_with_the_path_escaped() {
         "kit",
         &[write("docs/plain.md", "a\n"), write(tricky, "b\n")],
     );
-    let run = w.setup(&["acme:zed"]);
-    run.assert_ok();
-    plan_line(&run, "docs/plain.md");
-    plan_line(&run, tricky);
-    assert!(!run.stdout.contains('\u{202e}'), "{:?}", run.stdout);
+    let doc = w.setup(&["acme:zed", "--format", "json"]);
+    doc.assert_ok();
+    let doc = doc.json();
+    assert_eq!(doc["files"].as_array().unwrap().len(), 2, "{doc}");
+    file(&doc, "docs/plain.md");
+    file(&doc, tricky);
+    let text = w.setup(&["acme:zed"]);
+    text.assert_ok();
+    assert!(text.stdout.contains(&slopvac_sanitize::line(tricky)));
+    assert!(!text.stdout.contains('\u{202e}'), "{:?}", text.stdout);
     assert!(!w.exists("docs"));
 }
 
 /// "**Display.** One line per file: action, path ..., byte count"
 #[test]
-fn the_plan_line_shows_the_byte_count_of_the_content() {
+fn the_plan_shows_the_byte_count_of_the_content() {
     let w = acme();
-    let content = "x".repeat(4321);
-    w.plan("acme", "kit", &[write("docs/big.md", &content)]);
-    let run = w.setup(&["acme:zed"]);
+    w.plan("acme", "kit", &[write("docs/big.md", &"x".repeat(4321))]);
+    let run = w.setup(&["acme:zed", "--format", "json"]);
     run.assert_ok();
-    let line = plan_line(&run, "docs/big.md");
-    let numbers: Vec<&str> = line
-        .split(|c: char| !c.is_ascii_digit())
-        .filter(|s| !s.is_empty())
-        .collect();
-    assert!(numbers.contains(&"4321"), "{line}");
+    assert_eq!(file(&run.json(), "docs/big.md")["bytes"], 4321);
 }
 
-/// "**Display.** One line per file: action, path" (the action is shown: a `write` and a
-/// `merge` of the same size get different lines)
+/// "**Display.** One line per file: action, path" (the action is shown)
 #[test]
-fn the_plan_line_shows_the_action() {
+fn the_plan_shows_the_action() {
     let w = acme();
     w.plan(
         "acme",
@@ -91,43 +82,40 @@ fn the_plan_line_shows_the_action() {
             merge("docs/b.md", &block("x")),
         ],
     );
-    let run = w.setup(&["acme:zed"]);
+    let run = w.setup(&["acme:zed", "--format", "json"]);
     run.assert_ok();
-    assert_ne!(plan_line(&run, "docs/a.md"), plan_line(&run, "docs/b.md"));
+    let doc = run.json();
+    assert_eq!(file(&doc, "docs/a.md")["action"], "write");
+    assert_eq!(file(&doc, "docs/b.md")["action"], "merge");
+    assert_eq!(doc["mode"], "plan");
+    assert_eq!(file(&doc, "docs/a.md")["state"], "planned");
 }
 
 /// "**Display.** ... and a mark for each path that needs `--allow-path`."
-///
-/// Two paths of equal length and content: the one on an `--allow-path` row gets a line that
-/// differs from the other, and two plain paths get the same line.
 #[test]
-fn the_plan_line_marks_a_path_that_needs_allow_path() {
+fn the_plan_marks_a_path_that_needs_allow_path() {
     let w = acme();
-    let (marked, plain, plain2) = (".vscode/a.json", "docsxyz/a.json", "docsabc/a.json");
-    w.plan(
-        "acme",
-        "kit",
-        &[
-            write(marked, "{}\n"),
-            write(plain, "{}\n"),
-            write(plain2, "{}\n"),
-        ],
-    );
-    let run = w.setup(&["acme:zed", "--allow-path", marked]);
+    let (marked, plain) = (".vscode/a.json", "docsxyz/a.json");
+    w.plan("acme", "kit", &[write(marked, "{}\n"), write(plain, "{}\n")]);
+    let run = w.setup(&["acme:zed", "--allow-path", marked, "--format", "json"]);
     run.assert_ok();
-    assert_eq!(plan_line(&run, plain), plan_line(&run, plain2));
-    assert_ne!(plan_line(&run, marked), plan_line(&run, plain));
+    let doc = run.json();
+    assert_eq!(file(&doc, marked)["needs_allow_path"], true);
+    assert_eq!(file(&doc, plain)["needs_allow_path"], false);
 }
 
 /// "**Display.** One line per file: action, path ..., byte count, and a mark" (absence:
-/// without `--diff` the content is not printed).
+/// without `--diff` the content is not reported).
 #[test]
-fn the_plan_without_diff_prints_no_content() {
+fn the_plan_without_diff_reports_no_content() {
     let w = acme();
     w.plan("acme", "kit", &[write("docs/a.md", "content-token-7f3a\n")]);
-    let run = w.setup(&["acme:zed"]);
+    let run = w.setup(&["acme:zed", "--format", "json"]);
     run.assert_ok();
+    assert!(file(&run.json(), "docs/a.md").get("diff").is_none());
     assert!(!run.stdout.contains("content-token-7f3a"), "{}", run.stdout);
+    let text = w.setup(&["acme:zed"]);
+    assert!(!text.stdout.contains("content-token-7f3a"), "{}", text.stdout);
 }
 
 /// "`--diff` prints content through `slopvac_sanitize::terminal`."
@@ -154,6 +142,11 @@ fn diff_prints_the_content_through_the_terminal_escape() {
     );
     assert!(!run.stdout.contains("##["), "{}", run.stdout);
     assert_eq!(w.tree(), before, "--diff wrote");
+    let doc = w.setup(&["acme:zed", "--diff", "--format", "json"]).json();
+    assert_eq!(
+        file(&doc, "docs/a.md")["diff"],
+        json!(slopvac_sanitize::terminal(content))
+    );
 }
 
 /// "A `write` to an existing file is refused with `recipe-target-exists`, unless a `done`

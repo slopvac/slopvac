@@ -42,5 +42,5 @@ Source: `hook-wiring-design-r3.md`, sections 6.1, 6.4 and 6.5, and the recipe ro
 
 - `Revoked` is `plugin-revoked`: a revocation needs a signed revocation list, and no fixture can sign one.
 - The offline refusal's code: the contract names only "the existing offline refusal". The test asserts exit 2, no spawn and an unchanged tree.
-- The report that lists each path as committed, failed or not attempted (6.5, partial failure): setup prints no structured form. S5 covers `recipe-apply-partial`.
-- The exact wording of the display line, the mark and the route status. Setup prints no JSON, so the tests compare stdout with `slopvac_sanitize` output and compare two lines with each other.
+- The report of each path as committed, failed or not attempted (6.5, partial failure): `--format json` carries it as `state`; S5 covers `recipe-apply-partial`.
+- The wording of the text report. The display and `--list` tests read `--format json`.

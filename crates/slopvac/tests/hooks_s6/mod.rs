@@ -8,8 +8,7 @@
 //! that config.md section 1.4.1 fixes), the project tree, the journal, and the plugin's own
 //! spawn and request logs. Nothing in the binary is replaced.
 //!
-//! Setup prints no JSON, so the display tests compare stdout with the output of
-//! `slopvac_sanitize`, the functions the contract names, and never with fixed wording.
+//! The display and `--list` tests read `slopvac setup --format json` ([`Run::json`]).
 #![allow(
     dead_code,
     unreachable_pub,
@@ -228,10 +227,26 @@ impl Run {
         assert!(self.codes.is_empty(), "{:?}\n{}", self.codes, self.stderr);
     }
 
+    /// Standard output as the JSON document of `--format json`.
+    #[track_caller]
+    pub fn json(&self) -> Value {
+        serde_json::from_str(&self.stdout)
+            .unwrap_or_else(|e| panic!("stdout is not JSON: {e}\n{}", self.stdout))
+    }
+
     /// The lines of standard output that contain `needle`.
     pub fn lines_with(&self, needle: &str) -> Vec<&str> {
         self.stdout.lines().filter(|l| l.contains(needle)).collect()
     }
+}
+
+/// The `files` entry of `doc` for `path`.
+#[track_caller]
+pub fn file<'a>(doc: &'a Value, path: &str) -> &'a Value {
+    let files = doc["files"].as_array().expect("files is an array");
+    let hits: Vec<&Value> = files.iter().filter(|f| f["path"] == path).collect();
+    assert_eq!(hits.len(), 1, "want one file entry for {path}: {doc}");
+    hits[0]
 }
 
 /// Every regular file under `root` with its bytes, and every directory as `None`, by path

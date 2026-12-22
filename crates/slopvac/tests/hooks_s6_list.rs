@@ -1,7 +1,6 @@
 //! Hook wiring S6: `slopvac setup --list` with plugin recipes (design r3, section 6.1).
 //!
-//! Setup prints no JSON. These tests look only for identifiers (harness and plugin names) and
-//! compare the lines of two recipes with each other, never with fixed wording.
+//! The tests assert on the JSON of `--format json`, never on the text report.
 #![cfg(unix)]
 #![allow(
     clippy::expect_used,
@@ -25,13 +24,6 @@ fn two_plugins() -> World {
     )
 }
 
-/// The index of the first stdout line whose first word is `word`.
-fn line_starting(stdout: &str, word: &str) -> Option<usize> {
-    stdout
-        .lines()
-        .position(|l| l.split_whitespace().next() == Some(word))
-}
-
 /// "`--list` ... spawns nothing."
 #[test]
 fn list_starts_no_plugin() {
@@ -45,50 +37,46 @@ fn list_starts_no_plugin() {
 #[test]
 fn list_prints_the_built_ins_then_each_listed_recipe() {
     let w = two_plugins();
-    let run = w.setup(&["--list"]);
+    let run = w.setup(&["--list", "--format", "json"]);
     run.assert_ok();
-    let last_builtin = slopvac_agents::harness::names()
-        .into_iter()
-        .map(|name| {
-            line_starting(&run.stdout, name)
-                .unwrap_or_else(|| panic!("no line for the built-in {name}\n{}", run.stdout))
-        })
-        .max()
-        .unwrap();
-    for plugin in ["acme", "beta"] {
-        let at = run
-            .stdout
-            .lines()
-            .position(|l| l.contains(plugin))
-            .unwrap_or_else(|| panic!("no line for {plugin}\n{}", run.stdout));
-        assert!(
-            at > last_builtin,
-            "{plugin} before a built-in\n{}",
-            run.stdout
-        );
-    }
+    let doc = run.json();
+    assert_eq!(doc["mode"], "list");
+    let rows = doc["harnesses"].as_array().unwrap();
+    let sources: Vec<&str> = rows.iter().map(|r| r["source"].as_str().unwrap()).collect();
+    let builtins = slopvac_agents::harness::names().len();
+    assert!(sources[..builtins].iter().all(|s| *s == "built-in"), "{doc}");
+    assert!(sources[builtins..].iter().all(|s| *s == "recipe"), "{doc}");
+    let names: Vec<&str> = rows[..builtins]
+        .iter()
+        .map(|r| r["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, slopvac_agents::harness::names());
+    let recipes: Vec<(&str, &str)> = rows[builtins..]
+        .iter()
+        .map(|r| (r["plugin"].as_str().unwrap(), r["hook"].as_str().unwrap()))
+        .collect();
+    assert_eq!(recipes, [("acme", "zed"), ("beta", "zed")]);
 }
 
-/// "`--list` prints ... each listed recipe from its manifest with its route status." (an
-/// untrusted recipe is listed from its manifest, and its status differs from a trusted one)
+/// "... from its manifest with its route status." (an untrusted recipe is listed from its
+/// manifest, and its status differs from a trusted one)
 #[test]
 fn list_shows_an_untrusted_recipe_with_another_status_than_a_trusted_one() {
     let w = two_plugins();
-    let run = w.setup(&["--list"]);
+    let run = w.setup(&["--list", "--format", "json"]);
     run.assert_ok();
-    let norm = |plugin: &str| -> Vec<String> {
-        run.lines_with(plugin)
+    let doc = run.json();
+    let status = |plugin: &str| -> String {
+        doc["harnesses"]
+            .as_array()
+            .unwrap()
             .iter()
-            .map(|l| l.replace(plugin, "<plugin>"))
-            .collect()
+            .find(|r| r["plugin"] == plugin)
+            .map(|r| r["status"].as_str().unwrap().to_owned())
+            .unwrap()
     };
-    let (acme, beta) = (norm("acme"), norm("beta"));
-    assert!(!acme.is_empty() && !beta.is_empty(), "{}", run.stdout);
-    assert_ne!(
-        acme, beta,
-        "same status for trusted and untrusted\n{}",
-        run.stdout
-    );
+    assert_eq!(status("acme"), "ready");
+    assert_eq!(status("beta"), "untrusted");
     assert_eq!(w.spawns("beta"), 0);
 }
 
@@ -103,9 +91,15 @@ fn list_omits_a_recipe_that_recipes_does_not_list() {
         ],
         &config(&["acme", "beta"], &["acme:zed"], ""),
     );
-    let run = w.setup(&["--list"]);
+    let run = w.setup(&["--list", "--format", "json"]);
     run.assert_ok();
-    assert!(!run.lines_with("acme").is_empty(), "{}", run.stdout);
-    assert!(run.lines_with("beta").is_empty(), "{}", run.stdout);
+    let doc = run.json();
+    let plugins: Vec<&str> = doc["harnesses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|r| r["plugin"].as_str())
+        .collect();
+    assert_eq!(plugins, ["acme"]);
     assert_eq!(w.all_spawns(), 0);
 }
