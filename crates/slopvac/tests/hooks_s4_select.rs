@@ -1,0 +1,171 @@
+//! Hook wiring S4, the fixer: which findings reach which fixer. Written from
+//! `hook-wiring-design-r3.md` section 4 ("Selection") alone. Each test reads the plugin's own
+//! request log.
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+
+mod hooks_s4;
+
+use hooks_s4::{
+    EVALUATIVE, FIRST_PERSON, INFLATION, Plugin, STE_ON, SUBSTITUTION, World, acme, fixer_entry,
+    replace_robust,
+};
+
+const DOC: &str = "# T\n\nIt is robust.\n\nWe read it.\n";
+
+fn two_fixers(first: &[&str], second: &[&str]) -> World {
+    let config = format!(
+        "{}{}",
+        fixer_entry("acme:one", first),
+        fixer_entry("acme:two", second)
+    );
+    let world = World::new(&[Plugin::fixers("acme", &["one", "two"])], &config);
+    world.trust();
+    world
+}
+
+/// > A finding goes to the first fixer, in config order, when all of these hold: ... it matches
+/// > the fixer's `rules` ... no earlier fixer received it.
+#[test]
+fn a_finding_goes_to_the_first_fixer_in_config_order_only() {
+    let world = two_fixers(&[EVALUATIVE], &[EVALUATIVE, INFLATION]);
+    world.write("a.md", DOC);
+    world.fix("a.md", &[]);
+    let sent: Vec<(String, Vec<String>)> = world
+        .fix_requests("acme")
+        .iter()
+        .map(|r| {
+            let rules = r["documents"][0]["findings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|f| f["rule"].as_str().unwrap().to_owned())
+                .collect();
+            (r["fixer"].as_str().unwrap().to_owned(), rules)
+        })
+        .collect();
+    let one: Vec<&str> = sent
+        .iter()
+        .filter(|(h, _)| h == "one")
+        .flat_map(|(_, r)| r.iter().map(String::as_str))
+        .collect();
+    let two: Vec<&str> = sent
+        .iter()
+        .filter(|(h, _)| h == "two")
+        .flat_map(|(_, r)| r.iter().map(String::as_str))
+        .collect();
+    assert_eq!(one, vec![EVALUATIVE]);
+    assert_eq!(two, vec![INFLATION]);
+}
+
+/// > it matches the fixer's `rules`.
+///
+/// Findings of rules the list does not name never reach the plugin.
+#[test]
+fn only_findings_of_the_listed_rules_are_sent() {
+    let world = acme(&[FIRST_PERSON], "");
+    world.write("a.md", DOC);
+    world.fix("a.md", &[]);
+    let sent = world.sent_findings("acme");
+    assert!(!sent.is_empty());
+    assert!(sent.iter().all(|(rule, _)| rule == FIRST_PERSON), "{sent:?}");
+}
+
+/// > `rules`, a list of rule ids or `<plugin>:*` patterns.
+#[test]
+fn a_plugin_star_pattern_matches_every_rule_of_that_plugin() {
+    let world = acme(&["core:*"], "");
+    world.write("a.md", DOC);
+    world.fix("a.md", &[]);
+    let rules: Vec<String> = world.sent_findings("acme").into_iter().map(|(r, _)| r).collect();
+    for want in [EVALUATIVE, INFLATION, FIRST_PERSON] {
+        assert!(rules.iter().any(|r| r == want), "{want} in {rules:?}");
+    }
+    assert!(rules.iter().all(|r| r.starts_with("core:")), "{rules:?}");
+}
+
+/// > it has no built-in fix.
+///
+/// The finding with a built-in fix stays with the built-in fixer, which writes `use`.
+#[test]
+fn a_finding_with_a_built_in_fix_is_not_sent() {
+    let world = acme(&[SUBSTITUTION], STE_ON);
+    world.write("a.md", "# T\n\nWe leverage it.\n");
+    world.script("acme", &replace_robust());
+    world.fix("a.md", &[]);
+    assert!(
+        !world.sent_findings("acme").iter().any(|(r, _)| r == SUBSTITUTION),
+        "{:?}",
+        world.sent_findings("acme")
+    );
+    assert_eq!(world.text("a.md"), "# T\n\nWe use it.\n");
+}
+
+/// > it is in the snapshot report, after categories, disables, directives and the diff scope.
+///
+/// A rule turned off in `[rules]` is not in the report, so it is not sent.
+#[test]
+fn a_rule_turned_off_is_not_sent() {
+    let world = acme(
+        &[EVALUATIVE, INFLATION],
+        "[rules]\n\"orwell.unsupported-evaluative\" = \"off\"\n",
+    );
+    world.write("a.md", DOC);
+    world.fix("a.md", &[]);
+    let rules: Vec<String> = world.sent_findings("acme").into_iter().map(|(r, _)| r).collect();
+    assert!(rules.iter().any(|r| r == INFLATION), "{rules:?}");
+    assert!(!rules.iter().any(|r| r == EVALUATIVE), "{rules:?}");
+}
+
+/// > it is in the snapshot report, after categories ...
+#[test]
+fn a_category_turned_off_is_not_sent() {
+    let world = acme(
+        &[EVALUATIVE, INFLATION],
+        "[categories]\n\"prose-inflation\" = \"off\"\n",
+    );
+    world.write("a.md", DOC);
+    world.fix("a.md", &[]);
+    let rules: Vec<String> = world.sent_findings("acme").into_iter().map(|(r, _)| r).collect();
+    assert!(rules.iter().any(|r| r == EVALUATIVE), "{rules:?}");
+    assert!(!rules.iter().any(|r| r == INFLATION), "{rules:?}");
+}
+
+/// > it is in the snapshot report, after ... directives ...
+#[test]
+fn a_finding_under_an_inline_directive_is_not_sent() {
+    let world = acme(&[EVALUATIVE], "");
+    world.write(
+        "unused.md",
+        "# T\n\n<!-- slopvac-disable -->\nIt is robust.\n<!-- slopvac-enable -->\n",
+    );
+    world.script("acme", &replace_robust());
+    world.write(
+        "b.md",
+        "# T\n\n<!-- slopvac-disable -->\nIt is robust.\n<!-- slopvac-enable -->\n\nThis is robust.\n",
+    );
+    world.fix("b.md", &[]);
+    // Only the word outside the directive reaches the plugin.
+    assert_eq!(world.sent_findings("acme").len(), 1, "{:?}", world.sent_findings("acme"));
+    assert_eq!(
+        world.text("b.md"),
+        "# T\n\n<!-- slopvac-disable -->\nIt is robust.\n<!-- slopvac-enable -->\n\nThis is acmefixed.\n"
+    );
+}
+
+/// > it is in the snapshot report, after ... the diff scope.
+#[test]
+fn a_finding_outside_the_changed_lines_is_not_sent() {
+    let world = acme(&[EVALUATIVE], "");
+    world.write("a.md", "# T\n\nIt is robust.\n\nThis is robust.\n");
+    world.commit_all();
+    world.write("a.md", "# T\n\nIt is robust.\n\nThat is robust.\n");
+    world.fix("a.md", &["--diff-working-tree"]);
+    // Line 3 did not change, so only the word on line 5 is sent.
+    let sent = world.fix_requests("acme");
+    assert_eq!(world.sent_findings("acme").len(), 1, "{sent:?}");
+    assert_eq!(sent[0]["documents"][0]["findings"][0]["span"]["start"], 28);
+}

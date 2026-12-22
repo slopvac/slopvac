@@ -1,0 +1,69 @@
+# Hook wiring S4 contract map
+
+Tests for the fixer (design r3 section 4 and the proposed contract text), written from the contract text alone. Run: `cargo nextest run -p slopvac --test 'hooks_s4_*'`. They fail on `origin/main` by design, because `[hooks]` is not built yet. `a_listed_plugin_with_no_fixers_entry_never_starts_and_changes_nothing` is an absence case and passes on main.
+
+Assumptions: a fix is the set of edits that name one finding index; `rules` take report-form ids (`core:<category>.<rule>`); a skipped fix is observed through the bytes on disk, because the contract names no report field for it.
+
+## Not black-box testable
+
+- `Step` keeps its signature and gains no variant; the steps keep their order and error mapping; a change at the `Verify` step through the step hook. These are Rust API facts with no CLI surface, and the callback's signature is unspecified. The existing step-hook tests must run unchanged.
+- A `Protected` skip of a plugin edit: no built-in rule reports a span across front matter, inline code or a code block, so a plugin edit cannot reach one.
+- `Refusal::TooLarge` at `MAX_FILE_BYTES` after a plugin fix: needs a file near 64 MiB.
+- "The hook does not run" for dry runs, unchanged text and HTML: the step hook is not observable. The tests assert no write (bytes, mtime).
+- `--allow-path` as a lint flag: the contract gives fixers none. The deny-list rows cover the protected set.
+
+| Contract sentence | Test | Kind |
+|---|---|---|
+| 1,000 edits ... counted per fixer result. | `hooks_s4_caps::a_result_of_exactly_1000_edits_applies` | boundary |
+| A single result over a limit is `plugin-output-invalid`. | `hooks_s4_caps::a_result_of_1001_edits_is_plugin_output_invalid` | boundary |
+| 1 MiB of inserted text ... counted per fixer result. | `hooks_s4_caps::a_result_inserting_exactly_1_mib_applies` | boundary |
+| A single result over a limit is `plugin-output-invalid`. | `hooks_s4_caps::a_result_inserting_one_byte_over_1_mib_is_plugin_output_invalid` | boundary |
+| ... again across all fixers of one document: 1,000 edits. | `hooks_s4_caps::two_fixers_with_1000_edits_in_all_both_apply` | behavior |
+| A result that would push the document's total over a limit is dropped whole, with the `info` notice `fix-plugin-budget`. | `hooks_s4_caps::a_second_fixer_that_pushes_the_edit_total_over_1000_is_dropped_whole` | refusal |
+| ... counted ... again across all fixers of one document: 1 MiB of inserted text. | `hooks_s4_caps::a_second_fixer_that_pushes_inserted_text_over_1_mib_is_dropped_whole` | refusal |
+| ... counted ... across all fixers: the total at the limit applies. | `hooks_s4_caps::two_fixers_inserting_exactly_1_mib_in_all_both_apply` | boundary |
+| `[[hooks.fixers]]` entries take `hook` and `rules`, a list of rule ids or `<plugin>:*` patterns. The list is the fixer allowlist. `lint --fix` runs them. The committed bytes are linted again (`file.rs:288`). | `hooks_s4_enable::lint_fix_runs_a_listed_fixer_and_the_relint_no_longer_flags_the_word` | behavior (absence) |
+| `lint --fix` runs them. | `hooks_s4_enable::lint_without_fix_never_starts_the_fixer` | behavior (absence) |
+| A listed plugin whose hook is not named in `[hooks]` changes nothing. | `hooks_s4_enable::a_listed_plugin_with_no_fixers_entry_never_starts_and_changes_nothing` | behavior (absence) |
+| A code plugin's process starts only for a hook that one of three allowlists names. ... Its trust hash must be authorized by `plugins trust` or `SLOPVAC_TRUST`, and not revoked. A failure exits 2 before any spawn. | `hooks_s4_enable::an_untrusted_fixer_plugin_exits_2_before_any_spawn_and_writes_nothing` | refusal |
+| The hook must be listed, installed, declared with that kind and claim in the manifest ... A failure exits 2 before any spawn. | `hooks_s4_enable::a_fixer_entry_for_an_undeclared_hook_is_config_hook_unclaimed` | refusal |
+| The hook must be ... declared with that kind ... in the manifest. | `hooks_s4_enable::a_fixer_entry_for_a_hook_of_another_kind_is_config_hook_unclaimed` | refusal |
+| After the snapshot lint, the callback receives the snapshot's `Input` and `Document` and returns plugin edits. All selection, validation and merging happen against that snapshot. | `hooks_s4_enable::the_fixer_request_holds_the_snapshot_text_and_findings_that_index_it` | behavior |
+| The commit passes `source.as_bytes()` as the expected original, as `fix_file_in` does at `9966e90a`, so a file changed since the read is `Refusal::Changed`. | `hooks_s4_enable::a_file_changed_after_the_read_is_refused_and_keeps_the_other_writers_bytes` | refusal |
+| A plugin fix passes the same checks as a built-in fix. | `hooks_s4_enable::a_plugin_fix_with_an_unsafe_replacement_character_is_skipped` | refusal |
+| Each plugin fix goes through the same `refusal` function as a built-in fix ... It is skipped whole with the same `SkipReason`. | `hooks_s4_enable::an_edit_that_names_no_finding_rejects_the_document_result` | refusal |
+| Section 5.2 rejects a fixer's whole document result for a bad finding index, an edit outside its span, or an internal overlap. | `hooks_s4_enable::an_edit_outside_its_finding_span_rejects_the_document_result` | refusal |
+| ... or an internal overlap. | `hooks_s4_enable::two_overlapping_edits_in_one_result_reject_the_document_result` | behavior |
+| Built-in edits come first. | `hooks_s4_merge::a_plugin_edit_that_overlaps_a_built_in_edit_is_skipped` | refusal |
+| Built-in edits come first. Then each fixer's fixes follow ... | `hooks_s4_merge::a_plugin_edit_and_a_built_in_edit_apply_together` | behavior |
+| Then each fixer's fixes follow, in config order. | `hooks_s4_merge::the_first_fixer_in_config_order_wins_an_overlap` | behavior |
+| ... in config order: the same two fixers, listed the other way round. | `hooks_s4_merge::swapping_the_config_order_swaps_the_winner` | boundary |
+| It is skipped whole with the same `SkipReason` when ... an edit overlaps an accepted edit (`Overlap`). | `hooks_s4_merge::a_fix_with_one_overlapping_edit_is_skipped_whole` | refusal |
+| Two insertions at one offset overlap, and the later one is skipped as `Overlap`. | `hooks_s4_merge::two_insertions_at_one_offset_keep_only_the_first` | behavior |
+| An insertion at the start or end of an accepted replacement does not overlap, and it applies before the replacement's text. | `hooks_s4_merge::an_insertion_at_the_start_of_an_accepted_replacement_applies_before_it` | behavior |
+| An insertion at the start or end of an accepted replacement does not overlap. | `hooks_s4_merge::an_insertion_at_the_end_of_an_accepted_replacement_does_not_overlap` | behavior |
+|  | `hooks_s4_merge::diff_world` | behavior |
+| Under `--diff`, an edit touches a line outside the changed lines (`OutsideChangedLines`). ... A two-line edit that touches one changed line and one unchanged line is skipped. | `hooks_s4_merge::a_two_line_edit_touching_an_unchanged_line_is_skipped` | refusal |
+| The check is `lines_changed`, so every line from the edit's first to its last must be changed. | `hooks_s4_merge::a_two_line_edit_on_two_changed_lines_applies` | boundary |
+| ... every line from the edit's first to its last must be changed. | `hooks_s4_merge::a_one_line_edit_on_the_changed_line_of_a_two_line_finding_applies` | boundary |
+| A file whose plugin edits are all skipped and that has no built-in edit is unchanged text. | `hooks_s4_merge::a_file_whose_plugin_edits_are_all_skipped_is_not_rewritten` | refusal |
+| `lint --fix --dry-run` prints the unified diff and leaves the files as they are. The flag works only with a text-shaped format, the default `text` included. A dry run calls the callback, because the diff needs the edits, and runs no step. | `hooks_s4_preview::a_dry_run_prints_the_plugin_diff_and_writes_nothing` | behavior |
+| The exit code follows the report of the unfixed text. | `hooks_s4_preview::a_dry_run_exit_code_follows_the_unfixed_text` | behavior |
+| With a machine format such as `json` or `sarif` it is a usage error, so a diff never shares stdout with a report. | `hooks_s4_preview::a_dry_run_with_a_machine_format_is_a_usage_error` | refusal |
+| `--dry-run` without `--fix` is a usage error. | `hooks_s4_preview::a_dry_run_without_fix_is_a_usage_error` | refusal |
+| When that file is a refused or `--allow-path` target of section 6 ... plugin edits are withheld, with the notice `fix-plugin-protected`. | `hooks_s4_protected::plugin_edits_are_withheld_for_a_protected_path` | refusal |
+| Built-in fixes keep their current rules. | `hooks_s4_protected::a_built_in_fix_still_applies_in_a_protected_file` | behavior |
+| Absence case: an ordinary path is not protected. | `hooks_s4_protected::an_ordinary_path_gets_the_plugin_fix_and_no_protected_notice` | behavior (absence) |
+| When that file is ... in the `extends` graph, plugin edits are withheld. | `hooks_s4_protected::a_file_in_the_extends_graph_gets_no_plugin_edit` | behavior (absence) |
+| Binary hosts, source files and extracted files get no plugin fix. | `hooks_s4_protected::a_binary_host_gets_no_plugin_fix` | behavior (absence) |
+| Binary hosts, source files and extracted files get no plugin fix. | `hooks_s4_protected::a_source_file_gets_no_plugin_fix` | behavior (absence) |
+| A file read through an extractor gets no fixer request. | `hooks_s4_protected::an_extracted_file_gets_no_fixer_request` | behavior (absence) |
+| A dry run, an unchanged text and a standalone HTML file still reach no write step. | `hooks_s4_protected::a_standalone_html_file_is_not_written_by_a_plugin_fix` | behavior |
+| A finding goes to the first fixer, in config order, when all of these hold: ... it matches the fixer's `rules` ... no earlier fixer received it. | `hooks_s4_select::a_finding_goes_to_the_first_fixer_in_config_order_only` | behavior |
+| it matches the fixer's `rules`. | `hooks_s4_select::only_findings_of_the_listed_rules_are_sent` | behavior |
+| `rules`, a list of rule ids or `<plugin>:*` patterns. | `hooks_s4_select::a_plugin_star_pattern_matches_every_rule_of_that_plugin` | behavior |
+| it has no built-in fix. | `hooks_s4_select::a_finding_with_a_built_in_fix_is_not_sent` | behavior (absence) |
+| it is in the snapshot report, after categories, disables, directives and the diff scope. | `hooks_s4_select::a_rule_turned_off_is_not_sent` | behavior (absence) |
+| it is in the snapshot report, after categories ... | `hooks_s4_select::a_category_turned_off_is_not_sent` | behavior (absence) |
+| it is in the snapshot report, after ... directives ... | `hooks_s4_select::a_finding_under_an_inline_directive_is_not_sent` | behavior (absence) |
+| it is in the snapshot report, after ... the diff scope. | `hooks_s4_select::a_finding_outside_the_changed_lines_is_not_sent` | behavior (absence) |
