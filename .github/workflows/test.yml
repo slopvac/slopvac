@@ -501,7 +501,8 @@ jobs:
       # adapter still accepts the 0.21 series, which numbers doctest blocks differently. An
       # isolated venv with the hashed 0.21.2 pin runs the driver over every fixture source and
       # compares it with the committed JSON. It takes seconds, and a pull request runs it
-      # only when the driver or the fixtures changed; the queue, main and nightly runs always do.
+      # only when the driver or the fixtures changed; the merge queue, the nightly run and a manual
+      # dispatch always do. A push to main never reaches this job.
       - name: Classify the RST driver files
         id: rst-driver
         if: github.event_name == 'pull_request'

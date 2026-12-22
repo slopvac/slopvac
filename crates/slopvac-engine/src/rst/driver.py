@@ -65,6 +65,16 @@ def main():
     settings.halt_level = 5
     settings.warning_stream = io.StringIO()
     settings.syntax_highlight = "none"
+
+    def doctest_line_is_last():
+        """Whether this docutils records the last line of a doctest block, not the first."""
+        probe = new_document("<probe>", settings)
+        Parser().parse("\n>>> a\n>>> b\n", probe)
+        for found in probe.findall(nodes.doctest_block):
+            return found.line == 3
+        return False
+
+    line_is_last = doctest_line_is_last()
     document = new_document("<stdin>", settings)
     try:
         Parser().parse(source, document)
@@ -117,8 +127,12 @@ def main():
         elif node.line is None:
             return None, None, False
         elif node.tagname == "doctest_block":
-            # docutils 0.21 records the last line of a doctest block, 0.23 the first.
-            candidates = [(node.line - extra, node.line), (node.line, node.line + extra)]
+            # docutils 0.21 records the last line of a doctest block, 0.23 the first. The
+            # probe says which, because a slice match alone cannot tell repeated lines apart.
+            if line_is_last:
+                candidates = [(node.line - extra, node.line)]
+            else:
+                candidates = [(node.line, node.line + extra)]
         else:
             candidates = [(node.line, node.line + extra)]
 

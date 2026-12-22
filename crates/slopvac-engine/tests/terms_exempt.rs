@@ -601,6 +601,21 @@ fn a_raw_rule_exempts_a_term_in_rst_code_but_not_in_math_live() {
     assert_eq!(rst_probe_lines(options, &source), [9, 15]);
 }
 
+/// Three repeated doctest lines with no blank line. Docutils ends the quoted doctest at the
+/// dedent and parses lines 2 and 3 as a second doctest, so a slice match alone cannot tell
+/// lines 1-2 from 2-3; only the parser's own start line can. Every line is code.
+#[test]
+fn a_raw_rule_exempts_every_line_of_repeated_doctests_live() {
+    let Some(options) = common::live_rst_options() else {
+        return;
+    };
+    let source = "   >>> HPE Synergy\n>>> HPE Synergy\n>>> HPE Synergy\n";
+    // Docutils 0.21 records no line for a doctest in a quote, so line 1 stays reported there:
+    // an over-report, never a span that exempts the wrong line.
+    let lines = rst_probe_lines(options, source);
+    assert!(lines.is_empty() || lines == [1], "{lines:?}");
+}
+
 /// A literal block in a table cell has lines that the driver cannot confirm, so it is not
 /// indexed and the term in it exempts nothing.
 #[cfg(unix)]
