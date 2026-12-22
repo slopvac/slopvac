@@ -1011,3 +1011,5 @@ mod tests {
         }
     }
 }
+
+// Scratch change for the affected-only CI measurement; never merged.
