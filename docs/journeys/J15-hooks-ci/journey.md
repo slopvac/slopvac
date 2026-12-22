@@ -591,14 +591,14 @@ printf 'schema_version = 3\n\n[rules]\n"core:prose-inflation.slop-lexicon" = "of
 git add -A; git commit -q -m init
 export RUNNER_TEMP="$JROOT/tmp" GITHUB_WORKSPACE="$AM"
 AR="$REPO/docs/journeys/lib/actrun.py"
-AOUT="$JROOT/work/snap15/act.txt"
-steps() { grep '^step ' "$AOUT" | sed -E 's/^step ([0-9]+) [^:]*: (ran exit=([0-9]+)|skipped \(if\)|skipped \(after failure\)|needs runner.*)$/\1:\2/; s/ran exit=/r/; s/skipped \(if\)/-/; s/skipped \(after failure\)/af/; s/needs runner.*/U/' | tr '\n' ' '; echo; }
-outs() { grep '^outputs: ' "$AOUT" | tr ' ' '\n' | grep -E '^(passed|findings)=' | tr '\n' ' '; echo; }
+ACT_OUT="$JROOT/work/snap15/act.txt"
+steps() { grep '^step ' "$ACT_OUT" | sed -E 's/^step ([0-9]+) [^:]*: (ran exit=([0-9]+)|skipped \(if\)|skipped \(after failure\)|needs runner.*)$/\1:\2/; s/ran exit=/r/; s/skipped \(if\)/-/; s/skipped \(after failure\)/af/; s/needs runner.*/U/' | tr '\n' ' '; echo; }
+outs() { grep '^outputs: ' "$ACT_OUT" | tr ' ' '\n' | grep -E '^(passed|findings)=' | tr '\n' ' '; echo; }
 files() { for f in slopvac.sarif slopvac.rdjsonl slopvac-codeclimate.json custom.rdjsonl custom.sarif; do if test -e "$f"; then printf '%s ' "$f"; fi; done; echo; }
 act() {
   label=$1; shift
   rm -f slopvac.sarif slopvac.rdjsonl slopvac-codeclimate.json custom.rdjsonl custom.sarif "$RUNNER_TEMP/slopvac-report.json"
-  sv_run "$label" "$AOUT" "$YPY" "$AR" "$REPO/action.yml" --temp "$RUNNER_TEMP" --github action_path="$REPO" --github event_name=push --input binary="$SLOPVAC" "$@"
+  sv_run "$label" "$ACT_OUT" "$YPY" "$AR" "$REPO/action.yml" --temp "$RUNNER_TEMP" --github action_path="$REPO" --github event_name=push --input binary="$SLOPVAC" "$@"
 }
 act "default"; steps; outs; files
 act "good file" --input paths=docs/good.md; steps; outs
@@ -607,7 +607,7 @@ act "reporter none" --input reporter=none; steps
 act "reports off" --input sarif=false --input codeclimate=false; steps; files
 act "file names" --input rdjsonl-file=custom.rdjsonl --input sarif-file=custom.sarif --input sarif-category=other; files
 for k in profile vale vale-version rules-dir; do
-  act "removed $k" --input "$k=x"; steps; grep -o "the input '[a-z-]*' was removed in 3.0" "$AOUT"
+  act "removed $k" --input "$k=x"; steps; grep -o "the input '[a-z-]*' was removed in 3.0" "$ACT_OUT"
 done
 export ARGV_LOG
 : > "$ARGV_LOG"
@@ -617,10 +617,10 @@ printf 'schema_version = 3\n' > slopvac.toml
 PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" "$JFIX" extractor "$AM/plugins/ext"
 "$SLOPVAC" plugins add ext --source plugins/ext > "$JROOT/work/snap15/add.txt" 2>&1
 act "lockfile" --input paths=docs/good.md; steps
-grep -c '^ext 1.0.0: in place$' "$AOUT"
+grep -c '^ext 1.0.0: in place$' "$ACT_OUT"
 rm -rf .slopvac slopvac.toml plugins
 act "no lockfile" --input paths=docs/good.md; steps
-grep -o 'no .slopvac/plugins.lock; skipping plugins sync' "$AOUT"
+grep -o 'no .slopvac/plugins.lock; skipping plugins sync' "$ACT_OUT"
 ```
 
 ```sh
@@ -636,9 +636,9 @@ git add -A; git commit -q -m basemove; BASE1="$(git rev-parse HEAD)"
 git switch -q -c merge-ref
 git merge -q --no-ff -m merge feature
 MERGE="$(git rev-parse HEAD)"
-rm -f "$AOUT"
-sv_run "pull_request" "$AOUT" "$YPY" "$AR" "$REPO/action.yml" --temp "$RUNNER_TEMP" --github action_path="$REPO" --github event_name=pull_request --github sha="$MERGE" --github event.pull_request.base.sha="$BASE1" --github event.pull_request.head.sha="$FEAT" --input binary="$SLOPVAC" --input changed-files-only=true
-grep '^- ' "$AOUT"
+rm -f "$ACT_OUT"
+sv_run "pull_request" "$ACT_OUT" "$YPY" "$AR" "$REPO/action.yml" --temp "$RUNNER_TEMP" --github action_path="$REPO" --github event_name=pull_request --github sha="$MERGE" --github event.pull_request.base.sha="$BASE1" --github event.pull_request.head.sha="$FEAT" --input binary="$SLOPVAC" --input changed-files-only=true
+grep '^- ' "$ACT_OUT"
 steps; outs
 ```
 
@@ -646,10 +646,10 @@ steps; outs
 . "$JLIB"
 cd "$JROOT/work/j15/am"
 unset SLOPVAC_OFFLINE
-sv_run "omitted version" "$AOUT" "$YPY" "$AR" "$REPO/action.yml" --temp "$RUNNER_TEMP" --github action_path="$REPO" --github event_name=push --input paths=docs/good.md
+sv_run "omitted version" "$ACT_OUT" "$YPY" "$AR" "$REPO/action.yml" --temp "$RUNNER_TEMP" --github action_path="$REPO" --github event_name=push --input paths=docs/good.md
 steps
-grep -o 'slopvac [0-9.]* is older than 3.0' "$AOUT"
-sv_run "explicit version" "$AOUT" "$YPY" "$AR" "$REPO/action.yml" --temp "$RUNNER_TEMP" --github action_path="$REPO" --github event_name=push --input "version=$SLOPVAC_RC" --input paths=docs/good.md
+grep -o 'slopvac [0-9.]* is older than 3.0' "$ACT_OUT"
+sv_run "explicit version" "$ACT_OUT" "$YPY" "$AR" "$REPO/action.yml" --temp "$RUNNER_TEMP" --github action_path="$REPO" --github event_name=push --input "version=$SLOPVAC_RC" --input paths=docs/good.md
 steps
 "$RUNNER_TEMP/slopvac-bin/slopvac" --version
 export SLOPVAC_OFFLINE=1

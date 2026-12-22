@@ -426,7 +426,7 @@ sv_run "untrusted" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" box.docx
 grep -c 'plugin-untrusted' "$C/r.json"
 ```
 
-- **Expect:** `default exit=2` prints `findings 0 hook 0 unchecked 1`, then `U binary-format-ambiguous - -`, and `Set the config key `formats.docx``: no hook wins, and the file is not linted. `core:office exit=1` prints `findings 13 hook 0 unchecked 0`: the built-in reader read the file. `ext:office exit=1` prints `findings 2 hook 2 unchecked 0`: both findings carry the locator `ext:1` of the plugin. `untrusted exit=2` prints a count above 0 for `plugin-untrusted`.
+- **Expect:** `default exit=2` prints `findings 0 hook 0 unchecked 1`, then `U binary-format-ambiguous - -`, and the config-key error naming `formats.docx`: no hook wins, and the file is not linted. `core:office exit=1` prints `findings 13 hook 0 unchecked 0`: the built-in reader read the file. `ext:office exit=1` prints `findings 2 hook 2 unchecked 0`: both findings carry the locator `ext:1` of the plugin. `untrusted exit=2` prints a count above 0 for `plugin-untrusted`.
 - **Expect (negative):** the ambiguous run reports no finding from either reader. The untrusted run does not fall back to the built-in reader.
 - **Trace:** `docs/contract/config.md` (1.3.3 Binary formats), `docs/contract/plugin-protocol.md` (5.5.1: with two hooks and no mapping the host reports `binary-format-ambiguous`).
 

@@ -77,7 +77,7 @@ for name, text in sections.items():
     assert got == want[name], (name, sorted(set(got.items()) ^ set(want[name].items()))[:5])
 checked, judged = len(want["checked"]), len(want["judgement"])
 cats = len(set(want["checked"].values()))
-stated = re.search(r"\*\*(\d+) checked rules?\*\* in \*\*(\d+) categor(?:y|ies)\*\*, and \*\*(\d+) judgement rules?\*\*", page)
+stated = re.search(r"\*\*(\d+) checked rules?\*\* in \*\*(\d+) (?:category|categories)\*\*, and \*\*(\d+) judgement rules?\*\*", page)
 assert stated and tuple(map(int, stated.groups())) == (checked, cats, judged), (stated and stated.groups(), checked, cats, judged)
 print("derived", checked, cats, judged)
 print("each section lists the rules of its kind under their categories; page totals match")
