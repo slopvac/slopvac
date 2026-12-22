@@ -59,13 +59,7 @@ class Ungated:
 
 # The rows the gate does not cover. A row here must carry no marker, because a marker would
 # claim coverage that the marked test does not prove. Each entry names the work that gates it.
-UNGATED = (
-    Ungated(
-        "C5",
-        "the pretty renderer is borderless, so the row text needs a decision before a test can prove it",
-        "slopvac-8l4.13.143",
-    ),
-)
+UNGATED: tuple[Ungated, ...] = ()
 
 _BEAD = re.compile(r"^(?:TBD-[A-Z]+[0-9]+|slopvac-[a-z0-9]+(?:\.[0-9]+)*)$")
 
