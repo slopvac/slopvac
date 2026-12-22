@@ -1,0 +1,8 @@
+{
+  "area": "in-flight",
+  "kind": "requests",
+  "expect": "refuse",
+  "contract": "A plugin that holds too many cancelled handlers may answer later with the result instead. The request then stays pending and counts toward `maxInFlight` until that answer.",
+  "code": "plugin-protocol-violation",
+  "max_in_flight": 1
+}

@@ -1,4 +1,5 @@
-//! The slopvac plugin protocol core, shared by the host and every plugin SDK.
+//! The slopvac plugin protocol core: the protocol rules the host uses now and the plugin SDKs
+//! are to share.
 //!
 //! The core is the part of `docs/contract/plugin-protocol.md` that both sides of the wire need:
 //! the bounded Content-Length frame codec, the strict JSON reader with its out-of-range number
@@ -8,9 +9,12 @@
 //! the caller renders. It depends only on `serde`, `serde_json` and `thiserror`, and has no
 //! `unsafe`.
 //!
-//! The default `driver` feature adds the stdin and stdout driver and the hook trait API for
-//! plugin authors (bead `slopvac-8l4.9.216.3`). The host depends on this crate with
-//! `default-features = false`.
+//! The default `driver` feature is empty for now: it reserves the gate for the stdin and stdout
+//! driver and the hook trait API for plugin authors, which bead `slopvac-8l4.9.216.3` adds.
+//! Enabling it builds no driver yet. The host depends on this crate with
+//! `default-features = false`, and `slopvac-plugins/tests/core_driver_edge.rs` checks that the
+//! features Cargo resolves for this crate in the `slopvac` binary's normal and build graph are
+//! empty.
 
 mod codes;
 mod frame;
@@ -31,8 +35,8 @@ pub use frame::{
     read_frame, read_frame_with, write_frame,
 };
 pub use in_flight::{
-    CancelledData, CancelledError, CancelledResponse, HostFault, InFlight, MAX_CANCELLED_RUNNING,
-    PluginFault, Refusal, Ticket,
+    Cancel, CancelledData, CancelledError, CancelledResponse, HostFault, InFlight,
+    MAX_CANCELLED_RUNNING, Refusal, Ticket,
 };
 pub use limits::{
     DEFAULT_MAX_MESSAGE_BYTES, MAX_EDITS_PER_DOCUMENT, MAX_IN_FLIGHT_CEILING, MAX_INSERTED_BYTES,

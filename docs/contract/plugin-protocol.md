@@ -374,6 +374,8 @@ The host sends `$/cancelRequest` with the `id` it does not want. The plugin shou
 
 A plugin may answer `request-cancelled` as soon as the cancel arrives, before its handler returns. It then sends no other response for that id and drops any result the handler returns later. The host takes the early answer like any other answer, and it ignores a later response to the same id (section 6.1).
 
+A plugin that holds too many cancelled handlers may answer later with the result instead. The request then stays pending and counts toward `maxInFlight` until that answer, and the host's request deadline still applies. How many is too many is the plugin's own resource limit, not a protocol value. An SDK may report the case as a plugin-side failure in its log; the host is not at fault, and the plugin keeps running.
+
 Cancellation is advisory. A cancel for an unknown or finished id is ignored. The cancel does not change a deadline outcome. A request that passed its deadline is a `plugin-timeout` and exits 2, whatever the plugin answers to the cancel afterwards. The host sends a cancel when a deadline passes, when the user interrupts the run, and when another failure makes the result useless.
 
 ### 6.3 Timeouts

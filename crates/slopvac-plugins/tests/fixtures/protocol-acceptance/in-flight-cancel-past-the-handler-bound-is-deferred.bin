@@ -1,0 +1,261 @@
+Content-Length: 112
+
+{"jsonrpc":"2.0","id":1,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 62
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":1}}Content-Length: 112
+
+{"jsonrpc":"2.0","id":2,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 62
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":2}}Content-Length: 112
+
+{"jsonrpc":"2.0","id":3,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 62
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":3}}Content-Length: 112
+
+{"jsonrpc":"2.0","id":4,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 62
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":4}}Content-Length: 112
+
+{"jsonrpc":"2.0","id":5,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 62
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":5}}Content-Length: 112
+
+{"jsonrpc":"2.0","id":6,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 62
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":6}}Content-Length: 112
+
+{"jsonrpc":"2.0","id":7,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 62
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":7}}Content-Length: 112
+
+{"jsonrpc":"2.0","id":8,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 62
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":8}}Content-Length: 112
+
+{"jsonrpc":"2.0","id":9,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 62
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":9}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":10,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":10}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":11,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":11}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":12,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":12}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":13,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":13}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":14,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":14}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":15,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":15}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":16,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":16}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":17,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":17}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":18,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":18}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":19,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":19}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":20,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":20}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":21,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":21}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":22,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":22}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":23,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":23}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":24,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":24}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":25,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":25}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":26,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":26}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":27,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":27}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":28,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":28}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":29,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":29}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":30,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":30}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":31,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":31}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":32,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":32}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":33,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":33}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":34,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":34}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":35,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":35}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":36,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":36}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":37,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":37}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":38,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":38}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":39,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":39}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":40,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":40}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":41,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":41}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":42,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":42}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":43,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":43}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":44,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":44}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":45,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":45}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":46,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":46}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":47,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":47}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":48,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":48}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":49,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":49}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":50,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":50}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":51,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":51}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":52,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":52}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":53,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":53}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":54,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":54}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":55,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":55}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":56,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":56}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":57,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":57}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":58,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":58}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":59,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":59}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":60,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":60}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":61,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":61}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":62,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":62}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":63,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":63}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":64,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":64}}Content-Length: 113
+
+{"jsonrpc":"2.0","id":65,"method":"tagger/tag","params":{"hook":"main","documents":[{"id":"d1","text":"hello"}]}}Content-Length: 63
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":65}}

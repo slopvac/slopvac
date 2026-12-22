@@ -32,11 +32,7 @@ fn at_position(text: String, source: &serde_json::Error) -> String {
     if source.line() == 0 {
         text
     } else {
-        format!(
-            "{text} at line {} column {}",
-            source.line(),
-            source.column()
-        )
+        messages::strict_at_position(text, source.line(), source.column())
     }
 }
 

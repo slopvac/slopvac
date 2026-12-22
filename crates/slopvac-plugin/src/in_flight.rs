@@ -12,9 +12,12 @@
 //! admission hands out a [`Ticket`], and the handler gives it back to [`InFlight::finish`]: the
 //! ticket of a cancelled request no longer matches the table, so its late result is dropped and
 //! the id gets exactly one answer, even if the host sends the id again. The table counts the
-//! handlers that a cancel answered but that still run, and refuses a cancel past
-//! [`MAX_CANCELLED_RUNNING`] of them with a [`PluginFault`]. The table owns no thread and no
-//! descriptor: a driver calls it from its reader and its workers.
+//! handlers that a cancel answered but that still run. Once [`MAX_CANCELLED_RUNNING`] of them
+//! run, a cancel is [`Cancel::Deferred`]: the request stays pending, counts toward `maxInFlight`,
+//! and its handler's own result answers it, which section 6.2 allows. The bound is the plugin's
+//! own resource limit, not a protocol value; a host that keeps to the protocol never makes the
+//! plugin fail through it. The table owns no thread and no descriptor: a driver calls it from
+//! its reader and its workers.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -27,7 +30,9 @@ use crate::limits::REQUEST_CANCELLED_MESSAGE;
 
 /// Most handlers a plugin keeps running after a cancel answered their request. Each one holds
 /// a worker that the host no longer counts toward `maxInFlight`, so the bound keeps a host that
-/// cancels faster than the handlers stop from piling up work in the plugin.
+/// cancels faster than the handlers stop from piling up work in the plugin. It is internal to
+/// the core: the protocol names no such number, and a cancel past it is
+/// [`Cancel::Deferred`], not a failure.
 pub const MAX_CANCELLED_RUNNING: usize = 64;
 
 /// A host that broke the rules of section 6.1. The plugin exits with status 1.
@@ -59,17 +64,21 @@ pub enum Refusal {
     },
 }
 
-/// A plugin that can no longer keep its own bound. The driver stops the plugin, as for any
-/// other internal failure; the host is not at fault.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+/// What [`InFlight::cancel`] made of the host's `$/cancelRequest`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[must_use = "send the answer of `Cancel::Answered` now"]
 #[non_exhaustive]
-pub enum PluginFault {
-    /// A cancel arrived while `max` cancelled handlers still ran.
-    #[error("{max} cancelled handlers still running")]
-    TooManyCancelledRunning {
-        /// [`MAX_CANCELLED_RUNNING`].
-        max: usize,
-    },
+pub enum Cancel {
+    /// The request is answered now with this `request-cancelled` response and is no longer
+    /// pending. Its handler may still run; [`InFlight::finish`] drops its result.
+    Answered(CancelledResponse),
+    /// [`MAX_CANCELLED_RUNNING`] cancelled handlers still run, so the plugin keeps this request:
+    /// it stays pending, counts toward `maxInFlight`, and the handler's own result answers it.
+    /// A driver may log this as a plugin-side failure; the host is not at fault and the plugin
+    /// keeps running.
+    Deferred,
+    /// The id is not pending (unknown, answered or finished): the cancel is ignored.
+    Unknown,
 }
 
 /// The claim of one admitted request on its answer. The handler gives it back to
@@ -154,26 +163,22 @@ impl InFlight {
         })
     }
 
-    /// Take the host's `$/cancelRequest` for `id`. For a pending request this returns the
-    /// `request-cancelled` answer to send now, and removes the request: it no longer counts
-    /// toward `maxInFlight`, and its handler's result is dropped. A cancel for an unknown,
-    /// answered or finished id returns `None` and is ignored.
-    ///
-    /// # Errors
-    /// [`PluginFault::TooManyCancelledRunning`] when the cancel would leave more than
-    /// [`MAX_CANCELLED_RUNNING`] cancelled handlers running. The table is unchanged.
-    pub fn cancel(&mut self, id: u64) -> Result<Option<CancelledResponse>, PluginFault> {
+    /// Take the host's `$/cancelRequest` for `id`. For a pending request this returns
+    /// [`Cancel::Answered`] with the `request-cancelled` answer to send now, and removes the
+    /// request: it no longer counts toward `maxInFlight`, and its handler's result is dropped.
+    /// When [`MAX_CANCELLED_RUNNING`] cancelled handlers still run it returns
+    /// [`Cancel::Deferred`] and leaves the table unchanged. A cancel for an unknown, answered or
+    /// finished id returns [`Cancel::Unknown`] and is ignored.
+    pub fn cancel(&mut self, id: u64) -> Cancel {
         if !self.pending.contains_key(&id) {
-            return Ok(None);
+            return Cancel::Unknown;
         }
         if self.cancelled_running >= MAX_CANCELLED_RUNNING {
-            return Err(PluginFault::TooManyCancelledRunning {
-                max: MAX_CANCELLED_RUNNING,
-            });
+            return Cancel::Deferred;
         }
         self.pending.remove(&id);
         self.cancelled_running += 1;
-        Ok(Some(CancelledResponse::new(id)))
+        Cancel::Answered(CancelledResponse::new(id))
     }
 
     /// The handler of `ticket` returned. Returns whether its result goes to the host: `false`
@@ -268,8 +273,12 @@ mod tests {
     fn a_cancel_answers_at_once_frees_the_place_and_drops_the_late_result() {
         let mut t = InFlight::new(1);
         let one = t.admit(1).unwrap();
-        assert_eq!(t.cancel(1), Ok(Some(CancelledResponse::new(1))));
-        assert_eq!(t.cancel(1), Ok(None), "a second cancel changes nothing");
+        assert_eq!(t.cancel(1), Cancel::Answered(CancelledResponse::new(1)));
+        assert_eq!(
+            t.cancel(1),
+            Cancel::Unknown,
+            "a second cancel changes nothing"
+        );
         assert_eq!(t.pending(), 0);
         let two = t.admit(2).unwrap();
         assert!(!t.finish(one), "the late result is dropped");
@@ -285,29 +294,54 @@ mod tests {
         let mut never_returned = Vec::new();
         for id in 1..=MAX_CANCELLED_RUNNING as u64 {
             never_returned.push(t.admit(id).unwrap());
-            assert!(t.cancel(id).unwrap().is_some(), "{id}");
+            assert!(matches!(t.cancel(id), Cancel::Answered(_)), "{id}");
             assert_eq!(t.pending.len(), 0, "the cancelled entry {id} is gone");
         }
         let over = MAX_CANCELLED_RUNNING as u64 + 1;
         let _last = t.admit(over).unwrap();
-        assert_eq!(
-            t.cancel(over),
-            Err(PluginFault::TooManyCancelledRunning {
-                max: MAX_CANCELLED_RUNNING
-            })
-        );
+        assert_eq!(t.cancel(over), Cancel::Deferred);
         assert_eq!(
             t.pending(),
             1,
-            "a refused cancel leaves the request pending"
+            "a deferred cancel leaves the request pending"
         );
         let first = never_returned.remove(0);
         assert!(!t.finish(first));
         assert!(
-            t.cancel(over).unwrap().is_some(),
+            matches!(t.cancel(over), Cancel::Answered(_)),
             "one returned, so one more fits"
         );
         assert_eq!(t.cancelled_running(), MAX_CANCELLED_RUNNING);
+    }
+
+    /// At `maxInFlight` 1, the 65th cancel finds 64 cancelled handlers still running. It is no
+    /// fault: the request keeps its place, a new request is over `maxInFlight`, and the
+    /// handler's own result answers the request and frees the place.
+    #[test]
+    fn the_65th_cancel_at_max_in_flight_1_is_deferred_and_the_result_answers_it() {
+        let mut t = InFlight::new(1);
+        let mut never_returned = Vec::new();
+        for id in 1..=64 {
+            never_returned.push(t.admit(id).unwrap());
+            assert_eq!(t.cancel(id), Cancel::Answered(CancelledResponse::new(id)));
+        }
+        let sixty_fifth = t.admit(65).unwrap();
+        assert_eq!(t.cancel(65), Cancel::Deferred);
+        assert_eq!(t.pending(), 1, "the deferred request is still pending");
+        assert_eq!(
+            t.admit(66),
+            Err(Refusal::Fault(HostFault::OverMaxInFlight { max: 1 })),
+            "and it counts toward maxInFlight"
+        );
+        assert_eq!(
+            t.cancel(65),
+            Cancel::Deferred,
+            "a second cancel changes nothing"
+        );
+        assert!(t.finish(sixty_fifth), "the handler's own result answers it");
+        assert_eq!((t.pending(), t.cancelled_running()), (0, 64));
+        assert_eq!(t.admit(66).map(|k| k.id()), Ok(66));
+        drop(never_returned);
     }
 
     /// The host never reuses an id, but the late result of a cancelled request must not answer
@@ -316,7 +350,7 @@ mod tests {
     fn a_late_result_does_not_answer_a_newer_request_with_the_same_id() {
         let mut t = InFlight::new(1);
         let old = t.admit(1).unwrap();
-        t.cancel(1).unwrap();
+        assert!(matches!(t.cancel(1), Cancel::Answered(_)));
         let new = t.admit(1).unwrap();
         assert!(!t.finish(old), "the cancelled handler's result is dropped");
         assert_eq!(t.pending(), 1, "the newer request still waits");
@@ -329,7 +363,7 @@ mod tests {
         let mut b = InFlight::new(1);
         let from_a = a.admit(1).unwrap();
         let from_b = b.admit(1).unwrap();
-        b.cancel(1).unwrap();
+        assert!(matches!(b.cancel(1), Cancel::Answered(_)));
         let again = b.admit(1).unwrap();
         assert!(!b.finish(from_a), "A's ticket does not answer B's request");
         assert_eq!((b.pending(), b.cancelled_running()), (1, 1));
@@ -340,7 +374,7 @@ mod tests {
     #[test]
     fn a_cancel_for_an_unknown_id_is_ignored_and_a_pending_id_is_refused_alone() {
         let mut t = InFlight::new(4);
-        assert_eq!(t.cancel(9), Ok(None));
+        assert_eq!(t.cancel(9), Cancel::Unknown);
         let one = t.admit(1).unwrap();
         assert_eq!(t.admit(1), Err(Refusal::IdPending { id: 1 }));
         assert_eq!(t.pending(), 1, "the pending request keeps its place");

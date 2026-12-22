@@ -940,6 +940,16 @@ pub(crate) enum StrictText {
     #[code("plugins-strict-duplicate-key")]
     #[text("duplicate key `{key}`")]
     DuplicateKey { key: String },
+    /// A rule raised inside the JSON parser, at the parser's position.
+    #[code("plugins-strict-at-position")]
+    #[text("{text} at line {line} column {column}")]
+    AtPosition {
+        text: String,
+        #[count]
+        line: usize,
+        #[count]
+        column: usize,
+    },
 }
 
 /// Fixed phrases of the strict JSON reader.
@@ -1573,6 +1583,11 @@ pub(crate) fn strict_duplicate_key(key: &str) -> String {
         key: key.to_owned(),
     }
     .to_string()
+}
+
+/// `text` at the parser's `line` and `column`, in the form `serde_json` gives its own errors.
+pub(crate) fn strict_at_position(text: String, line: usize, column: usize) -> String {
+    StrictText::AtPosition { text, line, column }.to_string()
 }
 
 /// The entries of every trust catalog.
