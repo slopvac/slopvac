@@ -168,10 +168,43 @@ def test_rust_class_runs_the_user_text_literal_coverage_test(path):
         "mise.toml",
         "plugins/terms/terms/vendor.toml",
         ".github/workflows/docs-site.yml",
+        "docs/guides/quick-start.md",
+        "docs/reference/cli.md",
+        "docs/contract/plugin-protocol.md",
+        "slopvac.toml",
+        "action.yml",
     ],
 )
 def test_docs_site_class_includes(path):
     assert in_class("docs-site", path)
+
+
+def _docs_site_steps() -> list[dict]:
+    return load("docs-site.yml")["jobs"]["build"]["steps"]
+
+
+def test_the_docs_site_checks_links_at_the_pages_base_and_the_root_base():
+    steps = _docs_site_steps()
+    lychee = [s for s in steps if s.get("uses", "").startswith("lycheeverse/lychee-action@")]
+    assert len(lychee) == 2
+    for step in lychee:
+        # Pinned by full commit SHA, and offline so only internal links are checked.
+        assert re.fullmatch(r"lycheeverse/lychee-action@[0-9a-f]{40}", step["uses"])
+        assert "--offline" in step["with"]["args"].split()
+    root_build = next(s for s in steps if s.get("name") == "Build the site at the root base")
+    assert root_build["env"]["DOCS_BASE"] == "/"
+    assert steps.index(root_build) < steps.index(lychee[1])
+    names = [s.get("name") for s in steps]
+    assert names.index("Check internal links at the Pages base") < names.index(root_build["name"])
+
+
+def test_the_docs_site_lints_the_assembled_guides_after_building_the_binary():
+    steps = _docs_site_steps()
+    names = [s.get("name") for s in steps]
+    lint = steps[names.index("Lint the assembled guides")]
+    assert "scripts/docs/lint_guides.py" in lint["run"]
+    assert names.index("Build the slopvac binary") < names.index("Lint the assembled guides")
+    assert "continue-on-error" not in lint
 
 
 def test_the_pages_deploy_runs_on_a_push_under_plugins():

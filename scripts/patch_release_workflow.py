@@ -18,6 +18,8 @@ so that is command injection. This script rewrites the generated text:
 * dist, cargo-auditable and cargo-cyclonedx come from pinned release archives checked
   against committed sha256 digests (`scripts/install_*.sh`), never from an installer
   script piped into a shell, and the generator fails if any such pipeline remains;
+* the binary dist builds is checked for test seams before it is attested
+  (`scripts/ci/check_release_test_seams.py`);
 * artifacts are signed with minisign in a separate `sign` job that never installs or
   runs dist; the host job only verifies the signatures before it uploads them;
 * the Homebrew job pushes with a token minted from the release App, not a stored secret,
@@ -334,6 +336,7 @@ def harden(text: str) -> str:
     text = _add_sign_job(text)
     text = _replace_once(text, _BUILD_OLD, _BUILD_NEW, "build artifacts step")
     text = _replace_once(text, _DIST_ARGS_OLD, _DIST_ARGS_NEW, "dist_args expression")
+    text = _replace_once(text, _ATTEST_OLD, _SEAM_STEP + _ATTEST_OLD, "attest step")
     for run, what in _COMMAND_RUNS:
         first, _, rest = run.partition("\n")
         text = _replace_once(text, run, first + _ZIZMOR_WHY + rest, what)
@@ -389,6 +392,23 @@ _BUILD_NEW = (
 )
 # dist_args is a space-separated flag list; bash splits `$DIST_ARGS` the way the inline
 # expression was split, but the value no longer sits inside the script text.
+_ATTEST_OLD = "      - name: Attest\n"
+# The binary a release ships must not carry a test seam. Each `dist`-profile binary dist just
+# built is checked, and a missing binary fails the step, so the check cannot pass on nothing.
+_SEAM_STEP = """\
+      - name: Check the release binary for test seams
+        shell: bash
+        run: |
+          found=0
+          while IFS= read -r -d '' binary; do
+            found=1
+            python3 scripts/ci/check_release_test_seams.py "$binary"
+          done < <(find target -type f -path '*/dist/slopvac' -print0)
+          if [[ "$found" == 0 ]]; then
+            echo "::error::dist built no slopvac binary under target/" >&2
+            exit 1
+          fi
+"""
 _DIST_ARGS_OLD = "--output-format=json ${{ matrix.dist_args }} >"
 _DIST_ARGS_NEW = "--output-format=json $DIST_ARGS >"
 # The matrix comes from `dist plan` on the tagged tree's dist-workspace.toml. These

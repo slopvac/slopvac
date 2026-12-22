@@ -225,6 +225,18 @@ jobs:
           # Actually do builds and make zips and whatnot
           dist build $TAG_FLAG --print=linkage --output-format=json $DIST_ARGS > dist-manifest.json
           echo "dist ran successfully"
+      - name: Check the release binary for test seams
+        shell: bash
+        run: |
+          found=0
+          while IFS= read -r -d '' binary; do
+            found=1
+            python3 scripts/ci/check_release_test_seams.py "$binary"
+          done < <(find target -type f -path '*/dist/slopvac' -print0)
+          if [[ "$found" == 0 ]]; then
+            echo "::error::dist built no slopvac binary under target/" >&2
+            exit 1
+          fi
       - name: Attest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:

@@ -258,6 +258,15 @@ def test_the_local_build_step_runs_under_bash_so_the_tag_flag_expands(workflow):
     assert "$TAG_FLAG" in build["run"]
 
 
+def test_the_local_build_checks_the_shipped_binary_for_test_seams_before_attesting(workflow):
+    names = [step.get("name") for step in _steps(workflow, "build-local-artifacts")]
+    check_name = "Check the release binary for test seams"
+    assert names.index("Build artifacts") < names.index(check_name) < names.index("Attest")
+    check = _steps(workflow, "build-local-artifacts")[names.index(check_name)]
+    assert "scripts/ci/check_release_test_seams.py" in check["run"]
+    assert "continue-on-error" not in check
+
+
 def test_the_host_job_rechecks_the_tag_before_the_downloads_and_before_the_release(
     workflow,
 ):
