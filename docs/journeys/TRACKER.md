@@ -12,7 +12,7 @@ triage: suspected-regression
 severity: P2
 -->
 
-status: open
+status: fixed
 
 **Summary.** With `--min-score 0 --max-per-100-words 1`, a file with 6 warnings in 30 words passes with exit 0, and the output is the same with `--max-per-100-words 1000`. The run record shows both. The config threshold `max_total_per_100_words` was not run in a journey step, so this finding covers the flag only.
 
@@ -23,6 +23,8 @@ status: open
 **Evidence.** `docs/journeys/J02-lint/runs/2026-12-13T08-08Z.md`, section S9.
 
 **Triage rationale.** Intent evidence: `docs/reference/cli.md:41` (`--max-per-100-words`: fail above this severity-weighted density). Product finding.
+
+**Fixed.** #1262 (`32a4face`) documents the 60-word floor of `--max-per-100-words`, and the step fixture `w.md` now has 60 words. The rc6 fixture had 30 words, under the floor, so it had no density. On `slopvac==3.0.0rc10`, J02/S9 fails the gate at limit 1 and passes at limit 1000 and for the 59-word file (`J02-lint/runs/2026-12-22T19-24Z.md`, section S9).
 
 ## JV-0002 -- `--diff-base` and `--diff-working-tree` answer `command-not-wired`
 
@@ -62,7 +64,7 @@ triage: suspected-regression
 severity: P3
 -->
 
-status: open
+status: fixed
 
 **Summary.** On a new clean file, `cmp` reports the output of `lint --verbose` as the same bytes as the output of `lint`, in `text` and in `pretty`. Both runs exit 0, no run prints a finding row, and no `ai-residue` line appears. Other formats were not run in a step.
 
@@ -73,6 +75,8 @@ status: open
 **Evidence.** `docs/journeys/J02-lint/runs/2026-12-13T08-08Z.md`, section S14.
 
 **Triage rationale.** Intent evidence: `docs/reference/cli.md:46` (`--verbose`: show categories with no findings). Product finding for `text` and `pretty`.
+
+**Fixed.** #1266 (`9513f4bb`) makes `--verbose` list the categories with no findings. On `slopvac==3.0.0rc10`, J02/S14 gives different bytes in `text` and `pretty`, and the verbose outputs name `ai-residue` (`J02-lint/runs/2026-12-22T19-24Z.md`, section S14).
 
 ## JV-0004 -- `rules --genre consumer` omits the `diagram` category that recommends `consumer`
 
@@ -86,7 +90,7 @@ triage: suspected-regression
 severity: P3
 -->
 
-status: open
+status: fixed
 
 **Summary.** `rules --md` lists `Diagram labels (diagram), recommended for: consumer`. The step compares the categories of `rules --genre consumer` with that listing and prints `consumer MISMATCH`. The `--include-excluded` count equals the plain count (230 and 230).
 
@@ -97,6 +101,8 @@ status: open
 **Evidence.** `docs/journeys/J04-explain-rules-genre-validate/runs/2026-12-13T08-08Z.md`, section S8.
 
 **Triage rationale.** Intent evidence: `docs/reference/rules.md:675` recommends `diagram` for `consumer`, and `docs/contract/rules.md:216-217` says `recommended_for` filters `slopvac rules --genre`. Product finding.
+
+**Fixed.** #1265 (`568527dc`) makes `rules --genre` list the categories that ship off, `diagram` among them. On `slopvac==3.0.0rc10`, J04/S8 matches the categories of `consumer`, `reference` and `informal` with their `recommended_for` (`J04-explain-rules-genre-validate/runs/2026-12-22T19-24Z.md`, section S8).
 
 ## JV-0005 -- Six of the 11 shipped genres list no rule under `rules --genre`
 
@@ -111,7 +117,7 @@ severity: P3
 flag: product-decision
 -->
 
-status: open
+status: fixed
 
 **Summary.** `rules --genre` prints `0 rule(s) in 0 category(ies)` for `ui-copy`, `agent-instructions`, `tutorial`, `how-to`, `reference-page` and `explanation`. Step S9 passes, because it asserts the output form and exit 0 only. The empty lists are an open question, recorded as Known gap G5 of J04.
 
@@ -122,6 +128,8 @@ status: open
 **Evidence.** `docs/journeys/J04-explain-rules-genre-validate/runs/2026-12-13T08-08Z.md`, section S9.
 
 **Triage rationale.** Product question. `docs/reference/cli.md:75` says only "Only rules in categories recommended for this genre". A maintainer decides whether an empty list is intended.
+
+**Fixed.** #1306 (`ac0d24cf`) makes `rules --genre` inherit the recommendations of the genres a genre extends. On `slopvac==3.0.0rc10`, J04/S9 lists rules for 11 of the 12 shipped genres, and `ui-copy` lists none because no shipped category names it (`J04-explain-rules-genre-validate/runs/2026-12-22T19-24Z.md`, section S9).
 
 ## JV-0006 -- `validate` accepts a front matter genre that no layer registers
 
@@ -135,7 +143,7 @@ triage: suspected-regression
 severity: P3
 -->
 
-status: open
+status: fixed
 
 **Summary.** `validate docs/fm-badgenre.md`, whose front matter sets `genre: nosuchgenre`, prints `checked 1 file(s): 0 problem(s)` and exits 0. The inline `genre=` directive was not run in a journey step, so this finding covers front matter only.
 
@@ -146,6 +154,8 @@ status: open
 **Evidence.** `docs/journeys/J04-explain-rules-genre-validate/runs/2026-12-13T08-08Z.md`, section S13.
 
 **Triage rationale.** Intent evidence: `docs/reference/cli.md:333` (`validate` checks front matter), and `docs/contract/config.md:199` (a genre that no layer registers is an error with `config-invalid-value`). Product finding.
+
+**Fixed.** #1264 (`ab18beaf`) makes `validate` refuse a genre that no layer registers. On `slopvac==3.0.0rc10`, J04/S13 exits 1 with `config-invalid-value` for `docs/fm-badgenre.md` (`J04-explain-rules-genre-validate/runs/2026-12-22T19-24Z.md`, section S13).
 
 ## JV-0007 -- `plugins add` of a path plugin with an executable command exits 2 with `sync-failed`, and the config keeps no entry
 

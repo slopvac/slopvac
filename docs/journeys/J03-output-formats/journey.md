@@ -1,7 +1,7 @@
 ---
 id: J03
 title: Choose a report format
-version: 1
+version: 2
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user, ci-maintainer]
@@ -21,6 +21,7 @@ A user or a CI job asks `slopvac lint` for a report in each format. Done means e
 
 ```sh
 case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
+JREP="$(dirname "$JLIB")/jreport.py"
 J="$JROOT/work/j03"; rm -rf "$J"; mkdir -p "$J"; cd "$J"
 printf '# Guide\n\nWe leverage a robust parser. The cafe has a colour theme.\n' > a.md
 printf '# Clean\n\nThe parser reads one file and prints a count.\n' > b.md
@@ -29,7 +30,8 @@ printf '# R and D\n\nThe seamless step is "robust" & <fast>.\n' > 'r&d.md'
 
 - P3: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh` in the checkout under test. The steps source it. It defines `SV_PTY`, the path of `lib/pty.sh`, and `sv_run LABEL OUT CMD...`, which runs `CMD` with standard output and standard error in the file `OUT`, prints `LABEL exit=N` (`exit=N` for an empty label) and never stops the `set -e` session. A step filters `OUT` after it, so a pipe never hides the exit status of the CLI.
 
-- P4: Step state: shared. All steps of this journey run in one session, in the order of the step list, after the setup blocks of the preconditions. A step reads what the setup blocks and earlier steps created, so a step run alone in a new session can fail or give a wrong result. To re-check one step, run the journey again from S1.
+- P4: `JREP` is `lib/jreport.py` next to `sv.sh`, which the block of P2 sets. `"$VENV/bin/python" "$JREP" get FILE KEY...` prints the JSON value at each dotted key of a report, and `codes FILE` prints the message id of each `error[...]`, `warning[...]` or `notice[...]` line. No step reads message text. The human formats `text`, `pretty` and `full` have no schema, so the steps that check them count lines of the documented row shape (`path:line:column severity rule`) and compare the count with the JSON report.
+- P5: Step state: shared. All steps of this journey run in one session, in the order of the step list, after the setup blocks of the preconditions. A step reads what the setup blocks and earlier steps created, so a step run alone in a new session can fail or give a wrong result. To re-check one step, run the journey again from S1.
 
 ## Steps
 
@@ -42,12 +44,12 @@ printf '# R and D\n\nThe seamless step is "robust" & <fast>.\n' > 'r&d.md'
 cd "$JROOT/work/j03"
 rc=0; "$SLOPVAC" lint a.md b.md 'r&d.md' --format text > t.txt || rc=$?; echo "exit=$rc"
 grep -cE '^[^ ]+:[0-9]+:[0-9]+ (error|warning|suggestion) [a-z0-9-]+:[a-z0-9-]+\.[a-z0-9-]+ ' t.txt || true
-sv_run "" sv.out "$SLOPVAC" lint a.md b.md 'r&d.md' --format json; cat sv.out | "$VENV/bin/python" -c 'import json,sys; print(json.load(sys.stdin)["summary"]["findings"])'
-grep -E '^[^ ]+: (PASS|FAIL)' t.txt
-tail -1 t.txt
+rc=0; "$SLOPVAC" lint a.md b.md 'r&d.md' --format json > t.json || rc=$?; echo "exit=$rc"
+"$VENV/bin/python" "$JREP" get t.json summary.findings summary.documents
+grep -cE '^b\.md:[0-9]+:[0-9]+ ' t.txt || true
 ```
 
-- **Expect:** both helper lines print `exit=1`. The two counts are equal. The verdict lines are `a.md: FAIL`, `b.md: PASS` and `r&d.md: FAIL` with their scores. The last line is a summary that counts `3 documents` and ends with `FAIL`.
+- **Expect:** both status lines print `exit=1`. The row count of `t.txt` equals `summary.findings` of the JSON report (6 for these fixtures), and the JSON report counts `3` documents. The row count for `b.md` is `0`.
 - **Expect (negative):** `t.txt` holds no escape byte and no padding between the fields.
 - **Trace:** `docs/contract/lint-report.md` ("Human formats", `text`).
 
@@ -58,11 +60,12 @@ tail -1 t.txt
 ```sh
 cd "$JROOT/work/j03"
 rc=0; "$SLOPVAC" lint a.md b.md --format pretty > p.txt || rc=$?; echo "exit=$rc"
-grep -E '^(a|b)\.md ' p.txt
-grep -cE '^ *[0-9]+:[0-9]+ +(error|warning)' p.txt || true
+grep -cE '^a\.md ' p.txt || true; grep -cE '^b\.md ' p.txt || true
+grep -cE '^ *[0-9]+:[0-9]+ +(error|warning|suggestion) ' p.txt || true
+"$SLOPVAC" lint a.md b.md --json > p.json || true; "$VENV/bin/python" "$JREP" get p.json summary.findings
 ```
 
-- **Expect:** the exit code is 1. One header line per document starts with the path and holds the finding count, the verdict and the score, such as `a.md  5 findings: FAIL, score 30.0`. The header for `b.md` has `PASS`. The row count is above 0, and each row starts with the line and column.
+- **Expect:** the exit code is 1. Each document has one header line that starts with its path, so both header counts are `1`. The row count, where each row starts with the line and column, equals `summary.findings` of the JSON report (4).
 - **Expect (negative):** `p.txt` holds no escape byte, because standard output is a pipe.
 - **Trace:** `docs/contract/policies.md` section 2.2 (`pretty`), `docs/contract/lint-report.md`.
 
@@ -237,8 +240,8 @@ print(sorted(e.attrib))
 EOF
 ```
 
-- **Expect:** `format exit=1` and `shorthand exit=1` print, and `same bytes` prints. The root tag is `checkstyle`. Each `file` element names one input that has findings, so `a.md` and `r&d.md` appear with an error count above 0. The attribute list of an `error` holds `column`, `line`, `message`, `severity` and `source`.
-- **Expect (negative):** no `file` element names `b.md`, and the parse does not fail on the `&` in `r&d.md`.
+- **Expect:** `format exit=1` and `shorthand exit=1` print, and `same bytes` prints. The root tag is `checkstyle`. There is one `file` element per input, in argument order: `a.md` and `r&d.md` with an error count above 0, and `b.md` with `0`. The attribute list of an `error` holds `column`, `line`, `message`, `severity` and `source`.
+- **Expect (negative):** the `b.md` element holds no `error`, and the parse does not fail on the `&` in `r&d.md`.
 - **Trace:** `docs/contract/lint-report.md` ("Root notices in other formats", `checkstyle` row), `docs/reference/cli.md` (`--checkstyle`).
 
 ### S11 — Write Markdown {#S11}
@@ -256,7 +259,7 @@ grep -cE '^\| [0-9]+:[0-9]+ \| (error|warning|suggestion) \|' m1.md || true
 sv_run "" sv.out "$SLOPVAC" lint a.md b.md --format json; cat sv.out | "$VENV/bin/python" -c 'import json,sys; print(json.load(sys.stdin)["summary"]["findings"])'
 ```
 
-- **Expect:** `format exit=1` and `shorthand exit=1` print, the JSON count call prints `exit=1`, and `same bytes` prints. The first line is `# slopvac report`. The third line starts with `**FAIL**`. The row count equals the JSON finding count.
+- **Expect:** `format exit=1` and `shorthand exit=1` print, the JSON count call prints `exit=1`, and `same bytes` prints. The first line is the level-1 heading `# slopvac report`, and the third line starts with the bold verdict `**FAIL**`. The row count equals the JSON finding count.
 - **Expect (negative):** the document has no escape byte and no HTML tag from the findings.
 - **Trace:** `docs/contract/lint-report.md` ("Root notices in other formats", `markdown, html` row), `docs/reference/cli.md` (`--markdown`).
 
@@ -300,16 +303,16 @@ sv_run "open" sv.out "$SLOPVAC" lint a.md --open; cat sv.out | sed 's/^report: .
 wc -l < "$JROOT/open.record" | tr -d ' '
 head -c 15 "$(tail -1 "$JROOT/open.record")"; echo " <- --open default"
 case "$(tail -1 "$JROOT/open.record")" in "$(cd "$TMPDIR" && pwd -P)"/*) echo "report in TMPDIR";; *) echo "REPORT OUTSIDE TMPDIR";; esac
-sv_run "" sv.out env NO_COLOR=1 TERM=xterm-256color sh "$SV_PTY" "$SLOPVAC" lint a.md </dev/null; cat sv.out | tr -d '\004\010\r' | grep -E 'a\.md  [0-9]+ findings'
-sv_run "" sv.out env NO_COLOR=1 TERM=xterm-256color sh "$SV_PTY" "$SLOPVAC" lint a.md --format text </dev/null; cat sv.out | tr -d '\004\010\r' | grep -cE 'a\.md:[0-9]+:[0-9]+ (error|warning)' || true
-sv_run "shorthand+format" rc.out "$SLOPVAC" lint a.md --json --format text; cat rc.out | head -1
-sv_run "two shorthands" rc.out "$SLOPVAC" lint a.md --json --sarif; cat rc.out | head -1
-sv_run "open+sarif" rc.out "$SLOPVAC" lint a.md --open --sarif; cat rc.out | head -1
+sv_run "terminal" sv.out env NO_COLOR=1 TERM=xterm-256color sh "$SV_PTY" "$SLOPVAC" lint a.md </dev/null; tr -d '\004\010\r' < sv.out | grep -cE '^a\.md ' || true; tr -d '\004\010\r' < sv.out | grep -cE '^a\.md:[0-9]+:[0-9]+ ' || true
+sv_run "terminal text" sv.out env NO_COLOR=1 TERM=xterm-256color sh "$SV_PTY" "$SLOPVAC" lint a.md --format text </dev/null; tr -d '\004\010\r' < sv.out | grep -cE '^a\.md:[0-9]+:[0-9]+ (error|warning|suggestion) ' || true
+sv_run "shorthand+format" rc.out "$SLOPVAC" lint a.md --json --format text; "$VENV/bin/python" "$JREP" codes rc.out
+sv_run "two shorthands" rc.out "$SLOPVAC" lint a.md --json --sarif; "$VENV/bin/python" "$JREP" codes rc.out
+sv_run "open+sarif" rc.out "$SLOPVAC" lint a.md --open --sarif; "$VENV/bin/python" "$JREP" codes rc.out
 wc -l < "$JROOT/open.record" | tr -d ' '
-sv_run "--full" rc.out "$SLOPVAC" lint a.md --full; cat rc.out | head -1
+sv_run "--full" rc.out "$SLOPVAC" lint a.md --full; "$VENV/bin/python" "$JREP" codes rc.out
 ```
 
-- **Expect:** `default exit=1` and `format text exit=1` print, and `pipe default is text` prints. The `--out` and `--json --out` runs print `out exit=1` and `json out exit=1`. The `--open` run prints `open exit=1`, the opener record holds 1 line, which is a path under `$TMPDIR` (`report in TMPDIR` prints), and the record still holds 1 line after the invalid `--open --sarif` call. Both terminal runs print `exit=1`. The `--out` file starts with `<!doctype html>`. The `--json --out` file starts with `{`. The `--open` run writes an HTML file, and its first bytes are `<!doctype html>`. The terminal run, with `NO_COLOR=1` so that no escape bytes split the header, prints the `pretty` header `a.md  5 findings: FAIL, score 30.0`. The terminal run with `--format text` prints 5 lines of the `text` form. The four invalid calls each print an `error[usage]` line and exit 2, so `--full` is not a shorthand.
+- **Expect:** `default exit=1` and `format text exit=1` print, and `pipe default is text` prints. The `--out` and `--json --out` runs print `out exit=1` and `json out exit=1`. The `--open` run prints `open exit=1`, the opener record holds 1 line, which is a path under `$TMPDIR` (`report in TMPDIR` prints), and the record still holds 1 line after the invalid `--open --sarif` call. Both terminal runs print `exit=1`. The `--out` file starts with `<!doctype html>`. The `--json --out` file starts with `{`. The `--open` run writes an HTML file, and its first bytes are `<!doctype html>`. The terminal run with no format, with `NO_COLOR=1` so that no escape bytes split a line, prints `1` `pretty` header line for `a.md` and `0` rows of the `text` form. The terminal run with `--format text` prints 4 rows of the `text` form, one per finding of `a.md`. The four invalid calls each print the code `usage` and exit 2, so `--full` is not a shorthand.
 - **Expect (negative):** the run with `--out` and no format writes no `text` lines to the file, and the terminal run does not print the `text` form. Step S5 of J01 covers `--color always` on a pipe.
 - **Trace:** `slopvac lint --help` (`--format`), `docs/contract/policies.md` section 2.2 (format order), `docs/contract/lint-report.md` ("Human formats").
 
@@ -334,18 +337,40 @@ grep -c . e.github e.rdjsonl || true
 - **Expect (negative):** no format prints a `FAIL` verdict or a finding row for the clean file.
 - **Trace:** `docs/contract/lint-report.md` ("summary.passed ... exactly when `lint` exits 0").
 
+### S15 — Select a plugin reporter only through [hooks] {#S15}
+
+- **Do:** ask for the reporter format `plugin:<plugin>:<hook>` with no `[hooks]` table, give a selector with no hook name, and then list a reporter in `[hooks] reporters` that no installed plugin declares and select it and another hook.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j03"
+sv_run "not listed" rc.out "$SLOPVAC" lint a.md --format plugin:acme:report; "$VENV/bin/python" "$JREP" codes rc.out | sort -u
+sv_run "no hook" rc.out "$SLOPVAC" lint a.md --format plugin:acme; "$VENV/bin/python" "$JREP" codes rc.out | sort -u
+mkdir -p rep; cp a.md rep/; cd rep
+printf 'schema_version = 3\n\n[hooks]\nreporters = ["acme:report"]\n' > slopvac.toml
+sv_run "listed, unclaimed" rc.out "$SLOPVAC" lint a.md --format plugin:acme:report --out r.out; "$VENV/bin/python" "$JREP" codes rc.out | sort -u
+sv_run "other hook" rc.out "$SLOPVAC" lint a.md --format plugin:acme:other; "$VENV/bin/python" "$JREP" codes rc.out | sort -u
+test -e r.out && echo "REPORT WRITTEN" || echo "no report"
+```
+
+- **Expect:** `not listed exit=2` prints with the code `hook-not-allowed`. `no hook exit=2` prints with `usage`. `listed, unclaimed exit=2` prints with `config-hook-unclaimed`, because no plugin that the config lists declares the reporter. `other hook exit=2` prints with `hook-not-allowed`, because `reporters` does not list `acme:other`. `no report` prints.
+- **Expect (negative):** no call starts a plugin or writes a report, and none exits 0 or 1.
+- **Trace:** `docs/contract/config.md` section 1.3.4 (`reporters` lists the reporter hooks that `--format plugin:<plugin>:<hook>` may select; a selector that names an unlisted hook exits 2 with `hook-not-allowed`; every hook is checked before the lint), `docs/reference/cli.md` (`--format`).
+
 ## Success criteria
 
 - SC1: Steps S4 to S12 show `same bytes` for all 9 shorthand and format pairs, and each machine format parses as its consumer reads it.
 - SC2: The finding count is the same in `text` (S1), `json` (S4), `github` (S5) and `markdown` (S11) for the same inputs, with no difference.
 - SC3: Step S13 gives `text` on a pipe, `html` with `--out` or `--open`, `pretty` on a terminal, and 4 usage errors with exit 2.
 - SC4: Step S14 gives exit 0 and an empty result for all 10 machine formats of the clean file.
+- SC5: Step S15 refuses all 4 plugin reporter calls with exit 2 before any report is written.
 
 ## Known gaps
 
 - G1: No step validates the JSON, SARIF or Code Climate output against the published schema, because the wheel ships no schema files. Steps S4, S6 and S8 check the documented keys only. Unconfirmed.
 - G2: The HTML contrast, keyboard and screen-reader requirements of policies section 2.3 are not checked. S12 checks structure only. Unconfirmed.
 - G3: The `full` format falls back to a `pretty` row in some cases (wide lines, odd characters). S3 checks only the plain case. Unconfirmed.
+- G4: A plugin reporter that runs and writes a report needs an installed and trusted code plugin, which belongs to J08. S15 covers the refusals only. Unconfirmed.
 
 ## Delta log
 
@@ -354,3 +379,7 @@ grep -c . e.github e.rdjsonl || true
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+
+- **Δ2** 2026-12-22 · +S15 · behavior-change
+  `lint --format` accepts `plugin:<plugin>:<hook>` for a reporter hook that `[hooks] reporters` lists, and refuses any other plugin selector with exit 2 before the lint.
+  Evidence: PR #1616 (`5a98b13f`), `docs/contract/config.md` section 1.3.4 · by: journey author (intent-gated)

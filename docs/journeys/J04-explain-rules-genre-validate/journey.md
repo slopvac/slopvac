@@ -1,7 +1,7 @@
 ---
 id: J04
 title: Inspect rules, genres and config without linting
-version: 1
+version: 2
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
@@ -12,7 +12,7 @@ trace: [docs/design/0003-release-validation.md#inventory, docs/reference/cli.md,
 
 ## Goal
 
-A user looks up a rule, lists rules, checks the genre of a file and validates a config before a lint run. Done means each command prints the documented fields in each of its formats and exits as its help text states.
+A user looks up a rule, lists rules, checks the genre of a file and validates a config before a lint run. Done means `explain` and `rules` give the documented fields in each of their formats, `genre` and `validate` report the expected genre or problem code, the JSON Schemas carry the 3.0 ids, and each command exits as its help text states.
 
 ## Preconditions
 
@@ -21,6 +21,7 @@ A user looks up a rule, lists rules, checks the genre of a file and validates a 
 
 ```sh
 case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
+JREP="$(dirname "$JLIB")/jreport.py"
 J="$JROOT/work/j04"; rm -rf "$J"; mkdir -p "$J/warn" "$J/strict" "$J/docs" "$J/good"; cd "$J"
 printf 'schema_version = 3\n\n[rules]\n"core:prose-inflation.slop-lexicon" = "warning"\n' > warn/slopvac.toml
 printf 'schema_version = 3\n\n[frontmatter]\nallow = ["locale"]\n' > strict/slopvac.toml
@@ -38,25 +39,29 @@ printf 'schema_version = 3\nbogus_key = 1\n' > bad.toml
 ```
 
 - P3: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh` in the checkout under test. The steps source it. It defines `sv_run LABEL OUT CMD...`, which runs `CMD` with standard output and standard error in the file `OUT`, prints `LABEL exit=N` (`exit=N` for an empty label) and never stops the `set -e` session. A step filters `OUT` after it, so a pipe never hides the exit status of the CLI.
-
-- P4: Step state: shared. All steps of this journey run in one session, in the order of the step list, after the setup blocks of the preconditions. A step reads what the setup blocks and earlier steps created, so a step run alone in a new session can fail or give a wrong result. To re-check one step, run the journey again from S1.
+- P4: `JREP` is `lib/jreport.py` next to `sv.sh`, which the block of P2 sets. `"$VENV/bin/python" "$JREP" get FILE KEY...` prints the JSON value at each dotted key, `lint FILE` prints one `D path passed=... score=... genre=<id>/<source>` line per document of a `lint --format json` report, and `codes FILE` prints the message id of each `error[...]`, `warning[...]` or `notice[...]` line. No step reads message text.
+- P5: `genre` and `validate` have no JSON format. The steps read the genre from the `<path>: <genre> (<source>)` line that `genre` prints for each file and compare it with the `genre` object of the JSON lint report, and they read `validate` by its exit code and its message ids.
+- P6: Step state: shared. All steps of this journey run in one session, in the order of the step list, after the setup blocks of the preconditions. A step reads what the setup blocks and earlier steps created, so a step run alone in a new session can fail or give a wrong result. To re-check one step, run the journey again from S1.
 
 ## Steps
 
 ### S1 — Explain a rule as text {#S1}
 
-- **Do:** explain a rule by its qualified ID.
+- **Do:** explain a rule by its qualified ID as text, and check that the text carries the fields of the JSON explanation.
 
 ```sh
 cd "$JROOT/work/j04"
-rc=0; "$SLOPVAC" explain core:prose-inflation.slop-lexicon > e.txt || rc=$?; echo "exit=$rc"
-head -1 e.txt
-grep -E '^(kind|Fix|Named exceptions|Examples|Page|Source)' e.txt | cut -c1-60
-grep -E '^  - (quotation|proper-noun)$' e.txt
+R=core:prose-inflation.slop-lexicon
+rc=0; "$SLOPVAC" explain $R > e.txt || rc=$?; echo "exit=$rc"
+"$SLOPVAC" explain $R --json > e.json
+head -1 e.txt | cut -d' ' -f1
+for k in kind severity scope url; do v=$("$VENV/bin/python" "$JREP" get e.json $k | tr -d '"'); grep -qF -- "$v" e.txt && echo "$k in text" || echo "$k MISSING"; done
+for x in quotation proper-noun; do grep -cxF "  - $x" e.txt; done
+LC_ALL=C grep -c "$(printf '\033')" e.txt || true
 ```
 
-- **Expect:** the exit code is 0. The first line is `core:prose-inflation.slop-lexicon -- Replace a marketing adjective with a measurable claim`. The next lines show `kind: pattern`, the severity `error` and the scope `prose`. The output has a `Fix:` line, a `Named exceptions` heading with `quotation` and `proper-noun`, an `Examples` heading and a `Page:` line that holds a URL.
-- **Expect (negative):** the output holds no escape byte and no lint finding.
+- **Expect:** the exit code is 0. The first word of the text is `core:prose-inflation.slop-lexicon`. `kind in text`, `severity in text`, `scope in text` and `url in text` print. Each named exception, `quotation` and `proper-noun`, has one list line. The escape count is `0`.
+- **Expect (negative):** the output holds no lint finding and no escape byte.
 - **Trace:** `docs/reference/rules.md` (entry of `core:prose-inflation.slop-lexicon`: kind, ships as, scope, fix, suppressible with), `docs/reference/cli.md`.
 
 ### S2 — Explain a rule as JSON and Markdown {#S2}
@@ -73,17 +78,13 @@ cmp x1.json x2.json && echo "json same bytes"
 sv_run "format md" x1.md "$SLOPVAC" explain $R --format md
 sv_run "md" x2.md "$SLOPVAC" explain $R --md
 cmp x1.md x2.md && echo "md same bytes"
-"$VENV/bin/python" - <<'EOF'
-import json
-d = json.load(open("x1.json"))
-print(d["schema_version"], d["id"], d["kind"], d["severity"], d["effective_severity"], d["scope"], d["category"])
-print([e["name"] for e in d["exceptions"]], bool(d["fix"]), len(d["examples"]) >= 1)
-EOF
+"$VENV/bin/python" "$JREP" get x1.json schema_version id kind severity effective_severity scope category
+"$VENV/bin/python" -c 'import json; d=json.load(open("x1.json")); print([e["name"] for e in d["exceptions"]], bool(d["fix"]), len(d["examples"]) >= 1)'
 grep -c '^### `core:prose-inflation.slop-lexicon`' x1.md || true
-grep -E '^- (Kind|Severity|Scope|Fix)' x1.md | cut -c1-40
+grep -cE '^- (Kind|Severity|Scope|Fix):' x1.md || true
 ```
 
-- **Expect:** all four helper lines print `exit=0` and both pairs print `same bytes`. The first Python line is `3 core:prose-inflation.slop-lexicon pattern error error prose prose-inflation`. The second line is `['quotation', 'proper-noun'] True True`. The Markdown heading count is 1, and the four field lines for kind, severity, scope and fix are present.
+- **Expect:** all four helper lines print `exit=0`, and both pairs print `same bytes`. The JSON values are `3`, `"core:prose-inflation.slop-lexicon"`, `"pattern"`, `"error"`, `"error"`, `"prose"` and `"prose-inflation"`. The next line is `['quotation', 'proper-noun'] True True`. The Markdown heading count is `1`, and the count of the four field items for kind, severity, scope and fix is `4`.
 - **Expect (negative):** the JSON file holds one document and no other text.
 - **Trace:** `docs/reference/rules.md`, `docs/contract/policies.md` section 3.2 (`schema_version`), `docs/reference/cli.md` (`--json`, `--md`).
 
@@ -92,17 +93,16 @@ grep -E '^- (Kind|Severity|Scope|Fix)' x1.md | cut -c1-40
 - **Do:** explain the same rule in a directory that has a config that lowers it, with the nearest config and with `--config`.
 
 ```sh
-. "$JLIB"
 cd "$JROOT/work/j04/warn"
 R=core:prose-inflation.slop-lexicon
-for c in "" "--config ../good/slopvac.toml"; do sv_run "" sv.out "$SLOPVAC" explain $R --json $c; "$VENV/bin/python" -c 'import json,sys; d=json.load(sys.stdin); print(d["severity"], d["effective_severity"])' < sv.out; done
+"$SLOPVAC" explain $R --json > ../x3a.json; "$SLOPVAC" explain $R --json --config ../good/slopvac.toml > ../x3b.json
 cd ..
-sv_run "" sv.out "$SLOPVAC" explain $R --json; cat sv.out | "$VENV/bin/python" -c 'import json,sys; d=json.load(sys.stdin); print(d["severity"], d["effective_severity"])'
-sv_run "" sv.out "$SLOPVAC" explain $R --json --config warn/slopvac.toml; cat sv.out | "$VENV/bin/python" -c 'import json,sys; d=json.load(sys.stdin); print(d["severity"], d["effective_severity"])'
+"$SLOPVAC" explain $R --json > x3c.json; "$SLOPVAC" explain $R --json --config warn/slopvac.toml > x3d.json
+for f in x3a x3b x3c x3d; do echo "$f $("$VENV/bin/python" "$JREP" get $f.json severity effective_severity | tr '\n' ' ')"; done
 ```
 
-- **Expect:** the four helper lines print `exit=0`, and the four result lines are `error warning`, `error error`, `error error` and `error warning`. The nearest config lowers the effective level, `--config` replaces that config, and the shipped level stays `error` throughout.
-- **Expect (negative):** the explanation run writes no file.
+- **Expect:** the four lines are `x3a "error" "warning"`, `x3b "error" "error"`, `x3c "error" "error"` and `x3d "error" "warning"`. The nearest config lowers the effective level, `--config` replaces that config, and the shipped level stays `error` throughout.
+- **Expect (negative):** no run fails, and the explanation runs write no file of their own.
 - **Trace:** `docs/contract/config.md` section 2 (nearest config, `--config`), `docs/reference/cli.md` (`--config`).
 
 ### S4 — Refuse an unknown rule {#S4}
@@ -112,105 +112,94 @@ sv_run "" sv.out "$SLOPVAC" explain $R --json --config warn/slopvac.toml; cat sv
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j04"
-sv_run "unknown" rc.out "$SLOPVAC" explain core:nosuch.rule; cat rc.out | head -2
-sv_run "2.x id" rc.out "$SLOPVAC" explain prose-inflation.slop-lexicon; cat rc.out | head -2
-sv_run "no rule" rc.out "$SLOPVAC" explain; cat rc.out | head -1
-sv_run "format" rc.out "$SLOPVAC" explain core:prose-inflation.slop-lexicon --format xml; cat rc.out | head -1
+sv_run "unknown" rc.out "$SLOPVAC" explain core:nosuch.rule; "$VENV/bin/python" "$JREP" codes rc.out
+sv_run "2.x id" rc.out "$SLOPVAC" explain prose-inflation.slop-lexicon; "$VENV/bin/python" "$JREP" codes rc.out; grep -c 'slopvac migrate' rc.out || true
+sv_run "no rule" rc.out "$SLOPVAC" explain; "$VENV/bin/python" "$JREP" codes rc.out
+sv_run "format" rc.out "$SLOPVAC" explain core:prose-inflation.slop-lexicon --format xml; "$VENV/bin/python" "$JREP" codes rc.out
 ```
 
-- **Expect:** the first two runs print `error[unknown-rule]`, and the second names `slopvac migrate`. The last two runs print `error[usage]`. All four runs print `exit=2` (`unknown exit=2` and so on).
+- **Expect:** the first two runs print the code `unknown-rule`, and the second names the command `slopvac migrate` once. The last two runs print the code `usage`. All four runs print `exit=2` (`unknown exit=2` and so on).
 - **Expect (negative):** no run prints an explanation or exits 0 or 1.
 - **Trace:** `docs/contract/config.md` section 4 (qualified IDs), `docs/migrate-2-to-3.md`.
 
 ### S5 — List all rules {#S5}
 
-- **Do:** list every rule as text, then count the rows and the categories.
+- **Do:** list every rule as text and as JSON, then count the rows, the rules and the categories.
 
 ```sh
 cd "$JROOT/work/j04"
 rc=0; "$SLOPVAC" rules > r.txt || rc=$?; echo "exit=$rc"
-tail -1 r.txt
+"$SLOPVAC" rules --json > r.json
+"$VENV/bin/python" -c 'import json; d=json.load(open("r.json")); r=d["rules"]; print(len(r), len({x["category"] for x in r}), len(d["categories"]), sum(x["kind"] == "judgement" for x in r))'
 grep -c '^core:' r.txt || true
-awk '{print $1}' r.txt | grep '^core:' | cut -d. -f1 | sort -u | wc -l
-awk '$1 ~ /^core:/ && NF < 5' r.txt | wc -l
+awk '$1 ~ /^core:/ && NF < 5' r.txt | wc -l | tr -d ' '
 ```
 
-- **Expect:** the exit code is 0. The last line is `243 rule(s) in 28 category(ies)`, which is the 171 checked rules and the 72 judgement rules of `docs/reference/rules.md`. The row count is 243 and the category count is 28. The last command prints `0`, because each row has an ID, a kind, a severity, a scope and a source.
-- **Expect (negative):** the list holds no row for a plugin, because the project loads none.
-- **Trace:** `docs/reference/rules.md` (opening paragraph: 171 checked rules, 28 categories, 72 judgement rules), `docs/reference/cli.md`.
+- **Expect:** the exit code is 0. The JSON line is `243 29 29 72`: 243 rules in 29 categories, 72 of them judgement rules. The text has `243` rows, and the last command prints `0`, because each row has an ID, a kind, a severity, a scope and a source.
+- **Expect (negative):** the list holds no rule of a plugin other than `core`, because the project loads none.
+- **Trace:** `docs/reference/rules.md` (opening paragraph), `docs/reference/cli.md`. The category `spelling` became its own core category in #1229, which makes 29.
 
 ### S6 — Filter rules by category {#S6}
 
-- **Do:** list one category, then two categories, then a category and a kind.
+- **Do:** list one category, then two categories, then a category and a kind, as JSON.
 
 ```sh
-. "$JLIB"
 cd "$JROOT/work/j04"
-sv_run "" sv.out "$SLOPVAC" rules --category prose-inflation; cat sv.out | tail -1
-sv_run "" sv.out "$SLOPVAC" rules --category prose-inflation --category orwell; cat sv.out | tail -1
-sv_run "" sv.out "$SLOPVAC" rules --category prose-inflation --category orwell; cat sv.out | grep -c '^core:orwell\.' || true
-sv_run "" sv.out "$SLOPVAC" rules --category prose-inflation --kind pattern; cat sv.out | awk '$1 ~ /^core:/ {print $2}' | sort -u
+c() { "$VENV/bin/python" -c 'import json,sys; r=json.load(sys.stdin)["rules"]; print(len(r), sorted({x["category"] for x in r}), sorted({x["kind"] for x in r}))'; }
+"$SLOPVAC" rules --category prose-inflation --json | c
+"$SLOPVAC" rules --category prose-inflation --category orwell --json | c
+"$SLOPVAC" rules --category prose-inflation --kind pattern --json | c
 ```
 
-- **Expect:** each of the four runs prints `exit=0`. The first result line is `12 rule(s) in 1 category(ies)`. The second line reports 2 categories and a rule count above 12. The third count is above 0. The last command prints `pattern` and no other kind.
-- **Expect (negative):** the first list holds no row of another category.
+- **Expect:** the first line starts with `12 ['prose-inflation']`. The second line has a count above 12 and the categories `['orwell', 'prose-inflation']`. The third line has the categories `['prose-inflation']` and the kinds `['pattern']`.
+- **Expect (negative):** the first list holds no rule of another category.
 - **Trace:** `docs/reference/cli.md` (`--category`: only this category, repeatable; `--kind`), `docs/reference/rules.md`.
 
 ### S7 — Filter rules by match kind {#S7}
 
-- **Do:** list each match kind, add the counts and compare them with the total.
+- **Do:** list each match kind as JSON, add the counts and compare them with the total. Then name an unknown kind.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j04"
 t=0
-for k in tokens pattern substitution metric structure capitalization vocabulary judgement; do sv_run "$k" sv.out "$SLOPVAC" rules --kind "$k"; n=$(grep -c '^core:' sv.out || true); t=$((t + n)); echo "$k=$n"; done; echo "sum=$t"
-sv_run "" sv.out "$SLOPVAC" rules --kind judgement; cat sv.out | awk '$1 ~ /^core:/ {print $2}' | sort -u
-sv_run "" rc.out "$SLOPVAC" rules --kind nosuch; cat rc.out | head -1
+for k in tokens pattern substitution metric structure capitalization vocabulary judgement; do n=$("$SLOPVAC" rules --kind "$k" --json | "$VENV/bin/python" -c 'import json,sys; r=json.load(sys.stdin)["rules"]; print(len(r) if all(x["kind"] == sys.argv[1] for x in r) else -1000)' "$k"); t=$((t + n)); echo "$k=$n"; done; echo "sum=$t"
+sv_run "nosuch" rc.out "$SLOPVAC" rules --kind nosuch; "$VENV/bin/python" "$JREP" codes rc.out
 ```
 
-- **Expect:** each kind prints `<kind> exit=0`, and the sum is 243. The judgement count is 72. The kind column of the judgement list holds only `judgement`. `--kind nosuch` prints an `error[usage]` line and `exit=2`.
+- **Expect:** each kind prints `<kind>=<n>` with `n` at least 0, so every listed rule has that kind (a list with another kind prints `-1000`), and the sum is `243`. The judgement count is `72`. `--kind nosuch` prints `nosuch exit=2` and the code `usage`.
 - **Expect (negative):** no rule is counted under two kinds, which the sum shows.
 - **Trace:** `docs/reference/rules.md` (72 judgement rules), `docs/reference/cli.md` (`--kind`).
 
 ### S8 — Filter rules by genre {#S8}
 
-- **Do:** list the rules for three genres. Compare each list with the categories that the Markdown listing recommends for that genre. Then add `--include-excluded`.
+- **Do:** list the rules for three genres that extend no other genre, and compare the categories of each list with the categories whose `recommended_for` names that genre. Then add `--include-excluded`.
 
 ```sh
-. "$JLIB"
 cd "$JROOT/work/j04"
-"$SLOPVAC" rules --md > all.md
+"$SLOPVAC" rules --json > all.json
 for g in consumer reference informal; do
-  want=$(grep -E '^## .*recommended for: .*\b'"$g"'\b' all.md | sed -E 's/.*\(`([a-z0-9-]+)`\).*/\1/' | sort | tr '\n' ' ')
-  sv_run "$g" sv.out "$SLOPVAC" rules --genre "$g"
-  got=$(awk '$1 ~ /^core:/ {print $1}' sv.out | sed -E 's/^core:([^.]+)\..*/\1/' | sort -u | tr '\n' ' ')
-  [ "$want" = "$got" ] && echo "$g categories match" || echo "$g MISMATCH"
-  a=$(grep -c '^core:' sv.out || true); sv_run "$g --include-excluded" sv.out "$SLOPVAC" rules --genre "$g" --include-excluded; b=$(grep -c '^core:' sv.out || true); [ "$b" -ge "$a" ] && echo "$g include-excluded keeps all ($a <= $b)" || echo "$g include-excluded LOST rules ($a > $b)"
+  "$SLOPVAC" rules --genre "$g" --json > g.json; "$SLOPVAC" rules --genre "$g" --include-excluded --json > gx.json
+  "$VENV/bin/python" -c 'import json,sys; g=sys.argv[1]; want=sorted(c["id"] for c in json.load(open("all.json"))["categories"] if g in c.get("recommended_for", [])); a=json.load(open("g.json"))["rules"]; b=json.load(open("gx.json"))["rules"]; got=sorted({r["category"] for r in a}); print(g, "categories match" if want == got else "MISMATCH", len(a), len(b) >= len(a))' "$g"
 done
 ```
 
-- **Expect:** each run prints `<genre> exit=0` and `<genre> --include-excluded exit=0`, and each genre prints `categories match`. The `--include-excluded` count of a genre is at least its plain count. The `reference` list is shorter than the `consumer` list.
-- **Expect (negative):** a category that the Markdown listing does not recommend for the genre never appears in the list for that genre.
+- **Expect:** the lines read `consumer categories match <n> True`, `reference categories match <n> True` and `informal categories match <n> True`. The `reference` count is below the `consumer` count.
+- **Expect (negative):** a category whose `recommended_for` does not name the genre never appears in the list for that genre, and `--include-excluded` never drops a rule.
 - **Trace:** `docs/contract/rules.md` ("`recommended_for` is only a filter of `slopvac rules --genre`", `applies_to.genres`), `docs/reference/cli.md`.
 
 ### S9 — List rules for every shipped genre {#S9}
 
-- **Do:** read the 11 genres that `slopvac genre` scores, list the rules for each one, then list the rules for `security`. `security` is the twelfth shipped genre and has no detection signals, so `genre` never scores it.
+- **Do:** list the rules for each of the 12 shipped genres. `security` has no detection signals, so `genre` never scores it, but it is a valid `--genre` value.
 
 ```sh
-. "$JLIB"
 cd "$JROOT/work/j04"
-sv_run "genre" sv.out "$SLOPVAC" genre docs/plain.md
-genres=$(sed -n 's/^  scores: //p' sv.out | tr ',' '\n' | sed -E 's/^ *([a-z-]+) .*/\1/')
-echo "$genres" | wc -l | tr -d ' '
-for g in $genres; do sv_run "$g:" sv.out "$SLOPVAC" rules --genre "$g"; tail -1 sv.out; done
-sv_run "security:" sv.out "$SLOPVAC" rules --genre security; tail -1 sv.out
+for g in consumer reference change-comms internal informal ui-copy agent-instructions tutorial how-to reference-page explanation security; do rc=0; "$SLOPVAC" rules --genre "$g" --json > g.json || rc=$?; echo "$g exit=$rc $("$VENV/bin/python" -c 'import json; print(len(json.load(open("g.json"))["rules"]))')"; done
 ```
 
-- **Expect:** after `genre exit=0`, the count line is `11`. The `genre` run, each of the 11 scored genre runs and the `security` run print `exit=0`, and each of the 12 genres prints one line of the form `<N> rule(s) in <M> category(ies)` after its `<genre>: exit=0` line. `N` is above 0 for `how-to`, `tutorial`, `explanation`, `reference-page`, `agent-instructions` and `security`, which inherit recommendations from `consumer` or `reference`. `N` is 0 for `ui-copy`, which extends no genre and which no shipped category names (G5).
-- **Expect (negative):** no genre prints an `error[` line.
-- **Trace:** `docs/reference/cli.md` (`--genre`: only rules in categories recommended for this genre), `docs/contract/rules.md`. `docs/contract/rules.md` states that a genre inherits the recommendations of the genres it extends.
+- **Expect:** each of the 12 lines reads `<genre> exit=0 <N>`. `N` is above 0 for every genre except `ui-copy`, where it is `0`, because `ui-copy` extends no genre and no shipped category names it. `how-to`, `tutorial`, `explanation`, `reference-page` and `agent-instructions` inherit recommendations from `consumer` or `reference`, and `security` from `reference`.
+- **Expect (negative):** no genre exits 2.
+- **Trace:** `docs/reference/cli.md` (`--genre`: only rules in categories recommended for this genre or a genre it extends), `docs/contract/rules.md` (a genre inherits the recommendations of the genres it extends).
 
 ### S10 — Write the rule list as JSON and Markdown {#S10}
 
@@ -226,18 +215,16 @@ sv_run "format md" l1.md "$SLOPVAC" rules --format md
 sv_run "md" l2.md "$SLOPVAC" rules --md
 cmp l1.md l2.md && echo "md same bytes"
 "$VENV/bin/python" -c 'import json; d=json.load(open("l1.json")); print(d["schema_version"], len(d["rules"]), len(d["categories"]), d["plugins"])'
-sed -n 3p l1.md
-sv_run "" sv.out "$SLOPVAC" rules --category prose-inflation; cat sv.out | grep 'slop-lexicon' | awk '{print $3}'
-sv_run "" sv.out "$SLOPVAC" rules --category prose-inflation --config warn/slopvac.toml; cat sv.out | grep 'slop-lexicon' | awk '{print $3}'
+for c in "" "--config warn/slopvac.toml"; do "$SLOPVAC" rules --category prose-inflation --json $c | "$VENV/bin/python" -c 'import json,sys; print([r["effective_severity"] for r in json.load(sys.stdin)["rules"] if r["id"] == "core:prose-inflation.slop-lexicon"])'; done
 ```
 
-- **Expect:** the four pair helper lines and the last two helper lines print `exit=0`, and both pairs print `same bytes`. The Python line is `3 243 28 ['core']`. Line 3 of the Markdown file says `This list has 243 rules, with the severities your config gives them.` The two last lines are `error` and `warning`.
-- **Expect (negative):** the list run writes no file.
+- **Expect:** the four helper lines print `exit=0`, and both pairs print `same bytes`. The Python line is `3 243 29 ['core']`. The two last lines are `['error']` and `['warning']`.
+- **Expect (negative):** the list runs write no file of their own.
 - **Trace:** `docs/reference/cli.md` (`--json`, `--md`, `--config`), `docs/contract/config.md` section 2 (`--config`).
 
 ### S11 — Print the genre of files {#S11}
 
-- **Do:** print the genre of four files: a release-notes file, a plain file, a file with a front matter genre, and a file named by a `[[genres]]` block.
+- **Do:** print the genre of four files: a release-notes file, a plain file, a file with a front matter genre, and a file named by a `[[genres]]` block. Compare each with the JSON lint report. Then name a missing file, and give no file.
 
 ```sh
 . "$JLIB"
@@ -246,14 +233,16 @@ mkdir -p g && cd g
 printf 'schema_version = 3\n\n[[genres]]\nfiles = ["guides/**"]\ngenre = "how-to"\n' > slopvac.toml
 mkdir -p guides; printf '# Steps\n\nRun it.\n' > guides/run.md
 cp ../docs/notes.md ../docs/plain.md ../docs/fm-tutorial.md .
-sv_run "" rc.out "$SLOPVAC" genre notes.md plain.md fm-tutorial.md guides/run.md; cat rc.out | grep -E '^[a-z./-]+\.md: |^  (heading|default|front-matter|path-glob):'
-sv_run "" sv.out "$SLOPVAC" genre notes.md; cat sv.out | grep -c '^  scores: ' || true
-sv_run "missing" rc.out "$SLOPVAC" genre missing.md; cat rc.out | head -1
-sv_run "no file" rc.out "$SLOPVAC" genre; cat rc.out | head -1
+sv_run "genre" rc.out "$SLOPVAC" genre notes.md plain.md fm-tutorial.md guides/run.md
+grep -E '^[a-z./-]+\.md: [a-z-]+ \([a-z]+\)$' rc.out | sed -E 's/^(.*): (.*) \((.*)\)$/\1 \2\/\3/'
+"$SLOPVAC" lint notes.md plain.md fm-tutorial.md guides/run.md --json > l.json || true
+"$VENV/bin/python" "$JREP" lint l.json | grep '^D' | awk '{print $2, substr($5, 7)}'
+sv_run "missing" rc.out "$SLOPVAC" genre missing.md; "$VENV/bin/python" "$JREP" codes rc.out
+sv_run "no file" rc.out "$SLOPVAC" genre; "$VENV/bin/python" "$JREP" codes rc.out
 ```
 
-- **Expect:** the first run prints `notes.md: change-comms (detected)` with a `heading:` reason, `plain.md: consumer (default)` with a `default:` reason, `fm-tutorial.md: tutorial (explicit)` with a `front-matter:` reason, and `guides/run.md: how-to (explicit)` with a `path-glob:` reason. Its status line is `exit=0`. Each file has a `scores:` line. A missing file prints `error[genre-failed]` and exits 2. A call with no file prints `error[usage]` and exits 2.
-- **Expect (negative):** the command prints no lint finding and no PASS or FAIL line.
+- **Expect:** `genre exit=0` prints. The four `genre` pairs are `notes.md change-comms/detected`, `plain.md consumer/default`, `fm-tutorial.md tutorial/explicit` and `guides/run.md how-to/explicit`, and the four lint pairs are the same. A missing file prints `missing exit=2` and the code `genre-failed`. A call with no file prints `no file exit=2` and the code `usage`.
+- **Expect (negative):** the `genre` command prints no lint finding, and its genre never differs from the one that `lint` applies.
 - **Trace:** `docs/contract/config.md` section 3 (front matter `genre`), section 4 (`[[genres]]`), `docs/contract/lint-report.md` (genre `source`: `explicit`, `detected`, `default`), `docs/reference/cli.md`.
 
 ### S12 — Assign a genre from the command line {#S12}
@@ -263,30 +252,30 @@ sv_run "no file" rc.out "$SLOPVAC" genre; cat rc.out | head -1
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j04"
-before=$(cat docs/plain.md | shasum -a 256)
-sv_run "" rc.out "$SLOPVAC" genre docs/plain.md --assign 'docs/**=tutorial'; cat rc.out | sed -n '1,2p'
-sv_run "unknown genre" rc.out "$SLOPVAC" genre docs/plain.md --assign 'docs/**=nosuchgenre'; cat rc.out | head -1
-sv_run "malformed" rc.out "$SLOPVAC" genre docs/plain.md --assign x; cat rc.out | head -1
-[ "$before" = "$(cat docs/plain.md | shasum -a 256)" ] && echo "file unchanged"; ls slopvac.toml 2>&1 | head -1
+before=$(cksum < docs/plain.md)
+sv_run "assign" rc.out "$SLOPVAC" genre docs/plain.md --assign 'docs/**=tutorial'; grep -cxF 'docs/plain.md: tutorial (explicit)' rc.out || true
+sv_run "unknown genre" rc.out "$SLOPVAC" genre docs/plain.md --assign 'docs/**=nosuchgenre'; "$VENV/bin/python" "$JREP" codes rc.out
+sv_run "malformed" rc.out "$SLOPVAC" genre docs/plain.md --assign x; "$VENV/bin/python" "$JREP" codes rc.out
+[ "$before" = "$(cksum < docs/plain.md)" ] && echo "file unchanged"; test -e slopvac.toml && echo "CONFIG WRITTEN" || echo "no config"
 ```
 
-- **Expect:** the first run prints `docs/plain.md: tutorial (explicit)` and a `path-glob:` reason, and exits 0. The unknown genre prints `error[genre-failed]` and exits 2. The malformed value prints `error[genre-failed]` with the text `needs GLOB=GENRE` and exits 2. `file unchanged` prints, and `ls` reports that `slopvac.toml` does not exist.
+- **Expect:** `assign exit=0` prints and the genre line count is `1`, so the file has the genre `tutorial` from an explicit source. The unknown genre prints `unknown genre exit=2` and the code `genre-failed`. The malformed value prints `malformed exit=2` and `genre-failed`. `file unchanged` and `no config` print.
 - **Expect (negative):** `--assign` writes no `[[genres]]` block and writes nothing else to disk.
 - **Trace:** `docs/reference/cli.md` (`--assign`: assign a genre to files that match a glob, as a `[[genres]]` block would).
 
 ### S13 — Validate documents {#S13}
 
-- **Do:** validate the fixture directory, and then each file with a known problem on its own.
+- **Do:** validate three good documents, and then each file with a known problem on its own.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j04"
-rc=0; "$SLOPVAC" validate docs/plain.md docs/dir-ok.md docs/fm-tutorial.md || rc=$?; echo "good exit=$rc"
-for f in fm-denied fm-unknown dir-bad fm-badgenre; do sv_run "$f:" rc.out "$SLOPVAC" validate docs/$f.md; grep -E '^error\[|^checked' rc.out | tr '\n' ' '; echo; done
+sv_run "good:" rc.out "$SLOPVAC" validate docs/plain.md docs/dir-ok.md docs/fm-tutorial.md; "$VENV/bin/python" "$JREP" codes rc.out | wc -l | tr -d ' '
+for f in fm-denied fm-unknown dir-bad fm-badgenre; do sv_run "$f:" rc.out "$SLOPVAC" validate docs/$f.md; "$VENV/bin/python" "$JREP" codes rc.out; done
 ```
 
-- **Expect:** the good run prints `checked N file(s): 0 problem(s)` and exits 0. `fm-denied` prints `error[config-frontmatter-field-denied]` and `1 problem(s)`. `fm-unknown` prints `error[config-unknown-key]`. `dir-bad` prints `error[config-unknown-key]`. `fm-badgenre` prints `error[config-invalid-value]`, because `lint` refuses a genre that no layer registers with that code. Each of the four problem runs prints a non-zero `<name>: exit=N` line.
-- **Expect (negative):** `validate` does not lint: no run prints a finding, a score or a PASS line.
+- **Expect:** `good: exit=0` prints, with `0` codes. `fm-denied: exit=1` prints with the code `config-frontmatter-field-denied`, `fm-unknown: exit=1` and `dir-bad: exit=1` with `config-unknown-key`, and `fm-badgenre: exit=1` with `config-invalid-value`, the code that `lint` gives a genre that no layer registers.
+- **Expect (negative):** `validate` does not lint: no run exits 1 because of a finding, and the good run passes although none of its files is checked for prose.
 - **Trace:** `slopvac validate --help` (check config, front matter and inline directives without linting), `docs/contract/config.md` sections 3 and 4.
 
 ### S14 — Validate the config alone {#S14}
@@ -296,14 +285,14 @@ for f in fm-denied fm-unknown dir-bad fm-badgenre; do sv_run "$f:" rc.out "$SLOP
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j04/good"
-rc=0; "$SLOPVAC" validate || rc=$?; echo "valid exit=$rc"
+sv_run "valid" "$JROOT/work/j04/rc.out" "$SLOPVAC" validate
 cd ..; mkdir -p empty; cd empty
-rc=0; "$SLOPVAC" validate || rc=$?; echo "absent config exit=$rc"
+sv_run "absent config" "$JROOT/work/j04/rc.out" "$SLOPVAC" validate
 cd ..; mkdir -p badcfg; cp bad.toml badcfg/slopvac.toml; cd badcfg
-sv_run "invalid" rc.out "$SLOPVAC" validate; cat rc.out | grep -E '^error|^ -->|^checked'
+sv_run "invalid" "$JROOT/work/j04/rc.out" "$SLOPVAC" validate; "$VENV/bin/python" "$JREP" codes "$JROOT/work/j04/rc.out"; grep -cxF ' --> slopvac.toml:2:1' "$JROOT/work/j04/rc.out" || true
 ```
 
-- **Expect:** the valid run and the run without a config print `checked 0 file(s): 0 problem(s)` or `checked 1 file(s): 0 problem(s)` and exit 0. The invalid run prints `error[config-unknown-key]`, a location line `--> slopvac.toml:2:1`, a problem count of 1 and a non-zero exit code.
+- **Expect:** `valid exit=0` and `absent config exit=0` print. The invalid run prints `invalid exit=2`, the code `config-unknown-key` and the location count `1`, for the line ` --> slopvac.toml:2:1`.
 - **Expect (negative):** no run lints a document, because no path was given.
 - **Trace:** `slopvac validate --help` (none checks the config alone), `docs/contract/config.md` section 4 (unknown keys are errors with file, line and column).
 
@@ -314,11 +303,11 @@ sv_run "invalid" rc.out "$SLOPVAC" validate; cat rc.out | grep -E '^error|^ -->|
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j04/strict"
-sv_run "nearest" rc.out "$SLOPVAC" validate doc.md; cat rc.out | grep -E '^error|^checked'
-rc=0; "$SLOPVAC" validate --config ../good/slopvac.toml doc.md || rc=$?; echo "--config exit=$rc"
+sv_run "nearest" rc.out "$SLOPVAC" validate doc.md; "$VENV/bin/python" "$JREP" codes rc.out
+sv_run "--config" rc.out "$SLOPVAC" validate --config ../good/slopvac.toml doc.md; "$VENV/bin/python" "$JREP" codes rc.out | wc -l | tr -d ' '
 ```
 
-- **Expect:** the first run prints `error[config-frontmatter-field-denied]` and `1 problem(s)`, and exits with a non-zero code. The second run prints `0 problem(s)` and exits 0, because `--config` skips discovery.
+- **Expect:** the first run prints `nearest exit=1` and the code `config-frontmatter-field-denied`. The second run prints `--config exit=0` and `0` codes, because `--config` skips discovery.
 - **Expect (negative):** the second run does not read `strict/slopvac.toml`.
 - **Trace:** `docs/reference/cli.md` (`--config`: use this config for every file and skip discovery), `docs/contract/config.md` section 3.
 
@@ -329,13 +318,13 @@ rc=0; "$SLOPVAC" validate --config ../good/slopvac.toml doc.md || rc=$?; echo "-
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j04"
-for s in config frontmatter; do rc=0; "$SLOPVAC" validate --schema "$s" > sc.$s.json || rc=$?; echo "$s exit=$rc"; "$VENV/bin/python" -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["$schema"].split("/")[2], d["title"], d["type"])' sc.$s.json; done
+for s in config frontmatter; do rc=0; "$SLOPVAC" validate --schema "$s" > sc.$s.json || rc=$?; echo "$s exit=$rc"; "$VENV/bin/python" "$JREP" get sc.$s.json '$schema' title type; done
 "$VENV/bin/python" -c 'import json; p = json.load(open("sc.config.json"))["properties"]; print(all(k in p for k in ("exclude", "extends", "formats", "frontmatter", "genres")))'
-sv_run "unknown" rc.out "$SLOPVAC" validate --schema nope; cat rc.out | head -1
+sv_run "unknown" rc.out "$SLOPVAC" validate --schema nope; "$VENV/bin/python" "$JREP" codes rc.out
 ```
 
-- **Expect:** both runs exit 0 and print valid JSON. The titles are `slopvac v3 configuration (slopvac.toml)` and `slopvac v3 front matter`. The next line prints `True`, because the config schema has the properties `exclude`, `extends`, `formats`, `frontmatter` and `genres`. An unknown schema name prints `error[usage]` and `unknown exit=2`.
-- **Expect (negative):** `--schema` checks no file and prints no `checked` line.
+- **Expect:** both runs exit 0 and print valid JSON. Each `$schema` is `"https://json-schema.org/draft/2020-12/schema"` and each `type` is `"object"`. The titles are `"slopvac v3 configuration (slopvac.toml)"` and `"slopvac v3 front matter"`. The next line prints `True`, because the config schema has the properties `exclude`, `extends`, `formats`, `frontmatter` and `genres`. An unknown schema name prints `unknown exit=2` and the code `usage`.
+- **Expect (negative):** `--schema` checks no file.
 - **Trace:** `docs/reference/cli.md` (`--schema`: print a JSON Schema for editors and exit).
 
 ### S17 — Validate quietly {#S17}
@@ -344,30 +333,49 @@ sv_run "unknown" rc.out "$SLOPVAC" validate --schema nope; cat rc.out | head -1
 
 ```sh
 cd "$JROOT/work/j04"
-rc=0; "$SLOPVAC" validate --quiet docs/plain.md > q0.txt || rc=$?; echo "good exit=$rc"; wc -c < q0.txt | tr -d ' '
+rc=0; "$SLOPVAC" validate --quiet docs/plain.md > q0.txt 2> q0.err || rc=$?; echo "good exit=$rc"; cat q0.txt q0.err | wc -c | tr -d ' '
 rc=0; "$SLOPVAC" validate --quiet docs/fm-denied.md > q1.txt 2> q1.err || rc=$?; echo "bad exit=$rc"
-wc -c < q1.txt | tr -d ' '; grep -c 'config-frontmatter-field-denied' q1.txt q1.err; grep -c '^checked' q1.txt q1.err || true
+cat q1.txt q1.err | "$VENV/bin/python" "$JREP" codes -
+"$SLOPVAC" validate docs/fm-denied.md > q2.txt 2>&1 || true; [ "$(wc -l < q2.txt)" -gt "$(cat q1.txt q1.err | wc -l)" ] && echo "quiet is shorter"
 ```
 
-- **Expect:** the good run exits 0 and prints no byte on standard output. The bad run exits with the same code as the non-quiet run of S13, and the error text for `config-frontmatter-field-denied` appears on standard output or standard error. No file holds a `checked` line.
+- **Expect:** the good run prints `good exit=0` and `0` bytes. The bad run prints `bad exit=1`, the same code as the run of S13, and the code `config-frontmatter-field-denied`. `quiet is shorter` prints, because `--quiet` drops the summary.
 - **Expect (negative):** `--quiet` does not hide a problem.
 - **Trace:** `docs/reference/cli.md` (`--quiet`: print problems only).
 
+### S18 — Find the 3.0 schema ids and rule pages {#S18}
+
+- **Do:** read the `$id` of both schemas, look for the `[hooks]` table in the config schema, and read the page URL of a rule from `explain --json` and `rules --json`.
+
+```sh
+cd "$JROOT/work/j04"
+"$SLOPVAC" validate --schema config > s18c.json; "$SLOPVAC" validate --schema frontmatter > s18f.json
+"$VENV/bin/python" "$JREP" get s18c.json '$id' properties.hooks; "$VENV/bin/python" "$JREP" get s18f.json '$id'
+"$SLOPVAC" explain core:prose-inflation.slop-lexicon --json > s18e.json; "$VENV/bin/python" "$JREP" get s18e.json url
+"$SLOPVAC" rules --json | "$VENV/bin/python" -c 'import json,sys; r=json.load(sys.stdin)["rules"]; print(len(r), sum(x["url"].startswith("https://slopvac.dev/v3/rules/") for x in r))'
+```
+
+- **Expect:** the ids are `"https://slopvac.dev/schemas/v3/config.schema.json"` and `"https://slopvac.dev/schemas/v3/frontmatter.schema.json"`, and the config schema has a `hooks` property, `{"$ref":"#/$defs/Hooks"}`. The rule page is `"https://slopvac.dev/v3/rules/prose-inflation/slop-lexicon/"`. The last line is `243 243`: every rule page is on `slopvac.dev`.
+- **Expect (negative):** no id and no rule page names the retired `slopvac.github.io` host.
+- **Trace:** `docs/contract/config.md` section 1.3.4 (`[hooks]`). PR #1624 moved the site and the schema ids to `slopvac.dev`.
+
 ## Success criteria
 
-- SC1: Steps S1 to S3 print the fields kind, severity, scope, fix and exceptions for `core:prose-inflation.slop-lexicon` in text, JSON and Markdown, and the effective level follows the config (`warning` or `error`).
-- SC2: Steps S5 to S8 give a total of 243 rules in 28 categories, a kind sum of 243, and category sets that match the Markdown listing for 3 genres.
-- SC3: Step S9 prints one count line for each of the 11 genres and exits 0 each time.
-- SC4: Steps S11 and S12 print the four genre sources `detected`, `default` and `explicit` (twice), and no step changes a file.
-- SC5: Steps S13 to S17 report each of the 4 invalid documents and the invalid config with a code and a non-zero exit code, and report the valid inputs with 0 problems and exit 0.
+- SC1: Steps S1 to S3 give the fields kind, severity, scope, fix and exceptions for `core:prose-inflation.slop-lexicon` in text, JSON and Markdown, and the effective level follows the config (`warning` or `error`).
+- SC2: Steps S5 to S8 give a total of 243 rules in 29 categories, a kind sum of 243, and category sets that match `recommended_for` for 3 genres.
+- SC3: Step S9 gives exit 0 for all 12 genres, and a rule count of 0 for `ui-copy` only.
+- SC4: Steps S11 and S12 give the genre sources `detected`, `default` and `explicit` (twice), the same genre as `lint` for 4 files, and no step changes a file.
+- SC5: Steps S13 to S17 report each of the 4 invalid documents and the invalid config with a code and a non-zero exit code, and the valid inputs with exit 0 and no code.
+- SC6: Step S18 gives 2 schema ids and 243 rule pages on `slopvac.dev`.
 
 ## Known gaps
 
 - G1: S8 shows that `--include-excluded` keeps at least the rules of the plain list. It does not show that the flag brings back a rule whose `applies_to.genres` excludes the genre, because the evidence names no shipped rule that does. Checking that needs a plugin rule. Unconfirmed.
-- G2: The documents do not say what `slopvac rules --category nosuch` or `--genre nosuch` should print. Both exit 0 with `0 rule(s)` on rc.6. No step asserts either. Unconfirmed: the maintainer has not said whether an unknown value is an error.
-- G3: The documents give no exit code for `validate` problems. S13 to S17 assert a non-zero code only. Unconfirmed.
+- G2: The documents do not say what `slopvac rules --category nosuch` or `--genre nosuch` should print. Both exit 0 with an empty list. No step asserts either. Unconfirmed: the maintainer has not said whether an unknown value is an error.
+- G3: The documents give no exit code for `validate` problems in a document. S13, S15 and S17 observe 1, and S14 observes 2 for a config that does not load. Unconfirmed.
 - G4: The steps cover the core catalogue only. Rules, genres and categories from plugins belong to J08. Unconfirmed.
-- G5: Resolved by the genre-rules-listing fix (PR #1306). `rules --genre` now inherits recommended categories through `extends`, so six genres list rules and `ui-copy` lists none because no shipped category names it. The rc.6 run printed `0 rule(s)` for six genres (finding JV-0005); that run stays as historical evidence.
+- G5: Resolved by the genre-rules-listing fix (PR #1306). `rules --genre` inherits recommended categories through `extends`, so six genres list rules and `ui-copy` lists none because no shipped category names it.
+- G6: `genre` and `validate` have no JSON format, so S11, S12 and S14 read the documented `path: genre (source)` line and the ` --> file:line:column` location line. Unconfirmed.
 
 ## Delta log
 
@@ -376,3 +384,7 @@ wc -c < q1.txt | tr -d ' '; grep -c 'config-frontmatter-field-denied' q1.txt q1.
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+
+- **Δ2** 2026-12-22 · +S18 · behavior-change
+  The JSON Schemas carry `$id` values under `https://slopvac.dev/schemas/v3/`, rule pages moved to `https://slopvac.dev/v3/rules/`, and the config schema gained the `[hooks]` table.
+  Evidence: PR #1624 (`6a919a0b`), PR #1608 (`f721a090`), `docs/contract/config.md` section 1.3.4 · by: journey author (intent-gated)
