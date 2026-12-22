@@ -87,7 +87,7 @@ These cases test the body limit a caller hands to the frame reader. They do not 
 | A reader drops an unknown `$/` notification and answers an unknown `$/` request with `method-not-found`. | `notification-unknown-dollar-is-dropped`, `request-unknown-dollar` |
 | Any other unknown notification is dropped, and an unknown request gets `method-not-found` (-32601). | `notification-unknown-is-dropped`, `request-unknown-method` |
 | The plugin finishes or abandons pending work, answers `null` | `result-null-is-valid` |
-| \| H25 \| A top-level array, a duplicate key, a nesting depth of 65. \| Each is a framing error. \| | `top-level-array-batch-contract-text` |
+| \| H25 \| The plugin sends a top-level array, a duplicate key, a nesting depth of 65. \| Each is a framing error. \| | `top-level-array-batch-contract-text` |
 | The body is a JSON object. | `top-level-array-batch`, `top-level-array-empty`, `top-level-array-of-two`, `top-level-scalar-null`, `top-level-scalar-number`, `top-level-scalar-string`, `top-level-scalar-true` |
 
 ## Ignored fields and `x-` keys (section 9)

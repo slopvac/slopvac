@@ -33,7 +33,7 @@ Content-Length: 87\r\n
 - A sender may add a `Content-Type` header. A reader accepts and ignores every header other than `Content-Length`. A header line has at most 1024 bytes, and a header block has at most 8 lines.
 - Header names compare without regard to case. Lines end in `\r\n`. A bare `\n` is a framing error.
 - A header line with no colon is a framing error.
-- The body is a JSON object. A top-level array (JSON-RPC batch) is invalid in v1 and gets the error `invalid-request`. Batching happens inside the params of a hook (section 5.3).
+- The body is a JSON object. A plugin that receives a top-level array (JSON-RPC batch) from the host answers it with `invalid-request` and a null id. A host that receives any body that is not an object, an array included, treats it as a framing error. Batching happens inside the params of a hook (section 5.3).
 - The plugin writes nothing but frames to standard output. Any other byte there is a framing error. Logs go to standard error (section 7).
 
 A framing error is fatal. The host kills the plugin, fails every pending request with `plugin-protocol-violation`, and does not reuse the plugin during the run. A plugin that detects a framing error from the host exits with status 1.
@@ -670,7 +670,7 @@ A host passes when it satisfies every H test against a scripted fake plugin. A p
 | H22 | A recipe returns an absolute path, a `..` path, and a symlink target outside the root. | All three are refused. Nothing is written. |
 | H23 | Two documents whose batch exceeds `maxMessageBytes`. | The host sends two messages. |
 | H24 | A response with an unknown id, and a second response to a finished id. | Ignored and logged. |
-| H25 | A top-level array, a duplicate key, a nesting depth of 65. | Each is a framing error. |
+| H25 | The plugin sends a top-level array, a duplicate key, a nesting depth of 65. | Each is a framing error. |
 | H36 | `binary-extractor/extract` requests built from every `frames` and `preflight` case in `binary-frames.json`. | The host sends exactly the cases marked admissible. Each other document gets `message-too-large`, and the run exits 2. For a case that fails the preflight, the host reads and encodes no byte of the file. |
 | H37 | A binary result entry with both `outcome` and `error`, `extracted` with no segments, `empty` with segments, a span past `byte_length`, a duplicate `part` and `locator`, and a locator with a control or bidirectional character. | `plugin-output-invalid` for each. |
 | H38 | Binary documents built from every case in `binary-outcomes.json`: skipped content, `empty`, `no-source` under a plain and a promising name, `binary-input-declined` for each reason, `binary-encrypted`, `extract-malformed` and `extract-budget`, plus the `run_cases` run with one plugin failure and one finding that fails a gate. | Each case adds exactly the listed notices and `unchecked` codes, and the run exits as listed. Skipped content is an `info` notice, never `unchecked`, and exits 0. The mixed run exits 2. A `binary-input-declined` reply with a `data.reason` outside the enum is `plugin-output-invalid`, and the host never shows the plugin's string. |
