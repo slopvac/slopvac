@@ -31,6 +31,10 @@ jobs:
     permissions:
       contents: read
       actions: read
+    with:
+      # 0 keeps the rule above: an unchanged main skips the heavy tier. v3.1.0 defaults to 20,
+      # which would rerun it on the same commit every day.
+      max-age-hours: 0
 
   heavy:
     needs: since

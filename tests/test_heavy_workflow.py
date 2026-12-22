@@ -162,6 +162,8 @@ def test_the_nightly_run_reads_the_last_green_nightly_first():
         "sjors-agentic/ci-workflows/.github/workflows/nightly-since.yml@" + V3_1_0
     )
     assert since["permissions"] == {"contents": "read", "actions": "read"}
+    # An unchanged main skips the heavy tier, whatever the age of the last nightly run.
+    assert {k: str(v) for k, v in since["with"].items()} == {"max-age-hours": "0"}
     assert "since" in NIGHTLY["heavy"]["needs"]
 
 

@@ -203,9 +203,8 @@ def test_a_deleted_benchmark_input_selects_its_family():
     assert packages(plan["command"]) == ["slopvac-engine"]
 
 
-def test_a_pull_request_builds_simulation_only_and_the_baseline_adds_memory():
-    assert " -m memory" not in pr("Cargo.lock")["build"]
-    assert "-m simulation" in pr("Cargo.lock")["build"]
+def test_a_pull_request_builds_simulation_and_memory_like_the_baseline():
+    assert "-m simulation -m memory" in pr("Cargo.lock")["build"]
     assert "-m simulation -m memory" in codspeed_plan.plan("push", [])["build"]
 
 

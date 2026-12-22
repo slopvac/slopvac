@@ -619,8 +619,12 @@ def test_the_codspeed_workflow_reports_on_a_draft_and_never_runs_in_the_queue():
         "opened",
         "synchronize",
         "reopened",
-        "labeled",
     ]
+    # A pull request's runs share one group, so a push cancels the older run. Every other
+    # event keys on its own run.
+    group = workflow["concurrency"]["group"]
+    assert render(group, flat(PULL_REQUEST)) == "codspeed-pr-7"
+    assert render(group, flat({**PUSH_MAIN, "run_id": 13})) == "codspeed-run-13"
     # No other workflow or gate needs it: its own `plan` job is the only `needs`, and no
     # workflow needs it.
     assert workflow["permissions"] == {}
