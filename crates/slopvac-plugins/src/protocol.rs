@@ -446,6 +446,12 @@ impl<'de> Deserialize<'de> for NameVersion {
     }
 }
 
+/// `protocolVersion` as found: an integer of 1 or more (`minimum` 1), so 0 makes the reply
+/// invalid rather than a version the host does not speak.
+fn protocol_version<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+    std::num::NonZeroU32::deserialize(d).map(std::num::NonZeroU32::get)
+}
+
 /// Capabilities in the plugin's `initialize` reply.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[schemars(inline, transform = bare_entry, transform = network_note)]
@@ -482,7 +488,7 @@ pub struct ReplyLimits {
 #[schemars(description = text::INITIALIZE_RESULT, transform = bare_fields)]
 pub struct InitializeResult {
     /// Picked version.
-    #[serde(rename = "protocolVersion")]
+    #[serde(rename = "protocolVersion", deserialize_with = "protocol_version")]
     #[schemars(with = "ProtocolVersion")]
     pub protocol_version: u32,
     /// Who the plugin says it is.

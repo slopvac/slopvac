@@ -1,15 +1,8 @@
 {
   "area": "shapes",
   "kind": "reply:initialize",
-  "expect": "host-disagrees",
+  "expect": "refuse",
   "contract": "Protocol version. An integer of 1 or more, with no upper bound.",
-  "host": {
-    "expect": "refuse",
-    "code": "protocol-version-unsupported"
-  },
-  "contract_says": {
-    "expect": "refuse",
-    "code": "plugin-output-invalid"
-  },
-  "note": "Run through the handshake: the host refuses version zero as unsupported, where the schema (`minimum: 1`) makes it an invalid reply."
+  "code": "plugin-output-invalid",
+  "note": "Run through the handshake. The schema (`minimum: 1`) makes version zero an invalid reply, so the host refuses it when it decodes the reply, before the version range check."
 }
