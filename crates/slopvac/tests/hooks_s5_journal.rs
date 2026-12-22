@@ -125,6 +125,32 @@ fn the_journal_is_keyed_by_a_sha256_and_repeats_the_root_identity() {
         "no canonical path"
     );
     assert!(text.contains(&meta.to_string()), "no root inode");
+    let value: Value = serde_json::from_str(&text).unwrap();
+    let dev = std::os::unix::fs::MetadataExt::dev(&fs::metadata(&root).unwrap());
+    assert_eq!(
+        value["root"]["path"].as_str(),
+        Some(&*root.to_string_lossy())
+    );
+    assert_eq!(value["root"]["inode"].as_u64(), Some(meta));
+    assert_eq!(value["root"]["device"].as_u64(), Some(dev));
+    let key = format!("{dev}:{meta}:{}", root.display());
+    assert_eq!(
+        stem,
+        sha256_hex(key.as_bytes()),
+        "the key hashes device, inode and path"
+    );
+}
+
+/// The lowercase hex SHA-256 of `bytes`.
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::Digest as _;
+    use std::fmt::Write as _;
+    sha2::Sha256::digest(bytes)
+        .iter()
+        .fold(String::new(), |mut out, b| {
+            write!(out, "{b:02x}").unwrap();
+            out
+        })
 }
 
 /// > a journal whose values differ from the open root is not read.
@@ -268,6 +294,22 @@ fn an_entry_records_plugin_harness_and_action() {
     }
     assert!(c.contains("\"replace\""), "{c}");
     assert!(m.contains("\"merge\""), "{m}");
+    for path in ["c.md", "m.md"] {
+        let raw = &entries.iter().find(|e| e.path == path).unwrap().raw;
+        assert_eq!(raw["plugin"], "acme", "{raw}");
+        assert_eq!(raw["harness"], "zed", "{raw}");
+        assert_eq!(raw["state"], "done", "{raw}");
+        assert!(
+            raw["trust_hash"]
+                .as_str()
+                .is_some_and(|h| h.starts_with("sha256:")),
+            "{raw}"
+        );
+    }
+    let action =
+        |path: &str| entries.iter().find(|e| e.path == path).unwrap().raw["action"].clone();
+    assert_eq!(action("c.md"), "replace");
+    assert_eq!(action("m.md"), "merge");
 }
 
 /// > records `pending` with both identities
@@ -302,6 +344,22 @@ fn a_pending_entry_holds_the_staged_identity() {
     );
     assert!(text.contains(&meta.len().to_string()), "{text}");
     assert!(!world.exists("f.md"));
+    let staged_field = &entry.raw["staged"];
+    assert_eq!(staged_field["name"].as_str(), Some(name.as_str()));
+    assert_eq!(
+        staged_field["inode"].as_u64(),
+        Some(std::os::unix::fs::MetadataExt::ino(&meta))
+    );
+    assert_eq!(
+        staged_field["device"].as_u64(),
+        Some(std::os::unix::fs::MetadataExt::dev(&meta))
+    );
+    assert_eq!(staged_field["length"].as_u64(), Some(meta.len()));
+    assert_eq!(
+        staged_field["sha256"].as_str(),
+        Some(sha256_hex(b"hello\n").as_str())
+    );
+    assert_eq!(entry.raw["before"], Value::Null, "the target was absent");
 }
 
 /// > Recovery. The next `--apply` ... first resolves each `pending` entry ... write ... Staged

@@ -31,7 +31,11 @@
 //!
 //! `<state_dir>/setup-journal/<key>.json` holds entries. The tests read it as JSON and look
 //! for objects that carry a string `path` and a string `state`, wherever they sit. The state
-//! is `pending`, `done` or `abandoned`. The contract does not fix more of the file format.
+//! is `pending`, `done` or `abandoned`. The builder fixed the rest of the format in
+//! `slopvac_agents::recipe` (module `journal`): `root` with `device`, `inode` and `path`, and
+//! per entry `plugin`, `harness`, `trust_hash`, `action`, `before`, `staged` (`name`, `device`,
+//! `inode`, `length`, `sha256`), `created_file`, `created_dirs` (`path`, `device`, `inode`) and
+//! `prior`. The tests that name a field read it by that name.
 #![allow(
     dead_code,
     unreachable_pub,
@@ -154,19 +158,6 @@ impl Run {
             self.codes.iter().any(|c| c == want),
             "want error[{want}], got {:?}\n{}",
             self.codes,
-            self.stderr
-        );
-    }
-
-    /// The run exited 2 with at least one error code. The contract names no code for the
-    /// refusal, so the code is not pinned.
-    #[track_caller]
-    pub fn assert_refused_any(&self) {
-        assert_eq!(self.code, Some(2), "{}", self.stderr);
-        assert!(!self.codes.is_empty(), "no error code\n{}", self.stderr);
-        assert!(
-            !self.codes.iter().any(|c| c == "usage"),
-            "a usage error is not a refusal of the plan\n{}",
             self.stderr
         );
     }
@@ -398,12 +389,18 @@ impl World {
 
     /// Sync the plugin in place and record the user's trust in it. Whether both worked.
     fn trust(&self) -> bool {
+        self.trust_in(&self.project())
+    }
+
+    /// Sync the plugin in place in the checkout at `cwd` and record the user's trust in it, as
+    /// the user does for a checkout of their own. Whether both worked.
+    pub fn trust_in(&self, cwd: &Path) -> bool {
         let sync = self
-            .slopvac()
+            .command_in(cwd)
             .args(["--offline", "plugins", "sync"])
             .output();
         let trust = self
-            .slopvac()
+            .command_in(cwd)
             .args(["--offline", "plugins", "trust", "acme"])
             .output();
         sync.is_ok_and(|o| o.status.success()) && trust.is_ok_and(|o| o.status.success())

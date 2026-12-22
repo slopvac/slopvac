@@ -91,11 +91,11 @@ Source: `hook-wiring-design-r3.md`, sections 6.2 to 6.5. One row per test functi
 | A copied, cloned or moved checkout therefore owns nothing. | `hooks_s5_write::a_cloned_checkout_owns_nothing` | refusal |
 | A copied, cloned or moved checkout therefore owns nothing. | `hooks_s5_write::a_moved_checkout_owns_nothing` | refusal |
 
-## Assumed interfaces (need owner or builder sign-off)
+## Interfaces the builder fixed
 
-- **Stage hook.** The contract names an `fsx` stage hook but not its shape. The tests assume `SLOPVAC_TEST_SETUP_HOOK=<executable>`, run as `<hook> <point> <path>`, exit 99 = crash. Points are in `crates/slopvac/tests/hooks_s5/mod.rs`. It needs a test-only build path.
-- **Journal fields.** The tests read `<state_dir>/setup-journal/<key>.json` as JSON and need objects with string `path` and `state`. They look for plugin id, harness, action and created-directory inodes as values, not as named fields.
-- **Error codes.** Tests read the `error[<code>]` line (config.md 1.4.1). Setup has no JSON output, so there is no other structured channel.
+- **Stage hook.** `SLOPVAC_TEST_SETUP_HOOK=<executable>`, run as `<hook> <point> <path>` in the project root, exit 99 = crash. It exists only in a build with the `test-support` feature of `slopvac-agents` (`crates/slopvac-agents/src/recipe/hook.rs`). Only the dev-dependency of `slopvac` turns the feature on, so a release build reads no variable for it. `scripts/ci/check_test_support_edges.py` fails when a normal edge or a default feature turns it on.
+- **Journal format.** `<state_dir>/setup-journal/<key>.json`, with `key` the hex SHA-256 of `<device>:<inode>:<canonical path>` of the root. The fields are `schema_version`, `root` (`device`, `inode`, `path`) and `entries`. Each entry has `plugin`, `harness`, `trust_hash`, `path`, `action`, `state`, `before`, `staged` (`name`, `device`, `inode`, `length`, `sha256`), `created_file`, `created_dirs` (`path`, `device`, `inode`) and `prior`. The lock is `<key>.lock`, an exclusive `flock` beside the journal. Each update goes through `slopvac_fs::write_atomic`, which syncs the file and its directory before the next step. The module docs of `crates/slopvac-agents/src/recipe/journal.rs` hold the full text.
+- **Error codes.** Tests read the `error[<code>]` line (config.md 1.4.1). A path that the plan's parse refuses (rule 1, and the protocol path check that also covers most Windows names and rule 5 name folds) is `plugin-output-invalid`. A path that the policy refuses is `recipe-path-refused`; the signed design names no code for rules 1 to 7.
 - **Plugin manifest.** The world tries a manifest with `harnesses = ["zed"]` first and falls back to one without it, so the tests load before and after S1.
 
 ## Not tested, with the reason
@@ -103,7 +103,6 @@ Source: `hook-wiring-design-r3.md`, sections 6.2 to 6.5. One row per test functi
 - Rule 3 and 5 paths that need a case-insensitive or Windows file system (an `extends` file named by a case variant, two entries with equal device and inode): the CI file systems are case-sensitive, and rule 4 refuses a second hard link first.
 - 6.5 Display (escaped path line, byte count, allow-path mark) and `--diff`: setup has no structured output for them, and text assertions would pin wording.
 - 6.5 report that lists each path as committed, failed or not attempted: no structured form. The tests assert the files, the entries and `recipe-apply-partial`.
-- fsync of the journal and the R6 residual race: not observable.
+- fsync of the journal and the R6 residual race: not observable. The unit tests of `slopvac_fs::owned` cover the rename without replace and the staged-file check.
 - Ownership by plugin and harness pair: the world has one plugin and one harness. A second pair needs the S6 harness work.
 - Design question 7 (`--remove` on another checkout reports `recipe-remove-unowned` for each plan path) conflicts with "--remove spawns nothing", since no plan exists. Tests assert only that nothing is removed.
-- A refusal code for rules 1 to 7: the contract names none, so tests assert exit 2 and any non-`usage` code.

@@ -2,9 +2,9 @@
 //!
 //! Each test quotes the contract sentence it pins. The fixture plugin returns the plan the
 //! test writes, and the binary applies it with `slopvac setup acme:zed --apply`. A refusal
-//! test asserts exit 2, an error code on the `error[<code>]` line, and that neither the project
-//! nor the directory beside it changed. The contract names no code for the path rules, so the
-//! tests do not pin one.
+//! test asserts exit 2, the error code on the `error[<code>]` line, and that neither the project
+//! nor the directory beside it changed. A path that the plan's parse refuses has the code
+//! `plugin-output-invalid`; one that the path policy refuses has `recipe-path-refused`.
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -22,18 +22,27 @@ use hooks_s5::{Hook, World, block, merge, remove, tree, write};
 use rstest::rstest;
 use serde_json::Value;
 
-/// Apply `plan` and assert it was refused with nothing written anywhere.
+/// The code of a refusal made when the plan is parsed, before the path policy runs: rule 1,
+/// the schema pattern, and the protocol's path check (plugin-protocol.md, section 5.2), which
+/// also refuses most Windows names and two entries with one folded name.
+const PARSE: &str = "plugin-output-invalid";
+
+/// The code of a refusal by the path policy of section 6.3.
+const POLICY: &str = "recipe-path-refused";
+
+/// Apply `plan` and assert it was refused with `code` and nothing written anywhere.
 #[track_caller]
-fn refused(world: &World, plan: &[Value], extra: &[&str]) {
+fn refused(world: &World, plan: &[Value], extra: &[&str], code: &str) {
     world.plan(plan);
     let before = (world.tree(), tree(&world.outside()));
+    let asked = world.requests().len();
     let mut args = vec!["--apply"];
     args.extend_from_slice(extra);
     let run = world.setup(&args);
-    run.assert_refused_any();
+    run.assert_refused(code);
     assert_eq!(
         world.requests().len(),
-        1,
+        asked + 1,
         "the plugin was not asked for its plan"
     );
     assert_eq!(
@@ -70,7 +79,7 @@ fn accepted(world: &World, plan: &[Value], extra: &[&str]) {
 #[case("a\\b.txt")]
 fn the_schema_pattern_is_a_first_filter(#[case] path: &str) {
     let world = World::new();
-    refused(&world, &[write(path, "x\n")], &[]);
+    refused(&world, &[write(path, "x\n")], &[], PARSE);
 }
 
 /// > The first failure refuses the whole plan before any write.
@@ -83,6 +92,7 @@ fn the_first_failure_refuses_the_whole_plan_before_any_write() {
         &world,
         &[write("good.txt", "x\n"), write(".env", "SECRET=1\n")],
         &[],
+        POLICY,
     );
     assert!(!world.exists("good.txt"));
 }
@@ -94,7 +104,7 @@ fn the_first_failure_refuses_the_whole_plan_before_any_write() {
 fn a_parent_link_that_leaves_the_root_is_refused_and_its_target_is_unchanged() {
     let world = World::new();
     symlink(world.outside(), world.project().join("out")).unwrap();
-    refused(&world, &[write("out/new.txt", "x\n")], &[]);
+    refused(&world, &[write("out/new.txt", "x\n")], &[], POLICY);
     assert!(!world.outside().join("new.txt").exists());
 }
 
@@ -110,7 +120,7 @@ fn a_parent_link_that_stays_inside_the_root_is_refused(#[case] path: &str, #[cas
     world.put("real/keep.txt", "keep\n");
     fs::create_dir_all(world.project().join(link).parent().unwrap()).unwrap();
     symlink(world.project().join("real"), world.project().join(link)).unwrap();
-    refused(&world, &[write(path, "x\n")], &[]);
+    refused(&world, &[write(path, "x\n")], &[], POLICY);
     assert!(!world.project().join("real/x.txt").exists());
 }
 
@@ -124,7 +134,7 @@ fn a_link_as_the_last_component_is_refused_and_its_target_keeps_its_bytes() {
     let world = World::new();
     world.put("real.md", "real\n");
     symlink("real.md", world.project().join("link.md")).unwrap();
-    refused(&world, &[merge("link.md", &block("x"))], &[]);
+    refused(&world, &[merge("link.md", &block("x"))], &[], POLICY);
     assert_eq!(world.read("real.md"), "real\n");
 }
 
@@ -135,7 +145,7 @@ fn a_link_as_the_last_component_is_refused_and_its_target_keeps_its_bytes() {
 fn a_dangling_link_as_the_target_is_refused() {
     let world = World::new();
     symlink("nowhere", world.project().join("dangling.md")).unwrap();
-    refused(&world, &[write("dangling.md", "x\n")], &[]);
+    refused(&world, &[write("dangling.md", "x\n")], &[], POLICY);
     assert!(!world.project().join("nowhere").exists());
 }
 
@@ -143,26 +153,26 @@ fn a_dangling_link_as_the_target_is_refused() {
 /// > trailing dot or space, any of `<>:"|?*`, a control character, and a short-name form such
 /// > as `PROGRA~1`.
 #[rstest]
-#[case("f.txt.")]
-#[case("f.txt ")]
-#[case("dir./f.txt")]
-#[case("dir /f.txt")]
-#[case("a<b.txt")]
-#[case("a>b.txt")]
-#[case("a:b.txt")]
-#[case("a\"b.txt")]
-#[case("a|b.txt")]
-#[case("a?b.txt")]
-#[case("a*b.txt")]
-#[case("d/a*b/f.txt")]
-#[case("a\u{1}b.txt")]
-#[case("a\u{7f}b.txt")]
-#[case("PROGRA~1")]
-#[case("PROGRA~1.TXT")]
-#[case("docs/PROGRA~1/x.md")]
-fn a_windows_ambiguous_name_is_refused_in_every_component(#[case] path: &str) {
+#[case("f.txt.", PARSE)]
+#[case("f.txt ", PARSE)]
+#[case("dir./f.txt", PARSE)]
+#[case("dir /f.txt", PARSE)]
+#[case("a<b.txt", PARSE)]
+#[case("a>b.txt", PARSE)]
+#[case("a:b.txt", PARSE)]
+#[case("a\"b.txt", PARSE)]
+#[case("a|b.txt", PARSE)]
+#[case("a?b.txt", PARSE)]
+#[case("a*b.txt", PARSE)]
+#[case("d/a*b/f.txt", PARSE)]
+#[case("a\u{1}b.txt", PARSE)]
+#[case("a\u{7f}b.txt", PARSE)]
+#[case("PROGRA~1", POLICY)]
+#[case("PROGRA~1.TXT", POLICY)]
+#[case("docs/PROGRA~1/x.md", POLICY)]
+fn a_windows_ambiguous_name_is_refused_in_every_component(#[case] path: &str, #[case] code: &str) {
     let world = World::new();
-    refused(&world, &[write(path, "x\n")], &[]);
+    refused(&world, &[write(path, "x\n")], &[], code);
 }
 
 /// > A reserved device name is refused too: `CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`,
@@ -170,29 +180,29 @@ fn a_windows_ambiguous_name_is_refused_in_every_component(#[case] path: &str) {
 /// > is matched case-insensitively against the part of the component before its first dot,
 /// > with trailing spaces removed, so `COM¹.txt` and `nul .md` are refused.
 #[rstest]
-#[case("CON")]
-#[case("con.txt")]
-#[case("Prn.md")]
-#[case("aux")]
-#[case("NUL")]
-#[case("nul .md")]
-#[case("CONIN$")]
-#[case("conout$.log")]
-#[case("COM0")]
-#[case("com9.txt")]
-#[case("COM¹.txt")]
-#[case("COM².txt")]
-#[case("com³")]
-#[case("LPT0")]
-#[case("lpt9.x")]
-#[case("LPT¹")]
-#[case("lpt².txt")]
-#[case("LPT³.md")]
-#[case("dir/aux/x.md")]
-#[case("x/NUL.tar.gz")]
-fn a_reserved_device_name_is_refused(#[case] path: &str) {
+#[case("CON", PARSE)]
+#[case("con.txt", PARSE)]
+#[case("Prn.md", PARSE)]
+#[case("aux", PARSE)]
+#[case("NUL", PARSE)]
+#[case("nul .md", POLICY)]
+#[case("CONIN$", POLICY)]
+#[case("conout$.log", POLICY)]
+#[case("COM0", POLICY)]
+#[case("com9.txt", PARSE)]
+#[case("COM¹.txt", PARSE)]
+#[case("COM².txt", PARSE)]
+#[case("com³", PARSE)]
+#[case("LPT0", POLICY)]
+#[case("lpt9.x", PARSE)]
+#[case("LPT¹", PARSE)]
+#[case("lpt².txt", PARSE)]
+#[case("LPT³.md", PARSE)]
+#[case("dir/aux/x.md", PARSE)]
+#[case("x/NUL.tar.gz", PARSE)]
+fn a_reserved_device_name_is_refused(#[case] path: &str, #[case] code: &str) {
     let world = World::new();
-    refused(&world, &[write(path, "x\n")], &[]);
+    refused(&world, &[write(path, "x\n")], &[], code);
 }
 
 /// > It is matched ... against the part of the component before its first dot.
@@ -222,7 +232,7 @@ fn an_existing_file_with_a_link_count_above_one_is_refused() {
     let world = World::new();
     world.put("a.md", "a\n");
     fs::hard_link(world.project().join("a.md"), world.project().join("b.md")).unwrap();
-    refused(&world, &[merge("a.md", &block("x"))], &[]);
+    refused(&world, &[merge("a.md", &block("x"))], &[], POLICY);
     assert_eq!(world.read("b.md"), "a\n");
 }
 
@@ -243,7 +253,7 @@ fn a_non_regular_target_is_refused(#[case] kind: &str) {
         }
         _ => fs::create_dir(&target).unwrap(),
     }
-    refused(&world, &[merge("t.md", &block("x"))], &[]);
+    refused(&world, &[merge("t.md", &block("x"))], &[], POLICY);
 }
 
 /// > 5. Two plan entries name one file when their NFC case-folded paths match ... The plan is
@@ -258,7 +268,12 @@ fn two_entries_whose_nfc_case_folded_paths_match_are_refused(
     #[case] second: &str,
 ) {
     let world = World::new();
-    refused(&world, &[write(first, "1\n"), write(second, "2\n")], &[]);
+    refused(
+        &world,
+        &[write(first, "1\n"), write(second, "2\n")],
+        &[],
+        PARSE,
+    );
 }
 
 /// > 5. ... Two plan entries name one file when their NFC case-folded paths match
@@ -295,8 +310,13 @@ fn two_entries_with_different_names_are_written_as_two_files() {
 #[case("lefthook.yml")]
 fn a_refuse_row_is_refused_even_with_allow_path(#[case] path: &str) {
     let world = World::new();
-    refused(&world, &[write(path, "x\n")], &[]);
-    refused(&world, &[write(path, "x\n")], &["--allow-path", path]);
+    refused(&world, &[write(path, "x\n")], &[], POLICY);
+    refused(
+        &world,
+        &[write(path, "x\n")],
+        &["--allow-path", path],
+        POLICY,
+    );
 }
 
 /// > 6. The deny list below is matched per component, NFC case-folded.
@@ -312,7 +332,7 @@ fn a_refuse_row_is_refused_even_with_allow_path(#[case] path: &str) {
 #[case(".Pre-Commit-Config.YAML")]
 fn a_case_variant_of_a_refuse_row_is_refused(#[case] path: &str) {
     let world = World::new();
-    refused(&world, &[write(path, "x\n")], &[]);
+    refused(&world, &[write(path, "x\n")], &[], POLICY);
 }
 
 /// > 6. The deny list below is matched per component
@@ -353,7 +373,7 @@ fn a_name_that_only_shares_a_prefix_with_a_row_is_written(#[case] path: &str) {
 #[case(".idea/workspace.xml")]
 fn an_allow_path_row_needs_the_exact_path(#[case] path: &str) {
     let world = World::new();
-    refused(&world, &[write(path, "x\n")], &[]);
+    refused(&world, &[write(path, "x\n")], &[], POLICY);
     accepted(&world, &[write(path, "x\n")], &["--allow-path", path]);
 }
 
@@ -372,6 +392,7 @@ fn allow_path_takes_an_exact_path_never_a_glob(#[case] allow: &str) {
         &world,
         &[write(".github/workflows/ci.yml", "x\n")],
         &["--allow-path", allow],
+        POLICY,
     );
 }
 
@@ -382,7 +403,12 @@ fn allow_path_takes_an_exact_path_never_a_glob(#[case] allow: &str) {
 #[test]
 fn a_case_variant_of_an_allow_path_row_is_refused_without_the_flag() {
     let world = World::new();
-    refused(&world, &[write(".GitHub/Workflows/ci.yml", "x\n")], &[]);
+    refused(
+        &world,
+        &[write(".GitHub/Workflows/ci.yml", "x\n")],
+        &[],
+        POLICY,
+    );
 }
 
 /// > 7. The protected set holds the root config and every file in
@@ -393,11 +419,12 @@ fn a_case_variant_of_an_allow_path_row_is_refused_without_the_flag() {
 fn the_root_config_is_protected() {
     let world = World::new();
     let before = world.read("slopvac.toml");
-    refused(&world, &[write("slopvac.toml", "x\n")], &[]);
+    refused(&world, &[write("slopvac.toml", "x\n")], &[], POLICY);
     refused(
         &world,
         &[write("slopvac.toml", "x\n")],
         &["--allow-path", "slopvac.toml"],
+        POLICY,
     );
     assert_eq!(world.read("slopvac.toml"), before);
 }
@@ -427,11 +454,12 @@ fn a_file_in_the_extends_graph_is_protected(#[case] target: &str) {
     );
     world.put("shared/deeper/leaf.toml", "schema_version = 3\n");
     let before = world.read(target);
-    refused(&world, &[write(target, "x\n")], &[]);
+    refused(&world, &[write(target, "x\n")], &[], POLICY);
     refused(
         &world,
         &[merge(target, &block("x"))],
         &["--allow-path", target],
+        POLICY,
     );
     assert_eq!(world.read(target), before);
 }
@@ -453,7 +481,7 @@ fn rule_two_runs_again_at_commit() {
     );
     let before = tree(&world.outside());
     let run = world.setup_hooked(&["--apply"], &hook);
-    run.assert_refused_any();
+    run.assert_refused(POLICY);
     assert_eq!(
         tree(&world.outside()),
         before,
@@ -471,7 +499,7 @@ fn rule_four_runs_again_at_commit() {
     world.plan(&[merge("a.md", &block("x"))]);
     let hook = Hook::new().on("staged", "a.md", "ln a.md b.md");
     let run = world.setup_hooked(&["--apply"], &hook);
-    run.assert_refused_any();
+    run.assert_refused(POLICY);
     assert_eq!(world.read("a.md"), "a\n");
     assert_eq!(world.read("b.md"), "a\n");
 }
@@ -536,7 +564,7 @@ fn removing_an_allow_path_target_needs_the_flag_again() {
         .assert_ok();
 
     let without = world.setup(&["--remove"]);
-    without.assert_refused_any();
+    without.assert_refused(POLICY);
     assert!(world.exists(".github/CODEOWNERS"));
     assert_eq!(
         world.state_of(".github/CODEOWNERS").as_deref(),
@@ -579,7 +607,7 @@ fn a_link_swapped_into_a_parent_between_apply_and_remove_is_refused() {
 
     let run = world.setup(&["--remove"]);
 
-    run.assert_refused_any();
+    run.assert_refused(POLICY);
     assert_eq!(tree(&world.outside()), before);
 }
 
@@ -591,6 +619,6 @@ fn a_link_swapped_into_a_parent_between_apply_and_remove_is_refused() {
 fn a_remove_entry_on_a_denied_path_is_refused() {
     let world = World::new();
     world.put(".env", "SECRET=1\n");
-    refused(&world, &[remove(".env")], &[]);
+    refused(&world, &[remove(".env")], &[], POLICY);
     assert_eq!(world.read(".env"), "SECRET=1\n");
 }

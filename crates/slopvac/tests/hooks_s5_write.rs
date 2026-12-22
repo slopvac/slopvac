@@ -95,6 +95,26 @@ fn the_journal_records_each_created_parent_with_its_identity() {
         assert!(seen.contains(&ino), "inode of {dir} not in {}", entry.raw);
         assert!(seen.contains(&dev), "device of {dir} not in {}", entry.raw);
     }
+    let dirs: Vec<(String, u64, u64)> = entry.raw["created_dirs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| {
+            (
+                d["path"].as_str().unwrap().to_owned(),
+                d["device"].as_u64().unwrap(),
+                d["inode"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    let want: Vec<(String, u64, u64)> = ["a", "a/b"]
+        .into_iter()
+        .map(|d| {
+            let (dev, ino) = world.identity(d);
+            (d.to_owned(), dev, ino)
+        })
+        .collect();
+    assert_eq!(dirs, want, "parents first, each with its device and inode");
 }
 
 /// > **Identity guard.** ... The `write_atomic_if` guard and the removal check compare all
@@ -424,12 +444,7 @@ fn a_file_swapped_before_the_unlink_survives_the_removal() {
 
     let run = world.setup_hooked(&["--remove"], &hook);
 
-    run.assert_refused_any();
-    assert!(
-        run.codes
-            .iter()
-            .any(|c| c == "recipe-remove-changed" || c == "recipe-target-changed")
-    );
+    run.assert_refused("recipe-remove-changed");
     assert_eq!(world.read("f.md"), "foreign\n");
 }
 
@@ -666,6 +681,11 @@ fn a_cloned_checkout_owns_nothing() {
         .status()
         .unwrap();
     assert!(status.success());
+    // The clone is a checkout of its own, so the user trusts the plugin there too.
+    assert!(
+        world.trust_in(&clone),
+        "the plugin cannot be trusted in the clone"
+    );
     let before = tree(&clone);
 
     let run = world.setup_in(&clone, &["--apply"], None);
