@@ -1,7 +1,7 @@
 ---
 id: J15
 title: Run slopvac in git hooks and CI
-version: 2
+version: 3
 status: draft
 last_reviewed: 2026-12-13
 actors: [ci-maintainer]
@@ -18,8 +18,8 @@ A maintainer runs slopvac on staged files from a git hook and on pull requests f
 
 - P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test. The steps use `$SLOPVAC`, `$VENV` and `$SLOPVAC_RC` from that recipe.
 - P2: The hook-manager steps (pre-commit, prek, lefthook, hk) inherit `PATH` and run a bare `slopvac`. The recipe proves that `command -v slopvac` is `"$SLOPVAC"` before any step runs, and S1 checks it again.
-- P3: The GitHub Action and the `integrations/` descriptors select their own slopvac. Each of their steps sets the candidate (the Action's `binary` input, or a replay of the descriptor command line with `"$SLOPVAC"`) and records the `slopvac --version` of the binary that runs. A step that cannot run the candidate is `blocked` with triage `environment`. S7 (the Action on a runner), S9 (Trunk and MegaLinter) and S11 (hk) are such steps in this campaign.
-- P4: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh`, and `REPO` holds the absolute path of the checkout under test, whose `HEAD` holds `.pre-commit-hooks.yaml`. The block below builds four throwaway git repositories under `$JROOT/work/j15` and nothing else. `GIT_CONFIG_NOSYSTEM=1` keeps a machine-wide `core.hooksPath` out of them, because pre-commit refuses to install a hook while one is set. `PRE_COMMIT_HOME` and `PREK_HOME` point at scratch directories. `pc` and `pk` name this checkout as the hook repository at its `HEAD` commit (a local clone, no network), `lh` holds the lefthook config of `docs/hooks.md`, and `ac` holds two commits for the Action steps. No hook is installed into `REPO`. The hook managers print text, so the steps read what slopvac linted from a JSON report: `rcfg ID FILE` writes a second pre-commit config that runs hook `ID` with `args: [--json, --out, $RPT]` and `require_serial: true`, so one slopvac process writes the whole report, and `docs FILE` prints one line per document of the report (`D path pass|fail`, from `gate.passed`), one line per run-level notice (`M code`) and the document count from `summary.documents`. The commit steps use the documented config and read the result from the exit code and the commit count. `YPY` is the Python of a second scratch virtual environment that holds PyYAML from PyPI, so the steps parse YAML instead of searching it. `SHIM` holds a `slopvac` that appends its arguments to `ARGV_LOG` and then runs the candidate, and `shimmed CMD...` runs `CMD` with `SHIM` first on `PATH`, so a step reads what a hook manager ran from the log and not from an exit code. `argv_is ARGS` fails unless the log holds exactly the one line `argv: ARGS`, and `argv_lines` prints the number of lines.
+- P3: The GitHub Action and the `integrations/` descriptors select their own slopvac. Each of their steps sets the candidate (the Action's `binary` input, or a replay of the descriptor command line with `"$SLOPVAC"`) and records the `slopvac --version` of the binary that runs. A step that cannot run the candidate is `blocked` with triage `environment`. S7 (the Action on a runner) and S9 (Trunk and MegaLinter) are such steps in this campaign. S11 (hk) runs when `hk` 2.12.0 and `pkl` 0.33.2 are on `PATH` and GitHub is reachable.
+- P4: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh`, and `REPO` holds the absolute path of the checkout under test, whose `HEAD` holds `.pre-commit-hooks.yaml`. The block below builds four throwaway git repositories under `$JROOT/work/j15` and nothing else. `GIT_CONFIG_NOSYSTEM=1` keeps a machine-wide `core.hooksPath` out of them, because pre-commit refuses to install a hook while one is set. `PRE_COMMIT_HOME` and `PREK_HOME` point at scratch directories. `pc` and `pk` name this checkout as the hook repository at its `HEAD` commit (a local clone, no network), `lh` holds the lefthook config of `docs/hooks.md`, and `ac` holds two commits for the Action steps. No hook is installed into `REPO`. The hook managers print text, so the steps read what slopvac linted from a JSON report: `rcfg ID FILE` writes a second pre-commit config that runs hook `ID` with `args: [--json, --out, $RPT]` and `require_serial: true`, so one slopvac process writes the whole report, and `docs FILE` prints one line per document of the report (`D path pass|fail`, from `gate.passed`), one line per run-level notice (`M code`) and the document count from `summary.documents`. The commit steps use the documented config and read the result from the exit code and the commit count. `YPY` is the Python of a second scratch virtual environment that holds PyYAML and docutils from PyPI, so the steps parse YAML instead of searching it and S14 has an interpreter that reads reStructuredText (`SLOPVAC_RST_CONVERTER`). `SHIM` holds a `slopvac` that appends its arguments to `ARGV_LOG` and then runs the candidate, and `shimmed CMD...` runs `CMD` with `SHIM` first on `PATH`, so a step reads what a hook manager ran from the log and not from an exit code. `argv_is ARGS` fails unless the log holds exactly the one line `argv: ARGS`, and `argv_lines` prints the number of lines.
 
 ```sh
 case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
@@ -29,7 +29,7 @@ JR="$(cd "$JROOT" && pwd -P)"
 YV="$JROOT/yamlvenv"; YPY="$YV/bin/python"
 rm -rf "$YV"
 uv venv --no-config --python 3.12 "$YV"
-uv pip install --no-config --no-cache --default-index https://pypi.org/simple --only-binary :all: --python "$YPY" pyyaml
+uv pip install --no-config --no-cache --default-index https://pypi.org/simple --only-binary :all: --python "$YPY" pyyaml docutils
 SHIM="$JROOT/work/shim15"; ARGV_LOG="$JROOT/work/snap15/argv.log"
 rm -rf "$SHIM"; mkdir -p "$SHIM"
 printf '#!/bin/sh\nprintf "argv:" >> "$ARGV_LOG"\nfor a in "$@"; do printf " %%s" "$a" >> "$ARGV_LOG"; done\nprintf "\\n" >> "$ARGV_LOG"\nexec "%s" "$@"\n' "$SLOPVAC" > "$SHIM/slopvac"
@@ -267,7 +267,7 @@ done
 - **Expect:** the step `Check the slopvac version` passes and the log of the install shows `slopvac==3.0.0rcN`. The lint step ends with exit 1, the job fails, `passed` is `false`, and the outputs `findings` and `score` match the JSON report. The report files `slopvac.sarif`, `slopvac.rdjsonl` and the Code Climate artifact exist.
 - **Expect (negative):** the Action installs no other slopvac than `3.0.0rcN`.
 - **Trace:** `action.yml` (inputs `version`, `paths`, `fail-on-findings`; outputs `passed`, `findings`, `score`).
-- **Result in this campaign:** `blocked`, triage `environment`: the campaign runs no GitHub workflow. S8 runs the script that the composite Action calls, with the candidate as `binary`.
+- **Result in this campaign:** `blocked`, triage `environment`: the campaign runs no GitHub workflow. S8 runs the script that the composite Action calls, with the candidate as `binary`, and S15 runs every `run:` step of `action.yml` on this host. What stays blocked is each `uses:` step (setup-uv, reviewdog, the SARIF upload and the artifact upload) and the `permissions` of a real job.
 
 ### S8 — Run the Action's scripts with the candidate {#S8}
 
@@ -342,7 +342,7 @@ echo "incomplete run is not a pass"
 - **Expect:** each tool runs the candidate and records its `slopvac --version` (`slopvac 3.0.0-rc.N`). Trunk reports the findings as SARIF, and MegaLinter fails the job on exit 1 or 2.
 - **Expect (negative):** neither tool runs a slopvac other than the candidate.
 - **Trace:** `docs/ci/megalinter-trunk.md`, `integrations/trunk/linters/slopvac/plugin.yaml` (`known_good_version: 3.0.0`), `integrations/megalinter/mega-linter-plugin-slopvac/slopvac.megalinter-descriptor.yml` (`slopvac==3.0.0` in the image).
-- **Result in this campaign:** `blocked`, triage `environment`: Trunk is not installed here, MegaLinter runs in an image that needs a container registry, and both descriptors pin `3.0.0`, not the candidate. S10 replays the command lines of both descriptors with the candidate.
+- **Result in this campaign:** `blocked`, triage `environment`: Trunk is not installed here, MegaLinter runs in an image that needs a container registry, and both descriptors pin `3.0.0`, not the candidate. S10 replays the command lines of both descriptors with the candidate. A run of the real tools also needs a way to point each descriptor at the candidate, and neither descriptor has one: Trunk takes `known_good_version` and MegaLinter installs `slopvac==3.0.0` in its image.
 
 ### S10 — Replay the descriptor command lines with the candidate {#S10}
 
@@ -412,11 +412,50 @@ ydesc mega-pin
 
 ### S11 — Run the hook in hk {#S11}
 
-- **Do:** run `hk check` in a repository with the `hk.pkl` of `docs/hooks.md` (`check = "slopvac lint {{files}}"`) and staged files with findings.
-- **Expect:** hk runs `slopvac lint` on the staged `.md`, `.rst`, `.txt` and `.html` files, the step fails with the exit code of slopvac, and a non-UTF-8 file gives exit 2 and blocks.
-- **Expect (negative):** hk does not lint a `.py` file.
-- **Trace:** `docs/hooks.md` (hk).
-- **Result in this campaign:** `blocked`, triage `environment`: `hk` and `pkl` are not installed here, and the `amends` line of the config names a package that hk fetches from GitHub, which this campaign does not reach.
+- **Do:** in a repository `hk` with the `hk.pkl` of `docs/hooks.md` (`amends` the package `hk@2.12.0`, `check = "slopvac lint {{files}}"`), with hk 2.12.0 and pkl 0.33.2 on `PATH`, stage `bad.md` and `code.py` and run `hk check`. The recorder of P4 logs the arguments of every `slopvac` call. Remove `bad.md` and run it with only `code.py` staged. Stage an edit of `good.md` and run it again. Then stage a file that is not UTF-8.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j15"
+hk --version
+pkl --version
+newrepo hk
+printf 'amends "package://github.com/jdx/hk/releases/download/v2.12.0/hk@2.12.0#/Config.pkl"\n\nsteps {\n  ["slopvac"] {\n    glob = List("*.md", "*.rst", "*.txt", "*.html")\n    check = "slopvac lint {{files}}"\n  }\n}\n' > hk/hk.pkl
+cd hk
+in_scratch .
+git add -A
+git commit -q -m init
+printf 'We leverage a robust parser.\n' > bad.md
+printf '# We leverage a robust parser\n' > code.py
+git add bad.md code.py
+rm -f "$ARGV_LOG"
+sv_run "hk bad" "$OUT" shimmed hk check
+argv_is "lint bad.md"
+git rm -q -f bad.md
+: > "$ARGV_LOG"
+sv_run "hk code only" "$OUT" shimmed hk check
+test "$(argv_lines)" = 0
+echo "calls: 0"
+printf 'The parser reads one file and one more.\n' > good.md
+git add good.md
+: > "$ARGV_LOG"
+sv_run "hk clean" "$OUT" shimmed hk check
+argv_is "lint good.md"
+git checkout -q HEAD -- good.md
+printf '\377\376not utf-8\n' > bad-bytes.md
+git add bad-bytes.md
+: > "$ARGV_LOG"
+sv_run "hk incomplete" "$OUT" shimmed hk check
+argv_is "lint bad-bytes.md"
+grep -q 'input-not-utf8' "$OUT"
+echo "notice: input-not-utf8"
+git rev-list --count HEAD
+```
+
+- **Expect:** `hk --version` and `pkl --version` print `hk 2.12.0` and a `Pkl 0.33.2` line. `hk bad exit=1` prints, then `argv: lint bad.md`: hk passes the staged prose file and not `code.py`. `hk code only exit=0` prints, then `calls: 0`: the glob keeps `code.py` out, so hk starts no `slopvac`. `hk clean exit=0` prints, then `argv: lint good.md`. `hk incomplete exit=2` prints, then `argv: lint bad-bytes.md`, then `notice: input-not-utf8`, then `1` for the one commit: hk gives the exit code 2 of slopvac.
+- **Expect (negative):** the exit code 0 of `hk code only` is not taken as a lint: the empty log is the proof. `hk check` makes no commit.
+- **Trace:** `docs/hooks.md` (hk), `docs/design/0003-release-validation.md#inventory`.
+- **Result in this campaign:** runs on a host that has `hk`, `pkl` and access to GitHub for the `amends` package. A host without them is `blocked`, triage `environment`.
 
 ### S12 — Pass a pull request that changes no prose file {#S12}
 
@@ -458,14 +497,21 @@ echo "control called the binary $(wc -l < "$SENT_LOG" | tr -d ' ') times"
 
 ### S13 — Resolve the changed files of a pull request head {#S13}
 
-- **Do:** in `ac`, resolve the changed files as a `pull_request_target` event whose head is the checked-out commit, with the first commit as base. Then resolve them for a head commit that the checkout does not contain.
+- **Do:** in `ac`, make the base diverge from the head: a branch `side` that starts at the first commit and edits `good.md`, a file that the head branch leaves alone. Resolve the changed files as a `pull_request_target` event whose head is the checked-out commit and whose base is the tip of `side`. Then resolve them for a head commit that the checkout does not contain.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j15/ac"
 in_scratch .
+MAIN="$(git rev-parse --abbrev-ref HEAD)"
+git switch -q -c side "$(git rev-list --max-parents=0 HEAD)"
+printf 'The parser reads one file and one more.\n' > good.md
+git commit -q -a -m side
+SIDE="$(git rev-parse HEAD)"
+git switch -q "$MAIN"
+git diff --name-only "$SIDE" HEAD -- '*.md' | LC_ALL=C sort
 reset
-sv_run "pr target" "$OUT" env CHANGED_ONLY=true GITHUB_EVENT_NAME=pull_request_target PR_HEAD_SHA="$(git rev-parse HEAD)" BASE_SHA="$BASE" python3 "$REPO/scripts/action_v3.py" resolve-targets
+sv_run "pr target" "$OUT" env CHANGED_ONLY=true GITHUB_EVENT_NAME=pull_request_target PR_HEAD_SHA="$(git rev-parse HEAD)" BASE_SHA="$SIDE" python3 "$REPO/scripts/action_v3.py" resolve-targets
 paths
 reset
 sv_run "head missing" "$OUT" env CHANGED_ONLY=true GITHUB_EVENT_NAME=pull_request_target PR_HEAD_SHA=0123456789abcdef0123456789abcdef01234567 BASE_SHA="$BASE" python3 "$REPO/scripts/action_v3.py" resolve-targets
@@ -473,9 +519,146 @@ test ! -e "$PATH_LIST"
 grep -c '^list=' "$GITHUB_OUTPUT" || test "$?" -eq 1
 ```
 
-- **Expect:** `pr target exit=0` prints, then `bad.md` and `notes.txt`. `head missing exit=1` prints, then `0` for the `list=` output: no path list is written.
-- **Expect (negative):** the refused run writes no path list, so no later `lint` step can run on a smaller set of files. Neither run fetches from a remote: `ac` has none.
+- **Expect:** the two-dot comparison of the base with the head prints `bad.md` and `good.md`: `good.md` differs between the two tips although the head never touched it. `pr target exit=0` prints, then `bad.md` and `notes.txt`, and no `good.md`: the comparison runs from the merge base of the two tips, so a change that only the base branch made is not a change of the pull request. `head missing exit=1` prints, then `0` for the `list=` output: no path list is written.
+- **Expect (negative):** the `pr target` run does not list `good.md`. The refused run writes no path list, so no later `lint` step can run on a smaller set of files. Neither run fetches from a remote: `ac` has none.
 - **Trace:** `action.yml` (`changed-files-only`: under `pull_request_target` a base-only checkout fails), `docs/ci/github-action.md` (Pull requests from forks), `scripts/action_v3.py` (`_diff_range`: a checkout must contain the pull request head; under `pull_request_target` the comparison uses the base SHA).
+
+### S14 — Lint a reStructuredText file with the second config {#S14}
+
+- **Do:** point `SLOPVAC_RST_CONVERTER` at the Python of `YV`, which holds docutils 0.21 or later, because the `.rst` reader needs such an interpreter. In a new repository `rs`, use the hook with the `files` and `args` of the second-config pattern of `docs/hooks.md`: `files: ^docs/reference/` and `args: [--config, slopvac-strict.toml]`. The config `slopvac-strict.toml` holds `profile = "strict"` and `styles = ["core:legacy-strict"]`. Stage a `.rst` file with findings under `docs/reference` and a copy of it under `docs/other`. The recorder of P4 logs the arguments of every `slopvac` call. Run `pre-commit run`, then stage only a Python file under `docs/reference`, then a clean `.rst` file. Install the hook and commit the bad file, then the clean one.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j15"
+"$YPY" -c 'import docutils; assert tuple(map(int, docutils.__version__.split(".")[:2])) >= (0, 21)'
+export SLOPVAC_RST_CONVERTER="$YPY"
+echo "docutils found"
+newrepo rs
+mkdir -p rs/docs/reference rs/docs/other
+printf 'schema_version = 3\nprofile = "strict"\nstyles = ["core:legacy-strict"]\n' > rs/slopvac-strict.toml
+printf 'repos:\n  - repo: %s\n    rev: %s\n    hooks:\n      - id: slopvac\n        files: ^docs/reference/\n        args: [--config, slopvac-strict.toml]\n' "$REPO" "$REV" > rs/.pre-commit-config.yaml
+cd rs
+in_scratch .
+git add -A
+git commit -q -m init
+printf 'We leverage a robust parser.\n' > docs/reference/bad.rst
+cp docs/reference/bad.rst docs/other/bad.rst
+git add docs
+rm -f "$ARGV_LOG"
+sv_run "rst" "$OUT" shimmed pre-commit run
+argv_is "lint --config slopvac-strict.toml docs/reference/bad.rst"
+git rm -q -f --cached docs/reference/bad.rst docs/other/bad.rst
+printf '# We leverage a robust parser\n' > docs/reference/code.py
+git add docs/reference/code.py
+: > "$ARGV_LOG"
+sv_run "code only" "$OUT" shimmed pre-commit run
+test "$(argv_lines)" = 0
+echo "calls: 0"
+git rm -q -f --cached docs/reference/code.py
+printf 'The parser reads one file.\n' > docs/reference/good.rst
+git add docs/reference/good.rst
+: > "$ARGV_LOG"
+sv_run "clean" "$OUT" shimmed pre-commit run
+argv_is "lint --config slopvac-strict.toml docs/reference/good.rst"
+sv_run "install" "$OUT" pre-commit install
+git rm -q -f --cached docs/reference/good.rst
+git add -f docs/reference/bad.rst
+sv_run "commit bad" "$OUT" git commit -q -m bad
+git rev-list --count HEAD
+git rm -q -f --cached docs/reference/bad.rst
+git add docs/reference/good.rst
+sv_run "commit clean" "$OUT" git commit -q -m clean
+git rev-list --count HEAD
+```
+
+- **Expect:** `docutils found` prints. `rst exit=1` prints, then `argv: lint --config slopvac-strict.toml docs/reference/bad.rst`: the `files` pattern keeps `docs/other/bad.rst` out and the hook passes the second config on. `code only exit=0` prints, then `calls: 0`. `clean exit=0` prints, then `argv: lint --config slopvac-strict.toml docs/reference/good.rst`. `install exit=0` prints. `commit bad exit=1` prints, then `1`. `commit clean exit=0` prints, then `2`.
+- **Expect (negative):** the exit code 0 of `code only` is not taken as a lint: the empty log is the proof that none ran. The refused commit adds no commit.
+- **Trace:** `docs/hooks.md` (pre-commit and prek: the `files` and `args` of the second config), `.pre-commit-hooks.yaml` (`types_or` holds `rst`).
+
+### S15 — Run the composite steps of the Action on this host {#S15}
+
+- **Do:** run the `run:` steps of `action.yml` in order with `lib/actrun.py`. It reads the file with PyYAML, evaluates each `if:` and each `${{ }}` expression, and runs each shell step with bash. It never runs a step with `uses:` (setup-uv, reviewdog, upload-sarif, upload-artifact): such a step prints `needs runner`. The runs use a repository `am` with `docs/bad.md` (findings), `docs/good.md` and a `lenient.toml` that turns the `slop-lexicon` rule off. The helper `act` prints the exit code and one token per step: `r<N>` for a step that ran with exit N, `-` for a step that its `if:` skipped, `af` for one skipped after a failure and `U` for one that needs a runner. Cover the defaults, `paths`, `config`, `reporter`, the report switches, the file names and the four removed inputs. Replace the binary with the recording stand-in of P4 to read the arguments that `config`, `min-score`, `max-per-100-words` and `paths` give the CLI. Then run the plugin sync with and without a lockfile, an ordinary `pull_request` with a local merge ref, the omitted `version` and an explicit `version`.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j15"
+AM="$JROOT/work/j15/am"; rm -rf "$AM"; mkdir -p "$AM/docs"; cd "$AM"
+git init -q; git config user.email journey@example.invalid; git config user.name journey
+in_scratch .
+printf 'We leverage a robust parser.\n' > docs/bad.md
+printf 'The parser reads one file.\n' > docs/good.md
+printf 'schema_version = 3\n\n[rules]\n"core:prose-inflation.slop-lexicon" = "off"\n' > lenient.toml
+git add -A; git commit -q -m init
+export RUNNER_TEMP="$JROOT/tmp" GITHUB_WORKSPACE="$AM"
+AR="$REPO/docs/journeys/lib/actrun.py"
+AOUT="$JROOT/work/snap15/act.txt"
+steps() { grep '^step ' "$AOUT" | sed -E 's/^step ([0-9]+) [^:]*: (ran exit=([0-9]+)|skipped \(if\)|skipped \(after failure\)|needs runner.*)$/\1:\2/; s/ran exit=/r/; s/skipped \(if\)/-/; s/skipped \(after failure\)/af/; s/needs runner.*/U/' | tr '\n' ' '; echo; }
+outs() { grep '^outputs: ' "$AOUT" | tr ' ' '\n' | grep -E '^(passed|findings)=' | tr '\n' ' '; echo; }
+files() { for f in slopvac.sarif slopvac.rdjsonl slopvac-codeclimate.json custom.rdjsonl custom.sarif; do if test -e "$f"; then printf '%s ' "$f"; fi; done; echo; }
+act() {
+  label=$1; shift
+  rm -f slopvac.sarif slopvac.rdjsonl slopvac-codeclimate.json custom.rdjsonl custom.sarif "$RUNNER_TEMP/slopvac-report.json"
+  sv_run "$label" "$AOUT" "$YPY" "$AR" "$REPO/action.yml" --temp "$RUNNER_TEMP" --github action_path="$REPO" --github event_name=push --input binary="$SLOPVAC" "$@"
+}
+act "default"; steps; outs; files
+act "good file" --input paths=docs/good.md; steps; outs
+act "config" --input config=lenient.toml; outs
+act "reporter none" --input reporter=none; steps
+act "reports off" --input sarif=false --input codeclimate=false; steps; files
+act "file names" --input rdjsonl-file=custom.rdjsonl --input sarif-file=custom.sarif --input sarif-category=other; files
+for k in profile vale vale-version rules-dir; do
+  act "removed $k" --input "$k=x"; steps; grep -o "the input '[a-z-]*' was removed in 3.0" "$AOUT"
+done
+export ARGV_LOG
+: > "$ARGV_LOG"
+act "argv" --input binary="$SHIM/slopvac" --input config=lenient.toml --input min-score=90 --input max-per-100-words=3 --input paths=docs/bad.md
+sed 's|/[^ ]*/||g' "$ARGV_LOG"
+printf 'schema_version = 3\n' > slopvac.toml
+PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" "$JFIX" extractor "$AM/plugins/ext"
+"$SLOPVAC" plugins add ext --source plugins/ext > "$JROOT/work/snap15/add.txt" 2>&1
+act "lockfile" --input paths=docs/good.md; steps
+grep -c '^ext 1.0.0: in place$' "$AOUT"
+rm -rf .slopvac slopvac.toml plugins
+act "no lockfile" --input paths=docs/good.md; steps
+grep -o 'no .slopvac/plugins.lock; skipping plugins sync' "$AOUT"
+```
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j15/am"
+git branch -q -M base; BASE0="$(git rev-parse HEAD)"
+git switch -q -c feature
+printf 'We leverage a robust parser again.\n' > docs/new.md
+git add -A; git commit -q -m feature; FEAT="$(git rev-parse HEAD)"
+git switch -q base
+printf 'The base moves on.\n' > docs/base-only.md
+git add -A; git commit -q -m basemove; BASE1="$(git rev-parse HEAD)"
+git switch -q -c merge-ref
+git merge -q --no-ff -m merge feature
+MERGE="$(git rev-parse HEAD)"
+rm -f "$AOUT"
+sv_run "pull_request" "$AOUT" "$YPY" "$AR" "$REPO/action.yml" --temp "$RUNNER_TEMP" --github action_path="$REPO" --github event_name=pull_request --github sha="$MERGE" --github event.pull_request.base.sha="$BASE1" --github event.pull_request.head.sha="$FEAT" --input binary="$SLOPVAC" --input changed-files-only=true
+grep '^- ' "$AOUT"
+steps; outs
+```
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j15/am"
+unset SLOPVAC_OFFLINE
+sv_run "omitted version" "$AOUT" "$YPY" "$AR" "$REPO/action.yml" --temp "$RUNNER_TEMP" --github action_path="$REPO" --github event_name=push --input paths=docs/good.md
+steps
+grep -o 'slopvac [0-9.]* is older than 3.0' "$AOUT"
+sv_run "explicit version" "$AOUT" "$YPY" "$AR" "$REPO/action.yml" --temp "$RUNNER_TEMP" --github action_path="$REPO" --github event_name=push --input "version=$SLOPVAC_RC" --input paths=docs/good.md
+steps
+"$RUNNER_TEMP/slopvac-bin/slopvac" --version
+export SLOPVAC_OFFLINE=1
+```
+
+- **Expect:** `default exit=1` prints `0:r0 1:- 2:- 3:- 4:r0 5:r0 6:r1 7:U 8:r0 9:U 10:U 11:r1`, then `findings=4 passed=false`, then `slopvac.sarif slopvac.rdjsonl slopvac-codeclimate.json`: the removed-input guard, the target, the sync and the report step run, the install steps are skipped because `binary` is set, the failed lint step does not stop the later steps, and the last step marks the job failed. `good file exit=0` prints `... 6:r0 ... 11:-`, then `findings=0 passed=true`. `config exit=1` prints `findings=2 passed=false`: the config turned off the rule that gave 2 of the 4 findings. `reporter none` prints `7:- 8:-`. `reports off` prints `9:- 10:-` and a file list of `slopvac.rdjsonl` only. `file names` lists `slopvac-codeclimate.json custom.rdjsonl custom.sarif`: the two renamed reports have their new names, and the Code Climate report keeps its default. Each `removed <input>` prints `exit=1`, then `0:r2 1:af ... 6:af`, then `the input '<input>' was removed in 3.0`. The `argv` run prints the line `argv: --version` and four `argv: --offline lint --format <json|rdjsonl|sarif|codeclimate> --out <file> --config lenient.toml --min-score 90 --max-per-100-words 3 -- docs/bad.md` lines, so each input reaches every report call. `lockfile exit=0` prints `... 5:r0 6:r0 ...` and `1` for the line `ext 1.0.0: in place` that `plugins sync` printed, and `no lockfile exit=0` prints `no .slopvac/plugins.lock; skipping plugins sync`. `pull_request exit=1` prints `- docs/new.md` only, then `findings=4 passed=false`: the comparison uses the first parent of the merge commit as base, so `docs/base-only.md` is not a change of the pull request. `omitted version exit=1` prints `2:r1` and `slopvac 2.18.1 is older than 3.0`, or the number of the newest stable release at the time: an empty `version` pins the latest stable release, and the guard refuses it. `explicit version exit=0` prints `2:r0 3:r0` and `slopvac 3.0.0-rc.10`.
+- **Expect (negative):** no run starts reviewdog or an upload, because those steps have `uses:` and print `U`. The `no lockfile` run does not run `plugins sync`. `reports off` writes neither a SARIF file nor a Code Climate file. `file names` writes no `slopvac.sarif` and no `slopvac.rdjsonl`. The run with `reporter none` starts no reviewdog step.
+- **Trace:** `action.yml` (the inputs `paths`, `config`, `min-score`, `max-per-100-words`, `reporter`, `sarif`, `sarif-file`, `sarif-category`, `codeclimate`, `rdjsonl-file`, `version`, `binary` and the four removed inputs; the step conditions), `scripts/action_v3.py` (`install`, `sync`, `resolve-targets`, `lint`, `report`), `docs/ci/github-action.md`.
+- **Result in this campaign:** the steps of the table that need a runner are `blocked` (S7): the reviewdog post with a `github-token` (it exits 2 when `reporter` names a mode and `reviewdog` is not installed), the upload of SARIF and Code Climate, and the `permissions` of a real job. The omitted and the explicit `version` need PyPI.
 
 ## Success criteria
 
@@ -486,15 +669,17 @@ grep -c '^list=' "$GITHUB_OUTPUT" || test "$?" -eq 1
 - SC5: S8 runs the Action's scripts with the candidate: `lint` exits 1, `soft` exits 0, `incomplete` exits 2, and each writes `passed=false`.
 - SC6: S10 runs 4 descriptor command lines with the candidate and sees exit 1 and exit 2 where the descriptors expect them.
 - SC7: S12 passes an empty target list with exit 0 and `passed=true`, and S13 resolves 2 files for a `pull_request_target` head and refuses 1 missing head with exit 1.
+- SC8: S11 shows hk passing exactly the staged prose file (1 call), no call for a code-only change, and exit 2 for a non-UTF-8 file. S14 passes 1 file of 2 staged `.rst` files to the second config, makes 0 calls for a code-only change, refuses 1 commit and accepts 1. S15 runs the 12 steps of `action.yml` in 16 runs, reads the 4 report calls with the arguments of 4 inputs, and refuses 4 removed inputs.
 
 ## Known gaps
 
-- G1: S7, S9 and S11 cannot run here and are `blocked` with triage `environment` (no workflow run, no Trunk, no container registry, no hk or pkl). A maintainer has not confirmed this gap.
-- G2: The shell steps of `action.yml` (refusing the removed inputs `profile`, `vale`, `vale-version` and `rules-dir`, the `install` command of `scripts/action_v3.py`, which pins an empty `version` to the latest stable release and its PyPI hashes, the version check) and the reviewdog, SARIF and Code Climate upload steps run only on a runner, or need PyPI. A maintainer has not confirmed this gap.
-- G3: `changed-files-only` for a `pull_request` head (`PR_HEAD_SHA` with a merge commit in `GITHUB_SHA`) fetches the merge commit from `origin`, and `sync` runs `plugins sync`. Both can reach the network, and only the candidate's own offline guard would prevent it, so no step runs them. S13 runs only the `pull_request_target` form, which fetches nothing. A maintainer has not confirmed this gap.
-- G4: The `.rst` type of the hooks needs `rst2html` on `PATH`, which depends on the host. No step runs it. A maintainer has not confirmed this gap.
-- G5: The second-config pattern of `docs/hooks.md` (`args: [--config, slopvac-strict.toml]` with `files`) is not run. A maintainer has not confirmed this gap.
-- G6: The hook managers print text only, so S1, S3, S4 and S6 read the linted files from a report config that adds `--json --out` and `require_serial: true` to the documented hook. The documented config runs in the commit steps, which check the exit code and the commit count. A maintainer has not confirmed this gap.
+- G1: S7 and S9 cannot run here and are `blocked` with triage `environment`: no workflow run, no Trunk, no container registry. Neither descriptor can be pointed at a candidate (`known_good_version: 3.0.0`, `slopvac==3.0.0`). A maintainer has not confirmed this gap.
+- G2: S15 does not run the `uses:` steps of `action.yml`: the reviewdog setup, the reviewdog post with a `github-token` (the `report` step exits 2 with an explicit `reporter` and no `reviewdog` binary), the SARIF upload and the Code Climate artifact upload, including the `permissions` (`security-events: write`, `pull-requests: write`) of an enabled upload. A maintainer has not confirmed this gap.
+- G3: S15 builds the merge ref of an ordinary `pull_request` locally, so the fetch of a merge commit that a head-only checkout lacks (`git fetch origin <sha>`) has no step. S13 and S15 never reach a remote. A maintainer has not confirmed this gap.
+- G4: S14 runs the `.rst` type with a docutils that the step names through `SLOPVAC_RST_CONVERTER`. It does not run a host whose `PATH` has an `rst2html` and no docutils for the Python of the `PATH`, which gives `rst-converter-missing` and exit 2. A maintainer has not confirmed this gap.
+- G5: S14 runs the second-config pattern with pre-commit only, not with prek. A maintainer has not confirmed this gap.
+- G6: The hook managers print text only, so S1, S3, S4 and S6 read the linted files from a report config that adds `--json --out` and `require_serial: true` to the documented hook. S5, S11 and S14 read the arguments of each `slopvac` call from a recording stand-in. The documented config runs in the commit steps, which check the exit code and the commit count. A maintainer has not confirmed this gap.
+- G7: S11 checks hk with `hk check` on the documented config, which has no `hooks` table, so no step installs hk as a git hook or counts commits through it. A maintainer has not confirmed this gap.
 
 ## Delta log
 
@@ -506,3 +691,6 @@ grep -c '^list=' "$GITHUB_OUTPUT" || test "$?" -eq 1
 - **Δ2** 2026-12-22 · +S13 · behavior-change
   With `changed-files-only`, the Action refuses a checkout that does not contain the pull request head, and under `pull_request_target` it compares against the base SHA.
   Evidence: PR #1215 (refuse changed-files-only on a base-only checkout), `action.yml` input `changed-files-only` · by: journey-scribe (intent-gated)
+- **Δ3** 2026-12-22 · S11, +S14, +S15, S13 · behavior-change
+  S11 runs hk with its package. S14 adds the `.rst` type and the second config. S15 runs every shell step of the composite Action locally. S13 resolves the changed files from a base that diverges from the head.
+  Evidence: `docs/hooks.md`, `action.yml`, `scripts/action_v3.py` (`_diff_range`) · by: journey-scribe (intent-gated)

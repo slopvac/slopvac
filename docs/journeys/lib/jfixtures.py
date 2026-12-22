@@ -498,6 +498,285 @@ def extractor(out: Path) -> None:
     (out / ".slopvac-exec").write_text("bin/extract\n")
 
 
+REPORTER_MANIFEST = """schema_version = 3
+id = "rep"
+version = "1.0.0"
+slopvac_api = 1
+kind = "code"
+[provides]
+[plugin]
+command = "bin/render"
+args = []
+network = false
+hooks = [{ kind = "reporter", id = "table" }]
+features = { required = [], optional = [] }
+"""
+
+# Renders one `R <rule> <locator>` line per finding of the report.
+REPORTER_SCRIPT = EXT_SCRIPT.split("def send(obj):")[0] + r"""def send(obj):
+    body = json.dumps(obj).encode()
+    out.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+    out.flush()
+INIT = {"protocolVersion": 1, "pluginInfo": {"name": "rep", "version": "1.0.0"},
+        "capabilities": {"hooks": [{"kind": "reporter", "id": "table"}],
+                         "features": {"required": [], "optional": []}, "requiresNetwork": False},
+        "limits": {"maxMessageBytes": 1048576, "maxBatchDocuments": 64, "maxInFlight": 4}}
+while True:
+    msg = read()
+    if msg is None or msg.get("method") == "exit":
+        sys.exit(0)
+    id_, method = msg.get("id"), msg.get("method")
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": id_, "result": INIT})
+    elif method == "reporter/render":
+        lines = []
+        for doc in msg["params"]["report"].get("documents", []):
+            for f in doc.get("findings", []):
+                lines.append("R %s %s" % (f["rule_id"], f.get("origin", {}).get("locator", "-")))
+        send({"jsonrpc": "2.0", "id": id_, "result": {"output": "\n".join(lines) + "\n", "media_type": "text/plain"}})
+    elif method == "shutdown":
+        send({"jsonrpc": "2.0", "id": id_, "result": None})
+    elif id_ is not None:
+        send({"jsonrpc": "2.0", "id": id_, "error": {"code": -32601, "message": "unknown method"}})
+"""
+
+
+def reporter(out: Path) -> None:
+    """Write the code plugin `rep` into `out`: a reporter hook `table` that lists rule and locator."""
+    (out / "bin").mkdir(parents=True, exist_ok=True)
+    (out / "slopvac-plugin.toml").write_text(REPORTER_MANIFEST)
+    script = out / "bin" / "render"
+    script.write_text(REPORTER_SCRIPT)
+    script.chmod(0o755)
+    (out / ".slopvac-exec").write_text("bin/render\n")
+
+
+WML = "application/vnd.openxmlformats-officedocument.wordprocessingml."
+PLAIN_TYPES = {
+    "docx": WML + "document.main+xml",
+    "pptx": PML + "presentation.main+xml",
+    "xlsx": SML + "sheet.main+xml",
+}
+MAIN_TYPES = {
+    "docm": ("docx", "application/vnd.ms-word.document.macroEnabled.main+xml"),
+    "dotx": ("docx", WML + "template.main+xml"),
+    "dotm": ("docx", "application/vnd.ms-word.template.macroEnabledTemplate.main+xml"),
+    "pptm": ("pptx", "application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml"),
+    "ppsx": ("pptx", PML + "slideshow.main+xml"),
+    "ppsm": ("pptx", "application/vnd.ms-powerpoint.slideshow.macroEnabled.main+xml"),
+    "potx": ("pptx", PML + "template.main+xml"),
+    "potm": ("pptx", "application/vnd.ms-powerpoint.template.macroEnabled.main+xml"),
+    "xlsm": ("xlsx", "application/vnd.ms-excel.sheet.macroEnabled.main+xml"),
+    "xltx": ("xlsx", SML + "template.main+xml"),
+    "xltm": ("xlsx", "application/vnd.ms-excel.template.macroEnabled.main+xml"),
+}
+
+
+def _patch(
+    src: Path,
+    dst: Path,
+    add: dict[str, str] | None = None,
+    replace: dict[str, tuple[str, str]] | None = None,
+    ct: str = "",
+    rels: dict[str, str] | None = None,
+) -> None:
+    """Copy the ZIP package src to dst with parts added, text replaced and entries appended.
+
+    replace maps a member to (old, new) and fails when old is absent. ct is appended to
+    `[Content_Types].xml` and each rels entry to the named relationships part.
+    """
+    add, replace, rels = add or {}, replace or {}, rels or {}
+    with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:
+        for info in zin.infolist():
+            data = zin.read(info.filename).decode("utf-8")
+            if info.filename == "[Content_Types].xml" and ct:
+                data = data.replace("</Types>", ct + "</Types>")
+            if info.filename in rels:
+                data = data.replace("</Relationships>", rels[info.filename] + "</Relationships>")
+            if info.filename in replace:
+                old, new = replace[info.filename]
+                if old not in data:
+                    raise ValueError(f"{info.filename}: {old!r} not found")
+                data = data.replace(old, new, 1)
+            zout.writestr(info, data, compress_type=info.compress_type)
+        for name, body in add.items():
+            if name not in zin.namelist():
+                zout.writestr(name, body)
+
+
+def variants(out: Path) -> None:
+    """Write one package per macro-enabled, template and slide-show suffix, and the odd packages.
+
+    Each Open XML variant is the plain fixture with only the main content type changed. The
+    ODF templates carry the template mimetype. strict.docx has the strict relationship type,
+    and enc.odt holds an encrypted entry in its manifest.
+    """
+    plain = {"docx": docx, "pptx": pptx, "xlsx": xlsx}
+    for suffix, (base, new) in MAIN_TYPES.items():
+        plain[base](out / f"base.{base}")
+        _patch(out / f"base.{base}", out / f"v.{suffix}", replace={"[Content_Types].xml": (PLAIN_TYPES[base], new)})
+    for base in ("docx", "pptx", "xlsx"):
+        (out / f"base.{base}").unlink()
+    for suffix, kind, body in (("otp", "presentation", odp), ("ots", "spreadsheet", ods), ("ott", "text", odt)):
+        body(out / f"plain.{suffix}")
+        mime = ODF_MIME + kind
+        _patch(out / f"plain.{suffix}", out / f"v.{suffix}", replace={"mimetype": (mime, mime + "-template")})
+        (out / f"plain.{suffix}").unlink()
+    docx(out / "plain.docx")
+    strict = "http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument"
+    _patch(out / "plain.docx", out / "strict.docx", replace={"_rels/.rels": (RT + "officeDocument", strict)})
+    (out / "plain.docx").unlink()
+    odt(out / "plain.odt")
+    enc = (
+        '<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml">'
+        '<manifest:encryption-data manifest:checksum-type="SHA1/1K" manifest:checksum="AAAA">'
+        '<manifest:algorithm manifest:algorithm-name="Blowfish CFB" manifest:initialisation-vector="AAAA"/>'
+        '<manifest:key-derivation manifest:key-derivation-name="PBKDF2" manifest:iteration-count="1024" manifest:salt="AAAA"/>'
+        "</manifest:encryption-data></manifest:file-entry>"
+    )
+    plain_manifest = '<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>'
+    _patch(
+        out / "plain.odt",
+        out / "enc.odt",
+        replace={"META-INF/manifest.xml": (plain_manifest, enc), "content.xml": ("<office:document-content", "\x01 not xml<office:document-content")},
+    )
+    (out / "plain.odt").unlink()
+
+
+def deep(out: Path) -> None:
+    """Write deep.docx, whose body nests 300 elements, past the limit of 256 levels."""
+    docx(out / "plain.docx")
+    nest = "<w:sdt>" * 300 + "</w:sdt>" * 300
+    _patch(out / "plain.docx", out / "deep.docx", replace={"word/document.xml": ("<w:body>", "<w:body>" + nest)})
+    (out / "plain.docx").unlink()
+
+
+def parts(out: Path) -> None:
+    """Write one fixture per extractor with the parts that office() leaves out (guide, Parts that are linted)."""
+    docx(out / "plain.docx")
+    box = (
+        '<w:r><w:pict xmlns:v="urn:schemas-microsoft-com:vml"><v:shape><v:textbox><w:txbxContent>'
+        + _wp("The box is seamless.")
+        + "</w:txbxContent></v:textbox></v:shape></w:pict></w:r>"
+    )
+    _patch(
+        out / "plain.docx",
+        out / "box.docx",
+        replace={"word/document.xml": ("The parser is robust.</w:t></w:r>", "The parser is robust.</w:t></w:r>" + box)},
+    )
+    (out / "plain.docx").unlink()
+    pptx(out / "plain.pptx")
+    mod_ns = 'xmlns:p188="http://schemas.microsoft.com/office/powerpoint/2018/8/main" xmlns:a="' + NS_A + '"'
+    modern = (
+        XML + f"<p188:cmLst {mod_ns}>"
+        '<p188:cm id="1" authorId="a"><p188:replyLst><p188:reply id="2" authorId="a"><p188:txBody><a:bodyPr/>'
+        "<a:p><a:r><a:t>The reply is delve.</a:t></a:r></a:p></p188:txBody></p188:reply></p188:replyLst>"
+        "<p188:txBody><a:bodyPr/><a:p><a:r><a:t>The remark is cutting-edge.</a:t></a:r></a:p></p188:txBody></p188:cm></p188:cmLst>"
+    )
+    legacy_reply = (
+        '<p:cm authorId="0" idx="2"><p:pos x="0" y="0"/><p:text>The legacy reply is robust.</p:text></p:cm></p:cmLst>'
+    )
+    table = (
+        '<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="7" name="T"/><p:cNvGraphicFramePr/><p:nvPr/>'
+        '</p:nvGraphicFramePr><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl>'
+        "<a:tr><a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:t>The cell is robust.</a:t></a:r></a:p></a:txBody></a:tc></a:tr>"
+        "</a:tbl></a:graphicData></a:graphic></p:graphicFrame>"
+    )
+    group = (
+        '<p:grpSp><p:nvGrpSpPr><p:cNvPr id="20" name="G"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>'
+        + _sp("The group is seamless.", sid=21)
+        + "</p:grpSp>"
+    )
+    handout = _slide("handoutMaster", _sp("The handout is delve.", sid=3))
+    _patch(
+        out / "plain.pptx",
+        out / "parts.pptx",
+        add={"ppt/comments/modernComment_1.xml": modern, "ppt/handoutMasters/handoutMaster1.xml": handout},
+        replace={
+            "ppt/slides/slide1.xml": ("</p:spTree>", table + group + "</p:spTree>"),
+            "ppt/comments/comment1.xml": ("</p:cmLst>", legacy_reply),
+        },
+        ct=(
+            '<Override PartName="/ppt/comments/modernComment_1.xml" ContentType="application/vnd.ms-powerpoint.comments+xml"/>'
+            f'<Override PartName="/ppt/handoutMasters/handoutMaster1.xml" ContentType="{PML}handoutMaster+xml"/>'
+        ),
+        rels={
+            "ppt/slides/_rels/slide1.xml.rels": (
+                '<Relationship Id="rId9" Type="http://schemas.microsoft.com/office/2018/10/relationships/comments" '
+                'Target="../comments/modernComment_1.xml"/>'
+            ),
+            "ppt/_rels/presentation.xml.rels": (
+                f'<Relationship Id="rId9" Type="{RT}handoutMaster" Target="handoutMasters/handoutMaster1.xml"/>'
+            ),
+        },
+    )
+    (out / "plain.pptx").unlink()
+    xlsx(out / "plain.xlsx")
+    tc = "http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments"
+    thread = (
+        XML + f'<ThreadedComments xmlns="{tc}">'
+        '<threadedComment ref="A1" dT="2024-01-01T00:00:00.00" personId="{P}" id="{T1}"><text>The thread is delve.</text></threadedComment>'
+        '<threadedComment ref="A1" dT="2024-01-01T00:00:00.00" personId="{P}" id="{T2}" parentId="{T1}"><text>The thread reply is robust.</text></threadedComment>'
+        "</ThreadedComments>"
+    )
+    c_ns = "http://schemas.openxmlformats.org/drawingml/2006/chart"
+    chart = (
+        XML + f'<c:chartSpace xmlns:c="{c_ns}" xmlns:a="{NS_A}"><c:chart>'
+        '<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>The chart is seamless.</a:t></a:r></a:p></c:rich></c:tx></c:title>'
+        '<c:plotArea><c:layout/><c:catAx><c:axId val="1"/><c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r>'
+        "<a:t>The axis is cutting-edge.</a:t></a:r></a:p></c:rich></c:tx></c:title><c:crossAx val=\"2\"/></c:catAx>"
+        "</c:plotArea></c:chart></c:chartSpace>"
+    )
+    frame = (
+        '<xdr:twoCellAnchor><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="9" name="Chart 9"/>'
+        '<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm/><a:graphic>'
+        f'<a:graphicData uri="{c_ns}"><c:chart xmlns:c="{c_ns}" xmlns:r="{NS_R}" r:id="rId1"/></a:graphicData></a:graphic>'
+        "</xdr:graphicFrame></xdr:twoCellAnchor>"
+    )
+    _patch(
+        out / "plain.xlsx",
+        out / "parts.xlsx",
+        add={
+            "xl/threadedComments/threadedComment1.xml": thread,
+            "xl/charts/chart1.xml": chart,
+            "xl/drawings/_rels/drawing1.xml.rels": _rels([("rId1", "chart", "../charts/chart1.xml")]),
+        },
+        replace={"xl/drawings/drawing1.xml": ("</xdr:wsDr>", frame + "</xdr:wsDr>")},
+        ct=(
+            '<Override PartName="/xl/threadedComments/threadedComment1.xml" ContentType="application/vnd.ms-excel.threadedcomments+xml"/>'
+            '<Override PartName="/xl/charts/chart1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>'
+        ),
+        rels={
+            "xl/worksheets/_rels/sheet1.xml.rels": (
+                '<Relationship Id="rId9" Type="http://schemas.microsoft.com/office/2017/10/relationships/threadedComment" '
+                'Target="../threadedComments/threadedComment1.xml"/>'
+            )
+        },
+    )
+    (out / "plain.xlsx").unlink()
+    odt(out / "plain.odt")
+    frame_odt = (
+        "<draw:frame><draw:text-box><text:p>The box is seamless.</text:p></draw:text-box></draw:frame>"
+    )
+    _patch(
+        out / "plain.odt",
+        out / "box.odt",
+        replace={"content.xml": ("<text:p>Kept text. ", "<text:p>" + frame_odt + "Kept text. ")},
+    )
+    (out / "plain.odt").unlink()
+    odp(out / "plain.odp")
+    decl = (
+        '<presentation:header-decl presentation:name="hdr1">The header is robust.</presentation:header-decl>'
+        '<presentation:footer-decl presentation:name="ftr1">The footer is seamless.</presentation:footer-decl>'
+    )
+    _patch(
+        out / "plain.odp",
+        out / "decl.odp",
+        replace={"content.xml": ("<office:presentation>", "<office:presentation>" + decl)},
+    )
+    (out / "plain.odp").unlink()
+
+
 def _typed(value: object, kind: type[T]) -> bool:
     """True when value has exactly the type, so a bool never passes for an int."""
     return type(value) is kind
@@ -592,7 +871,7 @@ def selftest() -> int:
 def main() -> int:
     if sys.argv[1:] == ["selftest"]:
         return selftest()
-    if len(sys.argv) != 3 or sys.argv[1] not in ("diagrams", "office", "invalid", "extractor", "report"):
+    if len(sys.argv) != 3 or sys.argv[1] not in ("diagrams", "office", "invalid", "extractor", "reporter", "variants", "deep", "parts", "report"):
         print(__doc__, file=sys.stderr)
         return 2
     target = Path(sys.argv[2])
@@ -606,7 +885,7 @@ def main() -> int:
             print("\n".join(lines))
         return 0
     target.mkdir(parents=True, exist_ok=True)
-    {"diagrams": diagrams, "office": office, "invalid": invalid, "extractor": extractor}[sys.argv[1]](target)
+    {"diagrams": diagrams, "office": office, "invalid": invalid, "extractor": extractor, "reporter": reporter, "variants": variants, "deep": deep, "parts": parts}[sys.argv[1]](target)
     return 0
 
 

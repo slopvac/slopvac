@@ -1,7 +1,7 @@
 ---
 id: J14
 title: Migrate a 2.x project to 3.0
-version: 1
+version: 2
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
@@ -140,6 +140,10 @@ grep -o 'error\[[a-z-]*\]' "$OUT" > "$JROOT/work/t-J14-1.txt"
 sort -u < "$JROOT/work/t-J14-1.txt"
 grep -E '^(error\[config-legacy-dropped\]: )? *\.slopvac\.toml:[0-9]+:' "$OUT" > "$JROOT/work/t-J14-1.txt"
 sed -E 's/^(error\[config-legacy-dropped\]: )? *(\.slopvac\.toml:[0-9]+): `([^`]*)`.*/\2 \3/' < "$JROOT/work/t-J14-1.txt"
+sed -E 's/^(error\[config-legacy-dropped\]: )? *\.slopvac\.toml:([0-9]+):.*/\2/' < "$JROOT/work/t-J14-1.txt" > "$JROOT/work/t-J14-2.txt"
+grep -n -E '^(bogus|enabled|binary|"no-such\.rule")' .slopvac.toml | cut -d: -f1 > "$JROOT/work/t-J14-3.txt"
+cmp "$JROOT/work/t-J14-2.txt" "$JROOT/work/t-J14-3.txt"
+echo "locations match the fixture"
 cd ..
 tree p3 > "$JROOT/work/snap14/p3-after.txt"
 cmp "$JROOT/work/snap14/p3-before.txt" "$JROOT/work/snap14/p3-after.txt"
@@ -161,7 +165,7 @@ sv_run "conflict" "$OUT" "$SLOPVAC" migrate
 grep -o 'error\[migrate-config-conflict\]' "$OUT"
 ```
 
-- **Expect:** `blockers exit=2` prints, then the one code `error[config-legacy-dropped]`, then one line per setting in file order: `.slopvac.toml:2 bogus`, `.slopvac.toml:5 vale.enabled`, `.slopvac.toml:6 vale.binary` and `.slopvac.toml:9 rules.no-such.rule`. Then `nothing written` prints. `fixed exit=0` prints, then `1` for the diff header of the new `slopvac.toml`, then `fixed preview wrote nothing`. `removed exit=0` prints, then `migrate-category-removed` and `migrate-rule-removed`: each drop is a non-fatal notice. `conflict exit=2` prints, then `error[migrate-config-conflict]`.
+- **Expect:** `blockers exit=2` prints, then the one code `error[config-legacy-dropped]`, then one line per setting in file order: `.slopvac.toml:2 bogus`, `.slopvac.toml:5 vale.enabled`, `.slopvac.toml:6 vale.binary` and `.slopvac.toml:9 rules.no-such.rule`. Then `locations match the fixture` prints: the four line numbers equal the lines on which the fixture holds each key, found with `grep -n` on the config itself. Then `nothing written` prints. `fixed exit=0` prints, then `1` for the diff header of the new `slopvac.toml`, then `fixed preview wrote nothing`. `removed exit=0` prints, then `migrate-category-removed` and `migrate-rule-removed`: each drop is a non-fatal notice. `conflict exit=2` prints, then `error[migrate-config-conflict]`.
 - **Expect (negative):** the blocker run lists all four settings in one run, and writes nothing. The `p4` run and the `p3` run after the fix exit 0, not 2.
 - **Trace:** `docs/migrate-2-to-3.md` (3. Resolve blockers; a 2.x category with no rules or a removed rule is dropped with `migrate-category-removed` or `migrate-rule-removed` and exit 0; `migrate-config-conflict`: one directory holds more than one config source), `docs/contract/config.md` (section 5).
 
@@ -340,6 +344,160 @@ ls -A p8
 - **Expect (negative):** no run writes a file in `p8`: the snapshot after the four runs equals the one before, and no `.slopvac` directory appears.
 - **Trace:** `docs/migrate-2-to-3.md` (a config with `schema_version = 3` alone has nothing to migrate; `migrate-unsafe-path`), `docs/reference/cli.md` (`slopvac migrate [path]`: the project root; `--force` works with `--restore`), `docs/contract/policies.md` (`usage`: slopvac refuses a combination of options).
 
+### S9 — Migrate and restore a project by a relative path {#S9}
+
+- **Do:** from the directory above a project, run `migrate --write proj` and then `migrate --restore proj`, with the relative path. The project holds a `.slopvac.toml` and one document.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j14"
+rm -rf rel; mkdir -p rel/proj/docs
+printf 'profile = "normal"\n' > rel/proj/.slopvac.toml
+printf 'The parser reads one file.\n' > rel/proj/docs/a.md
+tree rel > "$JROOT/work/snap14/rel-before.txt"
+cd rel
+sv_run "write" "$OUT" "$SLOPVAC" migrate --write proj
+tq proj/slopvac.toml
+test ! -e proj/.slopvac.toml
+echo "old config gone"
+ls proj/.slopvac/migrate-backup | wc -l | tr -d ' '
+sv_run "restore" "$OUT" "$SLOPVAC" migrate --restore proj
+cd ..
+tree rel > "$JROOT/work/snap14/rel-after.txt"
+cmp "$JROOT/work/snap14/rel-before.txt" "$JROOT/work/snap14/rel-after.txt"
+echo "restored"
+```
+
+- **Expect:** `write exit=0` prints, then `profile="normal"` and `schema_version=3`, then `old config gone` and `1` for the one backup directory. `restore exit=0` prints, then `restored`.
+- **Expect (negative):** the migration writes nothing outside `proj`, and the restore leaves no `slopvac.toml` and the same files and directories as before the write.
+- **Trace:** `docs/reference/cli.md` (`slopvac migrate`: `<PATH>`, `--write`, `--restore`).
+
+### S10 — Carry the settings of the config tables over {#S10}
+
+- **Do:** write a 2.x config with a negated `exclude` pattern, a category with `minimum_severity`, `max_per_100_words` and `weight`, the four `thresholds`, the four `guidance` keys and a disabled `vale` table that still holds `config` and `styles`. Migrate it with `--write` and read the values of the new `slopvac.toml`. Then migrate a config with `vocabulary.path` and a `locale` table.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j14"
+rm -rf m1 m2; mkdir -p m1 m2
+printf 'exclude = ["docs/**", "!docs/keep/**"]\n\n[categories.prose-inflation]\nminimum_severity = "warning"\nmax_per_100_words = 2.5\nweight = 2\n\n[thresholds]\nmax_total_per_100_words = 5\nmax_warnings = 4\nmin_score = 60\nmax_unicode_dashes = 2\n\n[guidance]\nwrite = "off"\nreview = "ask"\nreview_depth = "adversary"\nreport = "off"\n\n[vale]\nenabled = false\nconfig = ".vale.ini"\nstyles = "styles"\n' > m1/.slopvac.toml
+printf 'The parser reads one file.\n' > m1/a.md
+(cd m1 && sv_run "tables" "$OUT" "$SLOPVAC" migrate --write)
+tq m1/slopvac.toml
+grep -c 'vale' m1/slopvac.toml || test "$?" -eq 1
+printf 'profile = "normal"\n\n[vocabulary]\npath = "terms.toml"\n\n[locale]\ndefault = "en-GB"\nallow = ["colour"]\n' > m2/.slopvac.toml
+printf '[[entries]]\nword = "leverage"\npos = "Verb"\nreason = "plain"\n' > m2/terms.toml
+printf 'The parser reads one file.\n' > m2/a.md
+(cd m2 && sv_run "vocabulary" "$OUT" "$SLOPVAC" migrate --write)
+tq m2/slopvac.toml
+tq m2/terms.toml
+```
+
+- **Expect:** `tables exit=0` prints, then these lines in order: `exclude=["docs/**", "!docs/keep/**"]`, `schema_version=3`, `categories/core:prose-inflation/minimum_severity="warning"`, `categories/core:prose-inflation/max_per_100_words=2.5`, `categories/core:prose-inflation/weight=2`, `thresholds/max_total_per_100_words=5`, `thresholds/max_warnings=4`, `thresholds/min_score=60`, `thresholds/max_unicode_dashes=2`, `guidance/write="off"`, `guidance/review="ask"`, `guidance/review_depth="adversary"` and `guidance/report="off"`. Then `0`: the disabled `vale` table is gone, with its `config` and `styles`. `vocabulary exit=0` prints, then `profile="normal"`, `locale="en-GB"`, `schema_version=3`, `terms/blocklists=["terms.toml"]`, `terms/allow=["colour"]` and the four `rules/core:ste-...="warning"` lines that turn the STE vocabulary rules on. The blocklist then reads `schema_version=3` and `entries/0/pos="verb"`, with `word` and `reason` kept.
+- **Expect (negative):** the negated pattern keeps its `!` and its place. The migration writes no `guidance.level`, which is the new setting.
+- **Trace:** `docs/contract/config.md` (5.1 Dispositions: `exclude`, `categories.<name>.*`, `thresholds.*`, `guidance.*`, `vocabulary.path`, `locale.*`, `vale.enabled = false`).
+
+### S11 — Refuse the settings that have no 3.0 form {#S11}
+
+- **Do:** migrate four configs one by one: a `locale.default` of `fr-FR`; a `vale.config` with no `enabled = false`; a blocklist `pos` that 2.x rejects; and an override that holds a `guidance` table. Then migrate an override that sets `categories`, `rules`, `thresholds`, `locale` and `vale`, and one that sets only `vocabulary`. Snapshot each project around the refusals.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j14"
+rm -rf n; mkdir n; cd n
+refuse() {
+  rm -rf "$1"; mkdir -p "$1"; printf "$2" > "$1/.slopvac.toml"; printf 'The parser reads one file.\n' > "$1/a.md"
+  tree "$1" > "$JROOT/work/snap14/n-before.txt"
+  (cd "$1" && sv_run "$1" "$OUT" "$SLOPVAC" migrate)
+  grep -o 'error\[[a-z-]*\]: [^:]*:[0-9]*: `[^`]*`' "$OUT" | sed 's/error//' || test "$?" -eq 1
+  tree "$1" > "$JROOT/work/snap14/n-after.txt"
+  cmp "$JROOT/work/snap14/n-before.txt" "$JROOT/work/snap14/n-after.txt"
+}
+refuse locale 'profile = "normal"\n\n[locale]\ndefault = "fr-FR"\n'
+refuse valecfg '[vale]\nconfig = ".vale.ini"\n'
+refuse guidance 'profile = "normal"\n\n[[overrides]]\nfiles = ["docs/**"]\n\n[overrides.guidance]\nwrite = "off"\n'
+echo "refused with no change"
+rm -rf ov; mkdir -p ov/docs
+printf 'profile = "normal"\n\n[[overrides]]\nfiles = ["docs/**"]\nprofile = "relaxed"\n\n[overrides.categories.prose-inflation]\nweight = 3\n\n[overrides.rules]\n"prose-craft.first-person-plural" = "off"\n\n[overrides.thresholds]\nmin_score = 50\n\n[overrides.locale]\ndefault = "en-GB"\nallow = ["colour"]\n\n[overrides.vale]\nenabled = false\n' > ov/.slopvac.toml
+printf 'The parser reads one file.\n' > ov/docs/a.md
+(cd ov && sv_run "override" "$OUT" "$SLOPVAC" migrate --write)
+tq ov/slopvac.toml
+rm -rf ovv; mkdir -p ovv/docs
+printf '[[overrides]]\nfiles = ["docs/**"]\n\n[overrides.vocabulary]\npath = "terms.toml"\n' > ovv/.slopvac.toml
+printf '[[entries]]\nword = "leverage"\npos = "verb"\nreason = "plain"\n' > ovv/terms.toml
+printf 'The parser reads one file.\n' > ovv/docs/a.md
+(cd ovv && sv_run "override vocabulary" "$OUT" "$SLOPVAC" migrate)
+grep -c '^+++ b/slopvac.toml$' "$OUT"
+```
+
+- **Expect:** `locale exit=2` prints ` [config-legacy-dropped]: .slopvac.toml:4: `locale.default``. `valecfg exit=2` prints the same code with the key `vale.config`. `guidance exit=2` prints the same code at line 6 with `overrides[0].guidance`. Then `refused with no change` prints. `override exit=0` prints, then `profile="normal"`, `schema_version=3`, `overrides/0/files=["docs/**"]`, `overrides/0/profile="relaxed"`, `overrides/0/locale="en-GB"`, `overrides/0/categories/core:prose-inflation/weight=3`, `overrides/0/rules/core:prose-craft.first-person-plural="off"`, `overrides/0/thresholds/min_score=50` and `overrides/0/terms/allow=["colour"]`. `override vocabulary exit=0` prints `1`.
+- **Expect (negative):** each refusal leaves every file and directory as it was, byte for byte. The `override` run writes no `vale` key. The migrated override holds no `guidance` table.
+- **Trace:** `docs/contract/config.md` (5.1 Dispositions: `locale.default`, `vale.config`, `overrides[].*`, a `guidance` table in an override).
+
+### S12 — Refuse unsafe, unreadable and oversized inputs without a change {#S12}
+
+- **Do:** migrate a project whose blocklist lies outside it, a project whose blocklist is missing, one whose blocklist is JSON, one whose blocklist holds a `pos` that 2.x rejects, one whose config is not UTF-8, one whose config is over 1 MiB and one whose blocklist is over 1 MiB. Snapshot every file and directory before and after each run.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j14"
+rm -rf bad; mkdir bad; cd bad
+ENT='[[entries]]\nword = "a"\npos = "verb"\nreason = "r"\n'
+mk() { rm -rf "$1"; mkdir -p "$1/p"; printf 'x\n' > "$1/p/a.md"; }
+run() {
+  tree "$1" > "$JROOT/work/snap14/bad-before.txt"
+  (cd "$1/p" && sv_run "$1" "$OUT" "$SLOPVAC" migrate)
+  grep -o 'error\[[a-z0-9-]*\]' "$OUT" | sort -u
+  tree "$1" > "$JROOT/work/snap14/bad-after.txt"
+  cmp "$JROOT/work/snap14/bad-before.txt" "$JROOT/work/snap14/bad-after.txt"
+}
+VOC='profile = "normal"\n\n[vocabulary]\npath = "%s"\n'
+mk outside; printf "$VOC" '../out.toml' > outside/p/.slopvac.toml; printf "$ENT" > outside/out.toml; run outside
+mk missing; printf "$VOC" 'nope.toml' > missing/p/.slopvac.toml; run missing
+mk json; printf "$VOC" 't.json' > json/p/.slopvac.toml; printf '{}' > json/p/t.json; run json
+mk badpos; printf "$VOC" 't.toml' > badpos/p/.slopvac.toml; printf "$ENT" | sed 's/verb/bogus/' > badpos/p/t.toml; run badpos
+mk notutf8; printf '\377\376profile\n' > notutf8/p/.slopvac.toml; run notutf8
+mk bigcfg; { printf 'profile = "normal"\n#'; head -c 1048576 /dev/zero | tr '\0' x; printf '\n'; } > bigcfg/p/.slopvac.toml; run bigcfg
+mk bigterms; printf "$VOC" 't.toml' > bigterms/p/.slopvac.toml; { printf "$ENT#"; head -c 1048576 /dev/zero | tr '\0' x; printf '\n'; } > bigterms/p/t.toml; run bigterms
+echo "refused with no change"
+```
+
+- **Expect:** every run prints `<name> exit=2`, then its code: `outside` gives `error[migrate-unsafe-path]`, `missing`, `json` and `badpos` give `error[config-legacy-dropped]`, `notutf8` gives `error[migrate-not-utf8]`, `bigcfg` gives `error[config-too-large]` and `bigterms` gives `error[terms-file-too-large]`. Then `refused with no change` prints.
+- **Expect (negative):** no run writes a file, a backup directory or a `slopvac.toml`: each pair of snapshots is equal in every path, hash and directory, and `cmp` prints nothing.
+- **Trace:** `docs/migrate-2-to-3.md` (it stops, naming the file and line, for a blocklist that is outside the project, missing, 2.x JSON or YAML, or has a `pos` 2.x rejected; the limits), `docs/contract/config.md` (section 5).
+
+### S13 — Stop a restore that would lose an edit {#S13}
+
+- **Do:** migrate a project with `--write`, edit the migrated `slopvac.toml`, and run `migrate --restore` with no `--force`. Snapshot the project around the refusal. Then run `migrate --restore --force`.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j14"
+rm -rf rs; mkdir rs; cd rs
+printf 'profile = "normal"\n' > .slopvac.toml
+printf 'The parser reads one file.\n' > a.md
+cd ..
+tree rs > "$JROOT/work/snap14/rs-orig.txt"
+(cd rs && sv_run "write" "$OUT" "$SLOPVAC" migrate --write)
+printf '\n# my edit\n' >> rs/slopvac.toml
+tree rs > "$JROOT/work/snap14/rs-before.txt"
+(cd rs && sv_run "restore" "$OUT" "$SLOPVAC" migrate --restore)
+grep -o 'error\[[a-z-]*\]' "$OUT" | sort -u
+tree rs > "$JROOT/work/snap14/rs-after.txt"
+cmp "$JROOT/work/snap14/rs-before.txt" "$JROOT/work/snap14/rs-after.txt"
+echo "refusal changed nothing"
+grep -c 'my edit' rs/slopvac.toml
+test -e rs/.slopvac.toml || echo "old config still absent"
+(cd rs && sv_run "forced" "$OUT" "$SLOPVAC" migrate --restore --force)
+printf 'profile = "normal"\n' | cmp - rs/.slopvac.toml
+echo "forced restore put the old config back"
+ls -A rs/.slopvac 2>/dev/null | wc -l | tr -d ' '
+```
+
+- **Expect:** `write exit=0` prints. `restore exit=2` prints, then one error code, then `refusal changed nothing`, `1` for the edited line that is still in `slopvac.toml`, and `old config still absent`. `forced exit=0` prints, then `forced restore put the old config back` and `0`: the backup is deleted and the old `.slopvac.toml` is back, byte for byte.
+- **Expect (negative):** the refused restore changes neither the edited file nor the backup, and does not put the old config back. The step makes no claim about the edited `slopvac.toml` after the forced restore (G7).
+- **Trace:** `docs/reference/cli.md` (`--restore`, `--force`), `docs/migrate-2-to-3.md` (verify and undo).
+
 ## Success criteria
 
 - SC1: S1 shows 2 lint runs with exit 2, the notice `config-legacy-version` and 0 documents linted.
@@ -348,6 +506,7 @@ ls -A p8
 - SC4: S6 restores `p1` to a snapshot with 0 differing paths twice (plain and with `--force`), and `p7` keeps its own `.slopvac/keep.txt`.
 - SC5: S7 exits 2 for 17 removed surfaces, 12 of them with `removed-option`.
 - SC6: S8 exits 0 for a 3.0 config with 0 diff headers, refuses 3 restore calls with exit 2, and leaves 0 files changed.
+- SC7: S9 writes and restores 1 project by a relative path with 0 differing paths. S10 carries 13 table values and 4 vocabulary values over. S11 refuses 3 settings and migrates 2 overrides. S12 refuses 7 inputs with 0 changed paths. S13 stops 1 restore with 0 changed paths.
 
 ## Known gaps
 
@@ -356,7 +515,10 @@ ls -A p8
 - G3: No step covers the warning for a `slopvac-allow` comment that ends on a later line (`migrate-directive-invalid`). The text form of the preview prints the message without the code, so a step has nothing to match the code against. A maintainer has not confirmed this gap.
 - G4: `migrate` has no JSON output. The per-rule finding counts of the preview and the notes it prints are message text, so no step asserts on them. The comparison of lint output before and after migration (the guide's "Compare `slopvac lint` with the preview report") is covered only by the `p6` lint of S5. A maintainer has not confirmed this gap.
 - G5: Section 7 of the guide (schema ids moved to `https://slopvac.dev/schemas/v3/`) and the trust step for data plugins after migration have no `migrate` surface. J06 (the `init` template) and J08 (plugins) cover them. A maintainer has not confirmed this split.
-- G6: The blocker lines of S3 (`.slopvac.toml:<line> <key>`) come from the text of the diagnostic, because `migrate` has no JSON output (G4). A change of the diagnostic layout fails S3 without a change of behavior. A maintainer has not confirmed this gap.
+- G6: The blocker lines of S3 (`.slopvac.toml:<line> <key>`) come from the text of the diagnostic, because `migrate` has no JSON output (G4). A change of the diagnostic layout fails S3 without a change of behavior. A maintainer has not confirmed this gap. No build has a structured form of this diagnostic: `migrate` takes no `--format` or `--json` option in `3.0.0rc10` or on `origin/main` (`docs/reference/cli.md`). S3 therefore checks the line numbers against the fixture, not against a JSON report. A structured read is BLOCKED until `migrate` has one.
+- G7: S13 does not say whether `migrate --restore --force` removes a created file that the user edited. In `3.0.0rc10` the edited `slopvac.toml` stays, and the guide says only that a restore removes created files. A maintainer has not confirmed which behavior is intended.
+- G8: S12 does not cover `migrate-output-invalid`, `migrate-io-failed`, `migrate-run-limit` or `document-too-large`, which need an unwritable path or inputs of many megabytes. `--preserve-behavior` with a blocklist has no step.
+- G9: The generic flags `--offline`, `--color` and `--no-color` of `migrate` have one matrix in J17 (S7).
 
 ## Delta log
 
@@ -365,3 +527,6 @@ ls -A p8
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+- **Δ2** 2026-12-22 · +S9, +S10, +S11, +S12, +S13 · behavior-change
+  Adds the relative-path write and restore, the table settings and override carry-over, the refusals of unsupported settings and unsafe inputs with unchanged snapshots, and a stopped restore. S3 compares the blocker lines with the fixture.
+  Evidence: `docs/contract/config.md` (5.1 Dispositions), `docs/migrate-2-to-3.md`, `docs/reference/cli.md` (`slopvac migrate`) · by: journey-scribe (intent-gated)

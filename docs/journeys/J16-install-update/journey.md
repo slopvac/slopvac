@@ -1,7 +1,7 @@
 ---
 id: J16
 title: Install, update and extend the shell
-version: 1
+version: 2
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
@@ -60,12 +60,17 @@ echo "candidate version"
 . "$JLIB"
 cd "$JROOT/work/j16"
 sv_run "uv tool" "$OUT" uv tool install --no-config --prerelease allow --default-index https://pypi.org/simple --python "$VENV/bin/python" slopvac
+test "$sv_rc" -eq 0
 ls "$UV_TOOL_BIN_DIR"
-"$UV_TOOL_DIR/slopvac/bin/python" -c 'import importlib.metadata as m; print(m.version("slopvac"))'
-"$UV_TOOL_BIN_DIR/slopvac" --version
+V="$("$UV_TOOL_DIR/slopvac/bin/python" -c 'import importlib.metadata as m; print(m.version("slopvac"))')"
+echo "$V"
+if test "$V" = "$SLOPVAC_RC"; then echo "metadata matches the candidate"; else echo "mismatch: newest release is $V, the candidate is $SLOPVAC_RC"; fi
+L="$("$UV_TOOL_BIN_DIR/slopvac" --version)"
+echo "$L"
+if test "$L" = "$WANT"; then echo "version line matches the candidate"; else echo "mismatch: the executable prints $L, the candidate prints $WANT"; fi
 ```
 
-- **Expect:** `uv tool exit=0` prints, then `slopvac` for the directory listing, the wheel version `3.0.0rcN` from the metadata of the tool environment and the candidate version line, as long as no newer candidate is on PyPI.
+- **Expect:** `uv tool exit=0` prints, then `slopvac` for the directory listing, the wheel version `3.0.0rcN` from the metadata of the tool environment and `metadata matches the candidate`, then the version line and `version line matches the candidate`. When a newer candidate is on PyPI, the step prints `mismatch: newest release is ...` instead, and the run records that mismatch: it is a result, not a pass of S2.
 - **Expect (negative):** the executable sits in the scratch directory `$UV_TOOL_BIN_DIR`, and the run installs nothing outside `$JROOT`.
 - **Trace:** `docs/release/candidates.md` (the second command takes the newest release, candidates included).
 
@@ -78,11 +83,16 @@ ls "$UV_TOOL_BIN_DIR"
 cd "$JROOT/work/j16"
 python3 -m venv "$J/pipvenv"
 sv_run "pip" "$OUT" "$J/pipvenv/bin/pip" install --pre --only-binary :all: --no-cache-dir --index-url https://pypi.org/simple slopvac
-"$J/pipvenv/bin/python" -c 'import importlib.metadata as m; print(m.version("slopvac"))'
-"$J/pipvenv/bin/slopvac" --version
+test "$sv_rc" -eq 0
+V="$("$J/pipvenv/bin/python" -c 'import importlib.metadata as m; print(m.version("slopvac"))')"
+echo "$V"
+if test "$V" = "$SLOPVAC_RC"; then echo "metadata matches the candidate"; else echo "mismatch: newest release is $V, the candidate is $SLOPVAC_RC"; fi
+L="$("$J/pipvenv/bin/slopvac" --version)"
+echo "$L"
+if test "$L" = "$WANT"; then echo "version line matches the candidate"; else echo "mismatch: the executable prints $L, the candidate prints $WANT"; fi
 ```
 
-- **Expect:** `pip exit=0` prints, then the wheel version `3.0.0rcN` from the metadata of the venv and the candidate version line, as long as no newer candidate is on PyPI.
+- **Expect:** `pip exit=0` prints, then the wheel version `3.0.0rcN` from the metadata of the venv and `metadata matches the candidate`, then the version line and `version line matches the candidate`. When a newer candidate is on PyPI, the step prints `mismatch: newest release is ...` instead, and the run records that mismatch: it is a result, not a pass of S3.
 - **Expect (negative):** pip builds nothing from source (`--only-binary :all:` accepts a wheel only).
 - **Trace:** `docs/release/candidates.md` (the third command).
 
@@ -308,6 +318,127 @@ echo "binaries unchanged"
 - **Expect (negative):** no run installs a binary, and no run prints `offline-network-needed` or `update-prerelease-refused` for a wheel install.
 - **Trace:** `docs/release/distribution.md` (the code table: `self-update-unmanaged`, "The binary was not installed by the slopvac shell installer"; the order of the checks is fixed, an unmanaged install first, then offline mode; exit 2 leaves the installed binary unchanged), `docs/reference/cli.md` (`slopvac self update`).
 
+### S9 — Update an installer-managed copy {#S9}
+
+- **Do:** copy the candidate binary into a scratch install prefix (`bin/slopvac`) and write the installer receipt (`slopvac-receipt.json`, layout `cargo-home`) that names the prefix, so the copy counts as installer-managed. Run `self update` with `--offline`; with the network; with `HTTPS_PROXY` set to a closed port; and with `SLOPVAC_CACHE_DIR` set to a value that is not valid UTF-8. Snapshot the installed binary before and after each run.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j16"
+MG="$JROOT/work/j16/managed"; rm -rf "$MG"; mkdir -p "$MG/prefix/bin" "$XDG_CONFIG_HOME/slopvac"
+cp -L "$SLOPVAC" "$MG/prefix/bin/slopvac"; chmod 755 "$MG/prefix/bin/slopvac"
+printf '{"binaries":["slopvac"],"install_layout":"cargo-home","install_prefix":"%s","source":{"app_name":"slopvac","owner":"slopvac","name":"slopvac","release_type":"github"}}' "$MG/prefix" > "$XDG_CONFIG_HOME/slopvac/slopvac-receipt.json"
+MB="$MG/prefix/bin/slopvac"
+sum() { shasum -a 256 "$MB" | cut -d' ' -f1; }
+S0="$(sum)"
+sv_run "offline" "$OUT" "$MB" --offline self update
+grep -o 'error\[[a-z-]*\]' "$OUT"
+sv_run "current" "$OUT" env -u SLOPVAC_OFFLINE "$MB" self update
+cat "$OUT"
+sv_run "closed proxy" "$OUT" env -u SLOPVAC_OFFLINE HTTPS_PROXY=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 "$MB" self update
+grep -o 'error\[[a-z-]*\]' "$OUT"
+sv_run "bad cache" "$OUT" env -u SLOPVAC_OFFLINE SLOPVAC_CACHE_DIR="$(printf '/tmp/\377x')" "$MB" self update
+grep -o 'error\[[a-z-]*\]: environment variable [A-Z_]* is not valid UTF-8' "$OUT"
+test "$(sum)" = "$S0"
+echo "binary unchanged"
+ls -A "$MG/prefix/bin"
+rm -f "$XDG_CONFIG_HOME/slopvac/slopvac-receipt.json"
+```
+
+- **Expect:** `offline exit=2` prints, then `error[offline-network-needed]`. `current exit=0` prints, then `slopvac 3.0.0-rc.N is up to date.` with the number of the candidate: the newest stable release on GitHub (`v2.18.1` when this campaign ran) is not newer than the candidate. `closed proxy exit=2` prints, then `error[update-check-failed]`. `bad cache exit=2` prints, then `error[self-update-failed]: environment variable SLOPVAC_CACHE_DIR is not valid UTF-8`. Then `binary unchanged` and `slopvac` for the one file of `bin` print.
+- **Expect (negative):** no run changes the installed binary: its SHA-256 is the same after all four, and no `slopvac.update.lock` or other file appears beside it.
+- **Trace:** `docs/release/distribution.md` (the codes of `self update`: `offline-network-needed`, `update-check-failed`, `self-update-failed`; a latest release that is not newer reports up to date and exits 0).
+- **Result in this campaign:** `update-prerelease-refused`, a successful update, `update-verification-failed`, `update-lock-unsafe`, `update-in-progress`, `update-interrupted` and a failed download are `blocked`, triage `environment`: the lookup and the downloads are pinned to `github.com` and `api.github.com` over HTTPS (`crates/slopvac-update/src/fetch.rs`), and `3.0.0rc10` has no override of the release source. No stable 3.x release exists, and a candidate is never the latest release.
+
+### S10 — Install a stable release with the installer or Homebrew {#S10}
+
+- **Do:** ask GitHub for the latest release, and request the installer script of that release, of the candidate's prerelease and the Homebrew formula of the tap.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j16"
+latest="$(curl -s --max-time 30 https://api.github.com/repos/slopvac/slopvac/releases/latest | "$VENV/bin/python" -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])')"
+echo "latest $latest"
+for u in "https://github.com/slopvac/slopvac/releases/latest/download/slopvac-installer.sh" "https://github.com/slopvac/slopvac/releases/download/rc/v3.0.0-rc.${SLOPVAC_RC##*rc}/slopvac-installer.sh" "https://raw.githubusercontent.com/slopvac/homebrew-tap/main/Formula/slopvac.rb"; do
+  printf '%s %s\n' "$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' -L "$u")" "${u##*/}"
+done
+case "$latest" in v3.*) echo "stable 3.x exists" ;; *) echo "blocked: no stable 3.x release" ;; esac
+```
+
+- **Expect:** on a campaign with a stable 3.x release, `latest v3.x.y` prints, the installer of the latest release and the Homebrew formula answer `200`, the prerelease of the candidate answers `404` for the installer (candidates get no installers and no formula), and `stable 3.x exists` prints. On this campaign (`latest v2.18.1`) all three answer `404` and `blocked: no stable 3.x release` prints.
+- **Expect (negative):** the candidate's prerelease has no installer script and no formula, so no route of this journey installs a candidate with the installer or Homebrew.
+- **Trace:** `docs/release/distribution.md` ("Candidates get no Homebrew formula and no installers"; the installer and the tap serve stable releases), `docs/release/candidates.md`.
+- **Result in this campaign:** `blocked`, triage `environment`: no stable 3.x release exists. The installer script and the Homebrew formula therefore have no run, and the installer route of `self update` (S9) has no successful run either.
+
+### S11 — Load the Elvish completion script {#S11}
+
+- **Do:** print the Elvish completion script, load it in Elvish 0.21 or later with the editor namespace bound to a local variable (Elvish defines `edit:` only on a terminal), and ask the completer for the arguments of `slopvac lint` and count the `--format` candidate.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j16"
+command -v elvish > /dev/null
+sv_run "completions elvish" "$JROOT/work/j16/c.elv" "$SLOPVAC" completions elvish
+sed 's/edit:completion:arg-completer/arg-completer/g; s/edit:complex-candidate/complex-candidate/g' c.elv > c2.elv
+if grep -q 'edit:' c2.elv; then echo "edit namespace left"; fi
+cat > probe.elv <<'EOS'
+var arg-completer = [&]
+fn complex-candidate {|text &display="" &code-suffix="" &style=""| put $text }
+eval (slurp < c2.elv)
+echo (has-key $arg-completer slopvac)
+var n = ($arg-completer[slopvac] slopvac lint "" | count)
+echo (> $n 0)
+$arg-completer[slopvac] slopvac lint "" | each {|c| echo $c }
+EOS
+sv_run "elvish" "$OUT" elvish probe.elv
+head -2 "$OUT"
+grep -c -x -e '--format' "$OUT"
+```
+
+- **Expect:** `completions elvish exit=0` prints, then `elvish exit=0` prints, then `$true`, `$true` and `1`: the script parses, registers the `slopvac` completer, and offers the options of `lint`, among them `--format` once.
+- **Expect (negative):** the step does not print `edit namespace left`, and Elvish reports no compile error.
+- **Trace:** `docs/reference/cli.md` (`slopvac completions`: elvish).
+- **Result in this campaign:** runs with Elvish 0.21.0 from `dl.elv.sh` (SHA-256 checked) on `PATH`. A host with no Elvish is `blocked`, triage `environment`.
+
+### S12 — Compare the man pages with the whole command tree {#S12}
+
+- **Do:** walk `--help` of every command recursively to list every declared command path, and compare that list with the pages that `slopvac man --out-dir` writes. The step derives both sets and pins no count.
+
+```sh
+. "$JLIB"
+mkdir -p "$JROOT/work/j16/s12"
+cd "$JROOT/work/j16/s12"
+rm -rf man; "$SLOPVAC" man --out-dir man
+"$VENV/bin/python" - "$SLOPVAC" > declared.txt <<'EOS'
+import re, subprocess, sys
+exe = sys.argv[1]
+def walk(path):
+    out = subprocess.run([exe, *path, "--help"], capture_output=True, text=True, check=True).stdout
+    block = re.search(r"^Commands:\n(.*?)(?:\n\n|\Z)", out, re.S | re.M)
+    names = []
+    if block:
+        for line in block.group(1).splitlines():
+            m = re.match(r"  (\S+)", line)
+            if m and m.group(1) != "help":
+                names.append(m.group(1))
+    print("-".join(["slopvac", *path]) + ".1")
+    for n in names:
+        walk([*path, n])
+walk([])
+EOS
+sort declared.txt > declared.sorted
+ls man | sort > written.sorted
+cmp declared.sorted written.sorted
+echo "pages match the declared commands"
+wc -l < declared.sorted | tr -d ' ' > count.txt
+test "$(cat count.txt)" -gt 1
+echo "more than the top page"
+```
+
+- **Expect:** `pages match the declared commands` and `more than the top page` print and `cmp` prints nothing: the set of declared command paths (`slopvac`, each command, each nested command) equals the set of `slopvac*.1` files, name for name.
+- **Expect (negative):** no declared command lacks a page, and no page names a command that `--help` does not list.
+- **Trace:** `docs/reference/cli.md` (`slopvac man --out-dir`: one page per command).
+
 ## Success criteria
 
 - SC1: S1, S2 and S3 each install the candidate and print its version line (3 routes, 3 version lines).
@@ -315,15 +446,16 @@ echo "binaries unchanged"
 - SC3: S6 prints 1 man page that renders, and S7 writes one page for each top-level command that `--help` lists and for each `plugins` subcommand that `plugins --help` lists.
 - SC4: S8 refuses 3 `self update` calls with exit 2 and `self-update-unmanaged`, and leaves 2 binaries unchanged.
 - SC5: S4 verifies 1 signed archive and its signed checksum against the published key and refuses 1 tampered copy, or fails with the HTTP status of the missing archive. S4a verifies 1 signed wheel whose SHA-256 equals the PyPI digest.
+- SC6: S2 and S3 each exit 0 and match the metadata and the version line to the candidate, or print a mismatch. S9 gives 4 outcomes for an installer-managed copy with 0 changes to its binary. S11 loads 1 completion script in Elvish. S12 compares the set of declared command paths with the set of written pages, name for name. S10 is blocked with 3 HTTP 404 answers.
 
 ## Known gaps
 
-- G1: The installer path of `slopvac self update` cannot run on a candidate: candidates ship no installers, and `self update` installs stable releases only ([distribution, Signatures](../../release/distribution.md#signatures)). Design 0003 part 2 names this gap. A maintainer has not confirmed it for this journey yet.
-- G2: The other codes of `self update` (`update-prerelease-refused`, `offline-network-needed`, `self-update-failed`, `update-in-progress`) need an installer-managed binary. No step runs them. A maintainer has not confirmed this gap.
-- G3: The Elvish completion script is not parsed, because Elvish is not installed on the host. A maintainer has not confirmed this gap.
-- G4: The shell installer and Homebrew routes of `docs/release/distribution.md` do not apply to candidates ("Candidates get no Homebrew formula and no installers"). A maintainer has not confirmed this gap.
-- G5: S4 and S4a need the GitHub prerelease of the candidate. The run record states the HTTP status of the archive. A maintainer has not confirmed this gap.
-- G6: The shell installer of a stable release, which fails closed on a download it cannot verify and takes a `--download-url`, is not attached to candidates, so no step runs it. `release-smoke.yml` tests it after the stable tag. A maintainer has not confirmed this gap.
+- G1: S9 runs an installer-managed copy through the codes that need no release: `offline-network-needed`, up to date, `update-check-failed` and `self-update-failed`. It runs no successful update, no `update-prerelease-refused`, `update-verification-failed`, `update-lock-unsafe`, `update-in-progress`, `update-interrupted` or failed download, because the release source is pinned to GitHub and no stable 3.x release exists. A maintainer has not confirmed this gap.
+- G2: The shell installer and Homebrew routes have no run. S10 probes them and is `blocked` until a stable 3.x release exists. Candidates get no installer and no formula (`docs/release/distribution.md`). A maintainer has not confirmed this gap.
+- G3: S11 loads the Elvish script with the editor namespace replaced by a local variable, because Elvish defines `edit:` only on a terminal. It does not drive the completer from a terminal session. A maintainer has not confirmed this gap.
+- G4: S4 and S4a need the GitHub prerelease of the candidate. The run record states the HTTP status of the archive. A maintainer has not confirmed this gap.
+- G5: The shell installer of a stable release, which fails closed on a download it cannot verify and takes a `--download-url`, is not attached to candidates, so no step runs it. `release-smoke.yml` tests it after the stable tag. A maintainer has not confirmed this gap.
+- G6: S2 and S3 compare the installed metadata with `SLOPVAC_RC`. When a newer candidate is on PyPI they print a mismatch, and the run records it. A maintainer has not confirmed this gap.
 
 ## Delta log
 
@@ -332,3 +464,6 @@ echo "binaries unchanged"
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+- **Δ2** 2026-12-22 · S2, S3, +S9, +S10, +S11, +S12 · behavior-change
+  S2 and S3 assert exit 0 and compare both versions with the candidate. S9 runs an installer-managed update through the codes that need no release, S10 probes the stable-only installer and tap, S11 loads the Elvish script, and S12 derives the man page inventory from the command tree.
+  Evidence: `docs/release/distribution.md` (the codes of `self update`), `docs/reference/cli.md` (`slopvac man`, `slopvac completions`) · by: journey-scribe (intent-gated)
