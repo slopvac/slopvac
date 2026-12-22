@@ -79,6 +79,11 @@ pub struct Options {
     /// Select binary containers as [`FileKind::Binary`] beside the prose kinds. Off by
     /// default. A code-comments selection ignores it.
     pub binary: bool,
+    /// The suffixes that `[hooks.extractors]` maps to an extractor hook, lower-case. A file
+    /// whose name ends with one is selected as [`FileKind::Extracted`], named or walked, after
+    /// the built-in kinds, which a mapped key never shares a suffix with. A code-comments
+    /// selection ignores it.
+    pub extracted: Vec<String>,
 }
 
 impl Options {
@@ -108,6 +113,20 @@ impl Options {
     pub const fn with_binary(mut self, binary: bool) -> Self {
         self.binary = binary;
         self
+    }
+
+    /// The same options with the suffixes of the mapped extractor hooks.
+    #[must_use]
+    pub fn with_extracted(mut self, suffixes: Vec<String>) -> Self {
+        self.extracted = suffixes;
+        self
+    }
+
+    /// The mapped-suffix kind of `name`, unless the selection is code comments.
+    fn mapped(&self, name: &str) -> Option<FileKind> {
+        (self.selection != Selection::CodeComments)
+            .then(|| FileKind::mapped(name, &self.extracted))
+            .flatten()
     }
 
     /// Whether binary containers are selected: asked for, and the selection has prose.
@@ -256,6 +275,13 @@ pub fn discover<S: AsRef<str>>(
     Ok(out)
 }
 
+/// The reason that [`Discovery::skipped`] gives for a named file that `exclude` covers, for a
+/// caller that applies the exclusion itself.
+#[must_use]
+pub fn excluded_reason() -> String {
+    crate::messages::EnginePhrase::DiscoverExcluded.text()
+}
+
 fn file_name(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -295,7 +321,8 @@ fn explicit(path: &Path, options: &Options, out: &mut Discovery) -> Result<(), D
         return Ok(());
     }
     let kind = select(&name, selection)
-        .or_else(|| FileKind::named_binary(&name).filter(|_| options.selects_binary()));
+        .or_else(|| FileKind::named_binary(&name).filter(|_| options.selects_binary()))
+        .or_else(|| options.mapped(&name));
     match kind {
         Some(kind) => out.files.push(DiscoveredFile {
             path: path.to_path_buf(),
@@ -359,7 +386,8 @@ fn walk_dir(root: &Path, options: &Options, out: &mut Discovery) -> Result<(), D
             continue;
         }
         let kind = select(&name, options.selection)
-            .or_else(|| FileKind::walked_binary(&name).filter(|_| options.selects_binary()));
+            .or_else(|| FileKind::walked_binary(&name).filter(|_| options.selects_binary()))
+            .or_else(|| options.mapped(&name));
         if let Some(kind) = kind {
             out.files.push(DiscoveredFile {
                 path,

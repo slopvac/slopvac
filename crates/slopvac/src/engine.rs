@@ -17,8 +17,8 @@ use slopvac_engine::discover::{
     DiscoverError, DiscoveredFile, FileKind, Options, Selection, Skipped, discover, resolve_target,
 };
 use slopvac_engine::{
-    AclCheckFailed, BinaryInput, BinaryRead, Engine, EngineError, FileContext, FileFix, FixError,
-    Input, Kind, Preparsed, Root, RootChanged, fix_file_in,
+    AclCheckFailed, BinaryInput, BinaryRead, Engine, EngineError, ExtractedInput, ExtractedSegment,
+    FileContext, FileFix, FixError, Input, Kind, Preparsed, Root, RootChanged, fix_file_in,
 };
 use slopvac_messages::Catalog as _;
 use slopvac_model::{
@@ -32,7 +32,7 @@ use crate::errors::CliError;
 use crate::lint_settings::{self, DocumentBlocks, DocumentLayers, Overrides};
 use crate::lint_terms::{self, TermInputs};
 use crate::redact;
-use crate::rule_catalog::{Catalog, Purpose, RunPlugins};
+use crate::rule_catalog::{Catalog, ExtractorRoute, Purpose, RunPlugins};
 use crate::severity::messages::SeverityMessage;
 use crate::spelling::{self, Spelling};
 use crate::stdin::StdinPlan;
@@ -166,6 +166,9 @@ struct Item {
     /// A binary container, which `Engine::lint_binary` reads. `text` is then empty: the
     /// container has no text of its own to read, fix or show.
     container: Option<Container>,
+    /// The extractor hook that reads the file, when `[hooks.extractors]` maps its suffix. The
+    /// file is read as text, and the hook splits it into the segments that are linted.
+    extracted: Option<ExtractorRoute>,
 }
 
 /// A binary container to lint, as discovery found it.
@@ -345,8 +348,9 @@ impl Run {
 /// `.tsx`.
 fn kind_of_file(kind: &FileKind, file_name: &str) -> Result<Kind, &'static str> {
     match kind {
-        // Plain text is read as Markdown, as 2.x reads it.
-        FileKind::Markdown | FileKind::Text => Ok(Kind::Markdown),
+        // Plain text is read as Markdown, as 2.x reads it. A file that an extractor hook reads
+        // is linted by its segments, as Markdown, so the kind only fits the item.
+        FileKind::Markdown | FileKind::Text | FileKind::Extracted => Ok(Kind::Markdown),
         FileKind::Mdx => Ok(Kind::Mdx),
         FileKind::Rst => Ok(Kind::Rst),
         FileKind::Html => Ok(Kind::Html),
@@ -794,7 +798,7 @@ fn prepare(
         .offline(request.offline)
         .with_upgrade(request.upgrade.clone());
     let rules = Catalog::load_with(&plugins, &lint_settings::declared_contexts(), purpose)?;
-    let targets = discover_targets(request);
+    let targets = discover_targets(request, &rules);
     if purpose == Purpose::Match {
         run.refusal = out_names_input(request, &targets);
         if run.refusal.is_some() {
@@ -803,7 +807,7 @@ fn prepare(
     }
     run.notices
         .extend(validate_configs(request, &targets, &configs, &rules)?);
-    let items = collect(request, &targets, &configs, run)?;
+    let items = collect(request, &targets, &configs, &rules, run)?;
     Ok((rules, items))
 }
 
@@ -889,7 +893,11 @@ struct TargetFiles {
 }
 
 /// For each target of `request`, in order: one discovery, and one resolution of each file.
-fn discover_targets(request: &LintRequest) -> Vec<Result<TargetFiles, DiscoverError>> {
+fn discover_targets(
+    request: &LintRequest,
+    rules: &Catalog,
+) -> Vec<Result<TargetFiles, DiscoverError>> {
+    let mapped = rules.extractor_suffixes();
     let selection = if request.code_comments {
         Selection::CodeComments
     } else {
@@ -903,7 +911,8 @@ fn discover_targets(request: &LintRequest) -> Vec<Result<TargetFiles, DiscoverEr
                 &[target.to_string_lossy().into_owned()],
                 Options::default()
                     .with_selection(selection)
-                    .with_binary(true),
+                    .with_binary(true)
+                    .with_extracted(mapped.clone()),
             )?;
             Ok(TargetFiles {
                 files: found
@@ -1042,13 +1051,14 @@ fn collect(
     request: &LintRequest,
     targets: &[Result<TargetFiles, DiscoverError>],
     configs: &Configs<'_>,
+    rules: &Catalog,
     run: &mut Run,
 ) -> Result<Vec<Item>, CliError> {
     let mut items = Vec::new();
     if let Some(bytes) = &request.stdin {
         collect_stdin(request, bytes, configs, run, &mut items)?;
     }
-    collect_targets(request, targets, configs, run, &mut items)?;
+    collect_targets(request, targets, configs, rules, run, &mut items)?;
     unique_identities(&mut items);
     Ok(items)
 }
@@ -1129,6 +1139,7 @@ fn collect_stdin(
             dir: None,
             path: None,
             container: None,
+            extracted: None,
         }),
         (Err(why), _) => run.skip_unsupported(shown, why),
         (_, Err(_)) => run.skip_not_utf8(shown),
@@ -1268,6 +1279,7 @@ fn collect_targets(
     request: &LintRequest,
     targets: &[Result<TargetFiles, DiscoverError>],
     configs: &Configs<'_>,
+    rules: &Catalog,
     run: &mut Run,
     items: &mut Vec<Item>,
 ) -> Result<(), CliError> {
@@ -1311,6 +1323,11 @@ fn collect_targets(
             if let Some((loaded, rel)) = &config
                 && loaded.is_excluded(rel)
             {
+                // A named file that `exclude` covers is skipped with its reason
+                // (hook wiring design, section 2). A walked one is dropped silently.
+                if file.kind == FileKind::Extracted && file.named {
+                    run.skip_unsupported(&shown, &slopvac_engine::discover::excluded_reason());
+                }
                 continue;
             }
             if !crate::diff_scope::in_scope(request, &canonical) {
@@ -1338,7 +1355,14 @@ fn collect_targets(
                             incomplete: run.incomplete.len(),
                         },
                     }),
+                    extracted: None,
                 });
+                continue;
+            }
+            let extracted = (file.kind == FileKind::Extracted)
+                .then(|| rules.extractor_for(&file_name(&file.path)).cloned())
+                .flatten();
+            if file.kind == FileKind::Extracted && extracted.is_none() {
                 continue;
             }
             let kind = match kind_of_path(&file.kind, &file.path) {
@@ -1363,6 +1387,7 @@ fn collect_targets(
                 dir: canonical.parent().map(Path::to_path_buf),
                 path: Some(canonical),
                 container: None,
+                extracted,
             });
         }
     }
@@ -1545,6 +1570,11 @@ fn block_message(
 /// The `slopvac:` block and the inline directives of the item, read under the project's front
 /// matter policy. A top-level `genre` key is ordinary data and never counts.
 fn read_block(item: &Item) -> DocumentBlocks {
+    // The text of a file read through an extractor is no Markdown: its front matter is the
+    // format's own business.
+    if item.extracted.is_some() {
+        return DocumentBlocks::default();
+    }
     let config = item.config.as_ref().map(|(config, _)| &**config);
     read_block_under(&item.text, &item.shown, item.kind, config)
 }
@@ -1761,6 +1791,11 @@ fn preparse(request: &LintRequest, items: &[Item], rules: &Catalog) -> Reads {
             .into_iter()
             .partition(|&i| items[i].container.is_some());
         read_containers(&probe, items, &containers, request.binary_clock, &mut reads);
+        // A file read through an extractor is not parsed as a whole: its segments are.
+        let indexes: Vec<usize> = indexes
+            .into_iter()
+            .filter(|&i| items[i].extracted.is_none())
+            .collect();
         let relatives: Vec<Option<String>> = indexes
             .iter()
             .map(|&i| items[i].config.as_ref().map(|(_, rel)| rel_text(rel)))
@@ -2047,6 +2082,13 @@ fn fix_group(
             keep.push(true);
             continue;
         };
+        // A finding in an extracted file has no fix, so the file is left as it is.
+        if item.extracted.is_some() {
+            run.notices
+                .push(slopvac_engine::fix_extracted_unavailable(&item.shown));
+            keep.push(true);
+            continue;
+        }
         let file_context = FileContext::new(item.kind)
             .with_shown(&item.shown)
             .with_relative_path(context.relatives[position].as_deref())
@@ -2191,6 +2233,12 @@ fn lint_items(
                 );
                 continue;
             }
+            if let Some(route) = &item.extracted {
+                let ranges = changed.scoped(i, Input::new("", "")).changed_lines;
+                documents[i] =
+                    lint_extracted_item(&engine, item, route, (rel.as_deref(), ranges), &mut run);
+                continue;
+            }
             let input = changed.scoped(i, input_of(item, rel.as_deref(), genre.as_deref()));
             inputs.push(match &parsed.preparsed[i] {
                 Some(pre) => input.with_preparsed(pre),
@@ -2269,6 +2317,55 @@ fn push_incomplete(documents: &[Document], request: &LintRequest, run: &mut Run)
                     line(&redact::redact_root(&raw, &request.root)),
                 ));
             }
+        }
+    }
+}
+
+/// Send the file `item` to its extractor hook and lint the segments it returns, and return the
+/// document. A failed request leaves the file unchecked under the failure's code. `rel` is the
+/// path under the config root, and `changed` the lines `--diff` keeps.
+fn lint_extracted_item(
+    engine: &Engine,
+    item: &Item,
+    route: &ExtractorRoute,
+    (rel, changed): (Option<&str>, Option<&[std::ops::RangeInclusive<u32>]>),
+    run: &mut Run,
+) -> Option<Document> {
+    let read = route
+        .host
+        .extract_text(
+            &route.hook,
+            slopvac_plugins::hooks::Document {
+                id: "d1".to_owned(),
+                media_type: None,
+                path: item.path.is_some().then(|| item.shown.clone()),
+                text: item.text.clone(),
+            },
+        )
+        .map(|segments| {
+            segments
+                .into_iter()
+                .filter_map(|s| {
+                    Some(ExtractedSegment {
+                        span: usize::try_from(s.span.start).ok()?
+                            ..usize::try_from(s.span.end).ok()?,
+                        context: s.context,
+                        text: s.text,
+                    })
+                })
+                .collect::<Vec<_>>()
+        });
+    let input = ExtractedInput::new(&item.shown, &item.text, &route.label)
+        .with_relative_path(rel)
+        .with_changed_lines(changed);
+    match engine.lint_extracted(&input, read) {
+        Ok((document, notices)) => {
+            run.notices.extend(notices);
+            Some(document)
+        }
+        Err(err) => {
+            run.skip_engine_error(&item.shown, &err);
+            None
         }
     }
 }
@@ -3340,6 +3437,7 @@ mod fix_tests {
             dir: Some(root.clone()),
             path: Some(path),
             container: None,
+            extracted: None,
         }];
         let request = LintRequest {
             root,

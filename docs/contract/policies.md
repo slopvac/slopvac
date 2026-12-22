@@ -560,6 +560,8 @@ The plugin protocol bead defines the message shapes.
   | `rst-line-precise` | info | Some reStructuredText blocks could not be matched word by word, so findings in them point at the whole block. |
   | `cases-rule-unchecked` | warning | The case runner could not check active rules of a kind that it checks by machine. `data.rules` lists them. The `cases` run exits 2, unless a case failed. |
   | `plugin-test-no-rules` | info | `plugins test` found no rule in the plugin, such as a data plugin that provides only terms files, so no rule ran and no test case was checked. The run is complete and exits 0. |
+  | `extract-empty` | info | An extractor hook returned no segments for the file, so no text was checked. The document passes. |
+  | `fix-extracted-unavailable` | info | `--fix` read a file that an extractor hook splits into segments. Findings in such a file carry no fix, so nothing was applied. |
   | `fix-html-unavailable` | info | `--fix` read a standalone HTML file whose findings would carry a fix. Findings in such a file carry no fix, so nothing was applied. |
   | `scorer-score-missing` | warning | A scorer hook answered for the document with no `score`, and the config sets a `min` for it. The document's `plugin_scores` entry is `missing`, and the run exits 2. |
   <!-- codes:lint-notices end -->

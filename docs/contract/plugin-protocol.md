@@ -51,7 +51,7 @@ A sender must not send a body over the limit. A reader checks `Content-Length` b
 
 A duplicate key in an object is a framing error in v1, because readers disagree about which value wins.
 
-Numbers follow checked rules in v1. A field the schema types as an integer must parse as an integer: `1.0` and `1e2` are invalid. An integer outside ±(2^53-1), the range that JSON readers in every language keep exact, is invalid. Signed values are valid where the schema allows them, such as the negative JSON-RPC error `code`. Fields for sizes, counts, spans and finding indices also require 0 or more, and request ids require 1 or more, so one out-of-range field invalidates only that message or, for a per-document `error`, only that entry. A reader converts to its internal type with checked arithmetic, and a failed conversion makes the message invalid. All size and span arithmetic in the host is checked. Overflow is a `plugin-output-invalid` or a framing error, never a wrap.
+Numbers follow checked rules in v1. A field the schema types as an integer must parse as an integer: `1.0` and `1e2` are invalid. An integer outside ±(2^53-1), the range that JSON readers in every language keep exact, is invalid. Signed values are valid where the schema allows them, such as the negative JSON-RPC error `code`. Fields for sizes, counts, spans and finding indices also require 0 or more, and request ids require 1 or more, so one out-of-range field invalidates only that message or, for a per-document `error`, only that entry. A reader converts to its internal type with checked arithmetic, and a failed conversion makes the message invalid. All size and span arithmetic in the host is checked. Overflow is a `plugin-output-invalid` or a framing error, never a wrap. A fractional or exponent number that no finite 64-bit float holds, such as `1e999`, reads as a string where a number belongs, so it invalidates the one entry that holds it, such as a score, and not the message.
 
 Before `initialize` completes, no negotiated limit exists. Until then the host applies a 1 MiB body limit and the 10 s `initialize` deadline to everything the plugin sends. The host's own `initialize` request must fit in the same limit. The negotiated limits take effect with the reply, and the host applies them to later messages only.
 
@@ -159,6 +159,8 @@ Each request names one hook id, so a batch holds documents for a single hook.
 The rules below cover hooks that receive a UTF-8 `PluginDocument`. Spans from a binary extractor follow section 5.5.3 instead.
 
 Spans use the `Span` def in `common.schema.json`. They are half-open byte ranges into the UTF-8 `text` of the document in the same request. A span must lie inside the text and on character boundaries. The host drops a span that does not. It counts that as `plugin-output-invalid`, which makes the run incomplete. Semantics for line and column conversion are in the position rules in [positions.md](positions.md). A plugin reports spans in bytes.
+
+The segments of one document must be in source order and must not overlap. A segment may start where the one before it ends. A list that breaks this rule is `plugin-output-invalid` for that document.
 
 A segment from an extractor keeps the span of the source it came from. When the converted `text` differs from the source, a finding inside it maps to the whole segment span. Finer mapping is outside v1.
 

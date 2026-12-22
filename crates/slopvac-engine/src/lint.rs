@@ -119,6 +119,9 @@ pub struct Input<'a> {
     pub(crate) genre: Option<&'a ChosenGenre>,
     /// The context tag of the binary segment this text is: it holds over the whole text.
     pub(crate) segment_context: Option<&'a ContextTag>,
+    /// The scorer hooks do not run over this text: it is a segment of a file that the host
+    /// scores once, as a whole.
+    pub(crate) skip_scorers: bool,
 }
 
 /// A document's genre and, when front matter chose another one, the genre a `[[genres]]`
@@ -140,6 +143,7 @@ impl<'a> Input<'a> {
             preparsed: None,
             genre: None,
             segment_context: None,
+            skip_scorers: false,
         }
     }
 
@@ -483,7 +487,7 @@ pub struct Engine {
     /// The tagger hooks of code plugins, in config order.
     code_taggers: Vec<Arc<dyn crate::hooks::CodeTagger>>,
     /// The scorer hooks of code plugins, in config order.
-    code_scorers: Vec<Arc<dyn crate::hooks::CodeScorer>>,
+    pub(crate) code_scorers: Vec<Arc<dyn crate::hooks::CodeScorer>>,
 }
 
 /// Whether the engine matches rules of this kind in the text of a unit.
@@ -1443,8 +1447,7 @@ impl Engine {
             self.not_run_notices(&genre.id, input.kind)
         };
         notices.extend(extra);
-        let document =
-            self.document_with_scores(input, &prepared, seen, genre, findings, notices);
+        let document = self.document_with_scores(input, &prepared, seen, genre, findings, notices);
         Ok(Linted {
             document,
             notices: diagram_notices,
@@ -1466,13 +1469,9 @@ impl Engine {
         findings: Vec<Finding>,
         mut notices: Vec<Notice>,
     ) -> Document {
-        let scored = (!self.code_scorers.is_empty()).then(|| {
-            let scored = crate::hooks::run_scorers(
-                &self.code_scorers,
-                input.path,
-                input.source,
-                &findings,
-            );
+        let scored = (!self.code_scorers.is_empty() && !input.skip_scorers).then(|| {
+            let scored =
+                crate::hooks::run_scorers(&self.code_scorers, input.path, input.source, &findings);
             notices.extend(scored.notices.iter().cloned());
             scored
         });

@@ -175,9 +175,7 @@ fn a_trusted_plugin_starts_once_and_its_reply_reaches_the_report() {
 
     let (code, report, err) = lint(&world);
 
-    // The fixture answers no `tagger/tag` request, so the tagger's failure makes the run
-    // incomplete. The extract reply still reaches the report.
-    assert_eq!(code, Some(2), "{report}\n{err}");
+    assert_ne!(code, Some(2), "{report}\n{err}");
     assert_eq!(world.spawns(), 1, "{err}");
     assert!(
         extracts(&world).contains(&("office".to_owned(), "docx".to_owned())),
@@ -205,7 +203,7 @@ fn a_trusted_plugin_starts_once_and_its_reply_reaches_the_report() {
 /// tagger request, so the document is unchecked and the run is incomplete. `--explain-config`
 /// of that run shows the route with its source and the value it replaced, and starts nothing.
 #[test]
-fn an_untrusted_hooks_route_stops_lint_and_a_trusted_one_stops_as_unsupported_unspawned() {
+fn an_untrusted_hooks_route_stops_lint_and_a_trusted_one_starts_the_plugin() {
     let world = world("[hooks]\ntaggers = [\"provider:sentinel\"]\n");
 
     let (code, report, err) = lint_files(&world, &["notes.md"]);
@@ -289,7 +287,7 @@ fn assert_each_stops_lint(world: &World, cases: &[(&str, &str, &str)]) {
     }
 }
 
-/// A `[hooks]` route of each kind that `lint` does not call yet stops the run with
+/// A `[hooks]` route of each kind that `lint` does not call yet (fixer, reporter, recipe) stops the run with
 /// `config-hook-unsupported` before any document and any spawn, though the plugin is trusted and
 /// its manifest declares the hook as the route needs: no route is accepted and then ignored.
 #[test]
@@ -299,21 +297,6 @@ fn a_trusted_and_declared_route_of_a_kind_lint_does_not_call_stops_lint_before_a
     assert_each_stops_lint(
         &world,
         &[
-            (
-                "tagger",
-                "[hooks]\ntaggers = [\"provider:sentinel\"]\n",
-                UNSUPPORTED,
-            ),
-            (
-                "extractor",
-                "[hooks.extractors]\n\".adoc\" = \"provider:adoc\"\n",
-                UNSUPPORTED,
-            ),
-            (
-                "scorer",
-                "[[hooks.scorers]]\nhook = \"provider:grade\"\nmin = 1\n",
-                UNSUPPORTED,
-            ),
             (
                 "fixer",
                 "[[hooks.fixers]]\nhook = \"provider:mend\"\nrules = [\"provider:*\"]\n",
@@ -415,7 +398,7 @@ fn doctor_reports_each_route_and_starts_nothing() {
         after,
         json!([
             entry("binary-extractor", "provider:office", "ready"),
-            entry("tagger", "provider:sentinel", "unsupported"),
+            entry("tagger", "provider:sentinel", "ready"),
         ])
     );
     let refused = |kind: &str, hook: &str| json!({"kind": kind, "hook": hook, "status": "refused", "code": "trust-env-invalid"});

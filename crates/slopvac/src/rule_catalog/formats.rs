@@ -23,8 +23,8 @@ use slopvac_plugin_loader::{BINARY_EXTRACTOR_KIND, Packs};
 use super::Purpose;
 use super::messages::{ClaimantLabel, RuleCatalogError};
 use crate::errors::CliError;
-use crate::plugin_host::{self, PluginHost, Route, RouteKind};
 use crate::plugin_hooks::{PluginScorer, PluginTagger};
+use crate::plugin_host::{self, PluginHost, Route, RouteKind};
 
 /// The plugin id that names a built-in extractor in a mapping. It is reserved for the
 /// built-in plugin, so no synced plugin takes it.
@@ -185,6 +185,20 @@ pub(crate) struct Routing {
     plugins: Vec<(BinaryFormat, Arc<PluginHost>, String)>,
     taggers: Vec<Arc<dyn CodeTagger>>,
     scorers: Vec<Arc<dyn CodeScorer>>,
+    extractors: Vec<ExtractorRoute>,
+}
+
+/// One key of `[hooks.extractors]`: the suffix, and the hook of its plugin's host that reads
+/// the files that end with it.
+#[derive(Clone)]
+pub(crate) struct ExtractorRoute {
+    /// The suffix, lower-case, as the config spells it.
+    pub(crate) suffix: String,
+    pub(crate) host: Arc<PluginHost>,
+    /// The plugin-local hook id.
+    pub(crate) hook: String,
+    /// `<plugin>:<hook>`.
+    pub(crate) label: String,
 }
 
 impl std::fmt::Debug for Routing {
@@ -194,6 +208,7 @@ impl std::fmt::Debug for Routing {
             .field("plugins", &self.plugins.len())
             .field("taggers", &self.taggers.len())
             .field("scorers", &self.scorers.len())
+            .field("extractors", &self.extractors.len())
             .finish()
     }
 }
@@ -316,6 +331,16 @@ impl Routing {
                     label: route.label(),
                     min: route.min,
                 })),
+                RouteKind::Extractor => {
+                    if let Some(suffix) = &route.claim {
+                        routing.extractors.push(ExtractorRoute {
+                            suffix: suffix.clone(),
+                            host: Arc::clone(host),
+                            hook: route.hook.clone(),
+                            label: route.label(),
+                        });
+                    }
+                }
                 _ => {}
             }
         }
@@ -326,6 +351,21 @@ impl Routing {
             }
         }
         Ok(routing)
+    }
+
+    /// The mapped suffixes of `[hooks.extractors]`, which discovery selects.
+    pub(crate) fn extractor_suffixes(&self) -> Vec<String> {
+        self.extractors.iter().map(|r| r.suffix.clone()).collect()
+    }
+
+    /// The extractor route for a file named `name`: the longest mapped suffix that its
+    /// ASCII-lowercased name ends with.
+    pub(crate) fn extractor_for(&self, name: &str) -> Option<&ExtractorRoute> {
+        let lower = name.to_ascii_lowercase();
+        self.extractors
+            .iter()
+            .filter(|r| lower.ends_with(r.suffix.as_str()))
+            .max_by_key(|r| r.suffix.len())
     }
 
     /// `engine` with these routes: each ambiguous format goes to no extractor, and each format

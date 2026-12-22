@@ -63,6 +63,9 @@ fn a_scorer_timeout_is_failed_and_exits_2() {
     let run = world.lint(&["doc.md"]);
 
     assert_eq!(run.doc("doc.md")["plugin_scores"][0]["status"], "failed");
-    assert!(run.unchecked("doc.md").contains(&"plugin-timeout".to_owned()));
+    assert!(
+        run.unchecked("doc.md")
+            .contains(&"plugin-timeout".to_owned())
+    );
     assert_eq!(run.code, Some(2));
 }

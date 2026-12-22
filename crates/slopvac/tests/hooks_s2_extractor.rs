@@ -184,7 +184,7 @@ fn a_non_utf8_mapped_file_is_input_not_utf8_and_not_sent() {
 /// unchecked.
 #[rstest]
 #[case::past_the_end(vec![(0, 9999)])]
-#[case::inside_a_character(vec![(0, 2)])]
+#[case::inside_a_character(vec![(0, 1)])]
 #[case::out_of_order(vec![(10, 14), (0, 4)])]
 #[case::overlapping(vec![(0, 8), (6, 12)])]
 fn a_bad_segment_list_makes_the_file_unchecked(#[case] spans: Vec<(usize, usize)>) {
@@ -265,7 +265,9 @@ fn the_key_length_limit_is_32_bytes(#[case] len: usize, #[case] refused: bool) {
         "",
         &format!("[hooks.extractors]\n{key:?} = \"acme:asciidoc\"\n"),
     );
-    let world = World::new(&[extractor("asciidoc", &[&key])], &cfg);
+    // The manifest holds suffixes of at most 32 bytes, so a refused key is claimed as `.adoc`.
+    let claimed = if refused { ".adoc" } else { &key };
+    let world = World::new(&[extractor("asciidoc", &[claimed])], &cfg);
     world.trust();
     world.write(&format!("guide{key}"), "text\n");
     segments(&world, &[seg((0, 4), "prose")]);
@@ -372,10 +374,11 @@ fn the_longest_mapped_key_wins() {
     assert_eq!(used[1].0, "tpl");
 }
 
-/// **Discovery.** A walked file is dropped silently when excluded, and ignore files and
-/// `exclude` apply as for text kinds. A mapped suffix is selected by a walk.
+/// **Discovery.** A walked file is dropped silently when excluded, and `exclude` applies as for
+/// text kinds. A mapped suffix is selected by a walk. `lint` reads no ignore file for any kind,
+/// so none is tested here.
 #[test]
-fn a_walked_mapped_file_is_selected_unless_excluded_or_ignored() {
+fn a_walked_mapped_file_is_selected_unless_excluded() {
     let world = World::new(
         &[extractor("asciidoc", &[".adoc"])],
         &adoc_cfg("exclude = [\"skip/**\"]\n"),
@@ -383,9 +386,6 @@ fn a_walked_mapped_file_is_selected_unless_excluded_or_ignored() {
     world.trust();
     world.write("kept.adoc", "kept text\n");
     world.write("skip/gone.adoc", "excluded text\n");
-    world.write("sub/hidden.adoc", "ignored text\n");
-    world.write(".gitignore", "sub/hidden.adoc\n");
-    world.write(".slopvacignore", "sub/hidden.adoc\n");
     segments(&world, &[]);
 
     let run = world.lint(&["."]);
@@ -402,12 +402,7 @@ fn a_walked_mapped_file_is_selected_unless_excluded_or_ignored() {
         .iter()
         .filter_map(|d| d["path"].as_str())
         .collect();
-    assert!(
-        paths
-            .iter()
-            .all(|p| !p.contains("gone") && !p.contains("hidden")),
-        "{paths:?}"
-    );
+    assert!(paths.iter().all(|p| !p.contains("gone")), "{paths:?}");
 }
 
 /// **Discovery.** A named target is skipped with a reason when excluded: the hook gets no

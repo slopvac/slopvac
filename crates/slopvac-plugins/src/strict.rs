@@ -18,11 +18,31 @@ pub const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 /// Deepest container nesting a reader accepts.
 pub const MAX_DEPTH: usize = 64;
 
+/// What replaces a fractional or exponent number that no finite `f64` holds, such as `1e999`.
+/// The typed layer reads it as a string where a number belongs and rejects that one entry, so a
+/// single out-of-range value does not fail the whole message (plugin-protocol.md, section 5.3).
+pub const OUT_OF_RANGE: &str = "slopvac-number-out-of-range";
+
 /// Parse `bytes` as one strict JSON value.
+///
+/// A fractional or exponent number that no finite `f64` holds becomes the string
+/// [`OUT_OF_RANGE`], and every other rule stays strict.
 ///
 /// # Errors
 /// Returns the reason as text when the body is not valid JSON or breaks a v1 rule.
 pub fn parse(bytes: &[u8]) -> Result<Value, String> {
+    match parse_exact(bytes) {
+        Err(reason) if reason.contains(NUMBER_OUT_OF_RANGE) => {
+            parse_exact(&replace_overflowing_floats(bytes))
+        }
+        done => done,
+    }
+}
+
+/// The text `serde_json` uses when a number does not fit an `f64`.
+const NUMBER_OUT_OF_RANGE: &str = "number out of range";
+
+fn parse_exact(bytes: &[u8]) -> Result<Value, String> {
     let mut de = serde_json::Deserializer::from_slice(bytes);
     let value = Strict { depth: 0 }
         .deserialize(&mut de)
@@ -30,6 +50,54 @@ pub fn parse(bytes: &[u8]) -> Result<Value, String> {
     de.end().map_err(|e| e.to_string())?;
     check_integer_literals(bytes)?;
     Ok(value)
+}
+
+/// `bytes` with each fractional or exponent number token that parses to a non-finite `f64`
+/// replaced by the string [`OUT_OF_RANGE`]. Integer tokens stay, so the integer rule still
+/// rejects them.
+fn replace_overflowing_floats(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => {
+                let start = i;
+                i += 1;
+                while i < bytes.len() && bytes[i] != b'"' {
+                    i += if bytes[i] == b'\\' { 2 } else { 1 };
+                }
+                i = (i + 1).min(bytes.len());
+                out.extend_from_slice(&bytes[start..i]);
+            }
+            b'-' | b'0'..=b'9' => {
+                let start = i;
+                while i < bytes.len()
+                    && matches!(bytes[i], b'0'..=b'9' | b'-' | b'+' | b'.' | b'e' | b'E')
+                {
+                    i += 1;
+                }
+                let token = &bytes[start..i];
+                let fractional = token.iter().any(|b| matches!(b, b'.' | b'e' | b'E'));
+                let overflows = fractional
+                    && std::str::from_utf8(token)
+                        .ok()
+                        .and_then(|t| t.parse::<f64>().ok())
+                        .is_some_and(|v| !v.is_finite());
+                if overflows {
+                    out.push(b'"');
+                    out.extend_from_slice(OUT_OF_RANGE.as_bytes());
+                    out.push(b'"');
+                } else {
+                    out.extend_from_slice(token);
+                }
+            }
+            byte => {
+                out.push(byte);
+                i += 1;
+            }
+        }
+    }
+    out
 }
 
 /// Reject integer literals outside ±(2^53-1) by their text.
@@ -233,6 +301,25 @@ mod tests {
         ] {
             assert!(parse(text.as_bytes()).is_ok(), "{text}");
         }
+    }
+
+    #[test]
+    fn an_out_of_range_float_becomes_a_string_and_the_message_still_parses() {
+        let v = parse(br#"{"a":[1e999,-1.5e999,2.5,"1e999"]}"#).unwrap();
+        assert_eq!(v["a"][0], OUT_OF_RANGE);
+        assert_eq!(v["a"][1], OUT_OF_RANGE);
+        assert_eq!(v["a"][2], 2.5);
+        assert_eq!(v["a"][3], "1e999");
+    }
+
+    #[test]
+    fn an_out_of_range_float_does_not_excuse_another_broken_rule() {
+        assert!(
+            parse(br#"{"a":1e999,"a":2}"#)
+                .unwrap_err()
+                .contains("duplicate")
+        );
+        assert!(parse(b"[1e999,9007199254740992]").is_err());
     }
 
     #[test]

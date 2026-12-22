@@ -20,6 +20,7 @@ use crate::lint_settings::ShippedPresets;
 use crate::spelling::Spelling;
 
 mod formats;
+pub(crate) use formats::ExtractorRoute;
 pub(crate) mod messages;
 mod not_applied;
 mod synced;
@@ -219,6 +220,16 @@ impl RunContext {
             binary: Arc::new(formats::Routing::new(Some(&packs), formats, purpose)?),
             presets: Arc::new(ShippedPresets::new(packs)),
         })
+    }
+
+    /// The suffixes that `[hooks.extractors]` maps to a hook, which discovery selects.
+    pub(crate) fn extractor_suffixes(&self) -> Vec<String> {
+        self.binary.extractor_suffixes()
+    }
+
+    /// The mapped extractor route for a file named `name`, the longest suffix first.
+    pub(crate) fn extractor_for(&self, name: &str) -> Option<&formats::ExtractorRoute> {
+        self.binary.extractor_for(name)
     }
 
     /// The styles, genre chains and configs of the run's packs.
@@ -503,6 +514,19 @@ impl Catalog {
             .iter()
             .map(|(plugin, key)| not_applied::ignored_notice(plugin, key))
             .collect()
+    }
+
+    /// The suffixes that `[hooks.extractors]` maps to a hook, which discovery selects.
+    pub(crate) fn extractor_suffixes(&self) -> Vec<String> {
+        self.context
+            .as_ref()
+            .map(RunContext::extractor_suffixes)
+            .unwrap_or_default()
+    }
+
+    /// The mapped extractor route for a file named `name`, the longest suffix first.
+    pub(crate) fn extractor_for(&self, name: &str) -> Option<&ExtractorRoute> {
+        self.context.as_ref()?.extractor_for(name)
     }
 
     /// The genres and taggers of the run's synced plugins, or `None` when the engines use

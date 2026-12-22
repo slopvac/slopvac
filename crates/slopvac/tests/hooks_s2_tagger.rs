@@ -307,9 +307,7 @@ fn the_edges_of_the_valid_range_are_accepted(#[case] confidence: f64, #[case] wh
 /// reply holds more tags than the 13,536 that are left.
 #[test]
 fn the_tags_of_several_taggers_add_up_against_one_ceiling() {
-    const KINDS: [&str; 6] = [
-        "acme-a", "acme-b", "acme-c", "acme-d", "acme-e", "acme-f",
-    ];
+    const KINDS: [&str; 6] = ["acme-a", "acme-b", "acme-c", "acme-d", "acme-e", "acme-f"];
     let ids = ["t1", "t2", "t3", "t4", "t5", "t6"];
     let hooks: Vec<_> = ids
         .iter()

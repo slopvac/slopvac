@@ -468,6 +468,14 @@
     },
     {
       "catalog": "slopvac-engine-notices",
+      "code": "extract-empty",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "An extractor returned no segments."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
       "code": "extract-malformed",
       "kind": "notice",
       "retired": false,
@@ -505,6 +513,14 @@
       "retired": false,
       "source": "FixRefusal",
       "summary": "A fix target changed before commit."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
+      "code": "fix-extracted-unavailable",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "A file read through an extractor hook has no fix."
     },
     {
       "catalog": "lint fix",

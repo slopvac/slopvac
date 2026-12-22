@@ -10,9 +10,8 @@ use std::ops::Range;
 
 use frontmatter_spans::{FrontMatter, Value};
 use slopvac_context::{
-    BlockKind as ViewKind, BlockView, DocumentView, Error as ContextError,
-    GenreRegistry, GenreResult, ResolveOptions, Scalar, SentenceView, Tag, TagIndex, TagRegistry,
-    TagSink, Tagger,
+    BlockKind as ViewKind, BlockView, DocumentView, Error as ContextError, GenreRegistry,
+    GenreResult, ResolveOptions, Scalar, SentenceView, Tag, TagIndex, TagRegistry, TagSink, Tagger,
 };
 use slopvac_parse::{BlockKind, ByteMapper, Container, Document, Projection};
 use slopvac_text::Sentence;

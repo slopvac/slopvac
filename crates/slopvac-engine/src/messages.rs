@@ -1076,6 +1076,14 @@ pub(crate) enum EngineNotice {
     #[code("fix-html-unavailable")]
     #[notice("{path}: fixes are not applied in HTML files")]
     FixHtmlUnavailable { path: String },
+    /// A file read through an extractor hook has no fix.
+    #[code("fix-extracted-unavailable")]
+    #[notice("{path}: fixes are not applied in files read through an extractor")]
+    FixExtractedUnavailable { path: String },
+    /// An extractor returned no segments.
+    #[code("extract-empty")]
+    #[notice("{path}: the extractor returned no segments, so no text was checked")]
+    ExtractEmpty { path: String },
     /// A scorer answered for the document with no score, while the config sets a minimum.
     #[code("scorer-score-missing")]
     #[notice("the scorer `{hook}` returned no score, so its minimum was not checked")]

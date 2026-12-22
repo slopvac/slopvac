@@ -358,6 +358,13 @@ not test(/^perf_budget::/) & not (
   )) |
   (binary_id(slopvac::cli) & test(=lsp_exits_after_shutdown_although_the_client_stopped_reading_stdout)) |
   (binary_id(slopvac::cli_args) & test(=generator::at_least_80_percent_of_the_cases_get_past_clap)) |
+  binary_id(slopvac::hooks_s2_timeout) |
+  (binary_id(slopvac::hooks_s2_tagger) & (
+    test(=the_tags_of_several_taggers_add_up_against_one_ceiling) |
+    test(=every_document_is_sent_and_nothing_is_cached_across_runs) |
+    test(=permuting_the_tagger_list_changes_no_report_and_no_tagger_reads_another)
+  )) |
+  (binary_id(slopvac::hooks_s2_scorer) & test(=a_scorer_changes_neither_the_built_in_score_nor_the_summary_shape)) |
   (binary_id(slopvac::conformance_output) & (
     test(=conformance::no_format_carries_an_escape_byte_on_a_pipe) |
     test(=conformance::colour_off_removes_every_escape_from_both_streams_with_logging_on::case_2_color_never)

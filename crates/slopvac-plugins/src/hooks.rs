@@ -474,9 +474,10 @@ pub fn parse_tags(entry: &Value, text: &str) -> Result<Vec<Tag>, PluginError> {
 /// Parse and check the segments of one document entry.
 ///
 /// # Errors
-/// [`PluginError::OutputInvalid`] for a bad span or context.
+/// [`PluginError::OutputInvalid`] for a bad context, a span outside the text, or segments that
+/// are out of source order or overlap.
 pub fn parse_segments(entry: &Value, text: &str) -> Result<Vec<Segment>, PluginError> {
-    array_of(entry, "segments")?
+    let segments: Vec<Segment> = array_of(entry, "segments")?
         .iter()
         .map(|v| {
             let seg: Segment = from(v, "segment")?;
@@ -488,7 +489,12 @@ pub fn parse_segments(entry: &Value, text: &str) -> Result<Vec<Segment>, PluginE
             }
             Ok(seg)
         })
-        .collect()
+        .collect::<Result<_, _>>()?;
+    // In source order and non-overlapping: a segment may start where the one before it ends.
+    if segments.windows(2).any(|w| w[1].span.start < w[0].span.end) {
+        return Err(invalid(HostPhrase::SegmentSpan.as_static()));
+    }
+    Ok(segments)
 }
 
 /// Parse a score entry. A missing score is `None`.
@@ -890,6 +896,21 @@ mod tests {
         assert!(parse_segments(&null("segments"), "ab").is_err());
         assert!(parse_edits(&null("edits"), "ab", &f).is_err());
         assert!(parse_score(&null("score")).is_err());
+    }
+
+    #[test]
+    fn segments_must_be_in_source_order_and_may_touch_but_not_overlap() {
+        let segments = |spans: &[(u64, u64)]| {
+            let list: Vec<Value> = spans
+                .iter()
+                .map(|(a, b)| json!({"span": {"start": a, "end": b}, "context": "prose"}))
+                .collect();
+            parse_segments(&json!({ "segments": list }), "abcdefgh")
+        };
+        assert!(segments(&[(0, 4), (4, 8)]).is_ok());
+        assert!(segments(&[(2, 2), (2, 4)]).is_ok());
+        assert!(segments(&[(0, 5), (4, 8)]).is_err());
+        assert!(segments(&[(4, 8), (0, 4)]).is_err());
     }
 
     #[test]

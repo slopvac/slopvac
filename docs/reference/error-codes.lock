@@ -798,6 +798,7 @@ explain-config-format-unsupported error
 explain-config-option-unsupported error
 extract-budget notice
 extract-budget-exceeded text
+extract-empty notice
 extract-fault-context text
 extract-fault-kind text
 extract-fault-locator-character text
@@ -825,6 +826,7 @@ extract-output-invalid notice
 extract-unsupported notice
 fix-acl-present error
 fix-changed error
+fix-extracted-unavailable notice
 fix-failed error
 fix-group-mismatch error
 fix-hardlinked error
