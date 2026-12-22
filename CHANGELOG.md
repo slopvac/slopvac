@@ -1,5 +1,20 @@
 # Changelog
 
+## [3.0.0-rc.10](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.9...rc/v3.0.0-rc.10) (2026-12-22)
+
+
+### Features
+
+* **agents:** prime lists the rescored rewrite reviewers ([#1590](https://github.com/slopvac/slopvac/issues/1590)) ([0afaa85](https://github.com/slopvac/slopvac/commit/0afaa85211fa1869f178e82753e44f87d0179645))
+* plugins list --format json for the docs inventory; docs routing for plugins/** ([#1602](https://github.com/slopvac/slopvac/issues/1602)) ([4c1ddde](https://github.com/slopvac/slopvac/commit/4c1ddde7382e8c22d56b212286d4e0020efbc1b1))
+
+
+### Bug Fixes
+
+* **deps:** bump the docutils dev pin to 0.23.2 for two advisories ([#1603](https://github.com/slopvac/slopvac/issues/1603)) ([2a101db](https://github.com/slopvac/slopvac/commit/2a101dbb3dde1099e3ebaa59b83c2076d252bc78))
+* escape C1 and bidi characters in JSON paths; pin the Action's default install ([#1605](https://github.com/slopvac/slopvac/issues/1605)) ([8dfbce5](https://github.com/slopvac/slopvac/commit/8dfbce5ae5918a7b5cba996e01ba20f76df42cef))
+* **migrate:** reopen a directory another run created during a path walk ([#1601](https://github.com/slopvac/slopvac/issues/1601)) ([9459059](https://github.com/slopvac/slopvac/commit/94590597f0424d3ce5bafd8defff8c718c120548))
+
 ## [3.0.0-rc.9](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.8...rc/v3.0.0-rc.9) (2026-12-21)
 
 
