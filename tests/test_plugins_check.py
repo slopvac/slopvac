@@ -1061,20 +1061,10 @@ def test_the_job_holds_read_only_permissions_and_no_other_secret():
     assert set(re.findall(r"secrets\.(\w+)", text)) <= {"GITHUB_TOKEN"}
 
 
-MIRROR_GATES = ("gate", "lint-gate-compat", "security-gate-compat")
-
-
-def test_the_required_check_names_are_unchanged():
-    # The three mirror gates take another name for a run that ignores a label (test.yml),
-    # so read the name a normal pull request run renders.
-    context = {"github.event_name": "pull_request"}
-    names = {job: render(JOBS[job]["name"], context) for job in MIRROR_GATES}
-    assert names == {
-        "gate": "Tests gate",
-        "lint-gate-compat": "gate",
-        "security-gate-compat": "security-gate",
-    }
-    assert JOB["name"] not in {"Tests gate", "gate", "security-gate", "license/cla"}
+def test_the_job_name_is_no_required_context():
+    # The main ruleset requires `ci-gate / verdict` and `license/cla`. This job reports
+    # through ci-gate, so its own name must not shadow either.
+    assert JOB["name"] not in {"ci-gate / verdict", "license/cla"}
 
 
 def test_the_job_pins_actions_and_drops_credentials():
