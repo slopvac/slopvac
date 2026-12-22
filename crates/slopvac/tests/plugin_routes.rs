@@ -175,7 +175,9 @@ fn a_trusted_plugin_starts_once_and_its_reply_reaches_the_report() {
 
     let (code, report, err) = lint(&world);
 
-    assert_ne!(code, Some(2), "{report}\n{err}");
+    // The fixture answers no `tagger/tag` request, so the tagger's failure makes the run
+    // incomplete. The extract reply still reaches the report.
+    assert_eq!(code, Some(2), "{report}\n{err}");
     assert_eq!(world.spawns(), 1, "{err}");
     assert!(
         extracts(&world).contains(&("office".to_owned(), "docx".to_owned())),
@@ -198,10 +200,10 @@ fn a_trusted_plugin_starts_once_and_its_reply_reaches_the_report() {
 }
 
 /// A `[hooks]` route to a plugin that is not trusted stops `lint` before any document and any
-/// spawn, with `plugin-untrusted`: trust is checked before the kind. Once trusted, the same run
-/// passes the preflight and stops with `config-hook-unsupported`, because `lint` does not call
-/// a tagger yet, and still starts nothing. `--explain-config` of that run shows the route with
-/// its source and the value it replaced, and starts nothing either.
+/// spawn, with `plugin-untrusted`. Once trusted, the same run passes the preflight, and the
+/// plugin starts once, for the tagger request of the first document. The fixture answers no
+/// tagger request, so the document is unchecked and the run is incomplete. `--explain-config`
+/// of that run shows the route with its source and the value it replaced, and starts nothing.
 #[test]
 fn an_untrusted_hooks_route_stops_lint_and_a_trusted_one_stops_as_unsupported_unspawned() {
     let world = world("[hooks]\ntaggers = [\"provider:sentinel\"]\n");
@@ -220,17 +222,15 @@ fn an_untrusted_hooks_route_stops_lint_and_a_trusted_one_stops_as_unsupported_un
         .success();
     let (code, report, err) = lint_files(&world, &["notes.md"]);
 
-    assert_eq!(code, Some(2), "{err}");
+    assert_eq!(code, Some(2), "{report}\n{err}");
+    assert_eq!(world.spawns(), 1, "{err}");
     assert_eq!(
-        notice_codes(&report),
-        ["config-hook-unsupported"],
+        report["documents"][0]["unchecked"][0]["code"], "method-not-found",
         "{report}"
     );
-    assert_eq!(report["documents"], json!([]), "{report}");
-    assert_eq!(world.spawns(), 0, "a tagger route started the plugin");
 
     // `--explain-config` matches no text and calls no hook, so it shows the route that `lint`
-    // refuses, with its source and the value that it replaced, and still starts nothing.
+    // routes, with its source and the value that it replaced, and starts nothing more.
     fs::write(
         world.project().join("base.toml"),
         "schema_version = 3\n\n[hooks]\ntaggers = [\"provider:office\"]\n",
@@ -264,7 +264,7 @@ fn an_untrusted_hooks_route_stops_lint_and_a_trusted_one_stops_as_unsupported_un
         ),
         "{taggers}"
     );
-    assert_eq!(world.spawns(), 0, "the explanation started the plugin");
+    assert_eq!(world.spawns(), 1, "the explanation started the plugin");
 }
 
 /// Lint `world` with each `(name, extra config)` in `cases` after the plugin entry, and assert
