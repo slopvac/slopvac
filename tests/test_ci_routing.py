@@ -1698,6 +1698,33 @@ def test_only_a_pull_request_narrows_the_rust_tests(event, force_all, rust, mode
     assert (written is not None) is accepted, printed
 
 
+@pytest.mark.parametrize(
+    ("mode", "packages", "accepted"),
+    [
+        ("filtered", "-p slopvac-text", True),
+        # A filtered shard without its packages would build nothing it can name.
+        ("filtered", "", False),
+        ("filtered", "--workspace", False),
+        ("all", "-p slopvac-text", False),
+    ],
+)
+def test_the_plan_refuses_packages_that_disagree_with_the_selection(mode, packages, accepted):
+    written, printed = run_plan_outputs(
+        {
+            "EVENT_NAME": "pull_request",
+            "FORCE_ALL": "false",
+            "RUST": "true",
+            "RUST_SCOPE": "scoped",
+            "RUST_MODIFIED": "-p slopvac-text",
+            "RUST_AFFECTED": "-p slopvac-text",
+            "RUST_TESTS_MODE": mode,
+            "RUST_TESTS_FILTER": "rdeps(=slopvac-text)" if mode == "filtered" else "",
+            "RUST_TESTS_PACKAGES": packages,
+        }
+    )
+    assert (written is not None) is accepted, printed
+
+
 
 
 def test_the_shards_and_the_doctests_job_split_the_profile_selection():
