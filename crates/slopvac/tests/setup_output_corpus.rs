@@ -1,12 +1,8 @@
 //! The `schemas/v3/conformance/setup-output` corpus against the published
 //! `setup-output.schema.json`: every valid document passes, and every invalid one fails at the
 //! pointer that `invalid/cases.toml` names.
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    reason = "test code: a panic is a failed test"
-)]
 
+#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
 mod support;
 
 use std::collections::BTreeMap;
@@ -24,6 +20,7 @@ fn validator() -> &'static jsonschema::Validator {
 }
 
 /// The pointer table of the invalid cases, parsed once.
+#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
 fn pointers(dir: &std::path::Path) -> &'static BTreeMap<String, String> {
     static CASES: OnceLock<BTreeMap<String, String>> = OnceLock::new();
     CASES.get_or_init(|| {
@@ -32,6 +29,7 @@ fn pointers(dir: &std::path::Path) -> &'static BTreeMap<String, String> {
     })
 }
 
+#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
 fn document(path: &PathBuf) -> Value {
     serde_json::from_str(&fs::read_to_string(path).expect("read case")).expect("case parses")
 }

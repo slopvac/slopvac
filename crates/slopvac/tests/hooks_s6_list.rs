@@ -2,12 +2,6 @@
 //!
 //! The tests assert on the JSON of `--format json`, never on the text report.
 #![cfg(unix)]
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "test code: a panic is a failed test"
-)]
 
 mod hooks_s6;
 

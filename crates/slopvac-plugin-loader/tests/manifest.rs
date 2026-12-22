@@ -135,12 +135,6 @@ fn a_plugin_manifest_holds_the_declaration() {
     "/plugin/hooks/0/suffixes/0",
     "lowercase letters or digits"
 )]
-#[case::repeated_harness(
-    "kind = \"code\"\n[plugin]\ncommand = \"bin/x\"\nnetwork = false\nfeatures = { required = [], optional = [] }\nhooks = [{ kind = \"recipe\", id = \"a\", harnesses = [\"zed\"] }, \
-     { kind = \"recipe\", id = \"b\", harnesses = [\"zed\"] }]",
-    "/plugin/hooks/1/harnesses",
-    "more than one recipe hook"
-)]
 fn a_defect_is_reported_at_its_pointer(
     #[case] extra: &str,
     #[case] pointer: &str,
@@ -167,6 +161,19 @@ fn a_defect_is_reported_at_its_pointer(
     let e = Manifest::parse(&text).unwrap_err();
     assert_eq!(e.pointer(), Some(pointer), "{e}");
     assert!(e.to_string().contains(message), "{e}");
+}
+
+/// Two recipe hooks that claim one harness are refused at the second hook's `harnesses`. The code
+/// of that refusal is asserted where the loader exposes it, in `code_plugin.rs`.
+#[test]
+fn two_recipe_hooks_that_claim_one_harness_are_refused_at_the_second() {
+    let text = "schema_version = 3\nid = \"tiny\"\nversion = \"0.1.0\"\nslopvac_api = 1\n\
+        kind = \"code\"\n[plugin]\ncommand = \"bin/x\"\nnetwork = false\n\
+        features = { required = [], optional = [] }\n\
+        hooks = [{ kind = \"recipe\", id = \"a\", harnesses = [\"zed\"] }, \
+        { kind = \"recipe\", id = \"b\", harnesses = [\"zed\"] }]";
+    let e = Manifest::parse(text).unwrap_err();
+    assert_eq!(e.pointer(), Some("/plugin/hooks/1/harnesses"), "{e}");
 }
 
 #[test]

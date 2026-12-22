@@ -2,12 +2,6 @@
 //! checks of `slopvac setup <plugin>:<harness>` (design r3, section 6.1 and "Trust and
 //! routing"). Each test quotes the contract sentence it checks.
 #![cfg(unix)]
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "test code: a panic is a failed test"
-)]
 
 mod hooks_s6;
 

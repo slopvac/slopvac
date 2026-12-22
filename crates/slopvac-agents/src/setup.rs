@@ -657,19 +657,32 @@ fn install(p: &Plan, unrequested: Unrequested) -> Result<Outcome, AgentsError> {
     let mut lines = Vec::new();
     let mut files = Vec::new();
     let mut changed_files = Vec::new();
-    let mut step = |path: &Path, run: &dyn Fn() -> Result<bool, AgentsError>| match run() {
+    let mut step = |path: &Path,
+                    expected: Option<&str>,
+                    run: &dyn Fn() -> Result<bool, AgentsError>| match run() {
         Ok(changed) => {
             if changed {
                 changed_files.push(path.display().to_string());
             }
-            lines.push(status(project, Verb::Updated, changed, path));
+            // A managed file with no expected text is deleted, not written.
+            let deleting = path != p.steering && expected.is_none();
+            let verb = if deleting {
+                Verb::Removed
+            } else {
+                Verb::Updated
+            };
+            lines.push(status(project, verb, changed, path));
             files.push(BuiltinFile {
-                action: file_action(p, path),
-                path: project.display(path),
-                state: if changed {
-                    FileState::Committed
+                action: if deleting {
+                    FileAction::Remove
                 } else {
-                    FileState::Unchanged
+                    file_action(p, path)
+                },
+                path: project.display(path),
+                state: match (changed, deleting) {
+                    (false, _) => FileState::Unchanged,
+                    (true, true) => FileState::Removed,
+                    (true, false) => FileState::Committed,
                 },
             });
             Ok(())
@@ -680,14 +693,18 @@ fn install(p: &Plan, unrequested: Unrequested) -> Result<Outcome, AgentsError> {
             source: Box::new(source),
         }),
     };
-    step(&p.steering, &|| {
+    step(&p.steering, Some(&p.block_text), &|| {
         block::update_block(project, &p.steering, &p.block_text, preamble)
     })?;
     if let Some(s) = skill {
-        step(s, &|| managed::sync(project, s, p.skill_text.as_deref()))?;
+        step(s, p.skill_text.as_deref(), &|| {
+            managed::sync(project, s, p.skill_text.as_deref())
+        })?;
     }
     if let Some(a) = agent {
-        step(a, &|| managed::sync(project, a, p.agent_text.as_deref()))?;
+        step(a, p.agent_text.as_deref(), &|| {
+            managed::sync(project, a, p.agent_text.as_deref())
+        })?;
     }
     Ok(Outcome {
         lines,

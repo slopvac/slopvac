@@ -5,12 +5,6 @@
 //! The display tests assert on the JSON of `--format json`. The text report is checked only for
 //! the escaping that the contract names (`slopvac_sanitize::line` and `terminal`).
 #![cfg(unix)]
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "test code: a panic is a failed test"
-)]
 
 mod hooks_s6;
 
@@ -311,4 +305,65 @@ fn a_built_in_harness_prints_the_setup_document_for_install_check_and_remove() {
     let drift = w.setup(&["claude", "--check", "--format", "json"]);
     assert_eq!(drift.code, Some(1), "{}", drift.stderr);
     assert_eq!(drift.json()["exit"], 1);
+}
+
+/// "`--format json` prints the setup document" (boundary: an apply that deletes a managed file
+/// reports the deletion, not a write)
+#[test]
+fn a_built_in_apply_that_deletes_the_skill_reports_remove_and_removed() {
+    let w = World::new(&[], &config(&[], &[], ""));
+    w.setup(&["claude"]).assert_ok();
+    let skill = "./.claude/skills/slopvac-prose/SKILL.md";
+    assert!(w.exists(skill));
+    let run = w.setup(&["claude", "--no-skill", "--format", "json"]);
+    run.assert_ok();
+    let doc = run.json();
+    assert!(!w.exists(skill), "{doc}");
+    let row = file(&doc, skill);
+    assert_eq!(
+        (row["action"].as_str(), row["state"].as_str()),
+        (Some("remove"), Some("removed")),
+        "{doc}"
+    );
+}
+
+/// "`--format json` prints the setup document" (boundary: removing a harness with its own steering file keeps the skill
+/// that another still uses, and the document is the `builtin-remove` corpus example)
+#[test]
+fn removing_one_harness_keeps_the_skill_that_another_shares() {
+    let w = World::new(&[], &config(&[], &[], ""));
+    // A non-empty override gives codex its own steering file, apart from the one opencode reads.
+    w.put("AGENTS.override.md", "local override\n");
+    w.setup(&["codex"]).assert_ok();
+    w.setup(&["opencode"]).assert_ok();
+    let run = w.setup(&["codex", "--remove", "--format", "json"]);
+    run.assert_ok();
+    let doc = run.json();
+    let shared = "./.agents/skills/slopvac-prose/SKILL.md";
+    assert!(w.exists(shared), "{doc}");
+    assert_eq!(file(&doc, shared)["state"], "kept", "{doc}");
+    let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../schemas/v3/conformance/setup-output/valid/builtin-remove.json");
+    let example: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(example).unwrap()).unwrap();
+    assert_eq!(doc, example);
+}
+
+/// A notice goes to standard error and leaves standard output as the one JSON document.
+#[test]
+fn a_built_in_notice_goes_to_stderr_and_stdout_stays_one_document() {
+    let w = World::new(&[], &config(&[], &[], ""));
+    let run = w.setup(&["claude", "--agent", "--format", "json"]);
+    run.assert_ok();
+    assert_eq!(run.json()["mode"], "apply");
+    assert!(
+        run.stderr.contains("setup-reviewer-model-unset"),
+        "{}",
+        run.stderr
+    );
+    assert!(
+        !run.stdout.contains("setup-reviewer-model-unset"),
+        "{}",
+        run.stdout
+    );
 }
