@@ -35,6 +35,7 @@ Content-Length: 87\r\n
 - A header line with no colon is a framing error.
 - The body is a JSON object. A plugin that receives a top-level array (JSON-RPC batch) from the host answers it with `invalid-request` and a null id. A host that receives any body that is not an object, an array included, treats it as a framing error. Batching happens inside the params of a hook (section 5.3).
 - The plugin writes nothing but frames to standard output. Any other byte there is a framing error. Logs go to standard error (section 7).
+- A stream that ends between frames is end of input. A stream that ends after the first byte of a frame and before its last body byte is a framing error, whether or not the process has exited.
 
 A framing error is fatal. The host kills the plugin, fails every pending request with `plugin-protocol-violation`, and does not reuse the plugin during the run. A plugin that detects a framing error from the host exits with status 1.
 
