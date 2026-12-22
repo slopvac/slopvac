@@ -341,3 +341,54 @@ fix loop: report-only
 **Triage rationale.** Intent evidence: `docs/release/candidates.md:36` (step 7: the `prerelease` job "attaches the archives, checksums, wheels and `.minisig` files to the unpublished prerelease that release-please made for the tag", then publishes it) and `docs/release/candidates.md:50` ("The GitHub prerelease also carries the archives for manual download, each with a `.minisig` file"). `.github/workflows/publish-pypi.yml:377-381` defines the job `prerelease` (`GitHub prerelease`) with the condition `needs.validate.outputs.publish == 'true' && needs.validate.outputs.stable != 'true'`. `.github/workflows/release.yml:44-46` starts only on tags of the form `v[0-9]+.[0-9]+.[0-9]+`, so it does not build candidates. The documented process promises the prerelease with minisign assets for a candidate, and no run shows it. This finding does not claim why the job was skipped.
 
 **Fixed.** #1238 (`19222778`) publishes the GitHub prerelease for every candidate tag. The prerelease `rc/v3.0.0-rc.10` holds the archives, checksums and wheels, each with a `.minisig` file. The run `docs/journeys/J16-install-update/runs/2026-12-22T19-20Z.md` on `slopvac==3.0.0rc10` passes J16/S4 and S4a: the archive answers HTTP 200, its signature and its signed checksum verify against `keys/slopvac-release.pub`, and a tampered copy is refused.
+
+## JV-0014 -- Under `"$DENY"` on Linux the plugin host reports `plugin-spawn-failed` and starts no hook
+
+<!-- journey-finding
+journey: J18
+step: S5
+journey_version: 1
+commit: dc1da624a1de9e1f42cc7967017f84b28c241f58
+run: 2026-12-22T19-16Z
+triage: product-question
+severity: P2
+flag: product-decision
+-->
+
+status: open
+
+unconfirmed: found in the authoring check against a debug build of `origin/main`, not in a candidate run, because the candidate `3.0.0rc10` has no `[hooks]`.
+
+**Summary.** With `hk` locked, trusted and routed, `"$DENY" "$SLOPVAC" lint f.md` reports `plugin-spawn-failed` for `hk:fences` and `hk:count`, the document is `UNCHECKED`, and the plugin's start marker gets no line. The same command without `"$DENY"` passes, and `"$DENY" hk/plugin.py` starts the plugin. `"$DENY"` on Linux is `unshare --map-root-user --net`. The report gives no detail, so the cause is not known. The setup the launcher of `crates/slopvac-plugins/src/launch.rs` runs before it starts the plugin is one place to look; no test confirmed it, and the behaviour outside this setup is not known.
+
+**Repro.** J18 P3 and S1 to S4, then S5 with `"$DENY"` before `"$SLOPVAC"`.
+
+**Expected vs observed.** Expected: the tagger runs, `contexts_seen` is `['code']` and the exit is 0. Observed: exit 2, two `plugin-spawn-failed` entries in `unchecked`, no plugin process.
+
+**Evidence.** The authoring check of `docs/journeys/J18-plugin-hooks/runs/2026-12-22T19-16Z.md`.
+
+**Triage rationale.** No contract says whether a plugin must start inside a user namespace without network. A maintainer decides whether this is a defect of the launcher or a supported limit, and whether the error should name the cause.
+
+## JV-0015 -- The README that the site links pins an older candidate than the one it describes
+
+<!-- journey-finding
+journey: J19
+step: S2
+journey_version: 1
+commit: 4a18e3fb620dbde55c6b4554729f3e1e03226284
+run: 2026-12-22T19-16Z
+triage: suspected-regression
+severity: P3
+-->
+
+status: open
+
+**Summary.** The quick start on `https://slopvac.dev/` links the README at `rc/v3.0.0-rc.10`. Its install command is `uv tool install 'slopvac==3.0.0rc6'`, four candidates behind. The README on `main` at `dc1da624` names `3.0.0rc9` while `3.0.0rc10` is the newest wheel on PyPI. A new user who copies the command installs an older candidate than the one the site documents.
+
+**Repro.** J19 S2.
+
+**Expected vs observed.** Expected: `uv tool install 'slopvac==3.0.0rc10'`. Observed: `uv tool install 'slopvac==3.0.0rc6'`.
+
+**Evidence.** `docs/journeys/J19-docs-site/runs/2026-12-22T19-16Z.md`, section S2.
+
+**Triage rationale.** Intent evidence: `docs/guides/quick-start.md` sends the reader to the README for installation, and the README's install table names a pinned candidate until 3.0.0. Nothing states that the pin may lag the tag, so the stale pin is a suspected regression of the release step that bumps it.
