@@ -70,7 +70,7 @@ fn run(
     let steps = Cell::new(0);
     let mut seen = |input: &slopvac_engine::Input<'_>, doc: &slopvac_model::Document| {
         assert_eq!(input.source, text, "the callback sees the snapshot text");
-        assert!(!doc.findings.is_empty());
+        assert_ne!(doc.findings, []);
         PluginFixes {
             fixes: fixes.to_vec(),
             notices: Vec::new(),
@@ -149,6 +149,23 @@ fn two_insertions_at_one_offset_keep_only_the_first() {
     assert_eq!(out.result.report.skipped[0].reason, SkipReason::Overlap);
 }
 
+/// The tie check holds inside one fix too: two insertions of one finding at one offset overlap,
+/// as they do across fixes (plugin-protocol.md section 5.2).
+#[test]
+fn two_insertions_at_one_offset_inside_one_fix_skip_the_whole_fix() {
+    let out = run(
+        DOC,
+        false,
+        None,
+        &[fix(0, vec![edit(7, 7, "A"), edit(7, 7, "B")])],
+        None,
+    )
+    .unwrap();
+    assert_eq!(out.on_disk, DOC);
+    assert_eq!(out.result.report.applied, 0);
+    assert_eq!(out.result.report.skipped[0].reason, SkipReason::Overlap);
+}
+
 #[test]
 fn an_insertion_at_the_start_of_an_accepted_replacement_goes_before_its_text() {
     let out = run(
@@ -163,7 +180,7 @@ fn an_insertion_at_the_start_of_an_accepted_replacement_goes_before_its_text() {
     )
     .unwrap();
     assert_eq!(out.on_disk, "We say Bfirm. We say robust again.\n");
-    assert!(out.result.report.skipped.is_empty());
+    assert_eq!(out.result.report.skipped, []);
 }
 
 #[test]
@@ -173,7 +190,7 @@ fn an_edit_that_touches_an_unchanged_line_skips_the_whole_fix() {
     let out = run(
         text,
         false,
-        Some(&[1..=1]),
+        Some(std::slice::from_ref(&(1..=1))),
         &[fix(0, vec![edit(7, 22, "firm")])],
         None,
     )
@@ -186,7 +203,7 @@ fn an_edit_that_touches_an_unchanged_line_skips_the_whole_fix() {
     let out = run(
         text,
         false,
-        Some(&[1..=2]),
+        Some(std::slice::from_ref(&(1..=2))),
         &[fix(0, vec![edit(7, 22, "firm")])],
         None,
     )

@@ -179,7 +179,7 @@ pub fn fix_file(
 /// the findings that lint run reported. `root` is the project root the caller trusts;
 /// `path` is absolute inside it or relative to it, with no `..`. `dry_run` is as in
 /// [`fix_file`]. `changed_lines` limits fixes to edits whose every line is in one of the
-/// one-based inclusive ranges, as in [`fix_document`].
+/// one-based inclusive ranges, as in [`fix_document`](crate::fix_document).
 ///
 /// `hook` runs before each write step, named by the [`Step`] it receives. An error from it
 /// fails that step: it becomes a [`FixError`], except at the group step, where it is a

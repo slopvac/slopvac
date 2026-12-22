@@ -16,12 +16,12 @@ Assumptions: a fix is the set of edits that name one finding index; `rules` take
 |---|---|---|
 | 1,000 edits ... counted per fixer result. | `hooks_s4_caps::a_result_of_exactly_1000_edits_applies` | boundary |
 | A single result over a limit is `plugin-output-invalid`. | `hooks_s4_caps::a_result_of_1001_edits_is_plugin_output_invalid` | boundary |
-| 1 MiB of inserted text ... counted per fixer result. | `hooks_s4_caps::a_result_inserting_exactly_1_mib_applies` | boundary |
-| A single result over a limit is `plugin-output-invalid`. | `hooks_s4_caps::a_result_inserting_one_byte_over_1_mib_is_plugin_output_invalid` | boundary |
+| 1 MiB of inserted text ... counted per fixer result. | `plugin_fixers::tests::the_parser_accepts_exactly_1_mib_with_a_wide_span_and_refuses_one_byte_more` | boundary |
+| A single result over a limit is `plugin-output-invalid`. | `plugin_fixers::tests::the_parser_accepts_exactly_1_mib_with_a_wide_span_and_refuses_one_byte_more` | boundary |
 | ... again across all fixers of one document: 1,000 edits. | `hooks_s4_caps::two_fixers_with_1000_edits_in_all_both_apply` | behavior |
 | A result that would push the document's total over a limit is dropped whole, with the `info` notice `fix-plugin-budget`. | `hooks_s4_caps::a_second_fixer_that_pushes_the_edit_total_over_1000_is_dropped_whole` | refusal |
-| ... counted ... again across all fixers of one document: 1 MiB of inserted text. | `hooks_s4_caps::a_second_fixer_that_pushes_inserted_text_over_1_mib_is_dropped_whole` | refusal |
-| ... counted ... across all fixers: the total at the limit applies. | `hooks_s4_caps::two_fixers_inserting_exactly_1_mib_in_all_both_apply` | boundary |
+| ... counted ... again across all fixers of one document: 1 MiB of inserted text. | `plugin_fixers::tests::a_reply_past_the_document_total_is_dropped_whole_and_the_next_is_taken` | refusal |
+| ... counted ... across all fixers: the total at the limit applies. | `plugin_fixers::tests::a_total_at_each_limit_is_taken` | boundary |
 | `[[hooks.fixers]]` entries take `hook` and `rules`, a list of rule ids or `<plugin>:*` patterns. The list is the fixer allowlist. `lint --fix` runs them. The committed bytes are linted again (`file.rs:288`). | `hooks_s4_enable::lint_fix_runs_a_listed_fixer_and_the_relint_no_longer_flags_the_word` | behavior (absence) |
 | `lint --fix` runs them. | `hooks_s4_enable::lint_without_fix_never_starts_the_fixer` | behavior (absence) |
 | A listed plugin whose hook is not named in `[hooks]` changes nothing. | `hooks_s4_enable::a_listed_plugin_with_no_fixers_entry_never_starts_and_changes_nothing` | behavior (absence) |
@@ -47,10 +47,12 @@ Assumptions: a fix is the set of edits that name one finding index; `rules` take
 | The check is `lines_changed`, so every line from the edit's first to its last must be changed. | `hooks_s4_merge::a_two_line_edit_on_two_changed_lines_applies` | boundary |
 | ... every line from the edit's first to its last must be changed. | `hooks_s4_merge::a_one_line_edit_on_the_changed_line_of_a_two_line_finding_applies` | boundary |
 | A file whose plugin edits are all skipped and that has no built-in edit is unchanged text. | `hooks_s4_merge::a_file_whose_plugin_edits_are_all_skipped_is_not_rewritten` | refusal |
-| `lint --fix --dry-run` prints the unified diff and leaves the files as they are. The flag works only with a text-shaped format, the default `text` included. A dry run calls the callback, because the diff needs the edits, and runs no step. | `hooks_s4_preview::a_dry_run_prints_the_plugin_diff_and_writes_nothing` | behavior |
+| `lint --fix --dry-run` prints the unified diff and leaves the files as they are. The flag works only with a text-shaped format, the default `text` included, and never with `--out`: a preview has no file destination. A dry run calls the callback, because the diff needs the edits, and runs no step. | `hooks_s4_preview::a_dry_run_prints_the_plugin_diff_and_writes_nothing` | behavior |
 | The exit code follows the report of the unfixed text. | `hooks_s4_preview::a_dry_run_exit_code_follows_the_unfixed_text` | behavior |
 | With a machine format such as `json` or `sarif` it is a usage error, so a diff never shares stdout with a report. | `hooks_s4_preview::a_dry_run_with_a_machine_format_is_a_usage_error` | refusal |
 | `--dry-run` without `--fix` is a usage error. | `hooks_s4_preview::a_dry_run_without_fix_is_a_usage_error` | refusal |
+| A file destination is a usage error in a preview (`dry-run-out-unsupported`), whatever the format, and nothing is written. | `hooks_s4_preview::a_dry_run_with_a_file_destination_is_a_usage_error_and_creates_no_file`, `run::tests::a_dry_run_option_error_has_one_code_per_cause` | refusal |
+| The diff is escaped for the terminal at delivery. | `hooks_s4_preview::a_dry_run_diff_escapes_terminal_controls_of_existing_source_lines` | behavior |
 | When that file is a refused or `--allow-path` target of section 6 ... plugin edits are withheld, with the notice `fix-plugin-protected`. | `hooks_s4_protected::plugin_edits_are_withheld_for_a_protected_path` | refusal |
 | Built-in fixes keep their current rules. | `hooks_s4_protected::a_built_in_fix_still_applies_in_a_protected_file` | behavior |
 | Absence case: an ordinary path is not protected. | `hooks_s4_protected::an_ordinary_path_gets_the_plugin_fix_and_no_protected_notice` | behavior (absence) |

@@ -638,6 +638,7 @@ document-invalid error
 document-too-large error
 dry-run-format-unsupported error
 dry-run-needs-fix error
+dry-run-out-unsupported error
 engine-bad-range text
 engine-binary-budget text
 engine-binary-declined-format text

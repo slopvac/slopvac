@@ -80,7 +80,7 @@ fn an_untrusted_fixer_plugin_exits_2_before_any_spawn_and_writes_nothing() {
     world.script("acme", &replace_robust());
     let run = world.fix("a.md", &[]);
     assert_eq!(run.code(), Some(2), "{}", run.stderr());
-    assert!(run.reports_code("plugin-untrusted"), "{}", run.stderr());
+    run.expect_notice("plugin-untrusted", None);
     assert_eq!(world.spawns("acme"), 0);
     assert_eq!(world.text("a.md"), DOC);
 }
@@ -99,11 +99,7 @@ fn a_fixer_entry_for_an_undeclared_hook_is_config_hook_unclaimed() {
     world.write("a.md", DOC);
     let run = world.fix("a.md", &[]);
     assert_eq!(run.code(), Some(2), "{}", run.stderr());
-    assert!(
-        run.reports_code("config-hook-unclaimed"),
-        "{}",
-        run.stderr()
-    );
+    run.expect_notice("config-hook-unclaimed", None);
     assert_eq!(world.spawns("acme"), 0);
     assert_eq!(world.text("a.md"), DOC);
 }
@@ -122,11 +118,7 @@ fn a_fixer_entry_for_a_hook_of_another_kind_is_config_hook_unclaimed() {
     world.write("a.md", DOC);
     let run = world.fix("a.md", &[]);
     assert_eq!(run.code(), Some(2), "{}", run.stderr());
-    assert!(
-        run.reports_code("config-hook-unclaimed"),
-        "{}",
-        run.stderr()
-    );
+    run.expect_notice("config-hook-unclaimed", None);
     assert_eq!(world.text("a.md"), DOC);
 }
 
@@ -171,7 +163,7 @@ fn a_file_changed_after_the_read_is_refused_and_keeps_the_other_writers_bytes() 
     );
     let run = world.fix("a.md", &[]);
     assert_eq!(run.code(), Some(2), "{}", run.stderr());
-    assert!(run.reports_code("fix-changed"), "{}", run.stderr());
+    run.expect_notice("fix-changed", Some("a.md"));
     assert_eq!(world.text("a.md"), other);
 }
 
@@ -207,11 +199,7 @@ fn an_edit_that_names_no_finding_rejects_the_document_result() {
     );
     let run = world.fix("a.md", &[]);
     assert_eq!(run.code(), Some(2), "{}", run.stderr());
-    assert!(
-        run.reports_code("plugin-output-invalid"),
-        "{}",
-        run.stderr()
-    );
+    run.expect_notice("plugin-output-invalid", Some("a.md"));
     assert_eq!(world.text("a.md"), DOC);
 }
 
@@ -228,11 +216,7 @@ fn an_edit_outside_its_finding_span_rejects_the_document_result() {
     );
     let run = world.fix("a.md", &[]);
     assert_eq!(run.code(), Some(2), "{}", run.stderr());
-    assert!(
-        run.reports_code("plugin-output-invalid"),
-        "{}",
-        run.stderr()
-    );
+    run.expect_notice("plugin-output-invalid", Some("a.md"));
     assert_eq!(world.text("a.md"), DOC);
 }
 
@@ -250,10 +234,6 @@ fn two_overlapping_edits_in_one_result_reject_the_document_result() {
     );
     let run = world.fix("a.md", &[]);
     assert_eq!(run.code(), Some(2), "{}", run.stderr());
-    assert!(
-        run.reports_code("plugin-output-invalid"),
-        "{}",
-        run.stderr()
-    );
+    run.expect_notice("plugin-output-invalid", Some("a.md"));
     assert_eq!(world.text("a.md"), DOC);
 }

@@ -148,31 +148,23 @@ impl Run {
             .unwrap_or_default()
     }
 
-    /// The code is reported in a structured place: a notice, an `unchecked` entry of a document
-    /// or an `error[<code>]:` line of a refused run.
-    pub(crate) fn reports_code(&self, code: &str) -> bool {
-        fn holds(value: &Value, code: &str) -> bool {
-            match value {
-                Value::String(s) => s == code,
-                Value::Array(items) => items.iter().any(|v| holds(v, code)),
-                Value::Object(map) => {
-                    map.get("code").is_some_and(|c| c == code)
-                        || map.values().any(|v| holds(v, code))
-                }
-                _ => false,
-            }
-        }
-        let refused = self
-            .stderr()
-            .lines()
-            .any(|l| l.starts_with(&format!("error[{code}]: ")));
-        refused
-            || self.json.as_ref().is_some_and(|r| {
-                holds(&r["notices"], code)
-                    || r["documents"]
-                        .as_array()
-                        .is_some_and(|docs| docs.iter().any(|d| holds(&d["unchecked"], code)))
-            })
+    /// The report carries exactly one notice with `code`, at `path` (`None`: a notice about no
+    /// file), and it is a warning. The fields are read from the JSON report, never from text.
+    pub(crate) fn expect_notice(&self, code: &str, path: Option<&str>) {
+        let found = self.notices(code);
+        assert_eq!(found.len(), 1, "notices with {code}: {found:?}");
+        assert_eq!(found[0]["level"], "warning", "{:?}", found[0]);
+        assert_eq!(found[0]["path"].as_str(), path, "{:?}", found[0]);
+    }
+
+    /// The run was refused as a usage error under `code`: exit 2, nothing on standard output,
+    /// and the first line of standard error is the typed `error[<code>]: ` line.
+    pub(crate) fn expect_refused(&self, code: &str) {
+        assert_eq!(self.code(), Some(2), "{}", self.stderr());
+        assert!(self.out.stdout.is_empty(), "{}", self.stdout());
+        let stderr = self.stderr();
+        let first = stderr.lines().next().unwrap_or_default();
+        assert!(first.starts_with(&format!("error[{code}]: ")), "{stderr}");
     }
 
     /// The `(rule_id, matched_text)` of each finding of the one document, in report order.

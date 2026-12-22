@@ -29,22 +29,11 @@ fn control(world: &World) {
 /// > When that file is a refused or `--allow-path` target of section 6 ... plugin edits are
 /// > withheld, with the notice `fix-plugin-protected`.
 ///
-/// Every row of the deny list, as a lintable Markdown path.
+/// One row of the deny list through the trusted process. The whole table is checked in process
+/// by `plugin_fixers.rs`.
 #[rstest]
 #[case::env_star(".env.md")]
-#[case::env_case_folded(".ENV.md")]
-#[case::slopvac_dir(".slopvac/notes.md")]
-#[case::husky(".husky/notes.md")]
-#[case::husky_case_folded(".Husky/notes.md")]
-#[case::githooks(".githooks/notes.md")]
-#[case::git_at_depth("docs/.git/notes.md")]
 #[case::github_workflows(".github/workflows/notes.md")]
-#[case::github_other(".github/notes.md")]
-#[case::codex(".codex/notes.md")]
-#[case::kiro_hooks(".kiro/hooks/notes.md")]
-#[case::vscode(".vscode/notes.md")]
-#[case::devcontainer(".devcontainer/notes.md")]
-#[case::idea(".idea/notes.md")]
 fn plugin_edits_are_withheld_for_a_protected_path(#[case] path: &str) {
     let world = acme(&[EVALUATIVE], "");
     world.write(path, DOC);

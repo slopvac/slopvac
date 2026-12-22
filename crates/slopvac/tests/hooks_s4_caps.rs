@@ -14,8 +14,6 @@ mod hooks_s4;
 use hooks_s4::{EVALUATIVE, FIRST_PERSON, Plugin, World, acme, fixer_entry, robust_lines};
 use serde_json::json;
 
-const MIB: usize = 1024 * 1024;
-
 fn two_fixers() -> World {
     let config = format!(
         "{}{}",
@@ -66,33 +64,13 @@ fn a_result_of_1001_edits_is_plugin_output_invalid() {
     );
     let run = world.fix("a.md", &[]);
     assert_eq!(run.code(), Some(2), "{}", run.stderr());
-    assert!(
-        run.reports_code("plugin-output-invalid"),
-        "{}",
-        run.stderr()
-    );
+    run.expect_notice("plugin-output-invalid", Some("a.md"));
     assert_eq!(world.text("a.md"), doc);
 }
 
-/// > A single result over a limit is `plugin-output-invalid`.
-#[test]
-fn a_result_inserting_one_byte_over_1_mib_is_plugin_output_invalid() {
-    let world = acme(&[EVALUATIVE], "");
-    let doc = "# T\n\nIt is robust.\n";
-    world.write("a.md", doc);
-    world.script(
-        "acme",
-        &json!({ "fix": { "edits": [{ "find": "robust", "with_len": MIB + 1 }] } }),
-    );
-    let run = world.fix("a.md", &[]);
-    assert_eq!(run.code(), Some(2), "{}", run.stderr());
-    assert!(
-        run.reports_code("plugin-output-invalid"),
-        "{}",
-        run.stderr()
-    );
-    assert_eq!(world.text("a.md"), doc);
-}
+// The 1 MiB boundary of one result is the parser's: `plugin_fixers.rs` tests `parse_edits` at
+// exactly 1 MiB and one byte more with a span wide enough to reach the ceiling. A six-byte
+// finding, as these documents have, hits the smaller span-derived cap first.
 
 /// > ... again across all fixers of one document: 1,000 edits.
 ///

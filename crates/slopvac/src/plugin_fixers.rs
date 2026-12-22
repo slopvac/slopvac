@@ -67,6 +67,23 @@ impl PluginFixer {
             )
         })
     }
+
+    /// The indexes of `findings` that this fixer takes: it lists the rule, nothing took the
+    /// finding yet, it has no built-in fix, and it has a span. A finding with no extent (a
+    /// metric finding) has nothing to authorize an edit, so it is never sent.
+    fn select(&self, findings: &[Finding], taken: &[bool]) -> Vec<usize> {
+        findings
+            .iter()
+            .enumerate()
+            .filter(|(at, f)| {
+                !taken[*at]
+                    && f.fix().is_none()
+                    && f.extent().is_some()
+                    && self.lists(f.rule_id().as_str())
+            })
+            .map(|(at, _)| at)
+            .collect()
+    }
 }
 
 /// The fixers of a run, in config order, and the targets they may not edit.
@@ -103,15 +120,7 @@ impl Fixers {
         let mut taken = vec![false; doc.findings.len()];
         let mut budget = Budget::default();
         for fixer in &self.fixers {
-            let selected: Vec<usize> = doc
-                .findings
-                .iter()
-                .enumerate()
-                .filter(|(at, f)| {
-                    !taken[*at] && f.fix().is_none() && fixer.lists(f.rule_id().as_str())
-                })
-                .map(|(at, _)| at)
-                .collect();
+            let selected = fixer.select(&doc.findings, &taken);
             if selected.is_empty() {
                 continue;
             }
@@ -129,18 +138,35 @@ impl Fixers {
                     continue;
                 }
             };
-            let bytes: usize = reply.iter().map(|e| e.text.len()).sum();
-            if let Err(limit) = budget.admit(reply.len(), bytes) {
-                out.notices.push(slopvac_engine::fix_plugin_budget(
-                    input.path,
-                    &fixer.label,
-                    limit,
-                ));
-                continue;
-            }
-            out.fixes.extend(group(&reply, &selected));
+            admit_reply(
+                &mut budget,
+                &reply,
+                &selected,
+                input.path,
+                &fixer.label,
+                &mut out,
+            );
         }
         out
+    }
+}
+
+/// Take `reply` into `out` when the document's `budget` admits it whole, else drop it whole and
+/// add the `fix-plugin-budget` notice.
+fn admit_reply(
+    budget: &mut Budget,
+    reply: &[FixEdit],
+    selected: &[usize],
+    path: &str,
+    label: &str,
+    out: &mut PluginFixes,
+) {
+    let bytes: usize = reply.iter().map(|e| e.text.len()).sum();
+    match budget.admit(reply.len(), bytes) {
+        Ok(()) => out.fixes.extend(group(reply, selected)),
+        Err(limit) => out
+            .notices
+            .push(slopvac_engine::fix_plugin_budget(path, label, limit)),
     }
 }
 
@@ -227,6 +253,132 @@ mod tests {
         assert_eq!(budget.admit(1, MIB / 2 + 1), Ok(()));
         assert_eq!(budget.admit(1, MIB / 2), Err("1 MiB of inserted text"));
         assert_eq!(budget.admit(1, MIB / 2 - 1), Ok(()));
+    }
+
+    fn finding(rule: &str, extent: Option<(usize, usize)>) -> Finding {
+        use slopvac_model::{
+            AiSignal, CategoryName, Extent, LineCol, NonEmptyString, PackId, RuleId,
+        };
+        let at = LineCol::new(1, 1).unwrap();
+        Finding::new(
+            RuleId::new(rule).unwrap(),
+            PackId::new("core").unwrap(),
+            CategoryName::new("cat").unwrap(),
+            Severity::Warning,
+            NonEmptyString::new("m").unwrap(),
+            at,
+            AiSignal::None,
+        )
+        .with_extent(extent.map(|(s, e)| Extent {
+            span: Span::new(s, e).unwrap(),
+            end: at,
+        }))
+    }
+
+    fn acme_fixer(rules: &[&str]) -> PluginFixer {
+        PluginFixer {
+            host: Arc::new(PluginHost::new(Vec::new(), Box::new(|| Err("none")))),
+            hook: "fix".to_owned(),
+            label: "acme:fix".to_owned(),
+            rules: rules.iter().map(|r| (*r).to_owned()).collect(),
+        }
+    }
+
+    fn reply(finding: u64, bytes: usize) -> Vec<FixEdit> {
+        vec![FixEdit {
+            finding,
+            span: WireSpan { start: 0, end: 0 },
+            text: "y".repeat(bytes),
+        }]
+    }
+
+    /// A metric finding has no extent. The wire form would give it the span `0..0`, which the
+    /// parser reads as an insertion point, so such a finding is never sent to a fixer.
+    #[test]
+    fn a_finding_without_an_extent_authorizes_no_edit() {
+        let findings = [finding("core:a.b", None), finding("core:a.b", Some((2, 6)))];
+        let fixer = acme_fixer(&["core:a.b"]);
+        assert_eq!(fixer.select(&findings, &[false, false]), vec![1]);
+    }
+
+    /// The reply cap is the 1 MiB ceiling once the findings span enough text, and the same
+    /// parser refuses one byte more. A short span has the smaller cap (4 x span + 4,096).
+    #[test]
+    fn the_parser_accepts_exactly_1_mib_with_a_wide_span_and_refuses_one_byte_more() {
+        let text = "a".repeat(300_000);
+        let wide = [PluginFinding {
+            rule: "core:x".into(),
+            severity: "warning".into(),
+            span: WireSpan {
+                start: 0,
+                end: 300_000,
+            },
+            message: "m".into(),
+        }];
+        let one = |bytes: usize| {
+            serde_json::json!({"edits": [{
+                "finding": 0, "span": {"start": 0, "end": 0}, "text": "y".repeat(bytes)
+            }]})
+        };
+        let parse = |bytes: usize| slopvac_plugins::hooks::parse_edits(&one(bytes), &text, &wide);
+        assert_eq!(parse(MIB).unwrap().len(), 1);
+        assert_eq!(
+            parse(MIB + 1).unwrap_err().slopvac_code(),
+            "plugin-output-invalid"
+        );
+        let short = [PluginFinding {
+            span: WireSpan { start: 0, end: 6 },
+            ..wide[0].clone()
+        }];
+        let cap = 4 * 6 + 4096;
+        let narrow = |bytes: usize| slopvac_plugins::hooks::parse_edits(&one(bytes), &text, &short);
+        assert!(narrow(cap).is_ok());
+        assert!(narrow(cap + 1).is_err());
+    }
+
+    /// Typed replies through the wiring: the reply that passes the document total is dropped
+    /// whole with the `fix-plugin-budget` notice, and the next one is still taken.
+    #[test]
+    fn a_reply_past_the_document_total_is_dropped_whole_and_the_next_is_taken() {
+        let mut budget = Budget::default();
+        let mut out = PluginFixes::default();
+        let selected = [0];
+        let mut take = |reply: &[FixEdit]| {
+            admit_reply(&mut budget, reply, &selected, "a.md", "acme:fix", &mut out);
+        };
+        take(&reply(0, MIB / 2 + 1));
+        take(&reply(0, MIB / 2));
+        take(&reply(0, MIB / 2 - 1));
+        assert_eq!(out.fixes.len(), 2, "the second reply is gone, whole");
+        let codes: Vec<&str> = out.notices.iter().map(|n| n.code.as_str()).collect();
+        assert_eq!(codes, ["fix-plugin-budget"]);
+        assert!(out.notices[0].message.as_str().contains("1 MiB"));
+    }
+
+    /// Every row of the deny list withholds a Markdown path from fixers. One process case in
+    /// `hooks_s4_protected.rs` shows the wiring; the table is checked here, with no fixture.
+    #[test]
+    fn the_deny_list_withholds_each_protected_path_from_fixers() {
+        let fixers = Fixers::default();
+        for path in [
+            ".env.md",
+            ".ENV.md",
+            ".slopvac/notes.md",
+            ".husky/notes.md",
+            ".Husky/notes.md",
+            ".githooks/notes.md",
+            "docs/.git/notes.md",
+            ".github/workflows/notes.md",
+            ".github/notes.md",
+            ".codex/notes.md",
+            ".kiro/hooks/notes.md",
+            ".vscode/notes.md",
+            ".devcontainer/notes.md",
+            ".idea/notes.md",
+        ] {
+            assert!(fixers.withholds(path, Path::new(path)), "{path}");
+        }
+        assert!(!fixers.withholds("docs/notes.md", Path::new("docs/notes.md")));
     }
 
     #[test]

@@ -322,7 +322,10 @@ pub fn fix_document_with(
             changed_lines,
             by_plugin,
         );
-        if reason.is_none() && by_plugin && ties_an_insertion(fix.edits(), &edits) {
+        if reason.is_none()
+            && by_plugin
+            && (ties_itself(fix.edits()) || ties_an_insertion(fix.edits(), &edits))
+        {
             reason = Some(SkipReason::Overlap);
         }
         // A table cell keeps the width of its text, or the borders no longer line up.
@@ -529,6 +532,16 @@ fn ties_an_insertion(fix: &[Edit], accepted: &[Edit]) -> bool {
     fix.iter().any(|e| {
         e.span.start() == e.span.end()
             && accepted
+                .iter()
+                .any(|a| a.span.start() == a.span.end() && a.span.start() == e.span.start())
+    })
+}
+
+/// Whether two insertions of `fix` sit at one offset: they overlap, as two fixes' would.
+fn ties_itself(fix: &[Edit]) -> bool {
+    fix.iter().enumerate().any(|(i, e)| {
+        e.span.start() == e.span.end()
+            && fix[..i]
                 .iter()
                 .any(|a| a.span.start() == a.span.end() && a.span.start() == e.span.start())
     })

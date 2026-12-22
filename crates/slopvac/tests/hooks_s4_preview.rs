@@ -68,9 +68,7 @@ fn a_dry_run_with_a_machine_format_is_a_usage_error(#[case] format: &str) {
         control.stderr()
     );
     let run = world.run(&["lint", "--fix", "--dry-run", "--format", format, "a.md"]);
-    assert_eq!(run.code(), Some(2), "{}", run.stderr());
-    assert!(run.stderr().contains("dry-run"), "{}", run.stderr());
-    assert!(run.stdout().is_empty(), "{}", run.stdout());
+    run.expect_refused("dry-run-format-unsupported");
     assert_eq!(world.text("a.md"), DOC);
 }
 
@@ -89,7 +87,48 @@ fn a_dry_run_without_fix_is_a_usage_error() {
         control.stderr()
     );
     let run = world.run(&["lint", "--dry-run", "a.md"]);
-    assert_eq!(run.code(), Some(2), "{}", run.stderr());
-    assert!(run.stderr().contains("dry-run"), "{}", run.stderr());
+    run.expect_refused("dry-run-needs-fix");
     assert_eq!(world.text("a.md"), DOC);
+}
+
+/// > ... a file destination is a usage error: the preview writes nothing.
+///
+/// Explicit `--format text` is text-shaped, so only the destination refuses the run, before
+/// the lint: no report file, no fixer request, the source as it was.
+#[rstest]
+#[case::out_with_text(&["--format", "text", "--out", "report.txt"])]
+#[case::out_alone(&["--out", "report.txt"])]
+fn a_dry_run_with_a_file_destination_is_a_usage_error_and_creates_no_file(#[case] extra: &[&str]) {
+    let world = acme(&[EVALUATIVE], "");
+    world.write("a.md", DOC);
+    world.script("acme", &replace_robust());
+    let mut args = vec!["lint", "--fix", "--dry-run"];
+    args.extend_from_slice(extra);
+    args.push("a.md");
+    let run = world.run(&args);
+    run.expect_refused("dry-run-out-unsupported");
+    assert!(!world.project().join("report.txt").exists());
+    assert_eq!(world.fix_requests("acme"), Vec::<serde_json::Value>::new());
+    assert_eq!(world.text("a.md"), DOC);
+}
+
+/// > The diff is escaped for the terminal at delivery.
+///
+/// A source line near the change carries an escape sequence. The diff shows it as text.
+#[test]
+fn a_dry_run_diff_escapes_terminal_controls_of_existing_source_lines() {
+    let world = acme(&[EVALUATIVE], "");
+    let doc = "# T\n\nGrey \u{1b}[31mred\u{7} text.\n\nIt is robust.\n";
+    world.write("a.md", doc);
+    world.script("acme", &replace_robust());
+    let run = world.run(&["lint", "--fix", "--dry-run", "a.md"]);
+    assert!(
+        run.stdout().contains("+It is acmefixed."),
+        "{}",
+        run.stdout()
+    );
+    assert!(!run.out.stdout.contains(&0x1b), "{:?}", run.stdout());
+    assert!(!run.out.stdout.contains(&0x07), "{:?}", run.stdout());
+    assert!(run.stdout().contains("\\u{1b}[31mred"), "{}", run.stdout());
+    assert_eq!(world.text("a.md"), doc);
 }

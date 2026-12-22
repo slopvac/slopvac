@@ -1106,7 +1106,7 @@ fn reject_explain_config_options(m: &ArgMatches) -> Result<(), CliError> {
     Ok(())
 }
 
-/// Refuse `--dry-run` without `--fix`, and with a format that is not text-shaped: the diff goes
+/// Refuse `--dry-run` without `--fix`, with `--out`, and with a format that is not text-shaped: the diff goes
 /// to standard output, so it must not share it with a machine report.
 fn reject_dry_run_options(m: &ArgMatches, env: &dyn crate::env::Env) -> Result<(), CliError> {
     use crate::lint_messages::LintOptionError;
@@ -1115,6 +1115,11 @@ fn reject_dry_run_options(m: &ArgMatches, env: &dyn crate::env::Env) -> Result<(
     }
     if !m.get_flag("fix") {
         return Err(LintOptionError::DryRunNeedsFix.into());
+    }
+    // A preview writes nothing, so a file destination is refused whatever the format: the
+    // report delivery would write it.
+    if m.get_one::<std::path::PathBuf>("out").is_some() {
+        return Err(LintOptionError::DryRunOut.into());
     }
     if !matches!(
         output::resolve_format(m, env),
@@ -1631,7 +1636,8 @@ fn lint_with(
         let _ = writeln!(err_out, "{err}");
     }
     if !outcome.diff.is_empty() {
-        write_stdout(out, outcome.diff.as_bytes())?;
+        // The diff holds source lines, which can carry terminal controls: escape at delivery.
+        write_stdout(out, slopvac_sanitize::terminal(&outcome.diff).as_bytes())?;
     }
     output::deliver(m, &outcome, console, out, err_out)?;
     tracing::info!(documents = outcome.documents, "lint done");
@@ -1689,6 +1695,49 @@ mod tests {
                 refusal.to_string().contains(&format!("`--format {shown}`")),
                 "{refusal}"
             );
+        }
+    }
+
+    /// `--dry-run` is refused with its own typed code for each cause: no `--fix`, a file
+    /// destination (whatever the format) and a machine format.
+    #[test]
+    fn a_dry_run_option_error_has_one_code_per_cause() {
+        let env = crate::env::MapEnv::new(&[], false);
+        let code = |args: &[&str]| {
+            let mut argv = vec!["slopvac", "lint"];
+            argv.extend_from_slice(args);
+            let matches = crate::cli::command().try_get_matches_from(argv).unwrap();
+            let (_, m) = matches.subcommand().unwrap();
+            super::reject_dry_run_options(m, &env).err().map(|e| e.code)
+        };
+        assert_eq!(code(&["--fix", "--dry-run", "a.md"]), None);
+        assert_eq!(code(&["--dry-run", "a.md"]), Some("dry-run-needs-fix"));
+        assert_eq!(
+            code(&["--fix", "--dry-run", "--format", "json", "a.md"]),
+            Some("dry-run-format-unsupported")
+        );
+        for out in [
+            &["--fix", "--dry-run", "--out", "r.txt", "a.md"][..],
+            &[
+                "--fix",
+                "--dry-run",
+                "--format",
+                "text",
+                "--out",
+                "r.txt",
+                "a.md",
+            ][..],
+            &[
+                "--fix",
+                "--dry-run",
+                "--format",
+                "json",
+                "--out",
+                "r.txt",
+                "a.md",
+            ][..],
+        ] {
+            assert_eq!(code(out), Some("dry-run-out-unsupported"), "{out:?}");
         }
     }
 
