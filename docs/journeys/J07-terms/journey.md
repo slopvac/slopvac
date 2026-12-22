@@ -41,7 +41,7 @@ printf 'Use GitHub and Kubernetes and K8s and seamless.\n' > good.md
 cd "$JROOT/work/j07/p"
 rc=0; "$SLOPVAC" terms list > l.txt || rc=$?; echo "exit=$rc"; wc -c < l.txt | tr -d ' '
 rc=0; "$SLOPVAC" terms list --builtin > b.txt || rc=$?; echo "builtin exit=$rc"
-wc -l < b.txt | tr -d ' '; awk -F'\t' '{print NF}' b.txt | sort -u; awk -F'\t' '{print $3}' b.txt | sort -u; grep -c '^Kubernetes	' b.txt || true
+wc -l < b.txt | tr -d ' '; awk -F'\t' '{print NF}' b.txt | sort -u; awk -F'\t' '{print $3}' b.txt | sort -u; grep -c "^Kubernetes$(printf '\t')" b.txt || true
 test -e .slopvac && echo "DIR CREATED" || echo "no .slopvac"
 ```
 
