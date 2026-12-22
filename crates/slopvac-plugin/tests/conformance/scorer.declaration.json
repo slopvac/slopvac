@@ -1,0 +1,13 @@
+{
+  "network": false,
+  "hooks": [
+    {
+      "kind": "scorer",
+      "id": "density"
+    }
+  ],
+  "features": {
+    "required": [],
+    "optional": []
+  }
+}

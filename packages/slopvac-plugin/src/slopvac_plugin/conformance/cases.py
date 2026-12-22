@@ -1,4 +1,4 @@
-"""Plugin conformance cases P1 to P19 (docs/contract/plugin-protocol.md, section 12.2).
+"""Plugin conformance cases P1 to P24 (docs/contract/plugin-protocol.md, section 12.2).
 
 The checks here do not import the SDK's validators. The suite is the oracle, so it
 carries its own short copies of the span and edit rules.
@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import itertools
+import json
 import os
 import time
 from collections.abc import Callable, Iterator, Sequence
@@ -15,11 +16,27 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .samples import DOCUMENT_KINDS, params_for
+from .._schema import schema_dir
+from .samples import (
+    DOCUMENT_KINDS,
+    binary_document,
+    binary_sample,
+    embedded_part,
+    params_for,
+)
 from .schemas import MAX_UNIQUE_ITEMS, Schemas
-from .session import CaseFailure, CaseSkip, Session, serialise
+from .session import CaseFailure, CaseSkip, Session, SuiteError, serialise
 
-ALL_KINDS = ("tagger", "extractor", "reporter", "fixer", "scorer", "provider", "recipe")
+ALL_KINDS = (
+    "tagger",
+    "extractor",
+    "reporter",
+    "fixer",
+    "scorer",
+    "provider",
+    "recipe",
+    "binary-extractor",
+)
 RESULT_DEFS = {
     "tagger": "TagResult",
     "extractor": "ExtractResult",
@@ -28,6 +45,7 @@ RESULT_DEFS = {
     "scorer": "ScoreResult",
     "provider": "CompleteResult",
     "recipe": "RecipeResult",
+    "binary-extractor": "BinaryExtractResult",
 }
 METHODS = {
     "tagger": "tagger/tag",
@@ -37,6 +55,7 @@ METHODS = {
     "scorer": "scorer/score",
     "provider": "provider/complete",
     "recipe": "recipe/plan",
+    "binary-extractor": "binary-extractor/extract",
 }
 MAX_MESSAGE_BYTES = 16 * 1024 * 1024
 MAX_IN_FLIGHT = 16  # section 6.1: the host ceiling
@@ -55,6 +74,8 @@ class Env:
     inputs: dict[str, Any] = field(default_factory=dict)
     declaration: dict[str, Any] | None = None
     hooks: list[tuple[str, str]] = field(default_factory=list)
+    # The formats each binary-extractor hook declared in its initialize reply.
+    formats: dict[str, tuple[str, ...]] = field(default_factory=dict)
     # The wall-clock limit (time.monotonic) of the running case; the runner sets it.
     deadline: float | None = None
 
@@ -100,7 +121,7 @@ class Env:
         ]
 
     def params(self, kind: str, hook_id: str) -> dict[str, Any]:
-        return params_for(kind, hook_id, self.inputs)
+        return params_for(kind, hook_id, self.inputs, self.formats.get(hook_id, ()))
 
 
 def require(condition: bool, message: str) -> None:
@@ -239,6 +260,9 @@ def check_result(env: Env, kind: str, params: dict[str, Any], result: Any) -> No
                 "error" in entry or entry.get("model"), "entry needs text and model"
             )
         return
+    if kind == "binary-extractor":
+        check_binary_result(params, result)
+        return
     if kind not in DOCUMENT_KINDS:
         return
     docs = {d["id"]: d for d in params["documents"]}
@@ -261,6 +285,25 @@ def check_result(env: Env, kind: str, params: dict[str, Any], result: Any) -> No
             edits = entry.get("edits", [])
             check_spans(data, [e["span"] for e in edits], "edit span")
             check_edits(doc, edits)
+
+
+def check_binary_result(params: dict[str, Any], result: Any) -> None:
+    """Section 5.5.3: one entry per document, spans inside the file, unique locators."""
+    docs = {d["id"]: d for d in params["documents"]}
+    got_ids = [e["document"] for e in result["results"]]
+    require(sorted(got_ids) == sorted(docs), "exactly one entry per document")
+    for entry in result["results"]:
+        length = docs[entry["document"]]["byte_length"]
+        segments = entry.get("segments", [])
+        for segment in segments:
+            span = segment["span"]
+            require(
+                0 <= span["start"] <= span["end"] <= length,
+                f"segment span [{span['start']}, {span['end']}) lies outside "
+                f"{length} bytes",
+            )
+        locators = [segment["locator"] for segment in segments]
+        require(len(set(locators)) == len(locators), "a locator repeats in one result")
 
 
 def request_size(request_id: int, method: str, params: dict[str, Any]) -> int:
@@ -456,28 +499,36 @@ def p6(env: Env) -> None:
             error_of(s.request(METHODS[kind], first), -32602, "invalid-params")
         for kind in ALL_KINDS:
             if kind not in declared:
+                key = "extractor" if kind == "binary-extractor" else kind
                 error_of(
-                    s.request(METHODS[kind], {kind: "x"}), -32601, "method-not-found"
+                    s.request(METHODS[kind], {key: "x"}), -32601, "method-not-found"
                 )
 
 
 @case("P7", "an invalid document fails alone")
 def p7(env: Env) -> None:
-    kinds = [k for k, _ in env.callable_hooks() if k in DOCUMENT_KINDS]
-    todo = [
-        (k, i)
-        for k, i in env.callable_hooks()
-        if k in DOCUMENT_KINDS and "invalid_document" in env.inputs.get(k, {})
-    ]
-    if not todo:
-        detail = "give inputs.<kind>.invalid_document" if kinds else "no document hook"
-        raise CaseSkip(f"needs an invalid sample document: {detail}")
-    with env.ready() as (s, _):
-        mixed: list[tuple[str, dict[str, Any]]] = []
-        for kind, hook_id in todo:
+    kinds = [k for k, _ in env.callable_hooks() if k in DOCUMENT_KINDS + ("binary-extractor",)]
+    todo: list[tuple[str, str, dict[str, Any]]] = []
+    for kind, hook_id in env.callable_hooks():
+        if kind == "binary-extractor":
+            pair = binary_invalid_pair(env, hook_id)
+            if pair is not None:
+                todo.append((kind, hook_id, pair))
+        elif kind in DOCUMENT_KINDS and "invalid_document" in env.inputs.get(kind, {}):
             params = env.params(kind, hook_id)
             bad = env.inputs[kind]["invalid_document"]
             params["documents"] = [params["documents"][0], bad]
+            todo.append((kind, hook_id, params))
+    if not todo:
+        detail = (
+            "give inputs.<kind>.invalid_document, or declare the format of the corrupt file"
+            if kinds
+            else "no document hook"
+        )
+        raise CaseSkip(f"needs an invalid sample document: {detail}")
+    with env.ready() as (s, _):
+        mixed: list[tuple[str, dict[str, Any]]] = []
+        for kind, _hook_id, params in todo:
             # The requests go out in order after this loop, one id each.
             if fits(s, METHODS[kind], params, s.next_id + len(mixed)):
                 mixed.append((kind, params))
@@ -488,17 +539,28 @@ def p7(env: Env) -> None:
                 "cannot hold a valid and an invalid document in one request"
             )
         for kind, params in mixed:
-            bad = env.inputs[kind]["invalid_document"]
+            good, bad = params["documents"]
             result = result_of(s.request(METHODS[kind], params))
             check_result(env, kind, params, result)
             by_id = {e["document"]: e for e in result["results"]}
             require(
                 "error" in by_id[bad["id"]], "the invalid document has no error entry"
             )
-            require(
-                "error" not in by_id[params["documents"][0]["id"]],
-                "the valid document failed",
+            require("error" not in by_id[good["id"]], "the valid document failed")
+
+
+def binary_invalid_pair(env: Env, hook_id: str) -> dict[str, Any] | None:
+    """Params with a valid file and the corrupt file of binary-extractor-inputs.json, of a
+    format ``hook_id`` declares; ``None`` when it declares none of them."""
+    formats = env.formats.get(hook_id, ())
+    for vector in load_vector("binary-extractor-inputs.json")["cases"]:
+        bad = vector["document"]
+        if vector["expected_case"] == "malformed" and bad["format"] in formats:
+            good = binary_document(
+                f"valid-{bad['id']}", bad["format"], binary_sample(bad["format"])
             )
+            return {"extractor": hook_id, "documents": [good, bad]}
+    return None
 
 
 @case("P8", "the same request twice gives equal results")
@@ -692,3 +754,196 @@ def p19(env: Env) -> None:
                 not extra_features,
                 f"{level} features missing from the declaration: {sorted(extra_features)}",
             )
+
+
+def load_vector(name: str) -> dict[str, Any]:
+    """A conformance vector of ``schemas/v3/conformance/plugin-protocol``.
+
+    The wheel vendors the vectors the cases read next to its schemas.
+    """
+    vector = schema_dir() / "conformance" / "plugin-protocol" / name
+    loaded: dict[str, Any] = json.loads(vector.read_text("utf-8"))
+    return loaded
+
+
+def binary_hooks(env: Env) -> list[tuple[str, tuple[str, ...]]]:
+    """The binary-extractor hooks and their declared formats; skip when there are none."""
+    hooks = [(i, env.formats.get(i, ())) for k, i in env.hooks if k == "binary-extractor"]
+    if not hooks:
+        raise CaseSkip("the plugin declares no binary extractor")
+    return hooks
+
+
+def hook_for(env: Env, fmt: str) -> str | None:
+    """The first binary-extractor hook that declares ``fmt``."""
+    return next((i for i, formats in binary_hooks(env) if fmt in formats), None)
+
+
+def entry_error(entry: dict[str, Any]) -> tuple[int, str, dict[str, Any]] | None:
+    error = entry.get("error")
+    if error is None:
+        return None
+    return error["code"], error["data"]["slopvac_code"], error["data"]
+
+
+def extract(
+    env: Env, s: Session, hook_id: str, documents: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Send one binary-extractor request that must fit, and check its result (P15)."""
+    params = {"extractor": hook_id, "documents": documents}
+    if not fits(s, METHODS["binary-extractor"], params):
+        raise CaseSkip("the binary sample does not fit the negotiated limits")
+    result = result_of(s.request(METHODS["binary-extractor"], params))
+    check_result(env, "binary-extractor", params, result)
+    by_id: dict[str, Any] = {e["document"]: e for e in result["results"]}
+    return by_id
+
+
+@case("P20", "every declared binary format extracts with one sound outcome, twice alike")
+def p20(env: Env) -> None:
+    hooks = binary_hooks(env)
+    with env.ready() as (s, _):
+        for hook_id, _formats in hooks:
+            params = env.params("binary-extractor", hook_id)
+            first = send_hook(env, s, "binary-extractor", params)
+            # Each sample is a valid file of its format, so an error, however repeatable,
+            # is not the outcome P20 asks for.
+            for entry in first["results"]:
+                require(
+                    "error" not in entry and entry.get("outcome") in BINARY_OUTCOMES,
+                    f"binary-extractor/{hook_id}: the valid sample {entry['document']} "
+                    f"got {entry.get('error') or entry.get('outcome')}, not an outcome",
+                )
+            second = send_hook(env, s, "binary-extractor", params)
+            require(first == second, f"binary-extractor/{hook_id} gave different results")
+
+
+# The outcomes of section 5.5.4.
+BINARY_OUTCOMES = ("extracted", "empty", "no-source")
+
+
+# The reply each P21 input gets (binary-extractor-inputs.json, expected_case).
+P21_EXPECTED = {
+    "malformed": (-32009, "extract-malformed", None),
+    "encrypted": (-32011, "binary-encrypted", None),
+    "declined-variant-unsupported": (-32008, "binary-input-declined", "variant-unsupported"),
+}
+
+
+@case("P21", "corrupt, encrypted, unhandled-variant and sourceless files get their outcome")
+def p21(env: Env) -> None:
+    binary_hooks(env)
+    cases = [
+        (c, hook)
+        for c in load_vector("binary-extractor-inputs.json")["cases"]
+        if (hook := hook_for(env, c["document"]["format"])) is not None
+    ]
+    if not cases:
+        raise CaseSkip("the plugin declares none of the formats of the P21 inputs")
+    with env.ready() as (s, _):
+        for vector, hook_id in cases:
+            document = vector["document"]
+            entry = extract(env, s, hook_id, [document])[document["id"]]
+            expected = vector["expected_case"]
+            got = entry_error(entry)
+            if expected in P21_EXPECTED:
+                code, slug, reason = P21_EXPECTED[expected]
+                if got is None or got[:2] != (code, slug):
+                    raise CaseFailure(f"{vector['id']}: expected {code} {slug}, got {entry}")
+                if reason is not None:
+                    require(
+                        got[2].get("reason") == reason,
+                        f"{vector['id']}: data.reason must be {reason}",
+                    )
+            else:
+                require(
+                    got is None and entry.get("outcome") == "no-source",
+                    f"{vector['id']}: expected the no-source outcome, got {entry}",
+                )
+
+
+OVERSIZED_PROSE = "\\" * 40_000  # JSON doubles each backslash: 40 kB of text, 80 kB on the wire
+
+
+@case("P22", "a document whose segments do not fit gets message-too-large")
+def p22(env: Env) -> None:
+    override = env.inputs.get("binary-extractor", {}).get("oversized_document")
+    hooks = binary_hooks(env)
+    with env.ready(max_message_bytes=FLOOR) as (s, _):
+        declared = [(i, f[0]) for i, f in hooks if f]
+        if not declared:
+            raise CaseSkip("no binary extractor declares a format")
+        hook_id, fmt = declared[0]
+        big = override or binary_document("big", fmt, binary_sample(fmt, OVERSIZED_PROSE))
+        small = binary_document("small", fmt, binary_sample(fmt))
+        alone = extract(env, s, hook_id, [small])["small"]
+        both = extract(env, s, hook_id, [big, small])
+        got = entry_error(both[big["id"]])
+        require(
+            got is not None and got[:2] == (-32004, "message-too-large"),
+            f"the oversized document got {got}, not message-too-large",
+        )
+        require(both["small"] == alone, "the document that fits changed or was truncated")
+
+
+@case("P23", "an unknown format id is declined alone with unknown-format")
+def p23(env: Env) -> None:
+    hooks = binary_hooks(env)
+    hook_id, formats = hooks[0]
+    vector = load_vector("binary-unknown-format.json")
+    params = vector["request"]["params"]
+    known, unknown = params["documents"]
+    if formats and known["format"] not in formats:
+        known = {**known, "format": formats[0]}
+    with env.ready() as (s, _):
+        by_id = extract(env, s, hook_id, [known, unknown])
+        got = entry_error(by_id[unknown["id"]])
+        require(
+            got is not None
+            and got[:2] == (-32008, "binary-input-declined")
+            and got[2].get("reason") == "unknown-format",
+            f"the unknown format got {got}, not binary-input-declined unknown-format",
+        )
+        other = entry_error(by_id[known["id"]])
+        require(
+            other is None or other[2].get("reason") != "unknown-format",
+            "the known format was declined as unknown",
+        )
+
+
+@case("P24", "an embedded object the plugin does not read is listed in unsupported")
+def p24(env: Env) -> None:
+    override = env.inputs.get("binary-extractor", {}).get("unsupported_document")
+    hooks = binary_hooks(env)
+    zipped = [
+        (i, f)
+        for i, formats in hooks
+        for f in formats
+        if not f.endswith("-png")
+    ]
+    if override is None and not zipped:
+        raise CaseSkip("give inputs.binary-extractor.unsupported_document for a PNG format")
+    if override is not None:
+        hook_id = hook_for(env, override["format"])
+        if hook_id is None:
+            raise SuiteError(
+                "inputs.binary-extractor.unsupported_document has format "
+                f"{override['format']!r}, which no binary-extractor hook declares"
+            )
+        part = env.inputs["binary-extractor"]["unsupported_part"]
+        document = override
+    else:
+        hook_id, fmt = zipped[0]
+        document = binary_document("embedded", fmt, binary_sample(fmt, embedded=True))
+        part = embedded_part(fmt)
+    with env.ready() as (s, _):
+        entry = extract(env, s, hook_id, [document])[document["id"]]
+        require(entry_error(entry) is None, f"the document failed: {entry.get('error')}")
+        require(
+            entry.get("outcome") in ("extracted", "empty"),
+            f"the outcome is {entry.get('outcome')}, not extracted or empty",
+        )
+        named = [u.get("part") for u in entry.get("unsupported", [])]
+        require(
+            part in named, f"unsupported names {named}, not the embedded object {part}"
+        )

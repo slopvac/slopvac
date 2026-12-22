@@ -10,12 +10,15 @@ publish.workspace = true
 
 [features]
 default = ["driver"]
-# The stdin and stdout driver and the hook trait API (bead slopvac-8l4.9.216.3). The core is
-# always built. The host depends on this crate with `default-features = false`, so it never
-# compiles the driver.
-driver = []
+# The plugin side: the hook trait API for every hook kind and the threaded stdin and stdout
+# driver that runs it (`Plugin::run`). The core is always built. The driver adds std threads
+# and rustix, whose `stdio` feature points descriptor 1 at standard error, so that nothing but
+# frames reaches the host (P14). The host depends on this crate with `default-features = false`,
+# so it never compiles the driver, and `slopvac-plugins/tests/core_driver_edge.rs` checks that.
+driver = ["dep:rustix"]
 
 [dependencies]
+rustix = { workspace = true, features = ["stdio"], optional = true }
 serde.workspace = true
 # `RawValue` lets the strict reader see each number's literal before it is converted.
 serde_json = { workspace = true, features = ["raw_value"] }
@@ -23,6 +26,53 @@ thiserror.workspace = true
 
 [dev-dependencies]
 rstest.workspace = true
+# The stdout test points descriptors 1 and 2 at pipes it reads.
+rustix = { workspace = true, features = ["stdio"] }
+
+# The examples and these tests use the driver.
+[[example]]
+name = "binary_extractor"
+required-features = ["driver"]
+
+[[example]]
+name = "extractor"
+required-features = ["driver"]
+
+[[example]]
+name = "fixer"
+required-features = ["driver"]
+
+[[example]]
+name = "provider"
+required-features = ["driver"]
+
+[[example]]
+name = "recipe"
+required-features = ["driver"]
+
+[[example]]
+name = "reporter"
+required-features = ["driver"]
+
+[[example]]
+name = "scorer"
+required-features = ["driver"]
+
+[[example]]
+name = "tagger"
+required-features = ["driver"]
+
+[[test]]
+name = "conformance"
+required-features = ["driver"]
+
+[[test]]
+name = "driver"
+required-features = ["driver"]
+
+[[test]]
+name = "stdout_owner"
+required-features = ["driver"]
 
 [lints]
 workspace = true

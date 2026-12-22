@@ -1755,7 +1755,18 @@ def test_the_shards_and_the_doctests_job_split_the_profile_selection():
     # The examples that a setup script builds are in the set the doctests job runs.
     build_tree = TEST["env"]["BUILD_TREE_TESTS"]
     for assignment in nextest_config()["profile"]["ci"]["scripts"]:
-        assert assignment["filter"] in build_tree
+        assert assignment["filter"].split(" & ")[0] in build_tree
+
+
+def test_the_doctests_job_installs_uv_before_the_build_tree_tests():
+    # slopvac-plugin::conformance runs the Python conformance suite through `uv run`, and in
+    # CI it fails when uv is missing. The step is the rust job's uv step, pin and inputs alike.
+    steps = JOBS["rust-doctests"]["steps"]
+    names = [s.get("name") for s in steps]
+    uv = steps[names.index("Install uv for the plugin conformance suite")]
+    (shard_uv,) = [s for s in JOBS["rust"]["steps"] if s.get("uses", "").startswith("astral-sh/setup-uv@")]
+    assert (uv["uses"], uv["with"]) == (shard_uv["uses"], shard_uv["with"])
+    assert names.index(uv["name"]) < names.index("Test the binaries that need the build tree")
 
 
 BUILD_TREE_SCRIPT = "scripts/ci/build-tree-tests.sh"
@@ -1767,6 +1778,7 @@ BUILD_TREE_BINARIES = {
     ("slopvac-messages", "ui"),
     ("slopvac-comments", "scanners"),
     ("slopvac-plugins", "core_driver_edge"),
+    ("slopvac-plugin", "conformance"),
 }
 
 RECORDING_CARGO = """#!/usr/bin/env bash
@@ -1871,29 +1883,42 @@ def test_a_change_to_the_build_tree_script_selects_the_rust_job():
     assert "rust" in classes_of([BUILD_TREE_SCRIPT])
 
 
-EXAMPLE_BINARIES = {
-    "slopvac-engine": ("diagram_eval_example", "diagram_eval"),
-    "slopvac-terms": ("reference_example", "slopvac_terms_reference"),
-}
+# The examples each setup script builds, in config order: (package, test file, the test that
+# needs them or None for the whole binary, examples).
+PLUGIN_OTHER_EXAMPLES = ("extractor", "fixer", "provider", "recipe", "reporter", "scorer", "tagger")
+EXAMPLE_SETUPS = [
+    (
+        "slopvac-plugin",
+        "conformance",
+        "the_binary_extractor_example_passes_the_referee",
+        ("binary_extractor",),
+    ),
+    ("slopvac-plugin", "conformance", "every_other_example_passes_the_referee", PLUGIN_OTHER_EXAMPLES),
+    ("slopvac-engine", "diagram_eval_example", None, ("diagram_eval",)),
+    ("slopvac-terms", "reference_example", None, ("slopvac_terms_reference",)),
+]
 
 
 def test_each_example_has_its_own_binary_filtered_setup_script():
-    # The shards build no example in a step; a setup script per example builds it once per
+    # The shards build no example in a step; a setup script per example set builds it once per
     # run, and only when a selected test needs it, so no test pays for the compile.
     for job in ("rust", "rust-doctests"):
         assert "Build the examples" not in [s.get("name") for s in JOBS[job]["steps"]]
     config = nextest_config()
     assert config["experimental"] == ["setup-scripts"]
     assignments = config["profile"]["ci"]["scripts"]
-    assert len(assignments) == len(EXAMPLE_BINARIES)
-    for assignment in assignments:
+    assert len(assignments) == len(EXAMPLE_SETUPS)
+    for assignment, (package, test_file, test, built) in zip(assignments, EXAMPLE_SETUPS):
         command = config["scripts"]["setup"][assignment["setup"]]["command"]
-        (package, example) = shlex.split(command)[2:]
-        test_file, built = EXAMPLE_BINARIES[package]
-        assert shlex.split(command)[:2] == ["bash", "scripts/ci/build-examples.sh"]
-        assert example == built
-        assert assignment["filter"] == f"binary_id({package}::{test_file})"
-        assert list(ROOT.glob(f"crates/{package}/examples/{example}.rs"))
+        assert shlex.split(command)[:3] == ["bash", "scripts/ci/build-examples.sh", package]
+        assert tuple(shlex.split(command)[3:]) == built
+        selected = f"binary_id({package}::{test_file})"
+        if test is not None:
+            selected += f" & test(={test})"
+            assert f"fn {test}()" in (ROOT / f"crates/{package}/tests/{test_file}.rs").read_text()
+        assert assignment["filter"] == selected
+        for example in built:
+            assert list(ROOT.glob(f"crates/{package}/examples/{example}.rs"))
         assert list(ROOT.glob(f"crates/{package}/tests/{test_file}.rs"))
 
 
@@ -1930,6 +1955,12 @@ FIXTURE_FILES = {
         "reference_example": "it",
         "reference": "every_builtin_term_appears_with_its_variants_and_mode",
         "unrelated": "it",
+    },
+    "slopvac-plugin": {
+        "conformance": (
+            "the_binary_extractor_example_passes_the_referee",
+            "every_other_example_passes_the_referee",
+        ),
     },
 }
 
@@ -1982,8 +2013,10 @@ def build_nextest_fixture(root: Path, real_cargo: str) -> NextestFixture:
         (crate / "Cargo.toml").write_text(
             f'[package]\nname = "{package}"\nversion = "0.0.0"\nedition = "2021"\n'
         )
-        for test_file, name in files.items():
-            (crate / "tests" / f"{test_file}.rs").write_text(FIXTURE_TEST.format(name=name))
+        for test_file, names in files.items():
+            names = (names,) if isinstance(names, str) else names
+            body = "".join(FIXTURE_TEST.format(name=name) for name in names)
+            (crate / "tests" / f"{test_file}.rs").write_text(body)
     (work / "Cargo.toml").write_text('[workspace]\nresolver = "2"\nmembers = ["crates/*"]\n')
     (work / ".config").mkdir()
     # Only the setup-script wiring of the real config: its other filters name binaries the
@@ -2064,13 +2097,27 @@ def test_nextest_builds_no_example_for_the_page_only_terms_tests(nextest_fixture
     assert executed == ["reference"]
 
 
-def test_nextest_builds_both_examples_once_when_both_are_selected(nextest_fixture):
+def test_nextest_builds_every_example_once_when_all_are_selected(nextest_fixture):
     result, builds, _executed = nextest_fixture.run("all()")
     assert result.returncode == 0, result.stderr
     assert sorted(builds) == [
         "build --locked -p slopvac-engine --example diagram_eval",
+        "build --locked -p slopvac-plugin --example binary_extractor",
+        "build --locked -p slopvac-plugin "
+        + " ".join(f"--example {e}" for e in PLUGIN_OTHER_EXAMPLES),
         "build --locked -p slopvac-terms --example slopvac_terms_reference",
     ]
+
+
+def test_nextest_builds_only_the_binary_extractor_for_the_pull_request_conformance_case(
+    nextest_fixture,
+):
+    result, builds, executed = nextest_fixture.run(
+        "test(=the_binary_extractor_example_passes_the_referee)"
+    )
+    assert result.returncode == 0, result.stderr
+    assert builds == ["build --locked -p slopvac-plugin --example binary_extractor"]
+    assert executed == ["conformance"]
 
 
 def test_nextest_builds_no_example_when_no_selected_test_needs_one(nextest_fixture):

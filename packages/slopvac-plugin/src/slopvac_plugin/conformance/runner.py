@@ -139,6 +139,23 @@ def load_declaration(path: Path) -> dict[str, Any]:
     return declaration
 
 
+# Override inputs that only work together: the P24 file and the part it must list.
+PAIRED_INPUTS = (("unsupported_document", "unsupported_part"),)
+
+
+def check_inputs(inputs: dict[str, Any]) -> None:
+    """Refuse an override that lacks its partner, so no applicable case skips for it."""
+    binary = inputs.get("binary-extractor", {})
+    for pair in PAIRED_INPUTS:
+        given = [k for k in pair if binary.get(k)]
+        if given and len(given) < len(pair):
+            (missing,) = set(pair) - set(given)
+            raise SuiteError(
+                f"inputs.binary-extractor.{given[0]} needs "
+                f"inputs.binary-extractor.{missing}"
+            )
+
+
 def run_conformance(
     command: Sequence[str],
     *,
@@ -152,7 +169,7 @@ def run_conformance(
     case_budget: float = 120.0,
     suite_budget: float = 900.0,
 ) -> Report:
-    """Run P1 to P19 against ``command``. Raises SuiteError when it cannot start.
+    """Run P1 to P24 against ``command``. Raises SuiteError when it cannot start.
 
     ``case_budget`` and ``suite_budget`` are wall-clock seconds the host spends on one
     case and on the whole run. Every wait is cut to the time left, and a case that
@@ -160,6 +177,7 @@ def run_conformance(
     """
     started = time.monotonic()
     suite_end = started + suite_budget
+    check_inputs(inputs or {})
     env = Env(
         command,
         Schemas(),
@@ -181,6 +199,11 @@ def run_conformance(
                 for h in reply["capabilities"]["hooks"]
                 if h["kind"] in ALL_KINDS
             ]
+            env.formats = {
+                h["id"]: tuple(h.get("formats", ()))
+                for h in reply["capabilities"]["hooks"]
+                if h["kind"] == "binary-extractor"
+            }
     except CaseFailure:
         pass  # P1 reports the cause. Hooks read before a failed close still count.
     report = Report()

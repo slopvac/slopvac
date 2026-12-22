@@ -63,7 +63,7 @@ pip install "slopvac-plugin[conformance]"
 slopvac-plugin-conformance --manifest slopvac-plugin.toml -- python plugin.py
 ```
 
-`python -m slopvac_plugin.conformance` runs the same command. The suite starts the plugin command, drives cases P1 to P19 from section 12.2 of the contract over standard input and output, and prints a report. The plugin can use any language. The suite checks every message the plugin sends against `plugin-protocol.schema.json`.
+`python -m slopvac_plugin.conformance` runs the same command. The suite starts the plugin command, drives cases P1 to P24 from section 12.2 of the contract over standard input and output, and prints a report. The plugin can use any language. The suite checks every message the plugin sends against `plugin-protocol.schema.json`.
 
 | Option | Meaning |
 |---|---|
@@ -103,6 +103,9 @@ The suite sends built-in documents, findings and recipe options. To test with yo
 
 - Keys under a hook kind replace the matching request params.
 - `invalid_document` turns on P7. The suite sends it with a valid document and expects an error for it alone.
+- For a binary extractor that declares `docx`, P7 needs no input: the suite sends the corrupt file of `binary-extractor-inputs.json` with a valid file.
+- Under `binary-extractor`, `documents` replaces the P20 samples of the formats it covers. Every other declared format keeps its built-in sample, and each document must get an outcome, not an error.
+- Under `binary-extractor`, `oversized_document` replaces the P22 document that does not fit. `unsupported_document` replaces the P24 file with an embedded object, and it needs `unsupported_part`, the part name the extractor must list in `unsupported`. When one is given without the other, the suite exits 2 and names the missing key.
 - A `provider` key lets the suite call the provider hook, which may reach a model. Without it, only P16 touches a provider, and only with offline mode on.
 
 ### What the cases cannot see
@@ -121,4 +124,4 @@ slopvac-plugin-conformance --manifest slopvac-plugin.toml --inputs conformance-i
 
 The host starts a plugin with `PATH=/usr/bin:/bin` only. The example's shebang is `#!/usr/bin/env python3`, so it resolves `python3` in those two directories, and that interpreter must be able to import `slopvac_plugin`. A Python that exists only in your virtual environment does not qualify. Install the SDK into the system Python, or change the shebang to an absolute interpreter path that has it, before you trust the plugin.
 
-It passes P1 to P15 and P19. P16 to P18 skip because it declares no provider, recipe or fixer.
+It passes P1 to P15 and P19. P16 to P18 and P20 to P24 skip because it declares no provider, recipe, fixer or binary extractor.

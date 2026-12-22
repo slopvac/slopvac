@@ -1,0 +1,13 @@
+{
+  "network": false,
+  "hooks": [
+    {
+      "kind": "provider",
+      "id": "echo"
+    }
+  ],
+  "features": {
+    "required": [],
+    "optional": []
+  }
+}

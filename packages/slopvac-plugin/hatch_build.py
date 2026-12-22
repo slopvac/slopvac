@@ -13,7 +13,13 @@ from typing import Any
 
 from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 
-SCHEMAS = ("plugin-protocol.schema.json", "common.schema.json")
+SCHEMAS = (
+    "plugin-protocol.schema.json",
+    "common.schema.json",
+    # The vectors that conformance cases P21 and P23 send.
+    "conformance/plugin-protocol/binary-extractor-inputs.json",
+    "conformance/plugin-protocol/binary-unknown-format.json",
+)
 
 
 class SchemaHook(BuildHookInterface):

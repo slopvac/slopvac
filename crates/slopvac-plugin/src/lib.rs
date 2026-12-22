@@ -9,14 +9,22 @@
 //! the caller renders. It depends only on `serde`, `serde_json` and `thiserror`, and has no
 //! `unsafe`.
 //!
-//! The default `driver` feature is empty for now: it reserves the gate for the stdin and stdout
-//! driver and the hook trait API for plugin authors, which bead `slopvac-8l4.9.216.3` adds.
-//! Enabling it builds no driver yet. The host depends on this crate with
-//! `default-features = false`, and `slopvac-plugins/tests/core_driver_edge.rs` checks that the
-//! features Cargo resolves for this crate in the `slopvac` binary's normal and build graph are
-//! empty.
+//! # The Rust plugin SDK
+//!
+//! The default `driver` feature adds the plugin side: one trait per hook kind ([`Tagger`],
+//! [`Extractor`], [`Fixer`], [`Scorer`], [`Reporter`], [`Provider`], [`Recipe`] and
+//! [`BinaryExtractor`]), the [`Plugin`] builder that registers them, and the threaded driver
+//! behind [`Plugin::run`] that owns the process's stdin and stdout. The driver uses std threads
+//! and no async runtime. The `examples` directory holds one small plugin per hook kind; build
+//! one with `cargo build -p slopvac-plugin --example tagger`.
+//!
+//! The host depends on this crate with `default-features = false`, and
+//! `slopvac-plugins/tests/core_driver_edge.rs` checks that the features Cargo resolves for this
+//! crate in the `slopvac` binary's normal and build graph are empty.
 
 mod codes;
+#[cfg(feature = "driver")]
+mod driver;
 mod frame;
 mod in_flight;
 mod limits;
@@ -29,6 +37,15 @@ pub use codes::{
     INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, MESSAGE_TOO_LARGE, METHOD_NOT_FOUND,
     NOT_INITIALIZED, OFFLINE, PARSE_ERROR, PROTOCOL_VERSION_UNSUPPORTED, REQUEST_CANCELLED,
     REQUIRED_FEATURE_MISSING, RPC_CODES, RpcCode, rpc_code_name,
+};
+#[cfg(all(feature = "driver", unix))]
+pub use driver::take_stdout;
+#[cfg(feature = "driver")]
+pub use driver::{
+    BinaryBudget, BinaryDocument, BinaryError, BinaryExtractor, BinaryOutcome, BinarySegment,
+    BinaryUnsupported, Completion, Context, Document, Edit, Extractor, Finding, Fixer, HookError,
+    Item, Plugin, Provider, Recipe, RecipeAction, RecipeFile, Rendered, Reporter, Scorer, Segment,
+    SegmentKind, SetupError, Tag, Tagger, Task,
 };
 pub use frame::{
     FrameError, FramingError, MAX_HEADER_LINE, MAX_HEADER_LINES, encode_frame, frame_header,

@@ -17,9 +17,12 @@ from slopvac_plugin.conformance import (
     run_conformance,
 )
 from slopvac_plugin.conformance.cases import CASES, check_edits, handshake
+from slopvac_plugin.conformance.samples import binary_document, binary_sample
 from slopvac_plugin.conformance.session import CaseFailure, CaseSkip, Session
 
-ALL_IDS = [f"P{i}" for i in range(1, 20)]
+ALL_IDS = [f"P{i}" for i in range(1, 25)]
+# The binary-extractor cases. The 0.2 SDK has no binary extractor, so they skip for it.
+BINARY_IDS = [f"P{i}" for i in range(20, 25)]
 REPO = Path(__file__).resolve().parents[3]
 PACK_SCHEMA = REPO / "schemas" / "v3" / "plugin-manifest.schema.json"
 
@@ -48,9 +51,9 @@ def test_example_plugin_passes_every_applicable_case(quiet_cwd):
     )
     assert report.failed == []
     assert report.exit_code == 0
-    # The example declares a tagger only, so the provider, recipe and fixer cases skip.
+    # The example declares a tagger only, so the provider, recipe, fixer and binary cases skip.
     skipped = {r.id for r in report.results if r.status == "skip"}
-    assert skipped == {"P16", "P17", "P18"}
+    assert skipped == {"P16", "P17", "P18", "P20", "P21", "P22", "P23", "P24"}
     assert [r.id for r in report.results] == ALL_IDS
 
 
@@ -76,7 +79,8 @@ def test_plugin_with_every_hook_kind_passes_all_19_cases(tmp_path, quiet_cwd):
         inputs=ALL_HOOKS_INPUTS,
         pass_env=SDK_ENV,
     )
-    assert statuses(report) == dict.fromkeys(ALL_IDS, "pass"), report.to_text()
+    want = {i: "skip" if i in BINARY_IDS else "pass" for i in ALL_IDS}
+    assert statuses(report) == want, report.to_text()
 
 
 def test_plugin_with_a_one_document_batch_limit_passes_the_suite(quiet_cwd):
@@ -227,6 +231,50 @@ def test_cli_exit_2_when_the_command_does_not_start(tmp_path):
     done = cli("--", "/nonexistent/plugin-binary", cwd=tmp_path)
     assert done.returncode == 2
     assert "incomplete" in done.stderr
+
+
+def test_p20_fails_a_plugin_that_gives_a_valid_sample_the_same_error_twice(quiet_cwd):
+    report = run_conformance(script("binary_plugin.py", "repeat-error"), only=["P20"])
+    assert statuses(report) == {"P20": "fail"}, report.to_text()
+
+
+@pytest.mark.parametrize(("mode", "status"), [("odt-error", "fail"), ("ok", "pass")])
+def test_p20_keeps_a_sample_for_each_declared_format_the_inputs_leave_out(
+    mode, status, quiet_cwd
+):
+    docx = binary_document("mine", "docx", binary_sample("docx"))
+    report = run_conformance(
+        script("binary_plugin.py", mode),
+        inputs={"binary-extractor": {"documents": [docx]}},
+        only=["P20"],
+    )
+    assert statuses(report) == {"P20": status}, report.to_text()
+
+
+@pytest.mark.parametrize(
+    ("given", "missing"),
+    [
+        ("unsupported_document", "unsupported_part"),
+        ("unsupported_part", "unsupported_document"),
+    ],
+)
+def test_cli_exit_2_for_an_incomplete_p24_override(given, missing, tmp_path):
+    document = binary_document("embedded", "docx", binary_sample("docx", embedded=True))
+    value = document if given == "unsupported_document" else "word/embeddings/x.bin"
+    inputs = tmp_path / "inputs.json"
+    inputs.write_text(json.dumps({"binary-extractor": {given: value}}), "utf-8")
+    done = cli(
+        "--inputs",
+        str(inputs),
+        "--only",
+        "P24",
+        "--",
+        *script("binary_plugin.py", "ok"),
+        cwd=tmp_path,
+    )
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert f"inputs.binary-extractor.{missing}" in done.stderr
+    assert done.stdout == ""
 
 
 @pytest.mark.skipif(

@@ -3071,6 +3071,7 @@ name = "slopvac-plugin"
 version = "3.0.0-rc.10"
 dependencies = [
  "rstest",
+ "rustix",
  "serde",
  "serde_json",
  "thiserror",
