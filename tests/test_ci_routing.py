@@ -26,7 +26,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.ci_plan_runner import run_plan, run_plan_outputs
+from tests.ci_plan_runner import run_plan, run_plan_outputs, unnarrowed_mode
 from tests.workflow_expr import evaluate as evaluate_expr
 from tests.workflow_expr import run_jobs
 from tests.workflow_expr import value as expression_value
@@ -58,6 +58,9 @@ def test_every_path_class_is_a_changes_output_and_vice_versa():
         "rust_scope",
         "rust_modified",
         "rust_affected",
+        "rust_tests_mode",
+        "rust_tests_filter",
+        "rust_tests_packages",
         "plan",
         "stages",
         "heavy",
@@ -100,8 +103,24 @@ def glob_to_regex(pattern: str) -> re.Pattern[str]:
     return re.compile("".join(out) + r"\Z")
 
 
-def in_class(klass: str, path: str) -> bool:
-    return any(glob_to_regex(p).match(path) for p in CLASSES[klass])
+def globs(entries: list, status: str = "modified") -> list[str]:
+    """The globs of a class that apply to a file with change `status`.
+
+    paths-filter reads an entry `added|renamed: 'glob'` as a glob for those statuses only.
+    """
+    out = []
+    for entry in entries:
+        if isinstance(entry, str):
+            out.append(entry)
+            continue
+        for statuses, pattern in entry.items():
+            if status in statuses.split("|"):
+                out.append(pattern)
+    return out
+
+
+def in_class(klass: str, path: str, status: str = "modified") -> bool:
+    return any(glob_to_regex(p).match(path) for p in globs(CLASSES[klass], status))
 
 
 @pytest.mark.parametrize(
@@ -270,6 +289,7 @@ def evaluate(
     leg: str | None = None,
     row: dict | None = None,
     verdict: str = "pass",
+    mode: str | None = None,
 ) -> bool:
     """Evaluate a test.yml job or step `if` with the shared Actions evaluator.
 
@@ -278,6 +298,7 @@ def evaluate(
     A matrix `row` also supplies `matrix.part` and `matrix.parts` when it has them.
     `verdict` is the output of `fast-gate`, which every slow job reads: `pass` by default.
     A push to main runs no gate, so `fast-gate` is skipped there and has no verdict.
+    `mode` is the Rust test selection, by default the one no path narrows.
     """
     expr = TERM.sub(
         lambda m: (
@@ -290,8 +311,15 @@ def evaluate(
     context = {
         "github.event_name": event,
         "needs.changes.result": "success",
-        # The shards need the archive; graph() below models a failed build.
         **fast_gate_context(event, verdict),
+        "needs.changes.outputs.rust_tests_mode": mode
+        or unnarrowed_mode(
+            {
+                "EVENT_NAME": event,
+                "FORCE_ALL": "true" if "force_all" in true_outputs else "false",
+                "RUST": "true" if "rust" in true_outputs else "false",
+            }
+        ),
     }
     if leg is not None:
         context["matrix.name"] = leg
@@ -722,8 +750,15 @@ def test_the_plan_step_passes_every_flag_and_the_scope():
         "RUST_SCOPE",
         "RUST_MODIFIED",
         "RUST_AFFECTED",
+        "RUST_TESTS_MODE",
+        "RUST_TESTS_FILTER",
+        "RUST_TESTS_PACKAGES",
     }
     assert set(PLAN_STEP["env"]) == declared
+    for output in ("mode", "filter", "packages"):
+        assert PLAN_STEP["env"][f"RUST_TESTS_{output.upper()}"] == (
+            "${{ steps.tests.outputs.rust_tests_" + output + " }}"
+        )
     for key, output in FLAG_ENV.items():
         if key != "FORCE_ALL":
             assert PLAN_STEP["env"][key] == "${{ steps.filter.outputs." + output + " }}"
@@ -835,6 +870,7 @@ def heavy_output(event: str) -> str:
             "RUST_AFFECTED": "--workspace",
             "GITHUB_OUTPUT": str(out),
         }
+        env["RUST_TESTS_MODE"] = unnarrowed_mode(env)
         subprocess.run(
             [sys.executable, str(ROOT / "scripts" / "ci" / "ci_plan.py")],
             env={**os.environ, **env},
@@ -940,6 +976,7 @@ def eligible(job: str, event: str, status: str) -> bool:
     context = {
         "github.event_name": event,
         "needs.changes.result": "success",
+        "needs.changes.outputs.rust_tests_mode": "all",
         **fast_gate_context(event),
     }
     return evaluate_expr(expr, context, status=status)
@@ -1117,8 +1154,14 @@ def discovered_suites(jobs: set[str] = PUSH_JOBS) -> list[tuple[str, str, dict]]
         (workflow, job_id, step)
         for job in sorted(jobs)
         for workflow, job_id, step in steps_of(job)
-        if SUITE_COMMAND.search(step.get("run", "")) and "--no-run" not in step["run"]
+        if runs_a_suite(step.get("run", ""))
     ]
+
+
+def runs_a_suite(run: str) -> bool:
+    """Whether a `run:` block holds a test command; a `--no-run` build runs no test."""
+    lines = re.sub(r"\\\n", " ", run).splitlines()
+    return any(SUITE_COMMAND.search(line) and "--no-run" not in line for line in lines)
 
 
 def rust_rows(event: str, job_id: str) -> list[dict | None]:
@@ -1180,7 +1223,7 @@ REQUIRED_SUITES = {
 
 def test_the_jobs_that_run_on_push_hold_exactly_the_listed_suites():
     # Only the contracts lane runs on a push, to warm the cache; the other two lanes, the
-    # archive shards and the doctests job skip it.
+    # Rust shards and the doctests job skip it.
     on_push = {
         suite
         for suite in REQUIRED_SUITES
@@ -1336,7 +1379,8 @@ def test_rust_static_reads_its_scope_from_the_changes_job():
     [
         ("rust-cache-warm", ["Build the test binaries"]),
         ("rust-doctests", ["Doctests", "Test the binaries that need the build tree"]),
-        ("rust", ["Test"]),
+        # The shards build and run the packages of the test selection instead.
+        ("rust", []),
     ],
 )
 def test_the_rust_test_jobs_read_their_scope_on_the_steps_that_use_it(job, users):
@@ -1414,7 +1458,7 @@ def test_every_shard_restores_the_warm_cache_and_builds_for_itself():
         assert cache_step_runs_on(test, event) is True
     assert shard["steps"].index(cache) < shard["steps"].index(test)
     assert "--archive-file" not in command
-    assert "$RUST_AFFECTED" in command and "--locked" in command
+    assert "$packages" in command and "--locked" in command
     assert command[command.index("--partition") + 1] == "hash:$PART/$PARTS"
     assert command[command.index("--profile") + 1] == "$PROFILE"
 
@@ -1435,14 +1479,268 @@ def test_exactly_one_job_saves_the_rust_cache_on_a_push_to_main():
     assert evaluate(JOBS["rust"]["if"], {"force_all"}, "push") is False
 
 
+_filter_spec = importlib.util.spec_from_file_location(
+    "rust_test_filter", ROOT / "scripts" / "ci" / "rust_test_filter.py"
+)
+assert _filter_spec and _filter_spec.loader
+rust_test_filter = importlib.util.module_from_spec(_filter_spec)
+sys.modules.setdefault(_filter_spec.name, rust_test_filter)
+_filter_spec.loader.exec_module(rust_test_filter)
+WORKSPACE = json.loads((ROOT / "tests" / "fixtures" / "ci-workspace.json").read_text())
+CRATE_MAP = WORKSPACE["crates"]
+GRAPH = WORKSPACE["dependencies"]
+SELECTION_OUTPUTS = ("rust_tests_mode", "rust_tests_filter", "rust_tests_packages")
+
+
+def test_the_selection_reads_the_gate_and_feeds_the_plan_and_the_shards():
+    (select,) = [s for s in JOBS["changes"]["steps"] if s.get("id") == "tests"]
+    assert select["run"] == "python3 scripts/ci/rust_test_filter.py"
+    assert select["env"]["FORCE_ALL"] == "${{ steps.force.outputs.force_all }}"
+    assert select["env"]["RUST_GATE"] == "${{ steps.filter.outputs.rust }}"
+    for output in SELECTION_OUTPUTS:
+        assert JOBS["changes"]["outputs"][output] == "${{ steps.tests.outputs." + output + " }}"
+    env = JOBS["rust"]["env"]
+    assert env["TESTS_MODE"] == "${{ needs.changes.outputs.rust_tests_mode }}"
+    assert env["TESTS_FILTER"] == "${{ needs.changes.outputs.rust_tests_filter }}"
+    assert env["TESTS_PACKAGES"] == "${{ needs.changes.outputs.rust_tests_packages }}"
+
+
+# Records each cargo invocation as its arguments and an END line; runs nothing.
+RECORDING_CARGO_CALLS = """#!/usr/bin/env bash
+printf '%s\\n' "$@" END >> "$CARGO_ARGS"
+"""
+
+
+def shard_test_run(mode: str, selection: str, packages: str = "") -> tuple[int, list[list[str]]]:
+    """Run the shard's Test step with a recording cargo; return its exit and each call."""
+    (step,) = [s for s in JOBS["rust"]["steps"] if s.get("name") == "Test"]
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        (root / "bin").mkdir()
+        cargo = root / "bin" / "cargo"
+        cargo.write_text(RECORDING_CARGO_CALLS)
+        cargo.chmod(0o755)
+        args = root / "args"
+        env = {
+            **os.environ,
+            "PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}",
+            "CARGO_ARGS": str(args),
+            "BUILD_TREE_TESTS": TEST["env"]["BUILD_TREE_TESTS"],
+            "PROFILE": "ci-pr",
+            "PART": "2",
+            "PARTS": "6",
+            "TESTS_MODE": mode,
+            "TESTS_FILTER": selection,
+            "TESTS_PACKAGES": packages,
+        }
+        # The shell GitHub runs a `run:` block in on Linux.
+        result = subprocess.run(
+            ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]],
+            cwd=root,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        calls: list[list[str]] = [[]]
+        for word in args.read_text().splitlines() if args.exists() else []:
+            if word == "END":
+                calls.append([])
+            else:
+                calls[-1].append(word)
+    return result.returncode, calls[:-1]
+
+
+@pytest.mark.parametrize(
+    ("mode", "selection", "packages", "scope", "filterset"),
+    [
+        ("all", "", "", ["--workspace"], "not ({tree})"),
+        ("filtered", "rdeps(=slopvac-update) | rdeps(=slopvac-office)",
+         "-p slopvac -p slopvac-office -p slopvac-update",
+         ["-p", "slopvac", "-p", "slopvac-office", "-p", "slopvac-update"],
+         "(rdeps(=slopvac-update) | rdeps(=slopvac-office)) & not ({tree})"),
+    ],
+)  # fmt: skip
+def test_a_shard_builds_and_runs_only_the_selected_tests(
+    mode, selection, packages, scope, filterset
+):
+    code, calls = shard_test_run(mode, selection, packages)
+    assert code == 0
+    expr = filterset.format(tree=TEST["env"]["BUILD_TREE_TESTS"])
+    # The build compiles only what the run can match, with the run's filterset.
+    assert calls == [
+        ["nextest", "run", "--no-run", *scope, "--locked", "-E", expr],
+        ["nextest", "run", *scope, "--locked", "-E", expr,
+         "--profile", "ci-pr", "--no-tests=pass", "--partition", "hash:2/6"],
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("mode", "packages"),
+    [("none", ""), ("", ""), ("everything", ""), ("filtered", ""), ("filtered", "--workspace x")],
+)
+def test_a_shard_refuses_a_selection_it_does_not_know(mode, packages):
+    # A shard never runs for `none`: its job condition skips it. Any other mode, and a
+    # filtered selection without its packages, fails the step before cargo runs, so an
+    # unexpected value cannot pass as an empty run or build the wrong set.
+    code, calls = shard_test_run(mode, "rdeps(=a)", packages)
+    assert code != 0
+    assert calls == []
+
+
+def selection_jobs() -> dict[str, dict]:
+    """The Rust shards, with `changes` as their only producer."""
+    jobs = {"changes": {}}
+    for name in ("rust",):
+        job = JOBS[name]
+        jobs[name] = {"needs": job["needs"], "if": job["if"]}
+    return jobs
+
+
+@pytest.mark.parametrize(
+    ("changes", "mode"),
+    [
+        # The toolchain pins and a new root file open the gate and run every test.
+        ([("mise.lock", "modified")], "all"),
+        ([("mise.toml", "modified")], "all"),
+        ([("new-root-file.toml", "added")], "all"),
+        # The reviewed mixed case: a schema source change beside its contract.
+        (
+            [
+                ("crates/slopvac-schemas/src/lib.rs", "modified"),
+                ("docs/contract/lint-report.md", "modified"),
+            ],
+            "all",
+        ),
+        ([("crates/slopvac-update/src/lock.rs", "modified")], "filtered"),
+        # The gate stays closed where it was: docs and Python only.
+        ([("docs/guide/start.md", "modified")], "none"),
+        ([("README.md", "modified")], "none"),
+        ([("packages/slopvac-lint/src/slopvac/report.py", "modified")], "none"),
+    ],
+)
+def test_the_selection_decides_whether_the_rust_test_jobs_run(changes, mode):
+    paths = [path for path, _ in changes]
+    classes = {k for k in CLASSES for path, status in changes if in_class(k, path, status)}
+    selection = rust_test_filter.select(
+        "pull_request", False, "rust" in classes, paths, CRATE_MAP, GRAPH
+    )
+    assert selection.mode == mode
+    env = plan_env(classes, "pull_request")
+    env["RUST_TESTS_MODE"] = selection.mode
+    env["RUST_TESTS_FILTER"] = selection.filterset
+    env["RUST_TESTS_PACKAGES"] = selection.cargo_packages
+    plan, printed = run_plan(env)
+    assert plan is not None, printed
+    runs = mode != "none"
+    assert plan["rust"] is runs
+    # The jobs see only the selection's outputs, so they act on that one decision.
+    outputs = {"changes": {"rust_tests_mode": selection.mode,
+                           "rust_tests_filter": selection.filterset,
+                           "rust_tests_packages": selection.cargo_packages}}  # fmt: skip
+    ran = run_jobs(selection_jobs(), {"github.event_name": "pull_request"}, outputs)
+    assert ran - {"changes"} == ({"rust"} if runs else set())
+
+
+@pytest.mark.parametrize(
+    ("env", "mode"),
+    [
+        ({"EVENT_NAME": "pull_request", "FORCE_ALL": "false", "RUST": "false"}, "none"),
+        ({"EVENT_NAME": "pull_request", "FORCE_ALL": "true", "RUST": "false"}, "all"),
+        ({"EVENT_NAME": "pull_request", "FORCE_ALL": "false", "RUST": "true"}, "all"),
+        ({"EVENT_NAME": "merge_group", "FORCE_ALL": "false", "RUST": "false"}, "all"),
+    ],
+)
+def test_the_test_helpers_write_the_mode_the_selection_writes(env, mode):
+    # The plan helpers fill in RUST_TESTS_MODE for the flags; it must be the script's.
+    assert unnarrowed_mode(env) == mode
+    selection = rust_test_filter.select(
+        env["EVENT_NAME"], env["FORCE_ALL"] == "true", env["RUST"] == "true", [], CRATE_MAP, GRAPH
+    )
+    assert selection.mode == mode
+
+
+@pytest.mark.parametrize(
+    ("event", "force_all", "rust", "mode", "accepted"),
+    [
+        ("pull_request", "false", "true", "filtered", True),
+        ("pull_request", "false", "true", "all", True),
+        ("pull_request", "false", "false", "none", True),
+        # The selection and the path class disagree: the jobs would skip what the gate
+        # opened, or run what it closed.
+        ("pull_request", "false", "true", "none", False),
+        ("pull_request", "false", "false", "all", False),
+        ("pull_request", "false", "true", "", False),
+        ("pull_request", "true", "true", "filtered", False),
+        ("pull_request", "true", "false", "none", False),
+        ("merge_group", "true", "true", "filtered", False),
+        ("merge_group", "true", "true", "none", False),
+        ("merge_group", "true", "true", "all", True),
+        ("workflow_dispatch", "true", "true", "filtered", False),
+        ("schedule", "true", "true", "filtered", False),
+    ],
+)
+def test_only_a_pull_request_narrows_the_rust_tests(event, force_all, rust, mode, accepted):
+    # A push to main runs no plan and no shard; rust-cache-warm only builds there.
+    written, printed = run_plan_outputs(
+        {
+            "EVENT_NAME": event,
+            "FORCE_ALL": force_all,
+            "RUST": rust,
+            "RUST_SCOPE": "all",
+            "RUST_MODIFIED": "--workspace",
+            "RUST_AFFECTED": "--workspace",
+            "RUST_TESTS_MODE": mode,
+            "RUST_TESTS_FILTER": "rdeps(=slopvac-text)" if mode == "filtered" else "",
+            "RUST_TESTS_PACKAGES": "-p slopvac-text" if mode == "filtered" else "",
+        }
+    )
+    assert (written is not None) is accepted, printed
+
+
+@pytest.mark.parametrize(
+    ("mode", "packages", "accepted"),
+    [
+        ("filtered", "-p slopvac-text", True),
+        # A filtered shard without its packages would build nothing it can name.
+        ("filtered", "", False),
+        ("filtered", "--workspace", False),
+        ("all", "-p slopvac-text", False),
+    ],
+)
+def test_the_plan_refuses_packages_that_disagree_with_the_selection(mode, packages, accepted):
+    written, printed = run_plan_outputs(
+        {
+            "EVENT_NAME": "pull_request",
+            "FORCE_ALL": "false",
+            "RUST": "true",
+            "RUST_SCOPE": "scoped",
+            "RUST_MODIFIED": "-p slopvac-text",
+            "RUST_AFFECTED": "-p slopvac-text",
+            "RUST_TESTS_MODE": mode,
+            "RUST_TESTS_FILTER": "rdeps(=slopvac-text)" if mode == "filtered" else "",
+            "RUST_TESTS_PACKAGES": packages,
+        }
+    )
+    assert (written is not None) is accepted, printed
+
+
+
+
 def test_the_shards_and_the_doctests_job_split_the_profile_selection():
     # The shards run the profile's selection without the binaries that need the build
     # tree; rust-doctests runs exactly those. Together they run what the profile selects.
     # The warm-up build compiles the workspace and selects no test, so it has no filter.
     _, warm = nextest_step("rust-cache-warm", "--no-run")
     assert "-E" not in warm
+    # Every selection a shard builds and runs leaves out the build-tree binaries.
+    build_tree = TEST["env"]["BUILD_TREE_TESTS"]
+    for mode, selection in (("all", ""), ("filtered", "rdeps(=slopvac-update)")):
+        code, runs = shard_test_run(mode, selection, "-p slopvac-update -p slopvac")
+        assert code == 0
+        for args in runs:
+            assert args[args.index("-E") + 1].endswith(f"not ({build_tree})")
     _, shard = nextest_step("rust", "--partition")
-    assert shard[shard.index("-E") + 1] == "not ($BUILD_TREE_TESTS)"
     (step,) = [
         s for s in JOBS["rust-doctests"]["steps"]
         if s.get("name") == "Test the binaries that need the build tree"
@@ -1848,7 +2146,7 @@ def embedded_inputs() -> set[str]:
 def covered(patterns: list[str], path: str) -> bool:
     # A directory is covered when a file inside it is.
     probe = f"{path}/x" if (ROOT / path).is_dir() else path
-    return any(glob_to_regex(p).match(probe) for p in patterns)
+    return any(glob_to_regex(p).match(probe) for p in globs(patterns))
 
 
 def test_the_scan_finds_the_known_embedded_inputs():
@@ -2481,6 +2779,7 @@ def graph(
         **ALL_CLASSES,
         "heavy": "true" if heavy else "false",
         **dict.fromkeys(LANES, "true"),
+        "rust_tests_mode": "all",
     }
     outputs = {"changes": changes, "fast-gate": {"verdict": verdict}}
     return run_jobs(jobs, context, outputs, fail=fail)

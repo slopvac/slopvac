@@ -170,8 +170,16 @@ rust:
   - 'scripts/perf/fixtures/**'
   - 'rust-toolchain.toml'
   - 'rustfmt.toml'
+  # The toolchain pins. The test selection runs every Rust test for them
+  # (scripts/ci/rust_test_filter.py).
+  - 'mise.toml'
+  - 'mise.lock'
+  # A new file at the repository root is unknown, so it runs every Rust test. An edit to
+  # an existing root file keeps the classes above.
+  - added|copied|renamed: '*'
   - '.github/cargo-delta.toml'
   - 'scripts/ci/rust_scope.py'
+  - 'scripts/ci/rust_test_filter.py'
   - 'scripts/ci/build-examples.sh'
   - 'scripts/ci/build-tree-tests.sh'
   - 'scripts/install_cargo_delta.sh'
@@ -260,6 +268,9 @@ fuzz-locks:
 generated:
   - '.github/workflows/**'
   - 'scripts/generated.py'
+  # The crate map that tests/test_rust_test_filter.py reads.
+  - 'scripts/ci/rust_test_filter.py'
+  - 'tests/fixtures/ci-workspace.json'
   - 'Taskfile.yml'
   - 'mise.toml'
   - 'crates/**'
