@@ -398,6 +398,11 @@ config-help-upgrade text
 config-help-upgrade-command text
 config-help-upgrade-download text
 config-help-use-one-of text
+config-hook-options-invalid error
+config-hook-suffix-built-in text
+config-hook-unclaimed error
+config-hook-wanted text
+config-hook-wanted-claim text
 config-invalid-toml error
 config-invalid-type error
 config-invalid-value error
@@ -1151,6 +1156,7 @@ plugin-file-not-loaded text
 plugin-file-not-text error
 plugin-glob-too-complex error
 plugin-hash-mismatch error
+plugin-hook-missing error
 plugin-id-invalid error
 plugin-input-excluded error
 plugin-input-missing error

@@ -27,7 +27,9 @@ mod synced;
 pub(crate) use synced::test_trust;
 
 use messages::RuleCatalogError;
-pub use messages::{claimant_entries, message_entries, notice_entries};
+pub use messages::{
+    claimant_entries, hook_claim_entries, hook_suffix_entries, message_entries, notice_entries,
+};
 pub(crate) use not_applied::{
     MAKES_RUN_INCOMPLETE, error as content_error, message as content_message,
     notice as content_notice,
