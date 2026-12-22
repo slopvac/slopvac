@@ -65,6 +65,16 @@ def main():
     settings.halt_level = 5
     settings.warning_stream = io.StringIO()
     settings.syntax_highlight = "none"
+
+    def doctest_line_is_last():
+        """Whether this docutils records the last line of a doctest block, not the first."""
+        probe = new_document("<probe>", settings)
+        Parser().parse("\n>>> a\n>>> b\n", probe)
+        for found in probe.findall(nodes.doctest_block):
+            return found.line == 3
+        return False
+
+    line_is_last = doctest_line_is_last()
     document = new_document("<stdin>", settings)
     try:
         Parser().parse(source, document)
@@ -103,30 +113,42 @@ def main():
         """The first and last source line of a code node, and whether they are confirmed.
 
         Docutils records a line for these nodes that is the first content line, the last one
-        or neither, by construct. A literal block starts at its line, a doctest block ends
-        at it, and a code directive gave its content lines. The lines count only when the
-        source there reads as the first and last line of the node, so a literal inside a
-        table cell, a tab-expanded line or a new docutils numbering fails safe.
+        or neither, by construct. A literal block starts at its line, a doctest block has
+        either convention by version, and a code directive gave its content lines. The
+        lines count only when every source line in the slice reads as the node's text, so
+        a literal inside a table cell, a tab-expanded line or a new docutils numbering
+        fails safe.
         """
         raw = node.rawsource or ""
         raw_lines = raw.rstrip("\n").split("\n")
         extra = len(raw_lines) - 1
         if id(node) in content_lines:
-            start, end = content_lines[id(node)]
+            candidates = [content_lines[id(node)]]
         elif node.line is None:
             return None, None, False
         elif node.tagname == "doctest_block":
-            end = node.line
-            start = end - extra
+            # docutils 0.21 records the last line of a doctest block, 0.23 the first. The
+            # probe says which, because a slice match alone cannot tell repeated lines apart.
+            if line_is_last:
+                candidates = [(node.line - extra, node.line)]
+            else:
+                candidates = [(node.line, node.line + extra)]
         else:
-            start = node.line
-            end = start + extra
+            candidates = [(node.line, node.line + extra)]
 
-        def reads(line, text):
-            return 0 < line <= len(source_lines) and source_lines[line - 1].strip() == text.strip()
+        def reads(start):
+            if start <= 0 or start + extra > len(source_lines):
+                return False
+            return all(
+                source_lines[start - 1 + i].strip() == text.strip()
+                for i, text in enumerate(raw_lines)
+            )
 
-        exact = reads(start, raw_lines[0]) and reads(end, raw_lines[-1])
-        return start, end, exact
+        for start, end in candidates:
+            if reads(start):
+                return start, end, True
+        start, end = candidates[0]
+        return start, end, False
 
     def containers(node):
         found = []

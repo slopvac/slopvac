@@ -570,7 +570,7 @@ fn rst_probe_lines(options: slopvac_engine::rst::RstOptions, source: &str) -> Ve
 const RST_FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/rst");
 
 /// An rST code block, a literal block, a doctest and code in a list or with options are
-/// exempt, with their lines from the real driver, which docutils 0.21.2 recorded in
+/// exempt (the doctest holds a term, and the comment right after it is the control), with their lines from the real driver, which docutils 0.23.2 recorded in
 /// `code.json`. Math and a comment are not. The fake interpreter prints the recorded output,
 /// so the test needs no docutils.
 #[cfg(unix)]
@@ -599,6 +599,21 @@ fn a_raw_rule_exempts_a_term_in_rst_code_but_not_in_math_live() {
     };
     let source = std::fs::read_to_string(format!("{RST_FIXTURES}/code.rst.in")).unwrap();
     assert_eq!(rst_probe_lines(options, &source), [9, 15]);
+}
+
+/// Three repeated doctest lines with no blank line. Docutils ends the quoted doctest at the
+/// dedent and parses lines 2 and 3 as a second doctest, so a slice match alone cannot tell
+/// lines 1-2 from 2-3; only the parser's own start line can. Every line is code.
+#[test]
+fn a_raw_rule_exempts_every_line_of_repeated_doctests_live() {
+    let Some(options) = common::live_rst_options() else {
+        return;
+    };
+    let source = "   >>> HPE Synergy\n>>> HPE Synergy\n>>> HPE Synergy\n";
+    // Docutils 0.21 records no line for a doctest in a quote, so line 1 stays reported there:
+    // an over-report, never a span that exempts the wrong line.
+    let lines = rst_probe_lines(options, source);
+    assert!(lines.is_empty() || lines == [1], "{lines:?}");
 }
 
 /// A literal block in a table cell has lines that the driver cannot confirm, so it is not
@@ -640,7 +655,7 @@ fn rst_neighbor_lines(options: slopvac_engine::rst::RstOptions, source: &str) ->
 
 /// A `code-block` directive in a grid-table cell is not a structural code block, as before
 /// the term exemption: its lines cover the whole row, so a block over them would drop the
-/// finding in the prose cell beside it. The recorded run is docutils 0.21.2's.
+/// finding in the prose cell beside it. The recorded run is docutils 0.23.2's.
 #[cfg(unix)]
 #[test]
 fn a_code_block_in_a_table_cell_does_not_hide_the_prose_beside_it() {
