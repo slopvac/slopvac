@@ -170,6 +170,12 @@ pub(crate) enum RuleCatalogNotice {
         /// The rules that read the blocklist, comma separated.
         rules: String,
     },
+    /// The config names a `[hooks]` route, which the language server does not run in 3.0.
+    #[code("hooks-not-in-lsp")]
+    #[notice(
+        "the config names code hooks in `[hooks]`, which only the command line runs; the editor's findings can differ from `slopvac lint` for files that a tagger, extractor, scorer or fixer would change"
+    )]
+    HooksNotInLsp,
 }
 
 /// The entries of `RuleCatalogNotice`, for the registry.

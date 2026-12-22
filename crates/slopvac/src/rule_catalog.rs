@@ -26,6 +26,7 @@ mod synced;
 #[cfg(test)]
 pub(crate) use synced::test_trust;
 
+pub(crate) use formats::ConfigRoutes;
 use messages::RuleCatalogError;
 pub use messages::{
     claimant_entries, hook_claim_entries, hook_suffix_entries, message_entries, notice_entries,

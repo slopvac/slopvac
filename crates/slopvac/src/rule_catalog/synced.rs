@@ -96,6 +96,19 @@ impl RunPlugins {
         self
     }
 
+    /// These plugins without the `[hooks]` routes, for the language server, which ignores
+    /// `[hooks]` in 3.0 (config.md, section 1.3.4).
+    #[must_use]
+    pub(crate) fn without_hooks(mut self) -> Self {
+        self.formats = self.formats.without_hooks();
+        self
+    }
+
+    /// Whether the root config names any `[hooks]` route.
+    pub(crate) const fn has_hooks(&self) -> bool {
+        self.formats.has_hooks()
+    }
+
     /// These plugins for a run whose `--offline` flag is `offline`.
     #[must_use]
     pub(crate) fn offline(mut self, offline: bool) -> Self {

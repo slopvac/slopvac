@@ -89,6 +89,7 @@ cli-doctor-line-plugin-item-remedy text
 cli-doctor-line-plugins text
 cli-doctor-line-plugins-error text
 cli-doctor-line-problems text
+cli-doctor-line-route text
 cli-doctor-line-trust text
 cli-doctor-line-update-available-releases text
 cli-doctor-line-update-available-upgrade text
@@ -829,6 +830,7 @@ fix-symlink error
 fix-unsafe-directory error
 fix-unsupported-platform error
 genre-failed error
+hooks-not-in-lsp notice
 index-fetch-failed notice
 index-key-revoked notice
 index-revocations-unavailable notice

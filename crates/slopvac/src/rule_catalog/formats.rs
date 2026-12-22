@@ -384,3 +384,33 @@ impl BinaryExtractor for PluginHook {
     }
 }
 
+/// The routes of a project config, as `slopvac doctor` reports them: each route with its status,
+/// checked as a run checks it before it lints, and with no plugin started.
+pub(crate) struct ConfigRoutes {
+    config: Option<Arc<LoadedConfig>>,
+    offline: bool,
+}
+
+impl ConfigRoutes {
+    /// The routes of `config`, the resolved project config, for a run whose `--offline` flag is
+    /// `offline`.
+    pub(crate) const fn new(config: Option<Arc<LoadedConfig>>, offline: bool) -> Self {
+        Self { config, offline }
+    }
+}
+
+impl crate::doctor::RouteProbe for ConfigRoutes {
+    fn routes(&self) -> Vec<(&'static str, String, &'static str)> {
+        let Some(config) = self.config.as_deref() else {
+            return Vec::new();
+        };
+        FormatMap::of(Some(config))
+            .routes()
+            .iter()
+            .map(|route| {
+                let status = plugin_host::route_status(route, Some(config), self.offline);
+                (route.kind.manifest_kind(), route.label(), status.as_str())
+            })
+            .collect()
+    }
+}

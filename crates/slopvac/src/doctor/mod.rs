@@ -171,6 +171,25 @@ pub struct Inputs<'a> {
     pub walk_limit: usize,
     /// Loads each locked plugin that is installed and intact. Use [`load::RunLoad`].
     pub plugin_load: &'a dyn load::PluginLoad,
+    /// The routes of the project config, each with its status, checked without a spawn.
+    pub routes: &'a dyn RouteProbe,
+}
+
+/// The routes of a project's config and where each stands, for the report's `routes`.
+pub trait RouteProbe {
+    /// Each route as `(kind, <plugin>:<hook>, status)`, in route order. The kind is the
+    /// manifest kind, and the status a route status name of doctor.md, section 2.4.
+    fn routes(&self) -> Vec<(&'static str, String, &'static str)>;
+}
+
+/// A project with no route.
+#[derive(Debug, Default)]
+pub struct NoRoutes;
+
+impl RouteProbe for NoRoutes {
+    fn routes(&self) -> Vec<(&'static str, String, &'static str)> {
+        Vec::new()
+    }
 }
 
 /// The only `schema_version` of the doctor report.
@@ -194,8 +213,32 @@ pub struct Report {
     offline: Offline,
     config: Config,
     plugins: Packs,
+    /// One entry per hook that `[formats]` or `[hooks]` routes to a plugin, in config order.
+    /// Doctor checks each route as a run does before it lints, and starts no plugin. Absent
+    /// when the config routes no hook.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
+    routes: Vec<RouteEntry>,
     trust: Trust,
     directories: Directories,
+}
+
+/// One route of the project config and where it stands before any spawn.
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
+struct RouteEntry {
+    /// The manifest kind of the hook, such as `tagger` or `binary-extractor`.
+    #[schemars(length(min = 1))]
+    kind: &'static str,
+    /// The hook as `<plugin>:<hook>`.
+    #[schemars(length(min = 1))]
+    hook: String,
+    /// `ready` when the plugin may start. `untrusted`, `revoked` or `hash-mismatch` for a trust
+    /// hash that is not authorized, `not-installed` for a plugin that is not locked or
+    /// installed, `unclaimed` for a manifest that does not declare the hook as the route needs,
+    /// and `offline-refused` for a network plugin in offline mode.
+    #[schemars(schema_with = "schema::route_status")]
+    status: &'static str,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -713,7 +756,8 @@ pub fn build(i: &Inputs<'_>) -> Report {
             .collect(),
     };
 
-    let ok = report_ok(&config, &plugins, &trust);
+    let (routes, routes_ok) = routes_report(i.routes);
+    let ok = report_ok(&config, &plugins, &trust) && routes_ok;
 
     Report {
         schema_version: SCHEMA_VERSION,
@@ -744,6 +788,7 @@ pub fn build(i: &Inputs<'_>) -> Report {
         },
         config,
         plugins,
+        routes,
         trust,
         directories: Directories {
             cache: directory(&cache, i.cwd, i.walk_limit),
@@ -751,6 +796,20 @@ pub fn build(i: &Inputs<'_>) -> Report {
             state: directory(&state, i.cwd, i.walk_limit),
         },
     }
+}
+
+/// The routes of the report, and whether none needs repair: a route that only awaits trust, or
+/// that offline mode holds back, needs none.
+fn routes_report(probe: &dyn RouteProbe) -> (Vec<RouteEntry>, bool) {
+    let routes: Vec<RouteEntry> = probe
+        .routes()
+        .into_iter()
+        .map(|(kind, hook, status)| RouteEntry { kind, hook, status })
+        .collect();
+    let ok = routes
+        .iter()
+        .all(|r| matches!(r.status, "ready" | "untrusted" | "offline-refused"));
+    (routes, ok)
 }
 
 /// The indent of a locked plugin under the lockfile line. It is layout, so the message holds no
@@ -788,6 +847,16 @@ impl Report {
         self.text_update(&mut out);
         self.text_config(&mut out);
         self.text_plugins(&mut out);
+        for route in &self.routes {
+            push_line(
+                &mut out,
+                &Doctor::LineRoute {
+                    kind: route.kind.to_owned(),
+                    hook: slopvac_sanitize::line(&route.hook),
+                    status: route.status.to_owned(),
+                },
+            );
+        }
         let trust = Doctor::LineTrust {
             status: self.trust.status.to_owned(),
             approvals: self.trust.trusted_plugins,
@@ -993,6 +1062,7 @@ mod tests {
             dirs: &dirs::SharedDirs,
             walk_limit: WALK_LIMIT,
             plugin_load: &Loads,
+            routes: &NoRoutes,
         })
     }
 
@@ -1132,6 +1202,7 @@ mod tests {
             dirs: &Dirs(dir.to_owned()),
             walk_limit,
             plugin_load: &Loads,
+            routes: &NoRoutes,
         })
     }
 

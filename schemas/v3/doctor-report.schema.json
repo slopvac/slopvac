@@ -393,6 +393,44 @@
       ],
       "type": "object"
     },
+    "RouteEntry": {
+      "additionalProperties": false,
+      "description": "One route of the project config and where it stands before any spawn.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "hook": {
+          "description": "The hook as `<plugin>:<hook>`.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "kind": {
+          "description": "The manifest kind of the hook, such as `tagger` or `binary-extractor`.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "status": {
+          "description": "`ready` when the plugin may start. `untrusted`, `revoked` or `hash-mismatch` for a trust hash that is not authorized, `not-installed` for a plugin that is not locked or installed, `unclaimed` for a manifest that does not declare the hook as the route needs, and `offline-refused` for a network plugin in offline mode.",
+          "enum": [
+            "ready",
+            "untrusted",
+            "revoked",
+            "hash-mismatch",
+            "not-installed",
+            "unclaimed",
+            "offline-refused"
+          ],
+          "x-slopvac-extensible": true
+        }
+      },
+      "required": [
+        "kind",
+        "hook",
+        "status"
+      ],
+      "type": "object"
+    },
     "Trust": {
       "additionalProperties": false,
       "patternProperties": {
@@ -522,6 +560,13 @@
     },
     "plugins": {
       "$ref": "#/$defs/Plugins"
+    },
+    "routes": {
+      "description": "One entry per hook that `[formats]` or `[hooks]` routes to a plugin, in config order. Doctor checks each route as a run does before it lints, and starts no plugin. Absent when the config routes no hook.",
+      "items": {
+        "$ref": "#/$defs/RouteEntry"
+      },
+      "type": "array"
     },
     "schema_version": {
       "$ref": "common.schema.json#/$defs/SchemaVersion"

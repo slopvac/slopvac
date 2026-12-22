@@ -1054,6 +1054,12 @@ fn doctor(
         dirs: &SharedDirs,
         walk_limit: crate::doctor::WALK_LIMIT,
         plugin_load: &crate::doctor::load::RunLoad::default(),
+        routes: &crate::rule_catalog::ConfigRoutes::new(
+            preflight
+                .outcome()
+                .and_then(|o| o.as_ref().ok().cloned().flatten()),
+            root.get_flag("offline"),
+        ),
     });
     let text = if output::format_value(m) == Some("json") {
         report.to_json()

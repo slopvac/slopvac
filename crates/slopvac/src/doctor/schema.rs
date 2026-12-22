@@ -115,6 +115,22 @@ pub(super) fn plugin_state(_: &mut SchemaGenerator) -> Schema {
     })
 }
 
+/// The status of a route before any spawn (doctor.md, section 2.4). The set grows.
+pub(super) fn route_status(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({
+        "enum": [
+            "ready",
+            "untrusted",
+            "revoked",
+            "hash-mismatch",
+            "not-installed",
+            "unclaimed",
+            "offline-refused"
+        ],
+        "x-slopvac-extensible": true
+    })
+}
+
 /// Mark a closed set as open to new values, so a consumer tolerates a value it does not know.
 pub(super) fn extensible(schema: &mut Schema) {
     schema.insert("x-slopvac-extensible".into(), true.into());
