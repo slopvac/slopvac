@@ -20,7 +20,7 @@ Review a changed snapshot with `cargo insta review`, and say in the pull request
 cargo insta test --check --test-runner nextest -p slopvac-engine --test golden
 ```
 
-The RST sample needs docutils 0.23.2 on `PATH`. Without it the test skips the sample, unless `SLOPVAC_RST_LIVE` is set.
+The RST sample needs a docutils on `PATH` that the adapter accepts (the 0.21 series or later). Without a usable interpreter the test skips the sample, unless `SLOPVAC_RST_LIVE` is set.
 
 ## Inputs
 
@@ -110,7 +110,7 @@ python scripts/contract/golden.py check  --candidate "<3.0 slopvac>" --mode poli
 python scripts/contract/golden.py diff   --a "<binary>" --b "<binary>" --mode parity
 ```
 
-Record with docutils 0.23.2, the version in `crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip`, the root `pyproject.toml` dev extra and `uv.lock`. The RST sample renders the same under 0.21.2 and 0.23, but CI installs 0.21.2, and `tests/test_docutils_pin.py` keeps the three pins in step.
+Record with docutils 0.23.2, the version in `crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip`, the root `pyproject.toml` dev extra and `uv.lock`. The RST sample renders the same under 0.21.2 and 0.23, CI installs 0.23.2 for the test suites and checks the driver under the 0.21.2 floor (`requirements-docutils-floor.pip`), and `tests/test_docutils_pin.py` keeps the three recording pins in step.
 
 `record` always runs the hybrid golden reference, `scripts/contract/golden_reference.py`: the 2.x CLI with the metric and text-type rules in the native engine. The plain 2.x CLI is not the golden reference, and `record` refuses any other `--reference`.
 

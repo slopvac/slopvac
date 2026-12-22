@@ -497,6 +497,30 @@ jobs:
       - name: Regenerate and compare
         run: python3 scripts/generated.py
 
+      # The supported floor. The Rust job and the fixtures use docutils 0.23.2, but the
+      # adapter still accepts the 0.21 series, which numbers doctest blocks differently. An
+      # isolated venv with the hashed 0.21.2 pin runs the driver over every fixture source and
+      # compares it with the committed JSON. It takes seconds, and a pull request runs it
+      # only when the driver or the fixtures changed; the queue, main and nightly runs always do.
+      - name: Classify the RST driver files
+        id: rst-driver
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            rst:
+              - 'crates/slopvac-engine/src/rst/driver.py'
+              - 'crates/slopvac-engine/tests/fixtures/rst/**'
+
+      - name: Check the RST driver under docutils 0.21.2
+        if: github.event_name != 'pull_request' || steps.rst-driver.outputs.rst == 'true'
+        run: |
+          fixtures=crates/slopvac-engine/tests/fixtures/rst
+          python3 -m venv "$RUNNER_TEMP/rst-floor"
+          "$RUNNER_TEMP/rst-floor/bin/python" -m pip install --quiet --require-hashes \
+            -r "$fixtures/requirements-docutils-floor.pip"
+          "$RUNNER_TEMP/rst-floor/bin/python" "$fixtures/generate.py" --compat
+
   # The Rust suite on linux-x64, on every event. A pull request runs the `ci-pr` nextest
   # profile, which leaves out the heavy tests, in hash shards of its affected crates: one leg
   # for a small selection, four otherwise. The merge queue runs the full `ci` profile, the

@@ -50,8 +50,8 @@
    "code": true,
    "start": 11,
    "end": 13,
-   "exact": false,
-   "text": ">>> a\nb\nc",
+   "exact": true,
+   "text": ">>> a\nHPE Synergy\nc",
    "lang": null,
    "containers": []
   },

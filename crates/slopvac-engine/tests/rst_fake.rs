@@ -1042,7 +1042,7 @@ fn code_blocks_map_to_their_content_lines() {
         [
             "   The rack runs HPE Synergy here",
             ".. math:: HPE Synergy",
-            ">>> a\nb\nc",
+            ">>> a\nHPE Synergy\nc",
             "     In a list HPE Synergy",
             "   Numbered HPE Synergy",
         ]

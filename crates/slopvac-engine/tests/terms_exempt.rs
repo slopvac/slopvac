@@ -570,7 +570,7 @@ fn rst_probe_lines(options: slopvac_engine::rst::RstOptions, source: &str) -> Ve
 const RST_FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/rst");
 
 /// An rST code block, a literal block, a doctest and code in a list or with options are
-/// exempt, with their lines from the real driver, which docutils 0.23.2 recorded in
+/// exempt (the doctest holds a term, and the comment right after it is the control), with their lines from the real driver, which docutils 0.23.2 recorded in
 /// `code.json`. Math and a comment are not. The fake interpreter prints the recorded output,
 /// so the test needs no docutils.
 #[cfg(unix)]
