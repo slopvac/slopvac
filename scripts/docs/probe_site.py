@@ -26,6 +26,7 @@ import threading
 import time
 import tomllib
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -55,6 +56,7 @@ class Response:
     status: int
     body: bytes
     error: str | None = None  # the transport error, when no HTTP status arrived
+    url: str = ""  # the address the body came from, after redirects; empty when unknown
 
 
 @dataclass(frozen=True)
@@ -127,6 +129,34 @@ def refresh_target(body: bytes) -> str:
     return parser.target
 
 
+def _same_page(url: str, expected: str) -> bool:
+    """Whether ``url`` is ``expected`` in host, path and query; the scheme is ignored.
+
+    GitHub Pages redirects a legacy address to the custom domain over http, and the
+    CDN upgrades the connection, so the scheme is not the site's to promise.
+    """
+    if not url:
+        return False
+    a, b = urllib.parse.urlsplit(url), urllib.parse.urlsplit(expected)
+    return (a.hostname, a.port, a.path, a.query) == (b.hostname, b.port, b.path, b.query)
+
+
+def _destination(url: str) -> str:
+    """``url`` without credentials, query or fragment, for a diagnostic."""
+    if not url:
+        return ""
+    parts = urllib.parse.urlsplit(url)
+    host = parts.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    netloc = host if port is None else f"{host}:{port}"
+    return urllib.parse.urlunsplit((parts.scheme, netloc, parts.path, "", ""))
+
+
 def problem(check: Check, response: Response, same: Response | None = None) -> Problem | None:
     """Why ``response`` fails ``check``, or None when it passes.
 
@@ -138,8 +168,10 @@ def problem(check: Check, response: Response, same: Response | None = None) -> P
         return Problem(check.url, response.status)
     if check.redirect_to is not None:
         moved = refresh_target(response.body)
-        if moved != check.redirect_to:
-            return Problem(check.url, response.status, moved_to=moved)
+        # A refresh the page names decides; the final URL counts only without one.
+        ok = moved == check.redirect_to if moved else _same_page(response.url, check.redirect_to)
+        if not ok:
+            return Problem(check.url, response.status, moved_to=moved or _destination(response.url))
     if check.want_id is not None:
         try:
             body = json.loads(response.body)
@@ -164,7 +196,7 @@ def _fetch_once(url: str, timeout: float, end: float) -> Response:
                 chunks.append(chunk)
             if reply.length:  # a declared Content-Length the body fell short of
                 raise http.client.IncompleteRead(b"".join(chunks), reply.length)
-            return Response(reply.status, b"".join(chunks))
+            return Response(reply.status, b"".join(chunks), url=reply.geturl())
     except urllib.error.HTTPError as error:
         return Response(error.code, b"")
     except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
