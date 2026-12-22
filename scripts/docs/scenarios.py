@@ -1,0 +1,289 @@
+"""Curated scenarios: argv fixtures that the docs render and the tests run.
+
+A scenario is a TOML file under ``tests/docs/scenarios/``. It holds input files and a
+list of steps. A step names an argv (without the binary), the exit code it must give,
+and the structured facts to check: dotted paths into the parsed JSON report, the set
+of rule ids or notice codes, and the file inventory of the working directory after
+the step. The guides render the same fixture that the tests run, so a rendered
+command cannot differ from a run one. Markdown is never executed.
+
+Each run gets a fresh working directory and home, an allowlisted environment, the
+binary pinned through ``SLOPVAC_BIN``, ``--offline``, and, where the kernel allows it,
+an empty network namespace (``unshare -rn``).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+SCENARIOS_DIR = Path(__file__).resolve().parents[2] / "tests" / "docs" / "scenarios"
+STEP_TIMEOUT = 60  # seconds one step may run
+_STEP_KEYS = {
+    "name", "argv", "exit", "write", "stdin", "parse", "expect", "rule_ids",
+    "notice_codes", "files_after", "note",
+}
+_TOP_KEYS = {"id", "title", "summary", "example", "hooks", "files", "steps"}
+
+
+@dataclass(frozen=True)
+class Step:
+    name: str
+    argv: tuple[str, ...]
+    exit: int
+    write: dict[str, str] = field(default_factory=dict)
+    stdin: str | None = None
+    parse: str = "none"  # "json" parses standard output
+    expect: dict[str, object] = field(default_factory=dict)
+    rule_ids: tuple[str, ...] | None = None
+    notice_codes: tuple[str, ...] | None = None
+    files_after: tuple[str, ...] | None = None
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class Scenario:
+    id: str
+    title: str
+    summary: str
+    example: bool
+    hooks: tuple[str, ...]
+    files: dict[str, str]
+    steps: tuple[Step, ...]
+
+
+@dataclass(frozen=True)
+class StepResult:
+    exit: int
+    stdout: str
+    parsed: Any
+    files: tuple[str, ...]
+
+
+def _unknown(where: str, keys: set[str], allowed: set[str]) -> None:
+    extra = sorted(keys - allowed)
+    if extra:
+        raise SystemExit(f"{where}: unknown key(s) {', '.join(extra)}")
+
+
+def _step(where: str, raw: dict) -> Step:
+    _unknown(where, set(raw), _STEP_KEYS)
+    for key in ("name", "argv", "exit"):
+        if key not in raw:
+            raise SystemExit(f"{where}: a step needs {key}")
+    if raw.get("parse", "none") not in ("none", "json"):
+        raise SystemExit(f"{where}: parse must be none or json")
+    if (raw.get("expect") or raw.get("rule_ids") is not None
+            or raw.get("notice_codes") is not None) and raw.get("parse") != "json":
+        raise SystemExit(f"{where}: expect, rule_ids and notice_codes need parse = \"json\"")
+
+    def opt(key: str) -> tuple[str, ...] | None:
+        return tuple(raw[key]) if key in raw else None
+
+    return Step(
+        name=raw["name"], argv=tuple(raw["argv"]), exit=raw["exit"],
+        write=dict(raw.get("write", {})), stdin=raw.get("stdin"),
+        parse=raw.get("parse", "none"), expect=dict(raw.get("expect", {})),
+        rule_ids=opt("rule_ids"), notice_codes=opt("notice_codes"),
+        files_after=opt("files_after"), note=raw.get("note", ""),
+    )
+
+
+def load_scenario(path: Path) -> Scenario:
+    raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    where = path.name
+    _unknown(where, set(raw), _TOP_KEYS)
+    if raw.get("id") != path.stem:
+        raise SystemExit(f"{where}: id must equal the file name {path.stem!r}")
+    steps = tuple(_step(f"{where}: step {n}", s) for n, s in enumerate(raw.get("steps", []), 1))
+    if not steps:
+        raise SystemExit(f"{where}: a scenario needs at least one step")
+    return Scenario(
+        id=raw["id"], title=raw["title"], summary=raw.get("summary", ""),
+        example=bool(raw.get("example", False)), hooks=tuple(raw.get("hooks", [])),
+        files=dict(raw.get("files", {})), steps=steps,
+    )
+
+
+def load_all(directory: Path = SCENARIOS_DIR) -> dict[str, Scenario]:
+    return {p.stem: load_scenario(p) for p in sorted(directory.glob("*.toml"))}
+
+
+_NETWORK_PREFIX: list[str] | None = None
+
+
+def network_prefix(required: bool | None = None) -> list[str]:
+    """``unshare -rn`` when the kernel lets this user create a network namespace.
+
+    ``SLOPVAC_DOCS_REQUIRE_NETNS=1`` turns a missing namespace into a failure, so CI
+    cannot lose the network denial unnoticed.
+    """
+    global _NETWORK_PREFIX
+    if required is None:
+        required = os.environ.get("SLOPVAC_DOCS_REQUIRE_NETNS") == "1"
+    if _NETWORK_PREFIX is None:
+        probe = ["unshare", "-rn", "true"]
+        try:
+            ok = subprocess.run(probe, capture_output=True, timeout=10, check=False).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            ok = False
+        _NETWORK_PREFIX = ["unshare", "-rn"] if ok else []
+    if required and not _NETWORK_PREFIX:
+        raise SystemExit("no network namespace (unshare -rn) and SLOPVAC_DOCS_REQUIRE_NETNS=1")
+    return list(_NETWORK_PREFIX)
+
+
+def scenario_env(home: Path, binary: Path) -> dict[str, str]:
+    """The allowlisted environment of one run. Nothing else is inherited."""
+    return {
+        "PATH": "/usr/bin:/bin",
+        "HOME": str(home),
+        "XDG_CONFIG_HOME": str(home / "config"),
+        "XDG_CACHE_HOME": str(home / "cache"),
+        "XDG_DATA_HOME": str(home / "data"),
+        "XDG_STATE_HOME": str(home / "state"),
+        "SLOPVAC_BIN": str(binary),
+        "SLOPVAC_OFFLINE": "1",
+        "SLOPVAC_NO_UPDATE_CHECK": "1",
+        "NO_COLOR": "1",
+        "LC_ALL": "C.UTF-8",
+    }
+
+
+def _inventory(work: Path) -> tuple[str, ...]:
+    return tuple(sorted(
+        p.relative_to(work).as_posix() for p in work.rglob("*") if p.is_file()
+    ))
+
+
+def _put(work: Path, files: dict[str, str]) -> None:
+    for name, text in files.items():
+        target = work / name
+        if target.resolve().parent != target.parent.resolve() and work.resolve() not in target.resolve().parents:
+            raise SystemExit(f"{name}: a scenario file stays inside its working directory")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+
+def run_scenario(scenario: Scenario, binary: Path, root: Path | None = None) -> list[StepResult]:
+    """Run every step in a fresh directory under ``root`` (a new temporary one by default)."""
+    base = Path(tempfile.mkdtemp(prefix=f"scenario-{scenario.id}-", dir=root))
+    try:
+        work, home = base / "work", base / "home"
+        work.mkdir()
+        home.mkdir()
+        _put(work, scenario.files)
+        env = scenario_env(home, binary)
+        prefix = network_prefix()
+        results = []
+        for step in scenario.steps:
+            _put(work, step.write)
+            done = subprocess.run(
+                [*prefix, str(binary), "--offline", *step.argv],
+                cwd=work, env=env, input=step.stdin, capture_output=True, text=True,
+                timeout=STEP_TIMEOUT, check=False,
+            )
+            parsed = json.loads(done.stdout) if step.parse == "json" else None
+            results.append(StepResult(done.returncode, done.stdout, parsed, _inventory(work)))
+        return results
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
+
+
+def lookup(parsed: Any, dotted: str) -> Any:
+    """Follow a dotted path; a numeric part indexes a list."""
+    node: Any = parsed
+    for part in dotted.split("."):
+        node = node[int(part)] if isinstance(node, list) else node[part]
+    return node
+
+
+def _rule_ids(parsed: Any) -> tuple[str, ...]:
+    found = {f["rule_id"] for d in parsed["documents"] for f in d["findings"]}
+    return tuple(sorted(found))
+
+
+def check_step(step: Step, result: StepResult) -> list[str]:
+    """What differs between the fixture's expectations and one real run."""
+    problems = []
+    if result.exit != step.exit:
+        problems.append(f"{step.name}: exit {result.exit}, expected {step.exit}")
+    for dotted, want in step.expect.items():
+        try:
+            got = lookup(result.parsed, dotted)
+        except (KeyError, IndexError, TypeError):
+            problems.append(f"{step.name}: {dotted} is missing from the report")
+            continue
+        if got != want:
+            problems.append(f"{step.name}: {dotted} is {got!r}, expected {want!r}")
+    if step.rule_ids is not None and _rule_ids(result.parsed) != tuple(sorted(step.rule_ids)):
+        problems.append(f"{step.name}: rule ids are {_rule_ids(result.parsed)}")
+    if step.notice_codes is not None:
+        codes = tuple(sorted({n["code"] for n in result.parsed["notices"]}))
+        if codes != tuple(sorted(step.notice_codes)):
+            problems.append(f"{step.name}: notice codes are {codes}")
+    if step.files_after is not None and result.files != tuple(sorted(step.files_after)):
+        problems.append(f"{step.name}: files are {result.files}")
+    return problems
+
+
+def check_scenario(scenario: Scenario, results: list[StepResult]) -> list[str]:
+    return [p for s, r in zip(scenario.steps, results, strict=True) for p in check_step(s, r)]
+
+
+# --- rendering -----------------------------------------------------------------
+
+
+def _fence(text: str, lang: str = "") -> list[str]:
+    ticks = "`" * max(3, max((len(r) for r in text.replace("\n", " ").split(" ") if set(r) == {"`"}), default=0) + 1)
+    return [f"{ticks}{lang}", text.rstrip("\n"), ticks]
+
+
+def _argv(step: Step) -> str:
+    quoted = [a if a and all(c.isalnum() or c in "-_./=:@," for c in a) else json.dumps(a) for a in step.argv]
+    return " ".join(["slopvac", *quoted])
+
+
+def render_step(step: Step) -> list[str]:
+    lines = [f"### {step.name}", ""]
+    for name, text in step.write.items():
+        lines += [f"Write `{name}`:", "", *_fence(text, "markdown"), ""]
+    lines += ["Run:", "", *_fence(_argv(step), "sh"), ""]
+    lines.append(f"Exit code: {step.exit}.")
+    facts = []
+    for dotted, want in step.expect.items():
+        facts.append(f"- `{dotted}` is `{json.dumps(want)}`")
+    if step.rule_ids is not None:
+        facts.append("- rule ids: " + (", ".join(f"`{r}`" for r in sorted(step.rule_ids)) or "none"))
+    if step.notice_codes is not None:
+        facts.append("- notice codes: " + (", ".join(f"`{c}`" for c in sorted(step.notice_codes)) or "none"))
+    if step.files_after is not None:
+        facts.append("- files afterwards: " + ", ".join(f"`{f}`" for f in sorted(step.files_after)))
+    if facts:
+        lines += ["", "Checked facts:", "", *facts]
+    if step.note:
+        lines += ["", step.note]
+    return lines + [""]
+
+
+def render_scenario(scenario: Scenario, level: int = 2) -> str:
+    """The scenario as Markdown: the input files, then each step with its checked facts."""
+    head = "#" * level
+    lines = [f"{head} {scenario.title}", ""]
+    if scenario.summary:
+        lines += [scenario.summary, ""]
+    if scenario.hooks:
+        lines += ["Hooks that ran: " + ", ".join(scenario.hooks) + ".", ""]
+    for name, text in scenario.files.items():
+        lines += [f"Input file `{name}`:", "", *_fence(text, "markdown"), ""]
+    for step in scenario.steps:
+        lines += [("#" * (level + 1)) + line[3:] if line.startswith("###") else line
+                  for line in render_step(step)]
+    return "\n".join(lines).rstrip("\n") + "\n"

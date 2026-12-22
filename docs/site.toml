@@ -1,6 +1,8 @@
 # The one place the published docs address is written. build_site.py reads it.
-# Publishing rewrites the `$id` prefix of every committed schema to this URL, so
-# a custom domain changes this value only. Include the base path and end it with
-# a slash.
+# Publishing rewrites the `$id` prefix of every committed schema to this URL. A
+# v3 `$id` is fixed within its version (docs/contract/policies.md), so a custom
+# domain must not rewrite it. Moving to a new domain waits on the owner's decision
+# on a separate `schema_base` key. Include the base path and end the value with a
+# slash.
 site_url = "https://slopvac.github.io/slopvac/"
 api_version = "v3"

@@ -1,0 +1,9 @@
+# Hand-written fenced blocks that remain in each guide. A new guide starts at zero.
+# The gate fails when a guide exceeds its number or falls below it, so the file only shrinks.
+"binary-inputs" = 1
+"choosing-review-models" = 1
+"eval-results" = 1
+"output-formats" = 1
+"publishing-plugins" = 4
+"reviewdog-setup" = 2
+"writing-plugins" = 3

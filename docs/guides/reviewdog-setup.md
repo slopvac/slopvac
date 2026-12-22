@@ -14,35 +14,7 @@ The exit code of `slopvac lint` is the gate in every setup. A reporter failure o
 
 ## One workflow
 
-```yaml
-name: slopvac
-on: pull_request
-permissions:
-  contents: read # the workflow token stays read-only
-jobs:
-  slopvac:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - name: Mint the review comment token
-        id: comment-token
-        # Fork and Dependabot runs cannot read the App key, so skip them.
-        if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
-        with:
-          client-id: ${{ vars.REVIEW_APP_CLIENT_ID }}
-          private-key: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
-          repositories: ${{ github.event.repository.name }}
-          permission-pull-requests: write
-      - uses: slopvac/slopvac@<full commit SHA of the v3.0.0 tag> # v3.0.0
-        with:
-          version: "3.0.0" # the CLI version to install
-          changed-files-only: true
-          github-token: ${{ steps.comment-token.outputs.token || github.token }}
-          sarif: false # the SARIF upload needs security-events: write
-```
+<!-- embed: file/workflow-reviewdog -->
 
 These examples need the stable 3.0 release: an empty `version` installs a 2.x package, so set the `version:` input to the CLI version to use, as both snippets do. The gate lints the files that the pull request changed, because `changed-files-only: true` overrides `paths`. The token step runs only for pull requests from the same repository that Dependabot did not open. Any other pull request falls back to the read-only `github.token` and gets annotations. The Action's `github-token` defaults to `github.token`, so pass the App token when it exists; a workflow token with `pull-requests: write` would break the [engineering.md](../engineering.md) rule that `GITHUB_TOKEN` only reads. Create the App as described under "Two workflows for forks". Pin the action to a full commit SHA. With `reporter: auto`, a pull request from the same repository that Dependabot or Renovate did not open gets a review with suggestions. Any other pull request gets annotations. If posting the review fails, the action warns and falls back to annotations.
 

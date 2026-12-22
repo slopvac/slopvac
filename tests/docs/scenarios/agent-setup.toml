@@ -1,0 +1,30 @@
+id = "agent-setup"
+title = "Install, check and remove steering for one harness"
+summary = "Setup writes into the `--root` directory. Install is the default action, so run `--check` first when you only want to look."
+example = false
+hooks = ["built-in setup"]
+
+[[steps]]
+name = "Check before installing"
+argv = ["setup", "claude", "--root", ".", "--check"]
+exit = 1
+files_after = []
+note = "Exit 1 means the managed files are not current. The check writes nothing."
+
+[[steps]]
+name = "Install"
+argv = ["setup", "claude", "--root", "."]
+exit = 0
+files_after = [".claude/skills/slopvac-prose/SKILL.md", "CLAUDE.md"]
+
+[[steps]]
+name = "Remove"
+argv = ["setup", "claude", "--root", ".", "--remove"]
+exit = 0
+files_after = ["CLAUDE.md"]
+note = "Remove deletes the managed block and the skill. The steering file stays."
+
+[[steps]]
+name = "Omit the harness"
+argv = ["setup", "--check"]
+exit = 2

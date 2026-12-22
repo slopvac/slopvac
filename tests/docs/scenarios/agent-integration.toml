@@ -1,0 +1,26 @@
+id = "agent-integration"
+title = "Review a revision without a provider"
+summary = "`review --dry-run` prints the plan and the exact payload, and calls no provider."
+example = true
+hooks = ["built-in review planner"]
+
+[files]
+"old.md" = "We delve into a rich tapestry of robust, seamless solutions.\n"
+"new.md" = "We shipped it.\n"
+
+[[steps]]
+name = "Plan the review"
+argv = ["review", "new.md", "--original", "old.md", "--dry-run"]
+exit = 0
+parse = "json"
+[steps.expect]
+schema_version = 3
+review_type = "rewrite"
+"payload.kind" = "document"
+"payload.items.0.role" = "original_document"
+"payload.items.1.role" = "revised_document"
+
+[[steps]]
+name = "Print the write guidance"
+argv = ["prime", "write"]
+exit = 0

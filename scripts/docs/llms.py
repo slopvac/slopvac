@@ -1,0 +1,83 @@
+"""The ``llms.txt`` and ``llms-full.txt`` pair for the published site.
+
+One pair sits at the configured site base. Both list v3 pages only, in a fixed order,
+with canonical absolute links. ``llms.txt`` is an index. ``llms-full.txt`` also carries
+the text of the guides and the command line, error code and configuration references.
+
+Neither file carries prime notes or any checkout state: the pages come from the
+generated inventory, and the generators that feed it run in isolated workspaces.
+Unshipped features stay out: a page that names one is refused (see ``FORBIDDEN``).
+"""
+
+from __future__ import annotations
+
+import re
+
+import guide_pages
+
+Pages = dict[str, str]
+
+# Phrases of features that are not shipped. A guide or llms page that holds one fails the build.
+FORBIDDEN = (
+    re.compile(r"recipe\s+apply", re.I),
+    re.compile(r"slopvac\s+recipe", re.I),
+    re.compile(r"\bPyO3\b"),
+    re.compile(r"\bnapi-rs\b", re.I),
+    re.compile(r"\bcrates/slopvac-plugin\b"),
+)
+REFERENCE_PAGES = (
+    ("Command line", "cli/index.md"),
+    ("Error codes", "reference/error-codes.md"),
+    ("Configuration", "config/index.md"),
+)
+INDEX_ONLY = (
+    ("Rules", "rules/index.md"),
+    ("Plugin protocol", "plugins/protocol.md"),
+    ("Plugin manifest", "plugins/manifest.md"),
+    ("Schemas", "schemas/index.md"),
+)
+
+
+def _url(base: str, api: str, page: str) -> str:
+    stem = page.removesuffix(".md")
+    stem = stem.removesuffix("/index") if stem.endswith("/index") else ("" if stem == "index" else stem)
+    return f"{base}{api}/{stem}/" if stem else f"{base}{api}/"
+
+
+def _title(text: str) -> str:
+    return text.splitlines()[0].removeprefix("# ").strip()
+
+
+def _guide_pages(pages: Pages) -> list[str]:
+    slugs = [p[len("guides/"):-3] for p in pages if p.startswith("guides/") and p != "guides/index.md"]
+    return [f"guides/{s}.md" for s in sorted(slugs, key=guide_pages._order)]
+
+
+def forbidden_problems(pages: Pages, names: list[str]) -> list[str]:
+    return [
+        f"{name}: names an unshipped feature ({rx.pattern})"
+        for name in names for rx in FORBIDDEN if rx.search(pages[name])
+    ]
+
+
+def generate_llms(pages: Pages, site_url: str, api_version: str) -> Pages:
+    """``llms.txt`` and ``llms-full.txt`` keyed by their path at the site base."""
+    guides = _guide_pages(pages)
+    covered = [*guides, *(p for _, p in REFERENCE_PAGES)]
+    problems = forbidden_problems(pages, covered)
+    if problems:
+        raise SystemExit("llms files: " + "; ".join(problems))
+    index = ["# slopvac", "", "> Lint prose and source comments for AI writing patterns and general prose quality.", ""]
+    index += ["## Guides", ""]
+    index += [f"- [{_title(pages[p])}]({_url(site_url, api_version, p)})" for p in guides]
+    index += ["", "## Reference", ""]
+    for label, page in (*REFERENCE_PAGES, *INDEX_ONLY):
+        index.append(f"- [{label}]({_url(site_url, api_version, page)})")
+    full = ["# slopvac", "", "> Lint prose and source comments for AI writing patterns and general prose quality.", ""]
+    for page in covered:
+        body = pages[page].rstrip("\n")
+        full += [f"Source: {_url(site_url, api_version, page)}", "", body, ""]
+    return {
+        "llms.txt": "\n".join(index) + "\n",
+        "llms-full.txt": "\n".join(full).rstrip("\n") + "\n",
+    }

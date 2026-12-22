@@ -32,22 +32,13 @@ These commands read no project config, lockfile or network. A `slopvac.toml` nea
 
 `plugins new --kind code` is refused with `plugin-kind-unsupported`. Write the manifest by hand. [`examples/fence-tagger`](../../packages/slopvac-plugin/examples/fence-tagger) is a complete tagger. Its manifest declares `kind = "code"`, a `[plugin]` table with `command`, `args` and `network`, and one `[[plugin.hooks]]` entry per hook.
 
-The Python SDK in [`packages/slopvac-plugin`](../../packages/slopvac-plugin/README.md) handles framing, the lifecycle, cancellation and output checks:
+The manifest of `examples/fence-tagger`, with `command` naming the plugin's own executable file:
 
-```python
-from slopvac_plugin import Document, Plugin, Tag
+<!-- embed: file/fence-tagger-manifest -->
 
-plugin = Plugin("my-tagger", "0.1.0")
+The Python SDK in [`packages/slopvac-plugin`](../../packages/slopvac-plugin/README.md) handles framing, the lifecycle, cancellation and output checks. This is the plugin file of the same example. Its conformance run passes, and the signatures are in the package's own reference:
 
-
-@plugin.tagger("main")
-def tag(doc: Document, ctx) -> list[Tag]:
-    return [Tag("prose", doc.span(0, len(doc.text)), 1.0, "whole document")]
-
-
-if __name__ == "__main__":
-    plugin.run()
-```
+<!-- embed: file/fence-tagger-plugin -->
 
 Two values must match the manifest: `Plugin(network=...)` equals `network`, and the hooks you register are a subset of the declared hooks. Spans are UTF-8 byte offsets. `Document.span` converts character offsets.
 
@@ -62,7 +53,7 @@ Exit 0 means every applicable case passed, 1 means a case failed, and 2 means th
 
 ### Make the command packable
 
-`plugins build` refuses a code plugin whose `command` is not a file of the plugin. The fence-tagger example uses `command = "python"`, which is enough for `validate` but not for `build`: building a copy of it exits 2 with `plugin-input-missing`. Pick one of these:
+`plugins build` refuses a code plugin whose `command` is not a file of the plugin, and it fails with `plugin-input-missing`. The fence-tagger example passes because `command = "plugin.py"` names its executable script. Pick one of these:
 
 - `runtime = "native"` (the default): `command` names an executable file in the plugin, such as a script with a shebang. Set the execute bit yourself (`chmod +x`) before you test a directory or git source locally: sync preserves the file's mode for those sources and does not change it. Only archive and OCI installs set the bit automatically. The host must provide the interpreter and the SDK.
 - `runtime = "python"`: set `python` to an interpreter version such as `3.12`, name the script in `command`, and ship a `pylock.toml` with its wheels. Sync builds the environment from them. This path follows the contract and this guide did not run it.

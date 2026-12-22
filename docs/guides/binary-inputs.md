@@ -127,10 +127,9 @@ The plugin protocol specifies binary extractors (`docs/contract/plugin-protocol.
 
 The CLI routes a binary file to a plugin only when the config says so. Map the format to the hook in `[formats]`, with a value of the form `<plugin>:<hook>` (`docs/contract/config.md`, section 1.3.3):
 
-```toml
-[formats]
-docx = "my-plugin:docx-reader"
-```
+<!-- embed: file/binary-inputs-config -->
+
+The config above maps the `docx` format to a plugin hook. A trusted binary-extractor plugin receives the whole container, including images, revision history and embedded objects, and can keep or send it. Version 3.0 has no sandbox, so map a format to an extractor only for documents you would hand to that plugin's author. Try a new extractor on a synthetic document with no private content first. The threat model records this as R15 in [threat-model.md](../contract/threat-model.md).
 
 - A mapped format goes only to the mapped hook. A format without a key follows section 5.5.1: when two or more enabled hooks claim it, the run reports `binary-format-ambiguous`.
 - After the plugins load, the run checks each value. A value that names no `binary-extractor` hook of a listed plugin, or a hook that does not list the format, stops the run with `config-format-unclaimed` and exit 2. The message names the key and every hook that claims the format.

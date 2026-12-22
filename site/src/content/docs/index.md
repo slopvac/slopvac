@@ -4,4 +4,4 @@ description: Lint prose and source comments for AI writing patterns and general 
 template: splash
 ---
 
-slopvac lints prose and source comments. Start from the [reference](v3/).
+slopvac lints prose and source comments. Start from the [quick start](v3/guides/quick-start/).
