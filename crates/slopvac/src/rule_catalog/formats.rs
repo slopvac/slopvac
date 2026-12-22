@@ -236,7 +236,7 @@ impl std::fmt::Debug for Routing {
             .field("scorers", &self.scorers.len())
             .field("extractors", &self.extractors.len())
             .field("reporter", &self.reporter)
-            .field("fixers", &self.fixers.fixers.len())
+            .field("fixers", &self.fixers.entries.len())
             .finish()
     }
 }
@@ -413,7 +413,7 @@ impl Routing {
             .map(LoadedConfig::dependencies)
             .unwrap_or_default();
         routing.fixers = Arc::new(Fixers {
-            fixers,
+            entries: fixers,
             policy: Policy::new(Vec::new(), protected),
             root: map.config().map(|config| config.root.clone()),
         });

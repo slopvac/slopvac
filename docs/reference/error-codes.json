@@ -456,7 +456,7 @@
       "kind": "error",
       "retired": false,
       "source": "LintOptionError",
-      "summary": "`--dry-run` was given with `--out`: a preview writes no file."
+      "summary": "`--dry-run` was given with `--out` or `--open`: a preview writes no file."
     },
     {
       "catalog": "lint terms",

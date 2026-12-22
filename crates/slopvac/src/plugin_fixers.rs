@@ -93,7 +93,7 @@ impl PluginFixer {
 /// The fixers of a run, in config order, and the targets they may not edit.
 #[derive(Default)]
 pub(crate) struct Fixers {
-    pub(crate) fixers: Vec<PluginFixer>,
+    pub(crate) entries: Vec<PluginFixer>,
     pub(crate) policy: Policy,
     /// The project root, the directory of the root config, which the deny table is matched
     /// below. `None` when the run has no config.
@@ -120,7 +120,7 @@ fn under_root(root: &Path, file: &Path) -> Option<String> {
 impl Fixers {
     /// Whether the run has no fixer.
     pub(crate) fn is_empty(&self) -> bool {
-        self.fixers.is_empty()
+        self.entries.is_empty()
     }
 
     /// Whether fixers may not edit `file`. The deny table is matched against the path of `file`
@@ -147,7 +147,7 @@ impl Fixers {
         let mut out = PluginFixes::default();
         let mut taken = vec![false; doc.findings.len()];
         let mut budget = Budget::default();
-        for fixer in &self.fixers {
+        for fixer in &self.entries {
             let selected = fixer.select(&doc.findings, &taken);
             if selected.is_empty() {
                 continue;
@@ -389,7 +389,11 @@ mod tests {
             .iter()
             .map(|fix| fix.edits.iter().map(|e| e.text.len()).sum())
             .collect();
-        assert_eq!(taken, [MIB / 2 + 1, MIB / 2 - 1], "the first and third replies");
+        assert_eq!(
+            taken,
+            [MIB / 2 + 1, MIB / 2 - 1],
+            "the first and third replies"
+        );
         let codes: Vec<&str> = out.notices.iter().map(|n| n.code.as_str()).collect();
         assert_eq!(codes, ["fix-plugin-budget"]);
     }

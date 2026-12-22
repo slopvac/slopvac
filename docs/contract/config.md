@@ -104,7 +104,7 @@ Scopes that apply to one file combine in file order, not by specificity. A glob 
 - `reporters` lists the reporter hooks that `--format plugin:<plugin>:<hook>` may select. `recipes` lists the recipe hooks that `setup` may run.
 - `[hooks.options."<plugin>:<hook>"]` is sent as `options` to a hook that `reporters` or `recipes` lists. A table for any other hook is refused with `config-hook-options-invalid`. A table enables nothing.
 - Before it lints or plans, the command checks every hook it may call. The hook must be listed, installed, declared with that kind and claim in the manifest, and allowed by offline mode. Its trust hash must be authorized by `plugins trust` or `SLOPVAC_TRUST`, and not revoked. A failure exits 2 before any spawn. At spawn the host hashes the plugin tree again and runs the verified copy. A selector that names an unlisted hook exits 2 with `hook-not-allowed`.
-- A `[hooks]` route of a kind that slopvac does not call yet (a reporter or a recipe in this release) stops the run with `config-hook-unsupported` and exit 2, after the checks above and before any spawn.
+- A `[hooks]` route of a kind that slopvac does not call yet (a reporter in this release) stops the run with `config-hook-unsupported` and exit 2, after the checks above and before any spawn.
 - Offline mode decides only whether the host starts a plugin. It does not contain one. A plugin that declares `network = true` does not start offline, for any hook.
 
 ### 1.4 Provenance

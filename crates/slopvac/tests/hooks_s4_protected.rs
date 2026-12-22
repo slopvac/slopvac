@@ -69,7 +69,12 @@ fn a_protected_path_is_withheld_from_any_working_directory(
     let run = hooks_s4::Run { out, json };
     assert_eq!(world.text(path), DOC, "{}", run.stderr());
     assert_eq!(world.fix_requests("acme"), Vec::<serde_json::Value>::new());
-    assert_eq!(run.notices("fix-plugin-protected").len(), 1, "{}", run.report());
+    assert_eq!(
+        run.notices("fix-plugin-protected").len(),
+        1,
+        "{}",
+        run.report()
+    );
 }
 
 /// > Built-in fixes keep their current rules.
