@@ -1120,8 +1120,13 @@ def test_the_steps_pin_actions_drop_credentials_and_fetch_the_history():
     assert uses and all(re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", u) for u in uses)
     checkout = next(s for s in JOB["steps"] if s.get("uses", "").startswith("actions/checkout@"))
     assert checkout["with"]["persist-credentials"] is False
-    # The diff reads the base commit: the first plugin step deepens the shallow checkout.
-    assert STEPS[0] is FETCH
+    # The title check and the selection read the base commit: the fetch deepens the shallow
+    # checkout after it and before them, in the job's own step order.
+    order = JOB["steps"]
+    at = {name: next(i for i, s in enumerate(order) if s is step) for name, step in
+          (("checkout", checkout), ("fetch", FETCH), ("title", TITLE), ("select", SELECT))}
+    assert at["checkout"] < at["fetch"] < at["title"]
+    assert at["fetch"] < at["select"]
     assert int(JOB["timeout-minutes"]) > 0
 
 

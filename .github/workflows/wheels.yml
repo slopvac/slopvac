@@ -43,7 +43,7 @@ jobs:
       fail-fast: false
       # The macOS rows on every event but a pull request, then the Linux rows always. One
       # row per line, so scripts/release_provenance.py reads every target of the full matrix
-      # (`wheel_targets`), and tests/test_merge_group_ci.py evaluates the list per event.
+      # (`wheel_targets`), and tests/test_release_smoke.py evaluates the list per event.
       matrix:
         include: >-
           ${{ fromJSON(format('[{0}{1}]',

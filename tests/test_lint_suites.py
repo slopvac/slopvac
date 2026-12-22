@@ -8,6 +8,7 @@ that need it. Steps are found by the command or action they run, never by label.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -79,6 +80,13 @@ MISS_ONLY: dict[int, tuple[set[str], set[int]]] = {
 }
 
 
+def runs(condition: str, context: dict[str, object], broken: bool) -> bool:
+    """Whether a step runs. A condition with no status function gets Actions' `success()`."""
+    if not re.search(r"\b(?:always|cancelled|success|failure)\(\)", condition) and broken:
+        return False
+    return evaluate(condition, context, status="failure" if broken else "success")
+
+
 def simulate(
     inputs: set[str],
     failing: frozenset[int] = frozenset(),
@@ -92,7 +100,7 @@ def simulate(
     for i, step in enumerate(STEPS):
         if i == CHECKOUT:
             outcome = "success"
-        elif evaluate(str(step.get("if", "true")), context, status="failure" if broken else "success"):
+        elif runs(str(step.get("if", "true")), context, broken):
             ran.add(i)
             outcome = "failure" if i in failing else "success"
         else:
