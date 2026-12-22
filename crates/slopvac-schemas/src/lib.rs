@@ -1,5 +1,5 @@
 //! Generates the `schemas/v3` JSON Schemas, the reference data files and the migration guide
-//! from the Rust types. CI and the pre-push hook run `just generated`, which regenerates
+//! from the Rust types. CI and the pre-push hook run `task generated`, which regenerates
 //! every committed generated file and fails on any difference in git.
 //!
 //! [`ARTIFACTS`] lists each generated file. [`generate`] builds every file in memory: it

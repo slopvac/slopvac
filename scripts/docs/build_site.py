@@ -842,7 +842,7 @@ def schema_id_problems(pages: Pages, site: Site) -> list[str]:
 def stale_problems(pages: Pages, out: Path) -> list[str]:
     """Differences between a fresh build and the files under ``out``. Reads only."""
     if not out.is_dir():
-        return [f"{out}: no generated output; run `just docs`"]
+        return [f"{out}: no generated output; run `task docs`"]
     problems = []
     existing = {p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()}
     for path in sorted(existing - pages.keys()):

@@ -1,5 +1,5 @@
 //! `slopvac-schemas write`: regenerate `schemas/v3`, the reference data files and the migration
-//! guide from the Rust types. `just generated` runs it and fails on any difference in git.
+//! guide from the Rust types. `task generated` runs it and fails on any difference in git.
 #![allow(
     clippy::print_stderr,
     clippy::print_stdout,

@@ -38,3 +38,6 @@ evals/.cache/
 # Model-eval journals hold full model responses; keep them local.
 evals/results/models/*.journal.jsonl
 evals/results/models/*.lock
+
+# go-task cache
+.task/

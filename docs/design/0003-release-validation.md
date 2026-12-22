@@ -24,7 +24,7 @@ The repository already has these parts:
 - An eval corpus and harness in `evals/` ([README](../../evals/README.md)): a manifest, model-twin slots, a labelling workflow, scoring with Wilson and document-bootstrap intervals, a ratchet and a paired A/B.
 - Two baselines: `evals/baselines/python.json` for the 2.x Python reference engine, and `evals/baselines/rust.json` for the Rust ratchet in `crates/slopvac-engine/tests/accuracy.rs`.
 - An LLM-written diagram set in `evals/diagrams-llm/`, with 53 hand-labelled samples.
-- Five cargo-fuzz targets: `config_load`, `frontmatter_spans` and `parse_document` in `fuzz/`, `parse` in `crates/frontmatter-spans/fuzz`, and `extract` in `crates/slopvac-comments/fuzz`. `.github/workflows/rust-fuzz.yml` runs the three root targets on a nightly schedule, and `just fuzz` runs one target locally. Amended 2026-12-21: the root `frontmatter_spans` target repeated `crates/frontmatter-spans/fuzz/parse` and was deleted, which leaves four targets.
+- Five cargo-fuzz targets: `config_load`, `frontmatter_spans` and `parse_document` in `fuzz/`, `parse` in `crates/frontmatter-spans/fuzz`, and `extract` in `crates/slopvac-comments/fuzz`. `.github/workflows/rust-fuzz.yml` runs the three root targets on a nightly schedule, and `task fuzz TARGET=<name>` runs one target locally. Amended 2026-12-21: the root `frontmatter_spans` target repeated `crates/frontmatter-spans/fuzz/parse` and was deleted, which leaves four targets.
 - The readiness gate (`scripts/release_gate.py`), which runs the command items and reads the recorded approvals in `scripts/release-evidence.toml`.
 
 On 2026-12-11 the corpus and the rule set have these counts, from `evals/manifest.json` and `crates/slopvac-plugin-loader/core/categories/`:

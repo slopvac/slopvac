@@ -79,7 +79,7 @@ toml.workspace = true
 # The binary-host tests build ZIP packages with stored entries.
 zip.workspace = true
 
-# Run with `just bench`. CodSpeed runs it in CI (.github/workflows/codspeed.yml).
+# Run with `task bench`. CodSpeed runs it in CI (.github/workflows/codspeed.yml).
 [[bench]]
 name = "lint"
 harness = false

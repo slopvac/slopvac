@@ -113,18 +113,18 @@ The tests need no network. They validate the schema, committed hashes, attributi
 The harness lints the corpus with an engine, stores the findings, and scores them. An engine is any command that accepts `lint <paths> --format json`. `python` selects the Python reference. After cutover, pass the Rust binary.
 
 ```sh
-just eval-run python evals/.cache/results/a.json        # tier 1: run an engine
-just eval-score evals/.cache/results/a.json holdout     # tier 2: offline re-score
-just eval-ab a.json b.json                              # paired A/B between two runs
+task eval-run ENGINE=python OUT=evals/.cache/results/a.json        # tier 1: run an engine
+task eval-score RESULTS=evals/.cache/results/a.json SPLIT=holdout     # tier 2: offline re-score
+task eval-ab A=a.json B=b.json                              # paired A/B between two runs
 ```
 
 The runner stages each document in a temporary directory with the right extension (`.md`, `.rst`, `.txt`, or a source suffix linted with `--mode code-comments`) and runs the engine from there. Committed `.corpus` files and the repository's own config therefore never reach the engine. A format the engine cannot read, such as diagrams in the Python reference, goes to `skipped` in the results with a reason. A run that exits 2 but prints a report keeps its findings, and the results record the unchecked entries per document.
 
 The runner reads committed documents first, then derived documents in `cache/docs`, then model twins in `cache/twins`. Run `python -m evals.fetch` and `python -m evals.build_derived --materialise` to fill the cache. The default run selects the model twins with status `generated`, which is all 288 of them. Their texts live only in the cache.
 
-The runner stages documents in manifest order, so a plain `just eval-run` reports the generated twins whose text is missing from the cache and skips them. A full run needs the recorded twin cache: restore it into `cache/twins`. `python -m evals.twins generate` cannot help, because it fills only `pending` slots, and the skipped twins are `generated`.
+The runner stages documents in manifest order, so a plain `task eval-run` reports the generated twins whose text is missing from the cache and skips them. A full run needs the recorded twin cache: restore it into `cache/twins`. `python -m evals.twins generate` cannot help, because it fills only `pending` slots, and the skipped twins are `generated`.
 
-A fresh checkout runs the subset it has text for with `uv run python -m evals run --available --out evals/.cache/results/a.json`, the form that `just eval-ratchet` uses. No CI job runs it: the 2.x ratchet is by hand only. Without `--available`, a generated twin whose text is missing from `cache/twins` is skipped with one stderr warning that names the count and the first ids. The count covers only twins that `--only` selects and the engine can read, and `--available` prints no warning. A full run needs the original twin cache.
+A fresh checkout runs the subset it has text for with `uv run python -m evals run --available --out evals/.cache/results/a.json`, the form that `task eval-ratchet` uses. No CI job runs it: the 2.x ratchet is by hand only. Without `--available`, a generated twin whose text is missing from `cache/twins` is skipped with one stderr warning that names the count and the first ids. The count covers only twins that `--only` selects and the engine can read, and `--available` prints no warning. A full run needs the original twin cache.
 
 `python -m evals.twins generate` gives each provider call 900 seconds by default (`--timeout`), which covers the `opencode_model` credential wait, one credential export and the model call. A call that times out is a failed invocation: the ledger records it, the command kills the provider's whole process group so no child keeps running, and `generate` exits 2. A provider that exits 0 with output that is not valid UTF-8 is a failed invocation too: `generate` reports `provider output was not valid UTF-8` and exits 2. On resume, either failed call counts against `--max-invocations`, as [Model twins](#model-twins) describes. `python -m evals.opencode_model` exits 2 when it has neither an AWS profile nor a region, before it starts any child, and exits 1 for a failed model call.
 
@@ -337,9 +337,9 @@ A rule needs 20 adjudicated true positives before the precision gate trusts it. 
 The ratchet stops a rule change from making a rule worse. `evals/baselines/python.json` holds the counts per rule and split: recall, precision, false positives on clean controls, and findings on human text. The baseline records no local paths. The committed baseline comes from the last 2.x release, `slopvac==2.18.1` with `docutils==0.21.2`, so rst is linted: `uv run --no-project --with slopvac==2.18.1 --with docutils==0.21.2 --with pyyaml python -m evals run --engine python --skip-format json --skip-format ini --skip-format drawio --cache <cache> --out results.json`, then `python -m evals baseline results.json --out evals/baselines/python.json`. The cache was complete, so the run does not use `--available`. The file lists the 1,417 document ids it scored in `documents`.
 
 ```sh
-just eval-ratchet            # run the reference engine, compare with the baseline, report only
-just eval-ratchet enforce    # exit 1 on a regression
-just eval-baseline           # rebuild the baseline after an intended change
+task eval-ratchet            # run the reference engine, compare with the baseline, report only
+task -x eval-ratchet MODE=enforce    # exit 1 on a regression (plain `task` reports 201)
+task eval-baseline           # rebuild the baseline after an intended change
 ```
 
 A rule regresses when its current estimate is worse than the baseline estimate by more than noise:
@@ -352,7 +352,7 @@ The interval is the wider of the Wilson interval and the root-parent bootstrap i
 
 Tuning and holdout are compared separately against their own baselines. Tune rules against `tuning`. Use `holdout` to check that a gain generalises.
 
-The 2.x ratchet runs by hand only: no CI job scores it. Run it locally with `just eval-ratchet`, which builds the derived cache and then runs the commands below, or by hand:
+The 2.x ratchet runs by hand only: no CI job scores it. Run it locally with `task eval-ratchet`, which builds the derived cache and then runs the commands below, or by hand:
 
 ```sh
 uv run python -m evals.build_derived --materialise --cache evals/.cache
@@ -360,7 +360,7 @@ uv run python -m evals run --available --cache evals/.cache --out evals/.cache/r
 uv run python -m evals gate evals/.cache/results/latest.json --baseline evals/baselines/python.json --mode report   # or --mode enforce to fail
 ```
 
-Report mode is the default and prints the table. `just eval-ratchet enforce` or `--mode enforce` fails the run on a regression. The repository variable `SLOPVAC_EVALS_GATE` no longer has an effect in CI. Rule accuracy in CI is guarded by the Rust ratchet below: `crates/slopvac-engine/tests/accuracy.rs` against `evals/baselines/rust.json`, run by `just accuracy-baseline` to record it and `cargo nextest run -p slopvac-engine --test accuracy` to check it. The `ci-pr` nextest profile (`.config/nextest.toml:127`) excludes it, so an ordinary PR does not run it. It runs on a PR with the `ci:heavy` label (`heavy` job in `test.yml`, `--profile ci` in `heavy.yml`), nightly and at every release candidate. The run is deterministic for a given engine and corpus, and a baseline from another manifest is rejected with exit 2. After a corpus or label change, rebuild the baseline in the same pull request and say why.
+Report mode is the default and prints the table. `task -x eval-ratchet MODE=enforce` (exit 1; plain `task` reports 201) or `--mode enforce` fails the run on a regression. The repository variable `SLOPVAC_EVALS_GATE` no longer has an effect in CI. Rule accuracy in CI is guarded by the Rust ratchet below: `crates/slopvac-engine/tests/accuracy.rs` against `evals/baselines/rust.json`, run by `task accuracy-baseline` to record it and `cargo nextest run -p slopvac-engine --test accuracy` to check it. The `ci-pr` nextest profile (`.config/nextest.toml:127`) excludes it, so an ordinary PR does not run it. It runs on a PR with the `ci:heavy` label (`heavy` job in `test.yml`, `--profile ci` in `heavy.yml`), nightly and at every release candidate. The run is deterministic for a given engine and corpus, and a baseline from another manifest is rejected with exit 2. After a corpus or label change, rebuild the baseline in the same pull request and say why.
 
 ### Rust ratchet
 
@@ -378,7 +378,7 @@ It applies the rules above with these differences:
 
 ```sh
 cargo nextest run -p slopvac-engine --test accuracy   # check against the baseline
-just accuracy-baseline                                # record it again, from a clean checkout
+task accuracy-baseline                                # record it again, from a clean checkout
 ```
 
 ## Release-validation check
@@ -418,9 +418,9 @@ The report has one row per rule and check, with pass, fail or uncertain and the 
 The author model wrote the samples in one session and labelled each one from the rule definitions in `crates/slopvac-diagrams/pack/diagram.json`, never from rule output. No model API was called. The author knew the thresholds, so recall is probably higher than on unprompted model output. The negatives are of three kinds: clean diagrams, boundary cases such as six words against seven, and prose that names every label but adds limits and reasons. draw.io files have no prose, so the two prose rules have no draw.io positives.
 
 ```sh
-just eval-diagrams                    # build the diagram_eval example of slopvac-engine, run it, score it
-just eval-diagrams --details          # list each miss and false positive
-just eval-diagrams --findings f.json  # score stored engine output without an engine
+task eval-diagrams                    # build the diagram_eval example of slopvac-engine, run it, score it
+task eval-diagrams -- --details          # list each miss and false positive
+task eval-diagrams -- --findings f.json  # score stored engine output without an engine
 ```
 
 The runner reads the findings of `crates/slopvac-engine/examples/diagram_eval.rs`, which lints each file with the diagram pack. It reports recall (labels found over labels) and precision (correct findings over findings) per rule, each with a Wilson interval. Within one sample and rule, labels and findings pair one to one (a maximum matching), so one finding never credits two labels and repeated findings for one label count as false positives. `tests/fixtures/diagram_eval_output.json` records the adapter output for one sample per format; set `SLOPVAC_EVALS_LIVE_ENGINE=1` to check it against a live build.

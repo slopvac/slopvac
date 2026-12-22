@@ -214,7 +214,7 @@ The Office extractors read text from that tree. PNG images use a chunk walker wr
 - The writer-centric DOCX crates (`docx-rs`, `docx-rust`, `ooxmlsdk`, `undoc`) give no byte spans and are immature or heavy.
 - `calamine` reads spreadsheets but gives no byte spans.
 
-The `slopvac-office` crate holds the Office and ODF extractors. It needs a `Cargo.lock` entry in `extra-files` in `release-please-config.json`; `just sync-release-please` writes it.
+The `slopvac-office` crate holds the Office and ODF extractors. It needs a `Cargo.lock` entry in `extra-files` in `release-please-config.json`; `task sync-release-please` writes it.
 
 ## Threat rows
 

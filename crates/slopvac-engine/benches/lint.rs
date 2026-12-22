@@ -1,6 +1,6 @@
 //! Benchmarks for the engine's lint hot path, with the shipped core rules.
 //!
-//! Run them with `just bench`, or `cargo bench -p slopvac-engine --bench lint`. `CodSpeed` runs
+//! Run them with `task bench`, or `cargo bench -p slopvac-engine --bench lint`. `CodSpeed` runs
 //! them in CI (`.github/workflows/codspeed.yml`) with `--features codspeed`, which swaps divan
 //! for its compat crate, and reports; no benchmark asserts a time.
 //! `docs/testing-rust.md`, "Benchmarks", says how to read them.

@@ -13,7 +13,7 @@ mapping runs on real docutils output without docutils on the test machine.
 from `requirements-docutils-floor.pip`) it runs the driver on each source and fails when the
 output differs from the committed JSON, which docutils 0.23.2 recorded. It writes nothing.
 
-`just generated` runs it and fails on a git difference. It owns every `*.json` here: one whose
+`task generated` runs it and fails on a git difference. It owns every `*.json` here: one whose
 `*.rst.in` source is gone is deleted, so the removal shows up in git.
 
 The program is `src/rst/driver.py`, the file the adapter embeds, run the way the adapter

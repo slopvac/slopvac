@@ -6,7 +6,7 @@ The reference documentation is generated, so it cannot drift from the code and d
 
 The site is served from GitHub Pages. The address, including the base path, is one value: `site_url` in `docs/site.toml`. A custom domain later changes that value only. No generator or test writes the host name.
 
-The committed schemas under `schemas/v3/` carry an author-side `$id` prefix. Every schema must use the same prefix and end its `$id` with its own file name. Publishing rewrites that prefix, in `$id` and in cross-schema `$ref` values, to `site_url` followed by `schemas/v3/`. A published schema file is therefore at the path that its `$id` names. `just docs-check` and the test suite fail when a published `$id` does not equal the site URL plus the file path.
+The committed schemas under `schemas/v3/` carry an author-side `$id` prefix. Every schema must use the same prefix and end its `$id` with its own file name. Publishing rewrites that prefix, in `$id` and in cross-schema `$ref` values, to `site_url` followed by `schemas/v3/`. A published schema file is therefore at the path that its `$id` names. `task docs-check` and the test suite fail when a published `$id` does not equal the site URL plus the file path.
 
 The site generator is Starlight (Astro), in `site/`. The build first writes plain Markdown with no framework front matter into a neutral directory. `--starlight site` then adapts that tree: the title moves into front matter, and links become route-relative so that they work under any base path. Generated content goes to `site/src/content/docs/v3/` and raw schemas to `site/public/schemas/v3/`. Both are ignored by git.
 
@@ -29,11 +29,11 @@ Everything below the API major lives under `/v3/`, so a future major version get
 
 ## Build
 
-Run `just docs` to write the Markdown source tree to `build/site-src`. Nothing generated is committed. CI generates the pages, lints that Markdown with slopvac, builds the site from it, and publishes that same artifact.
+Run `task docs` to write the Markdown source tree to `build/site-src`. Nothing generated is committed. CI generates the pages, lints that Markdown with slopvac, builds the site from it, and publishes that same artifact.
 
-Run `just docs-check` locally after `just docs` to check that `build/site-src` matches a fresh build. It builds the tree in memory, compares paths and contents, and reports each missing, changed, or obsolete file. It changes nothing. It is a local consistency check, not protection against drift in committed output, because no generated output is committed. Both commands fail on a broken link or a schema with the wrong `$id`.
+Run `task docs-check` locally after `task docs` to check that `build/site-src` matches a fresh build. It builds the tree in memory, compares paths and contents, and reports each missing, changed, or obsolete file. It changes nothing. It is a local consistency check, not protection against drift in committed output, because no generated output is committed. Both commands fail on a broken link or a schema with the wrong `$id`.
 
-Run `just docs-site` to build the Starlight site in `site/dist` and copy the rustdoc output to `site/dist/api`. It needs Node from `mise.toml`. Renovate watches `site/package.json`.
+Run `task docs-site` to build the Starlight site in `site/dist` and copy the rustdoc output to `site/dist/api`. It needs Node from `mise.toml`. Renovate watches `site/package.json`.
 
 GitHub Pages publishes the site from `.github/workflows/docs-deploy.yml` on pushes to `main`. It calls `.github/workflows/docs-site.yml`, which also runs from `test.yml` on pull requests when the `docs-site` path class matches. A pull request builds everything and deploys nothing. The build steps are:
 

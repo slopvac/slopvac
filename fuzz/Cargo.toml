@@ -1,6 +1,6 @@
 # cargo-fuzz harness. It is outside the workspace (see `workspace.exclude` in the root
 # Cargo.toml), so stable builds, `cargo test --workspace` and the release-please crate
-# list never see it. Fuzzing needs nightly: run `just fuzz <target>`.
+# list never see it. Fuzzing needs nightly: run `task fuzz TARGET=<target>`.
 [package]
 name = "slopvac-fuzz"
 version = "0.0.0"

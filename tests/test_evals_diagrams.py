@@ -14,6 +14,8 @@ import pytest
 
 from evals import diagrams
 
+pytest_plugins = ["task_bin"]
+
 REPO = Path(__file__).resolve().parent.parent
 FIXTURE = REPO / "tests/fixtures/diagram_eval_output.json"
 
@@ -248,17 +250,15 @@ def test_live_adapter_reproduces_the_recorded_output(tmp_path):
     assert live == json.loads(FIXTURE.read_text())
 
 
-# ---- the justfile recipe ----
+# ---- the Taskfile task ----
 
 
-@pytest.mark.skipif(
-    not shutil.which("just") or not shutil.which("uv"), reason="needs just and uv"
-)
-def test_just_recipe_keeps_a_spaced_argument_whole(tmp_path):
+@pytest.mark.skipif(not shutil.which("uv"), reason="needs uv")
+def test_task_keeps_a_spaced_argument_whole(task_bin, tmp_path):
     stored = tmp_path / "stored findings.json"
     stored.write_text("[]")
     proc = subprocess.run(
-        ["just", "eval-diagrams", "--findings", str(stored)],
+        [task_bin, "eval-diagrams", "--", "--findings", str(stored)],
         cwd=REPO,
         capture_output=True,
         text=True,

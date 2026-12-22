@@ -45,7 +45,7 @@ Each rule gives a source. A repository source is a link. A source written as ski
 - Every crate except `slopvac-pcre2` sets `[lints] workspace = true`. Every crate inherits `version`, `edition`, `rust-version` and `license` from `[workspace.package]`. Source: [`Cargo.toml`](../Cargo.toml).
 - Keep the toolchain pin and the `rust-version` floor. `rust-toolchain.toml` pins the dev toolchain. `mise.toml` repeats its version, components and profile, so a global mise config does not override it. A global override file still wins. Bump both together. The quick-lint job fails when they differ. `rust-version` in `Cargo.toml` trails stable by two minor releases. Raise it only with a recorded reason. Source: [`Cargo.toml`](../Cargo.toml).
 - Pin a dependency only with a comment that gives the reason. Source: [`Cargo.toml`](../Cargo.toml) (`pcre2-sys`, `saphyr-parser`).
-- A new crate needs a `Cargo.lock` entry in `extra-files` of `release-please-config.json`. Run `just sync-release-please`. Source: [CONTRIBUTING, Rust workspace](../CONTRIBUTING.md#rust-workspace).
+- A new crate needs a `Cargo.lock` entry in `extra-files` of `release-please-config.json`. Run `task sync-release-please`. Source: [CONTRIBUTING, Rust workspace](../CONTRIBUTING.md#rust-workspace).
 
 ## API surface
 
@@ -153,9 +153,9 @@ Detail and tool choice: [`testing-rust.md`](testing-rust.md).
 - `cargo deny check` passes. Licences are permissive only. Never add `CC-BY-SA-4.0` to the global allow list. Scope it to the crate that embeds the model. Sources: [`deny.toml`](../deny.toml), [CONTRIBUTING, Rust checks](../CONTRIBUTING.md#rust-checks).
 - `cargo shear`, `cargo sort` and `typos` pass. No unused dependency, sorted manifests. Source: [CONTRIBUTING, Rust checks](../CONTRIBUTING.md#rust-checks).
 - `scripts/ci/install-rust-toolchain.sh` bootstraps rustup on a runner that lacks it, such as a self-hosted pool runner. It downloads the `rustup-init` release pinned in the script, checks the sha256 pin for the platform, and runs the installer only on a match. A mismatch or an unpinned platform fails before anything runs. A runner with rustup on PATH skips the bootstrap and still installs the pinned toolchain. When you bump `rustup_version`, replace every sha256 pin with the value from the release's `.sha256` files. Source: [`install-rust-toolchain.sh`](../scripts/ci/install-rust-toolchain.sh), [`test_rust_toolchain_helper.py`](../tests/test_rust_toolchain_helper.py).
-- `mise.lock` pins and checksums only the CI-installed tools, on purpose: `taplo`, `ast-grep`, `actionlint` and `shellcheck`, and for the `hooks` job in `test.yml` also `python`, `uv`, `rust`, `typos`, `cargo-deny`, `cargo-shear` and `cargo-sort`. `rust` and `cargo-sort` have a version entry only: rustup installs the toolchain, and cargo builds `cargo-sort` from crates.io. The aqua registry carries no checksum for `taplo` and `ast-grep`, so the lock file is the check. The CI install steps set `MISE_LOCKED=1`, and the shared lint workflow that runs the `hooks` job installs with `mise install --locked`, so a missing or wrong entry fails the install. Rules:
+- `mise.lock` pins and checksums only the CI-installed tools, on purpose: `taplo`, `ast-grep`, `actionlint`, `shellcheck` and `task`, and for the `hooks` job in `test.yml` also `python`, `uv`, `rust`, `typos`, `cargo-deny`, `cargo-shear` and `cargo-sort`. `rust` and `cargo-sort` have a version entry only: rustup installs the toolchain, and cargo builds `cargo-sort` from crates.io. The aqua registry carries no checksum for `taplo` and `ast-grep`, so the lock file is the check. The CI install steps set `MISE_LOCKED=1`, and the shared lint workflow that runs the `hooks` job installs with `mise install --locked`, so a missing or wrong entry fails the install; the `tooling` lane installs `task` with `mise install --locked task`, so a `task` pin without a lock entry fails before pytest. Rules:
   - Use mise 2026.11.6 or later. The lock file is version 4, and mise 2026.10.19 warns that it cannot read it and ignores it.
-  - After you change a pin in `mise.toml`, run `mise lock taplo ast-grep actionlint shellcheck python uv rust typos aqua:EmbarkStudios/cargo-deny github:Boshen/cargo-shear cargo:cargo-sort --platform linux-x64,linux-arm64,macos-arm64,macos-x64` and commit the result.
+  - After you change a pin in `mise.toml`, run `mise lock taplo ast-grep actionlint shellcheck task python uv rust typos aqua:EmbarkStudios/cargo-deny github:Boshen/cargo-shear cargo:cargo-sort --platform linux-x64,linux-arm64,macos-arm64,macos-x64` and commit the result.
   - A plain `mise install` of any other tool appends entries for every tool in `mise.toml` to `mise.lock`. Run `git restore mise.lock` (or drop those hunks) before you commit.
   - Trust on first use, for `ast-grep` and `taplo` only: `mise lock` records the checksum of the file it downloads, because upstream publishes no checksum or signature for these assets. `actionlint` and `shellcheck` publish checksums that `mise lock` records. Later installs verify against the committed value, so review a checksum change in `mise.lock` like any other pin change.
 
@@ -295,7 +295,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - [ ] Dependencies point downward. The CLI wires libraries. No async runtime.
 - [ ] The CLI uses the clap builder API only (target).
 - [ ] A new crate has one theme, a theme name and a one-sentence purpose. A shared crate has at least two dependants and no domain types.
-- [ ] A new crate has a `release-please-config.json` entry (`just sync-release-please`).
+- [ ] A new crate has a `release-please-config.json` entry (`task sync-release-please`).
 - [ ] Filesystem, path, redaction and directory helpers come from `slopvac-fs` (target).
 - [ ] Regex escaping, line and column, and digests use their single home (target).
 - [ ] Config values keep their file, line and column.

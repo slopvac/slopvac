@@ -345,7 +345,7 @@ def test_committed_baseline_belongs_to_the_current_manifest():
     baseline = gate.load_baseline(gate.BASELINE_DIR / "python.json")
     manifest = cli.lib.load_manifest()
     assert baseline["corpus"]["manifest_sha256"] == runner.manifest_digest(manifest), (
-        "the corpus changed: rebuild evals/baselines/python.json with `just eval-baseline`"
+        "the corpus changed: rebuild evals/baselines/python.json with `task eval-baseline`"
     )
 
 
