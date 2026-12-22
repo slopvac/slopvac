@@ -58,6 +58,8 @@ def test_every_path_class_is_a_changes_output_and_vice_versa():
         "rust_scope",
         "rust_modified",
         "rust_affected",
+        "rust_tests_mode",
+        "rust_tests_filter",
         "plan",
         "stages",
         "heavy",
@@ -715,8 +717,14 @@ def test_the_plan_step_passes_every_flag_and_the_scope():
         "RUST_SCOPE",
         "RUST_MODIFIED",
         "RUST_AFFECTED",
+        "RUST_TESTS_MODE",
+        "RUST_TESTS_FILTER",
     }
     assert set(PLAN_STEP["env"]) == declared
+    assert PLAN_STEP["env"]["RUST_TESTS_MODE"] == "${{ steps.tests.outputs.rust_tests_mode }}"
+    assert PLAN_STEP["env"]["RUST_TESTS_FILTER"] == (
+        "${{ steps.tests.outputs.rust_tests_filter }}"
+    )
     for key, output in FLAG_ENV.items():
         if key != "FORCE_ALL":
             assert PLAN_STEP["env"][key] == "${{ steps.filter.outputs." + output + " }}"
@@ -1331,9 +1339,9 @@ def test_rust_static_reads_its_scope_from_the_changes_job():
 @pytest.mark.parametrize(
     ("job", "users"),
     [
-        ("rust-build", ["Build the test archive"]),
+        # The archive holds the whole workspace; the shards narrow it with a filterset.
+        ("rust-build", []),
         ("rust-doctests", ["Doctests", "Test the binaries that need the build tree"]),
-        # The shards take their selection from the archive.
         ("rust", []),
     ],
 )
@@ -1371,7 +1379,9 @@ def test_one_job_builds_the_test_archive_and_uploads_it():
     (build,) = [s for s in JOBS["rust-build"]["steps"] if s.get("name") == "Build the test archive"]
     (command,) = [c for c in commands(build["run"]) if c[:3] == ["cargo", "nextest", "archive"]]
     assert command[command.index("--archive-file") + 1] == f"$RUNNER_TEMP/{ARCHIVE}"
-    assert "$RUST_AFFECTED" in command and "--locked" in command
+    # The same build on every event, so a pull request restores the cache main saved.
+    assert "--workspace" in command and "--locked" in command
+    assert not any(word.startswith("$RUST") for word in command)
     (upload,) = steps_using("rust-build", "actions/upload-artifact")
     assert upload["with"]["name"] == "nextest-archive"
     assert upload["with"]["path"] == "${{ runner.temp }}/" + ARCHIVE
@@ -1389,17 +1399,74 @@ def test_every_shard_needs_the_archive_job_and_downloads_its_archive():
     assert "rust-build" in needs_of("rust")
     # Without a built archive no shard runs, even under !cancelled().
     assert "needs.rust-build.result == 'success'" in " ".join(shard["if"].split())
-    (download,) = steps_using("rust", "actions/download-artifact")
-    assert download["with"]["name"] == "nextest-archive"
+    downloads = steps_using("rust", "actions/download-artifact")
     names = [s.get("name") for s in shard["steps"]]
-    assert names.index(download["name"]) < names.index("Test")
+    for download in downloads:
+        assert download["with"]["name"] == "nextest-archive"
+        assert download["with"]["path"] == "${{ runner.temp }}/nextest-archive"
+        assert names.index(download["name"]) < names.index("Test")
     (test,) = [s for s in shard["steps"] if s.get("name") == "Test"]
     (command,) = [c for c in commands(test["run"]) if c[:3] == ["cargo", "nextest", "run"]]
     archive = command[command.index("--archive-file") + 1]
     assert archive == f"$RUNNER_TEMP/nextest-archive/{ARCHIVE}"
-    assert download["with"]["path"] == "${{ runner.temp }}/nextest-archive"
     assert command[command.index("--workspace-remap") + 1] == "."
 
+
+def test_a_stalled_archive_download_is_cut_off_and_tried_once_more():
+    first, retry = steps_using("rust", "actions/download-artifact")
+    assert first["timeout-minutes"] == "2"
+    assert first["continue-on-error"] == "true"
+    assert "if" not in first
+    assert "continue-on-error" not in retry
+    for outcome, runs in (("success", False), ("failure", True)):
+        context = {f"steps.{first['id']}.outcome": outcome}
+        assert evaluate_expr(retry["if"], context) is runs
+    # The digest check stays on for both attempts.
+    assert retry["with"] == first["with"]
+
+
+def test_the_shards_run_the_test_selection_of_the_changes_job():
+    env = JOBS["rust"]["env"]
+    assert env["TESTS_MODE"] == "${{ needs.changes.outputs.rust_tests_mode }}"
+    assert env["TESTS_FILTER"] == "${{ needs.changes.outputs.rust_tests_filter }}"
+    (select,) = [s for s in JOBS["changes"]["steps"] if s.get("id") == "tests"]
+    assert select["run"] == "python3 scripts/ci/rust_test_filter.py"
+    assert select["env"]["RUST_FILES"] == "${{ steps.filter.outputs.rust_files }}"
+    # The same fail-closed switch as the scope step: a forced or Rust-free run runs all.
+    (scope,) = [s for s in JOBS["changes"]["steps"] if s.get("id") == "scope"]
+    assert select["env"]["FORCE_ALL"] == scope["env"]["FORCE_ALL"]
+    (classify,) = [s for s in JOBS["changes"]["steps"] if s.get("id") == "filter"]
+    assert classify["with"]["list-files"] == "json"
+
+
+@pytest.mark.parametrize(
+    ("event", "force_all", "mode", "accepted"),
+    [
+        ("pull_request", "false", "filtered", True),
+        ("pull_request", "false", "none", True),
+        ("pull_request", "true", "filtered", False),
+        ("merge_group", "true", "filtered", False),
+        ("merge_group", "true", "none", False),
+        ("merge_group", "true", "all", True),
+        ("workflow_dispatch", "true", "filtered", False),
+        ("schedule", "true", "filtered", False),
+    ],
+)
+def test_only_a_pull_request_narrows_the_rust_tests(event, force_all, mode, accepted):
+    # A push to main runs no plan and no shard; rust-build only archives there.
+    written, printed = run_plan_outputs(
+        {
+            "EVENT_NAME": event,
+            "FORCE_ALL": force_all,
+            "RUST": "true",
+            "RUST_SCOPE": "all",
+            "RUST_MODIFIED": "--workspace",
+            "RUST_AFFECTED": "--workspace",
+            "RUST_TESTS_MODE": mode,
+            "RUST_TESTS_FILTER": "rdeps(=slopvac-text)" if mode == "filtered" else "",
+        }
+    )
+    assert (written is not None) is accepted, printed
 
 def test_no_shard_compiles():
     # A shard runs the archived binaries only: no cargo build, test or check, no nextest run

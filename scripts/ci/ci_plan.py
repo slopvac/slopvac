@@ -18,10 +18,13 @@ The pytest suite is three plan keys, `test-sdk`, `test-tools` and `test-contract
 lane class is unknown and selects all three lanes.
 
 The Rust shards are sized here too: `rust_parts` (a JSON list for the matrix) and
-`rust_profile`. The `rust-build` job compiles the test binaries once into a nextest archive,
-and each shard only runs its hash partition from that archive, so a shard costs its setup
-and its tests, not a build. A pull request whose affected crates are few runs one leg; a
-wider one runs PR_PARTS. The merge queue runs the full `ci` profile in QUEUE_PARTS shards.
+`rust_profile`. The `rust-build` job compiles the test binaries of the whole workspace once
+into a nextest archive, and each shard only runs its hash partition from that archive, so a
+shard costs its setup and its tests, not a build. A pull request runs PR_PARTS shards of the
+tests its change can affect (scripts/ci/rust_test_filter.py); the merge queue runs the full
+`ci` profile in QUEUE_PARTS shards. The test selection only narrows a pull request: any
+other event, and a run whose routing was edited, must run every test, and a selection that
+breaks that rule fails this script.
 The counts come from the JUnit timings of PR run 51054148120 (`ci-pr`, 2,152 summed
 test-seconds outside the build-tree binaries) and queue run 51056326953 (`ci`, 3,567,
 longest test 44 s), with each test mapped to its hash partition; the PR body of the
@@ -84,10 +87,11 @@ FAST = frozenset(
 # asked for eight runners at once under the org cap of 20, and the shards waited for
 # them; six free two slots per run and keep a shard at about three minutes. The PR body of
 # the archive change holds the 5-, 6- and 8-way arithmetic.
+# A pull request keeps six shards whatever its selection: one crate (slopvac-plugins,
+# slopvac) can own minutes of tests, and a shard whose partition the filter empties ends
+# after its setup.
 PR_PARTS = 6
 QUEUE_PARTS = 6
-# A pull request whose affected crates number at most this many runs one leg.
-SMALL_SELECTION = 3
 
 LANE_KEYS = {
     "test-sdk": "py-sdk",
@@ -154,10 +158,6 @@ def rust_shards(environ: dict[str, str]) -> tuple[list[int], str]:
     event = environ.get("EVENT_NAME", "")
     if event == "merge_group":
         return list(range(1, QUEUE_PARTS + 1)), "ci"
-    affected = environ.get("RUST_AFFECTED", "")
-    crates = affected.count("-p ") if affected.startswith("-p ") else None
-    if event == "pull_request" and crates is not None and crates <= SMALL_SELECTION:
-        return [1], "ci-pr"
     return list(range(1, PR_PARTS + 1)), "ci-pr"
 
 
@@ -171,13 +171,14 @@ def scope_problems(environ: dict[str, str]) -> list[str]:
     force_all = environ.get("FORCE_ALL", "") == "true"
     if not (force_all or flag(environ, "rust")):
         return []
+    problems = selection_problems(environ, force_all)
     scope = environ.get("RUST_SCOPE", "")
     modified = environ.get("RUST_MODIFIED", "")
     affected = environ.get("RUST_AFFECTED", "")
     if scope not in ("all", "scoped"):
-        return [f"rust scope was {scope!r}, expected all or scoped"]
+        return [*problems, f"rust scope was {scope!r}, expected all or scoped"]
     if scope == "all" and (modified != "--workspace" or affected != "--workspace"):
-        return ["rust scope is all but the cargo arguments are not --workspace"]
+        return [*problems, "rust scope is all but the cargo arguments are not --workspace"]
     if scope == "scoped" and (
         force_all
         or environ.get("EVENT_NAME", "") != "pull_request"
@@ -185,7 +186,21 @@ def scope_problems(environ: dict[str, str]) -> list[str]:
         or not modified.startswith("-p ")
         or not affected.startswith("-p ")
     ):
-        return ["rust scope is scoped where the whole workspace must run"]
+        return [*problems, "rust scope is scoped where the whole workspace must run"]
+    return problems
+
+
+def selection_problems(environ: dict[str, str], force_all: bool) -> list[str]:
+    """Why the Rust test selection breaks the whole-suite rule, if it does."""
+    # The shards run every test unless the mode says otherwise, so an unset mode is `all`.
+    mode = environ.get("RUST_TESTS_MODE", "") or "all"
+    selection = environ.get("RUST_TESTS_FILTER", "")
+    if mode not in ("all", "filtered", "none"):
+        return [f"rust test selection was {mode!r}, expected all, filtered or none"]
+    if (mode == "filtered") != bool(selection):
+        return ["rust test selection and its filterset disagree"]
+    if mode != "all" and (force_all or environ.get("EVENT_NAME", "") != "pull_request"):
+        return ["rust test selection is narrowed where the whole suite must run"]
     return []
 
 

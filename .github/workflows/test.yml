@@ -96,6 +96,10 @@ jobs:
       rust_scope: ${{ steps.scope.outputs.rust_scope }}
       rust_modified: ${{ steps.scope.outputs.rust_modified }}
       rust_affected: ${{ steps.scope.outputs.rust_affected }}
+      # Which tests the `rust` shards run: `all`, `filtered` (the nextest filterset) or `none`
+      # (scripts/ci/rust_test_filter.py).
+      rust_tests_mode: ${{ steps.tests.outputs.rust_tests_mode }}
+      rust_tests_filter: ${{ steps.tests.outputs.rust_tests_filter }}
       # One boolean per gated job, for ci-gate (scripts/ci/ci_plan.py).
       plan: ${{ steps.plan.outputs.plan }}
       # `fast` or `slow` per plan key, for fast-gate and ci-gate (scripts/ci/ci_plan.py).
@@ -136,6 +140,7 @@ jobs:
               - '.github/ci-paths.yml'
               - '.github/workflows/test.yml'
               - 'scripts/ci/ci_plan.py'
+              - 'scripts/ci/rust_test_filter.py'
 
       # Every event but a pull request is an authoritative backstop: the merge queue,
       # pushes to main, and the nightly or manual full run select every suite whatever
@@ -159,6 +164,8 @@ jobs:
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: .github/ci-paths.yml
+          # The test selection below reads the `rust` class's files (`rust_files`).
+          list-files: json
 
       # Pull requests that touch Rust check only the changed crates and their dependents.
       # cargo-delta needs the full history (above) and the pinned toolchain for cargo
@@ -177,6 +184,19 @@ jobs:
           # Anything but `false` selects the whole workspace, including a Rust-free run.
           FORCE_ALL: ${{ steps.force.outputs.force_all == 'true' || steps.filter.outputs.rust != 'true' }}
         run: python3 scripts/ci/rust_scope.py
+
+      # The tests the `rust` shards run. Fails closed like the step above: a pull request
+      # narrows to the changed crates and their dependents, and any doubt, a root config, a
+      # lockfile, a workflow or a path under no crate selects everything. Every other event
+      # runs the whole suite.
+      - name: Select the Rust tests
+        id: tests
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          FORCE_ALL: ${{ steps.force.outputs.force_all == 'true' || steps.filter.outputs.rust != 'true' }}
+          RUST_FILES: ${{ steps.filter.outputs.rust_files }}
+        run: python3 scripts/ci/rust_test_filter.py
 
       - name: Report classification
         env:
@@ -204,6 +224,8 @@ jobs:
           RUST_SCOPE: ${{ steps.scope.outputs.rust_scope }}
           RUST_MODIFIED: ${{ steps.scope.outputs.rust_modified }}
           RUST_AFFECTED: ${{ steps.scope.outputs.rust_affected }}
+          RUST_TESTS_MODE: ${{ steps.tests.outputs.rust_tests_mode }}
+          RUST_TESTS_FILTER: ${{ steps.tests.outputs.rust_tests_filter }}
           CODE: ${{ steps.filter.outputs.code }}
           PY_SDK: ${{ steps.filter.outputs.py-sdk }}
           PY_TOOLS: ${{ steps.filter.outputs.py-tools }}
@@ -528,10 +550,12 @@ jobs:
   # The Rust suite on linux-x64, on every event. `rust-build` compiles the test binaries once
   # into a nextest archive, and each `rust` shard only runs its hash partition from that
   # archive: before, every shard compiled the same binaries for about three and a half
-  # minutes. A pull request runs the `ci-pr` nextest profile, which leaves out the heavy
-  # tests, in hash shards of its affected crates: one leg for a small selection, more
-  # otherwise. The merge queue runs the full `ci` profile, the heavy tests included. The
-  # shard counts come from JUnit timings (scripts/ci/ci_plan.py). Four test binaries need
+  # minutes. The archive holds the whole workspace on every event, so a pull request
+  # restores the cache that main saved and the merge queue builds the same binaries. A pull
+  # request runs the `ci-pr` nextest profile, which leaves out the heavy tests, narrowed to
+  # the tests its change can affect (scripts/ci/rust_test_filter.py). The merge queue runs
+  # the full `ci` profile, the heavy tests included. Both run six hash shards; the count
+  # comes from JUnit timings (scripts/ci/ci_plan.py). Four test binaries need
   # the build machine (BUILD_TREE_TESTS: they build code in the run or read the cargo
   # registry), which the shards no longer have; `rust-doctests` runs them with the
   # doctests, unsharded. The other platform legs (linux-arm64, the musl targets and macOS)
@@ -581,20 +605,15 @@ jobs:
         with:
           tool: nextest@0.9.152
 
-      # RUST_AFFECTED is `--workspace` or a checked list of `-p NAME` pairs; see rust-static.
-      # It is set on the step that uses it, not on the job: rust-cache hashes RUST_*
-      # variables into its key, so a job-level scope would keep a scoped run from restoring
-      # the cache that a `--workspace` run on main saved. The archive holds every test
-      # binary of the selection but BUILD_TREE_TESTS, the binaries they run and the
-      # build-script outputs; the nextest profile picks the tests when a shard runs them. A push to main builds it
-      # to warm the cache and to catch a build break, and uploads nothing: the merge-group
-      # run already ran the tests.
+      # The archive holds every test binary of the workspace but BUILD_TREE_TESTS, the
+      # binaries they run and the build-script outputs; the nextest profile and the test
+      # selection pick the tests when a shard runs them. It is the same build on every event,
+      # so a pull request restores the cache main saved. A push to main builds it to warm the
+      # cache and to catch a build break, and uploads nothing: the merge-group run already
+      # ran the tests.
       - name: Build the test archive
-        env:
-          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
         run: |
-          # shellcheck disable=SC2086
-          cargo nextest archive $RUST_AFFECTED --locked -E "not ($BUILD_TREE_TESTS)" \
+          cargo nextest archive --workspace --locked -E "not ($BUILD_TREE_TESTS)" \
             --archive-file "$RUNNER_TEMP/nextest.tar.zst"
           ls -l "$RUNNER_TEMP/nextest.tar.zst"
 
@@ -633,6 +652,8 @@ jobs:
       PART: ${{ matrix.part }}
       PARTS: ${{ needs.changes.outputs.rust_parts_total }}
       PROFILE: ${{ needs.changes.outputs.rust_profile }}
+      TESTS_MODE: ${{ needs.changes.outputs.rust_tests_mode }}
+      TESTS_FILTER: ${{ needs.changes.outputs.rust_tests_filter }}
     steps:
       # The tests read fixtures from the checkout, and the binaries keep the paths they were
       # built with, so the checkout sits where the build job's did.
@@ -652,7 +673,21 @@ jobs:
         with:
           tool: nextest@0.9.152
 
+      # The same archive downloaded in 26 s on one shard and 172 s on another. A stalled
+      # download stops after two minutes, and the step below tries once more; both check
+      # the artifact's digest.
       - name: Download the test archive
+        id: download
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nextest-archive
+          path: ${{ runner.temp }}/nextest-archive
+
+      - name: Download the test archive again
+        if: steps.download.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: nextest-archive
@@ -691,13 +726,41 @@ jobs:
       # they were built with, and the profile's default filter still applies. The hash
       # shards split the selection; the binaries that need the build machine are not in the
       # archive, and rust-doctests runs them, unsharded. The archive carries no `target/tmp`, which cargo creates
-      # at build time for the tests' CARGO_TARGET_TMPDIR, so the step creates it.
+      # at build time for the tests' CARGO_TARGET_TMPDIR, so the step creates it. On a pull
+      # request TESTS_MODE narrows the run: `filtered` adds the filterset of the affected
+      # crates, and `none` runs nothing.
       - name: Test
         run: |
+          if [ "$TESTS_MODE" = none ]; then
+            echo "No change in this pull request reaches a Rust test; the shard ran none." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          filter=()
+          if [ "$TESTS_MODE" = filtered ]; then
+            filter=(-E "$TESTS_FILTER")
+          fi
           mkdir -p target/tmp
           cargo nextest run --archive-file "$RUNNER_TEMP/nextest-archive/nextest.tar.zst" \
             --workspace-remap . --extract-to . --extract-overwrite \
-            --profile "$PROFILE" --no-tests=pass --partition "hash:$PART/$PARTS"
+            --profile "$PROFILE" --no-tests=pass --partition "hash:$PART/$PARTS" "${filter[@]}"
+
+      # A filterset can leave a shard's partition empty; nextest then passes, and the
+      # summary says so.
+      - name: Report an empty shard
+        if: success()
+        env:
+          JUNIT: target/nextest/${{ env.PROFILE }}/junit.xml
+        run: |
+          python3 - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+          path = os.environ["JUNIT"]
+          tests = int(ET.parse(path).getroot().get("tests", "0")) if os.path.exists(path) else 0
+          if tests == 0:
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+                  out.write("The test selection left this shard no test to run.\n")
+          print(f"{tests} tests ran in this shard")
+          PY
 
       - name: Upload JUnit report
         if: always()

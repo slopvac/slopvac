@@ -1,0 +1,33 @@
+{
+  "crates": {
+    "frontmatter-spans": "crates/frontmatter-spans",
+    "slopvac": "crates/slopvac",
+    "slopvac-agents": "crates/slopvac-agents",
+    "slopvac-comments": "crates/slopvac-comments",
+    "slopvac-config": "crates/slopvac-config",
+    "slopvac-context": "crates/slopvac-context",
+    "slopvac-diagrams": "crates/slopvac-diagrams",
+    "slopvac-engine": "crates/slopvac-engine",
+    "slopvac-extract": "crates/slopvac-extract",
+    "slopvac-fs": "crates/slopvac-fs",
+    "slopvac-lsp": "crates/slopvac-lsp",
+    "slopvac-messages": "crates/slopvac-messages",
+    "slopvac-messages-derive": "crates/slopvac-messages-derive",
+    "slopvac-migrate": "crates/slopvac-migrate",
+    "slopvac-model": "crates/slopvac-model",
+    "slopvac-office": "crates/slopvac-office",
+    "slopvac-parse": "crates/slopvac-parse",
+    "slopvac-pcre2": "crates/slopvac-pcre2",
+    "slopvac-plugin-loader": "crates/slopvac-plugin-loader",
+    "slopvac-plugins": "crates/slopvac-plugins",
+    "slopvac-pos": "crates/slopvac-pos",
+    "slopvac-report": "crates/slopvac-report",
+    "slopvac-rules": "crates/slopvac-rules",
+    "slopvac-sanitize": "crates/slopvac-sanitize",
+    "slopvac-schemas": "crates/slopvac-schemas",
+    "slopvac-styles": "crates/slopvac-styles",
+    "slopvac-terms": "crates/slopvac-terms",
+    "slopvac-text": "crates/slopvac-text",
+    "slopvac-update": "crates/slopvac-update"
+  }
+}

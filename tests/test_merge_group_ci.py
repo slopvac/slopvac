@@ -441,8 +441,8 @@ def test_the_rust_shards_take_their_count_and_profile_from_the_plan():
     ("event", "affected", "parts", "profile"),
     [
         ("pull_request", "--workspace", 6, "ci-pr"),
-        ("pull_request", "-p a -p b", 1, "ci-pr"),
-        ("pull_request", "-p a -p b -p c", 1, "ci-pr"),
+        # The count stays at six whatever the selection.
+        ("pull_request", "-p a -p b", 6, "ci-pr"),
         ("pull_request", "-p a -p b -p c -p d", 6, "ci-pr"),
         ("merge_group", "--workspace", 6, "ci"),
         ("workflow_dispatch", "--workspace", 6, "ci-pr"),
