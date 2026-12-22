@@ -312,7 +312,8 @@ impl Default for HostConfig {
             offline: false,
             hook_kinds: HookKind::ALL.to_vec(),
             features: vec![FEATURE_DOCUMENT_PATH.into()],
-            max_message_bytes: 16 << 20,
+            max_message_bytes: usize::try_from(slopvac_plugin::DEFAULT_MAX_MESSAGE_BYTES)
+                .unwrap_or(usize::MAX),
             max_batch_documents: 64,
             max_in_flight: slopvac_plugin::MAX_IN_FLIGHT_CEILING,
             timeouts: Timeouts::default(),
@@ -2412,6 +2413,16 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    /// The host advertises the core's default `maxMessageBytes`, so changing the constant
+    /// changes what the host offers.
+    #[test]
+    fn the_default_message_limit_is_the_core_constant() {
+        assert_eq!(
+            u64::try_from(HostConfig::default().max_message_bytes).ok(),
+            Some(slopvac_plugin::DEFAULT_MAX_MESSAGE_BYTES)
+        );
+    }
 
     #[test]
     fn ids_count_up_and_stop_at_the_maximum() {

@@ -28,7 +28,10 @@
 //! A reader implements [`ProtocolReader`]: one `read` per case, bytes in, [`Outcome`] out. Every
 //! case runs through the host ([`HostReader`]) and, where the core owns the rules, through the
 //! `slopvac-plugin` core alone ([`CoreReader`]). A case fails when either reader leaves its
-//! `expect` and `code`, so the two cannot drift apart. [`SHARED_KINDS`] go through both,
+//! `expect` and `code`. The code is an umbrella, so the host's text for each case is pinned as
+//! well: `tests/fixtures/protocol-acceptance-host-text/<area>.txt` holds one golden line per
+//! host-read case, recorded from the host before the core existed, and a case fails when the
+//! host's outcome or text differs from it. [`SHARED_KINDS`] go through both,
 //! [`CORE_ONLY_KINDS`] through the core, and [`HOST_ONLY_KINDS`] through the host until bead
 //! `slopvac-8l4.9.216.19` moves their validators to the core. A kind in none of the lists fails
 //! `the_corpus_is_well_formed`, so no case drops out of either run.
@@ -171,7 +174,63 @@ fn code_of(e: &PluginError) -> String {
 }
 
 fn refuse(e: &PluginError) -> Outcome {
+    note(e);
     Outcome::Refuse(code_of(e))
+}
+
+thread_local! {
+    /// The host's own text for the case being read: each refusal, error object and failure
+    /// the host reports, in order. [`run_areas`] takes it after each host read.
+    static HOST_TEXT: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Record a text the host gave for the current case.
+fn note(text: impl std::fmt::Display) {
+    HOST_TEXT.with(|t| t.borrow_mut().push(text.to_string()));
+}
+
+/// The texts recorded since the last call.
+fn take_notes() -> Vec<String> {
+    HOST_TEXT.with(|t| std::mem::take(&mut *t.borrow_mut()))
+}
+
+/// An error object as the host reads it: number, reported code, message, the plugin's own code
+/// and `data`.
+fn rpc_text(rpc: &slopvac_plugins::RpcError) -> String {
+    format!(
+        "{} {} {:?} {:?} {}",
+        rpc.code,
+        rpc.code_name(),
+        rpc.message,
+        rpc.plugin_code,
+        rpc.data
+    )
+}
+
+/// The host goldens of `area`: one line per host-read case, `<case>\t<outcome>\t<texts>`, so
+/// a change of host text or refusal rule shows even where the code stays the same. The goldens
+/// were recorded from the host before the core existed; `PROTOCOL_ACCEPTANCE_BLESS=1` rewrites
+/// them.
+#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
+fn check_host_goldens(area: &str, lines: &[String], failures: &mut Vec<String>) {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/protocol-acceptance-host-text")
+        .join(format!("{area}.txt"));
+    let got = lines.join("\n") + "\n";
+    if std::env::var_os("PROTOCOL_ACCEPTANCE_BLESS").is_some() {
+        fs::create_dir_all(path.parent().expect("parent")).expect("golden dir");
+        fs::write(&path, &got).expect("write golden");
+        return;
+    }
+    let want = fs::read_to_string(&path).unwrap_or_default();
+    let want: BTreeSet<&str> = want.lines().collect();
+    let got: BTreeSet<&str> = got.lines().collect();
+    for line in want.difference(&got) {
+        failures.push(format!("{area} host golden lost: {line}"));
+    }
+    for line in got.difference(&want) {
+        failures.push(format!("{area} host golden new: {line}"));
+    }
 }
 
 impl ProtocolReader for HostReader {
@@ -260,8 +319,10 @@ fn core_frames(case: &Case) -> Outcome {
 }
 
 /// The plugin side of section 6: the host's frames read through the core's in-flight table under
-/// the case's `maxInFlight`. A host fault is a refusal; otherwise the value lists the ids a
-/// cancel answered at once, `cancelled=<id>,...`.
+/// the case's `maxInFlight`, with handlers that never return. A host fault is a refusal, and it
+/// must be the over-`maxInFlight` fault; otherwise the value lists the ids a cancel answered at
+/// once, `cancelled=<id>,...`, and then the ids refused with `invalid-request`,
+/// ` invalid=<id>,...`, when there are any.
 #[expect(
     clippy::expect_used,
     clippy::panic,
@@ -272,12 +333,18 @@ fn core_requests(case: &Case) -> Outcome {
         .expect("max_in_flight");
     let mut table = slopvac_plugin::InFlight::new(max);
     let mut cancelled = Vec::new();
+    let mut invalid = Vec::new();
+    let mut running = Vec::new();
     let mut r = BufReader::new(&case.bytes[..]);
     loop {
         let body = match slopvac_plugin::read_frame(&mut r, DEFAULT_LIMIT) {
             Ok(Some(body)) => body,
             Ok(None) => {
-                return Outcome::Accept(Some(format!("cancelled={}", cancelled.join(","))));
+                let mut value = format!("cancelled={}", cancelled.join(","));
+                if !invalid.is_empty() {
+                    value = format!("{value} invalid={}", invalid.join(","));
+                }
+                return Outcome::Accept(Some(value));
             }
             Err(slopvac_plugin::FrameError::Framing(_)) => {
                 return Outcome::Refuse(VIOLATION.into());
@@ -290,13 +357,19 @@ fn core_requests(case: &Case) -> Outcome {
             .expect("a host request or notification");
         if method == "$/cancelRequest" {
             let id = msg["params"]["id"].as_u64().expect("cancelled id");
-            if let Some(answer) = table.cancel(id) {
+            if let Some(answer) = table.cancel(id).expect("under the cancelled-running bound") {
                 cancelled.push(answer.id.to_string());
             }
-        } else if let Some(id) = msg["id"].as_u64()
-            && table.admit(id).is_err()
-        {
-            return Outcome::Refuse(VIOLATION.into());
+        } else if let Some(id) = msg["id"].as_u64() {
+            match table.admit(id) {
+                Ok(ticket) => running.push(ticket),
+                Err(slopvac_plugin::Refusal::IdPending { id }) => invalid.push(id.to_string()),
+                Err(slopvac_plugin::Refusal::Fault(fault)) => {
+                    assert_eq!(fault, slopvac_plugin::HostFault::OverMaxInFlight { max });
+                    return Outcome::Refuse(VIOLATION.into());
+                }
+                Err(e) => panic!("{e}"),
+            }
         }
     }
 }
@@ -322,7 +395,10 @@ fn read_frames(case: &Case) -> Outcome {
                     bodies.join(",")
                 )));
             }
-            Err(FrameError::Framing(_)) => return Outcome::Refuse(VIOLATION.into()),
+            Err(e @ FrameError::Framing(_)) => {
+                note(&e);
+                return Outcome::Refuse(VIOLATION.into());
+            }
             Err(e @ FrameError::Io(_)) => panic!("{e}"),
         }
     }
@@ -351,27 +427,44 @@ fn describe_body(body: &[u8]) -> String {
 fn read_message(bytes: &[u8]) -> Outcome {
     match strict::parse(bytes).map(|v| check_envelope_for_fuzzing(&v)) {
         Ok(Ok(())) => Outcome::Accept(None),
-        Ok(Err(_)) | Err(_) => Outcome::Refuse(VIOLATION.into()),
+        Ok(Err(e)) | Err(e) => {
+            note(e);
+            Outcome::Refuse(VIOLATION.into())
+        }
     }
 }
 
 fn read_error_object(bytes: &[u8]) -> Outcome {
-    let Ok(v) = strict::parse(bytes) else {
-        return Outcome::Refuse(VIOLATION.into());
+    let v = match strict::parse(bytes) {
+        Ok(v) => v,
+        Err(e) => {
+            note(e);
+            return Outcome::Refuse(VIOLATION.into());
+        }
     };
     match parse_error_object(&v) {
-        Ok(rpc) => Outcome::Accept(Some(rpc.code_name().to_owned())),
+        Ok(rpc) => {
+            note(rpc_text(&rpc));
+            Outcome::Accept(Some(rpc.code_name().to_owned()))
+        }
         Err(e) => refuse(&e),
     }
 }
 
 fn declaration(bytes: &[u8]) -> Outcome {
-    let Ok(v) = strict::parse(bytes) else {
-        return Outcome::Refuse(VIOLATION.into());
+    let v = match strict::parse(bytes) {
+        Ok(v) => v,
+        Err(e) => {
+            note(e);
+            return Outcome::Refuse(VIOLATION.into());
+        }
     };
     match PluginDeclaration::from_json(&v) {
         Ok(_) => Outcome::Accept(None),
-        Err(_) => Outcome::Refuse(OUTPUT_INVALID.into()),
+        Err(e) => {
+            note(e);
+            Outcome::Refuse(OUTPUT_INVALID.into())
+        }
     }
 }
 
@@ -507,7 +600,10 @@ impl HostReader {
                     Ok(entries) => summary(entries.into_iter().enumerate().map(|(i, e)| {
                         (
                             format!("i{}", i + 1),
-                            e.map(drop).map_err(|r| r.code_name().to_owned()),
+                            e.map(drop).map_err(|r| {
+                                note(rpc_text(&r));
+                                r.code_name().to_owned()
+                            }),
                         )
                     })),
                     Err(e) => refuse(&e),
@@ -517,7 +613,10 @@ impl HostReader {
                 let n = usize::try_from(case.request()["byte_length"].as_u64().unwrap_or(100))
                     .expect("length");
                 match p.binary_extract("main", BinaryFormat::Docx, &vec![0; n], None) {
-                    Ok(Reply::Failed(f)) => Outcome::Refuse(f.code().to_owned()),
+                    Ok(Reply::Failed(f)) => {
+                        note(format!("{f:?}"));
+                        Outcome::Refuse(f.code().to_owned())
+                    }
                     Ok(_) => Outcome::Accept(None),
                     Err(e) => refuse(&e),
                 }
@@ -546,7 +645,10 @@ impl HostReader {
         let rel = String::from_utf8(case.bytes.clone()).expect("utf-8 path");
         match resolve_in_root(&root.root, &rel) {
             Ok(_) => Outcome::Accept(None),
-            Err(_) => Outcome::Refuse(OUTPUT_INVALID.into()),
+            Err(e) => {
+                note(e.replace(&root.root.display().to_string(), "<root>"));
+                Outcome::Refuse(OUTPUT_INVALID.into())
+            }
         }
     }
 }
@@ -646,7 +748,13 @@ fn doc_outcomes<T>(
         Err(e) => refuse(&e),
         Ok(rows) => summary(rows.into_iter().map(|o| {
             let id = o.id.clone();
-            (id, f(o).map_err(|e| code_of(&e)))
+            (
+                id,
+                f(o).map_err(|e| {
+                    note(&e);
+                    code_of(&e)
+                }),
+            )
         })),
     }
 }
@@ -703,6 +811,7 @@ fn run_areas(areas: &[&str]) {
     let mut core = CoreReader;
     let mut failures = Vec::new();
     for area in areas {
+        let mut goldens = Vec::new();
         let cases = load(area);
         assert!(!cases.is_empty(), "no cases in area {area}");
         let mut slowest = (std::time::Duration::ZERO, String::new());
@@ -719,12 +828,15 @@ fn run_areas(areas: &[&str]) {
                         case.name
                     ));
                 }
+                got
             };
             if on_host {
                 if host.replay.is_none() && case.kind().starts_with("reply:") {
                     host.prepare();
                 }
-                check("host", &mut host);
+                take_notes();
+                let got = check("host", &mut host);
+                goldens.push(format!("{}\t{got:?}\t{:?}", case.name, take_notes()));
             }
             if on_core {
                 check("core", &mut core);
@@ -743,6 +855,9 @@ fn run_areas(areas: &[&str]) {
                     slowest.0
                 );
             }
+        }
+        if !goldens.is_empty() {
+            check_host_goldens(area, &goldens, &mut failures);
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));

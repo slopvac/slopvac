@@ -342,15 +342,49 @@ mod tests {
         );
     }
 
+    /// Raises the limit once the reader has consumed the first header line, so a reader that
+    /// asked for the limit before the header block sees the old one.
+    struct RaiseAfterFirstLine<'a> {
+        data: &'a [u8],
+        pos: usize,
+        first_line: usize,
+        limit: &'a std::cell::Cell<usize>,
+    }
+
+    impl io::Read for RaiseAfterFirstLine<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let n = io::BufRead::fill_buf(self)?.len().min(buf.len());
+            buf[..n].copy_from_slice(&self.data[self.pos..self.pos + n]);
+            io::BufRead::consume(self, n);
+            Ok(n)
+        }
+    }
+
+    impl io::BufRead for RaiseAfterFirstLine<'_> {
+        fn fill_buf(&mut self) -> io::Result<&[u8]> {
+            // One byte at a time, so the reader consumes the header line by line.
+            Ok(&self.data[self.pos..(self.pos + 1).min(self.data.len())])
+        }
+
+        fn consume(&mut self, n: usize) {
+            self.pos += n;
+            if self.pos >= self.first_line {
+                self.limit.set(100);
+            }
+        }
+    }
+
     #[test]
     fn the_limit_is_read_after_the_header_block() {
-        let mut stream = encode_frame(b"{}");
-        stream.extend(encode_frame(&[b' '; 100]));
-        let mut r = io::BufReader::new(&stream[..]);
+        let stream = encode_frame(&[b' '; 100]);
         let limit = std::cell::Cell::new(10);
-        let read = |r: &mut io::BufReader<&[u8]>| read_frame_with(r, &|| limit.get());
-        assert!(read(&mut r).unwrap().is_some());
-        limit.set(100);
-        assert_eq!(read(&mut r).unwrap().map(|b| b.len()), Some(100));
+        let mut r = RaiseAfterFirstLine {
+            first_line: b"Content-Length: 100\r\n".len(),
+            data: &stream,
+            pos: 0,
+            limit: &limit,
+        };
+        let body = read_frame_with(&mut r, &|| limit.get()).unwrap();
+        assert_eq!(body.map(|b| b.len()), Some(100));
     }
 }

@@ -30,7 +30,10 @@ pub use frame::{
     FrameError, FramingError, MAX_HEADER_LINE, MAX_HEADER_LINES, encode_frame, frame_header,
     read_frame, read_frame_with, write_frame,
 };
-pub use in_flight::{CancelledData, CancelledError, CancelledResponse, HostFault, InFlight};
+pub use in_flight::{
+    CancelledData, CancelledError, CancelledResponse, HostFault, InFlight, MAX_CANCELLED_RUNNING,
+    PluginFault, Refusal, Ticket,
+};
 pub use limits::{
     DEFAULT_MAX_MESSAGE_BYTES, MAX_EDITS_PER_DOCUMENT, MAX_IN_FLIGHT_CEILING, MAX_INSERTED_BYTES,
     MAX_REQUEST_ID, MIN_MESSAGE_BYTES, PRE_INIT_MAX_BODY, REQUEST_CANCELLED_MESSAGE,

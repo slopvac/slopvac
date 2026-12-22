@@ -13,12 +13,30 @@ use crate::messages::trust::{self as messages, StrictPhrase};
 
 pub use slopvac_plugin::{MAX_DEPTH, MAX_SAFE_INTEGER, Overflow};
 
-/// The host's text for a strict-JSON refusal. A refusal from inside `serde_json` keeps the
-/// parser's own text and position.
+/// The host's text for a strict-JSON refusal. A rule raised inside `serde_json` reads as the
+/// registry's text with the parser's position after it, as `serde_json` itself would print a
+/// custom error; a grammar or encoding error keeps the parser's own text.
 pub(crate) fn reason(e: &StrictError) -> String {
     match e {
         StrictError::Rule(rule) => rule_text(rule),
+        StrictError::Json {
+            rule: Some(rule),
+            source,
+        } => at_position(rule_text(rule), source),
         other => other.to_string(),
+    }
+}
+
+/// `text` with the position of `source`, in the form `serde_json` gives its own errors.
+fn at_position(text: String, source: &serde_json::Error) -> String {
+    if source.line() == 0 {
+        text
+    } else {
+        format!(
+            "{text} at line {} column {}",
+            source.line(),
+            source.column()
+        )
     }
 }
 
@@ -201,11 +219,17 @@ mod tests {
         assert!(parse(b"{").is_err());
     }
 
-    /// A duplicate key fails inside `serde_json`, so its text is the core rule's, with the
-    /// position the parser adds. It must read as the host's registry text.
+    /// A rule that fails inside `serde_json` reads as the host's registry text, with the
+    /// position the parser gives it.
     #[test]
-    fn the_core_duplicate_key_text_is_the_registry_text() {
-        let rule = StrictRule::DuplicateKey { key: "k`x".into() };
-        assert_eq!(rule.to_string(), messages::strict_duplicate_key("k`x"));
+    fn a_rule_inside_the_parser_is_the_registry_text_at_its_position() {
+        let err = slopvac_plugin::parse_strict(br#"{"a":1,"a":2}"#).unwrap_err();
+        assert_eq!(
+            reason(&err),
+            format!(
+                "{} at line 1 column 10",
+                messages::strict_duplicate_key("a")
+            )
+        );
     }
 }

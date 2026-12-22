@@ -354,6 +354,7 @@ These cases test the body limit a caller hands to the frame reader. They do not 
 | A request that the plugin answered, `request-cancelled` included (section 6.2), is no longer pending. | `in-flight-early-answer-frees-the-place` |
 | A plugin may answer `request-cancelled` as soon as the cancel arrives, before its handler returns. | `in-flight-cancel-answers-early`, `in-flight-second-cancel-changes-nothing` |
 | A cancel for an unknown or finished id is ignored. | `in-flight-cancel-unknown-id-is-ignored`, `in-flight-cancel-unknown-id-frees-nothing` |
+| The host counts up from 1 and never reuses an id on a connection. A reused pending id gets `invalid-request` and the plugin keeps running. | `in-flight-reused-pending-id-is-refused-alone` |
 
 ## Settled disagreements
 
