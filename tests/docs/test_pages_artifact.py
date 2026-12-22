@@ -548,12 +548,12 @@ def test_a_301_to_the_expected_page_passes(server: str) -> None:
     assert probe_site.problem(check, response) is None
 
 
-def test_a_301_somewhere_else_fails(server: str) -> None:
+def test_a_301_somewhere_else_names_the_destination(server: str) -> None:
     response = probe_site.fetch(f"{server}/moved-away", 5.0)
     check = probe_site.Check(f"{server}/moved-away", redirect_to=f"{server}/page")
     assert response.url == f"{server}/elsewhere"
     assert probe_site.problem(check, response) == probe_site.Problem(
-        check.url, 200, moved_to=""
+        check.url, 200, moved_to=f"{server}/elsewhere"
     )
 
 
@@ -568,3 +568,20 @@ def test_the_scheme_of_the_final_page_is_ignored() -> None:
     check = probe_site.Check("https://a/old", redirect_to="https://b/new?q=1")
     assert probe_site.problem(check, probe_site.Response(200, b"", url="http://b/new?q=1")) is None
     assert probe_site.problem(check, probe_site.Response(200, b"", url="http://b/new")) is not None
+
+
+def test_a_wrong_host_with_the_same_path_and_query_fails() -> None:
+    check = probe_site.Check("https://a/old", redirect_to="https://b/new?q=1")
+    response = probe_site.Response(200, b"", url="http://u:p@c/new?q=1#f")
+    assert probe_site.problem(check, response) == probe_site.Problem(
+        check.url, 200, moved_to="http://c/new"
+    )
+
+
+def test_a_refresh_to_another_page_fails_even_when_the_final_url_matches() -> None:
+    check = probe_site.Check("https://a/old", redirect_to="https://b/new")
+    body = pages_artifact.redirect_page("https://b/other").encode()
+    response = probe_site.Response(200, body, url="https://b/new")
+    assert probe_site.problem(check, response) == probe_site.Problem(
+        check.url, 200, moved_to="https://b/other"
+    )

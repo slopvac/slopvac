@@ -141,6 +141,22 @@ def _same_page(url: str, expected: str) -> bool:
     return (a.hostname, a.port, a.path, a.query) == (b.hostname, b.port, b.path, b.query)
 
 
+def _destination(url: str) -> str:
+    """``url`` without credentials, query or fragment, for a diagnostic."""
+    if not url:
+        return ""
+    parts = urllib.parse.urlsplit(url)
+    host = parts.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    netloc = host if port is None else f"{host}:{port}"
+    return urllib.parse.urlunsplit((parts.scheme, netloc, parts.path, "", ""))
+
+
 def problem(check: Check, response: Response, same: Response | None = None) -> Problem | None:
     """Why ``response`` fails ``check``, or None when it passes.
 
@@ -152,8 +168,10 @@ def problem(check: Check, response: Response, same: Response | None = None) -> P
         return Problem(check.url, response.status)
     if check.redirect_to is not None:
         moved = refresh_target(response.body)
-        if moved != check.redirect_to and not _same_page(response.url, check.redirect_to):
-            return Problem(check.url, response.status, moved_to=moved)
+        # A refresh the page names decides; the final URL counts only without one.
+        ok = moved == check.redirect_to if moved else _same_page(response.url, check.redirect_to)
+        if not ok:
+            return Problem(check.url, response.status, moved_to=moved or _destination(response.url))
     if check.want_id is not None:
         try:
             body = json.loads(response.body)
