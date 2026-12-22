@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "docs"))
 
 import build_site
+import pack_inventory
 import rules_listing
 
 GENRES_DIR = ROOT / "crates/slopvac-context/src/builtin/genres"
@@ -419,13 +421,16 @@ def test_no_packs_gives_an_index_that_says_so(sources: dict[str, Path]) -> None:
 
 def test_committed_schemas_contract_and_example_pack_render() -> None:
     sys.path.insert(0, str(ROOT / "scripts" / "docs"))
+    import pack_inventory
     import plugin_pages
 
     schemas = plugin_pages.SchemaSet(REAL_SCHEMAS)
     protocol = plugin_pages.generate_protocol(schemas, ROOT / "docs" / "reference")
     assert "| -32002 | `required-feature-missing` |" in protocol["plugins/protocol.md"]
     packs = plugin_pages.generate_packs(
-        schemas, ROOT / "packages" / "slopvac-plugin" / "examples"
+        schemas,
+        ROOT / "packages" / "slopvac-plugin" / "examples",
+        inventory=lambda found: pack_inventory.collect(build_site.slopvac_binary(), found),
     )
     assert "Command: `plugin.py`" in packs["plugins/bundled/fence-tagger/index.md"]
 
@@ -678,12 +683,38 @@ def _write_styles(folder: Path, body: str) -> None:
         (folder / name).write_text('schema_version = 3\ndescription = "x"\n')
 
 
+Collect = Callable[[Path, Mapping[str, Path]], pack_inventory.Inventory]
+
+
+def _hostile_inventory(real: Collect) -> Collect:
+    """An inventory that takes the `hostile` pack's `provides` entries as written and asks the
+    binary for every other pack.
+
+    The loader refuses the hostile names of these fixtures (a pack file name takes letters,
+    digits, `.`, `_` and `-` only), so a real inventory never reaches the page with them.
+    These tests check how the page escapes whatever the manifest holds.
+    """
+
+    def collect(binary: Path, packs: Mapping[str, Path]) -> pack_inventory.Inventory:
+        others = {i: p for i, p in packs.items() if i != "hostile"}
+        found = dict(real(binary, others))
+        if "hostile" in packs:
+            text = (packs["hostile"] / "slopvac-plugin.toml").read_text()
+            provides = tomllib.loads(text).get("provides", {})
+            found["hostile"] = {k: list(provides.get(k, [])) for k in pack_inventory.KINDS}
+        return found
+
+    return collect
+
+
 def _hostile(sources: dict[str, Path], body: str = HOSTILE_PACK) -> str:
     folder = sources["packs"] / "hostile"
     folder.mkdir()
     (folder / "slopvac-plugin.toml").write_text(body)
     _write_styles(folder, body)
-    assert _run(sources) == 0
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(pack_inventory, "collect", _hostile_inventory(pack_inventory.collect))
+        assert _run(sources) == 0
     return _read(sources, "plugins/bundled/hostile/index.md")
 
 
@@ -997,7 +1028,9 @@ def test_hostile_values_stay_inside_their_code_spans_in_the_site_pages(
     folder.mkdir()
     (folder / "slopvac-plugin.toml").write_text(body)
     _write_styles(folder, body)
-    assert _run(sources, "--starlight", str(_site(sources))) == 0
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(pack_inventory, "collect", _hostile_inventory(pack_inventory.collect))
+        assert _run(sources, "--starlight", str(_site(sources))) == 0
     page = _starlight_page(sources, "plugins/bundled/hostile/index.md")
     assert "| License | `](../` |\n| Homepage | `https://example.test/docs` |" in page
     parser = MarkdownIt("commonmark", {"html": True}).enable("table")
@@ -1393,7 +1426,7 @@ def test_a_glob_that_matches_no_file_adds_nothing(sources: dict[str, Path]) -> N
 def test_a_negated_class_glob_matches_the_files_globset_selects(
     sources: dict[str, Path],
 ) -> None:
-    # globset reads `[^x]` as a negated class (expand.rs:298); Path.glob reads `^` literally.
+    # globset reads `[^x]` as a negated class (expand.rs:298); the binary's loader expands it.
     _set_terms(sources, '["terms/[^x]*.toml"]')
     assert _run(sources) == 0
     page = _read(sources, "plugins/bundled/style-pack/index.md")

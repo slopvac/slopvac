@@ -1995,6 +1995,7 @@ plugins-sync-cache-unreadable text
 plugins-sync-candidate-manifest-mismatch text
 plugins-sync-config-drift text
 plugins-sync-data-dir text
+plugins-sync-digest-relock text
 plugins-sync-download-file text
 plugins-sync-download-hash text
 plugins-sync-download-replaced text

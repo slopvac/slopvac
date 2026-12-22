@@ -5,11 +5,10 @@ plus the error-code tables of the protocol contract, which the schema cannot
 express. A plugin page comes from one ``slopvac-plugin.toml`` manifest, checked
 against the manifest schema first.
 
-STUB(slopvac-8l4.19.16): the pack loader is a Rust crate, so this module reads the
-files a manifest declares under ``provides`` itself, to list the rules, styles,
-genres, taggers and terms inside. It does not apply the loader's checks (name
-rules, size budgets, rule-id uniqueness) or the glob limits. Swap this for the
-loader's registry once the binary can print a pack's contents.
+The loader is a Rust crate. Which files a pack's ``provides`` globs select comes from
+``slopvac plugins list --format json`` (``pack_inventory.py``). This module reads those
+files itself, to list the rules, styles, genres, taggers and terms inside. It does not
+apply the loader's other checks (name rules, size budgets, rule-id uniqueness).
 """
 
 from __future__ import annotations
@@ -26,6 +25,7 @@ from urllib.parse import urlsplit
 
 import yaml
 from mdtext import cell, code, text, untrusted, untrusted_cell
+from pack_inventory import Inventory, Provided, refuse_linked_root
 
 if TYPE_CHECKING:
     from referencing import Registry
@@ -505,6 +505,7 @@ def load_manifests(
     paths = [m for d in dirs for m in sorted(d.glob(f"*/{MANIFEST_FILE}"))] + list(extra)
     manifests: dict[str, tuple[Path, dict]] = {}
     for path in paths:
+        refuse_linked_root(path.parent, path.name)
         data = tomllib.loads(path.read_text())
         pack_id = data.get("id")
         if not isinstance(pack_id, str):
@@ -556,49 +557,6 @@ def _check_homepage(path: Path, homepage: object) -> None:
 
 def free(value: object) -> str | None:
     return None if value is None else code(value, in_table=True)
-
-
-def _expand_braces(pattern: str) -> list[str]:
-    """``a/{b,c}.toml`` as ``a/b.toml`` and ``a/c.toml``; the first group, then the rest."""
-    match = re.search(r"\{([^{}]*)\}", pattern)
-    if not match:
-        return [pattern]
-    head, tail = pattern[: match.start()], pattern[match.end() :]
-    return [
-        out for part in match.group(1).split(",") for out in _expand_braces(head + part + tail)
-    ]
-
-
-# Characters that make a `provides` entry a glob (expand.rs, `META`).
-GLOB_META = "*?[{"
-
-
-def _class_negation(pattern: str) -> str:
-    """Spell a leading ``^`` in a character class as ``!``, which ``Path.glob`` reads.
-
-    ``globset`` (``expand.rs:298``) negates a class with ``[^x]`` as well as ``[!x]``;
-    ``Path.glob`` treats ``^`` as a literal there and would drop the match.
-    """
-    return pattern.replace("[^", "[!")
-
-
-def _provided_files(base: Path, pattern: str, pack: str) -> list[Path]:
-    """The files one ``provides`` entry names, all inside ``base``.
-
-    This follows ``expand`` in ``crates/slopvac-plugin-loader/src/expand.rs``
-    (lines 63-70 and 103-117): a glob adds the files it matches, sorted, and adds
-    nothing when it matches no file; an entry without a glob stays as written, so a
-    missing file fails when the page reads it. The caller drops a file that an
-    earlier entry of the same kind already named, so the first entry wins.
-    """
-    if pattern.startswith("/") or ".." in pattern.split("/") or "\\" in pattern:
-        raise SystemExit(f"{pack}: provides path leaves the pack: {pattern!r}")
-    if not any(c in pattern for c in GLOB_META):
-        return [base / pattern]
-    found: set[Path] = set()
-    for expanded in _expand_braces(pattern):
-        found.update(p for p in base.glob(_class_negation(expanded)) if p.is_file())
-    return sorted(found, key=lambda p: p.relative_to(base).as_posix())
 
 
 # The format of each kind of file, which the kind fixes. Categories are the exception:
@@ -654,12 +612,15 @@ class PackFiles:
     root: Path
     roots: dict[str, Path] | None = None
 
-    def files(self, key: str, pattern: str, pack: str) -> list[Path]:
+    def path(self, key: str, entry: str, pack: str) -> Path:
+        """The file that the loader found for ``entry``, a path it listed under ``key``."""
+        if entry.startswith("/") or ".." in entry.split("/") or "\\" in entry:
+            raise SystemExit(f"{pack}: provides path leaves the pack: {entry!r}")
         override = (self.roots or {}).get(key)
         if override is None:
-            return _provided_files(self.root, pattern, pack)
-        _, _, rest = pattern.partition("/")
-        return _provided_files(override, rest, pack)
+            return self.root / entry
+        _, _, rest = entry.partition("/")
+        return override / rest
 
 
 @dataclass
@@ -671,16 +632,16 @@ class PackContents:
     terms: list[dict]
 
 
-def load_contents(manifest: dict, files: PackFiles) -> PackContents:
-    """Open every data file a manifest provides, for the kinds a page lists."""
+def load_contents(manifest: dict, files: PackFiles, provided: Provided) -> PackContents:
+    """Open every data file the loader found for a manifest, for the kinds a page lists.
+
+    ``provided`` holds the files of each kind with the globs expanded and each file once, as
+    ``slopvac plugins list --format json`` gives them.
+    """
     pack = str(manifest["id"])
-    provides = manifest.get("provides", {})
     loaded: dict[str, list[tuple[Path, dict]]] = {}
     for key in CONTENT_KEYS:
-        # A file that an earlier entry of this kind named is read once (expand.rs:103-117).
-        paths: list[Path] = []
-        for pattern in provides.get(key, []):
-            paths += [p for p in files.files(key, pattern, pack) if p not in paths]
+        paths = [files.path(key, entry, pack) for entry in provided[key]]
         loaded[key] = [(path, _read_data(path, key)) for path in paths]
     terms = []
     for path, data in loaded["terms"]:
@@ -882,6 +843,7 @@ def generate_packs(
     core: tuple[Path, dict[str, Path]] | None = None,
     core_version: str | None = None,
     rule_link: RuleLink | None = None,
+    inventory: Callable[[dict[str, Path]], Inventory],
 ) -> Pages:
     """One page per pack, listing the rules, styles, genres, taggers and terms it provides.
 
@@ -889,7 +851,8 @@ def generate_packs(
     hold the style, genre and tagger files, which the binary embeds from other
     crates. ``rule_link`` maps a category id and rule id to the page of that rule,
     or None when the rule has no page. Only the core pack links its rules.
-    ``core_version`` is the binary's version, which the loader writes over the
+    ``inventory`` maps the id and directory of each pack to the files the loader finds for
+    it (``pack_inventory.collect``). ``core_version`` is the binary's version, which the loader writes over the
     ``version`` of the core manifest (pack.rs:445-447, contract plugins.md section 9).
     """
     if core and not core_version:
@@ -909,6 +872,9 @@ def generate_packs(
     # (x-) are not file lists and never reach the page.
     provides_schema = schemas.defs(MANIFEST_SCHEMA)["Provides"]
     artifact_keys = list(schemas.properties(provides_schema)[0])
+    inventoried = inventory(
+        {i: p.parent for i, (p, _) in manifests.items() if p != core_manifest}
+    )
     pages: Pages = {}
     known = set(manifests)
     index = ["# Bundled plugins", ""]
@@ -924,7 +890,7 @@ def generate_packs(
     for pack_id, (path, data) in sorted(manifests.items()):
         is_core = core is not None and path == core_manifest
         files = PackFiles(path.parent, core[1] if is_core and core else None)
-        contents = load_contents(data, files)
+        contents = load_contents(data, files, inventoried["core" if is_core else pack_id])
         # A folder per plugin keeps the page clear of bundled/index.md, whatever the
         # id, and the public route stays /plugins/bundled/<id>/.
         pages[f"plugins/bundled/{pack_id}/index.md"] = _pack_page(

@@ -45,6 +45,7 @@ from urllib.parse import urlsplit
 
 import guide_pages
 import mdlinks
+import pack_inventory
 import plugin_pages
 import starlight
 from mdtext import cell as _cell
@@ -216,6 +217,7 @@ class RulesListingError(SystemExit):
     """The ``rules`` command did not give a usable listing. Stops the build."""
 
 
+@cache
 def slopvac_binary() -> Path:
     """The ``slopvac`` binary that cargo builds from this checkout, as an absolute path.
 
@@ -666,7 +668,12 @@ def build(
         generate_terms(),
         generate_genres(),
         plugin_pages.generate_packs(
-            schemas, packs_dir, core=core, core_version=CORE_VERSION, rule_link=rule_link
+            schemas,
+            packs_dir,
+            core=core,
+            core_version=CORE_VERSION,
+            rule_link=rule_link,
+            inventory=lambda packs: pack_inventory.collect(slopvac_binary(), packs),
         ),
         generate_cli(),
         generate_error_codes(),

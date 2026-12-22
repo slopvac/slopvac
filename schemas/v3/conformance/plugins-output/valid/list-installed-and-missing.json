@@ -1,0 +1,55 @@
+{
+  "schema_version": 3,
+  "slopvac_version": "3.0.0",
+  "command": "list",
+  "result": {
+    "core": {
+      "version": "3.0.0",
+      "provides": {
+        "categories": [
+          "categories/orwell.json"
+        ],
+        "styles": [
+          "styles/ste.toml"
+        ],
+        "genres": [],
+        "terms": [],
+        "taggers": [],
+        "configs": [],
+        "blocklists": [],
+        "prime": []
+      }
+    },
+    "plugins": [
+      {
+        "id": "style",
+        "version": "1.0.0",
+        "kind": "data",
+        "state": "installed",
+        "provides": {
+          "categories": [],
+          "styles": [],
+          "genres": [],
+          "terms": [
+            "terms/b.toml",
+            "terms/a.toml"
+          ],
+          "taggers": [],
+          "configs": [],
+          "blocklists": [],
+          "prime": []
+        }
+      },
+      {
+        "id": "gone",
+        "version": "0.2.0",
+        "kind": "code",
+        "state": "not-installed"
+      }
+    ],
+    "not_locked": [
+      "extra"
+    ]
+  },
+  "notices": []
+}

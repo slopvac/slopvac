@@ -9,8 +9,8 @@ use slopvac_model::{
     x_extensions,
 };
 
-/// The document that `slopvac plugins sync`, `add`, `update`, `outdated`, `search` and `publish`
-/// print with `--format json` or `--json`. It holds what the text report prints, and the notices
+/// The document that `slopvac plugins list`, `sync`, `add`, `update`, `outdated`, `search` and
+/// `publish` print with `--format json` or `--json`. It holds what the text report prints, and the notices
 /// that the text report prints as `notice[<code>]: <message>` lines. A run that completes has
 /// `result`; a run that stops has
 /// `error` and no `result`. Both carry the notices raised so far. Exactly one of `result` and
@@ -53,6 +53,11 @@ use slopvac_model::{
             "required": ["result"],
             "not": {"required": ["error"]},
             "properties": {"command": {"const": "publish"}, "result": {"$ref": "#/$defs/PublishResult"}}
+        },
+        {
+            "required": ["result"],
+            "not": {"required": ["error"]},
+            "properties": {"command": {"const": "list"}, "result": {"$ref": "#/$defs/ListResult"}}
         }
     ])
 )]
@@ -95,6 +100,8 @@ pub enum CommandName {
     Search,
     /// `plugins publish`.
     Publish,
+    /// `plugins list`.
+    List,
 }
 
 impl CommandName {
@@ -108,6 +115,7 @@ impl CommandName {
             "outdated" => Some(Self::Outdated),
             "search" => Some(Self::Search),
             "publish" => Some(Self::Publish),
+            "list" => Some(Self::List),
             _ => None,
         }
     }
@@ -131,6 +139,121 @@ pub(crate) enum CommandResult {
     Search(SearchResult),
     /// `plugins publish`.
     Publish(PublishResult),
+    /// `plugins list`.
+    List(ListResult),
+}
+
+/// What `plugins list` found: the built-in core, each locked plugin and each configured plugin
+/// that the lock does not pin.
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
+pub(crate) struct ListResult {
+    /// The built-in core pack.
+    pub(crate) core: ListedCore,
+    /// One entry per locked plugin, in lock order.
+    pub(crate) plugins: Vec<ListedPlugin>,
+    /// The ids of the plugins that the config names and the lock does not pin, in config order.
+    pub(crate) not_locked: Vec<String>,
+}
+
+/// The built-in core pack as `plugins list` shows it.
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
+pub(crate) struct ListedCore {
+    /// The version of the binary, which is the version of the core.
+    pub(crate) version: String,
+    /// What the core provides, with the globs of its manifest expanded as the loader expands
+    /// them. Absent when the loader cannot list the core.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(transform = absent_not_null)]
+    pub(crate) provides: Option<ListedProvides>,
+    /// Why `provides` is absent although the loader should have listed the core. An empty
+    /// listing is present with empty lists; a listing that could not be produced has this.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(transform = absent_not_null)]
+    pub(crate) provides_failure: Option<ListedFailure>,
+}
+
+/// One locked plugin as `plugins list` shows it.
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
+pub(crate) struct ListedPlugin {
+    /// The plugin id.
+    pub(crate) id: String,
+    /// The locked version.
+    pub(crate) version: String,
+    /// The locked kind, `data` or `code`.
+    pub(crate) kind: String,
+    /// Whether the installed tree is what the lock pins.
+    pub(crate) state: ListedState,
+    /// What the plugin provides, with the globs of its manifest expanded as the loader expands
+    /// them. Absent when the installed tree is missing, changed or unreadable.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(transform = absent_not_null)]
+    pub(crate) provides: Option<ListedProvides>,
+    /// Why `provides` is absent for a plugin whose `state` is `installed`: the loader could not
+    /// list its files, for a manifest or a glob it refuses or a tree it cannot read. A plugin
+    /// that provides nothing has `provides` with empty lists and no failure; a plugin whose
+    /// state is `not-installed` or `changed` has neither member.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(transform = absent_not_null)]
+    pub(crate) provides_failure: Option<ListedFailure>,
+}
+
+/// A listing that the loader could not produce for a pack.
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
+pub struct ListedFailure {
+    /// The code of the refusal, a registry code.
+    pub(crate) code: KebabName,
+    /// The reason, as the loader words it.
+    pub(crate) reason: String,
+}
+
+impl ListedFailure {
+    /// The failure with the registry code `code` and the text `reason`.
+    #[must_use]
+    pub fn new(code: &str, reason: &str) -> Self {
+        Self {
+            code: self::code(code),
+            reason: reason.to_owned(),
+        }
+    }
+}
+
+/// How the installed tree of a locked plugin stands.
+#[derive(Debug, Clone, Copy, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum ListedState {
+    /// The tree is installed and is what the lock pins.
+    Installed,
+    /// No tree is installed.
+    NotInstalled,
+    /// A tree is there and differs from what the lock pins.
+    Changed,
+}
+
+/// The files that a pack provides, by kind. Each list holds the pack-relative paths that the
+/// loader finds after it expands the globs of the manifest, in the loader's order, once each.
+#[derive(Debug, Default, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
+pub struct ListedProvides {
+    /// Category files.
+    pub categories: Vec<String>,
+    /// Style files.
+    pub styles: Vec<String>,
+    /// Genre files.
+    pub genres: Vec<String>,
+    /// Terms files.
+    pub terms: Vec<String>,
+    /// Tagger files.
+    pub taggers: Vec<String>,
+    /// Config files.
+    pub configs: Vec<String>,
+    /// Blocklist files.
+    pub blocklists: Vec<String>,
+    /// Prime snippet files.
+    pub prime: Vec<String>,
 }
 
 /// What `plugins sync` installed.

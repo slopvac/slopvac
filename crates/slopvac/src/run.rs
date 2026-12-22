@@ -811,6 +811,7 @@ pub(crate) fn with_plugin_runner<T>(
         .with_indexes(index_specs(config))
         .with_core_version(env!("CARGO_PKG_VERSION"))
         .with_loader(&loader)
+        .with_inventory(&loader)
         .with_trusted_env(trusted_env)
         .with_locked(ci);
     let runner = match config.and_then(project_config) {

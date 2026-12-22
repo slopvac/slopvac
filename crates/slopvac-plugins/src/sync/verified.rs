@@ -334,6 +334,7 @@ impl Store {
                     id: pack.id.clone(),
                     expected: locked.to_string(),
                     actual: actual.to_string(),
+                    relock: None,
                 });
             }
         };
@@ -418,6 +419,7 @@ impl Store {
                     id: pack.id.clone(),
                     expected: digest.to_string(),
                     actual: actual.to_string(),
+                    relock: None,
                 });
             }
             Err(_) => {

@@ -28,7 +28,8 @@ use crate::messages::cli::{AddNotice, CliText, Redacted, Reported, RunError, Sea
 use crate::messages::trust::TrustPhrase;
 use crate::oci::{Client, Digest, HelperFallback, OciError};
 use crate::output::{
-    self, AddResult, CommandName, CommandResult, DeclarationChange, ListedBy, ListedKey,
+    self, AddResult, CommandName, CommandResult, DeclarationChange, ListResult, ListedBy,
+    ListedCore, ListedFailure, ListedKey, ListedPlugin, ListedProvides, ListedState,
     OutdatedFailure, OutdatedPlugin, OutdatedResult, PluginsOutput, PublishResult, SearchListing,
     SearchResult, SyncChange, SyncResult, SyncedPlugin, UpdateOutcome, UpdateResult, UpdatedPlugin,
 };
@@ -158,6 +159,25 @@ pub trait PluginLoader {
     fn load(&self, locked: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError>;
 }
 
+/// Names the files that a pack provides, for `plugins list --format json`. The binary implements
+/// it over the loader, so the lists are the ones that a load would use: the library never
+/// expands a glob of its own.
+pub trait Inventory {
+    /// The files of the built-in core pack, or the refusal when the loader cannot list them.
+    ///
+    /// # Errors
+    /// The failure that kept the loader from listing them.
+    fn core(&self) -> Result<ListedProvides, ListedFailure>;
+
+    /// The files of the installed plugin `locked`, or the refusal when its tree does not hash to
+    /// the lock, cannot be read or holds a manifest or a glob that the loader refuses. A pack
+    /// that provides nothing is `Ok` with empty lists.
+    ///
+    /// # Errors
+    /// The failure that kept the loader from listing the files.
+    fn provides(&self, locked: &LockedPack) -> Result<ListedProvides, ListedFailure>;
+}
+
 /// Why a plugin could not be loaded. The set is closed and each text comes from the catalog, so
 /// no refusal carries a path or document text. A loader keeps its own detail in its log and
 /// returns [`LoadError::Refused`], whose detail is withheld.
@@ -256,6 +276,7 @@ pub struct Runner<'a> {
     core_version: String,
     trusted_env: TrustEnv,
     loader: Option<&'a dyn PluginLoader>,
+    inventory: Option<&'a dyn Inventory>,
     python: Option<PythonBuild<'a>>,
     envs: Option<(&'a EnvStore, &'a dyn ManifestReader)>,
     locked: bool,
@@ -302,6 +323,7 @@ impl<'a> Runner<'a> {
             core_version: String::new(),
             trusted_env: TrustEnv::default(),
             loader: None,
+            inventory: None,
             python: None,
             envs: None,
             locked: false,
@@ -413,6 +435,13 @@ impl<'a> Runner<'a> {
     #[must_use]
     pub fn with_loader(mut self, loader: &'a dyn PluginLoader) -> Self {
         self.loader = Some(loader);
+        self
+    }
+
+    /// The lister of the files that a pack provides, for `plugins list --format json`.
+    #[must_use]
+    pub fn with_inventory(mut self, inventory: &'a dyn Inventory) -> Self {
+        self.inventory = Some(inventory);
         self
     }
 
@@ -726,7 +755,7 @@ pub fn command_with(json_args: impl Fn(Command) -> Command) -> Command {
     let sub = |name: &'static str, about: &CliText| Command::new(name).about(render(about));
     Command::new("plugins")
         .about(render(&CliText::HelpAbout))
-        .subcommand(sub("list", &CliText::HelpList))
+        .subcommand(json_args(sub("list", &CliText::HelpList)))
         .subcommand(json_args(
             sub("add", &CliText::HelpAdd)
                 .arg(arg("id", &CliText::ArgId))
@@ -1008,7 +1037,9 @@ fn update_ids(m: &ArgMatches) -> Vec<String> {
 
 /// The subcommands that take `--format json` and print the document of [`run_json`]
 /// (plugins.md, section 8.1).
-pub const JSON_COMMANDS: [&str; 6] = ["sync", "add", "update", "outdated", "search", "publish"];
+pub const JSON_COMMANDS: [&str; 7] = [
+    "list", "sync", "add", "update", "outdated", "search", "publish",
+];
 
 /// [`run_with_notices`] with `--format json`, for a subcommand of [`JSON_COMMANDS`]: `out` gets
 /// one JSON document, [`PluginsOutput`], and nothing else. The notices that the text report
@@ -1048,6 +1079,7 @@ pub fn run_json(
         CommandName::Search => {
             run_search(runner, m, sink).map(|(code, r)| (code, CommandResult::Search(r)))
         }
+        CommandName::List => run_list_result(runner).map(|r| (0, CommandResult::List(r))),
         CommandName::Publish => return run(matches, runner, out),
     };
     finish_json(command, ran, notices, runner.network, redact, out)
@@ -1908,6 +1940,67 @@ fn render_merged(hit: &MergedHit<'_>, reads: &[IndexRead]) -> String {
         text.push('\n');
     }
     text
+}
+
+/// The listing and the failure of one pack: neither when no inventory is wired, the lists when
+/// the loader produced them, the failure, with its reason on one line, when it could not.
+fn split(
+    listed: Option<Result<ListedProvides, ListedFailure>>,
+) -> (Option<ListedProvides>, Option<ListedFailure>) {
+    match listed {
+        None => (None, None),
+        Some(Ok(provides)) => (Some(provides), None),
+        Some(Err(failure)) => (
+            None,
+            Some(ListedFailure {
+                reason: line(&failure.reason),
+                ..failure
+            }),
+        ),
+    }
+}
+
+fn run_list_result(runner: &Runner<'_>) -> Result<ListResult, RunError> {
+    let lock = read_lock(runner, false)?;
+    let mut plugins = Vec::new();
+    for s in statuses(runner, &lock)? {
+        let Some(pack) = lock.get(&s.id) else {
+            continue;
+        };
+        let state = match s.state {
+            PackState::Recorded(_) | PackState::InPlace(_) => ListedState::Installed,
+            PackState::NotInstalled => ListedState::NotInstalled,
+            PackState::Tampered(_) | PackState::InPlaceChanged(_) => ListedState::Changed,
+        };
+        let (provides, provides_failure) = match state {
+            ListedState::Installed => split(runner.inventory.map(|i| i.provides(pack))),
+            ListedState::NotInstalled | ListedState::Changed => (None, None),
+        };
+        plugins.push(ListedPlugin {
+            id: line(s.id.as_str()),
+            version: s.version.to_string(),
+            kind: kind_name(pack.kind),
+            state,
+            provides,
+            provides_failure,
+        });
+    }
+    let not_locked = runner
+        .configured
+        .iter()
+        .filter(|pack| lock.get(&pack.id).is_none())
+        .map(|pack| line(pack.id.as_str()))
+        .collect();
+    let (provides, provides_failure) = split(runner.inventory.map(Inventory::core));
+    Ok(ListResult {
+        core: ListedCore {
+            version: line(&runner.core_version),
+            provides,
+            provides_failure,
+        },
+        plugins,
+        not_locked,
+    })
 }
 
 fn run_list(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {

@@ -748,6 +748,60 @@ fn pinned_signer<'p>(
     }
 }
 
+/// The files that the `provides` table of the installed plugin `locked` names once the loader
+/// has expanded its globs ([`crate::expanded_provides`]), for a listing. The tree must hash to
+/// the lock first, as for a load. The listing checks no signature, revocation or trust and
+/// runs no code, because it reads names and loads no rule.
+///
+/// # Errors
+/// [`SyncedError::NotInstalled`] for a tree that sync did not install, [`SyncedError::Tampered`]
+/// for one that hashes to something else than the lock pins, [`SyncedError::TooLarge`] and
+/// [`SyncedError::StoreUnreadable`] for a tree that cannot be read in full, and
+/// [`SyncedError::Pack`] for a manifest or a glob that the loader refuses.
+pub fn installed_provides(
+    locked: &LockedPack,
+    project_root: &Path,
+    store: &Store,
+) -> Result<crate::Provides, SyncedError> {
+    let id = locked.id.to_string();
+    let tree = match store.installed_tree(project_root, locked, ExtractLimits::default()) {
+        Ok(Some(tree)) => tree,
+        Ok(None) => return Err(SyncedError::NotInstalled { id }),
+        Err(SyncError::DigestMismatch { .. }) => return Err(SyncedError::Tampered { id }),
+        Err(source) => {
+            return Err(SyncedError::StoreUnreadable {
+                id,
+                source: Box::new(source),
+            });
+        }
+    };
+    let files = match tree.hash_capturing_files(PLUGIN_TREE_CAP) {
+        Ok((hash, files)) if hash == tree.hash => files,
+        Ok(_) => return Err(SyncedError::Tampered { id }),
+        Err(ExtractError::CaptureLimit { cap, .. }) => {
+            return Err(SyncedError::TooLarge {
+                id,
+                part: crate::messages::TooLargePart::Tree,
+                cap,
+            });
+        }
+        Err(source) => {
+            return Err(SyncedError::StoreUnreadable {
+                id,
+                source: Box::new(SyncError::Extract {
+                    id: locked.id.clone(),
+                    source,
+                }),
+            });
+        }
+    };
+    let origin = match locked.kind {
+        LockKind::Data => Source::Pack,
+        LockKind::Code => Source::Plugin,
+    };
+    Ok(crate::expanded_provides(&MemorySource::new(files), origin)?)
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "a load takes its lock, root, store, trust, keys, revocations, floors, budget and purpose apart"

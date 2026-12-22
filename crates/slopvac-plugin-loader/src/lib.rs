@@ -29,14 +29,14 @@ pub use budget::{
 pub use code_plugin::{
     CodePluginContext, CodePluginError, ManifestRuntimes, load_code_plugin, python_runtime,
 };
-pub use core::core_source;
+pub use core::{core_provides, core_source};
 pub use error::{PackError, TreePath};
 pub use expand::{
     EXCLUDED_SCAN_BUDGET, EXCLUDED_SCAN_DEPTH, ExcludedInput, GLOB_MAX_ALTERNATIVES,
     GLOB_MAX_BYTES, GLOB_MAX_DEPTH, excluded_input,
 };
 pub use messages::{TooLargePart, message_entries};
-pub use pack::{LoadedPack, PackStyles, Packs, PrimeSnippet, stem};
+pub use pack::{LoadedPack, PackStyles, Packs, PrimeSnippet, expanded_provides, stem};
 pub use problem::{ArtifactFault, RuleFault, RuleProblem};
 pub use source::{
     DirSource, EmbeddedSource, FileTable, MANIFEST_FILE, MemorySource, PackSource, SourceError,
@@ -46,7 +46,8 @@ pub use source_cause::{SourceCause, source_phrase_entries};
 #[cfg(feature = "test-support")]
 pub use synced::load_synced_observed;
 pub use synced::{
-    SyncedError, Trust, TrustQuery, TrustQueryError, TrustSubject, load_synced, load_synced_within,
+    SyncedError, Trust, TrustQuery, TrustQueryError, TrustSubject, installed_provides, load_synced,
+    load_synced_within,
 };
 
 pub use manifest::{
