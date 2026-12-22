@@ -98,6 +98,8 @@ serde_json = { workspace = true, features = ["raw_value"] }
 # The cli_args proptest hashes each sentinel entry before and after a case.
 sha2.workspace = true
 # The binary-read test in engine.rs counts the extractor calls of a run.
+# The setup safety tests (hooks_s5_*) stop and race a recipe write at its named steps.
+slopvac-agents = { workspace = true, features = ["test-support"] }
 slopvac-engine = { workspace = true, features = ["test-counters"] }
 # The slot tests in report/consent.rs fail the directory sync of an atomic write.
 slopvac-fs = { workspace = true, features = ["test-support"] }

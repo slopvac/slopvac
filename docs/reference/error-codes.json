@@ -595,6 +595,14 @@
       "summary": "`genre` failed for a reason other than a missing or oversized file."
     },
     {
+      "catalog": "rule catalog",
+      "code": "hook-not-allowed",
+      "kind": "error",
+      "retired": false,
+      "source": "RuleCatalogError",
+      "summary": "A command-line selector names a hook that the `[hooks]` allowlist does not list."
+    },
+    {
       "catalog": "rule catalog notices",
       "code": "hooks-not-in-lsp",
       "kind": "notice",
@@ -1714,6 +1722,78 @@
       "summary": "No common protocol version."
     },
     {
+      "catalog": "slopvac-agents",
+      "code": "recipe-apply-partial",
+      "kind": "error",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "A commit failed after the plan passed validation. The files before it stay."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "recipe-journal-busy",
+      "kind": "error",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "Another `setup --apply` or `--remove` holds the journal lock of the checkout."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "recipe-journal-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "The setup journal of the checkout cannot be read or written."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "recipe-path-refused",
+      "kind": "error",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "A recipe path breaks the setup path policy."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "recipe-remove-changed",
+      "kind": "error",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "A file that setup wrote changed since, so removal keeps it."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "recipe-remove-protected",
+      "kind": "error",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "A file that setup wrote is now in the project config's protected set, so removal keeps it."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "recipe-remove-unowned",
+      "kind": "error",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "A recipe `remove` names a file or block that no `done` journal entry of the plugin and harness owns."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "recipe-target-changed",
+      "kind": "error",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "A recipe target changed between the check and the commit, or recovery cannot prove that setup wrote it."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "recipe-target-exists",
+      "kind": "error",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "A recipe `write` names a file that exists and that no `done` journal entry of the plugin and harness owns."
+    },
+    {
       "catalog": "reference",
       "code": "reference-stale",
       "kind": "error",
@@ -2277,6 +2357,14 @@
       "retired": false,
       "source": "AgentsMessage",
       "summary": "A file could not be read or written."
+    },
+    {
+      "catalog": "rule catalog",
+      "code": "setup-recipe-only",
+      "kind": "error",
+      "retired": false,
+      "source": "RuleCatalogError",
+      "summary": "A setup option that only a plugin recipe takes was given for a built-in harness."
     },
     {
       "catalog": "slopvac-agents",

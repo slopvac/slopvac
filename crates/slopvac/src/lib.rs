@@ -46,6 +46,7 @@ mod report_dispatch;
 mod review_provider;
 pub mod rule_catalog;
 mod run;
+mod setup_recipe;
 pub mod severity;
 pub mod spelling;
 pub mod stdin;
