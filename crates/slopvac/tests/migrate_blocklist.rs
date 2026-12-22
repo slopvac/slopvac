@@ -93,7 +93,7 @@ fn expected(items: &[(&str, &str)]) -> Vec<(String, String)> {
 /// outside it.
 fn migrated(config: &str) -> [Vec<(String, String)>; 2] {
     let dir = project(config);
-    let home = TestHome::new();
+    let home = TestHome::new().expect("create the private home");
     slopvac(&home)
         .arg("migrate")
         .arg(dir.path())
@@ -167,7 +167,7 @@ fn a_moved_blocklist_reports_at_the_2x_level_in_every_file(
 /// stderr.
 fn refused(config: &str) -> Result<String, Box<dyn std::error::Error>> {
     let dir = project(config);
-    let home = TestHome::new();
+    let home = TestHome::new().expect("create the private home");
     let assert = slopvac(&home)
         .arg("migrate")
         .arg(dir.path())

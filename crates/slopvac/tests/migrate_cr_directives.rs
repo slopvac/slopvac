@@ -12,7 +12,7 @@ const OLD: &str = "<!-- slopvac-allow: rule=prose-format.no-unicode-dash reason=
 const NEW: &str = "<!-- slopvac-allow: rule=core:prose-format.no-unicode-dash reason=x -->";
 
 fn migrate(dir: &std::path::Path, args: &[&str]) -> String {
-    let home = TestHome::new();
+    let home = TestHome::new().expect("create the private home");
     let assert = home
         .snapbox(Command::new(cargo_bin!("slopvac")))
         .env("NO_COLOR", "1")

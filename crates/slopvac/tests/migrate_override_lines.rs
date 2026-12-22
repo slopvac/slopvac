@@ -20,7 +20,7 @@ fn a_stray_scalar_in_a_multiline_override_array_is_refused_at_its_own_line_and_n
 ) {
     let dir = tempfile::tempdir().expect("temp dir");
     std::fs::write(dir.path().join("slopvac.toml"), CONFIG).expect("config");
-    let home = TestHome::new();
+    let home = TestHome::new().expect("create the private home");
     let assert = home
         .snapbox(Command::new(cargo_bin!("slopvac")))
         .env("NO_COLOR", "1")

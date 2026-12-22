@@ -10,8 +10,11 @@ use std::path::{Path, PathBuf};
 pub(crate) struct TestHome(tempfile::TempDir);
 
 impl TestHome {
-    pub(crate) fn new() -> Self {
-        Self(tempfile::tempdir().expect("create the private home"))
+    /// # Errors
+    ///
+    /// Returns the error from creating the temporary directory.
+    pub(crate) fn new() -> std::io::Result<Self> {
+        tempfile::tempdir().map(Self)
     }
 
     pub(crate) fn path(&self) -> &Path {

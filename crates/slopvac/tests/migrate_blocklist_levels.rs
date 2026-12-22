@@ -105,7 +105,7 @@ fn a_layout_the_migration_cannot_keep_is_refused_with_its_own_reason_before_writ
     let (dir, input) = project(&data["blocklist_2x"]["scenarios"][name])?;
     let root = dir.path();
 
-    let home = TestHome::new();
+    let home = TestHome::new().expect("create the private home");
     let out = migrate(&home, root)?;
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(2), "{name}: {stderr}");
@@ -128,7 +128,7 @@ fn a_layout_the_migration_keeps_reports_the_2x_level_in_each_file(
     let (dir, _) = project(scenario)?;
     let root = dir.path();
 
-    let home = TestHome::new();
+    let home = TestHome::new().expect("create the private home");
     let out = migrate(&home, root)?;
     assert_eq!(
         out.status.code(),

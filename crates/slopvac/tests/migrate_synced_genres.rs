@@ -43,7 +43,7 @@ impl Sandbox {
     fn new() -> Self {
         let sandbox = Self {
             dir: tempfile::tempdir().unwrap(),
-            home: TestHome::new(),
+            home: TestHome::new().expect("create the private home"),
         };
         let project = sandbox.project();
         write(&project.join("slopvac.toml"), ROOT_CONFIG);

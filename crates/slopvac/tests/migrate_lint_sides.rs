@@ -299,7 +299,7 @@ fn a_terms_url_with_credentials_is_redacted_when_it_fails_to_read() -> Result<()
         "schema_version = 3\n\n[terms]\nfiles = [\"https://ann:hunter2@example.com/terms.toml\"]\n",
     )?;
     write(root, "sub/doc.md", HYPHEN)?;
-    let home = isolated_home::TestHome::new();
+    let home = isolated_home::TestHome::new().expect("create the private home");
     let out = home
         .snapbox(snapbox::cmd::Command::new(snapbox::cmd::cargo_bin!(
             "slopvac"

@@ -39,7 +39,7 @@ impl Sandbox {
         fs::write(project.join("docs/guide.md"), "# Guide\n\nStart here.\n").unwrap();
         Self {
             dir,
-            home: TestHome::new(),
+            home: TestHome::new().expect("create the private home"),
         }
     }
 

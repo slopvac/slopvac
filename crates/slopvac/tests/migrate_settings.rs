@@ -105,7 +105,7 @@ fn the_report_shows_a_gate_the_migration_drops(
     #[case] shown: bool,
 ) -> std::io::Result<()> {
     let dir = project("schema_version = 2\nprofile = \"normal\"\n", PROMPT)?;
-    let home = TestHome::new();
+    let home = TestHome::new().expect("create the private home");
     let assert = slopvac(&home)
         .arg("migrate")
         .arg(dir.path())
@@ -178,7 +178,7 @@ fn a_config_whose_2x_settings_cannot_be_reproduced_makes_the_comparison_incomple
     #[case] reason: &str,
 ) -> std::io::Result<()> {
     let dir = project(config, HYPHEN)?;
-    let home = TestHome::new();
+    let home = TestHome::new().expect("create the private home");
     let assert = slopvac(&home)
         .arg("migrate")
         .arg(dir.path())
@@ -274,7 +274,7 @@ fn the_after_side_lints_a_document_as_slopvac_lint_does(
     let path = dir.path().join("sub").join(name);
     fs::write(&path, doc)?;
     let (_, after) = sides(dir.path(), false, HISTORY_RULE)?;
-    let home = TestHome::new();
+    let home = TestHome::new().expect("create the private home");
     assert_eq!(after, linted_history_count(&home, &path)?);
     assert_eq!(after, expected);
     Ok(())
@@ -346,7 +346,7 @@ fn a_bad_directive_stops_the_comparison_as_it_stops_a_lint() -> Result<(), Box<d
 #[test]
 fn a_write_records_its_backup_under_the_private_cache() -> std::io::Result<()> {
     let dir = project("schema_version = 2\nprofile = \"normal\"\n", HYPHEN)?;
-    let home = TestHome::new();
+    let home = TestHome::new().expect("create the private home");
     slopvac(&home)
         .arg("migrate")
         .arg(dir.path())
