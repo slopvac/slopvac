@@ -262,6 +262,10 @@ def show(message: Message) -> None:
                 f"  {d.get('code')} severity={d.get('severity')} "
                 f"{start['line']}:{start['character']}-{end['line']}:{end['character']}"
             )
+    elif method == "window/showMessage":
+        params = message.get("params") or {}
+        text = json.dumps(params.get("message"), ensure_ascii=True)
+        print(f"server-message {method} type={params.get('type')} message={text}")
     elif method:
         print(f"server-message {method}")
     else:

@@ -103,11 +103,19 @@ grep -E '^(diagnostics|server-exit)' o.out
 . "$JLIB"
 cd "$JROOT/work/j09/p"
 sv_run client o.out LSP init initialized open=a.md wait=2 hover=a.md:0:5 hover=a.md:0:25 shutdown exit
-grep -E '^(hover|server-exit)' o.out | sed 's/^\(hover\) .*/\1/' | uniq -c | tr -s ' '
-grep '^hover \*\*' o.out | grep -c 'core:prose-craft.wordiness.*prose-craft.*utilize'
+grep -c '^server-exit=0$' o.out
+"$VENV/bin/python" - <<'EOF'
+import re
+lines = open("o.out").read().splitlines()
+diags = [(m[1], int(m[2]), int(m[3]), int(m[4]), int(m[5]))
+         for m in (re.match(r"  (\S+) severity=\d+ (\d+):(\d+)-(\d+):(\d+)$", l) for l in lines) if m]
+under = [d[0] for d in diags if d[1] == d[3] == 0 and d[2] <= 5 < d[4]]
+hovers = [l for l in lines if l.startswith("hover")]
+print(len(hovers), len(under), bool(under) and under[0] in hovers[0], hovers[-1] == "hover none")
+EOF
 ```
 
-- **Expect:** `client exit=0`. The counts are 2 `hover` lines and 1 `server-exit=0`, and the match count is `1`: the first hover names the rule id `core:prose-craft.wordiness`, its category `prose-craft` and the matched text `utilize`. The second hover prints `hover none`, which the client prints only for a reply with an explicit `"result": null`. The last line is `server-exit=0`.
+- **Expect:** `client exit=0`, then `1` for the clean exit, then `2 1 True True`: the client printed 2 `hover` lines, 1 diagnostic covers line 0, character 5, the first hover holds the rule id of that diagnostic, and the second hover prints `hover none`, which the client prints only for a reply with an explicit `"result": null`. The step compares the hover with the diagnostic of the same server, and pins neither the hover text nor a rule id.
 - **Expect (negative):** the hover on text without a finding gives no rule text.
 - **Trace:** `docs/reference/cli.md` (`slopvac lsp`), `docs/contract/policies.md` (the language server publishes the findings of `lint`).
 
@@ -251,12 +259,14 @@ sv_run trusted o.out DLSP init initialized open=u.md wait=3 shutdown exit; grep 
 cd "$JROOT/work/j09/q"
 cp slopvac.toml cfg.keep; printf '\n[hooks]\nreporters = ["demo-data:rep"]\n' >> slopvac.toml
 sv_run hooks o.out "$DENY" "$VENV/bin/python" "$JDIR/lsp_client.py" . init initialized open=u.md wait=3 open=b.md:u.md wait=2 shutdown exit
-grep -c '^server-message window/showMessage' o.out; grep '^diagnostics' o.out | cut -d' ' -f1-3
+grep -c '^server-message window/showMessage ' o.out
+grep -c '^server-message window/showMessage type=2 message=.*\[hooks\]' o.out
+grep '^diagnostics' o.out | cut -d' ' -f1-3
 sv_run lint l.out "$DENY" "$SLOPVAC" lint u.md; grep -o '^error\[[a-z0-9-]*\]' l.out | head -1
 cp cfg.keep slopvac.toml
 ```
 
-- **Expect:** `hooks exit=0`, one `window/showMessage` for the workspace, and the lines `diagnostics u.md count=3` and `diagnostics b.md count=3`: the language server drops the `[hooks]` routes, says so once per workspace with the notice `hooks-not-in-lsp`, and lints with the declarative rules of the plugin. `lint exit=2` with `error[config-hook-unclaimed]`, because `lint` checks every hook it may call before it lints.
+- **Expect:** `hooks exit=0`, then the counts `1` and `1`: one `window/showMessage` in the whole session, across both opens, and it is the hook notice. The client prints the level and the text of each message. The hook notice is the one with the level `2` (warning, the level that the server gives every notice: `crates/slopvac-lsp/src/server.rs`, `show_warning`) whose text names the `[hooks]` table of the config. The notice code is not on the wire, so the step identifies the notice by that table name, not by its wording. After the counts come the lines `diagnostics u.md count=3` and `diagnostics b.md count=3`: the language server drops the `[hooks]` routes, says so once per workspace with the notice `hooks-not-in-lsp` (level 2 on the wire, naming `[hooks]`), and lints with the declarative rules of the plugin. `lint exit=2` with `error[config-hook-unclaimed]`, because `lint` checks every hook it may call before it lints.
 - **Expect (negative):** the server starts no plugin process and sends the notice no more than once.
 - **Trace:** `docs/contract/policies.md` (the `hooks-not-in-lsp` row: the language server runs no code hook in 3.0, so its findings can differ from `slopvac lint`, and it reports the notice once per workspace), `crates/slopvac/src/lsp_project.rs:379-404`, `docs/contract/config.md` section 1.3.4. Behaviour of 3.0 after #1608.
 
@@ -268,7 +278,7 @@ cp cfg.keep slopvac.toml
 - SC4: In S9 4 of 4 broken sessions exit 2 with their documented code, and no session hangs: the client never reaches its 30 second limit.
 - SC5: No session leaves a server process running: each step ends with `server-exit` printed or with the client killing the server.
 - SC6: Step S11 gives the same session as S2 with egress denied, and exits 0.
-- SC7: In S12 an untrusted data plugin gives 0 plugin findings and 1 `lsp-lint-incomplete` diagnostic, and the trusted plugin gives its rule; in S13 a `[hooks]` route gives exactly 1 `window/showMessage`.
+- SC7: In S12 an untrusted data plugin gives 0 plugin findings and 1 `lsp-lint-incomplete` diagnostic, and the trusted plugin gives its rule; in S13 a `[hooks]` route gives exactly 1 `window/showMessage` of level 2 that names `[hooks]`, and no other `window/showMessage`.
 
 ## Known gaps
 

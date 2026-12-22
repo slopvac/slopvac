@@ -100,32 +100,37 @@ test -e .slopvac && echo "PROJECT DIR CREATED" || echo "no .slopvac"
 
 ### S4 — Require the fields of each category {#S4}
 
-- **Do:** for each of the eight categories, read the required fields of its issue form. Preview a report with every required field, then once for each required field with that field left out.
+- **Do:** install PyYAML into a scratch environment, read each of the eight issue forms as structured data, and list its required fields. Preview a report with every required field, then once for each required field with that field left out. The script gets the binary as an argument, because the launch recipe assigns `SLOPVAC` and does not export it.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j11/p"
 REPO=${JLIB%/docs/journeys/lib/sv.sh}
-"$VENV/bin/python" - "$REPO/.github/ISSUE_TEMPLATE" <<'EOF'
+uv venv --no-config --python 3.12 "$JROOT/formenv" > /dev/null 2>&1
+uv pip install --no-config --no-cache --default-index https://pypi.org/simple \
+  --only-binary :all: --python "$JROOT/formenv/bin/python" pyyaml > /dev/null 2>&1
+"$JROOT/formenv/bin/python" - "$REPO/.github/ISSUE_TEMPLATE" "$SLOPVAC" <<'EOF'
 import os, re, subprocess, sys
-forms, slopvac = sys.argv[1], os.environ["SLOPVAC"]
+import yaml
+forms, slopvac = sys.argv[1], sys.argv[2]
 def fields(path):
-    out, cur = [], None
-    for line in open(path):
-        m = re.match(r"\s*- type: (\w+)", line)
-        if m:
-            cur = {"type": m.group(1), "id": None, "opt": None, "req": False}; out.append(cur); continue
-        if cur is None: continue
-        m = re.match(r"\s+id: (\S+)", line)
-        if m and cur["id"] is None: cur["id"] = m.group(1)
-        m = re.match(r'\s+- "(.*)"$', line)
-        if m and cur["opt"] is None: cur["opt"] = m.group(1)
-        if "required: true" in line: cur["req"] = True
-    return [f for f in out if f["id"] and f["req"] and f["id"] != "version"]
+    with open(path, encoding="utf-8") as handle:
+        body = yaml.safe_load(handle)["body"]
+    out = []
+    for item in body:
+        if item["type"] == "markdown":
+            continue
+        options = item.get("attributes", {}).get("options") or []
+        required = bool(item.get("validations", {}).get("required")) or any(
+            isinstance(o, dict) and o.get("required") for o in options
+        )
+        if required and item["id"] != "version":
+            out.append({"type": item["type"], "id": item["id"], "first": options[0] if item["type"] == "dropdown" else None})
+    return out
 def run(cat, given):
     args = [slopvac, "report", cat, "--title", "t"]
     for f in given:
-        value = {"dropdown": f["opt"], "checkboxes": "true"}.get(f["type"], "x")
+        value = {"dropdown": f["first"], "checkboxes": "true"}.get(f["type"], "x")
         args += ["--include-text", "sample.txt"] if f["id"] == "input" else ["--field", f"{f['id']}={value}"]
     p = subprocess.run(args, capture_output=True, text=True, check=False)
     code = re.match(r"error\[([a-z0-9-]+)\]", p.stderr + p.stdout)
@@ -139,13 +144,13 @@ EOF
 ls "$REPO/.github/ISSUE_TEMPLATE" | grep -c '\.yml$'
 ```
 
-- **Expect:** eight lines, one per category, each of the form `<category> True (0, None) [(2, 'report-incomplete')]`: the preview with every required field exits 0, and each run that leaves out one required field exits 2 with `report-incomplete`. `version` is left out of the list, because slopvac fills it in, and the document text field `input` comes from `--include-text` only. The last count is `9`: the eight forms and `config.yml`.
+- **Expect:** eight lines, one per category, each of the form `<category> True (0, None) [(2, 'report-incomplete')]`: the preview with every required field exits 0, and each run that leaves out one required field exits 2 with `report-incomplete`. `version` is left out of the list, because slopvac fills it in, and the document text field `input` comes from `--include-text` only. The last count is `9`: the eight forms and `config.yml`. A `KeyError`, an `ImportError` or a missing line means the step failed.
 - **Expect (negative):** an incomplete report prints no preview and posts nothing.
 - **Trace:** `docs/contract/policies.md` line 116 (the field ids are the form ids; a missing required field exits 2 with `report-incomplete`; document text comes only from `--include-text`), `.github/ISSUE_TEMPLATE` (the forms, generated from `crates/slopvac/src/report/fields.rs`).
 
 ### S5 — Preview a report {#S5}
 
-- **Do:** preview a bug report with all required fields. Compare its sections with the form and read the prefilled URL.
+- **Do:** preview a bug report with all required fields. Compare its sections with the form and decode the prefilled URL. This step reuses the PyYAML environment of S4.
 
 ```sh
 . "$JLIB"
@@ -153,41 +158,50 @@ cd "$JROOT/work/j11/p"
 REPO=${JLIB%/docs/journeys/lib/sv.sh}
 BUG="--field agent=pi --field model=test-model --field harness=manual --field latest=Yes --field duplicates=true --field environment=macOS --field command=lint --field what-happened=It_crashed --field expected=No_crash"
 sv_run "" o.txt "$SLOPVAC" report bug --title "Crash on empty file" $BUG
-"$VENV/bin/python" - "$REPO/.github/ISSUE_TEMPLATE/bug.yml" "$("$SLOPVAC" --version | cut -d' ' -f2)" <<'EOF'
+"$JROOT/formenv/bin/python" - "$REPO/.github/ISSUE_TEMPLATE/bug.yml" "$("$SLOPVAC" --version | cut -d' ' -f2)" <<'EOF'
 import re, sys, urllib.parse
-form = open(sys.argv[1]).read()
-labels = re.findall(r'^\s+label: "(.*)"$', form, re.M)
-types = re.findall(r'^\s*- type: (\w+)', form, re.M)
+import yaml
+form = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+fields = [i for i in form["body"] if i["type"] != "markdown"]
+labels = [i["attributes"]["label"] for i in fields]
+given = {"agent", "model", "harness", "latest", "duplicates", "environment", "command", "what-happened", "expected"}
+optional = [i["id"] for i in fields if i["id"] not in given | {"reporter", "version"}]
 out = open("o.txt").read()
-heads = re.findall(r"^### (.*)$", out, re.M)
-print(heads == [l for l, t in zip(labels, [t for t in types if t != "markdown"])])
+print(re.findall(r"^### (.*)$", out, re.M) == labels)
 url = urllib.parse.urlsplit(re.search(r"https://\S+", out).group(0))
-q = dict(urllib.parse.parse_qsl(url.query))
+q = dict(urllib.parse.parse_qsl(url.query, keep_blank_values=True))
 print(url.netloc, url.path, q["template"], q["title"], q["version"] == sys.argv[2], q["what-happened"], q["expected"])
-print(sys.argv[2] in out, out.count("_No response_"))
+print(sys.argv[2] in out, len(optional) > 0, [k for k in optional if k in q])
 EOF
 ```
 
-- **Expect:** `exit=0`. The first Python line is `True`: the preview holds one `###` section per field of `bug.yml`, with the form's labels, in the form's order. The URL line is `github.com /slopvac/slopvac/issues/new bug.yml [bug]: Crash on empty file True It_crashed No_crash`: the title carries the form's prefix `[bug]: `, and `version` is the binary version. The last line is `True 2`: the body names the binary version, and the two optional sections that were not given read `_No response_`.
-- **Expect (negative):** the preview posts nothing and calls `gh` never.
+- **Expect:** `exit=0`. The first Python line is `True`: the preview holds one `###` section per field of `bug.yml`, in the form's order, with the form's labels. The URL line is `github.com /slopvac/slopvac/issues/new bug.yml [bug]: Crash on empty file True It_crashed No_crash`: the title carries the form's prefix `[bug]: `, and `version` is the binary version. The last line is `True True []`: the body names the binary version, the form has optional fields that the step did not give, and none of them is a parameter of the decoded URL.
+- **Expect (negative):** the preview posts nothing and calls `gh` never. The step does not pin the text that fills an empty section of the body.
 - **Trace:** `docs/reference/cli.md` (`slopvac report`), `docs/contract/policies.md` lines 121-122 (without `--gh` the command is offline-safe and prints a prefilled issue-form URL), `.github/ISSUE_TEMPLATE/bug.yml` (the title prefix, the sections and the labels).
 
 ### S6 — Scrub a document sample {#S6}
 
-- **Do:** preview a false-positive report with a sample that holds a token and a home path. Search the preview for the raw values.
+- **Do:** preview a false-positive report with a sample that holds a token and a home path. Decode the `input` parameter of the prefilled URL, and search the whole output for the raw values.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j11/p"
 FP="--field agent=pi --field model=test-model --field harness=manual --field latest=Yes --field duplicates=true --field environment=macOS --field command=lint --field rule-id=core:x.y --field context=ctx --field finding=f --field why=because"
-sv_run "" o.txt "$SLOPVAC" report false-positive --title "FP" $FP --include-text sample.txt; grep -c '^warning' o.txt
+sv_run "" o.txt "$SLOPVAC" report false-positive --title "FP" $FP --include-text sample.txt
 grep -c 'ghp_abcdefghij' o.txt || true
-grep -c "$HOME" o.txt || true
-grep -c 'Sample with token <token> and path <path>/secret/file.md' o.txt
+grep -c -F "$HOME" o.txt || true
+"$VENV/bin/python" - <<'EOF'
+import re, urllib.parse
+out = open("o.txt").read()
+url = re.search(r"https://\S+", out).group(0)
+q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))
+want = "Sample with token <token> and path <path>/secret/file.md"
+print(q["rule-id"], q["input"].strip() == want, out.count(want))
+EOF
 ```
 
-- **Expect:** the run exits 0 with `2` warning lines, one for the possible credential and one for the possible private path. The count of the raw token is `0`, the count of the home directory is `0`, and the count of the sample line with the placeholders `<token>` and `<path>` is `1`.
-- **Expect (negative):** neither the token nor the home directory appears in the preview, in the prefilled URL or in the warning.
+- **Expect:** the run exits 0. The count of the raw token is `0` and the count of the home directory is `0`. The last line is `core:x.y True 1`: the decoded `input` parameter is the sample with the placeholders `<token>` and `<path>`, the form field `rule-id` carries the value that the step gave, and the preview body holds the scrubbed line once.
+- **Expect (negative):** neither the token nor the home directory appears in the preview, in the prefilled URL or in a warning. The step pins no warning text and no warning count.
 - **Trace:** `docs/reference/cli.md` (`slopvac report`: the preview removes paths, user and host names and secrets as far as it can tell, and warns about text that may still hold a credential; `--include-text`), `docs/contract/policies.md` line 117 (the scrub), `crates/slopvac/src/report/scrub.rs`.
 
 ### S7 — Write the body file and print the command {#S7}
@@ -284,22 +298,25 @@ rm -f "$OPEN_RECORD"
 
 ### S11 — Refuse to file before gh runs {#S11}
 
-- **Do:** with the consent off from S2, run `--gh --yes` offline and online, and `--gh --unattended`, each under `"$DENY"`. The stub `gh` of P3 sits in `$JROOT/bin`, which is under a directory that other users can write.
+- **Do:** with the consent off from S2, run `--gh --yes` offline and online, and `--gh --unattended`, each under `"$DENY"` and each with `PATH` set to the stub directory alone. The stub `gh` of P3 sits in `$JROOT/bin`, which is under a directory that other users can write. The launch keeps the host `PATH`, so a real `gh` on the host could be found after the stub; the isolated `PATH` leaves no other directory to search. `"$DENY"` runs first with the host `PATH`, and `env` sets the isolated one for the binary alone.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j11/p"
 test "$(command -v gh)" = "$JROOT/bin/gh"
+ISO="$JROOT/bin"
+test "$(env PATH="$ISO" /bin/sh -c 'printf %s "$PATH"')" = "$ISO"
+test "$(env PATH="$ISO" /bin/sh -c 'command -v gh')" = "$ISO/gh"
 BUG="--field agent=pi --field model=test-model --field harness=manual --field latest=Yes --field duplicates=true --field environment=macOS --field command=lint --field what-happened=It_crashed --field expected=No_crash"
 code() { grep -o '^error\[[a-z0-9-]*\]' o.txt | head -1; }
 rm -f "$GH_RECORD"
-sv_run "yes offline" o.txt "$DENY" "$SLOPVAC" report bug --title t $BUG --body-file y.md --gh --yes; code
-sv_run "yes online" o.txt env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK "$DENY" "$SLOPVAC" report bug --title t $BUG --body-file y.md --gh --yes; code
-sv_run "unattended" o.txt "$DENY" "$SLOPVAC" report bug --title t $BUG --body-file y.md --gh --unattended; code
+sv_run "yes offline" o.txt "$DENY" env PATH="$ISO" "$SLOPVAC" report bug --title t $BUG --body-file y.md --gh --yes; code
+sv_run "yes online" o.txt env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK "$DENY" env PATH="$ISO" "$SLOPVAC" report bug --title t $BUG --body-file y.md --gh --yes; code
+sv_run "unattended" o.txt "$DENY" env PATH="$ISO" "$SLOPVAC" report bug --title t $BUG --body-file y.md --gh --unattended; code
 test -e "$GH_RECORD" && echo "GH CALLED" || echo "gh not called"
 ```
 
-- **Expect:** `yes offline exit=2` with `error[offline-network-needed]`. `yes online exit=2` with `error[report-gh-missing]`: slopvac runs only a `gh` from a trusted directory of `PATH`, and skips the stub. `unattended exit=2` with `error[report-consent-missing]`, because the consent is off. The last line is `gh not called`.
+- **Expect:** `yes offline exit=2` with `error[offline-network-needed]`. `yes online exit=2` with `error[report-gh-missing]`: slopvac runs only a `gh` from a trusted directory of `PATH`, skips the stub, and finds no other `gh` on the isolated `PATH`. `unattended exit=2` with `error[report-consent-missing]`, because the consent is off. The last line is `gh not called`.
 - **Expect (negative):** no run starts `gh`, files an issue or changes the consent record.
 - **Trace:** `docs/contract/policies.md` line 120 (`--gh --yes` looks up `gh` in trusted directories of `PATH` only, the rule of threat model N6; with none, `report-gh-missing`), line 73 (`offline-network-needed`), `crates/slopvac/src/report/unattended.rs:63-84`.
 

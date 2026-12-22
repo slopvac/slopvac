@@ -254,15 +254,19 @@ test -e .slopvac && echo "STATE WRITTEN" || echo "no .slopvac"
 
 ### S20 — Add a path data plugin with egress denied {#S20}
 
-- **Do:** add the data plugin of S2 with `--format json` under `"$DENY"`. Read the config, the lock and the trust store.
+- **Do:** write the document that S21 to S28 lint, add the data plugin of S2 with `--format json` under `"$DENY"`, and read the config, the lock and the trust store.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j08/p"
+printf 'We utilize it.\n' > u.md
+test -s u.md && grep -q 'utilize' u.md && echo "u.md exists"
 TS="$XDG_STATE_HOME/slopvac/trust.json"
-sv_run "add" add.out "$DENY" "$SLOPVAC" plugins add demo-data --source plug/demo-data --format json
+rc=0; "$DENY" "$SLOPVAC" plugins add demo-data --source plug/demo-data --format json > add.out 2> add.err || rc=$?; echo "add exit=$rc"
 "$VENV/bin/python" - "$TS" <<'EOF'
 import json, sys, tomllib
+res = json.load(open("add.out"))
+print(res["command"], res["result"]["id"], res["result"]["version"], [p["change"] for p in res["result"]["plugins"]])
 cfg = tomllib.load(open("slopvac.toml", "rb"))
 lock = tomllib.load(open(".slopvac/plugins.lock", "rb"))
 print(cfg["plugins"])
@@ -272,7 +276,7 @@ print([r["name"] for r in json.load(open(sys.argv[1])).get("records", [])])
 EOF
 ```
 
-- **Expect:** `add exit=0`. The config line is `[{'id': 'demo-data', 'source': 'plug/demo-data', 'version': '^0.1.0'}]`. The lock line is `1 demo-data data 0.1.0 plug/demo-data True`. The trust line is `[]`: `add` records no trust.
+- **Expect:** the first line is `u.md exists`: the fixture of the later steps is a real document that this step wrote, not a product of a step that can be `blocked`. `add exit=0`, and the JSON of `add.out` parses: the line `add demo-data 0.1.0 ['in-place']` comes from its `command`, `result.id`, `result.version` and the `change` of each plugin. The config line is `[{'id': 'demo-data', 'source': 'plug/demo-data', 'version': '^0.1.0'}]`. The lock line is `1 demo-data data 0.1.0 plug/demo-data True`. The trust line is `[]`: `add` records no trust.
 - **Expect (negative):** the add runs with egress denied, records no trust and starts no plugin process.
 - **Trace:** `docs/contract/plugins.md` section 8 (`plugins add` writes one `[[plugins]]` entry and locks it), policies.md N8 (only `plugins trust` and `SLOPVAC_TRUST` record trust), `crates/slopvac-plugins/src/cli.rs:2393`. Retired S5 (G9).
 
@@ -283,7 +287,7 @@ EOF
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j08/p"
-printf 'We utilize it.\n' > u.md
+test -s u.md
 rc=0; "$DENY" "$SLOPVAC" lint u.md --format json > l.json 2> l.err || rc=$?; echo "lint exit=$rc"; grep -o '^error\[[a-z0-9-]*\]' l.err | head -1
 sv_run "sync" s.json "$DENY" "$SLOPVAC" plugins sync --format json
 "$VENV/bin/python" -c 'import json; d=json.load(open("s.json")); print(sorted(n["code"] for n in d["notices"]))'
@@ -301,7 +305,9 @@ sv_run "sync" s.json "$DENY" "$SLOPVAC" plugins sync --format json
 . "$JLIB"
 cd "$JROOT/work/j08/p"
 TS="$XDG_STATE_HOME/slopvac/trust.json"
+before=$(shasum -a 256 slopvac.toml .slopvac/plugins.lock)
 sv_run "trust" o.txt "$DENY" "$SLOPVAC" plugins trust demo-data
+[ "$before" = "$(shasum -a 256 slopvac.toml .slopvac/plugins.lock)" ] && echo "config and lock unchanged"
 "$VENV/bin/python" - "$TS" <<'EOF'
 import json, sys
 r = [r for r in json.load(open(sys.argv[1]))["records"] if r["name"] == "demo-data"]
@@ -312,7 +318,7 @@ rc=0; "$DENY" "$SLOPVAC" lint u.md --format json > l.json 2> l.err || rc=$?; ech
 "$VENV/bin/python" -c 'import json; d=json.load(open("l.json")); print(sorted({f["rule_id"] for f in d["documents"][0]["findings"] if f["plugin"] == "demo-data"}))'
 ```
 
-- **Expect:** `trust exit=0`. The record line is `1 0.1.0 path:plug/demo-data True None`: one record, with no key fingerprint, because a path plugin is unsigned. `lint exit=0`, and the plugin rule line is `['demo-data:words.utilize']`: a plugin rule id carries the plugin id as its prefix.
+- **Expect:** `trust exit=0`, then `config and lock unchanged`. The record line is `1 0.1.0 path:plug/demo-data True None`: one record, with no key fingerprint, because a path plugin is unsigned. `lint exit=0`, and the plugin rule line is `['demo-data:words.utilize']`: a plugin rule id carries the plugin id as its prefix.
 - **Expect (negative):** the trust run changes neither the config nor the lock.
 - **Trace:** `docs/contract/plugins.md` section 8 (line 195: `plugins trust` and `plugins untrust` apply to data plugins and code plugins), `crates/slopvac-plugins/src/cli.rs:3137` (`run_trust_data`). Behaviour of 3.0 after #1608. Retired S6 and S9 (G10, G13).
 
@@ -329,12 +335,13 @@ sv_run "untrust" o.txt "$DENY" "$SLOPVAC" plugins untrust demo-data
 "$VENV/bin/python" -c 'import json,sys; print([r["name"] for r in json.load(open(sys.argv[1]))["records"]])' "$TS"
 sv_run "again" o.txt "$DENY" "$SLOPVAC" plugins untrust demo-data; code o.txt
 sv_run "lint" o.txt "$DENY" "$SLOPVAC" lint u.md; code o.txt
-sv_run "env" o.txt env SLOPVAC_TRUST="$(cat demo.hash)" "$DENY" "$SLOPVAC" lint u.md
+rc=0; env SLOPVAC_TRUST="$(cat demo.hash)" "$DENY" "$SLOPVAC" lint u.md --format json > e.json 2> e.err || rc=$?; echo "env exit=$rc"
+"$VENV/bin/python" -c 'import json; d=json.load(open("e.json")); print(sorted({f["rule_id"] for f in d["documents"][0]["findings"] if f["plugin"] == "demo-data"}))'
 sv_run "envbad" o.txt env SLOPVAC_TRUST=bogus "$DENY" "$SLOPVAC" lint u.md; code o.txt
 "$VENV/bin/python" -c 'import json,sys; print([r["name"] for r in json.load(open(sys.argv[1]))["records"]])' "$TS"
 ```
 
-- **Expect:** `untrust exit=0` and the record list `[]`. `again exit=2` with `error[plugins-untrust-not-trusted]`. `lint exit=2` with `error[plugin-untrusted]`. `env exit=0`: the hash in `SLOPVAC_TRUST` authorizes the plugin. `envbad exit=2` with `error[trust-env-invalid]`. The last record list is `[]`: `SLOPVAC_TRUST` records nothing.
+- **Expect:** `untrust exit=0` and the record list `[]`. `again exit=2` with `error[plugins-untrust-not-trusted]`. `lint exit=2` with `error[plugin-untrusted]`. `env exit=0` and the plugin rule line `['demo-data:words.utilize']`: the hash in `SLOPVAC_TRUST` authorizes the plugin, and its rule runs. `envbad exit=2` with `error[trust-env-invalid]`. The last record list is `[]`: `SLOPVAC_TRUST` records nothing.
 - **Expect (negative):** an invalid `SLOPVAC_TRUST` trusts nothing, and no run writes a trust record.
 - **Trace:** `docs/contract/policies.md` (line 176: `SLOPVAC_TRUST` names the hashes to trust; `trust-env-invalid` refuses the whole variable), `crates/slopvac-plugins/src/cli.rs:3354-3364`. Behaviour of 3.0 after #1608.
 
@@ -383,6 +390,7 @@ cmp .slopvac/plugins.lock lock.before && echo "lock unchanged"
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j08/p"
+test -s u.md && grep -q 'utilize' u.md && echo "u.md exists"
 code() { grep -o '^error\[[a-z0-9-]*\]' o.txt | head -1; }
 cp plug/demo-data/CHANGELOG.md changelog.keep; printf '\nchanged\n' >> plug/demo-data/CHANGELOG.md
 lock=$(shasum -a 256 .slopvac/plugins.lock)
@@ -394,7 +402,7 @@ cp changelog.keep plug/demo-data/CHANGELOG.md
 sv_run "restored" o.txt "$DENY" "$SLOPVAC" plugins sync
 ```
 
-- **Expect:** `sync exit=2` with `error[digest-mismatch]`. `status exit=2`. `lint exit=2` with `error[plugin-tampered]`: `lint` checks the installed files before it asks for trust (`docs/contract/policies.md` line 176). `lock unchanged`. `restored exit=0`.
+- **Expect:** `u.md exists` first: S20 wrote the document. `sync exit=2` with `error[digest-mismatch]`. `status exit=2`. `lint exit=2` with `error[plugin-tampered]`: `lint` checks the installed files before it asks for trust (`docs/contract/policies.md` line 176). `lock unchanged`. `restored exit=0`.
 - **Expect (negative):** no run lints with the changed tree or moves the lock to it.
 - **Trace:** `docs/contract/plugins.md` section 7 (a path source is locked by digest), `crates/slopvac-plugins/src/sync/error.rs:380`. Retired S10 (G14).
 
@@ -415,6 +423,8 @@ for m in 755 644; do
   sv_run "validate $m" o.txt "$SLOPVAC" plugins validate "plug/$n"
   sv_run "add $m" o.txt "$DENY" "$SLOPVAC" plugins add "$n" --source "plug/$n"
 done
+names() { "$VENV/bin/python" -c 'import json,os,sys; p=sys.argv[1]; print(sorted(r["name"] for r in json.load(open(p))["records"] if r["name"].startswith("code")) if os.path.exists(p) else "no store")' "$TS"; }
+names
 sv_run "trust" o.txt "$DENY" "$SLOPVAC" plugins trust code644
 "$VENV/bin/python" - "$TS" <<'EOF'
 import json, sys, tomllib
@@ -423,7 +433,7 @@ print(sorted(r["name"] for r in json.load(open(sys.argv[1]))["records"] if r["na
 EOF
 ```
 
-- **Expect:** `validate 755 exit=0`, `add 755 exit=0`, `validate 644 exit=0`, `add 644 exit=0` and `trust exit=0`. The lock line is `[('code644', 'code'), ('code755', 'code')]`, and the trust line is `['code644']`.
+- **Expect:** `validate 755 exit=0`, `add 755 exit=0`, `validate 644 exit=0`, `add 644 exit=0`, then the line `no store` or `[]` (the adds recorded no trust), and `trust exit=0`. The lock line is `[('code644', 'code'), ('code755', 'code')]`, and the trust line is `['code644']`.
 - **Expect (negative):** `add` records no trust for either code plugin, and spawns no plugin process.
 - **Trace:** `docs/contract/plugins.md` section 2 ("A git or directory plugin keeps the modes of its source, which its digest covers") and section 8, `docs/contract/threat-model.md` section 5.4. Retired S11 and S12 (G15, G16), JV-0007.
 

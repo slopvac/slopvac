@@ -104,13 +104,14 @@ sv_run "bad" o.txt "$SLOPVAC" prime --level bogus; head -1 o.txt
 cd "$JROOT/work/j10/p"
 sv_run "none" rt-none.txt "$SLOPVAC" prime review
 for t in mechanical update rewrite; do
-  sv_run "$t" "rt-$t.txt" "$SLOPVAC" prime review --type "$t"; grep -c "^## .*$t" "rt-$t.txt"
+  sv_run "$t" "rt-$t.txt" "$SLOPVAC" prime review --type "$t"; test -s "rt-$t.txt" && echo "$t printed"
+  cmp -s rt-none.txt "rt-$t.txt" && echo "$t SAME AS NO TYPE"
 done
 shasum -a 256 rt-*.txt | awk '{print $1}' | sort -u | wc -l | tr -d ' '
 sv_run "bad" o.txt "$SLOPVAC" prime review --type nosuch; grep -o '^error\[[a-z0-9-]*\]' o.txt
 ```
 
-- **Expect:** `none exit=0`. Each typed run prints `<type> exit=0` and holds at least `1` second-level heading that names its type. The four outputs are distinct: the count is `4`. `bad exit=2` with `error[usage]`.
+- **Expect:** `none exit=0`. Each typed run prints `<type> exit=0` and `<type> printed`, and no line says `SAME AS NO TYPE`: the type selects its own topic text. The four outputs are distinct: the count is `4`. The step compares outputs and pins no heading or wording. `bad exit=2` with `error[usage]`.
 - **Trace:** `docs/reference/cli.md` (`slopvac prime`: `--type` is the review type, for the review topic), `slopvac prime review` (the three types).
 
 ### S5 — Let the report topic follow the recorded consent {#S5}

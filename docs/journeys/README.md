@@ -177,7 +177,7 @@ These scenarios need the network, so they run `unset SLOPVAC_OFFLINE`. The maint
 
 - J08: `plugins add`, `search`, `sync`, `outdated`, `update` and `publish` against a remote source or plugin index.
 - J10: `review` without `--dry-run`, which calls a model provider. Lane S3 decides whether the campaign runs it at all.
-- J11: `report --gh --yes`, which files a live issue, and `report --open`, which opens the issue form in a browser.
+- J11: `report --gh --yes`, which files a live issue, and `report --open`, which opens the issue form in a browser. S4 and S5 also install PyYAML from PyPI into a scratch environment, to read the issue forms.
 - J15: pre-commit and prek, which fetch the hook repository at its `rev`, and the GitHub Action, which runs on GitHub.
 - J16: `uvx`, `uv tool install` and `pip install` from PyPI, the release archive downloads with their `.minisig` files, and `self update`.
 - J19: the fetches of the live site `https://slopvac.dev/`, its old address `https://slopvac.github.io/slopvac/`, and the README at GitHub, and the isolated browser of `site-http`. The candidate itself runs under `"$DENY"`.
