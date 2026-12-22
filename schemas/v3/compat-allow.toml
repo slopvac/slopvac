@@ -3996,6 +3996,13 @@ reason = "The schema ids moved to slopvac.dev with the docs site, a contract cha
 approved_by = "contract owner (D1, slopvac-8l4.24.19)"
 
 [[allow]]
+file = "setup-output.schema.json"
+pointer = "/$id"
+kind = "id-changed"
+reason = "The schema ids moved to slopvac.dev with the docs site, a contract change with a migration note (docs/migrate-2-to-3.md, section 7). Only the prefix changed, and the old URL serves the same file."
+approved_by = "contract owner (D1, slopvac-8l4.24.19)"
+
+[[allow]]
 file = "style.schema.json"
 pointer = "/$id"
 kind = "id-changed"
