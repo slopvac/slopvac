@@ -139,7 +139,7 @@ fn a_plugin_manifest_holds_the_declaration() {
     "kind = \"code\"\n[plugin]\ncommand = \"bin/x\"\nnetwork = false\nfeatures = { required = [], optional = [] }\nhooks = [{ kind = \"recipe\", id = \"a\", harnesses = [\"zed\"] }, \
      { kind = \"recipe\", id = \"b\", harnesses = [\"zed\"] }]",
     "/plugin/hooks/1/harnesses",
-    "another recipe hook"
+    "more than one recipe hook"
 )]
 fn a_defect_is_reported_at_its_pointer(
     #[case] extra: &str,

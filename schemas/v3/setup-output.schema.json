@@ -21,7 +21,8 @@
         "unchanged",
         "failed",
         "not-attempted",
-        "removed"
+        "removed",
+        "kept"
       ]
     },
     "HarnessSource": {
@@ -127,7 +128,7 @@
       "type": "integer"
     },
     "files": {
-      "description": "The files of a recipe plan. Absent for `--list`.",
+      "description": "The files of a plan, install, check or removal. Absent for `--list`.",
       "items": {
         "$ref": "#/$defs/SetupFile"
       },

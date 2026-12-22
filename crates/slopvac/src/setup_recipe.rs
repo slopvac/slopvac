@@ -14,8 +14,8 @@ use clap::ArgMatches;
 use slopvac_agents::recipe::{Owner, Policy, Recipe, Report};
 use slopvac_agents::setup;
 use slopvac_agents::setup_output::{self, HarnessSource, Output, SetupMode};
-use slopvac_model::SchemaVersion;
 use slopvac_config::{Discovery, LoadedConfig};
+use slopvac_model::SchemaVersion;
 use slopvac_plugins::HookKind;
 use slopvac_plugins::hooks::RecipeFile;
 
@@ -106,6 +106,43 @@ pub(crate) fn run(
         SetupMode::Plan
     };
     finish(&report, &root, &View::of(m, mode), out, err_out)
+}
+
+/// Print the document of a built-in install, check or removal. A notice goes to `err_out`, so
+/// standard output holds the document alone.
+pub(crate) fn built_in_json(
+    m: &ArgMatches,
+    outcome: &setup::Outcome,
+    out: &mut dyn Write,
+    err_out: &mut dyn Write,
+) -> Result<u8, CliError> {
+    let mode = if m.get_flag("remove") {
+        SetupMode::Remove
+    } else if m.get_flag("check") {
+        SetupMode::Check
+    } else {
+        SetupMode::Apply
+    };
+    let document = Output {
+        schema_version: SchemaVersion,
+        mode,
+        harnesses: Vec::new(),
+        files: outcome
+            .files
+            .iter()
+            .map(setup_output::SetupFile::builtin)
+            .collect(),
+        exit: outcome.exit,
+    };
+    write_json(out, &document)?;
+    for notice in &outcome.notices {
+        let line = slopvac_report::render_notice(notice);
+        // The document is the result; a broken error stream must not hide it.
+        if writeln!(err_out, "{line}").is_err() {
+            break;
+        }
+    }
+    Ok(outcome.exit)
 }
 
 /// How a command prints its report.
@@ -203,7 +240,8 @@ pub(crate) fn list(
         .get_one::<PathBuf>("root")
         .cloned()
         .unwrap_or_else(|| PathBuf::from("."));
-    let builtin = setup::builtin_files(&root).map_err(|e| crate::owners::agents_error(&e, &root))?;
+    let builtin =
+        setup::builtin_files(&root).map_err(|e| crate::owners::agents_error(&e, &root))?;
     let config = load_config(m)?;
     let mut recipes = Vec::new();
     if let Some(config) = &config {
@@ -241,7 +279,7 @@ pub(crate) fn list(
             .chain(recipes)
             .collect();
         let document = Output {
-            schema_version: SchemaVersion::default(),
+            schema_version: SchemaVersion,
             mode: SetupMode::List,
             harnesses,
             files: Vec::new(),
@@ -269,7 +307,8 @@ pub(crate) fn list(
 /// The recipe hook of `plugin` that the allowlist lists and that passes the checks of a run
 /// with the claim `harness`: loaded, declared with that kind and claim, locked, installed,
 /// trusted and allowed offline. `None` when the allowlist lists no recipe of the plugin, and the
-/// refusal of the last listed hook when none passes.
+/// refusal of the last listed hook when none passes: a listed sibling that does not claim the
+/// harness refuses with `config-hook-unclaimed`, whatever an unlisted hook claims.
 fn routed_hook(
     config: &LoadedConfig,
     plugin: &str,
@@ -287,38 +326,57 @@ fn routed_hook(
             Err(e) => last = Some(Err(e)),
         }
     }
-    // A hook that the allowlist does not list claims the harness: the pick is not allowed,
-    // whatever other recipes of the plugin are listed.
-    if let Some(Err(e)) = &last
-        && e.code == "config-hook-unclaimed"
-        && plugin_host::declared_recipes(plugin, config)
-            .is_ok_and(|d| d.iter().any(|(_, claims)| claims.iter().any(|c| c == harness)))
-    {
-        return None;
-    }
     last
 }
 
-/// The `[hooks.options."<key>"]` table as one object, each name from the last layer that sets it.
+/// The `[hooks.options."<key>"]` table as one object. The config holds a table as leaf paths, so
+/// the object is rebuilt from them, and each leaf takes the value of the last layer that sets it.
 fn recipe_options(config: &LoadedConfig, key: &str) -> serde_json::Value {
-    let mut names = std::collections::BTreeSet::new();
+    let mut leaves = std::collections::BTreeSet::new();
     for setting in config.files.iter().flat_map(|f| f.settings.iter()) {
-        if let [hooks, options, hook, name, ..] = setting.path.as_slice()
+        if let [hooks, options, hook, leaf @ ..] = setting.path.as_slice()
             && hooks == "hooks"
             && options == "options"
             && hook == key
+            && !leaf.is_empty()
         {
-            names.insert(name.clone());
+            leaves.insert(leaf.to_vec());
         }
     }
-    let table = names
-        .into_iter()
-        .filter_map(|name| {
-            let value = config.project_value(&["hooks", "options", key, &name])?;
-            Some((name, value))
-        })
-        .collect();
+    let mut table = serde_json::Map::new();
+    for leaf in leaves {
+        let mut path = vec!["hooks", "options", key];
+        path.extend(leaf.iter().map(String::as_str));
+        let Some(value) = config.project_value(&path) else {
+            continue;
+        };
+        insert_leaf(&mut table, &leaf, value);
+    }
     serde_json::Value::Object(table)
+}
+
+/// Put `value` at `path` of `table`, creating the objects on the way.
+fn insert_leaf(
+    table: &mut serde_json::Map<String, serde_json::Value>,
+    path: &[String],
+    value: serde_json::Value,
+) {
+    let Some((name, rest)) = path.split_first() else {
+        return;
+    };
+    if rest.is_empty() {
+        table.insert(name.clone(), value);
+        return;
+    }
+    let slot = table
+        .entry(name.clone())
+        .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+    if !slot.is_object() {
+        *slot = serde_json::Value::Object(serde_json::Map::new());
+    }
+    if let Some(inner) = slot.as_object_mut() {
+        insert_leaf(inner, rest, value);
+    }
 }
 
 /// Start the plugin, ask the recipe `hook` for its plan for `harness`, and shut it down. The
@@ -373,7 +431,7 @@ fn finish(
 ) -> Result<u8, CliError> {
     if view.json {
         let document = Output {
-            schema_version: SchemaVersion::default(),
+            schema_version: SchemaVersion,
             mode: view.mode,
             harnesses: Vec::new(),
             files: report

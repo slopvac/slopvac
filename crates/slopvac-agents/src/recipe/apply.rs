@@ -126,6 +126,12 @@ impl Row {
 }
 
 impl Report {
+    /// Record one outcome as a row and as its text line, so both reports show the same paths.
+    fn push(&mut self, row: Row, word: &str) {
+        self.lines.push(row.line(word));
+        self.rows.push(row);
+    }
+
     fn finish(mut self, drift: bool) -> Self {
         self.exit = if self.errors.is_empty() {
             u8::from(drift)
@@ -430,7 +436,7 @@ impl Recipe {
         for (at, (file, op)) in files.iter().zip(ops).enumerate() {
             let done = match op {
                 Op::Skip => {
-                    report.rows.push(Row::of(file, "unchanged"));
+                    report.push(Row::of(file, "unchanged"), "unchanged");
                     continue;
                 }
                 Op::Write {
@@ -442,13 +448,10 @@ impl Recipe {
             };
             if let Err(e) = done {
                 report.errors.push(e);
-                report.rows.push(Row::of(file, "failed"));
-                report.rows.extend(
-                    files
-                        .iter()
-                        .skip(at + 1)
-                        .map(|f| Row::of(f, "not-attempted")),
-                );
+                report.push(Row::of(file, "failed"), "failed");
+                for rest in files.iter().skip(at + 1) {
+                    report.push(Row::of(rest, "not-attempted"), "not-attempted");
+                }
                 report
                     .errors
                     .push(AgentsError::coded(&AgentsMessage::RecipeApplyPartial {
@@ -459,8 +462,8 @@ impl Recipe {
             }
             committed += 1;
             let row = Row::of(file, "committed");
-            report.lines.push(row.line(row.action));
-            report.rows.push(row);
+            let word = row.action;
+            report.push(row, word);
         }
         report.finish(false)
     }

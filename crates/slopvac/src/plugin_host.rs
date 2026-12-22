@@ -605,7 +605,10 @@ pub(crate) fn declared_recipes(
     crate::run::with_plugin_runner(true, &env, &config.root, Some(config), |runner, loader| {
         let refused = |e: &slopvac_plugins::RunError| CliError::new(e.code(), e.to_string());
         if !runner.loads(id).map_err(|e| refused(&e))? {
-            return Err(CliError::new("plugins-unknown-plugin", slopvac_sanitize::line(id)));
+            return Err(CliError::new(
+                "plugins-unknown-plugin",
+                slopvac_sanitize::line(id),
+            ));
         }
         let locked = runner.locked_code(id).map_err(|e| refused(&e))?;
         let (_, spec) = loader

@@ -18,10 +18,13 @@ Install is the default action, and it writes files. Run `--check` first when you
 
 ## Set up a harness from a plugin recipe
 
-A plugin recipe plans the files for a harness that slopvac does not ship. Lock, install and trust the plugin, then list the recipe hook as `recipes = ["acme:kit"]` under `[hooks]` in the project config.
+A plugin recipe plans the files for a harness that slopvac does not ship. The steps:
 
-Name the harness as `<plugin>:<harness>`. A bare harness name works when exactly one listed recipe claims it and no built-in harness uses it. When two listed hooks claim one harness, the bare name fails with `setup-harness-collision`, so use the qualified form.
+1. Lock, install and trust the plugin, then list its recipe hook in the `[hooks]` table of the project config. The [config contract](../contract/config.md) defines the keys, and [Plugins](../contract/plugins.md) covers trust.
+2. Run `slopvac setup <plugin>:<harness>`. With no other flag it prints the plan and writes nothing. Add `--diff` to see each file's content.
+3. Run it again with `--apply` to write the plan. `--check` compares the plan with the tree, and `--remove` takes out what the recipe wrote. `--remove` keeps a file you edited after the recipe wrote it, and reports it.
+4. `slopvac setup --list` shows the harnesses you can name, with the route status of each recipe, and starts no plugin.
 
-`slopvac setup acme:zed` prints the plan and writes nothing. Each line shows the action, the path, the byte count and a mark for a path that needs `--allow-path`. `--diff` adds each file's content, escaped for a terminal. `--apply` writes the plan, `--check` compares it with the tree and exits 1 on drift, and `--remove` deletes what the recipe wrote. `--list` shows each listed recipe with its route status and starts no plugin.
+The [CLI reference](../reference/cli.md#slopvac-setup) lists every flag, its conflicts and its exit codes. The [plugin protocol](../contract/plugin-protocol.md) defines the recipe hook, and the [error codes](../reference/error-codes.md) name each refusal.
 
-`--format json` prints the same data as a report with `schema_version` 3, described by `setup-output.schema.json`. Read the `state` of each file there instead of parsing the text.
+With `--format json`, setup prints one document for every harness, built-in or plugin, and for every mode. `schemas/v3/setup-output.schema.json` describes it, and [Output policies](../contract/policies.md) say how it may change. Read the `state` of each file there instead of parsing the text report.

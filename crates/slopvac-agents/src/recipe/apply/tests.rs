@@ -86,7 +86,11 @@ fn hooked<T>(on: impl FnMut(&str, &str) + 'static, f: impl FnOnce() -> T) -> T {
 fn a_file_that_appears_between_validation_and_a_later_create_is_kept() {
     let fx = Fixture::new();
     let root = fx.root.clone();
-    let plan = [write("a.md", "a\n"), write("b.md", "b\n")];
+    let plan = [
+        write("a.md", "a\n"),
+        write("b.md", "b\n"),
+        write("c.md", "c\n"),
+    ];
     let report = hooked(
         move |point, path| {
             if (point, path) == ("done", "a.md") {
@@ -103,6 +107,55 @@ fn a_file_that_appears_between_validation_and_a_later_create_is_kept() {
     assert_eq!(fx.read("b.md"), "foreign\n");
     assert_eq!(fx.state_of("a.md"), Some(State::Done));
     assert_eq!(fx.state_of("b.md"), None);
+    assert!(!fx.root.join("c.md").exists());
+    // Both reports come from the same outcomes: the committed, failed and unattempted paths are
+    // rows, and each row has a line that names its path and its state.
+    let rows: Vec<(&str, &str)> = report
+        .rows
+        .iter()
+        .map(|r| (r.path.as_str(), r.state))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("a.md", "committed"),
+            ("b.md", "failed"),
+            ("c.md", "not-attempted")
+        ]
+    );
+    assert_eq!(report.lines.len(), report.rows.len(), "{:?}", report.lines);
+    for (line, row) in report.lines.iter().zip(&report.rows) {
+        assert!(line.contains(&row.path), "{line}");
+    }
+    assert!(report.lines[1].starts_with("failed "), "{:?}", report.lines);
+    assert!(
+        report.lines[2].starts_with("not-attempted "),
+        "{:?}",
+        report.lines
+    );
+}
+
+/// Removal is scoped to the owner: two harnesses of one plugin share a checkout, and removing one
+/// keeps the files of the other and its journal entries.
+#[test]
+fn remove_keeps_the_files_and_entries_of_a_sibling_harness() {
+    let fx = Fixture::new();
+    let sibling = |harness: &str| {
+        let owner = Owner {
+            plugin: "acme".into(),
+            harness: harness.into(),
+            trust_hash: "sha256:00".into(),
+        };
+        Recipe::new(&fx.root, &fx.state, owner, Policy::default()).unwrap()
+    };
+    assert_eq!(sibling("zed").apply(&[write("zed.md", "zed\n")]).exit, 0);
+    assert_eq!(sibling("vim").apply(&[write("vim.md", "vim\n")]).exit, 0);
+    let removed = sibling("vim").remove();
+    assert_eq!((removed.exit, codes(&removed)), (0, Vec::new()));
+    assert!(!fx.root.join("vim.md").exists());
+    assert_eq!(fx.read("zed.md"), "zed\n");
+    assert_eq!(fx.state_of("zed.md"), Some(State::Done));
+    assert_eq!(fx.state_of("vim.md"), None);
 }
 
 /// Review P1: when the directory sync after the rename fails, the file is in place and the

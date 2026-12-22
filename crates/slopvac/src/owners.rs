@@ -555,6 +555,9 @@ pub fn setup(
         .cloned()
         .unwrap_or_else(|| PathBuf::from("."));
     let outcome = setup::run(m).map_err(|e| agents_error(&e, &root))?;
+    if setup::json(m) {
+        return crate::setup_recipe::built_in_json(m, &outcome, out, err_out);
+    }
     for line in &outcome.lines {
         let line = slopvac_sanitize::line(&redact::redact_root(line, &root));
         write(out, &format!("{line}\n"))?;

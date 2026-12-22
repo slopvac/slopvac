@@ -1,5 +1,6 @@
-//! The document that `slopvac setup --format json` prints for a plugin recipe: the plan, the
-//! check, the apply and the removal, and the list of harnesses (hook wiring design, section 6).
+//! The document that `slopvac setup --format json` prints: the plan, the check, the apply and
+//! the removal of a plugin recipe or a built-in harness, and the list of harnesses (hook wiring
+//! design, section 6).
 //!
 //! Setup keeps the stable ids here, so a consumer never parses the text report.
 
@@ -86,6 +87,8 @@ pub enum FileState {
     NotAttempted,
     /// `--remove`: removed.
     Removed,
+    /// `--remove`: a built-in skill that another harness still uses, so it stays.
+    Kept,
 }
 
 /// What a plan entry does.
@@ -131,14 +134,38 @@ pub struct Output {
     /// The harnesses of `--list`, built-ins first. Absent for every other mode.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub harnesses: Vec<SetupHarness>,
-    /// The files of a recipe plan. Absent for `--list`.
+    /// The files of a plan, install, check or removal. Absent for `--list`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<SetupFile>,
     /// The exit code of the command.
     pub exit: u8,
 }
 
+/// One file of a built-in install, check or removal, before it becomes a [`SetupFile`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuiltinFile {
+    /// What setup does with the file.
+    pub action: FileAction,
+    /// The path as the root displays it.
+    pub path: String,
+    /// What happened to it.
+    pub state: FileState,
+}
+
 impl SetupFile {
+    /// The file of a built-in harness. It has no byte count, and no path needs `--allow-path`.
+    #[must_use]
+    pub fn builtin(file: &BuiltinFile) -> Self {
+        Self {
+            action: file.action,
+            path: file.path.clone(),
+            bytes: None,
+            needs_allow_path: false,
+            state: file.state,
+            diff: None,
+        }
+    }
+
     /// The file of `row`; `diff` carries the content through the terminal escape.
     #[must_use]
     pub fn of(row: &Row, diff: bool) -> Self {

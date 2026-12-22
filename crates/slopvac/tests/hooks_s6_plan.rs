@@ -60,48 +60,42 @@ fn the_plan_shows_one_file_per_entry_with_the_path_escaped() {
     assert!(!w.exists("docs"));
 }
 
-/// "**Display.** One line per file: action, path ..., byte count"
+/// "**Display.** One line per file: action, path ..., byte count, and a mark for each path that
+/// needs `--allow-path`."
+///
+/// One plan carries every field. The content is multibyte, so a character count fails where the
+/// byte count passes.
 #[test]
-fn the_plan_shows_the_byte_count_of_the_content() {
+fn the_plan_shows_the_action_the_byte_count_and_the_allow_mark_of_each_file() {
     let w = acme();
-    w.plan("acme", "kit", &[write("docs/big.md", &"x".repeat(4321))]);
-    let run = w.setup(&["acme:zed", "--format", "json"]);
-    run.assert_ok();
-    assert_eq!(file(&run.json(), "docs/big.md")["bytes"], 4321);
-}
-
-/// "**Display.** One line per file: action, path" (the action is shown)
-#[test]
-fn the_plan_shows_the_action() {
-    let w = acme();
+    let (marked, plain) = (".vscode/a.json", "docs/b.md");
     w.plan(
         "acme",
         "kit",
         &[
-            write("docs/a.md", &block("x")),
-            merge("docs/b.md", &block("x")),
+            write(marked, "{\"é\": 1}\n"),
+            merge(plain, &block("é")),
+            remove("docs/gone.md"),
         ],
     );
-    let run = w.setup(&["acme:zed", "--format", "json"]);
-    run.assert_ok();
-    let doc = run.json();
-    assert_eq!(file(&doc, "docs/a.md")["action"], "write");
-    assert_eq!(file(&doc, "docs/b.md")["action"], "merge");
-    assert_eq!(doc["mode"], "plan");
-    assert_eq!(file(&doc, "docs/a.md")["state"], "planned");
-}
-
-/// "**Display.** ... and a mark for each path that needs `--allow-path`."
-#[test]
-fn the_plan_marks_a_path_that_needs_allow_path() {
-    let w = acme();
-    let (marked, plain) = (".vscode/a.json", "docsxyz/a.json");
-    w.plan("acme", "kit", &[write(marked, "{}\n"), write(plain, "{}\n")]);
     let run = w.setup(&["acme:zed", "--allow-path", marked, "--format", "json"]);
     run.assert_ok();
     let doc = run.json();
-    assert_eq!(file(&doc, marked)["needs_allow_path"], true);
-    assert_eq!(file(&doc, plain)["needs_allow_path"], false);
+    assert_eq!(doc["mode"], "plan");
+    let (a, b) = (file(&doc, marked), file(&doc, plain));
+    assert_eq!(a["bytes"], "{\"é\": 1}\n".len());
+    assert_ne!(a["bytes"], "{\"é\": 1}\n".chars().count());
+    assert_eq!(b["bytes"], block("é").len());
+    assert_eq!(
+        (a["action"].as_str(), b["action"].as_str()),
+        (Some("write"), Some("merge"))
+    );
+    assert_eq!(file(&doc, "docs/gone.md")["action"], "remove");
+    assert_eq!(
+        (&a["needs_allow_path"], &b["needs_allow_path"]),
+        (&json!(true), &json!(false))
+    );
+    assert!([a, b].iter().all(|f| f["state"] == "planned"), "{doc}");
 }
 
 /// "**Display.** One line per file: action, path ..., byte count, and a mark" (absence:
@@ -115,7 +109,11 @@ fn the_plan_without_diff_reports_no_content() {
     assert!(file(&run.json(), "docs/a.md").get("diff").is_none());
     assert!(!run.stdout.contains("content-token-7f3a"), "{}", run.stdout);
     let text = w.setup(&["acme:zed"]);
-    assert!(!text.stdout.contains("content-token-7f3a"), "{}", text.stdout);
+    assert!(
+        !text.stdout.contains("content-token-7f3a"),
+        "{}",
+        text.stdout
+    );
 }
 
 /// "`--diff` prints content through `slopvac_sanitize::terminal`."
@@ -256,4 +254,61 @@ fn the_setup_lifecycle_runs_plan_apply_check_edit_and_remove() {
     assert_eq!(w.read("NOTES.md"), "user text\n");
     let left: Vec<String> = w.journal().into_iter().map(|(_, _, p, _)| p).collect();
     assert_eq!(left, vec![".zed/two.md".to_owned()]);
+}
+
+/// "`--format json` prints the setup document" (boundary: a built-in harness prints the same
+/// document as a plugin recipe: the install, the check and the removal, each with its mode, the
+/// state of every file and the exit code)
+#[test]
+fn a_built_in_harness_prints_the_setup_document_for_install_check_and_remove() {
+    let w = World::new(&[], &config(&[], &[], ""));
+    let states = |doc: &serde_json::Value| -> Vec<String> {
+        doc["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["state"].as_str().unwrap().to_owned())
+            .collect()
+    };
+
+    let run = w.setup(&["claude", "--format", "json"]);
+    run.assert_ok();
+    let doc = run.json();
+    assert_eq!(
+        (doc["mode"].as_str(), doc["exit"].as_u64()),
+        (Some("apply"), Some(0))
+    );
+    let steering = doc["files"][0]["path"].as_str().unwrap().to_owned();
+    assert_eq!(doc["files"][0]["state"], "committed", "{doc}");
+    assert!(w.exists(&steering));
+    assert!(
+        states(&doc)
+            .iter()
+            .all(|s| s == "committed" || s == "unchanged")
+    );
+
+    let again = w.setup(&["claude", "--format", "json"]).json();
+    assert!(states(&again).iter().all(|s| s == "unchanged"), "{again}");
+
+    let check = w.setup(&["claude", "--check", "--format", "json"]);
+    check.assert_ok();
+    let doc = check.json();
+    assert_eq!(doc["mode"], "check");
+    assert!(
+        states(&doc)
+            .iter()
+            .all(|s| s == "current" || s == "disabled"),
+        "{doc}"
+    );
+
+    let removed = w.setup(&["claude", "--remove", "--format", "json"]);
+    removed.assert_ok();
+    let doc = removed.json();
+    assert_eq!(doc["mode"], "remove");
+    assert_eq!(doc["files"][0]["state"], "removed", "{doc}");
+
+    // Drift is exit 1 in the document and in the process.
+    let drift = w.setup(&["claude", "--check", "--format", "json"]);
+    assert_eq!(drift.code, Some(1), "{}", drift.stderr);
+    assert_eq!(drift.json()["exit"], 1);
 }

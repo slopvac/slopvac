@@ -196,7 +196,8 @@ fn a_recipe_that_recipes_does_not_list_is_refused_with_hook_not_allowed() {
 }
 
 /// "`setup <p>:<harness>` needs the recipe hook in `recipes`." (boundary: another recipe of
-/// the same plugin is listed, but not the one that claims the harness)
+/// the same plugin is listed, but not the one that claims the harness; the listed route
+/// refuses the claim with `config-hook-unclaimed`, and nothing starts)
 #[test]
 fn a_listed_sibling_hook_does_not_allow_the_recipe_that_claims_the_harness() {
     let w = World::new(
@@ -207,7 +208,7 @@ fn a_listed_sibling_hook_does_not_allow_the_recipe_that_claims_the_harness() {
     );
     w.plan("acme", "kit", &[write("zed.md", "zed\n")]);
     w.setup(&["acme:zed", "--apply"])
-        .assert_refused("hook-not-allowed");
+        .assert_refused("config-hook-unclaimed");
     assert_eq!(w.spawns("acme"), 0);
     assert!(!w.exists("zed.md"));
 }
@@ -244,6 +245,37 @@ fn the_options_table_of_the_recipe_is_sent_as_options() {
     let req = w.requests("acme");
     assert_eq!(req.len(), 1, "{req:?}");
     assert_eq!(req[0]["options"], json!({"mode": "strict", "level": 3}));
+}
+
+/// "`[hooks.options."acme:zed"]` becomes `RecipeParams.options`." (boundary: nested tables are
+/// sent as nested objects, and a later layer overrides one leaf without dropping its siblings)
+#[test]
+fn nested_options_are_sent_as_one_object_across_config_layers() {
+    let top = config(
+        &["acme"],
+        &["acme:kit"],
+        "\n[hooks.options.\"acme:kit\"]\ntop = \"é\"\n[hooks.options.\"acme:kit\".nested]\nover = 2\nlist = [1, 2]\n\
+         [hooks.options.\"acme:kit\".nested.deep]\nleaf = true\n",
+    );
+    let w = World::new(
+        &[Plugin::new("acme").recipe("kit", &["zed"])],
+        &format!("extends = [\"base.toml\"]\n{top}"),
+    );
+    w.put(
+        "base.toml",
+        "schema_version = 3\n[hooks.options.\"acme:kit\".nested]\nkeep = 1\nover = 1\n",
+    );
+    w.plan("acme", "kit", &[]);
+    w.setup(&["acme:zed"]).assert_ok();
+    let req = w.requests("acme");
+    assert_eq!(req.len(), 1, "{req:?}");
+    assert_eq!(
+        req[0]["options"],
+        json!({
+            "top": "é",
+            "nested": {"keep": 1, "over": 2, "list": [1, 2], "deep": {"leaf": true}}
+        })
+    );
 }
 
 /// "`[hooks.options."<p>:<h>"]` enables nothing. A table for a hook that `reporters` or
@@ -291,8 +323,8 @@ fn a_network_recipe_plugin_does_not_start_offline() {
     );
     w.plan("acme", "kit", &[write("zed.md", "zed\n")]);
     let before = w.tree();
-    let run = w.setup(&["--offline", "acme:zed", "--apply"]);
-    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    w.setup(&["--offline", "acme:zed", "--apply"])
+        .assert_refused("offline-network-needed");
     assert_eq!(w.spawns("acme"), 0);
     assert_eq!(w.tree(), before);
 }

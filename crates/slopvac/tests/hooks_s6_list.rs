@@ -11,16 +11,16 @@
 
 mod hooks_s6;
 
-use hooks_s6::{Plugin, World, config};
+use hooks_s6::{Plugin, World, config, write};
 
 /// Two plugins with the same recipe shape; `beta` is untrusted. Both are listed.
 fn two_plugins() -> World {
     World::new(
         &[
-            Plugin::new("acme").recipe("zed", &["zed"]),
-            Plugin::new("beta").recipe("zed", &["zed"]).untrusted(),
+            Plugin::new("acme").recipe("kit", &["zed"]),
+            Plugin::new("beta").recipe("kit", &["zed"]).untrusted(),
         ],
-        &config(&["acme", "beta"], &["acme:zed", "beta:zed"], ""),
+        &config(&["acme", "beta"], &["acme:kit", "beta:kit"], ""),
     )
 }
 
@@ -30,6 +30,30 @@ fn list_starts_no_plugin() {
     let w = two_plugins();
     w.setup(&["--list"]).assert_ok();
     assert_eq!(w.all_spawns(), 0);
+}
+
+/// "`--list` ... spawns nothing." (boundary: `--list` next to a harness, `--apply`, `--check`,
+/// `--remove` or `--diff` is a usage error before anything is dispatched, so a run that asks
+/// to list cannot start a plugin or write a file)
+#[test]
+fn list_with_a_harness_or_a_write_flag_is_a_usage_error_that_spawns_and_writes_nothing() {
+    let w = two_plugins();
+    w.plan("acme", "kit", &[write("zed.md", "zed\n")]);
+    let before = w.tree();
+    for args in [
+        &["acme:zed", "--list"][..],
+        &["acme:zed", "--list", "--apply"],
+        &["--list", "--apply"],
+        &["--list", "--check"],
+        &["--list", "--remove"],
+        &["--list", "--diff"],
+    ] {
+        let run = w.setup(args);
+        assert_eq!(run.code, Some(2), "{args:?}: {}", run.stderr);
+        assert!(run.stdout.is_empty(), "{args:?}: {}", run.stdout);
+        assert_eq!(w.all_spawns(), 0, "{args:?}");
+        assert_eq!(w.tree(), before, "{args:?} wrote");
+    }
 }
 
 /// "`--list` prints built-ins, then each listed recipe from its manifest with its route
@@ -44,18 +68,28 @@ fn list_prints_the_built_ins_then_each_listed_recipe() {
     let rows = doc["harnesses"].as_array().unwrap();
     let sources: Vec<&str> = rows.iter().map(|r| r["source"].as_str().unwrap()).collect();
     let builtins = slopvac_agents::harness::names().len();
-    assert!(sources[..builtins].iter().all(|s| *s == "built-in"), "{doc}");
+    assert!(
+        sources[..builtins].iter().all(|s| *s == "built-in"),
+        "{doc}"
+    );
     assert!(sources[builtins..].iter().all(|s| *s == "recipe"), "{doc}");
     let names: Vec<&str> = rows[..builtins]
         .iter()
         .map(|r| r["name"].as_str().unwrap())
         .collect();
     assert_eq!(names, slopvac_agents::harness::names());
-    let recipes: Vec<(&str, &str)> = rows[builtins..]
+    // The harness name is what a user types; the hook id is the plugin's own name for it.
+    let recipes: Vec<(&str, &str, &str)> = rows[builtins..]
         .iter()
-        .map(|r| (r["plugin"].as_str().unwrap(), r["hook"].as_str().unwrap()))
+        .map(|r| {
+            (
+                r["plugin"].as_str().unwrap(),
+                r["hook"].as_str().unwrap(),
+                r["name"].as_str().unwrap(),
+            )
+        })
         .collect();
-    assert_eq!(recipes, [("acme", "zed"), ("beta", "zed")]);
+    assert_eq!(recipes, [("acme", "kit", "zed"), ("beta", "kit", "zed")]);
 }
 
 /// "... from its manifest with its route status." (an untrusted recipe is listed from its
@@ -86,10 +120,10 @@ fn list_shows_an_untrusted_recipe_with_another_status_than_a_trusted_one() {
 fn list_omits_a_recipe_that_recipes_does_not_list() {
     let w = World::new(
         &[
-            Plugin::new("acme").recipe("zed", &["zed"]),
+            Plugin::new("acme").recipe("kit", &["zed"]),
             Plugin::new("beta").recipe("vim", &["vim"]),
         ],
-        &config(&["acme", "beta"], &["acme:zed"], ""),
+        &config(&["acme", "beta"], &["acme:kit"], ""),
     );
     let run = w.setup(&["--list", "--format", "json"]);
     run.assert_ok();

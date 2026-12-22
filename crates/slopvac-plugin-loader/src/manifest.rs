@@ -40,7 +40,7 @@ pub enum ManifestError {
     },
     /// Two recipe hooks of one plugin claim the same harness, so a bare `setup <harness>` could
     /// not name one of them (plugin-protocol.md, section 4.3).
-    #[error("{}: names the harness `{}`, which another recipe hook of this plugin names", pointer_text(.pointer), slopvac_sanitize::line(.harness))]
+    #[error("{}: {}", pointer_text(.pointer), crate::messages::harness_collision(.harness, .hooks))]
     HarnessCollision {
         /// JSON Pointer to the `harnesses` list that repeats a harness.
         pointer: String,
@@ -1225,7 +1225,11 @@ fn parse_plugin(value: &Value, pointer: String) -> Result<PluginTable> {
     // the same harness (plugin-protocol.md, section 4.3).
     let mut harnesses = std::collections::BTreeSet::new();
     for (i, hook) in hooks.iter().enumerate() {
-        if let Some(harness) = hook.harnesses.iter().find(|h| !harnesses.insert(h.as_str())) {
+        if let Some(harness) = hook
+            .harnesses
+            .iter()
+            .find(|h| !harnesses.insert(h.as_str()))
+        {
             return Err(ManifestError::HarnessCollision {
                 pointer: format!("{}/{i}/harnesses", obj.at("hooks")),
                 harness: harness.clone(),
