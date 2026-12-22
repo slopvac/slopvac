@@ -23,7 +23,7 @@
     "generate": "node scripts/gen-types.mjs",
     "docs": "typedoc",
     "examples": "node scripts/build-examples.mjs",
-    "test": "tsc -p tsconfig.json && node --test test/"
+    "test": "tsc -p tsconfig.json && node --test \"test/*.test.mjs\""
   },
   "devDependencies": {
     "json-schema-to-typescript": "16.0.0",

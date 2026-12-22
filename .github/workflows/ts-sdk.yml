@@ -143,11 +143,11 @@ jobs:
           EVENT: ${{ github.event_name }}
           ALL: >-
             [
-              {"os": "macos-15", "target": "aarch64-apple-darwin", "linux": false, "smoke": true},
-              {"os": "macos-15-intel", "target": "x86_64-apple-darwin", "linux": false, "smoke": true},
-              {"os": "ubuntu-24.04", "target": "x86_64-unknown-linux-gnu", "linux": true, "smoke": true},
-              {"os": "ubuntu-24.04-arm", "target": "aarch64-unknown-linux-gnu", "linux": true, "smoke": true},
-              {"os": "ubuntu-24.04", "target": "x86_64-unknown-linux-musl", "linux": true, "smoke": false}
+              {"os": "macos-15", "target": "aarch64-apple-darwin", "linux": false},
+              {"os": "macos-15-intel", "target": "x86_64-apple-darwin", "linux": false},
+              {"os": "ubuntu-24.04", "target": "x86_64-unknown-linux-gnu", "linux": true},
+              {"os": "ubuntu-24.04-arm", "target": "aarch64-unknown-linux-gnu", "linux": true},
+              {"os": "ubuntu-24.04", "target": "x86_64-unknown-linux-musl", "linux": true}
             ]
         run: |
           set -euo pipefail
@@ -176,33 +176,49 @@ jobs:
         run: bash scripts/ci/install-rust-toolchain.sh
 
       - name: Add the target
-        shell: bash
+        if: matrix.target != 'x86_64-unknown-linux-musl'
         env:
           TARGET: ${{ matrix.target }}
-        run: |
-          set -euo pipefail
-          rustup target add "$TARGET"
-          if [ "$TARGET" = x86_64-unknown-linux-musl ]; then
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends musl-tools
-            {
-              echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc"
-              echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS=-C target-feature=-crt-static"
-            } >> "$GITHUB_ENV"
-          fi
+        run: rustup target add "$TARGET"
 
       - name: Build the release addon
-        shell: bash
+        if: matrix.target != 'x86_64-unknown-linux-musl'
         env:
           TARGET: ${{ matrix.target }}
         run: node packages/slopvac-plugin-ts/scripts/build-addon.mjs --release --target "$TARGET" --npm
 
+      # A musl runtime loads an addon linked against musl's dynamic libc, which the glibc
+      # runner cannot link. The build runs in the Rust image on Alpine instead, where musl is
+      # the host libc; the image is pinned by digest, and rustup there installs the toolchain
+      # rust-toolchain.toml pins.
+      - name: Build the release addon on Alpine
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        env:
+          IMAGE: rust:1.99.1-alpine3.22@sha256:9a744dc47d1ac2a7d17fc3cedfc8b4928b1696dfcba3274ab25bfb40988a9ff0
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD:/w" -w /w -e CARGO_TARGET_DIR=/w/target/alpine "$IMAGE" sh -euc '
+            apk add --no-cache musl-dev
+            RUSTFLAGS="-C target-feature=-crt-static" cargo build --locked --release \
+              -p slopvac-plugin-node --target x86_64-unknown-linux-musl
+          '
+          cp target/alpine/x86_64-unknown-linux-musl/release/libslopvac_plugin_node.so \
+            packages/slopvac-plugin-ts/npm/linux-x64-musl/slopvac-plugin.node
+
       - name: Smoke test the addon
-        if: matrix.smoke
-        shell: bash
+        if: matrix.target != 'x86_64-unknown-linux-musl'
         env:
           TARGET: ${{ matrix.target }}
         run: node packages/slopvac-plugin-ts/scripts/smoke-addon.mjs "$TARGET"
+
+      - name: Smoke test the addon on Alpine
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        env:
+          IMAGE: node:24.22.3-alpine3.24@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
+          TARGET: ${{ matrix.target }}
+        run: |
+          docker run --rm -v "$PWD:/w:ro" -w /w "$IMAGE" \
+            node packages/slopvac-plugin-ts/scripts/smoke-addon.mjs "$TARGET"
 
       - name: Upload the addon
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
