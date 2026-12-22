@@ -412,7 +412,11 @@ impl Run {
     /// The run reports `code`: as a notice of the document at `path`, or as `error[<code>]:` on
     /// standard error.
     pub fn reported(&self, path: &str, code: &str) -> bool {
-        self.codes(path).iter().any(|c| c == code)
+        // A document that the engine skipped (a budget breach) has no entry in the report.
+        let listed = self.report["documents"]
+            .as_array()
+            .is_some_and(|docs| docs.iter().any(|d| d["path"] == path));
+        (listed && self.codes(path).iter().any(|c| c == code))
             || self
                 .stderr
                 .lines()

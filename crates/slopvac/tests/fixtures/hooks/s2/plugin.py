@@ -111,7 +111,7 @@ def answer(params, behavior):
         results.append(entry)
         if behavior.get("duplicate") and len(results) == 1:
             results.append(dict(entry))
-    body = json.dumps({"results": results})
+    body = json.dumps({"results": results}, separators=(",", ":"))
     if raw is not None:
         body = body.replace('"@@RAW@@"', raw)
     return body

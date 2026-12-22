@@ -297,51 +297,51 @@ fn the_edges_of_the_valid_range_are_accepted(#[case] confidence: f64, #[case] wh
     assert_ne!(run.code, Some(2), "{}", run.stderr);
 }
 
-/// Budget. The ceiling is `source_len / 64 + 65,536`. Plugin tags go into the same `TagSink`
-/// as raw emissions, and `split_interleaved` charges the pieces it builds from them against the
-/// same ceiling. A breach is `context-budget-exceeded` for the document.
+/// Budget. The ceiling is `source_len / 64 + 65,536`. Plugin tags go into the same `TagSink` as
+/// raw emissions, so the tags of several taggers add up against one ceiling, and a reply that
+/// holds more tags than the sink has room for is a breach. A breach is
+/// `context-budget-exceeded` for the document.
 ///
-/// The document holds 60,000 paragraphs, which fit the ceiling without a plugin tag (the
-/// control run). One plugin tag over the whole text splits into one piece per paragraph, and
-/// the sum passes the ceiling.
+/// A short document has no raw emission. Each of six taggers returns 13,000 tags, the most that
+/// one 1 MiB message of the fixture holds. Four fit under the ceiling together, and the fifth
+/// reply holds more tags than the 13,536 that are left.
 #[test]
-fn plugin_tags_that_split_past_the_ceiling_are_context_budget_exceeded() {
-    let world = world();
-    let doc = "A.\n\n".repeat(60_000);
-    world.write("doc.md", &doc);
-    world.script(&json!({"hooks": {"domain": {"default": {
-        "tags": [tag("acme-sentinel", (0, doc.len()), 1.0)]}}}}));
-    world.write_config(&cfg(&[]));
-    let control = lint(&world);
+fn the_tags_of_several_taggers_add_up_against_one_ceiling() {
+    const KINDS: [&str; 6] = [
+        "acme-a", "acme-b", "acme-c", "acme-d", "acme-e", "acme-f",
+    ];
+    let ids = ["t1", "t2", "t3", "t4", "t5", "t6"];
+    let hooks: Vec<_> = ids
+        .iter()
+        .zip(KINDS)
+        .map(|(id, kind)| tagger(id, &[kind]))
+        .collect();
+    let listed = |n: usize| {
+        let names: Vec<String> = ids[..n].iter().map(|id| format!("acme:{id}")).collect();
+        cfg(&names.iter().map(String::as_str).collect::<Vec<_>>())
+    };
+    let world = World::new(&hooks, &listed(4));
+    world.trust();
+    world.write("doc.md", text());
+    let behaviors: serde_json::Map<String, Value> = ids
+        .iter()
+        .zip(KINDS)
+        .map(|(id, kind)| {
+            (
+                (*id).to_owned(),
+                json!({"repeat": {"kind": kind, "n": 13_000}}),
+            )
+        })
+        .collect();
+    world.script(&json!({ "hooks": behaviors }));
+    let fits = lint(&world);
     assert!(
-        !control.reported("doc.md", "context-budget-exceeded"),
-        "{}",
-        control.report
+        !fits.reported("doc.md", "context-budget-exceeded"),
+        "four replies fit: {}\n{}",
+        fits.report,
+        fits.stderr
     );
-    world.write_config(&cfg(&["acme:domain"]));
-
-    let run = lint(&world);
-
-    assert!(
-        run.reported("doc.md", "context-budget-exceeded"),
-        "{}\n{}",
-        run.report,
-        run.stderr
-    );
-    assert_eq!(run.code, Some(2));
-}
-
-/// Budget. The host checks the reply's tag count against the sink's remaining capacity before
-/// it builds a tag. A reply of 15,000 tags (the most one message holds) on a document whose raw
-/// emissions leave less room is `context-budget-exceeded`, and the tags are not built.
-///
-/// The document holds 60,000 paragraphs, so its raw emissions leave under 15,000 of capacity.
-#[test]
-fn a_reply_with_more_tags_than_the_remaining_capacity_is_context_budget_exceeded() {
-    let world = world();
-    let doc = "A.\n\n".repeat(60_000);
-    world.write("doc.md", &doc);
-    world.script(&json!({"hooks": {"domain": {"repeat": {"kind": "acme-sentinel", "n": 15_000}}}}));
+    world.write_config(&listed(6));
 
     let run = lint(&world);
 
