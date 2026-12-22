@@ -2343,6 +2343,14 @@
       "summary": "An embedded core rule file fails to load."
     },
     {
+      "catalog": "slopvac-engine-notices",
+      "code": "scorer-score-missing",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "A scorer answered for the document with no score, while the config sets a minimum."
+    },
+    {
       "catalog": "self update",
       "code": "self-update-failed",
       "kind": "error",

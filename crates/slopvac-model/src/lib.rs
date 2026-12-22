@@ -44,7 +44,7 @@ pub use origin::{
 pub use report::{
     AiRegister, AiRegisterSummary, AiSignal, CategoryScore, CategorySummary, ConfigLayer,
     ConfigSource, Document, Extent, Finding, FindingError, Fix, FixError, Gate, GateError,
-    GenreReason, GenreResult, GenreSource, Notice, NoticeLevel, Report, RuleProvenance, RunSummary,
+    GenreReason, GenreResult, GenreSource, Notice, NoticeLevel, PluginScore, PluginScoreStatus, Report, RuleProvenance, RunSummary,
 };
 pub use reserved::{
     ExternalPluginId, FIRST_PARTY_NAMESPACE, RESERVED_ID, RESERVED_NAMESPACES,

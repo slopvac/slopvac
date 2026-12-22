@@ -1072,6 +1072,46 @@ impl From<Gate> for GateWire {
         }
     }
 }
+/// How a scorer hook judged one document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum PluginScoreStatus {
+    /// The scorer returned a score, and it is not under `min`, or no `min` is set.
+    Scored,
+    /// The score is under the configured `min`, so the document's gate fails.
+    BelowMin,
+    /// The scorer answered for the document with no score.
+    Missing,
+    /// The request failed, or its entry for the document was invalid.
+    Failed,
+}
+
+/// The answer of one scorer hook for one document. A run with no scorer route writes none.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
+pub struct PluginScore {
+    /// The hook, as `<plugin>:<hook>`.
+    pub hook: NonEmptyString,
+    /// The score, a finite number of at least 0. Present only for `scored` and `below-min`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(transform = absent_not_null, extend("minimum" = 0))]
+    pub score: Option<f64>,
+    /// The configured threshold. Present only when the config sets one.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(transform = absent_not_null, extend("minimum" = 0))]
+    pub min: Option<f64>,
+    /// The outcome. The stable code for machines; gate reasons are message text.
+    pub status: PluginScoreStatus,
+}
+
 /// The whole result for one linted file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[schemars(transform = x_extensions)]
@@ -1130,6 +1170,15 @@ pub struct Document {
     pub ai_register: AiRegister,
     /// Prose axis.
     pub prose: AiRegisterSummary,
+    /// One entry per scorer route of the config, in config order. Absent when the config routes
+    /// no scorer, so such a report matches one from 3.0.0.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(transform = absent_not_null)]
+    pub plugin_scores: Option<Vec<PluginScore>>,
 }
 
 /// The `slopvac lint --format json` payload. Spec: docs/contract/lint-report.md. Keys starting
