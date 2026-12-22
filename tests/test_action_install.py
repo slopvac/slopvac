@@ -114,7 +114,10 @@ def steps() -> dict[str, dict]:
 def runner(tmp_path: Path):
     """Run the Action's own install and check steps against a local wheel index."""
     if shutil.which("uv") is None:
-        pytest.skip("uv is not installed")
+        pytest.fail(
+            "uv is required for the Action install tests; install the pinned tool "
+            "with `mise install` (uv 0.13.4, from mise.toml) and rerun"
+        )
     links = tmp_path / "links"
     links.mkdir()
     shim = tmp_path / "shim"
@@ -209,6 +212,15 @@ def test_a_2x_default_is_refused_before_anything_installs(runner):
     ) in done.stdout
     assert not (temp / "slopvac-venv").exists()
     assert not (temp / "slopvac-bin" / "slopvac").exists()
+
+
+def test_a_2x_sdist_only_default_is_refused_with_the_upgrade_guidance(runner):
+    run, _links, temp = runner
+    done = run("Install slopvac", response=pypi("2.18.1", wheels=(), sdists=(SDIST_SHA,)))
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "slopvac 2.18.1 is older than 3.0; set `version: 3.0.0rc1`" in done.stdout
+    assert "no usable wheel" not in done.stdout + done.stderr
+    assert not (temp / "slopvac-venv").exists()
 
 
 def test_the_production_fetch_reads_pypi_over_https_whatever_the_environment_says(monkeypatch):

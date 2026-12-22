@@ -184,7 +184,7 @@ pub(crate) fn render(
                 source: Source { name: "slopvac" },
                 suggestions,
             };
-            out.push_str(&slopvac_model::json::to_string(&diagnostic)?);
+            out.push_str(&serde_json::to_string(&diagnostic).map(slopvac_sanitize::json_document)?);
             out.push('\n');
         }
     }
@@ -213,7 +213,7 @@ pub(crate) fn render(
             source: Source { name: "slopvac" },
             suggestions: None,
         };
-        out.push_str(&slopvac_model::json::to_string(&diagnostic)?);
+        out.push_str(&serde_json::to_string(&diagnostic).map(slopvac_sanitize::json_document)?);
         out.push('\n');
     }
     Ok(out)

@@ -676,11 +676,18 @@ def resolve_latest_pin(
             and f.get("packagetype") == "bdist_wheel"
             and str(f.get("filename", "")).endswith(".whl")
         ]
-        hashes = sorted({f["digests"]["sha256"] for f in files})
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as err:
         raise ActionError(f"could not resolve the latest slopvac release: {err}") from err
     if not isinstance(version, str) or not _STABLE_VERSION.fullmatch(version):
         raise ActionError("the latest slopvac release is not a stable version")
+    if int(version.split(".")[0]) < 3:
+        # The caller refuses a release before 3.0 with upgrade guidance, so it
+        # needs no wheel hash, and a 2.x release with only an sdist still gets it.
+        return version, []
+    try:
+        hashes = sorted({f["digests"]["sha256"] for f in files})
+    except (KeyError, TypeError) as err:
+        raise ActionError(f"could not resolve the latest slopvac release: {err}") from err
     if not hashes or not all(_SHA256.fullmatch(h) for h in hashes):
         raise ActionError(f"no usable wheel sha256 hashes for slopvac {version}")
     return version, hashes
@@ -697,7 +704,7 @@ def install(
             ["uv", "tool", "install", "--quiet", f"slopvac=={version}"], check=False
         ).returncode
     version, hashes = resolve_latest_pin(fetch)
-    if int(version.split(".")[0]) < 3:
+    if not hashes:
         # A 2.x wheel imports its dependencies before it can print a version, and
         # `--no-deps` leaves them out: refuse from the validated version instead.
         emit("error", f"slopvac {version} is older than 3.0; {_OLD_MAJOR_GUIDANCE}")

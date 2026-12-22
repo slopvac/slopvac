@@ -490,8 +490,9 @@ impl PluginsOutput {
             clippy::expect_used,
             reason = "the document holds strings, numbers, booleans and lists only, which always serialize"
         )]
-        let mut text =
-            slopvac_model::json::to_string_pretty(self).expect("the document serializes");
+        let mut text = serde_json::to_string_pretty(self)
+            .map(slopvac_sanitize::json_document)
+            .expect("the document serializes");
         text.push('\n');
         text
     }

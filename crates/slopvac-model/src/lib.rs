@@ -10,7 +10,6 @@
 
 mod edit;
 mod ids;
-pub mod json;
 mod messages;
 mod notice;
 mod notice_data;

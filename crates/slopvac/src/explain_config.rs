@@ -68,7 +68,7 @@ impl Document {
     /// # Errors
     /// When serialization fails, which the types here cannot cause.
     pub fn render(&self) -> Result<String, serde_json::Error> {
-        let mut text = slopvac_model::json::to_string_pretty(self)?;
+        let mut text = serde_json::to_string_pretty(self).map(slopvac_sanitize::json_document)?;
         text.push('\n');
         Ok(text)
     }

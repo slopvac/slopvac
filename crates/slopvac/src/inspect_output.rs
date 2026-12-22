@@ -300,7 +300,7 @@ fn render(document: &impl Serialize) -> String {
     // would not give. A `Value` map sorts them, so the document goes through one only to be
     // printed. Nothing is patched on the way.
     let mut text = serde_json::to_value(document)
-        .and_then(|value| slopvac_model::json::to_string_pretty(&value))
+        .and_then(|value| serde_json::to_string_pretty(&value).map(slopvac_sanitize::json_document))
         .unwrap_or_default();
     text.push('\n');
     text

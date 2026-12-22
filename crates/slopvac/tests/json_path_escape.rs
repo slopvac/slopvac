@@ -1,10 +1,5 @@
 //! A path with a bidirectional override reaches every JSON output as a `\u202e` escape, and a
 //! JSON parser reads back the exact path (`docs/contract/lint-report.md`, bead slopvac-8l4.21.42).
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    reason = "test code: a panic is a failed test"
-)]
 
 use serde_json::Value;
 use snapbox::cmd::{Command, cargo_bin};
@@ -15,6 +10,10 @@ const TEXT: &str =
     "We delve into a rich tapestry. It is important to note that we leverage synergy.\n";
 
 /// Run `slopvac <args>` in a project that holds [`NAME`] and a config of that name; return stdout.
+#[expect(
+    clippy::expect_used,
+    reason = "a helper of a test: a failed step is a failed test"
+)]
 fn run_in(args: &[&str], file_last: bool) -> String {
     let dir = tempfile::tempdir().expect("tempdir");
     std::fs::write(dir.path().join(NAME), TEXT).expect("write document");
@@ -48,6 +47,10 @@ fn assert_escaped(out: &str) {
 }
 
 /// The parsed document, after the raw-byte check.
+#[expect(
+    clippy::expect_used,
+    reason = "a helper of a test: a failed step is a failed test"
+)]
 fn parse(args: &[&str]) -> Value {
     let out = run_in(args, true);
     assert_escaped(&out);
