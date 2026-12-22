@@ -12,11 +12,16 @@ this module expands at build time:
 - ``<!-- landing: install -->``: the install commands for the workspace version. Only
   the PyPI wheel through uv is shown, because only the wheel has a release smoke test
   (``uvx --from <wheel> slopvac --help`` in ``wheels.yml``).
-- ``<!-- landing: families -->``: rule counts per family from ``slopvac rules``.
-- ``<!-- landing: exits -->``: the exit code of each lint step of the same run.
+- ``<!-- landing: families -->``: rule counts per family from ``slopvac rules``. The
+  catalog has no family field, so a family is the categories that share the first
+  segment of their id (``ai-residue`` and ``ai-tells-register`` form ``ai``), named by
+  the words their titles share.
+- ``<!-- landing: exits -->``: the exit code of each lint step of the same run, with
+  the meaning that ``slopvac --help`` gives that code.
 
 A link in the copy names a page of the neutral tree (``guides/ci.md``), and the build
-fails when no such page exists. An anchor link must name a heading of the page. The
+fails when no such page exists. An anchor must name a heading id that Starlight renders
+for the page it links (``heading_ids``). The
 build refuses images, raw HTML and absolute URLs, so the copy cannot add an external
 resource.
 """
@@ -25,10 +30,11 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Collection, Container
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+import fragments
 import mdlinks
 import scenarios
 from mdtext import code
@@ -40,20 +46,13 @@ SCENARIO = "quick-start"
 
 _MARKER = re.compile(r"^<!-- landing: ([a-z-]+) -->$", re.MULTILINE)
 _ACTION = re.compile(r"^- \[([^\]]+)\]\((\S+)\)$")
-_HEADING = re.compile(r"^#{2,6} (.+)$", re.MULTILINE)
+_ATX = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$", re.MULTILINE)
 _VERSION = re.compile(r"(\d+\.\d+\.\d+)(?:-rc\.([1-9]\d*))?")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,}).*?^ {0,3}\1[ \t]*$", re.MULTILINE | re.DOTALL)
 _CODE_SPAN = re.compile(r"(`+)(?!`).*?(?<!`)\1(?!`)", re.DOTALL)
 _ABSOLUTE_LINK = re.compile(r"\]\((?:[a-z][a-z0-9+.-]*:|/)", re.IGNORECASE)
-
-# Rule families by category id. Order is the table order. A category that no family
-# claims stops the build, so a new category cannot drop out of the counts.
-FAMILIES: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("AI writing patterns", ("ai-",)),
-    ("Prose quality", ("prose-", "orwell", "spelling")),
-    ("Documentation", ("docs-", "diagram", "terms")),
-    ("Simplified Technical English", ("ste-",)),
-)
+_EXIT_CODES = re.compile(r"^Exit codes: (.+?)\.?$", re.MULTILINE)
+_EXIT_CODE = re.compile(r"(\d+) (.+)")
 
 
 class LandingError(Exception):
@@ -83,31 +82,58 @@ def pypi_version(cargo_version: str) -> str:
     return match[1] + (f"rc{match[2]}" if match[2] else "")
 
 
-def family_of(category: str) -> str:
-    for name, prefixes in FAMILIES:
-        if any(category == p or (p.endswith("-") and category.startswith(p)) for p in prefixes):
-            return name
-    raise LandingError(f"category {category!r} belongs to no landing-page rule family")
+def _plural(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def _family_name(titles: list[str]) -> str:
+    """The leading words that every title shares, without trailing punctuation words."""
+    words = [t.split() for t in titles]
+    shared = []
+    for column in zip(*words):
+        if len(set(column)) > 1:
+            break
+        shared.append(column[0])
+    while shared and not any(ch.isalnum() for ch in shared[-1]):
+        shared.pop()
+    return " ".join(shared)
 
 
 @dataclass(frozen=True)
 class FamilyCounts:
     name: str
+    label: str  # the category id, or the shared id prefix with ``-*``
     categories: int
     lint: int
     on_by_default: int
     judgement: int
 
 
-def family_counts(rules: list[dict]) -> list[FamilyCounts]:
-    """Counts per family over ``rules``: the core rules that have pages."""
+def family_counts(rules: list[dict], categories: list[dict]) -> list[FamilyCounts]:
+    """Counts per family over ``rules``: the core rules that have pages.
+
+    A family is the categories whose ids share their first ``-`` segment. ``categories``
+    is the catalog's category list; a rule whose category it lacks stops the build, so
+    no rule drops out of the counts.
+    """
+    titles = {c["id"]: c["title"] for c in categories}
+    families: dict[str, list[dict]] = {}
+    for rule in rules:
+        if rule["category"] not in titles:
+            raise LandingError(f"category {rule['category']!r} is not in the rule catalog")
+        families.setdefault(rule["category"].split("-", 1)[0], []).append(rule)
     rows = []
-    for name, _ in FAMILIES:
-        members = [r for r in rules if family_of(r["category"]) == name]
+    for key in sorted(families):
+        members = families[key]
+        ids = sorted({r["category"] for r in members})
+        name = _family_name([titles[i] for i in ids])
+        if not name:
+            raise LandingError(f"the titles of categories {ids} share no leading word")
         lint = [r for r in members if r["kind"] != "judgement"]
         rows.append(FamilyCounts(
             name=name,
-            categories=len({r["category"] for r in members}),
+            label=ids[0] if len(ids) == 1 else f"{key}-*",
+            categories=len(ids),
             lint=len(lint),
             on_by_default=sum(1 for r in lint if r["effective_severity"] != "off"),
             judgement=len(members) - len(lint),
@@ -115,19 +141,22 @@ def family_counts(rules: list[dict]) -> list[FamilyCounts]:
     return rows
 
 
-def render_families(rules: list[dict]) -> str:
-    rows = family_counts(rules)
+def render_families(rules: list[dict], categories: list[dict]) -> str:
+    rows = family_counts(rules, categories)
     # A list, not a table: five columns do not fit a phone screen.
     lines = [
-        f"- **{r.name}**: {r.categories} categories, {r.lint} lint rules "
-        f"({r.on_by_default} on by default) and {r.judgement} judgment rules."
+        f"- **{r.name}** ({code(r.label)}): {_plural(r.categories, 'category', 'categories')}, "
+        f"{_plural(r.lint, 'lint rule', 'lint rules')} ({r.on_by_default} on by default) "
+        f"and {_plural(r.judgement, 'judgment rule', 'judgment rules')}."
         for r in rows
     ]
     total = len(rules)
     lines += [
         "",
         f"The catalog holds {total} rules. A rule that is off by default runs only when your "
-        "configuration turns it on. A judgment rule runs in `slopvac review`. "
+        "configuration turns it on. A judgment rule produces no finding: it is a question "
+        "for a reviewer, listed in the review checklist that "
+        f"{code('slopvac rules --format md')} prints. "
         f"Browse them all in the [rule reference](rules/index.md).",
     ]
     return "\n".join(lines)
@@ -209,6 +238,11 @@ def render_finding(
         lines += ["", "Each finding links to its rule page: " + ", ".join(seen.values()) + "."]
     fix = scenario.steps[fixed]
     for name, body in fix.write.items():
+        if re.search(r"\d", body):
+            raise LandingError(
+                f"the hand-written edit to {name} holds a number; every number on the page "
+                "must come from the catalog or the run"
+            )
         lines += ["", f"Your edit to {code(name)}, written by hand:", "", *_fence(body, "markdown")]
     passed = results[fixed].parsed["summary"]["passed"] if fix.parse == "json" else None
     tail = f"The same command then exits {results[fixed].exit}"
@@ -228,14 +262,37 @@ def _outcome(result: scenarios.StepResult) -> str:
     return f"{code('summary.passed')} is {code(json.dumps(report['summary']['passed']))}"
 
 
-def render_exits(scenario: scenarios.Scenario, results: list[scenarios.StepResult]) -> str:
+def exit_meanings(help_text: str) -> dict[int, str]:
+    """The meaning of each exit code, from the ``Exit codes:`` line of ``slopvac --help``."""
+    match = _EXIT_CODES.search(help_text)
+    if match is None:
+        raise LandingError("`slopvac --help` has no `Exit codes:` line")
+    meanings = {}
+    for item in match[1].split(", "):
+        pair = _EXIT_CODE.fullmatch(item)
+        if pair is None:
+            raise LandingError(f"cannot read exit code {item!r} of `slopvac --help`")
+        meanings[int(pair[1])] = pair[2]
+    return meanings
+
+
+def render_exits(
+    scenario: scenarios.Scenario,
+    results: list[scenarios.StepResult],
+    meanings: Mapping[int, str],
+) -> str:
+    """One line per lint step: its observed exit, what that exit means and the report."""
     # A list, not a table: the report text is too wide for a table on a phone screen.
     lines = []
     for i in _lint_steps(scenario):
         step, result = scenario.steps[i], results[i]
-        lines.append(f"- {_text(step.name)}: exit code {result.exit}. Report: {_outcome(result)}.")
-    notes = [_text(scenario.steps[i].note) for i in _lint_steps(scenario) if scenario.steps[i].note]
-    return "\n".join(lines + (["", " ".join(notes)] if notes else []))
+        if result.exit not in meanings:
+            raise LandingError(f"`slopvac --help` gives no meaning for exit code {result.exit}")
+        lines.append(
+            f"- {_text(step.name)}: exit code {result.exit}, {meanings[result.exit]}. "
+            f"Report: {_outcome(result)}."
+        )
+    return "\n".join(lines)
 
 
 def _prose(text: str) -> str:
@@ -243,8 +300,59 @@ def _prose(text: str) -> str:
     return _CODE_SPAN.sub("", _FENCE.sub("", text))
 
 
-def _slug(heading: str) -> str:
-    return re.sub(r"[^a-z0-9 -]", "", _prose(heading).lower()).strip().replace(" ", "-")
+def _rendered_text(inline: str) -> str:
+    """The text content of an inline Markdown run: code spans keep their text, links
+    and images their label, emphasis and HTML tags drop out, escapes resolve."""
+    out = []
+    pos = 0
+    for span in _CODE_SPAN.finditer(inline):
+        out.append(_inline_markup(inline[pos:span.start()]))
+        content = span[0][len(span[1]):-len(span[1])]
+        if content.startswith(" ") and content.endswith(" ") and content.strip(" "):
+            content = content[1:-1]  # CommonMark strips one space from each side
+        out.append(content)
+        pos = span.end()
+    out.append(_inline_markup(inline[pos:]))
+    return "".join(out)
+
+
+def _inline_markup(text: str) -> str:
+    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"<[^>]+>", "", text)
+    text = re.sub(r"\*+|(?<!\w)_+|_+(?!\w)", "", text)
+    return re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", text)
+
+
+def _slug(text: str, seen: dict[str, int]) -> str:
+    """github-slugger, which Astro's heading-ids plugin uses: lowercase, drop every
+    character that is not a letter, digit, ``_``, ``-`` or space, turn each space into
+    ``-``, and suffix a repeat with ``-1``, ``-2`` and so on."""
+    base = re.sub(r"[^\w\- ]", "", text.lower()).replace(" ", "-")
+    slug = base
+    while slug in seen:
+        seen[base] += 1
+        slug = f"{base}-{seen[base]}"
+    seen[slug] = 0
+    return slug
+
+
+def heading_ids(markdown: str, *, titled: bool = False) -> set[str]:
+    """The ids Starlight gives the headings of ``markdown``, in a page's body.
+
+    With ``titled``, ``markdown`` is a neutral page whose leading ``# Title`` line moves
+    into front matter: Starlight renders that title with the id ``_top`` and slugs the
+    headings after it.
+    """
+    body = _FENCE.sub("", markdown)
+    ids: set[str] = set()
+    if titled:
+        title = re.match(r"\A# .+\n+", body)
+        body = body[title.end():] if title else body
+        ids.add("_top")
+    seen: dict[str, int] = {}
+    for match in _ATX.finditer(body):
+        ids.add(_slug(_rendered_text(match[2]), seen))
+    return ids
 
 
 def _check_inert(text: str) -> None:
@@ -257,19 +365,26 @@ def _check_inert(text: str) -> None:
         raise LandingError("the landing page links by absolute URL; link a neutral page")
 
 
-def _check_links(text: str, anchors: Collection[str], pages: Container[str]) -> None:
+def _check_links(text: str, anchors: set[str], pages: Mapping[str, str]) -> None:
     for link in mdlinks.find_links(text, any_target=True):
         if link.target not in pages:
             raise LandingError(f"the landing page links {link.target}, which is no page")
+        fragment = link.fragment.removeprefix("#")
+        if fragment and fragment not in heading_ids(pages[link.target], titled=True):
+            raise LandingError(
+                f"the landing page links {link.target}#{fragment}, which is no heading id "
+                "of that page"
+            )
     for anchor in re.findall(r"\]\(#([^)\s]+)\)", _prose(text)):
         if anchor not in anchors:
             raise LandingError(f"the landing page links #{anchor}, which is no heading")
 
 
-def assemble(source: str, sections: dict[str, str], pages: Container[str]) -> Landing:
+def assemble(source: str, sections: dict[str, str], pages: Mapping[str, str]) -> Landing:
     """Split ``source`` into hero fields and body and expand its markers.
 
-    Every marker must have a section and every section must be used once.
+    Every marker must have a section and every section must be used once. ``pages``
+    maps each neutral page path to its text, for the link and fragment checks.
     """
     match = re.match(r"\A# (.+)\n\n(.+?)\n\n((?:- .+\n)+)\n", source)
     if not match:
@@ -289,19 +404,20 @@ def assemble(source: str, sections: dict[str, str], pages: Container[str]) -> La
     page = Landing(title, tagline, tuple(actions), body)
     whole = page.markdown()
     _check_inert(whole)
-    _check_links(whole, {_slug(h) for h in _HEADING.findall(_FENCE.sub("", body))}, pages)
+    _check_links(whole, heading_ids(body), pages)
     return page
 
 
 def build(
-    pages: Container[str],
+    pages: Mapping[str, str],
     listing_rules: list[dict],
+    listing_categories: list[dict],
     cargo_version: str,
     binary: Path,
     rule_link: Callable[[dict], str | None],
     source: str | None = None,
 ) -> Landing:
-    """The landing page from the neutral page set, the core rules and a real run."""
+    """The landing page from the neutral pages, the core catalog and a real run."""
     scenario = scenarios.load_all()[SCENARIO]
     results = scenarios.run_scenario(scenario, binary)
     problems = scenarios.check_scenario(scenario, results)
@@ -310,8 +426,8 @@ def build(
     sections = {
         "finding": render_finding(scenario, results, rule_link),
         "install": render_install(cargo_version),
-        "families": render_families(listing_rules),
-        "exits": render_exits(scenario, results),
+        "families": render_families(listing_rules, listing_categories),
+        "exits": render_exits(scenario, results, exit_meanings(fragments.cli(binary, "--help"))),
     }
     text = source if source is not None else SOURCE.read_text(encoding="utf-8")
     return assemble(text, sections, pages)

@@ -45,6 +45,9 @@ COMMANDS = {
         "scripts/perf/binary-budgets.toml",
         "--enforce",
     ],
+    "landing-real": [
+        "python3", "-m", "pytest", "-q", "-m", "landing_real", "tests/docs/test_landing.py",
+    ],
 }
 TRIPLES = [
     "aarch64-apple-darwin",
@@ -607,9 +610,9 @@ def cli(monkeypatch, capsys):
 
 def test_main_exits_zero_and_lists_every_item(cli, evidence):
     code, rows = cli(evidence)
-    # 3 tracker items + suites-configured + compat-pending + 11 commands + 11 approvals.
+    # 3 tracker items + suites-configured + compat-pending + 12 commands + 11 approvals.
     assert code == 0
-    assert len(rows) == 26
+    assert len(rows) == 27
     assert {r["status"] for r in rows} == {"pass"}
 
 
@@ -652,7 +655,7 @@ def test_main_prints_a_table_by_default(monkeypatch, capsys, evidence):
     )
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "| Item | Status | Evidence |"
-    assert len(out) == 2 + 26
+    assert len(out) == 2 + 27
 
 
 # --- command-only mode -------------------------------------------------------
@@ -695,7 +698,7 @@ def commands_only_cli(monkeypatch, capsys, tmp_path):
     return run
 
 
-def test_commands_only_runs_the_eleven_items_and_nothing_else(commands_only_cli):
+def test_commands_only_runs_the_twelve_items_and_nothing_else(commands_only_cli):
     code, rows, _ = commands_only_cli()
     assert code == 0
     assert [r["id"] for r in rows] == ["suites-configured", "compat-pending", *COMMANDS]

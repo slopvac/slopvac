@@ -38,7 +38,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from collections.abc import Collection, Container, Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -868,8 +868,12 @@ def build(
     return pages
 
 
-def landing_page(pages: Container[str], listing: dict | None = None) -> landing.Landing:
-    """The site's landing page, from ``docs/landing.md``, the rule listing and a real run."""
+def landing_page(pages: Mapping[str, str], listing: dict | None = None) -> landing.Landing:
+    """The site's landing page, from ``docs/landing.md``, the rule listing and a real run.
+
+    ``pages`` maps each neutral page path to its text, so the landing page's links and
+    their fragments can be checked against the pages they name.
+    """
     listing = listing if listing is not None else rules_listing()
 
     def rule_link(finding: dict) -> str | None:
@@ -877,7 +881,10 @@ def landing_page(pages: Container[str], listing: dict | None = None) -> landing.
         path = rule_page_path(finding["category"], local)
         return path if plugin == "core" and path in pages else None
 
-    return landing.build(pages, page_rules(listing), CORE_VERSION, slopvac_binary(), rule_link)
+    categories = [c for c in listing["categories"] if c["plugin"] == "core"]
+    return landing.build(
+        pages, page_rules(listing), categories, CORE_VERSION, slopvac_binary(), rule_link
+    )
 
 
 def base_required(env: Mapping[str, str]) -> bool:
@@ -1016,7 +1023,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             if not args.no_landing:
                 try:
-                    starlight.write_home(landing_page(set(pages)), args.starlight, site.api_version)
+                    starlight.write_home(landing_page(pages), args.starlight, site.api_version)
                 except landing.LandingError as err:
                     problems.append(f"landing page: {err}")
     for problem in problems:

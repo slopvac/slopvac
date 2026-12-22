@@ -18,14 +18,14 @@ The base path comes from `site_url`. `DOCS_BASE` overrides it for a preview buil
 
 ## Landing page
 
-The site root, `/`, is a Starlight splash page that `scripts/docs/landing.py` assembles during `--starlight site`. It writes `site/src/content/docs/index.md`, which git ignores. The hand-written copy is `docs/landing.md`. Its `# ` line is the headline, the only place that string is written. The paragraph under it is the tagline, and the first link list holds the hero buttons. Each `<!-- landing: NAME -->` marker becomes a generated section:
+The site root, `/`, is a Starlight splash page that `scripts/docs/landing.py` assembles during `--starlight site`. It writes `site/src/content/docs/index.md`, which git ignores. The hand-written copy is `docs/landing.md`. Its top-level heading is the headline, the only place that string is written. The paragraph under it is the tagline, and the first link list holds the hero buttons. Each `<!-- landing: NAME -->` marker becomes a generated section:
 
 - `finding`: The `quick-start` scenario, run against the checkout's binary. It shows the input file and the findings of the failing lint step, then the hand-written edit and its exit code. The build stops when the run differs from the fixture.
 - `install`: The workspace version in `Cargo.toml`, in PEP 440 form. It shows only the PyPI wheel through uv, because only the wheel has a release smoke test.
-- `families`: `slopvac rules --format json`, the same core rules as the rule pages, counted per family. A category that no family in `landing.FAMILIES` claims stops the build.
-- `exits`: The exit code of each lint step of the same run, what its report says, and the fixture's notes.
+- `families`: `slopvac rules --format json`, the same core rules as the rule pages, counted per family. The catalog has no family field, so a family is the categories whose ids share their first segment, such as `ai-residue` and `ai-tells-register`, and its name is the words their titles share. A rule whose category is not in the catalog stops the build.
+- `exits`: The exit code of each lint step of the same run, the meaning that `slopvac --help` gives that code, and what its report says.
 
-A link in `docs/landing.md` names a page of the neutral tree, such as `guides/ci.md`, and the build rewrites it to its route. The build stops on a link to a page that does not exist, an anchor that names no heading, an absolute URL, an image or raw HTML, so the copy cannot add an external resource. `scripts/docs/lint_guides.py` lints the assembled page with the repository's `slopvac.toml`, together with the guides, and the lychee check reads the built `index.html`.
+A link in `docs/landing.md` names a page of the neutral tree, such as `guides/ci.md`, and the build rewrites it to its route. The build stops on a link to a page that does not exist, an anchor that names no heading id that Starlight renders for the linked page, an absolute URL, an image or raw HTML, so the copy cannot add an external resource. `scripts/docs/lint_guides.py` lints the assembled page with the repository's `slopvac.toml`, together with the guides, and the lychee check reads the built `index.html`.
 
 ## URL layout
 

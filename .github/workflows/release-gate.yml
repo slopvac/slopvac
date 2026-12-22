@@ -148,6 +148,15 @@ jobs:
       - name: Build the Python SDK
         run: uv sync --locked --extra dev --all-packages
 
+      # The `landing-real` item runs the docs scenarios with the network denied in a user
+      # namespace (`unshare -rn`). Ubuntu 24.04 restricts unprivileged user namespaces
+      # through AppArmor; lift that and prove that a namespace can be made, as
+      # docs-site.yml does, so a missing sandbox fails here instead of in the item.
+      - name: Allow unprivileged user namespaces for the docs scenarios
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          unshare -rn true
+
       # `uv run` puts the dev environment first on PATH, so the gate's `python3 -m pytest`
       # item finds the dev dependencies. `--no-sync` keeps the SDK install of the step above:
       # a sync without `--all-packages` would drop it. A release call passes its tag; the pull

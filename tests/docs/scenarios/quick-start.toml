@@ -41,7 +41,7 @@ exit = 0
 parse = "json"
 rule_ids = []
 [steps.write]
-"note.md" = "The parser reads 40 files per second.\n"
+"note.md" = "The parser reads every file in the directory.\n"
 [steps.expect]
 "summary.passed" = true
 
