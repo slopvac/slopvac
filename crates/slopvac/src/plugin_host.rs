@@ -94,9 +94,11 @@ impl RouteKind {
     /// the reporter, S4 the fixer, and S6 the recipe.
     pub(crate) const fn is_called(self) -> bool {
         match self {
-            Self::BinaryExtractor | Self::Tagger | Self::Extractor | Self::Scorer | Self::Recipe => {
-                true
-            }
+            Self::BinaryExtractor
+            | Self::Tagger
+            | Self::Extractor
+            | Self::Scorer
+            | Self::Recipe => true,
             // S3 wires the reporter into `--format` and S4 the fixer into `lint --fix`.
             Self::Reporter | Self::Fixer => false,
         }

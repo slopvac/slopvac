@@ -673,7 +673,9 @@ pub(crate) enum AgentsPhrase {
     SetupList,
     /// Help for the setup --diff flag.
     #[code("agents-help-setup-diff")]
-    #[text("With a plugin recipe, print each planned file's content, escaped for a terminal")]
+    #[text(
+        "With a plugin recipe, print the content setup would write to each file, escaped for a terminal"
+    )]
     SetupDiff,
     /// Help for the setup --format flag.
     #[code("agents-help-setup-format")]

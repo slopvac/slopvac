@@ -354,7 +354,7 @@ Install or remove project-local steering for a harness
 | `--list` | List supported harnesses |
 | `--remove` | Remove the managed block, skill and reviewer agent; keeps a skill another harness still uses, and refuses before any write if another harness's steering lookup fails |
 | `--check` | Report whether the managed files are current without changing them |
-| `--diff` | With a plugin recipe, print each planned file's content, escaped for a terminal |
+| `--diff` | With a plugin recipe, print the content setup would write to each file, escaped for a terminal |
 | `--format` | Output format: text, or json for a machine report (schema_version 3) |
 | `--root` | Project directory that holds the steering files |
 | `--block` | Size of the steering block |
