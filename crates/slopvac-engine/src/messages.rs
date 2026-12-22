@@ -255,6 +255,18 @@ pub(crate) enum EngineText {
     #[code("engine-binary-hook-failed")]
     #[text("the extractor's host failed the request, so the file was not checked")]
     BinaryHookFailed,
+    /// The host of a plugin hook failed the request, so the hook's part of the check is missing.
+    #[code("engine-hook-failed")]
+    #[text("the plugin hook `{hook}` failed, so the document was not fully checked")]
+    HookFailed { hook: String },
+    /// A scorer's score is under the configured minimum.
+    #[code("engine-gate-plugin-score")]
+    #[text("plugin score {score} from `{hook}`, minimum {minimum}")]
+    GatePluginScore {
+        hook: String,
+        score: String,
+        minimum: String,
+    },
     /// A binary extractor skipped a part of the file.
     #[code("engine-binary-part-skipped")]
     #[text("the part {part} holds content that no extractor reads, so it was skipped")]
@@ -1064,6 +1076,10 @@ pub(crate) enum EngineNotice {
     #[code("fix-html-unavailable")]
     #[notice("{path}: fixes are not applied in HTML files")]
     FixHtmlUnavailable { path: String },
+    /// A scorer answered for the document with no score, while the config sets a minimum.
+    #[code("scorer-score-missing")]
+    #[notice("the scorer `{hook}` returned no score, so its minimum was not checked")]
+    ScorerScoreMissing { hook: String },
     /// A binary container holds no embedded source.
     #[code("binary-no-source")]
     #[notice("the file holds no embedded diagram source")]

@@ -65,6 +65,7 @@ mod exceptions;
 mod file;
 mod fix;
 mod front;
+mod hooks;
 mod lint;
 pub mod locale;
 mod matcher_work;
@@ -81,6 +82,7 @@ mod structure;
 mod tagging;
 mod terms;
 
+pub use hooks::{CodeScorer, CodeTagger};
 pub use binary::{BinaryExtractor, BinaryInput, BinaryRead, HookFailure, builtin_binary_extractor};
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]

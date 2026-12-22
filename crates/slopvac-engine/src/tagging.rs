@@ -525,12 +525,18 @@ pub(crate) fn tag(
     prepared: &Prepared<'_>,
     front_matter: Option<&FrontMatter<'_>>,
     declared: Option<&DeclaredContextTagger>,
+    plugin: &[crate::hooks::Replay],
 ) -> Result<TagIndex, TagError> {
     let view = View::new(path, source, doc, front_matter, prepared);
     let max_tags = tag_budget(source.len());
     // The declared contexts count against the ceiling like any other emission, before
     // duplicates go, so the ceiling does not depend on how the tags overlap.
-    let extra: Vec<&dyn Tagger> = declared.iter().map(|d| *d as &dyn Tagger).collect();
+    // Code taggers join after the genre-declared contexts, over the same view.
+    let extra: Vec<&dyn Tagger> = declared
+        .iter()
+        .map(|d| *d as &dyn Tagger)
+        .chain(plugin.iter().map(|p| p as &dyn Tagger))
+        .collect();
     // A split that hits the budget ends the run at once, with the budget error, so a later
     // tagger never runs on the sentences it left out.
     let tags = registry.collect_tags_with(&view, max_tags, &extra)?;
