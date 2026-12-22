@@ -67,15 +67,23 @@ slow-timeout = { period = "120s", terminate-after = 3 }
 command = "bash scripts/ci/build-examples.sh slopvac-terms slopvac_terms_reference"
 slow-timeout = { period = "120s", terminate-after = 3 }
 
-# The plugin example that the pull-request conformance case runs. The nightly case builds the
-# other examples in the run.
+# The plugin examples of the two conformance cases: the binary extractor for the pull-request
+# case, and the other seven for the nightly case. Each builds only when its case is selected.
 [scripts.setup.build-plugin-binary-extractor-example]
 command = "bash scripts/ci/build-examples.sh slopvac-plugin binary_extractor"
 slow-timeout = { period = "120s", terminate-after = 3 }
 
+[scripts.setup.build-plugin-other-examples]
+command = "bash scripts/ci/build-examples.sh slopvac-plugin extractor fixer provider recipe reporter scorer tagger"
+slow-timeout = { period = "120s", terminate-after = 3 }
+
 [[profile.ci.scripts]]
-filter = "binary_id(slopvac-plugin::conformance)"
+filter = "binary_id(slopvac-plugin::conformance) & test(=the_binary_extractor_example_passes_the_referee)"
 setup = "build-plugin-binary-extractor-example"
+
+[[profile.ci.scripts]]
+filter = "binary_id(slopvac-plugin::conformance) & test(=every_other_example_passes_the_referee)"
+setup = "build-plugin-other-examples"
 
 [[profile.ci.scripts]]
 filter = "binary_id(slopvac-engine::diagram_eval_example)"
@@ -135,7 +143,7 @@ default-filter = '''
 # PR-justified: slopvac-plugin::conformance the_binary_extractor_example_passes_the_referee takes
 # 0.8 to 1.0 s (the Python referee starts, then 24 cases spawn the example). It guards the Rust
 # SDK driver against the language-neutral suite, P1 to P24; a PR that changes the driver must
-# catch a break before merge. every_example_passes_the_referee (about 3 s) runs nightly.
+# catch a break before merge. every_other_example_passes_the_referee (about 3 s) runs nightly.
 [profile.ci-pr]
 inherits = "ci"
 default-filter = '''
@@ -156,7 +164,7 @@ not test(/^perf_budget::/) & not (
     )) |
   (binary_id(slopvac-engine::accuracy) & test(=accuracy::no_rule_regressed_against_the_baseline)) |
   binary_id(slopvac-engine::budget_messages) |
-  (binary_id(slopvac-plugin::conformance) & test(=every_example_passes_the_referee)) |
+  (binary_id(slopvac-plugin::conformance) & test(=every_other_example_passes_the_referee)) |
   (binary_id(slopvac-engine::golden) & test(/^golden::(stacklok_pages|corpus_documents)::/)) |
   binary_id(slopvac-engine::tag_build_budget) |
   binary_id(slopvac-rules::core_rules) |

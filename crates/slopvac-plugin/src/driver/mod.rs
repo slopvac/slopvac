@@ -14,7 +14,9 @@
 //!   `internal-error` answer and the plugin keeps running.
 //! - **The writer** is the one owner of the frame stream. Reader answers take a lane of their
 //!   own ahead of hook replies, so an early `request-cancelled` answer does not queue behind
-//!   a large reply.
+//!   a large reply. The reader never waits for the writer: when the host stops reading while
+//!   it keeps sending, and the reader's answers fill their lane (256 frames), the plugin exits
+//!   with status 1 as for any host fault (section 6.1).
 //!
 //! A cancel for a running request is answered at once with `request-cancelled`, and the
 //! handler's later result is dropped (section 6.2). When the table already holds
@@ -503,6 +505,11 @@ impl Plugin {
             };
             if let Some(code) = reader.message(&body) {
                 return code;
+            }
+            // Section 6.1: a host that sends more than the plugin can answer without reading
+            // the answers is a host fault.
+            if reader.outbox.overflowed() {
+                return reader.end(Some(1));
             }
         }
     }

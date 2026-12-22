@@ -2,9 +2,10 @@
 //! (plugin-protocol.md sections 5.1 to 5.5).
 //!
 //! A handler never sees a document id: the driver walks the batch, calls the handler once per
-//! document or item, and writes the id itself (H10). Output that breaks a rule fails the whole
-//! request with `internal-error`, as the 0.2 SDK does, except a binary budget breach, which
-//! fails only its document with `extract-budget` (section 5.5.5).
+//! document or item, and writes the id itself (H10). A document whose output breaks a rule
+//! gets an `internal-error` entry, and the other documents of the batch stand (section 5.3).
+//! A binary budget breach fails its document with `extract-budget` instead (section 5.5.5).
+//! Output that breaks a rule of a reporter, provider or recipe fails the request.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -51,10 +52,13 @@ pub(crate) const BINARY_FORMATS: &[&str] = &[
     "plantuml-png",
 ];
 
-/// Segments one binary document may hold (section 5.5.5).
+/// Segments one binary document may hold, unsupported entries included (section 5.5.5).
 const MAX_SEGMENTS: usize = 1_000_000;
 /// Characters of a part name or a locator (section 5.5.5).
 const MAX_NAME_CHARS: usize = 1024;
+/// Characters of a locator once the host escapes it, the bound of `origin.locator`
+/// (section 5.5.5).
+const MAX_ESCAPED_LOCATOR_CHARS: usize = 3072;
 /// Bytes of extracted text per binary document (section 5.5.5).
 const MAX_TEXT_BYTES: usize = 32 * 1024 * 1024;
 /// Characters of a role or a `media_type` (section 5.5.3).
@@ -337,7 +341,7 @@ fn documents(params: &Value, s: &Session, findings: bool) -> Option<Vec<(Documen
 }
 
 /// Run a document hook over the batch. `produce` returns the entry members, or `Err(Invalid)`
-/// for output that breaks a rule.
+/// for output that breaks a rule; that fails only its document (section 5.3).
 fn per_document<T: Serialize>(
     params: &Value,
     s: &Session,
@@ -353,7 +357,9 @@ fn per_document<T: Serialize>(
         }
         let body = match produce(&doc, &selected) {
             Ok(Ok(members)) => EntryBody::Ok(members),
-            Ok(Err(Invalid)) => return Err(output_invalid()),
+            Ok(Err(Invalid)) => EntryBody::Err {
+                error: ErrorObject::internal(OUTPUT_INVALID),
+            },
             Err(e) => EntryBody::Err {
                 error: ErrorObject::of_hook(&e).ok_or(Outcome::Cancelled)?,
             },
@@ -657,10 +663,11 @@ fn binary(
         // Section 5.5.1: a format id the hook does not know declines that document only.
         let body = if formats.contains(&doc.format) {
             match h.extract(&doc, ctx) {
-                Ok(outcome) => match check_binary(&doc, outcome) {
-                    Ok(members) => members,
-                    Err(Invalid) => return output_invalid(),
-                },
+                Ok(outcome) => {
+                    check_binary(&doc, outcome).unwrap_or_else(|Invalid| EntryBody::Err {
+                        error: ErrorObject::internal(OUTPUT_INVALID),
+                    })
+                }
                 Err(e) => match ErrorObject::of_binary(&e) {
                     Some(error) => EntryBody::Err { error },
                     None => return Outcome::Cancelled,
@@ -713,46 +720,95 @@ fn name_ok(name: &str) -> bool {
         })
 }
 
-fn over_budget(name: &str) -> bool {
-    name.chars().nth(MAX_NAME_CHARS).is_some()
+/// Whether `s` holds more than `limit` code points, without counting past `limit + 1`.
+fn over(s: &str, limit: usize) -> bool {
+    s.chars().nth(limit).is_some()
+}
+
+/// Whether a document with `segments` segments and `unsupported` entries breaks the segment
+/// budget, which counts both (section 5.5.5).
+fn over_count(segments: usize, unsupported: usize) -> bool {
+    segments
+        .checked_add(unsupported)
+        .is_none_or(|n| n > MAX_SEGMENTS)
+}
+
+/// The code points of `locator` once the host escapes it for the report: `%`, the controls,
+/// U+2028, U+2029 and the bidirectional marks and controls become `%XX` per UTF-8 byte
+/// (lint-report.md, section Locator).
+fn escaped_len(locator: &str) -> usize {
+    locator
+        .chars()
+        .map(|c| {
+            let escaped = matches!(c, '%' | '\u{0}'..='\u{1f}' | '\u{7f}'..='\u{9f}' | '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}' | '\u{2029}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+            if escaped { 3 * c.len_utf8() } else { 1 }
+        })
+        .sum()
+}
+
+/// The part and locator budgets that segments and unsupported entries share: the locator as
+/// sent, then escaped.
+fn name_breach(part: &str, locator: Option<&str>) -> Option<(BinaryBudget, u64)> {
+    if over(part, MAX_NAME_CHARS) {
+        return Some((BinaryBudget::Part, MAX_NAME_CHARS as u64));
+    }
+    let locator = locator?;
+    if over(locator, MAX_NAME_CHARS) {
+        return Some((BinaryBudget::Locator, MAX_NAME_CHARS as u64));
+    }
+    (escaped_len(locator) > MAX_ESCAPED_LOCATOR_CHARS)
+        .then_some((BinaryBudget::Locator, MAX_ESCAPED_LOCATOR_CHARS as u64))
+}
+
+/// The first budget the output breaks, in the order of the host's validator
+/// (`slopvac-extract` `check_budgets`), so the breach the driver reports is the one the host
+/// would find.
+fn budget_breach(
+    segments: &[BinarySegment],
+    unsupported: &[BinaryUnsupported],
+) -> Option<(BinaryBudget, u64)> {
+    if over_count(segments.len(), unsupported.len()) {
+        return Some((BinaryBudget::Segments, MAX_SEGMENTS as u64));
+    }
+    let mut text: usize = 0;
+    for s in segments {
+        if let Some(breach) = name_breach(&s.part, Some(&s.locator)) {
+            return Some(breach);
+        }
+        text = text.saturating_add(s.text.len());
+        if text > MAX_TEXT_BYTES {
+            return Some((BinaryBudget::Text, MAX_TEXT_BYTES as u64));
+        }
+    }
+    unsupported
+        .iter()
+        .find_map(|u| name_breach(&u.part, u.locator.as_deref()))
 }
 
 /// Check a binary outcome. Budgets come first, and a breach fails the document with
-/// `extract-budget`; any other broken rule fails the request.
+/// `extract-budget`; any other broken rule fails the document with `internal-error`.
 fn check_binary(
     doc: &BinaryDocument,
     outcome: BinaryOutcome,
 ) -> Result<EntryBody<BinaryMembers>, Invalid> {
-    let (name, segments, unsupported) = match outcome {
+    let (name, segments, unsupported, shape_ok) = match outcome {
         BinaryOutcome::Extracted {
             segments,
             unsupported,
-        } if !segments.is_empty() => ("extracted", segments, unsupported),
-        BinaryOutcome::Extracted { .. } => return Err(Invalid),
-        BinaryOutcome::Empty { unsupported } => ("empty", Vec::new(), unsupported),
-        BinaryOutcome::NoSource => ("no-source", Vec::new(), Vec::new()),
-    };
-    let budget = |budget, limit: usize| {
-        Ok(EntryBody::Err {
-            error: ErrorObject::budget(budget, limit as u64),
-        })
-    };
-    if segments.len() > MAX_SEGMENTS {
-        return budget(BinaryBudget::Segments, MAX_SEGMENTS);
-    }
-    let named = segments.iter().map(|s| (&s.part, Some(&s.locator)));
-    let skipped = unsupported.iter().map(|u| (&u.part, u.locator.as_ref()));
-    for (part, locator) in named.chain(skipped) {
-        if over_budget(part) {
-            return budget(BinaryBudget::Part, MAX_NAME_CHARS);
+        } => {
+            let ok = !segments.is_empty();
+            ("extracted", segments, unsupported, ok)
         }
-        if locator.is_some_and(|l| over_budget(l)) {
-            return budget(BinaryBudget::Locator, MAX_NAME_CHARS);
-        }
+        BinaryOutcome::Empty { unsupported } => ("empty", Vec::new(), unsupported, true),
+        BinaryOutcome::NoSource => ("no-source", Vec::new(), Vec::new(), true),
+    };
+    if let Some((budget, limit)) = budget_breach(&segments, &unsupported) {
+        return Ok(EntryBody::Err {
+            error: ErrorObject::budget(budget, limit),
+        });
     }
-    let text: usize = segments.iter().map(|s| s.text.len()).sum();
-    if text > MAX_TEXT_BYTES {
-        return budget(BinaryBudget::Text, MAX_TEXT_BYTES);
+    if !shape_ok {
+        return Err(Invalid);
     }
     let len = doc.bytes.len() as u64;
     let mut locators = HashSet::new();
@@ -774,7 +830,7 @@ fn check_binary(
         let media = u
             .media_type
             .as_ref()
-            .is_none_or(|m| !m.is_empty() && m.chars().nth(MAX_NAME_CHARS).is_none());
+            .is_none_or(|m| !m.is_empty() && !over(m, MAX_NAME_CHARS));
         if !name_ok(&u.part) || !u.locator.as_ref().is_none_or(|l| name_ok(l)) || !media {
             return Err(Invalid);
         }
@@ -789,4 +845,86 @@ fn check_binary(
 /// The internal error a panicking or unspawnable handler gets.
 pub(crate) fn hook_failed() -> ErrorObject {
     ErrorObject::internal(HOOK_FAILED)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::{
+        BinaryDocument, BinaryOutcome, BinarySegment, BinaryUnsupported, MAX_SEGMENTS, Span,
+        check_binary, over_count,
+    };
+
+    /// The entry a document with `segments` and `unsupported` gets: its members, or
+    /// `{"budget", "limit"}` of an `extract-budget` error.
+    fn checked(segments: Vec<BinarySegment>, unsupported: Vec<BinaryUnsupported>) -> Value {
+        let doc = BinaryDocument::new("d", "docx", Vec::new());
+        let outcome = BinaryOutcome::Extracted {
+            segments,
+            unsupported,
+        };
+        let Ok(body) = check_binary(&doc, outcome) else {
+            panic!("the output breaks a rule other than a budget");
+        };
+        let entry = serde_json::to_value(body).unwrap();
+        match entry.get("error") {
+            Some(e) => json!({"budget": e["data"]["budget"], "limit": e["data"]["limit"]}),
+            None => entry,
+        }
+    }
+
+    fn segment(locator: &str) -> BinarySegment {
+        BinarySegment::new("p", locator, Span::new(0, 0), "t", "prose", "body")
+    }
+
+    /// Unsupported entries count toward the segment budget (section 5.5.5). The count is
+    /// pinned on the numbers, since a million entries would take this test past a second.
+    #[rstest::rstest]
+    #[case(1, MAX_SEGMENTS - 1, false)]
+    #[case(1, MAX_SEGMENTS, true)]
+    #[case(0, MAX_SEGMENTS + 1, true)]
+    #[case(usize::MAX, 1, true)]
+    fn segments_and_unsupported_entries_share_the_count(
+        #[case] segments: usize,
+        #[case] skipped: usize,
+        #[case] breach: bool,
+    ) {
+        assert_eq!(over_count(segments, skipped), breach);
+    }
+
+    /// As in the host's validator, a budget breach comes before the outcome's shape: an
+    /// `extracted` outcome without segments is invalid only within the budgets.
+    #[test]
+    fn a_budget_breach_comes_before_the_shape_check() {
+        let unsupported = BinaryUnsupported::new("u").with_locator("%".repeat(1025));
+        let doc = BinaryDocument::new("d", "docx", Vec::new());
+        let outcome = BinaryOutcome::Extracted {
+            segments: Vec::new(),
+            unsupported: vec![unsupported],
+        };
+        let body = check_binary(&doc, outcome).ok().unwrap();
+        let error = &serde_json::to_value(body).unwrap()["error"];
+        assert_eq!(error["data"]["budget"], "locator");
+    }
+
+    /// A locator holds at most 3072 code points once escaped: `%` escapes to 3, and U+2028
+    /// to 9.
+    #[rstest::rstest]
+    #[case("%".repeat(1024), None)]
+    #[case(
+        format!("{}\u{2028}a", "%".repeat(1021)),
+        Some(json!({"budget": "locator", "limit": 3072}))
+    )]
+    fn a_locator_is_capped_once_escaped(#[case] locator: String, #[case] breach: Option<Value>) {
+        let with_segment = checked(vec![segment(&locator)], Vec::new());
+        let unsupported = BinaryUnsupported::new("u").with_locator(locator);
+        let with_unsupported = checked(vec![segment("l")], vec![unsupported]);
+        for got in [with_segment, with_unsupported] {
+            match &breach {
+                Some(breach) => assert_eq!(&got, breach),
+                None => assert_eq!(got["outcome"], "extracted"),
+            }
+        }
+    }
 }

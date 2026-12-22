@@ -17,7 +17,13 @@ from pathlib import Path
 from typing import Any
 
 from .._schema import schema_dir
-from .samples import DOCUMENT_KINDS, binary_document, binary_sample, params_for
+from .samples import (
+    DOCUMENT_KINDS,
+    binary_document,
+    binary_sample,
+    embedded_part,
+    params_for,
+)
 from .schemas import MAX_UNIQUE_ITEMS, Schemas
 from .session import CaseFailure, CaseSkip, Session, serialise
 
@@ -501,21 +507,28 @@ def p6(env: Env) -> None:
 
 @case("P7", "an invalid document fails alone")
 def p7(env: Env) -> None:
-    kinds = [k for k, _ in env.callable_hooks() if k in DOCUMENT_KINDS]
-    todo = [
-        (k, i)
-        for k, i in env.callable_hooks()
-        if k in DOCUMENT_KINDS and "invalid_document" in env.inputs.get(k, {})
-    ]
-    if not todo:
-        detail = "give inputs.<kind>.invalid_document" if kinds else "no document hook"
-        raise CaseSkip(f"needs an invalid sample document: {detail}")
-    with env.ready() as (s, _):
-        mixed: list[tuple[str, dict[str, Any]]] = []
-        for kind, hook_id in todo:
+    kinds = [k for k, _ in env.callable_hooks() if k in DOCUMENT_KINDS + ("binary-extractor",)]
+    todo: list[tuple[str, str, dict[str, Any]]] = []
+    for kind, hook_id in env.callable_hooks():
+        if kind == "binary-extractor":
+            pair = binary_invalid_pair(env, hook_id)
+            if pair is not None:
+                todo.append((kind, hook_id, pair))
+        elif kind in DOCUMENT_KINDS and "invalid_document" in env.inputs.get(kind, {}):
             params = env.params(kind, hook_id)
             bad = env.inputs[kind]["invalid_document"]
             params["documents"] = [params["documents"][0], bad]
+            todo.append((kind, hook_id, params))
+    if not todo:
+        detail = (
+            "give inputs.<kind>.invalid_document, or declare the format of the corrupt file"
+            if kinds
+            else "no document hook"
+        )
+        raise CaseSkip(f"needs an invalid sample document: {detail}")
+    with env.ready() as (s, _):
+        mixed: list[tuple[str, dict[str, Any]]] = []
+        for kind, _hook_id, params in todo:
             # The requests go out in order after this loop, one id each.
             if fits(s, METHODS[kind], params, s.next_id + len(mixed)):
                 mixed.append((kind, params))
@@ -526,17 +539,28 @@ def p7(env: Env) -> None:
                 "cannot hold a valid and an invalid document in one request"
             )
         for kind, params in mixed:
-            bad = env.inputs[kind]["invalid_document"]
+            good, bad = params["documents"]
             result = result_of(s.request(METHODS[kind], params))
             check_result(env, kind, params, result)
             by_id = {e["document"]: e for e in result["results"]}
             require(
                 "error" in by_id[bad["id"]], "the invalid document has no error entry"
             )
-            require(
-                "error" not in by_id[params["documents"][0]["id"]],
-                "the valid document failed",
+            require("error" not in by_id[good["id"]], "the valid document failed")
+
+
+def binary_invalid_pair(env: Env, hook_id: str) -> dict[str, Any] | None:
+    """Params with a valid file and the corrupt file of binary-extractor-inputs.json, of a
+    format ``hook_id`` declares; ``None`` when it declares none of them."""
+    formats = env.formats.get(hook_id, ())
+    for vector in load_vector("binary-extractor-inputs.json")["cases"]:
+        bad = vector["document"]
+        if vector["expected_case"] == "malformed" and bad["format"] in formats:
+            good = binary_document(
+                f"valid-{bad['id']}", bad["format"], binary_sample(bad["format"])
             )
+            return {"extractor": hook_id, "documents": [good, bad]}
+    return None
 
 
 @case("P8", "the same request twice gives equal results")
@@ -891,10 +915,16 @@ def p24(env: Env) -> None:
         hook_id = hook_for(env, override["format"])
         if hook_id is None:
             raise CaseSkip("no hook declares the format of unsupported_document")
+        part = env.inputs["binary-extractor"].get("unsupported_part")
+        if not part:
+            raise CaseSkip(
+                "give inputs.binary-extractor.unsupported_part, the embedded part"
+            )
         document = override
     else:
         hook_id, fmt = zipped[0]
         document = binary_document("embedded", fmt, binary_sample(fmt, embedded=True))
+        part = embedded_part(fmt)
     with env.ready() as (s, _):
         entry = extract(env, s, hook_id, [document])[document["id"]]
         require(entry_error(entry) is None, f"the document failed: {entry.get('error')}")
@@ -902,4 +932,7 @@ def p24(env: Env) -> None:
             entry.get("outcome") in ("extracted", "empty"),
             f"the outcome is {entry.get('outcome')}, not extracted or empty",
         )
-        require(entry.get("unsupported"), "the embedded object is not in unsupported")
+        named = [u.get("part") for u in entry.get("unsupported", [])]
+        require(
+            part in named, f"unsupported names {named}, not the embedded object {part}"
+        )

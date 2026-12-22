@@ -2,14 +2,14 @@
 //! a deferred cancel, end of input with a stuck handler, a panicking handler, a host over
 //! `maxInFlight`, and a binary reply that does not fit.
 
-use std::io::{BufReader, PipeReader, PipeWriter, Write};
+use std::io::{BufRead, BufReader, PipeReader, PipeWriter, Write};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Condvar, Mutex};
 
 use serde_json::{Value, json};
 use slopvac_plugin::{
-    BinaryDocument, BinaryOutcome, BinarySegment, Context, Document, HookError, Plugin, Span, Tag,
-    encode_frame, read_frame,
+    BinaryDocument, BinaryOutcome, BinarySegment, Context, Document, HookError, Plugin, Segment,
+    Span, Tag, encode_frame, read_frame,
 };
 
 #[cfg(test)]
@@ -17,45 +17,65 @@ mod host {
     use super::*;
 
     /// A gate that handlers wait on until the test opens it. It counts the handlers that
-    /// reached it.
+    /// reached it and the ones that passed it.
     #[derive(Clone, Default)]
-    pub(super) struct Gate(Arc<(Mutex<(bool, usize)>, Condvar)>);
+    pub(super) struct Gate(Arc<(Mutex<GateState>, Condvar)>);
+
+    #[derive(Default)]
+    pub(super) struct GateState {
+        open: bool,
+        entered: usize,
+        left: usize,
+    }
 
     impl Gate {
         pub(super) fn wait(&self) {
             let (state, changed) = &*self.0;
             let mut state = state.lock().unwrap();
-            state.1 += 1;
+            state.entered += 1;
             changed.notify_all();
-            while !state.0 {
+            while !state.open {
                 state = changed.wait(state).unwrap();
             }
+            state.left += 1;
+            changed.notify_all();
         }
 
         /// Wait until `n` handlers wait at the gate.
         pub(super) fn entered(&self, n: usize) {
             let (state, changed) = &*self.0;
             let mut state = state.lock().unwrap();
-            while state.1 < n {
+            while state.entered < n {
+                state = changed.wait(state).unwrap();
+            }
+        }
+
+        /// Wait until `n` handlers passed the open gate.
+        pub(super) fn left(&self, n: usize) {
+            let (state, changed) = &*self.0;
+            let mut state = state.lock().unwrap();
+            while state.left < n {
                 state = changed.wait(state).unwrap();
             }
         }
 
         pub(super) fn open(&self) {
             let (state, changed) = &*self.0;
-            state.lock().unwrap().0 = true;
+            state.lock().unwrap().open = true;
             changed.notify_all();
         }
     }
 
     /// A tagger that waits on `gate` for a document whose text is `block`, panics for
-    /// `panic`, and tags any other document at once. It ignores cancellation.
+    /// `panic`, gives a reply of about 400 kB for `big`, and tags any other document at once.
+    /// It ignores cancellation.
     pub(super) fn plugin(gate: &Gate, max_in_flight: usize) -> Plugin {
         let gate = gate.clone();
         let tag = move |doc: &Document, _ctx: &Context| -> Result<Vec<Tag>, HookError> {
             match doc.text.as_str() {
                 "block" => gate.wait(),
                 "panic" => panic!("the handler panicked"),
+                "big" => return Ok(vec![Tag::new("code", Span::new(0, 1), 1.0, "x"); 8000]),
                 _ => {}
             }
             Ok(vec![Tag::new("code", Span::new(0, 1), 1.0, "x")])
@@ -99,8 +119,25 @@ mod host {
         }
 
         pub(super) fn recv(&mut self) -> Value {
-            let body = read_frame(&mut self.from, 1 << 24).unwrap().unwrap();
-            serde_json::from_slice(&body).unwrap()
+            self.next().expect("the plugin closed its output")
+        }
+
+        /// Wait until the plugin's next frame starts to arrive, without reading it.
+        pub(super) fn output_started(&mut self) {
+            assert_ne!(self.from.fill_buf().unwrap().len(), 0);
+        }
+
+        /// The next frame, or `None` once the plugin closed its output.
+        pub(super) fn next(&mut self) -> Option<Value> {
+            let body = read_frame(&mut self.from, 1 << 24).unwrap()?;
+            Some(serde_json::from_slice(&body).unwrap())
+        }
+
+        /// `shutdown` and `exit`, then every frame up to the end of the plugin's output.
+        pub(super) fn terminate(&mut self, id: u64) -> Vec<Value> {
+            self.send(&json!({"jsonrpc": "2.0", "id": id, "method": "shutdown"}));
+            self.send(&json!({"jsonrpc": "2.0", "method": "exit"}));
+            std::iter::from_fn(|| self.next()).collect()
         }
 
         pub(super) fn close_input(&mut self) {
@@ -111,7 +148,7 @@ mod host {
             self.send(
                 &json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
                 "protocolVersion": 1, "hostInfo": {"name": "t", "version": "1"},
-                "capabilities": {"hooks": ["tagger", "binary-extractor"], "features": []},
+                "capabilities": {"hooks": ["tagger", "extractor", "binary-extractor"], "features": []},
                 "offline": false,
                 "limits": {"maxMessageBytes": max_message_bytes, "maxBatchDocuments": 64}}}),
             );
@@ -138,9 +175,34 @@ mod host {
             response["error"]["code"].as_i64(),
         )
     }
+
+    /// The entry of `document` in a batch result.
+    pub(super) fn entry<'a>(reply: &'a Value, document: &str) -> &'a Value {
+        reply["result"]["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["document"] == document)
+            .unwrap()
+    }
+
+    /// A writer that never finishes a write: a host that stopped reading the plugin's output.
+    pub(super) struct Stalled;
+
+    impl Write for Stalled {
+        fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+            loop {
+                std::thread::park();
+            }
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
 }
 
-use host::{Gate, Host, answer, plugin};
+use host::{Gate, Host, Stalled, answer, entry, plugin};
 
 const CANCELLED: Option<i64> = Some(-32005);
 
@@ -150,18 +212,17 @@ fn a_cancel_is_answered_at_once_and_the_late_result_is_dropped() {
     let mut host = Host::start(plugin(&gate, 1));
     host.initialize(1 << 24);
     host.tag(2, "block");
+    gate.entered(1);
     host.cancel(2);
     assert_eq!(answer(&host.recv()), (2, CANCELLED));
     // The answered request no longer counts toward maxInFlight 1.
     host.tag(3, "fast");
     assert_eq!(answer(&host.recv()), (3, None));
     gate.open();
-    host.tag(4, "fast");
-    assert_eq!(
-        answer(&host.recv()),
-        (4, None),
-        "request 2 got no second answer"
-    );
+    gate.left(1);
+    let rest: Vec<_> = host.terminate(4).iter().map(answer).collect();
+    assert_eq!(rest, [(4, None)], "request 2 got no second answer");
+    assert_eq!(host.status.recv().unwrap(), 0);
 }
 
 #[test]
@@ -199,6 +260,7 @@ fn end_of_input_ends_serve_with_a_handler_still_running() {
     let mut host = Host::start(plugin(&gate, 1));
     host.initialize(1 << 24);
     host.tag(2, "block");
+    gate.entered(1);
     host.close_input();
     assert_eq!(host.status.recv().unwrap(), 1, "no shutdown came first");
     gate.open();
@@ -207,16 +269,25 @@ fn end_of_input_ends_serve_with_a_handler_still_running() {
 #[test]
 fn shutdown_then_exit_writes_the_reply_and_gives_status_0() {
     let gate = Gate::default();
-    let mut host = Host::start(plugin(&gate, 1));
+    let mut host = Host::start(plugin(&gate, 2));
     host.initialize(1 << 24);
     host.tag(2, "block");
-    host.send(&json!({"jsonrpc": "2.0", "id": 3, "method": "shutdown"}));
-    let reply = host.recv();
-    assert_eq!(
-        (reply["id"].as_u64(), reply.get("result")),
-        (Some(3), Some(&Value::Null))
-    );
-    host.send(&json!({"jsonrpc": "2.0", "method": "exit"}));
+    gate.entered(1);
+    // The writer is inside a reply larger than the pipe holds, and the host reads nothing
+    // more until `exit`, so the `shutdown` reply is still queued when `exit` arrives.
+    host.tag(3, "big");
+    host.output_started();
+    let frames = host.terminate(4);
+    let replies: Vec<_> = frames
+        .iter()
+        .map(|r| {
+            (
+                r["id"].as_u64(),
+                r.get("result").is_some_and(Value::is_null),
+            )
+        })
+        .collect();
+    assert_eq!(replies, [(Some(3), false), (Some(4), true)]);
     assert_eq!(host.status.recv().unwrap(), 0);
     gate.open();
 }
@@ -285,4 +356,91 @@ fn a_binary_reply_that_does_not_fit_fails_only_its_largest_document() {
     let by_id = |id: &str| results.iter().find(|e| e["document"] == id).unwrap();
     assert_eq!(by_id("big")["error"]["code"], -32004);
     assert_eq!(by_id("small")["segments"][0]["text"], "small");
+}
+
+#[test]
+fn an_extractor_document_with_overlapping_segments_fails_alone() {
+    let extract = |doc: &Document, _ctx: &Context| {
+        let spans: &[(u64, u64)] = if doc.id == "bad" {
+            &[(0, 2), (1, 3)]
+        } else {
+            &[(0, 1), (1, 3)]
+        };
+        Ok(spans
+            .iter()
+            .map(|&(start, end)| Segment::new(Span::new(start, end), "prose"))
+            .collect())
+    };
+    let plugin = Plugin::new("test", "1")
+        .unwrap()
+        .extractor("e", &[".txt"], extract)
+        .unwrap();
+    let mut host = Host::start(plugin);
+    host.initialize(1 << 24);
+    host.send(
+        &json!({"jsonrpc": "2.0", "id": 2, "method": "extractor/extract",
+        "params": {"extractor": "e", "documents": [
+            {"id": "good", "text": "abc"}, {"id": "bad", "text": "abc"}]}}),
+    );
+    let reply = host.recv();
+    assert_eq!(entry(&reply, "bad")["error"]["code"], -32603);
+    assert_eq!(
+        entry(&reply, "good")["segments"][1]["span"],
+        json!({"start": 1, "end": 3})
+    );
+}
+
+#[test]
+fn a_binary_document_with_invalid_output_fails_alone() {
+    let extract = |doc: &BinaryDocument, _ctx: &Context| {
+        let segments = if doc.id == "bad" {
+            Vec::new()
+        } else {
+            vec![BinarySegment::new(
+                "p",
+                "l",
+                Span::new(0, 0),
+                "text",
+                "prose",
+                "body",
+            )]
+        };
+        Ok(BinaryOutcome::Extracted {
+            segments,
+            unsupported: Vec::new(),
+        })
+    };
+    let plugin = Plugin::new("test", "1")
+        .unwrap()
+        .binary_extractor("b", &["docx"], extract)
+        .unwrap();
+    let mut host = Host::start(plugin);
+    host.initialize(1 << 24);
+    let doc = |id: &str| json!({"id": id, "format": "docx", "byte_length": 0, "bytes": ""});
+    host.send(
+        &json!({"jsonrpc": "2.0", "id": 2, "method": "binary-extractor/extract",
+        "params": {"extractor": "b", "documents": [doc("good"), doc("bad")]}}),
+    );
+    let reply = host.recv();
+    assert_eq!(entry(&reply, "bad")["error"]["code"], -32603);
+    assert_eq!(entry(&reply, "good")["outcome"], "extracted");
+}
+
+#[test]
+fn serve_returns_when_the_host_closes_its_input_without_reading_the_answers() {
+    // Each request before `initialize` gets an error from the reader, more than the writer
+    // can hold while the host reads nothing.
+    let mut input = Vec::new();
+    for id in 1..=1000 {
+        let body = json!({"jsonrpc": "2.0", "id": id, "method": "x"});
+        input.extend(encode_frame(&serde_json::to_vec(&body).unwrap()));
+    }
+    let plugin = plugin(&Gate::default(), 1);
+    let (done, status) = channel();
+    std::thread::spawn(move || done.send(plugin.serve(std::io::Cursor::new(input), Stalled)));
+    assert_eq!(
+        status.recv_timeout(std::time::Duration::from_secs(10)),
+        Ok(1),
+        "serve returns with the host-fault status"
+    );
 }

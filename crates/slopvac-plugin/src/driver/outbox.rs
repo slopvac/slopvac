@@ -4,17 +4,19 @@
 //! (`initialize`, `shutdown`, errors and early `request-cancelled` answers) and is written
 //! first, so a large hook reply never holds a cancel answer back for long. The data lane
 //! carries hook replies; a worker waits while it is full, which is the backpressure towards
-//! the handlers. The reader waits only when the control lane is full, which a host that reads
-//! its input never causes.
+//! the handlers. The reader never waits: a reader answer that finds the control lane full is
+//! dropped and marks the outbox overflowed, and the reader then ends the session as a host
+//! fault (plugin-protocol.md section 6.1). A host that reads its input never causes this.
 
 use std::collections::VecDeque;
 use std::io::Write;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 /// Hook replies that may wait for the writer before a worker waits too.
 const DATA_LANE: usize = 4;
-/// Reader answers that may wait for the writer before the reader waits too.
+/// Reader answers that may wait for the writer. One more is a host fault.
 const CONTROL_LANE: usize = 256;
 
 #[derive(Default)]
@@ -35,6 +37,8 @@ struct Lanes {
 pub(crate) struct Outbox {
     lanes: Mutex<Lanes>,
     changed: Condvar,
+    /// A reader answer found the control lane full: the host does not read its output.
+    overflowed: AtomicBool,
 }
 
 impl Outbox {
@@ -43,6 +47,7 @@ impl Outbox {
         let outbox = Arc::new(Self {
             lanes: Mutex::new(Lanes::default()),
             changed: Condvar::new(),
+            overflowed: AtomicBool::new(false),
         });
         let writer = Arc::clone(&outbox);
         std::thread::Builder::new()
@@ -62,9 +67,25 @@ impl Outbox {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Queue a reader answer.
+    /// Queue a reader answer without waiting. A full control lane drops it and marks the
+    /// outbox [`overflowed`](Self::overflowed).
     pub(crate) fn control(&self, frame: Vec<u8>) {
-        self.push(frame, true);
+        let mut lanes = self.lock();
+        if lanes.closed || lanes.broken {
+            return;
+        }
+        if lanes.control.len() >= CONTROL_LANE {
+            self.overflowed.store(true, Ordering::Release);
+            return;
+        }
+        lanes.control.push_back(frame);
+        drop(lanes);
+        self.changed.notify_all();
+    }
+
+    /// Whether a reader answer was dropped because the control lane was full.
+    pub(crate) fn overflowed(&self) -> bool {
+        self.overflowed.load(Ordering::Acquire)
     }
 
     /// Reserve a place in the data lane for one hook reply; waits while the lane is full.
@@ -81,21 +102,11 @@ impl Outbox {
         Reservation { outbox: self }
     }
 
-    fn push(&self, frame: Vec<u8>, control: bool) {
+    fn push(&self, frame: Vec<u8>) {
         let mut lanes = self.lock();
-        while control && !lanes.closed && !lanes.broken && lanes.control.len() >= CONTROL_LANE {
-            lanes = self.wait(lanes);
-        }
-        if control {
-            if lanes.closed || lanes.broken {
-                return;
-            }
-            lanes.control.push_back(frame);
-        } else {
-            lanes.reserved = lanes.reserved.saturating_sub(1);
-            if !lanes.closed && !lanes.broken {
-                lanes.data.push_back(frame);
-            }
+        lanes.reserved = lanes.reserved.saturating_sub(1);
+        if !lanes.closed && !lanes.broken {
+            lanes.data.push_back(frame);
         }
         drop(lanes);
         self.changed.notify_all();
@@ -182,7 +193,7 @@ impl Reservation<'_> {
     pub(crate) fn send(self, frame: Vec<u8>) {
         let outbox = self.outbox;
         std::mem::forget(self);
-        outbox.push(frame, false);
+        outbox.push(frame);
     }
 }
 

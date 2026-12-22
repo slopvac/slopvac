@@ -185,6 +185,15 @@ def _png_chunk(kind: bytes, data: bytes) -> bytes:
     return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", crc)
 
 
+def embedded_part(fmt: str) -> str:
+    """The container member of the embedded object in ``binary_sample(fmt, embedded=True)``."""
+    if fmt in _OOXML_FAMILIES:
+        return f"{_OOXML_FAMILIES[fmt]}/embeddings/oleObject1.bin"
+    if fmt in _ODF_MIMETYPES:
+        return "Object 1/content.bin"
+    raise ValueError(f"no embedded sample for binary format {fmt}")
+
+
 def binary_sample(fmt: str, text: str = SAMPLE_PROSE, *, embedded: bool = False) -> bytes:
     """A small valid file of ``fmt`` whose prose is ``text``.
 
@@ -214,7 +223,7 @@ def binary_sample(fmt: str, text: str = SAMPLE_PROSE, *, embedded: bool = False)
         )
         entries = [("[Content_Types].xml", types), ("_rels/.rels", rels), (main, body)]
         if embedded:
-            entries.append((f"{family}/embeddings/oleObject1.bin", "embedded object"))
+            entries.append((embedded_part(fmt), "embedded object"))
         return _zip(entries)
     if fmt in _ODF_MIMETYPES:
         content = (
@@ -225,7 +234,7 @@ def binary_sample(fmt: str, text: str = SAMPLE_PROSE, *, embedded: bool = False)
         )
         entries = [("mimetype", _ODF_MIMETYPES[fmt]), ("content.xml", content)]
         if embedded:
-            entries.append(("Object 1/content.bin", "embedded object"))
+            entries.append((embedded_part(fmt), "embedded object"))
         return _zip(entries)
     if fmt in _PNG_KEYWORDS:
         if fmt == "drawio-png":
@@ -285,7 +294,13 @@ def params_for(
         override = {
             k: v
             for k, v in inputs.get(kind, {}).items()
-            if k not in ("invalid_document", "oversized_document", "unsupported_document")
+            if k
+            not in (
+                "invalid_document",
+                "oversized_document",
+                "unsupported_document",
+                "unsupported_part",
+            )
         }
         return {**params, **override, "extractor": hook_id}
     if kind in DOCUMENT_KINDS:
