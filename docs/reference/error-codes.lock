@@ -2244,6 +2244,14 @@ protocol-version-unsupported error
 recipe-apply-partial error
 recipe-journal-busy error
 recipe-journal-invalid error
+recipe-journal-why-in-checkout text
+recipe-journal-why-link text
+recipe-journal-why-malformed text
+recipe-journal-why-not-private text
+recipe-journal-why-not-regular text
+recipe-journal-why-schema text
+recipe-path-denied error
+recipe-path-needs-allow error
 recipe-path-refused error
 recipe-plan-line text
 recipe-remove-changed error

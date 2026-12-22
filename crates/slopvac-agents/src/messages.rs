@@ -302,6 +302,22 @@ pub(crate) enum AgentsMessage {
         path: String,
         reason: String,
     },
+    /// A recipe path is on the deny list, which no flag lifts.
+    #[code("recipe-path-denied")]
+    #[message("setup refuses the recipe path {path}: {reason}")]
+    RecipePathDenied {
+        #[display_path]
+        path: String,
+        reason: String,
+    },
+    /// A recipe path is on an `--allow-path` row, and the command did not pass the flag with it.
+    #[code("recipe-path-needs-allow")]
+    #[message("setup refuses the recipe path {path}: {reason}")]
+    RecipePathNeedsAllow {
+        #[display_path]
+        path: String,
+        reason: String,
+    },
     /// The setup journal of the checkout cannot be read or written.
     #[code("recipe-journal-invalid")]
     #[message("the setup journal {path} cannot be used: {reason}")]
@@ -711,6 +727,35 @@ pub(crate) enum AgentsPhrase {
     #[code("recipe-why-duplicate")]
     #[text("another entry of the plan names the same file")]
     RecipeWhyDuplicate,
+    /// Why the setup journal is refused: the journal or its lock is not a regular file.
+    #[code("recipe-journal-why-not-regular")]
+    #[text("the journal or its lock is not a regular file")]
+    RecipeJournalWhyNotRegular,
+    /// Why the setup journal is refused: its `schema_version` is not one this build reads.
+    #[code("recipe-journal-why-schema")]
+    #[text("its schema_version is not one this slopvac reads")]
+    RecipeJournalWhySchema,
+    /// Why the setup journal is refused: it does not parse as a journal.
+    #[code("recipe-journal-why-malformed")]
+    #[text("it is not a valid setup journal")]
+    RecipeJournalWhyMalformed,
+    /// Why the setup journal is refused: the state directory lies inside the checkout.
+    #[code("recipe-journal-why-in-checkout")]
+    #[text(
+        "the state directory is inside the checkout, so a file there proves nothing; set XDG_STATE_HOME to a directory outside it"
+    )]
+    RecipeJournalWhyInCheckout,
+    /// Why the setup journal is refused: a directory or file of it belongs to another user, or
+    /// others may write it.
+    #[code("recipe-journal-why-not-private")]
+    #[text(
+        "the state directory, the journal directory or a journal file belongs to another user or is writable by others"
+    )]
+    RecipeJournalWhyNotPrivate,
+    /// Why the setup journal is refused: the journal directory or a journal file is a link.
+    #[code("recipe-journal-why-link")]
+    #[text("the journal directory or a journal file is a symbolic link, and setup follows no link")]
+    RecipeJournalWhyLink,
     /// Why a recipe `merge` is refused: its content holds no single managed block.
     #[code("recipe-why-no-block")]
     #[text("the merge content does not hold exactly one managed block")]

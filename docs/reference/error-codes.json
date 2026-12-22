@@ -1747,6 +1747,22 @@
     },
     {
       "catalog": "slopvac-agents",
+      "code": "recipe-path-denied",
+      "kind": "error",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "A recipe path is on the deny list, which no flag lifts."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "recipe-path-needs-allow",
+      "kind": "error",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "A recipe path is on an `--allow-path` row, and the command did not pass the flag with it."
+    },
+    {
+      "catalog": "slopvac-agents",
       "code": "recipe-path-refused",
       "kind": "error",
       "retired": false,

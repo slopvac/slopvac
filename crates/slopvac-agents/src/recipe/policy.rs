@@ -333,6 +333,8 @@ mod tests {
         assert_eq!(allow(path), Ok(()));
         for other in [
             ".github/**",
+            ".github/workflows/*.yml",
+            ".github/workflows/other.yml",
             ".github",
             ".github/workflows/",
             ".GitHub/workflows/ci.yml",

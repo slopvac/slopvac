@@ -23,6 +23,16 @@
 //!   A `done` entry owns the file whose identity is its `staged` identity, because a rename
 //!   keeps the staged file's inode.
 //!
+//! # Where the journal may live
+//!
+//! The state directory must resolve, links followed, to a directory outside the checkout: a
+//! journal inside the checkout would prove nothing. It must belong to the user and others must
+//! not write it. `setup-journal` in it is created with mode 0700 and opened without following a
+//! link; it must belong to the user and give group and others no access. The lock and the
+//! journal are opened through that one directory handle, without following a link, and each
+//! must be a regular file of the user that group and others cannot write. Any other state is
+//! `recipe-journal-invalid`, and nothing is read or written.
+//!
 //! # Lock and sync points
 //!
 //! `--apply` and `--remove` take an exclusive `flock` on `<key>.lock` beside the journal before
@@ -30,14 +40,15 @@
 //! [`slopvac_fs::write_atomic`], which syncs the file and its directory before the next step.
 
 use std::fs::File;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
 use serde::{Deserialize, Serialize};
 
 use crate::error::AgentsError;
-use crate::messages::AgentsMessage;
+use crate::messages::{AgentsMessage, AgentsPhrase};
+use slopvac_fs::owned::{NodeKind, Target};
 
 /// The journal format version.
 const VERSION: u32 = 1;
@@ -217,28 +228,74 @@ pub(crate) struct Held {
     name: String,
 }
 
-fn invalid(name: &str, reason: impl Into<String>) -> AgentsError {
+fn invalid(name: &str, reason: AgentsPhrase) -> AgentsError {
     AgentsError::coded(&AgentsMessage::RecipeJournalInvalid {
         path: format!("{DIR}/{name}"),
-        reason: reason.into(),
+        reason: reason.as_static().to_owned(),
     })
 }
 
-/// Take the lock of the journal of `root` under `state_dir` and read the journal. A second
-/// holder is `recipe-journal-busy`. A journal of another root is not read: the caller gets an
-/// empty one.
-pub(crate) fn open(state_dir: &Path, root: &RootId) -> Result<(Held, Journal), AgentsError> {
-    let dir_path: PathBuf = state_dir.join(DIR);
+/// The refusal of the journal directory for `reason`.
+fn invalid_dir(reason: AgentsPhrase) -> AgentsError {
+    AgentsError::coded(&AgentsMessage::RecipeJournalInvalid {
+        path: DIR.to_owned(),
+        reason: reason.as_static().to_owned(),
+    })
+}
+
+/// The refusal for an error of a no-follow open that checks ownership: a link, a file of another
+/// user or with a wider mode, or another OS error.
+fn refused_open(e: std::io::Error, at: &Dir, name: &str) -> AgentsError {
+    if e.kind() == std::io::ErrorKind::PermissionDenied {
+        return invalid_dir(AgentsPhrase::RecipeJournalWhyNotPrivate);
+    }
+    match slopvac_fs::owned::node_at(at, name.as_ref()) {
+        Ok(Some(node)) if node.kind == NodeKind::Symlink => {
+            invalid_dir(AgentsPhrase::RecipeJournalWhyLink)
+        }
+        Ok(Some(node)) if node.kind != NodeKind::File && node.kind != NodeKind::Dir => {
+            invalid_dir(AgentsPhrase::RecipeJournalWhyNotRegular)
+        }
+        _ => AgentsError::io(DIR, e),
+    }
+}
+
+/// Open the journal directory under `state_dir`: private per-user state outside the checkout
+/// of `root`. `state_dir` is created when absent. It must resolve to a directory outside the
+/// root that belongs to the user and that others cannot write; `setup-journal` in it must be a
+/// directory, not a link, of the user with no access for group or others.
+fn open_dir(state_dir: &Path, root: &RootId) -> Result<Dir, AgentsError> {
+    use std::os::unix::fs::DirBuilderExt as _;
     let io = |e: std::io::Error| AgentsError::io(DIR, e);
-    std::fs::create_dir_all(&dir_path).map_err(io)?;
-    let key = root.key();
-    let lock = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(dir_path.join(format!("{key}.lock")))
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(state_dir)
         .map_err(io)?;
+    let canonical = std::fs::canonicalize(state_dir).map_err(io)?;
+    if canonical.starts_with(&root.path) {
+        return Err(invalid_dir(AgentsPhrase::RecipeJournalWhyInCheckout));
+    }
+    let state = Dir::open_ambient_dir(&canonical, ambient_authority()).map_err(io)?;
+    let node = slopvac_fs::owned::dir_node(&state).map_err(io)?;
+    if !node.owned_by_user() || node.mode & 0o002 != 0 {
+        return Err(invalid_dir(AgentsPhrase::RecipeJournalWhyNotPrivate));
+    }
+    slopvac_fs::owned::open_private_dir(&state, DIR.as_ref())
+        .map_err(|e| refused_open(e, &state, DIR))
+}
+
+/// Take the lock of the journal of `root` under `state_dir` and read the journal. The lock and
+/// the journal are opened through one handle of the journal directory, which [`open_dir`]
+/// checks. A second holder is `recipe-journal-busy`. A journal of another root is not read: the
+/// caller gets an empty one.
+pub(crate) fn open(state_dir: &Path, root: &RootId) -> Result<(Held, Journal), AgentsError> {
+    let io = |e: std::io::Error| AgentsError::io(DIR, e);
+    let dir = open_dir(state_dir, root)?;
+    let key = root.key();
+    let lock_name = format!("{key}.lock");
+    let lock = slopvac_fs::owned::open_lock_file(&dir, lock_name.as_ref())
+        .map_err(|e| refused_open(e, &dir, &lock_name))?;
     match lock.try_lock() {
         Ok(()) => {}
         Err(std::fs::TryLockError::WouldBlock) => {
@@ -246,16 +303,23 @@ pub(crate) fn open(state_dir: &Path, root: &RootId) -> Result<(Held, Journal), A
         }
         Err(std::fs::TryLockError::Error(e)) => return Err(io(e)),
     }
-    let dir = Dir::open_ambient_dir(&dir_path, ambient_authority()).map_err(io)?;
     let name = format!("{key}.json");
     let journal = match slopvac_fs::owned::read_target(&dir, name.as_ref()).map_err(io)? {
-        slopvac_fs::owned::Target::Absent => Journal::empty(root),
-        slopvac_fs::owned::Target::Other(_) => return Err(invalid(&name, "not a regular file")),
-        slopvac_fs::owned::Target::File { bytes, .. } => {
-            let read: Journal =
-                serde_json::from_slice(&bytes).map_err(|e| invalid(&name, e.to_string()))?;
+        Target::Absent => Journal::empty(root),
+        Target::Other(node) if node.kind == NodeKind::Symlink => {
+            return Err(invalid(&name, AgentsPhrase::RecipeJournalWhyLink));
+        }
+        Target::Other(_) => {
+            return Err(invalid(&name, AgentsPhrase::RecipeJournalWhyNotRegular));
+        }
+        Target::File { node, .. } if !node.owned_by_user() || node.mode & 0o022 != 0 => {
+            return Err(invalid(&name, AgentsPhrase::RecipeJournalWhyNotPrivate));
+        }
+        Target::File { bytes, .. } => {
+            let read: Journal = serde_json::from_slice(&bytes)
+                .map_err(|_| invalid(&name, AgentsPhrase::RecipeJournalWhyMalformed))?;
             if read.schema_version != VERSION {
-                return Err(invalid(&name, "unknown schema_version"));
+                return Err(invalid(&name, AgentsPhrase::RecipeJournalWhySchema));
             }
             if read.root == *root {
                 read
@@ -277,8 +341,8 @@ pub(crate) fn open(state_dir: &Path, root: &RootId) -> Result<(Held, Journal), A
 impl Held {
     /// Write `journal` in place of the journal file, synced before this returns.
     pub(crate) fn save(&self, journal: &Journal) -> Result<(), AgentsError> {
-        let bytes =
-            serde_json::to_vec_pretty(journal).map_err(|e| invalid(&self.name, e.to_string()))?;
+        let bytes = serde_json::to_vec_pretty(journal)
+            .map_err(|_| invalid(&self.name, AgentsPhrase::RecipeJournalWhyMalformed))?;
         slopvac_fs::write_atomic(
             &self.dir,
             Path::new(&self.name),
@@ -355,6 +419,79 @@ mod tests {
         std::fs::write(&file, text).unwrap();
         let (_held, read) = open(state.path(), &root(7)).unwrap();
         assert_eq!(read.entries, Vec::new());
+    }
+
+    fn code(r: Result<(Held, Journal), AgentsError>) -> String {
+        r.err().map(|e| e.code().to_owned()).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_state_directory_inside_the_checkout_is_refused() {
+        let scratch = tempfile::tempdir().unwrap();
+        let checkout = std::fs::canonicalize(scratch.path()).unwrap();
+        let root = RootId {
+            device: 1,
+            inode: 2,
+            path: checkout.to_string_lossy().into_owned(),
+        };
+        // Reached through a link from outside too: the check reads the resolved directory.
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::create_dir(checkout.join("state")).unwrap();
+        std::os::unix::fs::symlink(checkout.join("state"), outside.path().join("via")).unwrap();
+        for state in [checkout.join("state"), outside.path().join("via")] {
+            assert_eq!(code(open(&state, &root)), "recipe-journal-invalid");
+        }
+        assert!(!checkout.join("state").join(DIR).exists());
+    }
+
+    #[test]
+    fn a_journal_directory_that_is_a_link_or_not_private_is_refused() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let state = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(elsewhere.path(), state.path().join(DIR)).unwrap();
+        assert_eq!(code(open(state.path(), &root(7))), "recipe-journal-invalid");
+        assert_eq!(std::fs::read_dir(elsewhere.path()).unwrap().count(), 0);
+        std::fs::remove_file(state.path().join(DIR)).unwrap();
+        std::fs::create_dir(state.path().join(DIR)).unwrap();
+        std::fs::set_permissions(
+            state.path().join(DIR),
+            std::fs::Permissions::from_mode(0o770),
+        )
+        .unwrap();
+        assert_eq!(code(open(state.path(), &root(7))), "recipe-journal-invalid");
+        std::fs::set_permissions(
+            state.path().join(DIR),
+            std::fs::Permissions::from_mode(0o700),
+        )
+        .unwrap();
+        assert!(open(state.path(), &root(7)).is_ok());
+    }
+
+    #[test]
+    fn a_lock_or_journal_that_is_a_link_or_writable_by_others_is_refused() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let state = tempfile::tempdir().unwrap();
+        let (held, journal) = open(state.path(), &root(7)).unwrap();
+        held.save(&journal).unwrap();
+        drop(held);
+        let dir = state.path().join(DIR);
+        let key = root(7).key();
+        let elsewhere = tempfile::tempdir().unwrap();
+        for file in [format!("{key}.lock"), format!("{key}.json")] {
+            let path = dir.join(&file);
+            let kept = dir.join("kept");
+            std::fs::rename(&path, &kept).unwrap();
+            std::os::unix::fs::symlink(elsewhere.path().join("x"), &path).unwrap();
+            assert_eq!(code(open(state.path(), &root(7))), "recipe-journal-invalid");
+            assert!(!elsewhere.path().join("x").exists(), "{file}");
+            std::fs::remove_file(&path).unwrap();
+            std::fs::rename(&kept, &path).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o666)).unwrap();
+            assert_eq!(code(open(state.path(), &root(7))), "recipe-journal-invalid");
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+            assert!(open(state.path(), &root(7)).is_ok(), "{file}");
+        }
     }
 
     #[test]

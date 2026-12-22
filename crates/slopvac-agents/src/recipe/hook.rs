@@ -9,9 +9,48 @@
 
 use std::path::Path;
 
+/// An in-process hook, called as `(point, path)`.
+#[cfg(test)]
+type InProcess = Box<dyn FnMut(&str, &str)>;
+
+#[cfg(test)]
+thread_local! {
+    /// The in-process hook of this thread's unit tests.
+    static IN_PROCESS: std::cell::RefCell<Option<InProcess>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Run `hook` at every point of this thread's recipe steps until [`clear`]. For unit tests,
+/// which cannot set the process environment.
+#[cfg(test)]
+pub(crate) fn set(hook: impl FnMut(&str, &str) + 'static) {
+    IN_PROCESS.set(Some(Box::new(hook)));
+}
+
+/// Drop this thread's in-process hook.
+#[cfg(test)]
+pub(crate) fn clear() {
+    IN_PROCESS.set(None);
+}
+
 /// Run the hook at `point` of `path`, in a build with the test seams.
-#[cfg(feature = "test-support")]
+#[cfg(any(test, feature = "test-support"))]
 pub(super) fn point(root: &Path, point: &str, path: &str) {
+    #[cfg(test)]
+    IN_PROCESS.with_borrow_mut(|hook| {
+        if let Some(hook) = hook {
+            hook(point, path);
+        }
+    });
+    #[cfg(feature = "test-support")]
+    env_hook(root, point, path);
+    #[cfg(not(feature = "test-support"))]
+    let _ = root;
+}
+
+/// Run the executable that `SLOPVAC_TEST_SETUP_HOOK` names at `point` of `path`.
+#[cfg(feature = "test-support")]
+fn env_hook(root: &Path, point: &str, path: &str) {
     const VAR: &str = "SLOPVAC_TEST_SETUP_HOOK";
     let Some(hook) = std::env::var_os(VAR) else {
         return;
@@ -32,6 +71,6 @@ pub(super) fn point(root: &Path, point: &str, path: &str) {
 }
 
 /// No hook: a build without the test seams runs every step without a pause.
-#[cfg(not(feature = "test-support"))]
+#[cfg(not(any(test, feature = "test-support")))]
 #[inline]
 pub(super) fn point(_root: &Path, _point: &str, _path: &str) {}

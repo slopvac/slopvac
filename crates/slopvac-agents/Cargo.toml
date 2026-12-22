@@ -50,6 +50,8 @@ rstest.workspace = true
 serde-saphyr.workspace = true
 # Enable counters for integration tests without changing the default features.
 slopvac-agents = { path = ".", features = ["test-counters", "test-support"] }
+# The directory sync fault seam, for the post-rename failure tests of the recipe commit.
+slopvac-fs = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 
 # Run with `cargo bench -p slopvac-agents --bench claims`. CodSpeed runs it in simulation mode,

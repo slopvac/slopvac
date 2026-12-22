@@ -124,20 +124,27 @@ impl Current {
 enum Op {
     /// Nothing to do: the target already holds what the plan wants.
     Skip,
-    /// Write `content` at an absent path.
-    Create(String),
-    /// Replace an owned file with `content`.
-    Replace(String),
-    /// Merge the block `content`.
-    Merge(String),
+    /// A write of `kind` with `content` over the target as validation read it. The commit
+    /// refuses a target whose identity is no longer `current`'s.
+    Write {
+        kind: Kind,
+        content: String,
+        current: Current,
+    },
     /// Remove an owned file or block.
     Remove,
 }
 
+/// The refusal of `path` for `why`. A deny-list row and an `--allow-path` row without the flag
+/// have codes of their own, `recipe-path-denied` and `recipe-path-needs-allow`; every other rule
+/// is `recipe-path-refused` with the reason.
 fn refused(path: &str, why: Refusal) -> AgentsError {
-    AgentsError::coded(&AgentsMessage::RecipePathRefused {
-        path: slopvac_sanitize::line(path),
-        reason: why.reason().to_owned(),
+    let path = slopvac_sanitize::line(path);
+    let reason = why.reason().to_owned();
+    AgentsError::coded(&match why {
+        Refusal::Denied => AgentsMessage::RecipePathDenied { path, reason },
+        Refusal::NeedsAllow => AgentsMessage::RecipePathNeedsAllow { path, reason },
+        _ => AgentsMessage::RecipePathRefused { path, reason },
     })
 }
 
@@ -365,15 +372,11 @@ impl Recipe {
         for (file, op) in files.iter().zip(ops) {
             let done = match op {
                 Op::Skip => continue,
-                Op::Create(content) => {
-                    self.write(&held, &mut journal, &file.path, &content, Kind::Create)
-                }
-                Op::Replace(content) => {
-                    self.write(&held, &mut journal, &file.path, &content, Kind::Replace)
-                }
-                Op::Merge(content) => {
-                    self.write(&held, &mut journal, &file.path, &content, Kind::Merge)
-                }
+                Op::Write {
+                    kind,
+                    content,
+                    current,
+                } => self.write(&held, &mut journal, &file.path, &content, kind, &current),
                 Op::Remove => self.remove_entry(&held, &mut journal, &file.path),
             };
             if let Err(e) = done {
@@ -462,12 +465,20 @@ impl Recipe {
             let owns = |id: &FileId| entry.and_then(Entry::owned) == Some(id);
             let content = file.content.clone().unwrap_or_default();
             let op = match (file.action, &current) {
-                (RecipeAction::Write, Current::Absent) => Op::Create(content),
+                (RecipeAction::Write, Current::Absent) => Op::Write {
+                    kind: Kind::Create,
+                    content,
+                    current,
+                },
                 (RecipeAction::Write, Current::File { id, bytes, .. }) if owns(id) => {
                     if *bytes == content.as_bytes() {
                         Op::Skip
                     } else {
-                        Op::Replace(content)
+                        Op::Write {
+                            kind: Kind::Replace,
+                            content,
+                            current,
+                        }
                     }
                 }
                 (RecipeAction::Write, Current::File { .. }) => {
@@ -476,7 +487,11 @@ impl Recipe {
                         &file.path,
                     ));
                 }
-                (RecipeAction::Merge, Current::Absent) => Op::Merge(content),
+                (RecipeAction::Merge, Current::Absent) => Op::Write {
+                    kind: Kind::Merge,
+                    content,
+                    current,
+                },
                 (RecipeAction::Merge, Current::File { bytes, .. }) => {
                     let text = std::str::from_utf8(bytes)
                         .map_err(|_| AgentsError::NotUtf8(PathBuf::from(&file.path)))?;
@@ -484,7 +499,11 @@ impl Recipe {
                         Op::Skip
                     } else {
                         block::merged(text, &content, "", Path::new(&file.path))?;
-                        Op::Merge(content)
+                        Op::Write {
+                            kind: Kind::Merge,
+                            content,
+                            current,
+                        }
                     }
                 }
                 (RecipeAction::Remove, Current::File { id, .. }) if owns(id) => Op::Remove,
@@ -522,7 +541,9 @@ impl Recipe {
         Ok(())
     }
 
-    /// Commit one write in the documented order.
+    /// Commit one write in the documented order, over the target as `validated` read it. A
+    /// target whose identity is no longer `validated`'s is `recipe-target-changed`, and a
+    /// `Create` never replaces an entry, so a file that appears after validation stays as it is.
     fn write(
         &self,
         held: &Held,
@@ -530,9 +551,14 @@ impl Recipe {
         path: &str,
         content: &str,
         kind: Kind,
+        validated: &Current,
     ) -> Result<(), AgentsError> {
         let changed = |path| AgentsMessage::RecipeTargetChanged { path };
         let (place, current) = self.check_path(path)?;
+        let before = validated.id().cloned();
+        if current.id() != before.as_ref() || (kind == Kind::Create && before.is_some()) {
+            return Err(coded(changed, path));
+        }
         let index = journal.find(path);
         let prior_entry = index
             .map(|i| journal.entries[i].clone())
@@ -541,11 +567,11 @@ impl Recipe {
             .as_ref()
             .map(|e| e.created_dirs.clone())
             .unwrap_or_default();
-        let created_file = match &current {
+        let created_file = match validated {
             Current::Absent => true,
             Current::File { .. } => prior_entry.as_ref().is_some_and(|e| e.created_file),
         };
-        let (bytes, mode, before) = staged_bytes(&current, kind, content, path)?;
+        let (bytes, mode) = staged_bytes(validated, kind, content, path)?;
         let parent = make_parents(path, place.anchor, &place.missing, &mut created_dirs)?;
         let staged = owned::stage(&parent, place.name.as_ref(), bytes.as_bytes(), mode)
             .map_err(|e| io(path, e))?;
@@ -592,20 +618,28 @@ impl Recipe {
             return Err(e);
         }
         self.point("guarded", path);
-        if let Err(e) = owned::commit(
+        // Only a replace of a file that validation read replaces an entry.
+        let replace = kind != Kind::Create && before.is_some();
+        match owned::commit(
             &parent,
             staged,
             place.name.as_ref(),
             bytes.as_bytes(),
-            before.is_some(),
+            replace,
         ) {
-            undo(journal)?;
-            return Err(match e.kind() {
-                std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::InvalidData => {
-                    coded(changed, path)
-                }
-                _ => io(path, e),
-            });
+            Ok(()) => {}
+            Err(owned::CommitError::NotRenamed(e)) => {
+                undo(journal)?;
+                return Err(match e.kind() {
+                    std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::InvalidData => {
+                        coded(changed, path)
+                    }
+                    _ => io(path, e),
+                });
+            }
+            // The staged file is in place. The `pending` entry keeps its staged identity, which
+            // proves the write, so the next run's recovery marks it `done`.
+            Err(owned::CommitError::Renamed(e)) => return Err(io(path, e)),
         }
         self.point("renamed", path);
         if kind == Kind::Unmerge {
@@ -648,8 +682,8 @@ impl Recipe {
         match &current {
             Current::Absent => {
                 // The file is gone already: the removal has nothing left to do.
-                self.prune(&entry.created_dirs);
                 journal.entries.remove(at);
+                self.prune(journal, &entry.created_dirs);
                 return held.save(journal);
             }
             Current::File { id, .. } if *id != owned_id => return Err(coded(removed, path)),
@@ -666,7 +700,7 @@ impl Recipe {
                 .as_deref()
                 .is_some_and(|r| !(entry.created_file && r.trim().is_empty()));
             if keep {
-                return self.write(held, journal, path, "", Kind::Unmerge);
+                return self.write(held, journal, path, "", Kind::Unmerge, &current);
             }
         }
         let parent = place.anchor;
@@ -694,9 +728,9 @@ impl Recipe {
         owned::remove_file_synced(&parent, place.name.as_ref()).map_err(|e| io(path, e))?;
         drop(parent);
         self.point("unlinked", path);
-        self.prune(&entry.created_dirs);
-        self.point("pruned", path);
         journal.entries.remove(at);
+        self.prune(journal, &entry.created_dirs);
+        self.point("pruned", path);
         held.save(journal)?;
         self.point("deleted", path);
         Ok(())
@@ -713,20 +747,32 @@ impl Recipe {
         })
     }
 
-    /// Remove each recorded directory, deepest first, when it is still the directory setup
+    /// Remove each directory of `dirs`, deepest first, when it is still the directory setup
     /// created and it is empty. A directory on the way that is now a link stops the walk.
-    fn prune(&self, dirs: &[DirId]) {
+    ///
+    /// A directory that is still the one setup created but is not empty, or that could not be
+    /// removed, stays owned: its record moves to an entry of `journal` whose path lies below it,
+    /// so the removal of that entry prunes it. The caller has already dropped the entry that
+    /// held `dirs`, and saves `journal` after this.
+    fn prune(&self, journal: &mut Journal, dirs: &[DirId]) {
         for dir in dirs.iter().rev() {
             let Ok(place) = self.walk(&dir.path) else {
                 continue;
             };
-            if place.missing.is_empty() {
-                // Best effort: a directory that cannot be removed stays, which loses nothing.
-                let _ = owned::remove_dir_if(
-                    &place.anchor,
-                    place.name.as_ref(),
-                    (dir.device, dir.inode),
-                );
+            if !place.missing.is_empty() {
+                continue;
+            }
+            let ours = owned::node_at(&place.anchor, place.name.as_ref())
+                .ok()
+                .flatten()
+                .is_some_and(|n| n.kind == NodeKind::Dir && n.id() == (dir.device, dir.inode));
+            if !ours {
+                continue;
+            }
+            let removed =
+                owned::remove_dir_if(&place.anchor, place.name.as_ref(), (dir.device, dir.inode));
+            if !matches!(removed, Ok(true)) {
+                hand_over(journal, dir);
             }
         }
     }
@@ -759,8 +805,8 @@ impl Recipe {
             let is_before = id.as_ref() == entry.before.as_ref();
             let failure = if entry.action == Action::Remove {
                 if id.is_none() {
-                    self.prune(&entry.created_dirs);
                     journal.entries.remove(at);
+                    self.prune(journal, &entry.created_dirs);
                     None
                 } else if is_before {
                     journal.entries[at].restore_prior();
@@ -853,24 +899,19 @@ impl Kind {
     }
 }
 
-/// The bytes a write of `kind` stages over `current`, the mode they get, and the identity of
-/// `current`, the before identity of the entry.
+/// The bytes a write of `kind` stages over `current`, and the mode they get.
 fn staged_bytes(
     current: &Current,
     kind: Kind,
     content: &str,
     path: &str,
-) -> Result<(String, u32, Option<FileId>), AgentsError> {
+) -> Result<(String, u32), AgentsError> {
     match current {
-        Current::Absent => Ok((content_for(kind, "", content, path)?, NEW_FILE_MODE, None)),
-        Current::File { id, mode, bytes } => {
+        Current::Absent => Ok((content_for(kind, "", content, path)?, NEW_FILE_MODE)),
+        Current::File { mode, bytes, .. } => {
             let text = std::str::from_utf8(bytes)
                 .map_err(|_| AgentsError::NotUtf8(PathBuf::from(path)))?;
-            Ok((
-                content_for(kind, text, content, path)?,
-                *mode,
-                Some(id.clone()),
-            ))
+            Ok((content_for(kind, text, content, path)?, *mode))
         }
     }
 }
@@ -883,6 +924,25 @@ fn content_for(kind: Kind, text: &str, content: &str, path: &str) -> Result<Stri
         Kind::Unmerge => {
             Ok(block::unmerged(text, Path::new(path))?.unwrap_or_else(|| text.to_owned()))
         }
+    }
+}
+
+/// Give the record of the created directory `dir` to the first entry that still owns or may own
+/// a file below it, parents first. With no such entry the directory holds only files setup did
+/// not write, so it is the user's now and its record is dropped.
+fn hand_over(journal: &mut Journal, dir: &DirId) {
+    let below = format!("{}/", dir.path);
+    let Some(heir) = journal
+        .entries
+        .iter_mut()
+        .find(|e| e.state != State::Abandoned && e.path.starts_with(&below))
+    else {
+        return;
+    };
+    if !heir.created_dirs.iter().any(|d| d.path == dir.path) {
+        heir.created_dirs.push(dir.clone());
+        heir.created_dirs
+            .sort_by_key(|d| d.path.bytes().filter(|b| *b == b'/').count());
     }
 }
 
@@ -911,6 +971,9 @@ fn discard_temp(place: &Place, staged: &StagedId) {
         let _ = owned::remove_file_synced(&place.anchor, staged.name.as_ref());
     }
 }
+
+#[cfg(test)]
+mod tests;
 
 fn action_word(action: RecipeAction) -> &'static str {
     match action {

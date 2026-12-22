@@ -4,8 +4,8 @@
 //!
 //! A plan is asked for only after the `[hooks] recipes` allowlist names a recipe of the plugin
 //! that claims the harness, and after the preflight of every route: listed, locked, installed,
-//! trusted, not revoked, and allowed by offline mode. `--remove` spawns nothing: the journal
-//! alone says what to remove.
+//! trusted, not revoked, and allowed by offline mode. `--remove` runs the same preflight and
+//! spawns nothing: the journal alone says what to remove.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -77,6 +77,9 @@ pub(crate) fn run(
         trust_hash: String::new(),
     };
     let report = if m.get_flag("remove") {
+        // The same route preflight as a plan, so an untrusted, revoked or unlisted plugin cannot
+        // drive a removal through its journal. Nothing is spawned.
+        routed_hook(&config, plugin, harness, offline_flag).ok_or_else(not_allowed)??;
         let recipe = Recipe::new(&root, &state_dir, owner, policy)
             .map_err(|e| crate::owners::agents_error(&e, &root))?;
         recipe.remove()
