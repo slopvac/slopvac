@@ -42,6 +42,36 @@
         "type": "object"
       }
     },
+    "FixerRoute": {
+      "additionalProperties": false,
+      "description": "A fixer hook and the rules whose findings it may fix.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "hook": {
+          "$ref": "#/$defs/PluginHookRef"
+        },
+        "rules": {
+          "items": {
+            "$ref": "#/$defs/FixerRule"
+          },
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "hook",
+        "rules"
+      ],
+      "type": "object"
+    },
+    "FixerRule": {
+      "description": "A rule pattern of a fixer: a rule id, or `<plugin>:*` for every rule of that plugin.",
+      "pattern": "^(?:[a-z][a-z0-9-]*:\\*|(?:[a-z][a-z0-9-]*:)?[A-Za-z0-9][A-Za-z0-9._-]*)(?![\\s\\S])",
+      "type": "string"
+    },
     "Formats": {
       "additionalProperties": false,
       "description": "Which hook reads each binary format that two or more enabled hooks claim. Project-scoped. A key is a format id of plugin-protocol.md section 5.5.1; `tests/formats_table.rs` holds the keys equal to that list. Semantics: docs/contract/config.md, section 1.3.3.",
@@ -234,6 +264,80 @@
       "pattern": "^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*(?![\\s\\S])",
       "type": "string"
     },
+    "HookSuffix": {
+      "description": "A key of `[hooks.extractors]`: a file suffix such as `.adoc`. Its last segment must not be a suffix that a built-in kind or binary format reads.",
+      "maxLength": 32,
+      "pattern": "^\\.[a-z0-9]+(\\.[a-z0-9]+)*(?![\\s\\S])",
+      "type": "string"
+    },
+    "Hooks": {
+      "additionalProperties": false,
+      "description": "The code hooks that `lint` and `setup` may call. Project-scoped, and a later layer replaces each list. A code plugin starts only for a hook that `[formats]`, `[review] provider` or this table names, and only when its trust hash is authorized. Semantics: docs/contract/config.md, section 1.3.4.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "extractors": {
+          "additionalProperties": {
+            "$ref": "#/$defs/PluginHookRef"
+          },
+          "description": "File suffixes to extractor hooks. The longest matching key wins.",
+          "propertyNames": {
+            "$ref": "#/$defs/HookSuffix"
+          },
+          "type": "object"
+        },
+        "fixers": {
+          "description": "Fixer hooks, in the order they receive findings.",
+          "items": {
+            "$ref": "#/$defs/FixerRoute"
+          },
+          "type": "array"
+        },
+        "options": {
+          "additionalProperties": {
+            "type": "object"
+          },
+          "description": "The `options` sent to a hook that `reporters` or `recipes` lists. A table enables nothing.",
+          "propertyNames": {
+            "$ref": "#/$defs/PluginHookRef"
+          },
+          "type": "object"
+        },
+        "recipes": {
+          "description": "The recipe hooks that `setup` may run.",
+          "items": {
+            "$ref": "#/$defs/PluginHookRef"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "reporters": {
+          "description": "The reporter hooks that `--format plugin:<plugin>:<hook>` may select.",
+          "items": {
+            "$ref": "#/$defs/PluginHookRef"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "scorers": {
+          "description": "Scorer hooks, each listed once.",
+          "items": {
+            "$ref": "#/$defs/ScorerRoute"
+          },
+          "type": "array"
+        },
+        "taggers": {
+          "description": "Tagger hooks. The list order changes no result.",
+          "items": {
+            "$ref": "#/$defs/PluginHookRef"
+          },
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "type": "object"
+    },
     "IndexConfig": {
       "additionalProperties": false,
       "description": "Which plugin indexes `slopvac plugins search` reads. Project-scoped: no user config, environment variable, front matter or override sets it. Naming an index grants it no trust. Semantics: docs/contract/plugin-index.md, sections 5 and 6.",
@@ -339,6 +443,11 @@
       ],
       "unevaluatedProperties": false
     },
+    "PluginHookRef": {
+      "description": "A code hook of a plugin: `<plugin>:<hook>`. The run checks, before any plugin starts, that the plugin is listed, installed and trusted, and declares the hook with the kind and claim its key needs.",
+      "pattern": "^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*(?![\\s\\S])",
+      "type": "string"
+    },
     "Profile": {
       "description": "A built-in strictness tier, as a name or as a table that adds a severity shift. A profile sets gate thresholds and shifts severities, and nothing else.",
       "else": {
@@ -416,6 +525,27 @@
         "suggestion",
         "off"
       ]
+    },
+    "ScorerRoute": {
+      "additionalProperties": false,
+      "description": "A scorer hook and the least score that passes the document's gate.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "hook": {
+          "$ref": "#/$defs/PluginHookRef"
+        },
+        "min": {
+          "description": "A score below `min` fails the document's gate. Without it the score is reported only.",
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "hook"
+      ],
+      "type": "object"
     },
     "Settings": {
       "description": "Settings that a layer below the project config, an override, a genre block and front matter can all set. Each layer patches the one below field by field. Maps merge by key. Lists and scalars replace.",
@@ -590,6 +720,9 @@
     },
     "guidance": {
       "$ref": "#/$defs/Guidance"
+    },
+    "hooks": {
+      "$ref": "#/$defs/Hooks"
     },
     "index": {
       "$ref": "#/$defs/IndexConfig"

@@ -25,6 +25,14 @@ static RULE_KEY: LazyLock<Validator> = LazyLock::new(|| by_pattern(RULE_KEY_PATT
 static PLUGIN: LazyLock<Validator> =
     LazyLock::new(|| by_pattern(&slopvac_model::plugin_id_pattern()));
 static INDEX_NAME: LazyLock<Validator> = LazyLock::new(|| by_pattern(&index_name_pattern()));
+static HOOK_SUFFIX: LazyLock<Validator> = LazyLock::new(|| {
+    validator(&json!({
+        "type": "string",
+        "maxLength": HOOK_SUFFIX_MAX,
+        "pattern": HOOK_SUFFIX_PATTERN,
+    }))
+});
+static FIXER_RULE: LazyLock<Validator> = LazyLock::new(|| by_pattern(FIXER_RULE_PATTERN));
 static INDEX_SOURCE: LazyLock<Validator> = LazyLock::new(|| {
     validator(&json!({
         "type": "string",
@@ -49,6 +57,16 @@ fn source() -> impl Strategy<Value = String> {
         3 => "(oci|https)://[a-z0-9@ \t/?#.:\u{a0}\n-]{0,14}",
         1 => "(http|git\\+https|file)?(://)?[a-z0-9@ /?#.:-]{0,14}",
         1 => any::<String>(),
+    ]
+}
+
+/// Strings near the suffix form: dots, letters of both cases, digits, long runs, and
+/// arbitrary text.
+fn suffix() -> impl Strategy<Value = String> {
+    prop_oneof![
+        "[.a-zA-Z0-9\n]{0,40}",
+        "\\.[a-z0-9]{1,30}(\\.[a-z0-9]{0,4})?",
+        any::<String>(),
     ]
 }
 
@@ -80,6 +98,16 @@ proptest! {
     #[test]
     fn the_index_name_check_and_pattern_agree(s in text()) {
         prop_assert_eq!(is_index_name(&s), valid(&INDEX_NAME, &s));
+    }
+
+    #[test]
+    fn the_hook_suffix_check_and_pattern_agree(s in suffix()) {
+        prop_assert_eq!(is_hook_suffix(&s), valid(&HOOK_SUFFIX, &s));
+    }
+
+    #[test]
+    fn the_fixer_rule_check_and_pattern_agree(s in text()) {
+        prop_assert_eq!(is_fixer_rule(&s), valid(&FIXER_RULE, &s));
     }
 
     #[test]

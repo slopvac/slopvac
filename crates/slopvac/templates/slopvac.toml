@@ -144,6 +144,23 @@ profile = "normal"
 # for a built-in extractor.
 # xltx = "plugin:hook"
 
+# The code hooks that `lint` and `setup` may call.
+# [hooks]
+# File suffixes to extractor hooks.
+# extractors = {}
+# Fixer hooks, in the order they receive findings.
+# fixers = []
+# The `options` sent to a hook that `reporters` or `recipes` lists.
+# options = {}
+# The recipe hooks that `setup` may run.
+# recipes = []
+# The reporter hooks that `--format plugin:<plugin>:<hook>` may select.
+# reporters = []
+# Scorer hooks, each listed once.
+# scorers = []
+# Tagger hooks.
+# taggers = []
+
 # Agent review.
 # [review]
 # Model name of the author.

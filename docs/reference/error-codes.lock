@@ -455,9 +455,12 @@ config-missing-key error
 config-no-schema-version text
 config-not-found error
 config-noun-any-plugin-id text
+config-noun-fixer-rule text
 config-noun-hook-ref text
+config-noun-hook-suffix text
 config-noun-index-name text
 config-noun-pack-id text
+config-noun-plugin-hook text
 config-noun-plugin-id text
 config-noun-reference text
 config-noun-relative-path text
