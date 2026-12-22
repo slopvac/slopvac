@@ -159,7 +159,7 @@ Each request names one hook id, so a batch holds documents for a single hook.
 
 The rules below cover hooks that receive a UTF-8 `PluginDocument`. Spans from a binary extractor follow section 5.5.3 instead.
 
-Spans use the `Span` def in `common.schema.json`. They are half-open byte ranges into the UTF-8 `text` of the document in the same request. A span must lie inside the text and on character boundaries. The host drops a span that does not. It counts that as `plugin-output-invalid`, which makes the run incomplete. Semantics for line and column conversion are in the position rules in [positions.md](positions.md). A plugin reports spans in bytes.
+Spans use the [`WireSpan`](../../schemas/v3/plugin-protocol.schema.json#/$defs/WireSpan) def in `plugin-protocol.schema.json`. Like every protocol message (section 9), a `WireSpan` is open: the host ignores a key other than `start` and `end`. The closed `Span` def in `common.schema.json` stays the span of the lint report. Spans are half-open byte ranges into the UTF-8 `text` of the document in the same request. A span must lie inside the text and on character boundaries. The host drops a span that does not. It counts that as `plugin-output-invalid`, which makes the run incomplete. Semantics for line and column conversion are in the position rules in [positions.md](positions.md). A plugin reports spans in bytes.
 
 The segments of one document must be in source order and must not overlap. A segment may start where the one before it ends. A list that breaks this rule is `plugin-output-invalid` for that document.
 

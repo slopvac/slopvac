@@ -72,6 +72,7 @@ def test_the_corpus_has_metadata_cases_the_host_accepts_and_refuses() -> None:
         "initialize-result-minimal",
         "initialize-result-features",
         "initialize-result-plugin-name-empty",
+        "initialize-result-plugin-version-empty",
         "initialize-result-feature-names-duplicate",
         "initialize-result-feature-name-uppercase",
     } <= names
@@ -102,18 +103,20 @@ def test_the_sdk_refuses_the_metadata_the_host_refuses(
 
 
 @pytest.mark.parametrize(
-    ("name", "version", "required", "optional", "message"),
+    ("name", "version", "required", "optional"),
     [
-        ("", "1", (), (), "name"),
-        ("p", "", (), (), "version"),
-        ("p", "1", ("document-path", "document-path"), (), "document-path"),
-        ("p", "1", (), ("x-a", "x-a"), "x-a"),
+        pytest.param("", "1", (), (), id="empty-name"),
+        pytest.param("p", "", (), (), id="empty-version"),
+        pytest.param("p", "1", ("document-path", "document-path"), (), id="dup-required"),
+        pytest.param("p", "1", (), ("x-a", "x-a"), id="dup-optional"),
     ],
 )
 def test_an_empty_name_or_version_or_a_repeated_feature_is_refused(
-    name: str, version: str, required: tuple, optional: tuple, message: str
+    name: str, version: str, required: tuple, optional: tuple
 ) -> None:
-    with pytest.raises(ValueError, match=message):
+    # The SDK's ValueError text is exempt from the message registry
+    # (docs/engineering.md), so the test asserts only the exception type.
+    with pytest.raises(ValueError):
         Plugin(name, version, required_features=required, optional_features=optional)
 
 

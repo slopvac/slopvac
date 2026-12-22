@@ -152,7 +152,7 @@ impl ProtocolReader for HostReader {
             "message" => read_message(&case.bytes),
             "reply:error" => read_error_object(&case.bytes),
             "reply:initialize" => handshake(&case.bytes),
-            "declaration" => decode::<PluginDeclaration>(&case.bytes),
+            "declaration" => declaration(&case.bytes),
             "path:document" => document_path(case),
             "path:resolve" => self.resolve(case),
             _ => {
@@ -227,11 +227,11 @@ fn read_error_object(bytes: &[u8]) -> Outcome {
     }
 }
 
-fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Outcome {
+fn declaration(bytes: &[u8]) -> Outcome {
     let Ok(v) = strict::parse(bytes) else {
         return Outcome::Refuse(VIOLATION.into());
     };
-    match slopvac_plugins::typed::from_value::<T>(&v) {
+    match PluginDeclaration::from_json(&v) {
         Ok(_) => Outcome::Accept(None),
         Err(_) => Outcome::Refuse(OUTPUT_INVALID.into()),
     }

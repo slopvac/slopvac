@@ -7,6 +7,9 @@
 # kind = "property-removed"
 # reason = "Why the break is acceptable."
 # approved_by = "reviewer name"
+#
+# Optional `from` and `to` bind an entry to one exact transition, written as the
+# finding shows the old and new values (for example `false` and `(absent)`).
 
 [[allow]]
 file = "plugin-manifest.schema.json"
@@ -3745,6 +3748,8 @@ approved_by = "owner, corpus bundle B, 2026-12-22 (slopvac-8l4.9.216.13)"
 file = "plugin-protocol.schema.json"
 pointer = "/$defs/FixEdit/properties/span/$ref(plugin-protocol.schema.json#/$defs/WireSpan)/additionalProperties"
 kind = "constraint-loosened"
+from = "false"
+to = "(absent)"
 reason = "FixEdit.span now accepts unknown keys, as the approved WireSpan contract text says the host must; no span a plugin sends today is refused (B1)."
 approved_by = "owner, corpus bundle B, 2026-12-22 (slopvac-8l4.9.216.13)"
 
@@ -3773,6 +3778,8 @@ approved_by = "owner, corpus bundle B, 2026-12-22 (slopvac-8l4.9.216.13)"
 file = "plugin-protocol.schema.json"
 pointer = "/$defs/PluginFinding/properties/span/$ref(plugin-protocol.schema.json#/$defs/WireSpan)/additionalProperties"
 kind = "constraint-loosened"
+from = "false"
+to = "(absent)"
 reason = "PluginFinding.span now accepts unknown keys, as the approved WireSpan contract text says the host must; no span a plugin sends today is refused (B1)."
 approved_by = "owner, corpus bundle B, 2026-12-22 (slopvac-8l4.9.216.13)"
 
@@ -3794,6 +3801,8 @@ approved_by = "owner, corpus bundle B, 2026-12-22 (slopvac-8l4.9.216.13)"
 file = "plugin-protocol.schema.json"
 pointer = "/$defs/Segment/properties/span/$ref(plugin-protocol.schema.json#/$defs/WireSpan)/additionalProperties"
 kind = "constraint-loosened"
+from = "false"
+to = "(absent)"
 reason = "Segment.span now accepts unknown keys, as the approved WireSpan contract text says the host must; no span a plugin sends today is refused (B1)."
 approved_by = "owner, corpus bundle B, 2026-12-22 (slopvac-8l4.9.216.13)"
 
@@ -3808,6 +3817,8 @@ approved_by = "owner, corpus bundle B, 2026-12-22 (slopvac-8l4.9.216.13)"
 file = "plugin-protocol.schema.json"
 pointer = "/$defs/Tag/properties/span/$ref(plugin-protocol.schema.json#/$defs/WireSpan)/additionalProperties"
 kind = "constraint-loosened"
+from = "false"
+to = "(absent)"
 reason = "Tag.span now accepts unknown keys, as the approved WireSpan contract text says the host must; no span a plugin sends today is refused (B1)."
 approved_by = "owner, corpus bundle B, 2026-12-22 (slopvac-8l4.9.216.13)"
 

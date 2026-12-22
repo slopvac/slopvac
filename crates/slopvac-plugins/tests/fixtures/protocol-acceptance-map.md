@@ -159,7 +159,7 @@ These cases test the body limit a caller hands to the frame reader. They do not 
 | `schemas/v3/plugin-protocol.schema.json` types `limits.maxBatchDocuments` and `limits.maxInFlight` with `minimum: 1`. | `initialize-result-limit-max-batch-documents-zero`, `initialize-result-limit-max-in-flight-zero` |
 | Fields for sizes, counts, spans and finding indices also require 0 or more | `initialize-result-limit-negative` |
 | Integer, string and boolean fields are strict, as JSON types are | `initialize-result-network-string`, `initialize-result-version-string` |
-| Program name and version of the host or the plugin. | `initialize-result-plugin-name-empty` |
+| Program name and version of the host or the plugin. | `initialize-result-plugin-name-empty`, `initialize-result-plugin-version-empty` |
 | Protocol version. An integer of 1 or more, with no upper bound. | `initialize-result-protocol-version-negative`, `initialize-result-protocol-version-zero` |
 | A name that is neither registered nor prefixed is ignored as unknown, and as a required feature it stops the load. | `initialize-result-unknown-feature-name-shape` |
 | A reply that lists a format the manifest does not list for the same hook is `plugin-declaration-mismatch` (section 4.3). | `initialize-result-unknown-format-id-is-decoded` |

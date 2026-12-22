@@ -3,8 +3,10 @@
 //! serde derive also reads a struct from a sequence, its fields in order, so `[1, 2]` decodes
 //! as a `Span`. The protocol gives every message shape `type: object` and says that a field of
 //! the wrong type makes the message invalid (plugin-protocol.md section 9), so the host decodes
-//! through [`from_value`], which refuses that positional form. Everything else decodes as
-//! `serde_json::from_value` decodes it.
+//! through [`from_value`], which refuses that positional form. The adapter is crate-private and
+//! covers only the host's protocol types. It hands a map key to serde as a borrowed string, so a
+//! map whose key type is not a string type (`BTreeMap<u8, _>`) fails here, though
+//! `serde_json::from_value` would decode it. No protocol type has such a map.
 //!
 //! The check covers each struct that serde asks this deserializer for: the top value, a field,
 //! a list element, an `Option` and an externally tagged enum variant. It does not cover a struct
@@ -28,7 +30,7 @@ use serde_json::{Error, Value};
 ///
 /// # Errors
 /// The decode error, when `v` does not have the shape of `T`.
-pub fn from_value<T: DeserializeOwned>(v: &Value) -> Result<T, Error> {
+pub(crate) fn from_value<T: DeserializeOwned>(v: &Value) -> Result<T, Error> {
     T::deserialize(ObjectOnly(v))
 }
 

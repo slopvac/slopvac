@@ -381,6 +381,17 @@ pub struct PluginDeclaration {
     pub features: FeatureSet,
 }
 
+impl PluginDeclaration {
+    /// Decode a declaration from parsed JSON as the host does: each struct in it must be a JSON
+    /// object, so a positional array is refused (plugin-protocol.md section 9).
+    ///
+    /// # Errors
+    /// The decode error, when `v` is not a valid declaration.
+    pub fn from_json(v: &serde_json::Value) -> Result<Self, serde_json::Error> {
+        crate::typed::from_value(v)
+    }
+}
+
 impl<'de> Deserialize<'de> for PluginDeclaration {
     /// Decodes the declaration, then refuses a `binary-extractor` hook that lists a format the
     /// protocol does not define (section 5.5.1). Only the manifest is held to that closed list:
