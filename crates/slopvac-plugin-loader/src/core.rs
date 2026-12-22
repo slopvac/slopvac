@@ -40,3 +40,13 @@ pub fn core_source() -> EmbeddedSource {
         ],
     )
 }
+
+/// The files that the built-in core pack provides, with the globs of its manifest expanded as
+/// the loader expands them.
+///
+/// # Errors
+/// [`crate::PackError`] when the embedded manifest or listing is unusable, which the tests of
+/// the core pack rule out.
+pub fn core_provides() -> Result<crate::Provides, crate::PackError> {
+    crate::pack::expanded_provides(&core_source(), crate::Source::Core)
+}

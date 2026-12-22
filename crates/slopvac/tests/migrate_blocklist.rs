@@ -17,6 +17,9 @@ use rstest::rstest;
 use serde_json::Value;
 use snapbox::cmd::{Command, cargo_bin};
 
+mod isolated_home;
+use isolated_home::TestHome;
+
 const VOCABULARY: &str = "core:ste-words.word-outside-controlled-vocabulary";
 const VOCABULARY_2X: &str = "ste-words.word-outside-controlled-vocabulary";
 const RULE: &str = "\"ste-words.word-outside-controlled-vocabulary\"";
@@ -29,7 +32,7 @@ const DOCUMENT: &str = "The deploy failed. The launch failed.\n";
 const OVERRIDE_PATH: &str =
     "\n[[overrides]]\nfiles = [\"docs/**\"]\n[overrides.vocabulary]\npath = \"launch.toml\"\n";
 
-fn slopvac() -> Command {
+fn slopvac(home: &TestHome) -> Command {
     let mut cmd = Command::new(cargo_bin!("slopvac"));
     for var in [
         "SLOPVAC_OFFLINE",
@@ -39,7 +42,7 @@ fn slopvac() -> Command {
     ] {
         cmd = cmd.env_remove(var);
     }
-    cmd.env("NO_COLOR", "1").env("SLOPVAC_NO_UPDATE_CHECK", "1")
+    home.snapbox(cmd.env("NO_COLOR", "1").env("SLOPVAC_NO_UPDATE_CHECK", "1"))
 }
 
 /// A project: the 2.x `config`, two blocklists, and one document inside `docs` and one outside.
@@ -56,8 +59,8 @@ fn project(config: &str) -> tempfile::TempDir {
 }
 
 /// The vocabulary findings of `file` as `(severity, word)`, after the migration.
-fn findings(root: &Path, file: &str) -> Vec<(String, String)> {
-    let out = slopvac()
+fn findings(home: &TestHome, root: &Path, file: &str) -> Vec<(String, String)> {
+    let out = slopvac(home)
         .current_dir(root)
         .args(["lint", "--format", "json", file])
         .output()
@@ -90,15 +93,16 @@ fn expected(items: &[(&str, &str)]) -> Vec<(String, String)> {
 /// outside it.
 fn migrated(config: &str) -> [Vec<(String, String)>; 2] {
     let dir = project(config);
-    slopvac()
+    let home = TestHome::new().expect("create the private home");
+    slopvac(&home)
         .arg("migrate")
         .arg(dir.path())
         .args(["--write", "--preserve-behavior"])
         .assert()
         .code(0);
     [
-        findings(dir.path(), "docs/in.md"),
-        findings(dir.path(), "out.md"),
+        findings(&home, dir.path(), "docs/in.md"),
+        findings(&home, dir.path(), "out.md"),
     ]
 }
 
@@ -163,7 +167,8 @@ fn a_moved_blocklist_reports_at_the_2x_level_in_every_file(
 /// stderr.
 fn refused(config: &str) -> Result<String, Box<dyn std::error::Error>> {
     let dir = project(config);
-    let assert = slopvac()
+    let home = TestHome::new().expect("create the private home");
+    let assert = slopvac(&home)
         .arg("migrate")
         .arg(dir.path())
         .args(["--write", "--preserve-behavior"])

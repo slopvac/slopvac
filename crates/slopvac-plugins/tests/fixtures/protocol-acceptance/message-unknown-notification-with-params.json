@@ -1,0 +1,6 @@
+{
+  "area": "ignored-fields",
+  "kind": "message",
+  "expect": "accept",
+  "contract": "Any other unknown notification is dropped"
+}

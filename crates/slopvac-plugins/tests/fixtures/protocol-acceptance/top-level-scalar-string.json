@@ -1,0 +1,7 @@
+{
+  "area": "envelope",
+  "kind": "message",
+  "expect": "refuse",
+  "contract": "The body is a JSON object.",
+  "code": "plugin-protocol-violation"
+}

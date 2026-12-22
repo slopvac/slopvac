@@ -1,0 +1,7 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "| -32005 | `request-cancelled` |",
+  "code": "request-cancelled"
+}

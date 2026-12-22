@@ -10,6 +10,7 @@ went, and the rules a consumer relies on. Field descriptions live in the schema.
 An integer field of a report, such as a line, a column or a count, follows the [whole-number rule](README.md#whole-numbers): a reader takes `3.0` as `3`.
 
 - `schema_version` is 3. Lint JSON jumps from 1 to 3, so no report carries 2.
+- JSON escapes: every JSON that slopvac writes through its shared writer (`lint --format json`, `codeclimate` and `rdjsonl`, `lint --explain-config --format json`, and the JSON of `rules`, `explain`, `doctor` and the `plugins` commands) spells C1 controls (U+0080 to U+009F), U+061C, U+200E, U+200F, U+2028, U+2029, U+202A to U+202E and U+2066 to U+2069 appear as lowercase `\uXXXX` escapes. The C0 controls, the quote and the backslash are escaped as JSON requires. The text outside those characters is written as is. A JSON parser reads back the exact string, and a terminal or editor shows the escape instead of its effect. SARIF keeps its percent-encoded URIs, and a locator keeps its `%XX` form (see [Locator](#locator)).
 - Consumers must branch on `notices[].code` and `unchecked[].code`, never on the message
   text. A code keeps its meaning for the whole 3.x line. Codes are kebab-case.
 - Extractors share four codes: `extract-unsupported`, `extract-malformed`, `extract-budget`

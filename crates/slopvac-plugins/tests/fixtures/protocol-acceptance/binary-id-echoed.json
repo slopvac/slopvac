@@ -1,0 +1,6 @@
+{
+  "area": "id-echo",
+  "kind": "reply:binary-extractor",
+  "expect": "accept",
+  "contract": "A result holds exactly one entry per document, and each entry echoes the document `id`."
+}

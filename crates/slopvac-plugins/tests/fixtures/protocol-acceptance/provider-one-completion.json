@@ -1,0 +1,6 @@
+{
+  "area": "shapes",
+  "kind": "reply:provider",
+  "expect": "accept",
+  "contract": "An entry without `error` must carry `text` and `model`."
+}

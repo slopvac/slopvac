@@ -1,0 +1,7 @@
+{
+  "area": "envelope",
+  "kind": "message",
+  "expect": "refuse",
+  "contract": "Strings, null, fractions and larger values are invalid in v1.",
+  "code": "plugin-protocol-violation"
+}

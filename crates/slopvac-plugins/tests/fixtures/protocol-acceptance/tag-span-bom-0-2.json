@@ -1,0 +1,10 @@
+{
+  "area": "spans",
+  "kind": "reply:tagger",
+  "expect": "refuse",
+  "contract": "It is not inside the BOM (offsets 1 and 2 of a BOM file).",
+  "code": "plugin-output-invalid",
+  "request": {
+    "text": "﻿a"
+  }
+}

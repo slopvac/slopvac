@@ -204,7 +204,7 @@ pub enum SyncError {
         why: String,
     },
     /// Fetched or read content does not hash to the locked digest.
-    #[error("{}", messages::digest_mismatch(id, expected, actual))]
+    #[error("{}", messages::digest_mismatch(id, expected, actual, relock.as_deref()))]
     DigestMismatch {
         /// Pack id.
         id: PackId,
@@ -212,6 +212,11 @@ pub enum SyncError {
         expected: String,
         /// Computed digest.
         actual: String,
+        /// The path source of a plugin in the project's own directory, whose owner can lock the
+        /// changed content again. The message then names the command that does it. `None` for
+        /// content that came from a registry, an archive or a commit, which only a changed source
+        /// explains.
+        relock: Option<String>,
     },
     /// The manifest does not have the shape of a pack artifact.
     #[error("{}", messages::layout(id, why))]

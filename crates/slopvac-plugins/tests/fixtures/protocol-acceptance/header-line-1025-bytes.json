@@ -1,0 +1,7 @@
+{
+  "area": "framing",
+  "kind": "frame",
+  "expect": "refuse",
+  "contract": "A header line has at most 1024 bytes, and a header block has at most 8 lines.",
+  "code": "plugin-protocol-violation"
+}

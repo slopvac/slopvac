@@ -1,0 +1,7 @@
+{
+  "area": "shapes",
+  "kind": "declaration",
+  "expect": "refuse",
+  "contract": "It states `network`, every hook the plugin may offer, and the features it may require or request.",
+  "code": "plugin-output-invalid"
+}

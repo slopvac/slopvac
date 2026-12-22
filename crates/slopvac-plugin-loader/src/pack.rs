@@ -712,6 +712,20 @@ fn file_count(p: &Provides, with_prime: bool) -> usize {
         .sum::<usize>()
 }
 
+/// The files that the `provides` table of the pack in `source` names once the loader has expanded
+/// its globs, the `prime` list included, as [`LoadedPack`] reads them. It reads the manifest and
+/// lists the pack, and reads no other file, so it checks nothing else about the pack and runs
+/// none of its code. `origin` decides which ids the manifest may use, as for a load.
+///
+/// # Errors
+/// [`PackError`] for a manifest that does not parse, an id that `origin` refuses, a glob over
+/// the limits or that does not parse, and a pack that cannot be listed.
+pub fn expanded_provides(source: &dyn PackSource, origin: Source) -> Result<Provides, PackError> {
+    let text = source.manifest_text()?;
+    let manifest = LoadedPack::parse_manifest(&text, origin)?;
+    expand(source, &manifest.provides, true)
+}
+
 /// The name that lint gives a file a pack provides: its file name without the last dotted
 /// suffix. A dotfile such as `.first` gives the empty name.
 #[must_use]

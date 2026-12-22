@@ -1,0 +1,7 @@
+{
+  "area": "errors",
+  "kind": "reply:error",
+  "expect": "accept",
+  "contract": "| -32008 | `binary-input-declined` |",
+  "value": "binary-input-declined"
+}

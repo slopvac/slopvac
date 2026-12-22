@@ -1,0 +1,6 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "accept",
+  "contract": "| `no-source` | A valid container with no embedded source for the format"
+}

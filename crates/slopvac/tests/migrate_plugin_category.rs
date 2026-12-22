@@ -13,6 +13,9 @@ use std::process::Output;
 
 use snapbox::cmd::{Command, cargo_bin};
 
+mod isolated_home;
+use isolated_home::TestHome;
+
 /// A relaxed 2.x config whose override switches to the strict profile. The preserved override
 /// turns off the `diagram` and `terms` categories, which 2.x did not have.
 const CONFIG_2X: &str = "schema_version = 2\nprofile = \"relaxed\"\n\n[[overrides]]\n\
@@ -24,6 +27,7 @@ const ADDED: [&str; 2] = ["diagram", "terms"];
 /// A project and the per-user directories of one test.
 struct Sandbox {
     dir: tempfile::TempDir,
+    home: TestHome,
 }
 
 impl Sandbox {
@@ -33,7 +37,10 @@ impl Sandbox {
         fs::create_dir_all(project.join("docs")).unwrap();
         fs::write(project.join("slopvac.toml"), CONFIG_2X).unwrap();
         fs::write(project.join("docs/guide.md"), "# Guide\n\nStart here.\n").unwrap();
-        Self { dir }
+        Self {
+            dir,
+            home: TestHome::new().expect("create the private home"),
+        }
     }
 
     fn project(&self) -> PathBuf {
@@ -45,7 +52,6 @@ impl Sandbox {
     }
 
     fn slopvac(&self) -> Command {
-        let home = self.dir.path().join("home");
         let mut cmd = Command::new(cargo_bin!("slopvac"));
         for var in [
             "SLOPVAC_OFFLINE",
@@ -57,15 +63,11 @@ impl Sandbox {
         ] {
             cmd = cmd.env_remove(var);
         }
-        cmd.current_dir(self.project())
-            .env("NO_COLOR", "1")
-            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
-            .env("HOME", &home)
-            .env("SLOPVAC_CACHE_DIR", home.join("cache"))
-            .env("XDG_CACHE_HOME", home.join("cache"))
-            .env("XDG_CONFIG_HOME", home.join("config"))
-            .env("XDG_DATA_HOME", home.join("data"))
-            .env("XDG_STATE_HOME", home.join("state"))
+        self.home.snapbox(
+            cmd.current_dir(self.project())
+                .env("NO_COLOR", "1")
+                .env("SLOPVAC_NO_UPDATE_CHECK", "1"),
+        )
     }
 
     /// `migrate --write --preserve-behavior` on the project.

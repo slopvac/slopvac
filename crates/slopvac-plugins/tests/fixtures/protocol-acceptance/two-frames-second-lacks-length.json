@@ -1,0 +1,7 @@
+{
+  "area": "framing",
+  "kind": "frame",
+  "expect": "refuse",
+  "contract": "`Content-Length` is required.",
+  "code": "plugin-protocol-violation"
+}

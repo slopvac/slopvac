@@ -1,0 +1,7 @@
+{
+  "area": "strict-json",
+  "kind": "message",
+  "expect": "refuse",
+  "contract": "| JSON nesting depth | 64 | A reader rejects deeper values as a framing error. |",
+  "code": "plugin-protocol-violation"
+}

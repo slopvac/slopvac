@@ -1,0 +1,7 @@
+{
+  "area": "paths",
+  "kind": "path:resolve",
+  "expect": "refuse",
+  "contract": "It is relative, and has no `..` segment, no drive letter and no backslash.",
+  "code": "plugin-output-invalid"
+}

@@ -1,0 +1,7 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "| `encrypted` | The container is encrypted or protected by a password.",
+  "code": "binary-encrypted"
+}

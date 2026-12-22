@@ -1,0 +1,6 @@
+{
+  "area": "absent-null",
+  "kind": "reply:extractor",
+  "expect": "accept",
+  "contract": "text is the converted text when it differs from the source bytes in span"
+}

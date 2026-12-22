@@ -1,0 +1,7 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "The plugin may add codes from -32050 to -32099 for its own use if it also sets `data.slopvac_code`, and the host treats them as `internal-error`.",
+  "code": "internal-error"
+}

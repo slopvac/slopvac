@@ -1,0 +1,7 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "| -32006 | `document-invalid` |",
+  "code": "document-invalid"
+}

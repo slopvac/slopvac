@@ -1,0 +1,8 @@
+{
+  "area": "framing",
+  "kind": "frame",
+  "expect": "refuse",
+  "contract": "A frame that arrives only in part when the deadline passes counts as no reply.",
+  "code": "plugin-protocol-violation",
+  "note": "The contract fixes a stalled frame (deadline, plugin-timeout). It does not state what a stream that ends mid-frame is; the host reads the end of the stream inside a frame as a framing error."
+}

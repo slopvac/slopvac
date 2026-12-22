@@ -1,0 +1,7 @@
+{
+  "area": "absent-null",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "Any other value, `null` included, is `plugin-output-invalid`.",
+  "code": "plugin-output-invalid"
+}

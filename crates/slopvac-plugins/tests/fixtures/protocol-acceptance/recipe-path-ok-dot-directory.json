@@ -1,0 +1,6 @@
+{
+  "area": "paths",
+  "kind": "reply:recipe",
+  "expect": "accept",
+  "contract": "Only recipes return paths. Each is relative to the project root with the same restrictions."
+}

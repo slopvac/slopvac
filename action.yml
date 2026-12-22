@@ -75,9 +75,10 @@ inputs:
     description: >-
       slopvac version to install, for example "3.0.0".
       Until 3.0.0 is released, set it to "3.0.0rc1" or later.
-      An empty value installs the latest stable release, which is still a 2.x package,
+      An empty value installs the latest stable release, pinned to its exact version
+      and PyPI sha256 hashes (the log shows both). That release is still a 2.x package,
       and the Action refuses a slopvac older than 3.0.
-      Pin it for reproducible CI.
+      Setting it is the reproducible choice, and an explicit value is passed through unchanged.
     required: false
     default: ""
   profile:
@@ -173,13 +174,8 @@ runs:
       env:
         VERSION: ${{ inputs.version }}
         UV_TOOL_BIN_DIR: ${{ runner.temp }}/slopvac-bin
-      run: |
-        set -euo pipefail
-        if [[ -n "$VERSION" ]]; then
-          uv tool install --quiet "slopvac==$VERSION"
-        else
-          uv tool install --quiet slopvac
-        fi
+        ACTION_PATH: ${{ github.action_path }}
+      run: python3 "$ACTION_PATH/scripts/action_v3.py" install
 
     # An empty `version` resolves to PyPI's latest stable release, which is a
     # 2.x package without the 3.x command line. Fail closed here, with

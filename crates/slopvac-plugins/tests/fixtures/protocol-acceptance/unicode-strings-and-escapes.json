@@ -1,0 +1,6 @@
+{
+  "area": "strict-json",
+  "kind": "message",
+  "expect": "accept",
+  "contract": "The body is one JSON value in UTF-8"
+}

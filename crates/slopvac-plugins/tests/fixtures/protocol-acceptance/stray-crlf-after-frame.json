@@ -1,0 +1,7 @@
+{
+  "area": "framing",
+  "kind": "frame",
+  "expect": "refuse",
+  "contract": "The plugin writes nothing but frames to standard output. Any other byte there is a framing error.",
+  "code": "plugin-protocol-violation"
+}

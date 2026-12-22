@@ -1,0 +1,7 @@
+{
+  "area": "framing",
+  "kind": "frame",
+  "expect": "refuse",
+  "contract": "A second `Content-Length` header, even with the same value, is a framing error.",
+  "code": "plugin-protocol-violation"
+}

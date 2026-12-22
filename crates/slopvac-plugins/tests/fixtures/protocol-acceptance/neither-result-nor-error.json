@@ -1,0 +1,7 @@
+{
+  "area": "envelope",
+  "kind": "message",
+  "expect": "refuse",
+  "contract": "Success or error response.",
+  "code": "plugin-protocol-violation"
+}

@@ -1,0 +1,6 @@
+{
+  "area": "shapes",
+  "kind": "reply:recipe",
+  "expect": "accept",
+  "contract": "The plan."
+}

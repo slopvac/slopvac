@@ -1,0 +1,20 @@
+{
+  "area": "fixer-envelope",
+  "kind": "reply:fixer",
+  "expect": "refuse",
+  "contract": "Each edit names one of them by index in `finding` and must lie inside that finding's span, endpoints included. A zero-width edit at the start or end of the span counts as inside.",
+  "code": "plugin-output-invalid",
+  "request": {
+    "text": "hello world",
+    "findings": [
+      [
+        0,
+        5
+      ],
+      [
+        6,
+        11
+      ]
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "area": "framing",
+  "kind": "frame",
+  "expect": "refuse",
+  "contract": "A value that overflows either conversion, or that exceeds the limit, is a framing error.",
+  "code": "plugin-protocol-violation"
+}

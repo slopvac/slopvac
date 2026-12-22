@@ -1,0 +1,10 @@
+{
+  "area": "spans",
+  "kind": "reply:tagger",
+  "expect": "refuse",
+  "contract": "Fields for sizes, counts, spans and finding indices also require 0 or more",
+  "code": "plugin-output-invalid",
+  "request": {
+    "text": "aéb"
+  }
+}

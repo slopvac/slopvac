@@ -1,0 +1,9 @@
+{
+  "area": "size-cap",
+  "kind": "frame",
+  "expect": "accept",
+  "contract": "The floor is 64 KiB (65536).",
+  "value": "frames=1 bodies=65536:7b7d202020202020202020202020202020202020202020202020202020202020..20202020202020202020202020202020",
+  "limit": 65536,
+  "append_spaces": 65534
+}

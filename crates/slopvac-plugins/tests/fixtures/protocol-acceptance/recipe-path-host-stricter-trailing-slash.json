@@ -1,0 +1,14 @@
+{
+  "area": "paths",
+  "kind": "reply:recipe",
+  "expect": "host-disagrees",
+  "contract": "Schema patterns are a first filter and not a boundary. The host check is the boundary.",
+  "host": {
+    "expect": "refuse",
+    "code": "plugin-output-invalid"
+  },
+  "contract_says": {
+    "expect": "accept"
+  },
+  "note": "The schema pattern allows this path, which has no `..` segment, no drive letter and no backslash. The contract leaves the extra checks to the host ('The host check is the boundary'), so this is a gap in the contract text, not a host bug."
+}

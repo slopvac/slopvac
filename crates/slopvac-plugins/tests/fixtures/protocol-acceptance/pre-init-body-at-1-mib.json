@@ -1,0 +1,9 @@
+{
+  "area": "size-cap",
+  "kind": "frame",
+  "expect": "accept",
+  "contract": "Before `initialize` completes, no negotiated limit exists. Until then the host applies a 1 MiB body limit",
+  "value": "frames=1 bodies=1048576:7b7d202020202020202020202020202020202020202020202020202020202020..20202020202020202020202020202020",
+  "limit": 1048576,
+  "append_spaces": 1048574
+}

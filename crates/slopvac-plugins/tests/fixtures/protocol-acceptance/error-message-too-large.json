@@ -1,0 +1,7 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "A plugin whose reply would not fit answers one or more documents with `message-too-large` (-32004) in place of their segments",
+  "code": "message-too-large"
+}

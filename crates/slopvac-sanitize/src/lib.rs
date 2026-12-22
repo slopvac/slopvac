@@ -12,6 +12,7 @@
 //! | Markdown | [`markdown`] |
 //! | HTML text or attribute | [`html`] |
 //! | SARIF, `CodeClimate` and other JSON text fields | [`structured`] |
+//! | A whole serialized JSON document | [`json_document`] |
 //! | A link in any report | [`https_uri`] |
 //! | A GitHub Actions annotation message | [`workflow_data`] |
 //! | A GitHub Actions annotation property | [`workflow_property`] |
@@ -103,6 +104,45 @@ pub fn is_unsafe(c: char) -> bool {
 #[must_use]
 pub fn unsafe_ranges() -> &'static [(u32, u32)] {
     tables::UNSAFE
+}
+
+/// Whether [`json_document`] spells `c` as a `\uXXXX` escape.
+///
+/// `serde_json` escapes the C0 controls, the quote and the backslash and writes every other
+/// character as it is. This is the rest of what changes what a terminal or an editor shows in a
+/// path: the C1 controls, the Arabic letter mark, the left-to-right and right-to-left marks, the
+/// line and paragraph separators, and the bidirectional embeddings, overrides and isolates.
+const fn json_escaped(c: char) -> bool {
+    matches!(
+        c,
+        '\u{80}'..='\u{9f}'
+            | '\u{61c}'
+            | '\u{200e}' | '\u{200f}'
+            | '\u{2028}' | '\u{2029}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2066}'..='\u{2069}'
+    )
+}
+
+/// Spell the C1 controls, the Arabic letter mark, the left-to-right and right-to-left marks,
+/// the line and paragraph separators, and the bidirectional embeddings, overrides and isolates
+/// as lowercase `\uXXXX` escapes in an already serialized JSON document.
+///
+/// Outside a string, JSON holds only ASCII, so every such character is inside a string and the
+/// replacement leaves the document valid. A JSON parser reads back the exact string, and a
+/// terminal shows the escape instead of its effect. Pass the output of `serde_json`, once.
+#[must_use]
+pub fn json_document(text: String) -> String {
+    if !text.chars().any(json_escaped) {
+        return text;
+    }
+    map(&text, |c, out| {
+        if json_escaped(c) {
+            let _ = write!(out, "\\u{:04x}", u32::from(c));
+        } else {
+            out.push(c);
+        }
+    })
 }
 
 fn push_escape(out: &mut String, c: char) {
@@ -364,6 +404,35 @@ pub fn workflow_property(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const HOSTILE: &str =
+        "a\u{80}\u{9f}\u{61c}\u{200e}\u{200f}\u{2028}\u{2029}\u{202a}\u{202e}\u{2066}\u{2069}b";
+
+    #[test]
+    fn every_listed_json_character_is_escaped_and_reads_back() {
+        let text = json_document(serde_json::to_string_pretty(&[HOSTILE]).unwrap());
+        assert!(text.is_ascii());
+        assert!(text.contains("\\u202e") && text.contains("\\u0080") && text.contains("\\u2069"));
+        let back: Vec<String> = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, [HOSTILE]);
+    }
+
+    #[test]
+    fn neighbours_of_the_json_ranges_stay_as_they_are() {
+        let plain = "\u{7f}\u{a0}\u{61b}\u{200d}\u{2027}\u{202f}\u{2065}\u{206a}é";
+        let text = json_document(serde_json::to_string(&plain).unwrap());
+        assert!(text.contains(&plain[1..]));
+        assert_eq!(serde_json::from_str::<String>(&text).unwrap(), plain);
+    }
+
+    #[test]
+    fn every_json_escaped_character_is_unsafe_for_the_other_destinations_too() {
+        let missing: Vec<char> = (0..=0x10_ffff_u32)
+            .filter_map(char::from_u32)
+            .filter(|&c| json_escaped(c) && !is_unsafe(c))
+            .collect();
+        assert!(missing.is_empty(), "{missing:?}");
+    }
 
     /// One named test per case. `rstest` is not a dev-dependency of this crate, and this change
     /// may not edit `Cargo.toml`, so a macro stands in for `#[case::name]`.

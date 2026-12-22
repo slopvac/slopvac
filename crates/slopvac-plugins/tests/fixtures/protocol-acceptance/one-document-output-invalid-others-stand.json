@@ -1,0 +1,14 @@
+{
+  "area": "id-echo",
+  "kind": "reply:tagger",
+  "expect": "accept",
+  "contract": "Other documents in the batch stand.",
+  "value": "d1=ok,d2=plugin-output-invalid",
+  "request": {
+    "documents": [
+      "d1",
+      "d2"
+    ],
+    "text": "hello"
+  }
+}

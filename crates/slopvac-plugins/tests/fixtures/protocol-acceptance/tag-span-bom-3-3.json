@@ -1,0 +1,9 @@
+{
+  "area": "spans",
+  "kind": "reply:tagger",
+  "expect": "accept",
+  "contract": "It is not inside the BOM (offsets 1 and 2 of a BOM file).",
+  "request": {
+    "text": "﻿a"
+  }
+}

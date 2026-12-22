@@ -1,0 +1,7 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "A reader ignores a field it does not know, in every message and at every depth.",
+  "code": "extract-malformed"
+}

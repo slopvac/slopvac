@@ -1,0 +1,8 @@
+{
+  "area": "shapes",
+  "kind": "reply:tagger",
+  "expect": "refuse",
+  "contract": "Context tags with a span, a confidence and evidence.",
+  "code": "plugin-output-invalid",
+  "note": "Tag.confidence has minimum 0 and maximum 1 in the schema."
+}

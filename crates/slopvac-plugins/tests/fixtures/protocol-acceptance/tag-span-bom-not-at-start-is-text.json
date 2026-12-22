@@ -1,0 +1,11 @@
+{
+  "area": "spans",
+  "kind": "reply:tagger",
+  "expect": "refuse",
+  "contract": "A span must lie inside the text and on character boundaries. The host drops a span that does not. It counts that as `plugin-output-invalid`",
+  "code": "plugin-output-invalid",
+  "request": {
+    "text": "a﻿b"
+  },
+  "note": "Offset 2 is inside U+FEFF (bytes 1..4): an ordinary character boundary rule."
+}

@@ -28,6 +28,9 @@ use serde_json::Value;
 use slopvac_migrate::{Options, RenameTable, plan};
 use snapbox::cmd::{Command, cargo_bin};
 
+mod isolated_home;
+use isolated_home::TestHome;
+
 /// The 2.x capture: the rules of each genre's checklist at each profile, with their tier.
 fn capture() -> Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -55,8 +58,10 @@ fn migrated(profile: &str) -> tempfile::TempDir {
 }
 
 /// Run `slopvac rules --kind judgement --genre <genre> --format <format>` in `root`.
-fn rules_output(root: &Path, genre: &str, format: &str) -> Vec<u8> {
-    let mut cmd = Command::new(cargo_bin!("slopvac"))
+fn rules_output(root: &Path, genre: &str, format: &str) -> std::io::Result<Vec<u8>> {
+    let home = TestHome::new()?;
+    let mut cmd = home
+        .snapbox(Command::new(cargo_bin!("slopvac")))
         .current_dir(root)
         .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .env("NO_COLOR", "1");
@@ -78,7 +83,7 @@ fn rules_output(root: &Path, genre: &str, format: &str) -> Vec<u8> {
         "rules --genre {genre}: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    output.stdout
+    Ok(output.stdout)
 }
 
 /// The rule ids that `md` presents as level-three headings of the form `` ### `id`: title ``.
@@ -111,7 +116,7 @@ fn rule_ids(md: &str) -> BTreeSet<String> {
 /// The rules on the md checklist of `genre`, run in `root`: the md form is what an agent
 /// reads, so this parses its level-three rule headings instead of rebuilding the list.
 fn checklist_3x(root: &Path, genre: &str) -> BTreeSet<String> {
-    rule_ids(&String::from_utf8(rules_output(root, genre, "md")).unwrap())
+    rule_ids(&String::from_utf8(rules_output(root, genre, "md").unwrap()).unwrap())
 }
 
 #[test]
@@ -126,7 +131,8 @@ fn a_rule_heading_inside_a_fenced_block_is_not_a_rule_heading() {
 /// The rules whose effective severity is not `off`, from the json form: the md checklist
 /// must hold exactly these.
 fn listed_3x(root: &Path, genre: &str) -> BTreeSet<String> {
-    let listing: Value = serde_json::from_slice(&rules_output(root, genre, "json")).unwrap();
+    let listing: Value =
+        serde_json::from_slice(&rules_output(root, genre, "json").unwrap()).unwrap();
     listing["rules"]
         .as_array()
         .unwrap()

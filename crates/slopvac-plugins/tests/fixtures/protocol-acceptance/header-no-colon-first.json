@@ -1,0 +1,7 @@
+{
+  "area": "framing",
+  "kind": "frame",
+  "expect": "refuse",
+  "contract": "A header line with no colon is a framing error.",
+  "code": "plugin-protocol-violation"
+}

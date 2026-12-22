@@ -1,0 +1,7 @@
+{
+  "area": "shapes",
+  "kind": "reply:extractor",
+  "expect": "refuse",
+  "contract": "context labels the region, for example prose or code.",
+  "code": "plugin-output-invalid"
+}

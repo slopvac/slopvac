@@ -3,14 +3,17 @@
 
 use rstest::rstest;
 use snapbox::cmd::{Command, cargo_bin};
+
+mod isolated_home;
+use isolated_home::TestHome;
 use std::fs;
 
 fn migrate(config: &str) -> (tempfile::TempDir, snapbox::cmd::OutputAssert) {
     let dir = tempfile::tempdir().expect("tempdir");
     fs::write(dir.path().join(".slopvac.toml"), config).expect("write");
-    let cache = tempfile::tempdir().expect("cache tempdir");
-    let assert = Command::new(cargo_bin!("slopvac"))
-        .env("SLOPVAC_CACHE_DIR", cache.path())
+    let home = TestHome::new().expect("create the private home");
+    let assert = home
+        .snapbox(Command::new(cargo_bin!("slopvac")))
         .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .env_remove("NO_COLOR")
         .env_remove("FORCE_COLOR")

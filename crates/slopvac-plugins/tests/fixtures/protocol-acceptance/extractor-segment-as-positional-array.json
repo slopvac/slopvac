@@ -1,0 +1,17 @@
+{
+  "area": "shapes",
+  "kind": "reply:extractor",
+  "expect": "host-disagrees",
+  "contract": "A required field that is missing or has the wrong type makes the message invalid, however lenient the rest of the rules are.",
+  "host": {
+    "expect": "accept"
+  },
+  "contract_says": {
+    "expect": "refuse",
+    "code": "plugin-output-invalid"
+  },
+  "request": {
+    "text": "hello"
+  },
+  "note": "The shape is an object (`type: object` in the schema), but the host decodes its typed messages with serde derive, which also takes the positional array form, so this array is accepted."
+}

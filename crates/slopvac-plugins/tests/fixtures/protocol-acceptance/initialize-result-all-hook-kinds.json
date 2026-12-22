@@ -1,0 +1,6 @@
+{
+  "area": "shapes",
+  "kind": "reply:initialize",
+  "expect": "accept",
+  "contract": "The reply fixes the protocol version, the hooks, the features and the limits."
+}

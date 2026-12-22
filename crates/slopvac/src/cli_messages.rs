@@ -531,7 +531,7 @@ pub(crate) enum CliPhrase {
     /// Help for `lint --format`.
     #[code("cli-help-lint-format")]
     #[text(
-        "Report format. Without --format or a shorthand such as --json, --out and --open write html, a terminal gets pretty, and other output gets text. full is pretty with the source line quoted under a caret."
+        "Report format. Without --format or a shorthand such as --json, --out and --open write html, a terminal gets pretty, and other output gets text. full is pretty with the source line quoted under a caret. json, codeclimate and rdjsonl spell C1 controls and bidirectional characters as \\uXXXX escapes (docs/contract/lint-report.md)."
     )]
     HelpLintFormat,
     /// Help for `lint --language`.
@@ -602,7 +602,9 @@ pub(crate) enum CliPhrase {
     HelpOnboardAbout,
     /// Help for `--format` of `explain`, `rules` and `doctor`.
     #[code("cli-help-output-format")]
-    #[text("Output format.")]
+    #[text(
+        "Output format. JSON spells C1 controls and bidirectional characters as \\uXXXX escapes (docs/contract/lint-report.md)."
+    )]
     HelpOutputFormat,
     /// Command help for `reference`.
     #[code("cli-help-reference-about")]

@@ -1,0 +1,7 @@
+{
+  "area": "score-range",
+  "kind": "message",
+  "expect": "refuse",
+  "contract": "score is finite and at least 0. The scale belongs to the scorer",
+  "code": "plugin-protocol-violation"
+}

@@ -1,0 +1,7 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "Both are named fields in the error data, and a reader never parses them from the message.",
+  "code": "plugin-output-invalid"
+}

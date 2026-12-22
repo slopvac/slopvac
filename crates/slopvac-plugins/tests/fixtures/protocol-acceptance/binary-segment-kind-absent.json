@@ -1,0 +1,6 @@
+{
+  "area": "absent-null",
+  "kind": "reply:binary-extractor",
+  "expect": "accept",
+  "contract": "has six required fields and one optional field, `kind`"
+}

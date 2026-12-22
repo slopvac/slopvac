@@ -1,0 +1,10 @@
+{
+  "area": "paths",
+  "kind": "path:document",
+  "expect": "accept",
+  "contract": "The host omits the project root, the home directory and the cache directory.",
+  "value": "x.md",
+  "request": {
+    "root": "/project"
+  }
+}

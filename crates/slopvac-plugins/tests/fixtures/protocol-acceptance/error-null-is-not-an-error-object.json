@@ -1,0 +1,7 @@
+{
+  "area": "envelope",
+  "kind": "message",
+  "expect": "accept",
+  "contract": "Success or error response.",
+  "note": "Not refused at the envelope: a present `error` key is a reply that fails. The error object itself is checked by the reply:error cases."
+}

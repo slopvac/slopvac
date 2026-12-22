@@ -5,6 +5,9 @@
 use rstest::rstest;
 use snapbox::cmd::{Command, cargo_bin};
 
+mod isolated_home;
+use isolated_home::TestHome;
+
 /// Lines: 1 `schema_version`, 2 `overrides = [`, 3 the first table, 4 the stray scalar, 5 `]`.
 const CONFIG: &str =
     "schema_version = 2\noverrides = [\n  { files = [\"docs/**\"] },\n  \"stray\",\n]\n";
@@ -17,7 +20,9 @@ fn a_stray_scalar_in_a_multiline_override_array_is_refused_at_its_own_line_and_n
 ) {
     let dir = tempfile::tempdir().expect("temp dir");
     std::fs::write(dir.path().join("slopvac.toml"), CONFIG).expect("config");
-    let assert = Command::new(cargo_bin!("slopvac"))
+    let home = TestHome::new().expect("create the private home");
+    let assert = home
+        .snapbox(Command::new(cargo_bin!("slopvac")))
         .env("NO_COLOR", "1")
         .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .arg("migrate")

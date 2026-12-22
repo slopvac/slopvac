@@ -1,0 +1,6 @@
+{
+  "area": "shapes",
+  "kind": "reply:extractor",
+  "expect": "accept",
+  "contract": "Segments are in source order and do not overlap."
+}

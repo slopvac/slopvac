@@ -1,0 +1,6 @@
+{
+  "area": "shapes",
+  "kind": "reply:initialize",
+  "expect": "accept",
+  "contract": "For other kinds formats is an unknown field and a reader ignores it."
+}

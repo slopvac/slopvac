@@ -1,0 +1,7 @@
+{
+  "area": "strict-json",
+  "kind": "message",
+  "expect": "accept",
+  "contract": "The body is one JSON value in UTF-8 without a byte order mark.",
+  "note": "U+FEFF inside a string is text, not a byte order mark."
+}

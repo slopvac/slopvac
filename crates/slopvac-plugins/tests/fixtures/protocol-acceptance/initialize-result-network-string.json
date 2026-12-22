@@ -1,0 +1,7 @@
+{
+  "area": "shapes",
+  "kind": "reply:initialize",
+  "expect": "refuse",
+  "contract": "Integer, string and boolean fields are strict, as JSON types are",
+  "code": "plugin-output-invalid"
+}

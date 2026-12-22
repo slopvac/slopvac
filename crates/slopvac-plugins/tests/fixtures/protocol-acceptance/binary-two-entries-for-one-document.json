@@ -1,0 +1,7 @@
+{
+  "area": "id-echo",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "A missing or extra entry, or a duplicate id, makes the whole result invalid (`plugin-output-invalid`).",
+  "code": "plugin-output-invalid"
+}

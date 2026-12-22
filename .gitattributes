@@ -12,6 +12,10 @@ crates/slopvac/templates/** text eol=lf
 # The wire goldens are compared byte for byte, CRLF included.
 crates/slopvac-plugins/tests/fixtures/wire/* -text
 
+# The protocol acceptance corpus inputs are raw wire bytes (CRLF, bare LF, NUL, stray text):
+# keep them byte for byte and out of text diffs.
+crates/slopvac-plugins/tests/fixtures/protocol-acceptance/*.bin -text -diff
+
 # The parser-panic inputs hold CR and NUL bytes: keep them byte for byte.
 crates/slopvac/tests/fixtures/parser-panic/* -text
 

@@ -1,0 +1,7 @@
+{
+  "area": "shapes",
+  "kind": "declaration",
+  "expect": "refuse",
+  "contract": "A hook may declare only ids from this list.",
+  "code": "plugin-output-invalid"
+}

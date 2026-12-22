@@ -14,6 +14,7 @@ on:
       - "docs/contract/compat/removed-rules.toml"
       - "docs/reference/plugin-protocol-codes.json"
       - "packages/slopvac-plugin/examples/**"
+      - "plugins/**"
       - "scripts/docs/**"
       - "tests/docs/**"
       - "schemas/**"

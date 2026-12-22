@@ -1,0 +1,19 @@
+{
+  "area": "fixer-envelope",
+  "kind": "reply:fixer",
+  "expect": "accept",
+  "contract": "A key with the prefix `x-` is ignored everywhere.",
+  "request": {
+    "text": "hello world",
+    "findings": [
+      [
+        0,
+        5
+      ],
+      [
+        6,
+        11
+      ]
+    ]
+  }
+}

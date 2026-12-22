@@ -1,0 +1,6 @@
+{
+  "area": "shapes",
+  "kind": "reply:initialize",
+  "expect": "accept",
+  "contract": "A name with the prefix `x-` is a private extension. Two parties may agree on one."
+}

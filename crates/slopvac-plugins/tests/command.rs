@@ -1532,8 +1532,8 @@ fn an_offline_search_json_without_a_cache_prints_the_error() {
 #[test]
 fn the_text_commands_ignore_the_json_entry() {
     let f = Fixture::new();
-    let text = f.run(&["list"], false, |s| s);
-    let json = f.run_json(&["list"], false, |s| s);
+    let text = f.run(&["status"], false, |s| s);
+    let json = f.run_json(&["status"], false, |s| s);
     assert_eq!(text.out, json.out);
 }
 

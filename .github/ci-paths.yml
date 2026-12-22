@@ -170,6 +170,7 @@ rust:
   - 'rustfmt.toml'
   - '.github/cargo-delta.toml'
   - 'scripts/ci/rust_scope.py'
+  - 'scripts/ci/build-examples.sh'
   - 'scripts/install_cargo_delta.sh'
   - 'scripts/install_release_archive.sh'
   - 'scripts/install_zig.sh'
@@ -307,6 +308,8 @@ docs-site:
   - 'evals/corpus/**'
   - 'evals/diagrams-llm/**'
   - 'packages/slopvac-plugin/examples/**'
+  # The pack pages read the first-party plugins' manifests and files.
+  - 'plugins/**'
   - 'crates/**'
   - 'Cargo.toml'
   - 'Cargo.lock'

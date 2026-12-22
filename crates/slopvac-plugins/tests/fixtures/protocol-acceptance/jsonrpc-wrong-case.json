@@ -1,0 +1,7 @@
+{
+  "area": "envelope",
+  "kind": "message",
+  "expect": "refuse",
+  "contract": "speaks JSON-RPC 2.0 to it over the plugin's standard input and output",
+  "code": "plugin-protocol-violation"
+}

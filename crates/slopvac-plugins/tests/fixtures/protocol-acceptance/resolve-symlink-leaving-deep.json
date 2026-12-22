@@ -1,0 +1,7 @@
+{
+  "area": "paths",
+  "kind": "path:resolve",
+  "expect": "refuse",
+  "contract": "The host also resolves symlinks and refuses any path that leaves the root, and refuses to write through a symlink that points out of it.",
+  "code": "plugin-output-invalid"
+}

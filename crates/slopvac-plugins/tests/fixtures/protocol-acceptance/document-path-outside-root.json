@@ -1,0 +1,10 @@
+{
+  "area": "paths",
+  "kind": "path:document",
+  "expect": "accept",
+  "contract": "| H21 | A document with a path outside the root, and `document-path` granted. | The plugin sees `<external>/<file name>`. |",
+  "value": "<external>/hosts",
+  "request": {
+    "root": "/project"
+  }
+}

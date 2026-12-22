@@ -1,0 +1,7 @@
+{
+  "area": "strict-json",
+  "kind": "message",
+  "expect": "accept",
+  "contract": "A field the schema types as an integer must parse as an integer: `1.0` and `1e2` are invalid.",
+  "note": "The strict reader leaves `1.0` and `1e2` to the typed layer: a field typed as an integer refuses them (see id-float and span-float)."
+}

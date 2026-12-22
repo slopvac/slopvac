@@ -1,0 +1,7 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "The locator alone identifies a segment. It is unique within one document result, across all parts",
+  "code": "plugin-output-invalid"
+}
