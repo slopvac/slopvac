@@ -135,3 +135,5 @@ pub enum Error {
 
 /// The result of a generator operation.
 pub type Result<T> = std::result::Result<T, Error>;
+
+// Scratch probe for PR #1626; never merged.
