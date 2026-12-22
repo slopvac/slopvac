@@ -53,7 +53,10 @@ def test_eval_run_keeps_apostrophes_in_engine_and_out(task_bin, tmp_path):
 
 def test_fuzz_keeps_an_apostrophe_in_the_target_and_the_seconds(task_bin, tmp_path):
     done, calls = run_task(
-        task_bin, tmp_path, ["fuzz", f"TARGET={APOSTROPHE}", "SECONDS=7'1"], tools=("cargo",)
+        task_bin,
+        tmp_path,
+        ["fuzz", f"TARGET={APOSTROPHE}", "SECONDS=7'1"],
+        tools=("cargo",),
     )
     assert done.returncode == 0, done.stderr
     assert calls[0]["argv"] == [
@@ -73,7 +76,43 @@ def test_perf_bench_keeps_an_apostrophe_in_the_scenario(task_bin, tmp_path):
 
 @pytest.mark.parametrize("name", ["eval-score", "eval-ab"])
 def test_eval_tasks_keep_apostrophes_in_required_arguments(task_bin, tmp_path, name):
-    args = {"eval-score": ["RESULTS=a'b.json"], "eval-ab": ["A=a'1.json", "B=b'2.json"]}[name]
+    args = {"eval-score": ["RESULTS=a'b.json"], "eval-ab": ["A=a'1.json", "B=b'2.json"]}[
+        name
+    ]
     done, calls = run_task(task_bin, tmp_path, [name, *args], tools=("uv",))
     assert done.returncode == 0, done.stderr
     assert [a for a in calls[0]["argv"] if "'" in a] == [a.split("=")[1] for a in args]
+
+
+PERF_TASKS = [
+    "perf-bench", "perf-import", "perf-cpu", "perf-scalene", "perf-timeline",
+    "perf-mem", "perf-spy", "perf", "perf-check",
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("name", PERF_TASKS)
+def test_perf_tasks_run_with_no_options(task_bin, tmp_path, name):
+    done, calls = run_task(task_bin, tmp_path, [name], tools=("uv",))
+    assert done.returncode == 0, done.stderr
+    assert {c["scenario"] for c in calls if "wait-idle" not in c["argv"]} == {""}
+
+
+def test_perf_lines_runs_with_only_its_required_functions(task_bin, tmp_path):
+    done, _ = run_task(task_bin, tmp_path, ["perf-lines", "FUNCS=a.b:c"], tools=("uv",))
+    assert done.returncode == 0, done.stderr
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["mutants"],
+        ["fuzz", "TARGET=t"],
+        ["eval-run"],
+        ["eval-score", "RESULTS=r.json"],
+        ["eval-ab", "A=a.json", "B=b.json"],
+        ["eval-ratchet"],
+    ],
+)
+def test_tasks_with_optional_values_run_without_them(task_bin, tmp_path, args):
+    done, _ = run_task(task_bin, tmp_path, args, tools=("uv", "cargo"))
+    assert done.returncode == 0, done.stderr

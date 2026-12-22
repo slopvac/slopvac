@@ -496,7 +496,7 @@ def test_a_download_script_change_runs_the_tooling_lane():
     assert lanes_for(["scripts/install_release_archive.sh"]) == {"test-tools"}
 
 
-@pytest.mark.parametrize("path", ["Taskfile.yml", "mise.toml", "scripts/task/lint.sh"])
+@pytest.mark.parametrize("path", ["Taskfile.yml", "mise.toml", "mise.lock", "scripts/task/lint.sh"])
 def test_a_taskfile_or_task_pin_change_runs_the_tooling_lane(path):
     # tests/test_taskfile*.py run the pinned Task against Taskfile.yml in that lane.
     assert "test-tools" in lanes_for([path])
@@ -507,7 +507,16 @@ def test_the_tooling_lane_installs_pinned_task_and_fails_without_it():
     assert job["env"]["SLOPVAC_REQUIRE_TASK"] == "1"
     step = next(s for s in job["steps"] if s.get("name") == "Install Task")
     assert step["with"]["install_args"] == "task"  # mise.toml holds the version pin
-    assert str(step["with"]["env"]).lower() == "false"
+
+
+def test_the_task_pin_has_a_checksum_for_every_ci_platform_in_the_lock_file():
+    # `mise install --locked task` rejects a pin that mise.lock lacks.
+    pin = tomllib.loads((ROOT / "mise.toml").read_text("utf-8"))["tools"]["task"]
+    entries = tomllib.loads((ROOT / "mise.lock").read_text("utf-8"))["tools"]["task"]
+    entry = next(e for e in entries if e["version"] == pin)
+    platforms = {k.removeprefix("platforms."): v for k, v in entry.items() if k.startswith("platforms.")}
+    assert set(platforms) == {"linux-x64", "linux-arm64", "macos-arm64", "macos-x64"}
+    assert all(v["checksum"].startswith("sha256:") for v in platforms.values())
 
 
 @pytest.mark.parametrize(

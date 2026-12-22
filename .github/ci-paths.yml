@@ -83,6 +83,7 @@ py-tools:
   - 'pyproject.toml'
   - 'uv.lock'
   - 'mise.toml'
+  - 'mise.lock'
   - 'Taskfile.yml'
   - 'scripts/**'
   - 'tests/*.py'

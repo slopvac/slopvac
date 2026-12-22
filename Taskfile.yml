@@ -11,6 +11,7 @@ version: "3"
 
 tasks:
   release:
+    # The guard covers the environment, not includes: a parent Taskfile that includes this one can run any command anyway.
     desc: Dispatch stable publishing for an existing version tag; approve it in GitHub (task release -- X.Y.Z).
     summary: |
       The version is the one argument after `--`. A `VERSION` variable, on the command line or
@@ -112,57 +113,65 @@ tasks:
   perf-wait-idle:
     desc: Wait for a normal system load before measuring.
     cmds:
-      - uv run --group profile python scripts/perf/perf.py wait-idle
+      - uv run --group profile
+          python scripts/perf/perf.py wait-idle
 
   perf-bench:
     desc: Benchmark all scenarios or the selected SCENARIO; retain Hyperfine exports.
     cmds:
       - task: perf-wait-idle
-      - PERF_SCENARIO={{.SCENARIO | shellQuote}} uv run --group profile python scripts/perf/perf.py bench --idle-checked
+      - PERF_SCENARIO={{.SCENARIO | default "" | shellQuote}} uv run --group profile
+          python scripts/perf/perf.py bench --idle-checked
 
   perf-import:
     desc: Profile Python import time; PERF_OPEN=1 opens Tuna interactively.
     cmds:
       - task: perf-wait-idle
-      - PERF_SCENARIO={{.SCENARIO | shellQuote}} uv run --group profile python scripts/perf/perf.py import --idle-checked
+      - PERF_SCENARIO={{.SCENARIO | default "" | shellQuote}} uv run --group profile
+          python scripts/perf/perf.py import --idle-checked
 
   perf-cpu:
     desc: Capture a pyinstrument text and HTML profile.
     cmds:
       - task: perf-wait-idle
-      - PERF_SCENARIO={{.SCENARIO | shellQuote}} uv run --group profile python scripts/perf/perf.py cpu --idle-checked
+      - PERF_SCENARIO={{.SCENARIO | default "" | shellQuote}} uv run --group profile
+          python scripts/perf/perf.py cpu --idle-checked
 
   perf-scalene:
     desc: Capture Scalene JSON and its CLI rendering.
     cmds:
       - task: perf-wait-idle
-      - PERF_SCENARIO={{.SCENARIO | shellQuote}} uv run --group profile python scripts/perf/perf.py scalene --idle-checked
+      - PERF_SCENARIO={{.SCENARIO | default "" | shellQuote}} uv run --group profile
+          python scripts/perf/perf.py scalene --idle-checked
 
   perf-timeline:
     desc: Capture a VizTracer JSON timeline.
     cmds:
       - task: perf-wait-idle
       - >-
-          PERF_SCENARIO={{.SCENARIO | shellQuote}} uv run --group profile python
+          PERF_SCENARIO={{.SCENARIO | default "" | shellQuote}} uv run --group profile python
           scripts/perf/perf.py timeline --idle-checked
 
   perf-mem:
     desc: Capture Memray stats and an HTML flamegraph.
     cmds:
       - task: perf-wait-idle
-      - PERF_SCENARIO={{.SCENARIO | shellQuote}} uv run --group profile python scripts/perf/perf.py mem --idle-checked
+      - PERF_SCENARIO={{.SCENARIO | default "" | shellQuote}} uv run --group profile
+          python scripts/perf/perf.py mem --idle-checked
 
   perf-spy:
     desc: Record py-spy speedscope output with sudo (may prompt for a password).
     cmds:
       - task: perf-wait-idle
-      - PERF_SCENARIO={{.SCENARIO | shellQuote}} uv run --group profile python scripts/perf/perf.py spy --idle-checked
+      - PERF_SCENARIO={{.SCENARIO | default "" | shellQuote}} uv run --group profile
+          python scripts/perf/perf.py spy --idle-checked
 
   perf:
     desc: Run the benchmark and all profilers in sequence after one idle gate.
     cmds:
       - task: perf-wait-idle
-      - PERF_SCENARIO={{.SCENARIO | shellQuote}} uv run --group profile python scripts/perf/perf.py all --idle-checked
+      - PERF_SCENARIO={{.SCENARIO | default "" | shellQuote}} uv run --group profile
+          python scripts/perf/perf.py all --idle-checked
 
   perf-lines:
     desc: Time each line of FUNCS (space-separated module:qualname) without decorators.
@@ -171,7 +180,8 @@ tasks:
     cmds:
       - task: perf-wait-idle
       - >-
-          PERF_LINE_FUNCS={{.FUNCS | shellQuote}} PERF_SCENARIO={{.SCENARIO | shellQuote}} uv run --group profile
+          PERF_LINE_FUNCS={{.FUNCS | default "" | shellQuote}}
+          PERF_SCENARIO={{.SCENARIO | default "" | shellQuote}} uv run --group profile
           python scripts/perf/perf.py lines --idle-checked
 
   perf-check:
@@ -180,7 +190,8 @@ tasks:
     cmds:
       - task: perf-wait-idle
       - >-
-          PERF_BASE={{.BASE | shellQuote}} PERF_SCENARIO={{.SCENARIO | shellQuote}} uv run --group profile python
+          PERF_BASE={{.BASE | default "" | shellQuote}}
+          PERF_SCENARIO={{.SCENARIO | default "" | shellQuote}} uv run --group profile python
           scripts/perf/perf.py check --idle-checked
 
   contract:
