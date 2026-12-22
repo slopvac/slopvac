@@ -456,7 +456,7 @@ pub(crate) fn non_finite() -> PluginError {
 }
 
 /// Decode `v` as `T` through [`crate::typed::from_value`], so a struct given as an array is
-/// refused at any depth.
+/// refused wherever the typed decoder reaches it (the `typed` module lists the shapes).
 pub(crate) fn from<T: for<'de> Deserialize<'de>>(v: &Value, what: &str) -> Result<T, PluginError> {
     crate::typed::from_value::<T>(v).map_err(|e| {
         invalid(

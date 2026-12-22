@@ -1,10 +1,20 @@
-//! Typed decode of a parsed message: every struct must be a JSON object, at every depth.
+//! Typed decode of a parsed message: a struct must be a JSON object, not a positional array.
 //!
 //! serde derive also reads a struct from a sequence, its fields in order, so `[1, 2]` decodes
 //! as a `Span`. The protocol gives every message shape `type: object` and says that a field of
 //! the wrong type makes the message invalid (plugin-protocol.md section 9), so the host decodes
 //! through [`from_value`], which refuses that positional form. Everything else decodes as
 //! `serde_json::from_value` decodes it.
+//!
+//! The check covers each struct that serde asks this deserializer for: the top value, a field,
+//! a list element, an `Option` and an externally tagged enum variant. It does not cover a struct
+//! inside an `#[serde(untagged)]` enum or behind `#[serde(flatten)]`: serde buffers that value
+//! and decodes it with its own deserializer, which reads the positional form. No type the host
+//! decodes through here holds a struct on either path. The one untagged enum, `Formats` in
+//! `HookDecl` (`protocol.rs`), holds a list of strings or an ignored value, and the one flattened
+//! field, `FindingsDocument::document` (`hooks.rs`), is on a type the host only serializes. The
+//! test `the_decoded_modules_add_no_untagged_enum_or_flattened_field` fails when another one
+//! appears in `protocol.rs`, `hooks.rs` or `binary.rs`.
 
 use serde::de::{
     self, DeserializeOwned, DeserializeSeed, EnumAccess, MapAccess, SeqAccess, Unexpected,
@@ -12,8 +22,9 @@ use serde::de::{
 };
 use serde_json::{Error, Value};
 
-/// Decode `v` as `T`, refusing a struct given in any form other than a JSON object, at every
-/// depth.
+/// Decode `v` as `T`, refusing a struct given in any form other than a JSON object wherever
+/// serde asks this deserializer for it. A struct inside an untagged enum or a flattened field
+/// is not checked; the module documentation lists the wire shapes this covers.
 ///
 /// # Errors
 /// The decode error, when `v` does not have the shape of `T`.
@@ -305,5 +316,53 @@ mod tests {
         let got: Map<String, Value> = from_value(&v).unwrap();
 
         assert_eq!(got, v.as_object().cloned().unwrap());
+    }
+
+    /// The limit the module documentation states: serde decodes an untagged enum's buffered
+    /// value with its own deserializer, so the positional form gets through there.
+    #[test]
+    fn an_untagged_enum_still_reads_a_struct_from_an_array() {
+        #[derive(Debug, Deserialize)]
+        #[serde(untagged)]
+        enum Either {
+            Struct(Inner),
+        }
+
+        let got = from_value::<Either>(&json!([5]));
+
+        assert!(matches!(got, Ok(Either::Struct(Inner { a: 5 }))), "{got:?}");
+    }
+
+    /// Each `#[serde(untagged)]` or `#[serde(flatten)]` in the modules whose types the host
+    /// decodes through [`from_value`], as `(file, attribute, the line after it)`. A new one may
+    /// put a struct where the positional check does not reach, so it fails this test until it
+    /// is reviewed against the module documentation and listed here.
+    #[test]
+    fn the_decoded_modules_add_no_untagged_enum_or_flattened_field() {
+        let sources = [
+            ("protocol.rs", include_str!("protocol.rs")),
+            ("hooks.rs", include_str!("hooks.rs")),
+            ("binary.rs", include_str!("binary.rs")),
+        ];
+        let mut found = Vec::new();
+        for (file, text) in sources {
+            let lines: Vec<&str> = text.lines().map(str::trim).collect();
+            for (i, line) in lines.iter().enumerate() {
+                for attr in ["untagged", "flatten"] {
+                    if line.starts_with("#[serde(") && line.contains(attr) {
+                        let next = lines.get(i + 1).copied().unwrap_or_default();
+                        found.push((file, attr, next));
+                    }
+                }
+            }
+        }
+
+        assert_eq!(
+            found,
+            [
+                ("protocol.rs", "untagged", "enum Formats {"),
+                ("hooks.rs", "flatten", "pub document: Document,"),
+            ]
+        );
     }
 }
