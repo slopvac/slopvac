@@ -161,6 +161,27 @@ class GeneratorMissing(RuntimeError):
     """The pinned datamodel-code-generator is not installed."""
 
 
+def span_is_a_wire_span(text: str) -> str:
+    """The models with `Span` derived from `WireSpan`, so a `Span` fills every `WireSpan` field.
+
+    SDK 0.1 typed the span of `Tag`, `FixEdit`, `PluginFinding` and `Segment` as `Span`. The wire
+    now takes the open `WireSpan` there. Pydantic takes an instance of the field's class or of a
+    subclass, so `WireSpan` moves above `Span` and `Span` becomes its closed subclass.
+    """
+    wire = "\n\nclass WireSpan(BaseModel):\n"
+    closed = "\n\nclass Span(BaseModel):\n"
+    start = text.index(wire)
+    end = text.index("\n\n\n", start + len(wire))
+    block = text[start:end]
+    if "model_config" in block or closed not in text:
+        raise RuntimeError("the Span or WireSpan model has changed shape")
+    text = text[:start] + text[end + 1 :]
+    return text.replace(
+        closed, block + "\n" + closed.replace("(BaseModel)", "(WireSpan)"), 1
+    )
+
+
+
 def installed_version() -> str | None:
     """The installed datamodel-code-generator version, or None when it is absent."""
     from importlib import metadata
@@ -203,7 +224,9 @@ def generate() -> str:
         if done.returncode != 0:
             raise RuntimeError(f"datamodel-codegen failed:\n{done.stderr}")
         text = out.read_text(encoding="utf-8")
-    return refuse_null(text, json.loads(SCHEMA.read_text(encoding="utf-8")))
+    return span_is_a_wire_span(
+        refuse_null(text, json.loads(SCHEMA.read_text(encoding="utf-8")))
+    )
 
 
 def main(argv: list[str] | None = None) -> int:

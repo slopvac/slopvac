@@ -227,7 +227,12 @@ class Severity(Enum):
     error = 'error'
 
 
-class Span(BaseModel):
+class WireSpan(BaseModel):
+    end: conint(ge=0, strict=True)
+    start: conint(ge=0, strict=True)
+
+
+class Span(WireSpan):
     model_config = ConfigDict(
         extra='forbid',
     )
@@ -606,11 +611,6 @@ class SuccessResponse(BaseModel):
     id: RequestId
     jsonrpc: Literal['2.0']
     result: Any
-
-
-class WireSpan(BaseModel):
-    end: conint(ge=0, strict=True)
-    start: conint(ge=0, strict=True)
 
 
 class BinaryDocument(BaseModel):
