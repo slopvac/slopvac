@@ -104,6 +104,35 @@ pub fn fix_extracted_unavailable(path: &str) -> Notice {
     notice
 }
 
+/// The notice that fixer plugins left `path` alone, because it is a protected path.
+#[must_use]
+pub fn fix_plugin_protected(path: &str) -> Notice {
+    let mut notice = notice(
+        NoticeLevel::Info,
+        &EngineNotice::FixPluginProtected {
+            path: path.to_owned(),
+        },
+    );
+    notice.path = Some(path.to_owned());
+    notice
+}
+
+/// The notice that the fixes of the fixer `hook` were dropped whole for `path`, because they
+/// would push the document over `limit` (a count of edits or of inserted bytes).
+#[must_use]
+pub fn fix_plugin_budget(path: &str, hook: &str, limit: &str) -> Notice {
+    let mut notice = notice(
+        NoticeLevel::Info,
+        &EngineNotice::FixPluginBudget {
+            path: path.to_owned(),
+            hook: hook.to_owned(),
+            limit: limit.to_owned(),
+        },
+    );
+    notice.path = Some(path.to_owned());
+    notice
+}
+
 /// Whether `segments` are in source order, non-overlapping, inside `source` and on character
 /// boundaries, with a kebab-case context.
 fn well_formed(source: &str, segments: &[ExtractedSegment]) -> bool {

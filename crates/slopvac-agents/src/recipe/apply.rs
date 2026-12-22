@@ -59,6 +59,17 @@ impl Policy {
             .collect();
         Self { allow, protected }
     }
+
+    /// Whether a plugin fixer may not edit the file `file`, which sits at `path` under the
+    /// project root: the deny table of section 6.3 lists `path` (a `--allow-path` row too, since
+    /// a fixer has no flag), or `file` is the root config or a file of its `extends` graph,
+    /// matched by device and inode.
+    #[must_use]
+    pub fn withholds_from_fixers(&self, path: &str, file: &std::path::Path) -> bool {
+        use std::os::unix::fs::MetadataExt as _;
+        super::policy::is_listed(path)
+            || std::fs::metadata(file).is_ok_and(|m| self.protected.contains(&(m.dev(), m.ino())))
+    }
 }
 
 /// What a recipe command did: the lines to print, the errors to report and the exit code.
