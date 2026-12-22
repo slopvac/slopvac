@@ -188,6 +188,12 @@ pub(crate) enum PackMessage {
     #[code("plugin-loader-manifest-invalid")]
     #[text("the manifest of plugin `{id}` does not meet the plugin contract")]
     LoaderManifestInvalid { id: String },
+    /// Two recipe hooks of one code plugin claim the same harness.
+    #[code("setup-harness-collision")]
+    #[message(
+        "more than one recipe hook claims the harness `{harness}`: {claimants}; `slopvac setup {harness}` cannot pick one, so name it as `slopvac setup <plugin>:{harness}`"
+    )]
+    HarnessCollision { harness: String, claimants: String },
     /// The command of a code plugin leaves its tree or starts with a dash.
     #[code("plugin-loader-command-unsafe")]
     #[text(
@@ -257,6 +263,27 @@ pub(crate) fn rule_key_unknown(nearest: Option<&str>) -> PackMessage {
 #[must_use]
 pub fn message_entries() -> &'static [Entry] {
     PackMessage::entries()
+}
+
+/// The text of the refusal of a bare harness name that each of `claimants`, written
+/// `<plugin>:<hook>`, claims.
+#[must_use]
+pub fn harness_collision(harness: &str, claimants: &[String]) -> String {
+    PackMessage::HarnessCollision {
+        harness: slopvac_sanitize::line(harness),
+        claimants: claimants
+            .iter()
+            .map(|c| format!("`{}`", slopvac_sanitize::line(c)))
+            .collect::<Vec<_>>()
+            .join(", "),
+    }
+    .to_string()
+}
+
+/// The code of [`harness_collision`], `setup-harness-collision`.
+#[must_use]
+pub fn harness_collision_code() -> &'static str {
+    code_of!(HarnessCollision { harness, claimants })
 }
 
 /// The code of `PackMessage::$variant`, read from the catalog, so no code is written twice.

@@ -541,12 +541,23 @@ pub fn setup(
     if let Some(target) = setup::plugin_recipe(m) {
         return crate::setup_recipe::run(m, target, offline, env, out, err_out);
     }
+    if let Some(bare) = setup::bare_name(m)
+        && let Some(target) = crate::setup_recipe::resolve_bare(m, bare)?
+    {
+        return crate::setup_recipe::run(m, &target, offline, env, out, err_out);
+    }
     crate::setup_recipe::recipe_only(m)?;
+    if m.get_flag("list") {
+        return crate::setup_recipe::list(m, offline, out);
+    }
     let root = m
         .get_one::<PathBuf>("root")
         .cloned()
         .unwrap_or_else(|| PathBuf::from("."));
     let outcome = setup::run(m).map_err(|e| agents_error(&e, &root))?;
+    if setup::json(m) {
+        return crate::setup_recipe::built_in_json(m, &outcome, out, err_out);
+    }
     for line in &outcome.lines {
         let line = slopvac_sanitize::line(&redact::redact_root(line, &root));
         write(out, &format!("{line}\n"))?;

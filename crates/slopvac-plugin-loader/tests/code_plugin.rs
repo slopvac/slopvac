@@ -257,6 +257,17 @@ fn the_tree_in_the_plugin_is_the_hash_the_caller_passed() {
     "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"code\"\n\n[provides]\n".to_owned(),
     "plugin-loader-manifest-invalid"
 )]
+#[case::harness_collision(
+    "code",
+    manifest(
+        "acme",
+        "1.0.0",
+        "command = \"bin/acme\"\nnetwork = false\nfeatures = { required = [], optional = [] }\n\
+         hooks = [{ kind = \"recipe\", id = \"a\", harnesses = [\"zed\"] }, \
+         { kind = \"recipe\", id = \"b\", harnesses = [\"zed\"] }]\n"
+    ),
+    "setup-harness-collision"
+)]
 fn a_refusal_reports_its_catalog_code(
     #[case] lock_kind: &str,
     #[case] manifest_text: String,

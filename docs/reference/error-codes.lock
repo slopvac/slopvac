@@ -26,6 +26,8 @@ agents-help-setup-allow-path text
 agents-help-setup-apply text
 agents-help-setup-block text
 agents-help-setup-check text
+agents-help-setup-diff text
+agents-help-setup-format text
 agents-help-setup-harness text
 agents-help-setup-list text
 agents-help-setup-no-skill text
@@ -2255,9 +2257,12 @@ recipe-journal-why-malformed text
 recipe-journal-why-not-private text
 recipe-journal-why-not-regular text
 recipe-journal-why-schema text
+recipe-list-line text
 recipe-path-denied error
 recipe-path-needs-allow error
 recipe-path-refused error
+recipe-plan-entry text
+recipe-plan-entry-allow text
 recipe-plan-line text
 recipe-remove-changed error
 recipe-remove-protected error
@@ -2465,6 +2470,7 @@ self-update-long-about text
 self-update-unmanaged error
 self-update-up-to-date text
 settings-invalid error
+setup-harness-collision error
 setup-io error
 setup-partial-changed text
 setup-picks-claude text

@@ -339,6 +339,32 @@ pub(crate) enum AgentsText {
         #[display_path]
         path: String,
     },
+    /// One line of `--list` for a harness that a plugin recipe claims.
+    #[code("recipe-list-line")]
+    #[text("{harness} recipe {hook} {status}")]
+    RecipeListLine {
+        harness: String,
+        hook: String,
+        status: String,
+    },
+    /// One line of a recipe plan: the action, the path and the byte count of the content.
+    #[code("recipe-plan-entry")]
+    #[text("{action} {path} ({bytes} bytes)")]
+    RecipePlanEntry {
+        action: String,
+        #[display_path]
+        path: String,
+        bytes: usize,
+    },
+    /// One line of a recipe plan for a path that needs `--allow-path`.
+    #[code("recipe-plan-entry-allow")]
+    #[text("{action} {path} ({bytes} bytes) [needs --allow-path]")]
+    RecipePlanEntryAllow {
+        action: String,
+        #[display_path]
+        path: String,
+        bytes: usize,
+    },
     /// A config failure line: the code and the redacted summary.
     #[code("agents-config-failure")]
     #[text("error[{code}]: {message}")]
@@ -645,6 +671,16 @@ pub(crate) enum AgentsPhrase {
     #[code("agents-help-setup-list")]
     #[text("List supported harnesses")]
     SetupList,
+    /// Help for the setup --diff flag.
+    #[code("agents-help-setup-diff")]
+    #[text(
+        "With a plugin recipe, print the content setup would write to each file, escaped for a terminal"
+    )]
+    SetupDiff,
+    /// Help for the setup --format flag.
+    #[code("agents-help-setup-format")]
+    #[text("Output format: text, or json for a machine report (schema_version 3)")]
+    SetupFormat,
     /// Help for the setup --remove flag.
     #[code("agents-help-setup-remove")]
     #[text(

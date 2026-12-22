@@ -498,6 +498,11 @@ not test(/^perf_budget::/) & not (
     test(=remove_keeps_an_abandoned_file_and_reports_the_entry_once) |
     test(=the_lock_is_free_after_a_run_and_after_a_crash)
   )) |
+  (binary_id(slopvac::hooks_s6_plan) & (
+    test(=the_setup_lifecycle_runs_plan_apply_check_edit_and_remove) |
+    test(=a_write_to_a_file_another_plugin_owns_is_refused_with_recipe_target_exists) |
+    test(=remove_handles_only_the_entries_of_its_plugin_and_harness)
+  )) |
   (binary_id(slopvac::hooks_s5_write) & (
     test(=a_cloned_checkout_owns_nothing) |
     test(=check_of_a_matching_write_exits_0_and_a_changed_or_absent_one_exits_1) |

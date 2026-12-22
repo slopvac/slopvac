@@ -272,8 +272,8 @@ def test_llms_full_body_links_point_at_their_canonical_pages(docs_base: str | No
 @pytest.mark.parametrize(
     "phrase",
     [
-        "recipe apply", "Recipe  Apply", "built on PyO3",
-        "A recipe hook plans files.", "Write a recipe.", "a fixer hook", "reporter plugins",
+        "built on PyO3",
+        "a fixer hook", "reporter plugins",
         "Use it for a tagger, extractor, reporter or provider.",
         "Install the Python SDK.", 'pip install "slopvac-plugin[conformance]"',
         "run slopvac-plugin-conformance",
@@ -363,8 +363,10 @@ def test_the_real_build_links_llms_files_under_the_docs_base(
 
 def test_this_release_wires_exactly_these_hook_kinds() -> None:
     """Independent of the gate: a kind that gets wired must come with its guide in the same change."""
-    assert capabilities.wired_hook_kinds() == {"Provider", "BinaryExtractor", "Tagger", "Extractor", "Scorer"}
-    assert set(capabilities.hook_kinds()) - capabilities.wired_hook_kinds() == {"Reporter", "Fixer", "Recipe"}
+    assert capabilities.wired_hook_kinds() == {
+        "Provider", "BinaryExtractor", "Tagger", "Extractor", "Scorer", "Recipe"
+    }
+    assert set(capabilities.hook_kinds()) - capabilities.wired_hook_kinds() == {"Reporter", "Fixer"}
 
 
 def test_a_route_kind_is_wired_only_when_the_host_calls_it(tmp_path: Path) -> None:
@@ -388,7 +390,7 @@ def test_real_guides_and_llms_teach_no_unwired_hook_and_no_sdk(site: dict[str, s
     names = [p for p in site if p.startswith("guides/")] + ["llms.txt"]
     assert llms.forbidden_problems(site, names) == []
     # A direct check that does not use the gate's own patterns.
-    unreleased = re.compile(r"recipe|\bSDK\b|slopvac-plugin-conformance|packages/slopvac-plugin", re.I)
+    unreleased = re.compile(r"\bSDK\b|slopvac-plugin-conformance|packages/slopvac-plugin", re.I)
     assert [n for n in names if unreleased.search(site[n])] == []
 
 
@@ -538,3 +540,17 @@ def test_binary_extractor_wording_is_not_the_extractor_kind(tmp_path: Path) -> N
     patterns = capabilities.unwired_kind_patterns(tmp_path)
     assert not any(p.search("A trusted binary-extractor plugin receives the container") for p in patterns)
     assert any(p.search("Write an extractor plugin") for p in patterns)
+
+
+def test_a_braced_match_arm_still_counts_as_wired(tmp_path: Path) -> None:
+    """rustfmt wraps a long `=> true` arm in braces; the reader must still see it."""
+    _plant_plugin_crates(tmp_path, ("Tagger", "Recipe"), used=())
+    host = tmp_path / "crates/slopvac/src/plugin_host.rs"
+    host.parent.mkdir(parents=True, exist_ok=True)
+    host.write_text(
+        "pub(crate) enum RouteKind {\n    Tagger,\n    Recipe,\n}\n\n"
+        "impl RouteKind {\n    pub(crate) const fn is_called(self) -> bool {\n        match self {\n"
+        "            Self::Tagger | Self::Recipe => {\n                true\n            }\n"
+        "        }\n    }\n}\n"
+    )
+    assert capabilities.wired_hook_kinds(tmp_path) == {"Tagger", "Recipe"}

@@ -94,10 +94,13 @@ impl RouteKind {
     /// the reporter, S4 the fixer, and S6 the recipe.
     pub(crate) const fn is_called(self) -> bool {
         match self {
-            Self::BinaryExtractor | Self::Tagger | Self::Extractor | Self::Scorer => true,
-            // S3 wires the reporter into `--format`, S4 the fixer into `lint --fix`, and S6 the
-            // recipe into `setup`.
-            Self::Reporter | Self::Fixer | Self::Recipe => false,
+            Self::BinaryExtractor
+            | Self::Tagger
+            | Self::Extractor
+            | Self::Scorer
+            | Self::Recipe => true,
+            // S3 wires the reporter into `--format` and S4 the fixer into `lint --fix`.
+            Self::Reporter | Self::Fixer => false,
         }
     }
 }
@@ -586,6 +589,40 @@ fn inspect(
                 Err(CliError::new(refusal.slopvac_code(), refusal.to_string()))
             }
         }
+    })
+}
+
+/// The recipe hooks that the manifest of the plugin `id` declares, each with the harnesses it
+/// claims, read from the installed tree. No trust is asked and nothing is spawned, so `setup
+/// --list` and a bare harness name can read the claims of a plugin that is not trusted.
+///
+/// # Errors
+/// The refusal of the load under its own code, such as `plugin-not-installed` or
+/// `setup-harness-collision`.
+pub(crate) fn declared_recipes(
+    id: &str,
+    config: &LoadedConfig,
+) -> Result<Vec<(String, Vec<String>)>, CliError> {
+    let env = crate::env::SystemEnv;
+    crate::run::with_plugin_runner(true, &env, &config.root, Some(config), |runner, loader| {
+        let refused = |e: &slopvac_plugins::RunError| CliError::new(e.code(), e.to_string());
+        if !runner.loads(id).map_err(|e| refused(&e))? {
+            return Err(CliError::new(
+                "plugins-unknown-plugin",
+                slopvac_sanitize::line(id),
+            ));
+        }
+        let locked = runner.locked_code(id).map_err(|e| refused(&e))?;
+        let (_, spec) = loader
+            .try_load(&locked)
+            .map_err(|e| CliError::new(e.code(), e.to_string()))?;
+        Ok(spec
+            .declaration
+            .hooks
+            .iter()
+            .filter(|h| h.kind == RECIPE_KIND)
+            .map(|h| (h.id.clone(), h.harnesses.clone()))
+            .collect())
     })
 }
 

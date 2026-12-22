@@ -23,6 +23,7 @@ pub mod review;
 pub mod reviewers;
 mod schema;
 pub mod setup;
+pub mod setup_output;
 
 pub use error::AgentsError;
 

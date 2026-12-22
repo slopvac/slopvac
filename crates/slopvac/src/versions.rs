@@ -51,6 +51,7 @@ pub fn supported() -> Supported {
             ("plugins-output", vec![report]),
             ("review-plan", vec![report]),
             ("rules-output", vec![report]),
+            ("setup-output", vec![report]),
             ("style", vec![config]),
             (
                 "tagger",

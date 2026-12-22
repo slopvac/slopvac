@@ -66,13 +66,72 @@ impl Policy {
 pub struct Report {
     /// One line per plan entry.
     pub lines: Vec<String>,
+    /// One row per plan entry, for the machine report.
+    pub rows: Vec<Row>,
     /// Every refusal and failure, in the order they happened.
     pub errors: Vec<AgentsError>,
     /// The exit code: 0, 1 for drift under `--check`, or 2.
     pub exit: u8,
 }
 
+/// One plan entry as `setup --format json` reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    /// `write`, `merge` or `remove`.
+    pub action: &'static str,
+    /// The path as the plan names it, unescaped.
+    pub path: String,
+    /// The byte count of the planned content, none for a `remove`.
+    pub bytes: Option<usize>,
+    /// Whether the path is on an `--allow-path` row of the deny list.
+    pub needs_allow_path: bool,
+    /// `planned`, `current`, `missing`, `stale`, `malformed`, `committed`, `unchanged`,
+    /// `failed`, `not-attempted` or `removed`.
+    pub state: &'static str,
+    /// The planned content, kept for `--diff`.
+    pub content: Option<String>,
+}
+
+impl Row {
+    fn of(file: &RecipeFile, state: &'static str) -> Self {
+        Self {
+            action: action_word(file.action),
+            path: file.path.clone(),
+            bytes: file.content.as_ref().map(String::len),
+            needs_allow_path: policy::needs_allow(&file.path),
+            state,
+            content: file.content.clone(),
+        }
+    }
+
+    /// The line of the text report: action or state, path, byte count and the allow mark.
+    fn line(&self, word: &str) -> String {
+        let (action, path) = (word.to_owned(), slopvac_sanitize::line(&self.path));
+        match (self.bytes, self.needs_allow_path) {
+            (None, _) => AgentsText::RecipePlanLine { action, path }.to_string(),
+            (Some(bytes), false) => AgentsText::RecipePlanEntry {
+                action,
+                path,
+                bytes,
+            }
+            .to_string(),
+            (Some(bytes), true) => AgentsText::RecipePlanEntryAllow {
+                action,
+                path,
+                bytes,
+            }
+            .to_string(),
+        }
+    }
+}
+
 impl Report {
+    /// Record one outcome as a row and as its text line, so both reports show the same paths.
+    fn push(&mut self, row: Row, word: &str) {
+        self.lines.push(row.line(word));
+        self.rows.push(row);
+    }
+
     fn finish(mut self, drift: bool) -> Self {
         self.exit = if self.errors.is_empty() {
             u8::from(drift)
@@ -301,9 +360,9 @@ impl Recipe {
         match self.check_plan(files) {
             Ok(_) => {
                 for file in files {
-                    report
-                        .lines
-                        .push(line(action_word(file.action), &file.path));
+                    let row = Row::of(file, "planned");
+                    report.lines.push(row.line(row.action));
+                    report.rows.push(row);
                 }
             }
             Err(e) => report.errors.push(e),
@@ -343,7 +402,9 @@ impl Recipe {
                 (RecipeAction::Remove, Current::Absent) => BlockState::Current,
             };
             drift |= state != BlockState::Current;
-            report.lines.push(line(state.word(), &file.path));
+            let row = Row::of(file, state_id(state));
+            report.lines.push(row.line(state.word()));
+            report.rows.push(row);
         }
         report.finish(drift)
     }
@@ -372,9 +433,12 @@ impl Recipe {
         };
         let total = ops.iter().filter(|op| !matches!(op, Op::Skip)).count();
         let mut committed = 0;
-        for (file, op) in files.iter().zip(ops) {
+        for (at, (file, op)) in files.iter().zip(ops).enumerate() {
             let done = match op {
-                Op::Skip => continue,
+                Op::Skip => {
+                    report.push(Row::of(file, "unchanged"), "unchanged");
+                    continue;
+                }
                 Op::Write {
                     kind,
                     content,
@@ -384,6 +448,10 @@ impl Recipe {
             };
             if let Err(e) = done {
                 report.errors.push(e);
+                report.push(Row::of(file, "failed"), "failed");
+                for rest in files.iter().skip(at + 1) {
+                    report.push(Row::of(rest, "not-attempted"), "not-attempted");
+                }
                 report
                     .errors
                     .push(AgentsError::coded(&AgentsMessage::RecipeApplyPartial {
@@ -393,9 +461,9 @@ impl Recipe {
                 return report.finish(false);
             }
             committed += 1;
-            report
-                .lines
-                .push(line(action_word(file.action), &file.path));
+            let row = Row::of(file, "committed");
+            let word = row.action;
+            report.push(row, word);
         }
         report.finish(false)
     }
@@ -446,9 +514,19 @@ impl Recipe {
                 State::Pending => continue,
             };
             match outcome {
-                Ok(()) => report
-                    .lines
-                    .push(line(action_word(RecipeAction::Remove), &path)),
+                Ok(()) => {
+                    report
+                        .lines
+                        .push(line(action_word(RecipeAction::Remove), &path));
+                    report.rows.push(Row {
+                        action: action_word(RecipeAction::Remove),
+                        needs_allow_path: policy::needs_allow(&path),
+                        path,
+                        bytes: None,
+                        state: "removed",
+                        content: None,
+                    });
+                }
                 Err(e) => report.errors.push(e),
             }
         }
@@ -1002,6 +1080,17 @@ fn action_word(action: RecipeAction) -> &'static str {
         RecipeAction::Write => "write",
         RecipeAction::Merge => "merge",
         RecipeAction::Remove => "remove",
+    }
+}
+
+/// The stable id of a check state, which `setup --format json` reports.
+const fn state_id(state: BlockState) -> &'static str {
+    match state {
+        BlockState::Missing => "missing",
+        BlockState::Current => "current",
+        BlockState::Stale => "stale",
+        BlockState::Malformed => "malformed",
+        BlockState::Disabled => "disabled",
     }
 }
 

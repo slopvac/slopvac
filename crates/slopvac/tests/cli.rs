@@ -678,6 +678,7 @@ fn version_json_lists_supported_versions_from_the_owning_crates() {
             "plugins-output": [slopvac_model::SchemaVersion::VALUE],
             "review-plan": [slopvac_model::SchemaVersion::VALUE],
             "rules-output": [slopvac_model::SchemaVersion::VALUE],
+            "setup-output": [slopvac_model::SchemaVersion::VALUE],
             "style": [slopvac_config::version::SUPPORTED],
             "tagger": [slopvac_context::TAGGER_SCHEMA_VERSION],
             "terms": [slopvac_terms::TERMS_SCHEMA_VERSION],
@@ -697,7 +698,7 @@ fn version_json_lists_supported_versions_from_the_owning_crates() {
 const SCHEMA_VERSIONS: &str = concat!(
     r#""schema_version":3,"schema_versions":{"blocklist":[3],"category":[3],"claims":[3],"#,
     r#""config":[3],"doctor-report":[3],"explain-config":[3],"genre":[3],"lint-report":[3],"#,
-    r#""plugin-manifest":[3],"plugins-lock":[3],"plugins-output":[3],"review-plan":[3],"rules-output":[3],"style":[3],"tagger":[3],"#,
+    r#""plugin-manifest":[3],"plugins-lock":[3],"plugins-output":[3],"review-plan":[3],"rules-output":[3],"setup-output":[3],"style":[3],"tagger":[3],"#,
     r#""terms":[3],"version":[3]}"#
 );
 

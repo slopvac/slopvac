@@ -38,6 +38,17 @@ pub enum ManifestError {
         /// What is wrong.
         message: String,
     },
+    /// Two recipe hooks of one plugin claim the same harness, so a bare `setup <harness>` could
+    /// not name one of them (plugin-protocol.md, section 4.3).
+    #[error("{}: {}", pointer_text(.pointer), crate::messages::harness_collision(.harness, .hooks))]
+    HarnessCollision {
+        /// JSON Pointer to the `harnesses` list that repeats a harness.
+        pointer: String,
+        /// The harness two hooks claim.
+        harness: String,
+        /// The ids of the recipe hooks that claim it.
+        hooks: Vec<String>,
+    },
     /// The manifest could not be read.
     #[error("cannot read the manifest")]
     Read(#[from] slopvac_fs::Error),
@@ -48,7 +59,7 @@ impl ManifestError {
     #[must_use]
     pub fn pointer(&self) -> Option<&str> {
         match self {
-            Self::Invalid { pointer, .. } => Some(pointer),
+            Self::Invalid { pointer, .. } | Self::HarnessCollision { pointer, .. } => Some(pointer),
             Self::Read(_) => None,
         }
     }
@@ -1214,11 +1225,20 @@ fn parse_plugin(value: &Value, pointer: String) -> Result<PluginTable> {
     // the same harness (plugin-protocol.md, section 4.3).
     let mut harnesses = std::collections::BTreeSet::new();
     for (i, hook) in hooks.iter().enumerate() {
-        if hook.harnesses.iter().any(|h| !harnesses.insert(h.as_str())) {
-            return Err(err(
-                &format!("{}/{i}/harnesses", obj.at("hooks")),
-                "names a harness that another recipe hook of this plugin names",
-            ));
+        if let Some(harness) = hook
+            .harnesses
+            .iter()
+            .find(|h| !harnesses.insert(h.as_str()))
+        {
+            return Err(ManifestError::HarnessCollision {
+                pointer: format!("{}/{i}/harnesses", obj.at("hooks")),
+                harness: harness.clone(),
+                hooks: hooks
+                    .iter()
+                    .filter(|h| h.harnesses.contains(harness))
+                    .map(|h| h.id.clone())
+                    .collect(),
+            });
         }
     }
     let features = Obj::new(

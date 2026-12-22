@@ -697,6 +697,9 @@ fn notes_do_not_change_what_setup_installs_or_reports() {
             .iter()
             .map(|l| l.replace(root, "<root>"))
             .collect();
+        for file in &mut out.files {
+            file.path = file.path.replace(root, "<root>");
+        }
         out
     };
     let plain = tempfile::tempdir().unwrap();

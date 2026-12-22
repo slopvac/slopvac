@@ -13,6 +13,7 @@ use crate::guidance::Guidance;
 use crate::harness::{self, AgentFormat, Harness};
 use crate::managed;
 use crate::messages::{AgentsMessage, AgentsPhrase, AgentsText, quoted};
+use crate::setup_output::{BuiltinFile, FileAction, FileState};
 
 /// Exit code: pass.
 pub const EXIT_OK: u8 = 0;
@@ -54,6 +55,9 @@ pub struct Outcome {
     pub exit: u8,
     /// Warnings that leave the exit code alone.
     pub notices: Vec<Notice>,
+    /// One entry per line of a built-in install, check or removal, for `--format json`. Empty
+    /// for `--list`.
+    pub files: Vec<BuiltinFile>,
 }
 
 /// The `setup` subcommand, for the CLI epic to mount.
@@ -85,6 +89,9 @@ pub fn command() -> Command {
             Arg::new("list")
                 .long("list")
                 .action(ArgAction::SetTrue)
+                // `--list` reads and prints. Next to a harness or a write flag it would be a
+                // second command, so clap refuses the pair before anything is dispatched.
+                .conflicts_with_all(["harness", "apply", "check", "remove", "diff"])
                 .help(AgentsPhrase::SetupList.as_static()),
         )
         .arg(
@@ -99,6 +106,20 @@ pub fn command() -> Command {
                 .long("check")
                 .action(ArgAction::SetTrue)
                 .help(AgentsPhrase::SetupCheck.as_static()),
+        )
+        .arg(
+            Arg::new("diff")
+                .long("diff")
+                .action(ArgAction::SetTrue)
+                .help(AgentsPhrase::SetupDiff.as_static()),
+        )
+        .arg(
+            Arg::new("format")
+                .long("format")
+                .value_name("FORMAT")
+                .value_parser(["text", "json"])
+                .default_value("text")
+                .help(AgentsPhrase::SetupFormat.as_static()),
         )
         .arg(
             Arg::new("root")
@@ -150,7 +171,9 @@ impl clap::builder::TypedValueParser for HarnessParser {
         value: &std::ffi::OsStr,
     ) -> Result<String, clap::Error> {
         match value.to_str() {
-            Some(text) if text.contains(':') => Ok(text.to_owned()),
+            // A name that is no built-in harness is a plugin recipe: `<plugin>:<harness>`, or a
+            // bare name that one listed recipe claims. The run resolves it against the config.
+            Some(text) if !text.is_empty() => Ok(text.to_owned()),
             _ => self.0.parse_ref(cmd, arg, value),
         }
     }
@@ -169,6 +192,22 @@ pub fn plugin_recipe(matches: &ArgMatches) -> Option<&str> {
         .get_one::<String>("harness")
         .map(String::as_str)
         .filter(|h| h.contains(':'))
+}
+
+/// The harness argument when it is a bare name that no built-in harness uses. A plugin recipe
+/// may claim it (design, section 6.1).
+#[must_use]
+pub fn bare_name(matches: &ArgMatches) -> Option<&str> {
+    matches
+        .get_one::<String>("harness")
+        .map(String::as_str)
+        .filter(|h| !h.contains(':') && harness::find(h).is_none())
+}
+
+/// Whether `--format json` was given.
+#[must_use]
+pub fn json(matches: &ArgMatches) -> bool {
+    matches.get_one::<String>("format").map(String::as_str) == Some("json")
 }
 
 /// Read [`Options`] from parsed arguments.
@@ -228,6 +267,36 @@ fn paths(h: &Harness, project: &Project) -> Result<Paths, AgentsError> {
     Ok((h.steering_path(project)?, h.skill_path()?, h.agent_path()?))
 }
 
+/// Each built-in harness with the files setup writes for it, as the root displays them.
+///
+/// # Errors
+/// A harness path leaves the root.
+pub fn builtin_files(root: &Path) -> Result<Vec<(String, Vec<String>)>, AgentsError> {
+    let project = Project::open(root)?;
+    let mut out = Vec::new();
+    for h in &harness::HARNESSES {
+        let (steering, skill, agent) = paths(h, &project)?;
+        let files = [Some(steering), skill, agent]
+            .into_iter()
+            .flatten()
+            .map(|f| project.display(&f))
+            .collect();
+        out.push((h.name.to_owned(), files));
+    }
+    Ok(out)
+}
+
+/// The line of `--list` for a harness that a listed plugin's recipe claims.
+#[must_use]
+pub fn recipe_list_line(harness: &str, plugin: &str, hook: &str, status: &str) -> String {
+    AgentsText::RecipeListLine {
+        harness: harness.to_owned(),
+        hook: format!("{plugin}:{hook}"),
+        status: status.to_owned(),
+    }
+    .to_string()
+}
+
 fn list(project: &Project) -> Result<Outcome, AgentsError> {
     let mut lines = Vec::new();
     for h in &harness::HARNESSES {
@@ -243,6 +312,7 @@ fn list(project: &Project) -> Result<Outcome, AgentsError> {
         lines,
         exit: EXIT_OK,
         notices: Vec::new(),
+        files: Vec::new(),
     })
 }
 
@@ -373,10 +443,25 @@ fn check(p: &Plan) -> Result<Outcome, AgentsError> {
         .iter()
         .map(|(s, path)| format!("{} {}", s.word(), p.project.display(path)))
         .collect();
+    let files = states
+        .iter()
+        .map(|(s, path)| BuiltinFile {
+            action: file_action(p, path),
+            path: p.project.display(path),
+            state: match s {
+                State::Missing => FileState::Missing,
+                State::Current => FileState::Current,
+                State::Stale => FileState::Stale,
+                State::Malformed => FileState::Malformed,
+                State::Disabled => FileState::Disabled,
+            },
+        })
+        .collect();
     Ok(Outcome {
         lines,
         exit,
         notices: notices(p)?,
+        files,
     })
 }
 
@@ -487,42 +572,52 @@ fn remove(p: &Plan) -> Result<Outcome, AgentsError> {
     for path in managed_targets {
         managed::preflight(project, path)?;
     }
-    let mut lines = vec![status(
+    let mut rows = vec![removal_row(
         project,
-        Verb::Removed,
-        block::remove_block(project, &p.steering)?,
         &p.steering,
+        block::remove_block(project, &p.steering)?,
     )];
     if let Some(s) = &p.skill {
         if keep_skill {
-            lines.push(
-                AgentsText::StatusKept {
-                    path: project.display(s),
-                }
-                .to_string(),
-            );
-        } else {
-            lines.push(status(
-                project,
-                Verb::Removed,
-                managed::sync(project, s, None)?,
-                s,
+            let path = project.display(s);
+            rows.push((
+                AgentsText::StatusKept { path: path.clone() }.to_string(),
+                BuiltinFile {
+                    action: FileAction::Remove,
+                    path,
+                    state: FileState::Kept,
+                },
             ));
+        } else {
+            rows.push(removal_row(project, s, managed::sync(project, s, None)?));
         }
     }
     if let Some(a) = &p.agent {
-        lines.push(status(
-            project,
-            Verb::Removed,
-            managed::sync(project, a, None)?,
-            a,
-        ));
+        rows.push(removal_row(project, a, managed::sync(project, a, None)?));
     }
+    let (lines, files) = rows.into_iter().unzip();
     Ok(Outcome {
         lines,
         exit: EXIT_OK,
         notices: Vec::new(),
+        files,
     })
+}
+
+/// The line and the file entry of a removal that `changed` the file or left it as it was.
+fn removal_row(project: &Project, path: &Path, changed: bool) -> (String, BuiltinFile) {
+    (
+        status(project, Verb::Removed, changed, path),
+        BuiltinFile {
+            action: FileAction::Remove,
+            path: project.display(path),
+            state: if changed {
+                FileState::Removed
+            } else {
+                FileState::Unchanged
+            },
+        },
+    )
 }
 
 /// Whether `install` removes managed files that this run did not ask for.
@@ -560,13 +655,36 @@ fn install(p: &Plan, unrequested: Unrequested) -> Result<Outcome, AgentsError> {
         ""
     };
     let mut lines = Vec::new();
+    let mut files = Vec::new();
     let mut changed_files = Vec::new();
-    let mut step = |path: &Path, run: &dyn Fn() -> Result<bool, AgentsError>| match run() {
+    let mut step = |path: &Path,
+                    expected: Option<&str>,
+                    run: &dyn Fn() -> Result<bool, AgentsError>| match run() {
         Ok(changed) => {
             if changed {
                 changed_files.push(path.display().to_string());
             }
-            lines.push(status(project, Verb::Updated, changed, path));
+            // A managed file with no expected text is deleted, not written.
+            let deleting = path != p.steering && expected.is_none();
+            let verb = if deleting {
+                Verb::Removed
+            } else {
+                Verb::Updated
+            };
+            lines.push(status(project, verb, changed, path));
+            files.push(BuiltinFile {
+                action: if deleting {
+                    FileAction::Remove
+                } else {
+                    file_action(p, path)
+                },
+                path: project.display(path),
+                state: match (changed, deleting) {
+                    (false, _) => FileState::Unchanged,
+                    (true, true) => FileState::Removed,
+                    (true, false) => FileState::Committed,
+                },
+            });
             Ok(())
         }
         Err(source) if changed_files.is_empty() => Err(source),
@@ -575,20 +693,35 @@ fn install(p: &Plan, unrequested: Unrequested) -> Result<Outcome, AgentsError> {
             source: Box::new(source),
         }),
     };
-    step(&p.steering, &|| {
+    step(&p.steering, Some(&p.block_text), &|| {
         block::update_block(project, &p.steering, &p.block_text, preamble)
     })?;
     if let Some(s) = skill {
-        step(s, &|| managed::sync(project, s, p.skill_text.as_deref()))?;
+        step(s, p.skill_text.as_deref(), &|| {
+            managed::sync(project, s, p.skill_text.as_deref())
+        })?;
     }
     if let Some(a) = agent {
-        step(a, &|| managed::sync(project, a, p.agent_text.as_deref()))?;
+        step(a, p.agent_text.as_deref(), &|| {
+            managed::sync(project, a, p.agent_text.as_deref())
+        })?;
     }
     Ok(Outcome {
         lines,
         exit: EXIT_OK,
         notices: notices(p)?,
+        files,
     })
+}
+
+/// What setup does with `path` of `p`: the steering file takes a marked block, every other file
+/// is written whole.
+fn file_action(p: &Plan, path: &Path) -> FileAction {
+    if path == p.steering {
+        FileAction::Merge
+    } else {
+        FileAction::Write
+    }
 }
 
 /// What a changed file reports: the managed text was taken out or put in.

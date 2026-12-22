@@ -24,7 +24,6 @@ Pages = dict[str, str]
 
 # Phrases of features that are not shipped. A guide or llms page that holds one fails the build.
 FORBIDDEN = (
-    re.compile(r"recipe\s+apply", re.I),
     re.compile(r"slopvac\s+recipe", re.I),
     re.compile(r"\bPyO3\b"),
     re.compile(r"\bnapi-rs\b", re.I),

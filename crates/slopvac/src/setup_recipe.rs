@@ -12,7 +12,10 @@ use std::path::PathBuf;
 
 use clap::ArgMatches;
 use slopvac_agents::recipe::{Owner, Policy, Recipe, Report};
+use slopvac_agents::setup;
+use slopvac_agents::setup_output::{self, HarnessSource, Output, SetupMode};
 use slopvac_config::{Discovery, LoadedConfig};
+use slopvac_model::SchemaVersion;
 use slopvac_plugins::HookKind;
 use slopvac_plugins::hooks::RecipeFile;
 
@@ -46,13 +49,7 @@ pub(crate) fn run(
     err_out: &mut dyn Write,
 ) -> Result<u8, CliError> {
     let (plugin, harness) = target.split_once(':').unwrap_or((target, ""));
-    let start = m
-        .get_one::<PathBuf>("root")
-        .cloned()
-        .unwrap_or_else(|| PathBuf::from("."));
-    let config = Discovery::new(crate::lint_settings::presets())
-        .nearest(&start)
-        .map_err(|e| crate::engine::config_error(&e, &start))?;
+    let config = load_config(m)?;
     let not_allowed = || {
         CliError::from(RuleCatalogError::HookNotAllowed {
             hook: slopvac_sanitize::line(target),
@@ -62,6 +59,7 @@ pub(crate) fn run(
     let Some(config) = config else {
         return Err(not_allowed());
     };
+    plugin_host::check_options(&config, &plugin_host::hook_routes(&config))?;
     let root = config.root.clone();
     let allow = m
         .get_many::<String>("allow-path")
@@ -98,20 +96,226 @@ pub(crate) fn run(
             recipe.show(&files)
         }
     };
-    finish(&report, &root, out, err_out)
+    let mode = if m.get_flag("remove") {
+        SetupMode::Remove
+    } else if m.get_flag("apply") {
+        SetupMode::Apply
+    } else if m.get_flag("check") {
+        SetupMode::Check
+    } else {
+        SetupMode::Plan
+    };
+    finish(&report, &root, &View::of(m, mode), out, err_out)
+}
+
+/// Print the document of a built-in install, check or removal. A notice goes to `err_out`, so
+/// standard output holds the document alone.
+pub(crate) fn built_in_json(
+    m: &ArgMatches,
+    outcome: &setup::Outcome,
+    out: &mut dyn Write,
+    err_out: &mut dyn Write,
+) -> Result<u8, CliError> {
+    let mode = if m.get_flag("remove") {
+        SetupMode::Remove
+    } else if m.get_flag("check") {
+        SetupMode::Check
+    } else {
+        SetupMode::Apply
+    };
+    let document = Output {
+        schema_version: SchemaVersion,
+        mode,
+        harnesses: Vec::new(),
+        files: outcome
+            .files
+            .iter()
+            .map(setup_output::SetupFile::builtin)
+            .collect(),
+        exit: outcome.exit,
+    };
+    write_json(out, &document)?;
+    for notice in &outcome.notices {
+        let line = slopvac_report::render_notice(notice);
+        // The document is the result; a broken error stream must not hide it.
+        if writeln!(err_out, "{line}").is_err() {
+            break;
+        }
+    }
+    Ok(outcome.exit)
+}
+
+/// How a command prints its report.
+struct View {
+    json: bool,
+    diff: bool,
+    mode: SetupMode,
+}
+
+impl View {
+    fn of(m: &ArgMatches, mode: SetupMode) -> Self {
+        Self {
+            json: setup::json(m),
+            diff: m.get_flag("diff"),
+            mode,
+        }
+    }
+}
+
+fn write_json(out: &mut dyn Write, document: &Output) -> Result<(), CliError> {
+    let text = serde_json::to_string_pretty(document)
+        .map_err(|e| CliError::new("setup-io", e.to_string()))?;
+    crate::owners::write(out, &format!("{text}\n"))
+}
+
+/// The nearest project config of the `--root` directory.
+fn load_config(m: &ArgMatches) -> Result<Option<std::sync::Arc<LoadedConfig>>, CliError> {
+    let start = m
+        .get_one::<PathBuf>("root")
+        .cloned()
+        .unwrap_or_else(|| PathBuf::from("."));
+    Discovery::new(crate::lint_settings::presets())
+        .nearest(&start)
+        .map_err(|e| crate::engine::config_error(&e, &start))
+}
+
+/// The qualified `<plugin>:<harness>` that the bare `harness` names: the one listed recipe hook
+/// that claims it. `None` when no listed hook claims it, so the built-in path reports an
+/// unknown harness.
+///
+/// # Errors
+/// `setup-harness-collision` when two listed hooks claim it, within one plugin (refused at its
+/// load) or across plugins, before any process starts.
+pub(crate) fn resolve_bare(m: &ArgMatches, harness: &str) -> Result<Option<String>, CliError> {
+    let Some(config) = load_config(m)? else {
+        return Ok(None);
+    };
+    let routes: Vec<_> = plugin_host::hook_routes(&config)
+        .into_iter()
+        .filter(|r| r.kind == RouteKind::Recipe)
+        .collect();
+    let mut claimants: Vec<(String, String)> = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for route in &routes {
+        if !seen.insert(route.plugin.clone()) {
+            continue;
+        }
+        match plugin_host::declared_recipes(&route.plugin, &config) {
+            Ok(declared) => {
+                for (hook, claims) in declared {
+                    let listed = routes
+                        .iter()
+                        .any(|r| r.plugin == route.plugin && r.hook == hook);
+                    if listed && claims.iter().any(|c| c == harness) {
+                        claimants.push((route.plugin.clone(), hook));
+                    }
+                }
+            }
+            Err(e) if e.code == slopvac_plugin_loader::harness_collision_code() => return Err(e),
+            // Any other refusal is reported when the recipe runs; here it claims nothing.
+            Err(_) => {}
+        }
+    }
+    match claimants.as_slice() {
+        [] => Ok(None),
+        [(plugin, _)] => Ok(Some(format!("{plugin}:{harness}"))),
+        many => {
+            let labels: Vec<String> = many.iter().map(|(p, h)| format!("{p}:{h}")).collect();
+            Err(CliError::new(
+                slopvac_plugin_loader::harness_collision_code(),
+                slopvac_plugin_loader::harness_collision(harness, &labels),
+            ))
+        }
+    }
+}
+
+/// `setup --list`: the built-in harnesses, then each harness that a listed recipe claims, with
+/// the route status of its hook. The manifests are read and nothing is spawned.
+pub(crate) fn list(
+    m: &ArgMatches,
+    offline_flag: bool,
+    out: &mut dyn Write,
+) -> Result<u8, CliError> {
+    let root = m
+        .get_one::<PathBuf>("root")
+        .cloned()
+        .unwrap_or_else(|| PathBuf::from("."));
+    let builtin =
+        setup::builtin_files(&root).map_err(|e| crate::owners::agents_error(&e, &root))?;
+    let config = load_config(m)?;
+    let mut recipes = Vec::new();
+    if let Some(config) = &config {
+        let routes = plugin_host::hook_routes(config);
+        plugin_host::check_options(config, &routes)?;
+        for route in routes.iter().filter(|r| r.kind == RouteKind::Recipe) {
+            let status = plugin_host::route_status(route, Some(config), offline_flag);
+            let claims = plugin_host::declared_recipes(&route.plugin, config)
+                .ok()
+                .and_then(|d| d.into_iter().find(|(h, _)| *h == route.hook))
+                .map_or_else(|| vec!["-".to_owned()], |(_, claims)| claims);
+            for harness in claims {
+                recipes.push(setup_output::SetupHarness {
+                    name: harness,
+                    source: HarnessSource::Recipe,
+                    files: Vec::new(),
+                    plugin: Some(route.plugin.clone()),
+                    hook: Some(route.hook.clone()),
+                    status: Some(status.code().unwrap_or_else(|| status.as_str()).to_owned()),
+                });
+            }
+        }
+    }
+    if setup::json(m) {
+        let harnesses = builtin
+            .into_iter()
+            .map(|(name, files)| setup_output::SetupHarness {
+                name,
+                source: HarnessSource::BuiltIn,
+                files,
+                plugin: None,
+                hook: None,
+                status: None,
+            })
+            .chain(recipes)
+            .collect();
+        let document = Output {
+            schema_version: SchemaVersion,
+            mode: SetupMode::List,
+            harnesses,
+            files: Vec::new(),
+            exit: 0,
+        };
+        write_json(out, &document)?;
+        return Ok(0);
+    }
+    for (name, files) in &builtin {
+        let line = slopvac_sanitize::line(&format!("{name:8} {}", files.join("  ")));
+        crate::owners::write(out, &format!("{line}\n"))?;
+    }
+    for r in &recipes {
+        let line = setup::recipe_list_line(
+            &slopvac_sanitize::line(&r.name),
+            &slopvac_sanitize::line(r.plugin.as_deref().unwrap_or_default()),
+            &slopvac_sanitize::line(r.hook.as_deref().unwrap_or_default()),
+            r.status.as_deref().unwrap_or_default(),
+        );
+        crate::owners::write(out, &format!("{line}\n"))?;
+    }
+    Ok(0)
 }
 
 /// The recipe hook of `plugin` that the allowlist lists and that passes the checks of a run
 /// with the claim `harness`: loaded, declared with that kind and claim, locked, installed,
 /// trusted and allowed offline. `None` when the allowlist lists no recipe of the plugin, and the
-/// refusal of the last listed hook when none passes.
+/// refusal of the last listed hook when none passes: a listed sibling that does not claim the
+/// harness refuses with `config-hook-unclaimed`, whatever an unlisted hook claims.
 fn routed_hook(
     config: &LoadedConfig,
     plugin: &str,
     harness: &str,
     offline_flag: bool,
 ) -> Option<Result<String, CliError>> {
-    let mut last = None;
+    let mut last: Option<Result<String, CliError>> = None;
     for mut route in plugin_host::hook_routes(config)
         .into_iter()
         .filter(|r| r.kind == RouteKind::Recipe && r.plugin == plugin)
@@ -125,6 +329,56 @@ fn routed_hook(
     last
 }
 
+/// The `[hooks.options."<key>"]` table as one object. The config holds a table as leaf paths, so
+/// the object is rebuilt from them, and each leaf takes the value of the last layer that sets it.
+fn recipe_options(config: &LoadedConfig, key: &str) -> serde_json::Value {
+    let mut leaves = std::collections::BTreeSet::new();
+    for setting in config.files.iter().flat_map(|f| f.settings.iter()) {
+        if let [hooks, options, hook, leaf @ ..] = setting.path.as_slice()
+            && hooks == "hooks"
+            && options == "options"
+            && hook == key
+            && !leaf.is_empty()
+        {
+            leaves.insert(leaf.to_vec());
+        }
+    }
+    let mut table = serde_json::Map::new();
+    for leaf in leaves {
+        let mut path = vec!["hooks", "options", key];
+        path.extend(leaf.iter().map(String::as_str));
+        let Some(value) = config.project_value(&path) else {
+            continue;
+        };
+        insert_leaf(&mut table, &leaf, value);
+    }
+    serde_json::Value::Object(table)
+}
+
+/// Put `value` at `path` of `table`, creating the objects on the way.
+fn insert_leaf(
+    table: &mut serde_json::Map<String, serde_json::Value>,
+    path: &[String],
+    value: serde_json::Value,
+) {
+    let Some((name, rest)) = path.split_first() else {
+        return;
+    };
+    if rest.is_empty() {
+        table.insert(name.clone(), value);
+        return;
+    }
+    let slot = table
+        .entry(name.clone())
+        .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+    if !slot.is_object() {
+        *slot = serde_json::Value::Object(serde_json::Map::new());
+    }
+    if let Some(inner) = slot.as_object_mut() {
+        insert_leaf(inner, rest, value);
+    }
+}
+
 /// Start the plugin, ask the recipe `hook` for its plan for `harness`, and shut it down. The
 /// plan and the locked trust hash of the plugin.
 fn plan(
@@ -136,9 +390,7 @@ fn plan(
 ) -> Result<(Vec<RecipeFile>, String), CliError> {
     let env = crate::env::SystemEnv;
     let offline = crate::offline::project(offline_flag, &env, Some(config));
-    let options = config
-        .project_value(&["hooks", "options", &format!("{plugin}:{hook}")])
-        .unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()));
+    let options = recipe_options(config, &format!("{plugin}:{hook}"));
     let refused = |code: &'static str, message: String| CliError::new(code, message);
     crate::run::with_plugin_runner(true, &env, &config.root, Some(config), |runner, loader| {
         runner
@@ -173,11 +425,39 @@ fn plan(
 fn finish(
     report: &Report,
     root: &std::path::Path,
+    view: &View,
     out: &mut dyn Write,
     err_out: &mut dyn Write,
 ) -> Result<u8, CliError> {
-    for line in &report.lines {
-        crate::owners::write(out, &format!("{line}\n"))?;
+    if view.json {
+        let document = Output {
+            schema_version: SchemaVersion,
+            mode: view.mode,
+            harnesses: Vec::new(),
+            files: report
+                .rows
+                .iter()
+                .map(|r| setup_output::SetupFile::of(r, view.diff))
+                .collect(),
+            exit: report.exit,
+        };
+        write_json(out, &document)?;
+    } else {
+        for line in &report.lines {
+            crate::owners::write(out, &format!("{line}\n"))?;
+        }
+        if view.diff {
+            for row in &report.rows {
+                if let Some(content) = &row.content {
+                    let shown = slopvac_sanitize::line(&row.path);
+                    crate::owners::write(out, &format!("--- {shown}\n"))?;
+                    crate::owners::write(out, &slopvac_sanitize::terminal(content))?;
+                    if !content.ends_with('\n') {
+                        crate::owners::write(out, "\n")?;
+                    }
+                }
+            }
+        }
     }
     let mut errors: Vec<CliError> = report
         .errors

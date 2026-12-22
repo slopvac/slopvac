@@ -1,0 +1,9 @@
+{
+  "schema_version": 3,
+  "mode": "remove",
+  "files": [
+    {"action": "remove", "path": "./AGENTS.override.md", "needs_allow_path": false, "state": "removed"},
+    {"action": "remove", "path": "./.agents/skills/slopvac-prose/SKILL.md", "needs_allow_path": false, "state": "kept"}
+  ],
+  "exit": 0
+}
