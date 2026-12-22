@@ -128,7 +128,7 @@ pub(crate) enum HookClaimPhrase {
 pub(crate) enum HookFailurePhrase {
     /// A reporter did not render the report.
     #[code("hook-reporter-failed")]
-    #[text("the reporter `{hook}` did not render the report, so nothing was written")]
+    #[text("the reporter `{hook}` did not render the report, so no report was written")]
     Reporter {
         /// The hook as `<plugin>:<hook>`.
         hook: String,

@@ -286,7 +286,7 @@ fn rendered_stdout(output: &str) -> Vec<u8> {
 fn a_listed_reporter_selected_by_format_renders_the_run_with_its_options() {
     let world = World::trusted(&listed(
         "\n[hooks.options.\"acme:html\"]\ntitle = \"Weekly\"\ndepth = 3\n\
-         tags = [\"a\", \"b\"]\n\n[hooks.options.\"acme:html\".theme]\ndark = true\n",
+         tags = [\"a\", \"b\"]\nempty = {}\n\n[hooks.options.\"acme:html\".theme]\ndark = true\n",
     ));
 
     let out = world.lint_as(HTML, &["clean.md"]);
@@ -300,7 +300,7 @@ fn a_listed_reporter_selected_by_format_renders_the_run_with_its_options() {
     assert_eq!(render["reporter"], "html");
     assert_eq!(
         render["options"],
-        json!({"title": "Weekly", "depth": 3, "tags": ["a", "b"], "theme": {"dark": true}})
+        json!({"title": "Weekly", "depth": 3, "tags": ["a", "b"], "empty": {}, "theme": {"dark": true}})
     );
     assert_eq!(world.spawns(), 1);
 }
@@ -642,6 +642,57 @@ fn a_failed_render_exits_2_and_creates_and_changes_no_out_file() {
     assert_eq!(world.renders().len(), 2, "each run sent its request");
     assert!(!fresh.exists());
     assert_eq!(fs::read(&existing).unwrap(), b"previous report\n");
+}
+
+/// "A timeout, an invalid result or a dead process exits 2 ... no `--out` file is created or
+/// changed.": a live plugin answers with an `output` that is not a string. The dispatch refuses
+/// it, so an existing `--out` file keeps its bytes and standard output stays empty. The
+/// malformed shapes and the code are asserted in `slopvac-plugins` `hooks.rs`; only a real
+/// reply proves that the dispatch does not accept one.
+///
+/// PR-justified: the reply crosses the real wire, and a lenient dispatch would overwrite the
+/// user's file with text the reporter never produced.
+#[test]
+fn a_malformed_live_reply_exits_2_and_keeps_the_out_file() {
+    let world = World::trusted(&listed(""));
+    world.script(&json!({ "render": "invalid" }));
+    let existing = world.project().join("old.out");
+    fs::write(&existing, b"previous report\n").unwrap();
+
+    let out = world.lint(&[
+        "--format",
+        HTML,
+        "--out",
+        existing.to_str().unwrap(),
+        "clean.md",
+    ]);
+
+    assert_stopped(&out, "invalid");
+    assert_eq!(world.renders().len(), 1, "the plugin answered the request");
+    assert_eq!(fs::read(&existing).unwrap(), b"previous report\n");
+}
+
+/// The failed run fixed its input before it rendered, so the refusal does not claim that
+/// nothing changed: only the report is withheld.
+///
+/// PR-justified: a message that says nothing was written while `--fix` rewrote the input
+/// misleads the user about their files, and only the built binary shows the order.
+#[test]
+fn a_failed_render_after_fix_leaves_the_input_fixed_and_says_only_the_report_is_missing() {
+    let world = World::trusted(&listed(
+        "\n[rules]\n\"ste-words.approved-word-substitution\" = \"warning\"\n",
+    ));
+    world.script(&json!({ "render": "exit" }));
+    let input = world.project().join("fix.md");
+    fs::write(&input, FIXABLE).unwrap();
+
+    let out = world.lint(&["--fix", "--format", HTML, "fix.md"]);
+
+    assert_stopped(&out, "fix then fail");
+    assert_eq!(fs::read(&input).unwrap(), FIXED.as_bytes());
+    let text = stderr(&out);
+    assert!(text.contains("no report was written"), "{text}");
+    assert!(!text.contains("nothing was written"), "{text}");
 }
 
 /// "The lint verdict otherwise keeps 0, 1 or 2.": a clean run exits 0, a run with findings

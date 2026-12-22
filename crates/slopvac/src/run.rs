@@ -1089,7 +1089,7 @@ fn reject_explain_config_options(m: &ArgMatches) -> Result<(), CliError> {
         .is_some_and(|format| format != Format::Text && format != Format::Json);
     if other_format || output::plugin_format(m).is_some() {
         return Err(LintOptionError::ExplainConfigFormat {
-            flag: output::format_flag(m).unwrap_or_default(),
+            flag: output::flag_for_message(m),
         }
         .into());
     }
@@ -1641,6 +1641,28 @@ mod tests {
         assert!(!super::removed_option_given(&parse(&[
             "slopvac", "lint", "--out", "a.md", "a.md"
         ])));
+    }
+
+    /// `--explain-config` refuses a plugin format under its typed code, and a selector that
+    /// holds a bidirectional control reaches the message escaped.
+    #[test]
+    fn explain_config_refuses_a_plugin_format_with_the_selector_escaped() {
+        for (selector, shown) in [
+            ("plugin:acme:html", "plugin:acme:html"),
+            ("plugin:acme:h\u{202e}tml", "plugin:acme:h\\u{202e}tml"),
+        ] {
+            let matches = crate::cli::command()
+                .try_get_matches_from(["slopvac", "lint", "--explain-config", "--format", selector])
+                .expect("parses");
+
+            let refusal = super::explain_config_refusal(&matches).expect("refused");
+
+            assert_eq!(refusal.code, "explain-config-format-unsupported");
+            assert!(
+                refusal.to_string().contains(&format!("`--format {shown}`")),
+                "{refusal}"
+            );
+        }
     }
 
     /// Every `RunError` reaches the user under its own locked code, and the reason that it

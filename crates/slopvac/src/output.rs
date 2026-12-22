@@ -132,6 +132,13 @@ pub fn explicit_format(m: &ArgMatches) -> Option<Format> {
     Some(Format::from_name(name).expect("every --format value has a renderer"))
 }
 
+/// The format option as the user wrote it, escaped for a message: the text may hold terminal
+/// controls, which a diagnostic must not pass to the terminal.
+#[must_use]
+pub fn flag_for_message(m: &ArgMatches) -> String {
+    slopvac_sanitize::line(&format_flag(m).unwrap_or_default())
+}
+
 /// The option of a `lint` run that names its format, as the user wrote it: `--sarif` for a
 /// shorthand, `--format sarif` otherwise. `None` when the arguments name none.
 #[must_use]
@@ -246,13 +253,13 @@ pub fn deliver_with(
     ci: bool,
 ) -> Result<(), CliError> {
     let open = m.get_flag("open");
-    if let Some(selected) = plugin_format(m) {
-        return deliver_plugin(m, outcome, &selected, out);
+    if plugin_format(m).is_some() {
+        return deliver_plugin(m, outcome, out);
     }
     let format = resolve_format(m, console.env);
     if open && format != Format::Html {
         return Err(IoMessage::usage(&IoMessage::OpenNeedsHtml {
-            flag: format_flag(m).unwrap_or_default(),
+            flag: flag_for_message(m),
         }));
     }
     let failed = |err: std::io::Error| {
@@ -327,7 +334,7 @@ pub fn deliver_with(
 pub fn refuse_open_with_plugin(m: &ArgMatches) -> Result<(), CliError> {
     if m.get_flag("open") && plugin_format(m).is_some() {
         return Err(IoMessage::usage(&IoMessage::OpenNeedsHtml {
-            flag: format_flag(m).unwrap_or_default(),
+            flag: flag_for_message(m),
         }));
     }
     Ok(())
@@ -349,11 +356,10 @@ pub fn refuse_open_with_plugin(m: &ArgMatches) -> Result<(), CliError> {
 fn deliver_plugin(
     m: &ArgMatches,
     outcome: &RunOutcome,
-    selected: &PluginFormat,
     out: &mut dyn std::io::Write,
 ) -> Result<(), CliError> {
     let Some(reporter) = &outcome.reporter else {
-        tracing::debug!(hook = %selected.key(), "no reporter ran: the run stopped before it linted");
+        tracing::debug!("no reporter ran: the run stopped before it linted");
         return Ok(());
     };
     let failed = |err: std::io::Error| {
@@ -735,8 +741,8 @@ mod tests {
 
     fn deliver_plugin_to(m: &ArgMatches, outcome: &RunOutcome) -> (Result<(), CliError>, Vec<u8>) {
         let mut out = Vec::new();
-        let selected = plugin_format(m).expect("a plugin format");
-        let result = deliver_plugin(m, outcome, &selected, &mut out);
+        assert!(plugin_format(m).is_some(), "a plugin format");
+        let result = deliver_plugin(m, outcome, &mut out);
         (result, out)
     }
 

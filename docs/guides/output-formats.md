@@ -39,22 +39,14 @@ One run writes one format. To produce a second format, run `lint` once per forma
 
 ## Render with a plugin
 
-A code plugin can declare a `reporter` hook that turns the report into any text. First list the hook under `reporters` in the `[hooks]` table of `slopvac.toml`, as `reporters = ["acme:html"]`. Give it settings in a `[hooks.options."acme:html"]` table, such as `title = "Weekly"`.
+A code plugin can declare a `reporter` hook that turns the lint report into any text. The workflow has four steps:
 
-Then select it by name with `slopvac lint docs/ --format plugin:acme:html --out report.html`.
+1. Trust the plugin with `slopvac plugins trust`.
+2. List the hook under `reporters` in the `[hooks]` table of `slopvac.toml`. Settings for it go in a `[hooks.options."<plugin>:<hook>"]` table.
+3. Pick the hook as the format of a run. The [command-line reference](../reference/cli.md) lists the `--format` selector for a plugin and the `--out` option.
+4. Read the result on standard output, or in the file that `--out` names.
 
-- `--format` always names the reporter. A listed reporter is not a default. `hook-not-allowed` refuses a hook that `reporters` does not list.
-- The plugin gets the schema-3 report that `--format json` writes. It also gets the `[hooks.options."acme:html"]` table as `options`.
-- On standard output, slopvac escapes the plugin text:
-  - A control character other than newline and tab shows as `\u{..}`.
-  - A backslash becomes two backslashes.
-  - `::` at the start of a line and `##[` get an escape.
-- `--out FILE` is the only raw path. The file holds the plugin's `output` byte for byte. Standard output gets the `report: <path>` line.
-- `--open` with a plugin format is a usage error. Open the `--out` file yourself.
-- The plugin's `media_type` changes nothing.
-- A timeout, an invalid result or a dead plugin exits 2 with the plugin's code. Standard output stays empty. slopvac creates no `--out` file and leaves an existing one as it was. Otherwise the exit code is the lint verdict.
-
-Run `slopvac plugins trust` for the plugin before the run. The [plugin protocol](../contract/plugin-protocol.md) describes the `reporter/render` request.
+A reporter is never a default format, and a hook that `reporters` does not list is refused. A failed reporter ends the run as incomplete and leaves any existing `--out` file as it was. Standard output shows the plugin text escaped, and the `--out` file holds it as the plugin wrote it. The request, the reply and the failure codes are in the [plugin protocol](../contract/plugin-protocol.md), and the hook settings are in the [configuration contract](../contract/config.md).
 
 ## Severity in each format
 
