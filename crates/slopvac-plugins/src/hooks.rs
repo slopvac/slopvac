@@ -118,7 +118,7 @@ pub struct Finding {
     #[schemars(with = "slopvac_model::Severity")]
     pub severity: String,
     /// Where the finding sits.
-    #[schemars(with = "slopvac_model::Span")]
+    #[schemars(with = "crate::protocol::schema::WireSpan")]
     pub span: Span,
 }
 
@@ -143,7 +143,7 @@ pub struct Tag {
     #[schemars(with = "slopvac_model::ContextTag")]
     pub kind: String,
     /// Where it applies.
-    #[schemars(with = "slopvac_model::Span")]
+    #[schemars(with = "crate::protocol::schema::WireSpan")]
     pub span: Span,
     /// 0 to 1.
     #[schemars(extend("minimum" = 0, "maximum" = 1))]
@@ -157,7 +157,7 @@ pub struct Tag {
 #[schemars(description = text::SEGMENT, transform = bare_fields)]
 pub struct Segment {
     /// Source span.
-    #[schemars(with = "slopvac_model::Span")]
+    #[schemars(with = "crate::protocol::schema::WireSpan")]
     pub span: Span,
     /// Context of the segment.
     #[schemars(with = "slopvac_model::ContextTag")]
@@ -180,7 +180,7 @@ pub struct FixEdit {
     /// Index into the findings sent for the document.
     pub finding: u64,
     /// Replaced range.
-    #[schemars(with = "slopvac_model::Span")]
+    #[schemars(with = "crate::protocol::schema::WireSpan")]
     pub span: Span,
     /// Replacement text.
     pub text: String,
@@ -455,8 +455,10 @@ pub(crate) fn non_finite() -> PluginError {
     invalid(crate::messages::trust::StrictPhrase::NonFinite.as_static())
 }
 
+/// Decode `v` as `T` through [`crate::typed::from_value`], so a struct given as an array is
+/// refused wherever the typed decoder reaches it (the `typed` module lists the shapes).
 pub(crate) fn from<T: for<'de> Deserialize<'de>>(v: &Value, what: &str) -> Result<T, PluginError> {
-    T::deserialize(v).map_err(|e| {
+    crate::typed::from_value::<T>(v).map_err(|e| {
         invalid(
             HostText::ParseFailed {
                 what: what.to_owned(),

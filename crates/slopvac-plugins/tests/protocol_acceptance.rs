@@ -13,11 +13,11 @@
 //!   hook's request, read through the typed validators), `reply:error` (an error object),
 //!   `reply:initialize` (an `InitializeResult` the host takes through its handshake, `check_reply` included), `declaration` (a manifest `PluginDeclaration`)
 //!   or `path:document` / `path:resolve` (the path rules of section 8).
-//! - `expect`: `accept`, `refuse` or `host-disagrees`. `refuse` names the `code` the contract
-//!   gives. `accept` may name a `value`, the detail the reader reports (see [`Outcome`]).
-//!   `host-disagrees` records `contract_says` and `host`, both as `{expect, code?, value?}`: the
-//!   host's own outcome today. A reader that replaces the host's must give the `host` outcome,
-//!   so the move changes no behaviour; the disagreement itself goes to the contract owner.
+//! - `expect`: `accept` or `refuse`. `refuse` names the `code` the contract gives. `accept` may
+//!   name a `value`, the detail the reader reports (see [`Outcome`]). The contract and the host
+//!   agree on every case: a case where they differ is settled in the host or in the contract
+//!   text before it lands, so `the_corpus_is_well_formed` refuses any other `expect`,
+//!   `host-disagrees` included.
 //! - `contract`: the quoted contract sentence or section.
 //! - Optional inputs: `limit` (the body limit of a `frame` case), `append_spaces` (pads the file
 //!   so a large body needs no large fixture), and `request` (`text`, `findings`, `documents`,
@@ -152,7 +152,7 @@ impl ProtocolReader for HostReader {
             "message" => read_message(&case.bytes),
             "reply:error" => read_error_object(&case.bytes),
             "reply:initialize" => handshake(&case.bytes),
-            "declaration" => decode::<PluginDeclaration>(&case.bytes),
+            "declaration" => declaration(&case.bytes),
             "path:document" => document_path(case),
             "path:resolve" => self.resolve(case),
             _ => {
@@ -227,11 +227,11 @@ fn read_error_object(bytes: &[u8]) -> Outcome {
     }
 }
 
-fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Outcome {
+fn declaration(bytes: &[u8]) -> Outcome {
     let Ok(v) = strict::parse(bytes) else {
         return Outcome::Refuse(VIOLATION.into());
     };
-    match serde_json::from_value::<T>(v) {
+    match PluginDeclaration::from_json(&v) {
         Ok(_) => Outcome::Accept(None),
         Err(_) => Outcome::Refuse(OUTPUT_INVALID.into()),
     }
@@ -572,11 +572,7 @@ fn run_areas(areas: &[&str]) {
             let t = std::time::Instant::now();
             let got = reader.read(case);
             slowest = slowest.max((t.elapsed(), case.name.clone()));
-            let spec = if case.meta["expect"] == "host-disagrees" {
-                &case.meta["host"]
-            } else {
-                &case.meta
-            };
+            let spec = &case.meta;
             if !spec_matches(&got, spec) {
                 failures.push(format!("{area}/{}: got {got:?}, want {spec}", case.name));
             }
@@ -682,15 +678,12 @@ fn the_corpus_is_well_formed() {
             Some("refuse") => s["code"].is_string(),
             _ => false,
         };
-        let ok = match meta["expect"].as_str() {
-            Some("host-disagrees") => shape_ok(&meta["host"]) && shape_ok(&meta["contract_says"]),
-            _ => shape_ok(&meta),
-        };
-        if !ok {
+        if meta["expect"] == "host-disagrees" {
+            problems.push(format!(
+                "{stem}: host-disagrees: settle it in the host or the contract text"
+            ));
+        } else if !shape_ok(&meta) {
             problems.push(format!("{stem}: bad expectation"));
-        }
-        if meta["expect"] == "host-disagrees" && meta["host"] == meta["contract_says"] {
-            problems.push(format!("{stem}: host-disagrees with no disagreement"));
         }
     }
     problems.extend(map_mismatches(&halves.keys().cloned().collect()));
@@ -710,7 +703,7 @@ fn map_mismatches(on_disk: &BTreeSet<String>) -> Vec<String> {
     for line in map.lines() {
         if line.starts_with("## ") {
             in_cases =
-                !line.starts_with("## Host disagreements") && !line.starts_with("## Reading");
+                !line.starts_with("## Settled disagreements") && !line.starts_with("## Reading");
         }
         if !in_cases || !line.starts_with('|') {
             continue;

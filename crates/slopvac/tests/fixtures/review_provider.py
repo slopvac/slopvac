@@ -29,7 +29,8 @@ the test writes before each run:
   {"error": code, "supported": text} adds `data.supported`. "exit" writes PLUGIN-SECRET-MESSAGE
   to standard error and leaves. "hang" never answers, so the host ends the plugin when the
   `initialize` timer runs out. "duplicate_key" repeats the key PLUGIN-SECRET-KEY in the reply.
-  "required_feature" lists PLUGIN-SECRET-FEATURE as a required feature.
+  "required_feature" lists plugin-secret-feature as a required feature. It is kebab-case,
+  because a reply with another feature name is invalid.
 - "complete": how `provider/complete` fails. "exit" writes PLUGIN-SECRET-MESSAGE to standard
   error and leaves; "duplicate_key" repeats the key PLUGIN-SECRET-KEY in an entry.
 - "stderr": a line written to standard error before the answer to `provider/complete`, which
@@ -201,7 +202,7 @@ while True:
             send_raw(with_duplicate_key(id_, reply))
         else:
             if init == "required_feature":
-                reply["capabilities"]["features"]["required"] = ["PLUGIN-SECRET-FEATURE"]
+                reply["capabilities"]["features"]["required"] = ["plugin-secret-feature"]
             send({"jsonrpc": "2.0", "id": id_, "result": reply})
     elif method == "provider/complete":
         params = msg["params"]

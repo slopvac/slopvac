@@ -227,7 +227,12 @@ class Severity(Enum):
     error = 'error'
 
 
-class Span(BaseModel):
+class WireSpan(BaseModel):
+    end: conint(ge=0, strict=True)
+    start: conint(ge=0, strict=True)
+
+
+class Span(WireSpan):
     model_config = ConfigDict(
         extra='forbid',
     )
@@ -335,12 +340,6 @@ class FeatureName(RootModel[str]):
     )
 
 
-class FixEdit(BaseModel):
-    finding: conint(ge=0, strict=True)
-    span: Span
-    text: StrictStr
-
-
 class HookId(RootModel[str]):
     model_config = ConfigDict(
         regex_engine="python-re",
@@ -437,13 +436,6 @@ class PluginDocument(BaseModel):
             elif kept:
                 member['anyOf'] = kept
         return json_schema
-
-
-class PluginFinding(BaseModel):
-    message: StrictStr
-    rule: RuleId
-    severity: Severity
-    span: Span
 
 
 class ProtocolVersion(RootModel[conint(ge=1, strict=True)]):
@@ -615,68 +607,10 @@ class Response(RootModel[Any]):
     root: Any = Field(..., description='Success or error response.')
 
 
-class Document(PluginDocument):
-    findings: list[PluginFinding]
-
-
-class ScoreParams(BaseModel):
-    documents: list[Document] = Field(..., min_length=1)
-    scorer: HookId
-
-
-class Segment(BaseModel):
-    context: ContextTag
-    span: Span
-    text: StrictStr | None = None
-
-    @field_validator('text', mode='before')
-    @classmethod
-    def refuse_null(cls, value: Any, info: ValidationInfo) -> Any:
-        if value is None:
-            raise ValueError(f'{info.field_name} may be omitted but not null')
-        return value
-
-    @model_serializer(mode='wrap')
-    def omit_unset(self, handler: SerializerFunctionWrapHandler):
-        data = handler(self)
-        for name in ('text',):
-            if getattr(self, name) is None:
-                data.pop(name, None)
-        return data
-
-    @classmethod
-    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
-        json_schema = handler(core_schema)
-        properties = handler.resolve_ref_schema(json_schema).get('properties', {})
-        for name in ('text',):
-            member = properties.get(name)
-            if member is None:
-                continue
-            if 'default' in member and member['default'] is None:
-                del member['default']
-            types = member.get('type')
-            if isinstance(types, list):
-                types = [t for t in types if t != 'null']
-                member['type'] = types[0] if len(types) == 1 else types
-            kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
-            if len(kept) == 1:
-                member.update(kept[0])
-            elif kept:
-                member['anyOf'] = kept
-        return json_schema
-
-
 class SuccessResponse(BaseModel):
     id: RequestId
     jsonrpc: Literal['2.0']
     result: Any
-
-
-class Tag(BaseModel):
-    confidence: confloat(ge=0.0, le=1.0)
-    evidence: StrictStr
-    kind: ContextTag
-    span: Span
 
 
 class BinaryDocument(BaseModel):
@@ -889,17 +823,10 @@ class ExtractParams(BaseModel):
     extractor: HookId
 
 
-class Result7(DocumentResult):
-    segments: list[Segment] | None = None
-
-
-class ExtractResult(BaseModel):
-    results: list[Result7]
-
-
-class FixParams(BaseModel):
-    documents: list[Document] = Field(..., min_length=1)
-    fixer: HookId
+class FixEdit(BaseModel):
+    finding: conint(ge=0, strict=True)
+    span: WireSpan
+    text: StrictStr
 
 
 class Result8(DocumentResult):
@@ -982,12 +909,77 @@ class PluginDeclaration(BaseModel):
     network: StrictBool
 
 
+class PluginFinding(BaseModel):
+    message: StrictStr
+    rule: RuleId
+    severity: Severity
+    span: WireSpan
+
+
+class Document(PluginDocument):
+    findings: list[PluginFinding]
+
+
+class ScoreParams(BaseModel):
+    documents: list[Document] = Field(..., min_length=1)
+    scorer: HookId
+
+
 class Result9(DocumentResult):
     score: confloat(ge=0.0) | None = None
 
 
 class ScoreResult(BaseModel):
     results: list[Result9]
+
+
+class Segment(BaseModel):
+    context: ContextTag
+    span: WireSpan
+    text: StrictStr | None = None
+
+    @field_validator('text', mode='before')
+    @classmethod
+    def refuse_null(cls, value: Any, info: ValidationInfo) -> Any:
+        if value is None:
+            raise ValueError(f'{info.field_name} may be omitted but not null')
+        return value
+
+    @model_serializer(mode='wrap')
+    def omit_unset(self, handler: SerializerFunctionWrapHandler):
+        data = handler(self)
+        for name in ('text',):
+            if getattr(self, name) is None:
+                data.pop(name, None)
+        return data
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
+        json_schema = handler(core_schema)
+        properties = handler.resolve_ref_schema(json_schema).get('properties', {})
+        for name in ('text',):
+            member = properties.get(name)
+            if member is None:
+                continue
+            if 'default' in member and member['default'] is None:
+                del member['default']
+            types = member.get('type')
+            if isinstance(types, list):
+                types = [t for t in types if t != 'null']
+                member['type'] = types[0] if len(types) == 1 else types
+            kept = [a for a in member.pop('anyOf', []) if a.get('type') != 'null']
+            if len(kept) == 1:
+                member.update(kept[0])
+            elif kept:
+                member['anyOf'] = kept
+        return json_schema
+
+
+class Tag(BaseModel):
+    confidence: confloat(ge=0.0, le=1.0)
+    evidence: StrictStr
+    kind: ContextTag
+    span: WireSpan
 
 
 class TagParams(BaseModel):
@@ -1041,3 +1033,16 @@ class Result(RootModel[Result4 | Result5]):
 
 class BinaryExtractResult(BaseModel):
     results: list[Result]
+
+
+class Result7(DocumentResult):
+    segments: list[Segment] | None = None
+
+
+class ExtractResult(BaseModel):
+    results: list[Result7]
+
+
+class FixParams(BaseModel):
+    documents: list[Document] = Field(..., min_length=1)
+    fixer: HookId

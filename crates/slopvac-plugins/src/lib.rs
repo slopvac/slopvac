@@ -55,6 +55,7 @@ pub mod sign;
 pub mod strict;
 pub mod sync;
 pub mod trust;
+mod typed;
 pub mod update;
 
 #[cfg(test)]

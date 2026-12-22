@@ -242,6 +242,30 @@ def test_a_default_segment_dump_meets_the_published_schema() -> None:
     assert Schemas().errors("BinarySegment", dumped) == []
 
 
+@pytest.mark.parametrize(
+    ("model", "fields"),
+    [
+        ("Tag", {"confidence": 0.5, "evidence": "e", "kind": "prose"}),
+        ("FixEdit", {"finding": 0, "text": "t"}),
+        ("PluginFinding", {"message": "m", "rule": "p:r", "severity": "warning"}),
+        ("Segment", {"context": "prose"}),
+    ],
+)
+def test_a_span_model_is_accepted_where_the_wire_takes_an_open_span(
+    model: str, fields: dict
+) -> None:
+    # SDK 0.1 typed these fields `Span`; the open `WireSpan` must still take a `Span`.
+    loaded = models()
+    span = loaded.Span(start=0, end=1)
+    built = getattr(loaded, model)(span=span, **fields)
+    assert built.span is span
+    assert built.model_dump(mode="json")["span"] == {"start": 0, "end": 1}
+    opened = getattr(loaded, model).model_validate(
+        {**fields, "span": {"start": 0, "end": 1, "x-extra": True}}
+    )
+    assert isinstance(opened.span, loaded.WireSpan)
+
+
 def test_a_segment_with_a_kind_dumps_it() -> None:
     loaded = models()
     segment = loaded.BinarySegment.model_validate(

@@ -1,0 +1,8 @@
+{
+  "area": "paths",
+  "kind": "reply:recipe",
+  "expect": "refuse",
+  "contract": "It refuses a segment that is empty, `.` or `..`, that ends in a dot or a space, or whose name before the first dot is a Windows device name such as `con`, `nul`, `com1` or `lpt1`.",
+  "code": "plugin-output-invalid",
+  "note": "An empty segment (`a//b`) is refused, though the schema pattern allows it."
+}

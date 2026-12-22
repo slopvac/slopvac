@@ -92,6 +92,11 @@ class Plugin:
         max_message_bytes: int = framing.DEFAULT_MAX_MESSAGE_BYTES,
         max_batch_documents: int = DEFAULT_MAX_BATCH_DOCUMENTS,
     ) -> None:
+        if not name or not version:
+            raise ValueError("the plugin name and version must not be empty")
+        for names in (required_features, optional_features):
+            if len(set(names)) != len(tuple(names)):
+                raise ValueError(f"a feature is listed twice: {tuple(names)!r}")
         for feature in (*required_features, *optional_features):
             if not FEATURE_NAME.match(feature):
                 raise ValueError(f"invalid feature name: {feature!r}")

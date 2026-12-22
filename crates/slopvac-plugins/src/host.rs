@@ -1752,7 +1752,7 @@ impl Plugin {
                 .to_string(),
             )));
         }
-        let reply: InitializeResult = serde_json::from_value(result.value).map_err(|e| {
+        let reply: InitializeResult = crate::typed::from_value(&result.value).map_err(|e| {
             PluginError::OutputInvalid(messages::named(
                 &spec.name,
                 &HostText::InitializeResult {

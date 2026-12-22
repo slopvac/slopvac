@@ -407,6 +407,61 @@ def test_header_only_allow_file_has_no_entries(tmp_path):
     assert compat.load_allow(path) == []
 
 
+SPAN_PTR = "/properties/span/additionalProperties"
+CLOSED_SPAN = schema(
+    properties={"span": {"type": "object", "additionalProperties": False}}
+)
+TRANSITION_ALLOW = (
+    f'[[allow]]\nfile = "{FILE}"\npointer = "{SPAN_PTR}"\n'
+    'kind = "constraint-loosened"\nfrom = "false"\nto = "(absent)"\n'
+    'reason = "open span"\napproved_by = "tester"\n'
+)
+
+
+def test_transition_entry_approves_its_exact_change(tmp_path):
+    allow = compat.parse_allow(TRANSITION_ALLOW, "allow.toml")
+    new = schema(properties={"span": {"type": "object"}})
+    assert run(tmp_path, CLOSED_SPAN, new, allow=allow, direction="output") == []
+
+
+def test_transition_entry_refuses_a_typed_additional_properties(tmp_path):
+    allow = compat.parse_allow(TRANSITION_ALLOW, "allow.toml")
+    new = schema(
+        properties={
+            "span": {"type": "object", "additionalProperties": {"type": "string"}}
+        }
+    )
+    findings = run(tmp_path, CLOSED_SPAN, new, allow=allow, direction="output")
+    assert (SPAN_PTR, "constraint-loosened") in kinds(findings)
+
+
+@pytest.mark.parametrize("field", ["from", "to"])
+def test_transition_value_must_be_a_non_empty_string(field):
+    body = TRANSITION_ALLOW.replace(f'{field} = "', f'{field} = "" #')
+    with pytest.raises(compat.CompatError):
+        compat.parse_allow(body, "allow.toml")
+
+
+def _wire_span_open_entries() -> list:
+    entries = compat.load_allow(ROOT / "schemas" / "v3" / compat.ALLOW_FILE)
+    return [
+        e for e in entries if e.pointer.endswith("/$defs/WireSpan)/additionalProperties")
+    ]
+
+
+def test_wire_span_approvals_cover_only_closed_to_absent():
+    """The four WireSpan approvals must not cover a typed ``additionalProperties``."""
+    entries = _wire_span_open_entries()
+    assert len(entries) == 4
+    for e in entries:
+        approved = compat.Finding(e.file, e.pointer, e.kind, "false", "(absent)")
+        typed = compat.Finding(
+            e.file, e.pointer, e.kind, "false", '{"type": "string"}'
+        )
+        assert e.matches(approved), e.pointer
+        assert not e.matches(typed), e.pointer
+
+
 ALLOW_A = (
     '[[allow]]\nfile = "thing.schema.json"\npointer = "/properties/a"\n'
     'kind = "property-removed"\nreason = "reviewed"\napproved_by = "tester"\n'

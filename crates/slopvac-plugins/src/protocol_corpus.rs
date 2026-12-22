@@ -71,9 +71,9 @@ fn dir_name(path: &Path) -> String {
 /// How the host decodes one kind of instance.
 #[derive(Clone, Copy, Debug)]
 enum Decoder {
-    /// `serde_json::from_value::<InitializeResult>`, as the handshake does.
+    /// `typed::from_value::<InitializeResult>`, as the handshake does.
     InitializeResult,
-    /// `serde_json::from_value::<PluginDeclaration>`, as the manifest reader does.
+    /// `typed::from_value::<PluginDeclaration>`, the JSON decode of a declaration.
     PluginDeclaration,
     /// `match_entries` on `document`, then `parse_error_object` or `parse_tags` per entry.
     TagResult,
@@ -343,21 +343,21 @@ fn binary_entry(entry: &Value, length: u64, budget_field: Option<&str>) -> Resul
 /// Any other validator-produced budget failure is an error, so a valid fixture fails when a
 /// host cap regresses. A budget error that the plugin sent is checked like any reply: the
 /// validator keeps it only when its limit matches its budget.
-fn decode(decoder: Decoder, value: Value, budget_field: Option<&str>) -> Result<(), String> {
-    let text = "x".repeat(usize::try_from(longest_span(&value).min(1 << 16)).unwrap());
+fn decode(decoder: Decoder, value: &Value, budget_field: Option<&str>) -> Result<(), String> {
+    let text = "x".repeat(usize::try_from(longest_span(value).min(1 << 16)).unwrap());
     let outcome: Result<(), PluginError> = match decoder {
         Decoder::HostBuilt => {
             panic!("{decoder:?} files are listed in a table and never decoded")
         }
-        Decoder::InitializeResult => serde_json::from_value::<InitializeResult>(value)
+        Decoder::InitializeResult => crate::typed::from_value::<InitializeResult>(value)
             .map(drop)
             .map_err(|e| PluginError::OutputInvalid(e.to_string())),
-        Decoder::PluginDeclaration => serde_json::from_value::<PluginDeclaration>(value)
+        Decoder::PluginDeclaration => crate::typed::from_value::<PluginDeclaration>(value)
             .map(drop)
             .map_err(|e| PluginError::OutputInvalid(e.to_string())),
-        Decoder::TagResult => per_document(&value, &|e| parse_tags(e, &text).map(drop)),
-        Decoder::ExtractResult => per_document(&value, &|e| parse_segments(e, &text).map(drop)),
-        Decoder::ScoreResult => per_document(&value, &|e| parse_score(e).map(drop)),
+        Decoder::TagResult => per_document(value, &|e| parse_tags(e, &text).map(drop)),
+        Decoder::ExtractResult => per_document(value, &|e| parse_segments(e, &text).map(drop)),
+        Decoder::ScoreResult => per_document(value, &|e| parse_score(e).map(drop)),
         Decoder::FixResult => {
             // The sent findings are not in a result: give the fixer as many as the edits name,
             // each covering the whole document.
@@ -383,23 +383,23 @@ fn decode(decoder: Decoder, value: Value, budget_field: Option<&str>) -> Result<
                     message: "m".into(),
                 })
                 .collect();
-            per_document(&value, &|e| parse_edits(e, &text, &findings).map(drop))
+            per_document(value, &|e| parse_edits(e, &text, &findings).map(drop))
         }
         Decoder::BinaryExtractResult => {
             // The adapter validates against the file length. The corpus gives none, so the
             // file is as long as its longest span.
-            let length = longest_span(&value);
-            let ids = sent_ids(&value, "document");
-            per_document_entry(&value, &ids, &|entry| {
+            let length = longest_span(value);
+            let ids = sent_ids(value, "document");
+            per_document_entry(value, &ids, &|entry| {
                 binary_entry(entry, length, budget_field)
             })
         }
         Decoder::CompleteResult => {
-            let ids = sent_ids(&value, "item");
-            parse_completions(&value, &ids).map(drop)
+            let ids = sent_ids(value, "item");
+            parse_completions(value, &ids).map(drop)
         }
-        Decoder::RecipeResult => parse_recipe(&value).map(drop),
-        Decoder::RenderResult => parse_rendered(&value).map(drop),
+        Decoder::RecipeResult => parse_recipe(value).map(drop),
+        Decoder::RenderResult => parse_rendered(value).map(drop),
     };
     outcome.map_err(|e| e.to_string())
 }
@@ -410,7 +410,7 @@ fn host_decode(name: &str, bytes: &[u8], budget_field: Option<&str>) -> Result<(
     let value = strict::parse(bytes)?;
     if let Some(def) = def_of(name) {
         let decoder = lookup(DEFS, def).unwrap_or_else(|| panic!("{name}: no DEFS row for {def}"));
-        return decode(decoder, value, budget_field);
+        return decode(decoder, &value, budget_field);
     }
     match check_envelope(&value)? {
         // A well-formed error object is a valid reply.
@@ -428,7 +428,7 @@ fn host_decode(name: &str, bytes: &[u8], budget_field: Option<&str>) -> Result<(
                 .find(|(n, _)| *n == name)
                 .unwrap_or_else(|| panic!("{name}: no RESPONSES row for this reply"))
                 .1;
-            decoder.map_or(Ok(()), |d| decode(d, result.value, budget_field))
+            decoder.map_or(Ok(()), |d| decode(d, &result.value, budget_field))
         }
     }
 }

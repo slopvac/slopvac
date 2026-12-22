@@ -274,6 +274,11 @@ impl<'de> Deserialize<'de> for HookDecl {
             suffixes,
             harnesses,
         } = Wire::deserialize(deserializer)?;
+        if !crate::hooks::is_kebab(&id) {
+            return Err(serde::de::Error::custom(
+                crate::messages::host::HostPhrase::HookIdShape.as_static(),
+            ));
+        }
         let parsed = HookKind::parse(&kind);
         let tags = if parsed == Some(HookKind::Tagger) {
             claim(tags)?
@@ -324,7 +329,10 @@ impl JsonSchema for HookDecl {
 }
 
 /// Features a plugin requires or would like.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+///
+/// Decoding refuses a name that is not a kebab-case `FeatureName`, and a name that one list
+/// holds twice, as the schema does (`uniqueItems`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, JsonSchema)]
 #[schemars(inline, transform = bare_entry)]
 pub struct FeatureSet {
     /// Features that must be granted.
@@ -333,6 +341,32 @@ pub struct FeatureSet {
     /// Features used when granted.
     #[schemars(with = "UniqueItems<FeatureNameSchema>")]
     pub optional: Vec<String>,
+}
+
+impl<'de> Deserialize<'de> for FeatureSet {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Wire {
+            required: Vec<String>,
+            optional: Vec<String>,
+        }
+
+        /// Every name is kebab-case and appears once.
+        fn names_ok(names: &[String]) -> bool {
+            let mut seen = std::collections::BTreeSet::new();
+            names
+                .iter()
+                .all(|n| crate::hooks::is_kebab(n) && seen.insert(n.as_str()))
+        }
+
+        let Wire { required, optional } = Wire::deserialize(deserializer)?;
+        if !(names_ok(&required) && names_ok(&optional)) {
+            return Err(serde::de::Error::custom(
+                crate::messages::host::HostPhrase::FeatureNamesShape.as_static(),
+            ));
+        }
+        Ok(Self { required, optional })
+    }
 }
 
 /// The pre-spawn declaration in the trusted manifest (section 4.3).
@@ -345,6 +379,17 @@ pub struct PluginDeclaration {
     pub hooks: Vec<HookDecl>,
     /// Features it may require or request.
     pub features: FeatureSet,
+}
+
+impl PluginDeclaration {
+    /// Decode a declaration from parsed JSON as the host does: each struct in it must be a JSON
+    /// object, so a positional array is refused (plugin-protocol.md section 9).
+    ///
+    /// # Errors
+    /// The decode error, when `v` is not a valid declaration.
+    pub fn from_json(v: &serde_json::Value) -> Result<Self, serde_json::Error> {
+        crate::typed::from_value(v)
+    }
 }
 
 impl<'de> Deserialize<'de> for PluginDeclaration {
@@ -382,8 +427,8 @@ impl<'de> Deserialize<'de> for PluginDeclaration {
     }
 }
 
-/// Name and version pair.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+/// Name and version pair. Decoding refuses an empty name or version (`minLength` 1).
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 #[schemars(rename = "Name", description = text::NAME, transform = bare_fields)]
 pub struct NameVersion {
     /// Program name.
@@ -392,6 +437,30 @@ pub struct NameVersion {
     /// Program version.
     #[schemars(length(min = 1))]
     pub version: String,
+}
+
+impl<'de> Deserialize<'de> for NameVersion {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Wire {
+            name: String,
+            version: String,
+        }
+
+        let Wire { name, version } = Wire::deserialize(deserializer)?;
+        if name.is_empty() || version.is_empty() {
+            return Err(serde::de::Error::custom(
+                crate::messages::host::HostPhrase::NameVersionEmpty.as_static(),
+            ));
+        }
+        Ok(Self { name, version })
+    }
+}
+
+/// `protocolVersion` as found: an integer of 1 or more (`minimum` 1), so 0 makes the reply
+/// invalid rather than a version the host does not speak.
+fn protocol_version<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+    std::num::NonZeroU32::deserialize(d).map(std::num::NonZeroU32::get)
 }
 
 /// Capabilities in the plugin's `initialize` reply.
@@ -430,7 +499,7 @@ pub struct ReplyLimits {
 #[schemars(description = text::INITIALIZE_RESULT, transform = bare_fields)]
 pub struct InitializeResult {
     /// Picked version.
-    #[serde(rename = "protocolVersion")]
+    #[serde(rename = "protocolVersion", deserialize_with = "protocol_version")]
     #[schemars(with = "ProtocolVersion")]
     pub protocol_version: u32,
     /// Who the plugin says it is.

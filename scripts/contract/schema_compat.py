@@ -15,7 +15,8 @@ JSON Schema ``pattern`` uses ECMA-262, where it does not.
 Each finding prints as ``file:json-pointer: kind: old -> new``. The kind is a stable
 kebab-case code; a code is never reused and never changes meaning. An entry in
 schemas/v3/compat-allow.toml suppresses one finding; an entry that matches nothing
-is itself a finding. Entries that the baseline's own allow file already holds approved
+is itself a finding. An entry with ``from`` or ``to`` matches only a finding whose old
+or new value prints exactly so. Entries that the baseline's own allow file already holds approved
 a landed change: they never go stale, and they suppress only a finding that the
 baseline also has against itself, unchanged, such as an unresolvable ``$ref``.
 
@@ -98,6 +99,9 @@ SCHEMA_REL = "schemas/v3"
 SCHEMA_SUFFIX = ".schema.json"
 ALLOW_FILE = "compat-allow.toml"
 ALLOW_FIELDS = ("file", "pointer", "kind", "reason", "approved_by")
+# Optional fields that bind an entry to one exact transition: the finding's old and
+# new values as ``Finding.render`` shows them, such as ``false`` and ``(absent)``.
+ALLOW_TRANSITION_FIELDS = {"from": "from_", "to": "to"}
 DIRECTIONS_FILE = "directions.toml"
 DIRECTIONS = ("input", "output", "both")
 EXTENSIBLE = "x-slopvac-extensible"
@@ -190,12 +194,16 @@ class AllowEntry:
     kind: str
     reason: str
     approved_by: str
+    # When set, the entry matches only a finding with exactly this old or new value.
+    from_: str | None = None
+    to: str | None = None
 
     def matches(self, finding: Finding) -> bool:
-        return (self.file, self.pointer, self.kind) == (
-            finding.file,
-            finding.pointer,
-            finding.kind,
+        return (
+            (self.file, self.pointer, self.kind)
+            == (finding.file, finding.pointer, finding.kind)
+            and self.from_ in (None, finding.old)
+            and self.to in (None, finding.new)
         )
 
 
@@ -1523,11 +1531,19 @@ def parse_allow(text: str, source: str) -> list[AllowEntry]:
             for k, v in values.items()
             if not isinstance(v, str) or (k != "pointer" and not v.strip())
         ]
-        extra = set(item) - set(ALLOW_FIELDS)
-        if missing or extra:
+        extra = set(item) - set(ALLOW_FIELDS) - set(ALLOW_TRANSITION_FIELDS)
+        bad_transition = [
+            k
+            for k in ALLOW_TRANSITION_FIELDS
+            if k in item and (not isinstance(item[k], str) or not item[k].strip())
+        ]
+        if missing or extra or bad_transition:
             raise CompatError(
-                f"{source}: allow entry {i + 1}: bad or missing fields {sorted(set(missing) | extra)}"
+                f"{source}: allow entry {i + 1}: bad or missing fields "
+                f"{sorted(set(missing) | extra | set(bad_transition))}"
             )
+        for key, attr in ALLOW_TRANSITION_FIELDS.items():
+            values[attr] = item.get(key)
         entries.append(AllowEntry(**values))
     return entries
 

@@ -816,6 +816,20 @@ pub(crate) enum HostPhrase {
     #[code("plugins-api-hook-claims-shape")]
     #[text("a hook's tags, suffixes or harnesses must be a list of at least one value, each once")]
     HookClaimsShape,
+    /// A hook declaration's id is not a kebab-case `HookId` (section 4.3).
+    #[code("plugins-api-hook-id-shape")]
+    #[text(
+        "a hook id must be kebab-case: a lowercase letter, then lowercase letters, digits and hyphens"
+    )]
+    HookIdShape,
+    /// A feature list holds a name that is not kebab-case, or a name twice (section 4.3).
+    #[code("plugins-api-feature-names-shape")]
+    #[text("features.required and features.optional must list kebab-case names, each once")]
+    FeatureNamesShape,
+    /// The `pluginInfo` of an `initialize` reply has an empty name or version.
+    #[code("plugins-api-name-version-empty")]
+    #[text("pluginInfo must have a nonempty name and version")]
+    NameVersionEmpty,
     /// A `binary-extractor` hook declaration lists a format id that section 5.5.1 does not
     /// define.
     #[code("plugins-api-binary-formats-unlisted")]

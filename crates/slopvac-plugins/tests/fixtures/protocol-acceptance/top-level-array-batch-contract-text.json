@@ -2,7 +2,7 @@
   "area": "envelope",
   "kind": "message",
   "expect": "refuse",
-  "contract": "| H25 | A top-level array, a duplicate key, a nesting depth of 65. | Each is a framing error. |",
+  "contract": "| H25 | The plugin sends a top-level array, a duplicate key, a nesting depth of 65. | Each is a framing error. |",
   "code": "plugin-protocol-violation",
-  "note": "Section 2.1 says the array 'gets the error invalid-request' while test H25 says it is a framing error; the host treats it as a framing error."
+  "note": "Section 2.1 gives the rule by direction: a plugin answers a batch from the host with invalid-request, and a host treats a body from the plugin that is not an object as a framing error. This case is a body from the plugin."
 }

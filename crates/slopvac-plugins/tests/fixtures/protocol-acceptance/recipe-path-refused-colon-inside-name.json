@@ -1,0 +1,8 @@
+{
+  "area": "paths",
+  "kind": "reply:recipe",
+  "expect": "refuse",
+  "contract": "The host also refuses a path that is empty or longer than 1024 bytes, has more than 32 segments, or holds a control character or any of `:<>\"|?*`.",
+  "code": "plugin-output-invalid",
+  "note": "A colon inside a segment name is one of the reserved characters, though the schema pattern allows it."
+}

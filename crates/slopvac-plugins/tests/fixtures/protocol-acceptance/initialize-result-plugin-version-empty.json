@@ -1,0 +1,8 @@
+{
+  "area": "shapes",
+  "kind": "reply:initialize",
+  "expect": "refuse",
+  "contract": "Program name and version of the host or the plugin.",
+  "code": "plugin-output-invalid",
+  "note": "The schema gives Name.version minLength 1. The host refuses an empty version when it decodes the reply, as it does an empty name."
+}

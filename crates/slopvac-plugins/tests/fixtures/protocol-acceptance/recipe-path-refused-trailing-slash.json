@@ -1,0 +1,8 @@
+{
+  "area": "paths",
+  "kind": "reply:recipe",
+  "expect": "refuse",
+  "contract": "A path that ends in `/` has an empty last segment.",
+  "code": "plugin-output-invalid",
+  "note": "The empty last segment is refused, though the schema pattern allows the path."
+}

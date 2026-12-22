@@ -7,7 +7,7 @@ The corpus holds what the contract says a reader accepts and refuses. It checks 
 ## Reading a sidecar
 
 - `expect: accept` means the reader yields a valid result. `expect: refuse` names the `code` of the refusal. A per-document error counts as a refusal that carries the code of that error.
-- `expect: host-disagrees` records `contract_says` and `host`, the host's outcome today. A reader that replaces the host's must give the `host` outcome. The disagreement itself goes to the contract owner (last section).
+- No case has `expect: host-disagrees`. Where the host and the contract differed, the host or the contract text changed (last section), and the harness refuses a case that records a disagreement.
 - `kind` is `frame`, `message` or `reply:<hook-kind>`. Four more kinds cover other contract shapes: `reply:error`, `reply:initialize`, `declaration`, and `path:document` with `path:resolve`.
 
 ## What the corpus does not cover
@@ -33,7 +33,7 @@ The corpus holds what the contract says a reader accepts and refuses. It checks 
 | `Content-Length` is required. It is a decimal number with no sign and no leading zeros, except for the single digit 0. | `length-arabic-indic-digit`, `length-decimal-point`, `length-double-zero`, `length-empty`, `length-exponent`, `length-fullwidth-digit`, `length-hex`, `length-inner-space`, `length-leading-zero`, `length-letters`, `length-minus-sign`, `length-minus-zero`, `length-plus-sign`, `length-plus-zero`, `length-underscore`, `zero-length-body` |
 | A second `Content-Length` header, even with the same value, is a framing error. | `length-duplicate-different`, `length-duplicate-other-case`, `length-duplicate-same` |
 | `Content-Length` is required. | `length-missing-empty-block`, `length-missing`, `two-frames-second-lacks-length` |
-| A frame that arrives only in part when the deadline passes counts as no reply. (These cases end the stream at once, so they test the host's EOF behavior, a framing refusal, and neither a deadline nor `plugin-timeout`. The outcome waits on a contract decision about mid-frame EOF.) | `partial-body-empty`, `partial-body-half`, `partial-body-one-byte-short`, `partial-header-mid-name`, `partial-header-no-blank-line`, `partial-header-no-final-lf`, `two-frames-second-is-partial` |
+| A stream that ends after the first byte of a frame and before its last body byte is a framing error, whether or not the process has exited. (These cases end the stream at once, so no deadline passes and `plugin-timeout` does not apply.) | `partial-body-empty`, `partial-body-half`, `partial-body-one-byte-short`, `partial-header-mid-name`, `partial-header-no-blank-line`, `partial-header-no-final-lf`, `two-frames-second-is-partial` |
 | The plugin writes nothing but frames to standard output. Any other byte there is a framing error. | `stray-blank-line-before-frame`, `stray-byte-after-frame`, `stray-crlf-after-frame`, `stray-nul-after-frame`, `stray-text-before-frame-no-eol`, `stray-text-before-frame` |
 
 ## Size cap (section 2.2)
@@ -87,7 +87,7 @@ These cases test the body limit a caller hands to the frame reader. They do not 
 | A reader drops an unknown `$/` notification and answers an unknown `$/` request with `method-not-found`. | `notification-unknown-dollar-is-dropped`, `request-unknown-dollar` |
 | Any other unknown notification is dropped, and an unknown request gets `method-not-found` (-32601). | `notification-unknown-is-dropped`, `request-unknown-method` |
 | The plugin finishes or abandons pending work, answers `null` | `result-null-is-valid` |
-| \| H25 \| A top-level array, a duplicate key, a nesting depth of 65. \| Each is a framing error. \| | `top-level-array-batch-contract-text` |
+| \| H25 \| The plugin sends a top-level array, a duplicate key, a nesting depth of 65. \| Each is a framing error. \| | `top-level-array-batch-contract-text` |
 | The body is a JSON object. | `top-level-array-batch`, `top-level-array-empty`, `top-level-array-of-two`, `top-level-scalar-null`, `top-level-scalar-number`, `top-level-scalar-string`, `top-level-scalar-true` |
 
 ## Ignored fields and `x-` keys (section 9)
@@ -107,7 +107,7 @@ These cases test the body limit a caller hands to the frame reader. They do not 
 | A reader ignores a field it does not know, in every message and at every depth. | `binary-unknown-fields-everywhere`, `binary-unknown-fields-in-unsupported`, `declaration-unknown-fields-everywhere`, `extractor-unknown-fields-everywhere`, `fixer-unknown-fields-everywhere`, `message-unknown-fields-in-error-object`, `message-unknown-top-level-fields`, `provider-unknown-fields-everywhere`, `provider-unknown-fields-in-error-entry`, `recipe-unknown-fields-everywhere`, `reporter-unknown-fields`, `scorer-unknown-fields-everywhere`, `tagger-unknown-fields-everywhere` |
 | A key with the prefix `x-` is ignored everywhere. | `binary-x-keys-in-error-entry`, `message-x-key-top-level`, `tagger-x-key-in-span-is-allowed`, `tagger-x-keys-everywhere` |
 | it is an open object like every protocol message (section 9). | `binary-x-keys-in-span` |
-| Half-open range [start, end) of byte offsets into the original file bytes, BOM included. | `extractor-span-with-unknown-key`, `fixer-span-with-unknown-key`, `tagger-span-with-unknown-key` |
+| Unlike common Span, this object is open (section 9). | `extractor-span-with-unknown-key`, `fixer-span-with-unknown-key`, `tagger-span-with-unknown-key` |
 | Any other unknown notification is dropped | `message-unknown-notification-with-params` |
 | Closed enums such as `task`, `action` and `severity` stay closed, so a new value needs a new protocol version. | `recipe-action-closed-enum` |
 
@@ -159,7 +159,7 @@ These cases test the body limit a caller hands to the frame reader. They do not 
 | `schemas/v3/plugin-protocol.schema.json` types `limits.maxBatchDocuments` and `limits.maxInFlight` with `minimum: 1`. | `initialize-result-limit-max-batch-documents-zero`, `initialize-result-limit-max-in-flight-zero` |
 | Fields for sizes, counts, spans and finding indices also require 0 or more | `initialize-result-limit-negative` |
 | Integer, string and boolean fields are strict, as JSON types are | `initialize-result-network-string`, `initialize-result-version-string` |
-| Program name and version of the host or the plugin. | `initialize-result-plugin-name-empty` |
+| Program name and version of the host or the plugin. | `initialize-result-plugin-name-empty`, `initialize-result-plugin-version-empty` |
 | Protocol version. An integer of 1 or more, with no upper bound. | `initialize-result-protocol-version-negative`, `initialize-result-protocol-version-zero` |
 | A name that is neither registered nor prefixed is ignored as unknown, and as a required feature it stops the load. | `initialize-result-unknown-feature-name-shape` |
 | A reply that lists a format the manifest does not list for the same hook is `plugin-declaration-mismatch` (section 4.3). | `initialize-result-unknown-format-id-is-decoded` |
@@ -293,7 +293,9 @@ These cases test the body limit a caller hands to the frame reader. They do not 
 | A granted `path` is relative to the project root. For standard input it is `<stdin>`, and for a file outside the root it is `<external>/<file name>` | `document-path-inside-root-nested`, `document-path-inside-root`, `document-path-root-with-trailing-name-only`, `document-path-sibling-with-shared-prefix`, `document-path-stdin` |
 | The host omits the project root, the home directory and the cache directory. | `document-path-never-shows-the-root` |
 | \| H21 \| A document with a path outside the root, and `document-path` granted. \| The plugin sees `<external>/<file name>`. \| | `document-path-outside-root` |
-| Schema patterns are a first filter and not a boundary. The host check is the boundary. | `recipe-path-host-stricter-colon-inside-name`, `recipe-path-host-stricter-dot-segment-middle`, `recipe-path-host-stricter-dot-segment`, `recipe-path-host-stricter-empty-segment`, `recipe-path-host-stricter-reserved-device-name`, `recipe-path-host-stricter-trailing-dot`, `recipe-path-host-stricter-trailing-slash`, `recipe-path-host-stricter-trailing-space` |
+| The host also refuses a path that is empty or longer than 1024 bytes, has more than 32 segments, or holds a control character or any of `:<>"\|?*`. | `recipe-path-refused-colon-inside-name` |
+| It refuses a segment that is empty, `.` or `..`, that ends in a dot or a space, or whose name before the first dot is a Windows device name such as `con`, `nul`, `com1` or `lpt1`. | `recipe-path-refused-dot-segment-middle`, `recipe-path-refused-dot-segment`, `recipe-path-refused-empty-segment`, `recipe-path-refused-reserved-device-name`, `recipe-path-refused-trailing-dot`, `recipe-path-refused-trailing-space` |
+| A path that ends in `/` has an empty last segment. | `recipe-path-refused-trailing-slash` |
 | Only recipes return paths. Each is relative to the project root with the same restrictions. | `recipe-path-ok-bare-name`, `recipe-path-ok-deep`, `recipe-path-ok-digits`, `recipe-path-ok-dot-directory`, `recipe-path-ok-dotfile`, `recipe-path-ok-double-dot-inside-name`, `recipe-path-ok-double-dot-suffix-name`, `recipe-path-ok-long-segment`, `recipe-path-ok-nested`, `recipe-path-ok-spaces`, `recipe-path-ok-two-files`, `recipe-path-ok-unicode`, `recipe-path-ok-uppercase` |
 | \| H22 \| A recipe returns an absolute path, a `..` path, and a symlink target outside the root. \| All three are refused. Nothing is written. \| | `recipe-path-refused-absolute`, `recipe-path-refused-root-only`, `recipe-path-refused-when-one-of-two-bad`, `resolve-absolute-path`, `resolve-dotdot-through-existing-dir`, `resolve-dotdot`, `resolve-symlink-leaving-the-root` |
 | The host also resolves symlinks and refuses any path that leaves the root, and refuses to write through a symlink that points out of it. | `resolve-inside-new-file`, `resolve-symlink-itself-leaving-the-root`, `resolve-symlink-leaving-deep`, `resolve-symlink-staying-inside`, `resolve-top-level-new-file` |
@@ -342,35 +344,35 @@ These cases test the body limit a caller hands to the frame reader. They do not 
 | `data.slopvac_code` is the stable kebab-case string | `error-label-with-digits`, `error-label-x-prefix-kebab` |
 | Messages are not an interface. | `error-message-empty-is-fine` |
 
-## Host disagreements
+## Settled disagreements
 
-Every case below has `expect: host-disagrees`.
+These 26 cases once recorded a disagreement between the host and the contract. Each is settled, and each now has a plain `expect`. The harness refuses a case with `expect: host-disagrees`, so a new disagreement is settled before it lands.
 
-| Case | Contract says | Host does | Note |
-|---|---|---|---|
-| `binary-span-as-positional-array` | refuse plugin-output-invalid | accept | The shape is an object (`type: object` in the schema), but the host decodes its typed messages with serde derive, which also takes the positional array form, so this array is accepted. |
-| `declaration-as-positional-array` | refuse plugin-output-invalid | accept | The shape is an object (`type: object` in the schema), but the host decodes its typed messages with serde derive, which also takes the positional array form, so this array is accepted. |
-| `extractor-segment-as-positional-array` | refuse plugin-output-invalid | accept | The shape is an object (`type: object` in the schema), but the host decodes its typed messages with serde derive, which also takes the positional array form, so this array is accepted. |
-| `extractor-span-with-unknown-key` | refuse plugin-output-invalid | accept | common.schema.json defines Span with additionalProperties false (only `x-` keys are allowed), and the BinarySpan description calls the binary span 'open' by contrast. Section 9 says a reader ignores unknown fields 'in every message and at every depth'. The two contract texts disagree; the host ignores the key. |
-| `fixer-edit-as-positional-array` | refuse plugin-output-invalid | accept | The shape is an object (`type: object` in the schema), but the host decodes its typed messages with serde derive, which also takes the positional array form, so this array is accepted. |
-| `fixer-span-with-unknown-key` | refuse plugin-output-invalid | accept | common.schema.json defines Span with additionalProperties false (only `x-` keys are allowed), and the BinarySpan description calls the binary span 'open' by contrast. Section 9 says a reader ignores unknown fields 'in every message and at every depth'. The two contract texts disagree; the host ignores the key. |
-| `initialize-result-feature-name-uppercase` | refuse plugin-output-invalid | accept | FeatureName is `^[a-z][a-z0-9-]*` or `^x-[a-z0-9-]+`. The host compares names with the manifest later. |
-| `initialize-result-feature-names-duplicate` | refuse plugin-output-invalid | accept | The schema sets uniqueItems on both feature lists; the host does not check. |
-| `initialize-result-hook-id-empty` | refuse plugin-output-invalid | accept | As initialize-result-hook-id-uppercase. |
-| `initialize-result-hook-id-uppercase` | refuse plugin-output-invalid | accept | HookId is `^[a-z][a-z0-9-]*`. The host matches the id against the manifest later, so a wrong id fails there as a declaration mismatch. |
-| `initialize-result-plugin-info-as-positional-array` | refuse plugin-output-invalid | accept | The shape is an object (`type: object` in the schema), but the host decodes its typed messages with serde derive, which also takes the positional array form, so this array is accepted. |
-| `initialize-result-plugin-name-empty` | refuse plugin-output-invalid | accept | The schema gives Name.name and Name.version minLength 1; the host does not check it. Both are for logs only. |
-| `initialize-result-protocol-version-zero` | refuse plugin-output-invalid | refuse protocol-version-unsupported | Run through the handshake: the host refuses version zero as unsupported, where the schema (`minimum: 1`) makes it an invalid reply. |
-| `recipe-file-as-positional-array` | refuse plugin-output-invalid | accept | The shape is an object (`type: object` in the schema), but the host decodes its typed messages with serde derive, which also takes the positional array form, so this array is accepted. |
-| `recipe-path-host-stricter-colon-inside-name` | accept | refuse plugin-output-invalid | The schema pattern allows this path, which has no `..` segment, no drive letter and no backslash. The contract leaves the extra checks to the host ('The host check is the boundary'), so this is a gap in the contract text, not a host bug. |
-| `recipe-path-host-stricter-dot-segment-middle` | accept | refuse plugin-output-invalid | The schema pattern allows this path, which has no `..` segment, no drive letter and no backslash. The contract leaves the extra checks to the host ('The host check is the boundary'), so this is a gap in the contract text, not a host bug. |
-| `recipe-path-host-stricter-dot-segment` | accept | refuse plugin-output-invalid | The schema pattern allows this path, which has no `..` segment, no drive letter and no backslash. The contract leaves the extra checks to the host ('The host check is the boundary'), so this is a gap in the contract text, not a host bug. |
-| `recipe-path-host-stricter-empty-segment` | accept | refuse plugin-output-invalid | The schema pattern allows this path, which has no `..` segment, no drive letter and no backslash. The contract leaves the extra checks to the host ('The host check is the boundary'), so this is a gap in the contract text, not a host bug. |
-| `recipe-path-host-stricter-reserved-device-name` | accept | refuse plugin-output-invalid | The schema pattern allows this path, which has no `..` segment, no drive letter and no backslash. The contract leaves the extra checks to the host ('The host check is the boundary'), so this is a gap in the contract text, not a host bug. |
-| `recipe-path-host-stricter-trailing-dot` | accept | refuse plugin-output-invalid | The schema pattern allows this path, which has no `..` segment, no drive letter and no backslash. The contract leaves the extra checks to the host ('The host check is the boundary'), so this is a gap in the contract text, not a host bug. |
-| `recipe-path-host-stricter-trailing-slash` | accept | refuse plugin-output-invalid | The schema pattern allows this path, which has no `..` segment, no drive letter and no backslash. The contract leaves the extra checks to the host ('The host check is the boundary'), so this is a gap in the contract text, not a host bug. |
-| `recipe-path-host-stricter-trailing-space` | accept | refuse plugin-output-invalid | The schema pattern allows this path, which has no `..` segment, no drive letter and no backslash. The contract leaves the extra checks to the host ('The host check is the boundary'), so this is a gap in the contract text, not a host bug. |
-| `reporter-result-as-positional-array` | refuse plugin-output-invalid | accept | The shape is an object (`type: object` in the schema), but the host decodes its typed messages with serde derive, which also takes the positional array form, so this array is accepted. |
-| `tagger-span-as-positional-array` | refuse plugin-output-invalid | accept | The shape is an object (`type: object` in the schema), but the host decodes its typed messages with serde derive, which also takes the positional array form, so this array is accepted. The array is read as [end, start]. |
-| `tagger-span-with-unknown-key` | refuse plugin-output-invalid | accept | common.schema.json defines Span with additionalProperties false (only `x-` keys are allowed), and the BinarySpan description calls the binary span 'open' by contrast. Section 9 says a reader ignores unknown fields 'in every message and at every depth'. The two contract texts disagree; the host ignores the key. |
-| `tagger-tag-as-positional-array` | refuse plugin-output-invalid | accept | The shape is an object (`type: object` in the schema), but the host decodes its typed messages with serde derive, which also takes the positional array form, so this array is accepted. |
+| Case | Settled as | How |
+|---|---|---|
+| `binary-span-as-positional-array` | refuse plugin-output-invalid | Host: object-only typed decode. |
+| `declaration-as-positional-array` | refuse plugin-output-invalid | Host: object-only typed decode. |
+| `extractor-segment-as-positional-array` | refuse plugin-output-invalid | Host: object-only typed decode. |
+| `extractor-span-with-unknown-key` | accept | Contract: spans in protocol messages are the open WireSpan. |
+| `fixer-edit-as-positional-array` | refuse plugin-output-invalid | Host: object-only typed decode. |
+| `fixer-span-with-unknown-key` | accept | Contract: spans in protocol messages are the open WireSpan. |
+| `initialize-result-feature-name-uppercase` | refuse plugin-output-invalid | Host: checks the FeatureName pattern on decode. |
+| `initialize-result-feature-names-duplicate` | refuse plugin-output-invalid | Host: checks uniqueItems on decode. |
+| `initialize-result-hook-id-empty` | refuse plugin-output-invalid | Host: checks the HookId pattern on decode. |
+| `initialize-result-hook-id-uppercase` | refuse plugin-output-invalid | Host: checks the HookId pattern on decode. |
+| `initialize-result-plugin-info-as-positional-array` | refuse plugin-output-invalid | Host: object-only typed decode. |
+| `initialize-result-plugin-name-empty` | refuse plugin-output-invalid | Host: checks minLength on decode. |
+| `initialize-result-protocol-version-zero` | refuse plugin-output-invalid | Host: checks minimum 1 on decode, before the version range. |
+| `recipe-file-as-positional-array` | refuse plugin-output-invalid | Host: object-only typed decode. |
+| `recipe-path-refused-colon-inside-name` | refuse plugin-output-invalid | Contract: section 8.2 lists the host's path rules. |
+| `recipe-path-refused-dot-segment-middle` | refuse plugin-output-invalid | Contract: section 8.2 lists the host's path rules. |
+| `recipe-path-refused-dot-segment` | refuse plugin-output-invalid | Contract: section 8.2 lists the host's path rules. |
+| `recipe-path-refused-empty-segment` | refuse plugin-output-invalid | Contract: section 8.2 lists the host's path rules. |
+| `recipe-path-refused-reserved-device-name` | refuse plugin-output-invalid | Contract: section 8.2 lists the host's path rules. |
+| `recipe-path-refused-trailing-dot` | refuse plugin-output-invalid | Contract: section 8.2 lists the host's path rules. |
+| `recipe-path-refused-trailing-slash` | refuse plugin-output-invalid | Contract: section 8.2 lists the host's path rules. |
+| `recipe-path-refused-trailing-space` | refuse plugin-output-invalid | Contract: section 8.2 lists the host's path rules. |
+| `reporter-result-as-positional-array` | refuse plugin-output-invalid | Host: object-only typed decode. |
+| `tagger-span-as-positional-array` | refuse plugin-output-invalid | Host: object-only typed decode, at every depth. |
+| `tagger-span-with-unknown-key` | accept | Contract: spans in protocol messages are the open WireSpan. |
+| `tagger-tag-as-positional-array` | refuse plugin-output-invalid | Host: object-only typed decode. |
