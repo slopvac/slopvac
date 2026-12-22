@@ -149,18 +149,17 @@ for f in files/f.*; do
   sv_run "$f" r.out "$SLOPVAC" lint "$f"
   grep -o 'error\[input-unsupported\]' r.out
 done
-sv_run "walk" r.out "$SLOPVAC" lint walk
-grep -c 'drawio\|excalidraw' r.out || test "$?" -eq 1
-grep -E '^[0-9]+ documents' r.out
+rc=0; "$SLOPVAC" lint --json walk > w.json 2> w.err || rc=$?; echo "walk exit=$rc"
+"$VENV/bin/python" -c 'import json; d=json.load(open("w.json")); print(d["summary"]["documents"], [x["path"] for x in d["documents"]], d["summary"]["findings"], [x["unchecked"] for x in d["documents"]], d["notices"])'
 ```
 
-- **Expect:** each of the six named runs prints `files/f.<suffix> exit=2` and one `error[input-unsupported]` line. The directory run prints `walk exit=0`, then `0` for the count of lines that name a diagram file, then a summary line that starts `1 documents`.
+- **Expect:** each of the six named runs prints `files/f.<suffix> exit=2` and one `error[input-unsupported]` line. The directory run prints `walk exit=0`, then `1 ['walk/d.txt'] 0 [[]] []`: the JSON report holds one document, the text file, with no finding, no unchecked entry and no notice for the three diagram files.
 - **Expect (negative):** the directory run reports nothing about the three diagram files, and no named run prints a finding.
 - **Trace:** `docs/contract/policies.md` (`lint` does not read a standalone diagram file: a named one is `input-unsupported` and exits 2, and a walk skips it).
 
 ### S7 — Lint a PNG with an embedded draw.io source {#S7}
 
-- **Do:** lint `png/flow.drawio.png`, whose draw.io source holds a node `n1` labelled `We leverage a robust parser` and a node `n2` labelled `Output`. Run it with the default config in the JSON form, in the text form and in the SARIF form.
+- **Do:** lint `png/flow.drawio.png`, whose draw.io source holds a node `n1` labelled `We leverage a robust parser` and a node `n2` labelled `Output`. Run it with the default config in the JSON form and in the SARIF form.
 
 ```sh
 . "$JLIB"
@@ -168,23 +167,18 @@ cd "$JROOT/work/j12"
 sv_run "drawio json" r.out "$SLOPVAC" lint --json --out r.json png/flow.drawio.png
 rep r.json
 grep 'slop-lexicon' "$REP"
-sv_run "drawio text" t.out "$SLOPVAC" lint png/flow.drawio.png
-grep 'slop-lexicon' t.out > "$JROOT/work/t-J12-1.txt"
-cut -d' ' -f1-3 < "$JROOT/work/t-J12-1.txt"
 sv_run "drawio sarif" s.out "$SLOPVAC" lint --sarif --out s.sarif png/flow.drawio.png
-"$VENV/bin/python" -c '
+"$VENV/bin/python" - <<'EOF'
 import json
-run = json.load(open("s.sarif"))["runs"][0]
-assert run["results"], "no SARIF result"
-for res in run["results"]:
+results = json.load(open("s.sarif"))["runs"][0]["results"]
+print(len(results))
+for res in results:
     loc = res["locations"][0]
-    assert "region" not in loc["physicalLocation"]
-    print(loc["physicalLocation"]["artifactLocation"]["uri"], loc["logicalLocations"][0]["fullyQualifiedName"])
-' > sarif.txt
-sort -u sarif.txt
+    print(res["ruleId"], loc["physicalLocation"]["artifactLocation"]["uri"], loc["logicalLocations"][0]["fullyQualifiedName"], "region" in loc["physicalLocation"])
+EOF
 ```
 
-- **Expect:** all three runs exit 1. The JSON report holds `F core:prose-inflation.slop-lexicon 1:4 drawio/Page-1/node[n1] leverage` and `F core:prose-inflation.slop-lexicon 1:15 drawio/Page-1/node[n1] robust`. The text lines start `png/flow.drawio.png!drawio/Page-1/node[n1]:1:4 error core:prose-inflation.slop-lexicon`, the path, a `!`, the locator, then the line and column inside the label. The SARIF run prints one pair, `png/flow.drawio.png drawio/Page-1/node[n1]`, and the script's assertion that no result carries a `region` holds.
+- **Expect:** both runs exit 1. The JSON report holds `F core:prose-inflation.slop-lexicon 1:4 drawio/Page-1/node[n1] leverage` and `F core:prose-inflation.slop-lexicon 1:15 drawio/Page-1/node[n1] robust`: the line and column count inside the label, and the locator names the page and the node. The SARIF run prints `4`, the number of results, then four lines in the order of the JSON findings, each with the file `png/flow.drawio.png`, the locator `drawio/Page-1/node[n1]` and `False` for a `region`: `core:prose-craft.first-person-plural`, `core:prose-inflation.slop-lexicon`, `core:orwell.unsupported-evaluative` and `core:prose-inflation.slop-lexicon`. The step does not remove a duplicate line, so a doubled finding would show.
 - **Expect (negative):** no finding names the locator of node `n2`, and no line reports an offset into the PNG file as its line or column.
 - **Trace:** `docs/guides/binary-inputs.md` (PNG diagrams, Where a finding points), `docs/contract/positions.md` (Binary hosts).
 
@@ -247,7 +241,111 @@ test "$bad" -eq 0
 
 - **Expect:** each run prints at least one `F core:prose-inflation.slop-lexicon` line for `leverage`, and exits 1.
 - **Expect (negative):** no run prints a `core:diagram.` finding, and no run prints a `U` line, in particular no `diagram-unchecked`. The labels of a PNG are prose segments, and the `diagram` category reads fenced blocks only.
-- **Trace:** `docs/contract/policies.md` (Diagrams), `docs/guides/binary-inputs.md` (slopvac lints the extracted labels as prose, with the same rules as a Markdown file).
+- **Trace:** `docs/contract/policies.md` (Diagrams), `docs/guides/binary-inputs.md` (slopvac lints the extracted labels as prose, with the same rules as a Markdown file). Whether the diagram rules should also read a PNG source is JV-0011, open.
+
+### S11 — Turn on one diagram rule {#S11}
+
+- **Do:** lint `m.md` and `p.md` with a config that turns on only `core:diagram.label-run-on` in `[rules]`.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j12"
+printf 'schema_version = 3\n\n[rules]\n"core:diagram.label-run-on" = "warning"\n' > one.toml
+sv_run "one rule mermaid" r.out "$SLOPVAC" lint --config one.toml --json --out r.json m.md
+rep r.json
+cut -d' ' -f1-3 "$REP"
+sv_run "one rule plantuml" r.out "$SLOPVAC" lint --config one.toml --json --out r.json p.md
+rep r.json
+cut -d' ' -f1-3 "$REP"
+```
+
+- **Expect:** `one rule mermaid exit=0` and the one line `F core:diagram.label-run-on 5:5`. `one rule plantuml exit=0` and the one line `F core:diagram.label-run-on 5:12`: the long note of `p.md` gives no `core:diagram.note-long` finding, because that rule is off.
+- **Expect (negative):** neither run prints a `U` line: one active diagram rule reads each fence, so no fence is `diagram-unchecked`.
+- **Trace:** `docs/contract/policies.md` (Diagrams: a fence that an active rule reads adds no `diagram-unchecked`), `docs/reference/rules.md` (`core:diagram.label-run-on`, `core:diagram.note-long`).
+
+### S12 — Read a PNG that holds no source, or the wrong one {#S12}
+
+- **Do:** lint the PNG fixtures one by one, each named on the command line, and read the JSON report: a bare `plain.png` with no source, an `empty.drawio.png` that promises a source and holds none, a copy of the draw.io PNG that is named `.excalidraw.png`, and `by-content.png`, a bare `.png` that holds a draw.io source.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j12"
+cp png/flow.drawio.png png/mis.excalidraw.png
+for f in plain.png empty.drawio.png mis.excalidraw.png by-content.png; do
+  sv_run "$f" r.out "$SLOPVAC" lint --json --out r.json "png/$f"
+  rep r.json
+  cut -d' ' -f1-3 "$REP"
+done
+```
+
+- **Expect:** `plain.png exit=0` and the one line `N binary-no-source -`: a bare `.png` that a command-line argument selects and that holds no source is an `info` notice, and the run stays complete. `empty.drawio.png exit=2` and the one line `U binary-no-source -`: a name that promises a source makes the missing source an unchecked entry. `mis.excalidraw.png exit=2` and the same `U binary-no-source -` line: the file name picks the Excalidraw extractor, which finds no Excalidraw source, and the draw.io source in the bytes is not read. `by-content.png exit=1` and the four lines `F core:prose-craft.first-person-plural 1:1`, `F core:prose-inflation.slop-lexicon 1:4`, `F core:orwell.unsupported-evaluative 1:15` and `F core:prose-inflation.slop-lexicon 1:15`: a bare `.png` that holds a draw.io source is read by its content, the same as `flow.drawio.png`.
+- **Expect (negative):** no run reports an offset into the PNG as a line, and the mismatched name does not fall back to the draw.io reader.
+- **Trace:** `docs/guides/binary-inputs.md` ("How slopvac finds files": a bare `.png` that selects no source prints `binary-no-source`; a `.drawio.png` or `.excalidraw.png` promises a source, and its absence is a warning on the document and exit 2).
+
+### S13 — Route a PNG diagram format to a hook {#S13}
+
+- **Do:** map the format `drawio-png` in `[formats]` to a hook that does not read it, and then to the built-in hook that does. Lint `png/flow.drawio.png` with each config.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j12"
+printf 'schema_version = 3\n\n[formats]\ndrawio-png = "nosuch:hook"\n' > fmt-bad.toml
+printf 'schema_version = 3\n\n[formats]\ndrawio-png = "core:diagrams"\n' > fmt-ok.toml
+sv_run "unclaimed" r.out "$SLOPVAC" lint --config fmt-bad.toml png/flow.drawio.png; grep -o '^error\[[a-z0-9-]*\]' r.out
+sv_run "core" r.out "$SLOPVAC" lint --config fmt-ok.toml --json --out r.json png/flow.drawio.png
+rep r.json
+cut -d' ' -f1-3 "$REP"
+```
+
+- **Expect:** `unclaimed exit=2` with `error[config-format-unclaimed]`, and the message names the hook `core:diagrams` as the one that reads `drawio-png`. `core exit=1` and the four `F` lines of S7: a mapping to the built-in hook is the default route.
+- **Expect (negative):** the refused config lints no document.
+- **Trace:** `docs/guides/binary-inputs.md` ("Plugins": a value that names no hook that reads the format stops the run with `config-format-unclaimed` and exit 2), `docs/contract/config.md` section 1.3.3.
+
+### S14 — Select and disable diagram rules on the command line {#S14}
+
+- **Do:** lint `m.md` with `on.toml`, then with `--category diagram`, with `--category terms`, and with `--disable core:diagram.label-run-on`. Then lint it with `--category diagram` and the default config.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j12"
+for opt in "" "--category diagram" "--category terms" "--disable core:diagram.label-run-on"; do
+  sv_run "[$opt]" r.out "$SLOPVAC" lint --config on.toml $opt --json --out r.json m.md
+  rep r.json
+  cut -d' ' -f1-3 "$REP"
+done
+sv_run "[default config, category diagram]" r.out "$SLOPVAC" lint --category diagram --json --out r.json m.md
+rep r.json
+cut -d' ' -f1-3 "$REP"
+```
+
+- **Expect:** `[] exit=0` and `F core:diagram.label-run-on 5:5`. `[--category diagram] exit=0` with the same line. `[--category terms] exit=2` and `U diagram-unchecked mermaid`: the category filter removes the diagram rules, so the fence is unchecked. `[--disable core:diagram.label-run-on] exit=0` and no line: the rule is off and nothing else reports. `[default config, category diagram] exit=2` and `U diagram-unchecked mermaid`: `--category` selects among the categories that are on and turns none on.
+- **Expect (negative):** no run reports a finding for the label `Parser`.
+- **Trace:** `docs/reference/cli.md` (`--category`, `--disable` of `slopvac lint`), `docs/contract/policies.md` (Diagrams).
+
+### S15 — Compare the locator in the text, the rdjsonl and the checkstyle forms {#S15}
+
+- **Do:** lint `png/flow.drawio.png` in the `text`, `rdjsonl` and `checkstyle` forms, and compare the first finding of each with the JSON report.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j12"
+sv_run "json" r.out "$SLOPVAC" lint --json --out r.json png/flow.drawio.png
+"$VENV/bin/python" -c 'import json; f=json.load(open("r.json"))["documents"][0]["findings"][1]; print(f["rule_id"], f["line"], f["column"])'
+sv_run "text" t.out "$SLOPVAC" lint --format text png/flow.drawio.png; grep 'slop-lexicon' t.out | head -1 | cut -d' ' -f1,3
+sv_run "rdjsonl" d.out "$SLOPVAC" lint --format rdjsonl png/flow.drawio.png
+"$VENV/bin/python" - <<'EOF'
+import json
+rows = [json.loads(l) for l in open("d.out") if l.startswith("{")]
+r = [x for x in rows if x["code"]["value"] == "core:prose-inflation.slop-lexicon"][0]
+print(len(rows), r["location"]["path"], r["location"]["range"]["start"], r["original_output"])
+EOF
+sv_run "checkstyle" c.out "$SLOPVAC" lint --format checkstyle png/flow.drawio.png
+grep -c 'png/flow.drawio.png!drawio/Page-1/node\[n1\]:1:4' c.out
+```
+
+- **Expect:** `json exit=1` and `core:prose-inflation.slop-lexicon 1 4`. `text exit=1` and `png/flow.drawio.png!drawio/Page-1/node[n1]:1:4 core:prose-inflation.slop-lexicon`: the text form writes the locator and the local position after the file name. `rdjsonl exit=1` and the line `4 png/flow.drawio.png {'column': 1, 'line': 1} png/flow.drawio.png!drawio/Page-1/node[n1]:1:4`: four rows, the location is the file at line 1 and column 1 (a binary file has no line of its own), and `original_output` carries the locator with the local position. `checkstyle exit=1` and the count `1`: the message of the finding holds the same locator.
+- **Expect (negative):** no form reports the local position of the label as a line or column of the PNG file.
+- **Trace:** `docs/guides/binary-inputs.md` ("Where a finding points": the local line and column count in the extracted text of the unit; SARIF gives no region), `docs/contract/positions.md` (Binary hosts). The general lint journeys J02 and J03 cover the input, report, gate and fix options for every format; this journey does not repeat them.
 
 ## Success criteria
 
@@ -257,6 +355,8 @@ test "$bad" -eq 0
 - SC4: S6 exits 2 for each of the 6 named diagram files and exits 0 for the directory with 1 document.
 - SC5: S7, S8 and S9 each report findings whose locator names the diagram element (`drawio/Page-1/node[n1]`, `excalidraw/text[t1]`, `plantuml.sequence/message[Alice -> Bob]`), with no finding for the `Output` label.
 - SC6: S10 reports prose findings for the labels of 3 PNG sources, with no diagram finding and no `diagram-unchecked` entry.
+- SC7: S11 gives exactly 1 finding per document from the one rule it turns on, and 0 `diagram-unchecked` entries.
+- SC8: S12 gives 1 `N binary-no-source` for a bare PNG and 2 `U binary-no-source` for the names that promise a source, S13 refuses an unclaimed hook with `config-format-unclaimed`, S14 changes the result of 1 fence in 4 of 5 option sets as documented, and S15 gives the same locator in the text, rdjsonl and checkstyle forms.
 
 ## Known gaps
 

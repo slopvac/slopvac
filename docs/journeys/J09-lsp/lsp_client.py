@@ -5,7 +5,8 @@ Usage: lsp_client.py ROOT ACTION [ACTION...]
 The environment variable SLOPVAC names the binary. Each ACTION is a word or
 `name=value`, run in order against one server process:
 
-  init[=ENC,ENC]       send `initialize`, with these position encodings
+  init[=ENC,ENC[+watch]]  send `initialize`, with these position encodings; `+watch`
+                       offers dynamic registration of workspace/didChangeWatchedFiles
   initialized          send the `initialized` notification
   open=FILE[:SRC]      didOpen for FILE, with the text of SRC (default FILE)
   change=FILE[:SRC]    didChange for FILE, with the text of SRC
@@ -262,6 +263,17 @@ def show(message: Message) -> None:
                 f"  {d.get('code')} severity={d.get('severity')} "
                 f"{start['line']}:{start['character']}-{end['line']}:{end['character']}"
             )
+    elif method == "window/showMessage":
+        params = message.get("params") or {}
+        text = json.dumps(params.get("message"), ensure_ascii=True)
+        print(f"server-message {method} type={params.get('type')} message={text}")
+    elif method in ("client/registerCapability", "client/unregisterCapability"):
+        params = message.get("params") or {}
+        entries = params.get("registrations") or params.get("unregisterations") or []
+        for entry in entries:
+            options = entry.get("registerOptions") or {}
+            globs = sorted(w["globPattern"] for w in options.get("watchers", []))
+            print(f"server-request {method} {entry.get('method')} globs={json.dumps(globs)}")
     elif method:
         print(f"server-message {method}")
     else:
@@ -275,14 +287,18 @@ def doc_uri(root: Path, name: str) -> str:
 
 
 def initialize(session: Session, root: Path, value: str) -> int:
-    encodings = value.split(",") if value else ["utf-16"]
+    names, _, extra = value.partition("+")
+    encodings = names.split(",") if names else ["utf-16"]
+    capabilities: dict[str, Any] = {"general": {"positionEncodings": encodings}}
+    if extra == "watch":
+        capabilities["workspace"] = {"didChangeWatchedFiles": {"dynamicRegistration": True}}
     reply, _ = session.request(
         "initialize",
         {
             "processId": os.getpid(),
             "rootUri": root.as_uri(),
             "workspaceFolders": [{"uri": root.as_uri(), "name": "w"}],
-            "capabilities": {"general": {"positionEncodings": encodings}},
+            "capabilities": capabilities,
         },
     )
     result = (reply or {}).get("result")

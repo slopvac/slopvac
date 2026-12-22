@@ -288,10 +288,16 @@ def lint_journey(jdir: Path, errors: list[str], seen_ids: dict) -> None:
         if not isinstance(steps, dict):
             errors.append(f"{rrel}: steps must be a mapping of step id to result")
             steps = {}
+        run_version = str(rfm.get("journey_version", ""))
+        if run_version.isdigit() and version is not None and int(run_version) > version:
+            errors.append(f"{rrel}: journey_version {run_version} exceeds journey version {version}")
+        # A run keeps the step ids of the journey version it replayed. Only a run of the
+        # current version must name steps that the journey still holds; older runs are history.
+        current = run_version.isdigit() and version is not None and int(run_version) == version
         for sid, res in steps.items():
             if res not in RESULTS:
                 errors.append(f"{rrel}: step {sid} result `{res}` not in {sorted(RESULTS)}")
-            if sid not in step_ids:
+            if current and sid not in step_ids:
                 errors.append(f"{rrel}: unknown step id {sid}")
 
 
