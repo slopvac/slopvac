@@ -291,7 +291,6 @@ def evaluate(
         "github.event_name": event,
         "needs.changes.result": "success",
         # The shards need the archive; graph() below models a failed build.
-        "needs.rust-build.result": "success",
         **fast_gate_context(event, verdict),
     }
     if leg is not None:
@@ -679,6 +678,7 @@ EVENT_ONLY = {
     "queue-dependency-review": "merge_group",
     "codeql": "workflow_dispatch",
     "heavy": "workflow_dispatch",
+    "rust-cache-warm": "push",
 }
 
 
@@ -761,7 +761,6 @@ LANES = {"test-sdk", "test-tools", "test-contracts"}
 PLAN_OUTPUTS = {"heavy", *LANES}
 RUST_JOBS = {
     "rust-static",
-    "rust-build",
     "rust",
     "rust-doctests",
     "rust-musl-build",
@@ -941,7 +940,6 @@ def eligible(job: str, event: str, status: str) -> bool:
     context = {
         "github.event_name": event,
         "needs.changes.result": "success",
-        "needs.rust-build.result": "success",
         **fast_gate_context(event),
     }
     return evaluate_expr(expr, context, status=status)
@@ -1019,7 +1017,7 @@ def test_no_gate_runs_on_a_push(job):
 
 FORCE_STEP = next(s for s in JOBS["changes"]["steps"] if s.get("id") == "force")
 # `heavy` is no diff-routed suite: it runs on a dispatch and the `ci:heavy` label only.
-ROUTED_JOBS = sorted(PLAN_KEYS - ALWAYS - {"codeql", "heavy"})
+ROUTED_JOBS = sorted(PLAN_KEYS - ALWAYS - {"codeql", "heavy", "rust-cache-warm"})
 
 
 def force_all_for(event: str, routing_changed: bool, tmp_path: Path) -> str:
@@ -1070,7 +1068,7 @@ def test_every_routed_job_runs_on_the_queue_with_no_class_matched(job, tmp_path)
 PUSH_JOBS = {
     "test-contracts",
     "rust-static",
-    "rust-build",
+    "rust-cache-warm",
     "rust-musl-build",
     "rust-msrv",
     "rust-macos-check",
@@ -1078,7 +1076,7 @@ PUSH_JOBS = {
     "docs-site",
 }
 # The jobs whose steps hold a suite: the push jobs, the pytest lanes, the archive shards and
-# the doctests job. The last two skip a push; rust-build only compiles there.
+# the doctests job. The last two skip a push; rust-cache-warm only compiles there.
 SUITE_JOBS = PUSH_JOBS | {"test-sdk", "test-tools", "rust", "rust-doctests"}
 
 
@@ -1246,10 +1244,8 @@ def warm_up_step(job: str, name: str) -> dict:
 
 
 def test_a_push_to_main_compiles_the_rust_tests_it_does_not_run():
-    step = warm_up_step("rust-build", "Build the test archive")
+    step, _ = nextest_step("rust-cache-warm", "--no-run")
     assert step_runs_on(step, "push") is True
-    upload = warm_up_step("rust-build", "Upload the test archive")
-    assert step_runs_on(upload, "push") is False
 
 
 @pytest.mark.parametrize(
@@ -1338,10 +1334,9 @@ def test_rust_static_reads_its_scope_from_the_changes_job():
 @pytest.mark.parametrize(
     ("job", "users"),
     [
-        ("rust-build", ["Build the test archive"]),
+        ("rust-cache-warm", ["Build the test binaries"]),
         ("rust-doctests", ["Doctests", "Test the binaries that need the build tree"]),
-        # The shards take their selection from the archive.
-        ("rust", []),
+        ("rust", ["Test"]),
     ],
 )
 def test_the_rust_test_jobs_read_their_scope_on_the_steps_that_use_it(job, users):
@@ -1365,71 +1360,89 @@ def nextest_config() -> dict:
     return tomllib.loads((ROOT / ".config" / "nextest.toml").read_text())
 
 
-# --- the Rust shards run from one nextest archive -----------------------------
-
-ARCHIVE = "nextest.tar.zst"
+# --- every Rust shard restores the warm cache and builds for itself ----------
 
 
 def steps_using(job: str, action: str) -> list[dict]:
     return [s for s in JOBS[job]["steps"] if s.get("uses", "").startswith(action + "@")]
 
 
-def test_one_job_builds_the_test_archive_and_uploads_it():
-    (build,) = [s for s in JOBS["rust-build"]["steps"] if s.get("name") == "Build the test archive"]
-    (command,) = [c for c in commands(build["run"]) if c[:3] == ["cargo", "nextest", "archive"]]
-    assert command[command.index("--archive-file") + 1] == f"$RUNNER_TEMP/{ARCHIVE}"
-    assert "$RUST_AFFECTED" in command and "--locked" in command
-    (upload,) = steps_using("rust-build", "actions/upload-artifact")
-    assert upload["with"]["name"] == "nextest-archive"
-    assert upload["with"]["path"] == "${{ runner.temp }}/" + ARCHIVE
-    assert upload["with"]["if-no-files-found"] == "error"
-    # No other job builds an archive.
-    others = [
-        job for job, body in JOBS.items() if job != "rust-build"
-        for step in body.get("steps", []) if "nextest archive" in step.get("run", "")
+def test_no_job_builds_uploads_or_downloads_a_test_archive():
+    for job, body in JOBS.items():
+        for step in body.get("steps", []):
+            assert "nextest archive" not in step.get("run", ""), job
+            assert "--archive-file" not in step.get("run", ""), job
+            assert "nextest-archive" not in str(step.get("with", {})), job
+    assert steps_using("rust", "actions/download-artifact") == []
+    # The only upload a shard makes is its JUnit report.
+    names = [s["with"]["name"] for s in steps_using("rust", "actions/upload-artifact")]
+    assert names == ["junit-linux-x64-shard-${{ matrix.part }}"]
+
+
+def cache_step_runs_on(step: dict, event: str) -> bool:
+    """Whether a step is eligible: no falsy step `if` (a bare `false` included)."""
+    if "if" not in step:
+        return True
+    return evaluate(str(step["if"]).lower(), set(), event)
+
+
+def nextest_step(job: str, *flags: str) -> tuple[dict, list[str]]:
+    """The step of `job` whose cargo nextest command carries `flags`, found by command."""
+    found = [
+        (step, command)
+        for step in JOBS[job]["steps"]
+        for command in commands(step.get("run", ""))
+        if command[:3] == ["cargo", "nextest", "run"] and all(f in command for f in flags)
     ]
-    assert others == []
+    assert len(found) == 1, (job, flags)
+    return found[0]
 
 
-def test_every_shard_needs_the_archive_job_and_downloads_its_archive():
+def test_every_shard_restores_the_warm_cache_and_builds_for_itself():
     shard = JOBS["rust"]
-    assert "rust-build" in needs_of("rust")
-    # Without a built archive no shard runs, even under !cancelled().
-    assert "needs.rust-build.result == 'success'" in " ".join(shard["if"].split())
-    (download,) = steps_using("rust", "actions/download-artifact")
-    assert download["with"]["name"] == "nextest-archive"
-    names = [s.get("name") for s in shard["steps"]]
-    assert names.index(download["name"]) < names.index("Test")
-    (test,) = [s for s in shard["steps"] if s.get("name") == "Test"]
-    (command,) = [c for c in commands(test["run"]) if c[:3] == ["cargo", "nextest", "run"]]
-    archive = command[command.index("--archive-file") + 1]
-    assert archive == f"$RUNNER_TEMP/nextest-archive/{ARCHIVE}"
-    assert download["with"]["path"] == "${{ runner.temp }}/nextest-archive"
-    assert command[command.index("--workspace-remap") + 1] == "."
+    # No dependency on a build job: the shard needs only the plan.
+    assert needs_of("rust") == ["changes"]
+    (cache,) = steps_using("rust", "Swatinem/rust-cache")
+    assert cache["with"]["shared-key"] == "linux-x64"
+    # The cache key hashes these, so the shard sets what the warm-up job sets.
+    for key in ("CARGO_PROFILE_DEV_DEBUG", "CARGO_PROFILE_DEV_STRIP"):
+        assert shard["env"][key] == JOBS["rust-cache-warm"]["env"][key]
+    test, command = nextest_step("rust", "--partition")
+    # The restore must execute, and before the step that runs the tests.
+    for event in ("pull_request", "merge_group"):
+        assert cache_step_runs_on(cache, event) is True
+        assert cache_step_runs_on(test, event) is True
+    assert shard["steps"].index(cache) < shard["steps"].index(test)
+    assert "--archive-file" not in command
+    assert "$RUST_AFFECTED" in command and "--locked" in command
+    assert command[command.index("--partition") + 1] == "hash:$PART/$PARTS"
+    assert command[command.index("--profile") + 1] == "$PROFILE"
 
 
-def test_no_shard_compiles():
-    # A shard runs the archived binaries only: no cargo build, test or check, no nextest run
-    # without --archive-file, and no build cache to restore.
-    shard = JOBS["rust"]
-    assert steps_using("rust", "Swatinem/rust-cache") == []
-    for step in shard["steps"]:
-        for command in commands(step.get("run", "")):
-            if command[:1] != ["cargo"]:
-                continue
-            assert command[1:3] == ["nextest", "run"], command
-            assert "--archive-file" in command, command
+def test_exactly_one_job_saves_the_rust_cache_on_a_push_to_main():
+    savers = []
+    for job, body in JOBS.items():
+        for step in body.get("steps", []):
+            if step.get("uses", "").startswith("Swatinem/rust-cache@"):
+                if step["with"].get("shared-key") == "linux-x64" and step["with"]["save-if"] != "false":
+                    # A saver that is declared but never executes saves nothing.
+                    assert cache_step_runs_on(step, "push") is True, job
+                    savers.append(job)
+    assert savers == ["rust-cache-warm"]
+    # It runs on a push only; the shards and the merge groups restore without saving.
+    assert evaluate(JOBS["rust-cache-warm"]["if"], {"force_all"}, "push") is True
+    assert evaluate(JOBS["rust-cache-warm"]["if"], {"force_all"}, "merge_group") is False
+    assert evaluate(JOBS["rust"]["if"], {"force_all"}, "push") is False
 
 
 def test_the_shards_and_the_doctests_job_split_the_profile_selection():
-    # The archive leaves out the binaries that need the build tree, so the shards run the
-    # profile's selection without them; rust-doctests runs exactly those. Together they run what the profile selects.
-    (build,) = [s for s in JOBS["rust-build"]["steps"] if s.get("name") == "Build the test archive"]
-    (archive,) = [c for c in commands(build["run"]) if c[:3] == ["cargo", "nextest", "archive"]]
-    assert archive[archive.index("-E") + 1] == "not ($BUILD_TREE_TESTS)"
-    (test,) = [s for s in JOBS["rust"]["steps"] if s.get("name") == "Test"]
-    (shard,) = [c for c in commands(test["run"]) if c[:3] == ["cargo", "nextest", "run"]]
-    assert "-E" not in shard
+    # The shards run the profile's selection without the binaries that need the build
+    # tree; rust-doctests runs exactly those. Together they run what the profile selects.
+    # The warm-up build compiles the workspace and selects no test, so it has no filter.
+    _, warm = nextest_step("rust-cache-warm", "--no-run")
+    assert "-E" not in warm
+    _, shard = nextest_step("rust", "--partition")
+    assert shard[shard.index("-E") + 1] == "not ($BUILD_TREE_TESTS)"
     (step,) = [
         s for s in JOBS["rust-doctests"]["steps"]
         if s.get("name") == "Test the binaries that need the build tree"
@@ -2226,6 +2239,8 @@ def test_a_quoted_word_alone_is_still_read():
 # ci-gate still names it. The selected slow jobs no longer wait for it: they start after `changes`,
 # in parallel with the static checks. Only the dispatch-only jobs wait.
 FAST_GATED = {"heavy", "codeql"}
+# The cache warm-up job exists on a push to main only; the gate skips on a push.
+PUSH_ONLY = {"rust-cache-warm"}
 
 FAST_KEYS = frozenset(
     {
@@ -2244,7 +2259,7 @@ FAST_KEYS = frozenset(
 )
 SLOW_KEYS = frozenset(
     {
-        "rust-build",
+        "rust-cache-warm",
         "rust",
         "rust-doctests",
         *LANES,
@@ -2410,7 +2425,7 @@ def test_a_fast_job_does_not_wait_for_the_fast_gate(job):
     assert "fast-gate" not in ancestors(job)
 
 
-@pytest.mark.parametrize("job", sorted(SLOW_KEYS - FAST_GATED))
+@pytest.mark.parametrize("job", sorted(SLOW_KEYS - FAST_GATED - PUSH_ONLY))
 def test_a_selected_slow_job_starts_right_after_the_planner(job):
     assert "fast-gate" not in ancestors(job)
     assert "changes" in needs_of(job)
@@ -2487,7 +2502,7 @@ def test_every_selected_slow_job_runs_whatever_the_fast_stage_says(event):
     for verdict in ("pass", "fail"):
         ran = graph(event, verdict=verdict)
         assert "fast-gate" in ran
-        assert SLOW_KEYS - FAST_GATED <= ran
+        assert SLOW_KEYS - FAST_GATED - PUSH_ONLY <= ran
     # The dispatch-only jobs still wait for a passing fast gate.
     assert (FAST_GATED <= graph(event)) is (event == "workflow_dispatch")
     assert not graph(event, verdict="fail") & FAST_GATED
@@ -2498,7 +2513,7 @@ def test_a_failed_fast_job_does_not_hold_back_the_slow_jobs(event, failed):
     before = graph(event)
     ran = graph(event, fail=frozenset({failed}))
     assert failed in ran and "fast-gate" in ran
-    assert SLOW_KEYS - FAST_GATED <= ran
+    assert SLOW_KEYS - FAST_GATED - PUSH_ONLY <= ran
     # ci-gate and the required contexts still report, so the failure is seen at once.
     assert GATES <= ran
     assert before & FAST_KEYS == ran & FAST_KEYS
@@ -2507,7 +2522,7 @@ def test_a_failed_fast_job_does_not_hold_back_the_slow_jobs(event, failed):
 @pytest.mark.parametrize("event", ["pull_request", "merge_group"])
 def test_a_failed_slow_job_leaves_the_other_slow_jobs_running(event):
     ran = graph(event, fail=frozenset({"rust"}))
-    assert SLOW_KEYS - FAST_GATED <= ran
+    assert SLOW_KEYS - FAST_GATED - PUSH_ONLY <= ran
 
 
 def test_a_draft_fails_the_fast_gate_and_leaves_only_the_gates():

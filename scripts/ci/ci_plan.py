@@ -18,9 +18,8 @@ The pytest suite is three plan keys, `test-sdk`, `test-tools` and `test-contract
 lane class is unknown and selects all three lanes.
 
 The Rust shards are sized here too: `rust_parts` (a JSON list for the matrix) and
-`rust_profile`. The `rust-build` job compiles the test binaries once into a nextest archive,
-and each shard only runs its hash partition from that archive, so a shard costs its setup
-and its tests, not a build. A pull request whose affected crates are few runs one leg; a
+`rust_profile`. Each shard restores the warm rust-cache, builds the test binaries itself
+and runs its hash partition, so a shard costs its setup, a workspace build and its tests. A pull request whose affected crates are few runs one leg; a
 wider one runs PR_PARTS. The merge queue runs the full `ci` profile in QUEUE_PARTS shards.
 The counts come from the JUnit timings of PR run 51054148120 (`ci-pr`, 2,152 summed
 test-seconds outside the build-tree binaries) and queue run 51056326953 (`ci`, 3,567,
@@ -79,7 +78,7 @@ FAST = frozenset(
 )
 
 
-# A shard no longer compiles, so it costs its setup, the archive download and its tests.
+# A shard costs its setup, a workspace build from the warm cache and its tests.
 # Six shards for both profiles. Eight finished the tests sooner on paper, but each run then
 # asked for eight runners at once under the org cap of 20, and the shards waited for
 # them; six free two slots per run and keep a shard at about three minutes. The PR body of
@@ -135,7 +134,8 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         "a11y": on("a11y"),
         "rust-static": on("rust"),
         "generated": on("generated"),
-        "rust-build": on("rust"),
+        # Only a push to main warms the cache; the gate skips on a push and never waits on it.
+        "rust-cache-warm": event == "push" and on("rust"),
         "rust": on("rust"),
         "rust-doctests": on("rust"),
         "rust-musl-build": on("rust"),
