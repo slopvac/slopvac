@@ -1,0 +1,10 @@
+{
+  "schema_version": 3,
+  "mode": "apply",
+  "files": [
+    {"action": "write", "path": "a.md", "bytes": 1, "needs_allow_path": false, "state": "committed"},
+    {"action": "write", "path": "b.md", "bytes": 1, "needs_allow_path": false, "state": "failed"},
+    {"action": "write", "path": "c.md", "bytes": 1, "needs_allow_path": false, "state": "not-attempted"}
+  ],
+  "exit": 2
+}

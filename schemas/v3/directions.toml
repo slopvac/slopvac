@@ -30,6 +30,7 @@
 "review-plan.schema.json" = "output"
 "rule.schema.json" = "both"
 "rules-output.schema.json" = "output"
+"setup-output.schema.json" = "output"
 "style.schema.json" = "input"
 "tagger.schema.json" = "input"
 "terms.schema.json" = "both"

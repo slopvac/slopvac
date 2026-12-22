@@ -328,6 +328,19 @@ pub const ARTIFACTS: &[Artifact] = &[
         build: review_plan,
     },
     Artifact {
+        file: "setup-output.schema.json",
+        title: "slopvac v3 setup output",
+        description: Some(
+            "The document that `slopvac setup --format json` prints: the harnesses of `--list`, \
+             or the files of a plugin recipe's plan, check, apply or removal with the state of \
+             each. It is public output.",
+        ),
+        imports: &["common.schema.json"],
+        inline: &[],
+        keep: &[],
+        build: setup_output,
+    },
+    Artifact {
         file: "explain-config.schema.json",
         title: "slopvac v3 explain-config",
         description: Some(
@@ -446,6 +459,14 @@ fn review_plan() -> Result<Value> {
     Ok(schema_settings(Contract::Serialize)
         .into_generator()
         .into_root_schema_for::<slopvac_agents::review::Plan>()
+        .to_value())
+}
+
+/// The producer contract: what `slopvac setup --format json` serializes.
+fn setup_output() -> Result<Value> {
+    Ok(schema_settings(Contract::Serialize)
+        .into_generator()
+        .into_root_schema_for::<slopvac_agents::setup_output::Output>()
         .to_value())
 }
 

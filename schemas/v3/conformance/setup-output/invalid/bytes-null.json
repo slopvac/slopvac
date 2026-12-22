@@ -1,0 +1,1 @@
+{"schema_version": 3, "mode": "plan", "files": [{"action": "remove", "path": "a", "bytes": null, "needs_allow_path": false, "state": "planned"}], "exit": 0}

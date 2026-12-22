@@ -47,6 +47,9 @@ expression: doc
     "rules-output": [
       3
     ],
+    "setup-output": [
+      3
+    ],
     "style": [
       3
     ],

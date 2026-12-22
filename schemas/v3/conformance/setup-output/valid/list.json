@@ -1,0 +1,9 @@
+{
+  "schema_version": 3,
+  "mode": "list",
+  "harnesses": [
+    {"name": "claude", "source": "built-in", "files": ["CLAUDE.md", ".claude/skills/slopvac/SKILL.md"]},
+    {"name": "zed", "source": "recipe", "plugin": "acme", "hook": "kit", "status": "ready"}
+  ],
+  "exit": 0
+}

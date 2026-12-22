@@ -1,0 +1,8 @@
+{
+  "schema_version": 3,
+  "mode": "remove",
+  "files": [
+    {"action": "remove", "path": "a.md", "needs_allow_path": false, "state": "removed"}
+  ],
+  "exit": 0
+}

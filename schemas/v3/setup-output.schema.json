@@ -1,0 +1,159 @@
+{
+  "$defs": {
+    "FileAction": {
+      "description": "What a plan entry does.",
+      "enum": [
+        "write",
+        "merge",
+        "remove"
+      ]
+    },
+    "FileState": {
+      "description": "What happened to one file of a recipe plan.",
+      "enum": [
+        "planned",
+        "current",
+        "missing",
+        "stale",
+        "malformed",
+        "disabled",
+        "committed",
+        "unchanged",
+        "failed",
+        "not-attempted",
+        "removed"
+      ]
+    },
+    "HarnessSource": {
+      "description": "Where a listed harness comes from.",
+      "enum": [
+        "built-in",
+        "recipe"
+      ]
+    },
+    "SetupFile": {
+      "description": "One file of a recipe plan.",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/FileAction",
+          "description": "What the plan does with it."
+        },
+        "bytes": {
+          "description": "The byte count of the planned content. Absent for a removal.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "diff": {
+          "description": "The content, escaped for a terminal. Present only under `--diff`.",
+          "type": "string"
+        },
+        "needs_allow_path": {
+          "description": "Whether the path needs `--allow-path`.",
+          "type": "boolean"
+        },
+        "path": {
+          "description": "The path, relative to the root, as the plan names it.",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/FileState",
+          "description": "What happened to it."
+        }
+      },
+      "required": [
+        "action",
+        "path",
+        "needs_allow_path",
+        "state"
+      ],
+      "type": "object"
+    },
+    "SetupHarness": {
+      "description": "One harness of `--list`.",
+      "properties": {
+        "files": {
+          "description": "The files a built-in harness gets, relative to the root.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "hook": {
+          "description": "The recipe hook of a recipe.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The harness name.",
+          "type": "string"
+        },
+        "plugin": {
+          "description": "The plugin of a recipe.",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/HarnessSource",
+          "description": "Where it comes from."
+        },
+        "status": {
+          "description": "The route status of a recipe, as `slopvac doctor` names it: `ready`, `untrusted`, `revoked`, `hash-mismatch`, `not-installed`, `unclaimed`, `offline-refused` or a code.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "source"
+      ],
+      "type": "object"
+    },
+    "SetupMode": {
+      "description": "What the command did.",
+      "enum": [
+        "list",
+        "plan",
+        "check",
+        "apply",
+        "remove"
+      ]
+    }
+  },
+  "$id": "https://slopvac.github.io/slopvac/schemas/v3/setup-output.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The document that `slopvac setup --format json` prints: the harnesses of `--list`, or the files of a plugin recipe's plan, check, apply or removal with the state of each. It is public output.",
+  "properties": {
+    "exit": {
+      "description": "The exit code of the command.",
+      "maximum": 255,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "files": {
+      "description": "The files of a recipe plan. Absent for `--list`.",
+      "items": {
+        "$ref": "#/$defs/SetupFile"
+      },
+      "type": "array"
+    },
+    "harnesses": {
+      "description": "The harnesses of `--list`, built-ins first. Absent for every other mode.",
+      "items": {
+        "$ref": "#/$defs/SetupHarness"
+      },
+      "type": "array"
+    },
+    "mode": {
+      "$ref": "#/$defs/SetupMode",
+      "description": "What the command did."
+    },
+    "schema_version": {
+      "$ref": "common.schema.json#/$defs/SchemaVersion",
+      "description": "Always 3."
+    }
+  },
+  "required": [
+    "schema_version",
+    "mode",
+    "exit"
+  ],
+  "title": "slopvac v3 setup output",
+  "type": "object"
+}
