@@ -13,7 +13,7 @@ python3 scripts/release/walkthrough_coverage.py --binary target/debug/slopvac ca
 
 The script builds the inventory from the code.
 
-- Commands, options and `--format` values: the clap tree, from `cargo run -p slopvac --example cli-inventory`. It includes hidden commands such as `cli-reference`. Clap's generated `help` subcommands are left out. The built-in `--help` and `--version` options earn only `inventory:` credit. A global option such as `--color` is declared once, on the root command `slopvac`.
+- Commands, options and `--format` values: the clap tree, from `cargo run -p slopvac --example cli-inventory`. It includes hidden commands such as `cli-reference`. Clap's generated `help` subcommands are left out. Clap's generated `--help`, and its generated `--version` below the root, earn only `inventory:` credit; a real option named `--version` (such as `plugins add --version`) is an ordinary option. The root `--version` (also `-V`) is an option of `slopvac`, and `--version --json`, which `run` dispatches before clap parses, is the `pre:version-json` entry. A global option such as `--color` is declared once, on the root command `slopvac`.
 - Hook kinds: `HookKind::ALL` and `as_str`, through the same example. The wire schema keeps the kind an open string, so the list is not read from it.
 - Rules and categories: `slopvac rules --format json`. Harnesses: `slopvac setup --list`.
 - Suffixes: the prose, source and binary registries in `slopvac-fs`, `slopvac-engine` and `slopvac-extract`, plus `.toml`, which a code branch in `discover/kind.rs` selects.
@@ -27,7 +27,8 @@ A `covers:` line starts a line and holds entries separated by `;`. Space inside 
 | Entry | Meaning |
 | --- | --- |
 | `cmd:<full path>` | The card runs that command and it does its work. |
-| `opt:<full path> <flag>` | The card runs that command with that long flag. The flag must belong to that command; a global flag belongs to `slopvac`. |
+| `opt:<full path> <flag>` | The card runs that command with that flag, long or short (`-V`). The flag must belong to that command; a global flag belongs to `slopvac`. A short spelling credits its long option. |
+| `pre:<name>` | The card runs an invocation handled before clap parses (`pre:version-json`). |
 | `fmt:<full path> <value>` | The card runs that command with `--format <value>`. |
 | `suffix:.<ext>` | The card lints a file with that suffix. Write the leading dot. A bare `md` is rejected. |
 | `harness:<name>` | The card runs the setup for that harness. |
@@ -43,7 +44,7 @@ One example of each type:
 ```text
 covers: cmd:terms add; opt:lint --format; fmt:lint sarif; suffix:.toml
 covers: harness:codex; binfmt:docx; rule-cat:ai-residue positive; rule-cat:ai-residue control
-covers: catalogue:rules; hook:tagger; sdk:python; inventory:cli-reference
+covers: catalogue:rules; hook:tagger; sdk:python; inventory:cli-reference; pre:version-json
 ```
 
 ## Rule credit

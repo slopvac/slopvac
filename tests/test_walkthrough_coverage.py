@@ -28,6 +28,15 @@ CLAP = {
                     "short": "-h",
                     "hidden": False,
                     "global": False,
+                    "builtin": True,
+                    "values": [],
+                },
+                {
+                    "long": "--version",
+                    "short": "-V",
+                    "hidden": False,
+                    "global": False,
+                    "builtin": True,
                     "values": [],
                 },
                 {
@@ -73,8 +82,23 @@ CLAP = {
             ],
         },
         {"path": ["cli-reference"], "hidden": True, "options": []},
+        {
+            "path": ["plugins", "add"],
+            "hidden": False,
+            "options": [
+                {
+                    "long": "--version",
+                    "short": None,
+                    "hidden": False,
+                    "global": False,
+                    "builtin": False,
+                    "values": [],
+                },
+            ],
+        },
         {"path": ["help"], "hidden": False, "options": []},
     ],
+    "pre_clap": ["version-json"],
     "hook_kinds": ["tagger", "binary-extractor"],
 }
 
@@ -196,6 +220,28 @@ def test_prose_words_and_unknown_or_malformed_entries_are_rejected(world: dict) 
     assert "doctor" not in report["kinds"]["command"]["uncovered"]
 
 
+def test_unknown_entries_keep_their_own_card_and_file(world: dict) -> None:
+    text = (
+        "**S1.01 — One**\ncovers: cmd:nonesuch\n"
+        "**S1.02 — Two**\ncovers: hook:telepathy\n"
+    )
+    report = run(world, text, expect=1)
+    assert report["rejected_entries"] == [
+        {
+            "card": "S1.01",
+            "file": "cards-a.md",
+            "entry": "cmd:nonesuch",
+            "reason": "not in the inventory",
+        },
+        {
+            "card": "S1.02",
+            "file": "cards-a.md",
+            "entry": "hook:telepathy",
+            "reason": "not in the inventory",
+        },
+    ]
+
+
 def test_a_global_option_belongs_to_the_root_command_only(world: dict) -> None:
     report = run(world, card("covers: opt:doctor --color; opt:slopvac --color"), expect=1)
     assert [r["entry"] for r in report["rejected_entries"]] == ["opt:doctor --color"]
@@ -253,8 +299,9 @@ def test_an_empty_producer_output_stops_the_run(world: dict) -> None:
     assert "no hook-kind items" in done.stderr
 
 
-def test_a_rule_id_alone_earns_no_credit(world: dict) -> None:
-    report = run(world, card("covers: cmd:rules"))
+def test_a_rule_id_alone_is_rejected_and_earns_no_credit(world: dict) -> None:
+    report = run(world, card("covers: core:alpha.one"), expect=1)
+    assert [r["entry"] for r in report["rejected_entries"]] == ["core:alpha.one"]
     assert report["kinds"]["rule"]["covered"] == 0
     assert report["rule_evidence"]["alpha"]["missing"] == [
         "positive",
@@ -346,3 +393,45 @@ def test_documented_examples_cover_every_entry_type_and_parse() -> None:
     ]
     assert {e.split(":")[0] for e in entries} == set(wc.GRAMMAR)
     assert [e for e in entries if wc.parse_entry(e)[0] is None] == []
+
+
+def test_a_real_version_option_and_exercised_aliases_are_accepted(world: dict) -> None:
+    report = run(
+        world,
+        card(
+            "covers: opt:plugins add --version; opt:slopvac -V; pre:version-json; "
+            "opt:doctor -V"
+        ),
+        expect=1,
+    )
+    assert [r["entry"] for r in report["rejected_entries"]] == ["opt:doctor -V"]
+    options = report["kinds"]["option"]["uncovered"]
+    assert "plugins add --version" not in options
+    assert "slopvac --version" not in options
+    assert "slopvac --help" not in options
+    assert "version-json" not in report["kinds"]["pre-clap"]["uncovered"]
+
+
+def _every_entry(world: dict) -> list[str]:
+    dump = world["tmp"] / "inventory.json"
+    run(world, card("covers: cmd:doctor"), "--dump-inventory", str(dump))
+    items = json.loads(dump.read_text(encoding="utf-8"))["items"]
+    return [i["entry"] for i in items if i["entry"] and i["kind"] != "inventory"]
+
+
+def test_strict_fails_on_incomplete_cards_and_report_only_does_not(world: dict) -> None:
+    incomplete = card("covers: cmd:doctor")
+    report_only = run(world, incomplete)
+    assert report_only["kinds"]["command"]["uncovered"]
+    run(world, incomplete, "--strict", "wave-1", expect=1)
+    run(world, incomplete, "--strict", "wave-2", expect=1)
+
+
+def test_strict_passes_when_the_selected_wave_is_fully_covered(world: dict) -> None:
+    wave_1 = [
+        e for e in _every_entry(world) if not e.startswith(("hook:", "sdk:"))
+    ]
+    cards = card("covers: " + "; ".join(wave_1))
+    run(world, cards, "--strict", "wave-1", expect=0)
+    run(world, cards, "--strict", "wave-2", expect=1)
+    run(world, cards, expect=0)

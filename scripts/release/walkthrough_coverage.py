@@ -10,7 +10,9 @@ malformed entry and reports it, then reports the inventory no card covers and th
 share per kind. Message codes are counted, never reported as gaps.
 
 Exit 0: a report was written and every entry was accepted. Exit 1: at least one entry was
-rejected. Exit 2: the inventory could not be built.
+rejected, or `--strict <wave>` was given and an inventory item of that wave is uncovered
+(without `--strict` the check only reports coverage, for use while cards are converted).
+Exit 2: the inventory could not be built.
 """
 
 from __future__ import annotations
@@ -43,7 +45,9 @@ _ID = r"[a-z0-9][a-z0-9-]*"
 # One pattern per entry type. The type prefix selects the pattern; a fullmatch is required.
 GRAMMAR: dict[str, re.Pattern[str]] = {
     "cmd": re.compile(rf"cmd:(?P<path>{_PATH})"),
-    "opt": re.compile(rf"opt:(?P<path>{_PATH}) (?P<flag>--[a-z0-9][a-z0-9-]*)"),
+    "opt": re.compile(
+        rf"opt:(?P<path>{_PATH}) (?P<flag>--[a-z0-9][a-z0-9-]*|-[A-Za-z0-9])"
+    ),
     "fmt": re.compile(rf"fmt:(?P<path>{_PATH}) (?P<value>{_ID})"),
     "suffix": re.compile(r"suffix:(?P<suffix>\.[a-z0-9]+(?:\.[a-z0-9]+)*)"),
     "harness": re.compile(rf"harness:(?P<name>{_ID})"),
@@ -51,6 +55,7 @@ GRAMMAR: dict[str, re.Pattern[str]] = {
     "rule-cat": re.compile(rf"rule-cat:(?P<category>{_ID}) (?P<case>positive|control)"),
     "catalogue": re.compile(r"catalogue:(?P<what>rules)"),
     "hook": re.compile(rf"hook:(?P<kind>{_WORD})"),
+    "pre": re.compile(rf"pre:(?P<name>{_ID})"),
     "sdk": re.compile(rf"sdk:(?P<lang>{_WORD})"),
     "inventory": re.compile(rf"inventory:(?P<path>{_PATH})"),
 }
@@ -159,13 +164,22 @@ def build_inventory(
         items.append(_item("inventory", name, f"inventory:{name}"))
         for opt in cmd["options"]:
             long = opt["long"]
-            # Built-in help and version belong to the inventory entry, not to dispatch;
-            # a global option is declared once, on the command that defines it.
-            if long in {"--help", "--version"} or (opt.get("global") and path):
+            # Clap's generated `--help` belongs to the inventory entry, and so does a
+            # generated `--version` below the root. A real option named `--version` stays.
+            # A global option is declared once, on the command that defines it.
+            builtin = opt.get("builtin", False)
+            if (builtin and (long == "--help" or path)) or (
+                opt.get("global") and path
+            ):
                 continue
+            short = opt.get("short")
             items.append(
                 _item(
-                    "option", f"{name} {long}", f"opt:{name} {long}", hidden=opt["hidden"]
+                    "option",
+                    f"{name} {long}",
+                    f"opt:{name} {long}",
+                    hidden=opt["hidden"],
+                    aliases=[f"opt:{name} {short}"] if short else [],
                 )
             )
             if long == "--format":
@@ -173,6 +187,9 @@ def build_inventory(
                     items.append(
                         _item("format", f"{name} {value}", f"fmt:{name} {value}")
                     )
+    # Invocations handled before clap parses, so the tree cannot list them.
+    for name in clap["pre_clap"]:
+        items.append(_item("pre-clap", name, f"pre:{name}"))
     for kind in clap["hook_kinds"]:
         items.append(_item("hook-kind", kind, f"hook:{kind}"))
 
@@ -265,6 +282,9 @@ def parse_cards(path: Path) -> list[dict]:
 def compute(inventory: list[dict], cards: list[dict], message_codes: int = 0) -> dict:
     """The coverage report."""
     valid = {item["entry"] for item in inventory if item["entry"]}
+    # An exercised short spelling earns the credit of its option.
+    alias = {a: item["entry"] for item in inventory for a in item.get("aliases", [])}
+    valid |= alias.keys()
     credit: dict[str, list[str]] = {}
     rejected: list[dict] = []
     for card in cards:
@@ -288,8 +308,10 @@ def compute(inventory: list[dict], cards: list[dict], message_codes: int = 0) ->
                         "reason": "not in the inventory",
                     }
                 )
-            elif card["id"] not in credit.setdefault(canonical, []):
-                credit[canonical].append(card["id"])
+            else:
+                canonical = alias.get(canonical, canonical)
+                if card["id"] not in credit.setdefault(canonical, []):
+                    credit[canonical].append(card["id"])
 
     catalogue_cards = credit.get("catalogue:rules", [])
     evidence: dict[str, dict] = {}
@@ -384,7 +406,7 @@ def render_markdown(report: dict) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run the check. Exit 0 when clean, 1 when entries were rejected."""
+    """Run the check. Exit 1: rejected entries, or an uncovered item under `--strict`."""
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("cards", nargs="*", type=Path, help="card Markdown files")
     parser.add_argument(
@@ -399,6 +421,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--inventory", type=Path, help="read a JSON inventory instead")
     parser.add_argument(
         "--dump-inventory", type=Path, help="write the built inventory here"
+    )
+    parser.add_argument(
+        "--strict",
+        choices=("wave-1", "wave-2"),
+        help="exit 1 when any inventory item of this wave is uncovered",
     )
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
@@ -432,6 +459,15 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(report, indent=2))
     else:
         print(render_markdown(report), end="")
+    if args.strict:
+        gaps = sum(
+            len(e["uncovered"])
+            for e in report["kinds"].values()
+            if e["wave"] == args.strict
+        )
+        if gaps:
+            print(f"error: {gaps} {args.strict} items uncovered", file=sys.stderr)
+            return 1
     return 1 if report["rejected_entries"] else 0
 
 
