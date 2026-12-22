@@ -496,6 +496,20 @@ def test_a_download_script_change_runs_the_tooling_lane():
     assert lanes_for(["scripts/install_release_archive.sh"]) == {"test-tools"}
 
 
+@pytest.mark.parametrize("path", ["Taskfile.yml", "mise.toml", "scripts/task/lint.sh"])
+def test_a_taskfile_or_task_pin_change_runs_the_tooling_lane(path):
+    # tests/test_taskfile*.py run the pinned Task against Taskfile.yml in that lane.
+    assert "test-tools" in lanes_for([path])
+
+
+def test_the_tooling_lane_installs_pinned_task_and_fails_without_it():
+    job = JOBS["test-tools"]
+    assert job["env"]["SLOPVAC_REQUIRE_TASK"] == "1"
+    step = next(s for s in job["steps"] if s.get("name") == "Install Task")
+    assert step["with"]["install_args"] == "task"  # mise.toml holds the version pin
+    assert str(step["with"]["env"]).lower() == "false"
+
+
 @pytest.mark.parametrize(
     "path",
     [

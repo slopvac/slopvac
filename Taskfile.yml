@@ -2,21 +2,28 @@
 # Arguments: named values go first (`task fuzz TARGET=config_load SECONDS=120`), free-form
 # arguments after `--` (`task generated -- --write`). Task turns a failing command's exit code
 # into 201; run `task -x <name>` to keep the command's own code (lint exit 2 is "incomplete").
+# A task that reads standard input (lint) runs its body from a file, not a heredoc.
+# Free-form arguments are interpolated with `{{.CLI_ARGS}}`, which Task quotes per word, or
+# `| shellQuote`; never `squote`, which leaves an embedded apostrophe unescaped.
 # Safety values stay inline in the commands: an inherited environment variable overrides
 # Taskfile `vars` and `env`.
 version: "3"
 
 tasks:
   release:
-    desc: Dispatch stable publishing for an existing version tag; approve it in GitHub (VERSION=X.Y.Z).
+    desc: Dispatch stable publishing for an existing version tag; approve it in GitHub (task release -- X.Y.Z).
     summary: |
+      The version is the one argument after `--`. A `VERSION` variable, on the command line or
+      in the environment, is never read: an exported one must not pick a tag to publish.
       3.x and later publish the binary wheels from publish-pypi.yml, which checks for a
       passed candidate first. Earlier versions publish from publish-lint.yml.
-    requires:
-      vars: [VERSION]
     cmds:
       - |
-        bash -euo pipefail -s -- {{.VERSION | squote}} <<'EOF'
+        bash -euo pipefail -s -- {{.CLI_ARGS}} <<'EOF'
+        if (( $# != 1 )); then
+            echo "expected one version: task release -- X.Y.Z" >&2
+            exit 2
+        fi
         version=$1
         if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
             echo "expected stable version X.Y.Z, got $version" >&2
@@ -50,20 +57,7 @@ tasks:
       Runs on the files after `--`, or without them on the set the `prose` job in lint.yml
       gates. Exit 2 is incomplete, not clean; run `task -x lint` to keep it.
     cmds:
-      - |
-        bash -uo pipefail -s -- {{.CLI_ARGS}} <<'EOF'
-        export SLOPVAC_NO_UPDATE_CHECK=1 SLOPVAC_OFFLINE=1
-        if (( $# > 0 )); then
-            exec cargo run --locked -q -p slopvac -- lint "$@"
-        fi
-        status=0
-        cargo run --locked -q -p slopvac -- lint \
-            README.md packages/slopvac-lint/README.md docs packages/slopvac-lint/docs || status=$?
-        comments=0
-        cargo run --locked -q -p slopvac -- lint --mode code-comments \
-            crates/slopvac/templates/slopvac.toml || comments=$?
-        exit $(( status > comments ? status : comments ))
-        EOF
+      - bash scripts/task/lint.sh {{.CLI_ARGS}}
 
   schemas:
     desc: Regenerate schemas/v3 from the Rust types.
@@ -98,7 +92,7 @@ tasks:
   mutants:
     desc: Run cargo-mutants over the workspace, or over PACKAGE (a crate name). Slow; needs cargo-mutants.
     cmds:
-      - cargo mutants --locked{{if .PACKAGE}} --package {{.PACKAGE | squote}}{{end}}
+      - cargo mutants --locked{{if .PACKAGE}} --package {{.PACKAGE | shellQuote}}{{end}}
 
   bench:
     desc: Run the engine lint benchmarks (crates/slopvac-engine/benches/lint.rs).
@@ -112,8 +106,8 @@ tasks:
       vars: [TARGET]
     cmds:
       - >-
-          cargo +nightly fuzz run {{.TARGET | squote}} -- -max_total_time={{.SECONDS | default "60" |
-          squote}} -rss_limit_mb=4096
+          cargo +nightly fuzz run {{.TARGET | shellQuote}} -- -max_total_time={{.SECONDS | default "60" |
+          shellQuote}} -rss_limit_mb=4096
 
   perf-wait-idle:
     desc: Wait for a normal system load before measuring.
@@ -124,49 +118,51 @@ tasks:
     desc: Benchmark all scenarios or the selected SCENARIO; retain Hyperfine exports.
     cmds:
       - task: perf-wait-idle
-      - PERF_SCENARIO={{.SCENARIO | squote}} uv run --group profile python scripts/perf/perf.py bench --idle-checked
+      - PERF_SCENARIO={{.SCENARIO | shellQuote}} uv run --group profile python scripts/perf/perf.py bench --idle-checked
 
   perf-import:
     desc: Profile Python import time; PERF_OPEN=1 opens Tuna interactively.
     cmds:
       - task: perf-wait-idle
-      - PERF_SCENARIO={{.SCENARIO | squote}} uv run --group profile python scripts/perf/perf.py import --idle-checked
+      - PERF_SCENARIO={{.SCENARIO | shellQuote}} uv run --group profile python scripts/perf/perf.py import --idle-checked
 
   perf-cpu:
     desc: Capture a pyinstrument text and HTML profile.
     cmds:
       - task: perf-wait-idle
-      - PERF_SCENARIO={{.SCENARIO | squote}} uv run --group profile python scripts/perf/perf.py cpu --idle-checked
+      - PERF_SCENARIO={{.SCENARIO | shellQuote}} uv run --group profile python scripts/perf/perf.py cpu --idle-checked
 
   perf-scalene:
     desc: Capture Scalene JSON and its CLI rendering.
     cmds:
       - task: perf-wait-idle
-      - PERF_SCENARIO={{.SCENARIO | squote}} uv run --group profile python scripts/perf/perf.py scalene --idle-checked
+      - PERF_SCENARIO={{.SCENARIO | shellQuote}} uv run --group profile python scripts/perf/perf.py scalene --idle-checked
 
   perf-timeline:
     desc: Capture a VizTracer JSON timeline.
     cmds:
       - task: perf-wait-idle
-      - PERF_SCENARIO={{.SCENARIO | squote}} uv run --group profile python scripts/perf/perf.py timeline --idle-checked
+      - >-
+          PERF_SCENARIO={{.SCENARIO | shellQuote}} uv run --group profile python
+          scripts/perf/perf.py timeline --idle-checked
 
   perf-mem:
     desc: Capture Memray stats and an HTML flamegraph.
     cmds:
       - task: perf-wait-idle
-      - PERF_SCENARIO={{.SCENARIO | squote}} uv run --group profile python scripts/perf/perf.py mem --idle-checked
+      - PERF_SCENARIO={{.SCENARIO | shellQuote}} uv run --group profile python scripts/perf/perf.py mem --idle-checked
 
   perf-spy:
     desc: Record py-spy speedscope output with sudo (may prompt for a password).
     cmds:
       - task: perf-wait-idle
-      - PERF_SCENARIO={{.SCENARIO | squote}} uv run --group profile python scripts/perf/perf.py spy --idle-checked
+      - PERF_SCENARIO={{.SCENARIO | shellQuote}} uv run --group profile python scripts/perf/perf.py spy --idle-checked
 
   perf:
     desc: Run the benchmark and all profilers in sequence after one idle gate.
     cmds:
       - task: perf-wait-idle
-      - PERF_SCENARIO={{.SCENARIO | squote}} uv run --group profile python scripts/perf/perf.py all --idle-checked
+      - PERF_SCENARIO={{.SCENARIO | shellQuote}} uv run --group profile python scripts/perf/perf.py all --idle-checked
 
   perf-lines:
     desc: Time each line of FUNCS (space-separated module:qualname) without decorators.
@@ -175,7 +171,7 @@ tasks:
     cmds:
       - task: perf-wait-idle
       - >-
-          PERF_LINE_FUNCS={{.FUNCS | squote}} PERF_SCENARIO={{.SCENARIO | squote}} uv run --group profile
+          PERF_LINE_FUNCS={{.FUNCS | shellQuote}} PERF_SCENARIO={{.SCENARIO | shellQuote}} uv run --group profile
           python scripts/perf/perf.py lines --idle-checked
 
   perf-check:
@@ -184,7 +180,7 @@ tasks:
     cmds:
       - task: perf-wait-idle
       - >-
-          PERF_BASE={{.BASE | squote}} PERF_SCENARIO={{.SCENARIO | squote}} uv run --group profile python
+          PERF_BASE={{.BASE | shellQuote}} PERF_SCENARIO={{.SCENARIO | shellQuote}} uv run --group profile python
           scripts/perf/perf.py check --idle-checked
 
   contract:
@@ -211,8 +207,8 @@ tasks:
     desc: Lint the eval corpus with ENGINE ('python' or a slopvac command) and store OUT.
     cmds:
       - >-
-          uv run python -m evals run --engine {{.ENGINE | default "python" | squote}} --out {{.OUT | default
-          "evals/.cache/results/latest.json" | squote}}
+          uv run python -m evals run --engine {{.ENGINE | default "python" | shellQuote}} --out {{.OUT | default
+          "evals/.cache/results/latest.json" | shellQuote}}
 
   eval-diagrams:
     desc: Recall and precision of the diagram rule pack on the LLM-written diagram set.
@@ -224,22 +220,22 @@ tasks:
     requires:
       vars: [RESULTS]
     cmds:
-      - uv run python -m evals score {{.RESULTS | squote}} --split {{.SPLIT | default "all" | squote}}
+      - uv run python -m evals score {{.RESULTS | shellQuote}} --split {{.SPLIT | default "all" | shellQuote}}
 
   eval-ab:
-    desc: Paired A/B of two stored results (A, B, SPLIT); exits 1 when B regresses beyond noise.
+    desc: Paired A/B of two stored results (A, B, SPLIT); exits 1 when B regresses beyond noise (see it with `task -x`).
     requires:
       vars: [A, B]
     cmds:
       - >-
-          uv run python -m evals ab {{.A | squote}} {{.B | squote}} --split {{.SPLIT | default "all" |
-          squote}} --fail-on-regression
+          uv run python -m evals ab {{.A | shellQuote}} {{.B | shellQuote}} --split {{.SPLIT | default "all" |
+          shellQuote}} --fail-on-regression
 
   eval-ratchet:
     desc: Run the Python reference on the committed and derived corpus, then compare with the baseline (MODE).
     cmds:
       - |
-        bash -euo pipefail -s -- {{.MODE | default "report" | squote}} <<'EOF'
+        bash -euo pipefail -s -- {{.MODE | default "report" | shellQuote}} <<'EOF'
         cache="${SLOPVAC_EVALS_CACHE:-evals/.cache}"
         out="$(mktemp -d)"
         trap 'rm -rf "$out"' EXIT

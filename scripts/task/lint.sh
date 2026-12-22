@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# `task lint`: the repository prose gate. It is a file, not a heredoc in Taskfile.yml, because a
+# heredoc would replace standard input, and `task lint -- --stdin` must reach the binary with it.
+set -uo pipefail
+export SLOPVAC_NO_UPDATE_CHECK=1 SLOPVAC_OFFLINE=1
+if (( $# > 0 )); then
+    exec cargo run --locked -q -p slopvac -- lint "$@"
+fi
+status=0
+cargo run --locked -q -p slopvac -- lint \
+    README.md packages/slopvac-lint/README.md docs packages/slopvac-lint/docs || status=$?
+comments=0
+cargo run --locked -q -p slopvac -- lint --mode code-comments \
+    crates/slopvac/templates/slopvac.toml || comments=$?
+exit $(( status > comments ? status : comments ))

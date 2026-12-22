@@ -432,16 +432,16 @@ def test_rust_disabled_rules_are_the_finding_rules_in_categories_the_eval_leaves
 
 def test_the_python_baseline_skips_the_formats_the_generator_assumes():
     tasks = yaml.safe_load((lib.EVALS_DIR.parent / "Taskfile.yml").read_text("utf-8"))["tasks"]
-    recipes = [
-        line
-        for task in tasks.values()
-        for cmd in task.get("cmds", [])
-        if isinstance(cmd, str)
-        for line in cmd.splitlines()
-        if "python -m evals run --available" in line
-    ]
-    assert len(recipes) == 2  # eval-ratchet and eval-baseline
-    assert not any("--skip-format" in line for line in recipes)  # the baseline includes rst
+    for name in ("eval-ratchet", "eval-baseline"):  # the two tasks that run the baseline
+        run = [
+            line
+            for cmd in tasks[name]["cmds"]
+            if isinstance(cmd, str)
+            for line in cmd.splitlines()
+            if "python -m evals run --available" in line
+        ]
+        assert len(run) == 1, name
+        assert "--skip-format" not in run[0], name  # the baseline includes rst
     assert build_derived.PYTHON_SKIPPED_FORMATS == {"rst"} | runner.PYTHON_UNSUPPORTED
 
 

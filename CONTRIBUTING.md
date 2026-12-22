@@ -8,7 +8,7 @@ Slopvac 3.x is a Rust program. The engine and the CLI are a Cargo workspace unde
 mise install
 ```
 
-`mise.toml` pins the Rust toolchain, cargo-nextest, `task`, the supply-chain tools, and the released 3.x `slopvac` CLI for `slopvac prime` and ad hoc runs. `rust-toolchain.toml` pins the same Rust version, so a global mise `rust` setting does not override it. Run `just --list` to see the recipes.
+`mise.toml` pins the Rust toolchain, cargo-nextest, `task`, the supply-chain tools, and the released 3.x `slopvac` CLI for `slopvac prime` and ad hoc runs. `rust-toolchain.toml` pins the same Rust version, so a global mise `rust` setting does not override it. Run `task --list` to see the tasks.
 
 Python remains for three parts: the eval harness under `evals/` and the repository scripts and their tests under `tests/`, the plugin SDK in `packages/slopvac-plugin`, and the rule-data generators, which read the 2.x package in `packages/slopvac-lint`. The 2.x package is frozen and gets no fixes. Install the Python environment with `uv sync --extra dev` and run the Python tests from the repository root:
 
@@ -57,7 +57,7 @@ Run Slopvac's repository prose gate on the files you changed:
 cargo run -p slopvac -- lint <files>
 ```
 
-This builds the 3.x binary from your checkout and applies the root `slopvac.toml`. `task lint` with no arguments runs the same binary on the set that the `prose` job in `lint.yml` gates: `README.md`, `packages/slopvac-lint/README.md`, and the supported files under `docs/` and `packages/slopvac-lint/docs/`, subject to the `slopvac.toml` exclusions. A new doc is gated as soon as it is added. Exit 1 means a finding failed the gate. Exit 2 means the run was incomplete or the invocation was invalid, for example a `slopvac.toml` with no `schema_version`. Exit 2 is not clean, and the `prose` job fails on it. Fix the cause and rerun. Fix findings before you open a pull request.
+This builds the 3.x binary from your checkout and applies the root `slopvac.toml`. `task lint` with no arguments runs the same binary on the set that the `prose` job in `lint.yml` gates: `README.md`, `packages/slopvac-lint/README.md`, and the supported files under `docs/` and `packages/slopvac-lint/docs/`, subject to the `slopvac.toml` exclusions. A new doc is gated as soon as it is added. Run `task -x lint` to keep the exit status; plain `task lint` turns any failure into 201. Exit 1 means a finding failed the gate. Exit 2 means the run was incomplete or the invocation was invalid, for example a `slopvac.toml` with no `schema_version`. Exit 2 is not clean, and the `prose` job fails on it. Fix the cause and rerun. Fix findings before you open a pull request.
 
 ## Rust checks
 
@@ -81,7 +81,7 @@ The ruleset tests check that each lexical rule has an example, that each `bad` e
 
 ## Stable releases and release candidates
 
-Merge the release PR. Then run `task -x release VERSION=X.Y.Z` to start publishing from the matching `vX.Y.Z` tag. For 3.0.0 and later, the recipe starts `publish-pypi.yml`, which publishes the binary wheels once a passed candidate has tested the same tree. The workflow waits for approval in the `pypi` environment before it publishes to PyPI.
+Merge the release PR. Then run `task -x release -- X.Y.Z` to start publishing from the matching `vX.Y.Z` tag. For 3.0.0 and later, the recipe starts `publish-pypi.yml`, which publishes the binary wheels once a passed candidate has tested the same tree. The workflow waits for approval in the `pypi` environment before it publishes to PyPI.
 
 You cut a 3.x candidate by pushing an `rc/vX.Y.Z-rc.N` tag. See [release candidates](docs/release/candidates.md).
 
