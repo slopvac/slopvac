@@ -10,9 +10,8 @@ use std::ops::Range;
 
 use frontmatter_spans::{FrontMatter, Value};
 use slopvac_context::{
-    BlockKind as ViewKind, BlockView, DeclaredContextTagger, DocumentView, Error as ContextError,
-    GenreRegistry, GenreResult, ResolveOptions, Scalar, SentenceView, Tag, TagIndex, TagRegistry,
-    TagSink, Tagger,
+    BlockKind as ViewKind, BlockView, DocumentView, Error as ContextError, GenreRegistry,
+    GenreResult, ResolveOptions, Scalar, SentenceView, Tag, TagIndex, TagRegistry, TagSink, Tagger,
 };
 use slopvac_parse::{BlockKind, ByteMapper, Container, Document, Projection};
 use slopvac_text::Sentence;
@@ -524,16 +523,17 @@ pub(crate) fn tag(
     doc: &Document,
     prepared: &Prepared<'_>,
     front_matter: Option<&FrontMatter<'_>>,
-    declared: Option<&DeclaredContextTagger>,
+    extra: &[&dyn Tagger],
 ) -> Result<TagIndex, TagError> {
     let view = View::new(path, source, doc, front_matter, prepared);
     let max_tags = tag_budget(source.len());
     // The declared contexts count against the ceiling like any other emission, before
     // duplicates go, so the ceiling does not depend on how the tags overlap.
-    let extra: Vec<&dyn Tagger> = declared.iter().map(|d| *d as &dyn Tagger).collect();
+    // The declared contexts count against the ceiling like any other emission, before
+    // duplicates go, so the ceiling does not depend on how the tags overlap.
     // A split that hits the budget ends the run at once, with the budget error, so a later
     // tagger never runs on the sentences it left out.
-    let tags = registry.collect_tags_with(&view, max_tags, &extra)?;
+    let tags = registry.collect_tags_with(&view, max_tags, extra)?;
     if view.unmapped.get() {
         return Err(TagError::Unmapped);
     }
@@ -619,7 +619,7 @@ mod tests {
         let registry = slopvac_context::builtin_registry().unwrap();
         let _ = entry::counted::take_built();
         let prepared = Prepared::new("", &doc).unwrap();
-        tag(&registry, "t.rst", "", &doc, &prepared, None, None).unwrap();
+        tag(&registry, "t.rst", "", &doc, &prepared, None, &[]).unwrap();
         // The built-in taggers each ask for the blocks. A rebuild per tagger would multiply
         // the count by the number of taggers.
         assert_eq!(entry::counted::take_built(), count);

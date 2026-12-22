@@ -15,6 +15,7 @@ use crate::extract::collision_keys;
 use crate::messages::host::{HostPhrase, HostText};
 use crate::protocol::schema::{bare_entry, bare_fields};
 use crate::protocol::text;
+use crate::strict::Overflow;
 
 /// Most edits a fixer may return for one document (threat model section 5.5).
 pub const MAX_EDITS_PER_DOCUMENT: usize = 1000;
@@ -431,6 +432,29 @@ fn array_of<'a>(entry: &'a Value, field: &str) -> Result<&'a [Value], PluginErro
     }
 }
 
+/// Run `read` on `v`, unless it reads a place in `overflow`, the out-of-range numbers at or
+/// below `v`: such a value is invalid as non-finite (plugin-protocol.md section 2.2). A place
+/// that `read` ignores, such as an extension field, leaves the value valid.
+///
+/// # Errors
+/// [`PluginError::OutputInvalid`] for a non-finite number that `read` reads, and whatever
+/// `read` returns.
+pub(crate) fn checked<T>(
+    v: &Value,
+    overflow: &Overflow,
+    read: impl Fn(&Value) -> Result<T, PluginError>,
+) -> Result<T, PluginError> {
+    if overflow.is_read_by(v, &read) {
+        return Err(non_finite());
+    }
+    read(v)
+}
+
+/// The error for a number that no finite `f64` holds, where a typed reader reads it.
+pub(crate) fn non_finite() -> PluginError {
+    invalid(crate::messages::trust::StrictPhrase::NonFinite.as_static())
+}
+
 pub(crate) fn from<T: for<'de> Deserialize<'de>>(v: &Value, what: &str) -> Result<T, PluginError> {
     T::deserialize(v).map_err(|e| {
         invalid(
@@ -441,6 +465,14 @@ pub(crate) fn from<T: for<'de> Deserialize<'de>>(v: &Value, what: &str) -> Resul
             .to_string(),
         )
     })
+}
+
+/// How many tags one document entry holds, read before any of them is parsed.
+///
+/// # Errors
+/// [`PluginError::OutputInvalid`] when `tags` is present and not an array.
+pub fn tag_count(entry: &Value) -> Result<usize, PluginError> {
+    array_of(entry, "tags").map(<[Value]>::len)
 }
 
 /// Parse and check the tags of one document entry.
@@ -474,9 +506,10 @@ pub fn parse_tags(entry: &Value, text: &str) -> Result<Vec<Tag>, PluginError> {
 /// Parse and check the segments of one document entry.
 ///
 /// # Errors
-/// [`PluginError::OutputInvalid`] for a bad span or context.
+/// [`PluginError::OutputInvalid`] for a bad context, a span outside the text, or segments that
+/// are out of source order or overlap.
 pub fn parse_segments(entry: &Value, text: &str) -> Result<Vec<Segment>, PluginError> {
-    array_of(entry, "segments")?
+    let segments: Vec<Segment> = array_of(entry, "segments")?
         .iter()
         .map(|v| {
             let seg: Segment = from(v, "segment")?;
@@ -488,7 +521,12 @@ pub fn parse_segments(entry: &Value, text: &str) -> Result<Vec<Segment>, PluginE
             }
             Ok(seg)
         })
-        .collect()
+        .collect::<Result<_, _>>()?;
+    // In source order and non-overlapping: a segment may start where the one before it ends.
+    if segments.windows(2).any(|w| w[1].span.start < w[0].span.end) {
+        return Err(invalid(HostPhrase::SegmentSpan.as_static()));
+    }
+    Ok(segments)
 }
 
 /// Parse a score entry. A missing score is `None`.
@@ -890,6 +928,59 @@ mod tests {
         assert!(parse_segments(&null("segments"), "ab").is_err());
         assert!(parse_edits(&null("edits"), "ab", &f).is_err());
         assert!(parse_score(&null("score")).is_err());
+    }
+
+    #[test]
+    fn an_out_of_range_score_fails_its_entry_and_extension_data_does_not() {
+        let read = |text: &[u8]| {
+            let (entry, overflow) = crate::strict::parse_wire(text).unwrap();
+            checked(&entry, &overflow, parse_score)
+        };
+        let err = read(br#"{"score":1e999,"text":"1e999"}"#).unwrap_err();
+        assert!(err.to_string().contains("non-finite"), "{err}");
+        assert_eq!(read(br#"{"score":2.5,"x":1e999}"#).unwrap(), Some(2.5));
+        assert_eq!(
+            read(br#"{"score":2.5,"x":{"slopvac-number-out-of-range":"1e999"}}"#).unwrap(),
+            Some(2.5)
+        );
+    }
+
+    #[test]
+    fn a_segment_reads_its_typed_fields_and_ignores_its_extensions() {
+        let read = |text: &[u8]| {
+            let (entry, overflow) = crate::strict::parse_wire(text).unwrap();
+            checked(&entry, &overflow, |e| parse_segments(e, "abc"))
+        };
+        let seg = r#"{"span":{"start":0,"end":1},"context":"prose""#;
+        for ext in [
+            r#""x-meta":{"slopvac-number-out-of-range":"1e999"}"#,
+            r#""x-meta":{"deep":[1e999]}"#,
+        ] {
+            let text = format!(r#"{{"segments":[{seg},{ext}}}]}}"#);
+            assert_eq!(read(text.as_bytes()).unwrap().len(), 1, "{text}");
+        }
+        for typed in [
+            format!(r#"{seg},"text":1e999}}"#),
+            r#"{"span":{"start":0,"end":1e999},"context":"prose"}"#.to_owned(),
+        ] {
+            let text = format!(r#"{{"segments":[{typed}]}}"#);
+            assert!(read(text.as_bytes()).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn segments_must_be_in_source_order_and_may_touch_but_not_overlap() {
+        let segments = |spans: &[(u64, u64)]| {
+            let list: Vec<Value> = spans
+                .iter()
+                .map(|(a, b)| json!({"span": {"start": a, "end": b}, "context": "prose"}))
+                .collect();
+            parse_segments(&json!({ "segments": list }), "abcdefgh")
+        };
+        assert!(segments(&[(0, 4), (4, 8)]).is_ok());
+        assert!(segments(&[(2, 2), (2, 4)]).is_ok());
+        assert!(segments(&[(0, 5), (4, 8)]).is_err());
+        assert!(segments(&[(4, 8), (0, 4)]).is_err());
     }
 
     #[test]

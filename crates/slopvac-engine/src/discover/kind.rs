@@ -84,6 +84,10 @@ pub enum FileKind {
     /// (plugin-protocol.md section 5.5.1). Only [`super::Options::binary`] selects it, and
     /// [`FileKind::from_file_name`] never returns it.
     Binary,
+    /// A file whose suffix a `[hooks.extractors]` key maps to an extractor hook, read as text
+    /// and split into segments by that hook. Only [`super::Options::extracted`] selects it, and
+    /// [`FileKind::from_file_name`] never returns it.
+    Extracted,
 }
 
 impl FileKind {
@@ -120,6 +124,16 @@ impl FileKind {
             return Some(Self::Toml);
         }
         source_language(&lower).map(Self::Source)
+    }
+
+    /// A file whose lower-cased name ends with one of the mapped `suffixes`, each already
+    /// lower-case.
+    pub(super) fn mapped(name: &str, suffixes: &[String]) -> Option<Self> {
+        let lower = name.to_ascii_lowercase();
+        suffixes
+            .iter()
+            .any(|suffix| lower.ends_with(suffix.as_str()))
+            .then_some(Self::Extracted)
     }
 
     /// A binary container that a directory walk selects by its name alone. A bare `.png`,

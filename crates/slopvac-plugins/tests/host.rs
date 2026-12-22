@@ -1640,6 +1640,87 @@ fn score_returns_a_score_per_document_and_none_where_the_scorer_skips() {
     );
 }
 
+/// The code of a failed outcome.
+fn invalid<T>(r: &Result<T, PluginError>) -> Option<&'static str> {
+    r.as_ref().err().map(PluginError::slopvac_code)
+}
+
+/// A bare `1e999` fails only the entry that holds it, where a number or a string belongs, and
+/// the same digits inside a string are text (plugin-protocol.md section 2.2).
+#[test]
+fn an_out_of_range_number_fails_only_its_entry_and_its_digits_in_a_string_are_text() {
+    let (_dir, p, _pidfile) = typed("overflow");
+    let mut d = docs(2);
+    d[0].text = "overflow".into();
+    let input: Vec<FindingsDocument> = d
+        .iter()
+        .map(|doc| FindingsDocument {
+            document: doc.clone(),
+            findings: vec![finding(0, 1)],
+        })
+        .collect();
+    let scored = p.score("main", &input).unwrap();
+    assert_eq!(invalid(&scored[0].outcome), Some("plugin-output-invalid"));
+    assert_eq!(scored[1].outcome, Ok(Some(1.5)));
+
+    let mut d = docs(3);
+    d[0].text = "overflow-string rest".into();
+    d[1].text = "overflow-number rest".into();
+    let extracted = p.extract("main", &d).unwrap();
+    let text = |i: usize| extracted[i].outcome.as_ref().unwrap()[0].text.clone();
+    assert_eq!(text(0).as_deref(), Some("1e999"));
+    assert_eq!(
+        invalid(&extracted[1].outcome),
+        Some("plugin-output-invalid")
+    );
+    assert_eq!(text(2).as_deref(), Some("TEXT"));
+
+    // Extension data is ignored at every depth: an ordinary object keyed like the old in-band
+    // marker, and a bare 1e999 inside an extension field (plugin-protocol.md section 2.2).
+    let mut d = docs(2);
+    d[0].text = "marker-literal rest".into();
+    d[1].text = "overflow-extension rest".into();
+    let extracted = p.extract("main", &d).unwrap();
+    assert_eq!(
+        extracted[0].outcome.as_ref().unwrap()[0].text.as_deref(),
+        Some("MARKER-LITERAL")
+    );
+    assert_eq!(
+        extracted[1].outcome.as_ref().unwrap()[0].text.as_deref(),
+        Some("OVERFLOW-EXTENSION")
+    );
+}
+
+/// An `initialize` result starts the plugin when an extension holds the marker-shaped object or
+/// a bare 1e999, and fails when a typed limit holds 1e999.
+#[test]
+fn initialize_ignores_an_out_of_range_number_in_an_extension_but_not_in_a_limit() {
+    let start = |extra: Value| {
+        let mut overrides = offer_all();
+        overrides
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        Plugin::start(
+            &spec_with("ok", &overrides, None, decl_all()),
+            &cfg(),
+            &Allow,
+        )
+    };
+    start(json!({
+        "x-meta": {"slopvac-number-out-of-range": "1e999"},
+        "x-big": ["@@1e999@@"],
+    }))
+    .unwrap();
+    let err = start(json!({"limits": {
+        "maxMessageBytes": 1_048_576,
+        "maxBatchDocuments": 64,
+        "maxInFlight": "@@1e999@@",
+    }}))
+    .unwrap_err();
+    assert_eq!(err.error.slopvac_code(), "plugin-output-invalid");
+}
+
 #[test]
 fn render_returns_the_reporter_output() {
     let (_dir, p, pidfile) = typed("render");

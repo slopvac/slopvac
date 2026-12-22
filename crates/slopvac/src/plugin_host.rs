@@ -26,6 +26,7 @@ use slopvac_extract::{BinaryFormat, Reply};
 use slopvac_plugin_loader::{
     BINARY_EXTRACTOR_KIND, EXTRACTOR_KIND, Packs, RECIPE_KIND, TAGGER_KIND,
 };
+use slopvac_plugins::hooks::{Document, FindingsDocument, Segment, Tag as PluginTag};
 use slopvac_plugins::trust::TrustState;
 use slopvac_plugins::{HookKind, HostConfig, Plugin, PluginError, StderrLog};
 
@@ -89,26 +90,21 @@ impl RouteKind {
 
     /// Whether slopvac calls a hook of this kind. A route of a kind it does not call yet stops
     /// the run with `config-hook-unsupported`, so no route is accepted and then ignored. Each
-    /// slice of the hook-wiring epic removes its kinds here as it wires their consumer: S2 the
-    /// tagger, extractor and scorer, S3 the reporter, S4 the fixer, and S6 the recipe.
+    /// slice of the hook-wiring epic removes its kinds here as it wires their consumer: S3
+    /// the reporter, S4 the fixer, and S6 the recipe.
     pub(crate) const fn is_called(self) -> bool {
         match self {
-            Self::BinaryExtractor => true,
-            // S2 wires the tagger, extractor and scorer into the lint pipeline, S3 the reporter
-            // into `--format`, S4 the fixer into `lint --fix`, and S6 the recipe into `setup`.
-            Self::Tagger
-            | Self::Extractor
-            | Self::Scorer
-            | Self::Reporter
-            | Self::Fixer
-            | Self::Recipe => false,
+            Self::BinaryExtractor | Self::Tagger | Self::Extractor | Self::Scorer => true,
+            // S3 wires the reporter into `--format`, S4 the fixer into `lint --fix`, and S6 the
+            // recipe into `setup`.
+            Self::Reporter | Self::Fixer | Self::Recipe => false,
         }
     }
 }
 
 /// One route of a run: a hook that an allowlist names, with the claim it needs and where the
 /// config names it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Route {
     /// The kind of hook.
     pub(crate) kind: RouteKind,
@@ -119,6 +115,8 @@ pub(crate) struct Route {
     /// The value the hook must claim: the format of a binary extractor, the suffix of an
     /// extractor. `None` for a kind whose route claims nothing.
     pub(crate) claim: Option<String>,
+    /// The `min` of a scorer route.
+    pub(crate) min: Option<f64>,
     /// The config key that names the hook, such as `hooks.taggers`.
     pub(crate) key: String,
     /// Where the config sets the key, as `<file>:<line>:<column>`, escaped for one line.
@@ -173,6 +171,7 @@ pub(crate) fn hook_routes(config: &LoadedConfig) -> Vec<Route> {
                 plugin,
                 hook,
                 claim: None,
+                min: None,
                 key: format!("hooks.{key}"),
                 place: place_of(setting),
             });
@@ -183,12 +182,13 @@ pub(crate) fn hook_routes(config: &LoadedConfig) -> Vec<Route> {
             continue;
         };
         let entries = setting.value.as_array().into_iter().flatten();
-        for (plugin, hook) in entries.filter_map(|e| split(e.get("hook")?)) {
+        for (e, (plugin, hook)) in entries.filter_map(|e| Some((e, split(e.get("hook")?)?))) {
             routes.push(Route {
                 kind,
                 plugin,
                 hook,
                 claim: None,
+                min: e.get("min").and_then(serde_json::Value::as_f64),
                 key: format!("hooks.{key}"),
                 place: place_of(setting),
             });
@@ -205,6 +205,7 @@ pub(crate) fn hook_routes(config: &LoadedConfig) -> Vec<Route> {
                 plugin,
                 hook,
                 claim: Some(suffix.clone()),
+                min: None,
                 key: format!("hooks.extractors.{}", slopvac_sanitize::line(suffix)),
                 place: place_of(setting),
             });
@@ -339,6 +340,44 @@ fn declared_claims(hook: &slopvac_plugins::protocol::HookDecl) -> &[String] {
         BINARY_EXTRACTOR_KIND => &hook.formats,
         _ => &[],
     }
+}
+
+/// Refuse a scorer that `[[hooks.scorers]]` lists twice, at its second entry.
+///
+/// # Errors
+/// `config-invalid-value` for the first repeated hook, in route order.
+pub(crate) fn check_scorers(routes: &[Route]) -> Result<(), CliError> {
+    let mut seen: BTreeSet<(&str, &str)> = BTreeSet::new();
+    for route in routes.iter().filter(|r| r.kind == RouteKind::Scorer) {
+        if !seen.insert((route.plugin.as_str(), route.hook.as_str())) {
+            let refusal = HookSuffixRefusal::ScorerTwice {
+                place: route.place.clone(),
+                hook: route.label(),
+            };
+            return Err(CliError::new(
+                slopvac_config::Code::InvalidValue.as_str(),
+                slopvac_messages::render(&refusal),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The declared hook of `packs` that `route` names, when the plugin is loaded and declares a
+/// hook with that id and the route's kind.
+pub(crate) fn declared<'p>(
+    packs: Option<&'p Packs>,
+    route: &Route,
+) -> Option<&'p slopvac_plugin_loader::HookDecl> {
+    let pack = packs?
+        .packs()
+        .iter()
+        .find(|p| p.manifest().id.as_str() == route.plugin)?;
+    pack.manifest()
+        .plugin
+        .iter()
+        .flat_map(|p| &p.hooks)
+        .find(|h| h.id == route.hook && h.kind == route.kind.manifest_kind())
 }
 
 /// Check each route against the manifests the load read, which are the bytes the trust hash
@@ -566,8 +605,44 @@ pub(crate) trait Hosted: Send {
         bytes: &[u8],
     ) -> Result<Reply, &'static str>;
 
+    /// Tag one document through the tagger `hook`, taking at most `room` tags. `None` when
+    /// the reply holds more, and then no tag of it is built.
+    ///
+    /// # Errors
+    /// The code of the failure, such as `plugin-timeout` or `plugin-output-invalid`.
+    fn tag(
+        &self,
+        hook: &str,
+        doc: Document,
+        room: usize,
+    ) -> Result<Option<Vec<PluginTag>>, &'static str>;
+
+    /// Split one document into segments through the extractor `hook`.
+    ///
+    /// # Errors
+    /// The code of the failure, such as `plugin-timeout` or `plugin-output-invalid`.
+    fn extract_text(&self, hook: &str, doc: Document) -> Result<Vec<Segment>, &'static str>;
+
+    /// Score one document through the scorer `hook`. `None` when the scorer's entry holds no
+    /// score.
+    ///
+    /// # Errors
+    /// The code of the failure.
+    fn score(&self, hook: &str, doc: FindingsDocument) -> Result<Option<f64>, &'static str>;
+
     /// The run is over, or the plugin is no longer used.
     fn shutdown(self: Box<Self>);
+}
+
+/// The one outcome of a request that held one document.
+fn only<T>(
+    sent: Result<Vec<slopvac_plugins::DocOutcome<T>>, PluginError>,
+) -> Result<T, &'static str> {
+    let mut outcomes = sent.map_err(|e| e.slopvac_code())?;
+    match outcomes.pop() {
+        Some(one) => one.outcome.map_err(|e| e.slopvac_code()),
+        None => Err(PluginError::OutputInvalid(String::new()).slopvac_code()),
+    }
 }
 
 impl Hosted for Plugin {
@@ -582,6 +657,23 @@ impl Hosted for Plugin {
         bytes: &[u8],
     ) -> Result<Reply, &'static str> {
         Self::binary_extract(self, hook, format, bytes, None).map_err(|e| e.slopvac_code())
+    }
+
+    fn tag(
+        &self,
+        hook: &str,
+        doc: Document,
+        room: usize,
+    ) -> Result<Option<Vec<PluginTag>>, &'static str> {
+        only(Self::tag_within(self, hook, &[doc], room))
+    }
+
+    fn extract_text(&self, hook: &str, doc: Document) -> Result<Vec<Segment>, &'static str> {
+        only(Self::extract(self, hook, &[doc]))
+    }
+
+    fn score(&self, hook: &str, doc: FindingsDocument) -> Result<Option<f64>, &'static str> {
+        only(Self::score(self, hook, &[doc]))
     }
 
     fn shutdown(self: Box<Self>) {
@@ -692,6 +784,48 @@ impl PluginHost {
     }
 }
 
+impl PluginHost {
+    /// Tag one document through the tagger `hook`, taking at most `room` tags. `None` when
+    /// the reply holds more.
+    ///
+    /// # Errors
+    /// The host's failure, such as `plugin-timeout` or `plugin-hook-missing`.
+    pub(crate) fn tag(
+        &self,
+        hook: &str,
+        doc: Document,
+        room: usize,
+    ) -> Result<Option<Vec<PluginTag>>, HookFailure> {
+        self.with_started(HookKind::Tagger, hook, |plugin| plugin.tag(hook, doc, room))
+    }
+
+    /// Split one document into segments through the extractor `hook`.
+    ///
+    /// # Errors
+    /// The host's failure, such as `plugin-timeout` or `plugin-hook-missing`.
+    pub(crate) fn extract_text(
+        &self,
+        hook: &str,
+        doc: Document,
+    ) -> Result<Vec<Segment>, HookFailure> {
+        self.with_started(HookKind::Extractor, hook, |plugin| {
+            plugin.extract_text(hook, doc)
+        })
+    }
+
+    /// Score one document through the scorer `hook`.
+    ///
+    /// # Errors
+    /// The host's failure.
+    pub(crate) fn score(
+        &self,
+        hook: &str,
+        doc: FindingsDocument,
+    ) -> Result<Option<f64>, HookFailure> {
+        self.with_started(HookKind::Scorer, hook, |plugin| plugin.score(hook, doc))
+    }
+}
+
 impl Drop for PluginHost {
     /// The run is over: a started plugin gets `shutdown` and `exit`.
     fn drop(&mut self) {
@@ -742,11 +876,20 @@ fn start_plugin(
 /// length only, because the plugin receives whole documents and can echo them (threat model
 /// C1). `offline` is the run's resolved offline mode.
 pub(crate) fn host_config(offline: bool) -> HostConfig {
-    HostConfig {
+    #[allow(
+        unused_mut,
+        reason = "only the test-hook-timeout feature changes the timers"
+    )]
+    let mut config = HostConfig {
         stderr_log: StderrLog::Lengths,
         offline,
         ..HostConfig::default()
+    };
+    #[cfg(feature = "test-hook-timeout")]
+    {
+        config.timeouts.hook = std::time::Duration::from_millis(300);
     }
+    config
 }
 
 #[cfg(test)]
@@ -779,6 +922,23 @@ mod tests {
                 Some(code) => Err(code),
                 None => Ok(Reply::Failed(Failure::Malformed)),
             }
+        }
+
+        fn tag(
+            &self,
+            _hook: &str,
+            _doc: Document,
+            _room: usize,
+        ) -> Result<Option<Vec<PluginTag>>, &'static str> {
+            Err("plugin-hook-missing")
+        }
+
+        fn extract_text(&self, _hook: &str, _doc: Document) -> Result<Vec<Segment>, &'static str> {
+            Err("plugin-hook-missing")
+        }
+
+        fn score(&self, _hook: &str, _doc: FindingsDocument) -> Result<Option<f64>, &'static str> {
+            Err("plugin-hook-missing")
         }
 
         fn shutdown(self: Box<Self>) {}

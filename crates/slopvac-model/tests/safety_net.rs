@@ -473,6 +473,7 @@ fn built_report(p: &Params) -> Report {
             )],
             ai_register: register,
             prose: summary(density, count),
+            plugin_scores: None,
         }],
         notices: vec![],
     }

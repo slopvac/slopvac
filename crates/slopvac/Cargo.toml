@@ -24,6 +24,9 @@ path = "src/main.rs"
 # Builds the plugin-host benchmark on CodSpeed's divan compat crate; see the feature of
 # slopvac-engine.
 codspeed = ["dep:codspeed-divan-compat"]
+# Test-only: a plugin hook request times out after 300 ms instead of 30 s, so a test of the
+# timeout needs no long wait. Never enable it in a release build.
+test-hook-timeout = []
 
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["fs", "process", "system", "termios"] }

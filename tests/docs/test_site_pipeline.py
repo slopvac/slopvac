@@ -273,11 +273,11 @@ def test_llms_full_body_links_point_at_their_canonical_pages(docs_base: str | No
     "phrase",
     [
         "recipe apply", "Recipe  Apply", "built on PyO3",
-        "A recipe hook plans files.", "Write a recipe.", "a fixer hook", "scorer plugins",
+        "A recipe hook plans files.", "Write a recipe.", "a fixer hook", "reporter plugins",
         "Use it for a tagger, extractor, reporter or provider.",
         "Install the Python SDK.", 'pip install "slopvac-plugin[conformance]"',
         "run slopvac-plugin-conformance",
-        'Set `kind = "fixer"` in `[[plugin.hooks]]`.', "kind = 'scorer'",
+        'Set `kind = "fixer"` in `[[plugin.hooks]]`.', "kind = 'reporter'",
     ],
 )
 def test_llms_refuses_an_unshipped_feature(phrase: str) -> None:
@@ -363,10 +363,8 @@ def test_the_real_build_links_llms_files_under_the_docs_base(
 
 def test_this_release_wires_exactly_these_hook_kinds() -> None:
     """Independent of the gate: a kind that gets wired must come with its guide in the same change."""
-    assert capabilities.wired_hook_kinds() == {"Provider", "BinaryExtractor"}
-    assert set(capabilities.hook_kinds()) - capabilities.wired_hook_kinds() == {
-        "Tagger", "Extractor", "Reporter", "Fixer", "Scorer", "Recipe"
-    }
+    assert capabilities.wired_hook_kinds() == {"Provider", "BinaryExtractor", "Tagger", "Extractor", "Scorer"}
+    assert set(capabilities.hook_kinds()) - capabilities.wired_hook_kinds() == {"Reporter", "Fixer", "Recipe"}
 
 
 def test_a_route_kind_is_wired_only_when_the_host_calls_it(tmp_path: Path) -> None:

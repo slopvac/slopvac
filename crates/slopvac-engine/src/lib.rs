@@ -62,9 +62,11 @@ pub mod diff_scope;
 mod directives;
 pub mod discover;
 mod exceptions;
+mod extracted;
 mod file;
 mod fix;
 mod front;
+mod hooks;
 mod lint;
 pub mod locale;
 mod matcher_work;
@@ -97,8 +99,10 @@ pub use directives::{
 #[doc(hidden)]
 pub use exceptions::proper_noun_scans;
 pub use exceptions::{Detector, Detectors, DuplicateDetector, MatchSite, TextOrigin};
+pub use extracted::{ExtractedInput, ExtractedSegment, fix_extracted_unavailable};
 pub use file::{FileContext, FileFix, FileResult, fix_file, fix_file_in};
 pub use fix::{FixError, FixReport, SkipReason, Skipped, fix_document, unified_diff};
+pub use hooks::{CodeScorer, CodeTagger};
 pub use lint::{Engine, EngineError, Input, Kind, LintOutcome, Preparsed, extract_code};
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]

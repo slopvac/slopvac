@@ -93,6 +93,8 @@ A plugin adds taggers and tags, and none of them replaces one of the core's. A l
 
 Only ids must be unique. Two plugin taggers may set the same context tag, in one plugin or in two.
 
+A code tagger declares in its manifest hook the `tags` it may emit. The load applies the rules above to those tags and to `<plugin>:tagger/<id>`, against core, built-in, genre-declared and declarative tags and every other code tagger, before it starts any process. A reply tag of an undeclared kind, or with a span outside the text, fails that document with `plugin-output-invalid`: the document is linted without the plugin's tags, and the code goes into `unchecked`.
+
 The run exits 2 with `plugin-tagger-collision`, and nothing from the plugin loads. The message names the plugin and the tagger id, and holds no pattern text (policies.md, section 1.7).
 
 ## 6. Terms and blocklists

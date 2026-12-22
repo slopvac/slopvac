@@ -56,7 +56,8 @@ rustix.workspace = true
 schemars.workspace = true
 semver.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# `RawValue` lets the strict reader see each number's literal before it is converted.
+serde_json = { workspace = true, features = ["raw_value"] }
 sha2.workspace = true
 slopvac-extract.workspace = true
 slopvac-fs.workspace = true

@@ -5,7 +5,7 @@ A plugin adds rules, styles, genres, terms or taggers to slopvac. This guide tak
 ## Pick a kind
 
 - A **data plugin** holds declarative files and runs no code. Start here.
-- A **code plugin** also names a command that slopvac runs as a subprocess. Use it for a review provider or a binary extractor that declarative files cannot express.
+- A **code plugin** also names a command that slopvac runs as a subprocess. Use it for a tagger, an extractor, a scorer, a review provider or a binary extractor that declarative files cannot express.
 
 Code plugins need the user's trust before anything loads (`slopvac plugins trust`). A data plugin needs none.
 
@@ -30,11 +30,17 @@ These commands read no project config, lockfile or network. A `slopvac.toml` nea
 
 ## Write a code plugin
 
-`plugins new --kind code` is refused with `plugin-kind-unsupported`. Write the manifest by hand. It declares `kind = "code"`, a `[plugin]` table with `command`, `args` and `network`, and one `[[plugin.hooks]]` entry per hook. The protocol is in [plugin-protocol.md](../contract/plugin-protocol.md).
+`plugins new --kind code` is refused with `plugin-kind-unsupported`. Write the manifest by hand. The `fence-tagger` example is a tagger. Its manifest declares `kind = "code"`, a `[plugin]` table with `command`, `args` and `network`, and one `[[plugin.hooks]]` entry per hook.
+
+The manifest of the `fence-tagger` example, with `command` naming the plugin's own executable file:
+
+<!-- embed: file/fence-tagger-manifest -->
+
+A listed code hook runs only when the project config routes to it and its trust hash is trusted. A tagger is routed with `[hooks] taggers`, an extractor with `[hooks.extractors]` and a scorer with `[[hooks.scorers]]` ([config.md](../contract/config.md), section 1.3.4). Spans are UTF-8 byte offsets. The protocol is in [plugin-protocol.md](../contract/plugin-protocol.md).
 
 ### Make the command packable
 
-`plugins build` refuses a code plugin whose `command` is not a file of the plugin, and it fails with `plugin-input-missing`. Pick one of these:
+`plugins build` refuses a code plugin whose `command` is not a file of the plugin, and it fails with `plugin-input-missing`. The fence-tagger example passes because `command = "plugin.py"` names its executable script. Pick one of these:
 
 - `runtime = "native"` (the default): `command` names an executable file in the plugin, such as a script with a shebang. Set the execute bit yourself (`chmod +x`) before you test a directory or git source locally: sync preserves the file's mode for those sources and does not change it. Only archive and OCI installs set the bit automatically. The host must provide the interpreter.
 - `runtime = "python"`: set `python` to an interpreter version such as `3.12`, name the script in `command`, and ship a `pylock.toml` with its wheels. Sync builds the environment from them. This path follows the contract and this guide did not run it.

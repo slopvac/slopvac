@@ -301,6 +301,13 @@
           "$ref": "#/$defs/Density",
           "description": "Findings per 100 words."
         },
+        "plugin_scores": {
+          "description": "One entry per scorer route of the config, in config order. Absent when the config routes no scorer, so such a report matches one from 3.0.0.",
+          "items": {
+            "$ref": "#/$defs/PluginScore"
+          },
+          "type": "array"
+        },
         "profile": {
           "description": "Profile name.",
           "minLength": 1,
@@ -1438,6 +1445,48 @@
         "kinds"
       ],
       "type": "object"
+    },
+    "PluginScore": {
+      "additionalProperties": false,
+      "description": "The answer of one scorer hook for one document. A run with no scorer route writes none.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "hook": {
+          "description": "The hook, as `<plugin>:<hook>`.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "min": {
+          "description": "The configured threshold. Present only when the config sets one.",
+          "minimum": 0,
+          "type": "number"
+        },
+        "score": {
+          "description": "The score, a finite number of at least 0. Present only for `scored` and `below-min`.",
+          "minimum": 0,
+          "type": "number"
+        },
+        "status": {
+          "$ref": "#/$defs/PluginScoreStatus",
+          "description": "The outcome. The stable code for machines; gate reasons are message text."
+        }
+      },
+      "required": [
+        "hook",
+        "status"
+      ],
+      "type": "object"
+    },
+    "PluginScoreStatus": {
+      "description": "How a scorer hook judged one document.",
+      "enum": [
+        "scored",
+        "below-min",
+        "missing",
+        "failed"
+      ]
     },
     "PluginSettingIgnoredNoticeData": {
       "description": "A key that a synced plugin's genre or style sets but may not set, which the run drops.",

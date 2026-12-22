@@ -139,6 +139,15 @@ pub(crate) enum HookSuffixRefusal {
         /// Its last segment, escaped for one line.
         segment: String,
     },
+    /// `[[hooks.scorers]]` lists the hook twice.
+    #[code("config-hook-scorer-twice")]
+    #[text("{place}: `hooks.scorers` lists `{hook}` twice; list each scorer once")]
+    ScorerTwice {
+        /// Where the config sets the key, as `<file>:<line>:<column>`, escaped for one line.
+        place: String,
+        /// The hook, as `<plugin>:<hook>`, escaped for one line.
+        hook: String,
+    },
 }
 
 /// The entries of `HookSuffixRefusal`, for the registry.

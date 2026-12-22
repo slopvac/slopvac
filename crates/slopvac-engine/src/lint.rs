@@ -119,6 +119,9 @@ pub struct Input<'a> {
     pub(crate) genre: Option<&'a ChosenGenre>,
     /// The context tag of the binary segment this text is: it holds over the whole text.
     pub(crate) segment_context: Option<&'a ContextTag>,
+    /// The scorer hooks do not run over this text: it is a segment of a file that the host
+    /// scores once, as a whole.
+    pub(crate) skip_scorers: bool,
 }
 
 /// A document's genre and, when front matter chose another one, the genre a `[[genres]]`
@@ -140,6 +143,7 @@ impl<'a> Input<'a> {
             preparsed: None,
             genre: None,
             segment_context: None,
+            skip_scorers: false,
         }
     }
 
@@ -480,6 +484,10 @@ pub struct Engine {
     rst: RstAdapter,
     /// The binary extractors, at most one per format.
     pub(crate) binary: crate::binary::Extractors,
+    /// The tagger hooks of code plugins, in config order.
+    code_taggers: Vec<Arc<dyn crate::hooks::CodeTagger>>,
+    /// The scorer hooks of code plugins, in config order.
+    pub(crate) code_scorers: Vec<Arc<dyn crate::hooks::CodeScorer>>,
 }
 
 /// Whether the engine matches rules of this kind in the text of a unit.
@@ -839,6 +847,8 @@ impl Engine {
             rst_options: RstOptions::from_env(),
             rst: RstAdapter::new(RstOptions::from_env()),
             binary: crate::binary::Extractors::builtin(),
+            code_taggers: Vec::new(),
+            code_scorers: Vec::new(),
         };
         engine.resolve();
         // The built-in terms also exempt their spans, so they load even when no casing rule
@@ -950,6 +960,22 @@ impl Engine {
     #[must_use]
     pub fn with_taggers(mut self, tagger: TagRegistry) -> Self {
         self.tagger = Arc::new(tagger);
+        self
+    }
+
+    /// Add the tagger hooks of code plugins. Each runs over every document, after the built-in
+    /// and genre taggers, and its tags count against the same ceiling.
+    #[must_use]
+    pub fn with_code_taggers(mut self, taggers: Vec<Arc<dyn crate::hooks::CodeTagger>>) -> Self {
+        self.code_taggers = taggers;
+        self
+    }
+
+    /// Add the scorer hooks of code plugins, in config order. Each scores every document after
+    /// its findings are final.
+    #[must_use]
+    pub fn with_code_scorers(mut self, scorers: Vec<Arc<dyn crate::hooks::CodeScorer>>) -> Self {
+        self.code_scorers = scorers;
         self
     }
 
@@ -1343,7 +1369,9 @@ impl Engine {
             .map_or(input.source, |(_, lexical)| lexical.as_str());
         let index = SourceIndex::new(input.source, input.bom);
         let prepared = Prepared::new(text, parsed)?;
-        let (genre, tags) = self.genre_and_tags(input, parsed, &prepared, front_matter.as_ref())?;
+        let (genre, tags, hook_notices) =
+            self.genre_and_tags(input, parsed, &prepared, front_matter.as_ref())?;
+        extra.extend(hook_notices);
         let lines = Lines::new(input.source);
         let lookup = |id: &str| self.directive_target(id);
         let directives = match input.kind {
@@ -1419,7 +1447,7 @@ impl Engine {
             self.not_run_notices(&genre.id, input.kind)
         };
         notices.extend(extra);
-        let document = self.document(input, &prepared, seen, genre, findings, notices);
+        let document = self.document_with_scores(input, &prepared, seen, genre, findings, notices);
         Ok(Linted {
             document,
             notices: diagram_notices,
@@ -1430,6 +1458,28 @@ impl Engine {
         })
     }
 
+    /// The report of one document, after the scorer hooks of the run have scored its final
+    /// findings. A scorer that failed puts its entry in `unchecked` before the gate is built.
+    fn document_with_scores(
+        &self,
+        input: &Input<'_>,
+        prepared: &Prepared<'_>,
+        seen: Vec<&str>,
+        genre: GenreResult,
+        findings: Vec<Finding>,
+        mut notices: Vec<Notice>,
+    ) -> Document {
+        let scored = (!self.code_scorers.is_empty() && !input.skip_scorers).then(|| {
+            let scored =
+                crate::hooks::run_scorers(&self.code_scorers, input.path, input.source, &findings);
+            notices.extend(scored.notices.iter().cloned());
+            scored
+        });
+        let mut document = self.document(input, prepared, seen, genre, findings, notices);
+        crate::hooks::apply_scores(&mut document, scored);
+        document
+    }
+
     /// The genre of one document and its context tags. The genre comes first: the contexts
     /// it declares are tags of the document.
     fn genre_and_tags(
@@ -1438,7 +1488,7 @@ impl Engine {
         parsed: &Parsed,
         prepared: &Prepared<'_>,
         front_matter: Option<&FrontMatter<'_>>,
-    ) -> Result<(GenreResult, TagIndex), EngineError> {
+    ) -> Result<(GenreResult, TagIndex, Vec<Notice>), EngineError> {
         let (genre, assigned) = self.genre_of(input, parsed, prepared, front_matter)?;
         let declared = match (&self.genres, &self.run_declared) {
             (Some(registry), _) => {
@@ -1453,6 +1503,23 @@ impl Engine {
         } else {
             &self.tagger
         };
+        let failures = std::sync::Mutex::new(Vec::new());
+        let live = if matches!(input.kind, Kind::Diagram(_)) {
+            Vec::new()
+        } else {
+            crate::hooks::live_taggers(&self.code_taggers, input.source, &failures)
+        };
+        let charge = input
+            .segment_context
+            .map(|_| crate::hooks::SegmentContextCharge);
+        // The segment's context, the genre-declared contexts, then the code taggers, over the
+        // same view and sink.
+        let extra: Vec<&dyn slopvac_context::Tagger> = charge
+            .iter()
+            .map(|c| c as &dyn slopvac_context::Tagger)
+            .chain(declared.iter().map(|d| d as &dyn slopvac_context::Tagger))
+            .chain(live.iter().map(|r| r as &dyn slopvac_context::Tagger))
+            .collect();
         let tags = tagging::tag(
             registry,
             input.path,
@@ -1460,10 +1527,15 @@ impl Engine {
             parsed,
             prepared,
             front_matter,
-            declared.as_ref(),
+            &extra,
         )
         .map_err(EngineError::from_tag)?;
-        Ok((genre, tags))
+        drop(extra);
+        drop(live);
+        let hook_notices = failures
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Ok((genre, tags, hook_notices))
     }
 
     /// The notices about active rules the engine does not run and that apply to a document of
@@ -1712,6 +1784,7 @@ impl Engine {
             unchecked,
             ai_register: scoring.ai_register,
             prose: scoring.prose,
+            plugin_scores: None,
         }
     }
 }
