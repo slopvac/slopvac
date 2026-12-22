@@ -81,6 +81,12 @@ pub(crate) fn lexical(path: &str, allow: &[String]) -> Result<(), Refusal> {
     }
 }
 
+/// Whether `path` is on a row of the deny list that `--allow-path` can open, so the plan shows
+/// the mark for it.
+pub(crate) fn needs_allow(path: &str) -> bool {
+    lexical(path, &[]) == Err(Refusal::NeedsAllow)
+}
+
 /// Whether Windows would read the path component `name` as something other than the file it
 /// names: a trailing dot or space, one of `<>:"|?*`, a control character, a short-name form
 /// such as `PROGRA~1`, or a reserved device name.

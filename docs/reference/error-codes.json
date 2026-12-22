@@ -2391,6 +2391,14 @@
       "summary": "A value that the settings builder takes from a config that passed its checks was refused. No such value can fail, so this code marks a defect in slopvac."
     },
     {
+      "catalog": "slopvac-plugin-loader",
+      "code": "setup-harness-collision",
+      "kind": "error",
+      "retired": false,
+      "source": "PackMessage",
+      "summary": "Two recipe hooks of one code plugin claim the same harness."
+    },
+    {
       "catalog": "slopvac-agents",
       "code": "setup-io",
       "kind": "error",

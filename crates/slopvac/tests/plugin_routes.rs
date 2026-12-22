@@ -307,11 +307,6 @@ fn a_trusted_and_declared_route_of_a_kind_lint_does_not_call_stops_lint_before_a
                 "[hooks]\nreporters = [\"provider:html\"]\n",
                 UNSUPPORTED,
             ),
-            (
-                "recipe",
-                "[hooks]\nrecipes = [\"provider:setup\"]\n",
-                UNSUPPORTED,
-            ),
         ],
     );
 }

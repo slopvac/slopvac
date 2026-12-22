@@ -7,4 +7,4 @@ mod hook;
 mod journal;
 mod policy;
 
-pub use apply::{Owner, Policy, Recipe, Report};
+pub use apply::{Owner, Policy, Recipe, Report, Row};

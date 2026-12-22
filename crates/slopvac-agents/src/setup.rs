@@ -101,6 +101,20 @@ pub fn command() -> Command {
                 .help(AgentsPhrase::SetupCheck.as_static()),
         )
         .arg(
+            Arg::new("diff")
+                .long("diff")
+                .action(ArgAction::SetTrue)
+                .help(AgentsPhrase::SetupDiff.as_static()),
+        )
+        .arg(
+            Arg::new("format")
+                .long("format")
+                .value_name("FORMAT")
+                .value_parser(["text", "json"])
+                .default_value("text")
+                .help(AgentsPhrase::SetupFormat.as_static()),
+        )
+        .arg(
             Arg::new("root")
                 .long("root")
                 .value_name("DIR")
@@ -150,7 +164,9 @@ impl clap::builder::TypedValueParser for HarnessParser {
         value: &std::ffi::OsStr,
     ) -> Result<String, clap::Error> {
         match value.to_str() {
-            Some(text) if text.contains(':') => Ok(text.to_owned()),
+            // A name that is no built-in harness is a plugin recipe: `<plugin>:<harness>`, or a
+            // bare name that one listed recipe claims. The run resolves it against the config.
+            Some(text) if !text.is_empty() => Ok(text.to_owned()),
             _ => self.0.parse_ref(cmd, arg, value),
         }
     }
@@ -169,6 +185,22 @@ pub fn plugin_recipe(matches: &ArgMatches) -> Option<&str> {
         .get_one::<String>("harness")
         .map(String::as_str)
         .filter(|h| h.contains(':'))
+}
+
+/// The harness argument when it is a bare name that no built-in harness uses. A plugin recipe
+/// may claim it (design, section 6.1).
+#[must_use]
+pub fn bare_name(matches: &ArgMatches) -> Option<&str> {
+    matches
+        .get_one::<String>("harness")
+        .map(String::as_str)
+        .filter(|h| !h.contains(':') && harness::find(h).is_none())
+}
+
+/// Whether `--format json` was given.
+#[must_use]
+pub fn json(matches: &ArgMatches) -> bool {
+    matches.get_one::<String>("format").map(String::as_str) == Some("json")
 }
 
 /// Read [`Options`] from parsed arguments.
@@ -226,6 +258,36 @@ type Paths = (PathBuf, Option<PathBuf>, Option<PathBuf>);
 
 fn paths(h: &Harness, project: &Project) -> Result<Paths, AgentsError> {
     Ok((h.steering_path(project)?, h.skill_path()?, h.agent_path()?))
+}
+
+/// Each built-in harness with the files setup writes for it, as the root displays them.
+///
+/// # Errors
+/// A harness path leaves the root.
+pub fn builtin_files(root: &Path) -> Result<Vec<(String, Vec<String>)>, AgentsError> {
+    let project = Project::open(root)?;
+    let mut out = Vec::new();
+    for h in &harness::HARNESSES {
+        let (steering, skill, agent) = paths(h, &project)?;
+        let files = [Some(steering), skill, agent]
+            .into_iter()
+            .flatten()
+            .map(|f| project.display(&f))
+            .collect();
+        out.push((h.name.to_owned(), files));
+    }
+    Ok(out)
+}
+
+/// The line of `--list` for a harness that a listed plugin's recipe claims.
+#[must_use]
+pub fn recipe_list_line(harness: &str, plugin: &str, hook: &str, status: &str) -> String {
+    AgentsText::RecipeListLine {
+        harness: harness.to_owned(),
+        hook: format!("{plugin}:{hook}"),
+        status: status.to_owned(),
+    }
+    .to_string()
 }
 
 fn list(project: &Project) -> Result<Outcome, AgentsError> {

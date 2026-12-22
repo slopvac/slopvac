@@ -103,6 +103,16 @@ pub enum CodePluginError {
         /// The plugin id.
         id: String,
     },
+    /// Two recipe hooks of the plugin claim one harness.
+    #[error("{}", crate::messages::harness_collision(.harness, &claimants(.id, .hooks)))]
+    HarnessCollision {
+        /// The plugin id.
+        id: String,
+        /// The harness two recipe hooks claim.
+        harness: String,
+        /// The ids of the hooks that claim it.
+        hooks: Vec<String>,
+    },
     /// The manifest breaks the contract.
     #[error("{}", PackMessage::LoaderManifestInvalid { id: slopvac_sanitize::line(.id) })]
     Manifest {
@@ -113,6 +123,11 @@ pub enum CodePluginError {
         source: ManifestError,
     },
 }
+/// `<plugin>:<hook>` for each hook id.
+fn claimants(plugin: &str, hooks: &[String]) -> Vec<String> {
+    hooks.iter().map(|h| format!("{plugin}:{h}")).collect()
+}
+
 impl CodePluginError {
     /// The stable code of the catalog text this error renders.
     #[must_use]
@@ -122,6 +137,7 @@ impl CodePluginError {
             Self::Mismatch { .. } => code_of!(ManifestMismatch { id, field }),
             Self::Command { .. } => code_of!(LoaderCommandUnsafe { id }),
             Self::Unreadable { .. } => code_of!(LoaderManifestUnreadable { id }),
+            Self::HarnessCollision { .. } => code_of!(HarnessCollision { harness, claimants }),
             Self::Manifest { .. } => code_of!(LoaderManifestInvalid { id }),
         }
     }
@@ -156,9 +172,18 @@ pub fn load_code_plugin(
         return Err(CodePluginError::NotCode { id });
     }
     let bytes = manifest.ok_or_else(|| CodePluginError::Unreadable { id: id.clone() })?;
-    let manifest = Manifest::from_reader(bytes).map_err(|source| CodePluginError::Manifest {
-        id: id.clone(),
-        source,
+    let manifest = Manifest::from_reader(bytes).map_err(|source| match source {
+        ManifestError::HarnessCollision { harness, hooks, .. } => {
+            CodePluginError::HarnessCollision {
+                id: id.clone(),
+                harness,
+                hooks,
+            }
+        }
+        source => CodePluginError::Manifest {
+            id: id.clone(),
+            source,
+        },
     })?;
     let mismatch = |field| CodePluginError::Mismatch {
         id: id.clone(),
