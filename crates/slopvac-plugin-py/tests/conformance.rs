@@ -46,7 +46,9 @@ mod referee {
             eprintln!("skipped: no uv environment with the SDK's native module");
             return None;
         };
-        Some(PathBuf::from(String::from_utf8(found.stdout).unwrap().trim()))
+        Some(PathBuf::from(
+            String::from_utf8(found.stdout).unwrap().trim(),
+        ))
     }
 
     /// Run the suite against the example in `examples/<example>` and return each case's

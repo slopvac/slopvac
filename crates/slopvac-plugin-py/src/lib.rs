@@ -1,12 +1,12 @@
 //! The Python binding of the slopvac plugin SDK: the `slopvac_plugin._core` extension module.
 //!
-//! The `slopvac_plugin` package registers its hooks on a [`Builder`], and the builder runs
+//! The `slopvac_plugin` package registers its hooks on a `Builder`, and the builder runs
 //! the `slopvac-plugin` driver, so the Python SDK and the Rust SDK share one protocol
 //! implementation (sdk-core-model design, sections 2 and 7).
 //!
 //! Threads and the interpreter:
 //!
-//! - `Builder.run` takes standard output for frames with [`take_stdout`], detaches from the
+//! - `Builder.run` takes standard output for frames with `slopvac_plugin::take_stdout`, detaches from the
 //!   interpreter and serves on the calling thread, which is the driver's reader. The reader
 //!   and the driver's writer never attach. When the driver returns, the process exits from
 //!   that thread with `std::process::exit`, without attaching again, so a handler that holds
@@ -274,7 +274,11 @@ impl From<Failure> for HookError {
             Failure::Plugin(code, slug, message) => Self::plugin(code, slug, message),
             Failure::Cancelled => Self::Cancelled,
             // The driver answers a code outside the plugin range with `internal-error`.
-            _ => Self::plugin(INTERNAL_ERROR.number, INTERNAL_ERROR.name, "the hook failed"),
+            _ => Self::plugin(
+                INTERNAL_ERROR.number,
+                INTERNAL_ERROR.name,
+                "the hook failed",
+            ),
         }
     }
 }
@@ -413,15 +417,13 @@ impl Tagger for PyHook {
         Python::attach(|py| -> Result<_, Failure> {
             let (id, text, media, path) = document_args(doc);
             let req = self.request(py, ctx)?;
-            let value = answer(
-                self.call
-                    .bind(py)
-                    .call1((id, text, media, path, req)),
-            )?;
+            let value = answer(self.call.bind(py).call1((id, text, media, path, req)))?;
             let tags: Vec<TagValue> = value.extract()?;
             Ok(tags
                 .into_iter()
-                .map(|(kind, s, confidence, evidence)| Tag::new(kind, span(s), confidence, evidence))
+                .map(|(kind, s, confidence, evidence)| {
+                    Tag::new(kind, span(s), confidence, evidence)
+                })
                 .collect())
         })
         .map_err(HookError::from)
@@ -433,11 +435,7 @@ impl Extractor for PyHook {
         Python::attach(|py| -> Result<_, Failure> {
             let (id, text, media, path) = document_args(doc);
             let req = self.request(py, ctx)?;
-            let value = answer(
-                self.call
-                    .bind(py)
-                    .call1((id, text, media, path, req)),
-            )?;
+            let value = answer(self.call.bind(py).call1((id, text, media, path, req)))?;
             let segments: Vec<SegmentValue> = value.extract()?;
             Ok(segments
                 .into_iter()
