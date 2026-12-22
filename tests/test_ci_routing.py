@@ -1137,7 +1137,7 @@ REQUIRED_SUITES = {
     ("test.yml", "test-contracts", "Run the contracts pytest lane"),
     ("test.yml", "rust", "Test"),
     ("test.yml", "rust-doctests", "Doctests"),
-    ("test.yml", "rust-doctests", "Test the binaries that build in the run"),
+    ("test.yml", "rust-doctests", "Test the binaries that need the build tree"),
     ("test.yml", "rust-static", "No-hand-json checker tests"),
     ("test.yml", "rust-static", "User-text-literal coverage tests"),
     ("docs-site.yml", "build", "Test the generator"),
@@ -1303,7 +1303,7 @@ def test_rust_static_reads_its_scope_from_the_changes_job():
     ("job", "users"),
     [
         ("rust-build", ["Build the test archive"]),
-        ("rust-doctests", ["Doctests", "Test the binaries that build in the run"]),
+        ("rust-doctests", ["Doctests", "Test the binaries that need the build tree"]),
         # The shards take their selection from the archive.
         ("rust", []),
     ],
@@ -1382,23 +1382,23 @@ def test_no_shard_compiles():
 
 
 def test_the_shards_and_the_doctests_job_split_the_profile_selection():
-    # The shards run the profile's selection without the binaries that build in the run;
+    # The shards run the profile's selection without the binaries that need the build tree;
     # rust-doctests runs exactly those. Together they run what the profile selects.
     (test,) = [s for s in JOBS["rust"]["steps"] if s.get("name") == "Test"]
     (shard,) = [c for c in commands(test["run"]) if c[:3] == ["cargo", "nextest", "run"]]
-    assert shard[shard.index("-E") + 1] == "not ($IN_RUN_BUILDS)"
+    assert shard[shard.index("-E") + 1] == "not ($BUILD_TREE_TESTS)"
     (step,) = [
         s for s in JOBS["rust-doctests"]["steps"]
-        if s.get("name") == "Test the binaries that build in the run"
+        if s.get("name") == "Test the binaries that need the build tree"
     ]
     (run,) = [c for c in commands(step["run"]) if c[:3] == ["cargo", "nextest", "run"]]
-    assert run[run.index("-E") + 1] == "$IN_RUN_BUILDS"
+    assert run[run.index("-E") + 1] == "$BUILD_TREE_TESTS"
     for command in (shard, run):
         assert command[command.index("--profile") + 1] == "$PROFILE"
     # The examples that a setup script builds are in the set the doctests job runs.
-    in_run = TEST["env"]["IN_RUN_BUILDS"]
+    build_tree = TEST["env"]["BUILD_TREE_TESTS"]
     for assignment in nextest_config()["profile"]["ci"]["scripts"]:
-        assert assignment["filter"] in in_run
+        assert assignment["filter"] in build_tree
 
 
 EXAMPLE_BINARIES = {

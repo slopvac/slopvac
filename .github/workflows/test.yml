@@ -44,14 +44,16 @@ permissions:
   pull-requests: read
 
 env:
-  # The nextest filter of the test binaries that build code inside the run: two build an
-  # example with cargo (a setup script in .config/nextest.toml builds it first) and one
-  # compiles a crate with trybuild. They need the build cache, so `rust-doctests` runs them
-  # and the archive shards of `rust` leave them out.
-  IN_RUN_BUILDS: >-
+  # The nextest filter of the test binaries that need the build machine, not just their
+  # archive: two build an example with cargo (a setup script in .config/nextest.toml builds
+  # it first), one compiles a crate with trybuild, and one reads the grammar crates' sources
+  # from the cargo registry. `rust-doctests` runs them, with the build cache, and the archive
+  # shards of `rust` leave them out.
+  BUILD_TREE_TESTS: >-
     binary_id(slopvac-engine::diagram_eval_example) |
     binary_id(slopvac-terms::reference_example) |
-    binary_id(slopvac-messages::ui)
+    binary_id(slopvac-messages::ui) |
+    binary_id(slopvac-comments::scanners)
 
 # Pull requests key on their number, and a newer push cancels the older run. Every other
 # event (a push to main, a merge-queue entry, the nightly run or a dispatch) gets a group of
@@ -575,9 +577,9 @@ jobs:
   # minutes. A pull request runs the `ci-pr` nextest profile, which leaves out the heavy
   # tests, in hash shards of its affected crates: one leg for a small selection, more
   # otherwise. The merge queue runs the full `ci` profile, the heavy tests included. The
-  # shard counts come from JUnit timings (scripts/ci/ci_plan.py). Three test binaries build
-  # code inside the run (cargo builds an example, or trybuild compiles a crate), so they need
-  # the build cache that the shards no longer restore; `rust-doctests` runs them with the
+  # shard counts come from JUnit timings (scripts/ci/ci_plan.py). Four test binaries need
+  # the build machine (BUILD_TREE_TESTS: they build code in the run or read the cargo
+  # registry), which the shards no longer have; `rust-doctests` runs them with the
   # doctests, unsharded. The other platform legs (linux-arm64, the musl targets and macOS)
   # are the heavy tier in heavy.yml: they run on a dispatch, the nightly run and every
   # release candidate. rust-musl-build and the macOS cross-check stay here as the cheap
@@ -730,14 +732,16 @@ jobs:
       # A pull request runs it; the merge queue runs the `ci` profile, heavy tests included.
       # The archive extracts into the checkout, so `target/` holds the binaries at the paths
       # they were built with, and the profile's default filter still applies. The hash
-      # shards split the selection; the binaries that build code in the run are left to
-      # rust-doctests.
+      # shards split the selection; the binaries that need the build machine are left to
+      # rust-doctests, unsharded. The archive carries no `target/tmp`, which cargo creates
+      # at build time for the tests' CARGO_TARGET_TMPDIR, so the step creates it.
       - name: Test
         run: |
+          mkdir -p target/tmp
           cargo nextest run --archive-file "$RUNNER_TEMP/nextest-archive/nextest.tar.zst" \
             --workspace-remap . --extract-to . --extract-overwrite \
             --profile "$PROFILE" --no-tests=pass \
-            -E "not ($IN_RUN_BUILDS)" --partition "hash:$PART/$PARTS"
+            -E "not ($BUILD_TREE_TESTS)" --partition "hash:$PART/$PARTS"
 
       - name: Upload JUnit report
         if: always()
@@ -747,8 +751,8 @@ jobs:
           path: target/nextest/${{ env.PROFILE }}/junit.xml
           if-no-files-found: ignore
 
-  # nextest does not run doctests, and three test binaries build code inside the run
-  # (IN_RUN_BUILDS), which needs the build cache. This job restores the cache rust-build
+  # nextest does not run doctests, and four test binaries need the build machine
+  # (BUILD_TREE_TESTS): they build code in the run or read the cargo registry. This job restores the cache rust-build
   # saves on main and runs both, unsharded, next to the build, so it is off the shards'
   # path.
   rust-doctests:
@@ -795,19 +799,19 @@ jobs:
           cargo test $RUST_AFFECTED --doc --locked
 
       # The profile's setup scripts build the examples before the first test of their binary.
-      - name: Test the binaries that build in the run
+      - name: Test the binaries that need the build tree
         env:
           RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
         run: |
           # shellcheck disable=SC2086
           cargo nextest run $RUST_AFFECTED --locked --profile "$PROFILE" --no-tests=pass \
-            -E "$IN_RUN_BUILDS"
+            -E "$BUILD_TREE_TESTS"
 
       - name: Upload JUnit report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: junit-linux-x64-in-run-builds
+          name: junit-linux-x64-build-tree
           path: target/nextest/${{ env.PROFILE }}/junit.xml
           if-no-files-found: ignore
 
