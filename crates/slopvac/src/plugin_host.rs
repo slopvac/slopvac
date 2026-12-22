@@ -26,6 +26,7 @@ use slopvac_extract::{BinaryFormat, Reply};
 use slopvac_plugin_loader::{
     BINARY_EXTRACTOR_KIND, EXTRACTOR_KIND, Packs, RECIPE_KIND, TAGGER_KIND,
 };
+use slopvac_plugins::hooks::{Document, FindingsDocument, Tag as PluginTag};
 use slopvac_plugins::trust::TrustState;
 use slopvac_plugins::{HookKind, HostConfig, Plugin, PluginError, StderrLog};
 
@@ -108,7 +109,7 @@ impl RouteKind {
 
 /// One route of a run: a hook that an allowlist names, with the claim it needs and where the
 /// config names it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Route {
     /// The kind of hook.
     pub(crate) kind: RouteKind,
@@ -119,6 +120,8 @@ pub(crate) struct Route {
     /// The value the hook must claim: the format of a binary extractor, the suffix of an
     /// extractor. `None` for a kind whose route claims nothing.
     pub(crate) claim: Option<String>,
+    /// The `min` of a scorer route.
+    pub(crate) min: Option<f64>,
     /// The config key that names the hook, such as `hooks.taggers`.
     pub(crate) key: String,
     /// Where the config sets the key, as `<file>:<line>:<column>`, escaped for one line.
@@ -173,6 +176,7 @@ pub(crate) fn hook_routes(config: &LoadedConfig) -> Vec<Route> {
                 plugin,
                 hook,
                 claim: None,
+                min: None,
                 key: format!("hooks.{key}"),
                 place: place_of(setting),
             });
@@ -183,12 +187,13 @@ pub(crate) fn hook_routes(config: &LoadedConfig) -> Vec<Route> {
             continue;
         };
         let entries = setting.value.as_array().into_iter().flatten();
-        for (plugin, hook) in entries.filter_map(|e| split(e.get("hook")?)) {
+        for (e, (plugin, hook)) in entries.filter_map(|e| Some((e, split(e.get("hook")?)?))) {
             routes.push(Route {
                 kind,
                 plugin,
                 hook,
                 claim: None,
+                min: e.get("min").and_then(serde_json::Value::as_f64),
                 key: format!("hooks.{key}"),
                 place: place_of(setting),
             });
@@ -205,6 +210,7 @@ pub(crate) fn hook_routes(config: &LoadedConfig) -> Vec<Route> {
                 plugin,
                 hook,
                 claim: Some(suffix.clone()),
+                min: None,
                 key: format!("hooks.extractors.{}", slopvac_sanitize::line(suffix)),
                 place: place_of(setting),
             });
@@ -339,6 +345,41 @@ fn declared_claims(hook: &slopvac_plugins::protocol::HookDecl) -> &[String] {
         BINARY_EXTRACTOR_KIND => &hook.formats,
         _ => &[],
     }
+}
+
+/// Refuse a scorer that `[[hooks.scorers]]` lists twice, at its second entry.
+///
+/// # Errors
+/// `config-invalid-value` for the first repeated hook, in route order.
+pub(crate) fn check_scorers(routes: &[Route]) -> Result<(), CliError> {
+    let mut seen: BTreeSet<(&str, &str)> = BTreeSet::new();
+    for route in routes.iter().filter(|r| r.kind == RouteKind::Scorer) {
+        if !seen.insert((route.plugin.as_str(), route.hook.as_str())) {
+            let refusal = HookSuffixRefusal::ScorerTwice {
+                place: route.place.clone(),
+                hook: route.label(),
+            };
+            return Err(CliError::new(
+                slopvac_config::Code::InvalidValue.as_str(),
+                slopvac_messages::render(&refusal),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The declared hook of `packs` that `route` names, when the plugin is loaded and declares a
+/// hook with that id and the route's kind.
+pub(crate) fn declared<'p>(packs: Option<&'p Packs>, route: &Route) -> Option<&'p HookDecl> {
+    let pack = packs?
+        .packs()
+        .iter()
+        .find(|p| p.manifest().id.as_str() == route.plugin)?;
+    pack.manifest()
+        .plugin
+        .iter()
+        .flat_map(|p| &p.hooks)
+        .find(|h| h.id == route.hook && h.kind == route.kind.manifest_kind())
 }
 
 /// Check each route against the manifests the load read, which are the bytes the trust hash
@@ -566,8 +607,32 @@ pub(crate) trait Hosted: Send {
         bytes: &[u8],
     ) -> Result<Reply, &'static str>;
 
+    /// Tag one document through the tagger `hook`.
+    ///
+    /// # Errors
+    /// The code of the failure, such as `plugin-timeout` or `plugin-output-invalid`.
+    fn tag(&self, hook: &str, doc: Document) -> Result<Vec<PluginTag>, &'static str>;
+
+    /// Score one document through the scorer `hook`. `None` when the scorer's entry holds no
+    /// score.
+    ///
+    /// # Errors
+    /// The code of the failure.
+    fn score(&self, hook: &str, doc: FindingsDocument) -> Result<Option<f64>, &'static str>;
+
     /// The run is over, or the plugin is no longer used.
     fn shutdown(self: Box<Self>);
+}
+
+/// The one outcome of a request that held one document.
+fn only<T>(
+    sent: Result<Vec<slopvac_plugins::DocOutcome<T>>, PluginError>,
+) -> Result<T, &'static str> {
+    let mut outcomes = sent.map_err(|e| e.slopvac_code())?;
+    match outcomes.pop() {
+        Some(one) => one.outcome.map_err(|e| e.slopvac_code()),
+        None => Err(PluginError::OutputInvalid(String::new()).slopvac_code()),
+    }
 }
 
 impl Hosted for Plugin {
@@ -582,6 +647,14 @@ impl Hosted for Plugin {
         bytes: &[u8],
     ) -> Result<Reply, &'static str> {
         Self::binary_extract(self, hook, format, bytes, None).map_err(|e| e.slopvac_code())
+    }
+
+    fn tag(&self, hook: &str, doc: Document) -> Result<Vec<PluginTag>, &'static str> {
+        only(Self::tag(self, hook, &[doc]))
+    }
+
+    fn score(&self, hook: &str, doc: FindingsDocument) -> Result<Option<f64>, &'static str> {
+        only(Self::score(self, hook, &[doc]))
     }
 
     fn shutdown(self: Box<Self>) {
@@ -692,6 +765,28 @@ impl PluginHost {
     }
 }
 
+impl PluginHost {
+    /// Tag one document through the tagger `hook`.
+    ///
+    /// # Errors
+    /// The host's failure, such as `plugin-timeout` or `plugin-hook-missing`.
+    pub(crate) fn tag(&self, hook: &str, doc: Document) -> Result<Vec<PluginTag>, HookFailure> {
+        self.with_started(HookKind::Tagger, hook, |plugin| plugin.tag(hook, doc))
+    }
+
+    /// Score one document through the scorer `hook`.
+    ///
+    /// # Errors
+    /// The host's failure.
+    pub(crate) fn score(
+        &self,
+        hook: &str,
+        doc: FindingsDocument,
+    ) -> Result<Option<f64>, HookFailure> {
+        self.with_started(HookKind::Scorer, hook, |plugin| plugin.score(hook, doc))
+    }
+}
+
 impl Drop for PluginHost {
     /// The run is over: a started plugin gets `shutdown` and `exit`.
     fn drop(&mut self) {
@@ -779,6 +874,14 @@ mod tests {
                 Some(code) => Err(code),
                 None => Ok(Reply::Failed(Failure::Malformed)),
             }
+        }
+
+        fn tag(&self, _hook: &str, _doc: Document) -> Result<Vec<PluginTag>, &'static str> {
+            Err("plugin-hook-missing")
+        }
+
+        fn score(&self, _hook: &str, _doc: FindingsDocument) -> Result<Option<f64>, &'static str> {
+            Err("plugin-hook-missing")
         }
 
         fn shutdown(self: Box<Self>) {}

@@ -403,6 +403,7 @@ config-help-upgrade-command text
 config-help-upgrade-download text
 config-help-use-one-of text
 config-hook-options-invalid error
+config-hook-scorer-twice text
 config-hook-suffix-built-in text
 config-hook-unclaimed error
 config-hook-unsupported error
@@ -706,6 +707,7 @@ engine-gate-dashes text
 engine-gate-density text
 engine-gate-errors text
 engine-gate-incomplete text
+engine-gate-plugin-score text
 engine-gate-score text
 engine-gate-warnings text
 engine-genres-need-assignments text
@@ -724,6 +726,7 @@ engine-git-timeout text
 engine-git-unreadable text
 engine-glob-invalid text
 engine-glob-limit text
+engine-hook-failed text
 engine-internal-error text
 engine-locale-category text
 engine-locale-citation text
@@ -2448,6 +2451,7 @@ rules-unavailable error
 rules-unknown-key text
 rules-unknown-key-nearest text
 rules-unsupported-format text
+scorer-score-missing notice
 self-about text
 self-unknown-subcommand text
 self-update-about text

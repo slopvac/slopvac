@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use slopvac_config::LoadedConfig;
-use slopvac_engine::{BinaryExtractor, Engine, EngineError, HookFailure};
+use slopvac_engine::{BinaryExtractor, CodeScorer, CodeTagger, Engine, EngineError, HookFailure};
 use slopvac_extract::{BinaryFormat, Deadline, Extractor, Failure, Family, Reply};
 use slopvac_plugin_loader::{BINARY_EXTRACTOR_KIND, Packs};
 
@@ -24,6 +24,7 @@ use super::Purpose;
 use super::messages::{ClaimantLabel, RuleCatalogError};
 use crate::errors::CliError;
 use crate::plugin_host::{self, PluginHost, Route, RouteKind};
+use crate::plugin_hooks::{PluginScorer, PluginTagger};
 
 /// The plugin id that names a built-in extractor in a mapping. It is reserved for the
 /// built-in plugin, so no synced plugin takes it.
@@ -148,6 +149,7 @@ impl FormatMap {
                 plugin: m.plugin.clone(),
                 hook: m.hook.clone(),
                 claim: Some(m.format.as_str().to_owned()),
+                min: None,
                 key: format!("formats.{}", m.format.as_str()),
                 place: m.place.clone(),
             });
@@ -181,6 +183,8 @@ impl FormatMap {
 pub(crate) struct Routing {
     ambiguous: Vec<(BinaryFormat, Vec<String>)>,
     plugins: Vec<(BinaryFormat, Arc<PluginHost>, String)>,
+    taggers: Vec<Arc<dyn CodeTagger>>,
+    scorers: Vec<Arc<dyn CodeScorer>>,
 }
 
 impl std::fmt::Debug for Routing {
@@ -254,6 +258,7 @@ impl Routing {
             plugin_host::check_options(config, &map.hooks)?;
         }
         plugin_host::check_suffixes(&map.hooks)?;
+        plugin_host::check_scorers(&map.hooks)?;
         plugin_host::check_claims(&map.hooks, packs)?;
         for mapped in &map.entries {
             let claimants = claims
@@ -287,6 +292,31 @@ impl Routing {
                     .push((mapped.format, Arc::clone(host), mapped.hook.clone()));
             }
         }
+        for route in &map.hooks {
+            let Some(host) = hosts.get(&route.plugin) else {
+                continue;
+            };
+            match route.kind {
+                RouteKind::Tagger => {
+                    let declared = plugin_host::declared(packs, route)
+                        .map(|d| d.tags.iter().cloned().collect())
+                        .unwrap_or_default();
+                    routing.taggers.push(Arc::new(PluginTagger {
+                        host: Arc::clone(host),
+                        hook: route.hook.clone(),
+                        label: route.label(),
+                        declared,
+                    }));
+                }
+                RouteKind::Scorer => routing.scorers.push(Arc::new(PluginScorer {
+                    host: Arc::clone(host),
+                    hook: route.hook.clone(),
+                    label: route.label(),
+                    min: route.min,
+                })),
+                _ => {}
+            }
+        }
         for (format, claimants) in claims.into_values() {
             if claimants.len() > 1 && map.get(format).is_none() {
                 let labels = claimants.iter().map(Claimant::label).collect();
@@ -303,6 +333,9 @@ impl Routing {
     /// As [`Engine::with_resolved_binary_extractor`]; the routes list only hooks that list
     /// their format, so it refuses none of them.
     pub(crate) fn apply(&self, engine: Engine) -> Result<Engine, EngineError> {
+        let engine = engine
+            .with_code_taggers(self.taggers.clone())
+            .with_code_scorers(self.scorers.clone());
         let engine = self
             .ambiguous
             .iter()
