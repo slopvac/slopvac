@@ -2,7 +2,9 @@ name: Release smoke test
 
 # Installs a published release the way users do and checks `slopvac --version`
 # against the tag: from the archive (with its published sha256), from the shell
-# installer, and, for stable tags, from the Homebrew tap.
+# installer, and, for stable tags, from the Homebrew tap. The shell installer job
+# also checks the signed installer: it installs the published archives and refuses
+# modified ones.
 #
 # It can only run once a GitHub release exists. Triggers:
 #   * workflow_run after "Release" succeeds on a tag push. The release.yml host
@@ -137,9 +139,44 @@ jobs:
           chmod +x "$bin"
           python3 scripts/release_smoke.py expect-version "$TAG" "$("$bin" --version)"
 
+  installer-signature:
+    name: Verify the shell installer signature
+    needs: resolve
+    if: needs.resolve.outputs.dist == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      sha256: ${{ steps.verify.outputs.sha256 }}
+    env:
+      TAG: ${{ needs.resolve.outputs.tag }}
+      REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the installer and its signature
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" --repo "$REPO" --dir assets \
+            --pattern slopvac-installer.sh --pattern slopvac-installer.sh.minisig
+
+      # minisign installs on Linux runners only, so this job verifies the signature once
+      # and hands the sha256 of the verified bytes to every shell installer job.
+      - name: Install minisign
+        run: bash scripts/install_minisign.sh
+
+      - name: Verify the installer signature against the committed key
+        id: verify
+        run: |
+          set -euo pipefail
+          python3 scripts/release_signing.py verify assets/slopvac-installer.sh
+          echo "sha256=$(sha256sum assets/slopvac-installer.sh | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
   shell-installer:
     name: Shell installer on ${{ matrix.os }}
-    needs: resolve
+    needs: [resolve, installer-signature]
     if: needs.resolve.outputs.dist == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
@@ -151,19 +188,39 @@ jobs:
       TAG: ${{ needs.resolve.outputs.tag }}
       REPO: ${{ github.repository }}
       GH_TOKEN: ${{ github.token }}
+      INSTALLER_SHA256: ${{ needs.installer-signature.outputs.sha256 }}
       SLOPVAC_NO_MODIFY_PATH: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      - name: Download the installer and the archives
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" --repo "$REPO" --dir assets \
+            --pattern slopvac-installer.sh --pattern 'slopvac-*.tar.gz'
+
+      - name: Require the installer whose signature was verified
+        run: |
+          set -euo pipefail
+          echo "$INSTALLER_SHA256  slopvac-installer.sh" > "$RUNNER_TEMP/installer.sha256"
+          python3 scripts/release_smoke.py verify-sha256 \
+            assets/slopvac-installer.sh "$RUNNER_TEMP/installer.sha256"
+
       - name: Install with slopvac-installer.sh
         run: |
           set -euo pipefail
-          gh release download "$TAG" --repo "$REPO" --dir assets --pattern slopvac-installer.sh
           export CARGO_HOME="$RUNNER_TEMP/cargo-home"
           sh assets/slopvac-installer.sh
           python3 scripts/release_smoke.py expect-version "$TAG" "$("$CARGO_HOME/bin/slopvac" --version)"
+
+      # The released installer must install the published archives and refuse valid
+      # archives with a changed binary, so a release without embedded sha256 values fails.
+      - name: Install genuine archives and refuse modified ones
+        run: |
+          python3 scripts/release_smoke.py check-installer \
+            assets/slopvac-installer.sh assets "$TAG" --work "$RUNNER_TEMP/installer-check"
 
   homebrew:
     name: Homebrew on ${{ matrix.os }}

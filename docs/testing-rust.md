@@ -65,7 +65,7 @@ The scheduled workflow `rust-fuzz.yml` runs every target for 5 minutes each nigh
 
 ## Mutation testing
 
-`just mutants` runs cargo-mutants, which changes the code and reports changes that no test catches. Pass a crate name to limit the run: `just mutants slopvac-text`. Settings live in `.cargo/mutants.toml`. A full run takes hours, so `mutation.yml` runs it weekly and on demand through the shared mutation workflow. On a pull request the same workflow mutates only the changed lines. Neither run gates a pull request, and both report the surviving mutants in the job summary and the `results` output. Each survivor is behaviour a test should pin down.
+`just mutants` runs cargo-mutants, which changes the code and reports changes that no test catches. Pass a crate name to limit the run: `just mutants slopvac-text`. Settings live in `.cargo/mutants.toml`. A full run takes hours, so `mutation.yml` runs it weekly and on demand through the shared mutation workflow. On a pull request the same workflow mutates the changed lines and the code that a test the change touches or deletes covers. Neither run gates a pull request. Both list at most 50 surviving mutants, with the total, in the job summary and the `results` output. The workflow uploads no `mutants.out` artifact, so run `just mutants` locally for the full output. Each survivor is behaviour a test should pin down.
 
 ## Benchmarks
 

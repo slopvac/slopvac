@@ -4,8 +4,13 @@ name: Mutation testing
 # tests do not pin down) and gates nothing: a pull request is never blocked, and the Tests job
 # does not wait for it (slopvac-8l4.14.12, slopvac-8l4.23.188).
 #
-#   pull request  the changed lines only (mode pr), within the shared 15 minute budget.
+#   pull request  the changed lines, and the code that a test the change touches or deletes
+#                 covers (mode pr), within the shared 15 minute budget.
 #   schedule      the whole workspace (mode release), weekly, and on a manual dispatch.
+#
+# The job summary and the `results` output list at most 50 survivors and give the total. The
+# shared workflow uploads no `mutants.out` artifact; run `just mutants` locally for the full
+# output.
 #
 # Neither run sets `gate`: no baseline mutation score is recorded yet, so any min-score would
 # be a guess. Set `gate: true` on the full run once a baseline exists. Settings of the tool live

@@ -12,6 +12,12 @@ Subcommands:
       exit 0 when OUTPUT is exactly what ``slopvac --version`` prints for TAG
   verify-sha256 FILE CHECKSUM_FILE
       exit 0 when FILE hashes to the digest in CHECKSUM_FILE
+  check-installer INSTALLER ARCHIVES TAG --work DIR
+      run the release shell installer twice through ``--download-url``: against the
+      release archives in ARCHIVES, where it must install the binary of one of them
+      that prints the TAG version, and against copies whose binary was changed, where
+      it must fail and install nothing. The changed copies are valid archives, so only
+      the embedded sha256 can stop them.
 
 The tag arrives from a release event or a workflow input, so the workflow passes
 it only through the environment and this script is the single place that decides
@@ -21,9 +27,14 @@ whether it is well formed.
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
+import io
+import os
 import re
+import subprocess
 import sys
+import tarfile
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -88,6 +99,93 @@ def verify_sha256(path: Path, checksum_file: Path) -> None:
         )
 
 
+def _binary_of(archive: Path) -> bytes:
+    with tarfile.open(archive, mode="r:gz") as tar:
+        for member in tar.getmembers():
+            if member.isfile() and Path(member.name).name == "slopvac":
+                handle = tar.extractfile(member)
+                if handle is not None:
+                    return handle.read()
+    raise ValueError(f"{archive.name} holds no slopvac binary")
+
+
+def _tamper(archive: Path, target: Path) -> None:
+    """Write a valid copy of `archive` whose slopvac binary has one more line."""
+    buffer = io.BytesIO()
+    with tarfile.open(archive, mode="r:gz") as source:
+        with gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0) as zipped:
+            with tarfile.open(fileobj=zipped, mode="w") as copy:
+                for member in source.getmembers():
+                    handle = source.extractfile(member) if member.isfile() else None
+                    data = handle.read() if handle is not None else b""
+                    if member.isfile() and Path(member.name).name == "slopvac":
+                        data += b"\n# tampered\n"
+                    member.size = len(data)
+                    copy.addfile(member, io.BytesIO(data) if member.isfile() else None)
+    target.write_bytes(buffer.getvalue())
+
+
+def _run_installer(
+    installer: Path, archives: Path, root: Path
+) -> tuple[subprocess.CompletedProcess[str], Path]:
+    home, cargo = root / "home", root / "cargo"
+    home.mkdir(parents=True)
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": str(home),
+        "CARGO_HOME": str(cargo),
+        "XDG_CONFIG_HOME": str(home / "config"),
+        "SLOPVAC_NO_MODIFY_PATH": "1",
+        "SLOPVAC_DISABLE_UPDATE": "1",
+    }
+    result = subprocess.run(
+        ["sh", str(installer), "--download-url", archives.resolve().as_uri()],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+    return result, root
+
+
+def _files(root: Path) -> list[Path]:
+    return sorted(p for p in root.rglob("*") if p.is_file())
+
+
+def check_installer(installer: Path, archives: Path, tag: str, work: Path) -> None:
+    """See ``check-installer`` in the module docstring."""
+    genuine = sorted(archives.glob("slopvac-*.tar.gz"))
+    if not genuine:
+        raise ValueError(f"{archives} holds no slopvac-*.tar.gz archive")
+    binaries = {_binary_of(archive) for archive in genuine}
+
+    result, root = _run_installer(installer, archives, work / "genuine")
+    if result.returncode != 0:
+        raise ValueError(
+            f"the installer refused the release archives (exit {result.returncode}):\n"
+            + result.stderr
+        )
+    installed = root / "cargo" / "bin" / "slopvac"
+    if not installed.is_file() or installed.read_bytes() not in binaries:
+        raise ValueError("the installer did not install the binary of a release archive")
+    version = subprocess.run(
+        [str(installed), "--version"], capture_output=True, text=True, check=True
+    )
+    expect_version(tag, version.stdout)
+
+    tampered = work / "tampered-archives"
+    tampered.mkdir(parents=True)
+    for archive in genuine:
+        _tamper(archive, tampered / archive.name)
+    result, root = _run_installer(installer, tampered, work / "tampered")
+    if result.returncode == 0:
+        raise ValueError("the installer installed a tampered archive")
+    left = _files(root)
+    if left:
+        raise ValueError(f"the refused install left files: {[str(p) for p in left]}")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -100,6 +198,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     verify = sub.add_parser("verify-sha256")
     verify.add_argument("file", type=Path)
     verify.add_argument("checksum_file", type=Path)
+    check = sub.add_parser("check-installer")
+    check.add_argument("installer", type=Path)
+    check.add_argument("archives", type=Path)
+    check.add_argument("tag")
+    check.add_argument("--work", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
         if args.command == "parse-tag":
@@ -111,9 +214,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"latest={str(latest).lower()}")
         elif args.command == "expect-version":
             expect_version(args.tag, args.output)
+        elif args.command == "check-installer":
+            check_installer(args.installer, args.archives, args.tag, args.work)
         else:
             verify_sha256(args.file, args.checksum_file)
-    except (ValueError, OSError) as err:
+    except (ValueError, OSError, subprocess.SubprocessError, tarfile.TarError) as err:
         print(f"error: {err}", file=sys.stderr)
         return 1
     return 0
