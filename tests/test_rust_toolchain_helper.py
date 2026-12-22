@@ -340,9 +340,13 @@ RUNTIME_SETUP = (
     "jdx/mise-action@",
 )
 # The security checks that must run before any code from the checkout: the tree secrets scan
-# and the merge-group dependency review of Quick checks (tests/test_merge_group_ci.py).
-# They run no cargo, so they may sit between checkout and the helper.
-ISOLATED_SCAN_ACTIONS = ("actions/dependency-review-action@",)
+# and the merge-group dependency review of Quick checks (tests/test_merge_group_ci.py), and
+# the pin check of the lint job (tests/test_lint_suites.py). They run no cargo, so they may
+# sit between checkout and the helper.
+ISOLATED_SCAN_ACTIONS = (
+    "actions/dependency-review-action@",
+    "suzuki-shunsuke/pinact-action@",
+)
 ISOLATED_SCAN_COMMAND = "gitleaks dir . "
 
 

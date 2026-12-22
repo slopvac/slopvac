@@ -45,35 +45,52 @@ jobs:
           # `HEAD^1` of a pull request's merge commit is its base.
           fetch-depth: ${{ inputs.ci && '0' || '2' }}
 
+      # pinact reads the checked-out revision, so it runs before any script from the checkout.
+      # It also requires a version comment on every SHA pin, which the shared pin check does
+      # not.
+      - name: "pinact: verify the action pins"
+        if: ${{ inputs.ci || inputs.action }}
+        uses: suzuki-shunsuke/pinact-action@b1a1f46bb10f2908950d95f626ca8cc109e2cf7d # v3.1.0
+        with:
+          fix: "false"
+          skip_push: "true"
+
+      # Setup steps run whatever an unrelated one did. A suite names the setup it needs in
+      # its own condition, through the step outcomes.
       # The agnix gate, lychee and the prose gate run cargo.
       - name: Install the pinned toolchain
-        if: ${{ inputs.ci || inputs.docs }}
+        id: rust
+        if: ${{ !cancelled() && (inputs.ci || inputs.docs) }}
         run: bash scripts/ci/install-rust-toolchain.sh
       - name: Set up Python
-        if: ${{ inputs.ci }}
+        id: python
+        if: ${{ !cancelled() && inputs.ci }}
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
       - name: Install cargo-binstall
-        if: ${{ inputs.ci || inputs.docs }}
+        id: binstall
+        if: ${{ !cancelled() && (inputs.ci || inputs.docs) && steps.rust.outcome == 'success' }}
         run: bash scripts/install_cargo_binstall.sh
         env:
           BINSTALL_DISABLE_TELEMETRY: "true"
       - name: Install uv
-        if: ${{ inputs.complexity }}
+        id: uv
+        if: ${{ !cancelled() && inputs.complexity }}
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: "0.13.4"
           enable-cache: true
 
       - name: "workflow-lint: install agnix"
-        if: ${{ !cancelled() && inputs.ci }}
+        id: agnix
+        if: ${{ !cancelled() && inputs.ci && steps.rust.outcome == 'success' && steps.binstall.outcome == 'success' }}
         run: cargo binstall agnix-cli@0.52.2 --no-confirm
       - name: "workflow-lint: test the staged agnix gate"
-        if: ${{ !cancelled() && inputs.ci }}
+        if: ${{ !cancelled() && inputs.ci && steps.python.outcome == 'success' && steps.agnix.outcome == 'success' }}
         run: python3 scripts/test-agnix-hook.py
       - name: "workflow-lint: check the PR agnix inputs"
-        if: ${{ !cancelled() && inputs.ci }}
+        if: ${{ !cancelled() && inputs.ci && steps.python.outcome == 'success' && steps.agnix.outcome == 'success' }}
         env:
           BASE_SHA: >-
             ${{ github.event.pull_request.base.sha ||
@@ -94,10 +111,11 @@ jobs:
           python3 scripts/check-agnix-staged.py
 
       - name: "lychee: install lychee"
-        if: ${{ !cancelled() && inputs.docs }}
+        id: lychee
+        if: ${{ !cancelled() && inputs.docs && steps.rust.outcome == 'success' && steps.binstall.outcome == 'success' }}
         run: cargo binstall lychee@0.24.2 --no-confirm
       - name: "lychee: check the links"
-        if: ${{ !cancelled() && inputs.docs }}
+        if: ${{ !cancelled() && inputs.docs && steps.lychee.outcome == 'success' }}
         run: >-
           lychee --config .lychee.toml --no-progress README.md
           packages/slopvac-lint/README.md packages/slopvac-lint/docs/
@@ -106,17 +124,8 @@ jobs:
         if: ${{ !cancelled() && inputs.docs }}
         run: npx --yes markdownlint-cli2@0.18.1
 
-      # pinact also requires a version comment on every SHA pin, which the shared pin check
-      # does not.
-      - name: "pinact: verify the action pins"
-        if: ${{ !cancelled() && (inputs.ci || inputs.action) }}
-        uses: suzuki-shunsuke/pinact-action@b1a1f46bb10f2908950d95f626ca8cc109e2cf7d # v3.1.0
-        with:
-          fix: "false"
-          skip_push: "true"
-
       - name: "complexity: measure the target complexity"
-        if: ${{ !cancelled() && inputs.complexity }}
+        if: ${{ !cancelled() && inputs.complexity && steps.uv.outcome == 'success' }}
         run: |
           set -euo pipefail
           set +e
@@ -151,6 +160,7 @@ jobs:
       # A pull request lints the documents it changed. The queue, a dispatch and a change to
       # routing or lint config lint the whole tree (scripts/ci/docs_scope.py).
       - name: "prose: scope the prose gate"
+        id: scope
         if: ${{ !cancelled() && inputs.docs }}
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -177,14 +187,19 @@ jobs:
             'packages/slopvac-lint/examples/**') }}
       # Restore only: the `warm-cache` job writes it, on main.
       - name: "prose: cache cargo artifacts"
-        if: ${{ !cancelled() && inputs.docs && steps.binary.outputs.cache-hit != 'true' }}
+        if: >-
+          ${{ !cancelled() && inputs.docs && steps.binary.outcome == 'success' &&
+          steps.binary.outputs.cache-hit != 'true' && steps.rust.outcome == 'success' }}
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: docs-debug
           add-job-id-key: "false"
           save-if: "false"
       - name: "prose: build the slopvac binary"
-        if: ${{ !cancelled() && inputs.docs && steps.binary.outputs.cache-hit != 'true' }}
+        id: build
+        if: >-
+          ${{ !cancelled() && inputs.docs && steps.binary.outcome == 'success' &&
+          steps.binary.outputs.cache-hit != 'true' && steps.rust.outcome == 'success' }}
         run: cargo build --locked -p slopvac
       # Off a pull request, or when routing or lint config changed, `docs` and
       # `packages/slopvac-lint/docs` are passed as directories, not as lists of files, and
@@ -197,7 +212,10 @@ jobs:
       # the invocation was invalid, for example a config that is not on schema 3). Exit 2
       # is never a pass. The step prints the real exit code and re-raises it.
       - name: "prose: gate this repo's own docs"
-        if: ${{ !cancelled() && inputs.docs }}
+        if: >-
+          ${{ !cancelled() && inputs.docs && steps.scope.outcome == 'success' &&
+          steps.binary.outcome == 'success' &&
+          (steps.binary.outputs.cache-hit == 'true' || steps.build.outcome == 'success') }}
         env:
           SLOPVAC_NO_UPDATE_CHECK: "1"
           SLOPVAC_OFFLINE: "1"

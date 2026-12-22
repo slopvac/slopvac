@@ -504,10 +504,15 @@ def test_a_starter_config_only_change_reaches_the_prose_gate():
     (prose,) = [
         s
         for s in load("lint.yml")["jobs"]["lint-suites"]["steps"]
-        if s.get("name") == "prose: gate this repo's own docs"
+        if "target/debug/slopvac lint" in s.get("run", "")
     ]
-    assert evaluate_expr(prose["if"], {"inputs.docs": docs}) is True
-    assert evaluate_expr(prose["if"], {"inputs.docs": False}) is False
+    ready = {
+        "steps.scope.outcome": "success",
+        "steps.binary.outcome": "success",
+        "steps.binary.outputs.cache-hit": "true",
+    }
+    assert evaluate_expr(prose["if"], {"inputs.docs": docs, **ready}) is True
+    assert evaluate_expr(prose["if"], {"inputs.docs": False, **ready}) is False
 
 
 @pytest.mark.parametrize("path", ["docs/new-guide.md", "docs/design/x.md", "README.md"])

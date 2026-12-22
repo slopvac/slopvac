@@ -252,7 +252,8 @@ jobs:
   # each take a runner for seconds, so they run here as steps with the conditions their
   # jobs had, and cost no runner slot of their own.
   #
-  # The two security checks run first: gitleaks installs before the checkout, and the tree
+  # The daily run skips both gitleaks steps, as the old tree-scan job did. The two security
+  # checks run first: gitleaks installs before the checkout, and the tree
   # scan and the dependency review follow the checkout directly, before any step that runs
   # code from it. A script from the checkout could change the files and the environment the
   # scans read (tests/test_merge_group_ci.py checks the order).
@@ -271,6 +272,7 @@ jobs:
     steps:
       # Installed before the checkout, so no file in the checkout reaches the install.
       - name: Install gitleaks
+        if: github.event_name != 'schedule'
         run: |
           set -euo pipefail
           case "$(uname -m)" in
@@ -300,6 +302,7 @@ jobs:
       # tree mode, so it stays local. Its ignore list is an empty file on the runner, so a
       # .gitleaksignore in the change cannot hide a finding from it.
       - name: Scan the tree
+        if: github.event_name != 'schedule'
         run: |
           gitleaks dir . --redact --no-banner --exit-code 1 \
             --config .gitleaks.toml \

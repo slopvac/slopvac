@@ -22,14 +22,41 @@ import pytest
 import yaml
 
 from scripts.ci import plugins_check as pc
+from tests.workflow_expr import evaluate as evaluate_expr
 
 ROOT = Path(__file__).resolve().parents[1]
 TEST = yaml.safe_load((ROOT / ".github" / "workflows" / "test.yml").read_text())
 CLASSES = yaml.safe_load((ROOT / ".github" / "ci-paths.yml").read_text())
 JOBS = TEST["jobs"]
-# The plugin checks are the `Plugins: ` steps of quick-lint (Quick checks).
+# The plugin checks are steps of quick-lint (Quick checks), found by what they run, so
+# relabelling a step cannot drop it from the assertions below.
 JOB = JOBS["quick-lint"]
-STEPS = [s for s in JOB["steps"] if s.get("name", "").startswith("Plugins: ")]
+
+
+def _step(*fragments: str) -> dict:
+    """The one quick-lint step whose command or action holds every fragment."""
+    found = [
+        s
+        for s in JOB["steps"]
+        if all(f in f"{s.get('run', '')} {s.get('uses', '')} {s.get('with', '')}" for f in fragments)
+    ]
+    assert len(found) == 1, (fragments, found)
+    return found[0]
+
+
+FETCH = _step("git fetch --no-tags --unshallow origin")
+TITLE = _step("check_plugin_title.py")
+SELECT = _step("plugins_check.py select")
+METADATA = _step("plugins_check.py metadata")
+CACHE = _step("Swatinem/rust-cache", "'key': 'plugins'")
+BUILD = _step("cargo build --release --locked -p slopvac")
+HEAD_LEG = _step("plugins_check.py run", "--label HEAD")
+MINISIGN = _step("install_minisign.sh")
+DOWNLOAD = _step("plugins_check.py release")
+RELEASE_LEG = _step("plugins_check.py run", "--release")
+ROUTED = [FETCH, TITLE, SELECT]
+CHANGED = [METADATA, CACHE, BUILD, HEAD_LEG, MINISIGN, DOWNLOAD]
+STEPS = [*ROUTED, *CHANGED, RELEASE_LEG]
 
 MANIFEST = """schema_version = 3
 id = "{name}"
@@ -1037,16 +1064,29 @@ def test_the_plugins_class_covers_the_plugin_tree_and_the_helper():
 
 
 def test_the_steps_route_on_their_class_and_the_job_skips_drafts_and_pushes():
-    job = " ".join(JOB["if"].split())
     assert JOB["needs"] == "changes"
-    assert "github.event.pull_request.draft != true" in job
-    assert "github.event_name != 'push'" in job
-    routed = [s for s in STEPS if not s["if"].startswith("steps.")]
-    assert routed
-    for step in routed:
-        assert step["if"] == (
-            "needs.changes.outputs.force_all == 'true' || needs.changes.outputs.plugins == 'true'"
+
+    def job_runs(event: str, draft: bool) -> bool:
+        return evaluate_expr(
+            JOB["if"],
+            {"github.event_name": event, "github.event.pull_request.draft": draft},
         )
+
+    assert job_runs("pull_request", False)
+    assert job_runs("merge_group", False)
+    assert not job_runs("pull_request", True)
+    assert not job_runs("push", False)
+    for step in ROUTED:
+        for force_all, plugins, runs in [
+            ("false", "false", False),
+            ("true", "false", True),
+            ("false", "true", True),
+        ]:
+            context = {
+                "needs.changes.outputs.force_all": force_all,
+                "needs.changes.outputs.plugins": plugins,
+            }
+            assert evaluate_expr(step["if"], context) is runs, (step["run"], context)
 
 
 def test_the_gate_needs_the_job_that_holds_the_checks():
@@ -1081,7 +1121,7 @@ def test_the_steps_pin_actions_drop_credentials_and_fetch_the_history():
     checkout = next(s for s in JOB["steps"] if s.get("uses", "").startswith("actions/checkout@"))
     assert checkout["with"]["persist-credentials"] is False
     # The diff reads the base commit: the first plugin step deepens the shallow checkout.
-    assert "git fetch --no-tags --unshallow origin" in STEPS[0]["run"]
+    assert STEPS[0] is FETCH
     assert int(JOB["timeout-minutes"]) > 0
 
 
@@ -1091,10 +1131,7 @@ def test_no_event_text_is_inlined_into_a_run_script():
 
 def test_the_metadata_step_passes_the_pr_number_and_no_title():
     # The helper reads the title through the API, so a re-run sees a corrected title.
-    step = next(
-        s for s in STEPS if s.get("name") == "Plugins: Check versions and the slopvac_api rule"
-    )
-    env = step["env"]
+    env = METADATA["env"]
     assert env["PR_NUMBER"] == "${{ github.event.pull_request.number }}"
     assert env["QUEUE_REF"] == "${{ github.event.merge_group.head_ref }}"
     assert "PR_TITLE" not in env
@@ -1102,15 +1139,13 @@ def test_the_metadata_step_passes_the_pr_number_and_no_title():
 
 
 def test_the_build_and_release_steps_run_only_for_a_changed_plugin():
-    gated = {
-        step["name"]: step.get("if")
-        for step in STEPS
-        if step.get("name") not in {
-            "Plugins: Fetch the history the plugin diff reads",
-            "Plugins: Select the changed plugins",
-            "Plugins: Refuse a releasing title on a plugin directory change",
-        }
-    }
-    release_leg = "Plugins: Validate, test and double-build with the release binary"
-    assert gated.pop(release_leg) == "steps.release.outputs.found == 'true'"
-    assert set(gated.values()) == {"steps.select.outputs.changed == 'true'"}
+    for step in CHANGED:
+        for changed, runs in [("true", True), ("false", False), ("", False)]:
+            context = {"steps.select.outputs.changed": changed}
+            assert evaluate_expr(step["if"], context) is runs, (step, changed)
+    for found, runs in [("true", True), ("false", False), ("", False)]:
+        context = {"steps.release.outputs.found": found}
+        assert evaluate_expr(RELEASE_LEG["if"], context) is runs
+    # The step ids that the conditions read are the ones the steps carry.
+    assert SELECT["id"] == "select"
+    assert DOWNLOAD["id"] == "release"
