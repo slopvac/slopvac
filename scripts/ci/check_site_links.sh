@@ -4,7 +4,8 @@
 # Inputs come from the environment, never from workflow expressions:
 #   LINK_ROOT  the lychee --root-dir that absolute links resolve against
 #   LINK_SITE  the directory holding index.html and the v3/ pages
-#   LINK_OUT   the report path
+#   LINK_OUT   the report path; on failure the script also prints it, and appends it to
+#              the job summary when GITHUB_STEP_SUMMARY is set
 #
 # The page list comes from find and reaches lychee as an array, so no shell ever expands
 # a glob that lychee's own glob handling would treat differently. The script fails when
@@ -29,6 +30,16 @@ if [[ "${#pages[@]}" == 0 ]]; then
 fi
 
 mkdir -p "$(dirname "$LINK_OUT")"
+status=0
 lychee --config .lychee.toml --offline --no-progress \
   --root-dir "$LINK_ROOT" --output "$LINK_OUT" \
-  "$LINK_SITE/index.html" "${pages[@]}"
+  "$LINK_SITE/index.html" "${pages[@]}" || status=$?
+if [[ "$status" != 0 ]]; then
+  # The report holds the broken URLs; lychee does not print them itself at this verbosity.
+  echo "::error::broken links in the built site (report: $LINK_OUT)" >&2
+  cat -- "$LINK_OUT" >&2 || true
+  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    cat -- "$LINK_OUT" >> "$GITHUB_STEP_SUMMARY" || true
+  fi
+fi
+exit "$status"

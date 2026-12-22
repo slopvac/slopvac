@@ -52,6 +52,8 @@ def _check(tmp_path: Path, prefix: str, target: str) -> subprocess.CompletedProc
 def test_a_broken_link_on_a_nested_page_fails_the_check(tmp_path, prefix):
     result = _check(tmp_path, prefix, "/v3/missing.html")
     assert result.returncode != 0, result.stdout + result.stderr
+    # The maintainer sees which link broke without opening an artifact.
+    assert "missing.html" in result.stderr
 
 
 @pytest.mark.parametrize("prefix", ["/slopvac", ""], ids=["pages-base", "root-base"])
