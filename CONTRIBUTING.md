@@ -65,7 +65,7 @@ Rust CI runs rustfmt, clippy, rustdoc, nextest and doctests. The block under Rus
 
 A separate workflow, `tag-roots.yml`, runs after pushes to main and weekly, and fails when any remote tag points at a commit outside this repository's history. To catch a stray tag before it leaves your machine, run `prek install -t pre-push`. The hook then refuses any push while a local tag has a different root commit, and it lists those tags by full ref name. Remove each listed tag by hand with `git update-ref --no-deref -d <ref>`, using the full ref name as listed, which works for symbolic tags and for names that start with a hyphen.
 
-Licences: `deny.toml` allows permissive licences only. The CC BY-SA 4.0 part-of-speech model covers the model file, so add a per-crate exception for the crate that embeds it. Never add CC BY-SA to the global allow list.
+Licences: `deny.toml` allows permissive licences plus MPL-2.0. The CC BY-SA 4.0 part-of-speech model covers the model file, so add a per-crate exception for the crate that embeds it. Never add CC BY-SA to the global allow list.
 
 ## Rules
 

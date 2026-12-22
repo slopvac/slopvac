@@ -15,9 +15,14 @@ targets = [
 [licenses]
 confidence-threshold = 0.9
 unused-allowed-license = "allow"
-# Permissive licences only. The vendored PCRE2 C library (BSD-3-Clause with a
-# PCRE2 exception) is not a crate, so cargo-deny cannot see it: pcre2-sys builds
-# it from bundled sources and declares only its own MIT OR Unlicense licence.
+# Permissive licences, plus MPL-2.0 (owner decision 2026-12-22): MPL-2.0 is file-level
+# copyleft. Shipping an MPL file in a binary obliges us to keep its notice and to tell
+# recipients where the source of that file is (MPL-2.0 section 3.2); cargo-deny does not
+# enforce either duty. For an unmodified crate, name its crates.io source in the release
+# notices. The vendored
+# PCRE2 C library (BSD-3-Clause with a PCRE2 exception) is not a crate, so cargo-deny
+# cannot see it: pcre2-sys builds it from bundled sources and declares only its own MIT
+# OR Unlicense licence.
 # BSD-3-Clause stays in the allow list below for crates that carry that licence,
 # and the release notices must ship the PCRE2 notice itself.
 allow = [
@@ -25,13 +30,14 @@ allow = [
   "Apache-2.0 WITH LLVM-exception",
   "BSD-2-Clause",
   "BSD-3-Clause",
+  "CDLA-Permissive-2.0",
   "ISC",
   "MIT",
   "MIT-0",
+  "MPL-2.0",
   "Unicode-3.0",
   "Unlicense",
   "Zlib",
-  "CDLA-Permissive-2.0",
 ]
 # The embedded part-of-speech model is CC BY-SA 4.0 and covers the model file
 # only. The exception is scoped to the crate that embeds it. cargo-deny does not

@@ -215,3 +215,48 @@ def test_every_installer_run_uses_the_bytes_whose_signature_was_verified():
     assert any("release_smoke.py check-installer" in run for run in runs)
     assert "slopvac-*.tar.gz" in next(r for r in runs if "gh release download" in r)
     assert {"macos-15", "ubuntu-24.04"} <= set(job["strategy"]["matrix"]["os"])
+
+
+INTEL_MACOS = ("macos-13", "macos-15-intel", "macos-15-large", "macos-12")
+
+
+def _is_intel_macos(os_label: str) -> bool:
+    return any(label in str(os_label) for label in INTEL_MACOS)
+
+
+def _matrix_rows(workflow: dict, jobs=None) -> list[tuple[str, dict]]:
+    rows = []
+    for name, job in workflow["jobs"].items():
+        if jobs is not None and name not in jobs:
+            continue
+        matrix = job.get("strategy", {}).get("matrix", {})
+        rows += [(name, row) for row in matrix.get("include", [])]
+        rows += [(name, {"os": os}) for os in matrix.get("os", [])]
+    return rows
+
+
+def _load(name: str) -> dict:
+    path = ROOT / ".github" / "workflows" / name
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def test_no_test_matrix_runs_on_an_intel_macos_runner():
+    # Heavy tier and release smoke: every row is a test row.
+    for name in ("heavy.yml", "release-smoke.yml"):
+        rows = _matrix_rows(_load(name))
+        assert rows, name
+        for job, row in rows:
+            assert not _is_intel_macos(row.get("os", "")), (name, job, row)
+            assert not _is_intel_macos(row.get("runner", "")), (name, job, row)
+    # Wheels: Intel is built, so it may stay, but its smoke test must not run.
+    wheels = _load("wheels.yml")
+    smoke = next(
+        step
+        for step in wheels["jobs"]["build"]["steps"]
+        if "uvx" in step.get("run", "")
+    )
+    for _job, row in _matrix_rows(wheels):
+        if _is_intel_macos(row["os"]):
+            assert not row.get("smoke"), row
+            assert row["target"] == "x86_64-apple-darwin"
+    assert "matrix.target != 'x86_64-apple-darwin'" in smoke["if"]

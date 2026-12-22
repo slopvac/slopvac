@@ -111,7 +111,6 @@ def test_each_split_leg_runs_both_partitions_and_its_doctests_once():
         "linux-x64-musl": split,
         "linux-arm64-musl": [""],
         "macos-arm64": [""],
-        "macos-x64": split,
     }
     assert "$PARTITION" in test["run"]
     assert doctest_runs == dict.fromkeys(partitions, 1)

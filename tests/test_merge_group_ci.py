@@ -436,7 +436,6 @@ EVERY_RUST_LEG = {
     "linux-x64-musl": ("ubuntu-latest", "x86_64-unknown-linux-musl"),
     "linux-arm64-musl": ("ubuntu-24.04-arm", "aarch64-unknown-linux-musl"),
     "macos-arm64": ("macos-latest", None),
-    "macos-x64": ("macos-15-intel", None),
 }
 EVERY_PYTHON = ["3.11", "3.12", "3.13", "3.14"]
 HEAVY_RUST = load("heavy.yml")["jobs"]["rust"]
@@ -510,7 +509,6 @@ HEAVY_ROWS = [
     *split("linux-x64-musl"),
     rust_row("linux-arm64-musl"),
     rust_row("macos-arm64"),
-    *split("macos-x64"),
 ]
 
 

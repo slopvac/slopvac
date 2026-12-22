@@ -11,6 +11,7 @@ The `slopvac` binary ships through cargo-dist (`dist`). The configuration lives 
 - A shell installer and a Homebrew formula pushed to `slopvac/homebrew-tap`.
 - GitHub build attestations, checksums, a CycloneDX SBOM, and binaries built with `cargo-auditable`.
 - A minisign signature (`<file>.minisig`) for every published file: archives, installers, the Homebrew formula, checksum files, and the SBOM.
+- Third-party notices. Before a release, check that they keep the notice of every MPL-2.0 crate in the binary and name its crates.io source, as [MPL-2.0 section 3.2](https://www.mozilla.org/en-US/MPL/2.0/#distribution-of-executable-form) requires; `cargo-deny` does not check this. They also carry the PCRE2 notice.
 
 ## Windows
 
@@ -237,7 +238,7 @@ Each release of major 3 and later publishes in this order: build, upload to the 
 
 `.github/workflows/release-smoke.yml` installs a published release and runs `slopvac --version` for each route, then compares the output with the tag:
 
-- the archive for each of the five targets, after checking the published `.sha256` file.
+- the archive for each of the four tested targets (Linux x86_64 glibc and musl, Linux arm64, macOS arm64), after checking the published `.sha256` file. The macOS x86_64 archive is built, checksummed and published, but no job runs it; a green run is not Intel validation. The wheel smoke test skips the Intel wheel the same way.
 - the shell installer on Linux and macOS.
 - `brew install slopvac/tap/slopvac` on Linux and macOS. It runs only when the tag is the repository's latest stable release, because the tap serves only that one; for an older tag the workflow logs why it skipped. It retries for about ten minutes, because the tap updates after the release.
 

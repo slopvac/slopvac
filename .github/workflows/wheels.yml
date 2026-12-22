@@ -41,7 +41,7 @@ jobs:
             smoke: true
           - os: macos-15-intel
             target: x86_64-apple-darwin
-            smoke: true
+            smoke: false
           - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             manylinux: auto
@@ -82,8 +82,9 @@ jobs:
           manylinux: ${{ matrix.manylinux || 'off' }}
           args: --manifest-path crates/slopvac/Cargo.toml --out wheelhouse
 
+      # Intel macOS is built and uploaded but never tested (owner decision).
       - name: Smoke test with uvx
-        if: ${{ matrix.smoke }}
+        if: ${{ matrix.smoke && matrix.target != 'x86_64-apple-darwin' }}
         shell: bash
         run: |
           set -euo pipefail

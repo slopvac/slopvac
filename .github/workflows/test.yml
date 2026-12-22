@@ -860,7 +860,7 @@ jobs:
   # reached the merge queue: on #838 rustix's RawMode is u16 on macOS and u32 on Linux.
   # This job type-checks both macOS targets from Linux. `cargo check` links nothing, and
   # zig compiles the C in the build scripts, so no Apple SDK is needed. It also runs in
-  # the queue, which tests macos-x64 but not macos-arm64, and on main to save its cache.
+  # the queue, which runs no macOS test leg (heavy.yml runs nightly and on dispatch), and on main to save its cache.
   rust-macos-check:
     name: Rust macOS cross-check
     needs: changes
