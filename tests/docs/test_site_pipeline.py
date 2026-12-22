@@ -540,3 +540,17 @@ def test_binary_extractor_wording_is_not_the_extractor_kind(tmp_path: Path) -> N
     patterns = capabilities.unwired_kind_patterns(tmp_path)
     assert not any(p.search("A trusted binary-extractor plugin receives the container") for p in patterns)
     assert any(p.search("Write an extractor plugin") for p in patterns)
+
+
+def test_a_braced_match_arm_still_counts_as_wired(tmp_path: Path) -> None:
+    """rustfmt wraps a long `=> true` arm in braces; the reader must still see it."""
+    _plant_plugin_crates(tmp_path, ("Tagger", "Recipe"), used=())
+    host = tmp_path / "crates/slopvac/src/plugin_host.rs"
+    host.parent.mkdir(parents=True, exist_ok=True)
+    host.write_text(
+        "pub(crate) enum RouteKind {\n    Tagger,\n    Recipe,\n}\n\n"
+        "impl RouteKind {\n    pub(crate) const fn is_called(self) -> bool {\n        match self {\n"
+        "            Self::Tagger | Self::Recipe => {\n                true\n            }\n"
+        "        }\n    }\n}\n"
+    )
+    assert capabilities.wired_hook_kinds(tmp_path) == {"Tagger", "Recipe"}

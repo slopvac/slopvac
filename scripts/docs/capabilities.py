@@ -72,7 +72,7 @@ def _route_kinds_called(root: Path) -> tuple[set[str], set[str]] | None:
         raise SystemExit("capabilities: RouteKind or RouteKind::is_called not found in plugin_host.rs")
     kinds = set(_VARIANT.findall(enum[1]))
     yes: set[str] = set()
-    for arm in re.finditer(r"((?:\|?\s*Self::\w+\s*)+)=>\s*(true|false)", called[1]):
+    for arm in re.finditer(r"((?:\|?\s*Self::\w+\s*)+)=>\s*\{?\s*(true|false)", called[1]):
         if arm[2] == "true":
             yes.update(re.findall(r"Self::(\w+)", arm[1]))
     return kinds, yes
