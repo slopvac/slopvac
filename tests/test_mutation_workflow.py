@@ -40,7 +40,7 @@ def test_both_jobs_call_the_shared_workflow_at_the_pin_that_test_yml_uses() -> N
 
 def test_a_pull_request_runs_the_diff_and_the_schedule_runs_the_whole_workspace() -> None:
     assert JOBS["diff"]["with"]["mode"] == "pr"
-    assert JOBS["diff"]["if"] == "${{ github.event_name == 'pull_request' }}"
+    assert JOBS["diff"]["if"] == "${{ github.event_name == 'pull_request' && github.event.pull_request.draft != true }}"
     assert JOBS["full"]["with"]["mode"] == "release"
     assert JOBS["full"]["if"] == "${{ github.event_name != 'pull_request' }}"
     assert {job["with"]["tool"] for job in JOBS.values()} == {"cargo-mutants"}

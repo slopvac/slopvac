@@ -17,6 +17,7 @@ name: Mutation testing
 # in .cargo/mutants.toml.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     paths:
       - "crates/**"
       - "Cargo.toml"
@@ -36,7 +37,7 @@ concurrency:
 
 jobs:
   diff:
-    if: ${{ github.event_name == 'pull_request' }}
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft != true }}
     uses: sjors-agentic/ci-workflows/.github/workflows/mutation.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
     permissions:
       contents: read
