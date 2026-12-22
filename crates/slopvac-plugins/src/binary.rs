@@ -20,7 +20,7 @@ use crate::error::{PluginError, RpcError};
 use crate::error_codes::{
     BINARY_ENCRYPTED, BINARY_INPUT_DECLINED, EXTRACT_BUDGET, EXTRACT_MALFORMED, EXTRACT_UNSUPPORTED,
 };
-use crate::hooks::{from, match_entries, parse_error_object};
+use crate::hooks::{self, from, match_entries, parse_error_object};
 use crate::host::{Outgoing, Plugin};
 use crate::messages::host::{HostPhrase, HostText};
 use crate::protocol::{
@@ -353,10 +353,12 @@ impl Plugin {
         drop(encoded);
         let frame = Outgoing::held(body, held);
         let result = self.call_frame(kind, hook, id, frame, deadline)?;
-        let entries = match_entries(&result, "document", &[DOCUMENT_ID])?;
-        let reply = entries
-            .first()
-            .map_or_else(unreachable_entry, |entry| decode_entry(entry))?;
+        let entries = match_entries(&result.value, "document", &[DOCUMENT_ID])?;
+        let reply = entries.first().map_or_else(unreachable_entry, |entry| {
+            // One document, so its entry is the only one in `results`.
+            let overflow = result.overflow.under("/results/0");
+            hooks::checked(entry, &overflow, decode_entry)
+        })?;
         checked(length, reply)
     }
 

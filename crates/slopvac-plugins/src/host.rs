@@ -29,13 +29,13 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::budget::RunBudget;
 use crate::error::{PluginError, StartError};
 use crate::frame::{FrameError, frame_header, read_frame_with};
-use crate::hooks::parse_error_object;
+use crate::hooks::{checked, parse_error_object};
 use crate::in_flight::{InFlightBudget, Reservation};
 use crate::launch::Launcher;
 use crate::messages::host::{self as messages, HostPhrase, HostText};
@@ -48,7 +48,7 @@ use crate::protocol::{
     encode_capped, method,
 };
 use crate::run_copy::RunCopy;
-use crate::strict;
+use crate::strict::{self, Overflow};
 
 /// Body limit that applies until `initialize` completes.
 pub const PRE_INIT_MAX_BODY: usize = 1 << 20;
@@ -464,7 +464,41 @@ impl IdAllocator {
     }
 }
 
-type Reply = Result<Value, PluginError>;
+type Reply = Result<Wire, PluginError>;
+
+/// A request's result as the plugin sent it, and where it held a number that no finite `f64`
+/// holds. A typed reader reads it through [`crate::hooks::checked`].
+#[derive(Debug, Clone)]
+pub(crate) struct Wire {
+    /// The result, with `null` at each place in `overflow`.
+    pub(crate) value: Value,
+    /// The out-of-range numbers, relative to `value`.
+    pub(crate) overflow: Overflow,
+}
+
+impl Wire {
+    /// Run `read` on the whole result, through [`crate::hooks::checked`].
+    pub(crate) fn read<T>(
+        &self,
+        read: impl Fn(&Value) -> Result<T, PluginError>,
+    ) -> Result<T, PluginError> {
+        crate::hooks::checked(&self.value, &self.overflow, read)
+    }
+
+    /// Whether the result is a written `null`, not the stand-in for an out-of-range number.
+    fn is_null(&self) -> bool {
+        self.value.is_null() && self.overflow.is_empty()
+    }
+}
+
+impl From<Value> for Wire {
+    fn from(value: Value) -> Self {
+        Self {
+            value,
+            overflow: Overflow::default(),
+        }
+    }
+}
 
 /// A request's place in the pending map. Its drop ends the registration, so every return of
 /// the call removes the entry. Ids are never reused, so the removal reaches no other request.
@@ -671,7 +705,12 @@ impl Shared {
     }
 
     /// Route one message. `Ok(true)` means a pending request got its reply.
-    fn dispatch(&self, msg: &Value, unsolicited: &mut u32) -> Result<bool, String> {
+    fn dispatch(
+        &self,
+        msg: &Value,
+        overflow: &Overflow,
+        unsolicited: &mut u32,
+    ) -> Result<bool, String> {
         let unmatched = |n: &mut u32| {
             *n += 1;
             // Counts even when the message also crosses the plugin's own cap.
@@ -685,7 +724,7 @@ impl Shared {
                 charged.map(|()| false)
             }
         };
-        let (id, reply) = match check_envelope(msg)? {
+        let (id, reply) = match read_envelope(msg, overflow)? {
             Envelope::Unsolicited => return unmatched(unsolicited),
             Envelope::Reply { id, reply } => (id, reply),
         };
@@ -745,6 +784,16 @@ pub(crate) enum Envelope {
 /// # Errors
 /// The reason the message breaks the protocol.
 pub(crate) fn check_envelope(msg: &Value) -> Result<Envelope, String> {
+    read_envelope(msg, &Overflow::default())
+}
+
+/// [`check_envelope`] for a message whose out-of-range numbers sit at `overflow`. One in the
+/// id breaks the envelope; one in the error object fails that reply; one in the result goes
+/// with it to the typed reader.
+fn read_envelope(msg: &Value, overflow: &Overflow) -> Result<Envelope, String> {
+    if !overflow.under("/id").is_empty() {
+        return Err(HostPhrase::BadId.as_static().into());
+    }
     let obj = msg.as_object().ok_or(HostPhrase::NotObject.as_static())?;
     if obj.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
         return Err(HostPhrase::BadJsonrpc.as_static().into());
@@ -761,11 +810,16 @@ pub(crate) fn check_envelope(msg: &Value) -> Result<Envelope, String> {
         None => return Err(HostPhrase::NoMethodOrId.as_static().into()),
     };
     let reply = match (obj.get("result"), obj.get("error")) {
-        (Some(r), None) => Ok(r.clone()),
-        (None, Some(e)) => Err(match parse_error_object(e) {
-            Ok(rpc) => PluginError::Rpc(rpc),
-            Err(e) => e,
+        (Some(r), None) => Ok(Wire {
+            value: r.clone(),
+            overflow: overflow.under("/result"),
         }),
+        (None, Some(e)) => Err(
+            match checked(e, &overflow.under("/error"), parse_error_object) {
+                Ok(rpc) => PluginError::Rpc(rpc),
+                Err(e) => e,
+            },
+        ),
         _ => return Err(HostPhrase::ResultOrError.as_static().into()),
     };
     Ok(Envelope::Reply { id, reply })
@@ -849,11 +903,11 @@ fn reader_loop(shared: &Shared, stdout: impl Read, limits_ready: &Receiver<()>) 
                 if total > shared.caps.stdout_bytes {
                     return shared.violation(HostPhrase::StdoutCap.as_static());
                 }
-                let msg = match strict::parse(&body) {
+                let (msg, overflow) = match strict::parse_wire(&body) {
                     Ok(v) => v,
                     Err(m) => return shared.violation(m),
                 };
-                match shared.dispatch(&msg, &mut unsolicited) {
+                match shared.dispatch(&msg, &overflow, &mut unsolicited) {
                     Err(m) => return shared.violation(m),
                     Ok(true) if !negotiated => {
                         if limits_ready.recv().is_err() {
@@ -1685,7 +1739,10 @@ impl Plugin {
             }
             Err(e) => return Err(e),
         };
-        if strict::holds_out_of_range(&result) {
+        if result
+            .overflow
+            .is_read_by(&result.value, |v| InitializeResult::deserialize(v))
+        {
             return Err(PluginError::OutputInvalid(messages::named(
                 &spec.name,
                 &HostText::InitializeResult {
@@ -1694,7 +1751,7 @@ impl Plugin {
                 .to_string(),
             )));
         }
-        let reply: InitializeResult = serde_json::from_value(result).map_err(|e| {
+        let reply: InitializeResult = serde_json::from_value(result.value).map_err(|e| {
             PluginError::OutputInvalid(messages::named(
                 &spec.name,
                 &HostText::InitializeResult {
@@ -1783,7 +1840,8 @@ impl Plugin {
                 .to_string(),
             ));
         }
-        self.call_with(kind, id, &params)
+        // A raw reply has no typed reader, so an out-of-range number in it reads as `null`.
+        self.call_with(kind, id, &params).map(|wire| wire.value)
     }
 
     /// [`call`](Self::call) with typed parameters.
@@ -1795,7 +1853,7 @@ impl Plugin {
         kind: HookKind,
         id: &str,
         params: &P,
-    ) -> Result<Value, PluginError> {
+    ) -> Result<Wire, PluginError> {
         self.require_offered(kind, id)?;
         let deadline = self.hook_deadline(kind);
         let _slot = self.slot(deadline)?;
@@ -1822,7 +1880,7 @@ impl Plugin {
         id: RequestId,
         (frame, receipt): (Outgoing, WriteReceipt),
         deadline: Instant,
-    ) -> Result<Value, PluginError> {
+    ) -> Result<Wire, PluginError> {
         self.require_offered(kind, hook)?;
         let _slot = self.slot(deadline)?;
         self.conn
@@ -1909,7 +1967,7 @@ impl Plugin {
                 .conn
                 .request::<()>(method::SHUTDOWN, None, self.timeouts.shutdown, false)
             {
-                Ok(v) if v.is_null() => acknowledged = true,
+                Ok(w) if w.is_null() => acknowledged = true,
                 Ok(_) => {
                     refused = Some(PluginError::ProtocolViolation(
                         HostPhrase::ShutdownNotNull.as_static().to_owned(),
@@ -2424,7 +2482,7 @@ mod tests {
         #[case] want: Option<Verdict>,
     ) {
         let events = Events {
-            reply: reply.map(|secs| (at(secs), Ok(json!("answer")))),
+            reply: reply.map(|secs| (at(secs), Ok(json!("answer").into()))),
             replied: reply.is_some(),
             write,
             cancel: cancel.map(|(written, replied)| Seen { written, replied }),
@@ -2437,10 +2495,16 @@ mod tests {
     #[test]
     fn a_cancel_records_the_events_that_came_before_it() {
         let call = Call::new(WriteState::Pending);
-        assert!(call.deliver(Ok(json!(1))), "the first reply is recorded");
+        assert!(
+            call.deliver(Ok(json!(1).into())),
+            "the first reply is recorded"
+        );
         call.cancel();
         call.wrote(true);
-        assert!(!call.deliver(Ok(json!(2))), "a second reply is dropped");
+        assert!(
+            !call.deliver(Ok(json!(2).into())),
+            "a second reply is dropped"
+        );
         let events = lock(&call.events);
         let seen = Seen {
             written: false,

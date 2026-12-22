@@ -23,29 +23,94 @@ pub const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 /// Deepest container nesting a reader accepts.
 pub const MAX_DEPTH: usize = 64;
 
-/// The key of the object that stands for a fractional or exponent number that no finite `f64`
-/// holds, such as `1e999`. The object holds the number as written. It fits no field the typed
-/// layer reads, number or string, so it invalidates the one entry that holds it and not the
-/// message (plugin-protocol.md, section 2.2); the scorer reads it as a non-finite score.
-pub const OUT_OF_RANGE: &str = "slopvac-number-out-of-range";
-
-/// Parse `bytes` as one strict JSON value.
+/// Where a message held a fractional or exponent number that no finite `f64` holds, such as
+/// `1e999`: one JSON pointer (RFC 6901) for each such number. [`parse_wire`] puts a `null` in
+/// the value at each of these places and keeps the places here, apart from the value, so no
+/// JSON a plugin writes can pass for one.
 ///
-/// The JSON grammar is `serde_json`'s: each value is first read as its literal text, so a
-/// number keeps the form it was written in until it is converted. A fractional or exponent
-/// number that no finite `f64` holds becomes an object under [`OUT_OF_RANGE`], and every other
-/// rule stays strict.
+/// Such a number invalidates the one entry whose typed reader reads it, and not the message;
+/// in an extension field, which no reader reads, it is ignored (plugin-protocol.md, section
+/// 2.2).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Overflow(Vec<String>);
+
+impl Overflow {
+    /// Whether the message held no such number.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The pointers, in the order the numbers were written.
+    #[must_use]
+    pub fn pointers(&self) -> &[String] {
+        &self.0
+    }
+
+    /// The places at or below `prefix`, a JSON pointer, made relative to it.
+    #[must_use]
+    pub fn under(&self, prefix: &str) -> Self {
+        Self(
+            self.0
+                .iter()
+                .filter_map(|p| p.strip_prefix(prefix))
+                .filter(|rest| rest.is_empty() || rest.starts_with('/'))
+                .map(str::to_owned)
+                .collect(),
+        )
+    }
+
+    /// Whether `read` reads one of these places in `value`.
+    ///
+    /// A typed reader takes either a number or a string at each place it reads, never both,
+    /// and a reader of anything else takes neither. So a place where `read` refuses `0` or
+    /// `"x"` is one it reads; a place where it takes both is one it ignores.
+    pub fn is_read_by<T, E>(&self, value: &Value, read: impl Fn(&Value) -> Result<T, E>) -> bool {
+        self.0.iter().any(|p| {
+            [Value::from(0), Value::from("x")].into_iter().any(|probe| {
+                let mut v = value.clone();
+                if let Some(slot) = v.pointer_mut(p) {
+                    *slot = probe;
+                }
+                read(&v).is_err()
+            })
+        })
+    }
+}
+
+/// Parse `bytes` as one strict JSON value, refusing a number that no finite `f64` holds.
 ///
 /// # Errors
 /// Returns the reason as text when the body is not valid JSON or breaks a v1 rule.
 pub fn parse(bytes: &[u8]) -> Result<Value, String> {
+    let (value, overflow) = parse_wire(bytes)?;
+    if overflow.is_empty() {
+        Ok(value)
+    } else {
+        Err(StrictPhrase::NonFinite.as_static().to_owned())
+    }
+}
+
+/// Parse `bytes` as one strict plugin message.
+///
+/// The JSON grammar is `serde_json`'s: each value is first read as its literal text, so a
+/// number keeps the form it was written in until it is converted. A fractional or exponent
+/// number that no finite `f64` holds becomes `null`, and its place goes in the [`Overflow`];
+/// every other rule stays strict.
+///
+/// # Errors
+/// Returns the reason as text when the body is not valid JSON or breaks a v1 rule.
+pub fn parse_wire(bytes: &[u8]) -> Result<(Value, Overflow), String> {
     // One pass decides almost every message. It gives up on a number whose literal it cannot
     // see, and on any error, and then the literal reading below decides, errors included.
-    fast(bytes).or_else(|_| {
-        let text = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
-        let raw: &RawValue = serde_json::from_str(text).map_err(|e| e.to_string())?;
-        value(raw, 0)
-    })
+    if let Ok(value) = fast(bytes) {
+        return Ok((value, Overflow::default()));
+    }
+    let text = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
+    let raw: &RawValue = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let mut overflow = Vec::new();
+    let value = value(raw, 0, &mut String::new(), &mut overflow)?;
+    Ok((value, Overflow(overflow)))
 }
 
 /// One pass over `bytes` with the same rules. It fails where only the literal can decide: a
@@ -60,49 +125,46 @@ fn fast(bytes: &[u8]) -> Result<Value, String> {
     Ok(value)
 }
 
-/// Whether the value is the stand-in for an out-of-range number.
-#[must_use]
-pub fn is_out_of_range(value: &Value) -> bool {
-    value
-        .as_object()
-        .is_some_and(|o| o.len() == 1 && o.contains_key(OUT_OF_RANGE))
-}
-
-/// Whether `value` holds the stand-in for an out-of-range number at any depth. A typed
-/// reader refuses such a value before it decodes it, so a struct whose fields are all
-/// optional cannot take the stand-in object for itself.
-#[must_use]
-pub fn holds_out_of_range(value: &Value) -> bool {
-    match value {
-        Value::Object(o) => is_out_of_range(value) || o.values().any(holds_out_of_range),
-        Value::Array(a) => a.iter().any(holds_out_of_range),
-        _ => false,
-    }
-}
-
-/// One value of a document that already lexed, at container depth `depth`.
-fn value(raw: &RawValue, depth: usize) -> Result<Value, String> {
+/// One value of a document that already lexed, at container depth `depth` and JSON pointer
+/// `at`. Each out-of-range number adds its pointer to `overflow`.
+fn value(
+    raw: &RawValue,
+    depth: usize,
+    at: &mut String,
+    overflow: &mut Vec<String>,
+) -> Result<Value, String> {
     let text = raw.get();
+    let len = at.len();
     match text.as_bytes().first() {
         Some(b'{') => {
             let depth = enter(depth)?;
             let Entries(entries) = serde_json::from_str(text).map_err(|e| e.to_string())?;
             let mut out = Map::new();
             for (key, item) in entries {
-                out.insert(key, value(item, depth)?);
+                at.push('/');
+                at.push_str(&key.replace('~', "~0").replace('/', "~1"));
+                let v = value(item, depth, at, overflow)?;
+                at.truncate(len);
+                out.insert(key, v);
             }
             Ok(Value::Object(out))
         }
         Some(b'[') => {
             let depth = enter(depth)?;
             let items: Vec<&RawValue> = serde_json::from_str(text).map_err(|e| e.to_string())?;
-            items
-                .into_iter()
-                .map(|item| value(item, depth))
-                .collect::<Result<_, _>>()
-                .map(Value::Array)
+            let mut out = Vec::with_capacity(items.len());
+            for (i, item) in items.into_iter().enumerate() {
+                at.push('/');
+                at.push_str(&i.to_string());
+                out.push(value(item, depth, at, overflow)?);
+                at.truncate(len);
+            }
+            Ok(Value::Array(out))
         }
-        Some(b'-' | b'0'..=b'9') => number(text),
+        Some(b'-' | b'0'..=b'9') => Ok(number(text)?.unwrap_or_else(|| {
+            overflow.push(at.clone());
+            Value::Null
+        })),
         _ => serde_json::from_str(text).map_err(|e| e.to_string()),
     }
 }
@@ -119,9 +181,10 @@ fn enter(depth: usize) -> Result<usize, String> {
 ///
 /// An integer literal, one with no fraction or exponent, must lie within ±(2^53-1):
 /// `serde_json` rounds one past the 64-bit range to an `f64`, so the literal decides. A
-/// fractional or exponent literal fails to convert only when no finite `f64` holds it.
+/// fractional or exponent literal fails to convert only when no finite `f64` holds it, and
+/// is then `None`.
 #[expect(clippy::cast_precision_loss, reason = "2^53 - 1 is exact in f64")]
-fn number(text: &str) -> Result<Value, String> {
+fn number(text: &str) -> Result<Option<Value>, String> {
     let integer = !text.contains(['.', 'e', 'E']);
     let converted = serde_json::from_str::<Number>(text);
     if integer {
@@ -131,15 +194,12 @@ fn number(text: &str) -> Result<Value, String> {
                 if n.as_f64()
                     .is_some_and(|v| v.abs() <= MAX_SAFE_INTEGER as f64) =>
             {
-                Ok(Value::Number(n))
+                Ok(Some(Value::Number(n)))
             }
             _ => Err(messages::strict_integer_range(text)),
         };
     }
-    Ok(converted.map_or_else(
-        |_| Value::Object(Map::from_iter([(OUT_OF_RANGE.to_owned(), text.into())])),
-        Value::Number,
-    ))
+    Ok(converted.ok().map(Value::Number))
 }
 
 struct Fast {
@@ -327,26 +387,55 @@ mod tests {
     }
 
     #[test]
-    fn an_out_of_range_float_keeps_its_literal_and_is_neither_number_nor_string() {
-        let v = parse(br#"{"a":[1e999,-1.5e999,2.5,"1e999"]}"#).unwrap();
-        for (i, literal) in [(0, "1e999"), (1, "-1.5e999")] {
-            assert!(is_out_of_range(&v["a"][i]), "{v}");
-            assert_eq!(v["a"][i][OUT_OF_RANGE], literal);
-            assert!(serde_json::from_value::<f64>(v["a"][i].clone()).is_err());
-            assert!(serde_json::from_value::<String>(v["a"][i].clone()).is_err());
+    fn an_out_of_range_float_is_null_with_its_place_kept_apart() {
+        let (v, overflow) =
+            parse_wire(br#"{"a":[1e999,-1.5e999,2.5,"1e999"],"b/~":{"c":1e999}}"#).unwrap();
+        assert_eq!(overflow.pointers(), ["/a/0", "/a/1", "/b~1~0/c"]);
+        assert_eq!(v["a"], serde_json::json!([null, null, 2.5, "1e999"]));
+        assert_eq!(overflow.under("/a").pointers(), ["/0", "/1"]);
+        assert!(overflow.under("/b").is_empty());
+        // The reader that only the literal can serve refuses it outright.
+        assert!(parse(b"[1e999]").is_err());
+    }
+
+    #[test]
+    fn an_object_shaped_like_a_marker_is_data() {
+        let text = br#"{"slopvac-number-out-of-range":"1e999"}"#;
+        let (v, overflow) = parse_wire(text).unwrap();
+        assert!(overflow.is_empty());
+        assert_eq!(v["slopvac-number-out-of-range"], "1e999");
+    }
+
+    #[test]
+    fn a_place_counts_as_read_only_where_the_reader_types_it() {
+        #[derive(Deserialize)]
+        struct Loose {
+            #[serde(default)]
+            _a: Option<u32>,
         }
-        assert_eq!(v["a"][2], 2.5);
-        assert_eq!(v["a"][3], "1e999");
+        let read = |v: &Value| serde_json::from_value::<Loose>(v.clone());
+        for (text, typed) in [
+            (r#"{"_a":1e999}"#, true),
+            (r#"{"x":1e999}"#, false),
+            (r#"{"x":{"deep":[1e999]}}"#, false),
+        ] {
+            let (v, overflow) = parse_wire(text.as_bytes()).unwrap();
+            assert_eq!(overflow.is_read_by(&v, read), typed, "{text}");
+        }
+        // A struct of optional fields cannot take the null placeholder for itself.
+        let (v, overflow) = parse_wire(br#"{"x":1e999}"#).unwrap();
+        let x = overflow.under("/x");
+        assert!(x.is_read_by(&v["x"], read));
     }
 
     #[test]
     fn an_out_of_range_float_does_not_excuse_another_broken_rule() {
         assert!(
-            parse(br#"{"a":1e999,"a":2}"#)
+            parse_wire(br#"{"a":1e999,"a":2}"#)
                 .unwrap_err()
                 .contains("duplicate")
         );
-        assert!(parse(b"[1e999,9007199254740992]").is_err());
+        assert!(parse_wire(b"[1e999,9007199254740992]").is_err());
         // JSON number grammar, not Rust's float grammar, decides what is a number.
         for text in [
             "01e999",
@@ -356,7 +445,7 @@ mod tests {
             "[1e999,1.]",
             "1e999x",
         ] {
-            assert!(parse(text.as_bytes()).is_err(), "{text}");
+            assert!(parse_wire(text.as_bytes()).is_err(), "{text}");
         }
     }
 
@@ -367,11 +456,13 @@ mod tests {
             "[1e300,-1e300,1.5e16]",
         ] {
             let raw: &RawValue = serde_json::from_str(text).unwrap();
+            let mut overflow = Vec::new();
             assert_eq!(
                 parse(text.as_bytes()).unwrap(),
-                value(raw, 0).unwrap(),
+                value(raw, 0, &mut String::new(), &mut overflow).unwrap(),
                 "{text}"
             );
+            assert!(overflow.is_empty(), "{text}");
         }
         // A whole float past 2^53 is left to the literal: here it is a float, so it stays.
         assert!(fast(b"1e20").is_err());

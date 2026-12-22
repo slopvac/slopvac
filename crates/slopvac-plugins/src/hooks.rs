@@ -15,6 +15,7 @@ use crate::extract::collision_keys;
 use crate::messages::host::{HostPhrase, HostText};
 use crate::protocol::schema::{bare_entry, bare_fields};
 use crate::protocol::text;
+use crate::strict::Overflow;
 
 /// Most edits a fixer may return for one document (threat model section 5.5).
 pub const MAX_EDITS_PER_DOCUMENT: usize = 1000;
@@ -431,12 +432,30 @@ fn array_of<'a>(entry: &'a Value, field: &str) -> Result<&'a [Value], PluginErro
     }
 }
 
-pub(crate) fn from<T: for<'de> Deserialize<'de>>(v: &Value, what: &str) -> Result<T, PluginError> {
-    if crate::strict::holds_out_of_range(v) {
-        return Err(invalid(
-            crate::messages::trust::StrictPhrase::NonFinite.as_static(),
-        ));
+/// Run `read` on `v`, unless it reads a place in `overflow`, the out-of-range numbers at or
+/// below `v`: such a value is invalid as non-finite (plugin-protocol.md section 2.2). A place
+/// that `read` ignores, such as an extension field, leaves the value valid.
+///
+/// # Errors
+/// [`PluginError::OutputInvalid`] for a non-finite number that `read` reads, and whatever
+/// `read` returns.
+pub(crate) fn checked<T>(
+    v: &Value,
+    overflow: &Overflow,
+    read: impl Fn(&Value) -> Result<T, PluginError>,
+) -> Result<T, PluginError> {
+    if overflow.is_read_by(v, &read) {
+        return Err(non_finite());
     }
+    read(v)
+}
+
+/// The error for a number that no finite `f64` holds, where a typed reader reads it.
+pub(crate) fn non_finite() -> PluginError {
+    invalid(crate::messages::trust::StrictPhrase::NonFinite.as_static())
+}
+
+pub(crate) fn from<T: for<'de> Deserialize<'de>>(v: &Value, what: &str) -> Result<T, PluginError> {
     T::deserialize(v).map_err(|e| {
         invalid(
             HostText::ParseFailed {
@@ -517,9 +536,6 @@ pub fn parse_segments(entry: &Value, text: &str) -> Result<Vec<Segment>, PluginE
 pub fn parse_score(entry: &Value) -> Result<Option<f64>, PluginError> {
     match entry.get("score") {
         None => Ok(None),
-        Some(v) if crate::strict::is_out_of_range(v) => Err(invalid(
-            crate::messages::trust::StrictPhrase::NonFinite.as_static(),
-        )),
         Some(v) => {
             let s = v
                 .as_f64()
@@ -915,25 +931,41 @@ mod tests {
     }
 
     #[test]
-    fn an_out_of_range_score_fails_its_entry_and_text_holding_its_digits_is_text() {
-        let entry = crate::strict::parse(br#"{"score":1e999,"text":"1e999"}"#).unwrap();
-        let err = parse_score(&entry).unwrap_err().to_string();
-        assert!(err.contains("non-finite"), "{err}");
-        assert_eq!(entry["text"], "1e999");
-        let sibling = crate::strict::parse(br#"{"score":2.5}"#).unwrap();
-        assert_eq!(parse_score(&sibling).unwrap(), Some(2.5));
+    fn an_out_of_range_score_fails_its_entry_and_extension_data_does_not() {
+        let read = |text: &[u8]| {
+            let (entry, overflow) = crate::strict::parse_wire(text).unwrap();
+            checked(&entry, &overflow, parse_score)
+        };
+        let err = read(br#"{"score":1e999,"text":"1e999"}"#).unwrap_err();
+        assert!(err.to_string().contains("non-finite"), "{err}");
+        assert_eq!(read(br#"{"score":2.5,"x":1e999}"#).unwrap(), Some(2.5));
+        assert_eq!(
+            read(br#"{"score":2.5,"x":{"slopvac-number-out-of-range":"1e999"}}"#).unwrap(),
+            Some(2.5)
+        );
     }
 
     #[test]
-    fn a_struct_of_optional_fields_refuses_the_out_of_range_stand_in() {
-        #[derive(Debug, Deserialize)]
-        struct Loose {
-            #[serde(default)]
-            _a: Option<u32>,
+    fn a_segment_reads_its_typed_fields_and_ignores_its_extensions() {
+        let read = |text: &[u8]| {
+            let (entry, overflow) = crate::strict::parse_wire(text).unwrap();
+            checked(&entry, &overflow, |e| parse_segments(e, "abc"))
+        };
+        let seg = r#"{"span":{"start":0,"end":1},"context":"prose""#;
+        for ext in [
+            r#""x-meta":{"slopvac-number-out-of-range":"1e999"}"#,
+            r#""x-meta":{"deep":[1e999]}"#,
+        ] {
+            let text = format!(r#"{{"segments":[{seg},{ext}}}]}}"#);
+            assert_eq!(read(text.as_bytes()).unwrap().len(), 1, "{text}");
         }
-        let v = crate::strict::parse(br#"{"x":1e999,"y":{"_a":1}}"#).unwrap();
-        assert!(from::<Loose>(&v["x"], "loose").is_err());
-        assert!(from::<Loose>(&v["y"], "loose").is_ok());
+        for typed in [
+            format!(r#"{seg},"text":1e999}}"#),
+            r#"{"span":{"start":0,"end":1e999},"context":"prose"}"#.to_owned(),
+        ] {
+            let text = format!(r#"{{"segments":[{typed}]}}"#);
+            assert!(read(text.as_bytes()).is_err(), "{text}");
+        }
     }
 
     #[test]

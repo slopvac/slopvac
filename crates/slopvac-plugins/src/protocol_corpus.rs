@@ -428,7 +428,7 @@ fn host_decode(name: &str, bytes: &[u8], budget_field: Option<&str>) -> Result<(
                 .find(|(n, _)| *n == name)
                 .unwrap_or_else(|| panic!("{name}: no RESPONSES row for this reply"))
                 .1;
-            decoder.map_or(Ok(()), |d| decode(d, result, budget_field))
+            decoder.map_or(Ok(()), |d| decode(d, result.value, budget_field))
         }
     }
 }

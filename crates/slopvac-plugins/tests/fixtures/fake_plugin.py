@@ -466,7 +466,7 @@ while True:
             out.write(reply + noise)
             out.flush()
             continue
-        result(id_, init_result())
+        raw_result(id_, init_result())
     elif method == "initialized":
         if mode == "orphan-init":
             spawn_orphan()
@@ -741,7 +741,14 @@ while True:
             text = {"overflow-string": "1e999", "overflow-number": OVERFLOW}.get(
                 word, word.upper()
             )
-            res.append({"document": doc["id"], "segments": [dict(seg, text=text)]})
+            seg: dict[str, object] = dict(seg, text=text)
+            # Extension data: `marker-literal` carries an ordinary object whose key is the
+            # old in-band marker, `overflow-extension` a bare 1e999 the host ignores.
+            if word == "marker-literal":
+                seg["x-meta"] = {"slopvac-number-out-of-range": "1e999"}
+            elif word == "overflow-extension":
+                seg["x-meta"] = {"deep": [OVERFLOW]}
+            res.append({"document": doc["id"], "segments": [seg]})
         raw_result(id_, {"results": res})
     elif method == "scorer/score":
         # 1.5 per finding; a document without findings gets no score.

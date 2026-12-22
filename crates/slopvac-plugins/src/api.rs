@@ -8,15 +8,30 @@ use serde_json::Value;
 use crate::error::{CompleteError, PluginError, RpcError};
 use crate::hooks::{
     CompleteRequest, Completion, Document, FindingsDocument, FixEdit, RecipeFile, Rendered,
-    Segment, Tag, check_completions, match_entries, parse_edits, parse_error_object, parse_recipe,
-    parse_rendered, parse_score, parse_segments, parse_tags, tag_count,
+    Segment, Tag, check_completions, checked, match_entries, non_finite, parse_edits,
+    parse_error_object, parse_recipe, parse_rendered, parse_score, parse_segments, parse_tags,
+    tag_count,
 };
-use crate::host::Plugin;
+use crate::host::{Plugin, Wire};
 use crate::messages::host::{HostPhrase, HostText};
 use crate::protocol::{
     CompleteParams, ExtractParams, FixParams, HookKind, RecipeParams, RenderParams, ScoreParams,
     TagParams, request_len,
 };
+use crate::strict::Overflow;
+
+/// The out-of-range numbers of `entry`, one of the `results` of `wire`, relative to it.
+fn entry_overflow(wire: &Wire, entry: &Value) -> Overflow {
+    if wire.overflow.is_empty() {
+        return Overflow::default();
+    }
+    let results = wire.value.get("results").and_then(Value::as_array);
+    results
+        .and_then(|all| all.iter().position(|e| std::ptr::eq(e, entry)))
+        .map_or_else(Overflow::default, |i| {
+            wire.overflow.under(&format!("/results/{i}"))
+        })
+}
 
 /// The outcome for one document of a batch.
 #[derive(Debug, Clone, PartialEq)]
@@ -106,7 +121,7 @@ impl Plugin {
         &self,
         overhead: usize,
         docs: &[D],
-        send: &dyn Fn(&[D]) -> Result<Value, PluginError>,
+        send: &dyn Fn(&[D]) -> Result<Wire, PluginError>,
         parse: &dyn Fn(&Value, &D) -> Result<T, PluginError>,
     ) -> Result<Vec<DocOutcome<T>>, PluginError>
     where
@@ -151,11 +166,13 @@ impl Plugin {
             let batch = &docs[range.clone()];
             let result = send(batch)?;
             let ids: Vec<&str> = batch.iter().map(|d| d.document().id.as_str()).collect();
-            let entries = match_entries(&result, "document", &ids)?;
+            let entries = match_entries(&result.value, "document", &ids)?;
             for ((slot, entry), doc) in out[range].iter_mut().zip(entries).zip(batch) {
+                let overflow = entry_overflow(&result, entry);
                 let outcome = match entry.get("error") {
-                    Some(e) => Err(parse_error_object(e).map_or_else(|e| e, PluginError::Rpc)),
-                    None => parse(entry, doc),
+                    Some(e) => Err(checked(e, &overflow.under("/error"), parse_error_object)
+                        .map_or_else(|e| e, PluginError::Rpc)),
+                    None => checked(entry, &overflow, |e| parse(e, doc)),
                 };
                 *slot = Some(DocOutcome {
                     id: doc.document().id.clone(),
@@ -333,7 +350,8 @@ impl Plugin {
             report,
             reporter: hook,
         };
-        parse_rendered(&self.call_with(HookKind::Reporter, hook, &params)?)
+        self.call_with(HookKind::Reporter, hook, &params)?
+            .read(parse_rendered)
     }
 
     /// Ask a provider. Output is untrusted model text and has no route to a
@@ -377,7 +395,11 @@ impl Plugin {
             .call_with(HookKind::Provider, hook, &params)
             .map_err(CompleteError::Host)?;
         let ids: Vec<&str> = request.items.iter().map(|i| i.id.as_str()).collect();
-        check_completions(&result, &ids)
+        let read = |v: &Value| check_completions(v, &ids);
+        if result.overflow.is_read_by(&result.value, read) {
+            return Err(CompleteError::Refused(non_finite()));
+        }
+        read(&result.value)
     }
 
     /// Ask a recipe for a plan. The plan writes nothing.
@@ -395,7 +417,8 @@ impl Plugin {
             options,
             recipe: hook,
         };
-        parse_recipe(&self.call_with(HookKind::Recipe, hook, &params)?)
+        self.call_with(HookKind::Recipe, hook, &params)?
+            .read(parse_recipe)
     }
 }
 
