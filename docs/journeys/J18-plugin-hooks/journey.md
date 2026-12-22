@@ -25,6 +25,14 @@ A plugin author writes one code plugin with a hook of each kind that slopvac 3.0
 - P3: The plugin SDK `slopvac-plugin==0.2.0` is installed from PyPI into `$VENV` before the egress denial, so the plugin process imports it from `$VENV/bin/python`. This block installs it and creates the project `$JROOT/work/j18/p`:
 
 ```sh
+# Run parameters for S12 to S18 (bead slopvac-8l4.23.169); empty until the plugins exist.
+VALIDATION_PLUGIN_DIR=${VALIDATION_PLUGIN_DIR:-}
+VALIDATION_PLUGIN_TAGGER=${VALIDATION_PLUGIN_TAGGER:-tagger}
+VALIDATION_PLUGIN_EXTRACTOR=${VALIDATION_PLUGIN_EXTRACTOR:-extractor}
+VALIDATION_PLUGIN_SCORER=${VALIDATION_PLUGIN_SCORER:-scorer}
+VALIDATION_PLUGIN_REPORTER=${VALIDATION_PLUGIN_REPORTER:-reporter}
+VALIDATION_PLUGIN_FIXER=${VALIDATION_PLUGIN_FIXER:-fixer}
+VALIDATION_PLUGIN_RECIPE=${VALIDATION_PLUGIN_RECIPE:-recipe}
 case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
 uv pip install --no-config --no-cache --default-index https://pypi.org/simple \
   --only-binary :all: --python "$VENV/bin/python" "slopvac-plugin==0.2.0"

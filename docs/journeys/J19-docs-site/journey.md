@@ -246,6 +246,7 @@ with sync_playwright() as pw:
         print("fragment", start, "->", page.url)
     browser.close()
 EOF
+CONTAINER=$(command -v podman || command -v docker || true)
 "${CONTAINER:?S7 is blocked: no isolated browser}" run --rm -i --pull never --network bridge --read-only \
   --tmpfs /tmp --shm-size 1g --cap-drop ALL --security-opt no-new-privileges --user pwuser -e HOME=/tmp \
   slopvac-journey-browser:1 python3 - < browser.py
