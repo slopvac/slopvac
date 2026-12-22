@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import subprocess
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
@@ -18,19 +21,32 @@ sys.path.insert(0, str(ROOT / "scripts" / "docs"))
 import build_site
 import pages_artifact
 import probe_site
-from pages_artifact import Copy, Redirect
 
 SITE = build_site.load_site()
 SCHEMAS = ROOT / "schemas" / "v3"
+# The built files of the `dist` fixture other than the schemas, by path below the root.
+TEXTS = {
+    "index.html": "<html>home</html>",
+    "404.html": "<html>missing</html>",
+    "v3/rules/ai-residue/chat-leakage/index.html": "<html>rule</html>",
+    "api/slopvac/index.html": "<html>api</html>",
+    "api/slopvac/struct.Thing.html": "<html>thing</html>",
+    "_astro/site.css": "body{}",
+    "llms.txt": "# slopvac\n",
+    "llms-full.txt": "# slopvac full\n",
+}
+SCHEMA_NAMES = ("common.schema.json", "config.schema.json")
 
 
 class _Head(HTMLParser):
-    """The refresh target and the canonical link of a page."""
+    """The refresh target, the canonical link and the inline script of a page."""
 
     def __init__(self) -> None:
         super().__init__()
         self.refresh: str | None = None
         self.canonical: str | None = None
+        self.script = ""
+        self._in_script = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         a = dict(attrs)
@@ -38,6 +54,14 @@ class _Head(HTMLParser):
             self.refresh = (a.get("content") or "").split("url=", 1)[1]
         if tag == "link" and a.get("rel") == "canonical":
             self.canonical = a.get("href")
+        self._in_script = tag == "script"
+
+    def handle_endtag(self, tag: str) -> None:
+        self._in_script = False
+
+    def handle_data(self, data: str) -> None:
+        if self._in_script:
+            self.script += data
 
 
 def _head(text: str) -> _Head:
@@ -46,27 +70,27 @@ def _head(text: str) -> _Head:
     return head
 
 
+def _write_site(root: Path) -> Path:
+    for path, text in TEXTS.items():
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text(text)
+    (root / "schemas/v3").mkdir(parents=True, exist_ok=True)
+    for name in SCHEMA_NAMES:
+        (root / "schemas/v3" / name).write_bytes((SCHEMAS / name).read_bytes())
+    return root
+
+
 @pytest.fixture
 def dist(tmp_path: Path) -> Path:
     """A small built site at the root base, with a stale old-base tree to replace."""
-    files = {
-        "index.html": "<html>home</html>",
-        "404.html": "<html>missing</html>",
-        "v3/rules/ai-residue/chat-leakage/index.html": "<html>rule</html>",
-        "api/slopvac/index.html": "<html>api</html>",
-        "api/slopvac/struct.Thing.html": "<html>thing</html>",
-        "_astro/site.css": "body{}",
-        "llms.txt": "# slopvac\n",
-        "llms-full.txt": "# slopvac full\n",
-        "slopvac/stale.html": "old",
-    }
-    for path, text in files.items():
-        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / path).write_text(text)
-    for name in ("common.schema.json", "config.schema.json"):
-        (tmp_path / "schemas/v3").mkdir(parents=True, exist_ok=True)
-        (tmp_path / "schemas/v3" / name).write_bytes((SCHEMAS / name).read_bytes())
-    return tmp_path
+    root = _write_site(tmp_path)
+    (root / "slopvac/stale.html").parent.mkdir(parents=True)
+    (root / "slopvac/stale.html").write_text("old")
+    return root
+
+
+def _files(root: Path) -> set[str]:
+    return {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
 
 
 def test_the_site_is_served_at_the_root_of_its_own_domain() -> None:
@@ -80,39 +104,136 @@ def test_the_artifact_carries_cname_for_the_site_host(dist: Path) -> None:
     assert (dist / "CNAME").read_text().strip() == urlsplit(SITE.url).hostname == "slopvac.dev"
 
 
-def test_the_old_base_copies_schemas_and_llms_and_redirects_pages(dist: Path) -> None:
-    plan = pages_artifact.legacy_plan(pages_artifact.files_below(dist), SITE)
-    assert plan == {
-        "slopvac/api/slopvac/index.html": Redirect(f"{SITE.url}api/slopvac/"),
-        "slopvac/api/slopvac/struct.Thing.html": Redirect(
-            f"{SITE.url}api/slopvac/struct.Thing.html"
-        ),
-        "slopvac/index.html": Redirect(SITE.url),
-        "slopvac/llms-full.txt": Copy("llms-full.txt"),
-        "slopvac/llms.txt": Copy("llms.txt"),
-        "slopvac/schemas/v3/common.schema.json": Copy("schemas/v3/common.schema.json"),
-        "slopvac/schemas/v3/config.schema.json": Copy("schemas/v3/config.schema.json"),
-        "slopvac/v3/rules/ai-residue/chat-leakage/index.html": Redirect(
-            f"{SITE.url}v3/rules/ai-residue/chat-leakage/"
+def test_the_old_base_serves_identical_bytes_and_redirects_pages(dist: Path) -> None:
+    pages_artifact.finish(dist, SITE)
+    copies = {
+        "slopvac/llms.txt": TEXTS["llms.txt"].encode(),
+        "slopvac/llms-full.txt": TEXTS["llms-full.txt"].encode(),
+        **{f"slopvac/schemas/v3/{n}": (SCHEMAS / n).read_bytes() for n in SCHEMA_NAMES},
+    }
+    redirects = {
+        "slopvac/index.html": "https://slopvac.dev/",
+        "slopvac/api/slopvac/index.html": "https://slopvac.dev/api/slopvac/",
+        "slopvac/api/slopvac/struct.Thing.html": "https://slopvac.dev/api/slopvac/struct.Thing.html",
+        "slopvac/v3/rules/ai-residue/chat-leakage/index.html": (
+            "https://slopvac.dev/v3/rules/ai-residue/chat-leakage/"
         ),
     }
+    # The stale page is gone; the CSS and the 404 page are not carried over.
+    assert {p for p in _files(dist) if p.startswith("slopvac/")} == set(copies) | set(redirects)
+    for path, body in copies.items():
+        assert (dist / path).read_bytes() == body, path
+    for path, target in redirects.items():
+        head = _head((dist / path).read_text())
+        assert head.refresh == head.canonical == target, path
 
 
-def test_old_schema_urls_serve_identical_bytes_and_old_pages_redirect(dist: Path) -> None:
-    plan = pages_artifact.finish(dist, SITE)
-    assert not (dist / "slopvac/stale.html").exists()
-    for path, entry in plan.items():
-        written = dist / path
-        if isinstance(entry, Copy):
-            assert written.read_bytes() == (dist / entry.source).read_bytes(), path
-        else:
-            head = _head(written.read_text())
-            assert head.refresh == head.canonical == entry.target, path
-
-
-def test_a_site_without_a_legacy_url_gets_no_old_base_tree(dist: Path) -> None:
+def test_a_site_without_a_legacy_url_gets_only_cname(dist: Path) -> None:
     site = build_site.Site(url=SITE.url, api_version="v3", schema_base=SITE.schema_base)
-    assert pages_artifact.legacy_plan(pages_artifact.files_below(dist), site) == {}
+    before = {p: (dist / p).read_bytes() for p in _files(dist)}
+    pages_artifact.finish(dist, site)
+    after = {p: (dist / p).read_bytes() for p in _files(dist)}
+    assert after == {**before, "CNAME": b"slopvac.dev\n"}
+
+
+@pytest.mark.parametrize("base", ["/../outside/", "/a/../../outside/", "/./", "/a/../"])
+def test_a_legacy_base_with_dot_segments_deletes_nothing(tmp_path: Path, base: str) -> None:
+    dist = _write_site(tmp_path / "dist")
+    (tmp_path / "outside").mkdir()
+    (tmp_path / "outside/keep.txt").write_text("keep")
+    before = _files(tmp_path)
+    site = build_site.Site(
+        url=SITE.url, api_version="v3", schema_base=SITE.schema_base, legacy_base=base
+    )
+    with pytest.raises(SystemExit, match="legacy"):
+        pages_artifact.finish(dist, site)
+    assert _files(tmp_path) == before
+
+
+def test_a_legacy_base_that_leaves_the_artifact_through_a_link_deletes_nothing(
+    tmp_path: Path,
+) -> None:
+    dist = _write_site(tmp_path / "dist")
+    (tmp_path / "outside").mkdir()
+    (tmp_path / "outside/keep.txt").write_text("keep")
+    (dist / "old").symlink_to(tmp_path / "outside", target_is_directory=True)
+    site = build_site.Site(
+        url=SITE.url, api_version="v3", schema_base=SITE.schema_base, legacy_base="/old/"
+    )
+    with pytest.raises(SystemExit, match="legacy"):
+        pages_artifact.finish(dist, site)
+    assert (tmp_path / "outside/keep.txt").read_text() == "keep"
+
+
+@pytest.mark.parametrize(
+    "legacy_url", ["https://old.test/../x/", "https://old.test/a/./", "https://old.test/a//b/"]
+)
+def test_the_config_rejects_a_legacy_url_with_dot_or_empty_segments(
+    tmp_path: Path, legacy_url: str
+) -> None:
+    config = tmp_path / "site.toml"
+    config.write_text(
+        'site_url = "https://docs.test/"\napi_version = "v3"\n'
+        'schema_base = "https://docs.test/schemas/v3/"\n'
+        f'legacy_url = "{legacy_url}"\n'
+    )
+    with pytest.raises(SystemExit, match="legacy_url"):
+        build_site.load_site(config)
+
+
+needs_node = pytest.mark.skipif(
+    shutil.which("node") is None and not os.environ.get("SLOPVAC_REQUIRE_NODE"),
+    reason="node is not on PATH (CI sets SLOPVAC_REQUIRE_NODE)",
+)
+# Runs a redirect page's inline script against a stub `location` and prints where it went.
+_NODE_SCRIPT = """
+const page = require("fs").readFileSync(0, "utf8");
+const script = page.match(/<script>([\\s\\S]*?)<\\/script>/)[1];
+const location = {hash: process.argv[1], replace(url) { process.stdout.write(url); }};
+new Function("location", script)(location);
+"""
+
+
+def _followed(page: str, hash_: str) -> str:
+    node = shutil.which("node")
+    assert node is not None, "node is not on PATH and SLOPVAC_REQUIRE_NODE is set"
+    done = subprocess.run(
+        [node, "-e", _NODE_SCRIPT, hash_],
+        input=page,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    return done.stdout
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("hash_", "fragment"),
+    [
+        ("#method.run", "#method.run"),
+        ("#impl-From%3CT%3E-for-Thing", "#impl-From%3CT%3E-for-Thing"),
+        ("#a%22b", "#a%22b"),
+        ('#x"><script>', "#x%22%3E%3Cscript%3E"),
+        ("#%E0%A4%A", ""),
+        ("", ""),
+    ],
+)
+def test_an_old_deep_link_keeps_its_fragment(dist: Path, hash_: str, fragment: str) -> None:
+    pages_artifact.finish(dist, SITE)
+    page = (dist / "slopvac/api/slopvac/struct.Thing.html").read_text()
+    target = "https://slopvac.dev/api/slopvac/struct.Thing.html"
+    assert _followed(page, hash_) == target + fragment
+    # Without JavaScript the meta refresh still moves the reader, without the fragment.
+    assert _head(page).refresh == target
+
+
+def test_the_redirect_script_cannot_be_closed_by_its_target() -> None:
+    page = pages_artifact.redirect_page("https://docs.test/a</script><b>&")
+    script = _head(page).script
+    assert "</" not in script and "<b>" not in script
+    assert "\\u003c/script\\u003e" in script
 
 
 def _refs(node: object) -> list[str]:
@@ -155,32 +276,184 @@ def _config() -> dict:
     }
 
 
-def test_the_probe_covers_home_rule_llms_and_a_schema_at_both_addresses() -> None:
-    want = "https://docs.test/schemas/v3/common.schema.json"
-    assert probe_site.checks(_config()) == [
-        probe_site.Check("https://docs.test/"),
-        probe_site.Check("https://docs.test/v3/rules/ai-residue/chat-leakage/"),
-        probe_site.Check("https://docs.test/llms.txt"),
-        probe_site.Check(want, want),
-        probe_site.Check("https://old.test/docs/schemas/v3/common.schema.json", want),
+NAMES = ("common.schema.json", "config.schema.json")
+HOME = "https://docs.test/"
+RULE = "https://docs.test/v3/rules/ai-residue/chat-leakage/"
+LLMS = "https://docs.test/llms.txt"
+NEW = {n: f"https://docs.test/schemas/v3/{n}" for n in NAMES}
+OLD = {n: f"https://old.test/docs/schemas/v3/{n}" for n in NAMES}
+OLD_RULE = "https://old.test/docs/v3/rules/ai-residue/chat-leakage/"
+
+
+def test_the_probe_covers_every_schema_at_both_addresses_and_an_old_page() -> None:
+    assert probe_site.checks(_config(), NAMES) == [
+        probe_site.Check(HOME),
+        probe_site.Check(RULE),
+        probe_site.Check(LLMS),
+        probe_site.Check(NEW["common.schema.json"], NEW["common.schema.json"]),
+        probe_site.Check(NEW["config.schema.json"], NEW["config.schema.json"]),
+        probe_site.Check(
+            OLD["common.schema.json"], NEW["common.schema.json"], same_as=NEW["common.schema.json"]
+        ),
+        probe_site.Check(
+            OLD["config.schema.json"], NEW["config.schema.json"], same_as=NEW["config.schema.json"]
+        ),
+        probe_site.Check(OLD_RULE, redirect_to=RULE),
     ]
+
+
+def test_the_probe_reads_the_schema_names_from_the_checkout() -> None:
+    names = probe_site.schema_names(probe_site.SITE_CONFIG.parents[1], "v3")
+    assert names == sorted(p.name for p in SCHEMAS.glob("*.schema.json"))
+    assert "common.schema.json" in names
+
+
+def _healthy() -> dict[str, probe_site.Response]:
+    """Every URL of the probe as a correct deploy answers it."""
+    bodies = {
+        HOME: probe_site.Response(200, b"<html>"),
+        RULE: probe_site.Response(200, b"<html>rule"),
+        LLMS: probe_site.Response(200, b"# slopvac"),
+        OLD_RULE: probe_site.Response(200, pages_artifact.redirect_page(RULE).encode()),
+    }
+    for name in NAMES:
+        body = json.dumps({"$id": NEW[name], "title": name}).encode()
+        bodies[NEW[name]] = probe_site.Response(200, body)
+        bodies[OLD[name]] = probe_site.Response(200, body)
+    return bodies
+
+
+def _get(bodies: dict[str, probe_site.Response]) -> probe_site.Fetch:
+    return lambda url, timeout: bodies[url]
+
+
+def test_a_healthy_deploy_passes_the_probe() -> None:
+    assert probe_site.probe(probe_site.checks(_config(), NAMES), _get(_healthy())) == []
 
 
 def test_the_probe_reports_a_bad_status_and_a_wrong_id() -> None:
-    want = "https://docs.test/schemas/v3/common.schema.json"
-    bodies = {
-        "https://docs.test/": probe_site.Response(200, b"<html>"),
-        "https://docs.test/v3/rules/ai-residue/chat-leakage/": probe_site.Response(404, b""),
-        "https://docs.test/llms.txt": probe_site.Response(200, b"# slopvac"),
-        want: probe_site.Response(200, json.dumps({"$id": want}).encode()),
-        "https://old.test/docs/schemas/v3/common.schema.json": probe_site.Response(
-            200, json.dumps({"$id": "https://old.test/x"}).encode()
-        ),
-    }
-    problems = probe_site.probe(probe_site.checks(_config()), bodies.__getitem__)
+    bodies = _healthy()
+    bodies[RULE] = probe_site.Response(404, b"")
+    bodies[OLD["common.schema.json"]] = probe_site.Response(
+        200, json.dumps({"$id": "https://old.test/x"}).encode()
+    )
+    problems = probe_site.probe(probe_site.checks(_config(), NAMES), _get(bodies))
     assert problems == [
-        probe_site.Problem("https://docs.test/v3/rules/ai-residue/chat-leakage/", 404),
-        probe_site.Problem(
-            "https://old.test/docs/schemas/v3/common.schema.json", 200, "https://old.test/x"
-        ),
+        probe_site.Problem(RULE, 404),
+        probe_site.Problem(OLD["common.schema.json"], 200, "https://old.test/x"),
     ]
+
+
+def test_the_probe_reports_a_missing_old_schema() -> None:
+    bodies = _healthy()
+    bodies[OLD["config.schema.json"]] = probe_site.Response(404, b"")
+    problems = probe_site.probe(probe_site.checks(_config(), NAMES), _get(bodies))
+    assert problems == [probe_site.Problem(OLD["config.schema.json"], 404)]
+
+
+def test_the_probe_reports_an_old_schema_whose_bytes_differ_with_the_same_id() -> None:
+    bodies = _healthy()
+    stale = json.dumps({"$id": NEW["config.schema.json"], "title": "stale"}).encode()
+    bodies[OLD["config.schema.json"]] = probe_site.Response(200, stale)
+    problems = probe_site.probe(probe_site.checks(_config(), NAMES), _get(bodies))
+    assert problems == [
+        probe_site.Problem(OLD["config.schema.json"], 200, differs_from=NEW["config.schema.json"])
+    ]
+
+
+@pytest.mark.parametrize(
+    ("answer", "want"),
+    [
+        ((404, b""), {"status": 404}),
+        ((200, pages_artifact.redirect_page(HOME).encode()), {"status": 200, "moved_to": HOME}),
+        ((200, b"<html>no redirect</html>"), {"status": 200, "moved_to": ""}),
+    ],
+)
+def test_the_probe_reports_a_broken_old_page_redirect(
+    answer: tuple[int, bytes], want: dict
+) -> None:
+    bodies = _healthy()
+    bodies[OLD_RULE] = probe_site.Response(*answer)
+    problems = probe_site.probe(probe_site.checks(_config(), NAMES), _get(bodies))
+    assert problems == [probe_site.Problem(OLD_RULE, **want)]
+
+
+class _Clock:
+    """A clock that each fetch moves forward by ``step`` seconds, and each sleep by its length."""
+
+    def __init__(self, step: float) -> None:
+        self.now = 0.0
+        self.step = step
+        self.timeouts: list[float] = []
+        self.sleeps: list[float] = []
+
+    def fetch(self, url: str, timeout: float) -> probe_site.Response:
+        self.timeouts.append(timeout)
+        # A real fetch gives up at its timeout.
+        self.now += min(self.step, timeout)
+        return probe_site.Response(0, b"", error="connection refused")
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+def test_every_failed_round_logs_each_failed_url() -> None:
+    clock = _Clock(step=1.0)
+    lines: list[str] = []
+    items = [probe_site.Check(HOME), probe_site.Check(LLMS)]
+    problems = probe_site.run(
+        items, clock.fetch, attempts=3, wait=5.0, deadline=1000.0,
+        clock=lambda: clock.now, sleep=clock.sleep, log=lines.append,
+    )
+    assert problems == [
+        probe_site.Problem(HOME, 0, error="connection refused"),
+        probe_site.Problem(LLMS, 0, error="connection refused"),
+    ]
+    assert lines == [
+        f"docs probe: attempt {n}/3: {url}: connection refused"
+        for n in (1, 2, 3)
+        for url in (HOME, LLMS)
+    ]
+    assert clock.sleeps == [5.0, 5.0]
+
+
+def test_retries_stop_at_the_deadline() -> None:
+    # Each fetch takes 20 seconds; the deadline of 100 seconds ends the run long before
+    # ten rounds of three URLs and 30-second waits would.
+    clock = _Clock(step=20.0)
+    lines: list[str] = []
+    items = [probe_site.Check(HOME), probe_site.Check(RULE), probe_site.Check(LLMS)]
+    problems = probe_site.run(
+        items, clock.fetch, attempts=10, wait=30.0, deadline=100.0,
+        clock=lambda: clock.now, sleep=clock.sleep, log=lines.append,
+    )
+    assert clock.now <= 100.0
+    assert all(t <= probe_site.FETCH_TIMEOUT for t in clock.timeouts)
+    assert clock.sleeps == [30.0]
+    # The second round's first fetch hit the deadline; the rest were not checked.
+    assert problems == [
+        probe_site.Problem(HOME, 0, error="connection refused"),
+        probe_site.Problem(RULE, 0, error=probe_site.DEADLINE_PASSED),
+        probe_site.Problem(LLMS, 0, error=probe_site.DEADLINE_PASSED),
+    ]
+    assert len(lines) == 6
+
+
+def test_no_fetch_waits_past_the_deadline() -> None:
+    clock = _Clock(step=0.0)
+    clock.now = 0.0
+    items = [probe_site.Check(HOME)]
+    probe_site.run(
+        items, clock.fetch, attempts=1, wait=0.0, deadline=7.5,
+        clock=lambda: clock.now, sleep=clock.sleep, log=lambda _: None,
+    )
+    assert clock.timeouts == [7.5]
+
+
+def test_the_default_deadline_ends_before_the_job_timeout() -> None:
+    workflow = (ROOT / ".github/workflows/docs-deploy.yml").read_text()
+    probe_job = workflow.split("\n  probe:\n", 1)[1]
+    minutes = int(probe_job.split("timeout-minutes:", 1)[1].split()[0])
+    # The fetch that starts last may run its full timeout after the deadline check.
+    assert probe_site.DEFAULT_DEADLINE + probe_site.FETCH_TIMEOUT < minutes * 60 - 60

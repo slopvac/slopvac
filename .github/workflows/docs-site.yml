@@ -98,6 +98,7 @@ jobs:
         if: github.event_name != 'push'
         env:
           SLOPVAC_REQUIRE_LYCHEE: "1"
+          SLOPVAC_REQUIRE_NODE: "1"
         run: uv run --extra dev pytest tests/docs
       # The pages go outside the checkout. The linter skips ignored paths, and
       # build/ is ignored.

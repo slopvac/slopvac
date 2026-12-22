@@ -255,6 +255,51 @@ mod tests {
         );
     }
 
+    /// The parser that `build.rs` runs, included here so it can see other configurations.
+    mod build_script {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/build/schema_base.rs"));
+
+        use std::io::{Error, ErrorKind};
+
+        #[test]
+        fn the_build_script_takes_whatever_base_the_file_configures() {
+            let text = concat!(
+                "site_url = \"https://docs.test/\"\n",
+                "# schema_base = \"https://commented.test/schemas/v3/\"\n",
+                "schema_base = 'https://docs.test/x/schemas/v3/' # the $id prefix\n",
+            );
+            assert_eq!(
+                schema_base(Ok(text.to_owned())),
+                Ok(Some("https://docs.test/x/schemas/v3/".to_owned()))
+            );
+        }
+
+        #[test]
+        fn the_build_script_falls_back_only_when_the_file_or_key_is_missing() {
+            let missing = Err(Error::from(ErrorKind::NotFound));
+            assert_eq!(schema_base(missing), Ok(None));
+            assert_eq!(
+                schema_base(Ok("site_url = \"https://docs.test/\"\n".to_owned())),
+                Ok(None)
+            );
+            let denied = Err(Error::from(ErrorKind::PermissionDenied));
+            assert!(schema_base(denied).is_err());
+        }
+
+        #[test]
+        fn the_build_script_rejects_a_malformed_file_or_base() {
+            for text in [
+                "schema_base = \"https://docs.test/schemas/v3/\"\nschema_base = \"x\"\n",
+                "schema_base = \"https://docs.test/schemas/v3/\n",
+                "schema_base = \"http://docs.test/schemas/v3/\"\n",
+                "schema_base = \"https://docs.test/schemas/v2/\"\n",
+                "schema_base = 3\n",
+            ] {
+                assert!(schema_base(Ok(text.to_owned())).is_err(), "{text}");
+            }
+        }
+    }
+
     #[test]
     fn the_shipped_base_equals_the_configured_one() {
         assert_eq!(SHIPPED_BASE, configured_schema_base());

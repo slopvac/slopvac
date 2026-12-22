@@ -152,6 +152,11 @@ def load_site(path: Path = SITE_CONFIG) -> Site:
             raise SystemExit(
                 f"{path}: legacy_url must be an https URL with a base path, such as https://host/old/"
             )
+        # The base names a directory of the artifact that the deploy deletes and rewrites.
+        if any(part in {"", ".", ".."} for part in legacy_base[1:-1].split("/")):
+            raise SystemExit(
+                f"{path}: legacy_url must not have an empty, . or .. path segment"
+            )
     return Site(
         url=url,
         api_version=api_version,

@@ -9,14 +9,20 @@ and changes only the directory it is given:
 - Under the base path of ``legacy_url`` (``/slopvac/``, the base before the move), each schema and
   each ``llms`` text file is a byte-for-byte copy, and each HTML page is a small page
   that redirects to the same page under ``site_url``. GitHub Pages has no server
-  redirects, so the pages redirect with ``<meta http-equiv="refresh">``. Without
-  ``legacy_url`` the step writes ``CNAME`` only.
+  redirects, so a short inline script moves the reader to the fixed destination and
+  keeps the fragment of the old link, such as a rustdoc method anchor. A
+  ``<meta http-equiv="refresh">`` moves a reader without JavaScript, without the
+  fragment. Without ``legacy_url`` the step writes ``CNAME`` only.
+
+The step deletes only the old-base tree it rewrites, and only when that tree lies
+strictly below the directory it is given.
 """
 
 from __future__ import annotations
 
 import argparse
 import html
+import json
 import posixpath
 import shutil
 import sys
@@ -85,8 +91,24 @@ def legacy_plan(paths: Iterable[str], site: Site) -> dict[str, Entry]:
 
 
 def redirect_page(target: str) -> str:
-    """A page that moves the reader to ``target`` and tells search engines it moved."""
+    """A page that moves the reader to ``target`` and tells search engines it moved.
+
+    The script appends the fragment of the address the reader opened, percent-encoded,
+    to the fixed ``target``; a fragment that does not decode is dropped.
+    """
     url = html.escape(target, quote=True)
+    # JSON is a JavaScript string literal; escaping <, > and & keeps `</script>` out.
+    literal = (
+        json.dumps(target)
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+    )
+    script = (
+        "var h=location.hash;"
+        'try{h=h?"#"+encodeURIComponent(decodeURIComponent(h.slice(1))):""}catch(e){h=""}'
+        f"location.replace({literal}+h);"
+    )
     return (
         "<!doctype html>\n"
         '<html lang="en">\n'
@@ -95,6 +117,7 @@ def redirect_page(target: str) -> str:
         "<title>Moved</title>\n"
         f'<link rel="canonical" href="{url}">\n'
         '<meta name="robots" content="noindex">\n'
+        f"<script>{script}</script>\n"
         f'<meta http-equiv="refresh" content="0; url={url}">\n'
         "</head>\n"
         f'<body><p>This page moved to <a href="{url}">{url}</a>.</p></body>\n'
@@ -106,12 +129,31 @@ def files_below(root: Path) -> list[str]:
     return sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
 
 
+def legacy_dir(dist: Path, site: Site) -> Path | None:
+    """The directory of the old-base tree inside ``dist``, or None without ``legacy_url``.
+
+    Refuses a base with an empty, ``.`` or ``..`` segment, and a base that resolves,
+    through a link or otherwise, to ``dist`` itself or to a place outside it.
+    """
+    if site.legacy_base is None:
+        return None
+    parts = site.legacy_base.strip("/").split("/")
+    if any(part in {"", ".", ".."} or "\\" in part for part in parts):
+        raise SystemExit(
+            f"legacy base {site.legacy_base!r} must be plain path segments, without . or .."
+        )
+    root = dist.resolve()
+    target = root.joinpath(*parts).resolve()
+    if target == root or not target.is_relative_to(root):
+        raise SystemExit(f"legacy base {site.legacy_base!r} does not stay below {dist}")
+    return target
+
+
 def finish(dist: Path, site: Site) -> dict[str, Entry]:
     """Write ``CNAME`` and the legacy tree into ``dist``; return the legacy plan."""
-    if site.legacy_base is not None:
-        legacy = dist / site.legacy_base.strip("/")
-        if legacy.exists():
-            shutil.rmtree(legacy)
+    legacy = legacy_dir(dist, site)
+    if legacy is not None and legacy.exists():
+        shutil.rmtree(legacy)
     plan = legacy_plan(files_below(dist), site)
     (dist / "CNAME").write_text(cname(site))
     for path, entry in plan.items():

@@ -57,9 +57,12 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
-  # Fetches the home page, a rule page, llms.txt and a schema from slopvac.dev, and the
-  # schema at the old GitHub Pages address, and checks status 200 and the schema $id.
-  # It retries for about five minutes while the deploy and the CDN catch up.
+  # Fetches the home page, a rule page, llms.txt and every schema from slopvac.dev, and
+  # from the old GitHub Pages address every schema and an old rule page. It checks status
+  # 200, each schema $id, that each old schema has the same bytes as the new one, and that
+  # the old page redirects to the new one. It retries while the deploy and the CDN catch
+  # up, logs each failed URL every round, and stops at its deadline (probe_site.py
+  # DEFAULT_DEADLINE, eight minutes), before this job's timeout.
   probe:
     needs: deploy
     runs-on: ubuntu-latest

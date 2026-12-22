@@ -20,6 +20,9 @@ serde_json = { workspace = true }
 slopvac-messages = { workspace = true }
 thiserror = { workspace = true }
 
+[build-dependencies]
+toml = { workspace = true }
+
 [dev-dependencies]
 jsonschema = { workspace = true }
 proptest = { workspace = true }
