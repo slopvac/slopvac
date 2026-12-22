@@ -16,7 +16,10 @@ targets = [
 confidence-threshold = 0.9
 unused-allowed-license = "allow"
 # Permissive licences, plus MPL-2.0 (owner decision 2026-12-22): MPL-2.0 is file-level
-# copyleft, and an unmodified MPL crate only obliges us to keep its notice. The vendored
+# copyleft. Shipping an MPL file in a binary obliges us to keep its notice and to tell
+# recipients where the source of that file is (MPL-2.0 section 3.2); cargo-deny does not
+# enforce either duty. For an unmodified crate, name its crates.io source in the release
+# notices. The vendored
 # PCRE2 C library (BSD-3-Clause with a PCRE2 exception) is not a crate, so cargo-deny
 # cannot see it: pcre2-sys builds it from bundled sources and declares only its own MIT
 # OR Unlicense licence.
