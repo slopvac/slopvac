@@ -38,7 +38,7 @@ pub(crate) struct Outbox {
 }
 
 impl Outbox {
-    /// Start the writer thread on `out`. It runs until [`Outbox::close`] and empty lanes.
+    /// Start the writer thread on `out`. It runs until the outbox closes and its lanes are empty.
     pub(crate) fn start<W: Write + Send + 'static>(out: W) -> std::io::Result<Arc<Self>> {
         let outbox = Arc::new(Self {
             lanes: Mutex::new(Lanes::default()),

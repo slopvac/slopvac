@@ -6,7 +6,7 @@
 //!   each frame under the limit in force, and answers the lifecycle itself: `initialize`,
 //!   `shutdown`, `$/cancelRequest`, `exit`, errors and end of input. It never waits on a
 //!   handler, so a cancel or end of input behind a stuck handler is still read. It admits a
-//!   hook request to the core's [`InFlight`](crate::InFlight) table without waiting: a request
+//!   hook request to the core's [`InFlight`] table without waiting: a request
 //!   over `maxInFlight` is a host fault, and the plugin exits with status 1 (section 6.1).
 //! - **The workers**: each admitted request runs its handler on a thread of its own. The table
 //!   bounds them to `maxInFlight` pending requests plus the cancelled handlers that still run

@@ -18,11 +18,11 @@ default = ["driver"]
 driver = ["dep:rustix"]
 
 [dependencies]
+rustix = { workspace = true, features = ["stdio"], optional = true }
 serde.workspace = true
 # `RawValue` lets the strict reader see each number's literal before it is converted.
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror.workspace = true
-rustix = { workspace = true, features = ["stdio"], optional = true }
 
 [dev-dependencies]
 rstest.workspace = true
