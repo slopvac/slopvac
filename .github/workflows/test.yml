@@ -755,13 +755,12 @@ jobs:
           cargo test $RUST_AFFECTED --doc --locked
 
       # The profile's setup scripts build the examples before the first test of their binary.
+      # The script passes the binaries as cargo target selectors, so cargo compiles no other
+      # test target; it skips when no affected package has one.
       - name: Test the binaries that need the build tree
         env:
           RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
-        run: |
-          # shellcheck disable=SC2086
-          cargo nextest run $RUST_AFFECTED --locked --profile "$PROFILE" --no-tests=pass \
-            -E "$BUILD_TREE_TESTS"
+        run: bash scripts/ci/build-tree-tests.sh "$PROFILE"
 
       - name: Upload JUnit report
         if: always()

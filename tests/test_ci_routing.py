@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -1058,7 +1059,10 @@ def test_main_push_runs_only_the_cache_warming_jobs(job, tmp_path):
     assert evaluate(JOBS[job]["if"], outputs, "push") is (job in PUSH_JOBS)
 
 
-SUITE_COMMAND = re.compile(r"\bpytest\b|\bcargo (?:nextest run|test)\b")
+# build-tree-tests.sh runs `cargo nextest run` with the step's scope.
+SUITE_COMMAND = re.compile(
+    r"\bpytest\b|\bcargo (?:nextest run|test)\b|\bscripts/ci/build-tree-tests\.sh\b"
+)
 
 
 def steps_of(job: str) -> list[tuple[str, str, dict]]:
@@ -1314,7 +1318,11 @@ def test_the_rust_test_jobs_read_their_scope_on_the_steps_that_use_it(job, users
     # Not on the job: rust-cache hashes RUST_* variables into its key, so a scoped run would
     # miss the cache that a `--workspace` run on main saved.
     assert "RUST_AFFECTED" not in JOBS[job].get("env", {})
-    found = [s for s in JOBS[job]["steps"] if "$RUST_AFFECTED" in s.get("run", "")]
+    # build-tree-tests.sh reads RUST_AFFECTED from its step's environment.
+    found = [
+        s for s in JOBS[job]["steps"]
+        if "$RUST_AFFECTED" in s.get("run", "") or BUILD_TREE_SCRIPT in s.get("run", "")
+    ]
     assert [s["name"] for s in found] == users
     for step in found:
         assert step["env"]["RUST_AFFECTED"] == "${{ needs.changes.outputs.rust_affected }}"
@@ -1396,14 +1404,129 @@ def test_the_shards_and_the_doctests_job_split_the_profile_selection():
         s for s in JOBS["rust-doctests"]["steps"]
         if s.get("name") == "Test the binaries that need the build tree"
     ]
-    (run,) = [c for c in commands(step["run"]) if c[:3] == ["cargo", "nextest", "run"]]
-    assert run[run.index("-E") + 1] == "$BUILD_TREE_TESTS"
-    for command in (shard, run):
-        assert command[command.index("--profile") + 1] == "$PROFILE"
+    assert commands(step["run"]) == [["bash", BUILD_TREE_SCRIPT, "$PROFILE"]]
+    assert step["env"]["RUST_AFFECTED"] == "${{ needs.changes.outputs.rust_affected }}"
+    assert shard[shard.index("--profile") + 1] == "$PROFILE"
+    run = build_tree_run("--workspace").cargo
+    assert run is not None
+    assert run[run.index("-E") + 1] == TEST["env"]["BUILD_TREE_TESTS"]
+    assert run[run.index("--profile") + 1] == "ci-pr"
     # The examples that a setup script builds are in the set the doctests job runs.
     build_tree = TEST["env"]["BUILD_TREE_TESTS"]
     for assignment in nextest_config()["profile"]["ci"]["scripts"]:
         assert assignment["filter"] in build_tree
+
+
+BUILD_TREE_SCRIPT = "scripts/ci/build-tree-tests.sh"
+
+# The binaries in BUILD_TREE_TESTS, as (package, test target).
+BUILD_TREE_BINARIES = {
+    ("slopvac-engine", "diagram_eval_example"),
+    ("slopvac-terms", "reference_example"),
+    ("slopvac-messages", "ui"),
+    ("slopvac-comments", "scanners"),
+}
+
+RECORDING_CARGO = """#!/usr/bin/env bash
+printf '%s\\n' "$@" > "$CARGO_ARGS"
+"""
+
+
+@dataclass
+class BuildTreeRun:
+    returncode: int
+    stdout: str
+    stderr: str
+    cargo: list[str] | None
+
+
+def build_tree_run(affected: str) -> BuildTreeRun:
+    """Run the build-tree script with a cargo that records its arguments and builds nothing."""
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        (root / "bin").mkdir()
+        cargo = root / "bin" / "cargo"
+        cargo.write_text(RECORDING_CARGO)
+        cargo.chmod(0o755)
+        args = root / "args"
+        env = {
+            **os.environ,
+            "PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}",
+            "CARGO_ARGS": str(args),
+            "RUST_AFFECTED": affected,
+            "BUILD_TREE_TESTS": TEST["env"]["BUILD_TREE_TESTS"],
+        }
+        result = subprocess.run(
+            ["bash", str(ROOT / BUILD_TREE_SCRIPT), "ci-pr"],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        recorded = args.read_text().splitlines() if args.exists() else None
+    return BuildTreeRun(result.returncode, result.stdout, result.stderr, recorded)
+
+
+def cargo_targets(argv: list[str]) -> set[tuple[str, str]]:
+    """The (package, test target) pairs cargo builds for a `nextest run` argument list.
+
+    cargo builds every test target of the selected packages unless a target selector
+    names some; -E only filters what nextest runs. So the arguments before the first
+    other option must be `-p PACKAGE --test TARGET` pairs and nothing else."""
+    assert argv[:2] == ["nextest", "run"], argv
+    selectors = argv[2 : argv.index("--locked")]
+    assert len(selectors) % 4 == 0, selectors
+    pairs = set()
+    for i in range(0, len(selectors), 4):
+        flag, package, test_flag, test = selectors[i : i + 4]
+        assert (flag, test_flag) == ("-p", "--test"), selectors
+        pairs.add((package, test))
+    rest = argv[argv.index("--locked") :]
+    for option in ("--workspace", "-p", "--package", "--tests", "--all-targets", "--lib", "--bins"):
+        assert option not in rest, rest
+    return pairs
+
+
+def test_build_tree_binaries_match_the_filter_and_exist():
+    named = set(re.findall(r"binary_id\(([^:)]+)::([^)]+)\)", TEST["env"]["BUILD_TREE_TESTS"]))
+    assert named == BUILD_TREE_BINARIES
+    for package, test in BUILD_TREE_BINARIES:
+        assert (ROOT / "crates" / package / "tests" / f"{test}.rs").is_file()
+
+
+@pytest.mark.parametrize(
+    ("affected", "expected"),
+    [
+        ("--workspace", BUILD_TREE_BINARIES),
+        ("-p slopvac-terms -p slopvac", {("slopvac-terms", "reference_example")}),
+        (
+            "-p slopvac-messages -p slopvac-comments -p slopvac-cli",
+            {("slopvac-messages", "ui"), ("slopvac-comments", "scanners")},
+        ),
+    ],
+)
+def test_the_build_tree_step_builds_only_the_affected_build_tree_targets(affected, expected):
+    run = build_tree_run(affected)
+    assert run.returncode == 0, run.stderr
+    assert run.cargo is not None
+    assert cargo_targets(run.cargo) == expected
+
+
+def test_the_build_tree_step_builds_nothing_without_an_affected_build_tree_package():
+    run = build_tree_run("-p slopvac -p slopvac-lsp")
+    assert run.returncode == 0, run.stderr
+    assert run.cargo is None
+
+
+@pytest.mark.parametrize("affected", ["-p", "slopvac-terms", "-p slopvac-terms --tests"])
+def test_the_build_tree_step_rejects_a_malformed_scope(affected):
+    run = build_tree_run(affected)
+    assert run.returncode == 2
+    assert run.cargo is None
+
+
+def test_a_change_to_the_build_tree_script_selects_the_rust_job():
+    assert "rust" in classes_of([BUILD_TREE_SCRIPT])
 
 
 EXAMPLE_BINARIES = {

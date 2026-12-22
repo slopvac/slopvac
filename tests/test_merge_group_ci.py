@@ -12,6 +12,7 @@ import json
 import math
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -899,22 +900,47 @@ def test_dependency_review_compares_the_group_base_with_the_group_head():
 
 
 @pytest.mark.parametrize(
-    ("job", "check"),
+    ("job", "check", "action", "command"),
     [
-        ("secrets-tree", "Scan the tree"),
-        ("queue-dependency-review", "Review dependency changes"),
+        (
+            "secrets-tree",
+            "Scan the tree",
+            None,
+            [
+                "gitleaks", "dir", ".", "--redact", "--no-banner", "--exit-code", "1",
+                "--config", ".gitleaks.toml",
+                "--gitleaks-ignore-path", "$RUNNER_TEMP/gitleaks/ignore",
+            ],
+        ),
+        (
+            "queue-dependency-review",
+            "Review dependency changes",
+            "actions/dependency-review-action@",
+            None,
+        ),
     ],
 )
-def test_each_security_check_runs_in_its_own_job_right_after_checkout(job, check):
+def test_each_security_check_runs_in_its_own_job_right_after_checkout(
+    job, check, action, command
+):
     # A step from the checkout (a script, a tool install from the tree) could change the
     # files or the environment the check reads, so no such step runs before it: the check
-    # follows the checkout directly and ends the job.
+    # follows the checkout directly and ends the job. The step is matched by what it runs,
+    # not only its name, so a renamed or replaced scan cannot pass for it.
     steps = TEST_JOBS[job]["steps"]
     names = [step.get("name") for step in steps]
     (checkout,) = [
         i for i, s in enumerate(steps) if s.get("uses", "").startswith("actions/checkout@")
     ]
     assert names[checkout + 1 :] == [check]
+    scan = steps[-1]
+    if action is None:
+        assert "uses" not in scan
+        lines = scan["run"].replace("\\\n", " ").splitlines()
+        assert [shlex.split(line) for line in lines if line.strip()] == [command]
+    else:
+        assert "run" not in scan
+        assert scan["uses"].startswith(action)
 
 
 @pytest.mark.parametrize(("workflow", "job"), [("test.yml", "supply-chain"), ("nightly.yml", "supply-chain")])

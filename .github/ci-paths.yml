@@ -171,6 +171,7 @@ rust:
   - '.github/cargo-delta.toml'
   - 'scripts/ci/rust_scope.py'
   - 'scripts/ci/build-examples.sh'
+  - 'scripts/ci/build-tree-tests.sh'
   - 'scripts/install_cargo_delta.sh'
   - 'scripts/install_release_archive.sh'
   - 'scripts/install_zig.sh'
