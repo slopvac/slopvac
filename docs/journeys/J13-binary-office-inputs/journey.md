@@ -274,7 +274,7 @@ echo "fix pptx changed no file"
 
 ### S12 — Map a format to a reader in `[formats]` {#S12}
 
-- **Do:** in a new project directory with a copy of `report.docx`, map `docx` to the built-in reader `core:office` and lint the copy. Then map it to a hook that does not read `docx` (`core:diagrams`), to a hook of a plugin that the config does not list (`acme:extract`), to a value without a plugin part (`office`), and map the unknown format id `epub`, and lint the copy after each change.
+- **Do:** in a new project directory with a copy of `report.docx`, lint it under `docx = "core:office"` as a control. Then write the code plugin `ext`, whose `binary-extractor` hook reads `docx` and answers one fixed segment with the locator `ext:1` whatever the bytes hold. Add it with `plugins add`, map `docx` to `ext:office` and lint before and after `plugins trust ext`. The plugin script starts with `#!/usr/bin/env python3`, so a `python3` must be on the default path. Then map `docx` to a hook that does not read `docx` (`core:diagrams`), to a hook of a plugin that the config does not list (`acme:extract`), to a value without a plugin part (`office`), and map the unknown format id `epub`, and lint the copy after each change.
 
 ```sh
 . "$JLIB"
@@ -282,9 +282,31 @@ M="$JROOT/work/j13-formats"; rm -rf "$M"; mkdir -p "$M"; cd "$M"
 cp "$JROOT/work/j13/report.docx" report.docx
 printf 'schema_version = 3\n\n[formats]\ndocx = "core:office"\n' > slopvac.toml
 sv_run "core office" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" report.docx
-show "$C/r.json" > "$C/shown.txt"
-wc -l < "$C/shown.txt" > "$JROOT/work/t-J13-1.txt"
-tr -d ' ' < "$JROOT/work/t-J13-1.txt"
+rep "$C/r.json"
+grep -c '^F ' "$REP" > "$C/core-f.txt"
+if grep -q ' ext:1 ' "$REP"; then echo "core office: hook locator"; else echo "core office: no hook locator"; fi
+PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" "$JFIX" extractor "$M/plugins/ext"
+printf 'schema_version = 3\n' > slopvac.toml
+sv_run "plugins add" "$C/r.out" "$SLOPVAC" plugins add ext --source plugins/ext
+printf '\n[formats]\ndocx = "ext:office"\n' >> slopvac.toml
+rm -f "$C/r.json"
+sv_run "ext untrusted" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" report.docx
+test "$sv_rc" -eq 2
+rep "$C/r.json"
+grep -c 'plugin-untrusted' "$REP"
+if grep -q '^F ' "$REP"; then echo "ext untrusted: findings"; else echo "ext untrusted: no findings"; fi
+sv_run "plugins trust" "$C/r.out" "$SLOPVAC" plugins trust ext
+rm -f "$C/r.json"
+sv_run "ext trusted" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" report.docx
+rep "$C/r.json"
+grep '^F ' "$REP" | cut -d' ' -f2-5
+grep -c '^F .* ext:1 ' "$REP" > "$C/ext-f.txt"
+grep -c '^F ' "$REP" > "$C/all-f.txt"
+cmp "$C/ext-f.txt" "$C/all-f.txt"
+echo "every finding came from the hook"
+test "$(tr -d ' ' < "$C/ext-f.txt")" != "$(tr -d ' ' < "$C/core-f.txt")"
+echo "hook and built-in reader differ"
+printf 'schema_version = 3\n' > slopvac.toml
 for v in 'docx = "core:diagrams"' 'docx = "acme:extract"' 'docx = "office"' 'epub = "core:office"'; do
   printf 'schema_version = 3\n\n[formats]\n%s\n' "$v" > slopvac.toml
   rm -f "$C/r.json"
@@ -293,9 +315,9 @@ for v in 'docx = "core:diagrams"' 'docx = "acme:extract"' 'docx = "office"' 'epu
 done
 ```
 
-- **Expect:** `core office exit=1` prints `6`, the line count of S1: the built-in reader reads the file as without the entry. `docx = "core:diagrams" exit=2` and `docx = "acme:extract" exit=2` each print `M config-format-unclaimed` and `documents 0`. `docx = "office" exit=2` prints `M config-invalid-value` and `documents 0`. `epub = "core:office" exit=2` prints `M config-unknown-key` and `documents 0`.
-- **Expect (negative):** no refused run lints the document: no `D` line prints for it, and the report counts 0 documents.
-- **Trace:** `docs/guides/binary-inputs.md` (Plugins: a value that names no `binary-extractor` hook that reads the format stops the run with `config-format-unclaimed` and exit 2), `docs/contract/config.md` (1.3.3 Binary formats: a key that is not a format id is `config-unknown-key`, a value not of the form `<plugin>:<hook>` is `config-invalid-value`, and `core:office` names the built-in reader).
+- **Expect:** `core office exit=1` prints, then `core office: no hook locator`. `ext untrusted exit=2` prints, then `1` for the one line of the report that names `plugin-untrusted` (a notice or an unchecked entry of the document, whichever the build reports) and `ext untrusted: no findings`: the hook did not start, and the built-in reader did not take over. `plugins trust exit=0` prints. `ext trusted exit=1` prints, then exactly these two finding lines: `core:prose-craft.first-person-plural 1:1 ext:1 We` and `core:prose-inflation.slop-lexicon 1:4 ext:1 delve`. Then `every finding came from the hook` and `hook and built-in reader differ` print. `docx = "core:diagrams" exit=2` and `docx = "acme:extract" exit=2` each print `M config-format-unclaimed` and `documents 0`. `docx = "office" exit=2` prints `M config-invalid-value` and `documents 0`. `epub = "core:office" exit=2` prints `M config-unknown-key` and `documents 0`.
+- **Expect (negative):** no refused run lints the document: no `D` line prints for it, and the report counts 0 documents. The trusted run reports no locator that starts with `word/`, the part names of the built-in reader.
+- **Trace:** `docs/guides/binary-inputs.md` (Plugins: a value that names no `binary-extractor` hook that reads the format stops the run with `config-format-unclaimed` and exit 2), `docs/contract/config.md` (1.3.3 Binary formats: a key that is not a format id is `config-unknown-key`, a value not of the form `<plugin>:<hook>` is `config-invalid-value`, `core:office` names the built-in reader, and a plugin hook that `[formats]` names reads the format), `docs/contract/plugin-protocol.md` (a plugin starts only after its content hash is trusted).
 
 ## Success criteria
 
@@ -304,14 +326,14 @@ done
 - SC3: S6 reports the source of the 4 PNG kinds with the right locator form, and S7 reports 4 PNG outcomes with their codes and exit codes (0, 2, 2, 2).
 - SC4: S9 refuses 8 files with exit 2, each with the code that the contract gives.
 - SC5: S11 shows 11 findings with an origin, and no path or hash differs after `--fix`.
-- SC6: S12 lints 1 document under the `core:office` entry and refuses 4 `[formats]` entries with exit 2 and 0 documents linted.
+- SC6: S12 lints 1 document under the `core:office` entry, routes it to the trusted `ext:office` hook so that every finding carries the hook's locator, refuses it with `plugin-untrusted` before the trust, and refuses 4 `[formats]` entries with exit 2 and 0 documents linted.
 
 ## Known gaps
 
 - G1: No step covers these documented parts: Word text boxes, PowerPoint legacy and modern comment replies, handout masters, tables and grouped shapes, Excel threaded comments, chart titles, OpenDocument text boxes and the header and footer declarations of a presentation. Fixtures for them would need more XML than the other parts. A maintainer has not confirmed this gap.
 - G2: No step covers the macro-enabled and slide-show variants (`.docm`, `.pptm`, `.ppsx` and the others), the strict Open XML variant, or the encrypted OpenDocument file (`binary-encrypted` from the manifest). A maintainer has not confirmed this gap.
-- G3: No step covers the output formats other than `json`, `text` and SARIF for a binary host (rdjsonl, Checkstyle, Code Climate, GitHub annotations, JUnit, HTML). A maintainer has not confirmed this gap.
-- G4: No step routes a binary file to a plugin `binary-extractor` hook. That needs a built code plugin that the config lists and `slopvac plugins trust` trusts, and the `binary-format-ambiguous` and `plugin-untrusted` outcomes need it too. S12 covers only the checks that run without a plugin. A maintainer has not confirmed this gap.
+- G3: No step covers the output formats other than `json` and `text` for a binary host (SARIF, rdjsonl, Checkstyle, Code Climate, GitHub annotations, JUnit, HTML). A maintainer has not confirmed this gap.
+- G4: S12 routes one format (`docx`) to one trusted plugin hook. No step covers a format that two readers claim (`binary-format-ambiguous`), a PNG or other format routed to a plugin, or a plugin answer that declines or fails. A maintainer has not confirmed this gap.
 - G5: The budgets of the extractors (`extract-budget`) need large or crafted files, and no step runs them. A maintainer has not confirmed this gap.
 
 ## Delta log
@@ -323,4 +345,4 @@ done
 -->
 - **Δ2** 2026-12-22 · S8, +S12 · behavior-change
   The CLI now routes a binary format to the reader that `[formats]` names, and refuses an entry that names no reader of the format with `config-format-unclaimed`. S8 reads the linted paths from the JSON report.
-  Evidence: PR #1597 (docs: binary inputs do route to plugins), `docs/contract/config.md` 1.3.3 · by: journey-scribe (intent-gated)
+  Evidence: #1139 (route a format mapped in `[formats]` to its binary extractor, `crates/slopvac/src/rule_catalog/formats.rs`), `docs/contract/config.md` 1.3.3 · by: journey-scribe (intent-gated)

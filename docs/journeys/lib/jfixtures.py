@@ -5,6 +5,7 @@ Usage:
   jfixtures.py diagrams DIR   write the PNG diagram fixtures into DIR
   jfixtures.py office DIR     write the Office and OpenDocument fixtures into DIR
   jfixtures.py invalid DIR    write files that name one format and hold other bytes into DIR
+  jfixtures.py extractor DIR  write a code plugin `ext` into DIR, with a `binary-extractor` hook `office` for docx
   jfixtures.py report FILE    summarize the JSON of `slopvac lint --json --out FILE`
   jfixtures.py selftest       check that `report` rejects malformed JSON; exit 1 if not
 
@@ -427,6 +428,76 @@ def invalid(out: Path) -> None:
     (out / "source.docx").unlink()
 
 
+EXT_MANIFEST = """schema_version = 3
+id = "ext"
+version = "1.0.0"
+slopvac_api = 1
+kind = "code"
+[provides]
+[plugin]
+command = "bin/extract"
+args = []
+network = false
+hooks = [{ kind = "binary-extractor", id = "office", formats = ["docx"] }]
+features = { required = [], optional = [] }
+"""
+
+# One segment per document whatever the bytes hold, so a finding with the locator `ext:1`
+# can come only from this hook and never from the built-in reader.
+EXT_SCRIPT = r"""#!/usr/bin/env python3
+import json, sys
+inp, out = sys.stdin.buffer, sys.stdout.buffer
+TEXT = "We delve into this matter."
+INIT = {"protocolVersion": 1, "pluginInfo": {"name": "ext", "version": "1.0.0"},
+        "capabilities": {"hooks": [{"kind": "binary-extractor", "id": "office", "formats": ["docx"]}],
+                         "features": {"required": [], "optional": []}, "requiresNetwork": False},
+        "limits": {"maxMessageBytes": 1048576, "maxBatchDocuments": 64, "maxInFlight": 4}}
+def read():
+    n = None
+    while True:
+        line = inp.readline()
+        if not line:
+            return None
+        line = line.rstrip(b"\r\n")
+        if not line:
+            break
+        key, _, value = line.partition(b":")
+        if key.lower() == b"content-length":
+            n = int(value)
+    return json.loads(inp.read(n))
+def send(obj):
+    body = json.dumps(obj).encode()
+    out.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+    out.flush()
+while True:
+    msg = read()
+    if msg is None or msg.get("method") == "exit":
+        sys.exit(0)
+    id_, method = msg.get("id"), msg.get("method")
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": id_, "result": INIT})
+    elif method == "binary-extractor/extract":
+        results = [{"document": d["id"], "outcome": "extracted", "segments": [{
+            "part": "plugin/text", "locator": "ext:1", "span": {"start": 0, "end": len(TEXT)},
+            "text": TEXT, "context": "prose", "role": "body"}]} for d in msg["params"]["documents"]]
+        send({"jsonrpc": "2.0", "id": id_, "result": {"results": results}})
+    elif method == "shutdown":
+        send({"jsonrpc": "2.0", "id": id_, "result": None})
+    elif id_ is not None:
+        send({"jsonrpc": "2.0", "id": id_, "error": {"code": -32601, "message": "unknown method"}})
+"""
+
+
+def extractor(out: Path) -> None:
+    """Write the code plugin `ext` into `out`: an extractor hook for docx with a fixed answer."""
+    (out / "bin").mkdir(parents=True, exist_ok=True)
+    (out / "slopvac-plugin.toml").write_text(EXT_MANIFEST)
+    script = out / "bin" / "extract"
+    script.write_text(EXT_SCRIPT)
+    script.chmod(0o755)
+    (out / ".slopvac-exec").write_text("bin/extract\n")
+
+
 def _typed(value: object, kind: type[T]) -> bool:
     """True when value has exactly the type, so a bool never passes for an int."""
     return type(value) is kind
@@ -521,7 +592,7 @@ def selftest() -> int:
 def main() -> int:
     if sys.argv[1:] == ["selftest"]:
         return selftest()
-    if len(sys.argv) != 3 or sys.argv[1] not in ("diagrams", "office", "invalid", "report"):
+    if len(sys.argv) != 3 or sys.argv[1] not in ("diagrams", "office", "invalid", "extractor", "report"):
         print(__doc__, file=sys.stderr)
         return 2
     target = Path(sys.argv[2])
@@ -535,7 +606,7 @@ def main() -> int:
             print("\n".join(lines))
         return 0
     target.mkdir(parents=True, exist_ok=True)
-    {"diagrams": diagrams, "office": office, "invalid": invalid}[sys.argv[1]](target)
+    {"diagrams": diagrams, "office": office, "invalid": invalid, "extractor": extractor}[sys.argv[1]](target)
     return 0
 
 

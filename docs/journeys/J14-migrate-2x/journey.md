@@ -17,7 +17,7 @@ A user with a 2.x project follows [the migration guide](../../migrate-2-to-3.md)
 ## Preconditions
 
 - P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test. The steps use `$SLOPVAC` and `$VENV` from that recipe.
-- P2: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh` in the checkout under test. It defines `sv_run LABEL OUT CMD...`, which prints `LABEL exit=N` and never stops the `set -e` session. The block below builds the 2.x projects by hand from the guide. `p1` holds a `.slopvac.toml`, an unqualified `slopvac-allow` directive and a steering block. `p2` holds a `[tool.slopvac]` table. `p3` holds three settings that 3.0 cannot carry over. `p4` holds a removed category and a removed rule. `p5` holds two config files. `p6` holds an override with a profile and `p6b` holds one with two patterns. `p7` has a `.slopvac/` directory of its own. `REPORT` names the JSON report of each lint run, beside `OUT`. `tree DIR` prints the path and SHA-256 of every file under `DIR`, and `OUT` names an output file outside the projects, so that a snapshot of a project never holds it. `migrate` has no structured output, so the steps read its result from the exit code, the `error[<code>]` and notice codes, the unified diff headers of a preview and the files it writes. `tq FILE` prints each value of a TOML file as one `path=value` line, in file order, with `/` between the parts of the path and the value as JSON. `docs FILE` prints one line per document of a `lint --json --out` file (`D path pass|fail`, from `gate.passed`), one line per run-level notice (`M code`) and the document count from `summary.documents`.
+- P2: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh` in the checkout under test. It defines `sv_run LABEL OUT CMD...`, which prints `LABEL exit=N` and never stops the `set -e` session. The block below builds the 2.x projects by hand from the guide. `p1` holds a `.slopvac.toml`, an unqualified `slopvac-allow` directive and a steering block. `p2` holds a `[tool.slopvac]` table. `p3` holds three settings that 3.0 cannot carry over. `p4` holds a removed category and a removed rule. `p5` holds two config files. `p6` holds an override with a profile and `p6b` holds one with two patterns. `p7` has a `.slopvac/` directory of its own. `REPORT` names the JSON report of each lint run, beside `OUT`. `tree DIR` prints one `dir` line for every directory and the SHA-256 and path of every file under `DIR`, so a snapshot changes when a file, its bytes or a directory changes, and `OUT` names an output file outside the projects, so that a snapshot of a project never holds it. `migrate` has no structured output, so the steps read its result from the exit code, the `error[<code>]` and notice codes, the unified diff headers of a preview and the files it writes. `tq FILE` prints each value of a TOML file as one `path=value` line, in file order, with `/` between the parts of the path and the value as JSON. `docs FILE` prints one line per document of a `lint --json --out` file (`D path pass|fail`, from `gate.passed`), one line per run-level notice (`M code`) and the document count from `summary.documents`.
 
 ```sh
 case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
@@ -43,7 +43,7 @@ for n in d["notices"]:
     print("M", n["code"])
 print("documents", d["summary"]["documents"])
 ' "$1"; }
-tree() { (cd "$1" && find . -type f -exec shasum -a 256 {} + > "$JROOT/work/tree.tmp" && sort -k2 < "$JROOT/work/tree.tmp"); }
+tree() { (cd "$1" && { find . -type d | sed 's/^/dir  /'; find . -type f -exec shasum -a 256 {} +; } | LC_ALL=C sort); }
 J="$JROOT/work/j14"; rm -rf "$J"; mkdir -p "$J" "$JROOT/work/snap14"; cd "$J"
 OUT="$JROOT/work/snap14/out.txt"
 REPORT="$JROOT/work/snap14/report.json"
@@ -94,26 +94,36 @@ docs "$REPORT"
 
 ### S2 — Preview the migration {#S2}
 
-- **Do:** run `slopvac migrate` in `p1`, with no option. Take a snapshot of the project before and after.
+- **Do:** run `slopvac migrate` in `p1`, with no option, and keep its standard output apart from its standard error. Take a snapshot of the project before and after. Then apply the preview as a patch to a copy of `p1`, run `migrate --write` in another copy, and compare the two copies.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j14"
 tree p1 > "$JROOT/work/snap14/p1-before.txt"
-cd p1
-sv_run "preview" "$OUT" "$SLOPVAC" migrate
-grep -E '^(--- a/|\+\+\+ b/)' "$OUT" > "$JROOT/work/t-J14-1.txt"
+PREV="$JROOT/work/snap14/preview.diff"
+rc=0
+(cd p1 && "$SLOPVAC" migrate > "$PREV" 2> "$OUT") || rc=$?
+echo "preview exit=$rc"
+grep -E '^(--- a/|\+\+\+ b/)' "$PREV" > "$JROOT/work/t-J14-1.txt"
 LC_ALL=C sort < "$JROOT/work/t-J14-1.txt"
-cd ..
 tree p1 > "$JROOT/work/snap14/p1-after.txt"
 cmp "$JROOT/work/snap14/p1-before.txt" "$JROOT/work/snap14/p1-after.txt"
 echo "nothing written"
 test ! -e p1/.slopvac
 echo "no backup directory"
+PATCHED="$JROOT/work/j14-patched"; WRITTEN="$JROOT/work/j14-written"
+rm -rf "$PATCHED" "$WRITTEN"; mkdir -p "$PATCHED" "$WRITTEN"
+cp -R p1/. "$PATCHED"; cp -R p1/. "$WRITTEN"
+patch -s -p1 -d "$PATCHED" < "$PREV"
+sv_run "twin write" "$OUT" sh -c 'cd "$1" && exec "$2" migrate --write' sh "$WRITTEN" "$SLOPVAC"
+tree "$PATCHED" > "$JROOT/work/snap14/patched.txt"
+tree "$WRITTEN" | grep -v ' \./\.slopvac$' | grep -v ' \./\.slopvac/' > "$JROOT/work/snap14/written.txt"
+cmp "$JROOT/work/snap14/patched.txt" "$JROOT/work/snap14/written.txt"
+echo "the preview is the write"
 ```
 
-- **Expect:** `preview exit=0` prints. The sorted diff headers are `+++ b/AGENTS.md`, `+++ b/docs/a.md`, `+++ b/slopvac.toml`, `--- a/.slopvac.toml`, `--- a/AGENTS.md` and `--- a/docs/a.md`: the preview renames the config to `slopvac.toml` and changes the steering file and the directive. Then `nothing written` and `no backup directory` print.
-- **Expect (negative):** the preview changes no file by path or content and creates no `.slopvac` directory.
+- **Expect:** `preview exit=0` prints. The sorted diff headers are `+++ b/AGENTS.md`, `+++ b/docs/a.md`, `+++ b/slopvac.toml`, `--- a/.slopvac.toml`, `--- a/AGENTS.md` and `--- a/docs/a.md`: the preview renames the config to `slopvac.toml` and changes the steering file and the directive. Then `nothing written` and `no backup directory` print. `twin write exit=0` prints, then `the preview is the write`: the copy that took the preview as a patch holds the same files and bytes as the copy that `migrate --write` changed.
+- **Expect (negative):** the preview changes no file by path or content and creates no `.slopvac` directory. A preview whose hunk text differs from what the write stores fails the last comparison, whatever its headers say.
 - **Trace:** `docs/migrate-2-to-3.md` (2. Preview: it prints a diff and the finding count of each rule that changed, exits 0 and writes nothing).
 
 ### S3 — Resolve the blockers {#S3}
@@ -162,14 +172,17 @@ grep -o 'error\[migrate-config-conflict\]' "$OUT"
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j14/p1"
+STEER="$JROOT/work/j14-steer"; rm -rf "$STEER"; mkdir -p "$STEER"
+cp AGENTS.md "$STEER/AGENTS.md"
+sv_run "setup twin" "$OUT" sh -c 'cd "$1" && exec "$2" setup agents --root . --no-skill' sh "$STEER" "$SLOPVAC"
 sv_run "write" "$OUT" "$SLOPVAC" migrate --write
 test ! -e .slopvac.toml
 echo ".slopvac.toml is gone"
 head -1 slopvac.toml
 tq slopvac.toml
 grep -o 'rule=[^ ]*' docs/a.md
-grep -c 'Old 2.x steering text' AGENTS.md || test "$?" -eq 1
-grep -c '^<!-- slopvac:begin -->$' AGENTS.md
+cmp AGENTS.md "$STEER/AGENTS.md"
+echo "steering equals setup output"
 ls .slopvac/migrate-backup > "$JROOT/work/t-J14-1.txt"
 grep -c -E '^[0-9]{8}T[0-9]{6}Z$' < "$JROOT/work/t-J14-1.txt"
 sv_run "lint after" "$OUT" "$SLOPVAC" lint --json --out "$REPORT" docs/a.md
@@ -182,8 +195,8 @@ head -1 slopvac.toml
 tq slopvac.toml
 ```
 
-- **Expect:** `write exit=0` prints, then `.slopvac.toml is gone`. The new config keeps its first comment line (`# 2.x config`), and `tq` prints these 10 lines in this order: `profile="strict"`, `exclude=["build/**"]`, `locale="en-GB"`, `schema_version=3`, `categories/core:prose-format="warning"`, `categories/core:prose-inflation="error"`, `rules/core:prose-format.no-unicode-dash="off"`, `rules/core:prose-craft.first-person-plural="suggestion"`, `thresholds/max_errors=3` and `terms/allow=["colour"]`, with no `vale` line. A category or rule with only a `severity` becomes a bare level. The directive reads `rule=core:prose-format.no-unicode-dash`. The steering file no longer holds the 2.x text (count `0`) and keeps one begin marker (`1`), and the backup directory holds one directory named by a UTC time (`1`). `lint after exit=1` prints, then `D docs/a.md fail` and `documents 1`, with no `M config-legacy-version` line: the config loads, and the strict gate fails the file. `write p2 exit=0` prints, then `0` for `tool.slopvac` in `pyproject.toml` and `1` for `tool.other`, then `# 2.x settings`, `profile="relaxed"` and `schema_version=3`.
-- **Expect (negative):** the `pyproject.toml` of `p2` keeps the table `[tool.other]` and its value, and the directive is not rewritten to any other rule.
+- **Expect:** `write exit=0` prints, then `.slopvac.toml is gone`. The new config keeps its first comment line (`# 2.x config`), and `tq` prints these 10 lines in this order: `profile="strict"`, `exclude=["build/**"]`, `locale="en-GB"`, `schema_version=3`, `categories/core:prose-format="warning"`, `categories/core:prose-inflation="error"`, `rules/core:prose-format.no-unicode-dash="off"`, `rules/core:prose-craft.first-person-plural="suggestion"`, `thresholds/max_errors=3` and `terms/allow=["colour"]`, with no `vale` line. A category or rule with only a `severity` becomes a bare level. The directive reads `rule=core:prose-format.no-unicode-dash`. `setup twin exit=0` prints before the write. After it, `steering equals setup output` prints: the migrated `AGENTS.md` equals byte for byte the file that `slopvac setup agents` writes from a copy of the same 2.x file, so an empty or half-written managed block fails. The backup directory holds one directory named by a UTC time (`1`). `lint after exit=1` prints, then `D docs/a.md fail` and `documents 1`, with no `M config-legacy-version` line: the config loads, and the strict gate fails the file. `write p2 exit=0` prints, then `0` for `tool.slopvac` in `pyproject.toml` and `1` for `tool.other`, then `# 2.x settings`, `profile="relaxed"` and `schema_version=3`.
+- **Expect (negative):** the migrated steering file differs from its 2.x text. The `pyproject.toml` of `p2` keeps the table `[tool.other]` and its value, and the directive is not rewritten to any other rule.
 - **Trace:** `docs/migrate-2-to-3.md` (4. Apply: it copies each replaced file to `.slopvac/migrate-backup/<UTC time>/`, keeps comments and key order, moves `.slopvac.toml` and `[tool.slopvac]` into `slopvac.toml` and adds `schema_version = 3`, renames categories and rules, moves `locale.default` to `locale` and `locale.allow` to `terms.allow`, deletes a `[vale]` table with `enabled = false`, qualifies the rule id, replaces the steering block), `docs/contract/config.md` (section 5.2).
 
 ### S5 — Keep the 2.x gates with `--preserve-behavior` {#S5}
@@ -226,9 +239,13 @@ tree . > "$JROOT/work/snap14/p1-again1.txt"
 cmp "$JROOT/work/snap14/p1-again0.txt" "$JROOT/work/snap14/p1-again1.txt"
 echo "again wrote nothing"
 printf '# More\n\n<!-- slopvac:begin -->\nold\n<!-- slopvac:end -->\n' > CLAUDE.md
+tree . > "$JROOT/work/snap14/p1-refuse0.txt"
 sv_run "second write" "$OUT" "$SLOPVAC" migrate --write
 grep -o 'error\[migrate-unsafe-path\]' "$OUT"
 grep -c '^old$' CLAUDE.md
+tree . > "$JROOT/work/snap14/p1-refuse1.txt"
+cmp "$JROOT/work/snap14/p1-refuse0.txt" "$JROOT/work/snap14/p1-refuse1.txt"
+echo "refused write changed no file or directory"
 rm CLAUDE.md
 sv_run "restore" "$OUT" "$SLOPVAC" migrate --restore
 cd ..
@@ -238,8 +255,12 @@ echo "project is back as it was"
 cd p1
 sv_run "write again" "$OUT" "$SLOPVAC" migrate --write
 printf 'extra line\n' >> docs/a.md
+tree . > "$JROOT/work/snap14/p1-stop0.txt"
 sv_run "restore stopped" "$OUT" "$SLOPVAC" migrate --restore
 grep -o 'error\[migrate-file-changed\]' "$OUT"
+tree . > "$JROOT/work/snap14/p1-stop1.txt"
+cmp "$JROOT/work/snap14/p1-stop0.txt" "$JROOT/work/snap14/p1-stop1.txt"
+echo "stopped restore changed no file or directory"
 test -e slopvac.toml
 echo "slopvac.toml still there"
 sv_run "restore forced" "$OUT" "$SLOPVAC" migrate --restore --force
@@ -254,8 +275,8 @@ cat .slopvac/keep.txt
 ls .slopvac
 ```
 
-- **Expect:** `again exit=0` prints, then `0` for the diff headers and `again wrote nothing`: a migrated project has nothing to change. `second write exit=2` prints, then `error[migrate-unsafe-path]` and `1` for the line `old` that `CLAUDE.md` still holds. `restore exit=0` prints, then `project is back as it was`. `write again exit=0`, then `restore stopped exit=2` prints, then `error[migrate-file-changed]` and `slopvac.toml still there`. `restore forced exit=0` prints, then `project is back as it was`. `p7 write exit=0` and `p7 restore exit=0` print, then `mine`, and `ls` prints only `keep.txt`.
-- **Expect (negative):** the stopped second write leaves `CLAUDE.md` with its old steering text (the count of `old` lines is `1`). The stopped restore changes nothing, and the restore deletes the backup directory and keeps `.slopvac/keep.txt`.
+- **Expect:** `again exit=0` prints, then `0` for the diff headers and `again wrote nothing`: a migrated project has nothing to change. `second write exit=2` prints, then `error[migrate-unsafe-path]`, `1` for the line `old` that `CLAUDE.md` still holds and `refused write changed no file or directory`. `restore exit=0` prints, then `project is back as it was`. `write again exit=0`, then `restore stopped exit=2` prints, then `error[migrate-file-changed]`, `stopped restore changed no file or directory` and `slopvac.toml still there`. `restore forced exit=0` prints, then `project is back as it was`. `p7 write exit=0` and `p7 restore exit=0` print, then `mine`, and `ls` prints only `keep.txt`.
+- **Expect (negative):** the stopped second write leaves `CLAUDE.md` with its old steering text (the count of `old` lines is `1`). The stopped restore changes no file, no byte of the edited `docs/a.md` and no directory, and the restore deletes the backup directory and keeps `.slopvac/keep.txt`.
 - **Trace:** `docs/migrate-2-to-3.md` (5. Verify and undo: `--restore` uses the backup of the last write, restores backed-up files, removes created files and deletes the backup; it keeps a `.slopvac/` directory you had before; without `--force` a changed file stops it with `migrate-file-changed`; a write that still has changes stops until you restore or remove that backup; a second `slopvac migrate` finds nothing to change; `migrate-unsafe-path`: a backup is in the way).
 
 ### S7 — Fail on the removed surfaces {#S7}
@@ -335,6 +356,7 @@ ls -A p8
 - G3: No step covers the warning for a `slopvac-allow` comment that ends on a later line (`migrate-directive-invalid`). The text form of the preview prints the message without the code, so a step has nothing to match the code against. A maintainer has not confirmed this gap.
 - G4: `migrate` has no JSON output. The per-rule finding counts of the preview and the notes it prints are message text, so no step asserts on them. The comparison of lint output before and after migration (the guide's "Compare `slopvac lint` with the preview report") is covered only by the `p6` lint of S5. A maintainer has not confirmed this gap.
 - G5: Section 7 of the guide (schema ids moved to `https://slopvac.dev/schemas/v3/`) and the trust step for data plugins after migration have no `migrate` surface. J06 (the `init` template) and J08 (plugins) cover them. A maintainer has not confirmed this split.
+- G6: The blocker lines of S3 (`.slopvac.toml:<line> <key>`) come from the text of the diagnostic, because `migrate` has no JSON output (G4). A change of the diagnostic layout fails S3 without a change of behavior. A maintainer has not confirmed this gap.
 
 ## Delta log
 

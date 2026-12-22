@@ -39,7 +39,7 @@ snap() {
 
 ### S1 — Print the reference {#S1}
 
-- **Do:** run `slopvac reference` twice with no option, and compare the rule headings of the page with the rules that `slopvac rules --json` lists.
+- **Do:** run `slopvac reference` twice with no option. Then compare the rule headings of each section of the page with the rules that `slopvac rules --json` lists, by kind and by category, and compare the totals that the page states with counts derived from the list.
 
 ```sh
 . "$JLIB"
@@ -53,23 +53,41 @@ snap > "$C/s2.txt"
 cmp "$C/s1.txt" "$C/s2.txt"
 cmp "$C/ref1.txt" "$C/ref2.txt"
 echo "same bytes, no file written"
-head -1 "$C/ref1.txt"
 sv_run "rules json" "$C/rules.json" "$SLOPVAC" rules --json
 PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" -c '
 import json, re, sys
 page = open(sys.argv[1]).read()
-heads = re.findall(r"^#### `([^`]+)`$", page, re.M)
 rules = json.load(open(sys.argv[2]))["rules"]
-judged = sum(1 for r in rules if r["kind"] == "judgement")
-print(len(heads), len(rules) - judged, judged)
-print("same ids" if sorted(heads) == sorted(r["id"] for r in rules) and len(set(heads)) == len(heads) else "ids differ")
+checked_at, judged_at = page.index("\n## Checked rules\n"), page.index("\n## Judgement rules\n")
+assert checked_at < judged_at
+sections = {"checked": page[checked_at:judged_at], "judgement": page[judged_at:]}
+want = {"checked": {}, "judgement": {}}
+for r in rules:
+    want["judgement" if r["kind"] == "judgement" else "checked"][r["id"]] = r["category"]
+for name, text in sections.items():
+    got, category = {}, None
+    for line in text.splitlines():
+        head = re.match(r"^### .*\(`([^`]+)`\)$", line)
+        if head:
+            category = head.group(1)
+        rule = re.match(r"^#### `([^`]+)`$", line)
+        if rule:
+            assert rule.group(1) not in got, "duplicate heading " + rule.group(1)
+            got[rule.group(1)] = category.split(":", 1)[1]
+    assert got == want[name], (name, sorted(set(got.items()) ^ set(want[name].items()))[:5])
+checked, judged = len(want["checked"]), len(want["judgement"])
+cats = len(set(want["checked"].values()))
+stated = re.search(r"\*\*(\d+) checked rules?\*\* in \*\*(\d+) categor(?:y|ies)\*\*, and \*\*(\d+) judgement rules?\*\*", page)
+assert stated and tuple(map(int, stated.groups())) == (checked, cats, judged), (stated and stated.groups(), checked, cats, judged)
+print("derived", checked, cats, judged)
+print("each section lists the rules of its kind under their categories; page totals match")
 ' "$C/ref1.txt" "$C/rules.json"
 ls -A
 ```
 
-- **Expect:** both runs print `exit=0`. `same bytes, no file written` prints. The first line is `# Rules reference`. `rules json exit=0` prints, then `243 171 72`: 243 rule headings, and the rule list holds 171 checked rules and 72 judgement rules. Then `same ids` prints: each rule of the list has exactly one heading. `ls -A` prints nothing.
-- **Expect (negative):** the command writes no file by itself: the snapshot of the working directory before the first run equals the snapshots after each run, and standard output carries the page.
-- **Trace:** `docs/reference/cli.md` (`slopvac reference`: generate or check the rules reference; without `--write` the page goes to standard output), `docs/reference/rules.md` (the generated header: 171 checked rules and 72 judgement rules), `docs/reference/cli.md` (`slopvac rules`: `--json`).
+- **Expect:** both runs print `exit=0`. `same bytes, no file written` prints. `rules json exit=0` prints, then `derived` with three counts that the step computes from the rule list: checked rules, categories that hold a checked rule and judgement rules. Then `each section lists the rules of its kind under their categories; page totals match` prints: the headings of `## Checked rules` are exactly the ids of the non-judgement rules, each under the category that the list gives it, the headings of `## Judgement rules` are exactly the ids of the judgement rules, no id has two headings, and the three totals that the page states equal the derived counts. `ls -A` prints nothing.
+- **Expect (negative):** the command writes no file by itself: the snapshot of the working directory before the first run equals the snapshots after each run, and standard output carries the page. The step pins no title, no inventory size and no wording of the page: a new rule changes the counts on both sides of the comparison.
+- **Trace:** `docs/reference/cli.md` (`slopvac reference`: generate or check the rules reference; without `--write` the page goes to standard output), `docs/reference/rules.md` (the generated header states the checked, category and judgement totals), `crates/slopvac/src/reference.rs` (the page lists checked and judgement rules by category), `docs/reference/cli.md` (`slopvac rules`: `--json`).
 
 ### S2 — Write the reference to a file {#S2}
 
@@ -233,7 +251,7 @@ echo "check missing dir changed nothing"
 
 ## Success criteria
 
-- SC1: S1 prints the same page in 2 runs (0 differing bytes), with 243 rule headings whose ids equal the 243 ids of `rules --json` (171 checked and 72 judgement rules).
+- SC1: S1 prints the same page in 2 runs (0 differing bytes), whose rule headings equal the ids of `rules --json`, partitioned by kind and category, and whose stated totals equal the counts derived from that list.
 - SC2: S2 writes 1 file equal to the printed page and refuses 2 targets (a directory and a link) with exit 2.
 - SC3: S3 and S4 give exit 0 for 2 current files and exit 1 with `reference-stale` for 2 missing or changed files, and no `--check` run changes a file.
 - SC4: S5 exits 0 for the committed `docs/reference/rules.md`.

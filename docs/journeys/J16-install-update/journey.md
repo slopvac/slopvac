@@ -121,11 +121,12 @@ if test "$s4" = pass; then
 fi
 if test "$s4" = pass; then
   sv_run "minisign" "$OUT" minisign -Vm "$ARCHIVE" -p "$REPO/keys/slopvac-release.pub"
-  cat "$OUT"
-  if test "$sv_rc" -eq 0 && grep -q "file:$ARCHIVE version:3.0.0-rc.${SLOPVAC_RC##*rc}" "$OUT"; then
-    echo "trusted comment names the archive and the candidate"
+  TRUSTED="$(sed -n 's/^trusted comment: //p' "$ARCHIVE.minisig")"
+  echo "trusted comment field: $TRUSTED"
+  if test "$sv_rc" -eq 0 && test "$TRUSTED" = "slopvac-release file:$ARCHIVE version:3.0.0-rc.${SLOPVAC_RC##*rc}"; then
+    echo "verifier accepted; signed comment names the archive and the candidate"
   else
-    echo "fail: the signature did not verify or the trusted comment is wrong"; s4=fail
+    echo "fail: the verifier refused or the signed comment is wrong"; s4=fail
   fi
 fi
 if test "$s4" = pass; then
@@ -135,14 +136,17 @@ data = bytearray(open(sys.argv[1], "rb").read())
 data[len(data) // 2] ^= 1
 open(sys.argv[2], "wb").write(data)
 ' "$ARCHIVE" tampered.tar.gz
+  cmp -l "$ARCHIVE" tampered.tar.gz > "$J/cmp.txt" || test "$?" -eq 1
+  test "$(wc -l < "$J/cmp.txt" | tr -d ' ')" = 1
   sv_run "minisign tampered" "$OUT" minisign -Vm tampered.tar.gz -x "$ARCHIVE.minisig" -p "$REPO/keys/slopvac-release.pub"
-  cat "$OUT"
-  if test "$sv_rc" -ne 0; then echo "tampered archive refused"; else echo "fail: the tampered archive verified"; s4=fail; fi
+  tampered_rc=$sv_rc
+  sv_run "minisign original" "$OUT" minisign -Vm "$ARCHIVE" -x "$ARCHIVE.minisig" -p "$REPO/keys/slopvac-release.pub"
+  if test "$tampered_rc" -ne 0 && test "$sv_rc" -eq 0; then echo "one flipped byte is the only difference and the verifier refused it"; else echo "fail: the tampered archive verified, or the original did not"; s4=fail; fi
 fi
 echo "S4 result: $s4"
 ```
 
-- **Expect:** `archive http 200` prints, then `minisign checksum exit=0` and `checksum exit=0`: the signed `.sha256` file names the hash of the archive. Then `minisign exit=0` and a line that says the signature and comment signature verified, with the trusted comment `slopvac-release file:slopvac-aarch64-apple-darwin.tar.gz version:3.0.0-rc.N`, then `trusted comment names the archive and the candidate`. `minisign tampered exit=` prints a non-zero number, a line that says the signature verification failed, and `tampered archive refused`. The last line is `S4 result: pass`. The step never ends the session: a missing `minisign` prints `blocked: minisign is not installed` and `S4 result: blocked`, and an archive that does not answer 200 prints `fail: JV-0013 archive http <code>` and `S4 result: fail`. A transport error of curl (every transfer has a 15 second connect limit and a 60 second limit) prints `fail: transport error curl exit <n>` and `S4 result: fail`, so a missing asset and a transport failure stay apart. S4a to S8 then still run in the same session.
+- **Expect:** `archive http 200` prints, then `minisign checksum exit=0` and `checksum exit=0`: the signed `.sha256` file names the hash of the archive. Then `minisign exit=0` and the `trusted comment` field of the `.minisig` file, `slopvac-release file:slopvac-aarch64-apple-darwin.tar.gz version:3.0.0-rc.N`, then `verifier accepted; signed comment names the archive and the candidate`. The step reads the verifier's exit status and the signed field, and no sentence of the verifier. `minisign tampered exit=` prints a non-zero number and `minisign original exit=0` prints, then `one flipped byte is the only difference and the verifier refused it`. The last line is `S4 result: pass`. The step never ends the session: a missing `minisign` prints `blocked: minisign is not installed` and `S4 result: blocked`, and an archive that does not answer 200 prints `fail: JV-0013 archive http <code>` and `S4 result: fail`. A transport error of curl (every transfer has a 15 second connect limit and a 60 second limit) prints `fail: transport error curl exit <n>` and `S4 result: fail`, so a missing asset and a transport failure stay apart. S4a to S8 then still run in the same session.
 - **Expect (negative):** the changed archive does not verify (`docs/release/distribution.md`, Signatures), and the step downloads nothing outside the scratch directory.
 - **Trace:** `docs/release/candidates.md` (step 7: the `prerelease` job attaches the archives, checksums, wheels and `.minisig` files to the prerelease, then publishes it; Install a candidate: "The GitHub prerelease also carries the archives for manual download, each with a `.minisig` file"), `docs/release/distribution.md` (Signatures).
 
@@ -277,7 +281,7 @@ echo "lint page names --min-score"
 sv_run "man again" "$OUT" "$SLOPVAC" man --out-dir man
 ```
 
-- **Expect:** `man out exit=0` prints, then `nothing printed`, `man/slopvac.1`, a count of `21` top-level commands, no `missing` line, `self update page` and `lint page names --min-score`. `man again exit=0` prints: a second run overwrites the pages.
+- **Expect:** `man out exit=0` prints, then `nothing printed`, `man/slopvac.1`, the count of top-level commands that `--help` lists (a positive number that the step derives from the help text and does not pin), `plugins subcommands:` with the count that `plugins --help` lists (also positive), no `missing` line, `self update page` and `lint page names --min-score`. `man again exit=0` prints: a second run overwrites the pages.
 - **Expect (negative):** no `missing` line prints for any command or `plugins` subcommand.
 - **Trace:** `docs/reference/cli.md` (`slopvac man --out-dir`: write one page per command into this directory).
 
@@ -308,7 +312,7 @@ echo "binaries unchanged"
 
 - SC1: S1, S2 and S3 each install the candidate and print its version line (3 routes, 3 version lines).
 - SC2: S5 prints 5 completion scripts with exit 0 that parse in 4 shells (bash, zsh, fish, PowerShell), and refuses 2 invalid calls with exit 2 and `usage`.
-- SC3: S6 prints 1 man page that renders, and S7 writes 21 top-level pages and every `plugins` page.
+- SC3: S6 prints 1 man page that renders, and S7 writes one page for each top-level command that `--help` lists and for each `plugins` subcommand that `plugins --help` lists.
 - SC4: S8 refuses 3 `self update` calls with exit 2 and `self-update-unmanaged`, and leaves 2 binaries unchanged.
 - SC5: S4 verifies 1 signed archive and its signed checksum against the published key and refuses 1 tampered copy, or fails with the HTTP status of the missing archive. S4a verifies 1 signed wheel whose SHA-256 equals the PyPI digest.
 

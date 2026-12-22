@@ -19,13 +19,24 @@ A maintainer runs slopvac on staged files from a git hook and on pull requests f
 - P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test. The steps use `$SLOPVAC`, `$VENV` and `$SLOPVAC_RC` from that recipe.
 - P2: The hook-manager steps (pre-commit, prek, lefthook, hk) inherit `PATH` and run a bare `slopvac`. The recipe proves that `command -v slopvac` is `"$SLOPVAC"` before any step runs, and S1 checks it again.
 - P3: The GitHub Action and the `integrations/` descriptors select their own slopvac. Each of their steps sets the candidate (the Action's `binary` input, or a replay of the descriptor command line with `"$SLOPVAC"`) and records the `slopvac --version` of the binary that runs. A step that cannot run the candidate is `blocked` with triage `environment`. S7 (the Action on a runner), S9 (Trunk and MegaLinter) and S11 (hk) are such steps in this campaign.
-- P4: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh`, and `REPO` holds the absolute path of the checkout under test, whose `HEAD` holds `.pre-commit-hooks.yaml`. The block below builds four throwaway git repositories under `$JROOT/work/j15` and nothing else. `GIT_CONFIG_NOSYSTEM=1` keeps a machine-wide `core.hooksPath` out of them, because pre-commit refuses to install a hook while one is set. `PRE_COMMIT_HOME` and `PREK_HOME` point at scratch directories. `pc` and `pk` name this checkout as the hook repository at its `HEAD` commit (a local clone, no network), `lh` holds the lefthook config of `docs/hooks.md`, and `ac` holds two commits for the Action steps. No hook is installed into `REPO`. The hook managers print text, so the steps read what slopvac linted from a JSON report: `rcfg ID FILE` writes a second pre-commit config that runs hook `ID` with `args: [--json, --out, $RPT]` and `require_serial: true`, so one slopvac process writes the whole report, and `docs FILE` prints one line per document of the report (`D path pass|fail`, from `gate.passed`), one line per run-level notice (`M code`) and the document count from `summary.documents`. The commit steps use the documented config and read the result from the exit code and the commit count.
+- P4: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh`, and `REPO` holds the absolute path of the checkout under test, whose `HEAD` holds `.pre-commit-hooks.yaml`. The block below builds four throwaway git repositories under `$JROOT/work/j15` and nothing else. `GIT_CONFIG_NOSYSTEM=1` keeps a machine-wide `core.hooksPath` out of them, because pre-commit refuses to install a hook while one is set. `PRE_COMMIT_HOME` and `PREK_HOME` point at scratch directories. `pc` and `pk` name this checkout as the hook repository at its `HEAD` commit (a local clone, no network), `lh` holds the lefthook config of `docs/hooks.md`, and `ac` holds two commits for the Action steps. No hook is installed into `REPO`. The hook managers print text, so the steps read what slopvac linted from a JSON report: `rcfg ID FILE` writes a second pre-commit config that runs hook `ID` with `args: [--json, --out, $RPT]` and `require_serial: true`, so one slopvac process writes the whole report, and `docs FILE` prints one line per document of the report (`D path pass|fail`, from `gate.passed`), one line per run-level notice (`M code`) and the document count from `summary.documents`. The commit steps use the documented config and read the result from the exit code and the commit count. `YPY` is the Python of a second scratch virtual environment that holds PyYAML from PyPI, so the steps parse YAML instead of searching it. `SHIM` holds a `slopvac` that appends its arguments to `ARGV_LOG` and then runs the candidate, and `shimmed CMD...` runs `CMD` with `SHIM` first on `PATH`, so a step reads what a hook manager ran from the log and not from an exit code. `argv_is ARGS` fails unless the log holds exactly the one line `argv: ARGS`, and `argv_lines` prints the number of lines.
 
 ```sh
 case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
 for name in GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_NAMESPACE GIT_CEILING_DIRECTORIES GIT_DISCOVERY_ACROSS_FILESYSTEM GIT_CONFIG GIT_CONFIG_GLOBAL GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT $(env | sed -n 's/^\(GIT_CONFIG_\(KEY\|VALUE\)_[0-9][0-9]*\)=.*/\1/p'); do unset "$name"; done
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null PRE_COMMIT_HOME="$JROOT/pc-home" PREK_HOME="$JROOT/prek-home"
 JR="$(cd "$JROOT" && pwd -P)"
+YV="$JROOT/yamlvenv"; YPY="$YV/bin/python"
+rm -rf "$YV"
+uv venv --no-config --python 3.12 "$YV"
+uv pip install --no-config --no-cache --default-index https://pypi.org/simple --only-binary :all: --python "$YPY" pyyaml
+SHIM="$JROOT/work/shim15"; ARGV_LOG="$JROOT/work/snap15/argv.log"
+rm -rf "$SHIM"; mkdir -p "$SHIM"
+printf '#!/bin/sh\nprintf "argv:" >> "$ARGV_LOG"\nfor a in "$@"; do printf " %%s" "$a" >> "$ARGV_LOG"; done\nprintf "\\n" >> "$ARGV_LOG"\nexec "%s" "$@"\n' "$SLOPVAC" > "$SHIM/slopvac"
+chmod +x "$SHIM/slopvac"
+shimmed() { env PATH="$SHIM:$PATH" ARGV_LOG="$ARGV_LOG" "$@"; }
+argv_is() { test "$(cat "$ARGV_LOG")" = "argv: $1"; echo "argv: $1"; }
+argv_lines() { if test -e "$ARGV_LOG"; then wc -l < "$ARGV_LOG" | tr -d ' '; else echo 0; fi; }
 in_scratch() {
   gd="$(git -C "$1" rev-parse --absolute-git-dir)"
   case "$gd" in "$JR"/*) ;; *) echo "fail: git directory $gd of $1 is outside the scratch directory"; exit 1 ;; esac
@@ -182,54 +193,72 @@ git rev-list --count HEAD
 
 ### S5 — Run the command in lefthook {#S5}
 
-- **Do:** in `lh`, stage `bad.md` and `code.py` and run `lefthook run pre-commit`. Unstage `bad.md` and run it with only `code.py` staged. Stage `good.md` after an edit and run it again. Install the hook and commit `bad.md`.
+- **Do:** in `lh`, put a recorder named `slopvac` first on the `PATH` of lefthook. It appends its arguments to a log and then runs the candidate. Stage `bad.md` and `code.py` and run `lefthook run pre-commit`. Unstage `bad.md` and run it with only `code.py` staged. Stage `good.md` after an edit and run it again. Install the hook and commit `bad.md`. The log, not the exit code, shows what lefthook ran.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j15/lh"
 in_scratch .
+rm -f "$ARGV_LOG"
 printf 'We leverage a robust parser.\n' > bad.md
 printf '# We leverage a robust parser\n' > code.py
 git add bad.md code.py
-sv_run "lefthook bad" "$OUT" lefthook run pre-commit
+sv_run "lefthook bad" "$OUT" shimmed lefthook run pre-commit
+argv_is "lint bad.md"
 git rm -q --cached bad.md
-sv_run "lefthook code only" "$OUT" lefthook run pre-commit
+: > "$ARGV_LOG"
+sv_run "lefthook code only" "$OUT" shimmed lefthook run pre-commit
+test "$(argv_lines)" = 0
+echo "calls: 0"
 printf 'The parser reads one file and one more.\n' > good.md
 git add good.md
-sv_run "lefthook clean" "$OUT" lefthook run pre-commit
+: > "$ARGV_LOG"
+sv_run "lefthook clean" "$OUT" shimmed lefthook run pre-commit
+argv_is "lint good.md"
 sv_run "lefthook install" "$OUT" lefthook install
 test -x .git/hooks/pre-commit
 echo "hook installed"
 git add bad.md
-sv_run "commit bad" "$OUT" git commit -q -m bad
+: > "$ARGV_LOG"
+sv_run "commit bad" "$OUT" shimmed git commit -q -m bad
+argv_is "lint bad.md good.md"
 git rev-list --count HEAD
 ```
 
-- **Expect:** `lefthook bad exit=1` prints. `lefthook code only exit=0` prints: the glob keeps `code.py` out, although its comment has findings. `lefthook clean exit=0` prints. `lefthook install exit=0` and `hook installed` print. `commit bad exit=1` prints, then `1`.
-- **Expect (negative):** the refused commit creates no commit.
+- **Expect:** `lefthook bad exit=1` prints, then `argv: lint bad.md`: lefthook passes only the staged file that the glob keeps. `lefthook code only exit=0` prints, then `calls: 0`: the glob keeps `code.py` out, so lefthook starts no `slopvac`, although the comment in `code.py` has findings. `lefthook clean exit=0` prints, then `argv: lint good.md`. `lefthook install exit=0` and `hook installed` print. `commit bad exit=1` prints, then `argv: lint bad.md good.md` (both staged prose files, one call), then `1`.
+- **Expect (negative):** the refused commit creates no commit. The exit code 0 of `lefthook code only` is not taken as proof of a lint: the empty log is the proof that none ran, and the one line of `lefthook clean` is the proof that a clean file did run.
 - **Trace:** `docs/hooks.md` (lefthook: `glob: "*.{md,rst,txt,html}"`, `run: slopvac lint {staged_files}`).
 
 ### S6 — Refuse the removed hook ids {#S6}
 
-- **Do:** check that the hook file defines one id, `slopvac`. Point a report config at each removed id, `slopvac-strict` and `slopvac-no-vale`, and run it.
+- **Do:** parse the hook file as YAML and list its ids. Run a report config for the working id `slopvac` as a control. Then point a report config at each removed id, `slopvac-strict` and `slopvac-no-vale`, and run it.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j15/pc"
 in_scratch .
-grep -c '^- id: ' "$REPO/.pre-commit-hooks.yaml"
-grep -c 'slopvac-strict\|slopvac-no-vale' "$REPO/.pre-commit-hooks.yaml" || test "$?" -eq 1
+"$YPY" -c '
+import sys, yaml
+ids = [hook["id"] for hook in yaml.safe_load(open(sys.argv[1]))]
+print("hook ids", ids)
+assert ids == ["slopvac"], ids' "$REPO/.pre-commit-hooks.yaml"
+rcfg slopvac "$JROOT/work/snap15/slopvac.yaml"
+rm -f "$RPT"
+sv_run "slopvac" "$OUT" pre-commit run -c "$JROOT/work/snap15/slopvac.yaml" --files good.md
+test -s "$RPT"
+docs "$RPT"
 for id in slopvac-strict slopvac-no-vale; do
   rcfg "$id" "$JROOT/work/snap15/$id.yaml"
   rm -f "$RPT"
   sv_run "$id" "$OUT" pre-commit run -c "$JROOT/work/snap15/$id.yaml" --all-files
+  test "$sv_rc" -ne 0
   test ! -e "$RPT"
   echo "$id ran no lint"
 done
 ```
 
-- **Expect:** the first count is `1` and the second is `0`. Each run prints `<id> exit=1` and `<id> ran no lint`: pre-commit finds no such hook.
-- **Expect (negative):** no run lints a file: no report is written.
+- **Expect:** `hook ids ['slopvac']` prints: the parsed hook file defines one id. The control `slopvac exit=0` prints, then `D good.md pass` and `documents 1`: the same config shape lints with the working id and writes a report. Each removed id prints `<id> exit=1` and `<id> ran no lint`: pre-commit finds no such hook.
+- **Expect (negative):** no run of a removed id lints a file: no report is written. A comment or a quoted id in the hook file cannot raise the count, because the file is parsed, not searched.
 - **Trace:** `docs/migrate-2-to-3.md` (6. Removed in 3.0: the hook ids `slopvac-no-vale` and `slopvac-strict`), `docs/hooks.md` (the hook table lists one id).
 
 ### S7 — Run the Action on a runner {#S7}
@@ -272,6 +301,21 @@ sort "$GITHUB_OUTPUT"
 ls slopvac.sarif slopvac.rdjsonl slopvac-codeclimate.json
 test -s "$RUNNER_TEMP/slopvac-report.json"
 echo "json report written"
+"$VENV/bin/python" -c '
+import json, sys
+out_file, report, sarif, rdjsonl, climate = sys.argv[1:]
+out = dict(line.rstrip("\n").split("=", 1) for line in open(out_file) if "=" in line)
+data = json.load(open(report))
+for key in ("findings", "errors", "warnings", "suggestions", "score"):
+    assert out[key] == str(data["summary"][key]).lower(), (key, out[key], data["summary"][key])
+paths = sorted(doc["path"] for doc in data["documents"])
+assert paths == ["bad.md", "notes.txt"], paths
+doc = json.load(open(sarif))
+assert doc["version"] == "2.1.0" and doc["runs"][0]["results"], "no SARIF result"
+assert [json.loads(line) for line in open(rdjsonl) if line.strip()], "no rdjsonl line"
+assert json.load(open(climate)), "no Code Climate entry"
+print("outputs match the JSON summary; the report lists", " ".join(paths))
+' "$GITHUB_OUTPUT" "$RUNNER_TEMP/slopvac-report.json" slopvac.sarif slopvac.rdjsonl slopvac-codeclimate.json
 reset
 sv_run "soft" "$OUT" env FAIL_ON_FINDINGS=false PATH_LIST="$RUNNER_TEMP/slopvac-paths-good" BINARY="$SLOPVAC" python3 "$REPO/scripts/action_v3.py" lint
 grep -q '^passed=false$' "$GITHUB_OUTPUT"
@@ -288,7 +332,7 @@ grep -q '^passed=false$' "$GITHUB_OUTPUT"
 echo "incomplete run is not a pass"
 ```
 
-- **Expect:** the version line is `slopvac 3.0.0-rc.N`, with N from `SLOPVAC_RC`. `resolve exit=0` prints, then the path list `bad.md` and `notes.txt`, then `1` for the `list=` output that names it. `lint exit=1` prints, then the sorted outputs: `codeclimate-file=`, `errors=` above 0, `findings=` above 0, `json-file=` the path of the JSON report, `passed=false`, `rdjsonl-file=`, `sarif-file=`, `score=` below 70, `suggestions=` and `warnings=`, each report path inside the scratch repository or `$RUNNER_TEMP`. Then the three report files and `json report written` print. `soft exit=0` prints: `fail-on-findings: false` softens exit 1. Then `soft run still counts the findings`, the three report files and `soft run wrote fresh reports` print. `incomplete exit=2` prints, then `incomplete run is not a pass`: exit 2 fails whatever `fail-on-findings` says.
+- **Expect:** the version line is `slopvac 3.0.0-rc.N`, with N from `SLOPVAC_RC`. `resolve exit=0` prints, then the path list `bad.md` and `notes.txt`, then `1` for the `list=` output that names it. `lint exit=1` prints, then the sorted outputs: `codeclimate-file=`, `errors=` above 0, `findings=` above 0, `json-file=` the path of the JSON report, `passed=false`, `rdjsonl-file=`, `sarif-file=`, `score=` below 70, `suggestions=` and `warnings=`, each report path inside the scratch repository or `$RUNNER_TEMP`. Then the three report files and `json report written` print, then `outputs match the JSON summary; the report lists bad.md notes.txt`: each count and the score in `GITHUB_OUTPUT` equals the value in the parsed JSON report, the report lists exactly the two prose files (`bad.md` holds the findings), and the SARIF, rdjsonl and Code Climate files hold at least one result. `soft exit=0` prints: `fail-on-findings: false` softens exit 1. Then `soft run still counts the findings`, the three report files and `soft run wrote fresh reports` print. `incomplete exit=2` prints, then `incomplete run is not a pass`: exit 2 fails whatever `fail-on-findings` says.
 - **Expect (negative):** the list does not hold `code.py`, whose suffix is not a prose type. `soft` does not hide the findings: the outputs still count them.
 - **Trace:** `action.yml` (`changed-files-only`, `fail-on-findings`: only exit 1 is softened, exit 2 always fails; outputs `passed`, `findings`, `errors`, `warnings`, `suggestions`, `score`, `json`, `sarif`, `rdjsonl`, `codeclimate`), `scripts/action_v3.py` (docstrings of `resolve_targets` and `_lint`).
 
@@ -302,7 +346,7 @@ echo "incomplete run is not a pass"
 
 ### S10 — Replay the descriptor command lines with the candidate {#S10}
 
-- **Do:** read the command of the Trunk descriptor and the command parts of the MegaLinter descriptor (`cli_lint_extra_args`, `cli_sarif_args`, `cli_config_arg_name` and `config_file_name`) from the files under `integrations/`, and run both with `"$SLOPVAC"` on a Markdown file with findings and then on the non-UTF-8 file. This step replays command lines. It does not stand in for S9: neither tool runs, and both descriptors pin `3.0.0`. Check that the file types and pins of both descriptors read as the docs say.
+- **Do:** parse the Trunk descriptor and the MegaLinter descriptor as YAML and read the Trunk command and the MegaLinter command parts (`cli_lint_extra_args`, `cli_sarif_args`, `cli_config_arg_name` and `config_file_name`) from the parsed data, and run both with `"$SLOPVAC"` on a Markdown file with findings and then on the non-UTF-8 file. This step replays command lines. It does not stand in for S9: neither tool runs, and both descriptors pin `3.0.0`. Check that the file types and pins of both descriptors read as the docs say.
 
 ```sh
 . "$JLIB"
@@ -311,19 +355,37 @@ in_scratch .
 SN="$JROOT/work/snap15"
 TRUNK="$REPO/integrations/trunk/linters/slopvac/plugin.yaml"
 MEGA="$REPO/integrations/megalinter/mega-linter-plugin-slopvac/slopvac.megalinter-descriptor.yml"
-sed -n 's/^ *run: slopvac lint //p' "$TRUNK" > "$SN/trunk-run.txt"
+ydesc() { "$YPY" -c '
+import json, re, sys, yaml
+trunk = yaml.safe_load(open(sys.argv[1]))
+mega = yaml.safe_load(open(sys.argv[2]))
+definition = trunk["lint"]["definitions"][0]
+command = definition["commands"][0]
+linter = mega["linters"][0]
+run = command["run"]
+assert run.startswith("slopvac lint "), run
+values = {
+    "trunk-run": run[len("slopvac lint "):],
+    "trunk-ok": json.dumps(command["success_codes"]),
+    "trunk-ext": json.dumps(trunk["lint"]["files"][0]["extensions"]),
+    "trunk-pin": "known_good_version: " + definition["known_good_version"],
+    "mega-extra": " ".join(linter["cli_lint_extra_args"]),
+    "mega-sarif": " ".join(linter["cli_sarif_args"]),
+    "mega-cfg": linter["cli_config_arg_name"],
+    "mega-cfgfile": linter["config_file_name"],
+    "mega-ext": str(len(mega["file_extensions"])),
+    "mega-pin": " ".join(re.findall(r"slopvac==[0-9.]+", " ".join(linter["install"]["dockerfile"]))),
+}
+print(values[sys.argv[3]])' "$TRUNK" "$MEGA" "$1"; }
+ydesc trunk-run > "$SN/trunk-run.txt"
 test "$(wc -l < "$SN/trunk-run.txt" | tr -d ' ')" = 1
-sed -n 's/^ *success_codes: //p' "$TRUNK" > "$SN/trunk-ok.txt"
-cat "$SN/trunk-ok.txt"
-mega_list() { sed -n "/$1:/,/$2:/p" "$MEGA" > "$SN/ml1.txt"; grep -E '^ +- ' "$SN/ml1.txt" > "$SN/ml2.txt"; sed -E 's/^ +- //; s/"//g' "$SN/ml2.txt" > "$SN/ml3.txt"; tr '\n' ' ' < "$SN/ml3.txt"; }
-MEXTRA="$(mega_list cli_lint_extra_args cli_version_arg_name)"
-MSARIF="$(mega_list cli_sarif_args examples)"
-sed -n 's/^ *cli_config_arg_name: //p' "$MEGA" > "$SN/mega-cfg.txt"
-MCFG="$(cat "$SN/mega-cfg.txt")"
-sed -n 's/^ *config_file_name: //p' "$MEGA" > "$SN/mega-cfgfile.txt"
-MCFGFILE="$(cat "$SN/mega-cfgfile.txt")"
+ydesc trunk-ok
+MEXTRA="$(ydesc mega-extra)"
+MSARIF="$(ydesc mega-sarif)"
+MCFG="$(ydesc mega-cfg)"
+MCFGFILE="$(ydesc mega-cfgfile)"
 printf 'schema_version = 3\n' > "$MCFGFILE"
-echo "mega: $MEXTRA$MSARIF$MCFG $MCFGFILE"
+echo "mega: $MEXTRA $MSARIF $MCFG $MCFGFILE"
 "$SLOPVAC" --version
 sarif_ok() { "$VENV/bin/python" -c 'import json, sys
 d = json.load(open(sys.argv[1]))
@@ -335,18 +397,16 @@ for target in bad.md binary.md; do
   sv_run "trunk $target" "$OUT" "$SLOPVAC" lint $TARGS
   if test "$target" = bad.md; then test "$sv_rc" -eq 1; sarif_ok "trunk-$target.sarif"; else test "$sv_rc" -eq 2; fi
   MARGS="$(printf '%s' "$MSARIF" | sed "s|{{SARIF_OUTPUT_FILE}}|mega-$target.sarif|")"
-  sv_run "mega $target" "$OUT" "$SLOPVAC" $MEXTRA$MARGS $MCFG "$MCFGFILE" "$target"
+  sv_run "mega $target" "$OUT" "$SLOPVAC" $MEXTRA $MARGS $MCFG "$MCFGFILE" "$target"
   if test "$target" = bad.md; then test "$sv_rc" -eq 1; sarif_ok "mega-$target.sarif"; else test "$sv_rc" -eq 2; fi
 done
-sed -n 's/^ *extensions: //p' "$TRUNK"
-sed -n '/file_extensions:/,/linters:/p' "$MEGA" > "$SN/ml1.txt"
-grep -c '^  - "' "$SN/ml1.txt"
-grep -o 'known_good_version: [0-9.]*' "$TRUNK" > "$SN/pin1.txt"
-sort -u "$SN/pin1.txt"
-grep -o 'slopvac==[0-9.]*' "$MEGA"
+ydesc trunk-ext
+ydesc mega-ext
+ydesc trunk-pin
+ydesc mega-pin
 ```
 
-- **Expect:** the `success_codes` line prints `[0, 1]`. The MegaLinter line prints `mega: lint --format sarif --out {{SARIF_OUTPUT_FILE}} --config slopvac.toml`, and the version line is `slopvac 3.0.0-rc.N`. For each target the Trunk arguments print as `--format sarif --out trunk-<target>.sarif <target>`. `trunk bad.md exit=1` and `mega bad.md exit=1` each print `2.1.0 True`: the SARIF file has version 2.1.0 and at least one result. `trunk binary.md exit=2` and `mega binary.md exit=2` print: the incomplete input is exit 2, which Trunk lists outside its success codes and MegaLinter treats as a failure. The Trunk extensions are `[md, markdown, rst, txt, html]` and the MegaLinter list holds 5 extensions. The pins print as `known_good_version: 3.0.0` and `slopvac==3.0.0`, which is not the candidate.
+- **Expect:** the `success_codes` line prints `[0, 1]`. The MegaLinter line prints `mega: lint --format sarif --out {{SARIF_OUTPUT_FILE}} --config slopvac.toml`, and the version line is `slopvac 3.0.0-rc.N`. For each target the Trunk arguments print as `--format sarif --out trunk-<target>.sarif <target>`. `trunk bad.md exit=1` and `mega bad.md exit=1` each print `2.1.0 True`: the SARIF file has version 2.1.0 and at least one result. `trunk binary.md exit=2` and `mega binary.md exit=2` print: the incomplete input is exit 2, which Trunk lists outside its success codes and MegaLinter treats as a failure. The Trunk extensions are `["md", "markdown", "rst", "txt", "html"]` and the MegaLinter list holds `5` extensions. The pins print as `known_good_version: 3.0.0` and `slopvac==3.0.0`, which is not the candidate.
 - **Expect (negative):** no run prints a `config-legacy-version` error, and the descriptors name no option that the candidate refuses.
 - **Trace:** `docs/ci/megalinter-trunk.md`, `docs/hooks.md` (Exit codes), `integrations/trunk/linters/slopvac/plugin.yaml` (`commands`, `success_codes`), `integrations/megalinter/mega-linter-plugin-slopvac/slopvac.megalinter-descriptor.yml` (`cli_sarif_args`, `cli_config_arg_name`).
 
@@ -370,19 +430,30 @@ printf '# The parser reads one file.\n' > code2.py
 git add code2.py
 git commit -q -m third
 reset
+SENT="$JROOT/work/snap15/sentinel"; SENT_LOG="$JROOT/work/snap15/sentinel.log"
+printf '#!/bin/sh\nprintf "called: %%s\\n" "$*" >> "%s"\nexit 99\n' "$SENT_LOG" > "$SENT"
+chmod +x "$SENT"
+rm -f "$SENT_LOG"
 sv_run "resolve none" "$OUT" env CHANGED_ONLY=true BASE_SHA="$(git rev-parse HEAD~1)" python3 "$REPO/scripts/action_v3.py" resolve-targets
 test -e "$PATH_LIST"
 test ! -s "$PATH_LIST"
 echo "empty path list"
 : > "$GITHUB_OUTPUT"
-sv_run "lint none" "$OUT" env PATH_LIST="$PATH_LIST" BINARY="$SLOPVAC" python3 "$REPO/scripts/action_v3.py" lint
+sv_run "lint none" "$OUT" env PATH_LIST="$PATH_LIST" BINARY="$SENT" python3 "$REPO/scripts/action_v3.py" lint
 sort "$GITHUB_OUTPUT"
 for f in slopvac.sarif slopvac.rdjsonl slopvac-codeclimate.json "$RUNNER_TEMP/slopvac-report.json"; do test ! -e "$f"; done
 echo "no report written"
+test ! -e "$SENT_LOG"
+echo "binary not called"
+printf '%s\0' bad.md > "$RUNNER_TEMP/slopvac-paths-one"
+: > "$GITHUB_OUTPUT"
+sv_run "lint control" "$OUT" env PATH_LIST="$RUNNER_TEMP/slopvac-paths-one" BINARY="$SENT" python3 "$REPO/scripts/action_v3.py" lint
+test -s "$SENT_LOG"
+echo "control called the binary $(wc -l < "$SENT_LOG" | tr -d ' ') times"
 ```
 
-- **Expect:** `resolve none exit=0` prints, then `empty path list`. `lint none exit=0` prints, then `passed=true` as the only output, then `no report written`.
-- **Expect (negative):** the empty run renders no report and starts no lint.
+- **Expect:** `resolve none exit=0` prints, then `empty path list`. `lint none exit=0` prints, then `passed=true` as the only output, then `no report written` and `binary not called`: the recording stand-in for `BINARY` found no call. `lint control exit=2` prints, then `control called the binary 5 times`: with one target the same stand-in is called once for `--version` and once per report (JSON, rdjsonl, SARIF and Code Climate), and its exit 99 ends the step incomplete. That proves the stand-in records a call when a lint starts.
+- **Expect (negative):** the empty run renders no report and starts no lint: the stand-in for `BINARY` records no process, which a missing report file alone does not show.
 - **Trace:** `action.yml` (output `passed`: a run with no targets reports `"true"` without rendering reports), `scripts/action_v3.py` (`_lint`: no target paths).
 
 ### S13 — Resolve the changed files of a pull request head {#S13}
