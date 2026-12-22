@@ -25,10 +25,13 @@ pub enum LintOptionError {
         /// The option as the user wrote it: `--format sarif` or the shorthand `--sarif`.
         flag: String,
     },
-    /// `--dry-run` was given with `--out`: a preview writes no file.
+    /// `--dry-run` was given with `--out` or `--open`: a preview writes no file.
     #[code("dry-run-out-unsupported")]
-    #[message("`--dry-run` prints a diff and writes no file; remove `--out`.")]
-    DryRunOut,
+    #[message("`--dry-run` prints a diff and writes no file; remove `{option}`.")]
+    DryRunOut {
+        /// The destination option: `--out` or `--open`.
+        option: String,
+    },
     /// `--explain-config` was given with an option it would ignore.
     #[code("explain-config-option-unsupported")]
     #[message("`--explain-config` cannot be used with `{option}`; remove it.")]

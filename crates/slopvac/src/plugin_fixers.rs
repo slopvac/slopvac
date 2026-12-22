@@ -5,11 +5,11 @@
 //! merges them through the same checks as a built-in fix, and the commit goes through the
 //! root-bound file primitives.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use slopvac_agents::recipe::Policy;
-use slopvac_engine::{Input, PluginFix, PluginFixes};
+use slopvac_engine::{FixPluginLimit, Input, PluginFix, PluginFixes};
 use slopvac_model::{Document, Edit, Finding, Severity, Span};
 use slopvac_plugins::hooks::{
     Finding as PluginFinding, FindingsDocument, FixEdit, Span as WireSpan,
@@ -22,6 +22,8 @@ use crate::plugin_host::PluginHost;
 const MAX_EDITS: usize = slopvac_plugins::hooks::MAX_EDITS_PER_DOCUMENT;
 /// Most inserted bytes that the fixers of one document may return in all.
 const MAX_INSERTED: usize = slopvac_plugins::hooks::MAX_INSERTED_BYTES;
+/// Bytes in one MiB, the unit the inserted-text limit is named in.
+const MIB_BYTES: usize = 1 << 20;
 
 /// What the fixers of one document have returned so far, against the caps of design section 4.
 #[derive(Default)]
@@ -33,12 +35,14 @@ struct Budget {
 impl Budget {
     /// Take a result of `edits` edits that insert `bytes` bytes, or the limit it would pass.
     /// A result over a limit is taken whole or not at all.
-    fn admit(&mut self, edits: usize, bytes: usize) -> Result<(), &'static str> {
+    fn admit(&mut self, edits: usize, bytes: usize) -> Result<(), FixPluginLimit> {
         if self.edits.saturating_add(edits) > MAX_EDITS {
-            return Err("1,000 edits");
+            return Err(FixPluginLimit::Edits { max: MAX_EDITS });
         }
         if self.inserted.saturating_add(bytes) > MAX_INSERTED {
-            return Err("1 MiB of inserted text");
+            return Err(FixPluginLimit::InsertedMib {
+                max: MAX_INSERTED / MIB_BYTES,
+            });
         }
         self.edits += edits;
         self.inserted += bytes;
@@ -91,6 +95,26 @@ impl PluginFixer {
 pub(crate) struct Fixers {
     pub(crate) fixers: Vec<PluginFixer>,
     pub(crate) policy: Policy,
+    /// The project root, the directory of the root config, which the deny table is matched
+    /// below. `None` when the run has no config.
+    pub(crate) root: Option<PathBuf>,
+}
+
+/// The path of `file` under `root`, with `/` separators, when `file` sits below it. Both sides
+/// resolve their directories first, so the answer does not depend on the working directory
+/// or a symlinked ancestor.
+fn under_root(root: &Path, file: &Path) -> Option<String> {
+    let root = root.canonicalize().ok()?;
+    let dir = file.parent().filter(|d| !d.as_os_str().is_empty())?;
+    let file = dir.canonicalize().ok()?.join(file.file_name()?);
+    let relative = file.strip_prefix(&root).ok()?;
+    Some(
+        relative
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/"),
+    )
 }
 
 impl Fixers {
@@ -99,9 +123,13 @@ impl Fixers {
         self.fixers.is_empty()
     }
 
-    /// Whether fixers may not edit `file`, which sits at `relative` under the project root.
+    /// Whether fixers may not edit `file`. The deny table is matched against the path of `file`
+    /// under the project root. `relative`, the path the caller resolved, is used only when the
+    /// run has no project root or `file` lies outside it.
     pub(crate) fn withholds(&self, relative: &str, file: &Path) -> bool {
-        self.policy.withholds_from_fixers(relative, file)
+        let resolved = self.root.as_deref().and_then(|root| under_root(root, file));
+        self.policy
+            .withholds_from_fixers(resolved.as_deref().unwrap_or(relative), file)
     }
 
     /// The plugin fixes for the snapshot `doc` of `input`.
@@ -243,7 +271,10 @@ mod tests {
     fn a_result_past_the_edit_limit_is_dropped_whole_and_the_next_is_still_tried() {
         let mut budget = Budget::default();
         assert_eq!(budget.admit(500, 0), Ok(()));
-        assert_eq!(budget.admit(501, 0), Err("1,000 edits"));
+        assert_eq!(
+            budget.admit(501, 0),
+            Err(FixPluginLimit::Edits { max: MAX_EDITS })
+        );
         assert_eq!(budget.admit(500, 0), Ok(()));
     }
 
@@ -251,7 +282,10 @@ mod tests {
     fn a_result_one_byte_past_the_inserted_limit_is_dropped_whole() {
         let mut budget = Budget::default();
         assert_eq!(budget.admit(1, MIB / 2 + 1), Ok(()));
-        assert_eq!(budget.admit(1, MIB / 2), Err("1 MiB of inserted text"));
+        assert_eq!(
+            budget.admit(1, MIB / 2),
+            Err(FixPluginLimit::InsertedMib { max: 1 })
+        );
         assert_eq!(budget.admit(1, MIB / 2 - 1), Ok(()));
     }
 
@@ -350,9 +384,14 @@ mod tests {
         take(&reply(0, MIB / 2));
         take(&reply(0, MIB / 2 - 1));
         assert_eq!(out.fixes.len(), 2, "the second reply is gone, whole");
+        let taken: Vec<usize> = out
+            .fixes
+            .iter()
+            .map(|fix| fix.edits.iter().map(|e| e.text.len()).sum())
+            .collect();
+        assert_eq!(taken, [MIB / 2 + 1, MIB / 2 - 1], "the first and third replies");
         let codes: Vec<&str> = out.notices.iter().map(|n| n.code.as_str()).collect();
         assert_eq!(codes, ["fix-plugin-budget"]);
-        assert!(out.notices[0].message.as_str().contains("1 MiB"));
     }
 
     /// Every row of the deny list withholds a Markdown path from fixers. One process case in

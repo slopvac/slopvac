@@ -389,6 +389,22 @@ pub(crate) enum EngineText {
         #[count]
         limit: usize,
     },
+    /// The edit limit that a fixer plugin's result would pass, in the `fix-plugin-budget`
+    /// notice.
+    #[code("engine-fix-plugin-limit-edits")]
+    #[text("{max} edits")]
+    FixPluginLimitEdits {
+        #[count]
+        max: usize,
+    },
+    /// The inserted-text limit that a fixer plugin's result would pass, in the
+    /// `fix-plugin-budget` notice.
+    #[code("engine-fix-plugin-limit-inserted")]
+    #[text("{max} MiB of inserted text")]
+    FixPluginLimitInserted {
+        #[count]
+        max: usize,
+    },
     /// A glob is invalid.
     #[code("engine-glob-invalid")]
     #[text("invalid glob {pattern}: {reason}")]

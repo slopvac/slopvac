@@ -100,7 +100,7 @@ pub use directives::{
 pub use exceptions::proper_noun_scans;
 pub use exceptions::{Detector, Detectors, DuplicateDetector, MatchSite, TextOrigin};
 pub use extracted::{
-    ExtractedInput, ExtractedSegment, fix_extracted_unavailable, fix_plugin_budget,
+    ExtractedInput, ExtractedSegment, FixPluginLimit, fix_extracted_unavailable, fix_plugin_budget,
     fix_plugin_protected,
 };
 pub use file::{

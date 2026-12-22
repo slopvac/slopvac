@@ -1117,9 +1117,18 @@ fn reject_dry_run_options(m: &ArgMatches, env: &dyn crate::env::Env) -> Result<(
         return Err(LintOptionError::DryRunNeedsFix.into());
     }
     // A preview writes nothing, so a file destination is refused whatever the format: the
-    // report delivery would write it.
+    // report delivery would write it, and `--open` writes a temporary page.
     if m.get_one::<std::path::PathBuf>("out").is_some() {
-        return Err(LintOptionError::DryRunOut.into());
+        return Err(LintOptionError::DryRunOut {
+            option: "--out".to_owned(),
+        }
+        .into());
+    }
+    if m.get_flag("open") {
+        return Err(LintOptionError::DryRunOut {
+            option: "--open".to_owned(),
+        }
+        .into());
     }
     if !matches!(
         output::resolve_format(m, env),
@@ -1363,6 +1372,9 @@ fn lint(
     if m.get_flag("stdin") {
         stdin::plan(m)?;
     }
+    // The preview options are checked here too, so a preview never writes a report: neither
+    // the refused report of a config that does not load nor an `--out` collision's.
+    reject_dry_run_options(m, env)?;
     let out_check = match &context.out_check {
         Some(probe) => probe.clone(),
         None => out_names_operand(m, &std::env::current_dir().unwrap_or_default()),

@@ -707,6 +707,8 @@ engine-discover-unsupported text
 engine-duplicate-detector text
 engine-exclude-invalid text
 engine-extraction-failed text
+engine-fix-plugin-limit-edits text
+engine-fix-plugin-limit-inserted text
 engine-fix-rst text
 engine-gate-category text
 engine-gate-dashes text

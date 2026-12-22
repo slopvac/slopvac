@@ -415,6 +415,7 @@ impl Routing {
         routing.fixers = Arc::new(Fixers {
             fixers,
             policy: Policy::new(Vec::new(), protected),
+            root: map.config().map(|config| config.root.clone()),
         });
         for (format, claimants) in claims.into_values() {
             if claimants.len() > 1 && map.get(format).is_none() {

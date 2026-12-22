@@ -112,6 +112,42 @@ fn a_dry_run_with_a_file_destination_is_a_usage_error_and_creates_no_file(#[case
     assert_eq!(world.text("a.md"), DOC);
 }
 
+/// The preview options are checked before any report can be delivered, the refused report of
+/// a config that does not load included: a malformed `--config` with an absent `--out` file,
+/// or `--open`, still stops with the option code, and no report file or temporary HTML page
+/// appears. The temporary directory and an empty `PATH` keep a regressed run from reaching an
+/// opener.
+#[rstest]
+#[case::out_with_text(&["--format", "text", "--out", "report.txt"])]
+#[case::open(&["--open"])]
+fn a_dry_run_destination_is_refused_before_a_config_refusal(#[case] extra: &[&str]) {
+    let world = acme(&[EVALUATIVE], "");
+    world.write("a.md", DOC);
+    world.write("bad.toml", "schema_version = [\n");
+    world.write("tmp/.keep", "");
+    world.write("bin/.keep", "");
+    let mut args = vec!["lint", "--config", "bad.toml", "--fix", "--dry-run"];
+    args.extend_from_slice(extra);
+    args.push("a.md");
+    let out = world
+        .slopvac()
+        .env("TMPDIR", world.project().join("tmp"))
+        .env("PATH", world.project().join("bin"))
+        .args(&args)
+        .output()
+        .expect("run");
+    let run = hooks_s4::Run { out, json: None };
+    run.expect_refused("dry-run-out-unsupported");
+    assert!(!world.project().join("report.txt").exists());
+    let temp: Vec<_> = std::fs::read_dir(world.project().join("tmp"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .filter(|name| name != ".keep")
+        .collect();
+    assert_eq!(temp, Vec::<std::ffi::OsString>::new());
+    assert_eq!(world.text("a.md"), DOC);
+}
+
 /// > The diff is escaped for the terminal at delivery.
 ///
 /// A source line near the change carries an escape sequence. The diff shows it as text.

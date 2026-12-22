@@ -52,8 +52,10 @@ Assumptions: a fix is the set of edits that name one finding index; `rules` take
 | With a machine format such as `json` or `sarif` it is a usage error, so a diff never shares stdout with a report. | `hooks_s4_preview::a_dry_run_with_a_machine_format_is_a_usage_error` | refusal |
 | `--dry-run` without `--fix` is a usage error. | `hooks_s4_preview::a_dry_run_without_fix_is_a_usage_error` | refusal |
 | A file destination is a usage error in a preview (`dry-run-out-unsupported`), whatever the format, and nothing is written. | `hooks_s4_preview::a_dry_run_with_a_file_destination_is_a_usage_error_and_creates_no_file`, `run::tests::a_dry_run_option_error_has_one_code_per_cause` | refusal |
+| A report destination (`--out` or `--open`) is refused in a preview before any report path, also when the config does not load: no report file and no temporary page. | `hooks_s4_preview::a_dry_run_destination_is_refused_before_a_config_refusal` | refusal |
 | The diff is escaped for the terminal at delivery. | `hooks_s4_preview::a_dry_run_diff_escapes_terminal_controls_of_existing_source_lines` | behavior |
 | When that file is a refused or `--allow-path` target of section 6 ... plugin edits are withheld, with the notice `fix-plugin-protected`. | `hooks_s4_protected::plugin_edits_are_withheld_for_a_protected_path` | refusal |
+| The deny table matches the path under the project root, whatever the working directory. | `hooks_s4_protected::a_protected_path_is_withheld_from_any_working_directory` | refusal |
 | Built-in fixes keep their current rules. | `hooks_s4_protected::a_built_in_fix_still_applies_in_a_protected_file` | behavior |
 | Absence case: an ordinary path is not protected. | `hooks_s4_protected::an_ordinary_path_gets_the_plugin_fix_and_no_protected_notice` | behavior (absence) |
 | When that file is ... in the `extends` graph, plugin edits are withheld. | `hooks_s4_protected::a_file_in_the_extends_graph_gets_no_plugin_edit` | behavior (absence) |

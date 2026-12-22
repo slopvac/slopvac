@@ -45,6 +45,33 @@ fn plugin_edits_are_withheld_for_a_protected_path(#[case] path: &str) {
     assert_eq!(notices[0]["level"], "info");
 }
 
+/// The deny table matches the path under the project root, wherever the run starts: the same
+/// protected file, linted from the project root and from its own directory, is withheld, and
+/// the fixer receives no request.
+#[rstest]
+#[case::from_the_project_root("", ".github/workflows/notes.md")]
+#[case::from_the_file_directory(".github/workflows", "notes.md")]
+fn a_protected_path_is_withheld_from_any_working_directory(
+    #[case] cwd: &str,
+    #[case] target: &str,
+) {
+    let world = acme(&[EVALUATIVE], "");
+    let path = ".github/workflows/notes.md";
+    world.write(path, DOC);
+    world.script("acme", &replace_robust());
+    let out = world
+        .slopvac()
+        .current_dir(world.project().join(cwd))
+        .args(["lint", "--fix", "--format", "json", target])
+        .output()
+        .expect("run");
+    let json = serde_json::from_slice(&out.stdout).ok();
+    let run = hooks_s4::Run { out, json };
+    assert_eq!(world.text(path), DOC, "{}", run.stderr());
+    assert_eq!(world.fix_requests("acme"), Vec::<serde_json::Value>::new());
+    assert_eq!(run.notices("fix-plugin-protected").len(), 1, "{}", run.report());
+}
+
 /// > Built-in fixes keep their current rules.
 ///
 /// In a protected file the built-in substitution still applies, and the plugin edit does not.
