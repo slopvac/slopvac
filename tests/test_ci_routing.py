@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1233,12 +1234,233 @@ def test_the_rust_shards_read_their_scope_on_the_steps_that_use_it():
     # miss the cache that a `--workspace` run on main saved.
     assert "RUST_AFFECTED" not in JOBS["rust"].get("env", {})
     users = [s for s in JOBS["rust"]["steps"] if "$RUST_AFFECTED" in s.get("run", "")]
-    assert [s["name"] for s in users] == ["Build the tests", "Build the examples", "Test", "Doctests"]
+    assert [s["name"] for s in users] == ["Build the tests", "Test", "Doctests"]
     for step in users:
         assert step["env"]["RUST_AFFECTED"] == "${{ needs.changes.outputs.rust_affected }}"
     for step in JOBS["rust"]["steps"]:
         if step.get("uses", "").startswith("Swatinem/rust-cache@"):
             assert not step.get("env")
+
+
+def nextest_config() -> dict:
+    return tomllib.loads((ROOT / ".config" / "nextest.toml").read_text())
+
+
+EXAMPLE_BINARIES = {
+    "slopvac-engine": ("diagram_eval_example", "diagram_eval"),
+    "slopvac-terms": ("reference_example", "slopvac_terms_reference"),
+}
+
+
+def test_each_example_has_its_own_binary_filtered_setup_script():
+    # The shards build no example in a step; a setup script per example builds it once per
+    # run, and only when a selected test needs it, so no test pays for the compile.
+    assert "Build the examples" not in [s.get("name") for s in JOBS["rust"]["steps"]]
+    config = nextest_config()
+    assert config["experimental"] == ["setup-scripts"]
+    assignments = config["profile"]["ci"]["scripts"]
+    assert len(assignments) == len(EXAMPLE_BINARIES)
+    for assignment in assignments:
+        command = config["scripts"]["setup"][assignment["setup"]]["command"]
+        (package, example) = shlex.split(command)[2:]
+        test_file, built = EXAMPLE_BINARIES[package]
+        assert shlex.split(command)[:2] == ["bash", "scripts/ci/build-examples.sh"]
+        assert example == built
+        assert assignment["filter"] == f"binary_id({package}::{test_file})"
+        assert list(ROOT.glob(f"crates/{package}/examples/{example}.rs"))
+        assert list(ROOT.glob(f"crates/{package}/tests/{test_file}.rs"))
+
+
+def test_a_change_to_the_example_build_script_selects_the_rust_job():
+    assert "rust" in classes_of(["scripts/ci/build-examples.sh"])
+
+
+STUB_CARGO = """#!/usr/bin/env bash
+if [ "${1:-}" = build ]; then
+  echo "$*" >> "$BUILD_LOG"
+  exit "${BUILD_EXIT:-0}"
+fi
+exec "$REAL_CARGO" "$@"
+"""
+
+# Each fixture test appends its name to $EXEC_LOG, so a case can prove which tests ran.
+FIXTURE_TEST = (
+    "#[test]\nfn {name}() {{\n"
+    '    if let Ok(p) = std::env::var("EXEC_LOG") {{\n'
+    "        use std::io::Write;\n"
+    "        let mut f = std::fs::OpenOptions::new().append(true).create(true).open(p).unwrap();\n"
+    '        writeln!(f, "{{}}", module_path!()).unwrap();\n'
+    "    }}\n}}\n"
+)
+
+# Fixture test binaries per crate: the example consumers, the page-only reference binary
+# and an unrelated one.
+FIXTURE_FILES = {
+    "slopvac-engine": {
+        "diagram_eval_example": "it",
+        "unrelated": "it",
+    },
+    "slopvac-terms": {
+        "reference_example": "it",
+        "reference": "every_builtin_term_appears_with_its_variants_and_mode",
+        "unrelated": "it",
+    },
+}
+
+
+class NextestFixture:
+    """A two-crate fixture workspace, compiled once, run many times with a recording stub."""
+
+    def __init__(self, root: Path, real_cargo: str):
+        self.root = root
+        self.real_cargo = real_cargo
+        self.work = root / "work"
+        self.runs = 0
+
+    def run(self, selection: str, build_exit: int = 0):
+        """Return the finished process, the `cargo build` lines the setup scripts ran and
+        the module paths of the tests that executed. Every call has its own logs."""
+        self.runs += 1
+        log = self.root / f"builds-{self.runs}.log"
+        executed = self.root / f"executed-{self.runs}.log"
+        log.touch()
+        executed.touch()
+        env = {
+            **os.environ,
+            "PATH": f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}",
+            "REAL_CARGO": self.real_cargo,
+            "BUILD_LOG": str(log),
+            "EXEC_LOG": str(executed),
+            "BUILD_EXIT": str(build_exit),
+            "CARGO_TARGET_DIR": str(self.root / "target"),
+        }
+        env.pop("CARGO", None)
+        result = subprocess.run(
+            ["cargo", "nextest", "run", "--profile", "ci", "--no-tests", "fail", "-E", selection],
+            cwd=self.work,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return result, log.read_text().splitlines(), executed.read_text().splitlines()
+
+
+def build_nextest_fixture(root: Path, real_cargo: str) -> NextestFixture:
+    work = root / "work"
+    for package, files in FIXTURE_FILES.items():
+        crate = work / "crates" / package
+        (crate / "tests").mkdir(parents=True)
+        (crate / "src").mkdir()
+        (crate / "src" / "lib.rs").write_text("")
+        (crate / "Cargo.toml").write_text(
+            f'[package]\nname = "{package}"\nversion = "0.0.0"\nedition = "2021"\n'
+        )
+        for test_file, name in files.items():
+            (crate / "tests" / f"{test_file}.rs").write_text(FIXTURE_TEST.format(name=name))
+    (work / "Cargo.toml").write_text('[workspace]\nresolver = "2"\nmembers = ["crates/*"]\n')
+    (work / ".config").mkdir()
+    # Only the setup-script wiring of the real config: its other filters name binaries the
+    # fixture does not have, and nextest rejects a filter that matches no binary.
+    config = nextest_config()
+    lines = ['experimental = ["setup-scripts"]']
+    for name, script in config["scripts"]["setup"].items():
+        lines += [f"[scripts.setup.{name}]", f"command = {json.dumps(script['command'])}"]
+    for assignment in config["profile"]["ci"]["scripts"]:
+        lines += [
+            "[[profile.ci.scripts]]",
+            f"filter = {json.dumps(assignment['filter'])}",
+            f"setup = {json.dumps(assignment['setup'])}",
+        ]
+    (work / ".config" / "nextest.toml").write_text("\n".join(lines) + "\n")
+    (work / "scripts" / "ci").mkdir(parents=True)
+    shutil.copy(ROOT / "scripts" / "ci" / "build-examples.sh", work / "scripts" / "ci")
+    (root / "bin").mkdir()
+    stub = root / "bin" / "cargo"
+    stub.write_text(STUB_CARGO)
+    stub.chmod(0o755)
+    fixture = NextestFixture(root, real_cargo)
+    # Compile every test binary once; the cases below only run them.
+    warm = fixture.run("all()")[0]
+    assert warm.returncode == 0, warm.stderr
+    return fixture
+
+
+def require_nextest() -> str:
+    """Return the cargo path; skip when nextest is optional and missing, fail when required."""
+    real_cargo = shutil.which("cargo")
+    probe = (
+        subprocess.run([real_cargo, "nextest", "--version"], capture_output=True, text=True, check=False)
+        if real_cargo
+        else None
+    )
+    if probe is None or probe.returncode:
+        detail = "cargo is not on PATH" if probe is None else probe.stderr.strip()
+        if os.environ.get("SLOPVAC_REQUIRE_NEXTEST"):
+            pytest.fail(f"SLOPVAC_REQUIRE_NEXTEST is set but cargo-nextest is unusable: {detail}")
+        pytest.skip("cargo-nextest is not installed")
+    assert real_cargo is not None
+    return real_cargo
+
+
+@pytest.fixture(scope="module")
+def nextest_fixture(tmp_path_factory):
+    return build_nextest_fixture(tmp_path_factory.mktemp("nextest-fixture"), require_nextest())
+
+
+def test_a_missing_nextest_fails_when_it_is_required(monkeypatch, tmp_path):
+    # A cargo that has no nextest subcommand: the fixture must fail, not skip, in CI.
+    fake = tmp_path / "cargo"
+    fake.write_text("#!/bin/sh\necho 'error: no such command: nextest' >&2\nexit 101\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setenv("SLOPVAC_REQUIRE_NEXTEST", "1")
+    with pytest.raises(pytest.fail.Exception, match="no such command: nextest"):
+        require_nextest()
+    monkeypatch.delenv("SLOPVAC_REQUIRE_NEXTEST")
+    with pytest.raises(pytest.skip.Exception):
+        require_nextest()
+
+
+def test_nextest_builds_only_the_examples_the_selected_tests_need(nextest_fixture):
+    result, builds, executed = nextest_fixture.run("binary_id(slopvac-terms::reference_example)")
+    assert result.returncode == 0, result.stderr
+    assert builds == ["build --locked -p slopvac-terms --example slopvac_terms_reference"]
+    assert executed == ["reference_example"]
+
+
+def test_nextest_builds_no_example_for_the_page_only_terms_tests(nextest_fixture):
+    result, builds, executed = nextest_fixture.run(
+        "test(=every_builtin_term_appears_with_its_variants_and_mode)"
+    )
+    assert result.returncode == 0, result.stderr
+    assert builds == []
+    assert executed == ["reference"]
+
+
+def test_nextest_builds_both_examples_once_when_both_are_selected(nextest_fixture):
+    result, builds, _executed = nextest_fixture.run("all()")
+    assert result.returncode == 0, result.stderr
+    assert sorted(builds) == [
+        "build --locked -p slopvac-engine --example diagram_eval",
+        "build --locked -p slopvac-terms --example slopvac_terms_reference",
+    ]
+
+
+def test_nextest_builds_no_example_when_no_selected_test_needs_one(nextest_fixture):
+    result, builds, executed = nextest_fixture.run("binary_id(slopvac-engine::unrelated)")
+    assert result.returncode == 0, result.stderr
+    assert builds == []
+    assert executed == ["unrelated"]
+
+
+def test_a_failing_example_build_fails_the_run_and_runs_no_test(nextest_fixture):
+    result, builds, executed = nextest_fixture.run(
+        "binary_id(slopvac-engine::diagram_eval_example)", build_exit=1
+    )
+    assert result.returncode != 0
+    assert builds == ["build --locked -p slopvac-engine --example diagram_eval"]
+    assert executed == []
 
 
 # --- inputs the Rust crates embed or read from outside crates/ ----------------

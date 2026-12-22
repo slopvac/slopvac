@@ -617,27 +617,6 @@ jobs:
           # shellcheck disable=SC2086
           cargo nextest run $RUST_AFFECTED --locked --profile ci-pr --no-run
 
-      # Two test files build an example from inside the run (slopvac-engine diagram_eval,
-      # slopvac-terms reference) with `cargo build -p <crate> --example <name>`. A
-      # `--workspace --examples` build resolves features differently and would not make that
-      # build fresh, so this runs the same commands. The in-test build then costs well under
-      # a second instead of about 16 s (measured on a pinned 1.99.1 toolchain).
-      - name: Build the examples
-        if: github.event_name != 'push'
-        env:
-          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
-        run: |
-          case " $RUST_AFFECTED " in
-            *" --workspace "* | *" -p slopvac-engine "*)
-              cargo build --locked -p slopvac-engine --example diagram_eval
-              ;;
-          esac
-          case " $RUST_AFFECTED " in
-            *" --workspace "* | *" -p slopvac-terms "*)
-              cargo build --locked -p slopvac-terms --example slopvac_terms_reference
-              ;;
-          esac
-
       # The ci-pr profile is the `ci` profile without the heavy tests (.config/nextest.toml).
       # A pull request runs it; the merge queue runs the `ci` profile, heavy tests included.
       # The hash shards split the selection; each shard builds the tests itself from the
