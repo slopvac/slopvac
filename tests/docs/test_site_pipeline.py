@@ -277,7 +277,7 @@ def test_llms_full_body_links_point_at_their_canonical_pages(docs_base: str | No
         "Use it for a tagger, extractor, fixer or provider.",
         "Install the Python SDK.", 'pip install "slopvac-plugin[conformance]"',
         "run slopvac-plugin-conformance",
-        'Set `kind = "fixer"` in `[[plugin.hooks]]`.', "kind = 'recipe'",
+        'Set `kind = "fixer"` in `[[plugin.hooks]]`.', "kind = 'fixer'",
     ],
 )
 def test_llms_refuses_an_unshipped_feature(phrase: str) -> None:

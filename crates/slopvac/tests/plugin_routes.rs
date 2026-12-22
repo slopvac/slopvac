@@ -296,13 +296,11 @@ fn a_trusted_and_declared_route_of_a_kind_lint_does_not_call_stops_lint_before_a
 
     assert_each_stops_lint(
         &world,
-        &[
-            (
-                "fixer",
-                "[[hooks.fixers]]\nhook = \"provider:mend\"\nrules = [\"provider:*\"]\n",
-                UNSUPPORTED,
-            ),
-        ],
+        &[(
+            "fixer",
+            "[[hooks.fixers]]\nhook = \"provider:mend\"\nrules = [\"provider:*\"]\n",
+            UNSUPPORTED,
+        )],
     );
 }
 
