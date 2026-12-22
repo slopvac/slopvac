@@ -83,7 +83,11 @@ fn a_dry_run_without_fix_is_a_usage_error() {
     world.write("a.md", DOC);
     world.script("acme", &replace_robust());
     let control = world.run(&["lint", "--fix", "--dry-run", "a.md"]);
-    assert!(control.stdout().contains("acmefixed"), "{}", control.stderr());
+    assert!(
+        control.stdout().contains("acmefixed"),
+        "{}",
+        control.stderr()
+    );
     let run = world.run(&["lint", "--dry-run", "a.md"]);
     assert_eq!(run.code(), Some(2), "{}", run.stderr());
     assert!(run.stderr().contains("dry-run"), "{}", run.stderr());

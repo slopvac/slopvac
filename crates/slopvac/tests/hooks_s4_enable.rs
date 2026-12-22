@@ -13,9 +13,7 @@
 
 mod hooks_s4;
 
-use hooks_s4::{
-    EVALUATIVE, INFLATION, Plugin, World, acme, fixer_entry, replace_robust,
-};
+use hooks_s4::{EVALUATIVE, INFLATION, Plugin, World, acme, fixer_entry, replace_robust};
 use serde_json::json;
 
 /// A document with one `robust`, which two rules flag.
@@ -209,7 +207,11 @@ fn an_edit_that_names_no_finding_rejects_the_document_result() {
     );
     let run = world.fix("a.md", &[]);
     assert_eq!(run.code(), Some(2), "{}", run.stderr());
-    assert!(run.reports_code("plugin-output-invalid"), "{}", run.stderr());
+    assert!(
+        run.reports_code("plugin-output-invalid"),
+        "{}",
+        run.stderr()
+    );
     assert_eq!(world.text("a.md"), DOC);
 }
 
@@ -226,7 +228,11 @@ fn an_edit_outside_its_finding_span_rejects_the_document_result() {
     );
     let run = world.fix("a.md", &[]);
     assert_eq!(run.code(), Some(2), "{}", run.stderr());
-    assert!(run.reports_code("plugin-output-invalid"), "{}", run.stderr());
+    assert!(
+        run.reports_code("plugin-output-invalid"),
+        "{}",
+        run.stderr()
+    );
     assert_eq!(world.text("a.md"), DOC);
 }
 
@@ -244,6 +250,10 @@ fn two_overlapping_edits_in_one_result_reject_the_document_result() {
     );
     let run = world.fix("a.md", &[]);
     assert_eq!(run.code(), Some(2), "{}", run.stderr());
-    assert!(run.reports_code("plugin-output-invalid"), "{}", run.stderr());
+    assert!(
+        run.reports_code("plugin-output-invalid"),
+        "{}",
+        run.stderr()
+    );
     assert_eq!(world.text("a.md"), DOC);
 }

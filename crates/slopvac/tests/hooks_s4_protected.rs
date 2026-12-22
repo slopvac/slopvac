@@ -65,7 +65,10 @@ fn a_built_in_fix_still_applies_in_a_protected_file() {
     world.write(".env.md", "# T\n\nWe leverage it.\n\nIt is robust.\n");
     world.script("acme", &replace_robust());
     world.fix(".env.md", &[]);
-    assert_eq!(world.text(".env.md"), "# T\n\nWe use it.\n\nIt is robust.\n");
+    assert_eq!(
+        world.text(".env.md"),
+        "# T\n\nWe use it.\n\nIt is robust.\n"
+    );
 }
 
 /// > Absence case: an ordinary path is not protected.
@@ -76,7 +79,10 @@ fn an_ordinary_path_gets_the_plugin_fix_and_no_protected_notice() {
     world.script("acme", &replace_robust());
     let run = world.fix("docs/notes.md", &[]);
     assert_eq!(world.text("docs/notes.md"), "# T\n\nIt is acmefixed.\n");
-    assert!(run.notices("fix-plugin-protected").is_empty());
+    assert_eq!(
+        run.notices("fix-plugin-protected"),
+        Vec::<serde_json::Value>::new()
+    );
 }
 
 /// > When that file is ... in the `extends` graph, plugin edits are withheld.
@@ -84,17 +90,22 @@ fn an_ordinary_path_gets_the_plugin_fix_and_no_protected_notice() {
 fn a_file_in_the_extends_graph_gets_no_plugin_edit() {
     let world = acme(&[EVALUATIVE], "");
     world.write("shared.md", "schema_version = 3\n# It is robust.\n");
-    let config = format!(
-        "extends = [\"shared.md\"]\n{}",
-        world.text("slopvac.toml")
-    );
-    world.write_config(&config.replace("extends = [\"shared.md\"]\n", "extends = [\"./shared.md\"]\n"));
+    let config = format!("extends = [\"shared.md\"]\n{}", world.text("slopvac.toml"));
+    world.write_config(&config.replace(
+        "extends = [\"shared.md\"]\n",
+        "extends = [\"./shared.md\"]\n",
+    ));
     world.script("acme", &replace_robust());
     control(&world);
     let before = world.text("shared.md");
     let run = world.fix("shared.md", &[]);
     assert_eq!(world.text("shared.md"), before, "{}", run.stderr());
-    assert_eq!(run.notices("fix-plugin-protected").len(), 1, "{}", run.report());
+    assert_eq!(
+        run.notices("fix-plugin-protected").len(),
+        1,
+        "{}",
+        run.report()
+    );
 }
 
 /// > Binary hosts, source files and extracted files get no plugin fix.
@@ -157,7 +168,7 @@ fn an_extracted_file_gets_no_fixer_request() {
     world.script("acme", &replace_robust());
     let run = world.fix("n.adoc", &[]);
     assert_eq!(world.extract_requests("acme").len(), 1, "{}", run.stderr());
-    assert!(world.fix_requests("acme").is_empty());
+    assert_eq!(world.fix_requests("acme"), Vec::<serde_json::Value>::new());
     assert_eq!(world.text("n.adoc"), "It is robust.\n");
 }
 

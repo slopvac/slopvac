@@ -52,7 +52,10 @@ fn a_plugin_edit_and_a_built_in_edit_apply_together() {
         &json!({ "fix": { "edits": [{ "find": "robust", "with": "acmefixed" }] } }),
     );
     world.fix("a.md", &[]);
-    assert_eq!(world.text("a.md"), "# T\n\nWe use it.\n\nIt is acmefixed.\n");
+    assert_eq!(
+        world.text("a.md"),
+        "# T\n\nWe use it.\n\nIt is acmefixed.\n"
+    );
 }
 
 /// > Then each fixer's fixes follow, in config order.
@@ -97,14 +100,14 @@ fn swapping_the_config_order_swaps_the_winner() {
 fn a_fix_with_one_overlapping_edit_is_skipped_whole() {
     let world = two_fixers(EVALUATIVE, INFLATION);
     world.write("a.md", DOC);
-    // `robust` is at 10..16. The first fixer takes `ust`; the second wants `rob` and `ust`.
+    // `robust` is at 11..17. The first fixer takes `ust`; the second wants `rob` and `ust`.
     world.script(
         "acme",
         &json!({
-            "one": { "edits": [{ "span": [13, 16], "with": "A" }] },
+            "one": { "edits": [{ "span": [14, 17], "with": "A" }] },
             "two": { "groups": [[
-                { "span": [10, 13], "with": "B", "rule": INFLATION },
-                { "span": [13, 16], "with": "C", "rule": INFLATION },
+                { "span": [11, 14], "with": "B", "rule": INFLATION },
+                { "span": [14, 17], "with": "C", "rule": INFLATION },
             ]] },
         }),
     );
@@ -169,7 +172,7 @@ fn an_insertion_at_the_end_of_an_accepted_replacement_does_not_overlap() {
 const TWO_LINE: &str = "# T\n\nWe wrote it in order\nto read it.\n";
 const COMPOUND: &str = "core:orwell.compound-preposition";
 
-fn diff_world(worktree: &str, edit: serde_json::Value) -> (World, String) {
+fn diff_world(worktree: &str, edit: &serde_json::Value) -> (World, String) {
     let world = acme(&[COMPOUND], "");
     world.write("a.md", TWO_LINE);
     world.commit_all();
@@ -186,7 +189,7 @@ fn diff_world(worktree: &str, edit: serde_json::Value) -> (World, String) {
 fn a_two_line_edit_touching_an_unchanged_line_is_skipped() {
     let (world, text) = diff_world(
         "# T\n\nWe built it in order\nto read it.\n",
-        json!({ "find": "in order\nto", "with": "to" }),
+        &json!({ "find": "in order\nto", "with": "to" }),
     );
     let run = world.fix("a.md", &["--diff-working-tree"]);
     assert_eq!(world.text("a.md"), text, "{}", run.stderr());
@@ -201,7 +204,7 @@ fn a_two_line_edit_touching_an_unchanged_line_is_skipped() {
 fn a_two_line_edit_on_two_changed_lines_applies() {
     let (world, _) = diff_world(
         "# T\n\nWe built it in order\nto see it.\n",
-        json!({ "find": "in order\nto", "with": "to" }),
+        &json!({ "find": "in order\nto", "with": "to" }),
     );
     world.fix("a.md", &["--diff-working-tree"]);
     assert_eq!(world.text("a.md"), "# T\n\nWe built it to see it.\n");
@@ -214,7 +217,7 @@ fn a_two_line_edit_on_two_changed_lines_applies() {
 fn a_one_line_edit_on_the_changed_line_of_a_two_line_finding_applies() {
     let (world, _) = diff_world(
         "# T\n\nWe built it in order\nto read it.\n",
-        json!({ "find": "in order", "with": "to" }),
+        &json!({ "find": "in order", "with": "to" }),
     );
     world.fix("a.md", &["--diff-working-tree"]);
     assert_eq!(world.text("a.md"), "# T\n\nWe built it to\nto read it.\n");
@@ -227,7 +230,7 @@ fn a_one_line_edit_on_the_changed_line_of_a_two_line_finding_applies() {
 fn a_file_whose_plugin_edits_are_all_skipped_is_not_rewritten() {
     let (world, text) = diff_world(
         "# T\n\nWe built it in order\nto read it.\n",
-        json!({ "find": "in order\nto", "with": "to" }),
+        &json!({ "find": "in order\nto", "with": "to" }),
     );
     let before = world.mtime("a.md");
     world.fix("a.md", &["--diff-working-tree"]);

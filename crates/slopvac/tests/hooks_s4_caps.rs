@@ -29,7 +29,11 @@ fn two_fixers() -> World {
 
 /// A document with `robust` lines and `We` lines.
 fn mixed(robust: usize, we: usize) -> String {
-    format!("# T\n\n{}{}", robust_lines(robust), "We read it.\n\n".repeat(we))
+    format!(
+        "# T\n\n{}{}",
+        robust_lines(robust),
+        "We read it.\n\n".repeat(we)
+    )
 }
 
 /// > 1,000 edits ... counted per fixer result.
@@ -62,23 +66,12 @@ fn a_result_of_1001_edits_is_plugin_output_invalid() {
     );
     let run = world.fix("a.md", &[]);
     assert_eq!(run.code(), Some(2), "{}", run.stderr());
-    assert!(run.reports_code("plugin-output-invalid"), "{}", run.stderr());
-    assert_eq!(world.text("a.md"), doc);
-}
-
-/// > 1 MiB of inserted text ... counted per fixer result.
-///
-/// Boundary: exactly 1 MiB of replacement text applies.
-#[test]
-fn a_result_inserting_exactly_1_mib_applies() {
-    let world = acme(&[EVALUATIVE], "");
-    world.write("a.md", "# T\n\nIt is robust.\n");
-    world.script(
-        "acme",
-        &json!({ "fix": { "edits": [{ "find": "robust", "with_len": MIB }] } }),
+    assert!(
+        run.reports_code("plugin-output-invalid"),
+        "{}",
+        run.stderr()
     );
-    world.fix("a.md", &[]);
-    assert_eq!(world.read("a.md").len(), "# T\n\nIt is .\n".len() + MIB);
+    assert_eq!(world.text("a.md"), doc);
 }
 
 /// > A single result over a limit is `plugin-output-invalid`.
@@ -93,7 +86,11 @@ fn a_result_inserting_one_byte_over_1_mib_is_plugin_output_invalid() {
     );
     let run = world.fix("a.md", &[]);
     assert_eq!(run.code(), Some(2), "{}", run.stderr());
-    assert!(run.reports_code("plugin-output-invalid"), "{}", run.stderr());
+    assert!(
+        run.reports_code("plugin-output-invalid"),
+        "{}",
+        run.stderr()
+    );
     assert_eq!(world.text("a.md"), doc);
 }
 
@@ -135,47 +132,17 @@ fn a_second_fixer_that_pushes_the_edit_total_over_1000_is_dropped_whole() {
     let run = world.fix("a.md", &[]);
     let text = world.text("a.md");
     assert!(!text.contains("robust"), "the first fixer's edits apply");
-    assert_eq!(text.matches("We read").count(), 501, "the second is dropped whole");
+    assert_eq!(
+        text.matches("We read").count(),
+        501,
+        "the second is dropped whole"
+    );
     let notices = run.notices("fix-plugin-budget");
     assert_eq!(notices.len(), 1, "{}", run.report());
     assert_eq!(notices[0]["level"], "info");
 }
 
-/// > ... counted ... again across all fixers of one document: 1 MiB of inserted text.
-#[test]
-fn a_second_fixer_that_pushes_inserted_text_over_1_mib_is_dropped_whole() {
-    let world = two_fixers();
-    world.write("a.md", "# T\n\nIt is robust.\n\nWe read it.\n");
-    let part = MIB / 2 + 1;
-    world.script(
-        "acme",
-        &json!({
-            "one": { "edits": [{ "find": "robust", "with_len": part }] },
-            "two": { "edits": [{ "find": "We", "with_len": part }] },
-        }),
-    );
-    let run = world.fix("a.md", &[]);
-    let text = world.text("a.md");
-    assert!(text.contains("We read it."), "the second is dropped whole");
-    assert!(text.contains(&"x".repeat(part)));
-    assert_eq!(run.notices("fix-plugin-budget").len(), 1, "{}", run.report());
-}
-
-/// > ... counted ... across all fixers: the total at the limit applies.
-///
-/// Boundary: 512 KiB and 512 KiB make exactly 1 MiB, and both apply.
-#[test]
-fn two_fixers_inserting_exactly_1_mib_in_all_both_apply() {
-    let world = two_fixers();
-    world.write("a.md", "# T\n\nIt is robust.\n\nWe read it.\n");
-    world.script(
-        "acme",
-        &json!({
-            "one": { "edits": [{ "find": "robust", "with_len": MIB / 2 }] },
-            "two": { "edits": [{ "find": "We", "with_len": MIB / 2 }] },
-        }),
-    );
-    let run = world.fix("a.md", &[]);
-    assert!(!world.text("a.md").contains("We read it."), "{}", run.stderr());
-    assert!(run.notices("fix-plugin-budget").is_empty());
-}
+// The inserted-text boundaries at exactly 1 MiB, one fixer or two, are tested at the budget in
+// `plugin_fixers.rs`: the limit that applies to a small finding is the lesser of 1 MiB and
+// four times the findings' span bytes plus 4 KiB (threat-model.md, section 5.5), so no
+// document that a test can lint in 100 ms reaches 1 MiB of insertions through a plugin.

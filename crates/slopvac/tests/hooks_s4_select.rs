@@ -70,8 +70,11 @@ fn only_findings_of_the_listed_rules_are_sent() {
     world.write("a.md", DOC);
     world.fix("a.md", &[]);
     let sent = world.sent_findings("acme");
-    assert!(!sent.is_empty());
-    assert!(sent.iter().all(|(rule, _)| rule == FIRST_PERSON), "{sent:?}");
+    assert_ne!(sent, Vec::<(String, String)>::new());
+    assert!(
+        sent.iter().all(|(rule, _)| rule == FIRST_PERSON),
+        "{sent:?}"
+    );
 }
 
 /// > `rules`, a list of rule ids or `<plugin>:*` patterns.
@@ -80,7 +83,11 @@ fn a_plugin_star_pattern_matches_every_rule_of_that_plugin() {
     let world = acme(&["core:*"], "");
     world.write("a.md", DOC);
     world.fix("a.md", &[]);
-    let rules: Vec<String> = world.sent_findings("acme").into_iter().map(|(r, _)| r).collect();
+    let rules: Vec<String> = world
+        .sent_findings("acme")
+        .into_iter()
+        .map(|(r, _)| r)
+        .collect();
     for want in [EVALUATIVE, INFLATION, FIRST_PERSON] {
         assert!(rules.iter().any(|r| r == want), "{want} in {rules:?}");
     }
@@ -97,7 +104,10 @@ fn a_finding_with_a_built_in_fix_is_not_sent() {
     world.script("acme", &replace_robust());
     world.fix("a.md", &[]);
     assert!(
-        !world.sent_findings("acme").iter().any(|(r, _)| r == SUBSTITUTION),
+        !world
+            .sent_findings("acme")
+            .iter()
+            .any(|(r, _)| r == SUBSTITUTION),
         "{:?}",
         world.sent_findings("acme")
     );
@@ -115,7 +125,11 @@ fn a_rule_turned_off_is_not_sent() {
     );
     world.write("a.md", DOC);
     world.fix("a.md", &[]);
-    let rules: Vec<String> = world.sent_findings("acme").into_iter().map(|(r, _)| r).collect();
+    let rules: Vec<String> = world
+        .sent_findings("acme")
+        .into_iter()
+        .map(|(r, _)| r)
+        .collect();
     assert!(rules.iter().any(|r| r == INFLATION), "{rules:?}");
     assert!(!rules.iter().any(|r| r == EVALUATIVE), "{rules:?}");
 }
@@ -129,7 +143,11 @@ fn a_category_turned_off_is_not_sent() {
     );
     world.write("a.md", DOC);
     world.fix("a.md", &[]);
-    let rules: Vec<String> = world.sent_findings("acme").into_iter().map(|(r, _)| r).collect();
+    let rules: Vec<String> = world
+        .sent_findings("acme")
+        .into_iter()
+        .map(|(r, _)| r)
+        .collect();
     assert!(rules.iter().any(|r| r == EVALUATIVE), "{rules:?}");
     assert!(!rules.iter().any(|r| r == INFLATION), "{rules:?}");
 }
@@ -142,14 +160,24 @@ fn a_finding_under_an_inline_directive_is_not_sent() {
         "unused.md",
         "# T\n\n<!-- slopvac-disable -->\nIt is robust.\n<!-- slopvac-enable -->\n",
     );
-    world.script("acme", &replace_robust());
+    // The second `robust` is the only one with a finding: an edit outside every finding would
+    // reject the whole result.
+    world.script(
+        "acme",
+        &serde_json::json!({ "fix": { "edits": [{ "find": "robust", "with": "acmefixed", "occurrence": 1 }] } }),
+    );
     world.write(
         "b.md",
         "# T\n\n<!-- slopvac-disable -->\nIt is robust.\n<!-- slopvac-enable -->\n\nThis is robust.\n",
     );
     world.fix("b.md", &[]);
     // Only the word outside the directive reaches the plugin.
-    assert_eq!(world.sent_findings("acme").len(), 1, "{:?}", world.sent_findings("acme"));
+    assert_eq!(
+        world.sent_findings("acme").len(),
+        1,
+        "{:?}",
+        world.sent_findings("acme")
+    );
     assert_eq!(
         world.text("b.md"),
         "# T\n\n<!-- slopvac-disable -->\nIt is robust.\n<!-- slopvac-enable -->\n\nThis is acmefixed.\n"

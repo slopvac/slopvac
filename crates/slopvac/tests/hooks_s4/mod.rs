@@ -21,6 +21,7 @@
 
 use serde_json::{Value, json};
 use snapbox::cmd::{Command, cargo_bin};
+use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -60,6 +61,8 @@ impl Plugin {
             .map(|(kind, id)| {
                 if *kind == "extractor" {
                     format!("{{ kind = \"{kind}\", id = \"{id}\", suffixes = [\".adoc\"] }}")
+                } else if *kind == "tagger" {
+                    format!("{{ kind = \"{kind}\", id = \"{id}\", tags = [\"acme-sentinel\"] }}")
                 } else {
                     format!("{{ kind = \"{kind}\", id = \"{id}\" }}")
                 }
@@ -141,12 +144,7 @@ impl Run {
     pub(crate) fn notices(&self, code: &str) -> Vec<Value> {
         self.report()["notices"]
             .as_array()
-            .map(|all| {
-                all.iter()
-                    .filter(|n| n["code"] == code)
-                    .cloned()
-                    .collect()
-            })
+            .map(|all| all.iter().filter(|n| n["code"] == code).cloned().collect())
             .unwrap_or_default()
     }
 
@@ -157,7 +155,10 @@ impl Run {
             match value {
                 Value::String(s) => s == code,
                 Value::Array(items) => items.iter().any(|v| holds(v, code)),
-                Value::Object(map) => map.get("code").is_some_and(|c| c == code) || map.values().any(|v| holds(v, code)),
+                Value::Object(map) => {
+                    map.get("code").is_some_and(|c| c == code)
+                        || map.values().any(|v| holds(v, code))
+                }
                 _ => false,
             }
         }
@@ -229,17 +230,21 @@ impl World {
                 slopvac_plugins::extract::ExecSource::Modes,
             )
             .unwrap();
-            lock.push_str(&format!(
+            write!(
+                lock,
                 "\n[[plugins]]\nid = \"{id}\"\nkind = \"code\"\nversion = \"1.0.0\"\n\
                  slopvac_api = 1\nsource = \"plugins/{id}\"\ndigest = \"{digest}\"\n",
                 id = plugin.id
-            ));
-            config.push_str(&format!(
+            )
+            .unwrap();
+            write!(
+                config,
                 "[[plugins]]\nid = \"{id}\"\nsource = \"plugins/{id}\"\n\n",
                 id = plugin.id
-            ));
+            )
+            .unwrap();
         }
-        world.base_config = config.clone();
+        world.base_config.clone_from(&config);
         config.push_str(config_tail);
         fs::write(project.join(".slopvac/plugins.lock"), lock).unwrap();
         fs::write(project.join("slopvac.toml"), config).unwrap();
@@ -380,8 +385,8 @@ impl World {
             for doc in request["documents"].as_array().expect("documents") {
                 let text = doc["text"].as_str().expect("text").as_bytes();
                 for f in doc["findings"].as_array().expect("findings") {
-                    let s = f["span"]["start"].as_u64().expect("start") as usize;
-                    let e = f["span"]["end"].as_u64().expect("end") as usize;
+                    let s = usize::try_from(f["span"]["start"].as_u64().expect("start")).unwrap();
+                    let e = usize::try_from(f["span"]["end"].as_u64().expect("end")).unwrap();
                     all.push((
                         f["rule"].as_str().expect("rule").to_owned(),
                         String::from_utf8_lossy(&text[s..e]).into_owned(),
@@ -402,7 +407,12 @@ impl World {
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .args(["-c", "user.name=T", "-c", "user.email=t@example.com"])
-            .args(["-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"])
+            .args([
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "init.defaultBranch=main",
+            ])
             .args(args)
             .status()
             .expect("run git");
