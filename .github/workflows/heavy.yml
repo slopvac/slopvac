@@ -41,8 +41,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     # A run off main restores main's cache, which only the nightly run saves now, so a
     # candidate or a labelled pull request can build cold. linux-x64-musl built and ran the
-    # suite in up to about 33 minutes per partition in the merge queue, and macos-x64 took
-    # 37 to 39 minutes per partition on a warm cache (nightly run 50257161607). The limit
+    # suite in up to about 33 minutes per partition in the merge queue. The limit
     # only catches a stuck build or runner: nextest's ci profile ends a hung test on its own
     # (slow-timeout 60s, terminate-after 5, so 5 minutes per test).
     # GitHub often cannot acquire a hosted arm64 macOS runner and then cancels the leg
@@ -55,7 +54,7 @@ jobs:
       # Report each platform on its own: one failing leg does not cancel the others.
       fail-fast: false
       matrix:
-        # linux-x64-musl and macos-x64 are the slowest legs, so each is split across two
+        # linux-x64 and linux-x64-musl are split across two
         # runners with nextest's hash partitions (`part` of `parts`). Each partition builds
         # the test binaries itself. Legs without `part` run the whole suite.
         include:
@@ -88,16 +87,6 @@ jobs:
           - name: macos-arm64
             os: macos-latest
             timeout: 90
-          - name: macos-x64
-            os: macos-15-intel
-            timeout: 90
-            part: "1"
-            parts: "2"
-          - name: macos-x64
-            os: macos-15-intel
-            timeout: 90
-            part: "2"
-            parts: "2"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
