@@ -7,6 +7,8 @@ use std::error::Error;
 use std::fs;
 use std::path::Path;
 
+mod isolated_home;
+
 use slopvac_cli::MigrateConfigure;
 use slopvac_cli::rule_catalog;
 use slopvac_migrate::{EngineLinter, Finding, Limits, Linter, Options, Phase, RenameTable, plan};
@@ -297,7 +299,11 @@ fn a_terms_url_with_credentials_is_redacted_when_it_fails_to_read() -> Result<()
         "schema_version = 3\n\n[terms]\nfiles = [\"https://ann:hunter2@example.com/terms.toml\"]\n",
     )?;
     write(root, "sub/doc.md", HYPHEN)?;
-    let out = snapbox::cmd::Command::new(snapbox::cmd::cargo_bin!("slopvac"))
+    let home = isolated_home::TestHome::new();
+    let out = home
+        .snapbox(snapbox::cmd::Command::new(snapbox::cmd::cargo_bin!(
+            "slopvac"
+        )))
         .env("NO_COLOR", "1")
         .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .env_remove("SLOPVAC_LOG")

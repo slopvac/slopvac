@@ -4,12 +4,17 @@
 
 use snapbox::cmd::{Command, cargo_bin};
 
+mod isolated_home;
+use isolated_home::TestHome;
+
 const CONFIG: &str = "schema_version = 2\n";
 const OLD: &str = "<!-- slopvac-allow: rule=prose-format.no-unicode-dash reason=x -->";
 const NEW: &str = "<!-- slopvac-allow: rule=core:prose-format.no-unicode-dash reason=x -->";
 
 fn migrate(dir: &std::path::Path, args: &[&str]) -> String {
-    let assert = Command::new(cargo_bin!("slopvac"))
+    let home = TestHome::new();
+    let assert = home
+        .snapbox(Command::new(cargo_bin!("slopvac")))
         .env("NO_COLOR", "1")
         .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .arg("migrate")

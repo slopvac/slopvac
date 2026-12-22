@@ -28,6 +28,9 @@ use serde_json::Value;
 use slopvac_migrate::{Options, RenameTable, plan};
 use snapbox::cmd::{Command, cargo_bin};
 
+mod isolated_home;
+use isolated_home::TestHome;
+
 /// The 2.x capture: the rules of each genre's checklist at each profile, with their tier.
 fn capture() -> Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -56,7 +59,9 @@ fn migrated(profile: &str) -> tempfile::TempDir {
 
 /// Run `slopvac rules --kind judgement --genre <genre> --format <format>` in `root`.
 fn rules_output(root: &Path, genre: &str, format: &str) -> Vec<u8> {
-    let mut cmd = Command::new(cargo_bin!("slopvac"))
+    let home = TestHome::new();
+    let mut cmd = home
+        .snapbox(Command::new(cargo_bin!("slopvac")))
         .current_dir(root)
         .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .env("NO_COLOR", "1");
