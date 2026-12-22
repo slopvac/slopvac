@@ -87,6 +87,7 @@ npm test           # node --test, against the addon built above
 npm run examples   # bun build --compile of each example -> target/slopvac-plugin-ts/examples
 npm run docs       # typedoc API reference -> docs/api
 npm run generate   # src/protocol.ts from schemas/v3/plugin-protocol.schema.json
+node scripts/pack.mjs --outdir DIR   # the tarballs npm would publish, not published
 ```
 
 The pinned `json-schema-to-typescript` generates `src/protocol.ts`. `task generated` regenerates

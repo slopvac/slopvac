@@ -5,6 +5,7 @@ name: TypeScript SDK
 #
 # - `check` type-checks the package and the examples, runs its tests against a Linux addon,
 #   builds the typedoc API reference, and compiles every example with `bun build --compile`.
+#   It then installs the packed package outside the checkout and referees a plugin built on it.
 #   The referee runs the compiled examples in test.yml (`slopvac-plugin-node::conformance`,
 #   nightly), next to the Rust SDK's conformance test.
 # - `plan` and `addon` build the release addon of each of the five release targets and uploads it as
@@ -20,6 +21,7 @@ on:
       - "crates/slopvac-plugin/**"
       - "crates/slopvac-plugin-node/**"
       - "packages/slopvac-plugin-ts/**"
+      - "scripts/ci/ts-sdk-consumer-smoke.sh"
       - "schemas/v3/plugin-protocol.schema.json"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -114,6 +116,18 @@ jobs:
 
       - name: Compile every example into one executable
         run: node scripts/build-examples.mjs
+
+      # The referee of the consumer smoke test runs under uv.
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.4"
+
+      # Pack the package and this runner's platform package, install both outside the
+      # checkout as an author would, compile the tagger against the install and referee it.
+      - name: Install from the packed tarballs and referee a plugin built on them
+        working-directory: .
+        run: bash scripts/ci/ts-sdk-consumer-smoke.sh
 
   # The addon targets of this run: the Linux ones on a pull request, all five otherwise.
   plan:
