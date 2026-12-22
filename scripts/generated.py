@@ -115,6 +115,12 @@ ENTRIES: tuple[Entry, ...] = (
         outputs=("release-please-config.json", ".release-please-manifest.json"),
     ),
     Entry(
+        "ci-workspace",
+        (*UV_PY, "scripts/ci/rust_test_filter.py", "--write-fixture", "tests/fixtures/ci-workspace.json"),
+        inputs=("scripts/ci/rust_test_filter.py", "Cargo.toml", "crates/*/Cargo.toml"),
+        outputs=("tests/fixtures/ci-workspace.json",),
+    ),
+    Entry(
         "token-cover",
         (*UV_PY, "crates/slopvac-rules/tests/fixtures/derive_token_cover.py"),
         inputs=(

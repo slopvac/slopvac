@@ -20,11 +20,27 @@ PLAN_SCRIPT = ROOT / "scripts" / "ci" / "ci_plan.py"
 WHOLE = {"RUST_SCOPE": "all", "RUST_MODIFIED": "--workspace", "RUST_AFFECTED": "--workspace"}
 
 
+def unnarrowed_mode(env: Mapping[str, str]) -> str:
+    """The Rust test mode scripts/ci/rust_test_filter.py writes when no path narrows it.
+
+    `none` for a pull request whose `rust` class did not match and that nothing forced,
+    else `all`. tests/test_ci_routing.py checks this against the script itself.
+    """
+    closed = (
+        env.get("EVENT_NAME") == "pull_request"
+        and env.get("FORCE_ALL") != "true"
+        and env.get("RUST") != "true"
+    )
+    return "none" if closed else "all"
+
+
 def run_plan_outputs(env: Mapping[str, str]) -> tuple[dict[str, str] | None, str]:
     """Run ci_plan.py; return the `name=value` lines it wrote to GITHUB_OUTPUT.
 
-    The first element is None when the script failed; the second is its output.
+    An `env` without RUST_TESTS_MODE gets the unnarrowed mode for its flags. The first
+    element is None when the script failed; the second is its output.
     """
+    env = {"RUST_TESTS_MODE": unnarrowed_mode(env), **env}
     with tempfile.TemporaryDirectory() as where:
         out = Path(where) / "github-output"
         out.write_text("")
