@@ -1,0 +1,6 @@
+{
+  "area": "ignored-fields",
+  "kind": "reply:binary-extractor",
+  "expect": "accept",
+  "contract": "or `element` for an XML element. The set is closed."
+}

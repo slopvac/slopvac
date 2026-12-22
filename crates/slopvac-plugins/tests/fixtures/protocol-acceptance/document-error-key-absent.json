@@ -1,0 +1,6 @@
+{
+  "area": "absent-null",
+  "kind": "reply:tagger",
+  "expect": "accept",
+  "contract": "A document entry may carry `error`. That fails the one document, and the run exits 2 for it. Other documents in the batch stand."
+}

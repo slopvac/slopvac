@@ -1,0 +1,8 @@
+{
+  "area": "shapes",
+  "kind": "reply:tagger",
+  "expect": "refuse",
+  "contract": "context labels the region, for example prose or code.",
+  "code": "plugin-output-invalid",
+  "note": "`kind` is a ContextTag: `^[a-z][a-z0-9-]*`."
+}

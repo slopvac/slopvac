@@ -1,0 +1,7 @@
+{
+  "area": "shapes",
+  "kind": "reply:tagger",
+  "expect": "accept",
+  "contract": "Context tags with a span, a confidence and evidence.",
+  "note": "Tag.confidence has minimum 0 and maximum 1 in the schema."
+}

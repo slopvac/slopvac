@@ -1,0 +1,20 @@
+{
+  "area": "fixer-envelope",
+  "kind": "reply:fixer",
+  "expect": "refuse",
+  "contract": "`1.0` and `1e2` are invalid.",
+  "code": "plugin-output-invalid",
+  "request": {
+    "text": "hello world",
+    "findings": [
+      [
+        0,
+        5
+      ],
+      [
+        6,
+        11
+      ]
+    ]
+  }
+}

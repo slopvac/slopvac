@@ -1,0 +1,7 @@
+{
+  "area": "envelope",
+  "kind": "message",
+  "expect": "accept",
+  "contract": "A response with an id that matches no pending request is ignored and logged.",
+  "note": "A reply with a null id matches no request; the host counts it and drops it."
+}

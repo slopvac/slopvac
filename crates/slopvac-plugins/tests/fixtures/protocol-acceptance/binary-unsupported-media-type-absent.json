@@ -1,0 +1,6 @@
+{
+  "area": "absent-null",
+  "kind": "reply:binary-extractor",
+  "expect": "accept",
+  "contract": "media_type is the content type the container declares for it, when it declares one."
+}

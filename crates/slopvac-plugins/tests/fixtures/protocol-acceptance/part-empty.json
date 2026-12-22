@@ -1,0 +1,7 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "`part` and `locator` each hold 1 to 1024 characters (section 5.5.5).",
+  "code": "plugin-output-invalid"
+}

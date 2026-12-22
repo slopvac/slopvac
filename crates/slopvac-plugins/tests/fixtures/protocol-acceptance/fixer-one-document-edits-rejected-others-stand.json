@@ -1,0 +1,20 @@
+{
+  "area": "id-echo",
+  "kind": "reply:fixer",
+  "expect": "accept",
+  "contract": "The host rejects every edit of a document when one edit names a missing finding, lies outside its finding span, or overlaps another edit.",
+  "value": "d1=plugin-output-invalid,d2=ok",
+  "request": {
+    "documents": [
+      "d1",
+      "d2"
+    ],
+    "text": "hello",
+    "findings": [
+      [
+        0,
+        5
+      ]
+    ]
+  }
+}

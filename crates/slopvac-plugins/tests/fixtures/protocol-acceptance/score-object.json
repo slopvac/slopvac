@@ -1,0 +1,10 @@
+{
+  "area": "score-range",
+  "kind": "reply:scorer",
+  "expect": "refuse",
+  "contract": "score is finite and at least 0. The scale belongs to the scorer",
+  "code": "plugin-output-invalid",
+  "request": {
+    "text": "hello"
+  }
+}

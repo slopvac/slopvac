@@ -1,0 +1,10 @@
+{
+  "area": "spans",
+  "kind": "reply:extractor",
+  "expect": "refuse",
+  "contract": "`start <= end`, and both are valid offsets.",
+  "code": "plugin-output-invalid",
+  "request": {
+    "text": "aéb"
+  }
+}

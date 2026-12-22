@@ -1,0 +1,7 @@
+{
+  "area": "errors",
+  "kind": "reply:error",
+  "expect": "accept",
+  "contract": "Messages are not an interface.",
+  "value": "internal-error"
+}

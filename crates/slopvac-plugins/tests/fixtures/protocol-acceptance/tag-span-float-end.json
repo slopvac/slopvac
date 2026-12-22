@@ -1,0 +1,10 @@
+{
+  "area": "spans",
+  "kind": "reply:tagger",
+  "expect": "refuse",
+  "contract": "A field the schema types as an integer must parse as an integer",
+  "code": "plugin-output-invalid",
+  "request": {
+    "text": "aéb"
+  }
+}

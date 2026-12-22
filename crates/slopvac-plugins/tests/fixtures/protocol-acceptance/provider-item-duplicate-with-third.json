@@ -1,0 +1,13 @@
+{
+  "area": "id-echo",
+  "kind": "reply:provider",
+  "expect": "refuse",
+  "contract": "The `item` of each entry must match exactly one requested item. A missing, extra, or duplicate item makes the whole result invalid",
+  "code": "plugin-output-invalid",
+  "request": {
+    "items": [
+      "i1",
+      "i2"
+    ]
+  }
+}

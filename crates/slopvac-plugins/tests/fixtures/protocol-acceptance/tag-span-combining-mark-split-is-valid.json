@@ -1,0 +1,9 @@
+{
+  "area": "spans",
+  "kind": "reply:tagger",
+  "expect": "accept",
+  "contract": "A combining mark is its own code point.",
+  "request": {
+    "text": "é"
+  }
+}

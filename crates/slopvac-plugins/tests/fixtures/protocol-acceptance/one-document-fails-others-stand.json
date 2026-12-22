@@ -1,0 +1,14 @@
+{
+  "area": "id-echo",
+  "kind": "reply:tagger",
+  "expect": "accept",
+  "contract": "A document entry may carry `error`. That fails the one document, and the run exits 2 for it. Other documents in the batch stand.",
+  "value": "d1=ok,d2=internal-error",
+  "request": {
+    "documents": [
+      "d1",
+      "d2"
+    ],
+    "text": "hello"
+  }
+}

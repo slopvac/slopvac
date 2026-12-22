@@ -1,0 +1,6 @@
+{
+  "area": "envelope",
+  "kind": "message",
+  "expect": "accept",
+  "contract": "The plugin finishes or abandons pending work, answers `null`"
+}

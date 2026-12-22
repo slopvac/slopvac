@@ -1,0 +1,20 @@
+{
+  "area": "fixer-envelope",
+  "kind": "reply:fixer",
+  "expect": "refuse",
+  "contract": "| H27 | Edit in a fixer result outside its finding span, with a missing finding index, with an index past the findings, and a whole-file edit.",
+  "code": "plugin-output-invalid",
+  "request": {
+    "text": "hello world",
+    "findings": [
+      [
+        0,
+        5
+      ],
+      [
+        6,
+        11
+      ]
+    ]
+  }
+}

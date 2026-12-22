@@ -1,0 +1,15 @@
+{
+  "area": "id-echo",
+  "kind": "reply:tagger",
+  "expect": "accept",
+  "contract": "| H12 | Per-document `error` in a batch of three. | The other two stand. The run exits 2. |",
+  "value": "d1=ok,d2=internal-error,d3=ok",
+  "request": {
+    "documents": [
+      "d1",
+      "d2",
+      "d3"
+    ],
+    "text": "hello"
+  }
+}

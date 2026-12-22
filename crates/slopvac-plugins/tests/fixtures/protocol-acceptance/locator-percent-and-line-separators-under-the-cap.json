@@ -1,0 +1,6 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "accept",
+  "contract": "A percent sign or an ASCII control character becomes 3 characters, and U+2028 becomes 9"
+}

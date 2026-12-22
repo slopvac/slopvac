@@ -1,0 +1,6 @@
+{
+  "area": "absent-null",
+  "kind": "reply:binary-extractor",
+  "expect": "accept",
+  "contract": "empty and no-source carry none."
+}

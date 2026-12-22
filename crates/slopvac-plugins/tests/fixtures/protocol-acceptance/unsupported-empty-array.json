@@ -1,0 +1,8 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "An entry with an outcome may list skipped content in unsupported, which the host reports as extract-unsupported notices; an entry with an error may not.",
+  "code": "plugin-output-invalid",
+  "note": "The schema gives `unsupported` minItems 1."
+}

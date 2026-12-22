@@ -1,0 +1,7 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "`data.budget` names the budget, and `data.limit` holds its value from the table.",
+  "code": "extract-budget"
+}

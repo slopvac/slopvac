@@ -1,0 +1,6 @@
+{
+  "area": "shapes",
+  "kind": "reply:tagger",
+  "expect": "accept",
+  "contract": "Tags may overlap and may arrive in any order."
+}

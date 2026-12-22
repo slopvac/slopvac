@@ -1,0 +1,14 @@
+{
+  "area": "id-echo",
+  "kind": "reply:tagger",
+  "expect": "refuse",
+  "contract": "A missing or extra entry, or a duplicate id, makes the whole result invalid (`plugin-output-invalid`).",
+  "code": "plugin-output-invalid",
+  "request": {
+    "documents": [
+      "d1",
+      "d2"
+    ],
+    "text": "hello"
+  }
+}

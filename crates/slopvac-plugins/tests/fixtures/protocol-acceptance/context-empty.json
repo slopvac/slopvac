@@ -1,0 +1,7 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "`context` | A context tag, as for `extractor`.",
+  "code": "plugin-output-invalid"
+}

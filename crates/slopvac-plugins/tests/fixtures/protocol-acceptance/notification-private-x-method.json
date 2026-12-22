@@ -1,0 +1,6 @@
+{
+  "area": "envelope",
+  "kind": "message",
+  "expect": "accept",
+  "contract": "A key with the prefix `x-` is ignored everywhere."
+}

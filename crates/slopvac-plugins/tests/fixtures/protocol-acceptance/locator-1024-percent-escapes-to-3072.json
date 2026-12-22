@@ -1,0 +1,6 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "accept",
+  "contract": "The escaped form is at most 3072 characters, the bound of the report's `origin.locator`. A longer one breaches `locator` with `data.limit` 3072."
+}

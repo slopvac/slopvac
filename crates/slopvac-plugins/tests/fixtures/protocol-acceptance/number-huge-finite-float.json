@@ -1,0 +1,6 @@
+{
+  "area": "strict-json",
+  "kind": "message",
+  "expect": "accept",
+  "contract": "score is finite and at least 0."
+}

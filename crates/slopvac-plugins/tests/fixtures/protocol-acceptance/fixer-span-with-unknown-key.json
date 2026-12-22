@@ -1,0 +1,23 @@
+{
+  "area": "ignored-fields",
+  "kind": "reply:fixer",
+  "expect": "host-disagrees",
+  "contract": "Half-open range [start, end) of byte offsets into the original file bytes, BOM included.",
+  "host": {
+    "expect": "accept"
+  },
+  "contract_says": {
+    "expect": "refuse",
+    "code": "plugin-output-invalid"
+  },
+  "request": {
+    "text": "hello",
+    "findings": [
+      [
+        0,
+        5
+      ]
+    ]
+  },
+  "note": "common.schema.json defines Span with additionalProperties false (only `x-` keys are allowed), and the BinarySpan description calls the binary span 'open' by contrast. Section 9 says a reader ignores unknown fields 'in every message and at every depth'. The two contract texts disagree; the host ignores the key."
+}

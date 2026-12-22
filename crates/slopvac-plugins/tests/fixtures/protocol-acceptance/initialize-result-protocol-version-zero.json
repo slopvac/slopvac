@@ -1,0 +1,14 @@
+{
+  "area": "shapes",
+  "kind": "reply:initialize",
+  "expect": "host-disagrees",
+  "contract": "Protocol version. An integer of 1 or more, with no upper bound.",
+  "host": {
+    "expect": "accept"
+  },
+  "contract_says": {
+    "expect": "refuse",
+    "code": "plugin-output-invalid"
+  },
+  "note": "The schema bounds this value. The host decodes the shape and checks the value when it negotiates the handshake, which this corpus does not run."
+}

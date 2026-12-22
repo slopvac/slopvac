@@ -1,0 +1,7 @@
+{
+  "area": "paths",
+  "kind": "path:resolve",
+  "expect": "refuse",
+  "contract": "| H22 | A recipe returns an absolute path, a `..` path, and a symlink target outside the root. | All three are refused. Nothing is written. |",
+  "code": "plugin-output-invalid"
+}

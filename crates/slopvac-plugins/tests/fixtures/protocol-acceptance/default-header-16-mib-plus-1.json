@@ -1,0 +1,8 @@
+{
+  "area": "size-cap",
+  "kind": "frame",
+  "expect": "refuse",
+  "contract": "| `maxMessageBytes` | 16 MiB (16777216) | Body size.",
+  "code": "plugin-protocol-violation",
+  "limit": 16777216
+}

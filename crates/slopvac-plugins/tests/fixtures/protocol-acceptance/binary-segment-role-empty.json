@@ -1,0 +1,7 @@
+{
+  "area": "ignored-fields",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "It is a slug of at most 64 characters.",
+  "code": "plugin-output-invalid"
+}

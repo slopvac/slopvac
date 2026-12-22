@@ -1,0 +1,7 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "Each entry carries exactly one of outcome or error.",
+  "code": "plugin-output-invalid"
+}

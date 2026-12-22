@@ -1,0 +1,6 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "accept",
+  "contract": "The optional `media_type` of a BinaryDocument and of a BinaryUnsupported entry is at most 1024 characters"
+}

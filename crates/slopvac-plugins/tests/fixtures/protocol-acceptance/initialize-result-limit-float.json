@@ -1,0 +1,7 @@
+{
+  "area": "shapes",
+  "kind": "reply:initialize",
+  "expect": "refuse",
+  "contract": "A field the schema types as an integer must parse as an integer",
+  "code": "plugin-output-invalid"
+}

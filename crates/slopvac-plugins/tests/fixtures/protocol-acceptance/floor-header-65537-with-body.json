@@ -1,0 +1,9 @@
+{
+  "area": "size-cap",
+  "kind": "frame",
+  "expect": "refuse",
+  "contract": "The floor is 64 KiB (65536).",
+  "code": "plugin-protocol-violation",
+  "limit": 65536,
+  "append_spaces": 65535
+}

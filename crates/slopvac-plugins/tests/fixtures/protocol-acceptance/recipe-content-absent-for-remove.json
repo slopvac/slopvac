@@ -1,0 +1,6 @@
+{
+  "area": "absent-null",
+  "kind": "reply:recipe",
+  "expect": "accept",
+  "contract": "remove deletes the file or the block."
+}

@@ -1,0 +1,6 @@
+{
+  "area": "absent-null",
+  "kind": "reply:binary-extractor",
+  "expect": "accept",
+  "contract": "An entry with an outcome may list skipped content in unsupported"
+}

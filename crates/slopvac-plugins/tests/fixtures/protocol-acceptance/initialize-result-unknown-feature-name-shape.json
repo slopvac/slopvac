@@ -1,0 +1,7 @@
+{
+  "area": "shapes",
+  "kind": "reply:initialize",
+  "expect": "accept",
+  "contract": "A name that is neither registered nor prefixed is ignored as unknown, and as a required feature it stops the load.",
+  "note": "Shape only. The host stops the load afterwards."
+}

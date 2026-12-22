@@ -1,0 +1,8 @@
+{
+  "area": "size-cap",
+  "kind": "frame",
+  "expect": "accept",
+  "contract": "A reader checks `Content-Length` before it allocates a buffer, and treats a value over the limit as a framing error. It stops there and does not read the body.",
+  "value": "frames=1",
+  "limit": 7
+}

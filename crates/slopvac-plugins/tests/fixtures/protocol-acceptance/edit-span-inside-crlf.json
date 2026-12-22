@@ -1,0 +1,16 @@
+{
+  "area": "fixer-envelope",
+  "kind": "reply:fixer",
+  "expect": "refuse",
+  "contract": "It does not fall between the CR and LF of one CRLF.",
+  "code": "plugin-output-invalid",
+  "request": {
+    "text": "a\r\nb",
+    "findings": [
+      [
+        0,
+        4
+      ]
+    ]
+  }
+}

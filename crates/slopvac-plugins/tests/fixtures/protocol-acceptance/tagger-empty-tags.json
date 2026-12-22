@@ -1,0 +1,6 @@
+{
+  "area": "shapes",
+  "kind": "reply:tagger",
+  "expect": "accept",
+  "contract": "Context tags with a span, a confidence and evidence."
+}

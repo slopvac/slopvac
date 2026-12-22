@@ -1,0 +1,1 @@
+{"network":false,"hooks":[{"kind":"binary-extractor","id":"main","formats":["pages"]}],"features":{"required":[],"optional":[]}}

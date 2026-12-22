@@ -1,0 +1,7 @@
+{
+  "area": "errors",
+  "kind": "reply:error",
+  "expect": "accept",
+  "contract": "| -32001 | `protocol-version-unsupported` |",
+  "value": "protocol-version-unsupported"
+}

@@ -1,0 +1,7 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "| `declined` | The extractor reads none of the document.",
+  "code": "binary-input-declined"
+}

@@ -1,0 +1,6 @@
+{
+  "area": "shapes",
+  "kind": "reply:reporter",
+  "expect": "accept",
+  "contract": "Rendered text."
+}

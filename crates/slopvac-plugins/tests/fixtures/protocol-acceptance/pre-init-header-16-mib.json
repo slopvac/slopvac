@@ -1,0 +1,8 @@
+{
+  "area": "size-cap",
+  "kind": "frame",
+  "expect": "refuse",
+  "contract": "Before `initialize` completes, no negotiated limit exists. Until then the host applies a 1 MiB body limit",
+  "code": "plugin-protocol-violation",
+  "limit": 1048576
+}

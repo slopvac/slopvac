@@ -1,0 +1,7 @@
+{
+  "area": "id-echo",
+  "kind": "reply:tagger",
+  "expect": "refuse",
+  "contract": "| -32007 | `offline` |",
+  "code": "offline"
+}

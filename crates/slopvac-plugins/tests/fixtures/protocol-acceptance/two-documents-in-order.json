@@ -1,0 +1,14 @@
+{
+  "area": "id-echo",
+  "kind": "reply:tagger",
+  "expect": "accept",
+  "contract": "A result holds exactly one entry per document, and each entry echoes the document `id`.",
+  "value": "d1=ok,d2=ok",
+  "request": {
+    "documents": [
+      "d1",
+      "d2"
+    ],
+    "text": "hello"
+  }
+}

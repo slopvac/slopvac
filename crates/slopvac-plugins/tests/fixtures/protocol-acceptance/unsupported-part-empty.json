@@ -1,0 +1,7 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "both follow the BinarySegment length and character rules.",
+  "code": "plugin-output-invalid"
+}

@@ -1,0 +1,6 @@
+{
+  "area": "shapes",
+  "kind": "reply:recipe",
+  "expect": "accept",
+  "contract": "merge replaces a block that carries a slopvac marker and creates the file otherwise."
+}

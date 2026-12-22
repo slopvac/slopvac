@@ -1,0 +1,7 @@
+{
+  "area": "ignored-fields",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "It carries `x-slopvac-extensible`, so a later release may add a budget, and a reader keeps a name it does not know.",
+  "code": "extract-budget"
+}

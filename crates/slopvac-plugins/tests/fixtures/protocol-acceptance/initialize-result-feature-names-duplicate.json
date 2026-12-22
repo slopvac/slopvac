@@ -1,0 +1,14 @@
+{
+  "area": "shapes",
+  "kind": "reply:initialize",
+  "expect": "host-disagrees",
+  "contract": "Optional capability name.",
+  "host": {
+    "expect": "accept"
+  },
+  "contract_says": {
+    "expect": "refuse",
+    "code": "plugin-output-invalid"
+  },
+  "note": "The schema sets uniqueItems on both feature lists; the host does not check."
+}

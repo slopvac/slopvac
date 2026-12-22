@@ -1,0 +1,6 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "accept",
+  "contract": "| `empty` | A valid file of the format with no prose, such as a docx file with no text. |"
+}

@@ -1,0 +1,7 @@
+{
+  "area": "strict-json",
+  "kind": "message",
+  "expect": "refuse",
+  "contract": "score is finite and at least 0.",
+  "code": "plugin-protocol-violation"
+}

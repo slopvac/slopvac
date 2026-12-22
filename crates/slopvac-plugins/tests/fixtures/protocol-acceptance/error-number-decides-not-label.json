@@ -1,0 +1,7 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "refuse",
+  "contract": "A numeric code never changes meaning.",
+  "code": "extract-malformed"
+}

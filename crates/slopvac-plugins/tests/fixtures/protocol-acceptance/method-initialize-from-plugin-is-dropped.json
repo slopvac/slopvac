@@ -1,0 +1,6 @@
+{
+  "area": "envelope",
+  "kind": "message",
+  "expect": "accept",
+  "contract": "The lifecycle methods are `initialize`, `initialized`, `shutdown`, `exit` and `$/cancelRequest`."
+}

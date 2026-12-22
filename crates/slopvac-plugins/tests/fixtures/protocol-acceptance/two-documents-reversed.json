@@ -1,0 +1,14 @@
+{
+  "area": "id-echo",
+  "kind": "reply:tagger",
+  "expect": "accept",
+  "contract": "Order does not matter, because the host matches by id.",
+  "value": "d1=ok,d2=ok",
+  "request": {
+    "documents": [
+      "d1",
+      "d2"
+    ],
+    "text": "hello"
+  }
+}

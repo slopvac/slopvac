@@ -1,0 +1,1 @@
+{"results":[{"document":"d1","outcome":"extracted","segments":[{"part":"word/document.xml","locator":"p[1]","span":{"start":0,"end":10},"text":"Hello","context":"prose","role":"body"}],"unsupported":[{"part":"p","media_type":null}]}]}

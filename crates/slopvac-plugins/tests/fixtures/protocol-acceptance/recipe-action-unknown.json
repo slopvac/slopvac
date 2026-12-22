@@ -1,0 +1,7 @@
+{
+  "area": "shapes",
+  "kind": "reply:recipe",
+  "expect": "refuse",
+  "contract": "Closed enums such as `task`, `action` and `severity` stay closed, so a new value needs a new protocol version.",
+  "code": "plugin-output-invalid"
+}

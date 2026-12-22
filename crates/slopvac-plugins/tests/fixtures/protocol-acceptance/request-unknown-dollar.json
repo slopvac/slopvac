@@ -1,0 +1,6 @@
+{
+  "area": "envelope",
+  "kind": "message",
+  "expect": "accept",
+  "contract": "A reader drops an unknown `$/` notification and answers an unknown `$/` request with `method-not-found`."
+}

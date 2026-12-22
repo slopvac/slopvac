@@ -1,0 +1,15 @@
+{
+  "area": "absent-null",
+  "kind": "reply:fixer",
+  "expect": "accept",
+  "contract": "Edits apply to the text the host sent.",
+  "request": {
+    "text": "hello",
+    "findings": [
+      [
+        0,
+        5
+      ]
+    ]
+  }
+}

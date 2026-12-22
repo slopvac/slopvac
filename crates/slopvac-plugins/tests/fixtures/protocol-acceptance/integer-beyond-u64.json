@@ -1,0 +1,7 @@
+{
+  "area": "strict-json",
+  "kind": "message",
+  "expect": "refuse",
+  "contract": "An integer outside ±(2^53-1), the range that JSON readers in every language keep exact, is invalid.",
+  "code": "plugin-protocol-violation"
+}

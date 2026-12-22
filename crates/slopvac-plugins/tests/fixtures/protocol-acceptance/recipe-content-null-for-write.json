@@ -1,0 +1,7 @@
+{
+  "area": "absent-null",
+  "kind": "reply:recipe",
+  "expect": "refuse",
+  "contract": "content is required for write and merge.",
+  "code": "plugin-output-invalid"
+}

@@ -1,0 +1,8 @@
+{
+  "area": "shapes",
+  "kind": "reply:provider",
+  "expect": "refuse",
+  "contract": "A provider refused the call because offline mode is on.",
+  "code": "offline",
+  "note": "A per-item error fails the item; the reply is read, and the item carries the error's code."
+}

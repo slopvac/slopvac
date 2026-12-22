@@ -1,0 +1,15 @@
+{
+  "area": "fixer-envelope",
+  "kind": "reply:fixer",
+  "expect": "accept",
+  "contract": "A span must lie inside the text and on character boundaries. The host drops a span that does not. It counts that as `plugin-output-invalid`",
+  "request": {
+    "text": "héllo",
+    "findings": [
+      [
+        0,
+        6
+      ]
+    ]
+  }
+}

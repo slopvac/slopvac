@@ -1,0 +1,10 @@
+{
+  "area": "shapes",
+  "kind": "reply:scorer",
+  "expect": "accept",
+  "contract": "score is finite and at least 0. The scale belongs to the scorer",
+  "request": {
+    "text": "hello"
+  },
+  "note": "A document the scorer skips has no score."
+}

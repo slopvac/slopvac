@@ -1,0 +1,6 @@
+{
+  "area": "envelope",
+  "kind": "message",
+  "expect": "accept",
+  "contract": "Any other unknown notification is dropped, and an unknown request gets `method-not-found` (-32601)."
+}

@@ -1,0 +1,7 @@
+{
+  "area": "framing",
+  "kind": "frame",
+  "expect": "accept",
+  "contract": "A reader accepts and ignores every header other than `Content-Length`.",
+  "value": "frames=3"
+}

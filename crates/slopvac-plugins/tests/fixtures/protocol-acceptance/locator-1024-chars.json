@@ -1,0 +1,6 @@
+{
+  "area": "binary-shapes",
+  "kind": "reply:binary-extractor",
+  "expect": "accept",
+  "contract": "The locator is at most 1024 characters as the extractor sent it. A longer one breaches `locator` with `data.limit` 1024."
+}

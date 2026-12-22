@@ -1,0 +1,1 @@
+{"protocolVersion":1,"pluginInfo":{"name":"p","version":"1"},"capabilities":{"hooks":[{"kind":"tagger"}],"features":{"required":[],"optional":[]},"requiresNetwork":false},"limits":{"maxMessageBytes":65536,"maxBatchDocuments":1,"maxInFlight":1}}
