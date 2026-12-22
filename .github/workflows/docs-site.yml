@@ -197,9 +197,13 @@ jobs:
           npm run build
       # Fragments are checked against the ids Astro rendered, not a second slugger.
       - name: Check the landing page fragments
-        run: |
-          uv run python scripts/docs/landing.py site/dist
-          SLOPVAC_REQUIRE_ASTRO=1 uv run pytest -q tests/docs/test_landing.py -k astro
+        run: uv run python scripts/docs/landing.py site/dist
+      # A push to main skips the test, as for the generator above; the merge-group run ran it.
+      - name: Test the landing page against the built site
+        if: github.event_name != 'push'
+        env:
+          SLOPVAC_REQUIRE_ASTRO: "1"
+        run: uv run pytest -q tests/docs/test_landing.py -k astro
       - name: Build rustdoc
         env:
           RUSTDOCFLAGS: -D warnings
