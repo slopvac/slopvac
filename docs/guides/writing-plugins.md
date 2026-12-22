@@ -5,7 +5,7 @@ A plugin adds rules, styles, genres, terms or taggers to slopvac. This guide tak
 ## Pick a kind
 
 - A **data plugin** holds declarative files and runs no code. Start here.
-- A **code plugin** also names a command that slopvac runs as a subprocess. Use it for a tagger, an extractor, a scorer, a review provider or a binary extractor that declarative files cannot express.
+- A **code plugin** also names a command that slopvac runs as a subprocess. Use it for a tagger, an extractor, a scorer, a fixer, a review provider or a binary extractor that declarative files cannot express.
 
 Code plugins need the user's trust before anything loads (`slopvac plugins trust`). A data plugin needs none.
 
@@ -36,7 +36,21 @@ The manifest of the `fence-tagger` example, with `command` naming the plugin's o
 
 <!-- embed: file/fence-tagger-manifest -->
 
-A listed code hook runs only when the project config routes to it and its trust hash is trusted. A tagger is routed with `[hooks] taggers`, an extractor with `[hooks.extractors]` and a scorer with `[[hooks.scorers]]` ([config.md](../contract/config.md), section 1.3.4). Spans are UTF-8 byte offsets. The protocol is in [plugin-protocol.md](../contract/plugin-protocol.md).
+A listed code hook runs only when the project config routes to it and its trust hash is trusted. A tagger is routed with `[hooks] taggers`, an extractor with `[hooks.extractors]`, a scorer with `[[hooks.scorers]]` and a fixer with `[[hooks.fixers]]` ([config.md](../contract/config.md), section 1.3.4). Spans are UTF-8 byte offsets. The protocol is in [plugin-protocol.md](../contract/plugin-protocol.md).
+
+### Fix findings with a plugin
+
+A fixer proposes edits for findings that have no built-in fix. `slopvac lint --fix` runs the fixers that `[[hooks.fixers]]` lists, in the order of the list:
+
+<!-- embed: file/fixer-config -->
+
+The `rules` list holds rule ids as the report writes them and `<plugin>:*` patterns. A finding goes to the first fixer that lists its rule, and a finding with a built-in fix never goes to a fixer. Each edit names the finding it fixes and lies inside that finding's span.
+
+Slopvac treats the edits as untrusted. It checks each fix the way it checks a built-in fix, and it skips a fix whole when one edit touches a protected region, overlaps an accepted edit, or, under `--diff`, touches a line that did not change. Two insertions at one offset overlap, so the first one wins. The built-in fixes come first, and the plugin fixes follow in the order of the config. One result may hold at most 1,000 edits and 1 MiB of inserted text, and so may the fixers of one document together. A result that would pass a limit is dropped whole, and the run reports the `fix-plugin-budget` notice.
+
+A fixer never edits a protected file: `.git`, `.slopvac`, `.env` files, the CI and editor settings, the config file and the files it extends. The run reports `fix-plugin-protected` for such a file. Source files, standalone HTML files, binary hosts and files read through an extractor get no plugin fix.
+
+Add `--dry-run` to see the unified diff without writing a file. It works with the `text`, `pretty` and `full` formats only, and the exit code follows the report of the file as it is.
 
 ### Make the command packable
 
