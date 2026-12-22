@@ -25,6 +25,7 @@ script.json:
   - "duplicate": true repeats the first entry.
   - "repeat": {"kind", "n"}: a "tags" result of n minimal tags, for budget tests.
 - "die_on": a method; the plugin exits on receiving it.
+- "hang_on": a method; the plugin reads it and never answers.
 - "request_error": {"method": m, "code": c}: that method fails with a JSON-RPC error.
 - "exit_at_init": true: leave in place of the `initialize` reply.
 """
@@ -32,6 +33,7 @@ script.json:
 import json
 import os
 import sys
+import threading
 
 log_dir = sys.argv[1]
 inp = sys.stdin.buffer
@@ -156,6 +158,9 @@ while True:
             f.write(json.dumps({"method": method, "params": params}) + "\n")
         if s.get("die_on") == method:
             sys.exit(3)
+        if s.get("hang_on") == method:
+            # Never answer: block until the host kills the process.
+            threading.Event().wait()
         failure = s.get("request_error")
         if failure and failure["method"] == method:
             send({"jsonrpc": "2.0", "id": id_, "error": error(failure["code"])})

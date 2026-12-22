@@ -837,11 +837,20 @@ fn start_plugin(
 /// length only, because the plugin receives whole documents and can echo them (threat model
 /// C1). `offline` is the run's resolved offline mode.
 pub(crate) fn host_config(offline: bool) -> HostConfig {
-    HostConfig {
+    #[allow(
+        unused_mut,
+        reason = "only the test-hook-timeout feature changes the timers"
+    )]
+    let mut config = HostConfig {
         stderr_log: StderrLog::Lengths,
         offline,
         ..HostConfig::default()
+    };
+    #[cfg(feature = "test-hook-timeout")]
+    {
+        config.timeouts.hook = std::time::Duration::from_millis(300);
     }
+    config
 }
 
 #[cfg(test)]
