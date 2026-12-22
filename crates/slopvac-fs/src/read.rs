@@ -199,7 +199,7 @@ fn read_in(
     })
 }
 
-fn open_nonblocking(dir: &Dir, name: &OsStr) -> std::io::Result<File> {
+pub(crate) fn open_nonblocking(dir: &Dir, name: &OsStr) -> std::io::Result<File> {
     let flags = i32::try_from(OFlags::NONBLOCK.bits()).map_err(std::io::Error::other)?;
     let mut options = OpenOptions::new();
     options
@@ -209,7 +209,7 @@ fn open_nonblocking(dir: &Dir, name: &OsStr) -> std::io::Result<File> {
     dir.open_with(name, &options)
 }
 
-fn clear_nonblocking(file: &File) -> std::io::Result<()> {
+pub(crate) fn clear_nonblocking(file: &File) -> std::io::Result<()> {
     let flags = rustix::fs::fcntl_getfl(file)?;
     rustix::fs::fcntl_setfl(file, flags - OFlags::NONBLOCK)?;
     Ok(())

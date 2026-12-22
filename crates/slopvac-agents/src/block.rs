@@ -114,12 +114,17 @@ pub fn block_state(project: &Project, rel: &Path, block: &str) -> State {
         Ok(None) => return State::Missing,
         Err(_) => return State::Malformed,
     };
-    match section(&text, &rel.display().to_string()) {
+    text_state(&text, block)
+}
+
+/// State of the managed block in `text` against `block`.
+pub(crate) fn text_state(text: &str, block: &str) -> State {
+    match section(text, "") {
         Err(_) => State::Malformed,
         Ok(None) => {
             // A block appended after an unterminated code fence would be hidden by it.
-            let nl = newline(&text);
-            let sep = last_terminator(&text).unwrap_or(nl);
+            let nl = newline(text);
+            let sep = last_terminator(text).unwrap_or(nl);
             let appended = format!("{text}{sep}{}", native(block.trim_end(), nl));
             match section(&appended, "") {
                 Ok(Some(_)) => State::Missing,
@@ -188,6 +193,17 @@ pub fn update_block(
         Some((b, t)) => (Some(b.as_slice()), t.as_str()),
         None => (None, ""),
     };
+    let updated = merged(text, block, preamble, rel)?;
+    project.write_atomic(rel, before, updated.as_bytes())
+}
+
+/// `text` with the managed block inserted or replaced by `block`, as [`update_block`] writes it.
+pub(crate) fn merged(
+    text: &str,
+    block: &str,
+    preamble: &str,
+    rel: &Path,
+) -> Result<String, AgentsError> {
     let nl = newline(text);
     let body = format!("{}{nl}", native(block.trim_end_matches(['\r', '\n']), nl));
     let updated = if let Some((s, e)) = section(text, &rel.display().to_string())? {
@@ -206,7 +222,7 @@ pub fn update_block(
     if section(&updated, &rel.display().to_string())?.is_none() {
         return Err(AgentsError::UnclosedFence(rel.to_path_buf()));
     }
-    project.write_atomic(rel, before, updated.as_bytes())
+    Ok(updated)
 }
 
 /// Fail now if `update_block` would fail on a refused file, so a caller can check every
@@ -250,7 +266,12 @@ fn removal(project: &Project, rel: &Path) -> Result<Option<(Vec<u8>, String)>, A
     let Some((bytes, text)) = read_utf8(project, rel)? else {
         return Ok(None);
     };
-    let Some((s, e)) = section(&text, &rel.display().to_string())? else {
+    Ok(unmerged(&text, rel)?.map(|updated| (bytes, updated)))
+}
+
+/// `text` without its managed block, as [`remove_block`] writes it, or `None` when it has none.
+pub(crate) fn unmerged(text: &str, rel: &Path) -> Result<Option<String>, AgentsError> {
+    let Some((s, e)) = section(text, &rel.display().to_string())? else {
         return Ok(None);
     };
     let (left, right) = (&text[..s], &text[e..]);
@@ -261,5 +282,10 @@ fn removal(project: &Project, rel: &Path) -> Result<Option<(Vec<u8>, String)>, A
     } else {
         format!("{left}{right}")
     };
-    Ok(Some((bytes, updated)))
+    Ok(Some(updated))
+}
+
+/// Whether `content` holds exactly one managed block, so a merge of it can be found again.
+pub(crate) fn holds_one_block(content: &str) -> bool {
+    matches!(section(content, ""), Ok(Some(_)))
 }

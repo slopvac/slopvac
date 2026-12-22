@@ -510,7 +510,7 @@ The following hand-offs go to the threat model ([threat-model.md](threat-model.m
 | Trust is not containment | What a trusted plugin can still do. | Trust records authorship only. Every control in this table must hold against a trusted plugin that turns hostile after an update the user approved. |
 | Channels and output volume | Unbounded queues between the reader thread and workers, aggregate output per plugin and per run, message rate, and stderr draining. | Use bounded `crossbeam-channel` queues with backpressure. Cap bytes and messages per plugin and per run. Drain stderr on its own thread (section 7). The threat model sets the numbers. |
 | Atomic application | Torn or raced writes when the host applies fixer edits and recipe plans. | Apply per file with a temporary file in the same directory and an atomic rename. Check the file did not change since the read. The model reviews hardlinks (refuse files with a link count above 1), rename races and time-of-check to time-of-use gaps. |
-| Sensitive in-project targets | Recipe or fixer targets such as `.git/`, `.slopvac/` state and trust files, CI workflows, hooks, `.env` files and the config. | Not decided in v1. The model sets a deny list and whether recipes may touch them without a separate approval. |
+| Sensitive in-project targets | Recipe or fixer targets such as `.git/`, `.slopvac/` state and trust files, CI workflows, hooks, `.env` files and the config. | Section 6.3 of the hook wiring design holds the deny list, the `--allow-path` rows and the protected `extends` graph, matched per component after NFC case folding and by device and inode. Every recipe commit and removal walks the path without following links and checks them again against the config it loaded. Ownership is proven only by the per-user journal of that checkout, by inode and hash, never by a file in the project. Section 11.3 specifies the journal: its fields, where it may live, the order of its updates and recovery. A fixer writes only the linted file, and it writes no protected target. |
 | Plugin text in output | Terminal escapes, Markdown, HTML and SARIF injection through reporter output, finding messages, recipe content and stderr. | The host strips control characters for terminals (sections 5.2 and 7). The threat model sets escaping for the Markdown, HTML and SARIF renderers and for text that the host embeds from a plugin. |
 | Provider disclosure | Which text leaves the machine, credential handling for providers, and prompt injection from documents into the provider and back into recipe, fixer or review output. | policies.md section 1.5 limits the text. The threat model sets how provider credentials reach the plugin, how provider output is marked as untrusted, and whether provider output may feed a fixer or recipe at all. |
 | Declaration drift | The manifest declaration against the reply, and against later updates. | Section 4.3 rejects a reply wider than the manifest. A manifest change changes the hash. |
@@ -518,6 +518,111 @@ The following hand-offs go to the threat model ([threat-model.md](threat-model.m
 | Duplicate keys and parser differences | Ambiguity between the host parser and the plugin parser. | Section 2.2 rejects duplicate keys. |
 | Log leakage | Plugin standard error in host logs. | Section 7. The host cannot redact free text. |
 | Binary documents | What a binary extractor learns from a whole file, and what a hostile file can make it do. | Section 5.5. The plugin sees images, revision history, embedded objects and metadata. Extractors fetch no external relationship and run no embedded content. The threat model sets the container limits and the threat rows. |
+
+### 11.3 Setup journal
+
+The setup journal is the per-user record of what a plugin recipe wrote in one checkout. It alone proves that `slopvac setup` owns a file. It is private state that only slopvac writes and reads, so no published schema describes it; [engineering, approved departures](../engineering.md#approved-departures) records why it is a Serde type and not a TypeSpec model.
+
+#### Location and lock
+
+The journal of a checkout is `<state_dir>/setup-journal/<key>.json`, where `state_dir` is the directory of the trust store. `key` is the lowercase hex SHA-256 of the text `<device>:<inode>:<path>` of the project root, where `path` is the canonical root path as UTF-8 text, with each invalid byte replaced by U+FFFD.
+
+The host opens the journal only when every check below holds:
+
+1. Neither the state directory nor any directory above it is the root directory. The host compares device and inode, never path text. Before it creates a missing state directory, it runs the same check on the nearest directory that exists, so a refused location gets no new directory. It runs the check again on the resolved state directory after it is created.
+2. The state directory belongs to the effective user, and neither its group nor others can write it. Group write would let a member rename `setup-journal`, so two runs could lock different directories.
+3. `setup-journal` is created with mode 0700 and opened without following a link. It must be a directory of the effective user that gives group and others no access.
+4. The lock `<key>.lock` and the journal `<key>.json` are opened through that one directory handle without following a link. Each must be a regular file of the effective user that neither group nor others can write.
+
+`--apply` and `--remove` take an exclusive `flock` on the lock before they read the journal, and they hold it until the last update.
+
+#### Fields
+
+The journal is one JSON object:
+
+| Field | Value |
+|---|---|
+| `schema_version` | `1`. Another value refuses the journal. |
+| `root` | The `device`, `inode` and `path` of the root, as the key uses them. |
+| `entries` | One entry per path, in the order they were first written. |
+
+Each entry has these fields:
+
+| Field | Value |
+|---|---|
+| `plugin`, `harness`, `trust_hash` | The recipe that wrote the entry. |
+| `path` | The target, relative to the root. |
+| `action` | `create`, `replace`, `merge`, `remove` or `unmerge`. |
+| `state` | `pending`, `done` or `abandoned`. |
+| `before` | The file identity the target had when the change was validated, or `null` when it was absent. |
+| `staged` | The temporary file: its file identity and a flat `name` field beside it. `null` for `remove`. |
+| `created_file` | `true` when setup created the target file. |
+| `created_dirs` | Each directory setup created, as `path`, `device` and `inode`, parents first. |
+| `prior` | For a pending change of a file that a `done` entry owns, that entry's `action`, `staged` and `created_file`, else `null`. |
+
+A file identity holds `device`, `inode`, `length` and `sha256`. Only a `done` entry owns a file: the file whose identity is its `staged` identity, because a rename keeps the staged file's inode. A `pending` or `abandoned` entry owns nothing.
+
+A journal whose `root` differs from the open root in any of its three values is read as an empty journal, so a copied, cloned or moved checkout owns nothing. The next save replaces it.
+
+#### Durability order
+
+Every journal update rewrites the whole file atomically and syncs it and its directory before the next step.
+
+A write takes these steps:
+
+1. It creates the missing parent directories and records them in `created_dirs`.
+2. It stages the bytes in a temporary file beside the target and syncs the file.
+3. It saves the entry as `pending`, with `before`, `staged` and `prior`.
+4. It checks the path and the target identity again.
+5. It renames the temporary file over the target and syncs the directory.
+6. It saves the entry as `done` with `prior` cleared. An `unmerge` drops the entry instead.
+
+A removal takes these steps:
+
+1. It saves the entry as a `pending` `remove`. The owned identity becomes `before`, and the `done` entry becomes `prior`.
+2. It checks the path and the target identity again.
+3. It unlinks the target and syncs the directory.
+4. It drops the entry and prunes `created_dirs`.
+5. It saves the journal.
+
+A write whose check or rename fails restores `prior`, or drops the entry when there is none. So does a removal whose check fails. After any other failure the entry stays `pending` for recovery.
+
+Pruning removes each created directory, deepest first, when it still has its recorded device and inode and is empty, and syncs its parent. A created directory that stays, because it is not empty or its removal failed, moves to the first entry that is not `abandoned` and lies below it, so that entry's removal prunes it. When no such entry exists, the directory holds only files setup did not write, so its record is dropped and the directory stays.
+
+#### Recovery
+
+`--apply` and `--remove` resolve every `pending` entry before they do anything else. Recovery compares the identity at `path` with the entry. A link, another file type or a path that no longer walks has no identity that can match.
+
+| Entry | Target now | Result |
+|---|---|---|
+| Not `remove` | The `staged` identity | Sync the target's directory, then mark the entry `done` and clear `prior`. For `unmerge`, drop the entry instead. |
+| Not `remove` | The `before` identity, or absent when `before` is `null` | Delete the temporary file only while it still has the `staged` identity. Restore `prior`, or drop the entry when there is none. |
+| `remove` | Absent | Sync the directory that held the target, then drop the entry and prune `created_dirs`. |
+| `remove` | The `before` identity | Restore `prior`. |
+| Any | Anything else | Mark the entry `abandoned`, report `recipe-target-changed` (`recipe-remove-changed` for a `remove`), and leave the target alone. |
+
+Each result is saved before the next entry. When the directory sync or a save fails, the entry stays `pending`. The command then stops with `setup-io` before it validates or changes anything else, and the next run tries again.
+
+A later `--remove` reports each entry of its plugin and harness that was `abandoned` before it started as `recipe-remove-changed`, drops it from the journal and keeps its file. An entry that the same run's recovery abandons stays until the next removal.
+
+#### Refusals
+
+| Code | When |
+|---|---|
+| `recipe-journal-busy` | Another `--apply` or `--remove` holds the lock. |
+| `recipe-journal-invalid` | A check above failed, or the journal cannot be read. Nothing is read or written. |
+| `setup-io` | An I/O step failed, including a directory sync or a save during recovery. |
+
+`recipe-journal-invalid` gives one of these literal reasons:
+
+| Reason id | Text |
+|---|---|
+| `recipe-journal-why-in-checkout` | the state directory is inside the checkout, so a file there proves nothing; set XDG_STATE_HOME to a directory outside it |
+| `recipe-journal-why-not-private` | the state directory, the journal directory or a journal file belongs to another user or is writable by its group or others |
+| `recipe-journal-why-link` | the journal directory or a journal file is a symbolic link, and setup follows no link |
+| `recipe-journal-why-not-regular` | the journal or its lock is not a regular file |
+| `recipe-journal-why-schema` | its schema_version is not one this slopvac reads |
+| `recipe-journal-why-malformed` | it is not a valid setup journal |
 
 ## 12. Conformance test outline
 

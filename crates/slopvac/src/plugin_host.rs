@@ -466,6 +466,19 @@ pub(crate) fn preflight(
     inspect(id, config, offline_flag, None).map(drop)
 }
 
+/// The checks of a run for the one route `route`: the plugin is one the run loads and declares
+/// the hook with the kind and claim the route needs, then the checks of [`preflight`].
+///
+/// # Errors
+/// `config-hook-unclaimed`, or the refusals of [`preflight`].
+pub(crate) fn check_route(
+    route: &Route,
+    config: Option<&LoadedConfig>,
+    offline_flag: bool,
+) -> Result<(), CliError> {
+    inspect(&route.plugin, config, offline_flag, Some(route))
+}
+
 /// Where the route `route` of a run over `config` stands, for `slopvac doctor`, checked in the
 /// order and with the checks of a run: the plugin is one the run loads and declares the hook as
 /// the route needs ([`check_claims`]), then the checks of [`preflight`], then the kind is one
@@ -693,7 +706,7 @@ impl Drop for PluginHost {
 }
 
 /// The code of a routed hook that the plugin's `initialize` reply omits, read from the catalog.
-fn hook_missing_code() -> &'static str {
+pub(crate) fn hook_missing_code() -> &'static str {
     slopvac_messages::Catalog::code(&RuleCatalogError::HookMissing {
         hook: String::new(),
     })
@@ -728,7 +741,7 @@ fn start_plugin(
 /// The host settings for a plugin of a lint run: its standard error reaches the debug log by
 /// length only, because the plugin receives whole documents and can echo them (threat model
 /// C1). `offline` is the run's resolved offline mode.
-fn host_config(offline: bool) -> HostConfig {
+pub(crate) fn host_config(offline: bool) -> HostConfig {
     HostConfig {
         stderr_log: StderrLog::Lengths,
         offline,

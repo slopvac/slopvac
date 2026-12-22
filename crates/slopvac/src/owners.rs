@@ -47,7 +47,7 @@ fn cwd() -> PathBuf {
     std::env::current_dir().unwrap_or_default()
 }
 
-fn write(out: &mut dyn Write, text: &str) -> Result<(), CliError> {
+pub(crate) fn write(out: &mut dyn Write, text: &str) -> Result<(), CliError> {
     out.write_all(text.as_bytes())
         .and_then(|()| out.flush())
         .map_err(|err| output_failed(&err))
@@ -531,7 +531,17 @@ pub fn validate(
 }
 
 /// `slopvac setup`.
-pub fn setup(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
+pub fn setup(
+    m: &ArgMatches,
+    offline: bool,
+    env: &dyn crate::env::Env,
+    out: &mut dyn Write,
+    err_out: &mut dyn Write,
+) -> Result<u8, CliError> {
+    if let Some(target) = setup::plugin_recipe(m) {
+        return crate::setup_recipe::run(m, target, offline, env, out, err_out);
+    }
+    crate::setup_recipe::recipe_only(m)?;
     let root = m
         .get_one::<PathBuf>("root")
         .cloned()

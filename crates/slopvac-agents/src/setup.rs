@@ -65,7 +65,21 @@ pub fn command() -> Command {
             Arg::new("harness")
                 .value_name("HARNESS")
                 .help(AgentsPhrase::SetupHarness.as_static())
-                .value_parser(PossibleValuesParser::new(harness::names())),
+                .value_parser(HarnessParser(PossibleValuesParser::new(harness::names()))),
+        )
+        .arg(
+            Arg::new("apply")
+                .long("apply")
+                .action(ArgAction::SetTrue)
+                .conflicts_with_all(["check", "remove"])
+                .help(AgentsPhrase::SetupApply.as_static()),
+        )
+        .arg(
+            Arg::new("allow-path")
+                .long("allow-path")
+                .value_name("PATH")
+                .action(ArgAction::Append)
+                .help(AgentsPhrase::SetupAllowPath.as_static()),
         )
         .arg(
             Arg::new("list")
@@ -120,6 +134,41 @@ pub fn command() -> Command {
                 .requires("agent")
                 .help(AgentsPhrase::SetupReviewerModel.as_static()),
         )
+}
+
+/// The harness argument: a built-in harness name, or `<plugin>:<harness>` for a plugin recipe.
+#[derive(Clone)]
+struct HarnessParser(PossibleValuesParser);
+
+impl clap::builder::TypedValueParser for HarnessParser {
+    type Value = String;
+
+    fn parse_ref(
+        &self,
+        cmd: &Command,
+        arg: Option<&Arg>,
+        value: &std::ffi::OsStr,
+    ) -> Result<String, clap::Error> {
+        match value.to_str() {
+            Some(text) if text.contains(':') => Ok(text.to_owned()),
+            _ => self.0.parse_ref(cmd, arg, value),
+        }
+    }
+
+    fn possible_values(
+        &self,
+    ) -> Option<Box<dyn Iterator<Item = clap::builder::PossibleValue> + '_>> {
+        self.0.possible_values()
+    }
+}
+
+/// Whether the harness argument names a plugin recipe, `<plugin>:<harness>`.
+#[must_use]
+pub fn plugin_recipe(matches: &ArgMatches) -> Option<&str> {
+    matches
+        .get_one::<String>("harness")
+        .map(String::as_str)
+        .filter(|h| h.contains(':'))
 }
 
 /// Read [`Options`] from parsed arguments.

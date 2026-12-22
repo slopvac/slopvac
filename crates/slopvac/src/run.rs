@@ -464,7 +464,7 @@ fn dispatch(
         Some(("terms", m)) => owners::terms(m, context.preflight.upgrade(), out),
         Some(("genre", m)) => owners::genre(m, out, err_out),
         Some(("validate", m)) => owners::validate(m, context.preflight.upgrade(), out),
-        Some(("setup", m)) => owners::setup(m, out),
+        Some(("setup", m)) => owners::setup(m, globals.offline, env, out, err_out),
         Some(("prime", m)) => {
             owners::prime(m, strict_config(context.preflight).as_deref(), env, out)
         }

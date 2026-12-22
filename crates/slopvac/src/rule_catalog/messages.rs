@@ -78,6 +78,24 @@ pub(crate) enum RuleCatalogError {
         /// The hook as `<plugin>:<hook>`, escaped for one line.
         hook: String,
     },
+    /// A command-line selector names a hook that the `[hooks]` allowlist does not list.
+    #[code("hook-not-allowed")]
+    #[message(
+        "`{hook}` is not listed under `{key}` in the project config, so slopvac does not start it"
+    )]
+    HookNotAllowed {
+        /// The selector as the command line writes it, escaped for one line.
+        hook: String,
+        /// The allowlist key, such as `hooks.recipes`.
+        key: String,
+    },
+    /// A setup option that only a plugin recipe takes was given for a built-in harness.
+    #[code("setup-recipe-only")]
+    #[message("{flag} applies only to a plugin recipe, `slopvac setup <plugin>:<harness>`")]
+    RecipeOnly {
+        /// The option, such as `--apply`.
+        flag: String,
+    },
 }
 
 /// The part of [`RuleCatalogError::HookUnclaimed`] that names the hook a key needs.

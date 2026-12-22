@@ -27,6 +27,7 @@ mod error;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fault;
 mod io;
+pub mod owned;
 mod path;
 mod read;
 mod trusted_path;

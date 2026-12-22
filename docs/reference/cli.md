@@ -349,6 +349,8 @@ Install or remove project-local steering for a harness
 | Argument | Description |
 | --- | --- |
 | `<HARNESS>` | Required unless --list is used |
+| `--apply` | Write the plan of a plugin recipe; without it, setup only shows the plan |
+| `--allow-path` | Let a plugin recipe write or remove this exact path, which the path policy would refuse; repeat it for each path |
 | `--list` | List supported harnesses |
 | `--remove` | Remove the managed block, skill and reviewer agent; keeps a skill another harness still uses, and refuses before any write if another harness's steering lookup fails |
 | `--check` | Report whether the managed files are current without changing them |

@@ -237,11 +237,108 @@ pub(crate) enum AgentsMessage {
         "no reviewer model is set, so the harness picks it: {picks}. That can be the author's model. Pass --reviewer-model with a model from a different family than the author's."
     )]
     ReviewerModelUnset { picks: String },
+    /// A recipe `write` names a file that exists and that no `done` journal entry of the
+    /// plugin and harness owns.
+    #[code("recipe-target-exists")]
+    #[message(
+        "{path} exists and setup did not write it, so the recipe may not replace it; move it aside to let the recipe create it"
+    )]
+    RecipeTargetExists {
+        #[display_path]
+        path: String,
+    },
+    /// A recipe target changed between the check and the commit, or recovery cannot prove
+    /// that setup wrote it.
+    #[code("recipe-target-changed")]
+    #[message("{path} changed while setup was writing it, so setup left it as it is")]
+    RecipeTargetChanged {
+        #[display_path]
+        path: String,
+    },
+    /// A recipe `remove` names a file or block that no `done` journal entry of the plugin
+    /// and harness owns.
+    #[code("recipe-remove-unowned")]
+    #[message("{path} is not a file that this recipe wrote, so setup does not remove it")]
+    RecipeRemoveUnowned {
+        #[display_path]
+        path: String,
+    },
+    /// A file that setup wrote is now in the project config's protected set, so removal keeps it.
+    #[code("recipe-remove-protected")]
+    #[message("{path} is now part of the project config, so setup keeps it and its journal entry")]
+    RecipeRemoveProtected {
+        #[display_path]
+        path: String,
+    },
+    /// A file that setup wrote changed since, so removal keeps it.
+    #[code("recipe-remove-changed")]
+    #[message("{path} changed after setup wrote it, so setup keeps it")]
+    RecipeRemoveChanged {
+        #[display_path]
+        path: String,
+    },
+    /// Another `setup --apply` or `--remove` holds the journal lock of the checkout.
+    #[code("recipe-journal-busy")]
+    #[message(
+        "another slopvac setup is changing this checkout; wait for it to finish, then run the command again"
+    )]
+    RecipeJournalBusy,
+    /// A commit failed after the plan passed validation. The files before it stay.
+    #[code("recipe-apply-partial")]
+    #[message(
+        "setup stopped after it wrote {committed} of {total} files; those files stay, and the next --apply goes on from there"
+    )]
+    RecipeApplyPartial {
+        #[count]
+        committed: usize,
+        #[count]
+        total: usize,
+    },
+    /// A recipe path breaks the setup path policy.
+    #[code("recipe-path-refused")]
+    #[message("setup refuses the recipe path {path}: {reason}")]
+    RecipePathRefused {
+        #[display_path]
+        path: String,
+        reason: String,
+    },
+    /// A recipe path is on the deny list, which no flag lifts.
+    #[code("recipe-path-denied")]
+    #[message("setup refuses the recipe path {path}: {reason}")]
+    RecipePathDenied {
+        #[display_path]
+        path: String,
+        reason: String,
+    },
+    /// A recipe path is on an `--allow-path` row, and the command did not pass the flag with it.
+    #[code("recipe-path-needs-allow")]
+    #[message("setup refuses the recipe path {path}: {reason}")]
+    RecipePathNeedsAllow {
+        #[display_path]
+        path: String,
+        reason: String,
+    },
+    /// The setup journal of the checkout cannot be read or written.
+    #[code("recipe-journal-invalid")]
+    #[message("the setup journal {path} cannot be used: {reason}")]
+    RecipeJournalInvalid {
+        #[display_path]
+        path: String,
+        reason: String,
+    },
 }
 
 /// Sentences with parameters: error detail, command output and check problems.
 #[derive(Debug, Clone, PartialEq, Eq, Catalog)]
 pub(crate) enum AgentsText {
+    /// One line of a recipe plan or check: the action or state, then the path.
+    #[code("recipe-plan-line")]
+    #[text("{action} {path}")]
+    RecipePlanLine {
+        action: String,
+        #[display_path]
+        path: String,
+    },
     /// A config failure line: the code and the redacted summary.
     #[code("agents-config-failure")]
     #[text("error[{code}]: {message}")]
@@ -580,6 +677,89 @@ pub(crate) enum AgentsPhrase {
     #[code("agents-help-setup-reviewer-model")]
     #[text("Model for the reviewer agent; use one from a different family than the author's model")]
     SetupReviewerModel,
+    /// Help for the setup --apply flag.
+    #[code("agents-help-setup-apply")]
+    #[text("Write the plan of a plugin recipe; without it, setup only shows the plan")]
+    SetupApply,
+    /// Help for the setup --allow-path option.
+    #[code("agents-help-setup-allow-path")]
+    #[text(
+        "Let a plugin recipe write or remove this exact path, which the path policy would refuse; repeat it for each path"
+    )]
+    SetupAllowPath,
+    /// Why a recipe path is refused: a link on the way.
+    #[code("recipe-why-link")]
+    #[text("a component of the path is a symbolic link, and setup follows no link")]
+    RecipeWhyLink,
+    /// Why a recipe path is refused: it leaves the project.
+    #[code("recipe-why-outside")]
+    #[text("the path is not a plain relative path inside the project")]
+    RecipeWhyOutside,
+    /// Why a recipe path is refused: a component that Windows reads as something else.
+    #[code("recipe-why-windows-name")]
+    #[text(
+        "a component is a Windows device name, a short name, or ends with a dot or a space, so a Windows checkout would read it as another file"
+    )]
+    RecipeWhyWindowsName,
+    /// Why a recipe path is refused: not a regular file, or a directory on the way is a file.
+    #[code("recipe-why-not-regular")]
+    #[text("the target or a directory on its path is not what setup can write")]
+    RecipeWhyNotRegular,
+    /// Why a recipe path is refused: the file has another name.
+    #[code("recipe-why-hard-linked")]
+    #[text("the file has more than one hard link")]
+    RecipeWhyHardLinked,
+    /// Why a recipe path is refused: a deny-list row.
+    #[code("recipe-why-denied")]
+    #[text("the path is on the deny list, and no flag allows it")]
+    RecipeWhyDenied,
+    /// Why a recipe path is refused: an allow-path row without the flag.
+    #[code("recipe-why-needs-allow")]
+    #[text(
+        "the path holds tool or CI configuration; pass --allow-path with this exact path to allow it"
+    )]
+    RecipeWhyNeedsAllow,
+    /// Why a recipe path is refused: the project config or a file it extends.
+    #[code("recipe-why-protected")]
+    #[text("the path is the project config or a file it extends")]
+    RecipeWhyProtected,
+    /// Why a recipe path is refused: two entries name one file.
+    #[code("recipe-why-duplicate")]
+    #[text("another entry of the plan names the same file")]
+    RecipeWhyDuplicate,
+    /// Why the setup journal is refused: the journal or its lock is not a regular file.
+    #[code("recipe-journal-why-not-regular")]
+    #[text("the journal or its lock is not a regular file")]
+    RecipeJournalWhyNotRegular,
+    /// Why the setup journal is refused: its `schema_version` is not one this build reads.
+    #[code("recipe-journal-why-schema")]
+    #[text("its schema_version is not one this slopvac reads")]
+    RecipeJournalWhySchema,
+    /// Why the setup journal is refused: it does not parse as a journal.
+    #[code("recipe-journal-why-malformed")]
+    #[text("it is not a valid setup journal")]
+    RecipeJournalWhyMalformed,
+    /// Why the setup journal is refused: the state directory lies inside the checkout.
+    #[code("recipe-journal-why-in-checkout")]
+    #[text(
+        "the state directory is inside the checkout, so a file there proves nothing; set XDG_STATE_HOME to a directory outside it"
+    )]
+    RecipeJournalWhyInCheckout,
+    /// Why the setup journal is refused: a directory or file of it belongs to another user, or
+    /// someone else may write it.
+    #[code("recipe-journal-why-not-private")]
+    #[text(
+        "the state directory, the journal directory or a journal file belongs to another user or is writable by its group or others"
+    )]
+    RecipeJournalWhyNotPrivate,
+    /// Why the setup journal is refused: the journal directory or a journal file is a link.
+    #[code("recipe-journal-why-link")]
+    #[text("the journal directory or a journal file is a symbolic link, and setup follows no link")]
+    RecipeJournalWhyLink,
+    /// Why a recipe `merge` is refused: its content holds no single managed block.
+    #[code("recipe-why-no-block")]
+    #[text("the merge content does not hold exactly one managed block")]
+    RecipeWhyNoBlock,
     /// Help for the claims command.
     #[code("agents-help-claims-about")]
     #[text("List the claims a revision changed, added or dropped")]
