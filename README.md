@@ -14,7 +14,7 @@
 
 [Install](#install) · [Quick start](#quick-start) · [What it checks](#what-it-checks) ·
 [Agent setup](#agent-setup) · [CI](#ci-integration) · [Plugins](#plugins) ·
-[Upgrade from 2.x](#upgrade-from-2x) · [Reference](https://slopvac.dev/)
+[Upgrade from 2.x](#upgrade-from-2x) · [Reference](https://slopvac.github.io/slopvac/)
 
 `slopvac` lints prose and source comments. Its rules cover AI writing patterns and general prose
 quality, including documentation discipline and technical-writing constraints. Use it on
