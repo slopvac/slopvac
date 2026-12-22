@@ -300,7 +300,7 @@ triage: suspected-regression
 severity: P3
 -->
 
-status: open
+status: fixed
 
 **Summary.** Ten of the 12 removed 2.x options exit 2 with `error[removed-option]` and a message that names the replacement. `slopvac prime --rules-dir x` and `slopvac doctor --binary x` exit 2 with `error[usage]: unexpected argument` and no pointer to the replacement.
 
@@ -311,6 +311,8 @@ status: open
 **Evidence.** `docs/journeys/J14-migrate-2x/runs/2026-12-13T17-42Z.md`, section S7.
 
 **Triage rationale.** Intent evidence: `docs/migrate-2-to-3.md` section 6 lists `--rules-dir` on `prime` and `doctor --binary` as removed surfaces, and `docs/contract/policies.md` (general codes) assigns `removed-option` to a 2.x option that 3.0 removed, with a message that points to what replaces it.
+
+**Fixed.** #1263 (`948b435f`) answers `prime --rules-dir` and `doctor --binary` with `removed-option`. The run `docs/journeys/J14-migrate-2x/runs/2026-12-22T19-20Z.md` on `slopvac==3.0.0rc10` passes J14/S7: all 12 option runs exit 2 with `error[removed-option]`.
 
 ## JV-0013 -- The GitHub prerelease of the candidate `rc/v3.0.0-rc.6` does not exist, so its archives and `.minisig` files cannot be downloaded
 
@@ -324,7 +326,7 @@ triage: suspected-regression
 severity: P2
 -->
 
-status: open
+status: fixed
 
 fix loop: report-only
 
@@ -337,3 +339,5 @@ fix loop: report-only
 **Evidence.** `docs/journeys/J16-install-update/runs/2026-12-13T17-57Z.md`, section S4. The runs 49020318539, 48283714968 and 47665088425 of `publish-pypi.yml`. `gh release view v2.18.1` lists no assets either, so no stable release holds an archive to test minisign against.
 
 **Triage rationale.** Intent evidence: `docs/release/candidates.md:36` (step 7: the `prerelease` job "attaches the archives, checksums, wheels and `.minisig` files to the unpublished prerelease that release-please made for the tag", then publishes it) and `docs/release/candidates.md:50` ("The GitHub prerelease also carries the archives for manual download, each with a `.minisig` file"). `.github/workflows/publish-pypi.yml:377-381` defines the job `prerelease` (`GitHub prerelease`) with the condition `needs.validate.outputs.publish == 'true' && needs.validate.outputs.stable != 'true'`. `.github/workflows/release.yml:44-46` starts only on tags of the form `v[0-9]+.[0-9]+.[0-9]+`, so it does not build candidates. The documented process promises the prerelease with minisign assets for a candidate, and no run shows it. This finding does not claim why the job was skipped.
+
+**Fixed.** #1238 (`19222778`) publishes the GitHub prerelease for every candidate tag. The prerelease `rc/v3.0.0-rc.10` holds the archives, checksums and wheels, each with a `.minisig` file. The run `docs/journeys/J16-install-update/runs/2026-12-22T19-20Z.md` on `slopvac==3.0.0rc10` passes J16/S4 and S4a: the archive answers HTTP 200, its signature and its signed checksum verify against `keys/slopvac-release.pub`, and a tampered copy is refused.
