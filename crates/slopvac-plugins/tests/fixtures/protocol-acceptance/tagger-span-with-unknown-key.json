@@ -1,17 +1,10 @@
 {
   "area": "ignored-fields",
   "kind": "reply:tagger",
-  "expect": "host-disagrees",
-  "contract": "Half-open range [start, end) of byte offsets into the original file bytes, BOM included.",
-  "host": {
-    "expect": "accept"
-  },
-  "contract_says": {
-    "expect": "refuse",
-    "code": "plugin-output-invalid"
-  },
+  "expect": "accept",
+  "contract": "Unlike common Span, this object is open (section 9).",
   "request": {
     "text": "hello"
   },
-  "note": "common.schema.json defines Span with additionalProperties false (only `x-` keys are allowed), and the BinarySpan description calls the binary span 'open' by contrast. Section 9 says a reader ignores unknown fields 'in every message and at every depth'. The two contract texts disagree; the host ignores the key."
+  "note": "Spans in protocol messages use the WireSpan def of plugin-protocol.schema.json, which leaves additionalProperties open. The reader ignores the unknown key (section 9). The common Span stays closed for the lint report."
 }

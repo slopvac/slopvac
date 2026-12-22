@@ -118,7 +118,7 @@ pub struct Finding {
     #[schemars(with = "slopvac_model::Severity")]
     pub severity: String,
     /// Where the finding sits.
-    #[schemars(with = "slopvac_model::Span")]
+    #[schemars(with = "crate::protocol::schema::WireSpan")]
     pub span: Span,
 }
 
@@ -143,7 +143,7 @@ pub struct Tag {
     #[schemars(with = "slopvac_model::ContextTag")]
     pub kind: String,
     /// Where it applies.
-    #[schemars(with = "slopvac_model::Span")]
+    #[schemars(with = "crate::protocol::schema::WireSpan")]
     pub span: Span,
     /// 0 to 1.
     #[schemars(extend("minimum" = 0, "maximum" = 1))]
@@ -157,7 +157,7 @@ pub struct Tag {
 #[schemars(description = text::SEGMENT, transform = bare_fields)]
 pub struct Segment {
     /// Source span.
-    #[schemars(with = "slopvac_model::Span")]
+    #[schemars(with = "crate::protocol::schema::WireSpan")]
     pub span: Span,
     /// Context of the segment.
     #[schemars(with = "slopvac_model::ContextTag")]
@@ -180,7 +180,7 @@ pub struct FixEdit {
     /// Index into the findings sent for the document.
     pub finding: u64,
     /// Replaced range.
-    #[schemars(with = "slopvac_model::Span")]
+    #[schemars(with = "crate::protocol::schema::WireSpan")]
     pub span: Span,
     /// Replacement text.
     pub text: String,

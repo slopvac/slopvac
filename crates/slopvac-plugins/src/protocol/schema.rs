@@ -675,6 +675,19 @@ struct BinarySpan {
     end: u64,
 }
 
+/// A text span in a protocol message: the fields and bounds of common `Span`, but an open
+/// object, as every protocol message is (plugin-protocol.md section 9).
+#[derive(JsonSchema)]
+#[schemars(rename = "WireSpan", description = text::WIRE_SPAN, transform = bare_fields)]
+#[expect(
+    dead_code,
+    reason = "schema only: the derive reads the fields and no code reads a value"
+)]
+pub(crate) struct WireSpan {
+    start: u64,
+    end: u64,
+}
+
 /// A region of prose that a binary extractor returns.
 #[derive(JsonSchema)]
 #[schemars(rename = "BinarySegment", description = text::BINARY_SEGMENT, transform = bare_fields)]

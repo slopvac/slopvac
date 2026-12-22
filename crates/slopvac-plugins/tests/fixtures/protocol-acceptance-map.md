@@ -107,7 +107,7 @@ These cases test the body limit a caller hands to the frame reader. They do not 
 | A reader ignores a field it does not know, in every message and at every depth. | `binary-unknown-fields-everywhere`, `binary-unknown-fields-in-unsupported`, `declaration-unknown-fields-everywhere`, `extractor-unknown-fields-everywhere`, `fixer-unknown-fields-everywhere`, `message-unknown-fields-in-error-object`, `message-unknown-top-level-fields`, `provider-unknown-fields-everywhere`, `provider-unknown-fields-in-error-entry`, `recipe-unknown-fields-everywhere`, `reporter-unknown-fields`, `scorer-unknown-fields-everywhere`, `tagger-unknown-fields-everywhere` |
 | A key with the prefix `x-` is ignored everywhere. | `binary-x-keys-in-error-entry`, `message-x-key-top-level`, `tagger-x-key-in-span-is-allowed`, `tagger-x-keys-everywhere` |
 | it is an open object like every protocol message (section 9). | `binary-x-keys-in-span` |
-| Half-open range [start, end) of byte offsets into the original file bytes, BOM included. | `extractor-span-with-unknown-key`, `fixer-span-with-unknown-key`, `tagger-span-with-unknown-key` |
+| Unlike common Span, this object is open (section 9). | `extractor-span-with-unknown-key`, `fixer-span-with-unknown-key`, `tagger-span-with-unknown-key` |
 | Any other unknown notification is dropped | `message-unknown-notification-with-params` |
 | Closed enums such as `task`, `action` and `severity` stay closed, so a new value needs a new protocol version. | `recipe-action-closed-enum` |
 
