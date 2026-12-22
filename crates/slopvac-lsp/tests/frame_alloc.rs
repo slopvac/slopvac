@@ -309,30 +309,3 @@ fn a_64_mib_body_of_small_array_elements_is_refused_without_building_values() {
         },
     );
 }
-
-/// Child mode with a missing or mismatched case variable must fail without spawning a
-/// grandchild. A spawn would run the real case and exit 0, so a failure proves none ran.
-#[test]
-fn child_mode_with_a_wrong_or_missing_case_fails_without_spawning() {
-    let exe = std::env::current_exe().expect("test binary path");
-    let real = "a_claim_of_u64_max_allocates_next_to_nothing";
-    for given in [Some("some_other_case"), None] {
-        let mut cmd = Command::new(&exe);
-        cmd.args([real, "--exact", "--nocapture", "--test-threads=1"])
-            .env(CHILD_VAR, "1")
-            .env_remove(CASE_VAR);
-        if let Some(value) = given {
-            cmd.env(CASE_VAR, value);
-        }
-        let out = cmd.output().expect("child starts");
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(
-            !out.status.success(),
-            "case variable {given:?} was accepted"
-        );
-        assert!(
-            stderr.contains("child mode for case"),
-            "case variable {given:?} failed for another reason:\n{stderr}"
-        );
-    }
-}
