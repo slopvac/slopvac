@@ -173,6 +173,7 @@ rust:
   - '.github/cargo-delta.toml'
   - 'scripts/ci/rust_scope.py'
   - 'scripts/ci/build-examples.sh'
+  - 'scripts/ci/build-tree-tests.sh'
   - 'scripts/install_cargo_delta.sh'
   - 'scripts/install_release_archive.sh'
   - 'scripts/install_zig.sh'
@@ -240,8 +241,8 @@ a11y:
   - 'crates/slopvac-report/**'
   - 'mise.toml'
 
-# The fuzz crates sit outside the workspace and keep locks of their own. The light
-# fuzz-locks job compares them with Cargo.lock. This class is kept apart from `rust` on
+# The fuzz crates sit outside the workspace and keep locks of their own. The fuzz-lock
+# step of quick-lint compares them with Cargo.lock. This class is kept apart from `rust` on
 # purpose: `fuzz/**` is a trip wire of .github/cargo-delta.toml, so a rust match would make
 # a seed-only change run every workspace job.
 fuzz-locks:

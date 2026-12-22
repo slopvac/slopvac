@@ -12,6 +12,7 @@ import json
 import math
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -335,11 +336,16 @@ def rust_cache_steps() -> dict[tuple[str, str], dict]:
     return found
 
 
+# Parsed once: the inventory, the save policy and the shared-key checks read the same steps.
+RUST_CACHE_STEPS = rust_cache_steps()
+
+
 def test_every_rust_cache_step_is_checked():
-    assert set(rust_cache_steps()) == {
+    assert set(RUST_CACHE_STEPS) == {
         ("test.yml", "rust-static"),
         ("test.yml", "generated"),
-        ("test.yml", "rust"),
+        ("test.yml", "rust-build"),
+        ("test.yml", "rust-doctests"),
         ("test.yml", "rust-musl-build"),
         ("heavy.yml", "rust"),
         ("test.yml", "rust-msrv"),
@@ -355,10 +361,21 @@ def test_every_rust_cache_step_is_checked():
     ("context", "saves"),
     [(PUSH_MAIN, "true"), (NIGHTLY, "true"), (PULL_REQUEST, "false"), (MERGE_GROUP, "false")],
 )
-@pytest.mark.parametrize("where", sorted(set(rust_cache_steps()) - {("test.yml", "rust")}))
+@pytest.mark.parametrize(
+    "where", sorted(set(RUST_CACHE_STEPS) - {("test.yml", "rust-doctests")})
+)
 def test_rust_cache_is_saved_only_from_main(where, context, saves):
-    step = rust_cache_steps()[where]
+    step = RUST_CACHE_STEPS[where]
     assert evaluate(step["with"]["save-if"], ctx(context)) == saves
+
+
+def test_the_doctests_job_restores_the_cache_the_archive_job_saves():
+    # rust-doctests skips a push, so it never saves; it reads the cache rust-build saves on
+    # main under the same shared key.
+    build = RUST_CACHE_STEPS[("test.yml", "rust-build")]["with"]
+    doctests = RUST_CACHE_STEPS[("test.yml", "rust-doctests")]["with"]
+    assert build["shared-key"] == doctests["shared-key"] == "linux-x64"
+    assert doctests["save-if"] == "false"
 
 
 # --- per-event matrices -------------------------------------------------------
@@ -409,17 +426,6 @@ EVERY_PYTHON = ["3.11", "3.12", "3.13", "3.14"]
 HEAVY_RUST = load("heavy.yml")["jobs"]["rust"]
 
 
-@pytest.mark.parametrize(
-    ("context", "saving_parts"),
-    [(PUSH_MAIN, ["1"]), (NIGHTLY, ["1"]), (PULL_REQUEST, []), (MERGE_GROUP, [])],
-)
-def test_the_rust_shards_save_the_cache_from_one_part_on_main_only(context, saving_parts):
-    save_if = rust_cache_steps()[("test.yml", "rust")]["with"]["save-if"]
-    parts = [str(part) for part in matrix_axis("rust", "part", context)]
-    saved = [p for p in parts if evaluate(save_if, {**ctx(context), "matrix": {"part": p}}) == "true"]
-    assert saved == saving_parts
-
-
 def test_the_rust_shards_take_their_count_and_profile_from_the_plan():
     env = TEST_JOBS["rust"]["env"]
     assert env["PART"] == "${{ matrix.part }}"
@@ -434,13 +440,13 @@ def test_the_rust_shards_take_their_count_and_profile_from_the_plan():
 @pytest.mark.parametrize(
     ("event", "affected", "parts", "profile"),
     [
-        ("pull_request", "--workspace", 4, "ci-pr"),
+        ("pull_request", "--workspace", 6, "ci-pr"),
         ("pull_request", "-p a -p b", 1, "ci-pr"),
         ("pull_request", "-p a -p b -p c", 1, "ci-pr"),
-        ("pull_request", "-p a -p b -p c -p d", 4, "ci-pr"),
+        ("pull_request", "-p a -p b -p c -p d", 6, "ci-pr"),
         ("merge_group", "--workspace", 6, "ci"),
-        ("workflow_dispatch", "--workspace", 4, "ci-pr"),
-        ("schedule", "--workspace", 4, "ci-pr"),
+        ("workflow_dispatch", "--workspace", 6, "ci-pr"),
+        ("schedule", "--workspace", 6, "ci-pr"),
     ],
 )
 def test_the_plan_sizes_the_rust_shards_and_picks_the_profile(event, affected, parts, profile):
@@ -460,10 +466,8 @@ def test_every_event_tests_rust_on_linux_x64_in_the_planned_shards():
     strategy = TEST_JOBS["rust"]["strategy"]
     assert strategy["fail-fast"] == "false"
     for context in (PULL_REQUEST, NIGHTLY, MANUAL):
-        assert matrix_axis("rust", "part", context) == [1, 2, 3, 4]
+        assert matrix_axis("rust", "part", context) == [1, 2, 3, 4, 5, 6]
     assert matrix_axis("rust", "part", MERGE_GROUP) == [1, 2, 3, 4, 5, 6]
-    # A push to main only warms the cache, so one runner builds.
-    assert matrix_axis("rust", "part", PUSH_MAIN) == [1]
 
 
 def rust_row(name, part=None):
@@ -507,7 +511,7 @@ def test_the_heavy_legs_get_60_minutes_and_macos_90():
 
 
 def rust_cache_save_if(where=("heavy.yml", "rust")) -> str:
-    return rust_cache_steps()[where]["with"]["save-if"]
+    return RUST_CACHE_STEPS[where]["with"]["save-if"]
 
 
 @pytest.mark.parametrize("context", [NIGHTLY, MANUAL], ids=["nightly", "manual"])
@@ -673,7 +677,6 @@ ROOT_JOBS = [
     ("release-gate.yml", "a11y"),
     ("release.yml", "route"),
     ("test.yml", "changes"),
-    ("test.yml", "quick-lint"),
     ("wheels.yml", "build"),
 ]
 
@@ -697,9 +700,7 @@ def test_root_jobs_skip_a_draft(workflow, job, context):
 @pytest.mark.parametrize("context", NOT_DRAFT, ids=NOT_DRAFT_IDS)
 @pytest.mark.parametrize(("workflow", "job"), ROOT_JOBS)
 def test_root_jobs_run_for_everything_but_a_draft(workflow, job, context):
-    # Quick lint skips on a push to main: the queue run already linted that commit.
-    expected = context["event_name"] != "push" if job == "quick-lint" else True
-    assert runs(load(workflow)["jobs"][job]["if"], context) is expected
+    assert runs(load(workflow)["jobs"][job]["if"], context) is True
 
 
 # The shared ci-gate (ci-workflows v3.1.0, ci-gate.yml) reads a draft from this expression.
@@ -898,6 +899,50 @@ def test_dependency_review_compares_the_group_base_with_the_group_head():
     refs = QUEUE_REVIEW["with"]
     assert evaluate(refs["base-ref"], ctx(MERGE_GROUP)) == "b" * 40
     assert evaluate(refs["head-ref"], ctx(MERGE_GROUP)) == "c" * 40
+
+
+@pytest.mark.parametrize(
+    ("job", "check", "action", "command"),
+    [
+        (
+            "secrets-tree",
+            "Scan the tree",
+            None,
+            [
+                "gitleaks", "dir", ".", "--redact", "--no-banner", "--exit-code", "1",
+                "--config", ".gitleaks.toml",
+                "--gitleaks-ignore-path", "$RUNNER_TEMP/gitleaks/ignore",
+            ],
+        ),
+        (
+            "queue-dependency-review",
+            "Review dependency changes",
+            "actions/dependency-review-action@",
+            None,
+        ),
+    ],
+)
+def test_each_security_check_runs_in_its_own_job_right_after_checkout(
+    job, check, action, command
+):
+    # A step from the checkout (a script, a tool install from the tree) could change the
+    # files or the environment the check reads, so no such step runs before it: the check
+    # follows the checkout directly and ends the job. The step is matched by what it runs,
+    # not only its name, so a renamed or replaced scan cannot pass for it.
+    steps = TEST_JOBS[job]["steps"]
+    names = [step.get("name") for step in steps]
+    (checkout,) = [
+        i for i, s in enumerate(steps) if s.get("uses", "").startswith("actions/checkout@")
+    ]
+    assert names[checkout + 1 :] == [check]
+    scan = steps[-1]
+    if action is None:
+        assert "uses" not in scan
+        lines = scan["run"].replace("\\\n", " ").splitlines()
+        assert [shlex.split(line) for line in lines if line.strip()] == [command]
+    else:
+        assert "run" not in scan
+        assert scan["uses"].startswith(action)
 
 
 @pytest.mark.parametrize(("workflow", "job"), [("test.yml", "supply-chain"), ("nightly.yml", "supply-chain")])
