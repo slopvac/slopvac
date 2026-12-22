@@ -10,12 +10,15 @@ use rstest::rstest;
 use serde_json::Value;
 use snapbox::cmd::{Command, cargo_bin};
 
+mod isolated_home;
+use isolated_home::TestHome;
+
 const RULE_2X: &str = "ste-words.word-outside-controlled-vocabulary";
 const RULE_3X: &str = "core:ste-words.word-outside-controlled-vocabulary";
 const BLOCKLIST: &str =
     "schema_version = 3\n\n[[entries]]\nword = \"deploy\"\npos = \"noun\"\nreason = \"x\"\n";
 
-fn slopvac() -> Command {
+fn slopvac(home: &TestHome) -> Command {
     let mut cmd = Command::new(cargo_bin!("slopvac"));
     for var in [
         "SLOPVAC_OFFLINE",
@@ -25,7 +28,7 @@ fn slopvac() -> Command {
     ] {
         cmd = cmd.env_remove(var);
     }
-    cmd.env("NO_COLOR", "1").env("SLOPVAC_NO_UPDATE_CHECK", "1")
+    home.snapbox(cmd.env("NO_COLOR", "1").env("SLOPVAC_NO_UPDATE_CHECK", "1"))
 }
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -37,8 +40,8 @@ fn vectors() -> TestResult<Value> {
 }
 
 /// The severity of the blocklist finding in `file` after the migration, or `off` for none.
-fn level_3x(root: &Path, file: &str) -> TestResult<String> {
-    let out = slopvac()
+fn level_3x(home: &TestHome, root: &Path, file: &str) -> TestResult<String> {
+    let out = slopvac(home)
         .current_dir(root)
         .args(["lint", "--format", "json", file])
         .output()?;
@@ -66,8 +69,8 @@ fn project(scenario: &Value) -> TestResult<(tempfile::TempDir, String)> {
     Ok((dir, input))
 }
 
-fn migrate(root: &Path) -> TestResult<std::process::Output> {
-    Ok(slopvac()
+fn migrate(home: &TestHome, root: &Path) -> TestResult<std::process::Output> {
+    Ok(slopvac(home)
         .arg("migrate")
         .arg(root)
         .args(["--write", "--preserve-behavior"])
@@ -102,7 +105,8 @@ fn a_layout_the_migration_cannot_keep_is_refused_with_its_own_reason_before_writ
     let (dir, input) = project(&data["blocklist_2x"]["scenarios"][name])?;
     let root = dir.path();
 
-    let out = migrate(root)?;
+    let home = TestHome::new().expect("create the private home");
+    let out = migrate(&home, root)?;
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(2), "{name}: {stderr}");
     assert!(stderr.contains("error[migrate-output-invalid]"), "{stderr}");
@@ -124,7 +128,8 @@ fn a_layout_the_migration_keeps_reports_the_2x_level_in_each_file(
     let (dir, _) = project(scenario)?;
     let root = dir.path();
 
-    let out = migrate(root)?;
+    let home = TestHome::new().expect("create the private home");
+    let out = migrate(&home, root)?;
     assert_eq!(
         out.status.code(),
         Some(0),
@@ -138,7 +143,7 @@ fn a_layout_the_migration_keeps_reports_the_2x_level_in_each_file(
             .as_str()
             .or_else(|| blocklist["base"][profile]["levels"][RULE_2X].as_str())
             .ok_or("no measured level")?;
-        assert_eq!(level_3x(root, file)?, want, "{name}: {file}");
+        assert_eq!(level_3x(&home, root, file)?, want, "{name}: {file}");
     }
     Ok(())
 }

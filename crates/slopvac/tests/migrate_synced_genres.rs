@@ -15,6 +15,9 @@ use std::process::Output;
 
 use snapbox::cmd::{Command, cargo_bin};
 
+mod isolated_home;
+use isolated_home::TestHome;
+
 /// A 2.x config that gives the migration something to plan.
 const CONFIG_2X: &str = "schema_version = 2\nprofile = \"normal\"\n";
 
@@ -31,6 +34,7 @@ const DOC: &str = "---\nslopvac:\n  v: 3\n  genre: core:consumer\n---\n# Title\n
 /// A project and the per-user directories of one test.
 struct Sandbox {
     dir: tempfile::TempDir,
+    home: TestHome,
 }
 
 impl Sandbox {
@@ -39,6 +43,7 @@ impl Sandbox {
     fn new() -> Self {
         let sandbox = Self {
             dir: tempfile::tempdir().unwrap(),
+            home: TestHome::new().expect("create the private home"),
         };
         let project = sandbox.project();
         write(&project.join("slopvac.toml"), ROOT_CONFIG);
@@ -81,7 +86,6 @@ impl Sandbox {
     }
 
     fn slopvac(&self) -> Command {
-        let home = self.dir.path().join("home");
         let mut cmd = Command::new(cargo_bin!("slopvac"));
         for var in [
             "SLOPVAC_OFFLINE",
@@ -93,15 +97,11 @@ impl Sandbox {
         ] {
             cmd = cmd.env_remove(var);
         }
-        cmd.current_dir(self.project())
-            .env("NO_COLOR", "1")
-            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
-            .env("HOME", &home)
-            .env("SLOPVAC_CACHE_DIR", home.join("cache"))
-            .env("XDG_CACHE_HOME", home.join("cache"))
-            .env("XDG_CONFIG_HOME", home.join("config"))
-            .env("XDG_DATA_HOME", home.join("data"))
-            .env("XDG_STATE_HOME", home.join("state"))
+        self.home.snapbox(
+            cmd.current_dir(self.project())
+                .env("NO_COLOR", "1")
+                .env("SLOPVAC_NO_UPDATE_CHECK", "1"),
+        )
     }
 
     fn run(&self, args: &[&str]) -> Output {

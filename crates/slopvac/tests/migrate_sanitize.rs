@@ -3,6 +3,7 @@
 use assert_cmd::Command;
 use std::fs;
 
+mod isolated_home;
 mod stderr_mode;
 
 #[test]
@@ -14,7 +15,9 @@ fn stderr_carries_no_raw_escape_from_a_file_name() {
         "<!-- slopvac-allow: rule=no.such-rule reason=x -->\n",
     )
     .expect("write");
+    let home = isolated_home::TestHome::new().expect("create the private home");
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
+    cmd.envs(home.vars());
     for var in stderr_mode::TERMINAL_STDERR {
         cmd.env_remove(var);
     }

@@ -59,10 +59,10 @@ class Ungated:
 
 # The rows the gate does not cover. A row here must carry no marker, because a marker would
 # claim coverage that the marked test does not prove. Each entry names the work that gates it.
-UNGATED = (
+UNGATED: tuple[Ungated, ...] = (
     Ungated(
         "C5",
-        "the pretty renderer is borderless, so the row text needs a decision before a test can prove it",
+        "no command draws borders, so the ASCII-border clause has nothing to test; the colour and control-byte half lives in test_terminal_color.py, unmarked",
         "slopvac-8l4.13.143",
     ),
 )

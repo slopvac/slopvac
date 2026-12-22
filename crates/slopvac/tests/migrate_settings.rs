@@ -11,6 +11,9 @@ use slopvac_cli::rule_catalog;
 use slopvac_migrate::{EngineLinter, Finding, Linter, Options, Phase, RenameTable, plan};
 use snapbox::cmd::{Command, cargo_bin};
 
+mod isolated_home;
+use isolated_home::TestHome;
+
 /// One `prose-craft.hyphens` finding: an -ly adverb with a hyphen.
 const HYPHEN: &str = "We ship a newly-added flag.\n";
 /// One `prose-craft.command-prompt` finding: a shell prompt in a fence.
@@ -79,7 +82,7 @@ fn each_side_lints_under_its_own_config(
     Ok(())
 }
 
-fn slopvac() -> Command {
+fn slopvac(home: &TestHome) -> Command {
     let mut cmd = Command::new(cargo_bin!("slopvac"));
     for var in [
         "SLOPVAC_OFFLINE",
@@ -89,7 +92,7 @@ fn slopvac() -> Command {
     ] {
         cmd = cmd.env_remove(var);
     }
-    cmd.env("NO_COLOR", "1")
+    home.snapbox(cmd.env("NO_COLOR", "1"))
 }
 
 #[rstest]
@@ -102,7 +105,8 @@ fn the_report_shows_a_gate_the_migration_drops(
     #[case] shown: bool,
 ) -> std::io::Result<()> {
     let dir = project("schema_version = 2\nprofile = \"normal\"\n", PROMPT)?;
-    let assert = slopvac()
+    let home = TestHome::new().expect("create the private home");
+    let assert = slopvac(&home)
         .arg("migrate")
         .arg(dir.path())
         .args(flags)
@@ -174,7 +178,12 @@ fn a_config_whose_2x_settings_cannot_be_reproduced_makes_the_comparison_incomple
     #[case] reason: &str,
 ) -> std::io::Result<()> {
     let dir = project(config, HYPHEN)?;
-    let assert = slopvac().arg("migrate").arg(dir.path()).assert().code(0);
+    let home = TestHome::new().expect("create the private home");
+    let assert = slopvac(&home)
+        .arg("migrate")
+        .arg(dir.path())
+        .assert()
+        .code(0);
     let stdout = String::from_utf8_lossy(&assert.get_output().stdout).into_owned();
     let notice = stdout
         .lines()
@@ -211,8 +220,8 @@ fn a_nested_config_assigns_genres_by_paths_relative_to_its_own_directory()
 }
 
 /// The history rule findings that `slopvac lint` itself reports for `path`.
-fn linted_history_count(path: &Path) -> Result<usize, Box<dyn Error>> {
-    let assert = slopvac()
+fn linted_history_count(home: &TestHome, path: &Path) -> Result<usize, Box<dyn Error>> {
+    let assert = slopvac(home)
         .arg("lint")
         .args(["--format", "json"])
         .arg(path)
@@ -265,7 +274,8 @@ fn the_after_side_lints_a_document_as_slopvac_lint_does(
     let path = dir.path().join("sub").join(name);
     fs::write(&path, doc)?;
     let (_, after) = sides(dir.path(), false, HISTORY_RULE)?;
-    assert_eq!(after, linted_history_count(&path)?);
+    let home = TestHome::new().expect("create the private home");
+    assert_eq!(after, linted_history_count(&home, &path)?);
     assert_eq!(after, expected);
     Ok(())
 }
@@ -328,5 +338,22 @@ fn a_bad_directive_stops_the_comparison_as_it_stops_a_lint() -> Result<(), Box<d
     let text = result.err().map(|e| e.to_string()).unwrap_or_default();
     assert!(text.contains("config-unknown-key"), "{text}");
     assert!(text.contains("doc.md:1:15:"), "{text}");
+    Ok(())
+}
+
+/// The restore record of a write lands under the test's own cache, so no test shares the
+/// runner's `migrate-backups` directory.
+#[test]
+fn a_write_records_its_backup_under_the_private_cache() -> std::io::Result<()> {
+    let dir = project("schema_version = 2\nprofile = \"normal\"\n", HYPHEN)?;
+    let home = TestHome::new().expect("create the private home");
+    slopvac(&home)
+        .arg("migrate")
+        .arg(dir.path())
+        .arg("--write")
+        .assert()
+        .code(0);
+    let records = fs::read_dir(home.path().join("cache").join("migrate-backups"))?.count();
+    assert_eq!(records, 1);
     Ok(())
 }
