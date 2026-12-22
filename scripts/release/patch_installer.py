@@ -15,8 +15,12 @@ The cargo-dist 0.34 installer template has these weaknesses, which this script r
 * It has no way to name a mirror. Here `--download-url URL` (or `--download-url=URL`) does,
   and the embedded checksums still apply to what it downloads.
 * It sends `SLOPVAC_GITHUB_TOKEN` with every download, to any host and across redirects.
-  Here only curl sends it, only to the release URL over HTTPS, and never to a redirect
-  target or a `--download-url` mirror.
+  Here only curl sends it, only to the release URL over HTTPS, and only when no
+  `--download-url` is given, not even one naming the release URL. The request that
+  carries it follows no redirect, and every curl call starts with `-q`, so no `.curlrc`
+  can turn redirects back on. The redirect target is fetched without the token.
+* It parses a verifier's output without its exit status. Here a verifier that fails, or
+  prints no sha256 digest, falls through to the next one.
 
 Each rewrite must match exactly once, and the template's whole `verify_checksum` function
 and download commands must match the 0.34 text, so a cargo-dist upgrade that changes the
@@ -25,11 +29,16 @@ protection. `tests/test_patch_installer.py` runs the patch against
 `tests/fixtures/slopvac-installer.generated.sh` and fails when `dist-workspace.toml` pins a
 cargo-dist version other than the fixture's.
 
+`--check-digests INSTALLER ARCHIVES` checks the dist-built installer before it is signed:
+every archive it can select must embed the sha256 of that archive in ARCHIVES.
+
 Usage: patch_installer.py INSTALLER   (rewrites the file in place)
+       patch_installer.py --check-digests INSTALLER ARCHIVES
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
 import sys
 from pathlib import Path
@@ -53,6 +62,8 @@ _ARG_LOOP_NEW = """\
                     err "--download-url needs a URL"
                 fi
                 ARTIFACT_DOWNLOAD_URLS="$1"
+                # Any --download-url, even the release URL itself, sends no token.
+                AUTH_TOKEN=""
                 shift
                 ;;
             --download-url=*)
@@ -60,6 +71,7 @@ _ARG_LOOP_NEW = """\
                 if [ -z "$ARTIFACT_DOWNLOAD_URLS" ]; then
                     err "--download-url needs a URL"
                 fi
+                AUTH_TOKEN=""
                 ;;
             --help)
 """
@@ -105,20 +117,22 @@ _DOWNLOAD_OLD = """\
 """
 _DOWNLOAD_NEW = """\
     elif [ "$_dld" = curl ]; then
-        # The token goes only to the release URL, over HTTPS. This request follows no
-        # redirect; its target is fetched without the token.
+        # The token goes only to the release URL, over HTTPS, and only when no
+        # --download-url was given (which clears AUTH_TOKEN). The leading -q stops curl
+        # from reading a .curlrc, so nothing turns redirects on for the request that
+        # carries the token; its redirect target is fetched without the token.
         local _to_release=0
         local _location=""
         case "$1" in
             "$_RELEASE_URL"/*) _to_release=1 ;;
         esac
         if [ -n "${AUTH_TOKEN:-}" ] && [ "$_to_release" = 1 ]; then
-            _location="$(curl -sSf --proto '=https' --header "Authorization: Bearer ${AUTH_TOKEN}" -w '%{redirect_url}' "$1" -o "$2")" || return 1
+            _location="$(curl -q -sSf --proto '=https' --header "Authorization: Bearer ${AUTH_TOKEN}" -w '%{redirect_url}' "$1" -o "$2")" || return 1
             if [ -n "$_location" ]; then
-                curl -sSfL --proto '=https' --proto-redir '=https' "$_location" -o "$2"
+                curl -q -sSfL --proto '=https' --proto-redir '=https' "$_location" -o "$2"
             fi
         else
-            curl -sSfL "$1" -o "$2"
+            curl -q -sSfL "$1" -o "$2"
         fi
     elif [ "$_dld" = wget ]; then
         # wget repeats a header on every redirect, so it never sends the token.
@@ -206,6 +220,18 @@ verify_checksum() {
 }
 """
 _VERIFY_NEW = """\
+# Print the first word of a verifier's output when it is a sha256 digest (64 lowercase
+# hex digits), and nothing otherwise.
+sha256_digest_of() {
+    local _digest="${1%%[[:space:]]*}"
+    if [ "${#_digest}" -eq 64 ]; then
+        case "$_digest" in
+            *[!0-9a-f]*) ;;
+            *) printf '%s' "$_digest" ;;
+        esac
+    fi
+}
+
 verify_checksum() {
     local _file="$1"
     local _checksum_style="$2"
@@ -218,11 +244,15 @@ verify_checksum() {
     if [ "$_checksum_style" != sha256 ]; then
         err "unsupported checksum style $_checksum_style; refusing to install unverified"
     fi
-    if check_cmd sha256sum; then
-        _calculated_checksum="$(sha256sum -b "$_file" | awk '{printf $1}')" || _calculated_checksum=""
+    # Each verifier's output and exit status are taken before any parsing, so a failed
+    # run never yields a digest. A failed or malformed result falls through to shasum.
+    local _verifier_output=""
+    if check_cmd sha256sum && _verifier_output="$(sha256sum -b "$_file")"; then
+        _calculated_checksum="$(sha256_digest_of "$_verifier_output")"
     fi
-    if [ -z "$_calculated_checksum" ] && check_cmd shasum; then
-        _calculated_checksum="$(shasum -a 256 -b "$_file" | awk '{printf $1}')" || _calculated_checksum=""
+    if [ -z "$_calculated_checksum" ] && check_cmd shasum \
+        && _verifier_output="$(shasum -a 256 -b "$_file")"; then
+        _calculated_checksum="$(sha256_digest_of "$_verifier_output")"
     fi
     if [ -z "$_calculated_checksum" ]; then
         err "a sha256 needs a working 'sha256sum' or 'shasum'; refusing to install unverified"
@@ -279,9 +309,84 @@ def patch(text: str) -> str:
     return text
 
 
+# An arm of the installer's archive `case`: the archive name and the body up to `;;`.
+_ARCHIVE_ARM = re.compile(
+    r'^ +"(?P<name>[^"\n]+)"\)\n(?P<body>(?:(?! +;;\n).*\n)*?) +;;\n', re.MULTILINE
+)
+# The archive names that the installer's platform selection can choose.
+_SELECTED = re.compile(r'^ +_archive="(?P<name>[^"\n]+)"$', re.MULTILINE)
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+def _arm_value(body: str, key: str) -> str | None:
+    match = re.search(rf'^ +{key}="(?P<value>[^"\n]*)"$', body, re.MULTILINE)
+    return None if match is None else match.group("value")
+
+
+def check_digests(text: str, archives: Path) -> None:
+    """Raise ValueError unless every archive the installer can pick embeds its sha256.
+
+    Every built archive must be one the platform selection names, and each one it
+    names must have an arm whose
+    `_checksum_style` is sha256 and whose `_checksum_value` is the sha256 of that
+    archive in `archives`. The release runs this before it signs the installer, so a
+    target whose checksum is missing or wrong (the x86-64 musl archive, say, which no
+    smoke runner selects) fails the release.
+    """
+    selected = sorted(set(_SELECTED.findall(text)))
+    if not selected:
+        raise ValueError("the installer selects no archive")
+    arms = {m.group("name"): m.group("body") for m in _ARCHIVE_ARM.finditer(text)}
+    # A built archive that the selection does not name in a form this parser reads is
+    # unchecked, so it fails the release too.
+    problems = [
+        f"{built.name}: built, but no archive selection names it"
+        for built in sorted(archives.glob("slopvac-*"))
+        if built.name.endswith((".tar.gz", ".tar.xz", ".zip"))
+        and built.name not in selected
+    ]
+    for name in selected:
+        body = arms.get(name)
+        if body is None:
+            problems.append(f"{name}: no archive arm")
+            continue
+        style = _arm_value(body, "_checksum_style")
+        value = _arm_value(body, "_checksum_value")
+        if style != "sha256" or value is None or _SHA256.fullmatch(value) is None:
+            problems.append(f"{name}: no embedded sha256 (style {style!r})")
+            continue
+        archive = archives / name
+        if not archive.is_file():
+            problems.append(f"{name}: not among the built archives")
+            continue
+        actual = hashlib.sha256(archive.read_bytes()).hexdigest()
+        if actual != value:
+            problems.append(
+                f"{name}: embedded sha256 {value} is not the archive's {actual}"
+            )
+    if problems:
+        raise ValueError(
+            "the installer's embedded checksums do not match the built archives:\n  "
+            + "\n  ".join(problems)
+        )
+
+
+_USAGE = (
+    "usage: patch_installer.py INSTALLER\n"
+    "       patch_installer.py --check-digests INSTALLER ARCHIVES"
+)
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) != 1:
-        print("usage: patch_installer.py INSTALLER", file=sys.stderr)
+    if len(argv) == 3 and argv[0] == "--check-digests":
+        try:
+            check_digests(Path(argv[1]).read_text(encoding="utf-8"), Path(argv[2]))
+        except (OSError, ValueError) as err:
+            print(f"error: {err}", file=sys.stderr)
+            return 1
+        return 0
+    if len(argv) != 1 or argv[0].startswith("-"):
+        print(_USAGE, file=sys.stderr)
         return 2
     path = Path(argv[0])
     try:

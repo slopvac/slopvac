@@ -25,6 +25,8 @@ so that is command injection. This script rewrites the generated text:
   from `--download-url` only, and ignores the download-URL environment variables;
 * artifacts are signed with minisign in a separate `sign` job that never installs or
   runs dist; the host job only verifies the signatures before it uploads them;
+* before it signs, the `sign` job checks that the installer embeds the sha256 of every
+  archive it can select, x86-64 musl included, and fails the release otherwise;
 * the Homebrew job pushes with a token minted from the release App, not a stored secret,
   runs no brew command, and gives the token to the push step alone;
 * the `sign` job runs in the `release` environment, where the signing key lives;
@@ -166,6 +168,10 @@ _SIGN_JOB = """\
           rm -f artifacts/*-dist-manifest.json
           # The plan job uploads this one itself; it is not a signed release asset
           rm -f artifacts/dist-manifest.json
+      # Reads the installer as text and hashes the archives; it runs nothing dist built.
+      - name: Check the installer's checksums against the built archives
+        run: |
+          python3 scripts/release/patch_installer.py --check-digests artifacts/slopvac-installer.sh artifacts
       - name: Install minisign
         run: bash scripts/install_minisign.sh
       - name: Sign the release artifacts

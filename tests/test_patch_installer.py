@@ -85,17 +85,28 @@ def _archive(payload: bytes) -> bytes:
     return buffer.getvalue()
 
 
-def _embed_checksums(text: str, digest: str) -> str:
-    """Add the sha256 pair to each archive arm, as dist does when it has the archives."""
-    arch = re.compile(r'^(?P<indent> +)_arch="[^"\n]+"\n(?= +_zip_ext=)', re.MULTILINE)
-    patched, count = arch.subn(
-        lambda m: (
-            m.group(0)
-            + f'{m.group("indent")}_checksum_style="sha256"\n'
-            + f'{m.group("indent")}_checksum_value="{digest}"\n'
-        ),
-        text,
+def _embed_checksums(
+    text: str, digest: str, style: str = "sha256", *, skip: str | None = None
+) -> str:
+    """Add the checksum pair to each archive arm, as dist does when it has the archives.
+
+    The arm of the archive named `skip`, if any, gets no pair.
+    """
+    arm = re.compile(
+        r'^ +"(?P<name>[^"\n]+)"\)\n(?P<indent> +)_arch="[^"\n]+"\n(?= +_zip_ext=)',
+        re.MULTILINE,
     )
+
+    def add(m: re.Match[str]) -> str:
+        if m.group("name") == skip:
+            return m.group(0)
+        return (
+            m.group(0)
+            + f'{m.group("indent")}_checksum_style="{style}"\n'
+            + f'{m.group("indent")}_checksum_value="{digest}"\n'
+        )
+
+    patched, count = arm.subn(add, text)
     assert count == len(ARCHIVES)
     return patched
 
@@ -179,8 +190,9 @@ def run(tmp_path: Path) -> Run:
 class Origin:
     """A local HTTP(S) server that records the path and Authorization header of each request.
 
-    It serves the files of `root`, or answers every request with a redirect to the same file
-    name under `redirect`.
+    It serves the files of `root` by name. With `redirect`, a request under a `/releases/`
+    path gets a redirect to the same file name under `redirect`: a URL names another
+    origin, a path starting with `/` this one.
     """
 
     def __init__(
@@ -197,9 +209,10 @@ class Origin:
             def do_GET(self) -> None:
                 origin.requests.append((self.path, self.headers.get("Authorization")))
                 name = self.path.rsplit("/", 1)[-1]
-                if redirect is not None:
+                if redirect is not None and "/releases/" in self.path:
+                    base = origin.url + redirect if redirect.startswith("/") else redirect
                     self.send_response(302)
-                    self.send_header("Location", f"{redirect}/{name}")
+                    self.send_header("Location", f"{base}/{name}")
                     self.send_header("Content-Length", "0")
                     self.end_headers()
                     return
@@ -254,20 +267,33 @@ def test_a_download_url_install_verifies_and_installs(run: Run, signed: str) -> 
     assert run.binary.read_bytes() == PAYLOAD
 
 
-def test_a_download_url_does_not_waive_the_checksum(run: Run, signed: str) -> None:
-    _release_dir(run.tmp / "tampered", payload=TAMPERED)
-    result = run.install(signed, "--download-url", (run.tmp / "tampered").as_uri())
-    assert result.returncode != 0
-    assert not run.binary.exists()
+@pytest.fixture(scope="module")
+def sha512_signed(raw: str) -> str:
+    """The patched installer with a valid sha512 of the genuine archive embedded."""
+    digest = hashlib.sha512(_archive(PAYLOAD)).hexdigest()
+    return patcher.patch(_embed_checksums(raw, digest, "sha512"))
 
 
-def test_an_archive_without_an_embedded_checksum_is_refused(
-    run: Run, unsigned: str, mirror: Origin
+@pytest.mark.parametrize(
+    ("installer", "payload"),
+    [
+        pytest.param("signed", TAMPERED, id="tampered-archive"),
+        pytest.param("unsigned", PAYLOAD, id="no-embedded-checksum"),
+        pytest.param("sha512_signed", PAYLOAD, id="genuine-archive-valid-sha512"),
+    ],
+)
+def test_an_archive_without_a_matching_embedded_sha256_is_refused(
+    run: Run, request: pytest.FixtureRequest, installer: str, payload: bytes
 ) -> None:
-    result = run.install(unsigned, "--download-url", mirror.url)
-    assert mirror.archive_requests(), (
-        "the download must succeed, so only the check refuses"
-    )
+    """The download succeeds every time, so only the checksum check can refuse."""
+    origin = Origin(_release_dir(run.tmp / "served", payload=payload))
+    try:
+        result = run.install(
+            request.getfixturevalue(installer), "--download-url", origin.url
+        )
+    finally:
+        origin.close()
+    assert origin.archive_requests(), "the download must succeed"
     assert result.returncode != 0
     assert run.installed() == []
 
@@ -347,14 +373,26 @@ import hashlib, sys
 args = sys.argv[1:]
 with open({log!r}, "a") as log:
     log.write(" ".join(args) + "\\n")
-if not {works!r}:
+mode = {mode!r}
+path = args[-1]
+if mode == "fail":
     sys.exit(1)
+if mode == "lie":
+    print("0" * 64 + " *" + path)
+    sys.exit(1)
+if mode == "garbage":
+    print("x" * 64 + " *" + path)
+    sys.exit(0)
+if mode == "short":
+    print("0123abcd *" + path)
+    sys.exit(0)
 algorithm = "sha256" if {name!r} == "sha256sum" else "sha1"
 if "-a" in args:
     algorithm = "sha" + args[args.index("-a") + 1]
-path = args[-1]
 with open(path, "rb") as data:
     print(hashlib.new(algorithm, data.read()).hexdigest() + " *" + path)
+if mode == "honest-fail":
+    sys.exit(1)
 """
 
 
@@ -373,20 +411,21 @@ def _tool_path(tmp: Path, without: set[str]) -> Path:
     return bin_dir
 
 
-def _verifier_path(tmp: Path, stubs: dict[str, bool]) -> tuple[str, Path]:
+def _verifier_path(tmp: Path, stubs: dict[str, str]) -> tuple[str, Path]:
     """A PATH without the host's sha256sum and shasum, plus stubs that log each call.
 
-    A stub that works prints the digest the real tool prints; one that does not exits 1.
-    The shasum stub, like the real one, computes sha1 unless `-a` names another size.
+    Mode `ok` prints the digest the real tool prints; `fail` exits 1 silently; `lie`
+    prints a well-formed wrong digest and exits 1; `garbage` prints 64 characters that
+    are not hex and `short` a hex word that is too short, both exiting 0; `honest-fail` prints the right digest and exits 1. The shasum stub, like the real one, computes sha1 unless `-a` names another size.
     """
     bin_dir = _tool_path(tmp, {"sha256sum", "shasum"})
     logs = tmp / "verifiers"
     logs.mkdir()
-    for name, works in stubs.items():
+    for name, mode in stubs.items():
         stub = bin_dir / name
         stub.write_text(
             _VERIFIER.format(
-                python=sys.executable, log=str(logs / name), works=works, name=name
+                python=sys.executable, log=str(logs / name), mode=mode, name=name
             ),
             encoding="utf-8",
         )
@@ -397,15 +436,30 @@ def _verifier_path(tmp: Path, stubs: dict[str, bool]) -> tuple[str, Path]:
 @pytest.mark.parametrize(
     ("stubs", "used"),
     [
-        pytest.param({"sha256sum": True}, "sha256sum", id="sha256sum-only"),
-        pytest.param({"shasum": True}, "shasum", id="shasum-only"),
+        pytest.param({"sha256sum": "ok"}, "sha256sum", id="sha256sum-only"),
+        pytest.param({"shasum": "ok"}, "shasum", id="shasum-only"),
         pytest.param(
-            {"sha256sum": False, "shasum": True}, "shasum", id="broken-sha256sum"
+            {"sha256sum": "fail", "shasum": "ok"}, "shasum", id="broken-sha256sum"
+        ),
+        pytest.param(
+            {"sha256sum": "lie", "shasum": "ok"},
+            "shasum",
+            id="sha256sum-prints-then-fails",
+        ),
+        pytest.param(
+            {"sha256sum": "garbage", "shasum": "ok"},
+            "shasum",
+            id="sha256sum-prints-no-hex",
+        ),
+        pytest.param(
+            {"sha256sum": "short", "shasum": "ok"},
+            "shasum",
+            id="sha256sum-prints-short-hex",
         ),
     ],
 )
 def test_either_verifier_verifies_the_archive(
-    run: Run, signed: str, mirror: Origin, stubs: dict[str, bool], used: str
+    run: Run, signed: str, mirror: Origin, stubs: dict[str, str], used: str
 ) -> None:
     path, logs = _verifier_path(run.tmp, stubs)
     result = run.install(signed, "--download-url", mirror.url, path=path)
@@ -428,11 +482,18 @@ def test_either_verifier_verifies_the_archive(
     "stubs",
     [
         pytest.param({}, id="neither"),
-        pytest.param({"sha256sum": False, "shasum": False}, id="both-broken"),
+        pytest.param({"sha256sum": "fail", "shasum": "fail"}, id="both-broken"),
+        pytest.param({"sha256sum": "lie", "shasum": "lie"}, id="both-print-then-fail"),
+        pytest.param(
+            {"sha256sum": "garbage", "shasum": "garbage"}, id="both-print-no-digest"
+        ),
+        # A failed run yields no digest, even a right one.
+        pytest.param({"sha256sum": "honest-fail"}, id="sha256sum-right-digest-but-fails"),
+        pytest.param({"shasum": "honest-fail"}, id="shasum-right-digest-but-fails"),
     ],
 )
 def test_no_working_verifier_refuses_the_archive(
-    run: Run, signed: str, mirror: Origin, stubs: dict[str, bool]
+    run: Run, signed: str, mirror: Origin, stubs: dict[str, str]
 ) -> None:
     path, _logs = _verifier_path(run.tmp, stubs)
     result = run.install(signed, "--download-url", mirror.url, path=path)
@@ -527,32 +588,87 @@ def test_the_github_token_never_reaches_a_download_url_mirror(
     assert all(auth is None for _path, auth in mirror.requests), mirror.requests
 
 
-@pytest.mark.parametrize("downloader", DOWNLOADERS)
+def _local_release(script: str, origin: Origin) -> tuple[str, str]:
+    """`script` with its release URL moved to `origin`, and that URL."""
+    url = f"{origin.url}/slopvac/releases/download/{TAG}"
+    moved = script.replace(RELEASE_URL, url)
+    assert moved != script
+    return moved, url
+
+
+def _requests_under(origin: Origin, part: str) -> list[str | None]:
+    return [auth for path, auth in origin.requests if part in path]
+
+
+@pytest.mark.parametrize(
+    ("downloader", "curlrc"),
+    [
+        pytest.param("curl", False, id="curl"),
+        # A .curlrc that turns on redirects must not reach the request with the token.
+        pytest.param("curl", True, id="curl-curlrc-location"),
+        *(
+            pytest.param("wget", False, id=p.id, marks=p.marks)
+            for p in DOWNLOADERS
+            if p.id == "wget"
+        ),
+    ],
+)
 def test_the_github_token_goes_to_the_release_origin_and_not_across_its_redirect(
-    run: Run, signed: str, tls: tuple[ssl.SSLContext, Path], downloader: str
+    run: Run,
+    signed: str,
+    tls: tuple[ssl.SSLContext, Path],
+    downloader: str,
+    curlrc: bool,
 ) -> None:
-    """The release origin is a local HTTPS server here, which redirects to another origin."""
+    """The release origin is a local HTTPS server that redirects to another path on itself.
+
+    The redirect stays on the same origin, so curl's own rule against carrying a header
+    to another host cannot be what keeps the token away.
+    """
     context, cert = tls
-    target = Origin(run.release, tls=context)
-    release = Origin(redirect=target.url, tls=context)
+    if curlrc:
+        for home in (run.home, run.home / "config"):
+            home.mkdir(exist_ok=True)
+            (home / ".curlrc").write_text("location\n", encoding="utf-8")
+    release = Origin(run.release, redirect="/assets", tls=context)
     try:
-        script = signed.replace(
-            RELEASE_URL, f"{release.url}/slopvac/releases/download/{TAG}"
-        )
-        assert script != signed
+        script, _url = _local_release(signed, release)
         path, env = _downloader_env(run, downloader, cert)
         result = run.install(script, env=env, path=path)
     finally:
-        target.close()
         release.close()
     assert result.returncode == 0, result.stderr
     assert run.binary.read_bytes() == PAYLOAD
-    assert target.archive_requests()
-    assert all(auth is None for _path, auth in target.requests), target.requests
-    # curl carries the token to the release origin; wget repeats headers on a redirect,
+    assets = _requests_under(release, "/assets/")
+    assert assets, release.requests
+    assert all(auth is None for auth in assets), release.requests
+    # curl carries the token to the release path; wget repeats headers on a redirect,
     # so it never carries the token.
     expected = f"Bearer {TOKEN}" if downloader == "curl" else None
-    assert release.archive_requests() == [expected]
+    assert _requests_under(release, "/releases/") == [expected]
+
+
+@pytest.mark.parametrize("spelling", ["separate", "equals"])
+def test_a_download_url_naming_the_release_url_sends_no_token(
+    run: Run, signed: str, tls: tuple[ssl.SSLContext, Path], spelling: str
+) -> None:
+    context, cert = tls
+    release = Origin(run.release, tls=context)
+    try:
+        script, url = _local_release(signed, release)
+        args = (
+            ("--download-url", url)
+            if spelling == "separate"
+            else (f"--download-url={url}",)
+        )
+        path, env = _downloader_env(run, "curl", cert)
+        result = run.install(script, *args, env=env, path=path)
+    finally:
+        release.close()
+    assert result.returncode == 0, result.stderr
+    assert run.binary.read_bytes() == PAYLOAD
+    assert release.archive_requests()
+    assert all(auth is None for _path, auth in release.requests), release.requests
 
 
 # --- the release smoke check of the signed installer ------------------------------------
@@ -600,6 +716,67 @@ def test_the_smoke_command_reports_a_failed_check(tmp_path: Path, unsigned: str)
     archives = _smoke_archives(tmp_path)
     argv = ["check-installer", str(installer), str(archives), TAG, "--work"]
     assert smoke.main([*argv, str(tmp_path / "bad")]) == 1
+
+
+# --- the release checks every embedded digest before it signs ---------------------------
+
+MUSL = "slopvac-x86_64-unknown-linux-musl.tar.gz"
+
+
+def test_the_digest_check_passes_an_installer_that_embeds_every_archive(
+    tmp_path: Path, signed: str
+) -> None:
+    patcher.check_digests(signed, _release_dir(tmp_path / "built"))
+
+
+def _musl_fault(raw: str, built: Path, fault: str) -> str:
+    genuine = hashlib.sha256(_archive(PAYLOAD)).hexdigest()
+    if fault == "missing":
+        return patcher.patch(_embed_checksums(raw, genuine, skip=MUSL))
+    if fault == "absent-archive":
+        (built / MUSL).unlink()
+    elif fault == "wrong":
+        (built / MUSL).write_bytes(_archive(TAMPERED))
+    return patcher.patch(_embed_checksums(raw, genuine))
+
+
+@pytest.mark.parametrize("fault", ["missing", "wrong", "absent-archive"])
+def test_the_digest_check_fails_when_only_the_musl_archive_is_not_covered(
+    tmp_path: Path, raw: str, fault: str
+) -> None:
+    """No smoke runner selects x86-64 musl, so this check is what covers it."""
+    built = _release_dir(tmp_path / "built")
+    installer = _musl_fault(raw, built, fault)
+    with pytest.raises(ValueError, match=re.escape(MUSL)):
+        patcher.check_digests(installer, built)
+
+
+def test_the_digest_check_fails_on_a_built_archive_it_cannot_see_selected(
+    tmp_path: Path, signed: str
+) -> None:
+    built = _release_dir(tmp_path / "built")
+    extra = "slopvac-riscv64gc-unknown-linux-gnu.tar.gz"
+    (built / extra).write_bytes(_archive(PAYLOAD))
+    with pytest.raises(ValueError, match=re.escape(extra)):
+        patcher.check_digests(signed, built)
+
+
+def test_the_digest_check_refuses_a_non_sha256_style(
+    tmp_path: Path, sha512_signed: str
+) -> None:
+    with pytest.raises(ValueError):
+        patcher.check_digests(sha512_signed, _release_dir(tmp_path / "built"))
+
+
+def test_the_digest_check_command_reports_its_result(
+    tmp_path: Path, raw: str, signed: str
+) -> None:
+    built = _release_dir(tmp_path / "built")
+    good, bad = tmp_path / "good.sh", tmp_path / "bad.sh"
+    good.write_text(signed, encoding="utf-8")
+    bad.write_text(_musl_fault(raw, built, "missing"), encoding="utf-8")
+    assert patcher.main(["--check-digests", str(good), str(built)]) == 0
+    assert patcher.main(["--check-digests", str(bad), str(built)]) == 1
 
 
 # --- the patch refuses a template it does not know ---------------------------------
