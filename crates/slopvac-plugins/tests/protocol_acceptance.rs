@@ -3,7 +3,7 @@
 //! Every case in `tests/fixtures/protocol-acceptance/` is one file of raw bytes, `<name>.bin`,
 //! and a sidecar `<name>.json` that says what a conforming reader does with it and quotes the
 //! sentence of `docs/contract/plugin-protocol.md` the case comes from. The cases are derived
-//! from the contract text and the schema, not from the code. `docs/testing/protocol-acceptance-map.md`
+//! from the contract text and the schema, not from the code. `tests/fixtures/protocol-acceptance-map.md`
 //! maps contract sentence to case.
 //!
 //! # Sidecar
@@ -702,7 +702,7 @@ fn the_corpus_is_well_formed() {
 #[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
 fn map_mismatches(on_disk: &BTreeSet<String>) -> Vec<String> {
     let map = fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/testing/protocol-acceptance-map.md"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/protocol-acceptance-map.md"),
     )
     .expect("map");
     let mut mapped = BTreeSet::new();
