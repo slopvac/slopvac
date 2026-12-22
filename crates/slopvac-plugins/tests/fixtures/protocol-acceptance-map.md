@@ -7,7 +7,7 @@ The corpus holds what the contract says a reader accepts and refuses. It checks 
 ## Reading a sidecar
 
 - `expect: accept` means the reader yields a valid result. `expect: refuse` names the `code` of the refusal. A per-document error counts as a refusal that carries the code of that error.
-- `expect: host-disagrees` records `contract_says` and `host`, the host's outcome today. A reader that replaces the host's must give the `host` outcome. The disagreement itself goes to the contract owner (last section).
+- No case has `expect: host-disagrees`. Where the host and the contract differed, the host or the contract text changed (last section), and the harness refuses a case that records a disagreement.
 - `kind` is `frame`, `message` or `reply:<hook-kind>`. Four more kinds cover other contract shapes: `reply:error`, `reply:initialize`, `declaration`, and `path:document` with `path:resolve`.
 
 ## What the corpus does not cover
@@ -344,35 +344,35 @@ These cases test the body limit a caller hands to the frame reader. They do not 
 | `data.slopvac_code` is the stable kebab-case string | `error-label-with-digits`, `error-label-x-prefix-kebab` |
 | Messages are not an interface. | `error-message-empty-is-fine` |
 
-## Host disagreements
+## Settled disagreements
 
-Every case below has `expect: host-disagrees`.
+These 26 cases once recorded a disagreement between the host and the contract. Each is settled, and each now has a plain `expect`. The harness refuses a case with `expect: host-disagrees`, so a new disagreement is settled before it lands.
 
-| Case | Contract says | Host does | Note |
-|---|---|---|---|
-| `binary-span-as-positional-array` | refuse plugin-output-invalid | accept | The shape is an object (`type: object` in the schema), but the host decodes its typed messages with serde derive, which also takes the positional array form, so this array is accepted. |
-| `declaration-as-positional-array` | refuse plugin-output-invalid | accept | The shape is an object (`type: object` in the schema), but the host decodes its typed messages with serde derive, which also takes the positional array form, so this array is accepted. |
-| `extractor-segment-as-positional-array` | refuse plugin-output-invalid | accept | The shape is an object (`type: object` in the schema), but the host decodes its typed messages with serde derive, which also takes the positional array form, so this array is accepted. |
-| `extractor-span-with-unknown-key` | refuse plugin-output-invalid | accept | common.schema.json defines Span with additionalProperties false (only `x-` keys are allowed), and the BinarySpan description calls the binary span 'open' by contrast. Section 9 says a reader ignores unknown fields 'in every message and at every depth'. The two contract texts disagree; the host ignores the key. |
-| `fixer-edit-as-positional-array` | refuse plugin-output-invalid | accept | The shape is an object (`type: object` in the schema), but the host decodes its typed messages with serde derive, which also takes the positional array form, so this array is accepted. |
-| `fixer-span-with-unknown-key` | refuse plugin-output-invalid | accept | common.schema.json defines Span with additionalProperties false (only `x-` keys are allowed), and the BinarySpan description calls the binary span 'open' by contrast. Section 9 says a reader ignores unknown fields 'in every message and at every depth'. The two contract texts disagree; the host ignores the key. |
-| `initialize-result-feature-name-uppercase` | refuse plugin-output-invalid | accept | FeatureName is `^[a-z][a-z0-9-]*` or `^x-[a-z0-9-]+`. The host compares names with the manifest later. |
-| `initialize-result-feature-names-duplicate` | refuse plugin-output-invalid | accept | The schema sets uniqueItems on both feature lists; the host does not check. |
-| `initialize-result-hook-id-empty` | refuse plugin-output-invalid | accept | As initialize-result-hook-id-uppercase. |
-| `initialize-result-hook-id-uppercase` | refuse plugin-output-invalid | accept | HookId is `^[a-z][a-z0-9-]*`. The host matches the id against the manifest later, so a wrong id fails there as a declaration mismatch. |
-| `initialize-result-plugin-info-as-positional-array` | refuse plugin-output-invalid | accept | The shape is an object (`type: object` in the schema), but the host decodes its typed messages with serde derive, which also takes the positional array form, so this array is accepted. |
-| `initialize-result-plugin-name-empty` | refuse plugin-output-invalid | accept | The schema gives Name.name and Name.version minLength 1; the host does not check it. Both are for logs only. |
-| `initialize-result-protocol-version-zero` | refuse plugin-output-invalid | refuse protocol-version-unsupported | Run through the handshake: the host refuses version zero as unsupported, where the schema (`minimum: 1`) makes it an invalid reply. |
-| `recipe-file-as-positional-array` | refuse plugin-output-invalid | accept | The shape is an object (`type: object` in the schema), but the host decodes its typed messages with serde derive, which also takes the positional array form, so this array is accepted. |
-| `recipe-path-host-stricter-colon-inside-name` | accept | refuse plugin-output-invalid | The schema pattern allows this path, which has no `..` segment, no drive letter and no backslash. The contract leaves the extra checks to the host ('The host check is the boundary'), so this is a gap in the contract text, not a host bug. |
-| `recipe-path-host-stricter-dot-segment-middle` | accept | refuse plugin-output-invalid | The schema pattern allows this path, which has no `..` segment, no drive letter and no backslash. The contract leaves the extra checks to the host ('The host check is the boundary'), so this is a gap in the contract text, not a host bug. |
-| `recipe-path-host-stricter-dot-segment` | accept | refuse plugin-output-invalid | The schema pattern allows this path, which has no `..` segment, no drive letter and no backslash. The contract leaves the extra checks to the host ('The host check is the boundary'), so this is a gap in the contract text, not a host bug. |
-| `recipe-path-host-stricter-empty-segment` | accept | refuse plugin-output-invalid | The schema pattern allows this path, which has no `..` segment, no drive letter and no backslash. The contract leaves the extra checks to the host ('The host check is the boundary'), so this is a gap in the contract text, not a host bug. |
-| `recipe-path-host-stricter-reserved-device-name` | accept | refuse plugin-output-invalid | The schema pattern allows this path, which has no `..` segment, no drive letter and no backslash. The contract leaves the extra checks to the host ('The host check is the boundary'), so this is a gap in the contract text, not a host bug. |
-| `recipe-path-host-stricter-trailing-dot` | accept | refuse plugin-output-invalid | The schema pattern allows this path, which has no `..` segment, no drive letter and no backslash. The contract leaves the extra checks to the host ('The host check is the boundary'), so this is a gap in the contract text, not a host bug. |
-| `recipe-path-host-stricter-trailing-slash` | accept | refuse plugin-output-invalid | The schema pattern allows this path, which has no `..` segment, no drive letter and no backslash. The contract leaves the extra checks to the host ('The host check is the boundary'), so this is a gap in the contract text, not a host bug. |
-| `recipe-path-host-stricter-trailing-space` | accept | refuse plugin-output-invalid | The schema pattern allows this path, which has no `..` segment, no drive letter and no backslash. The contract leaves the extra checks to the host ('The host check is the boundary'), so this is a gap in the contract text, not a host bug. |
-| `reporter-result-as-positional-array` | refuse plugin-output-invalid | accept | The shape is an object (`type: object` in the schema), but the host decodes its typed messages with serde derive, which also takes the positional array form, so this array is accepted. |
-| `tagger-span-as-positional-array` | refuse plugin-output-invalid | accept | The shape is an object (`type: object` in the schema), but the host decodes its typed messages with serde derive, which also takes the positional array form, so this array is accepted. The array is read as [end, start]. |
-| `tagger-span-with-unknown-key` | refuse plugin-output-invalid | accept | common.schema.json defines Span with additionalProperties false (only `x-` keys are allowed), and the BinarySpan description calls the binary span 'open' by contrast. Section 9 says a reader ignores unknown fields 'in every message and at every depth'. The two contract texts disagree; the host ignores the key. |
-| `tagger-tag-as-positional-array` | refuse plugin-output-invalid | accept | The shape is an object (`type: object` in the schema), but the host decodes its typed messages with serde derive, which also takes the positional array form, so this array is accepted. |
+| Case | Settled as | How |
+|---|---|---|
+| `binary-span-as-positional-array` | refuse plugin-output-invalid | Host: object-only typed decode. |
+| `declaration-as-positional-array` | refuse plugin-output-invalid | Host: object-only typed decode. |
+| `extractor-segment-as-positional-array` | refuse plugin-output-invalid | Host: object-only typed decode. |
+| `extractor-span-with-unknown-key` | accept | Contract: spans in protocol messages are the open WireSpan. |
+| `fixer-edit-as-positional-array` | refuse plugin-output-invalid | Host: object-only typed decode. |
+| `fixer-span-with-unknown-key` | accept | Contract: spans in protocol messages are the open WireSpan. |
+| `initialize-result-feature-name-uppercase` | refuse plugin-output-invalid | Host: checks the FeatureName pattern on decode. |
+| `initialize-result-feature-names-duplicate` | refuse plugin-output-invalid | Host: checks uniqueItems on decode. |
+| `initialize-result-hook-id-empty` | refuse plugin-output-invalid | Host: checks the HookId pattern on decode. |
+| `initialize-result-hook-id-uppercase` | refuse plugin-output-invalid | Host: checks the HookId pattern on decode. |
+| `initialize-result-plugin-info-as-positional-array` | refuse plugin-output-invalid | Host: object-only typed decode. |
+| `initialize-result-plugin-name-empty` | refuse plugin-output-invalid | Host: checks minLength on decode. |
+| `initialize-result-protocol-version-zero` | refuse plugin-output-invalid | Host: checks minimum 1 on decode, before the version range. |
+| `recipe-file-as-positional-array` | refuse plugin-output-invalid | Host: object-only typed decode. |
+| `recipe-path-refused-colon-inside-name` | refuse plugin-output-invalid | Contract: section 8.2 lists the host's path rules. |
+| `recipe-path-refused-dot-segment-middle` | refuse plugin-output-invalid | Contract: section 8.2 lists the host's path rules. |
+| `recipe-path-refused-dot-segment` | refuse plugin-output-invalid | Contract: section 8.2 lists the host's path rules. |
+| `recipe-path-refused-empty-segment` | refuse plugin-output-invalid | Contract: section 8.2 lists the host's path rules. |
+| `recipe-path-refused-reserved-device-name` | refuse plugin-output-invalid | Contract: section 8.2 lists the host's path rules. |
+| `recipe-path-refused-trailing-dot` | refuse plugin-output-invalid | Contract: section 8.2 lists the host's path rules. |
+| `recipe-path-refused-trailing-slash` | refuse plugin-output-invalid | Contract: section 8.2 lists the host's path rules. |
+| `recipe-path-refused-trailing-space` | refuse plugin-output-invalid | Contract: section 8.2 lists the host's path rules. |
+| `reporter-result-as-positional-array` | refuse plugin-output-invalid | Host: object-only typed decode. |
+| `tagger-span-as-positional-array` | refuse plugin-output-invalid | Host: object-only typed decode, at every depth. |
+| `tagger-span-with-unknown-key` | accept | Contract: spans in protocol messages are the open WireSpan. |
+| `tagger-tag-as-positional-array` | refuse plugin-output-invalid | Host: object-only typed decode. |
