@@ -139,9 +139,19 @@ run = [
 ]
 
 # The landing page's real-binary tests: the page built from the rule listing and a real
-# quick-start run. Pull requests leave them out (pyproject.toml addopts); the site build
-# on a pull request still generates the page and stops when the run and fixture differ.
+# quick-start run. The default pull request pytest suite leaves them out (pyproject.toml
+# addopts); a pull request that triggers the release-gate workflow still runs them. The
+# site build on a pull request also generates the page and stops when the run and
+# fixture differ.
 [[command]]
 id = "landing-real"
 title = "Landing page from the rule listing and a real quick-start run"
-run = ["python3", "-m", "pytest", "-q", "-m", "landing_real", "tests/docs/test_landing.py"]
+run = [
+  "python3",
+  "-m",
+  "pytest",
+  "-q",
+  "-m",
+  "landing_real",
+  "tests/docs/test_landing.py",
+]

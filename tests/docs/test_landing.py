@@ -2,17 +2,22 @@
 
 The fast tests feed ``landing`` small inputs with expected values written out by hand.
 The tests marked ``landing_real`` build the page from the checkout's rule listing and a
-real run of the quick-start scenario. They spawn cargo and the binary, so pull requests
-leave them out (``pyproject.toml`` addopts) and the release gate runs them on every
-candidate and stable tag (item ``landing-real`` in ``scripts/release-gate.toml``). On a
-pull request the site build itself runs the same page generation and stops when the
-binary and the fixture disagree.
+real run of the quick-start scenario. They spawn cargo and the binary, so the default
+pull request pytest suite leaves them out (``pyproject.toml`` addopts). The release gate
+runs them (item ``landing-real`` in ``scripts/release-gate.toml``) on every candidate
+and stable tag and on pull requests that trigger the release-gate workflow. On any pull
+request the site build itself runs the same page generation and stops when the binary
+and the fixture disagree.
 """
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 from collections import Counter
 from pathlib import Path
 
@@ -63,33 +68,80 @@ def test_a_link_to_a_missing_page_fails_the_build() -> None:
         _assemble(pages={})
 
 
-def test_an_anchor_without_its_heading_fails_the_build() -> None:
-    with pytest.raises(landing.LandingError, match="#nowhere"):
-        _assemble(SOURCE.replace("(#section)", "(#nowhere)"))
+def _dist(tmp_path: Path, index: str, **pages: str) -> Path:
+    """A built site: ``index.html`` and one ``<name>/index.html`` for each page."""
+    (tmp_path / "index.html").write_text(index, encoding="utf-8")
+    for name, html in pages.items():
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "index.html").write_text(html, encoding="utf-8")
+    return tmp_path
 
 
-def test_a_link_to_a_missing_heading_of_an_existing_page_fails_the_build() -> None:
-    with pytest.raises(landing.LandingError, match="guides/a.md#gone"):
-        _assemble(SOURCE.replace("guides/a.md#top", "guides/a.md#gone"))
-
-
-def test_heading_ids_are_the_ones_starlight_renders() -> None:
-    # Expected values follow github-slugger over the heading's rendered text, which is
-    # what Astro's heading-ids plugin assigns: lowercase, punctuation dropped, each space
-    # a hyphen, a repeat suffixed -1. The page title moves to front matter and is `_top`.
-    page = (
-        "# Title\n\n"
-        "## `slopvac lint` *exit* codes\n\n"
-        "## Exit codes\n\n"
-        "## Exit codes\n\n"
-        "```md\n## Not a heading\n```\n\n"
-        "### What's [new](x.md) in 3.0?\n\n"
-        "## Closed ATX ##\n"
+def test_a_built_link_to_a_heading_id_of_its_page_passes(tmp_path) -> None:
+    dist = _dist(
+        tmp_path,
+        '<main id="_top"><h2 id="section">S</h2><a href="#section">Go</a>'
+        '<a href="/v3/guide/#top">G</a><a href="https://example.org/#x">E</a></main>',
     )
-    assert landing.heading_ids(page, titled=True) == {
-        "_top", "slopvac-lint-exit-codes", "exit-codes", "exit-codes-1",
-        "whats-new-in-30", "closed-atx",
-    }
+    (dist / "v3" / "guide").mkdir(parents=True)
+    (dist / "v3" / "guide" / "index.html").write_text('<h2 id="top">Top</h2>', encoding="utf-8")
+    assert landing.check_built(dist) == []
+
+
+def test_a_built_anchor_without_its_heading_is_reported(tmp_path) -> None:
+    dist = _dist(tmp_path, '<a href="#nowhere">x</a>')
+    assert [p.split(":")[0] for p in landing.check_built(dist)] == ["#nowhere"]
+
+
+def test_a_built_link_to_a_missing_heading_of_an_existing_page_is_reported(tmp_path) -> None:
+    dist = _dist(tmp_path, '<a href="/s/g/#gone">x</a>', g='<h2 id="top">T</h2>')
+    problems = landing.check_built(dist, base="/s/")
+    assert len(problems) == 1 and problems[0].startswith("/s/g/#gone")
+
+
+def test_a_site_without_a_built_landing_page_is_reported(tmp_path) -> None:
+    assert landing.check_built(tmp_path)
+
+
+SITE = ROOT / "site"
+ENTITY_HEADING = "## Offline &amp; plugins\n"
+
+
+@pytest.mark.skipif(
+    not (SITE / "node_modules" / ".bin" / "astro").exists() and not os.environ.get("SLOPVAC_REQUIRE_ASTRO"),
+    reason="the site's npm packages are not installed (the docs-site job sets SLOPVAC_REQUIRE_ASTRO)",
+)
+def test_the_fragment_check_follows_the_ids_astro_renders(tmp_path) -> None:
+    """A heading ``Offline &amp; plugins`` has the id Astro renders, ``offline--plugins``:
+    Markdown decodes the entity before the slug is made. The check reads the built HTML,
+    so it accepts that id and rejects ``offline-amp-plugins``."""
+    build = Path(tempfile.mkdtemp(prefix=".landing-test-", dir=SITE))
+    try:
+        docs = build / "src" / "content" / "docs"
+        docs.mkdir(parents=True)
+        (build / "src" / "content.config.ts").write_text(
+            (SITE / "src" / "content.config.ts").read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        for name in ("astro.config.mjs", "package.json", "tsconfig.json"):
+            shutil.copy(SITE / name, build / name)
+        (build / "generated").mkdir()
+        (build / "public").mkdir()
+        (build / "generated" / "site.json").write_text('{"site": "https://x.test", "base": "/"}')
+        (docs / "guide.md").write_text(f"---\ntitle: Guide\n---\n\n{ENTITY_HEADING}\ntext\n")
+        (docs / "index.md").write_text(
+            "---\ntitle: Home\ntemplate: splash\n---\n\n"
+            "[ok](guide/#offline--plugins) [bad](guide/#offline-amp-plugins)\n"
+        )
+        run = subprocess.run(
+            [str(SITE / "node_modules" / ".bin" / "astro"), "build"],
+            cwd=build, capture_output=True, text=True, check=False,
+            env={**os.environ, "ASTRO_TELEMETRY_DISABLED": "1"},
+        )
+        assert run.returncode == 0, run.stdout + run.stderr
+        problems = landing.check_built(build / "dist")
+    finally:
+        shutil.rmtree(build)
+    assert [p.split(":")[0] for p in problems] == ["guide/#offline-amp-plugins"]
 
 
 def test_a_marker_without_a_section_fails_the_build() -> None:
@@ -243,17 +295,14 @@ def test_the_home_page_is_a_splash_page_with_route_links() -> None:
 
 
 class _EveryPage(dict):
-    """A page set that holds every path, each with a heading for every fragment that
-    ``docs/landing.md`` links. The link tests above and the site build check the real
-    links; these tests check numbers and determinism."""
-
-    _FRAGMENTS = re.findall(r"\]\([^)#\s]*#([^)\s]+)\)", landing.SOURCE.read_text(encoding="utf-8"))
+    """A page set that holds every path. The site build checks the real links; these
+    tests check numbers and determinism."""
 
     def __contains__(self, path: object) -> bool:
         return True
 
     def __missing__(self, path: str) -> str:
-        return "# Page\n\n" + "".join(f"## {fragment}\n\n" for fragment in self._FRAGMENTS)
+        return "# Page\n"
 
 
 @pytest.fixture(scope="module")
@@ -271,7 +320,7 @@ def test_two_builds_give_the_same_page(real) -> None:
 
 
 _ROW = re.compile(
-    r"^- \*\*.+?\*\* \(`([a-z-]+?)(?:-\*)?`\): (\d+) categor(?:y|ies), (\d+) lint rules? "
+    r"^- \*\*.+?\*\* \(`([a-z-]+?)(?:-\*)?`\): (\d+) (?:category|categories), (\d+) lint rules? "
     r"\((\d+) on by default\) and (\d+) judgment rules?\.$",
     re.MULTILINE,
 )

@@ -20,19 +20,24 @@ this module expands at build time:
   the meaning that ``slopvac --help`` gives that code.
 
 A link in the copy names a page of the neutral tree (``guides/ci.md``), and the build
-fails when no such page exists. An anchor must name a heading id that Starlight renders
-for the page it links (``heading_ids``). The
-build refuses images, raw HTML and absolute URLs, so the copy cannot add an external
-resource.
+fails when no such page exists. The build refuses images, raw HTML and absolute URLs,
+so the copy cannot add an external resource. After ``astro build``, ``check_built``
+(``python scripts/docs/landing.py SITE_DIST``) reads the built ``index.html`` and stops
+on a link whose ``#fragment`` is no element id of the page it reaches, so the check
+uses the ids Astro rendered, not a second implementation of its slugger.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
+import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 import fragments
 import mdlinks
@@ -46,7 +51,6 @@ SCENARIO = "quick-start"
 
 _MARKER = re.compile(r"^<!-- landing: ([a-z-]+) -->$", re.MULTILINE)
 _ACTION = re.compile(r"^- \[([^\]]+)\]\((\S+)\)$")
-_ATX = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$", re.MULTILINE)
 _VERSION = re.compile(r"(\d+\.\d+\.\d+)(?:-rc\.([1-9]\d*))?")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,}).*?^ {0,3}\1[ \t]*$", re.MULTILINE | re.DOTALL)
 _CODE_SPAN = re.compile(r"(`+)(?!`).*?(?<!`)\1(?!`)", re.DOTALL)
@@ -300,61 +304,6 @@ def _prose(text: str) -> str:
     return _CODE_SPAN.sub("", _FENCE.sub("", text))
 
 
-def _rendered_text(inline: str) -> str:
-    """The text content of an inline Markdown run: code spans keep their text, links
-    and images their label, emphasis and HTML tags drop out, escapes resolve."""
-    out = []
-    pos = 0
-    for span in _CODE_SPAN.finditer(inline):
-        out.append(_inline_markup(inline[pos:span.start()]))
-        content = span[0][len(span[1]):-len(span[1])]
-        if content.startswith(" ") and content.endswith(" ") and content.strip(" "):
-            content = content[1:-1]  # CommonMark strips one space from each side
-        out.append(content)
-        pos = span.end()
-    out.append(_inline_markup(inline[pos:]))
-    return "".join(out)
-
-
-def _inline_markup(text: str) -> str:
-    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
-    text = re.sub(r"<[^>]+>", "", text)
-    text = re.sub(r"\*+|(?<!\w)_+|_+(?!\w)", "", text)
-    return re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", text)
-
-
-def _slug(text: str, seen: dict[str, int]) -> str:
-    """github-slugger, which Astro's heading-ids plugin uses: lowercase, drop every
-    character that is not a letter, digit, ``_``, ``-`` or space, turn each space into
-    ``-``, and suffix a repeat with ``-1``, ``-2`` and so on."""
-    base = re.sub(r"[^\w\- ]", "", text.lower()).replace(" ", "-")
-    slug = base
-    while slug in seen:
-        seen[base] += 1
-        slug = f"{base}-{seen[base]}"
-    seen[slug] = 0
-    return slug
-
-
-def heading_ids(markdown: str, *, titled: bool = False) -> set[str]:
-    """The ids Starlight gives the headings of ``markdown``, in a page's body.
-
-    With ``titled``, ``markdown`` is a neutral page whose leading ``# Title`` line moves
-    into front matter: Starlight renders that title with the id ``_top`` and slugs the
-    headings after it.
-    """
-    body = _FENCE.sub("", markdown)
-    ids: set[str] = set()
-    if titled:
-        title = re.match(r"\A# .+\n+", body)
-        body = body[title.end():] if title else body
-        ids.add("_top")
-    seen: dict[str, int] = {}
-    for match in _ATX.finditer(body):
-        ids.add(_slug(_rendered_text(match[2]), seen))
-    return ids
-
-
 def _check_inert(text: str) -> None:
     prose = _prose(text)
     if "![" in prose:
@@ -365,19 +314,12 @@ def _check_inert(text: str) -> None:
         raise LandingError("the landing page links by absolute URL; link a neutral page")
 
 
-def _check_links(text: str, anchors: set[str], pages: Mapping[str, str]) -> None:
+def _check_links(text: str, pages: Mapping[str, str]) -> None:
+    """Every link names a page of the neutral tree. Fragments are checked against the
+    built HTML by ``check_built``, because only Astro knows the heading ids it renders."""
     for link in mdlinks.find_links(text, any_target=True):
         if link.target not in pages:
             raise LandingError(f"the landing page links {link.target}, which is no page")
-        fragment = link.fragment.removeprefix("#")
-        if fragment and fragment not in heading_ids(pages[link.target], titled=True):
-            raise LandingError(
-                f"the landing page links {link.target}#{fragment}, which is no heading id "
-                "of that page"
-            )
-    for anchor in re.findall(r"\]\(#([^)\s]+)\)", _prose(text)):
-        if anchor not in anchors:
-            raise LandingError(f"the landing page links #{anchor}, which is no heading")
 
 
 def assemble(source: str, sections: dict[str, str], pages: Mapping[str, str]) -> Landing:
@@ -404,7 +346,7 @@ def assemble(source: str, sections: dict[str, str], pages: Mapping[str, str]) ->
     page = Landing(title, tagline, tuple(actions), body)
     whole = page.markdown()
     _check_inert(whole)
-    _check_links(whole, heading_ids(body), pages)
+    _check_links(whole, pages)
     return page
 
 
@@ -431,3 +373,71 @@ def build(
     }
     text = source if source is not None else SOURCE.read_text(encoding="utf-8")
     return assemble(text, sections, pages)
+
+
+class _Page(HTMLParser):
+    """The element ids and the link targets of one built page."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.ids: set[str] = set()
+        self.hrefs: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        for name, value in attrs:
+            if value is None:
+                continue
+            if name == "id":
+                self.ids.add(value)
+            elif name == "href" and tag == "a":
+                self.hrefs.append(value)
+
+
+def _parse_built(path: Path) -> _Page:
+    page = _Page()
+    page.feed(path.read_text(encoding="utf-8"))
+    return page
+
+
+def check_built(dist: Path, base: str = "/") -> list[str]:
+    """The links of the built landing page whose fragment names no id on the page they
+    reach. ``base`` is the site's base path, which the built links carry."""
+    index = dist / "index.html"
+    if not index.is_file():
+        return [f"{index} is not built"]
+    landing_page = _parse_built(index)
+    prefix = "/" + base.strip("/") + "/" if base.strip("/") else "/"
+    problems = []
+    for href in landing_page.hrefs:
+        url = urlsplit(href)
+        if url.scheme or url.netloc or not url.fragment:
+            continue
+        path = url.path
+        if path.startswith(prefix):
+            path = path[len(prefix):]
+        if not path:
+            target, ids = index, landing_page.ids
+        else:
+            target = dist / path.strip("/") / "index.html" if path.endswith("/") else dist / path
+            if not target.is_file():
+                problems.append(f"{href}: {target} is not built")
+                continue
+            ids = _parse_built(target).ids
+        if unquote(url.fragment) not in ids:
+            problems.append(f"{href}: no element of {target.relative_to(dist)} has that id")
+    return problems
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Check the fragments of the built landing page.")
+    parser.add_argument("dist", type=Path, help="the built site, for example site/dist")
+    parser.add_argument("--base", default="/", help="the base path the site is built for")
+    args = parser.parse_args(argv)
+    problems = check_built(args.dist, args.base)
+    for problem in problems:
+        print(f"landing page: {problem}", file=sys.stderr)
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

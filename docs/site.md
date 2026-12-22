@@ -25,7 +25,7 @@ The site root, `/`, is a Starlight splash page that `scripts/docs/landing.py` as
 - `families`: `slopvac rules --format json`, the same core rules as the rule pages, counted per family. The catalog has no family field, so a family is the categories whose ids share their first segment, such as `ai-residue` and `ai-tells-register`, and its name is the words their titles share. A rule whose category is not in the catalog stops the build.
 - `exits`: The exit code of each lint step of the same run, the meaning that `slopvac --help` gives that code, and what its report says.
 
-A link in `docs/landing.md` names a page of the neutral tree, such as `guides/ci.md`, and the build rewrites it to its route. The build stops on a link to a page that does not exist, an anchor that names no heading id that Starlight renders for the linked page, an absolute URL, an image or raw HTML, so the copy cannot add an external resource. `scripts/docs/lint_guides.py` lints the assembled page with the repository's `slopvac.toml`, together with the guides, and the lychee check reads the built `index.html`.
+A link in `docs/landing.md` names a page of the neutral tree, such as `guides/ci.md`, and the build rewrites it to its route. The build stops on a link to a page that does not exist, an absolute URL, an image or raw HTML, so the copy cannot add an external resource. After `astro build`, the docs-site job runs `scripts/docs/landing.py` on `site/dist`, which stops on a link whose `#fragment` is no element id of the built page it reaches, so the check uses the ids Astro rendered. `scripts/docs/lint_guides.py` lints the assembled page with the repository's `slopvac.toml`, together with the guides, and the lychee check reads the built `index.html`.
 
 ## URL layout
 
