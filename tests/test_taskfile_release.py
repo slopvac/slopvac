@@ -1,4 +1,4 @@
-"""`just release` sends each version to the workflow that can publish it."""
+"""`task release` sends each version to the workflow that can publish it."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-JUST = shutil.which("just")
-pytestmark = pytest.mark.skipif(JUST is None, reason="just is not installed")
+TASK = shutil.which("task")
+pytestmark = pytest.mark.skipif(TASK is None, reason="task is not installed")
 
 FAKE = """#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$FAKE_LOG"
@@ -36,7 +36,7 @@ def release(tmp_path: Path, version: str, tag_exists: bool = True):
         "FAKE_EXIT": "0" if tag_exists else "2",
     }
     done = subprocess.run(
-        [JUST or "just", "release", version],
+        [TASK or "task", "-x", "release", f"VERSION={version}"],
         cwd=ROOT,
         env=env,
         capture_output=True,

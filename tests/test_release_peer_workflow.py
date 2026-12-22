@@ -249,7 +249,7 @@ def test_each_caller_names_its_own_file_and_the_other(workflow, provenance, peer
 
 
 def test_the_manual_dispatch_reaches_the_check_on_a_tag():
-    """`just` dispatches publish-pypi.yml on an existing tag. That run is not a push, so
+    """`task release` dispatches publish-pypi.yml on an existing tag. That run is not a push, so
     the check anchors it on the push it publishes."""
     assert "workflow_dispatch" in load("publish-pypi.yml")["on"]
     context = {

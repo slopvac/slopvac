@@ -192,7 +192,7 @@ The comparison follows `evals/gate.py` with one difference: the noise bound is t
 After an intended change to a rule, the corpus or the labels, record the baseline again from a clean checkout and commit it by itself:
 
 ```sh
-just accuracy-baseline
+task accuracy-baseline
 ```
 
 The recipe refuses a dirty tree and writes `evals/baselines/rust.json` with the commit it ran at and the manifest hash. Say in the pull request why the baseline moved.

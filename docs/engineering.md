@@ -45,7 +45,7 @@ Each rule gives a source. A repository source is a link. A source written as ski
 - Every crate except `slopvac-pcre2` sets `[lints] workspace = true`. Every crate inherits `version`, `edition`, `rust-version` and `license` from `[workspace.package]`. Source: [`Cargo.toml`](../Cargo.toml).
 - Keep the toolchain pin and the `rust-version` floor. `rust-toolchain.toml` pins the dev toolchain. `mise.toml` repeats its version, components and profile, so a global mise config does not override it. A global override file still wins. Bump both together. The quick-lint job fails when they differ. `rust-version` in `Cargo.toml` trails stable by two minor releases. Raise it only with a recorded reason. Source: [`Cargo.toml`](../Cargo.toml).
 - Pin a dependency only with a comment that gives the reason. Source: [`Cargo.toml`](../Cargo.toml) (`pcre2-sys`, `saphyr-parser`).
-- A new crate needs a `Cargo.lock` entry in `extra-files` of `release-please-config.json`. Run `just sync-release-please`. Source: [CONTRIBUTING, Rust workspace](../CONTRIBUTING.md#rust-workspace).
+- A new crate needs a `Cargo.lock` entry in `extra-files` of `release-please-config.json`. Run `task sync-release-please`. Source: [CONTRIBUTING, Rust workspace](../CONTRIBUTING.md#rust-workspace).
 
 ## API surface
 
@@ -295,7 +295,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - [ ] Dependencies point downward. The CLI wires libraries. No async runtime.
 - [ ] The CLI uses the clap builder API only (target).
 - [ ] A new crate has one theme, a theme name and a one-sentence purpose. A shared crate has at least two dependants and no domain types.
-- [ ] A new crate has a `release-please-config.json` entry (`just sync-release-please`).
+- [ ] A new crate has a `release-please-config.json` entry (`task sync-release-please`).
 - [ ] Filesystem, path, redaction and directory helpers come from `slopvac-fs` (target).
 - [ ] Regex escaping, line and column, and digests use their single home (target).
 - [ ] Config values keep their file, line and column.

@@ -248,17 +248,17 @@ def test_live_adapter_reproduces_the_recorded_output(tmp_path):
     assert live == json.loads(FIXTURE.read_text())
 
 
-# ---- the justfile recipe ----
+# ---- the Taskfile task ----
 
 
 @pytest.mark.skipif(
-    not shutil.which("just") or not shutil.which("uv"), reason="needs just and uv"
+    not shutil.which("task") or not shutil.which("uv"), reason="needs task and uv"
 )
-def test_just_recipe_keeps_a_spaced_argument_whole(tmp_path):
+def test_task_keeps_a_spaced_argument_whole(tmp_path):
     stored = tmp_path / "stored findings.json"
     stored.write_text("[]")
     proc = subprocess.run(
-        ["just", "eval-diagrams", "--findings", str(stored)],
+        ["task", "eval-diagrams", "--", "--findings", str(stored)],
         cwd=REPO,
         capture_output=True,
         text=True,

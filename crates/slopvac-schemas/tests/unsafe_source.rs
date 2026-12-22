@@ -3,7 +3,7 @@
 //! The reader rejects any character that `slopvac_sanitize::is_unsafe` flags. The schema's
 //! pattern is built from `slopvac_sanitize::unsafe_ranges`. This test ties the two, so a
 //! change to either side that lets them diverge fails here. It reads the generated schema,
-//! and `just generated` keeps the committed file equal to it.
+//! and `task generated` keeps the committed file equal to it.
 
 use std::collections::BTreeSet;
 

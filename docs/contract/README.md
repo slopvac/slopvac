@@ -45,7 +45,7 @@ The schemas in schemas/v3 are generated from the Rust types by slopvac-schemas. 
 
 Add the schema file and its conformance files. The harness in
 `tests/contract/test_schemas.py` discovers them, so the harness needs no code change. Run
-`just contract`.
+`task contract`.
 
 ## Prose
 

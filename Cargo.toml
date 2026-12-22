@@ -4,7 +4,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-# The cargo-fuzz harness needs nightly and is built only by `just fuzz`.
+# The cargo-fuzz harness needs nightly and is built only by `task fuzz`.
 exclude = ["fuzz"]
 
 [workspace.package]
@@ -45,7 +45,7 @@ comfy-table = { version = "8.0.1", default-features = false, features = [
 # Test-only: the PNG chunk checksums of the CLI binary-routing tests.
 crc32fast = "1.5"
 crossbeam-channel = "0.5"
-# Local benchmarks (`just bench`). `wrap_help` (a default feature) would reach the slopvac help
+# Local benchmarks (`task bench`). `wrap_help` (a default feature) would reach the slopvac help
 # output through feature unification, so it stays off. The version is the one that
 # `codspeed-divan-compat` 6.2.0 builds on: both need `divan-macros` at an exact version, and the
 # lock file holds one. Raise it with the compat crate.

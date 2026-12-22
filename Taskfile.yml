@@ -1,0 +1,280 @@
+# Task runner entry points. Run `task --list-all` for the names.
+# Arguments: named values go first (`task fuzz TARGET=config_load SECONDS=120`), free-form
+# arguments after `--` (`task generated -- --write`). Task turns a failing command's exit code
+# into 201; run `task -x <name>` to keep the command's own code (lint exit 2 is "incomplete").
+# Safety values stay inline in the commands: an inherited environment variable overrides
+# Taskfile `vars` and `env`.
+version: "3"
+
+tasks:
+  release:
+    desc: Dispatch stable publishing for an existing version tag; approve it in GitHub (VERSION=X.Y.Z).
+    summary: |
+      3.x and later publish the binary wheels from publish-pypi.yml, which checks for a
+      passed candidate first. Earlier versions publish from publish-lint.yml.
+    requires:
+      vars: [VERSION]
+    cmds:
+      - |
+        bash -euo pipefail -s -- {{.VERSION | squote}} <<'EOF'
+        version=$1
+        if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "expected stable version X.Y.Z, got $version" >&2
+            exit 2
+        fi
+        major="${BASH_REMATCH[1]}"
+        tag="v$version"
+        if ! git ls-remote --exit-code --refs origin "refs/tags/$tag" >/dev/null; then
+            echo "tag $tag does not exist on origin" >&2
+            exit 1
+        fi
+        if (( major >= 3 )); then
+            run_url="$(gh workflow run publish-pypi.yml --ref "$tag" -f tag="$tag" -f dry-run=false)"
+            note="Run checks for a passed candidate, then waits for the pypi environment approval."
+        else
+            run_url="$(gh workflow run publish-lint.yml --ref "$tag" -f dry-run=false -f target=pypi)"
+            note="Run waits for the pypi environment approval."
+        fi
+        printf '%s\n%s\n' "$run_url" "$note"
+        EOF
+
+  sync-release-please:
+    desc: Rewrite the generated parts of release-please-config.json.
+    summary: Cargo.lock extra-files for every workspace crate and one package per first-party plugin under plugins/.
+    cmds:
+      - python3 scripts/sync_release_please_crates.py
+
+  lint:
+    desc: Run the repository prose gate with the 3.x binary built from this checkout.
+    summary: |
+      Runs on the files after `--`, or without them on the set the `prose` job in lint.yml
+      gates. Exit 2 is incomplete, not clean; run `task -x lint` to keep it.
+    cmds:
+      - |
+        bash -uo pipefail -s -- {{.CLI_ARGS}} <<'EOF'
+        export SLOPVAC_NO_UPDATE_CHECK=1 SLOPVAC_OFFLINE=1
+        if (( $# > 0 )); then
+            exec cargo run --locked -q -p slopvac -- lint "$@"
+        fi
+        status=0
+        cargo run --locked -q -p slopvac -- lint \
+            README.md packages/slopvac-lint/README.md docs packages/slopvac-lint/docs || status=$?
+        comments=0
+        cargo run --locked -q -p slopvac -- lint --mode code-comments \
+            crates/slopvac/templates/slopvac.toml || comments=$?
+        exit $(( status > comments ? status : comments ))
+        EOF
+
+  schemas:
+    desc: Regenerate schemas/v3 from the Rust types.
+    cmds:
+      - cargo run -p slopvac-schemas -- write
+
+  accuracy-baseline:
+    desc: Record evals/baselines/rust.json for the offline accuracy gate.
+    summary: |
+      Run it from a clean checkout: the baseline names the commit it came from.
+      Commit the new file by itself.
+    cmds:
+      - |
+        bash -euo pipefail -s <<'EOF'
+        if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+            echo "the working tree has changes; record the baseline from a clean checkout" >&2
+            exit 2
+        fi
+        ACCURACY_RECORD=1 ACCURACY_COMMIT="$(git rev-parse HEAD)" \
+            cargo nextest run -p slopvac-engine --test accuracy --no-tests=fail \
+            -E 'test(=accuracy::no_rule_regressed_against_the_baseline)'
+        EOF
+
+  generated:
+    desc: Regenerate every committed generated file and fail on a git difference.
+    summary: |
+      CI runs the same. Pass `-- --write` to only regenerate, `-- --only NAME` for one
+      generator, `-- --changed` for the pre-push set.
+    cmds:
+      - python3 scripts/generated.py {{.CLI_ARGS}}
+
+  mutants:
+    desc: Run cargo-mutants over the workspace, or over PACKAGE (a crate name). Slow; needs cargo-mutants.
+    cmds:
+      - cargo mutants --locked{{if .PACKAGE}} --package {{.PACKAGE | squote}}{{end}}
+
+  bench:
+    desc: Run the engine lint benchmarks (crates/slopvac-engine/benches/lint.rs).
+    summary: CodSpeed runs them in CI; extra arguments after `--` go to divan.
+    cmds:
+      - cargo bench --locked -p slopvac-engine --bench lint -- {{.CLI_ARGS}}
+
+  fuzz:
+    desc: Fuzz TARGET (see fuzz/fuzz_targets) for SECONDS (default 60) on nightly. Needs cargo-fuzz.
+    requires:
+      vars: [TARGET]
+    cmds:
+      - >-
+          cargo +nightly fuzz run {{.TARGET | squote}} -- -max_total_time={{.SECONDS | default "60" |
+          squote}} -rss_limit_mb=4096
+
+  perf-wait-idle:
+    desc: Wait for a normal system load before measuring.
+    cmds:
+      - uv run --group profile python scripts/perf/perf.py wait-idle
+
+  perf-bench:
+    desc: Benchmark all scenarios or the selected SCENARIO; retain Hyperfine exports.
+    cmds:
+      - task: perf-wait-idle
+      - PERF_SCENARIO={{.SCENARIO | squote}} uv run --group profile python scripts/perf/perf.py bench --idle-checked
+
+  perf-import:
+    desc: Profile Python import time; PERF_OPEN=1 opens Tuna interactively.
+    cmds:
+      - task: perf-wait-idle
+      - PERF_SCENARIO={{.SCENARIO | squote}} uv run --group profile python scripts/perf/perf.py import --idle-checked
+
+  perf-cpu:
+    desc: Capture a pyinstrument text and HTML profile.
+    cmds:
+      - task: perf-wait-idle
+      - PERF_SCENARIO={{.SCENARIO | squote}} uv run --group profile python scripts/perf/perf.py cpu --idle-checked
+
+  perf-scalene:
+    desc: Capture Scalene JSON and its CLI rendering.
+    cmds:
+      - task: perf-wait-idle
+      - PERF_SCENARIO={{.SCENARIO | squote}} uv run --group profile python scripts/perf/perf.py scalene --idle-checked
+
+  perf-timeline:
+    desc: Capture a VizTracer JSON timeline.
+    cmds:
+      - task: perf-wait-idle
+      - PERF_SCENARIO={{.SCENARIO | squote}} uv run --group profile python scripts/perf/perf.py timeline --idle-checked
+
+  perf-mem:
+    desc: Capture Memray stats and an HTML flamegraph.
+    cmds:
+      - task: perf-wait-idle
+      - PERF_SCENARIO={{.SCENARIO | squote}} uv run --group profile python scripts/perf/perf.py mem --idle-checked
+
+  perf-spy:
+    desc: Record py-spy speedscope output with sudo (may prompt for a password).
+    cmds:
+      - task: perf-wait-idle
+      - PERF_SCENARIO={{.SCENARIO | squote}} uv run --group profile python scripts/perf/perf.py spy --idle-checked
+
+  perf:
+    desc: Run the benchmark and all profilers in sequence after one idle gate.
+    cmds:
+      - task: perf-wait-idle
+      - PERF_SCENARIO={{.SCENARIO | squote}} uv run --group profile python scripts/perf/perf.py all --idle-checked
+
+  perf-lines:
+    desc: Time each line of FUNCS (space-separated module:qualname) without decorators.
+    requires:
+      vars: [FUNCS]
+    cmds:
+      - task: perf-wait-idle
+      - >-
+          PERF_LINE_FUNCS={{.FUNCS | squote}} PERF_SCENARIO={{.SCENARIO | squote}} uv run --group profile
+          python scripts/perf/perf.py lines --idle-checked
+
+  perf-check:
+    desc: Compare BASE and HEAD in one interleaved run; report unless PERF_FAIL=1.
+    summary: Optional BASE=<ref> and SCENARIO=<name>.
+    cmds:
+      - task: perf-wait-idle
+      - >-
+          PERF_BASE={{.BASE | squote}} PERF_SCENARIO={{.SCENARIO | squote}} uv run --group profile python
+          scripts/perf/perf.py check --idle-checked
+
+  contract:
+    desc: Validate the v3 contract schemas and conformance corpus offline.
+    cmds:
+      - uv run --extra dev pytest tests/contract
+
+  docs:
+    desc: Generate the reference docs site source into build/site-src.
+    cmds:
+      - uv run python scripts/docs/build_site.py
+
+  docs-check:
+    desc: "Local check: build/site-src matches a fresh build, links resolve, schema ids match. Changes nothing."
+    cmds:
+      - uv run python scripts/docs/build_site.py --check
+
+  doc-rust:
+    desc: Build rustdoc for every workspace crate with warnings denied.
+    cmds:
+      - RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items
+
+  eval-run:
+    desc: Lint the eval corpus with ENGINE ('python' or a slopvac command) and store OUT.
+    cmds:
+      - >-
+          uv run python -m evals run --engine {{.ENGINE | default "python" | squote}} --out {{.OUT | default
+          "evals/.cache/results/latest.json" | squote}}
+
+  eval-diagrams:
+    desc: Recall and precision of the diagram rule pack on the LLM-written diagram set.
+    cmds:
+      - uv run python -m evals.diagrams {{.CLI_ARGS}}
+
+  eval-score:
+    desc: "Offline tier: score stored results without starting an engine (RESULTS, SPLIT)."
+    requires:
+      vars: [RESULTS]
+    cmds:
+      - uv run python -m evals score {{.RESULTS | squote}} --split {{.SPLIT | default "all" | squote}}
+
+  eval-ab:
+    desc: Paired A/B of two stored results (A, B, SPLIT); exits 1 when B regresses beyond noise.
+    requires:
+      vars: [A, B]
+    cmds:
+      - >-
+          uv run python -m evals ab {{.A | squote}} {{.B | squote}} --split {{.SPLIT | default "all" |
+          squote}} --fail-on-regression
+
+  eval-ratchet:
+    desc: Run the Python reference on the committed and derived corpus, then compare with the baseline (MODE).
+    cmds:
+      - |
+        bash -euo pipefail -s -- {{.MODE | default "report" | squote}} <<'EOF'
+        cache="${SLOPVAC_EVALS_CACHE:-evals/.cache}"
+        out="$(mktemp -d)"
+        trap 'rm -rf "$out"' EXIT
+        uv run python -m evals.build_derived --materialise --cache "$cache"
+        uv run python -m evals run --available --cache "$cache" --out "$out/results.json"
+        uv run python -m evals gate "$out/results.json" --baseline evals/baselines/python.json --mode "$1"
+        EOF
+
+  eval-baseline:
+    desc: Rebuild the committed baseline after an intended rule or corpus change.
+    cmds:
+      - |
+        bash -euo pipefail -s <<'EOF'
+        cache="${SLOPVAC_EVALS_CACHE:-evals/.cache}"
+        out="$(mktemp -d)"
+        trap 'rm -rf "$out"' EXIT
+        uv run python -m evals.build_derived --materialise --cache "$cache"
+        uv run python -m evals run --available --cache "$cache" --out "$out/results.json"
+        uv run python -m evals baseline "$out/results.json" --out evals/baselines/python.json
+        EOF
+
+  docs-site:
+    desc: Build the Starlight site into site/dist, then copy rustdoc to dist/api.
+    cmds:
+      - uv run python scripts/docs/build_site.py --starlight site
+      - cd site && npm ci && npm run build
+      - RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+      - rm -rf site/dist/api && cp -R target/doc site/dist/api
+
+  coverage:
+    desc: Measure Rust line coverage; writes target/llvm-cov/lcov.info and prints a summary.
+    summary: Needs cargo-llvm-cov and the llvm-tools-preview component.
+    cmds:
+      - mkdir -p target/llvm-cov
+      - >-
+          cargo llvm-cov nextest --workspace --locked --no-fail-fast --no-tests=pass --lcov --output-path
+          target/llvm-cov/lcov.info
+      - cargo llvm-cov report --summary-only

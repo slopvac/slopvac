@@ -3,17 +3,17 @@
 This local toolkit profiles Slopvac on developer machines. It does not add a CI job or block a release. Each command writes to `perf-results/<UTC timestamp>-<recipe>/`. Git ignores that directory. Each run writes `meta.json` with the Git revision, Slopvac and Python versions, OS, CPU count, start and end load, and tool paths and versions.
 
 Install the Python profiling group. Install `uv` and Git. Install `tar` and
-`env`. The toolkit also needs Hyperfine 2.x. The `just` recipes are optional.
+`env`. The toolkit also needs Hyperfine 2.x. The `task` tasks are optional.
 The profiling group contains six profilers.
-Mise can install `just` and Hyperfine 2.0.0. You can also use the host package
+Mise can install `task` and Hyperfine 2.0.0. You can also use the host package
 manager. The profiler group is not installed by the default sync. The Python driver
-runs without mise or just. Runtime commands do not download
+runs without mise or task. Runtime commands do not download
 tools from GitHub.
 
 ```sh
 mise install
 uv sync --group profile
-just --list
+task --list
 ```
 
 On Amazon Linux 2023 aarch64, the idle gate reads `/proc/loadavg` and uses `nproc`. macOS reads the load from `sysctl -n vm.loadavg`. The gate waits until the one-minute load is below `ncpu * PERF_IDLE_RATIO`. The default ratio is `0.5`. It polls every 15 seconds and times out after 1800 seconds.
@@ -40,12 +40,12 @@ may then be incomplete.
 Select one scenario with `SCENARIO`:
 
 ```sh
-PERF_SKIP_IDLE=1 PERF_RUNS=2 just perf-bench SCENARIO='startup --version'
+PERF_SKIP_IDLE=1 PERF_RUNS=2 task perf-bench SCENARIO='startup --version'
 ```
 
 ## Recipes
 
-`just --list` lists the recipes.
+`task --list` lists the tasks.
 
 | Recipe | Use |
 | --- | --- |
@@ -79,9 +79,9 @@ It removes environment settings that disable the notifier for that case.
 Before merging a release PR, run the report on an idle host. Inspect its Markdown table:
 
 ```sh
-just perf-check
+task perf-check
 # Or specify the BASE revision:
-just perf-check BASE=v2.14.0
+task perf-check BASE=v2.14.0
 ```
 
 The default BASE is the latest tag from `git describe --tags --abbrev=0`. Use `PERF_BASE` or the `BASE` argument to select a different commit or tag. The driver installs the package from both revisions. The table reports each revision's mean wall time and peak RSS, plus their deltas and the HEAD/BASE ratio.

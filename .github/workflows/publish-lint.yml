@@ -23,7 +23,7 @@ name: Publish slopvac
 # publishing.
 #
 # TRIGGER. Manual only. Start stable publishing on the matching `vX.Y.Z` tag with
-# `just release X.Y.Z`. The workflow queues the upload for approval in `pypi`;
+# `task release VERSION=X.Y.Z`. The workflow queues the upload for approval in `pypi`;
 # stable publishing never starts from a tag push.
 #
 # RELEASE CANDIDATES. Dispatch with `rc` set to build the next `X.Y.ZrcN` of the

@@ -4,7 +4,7 @@
 # CI, workflows, repository automation and this file.
 /.github/ @srobroek
 /scripts/ @srobroek
-/justfile @srobroek
+/Taskfile.yml @srobroek
 /.pre-commit-config.yaml @srobroek
 /.pre-commit-hooks.yaml @srobroek
 /.gitattributes @srobroek

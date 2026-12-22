@@ -3,8 +3,8 @@ ast-grep = "0.51.3"                  # Rust message-registry checks (sgconfig.ym
 python = "3.14.8"
 uv = "0.13.4"
 vale = "3.24.0"
+task = "3.55.0"                      # task runner; Taskfile.yml replaces the justfile
 "github:sharkdp/hyperfine" = "2.0.0"
-just = "1.59.0"                      # available via mise registry aqua:casey/just
 actionlint = "1.7.7"                 # the prek actionlint hook runs this pin
 shellcheck = "0.10.0"                # the prek actionlint hook requires it; the Ubuntu 24.04 runner has 0.9.0, which has no macOS arm64 build
 typos = "1.51.1"
@@ -20,7 +20,7 @@ rust = { version = "1.99.1", components = "clippy,rustfmt", profile = "minimal" 
 "cargo:cargo-sort" = "2.1.4"
 # The released 3.x CLI for `slopvac prime` and ad hoc runs: the latest 3.0.0 candidate's
 # wheel from PyPI, through mise's pipx backend, which installs with the uv pinned above.
-# Bump it with each candidate, then to 3.0.0. The repository prose gate (`just lint`)
+# Bump it with each candidate, then to 3.0.0. The repository prose gate (`task lint`)
 # builds the checkout instead, as CI does.
 # Bump this pin by hand at each release candidate; release-please does not update it.
 "pipx:slopvac" = "3.0.0rc9"

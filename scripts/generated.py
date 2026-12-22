@@ -353,7 +353,7 @@ def main(argv: list[str] | None = None) -> int:
         if pushed and pushed != git("rev-parse", "HEAD").strip():
             print(
                 "skipped: the pushed commit is not the checkout, so the work tree cannot "
-                "stand for it. CI runs the check; run `just generated` here to see it first."
+                "stand for it. CI runs the check; run `task generated` here to see it first."
             )
             return 0
         commits = push_range()

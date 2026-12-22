@@ -184,9 +184,9 @@ rust:
   # static job has, so a change to it must select that job.
   - 'tests/test_user_text_literal_files.py'
   - 'docs/reference/error-codes.lock'
-  # Generated from the plugin host's code table. `just generated` regenerates it.
+  # Generated from the plugin host's code table. `task generated` regenerates it.
   - 'docs/reference/plugin-protocol-codes.json'
-  # Generated from the message registry. `just generated` regenerates it.
+  # Generated from the message registry. `task generated` regenerates it.
   - 'docs/reference/error-codes.json'
   # Files outside crates/ that the crates embed with include_str!/include_bytes! or read
   # from their tests. tests/test_ci_routing.py derives the include_* paths from the
@@ -257,7 +257,7 @@ fuzz-locks:
 generated:
   - '.github/workflows/**'
   - 'scripts/generated.py'
-  - 'justfile'
+  - 'Taskfile.yml'
   - 'mise.toml'
   - 'crates/**'
   - 'Cargo.toml'

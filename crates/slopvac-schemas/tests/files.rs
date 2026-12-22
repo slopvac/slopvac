@@ -1,5 +1,5 @@
 //! `write` against a scratch repository root. Drift between the committed files and what `write`
-//! produces is caught by `just generated`, which regenerates in place and fails on a git diff.
+//! produces is caught by `task generated`, which regenerates in place and fails on a git diff.
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
 use std::fs;

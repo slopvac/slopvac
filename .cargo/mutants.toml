@@ -1,4 +1,4 @@
-# cargo-mutants configuration. Run it with `just mutants` (docs/testing-rust.md).
+# cargo-mutants configuration. Run it with `task mutants` (docs/testing-rust.md).
 # Mutation testing is slow and scheduled weekly; it never gates a pull request.
 
 # A mutant that makes code loop forever is caught by the timeout, which is this

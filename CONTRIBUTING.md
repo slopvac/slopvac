@@ -8,7 +8,7 @@ Slopvac 3.x is a Rust program. The engine and the CLI are a Cargo workspace unde
 mise install
 ```
 
-`mise.toml` pins the Rust toolchain, cargo-nextest, `just`, the supply-chain tools, and the released 3.x `slopvac` CLI for `slopvac prime` and ad hoc runs. `rust-toolchain.toml` pins the same Rust version, so a global mise `rust` setting does not override it. Run `just --list` to see the recipes.
+`mise.toml` pins the Rust toolchain, cargo-nextest, `task`, the supply-chain tools, and the released 3.x `slopvac` CLI for `slopvac prime` and ad hoc runs. `rust-toolchain.toml` pins the same Rust version, so a global mise `rust` setting does not override it. Run `just --list` to see the recipes.
 
 Python remains for three parts: the eval harness under `evals/` and the repository scripts and their tests under `tests/`, the plugin SDK in `packages/slopvac-plugin`, and the rule-data generators, which read the 2.x package in `packages/slopvac-lint`. The 2.x package is frozen and gets no fixes. Install the Python environment with `uv sync --extra dev` and run the Python tests from the repository root:
 
@@ -34,20 +34,20 @@ Run one crate's tests with `cargo nextest run -p <crate>`. nextest does not run 
 
 Requirements for every Rust change, and the checklist reviewers use, are in [`docs/engineering.md`](docs/engineering.md).
 
-A new crate needs a `Cargo.lock` entry in `extra-files` in `release-please-config.json`, or the release PR does not bump its version. After you add or remove a crate, run `just sync-release-please` to rewrite those entries. The `just generated` check covers that script too.
+A new crate needs a `Cargo.lock` entry in `extra-files` in `release-please-config.json`, or the release PR does not bump its version. After you add or remove a crate, run `task sync-release-please` to rewrite those entries. The `task generated` check covers that script too.
 
-`just generated` checks every committed generated file, in CI and in the pre-push hook. It regenerates each file in place and fails on any git difference. It covers these files:
+`task generated` checks every committed generated file, in CI and in the pre-push hook. It regenerates each file in place and fails on any git difference. It covers these files:
 
 - the schemas under `schemas/v3`, the reference data files and `docs/migrate-2-to-3.md`
 - the Unicode tables of `slopvac-text` and `slopvac-sanitize`
 - `release-please-config.json`
 - the RST fixtures, the token cover fixture and the SDK models.
 
-Run `just generated --write` to regenerate without the check. A generator owns its output directory, so a file that no generator writes any more shows up as a deletion.
+Run `task generated -- --write` to regenerate without the check. A generator owns its output directory, so a file that no generator writes any more shows up as a deletion.
 
-The fixtures that record what the 2.x implementation does are not in that check. Run them once, by hand, before 3.0 ships: `just generated --group pre-release-once`. No workflow runs them (bead slopvac-8l4.23.166).
+The fixtures that record what the 2.x implementation does are not in that check. Run them once, by hand, before 3.0 ships: `task generated -- --group pre-release-once`. No workflow runs them (bead slopvac-8l4.23.166).
 
-A first-party plugin under `plugins/<name>/` needs its own release-please package. After you add or remove a plugin directory, run `just sync-release-please` too. The [plugin versions](docs/release/distribution.md#plugin-versions) section describes the package it generates.
+A first-party plugin under `plugins/<name>/` needs its own release-please package. After you add or remove a plugin directory, run `task sync-release-please` too. The [plugin versions](docs/release/distribution.md#plugin-versions) section describes the package it generates.
 
 ## Prose checks
 
@@ -57,7 +57,7 @@ Run Slopvac's repository prose gate on the files you changed:
 cargo run -p slopvac -- lint <files>
 ```
 
-This builds the 3.x binary from your checkout and applies the root `slopvac.toml`. `just lint` with no arguments runs the same binary on the set that the `prose` job in `lint.yml` gates: `README.md`, `packages/slopvac-lint/README.md`, and the supported files under `docs/` and `packages/slopvac-lint/docs/`, subject to the `slopvac.toml` exclusions. A new doc is gated as soon as it is added. Exit 1 means a finding failed the gate. Exit 2 means the run was incomplete or the invocation was invalid, for example a `slopvac.toml` with no `schema_version`. Exit 2 is not clean, and the `prose` job fails on it. Fix the cause and rerun. Fix findings before you open a pull request.
+This builds the 3.x binary from your checkout and applies the root `slopvac.toml`. `task lint` with no arguments runs the same binary on the set that the `prose` job in `lint.yml` gates: `README.md`, `packages/slopvac-lint/README.md`, and the supported files under `docs/` and `packages/slopvac-lint/docs/`, subject to the `slopvac.toml` exclusions. A new doc is gated as soon as it is added. Exit 1 means a finding failed the gate. Exit 2 means the run was incomplete or the invocation was invalid, for example a `slopvac.toml` with no `schema_version`. Exit 2 is not clean, and the `prose` job fails on it. Fix the cause and rerun. Fix findings before you open a pull request.
 
 ## Rust checks
 
@@ -81,11 +81,11 @@ The ruleset tests check that each lexical rule has an example, that each `bad` e
 
 ## Stable releases and release candidates
 
-Merge the release PR. Then run `just release X.Y.Z` to start publishing from the matching `vX.Y.Z` tag. For 3.0.0 and later, the recipe starts `publish-pypi.yml`, which publishes the binary wheels once a passed candidate has tested the same tree. The workflow waits for approval in the `pypi` environment before it publishes to PyPI.
+Merge the release PR. Then run `task -x release VERSION=X.Y.Z` to start publishing from the matching `vX.Y.Z` tag. For 3.0.0 and later, the recipe starts `publish-pypi.yml`, which publishes the binary wheels once a passed candidate has tested the same tree. The workflow waits for approval in the `pypi` environment before it publishes to PyPI.
 
 You cut a 3.x candidate by pushing an `rc/vX.Y.Z-rc.N` tag. See [release candidates](docs/release/candidates.md).
 
-2.x is frozen. `publish-lint.yml` still publishes a 2.x release, by hand only, if a security fix ever needs one. `just release` starts it for a version below 3.0.0.
+2.x is frozen. `publish-lint.yml` still publishes a 2.x release, by hand only, if a security fix ever needs one. `task release` starts it for a version below 3.0.0.
 
 Plain installs and `slopvac@latest` stay on the latest stable release. The package README lists how to opt in to a candidate.
 

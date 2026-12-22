@@ -5,7 +5,7 @@
 //! the eval corpus, `evals/defect-bank.json` and the hand-judged labels. It blocks a rule
 //! getting worse. It is not an absolute accuracy bar.
 //!
-//! Record the baseline with `just accuracy-baseline`.
+//! Record the baseline with `task accuracy-baseline`.
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -412,7 +412,7 @@ mod accuracy {
 
     /// The ratchet: no rule is worse than the committed baseline beyond sampling noise.
     ///
-    /// With `ACCURACY_RECORD=1` it writes the baseline instead (`just accuracy-baseline`).
+    /// With `ACCURACY_RECORD=1` it writes the baseline instead (`task accuracy-baseline`).
     #[test]
     fn no_rule_regressed_against_the_baseline() {
         let started = std::time::Instant::now();
@@ -453,7 +453,7 @@ mod accuracy {
         if let Err(m) = check_manifest(&baseline.manifest_sha256, &run.manifest_sha256) {
             return Err(format!(
                 "the baseline was recorded from another corpus manifest (baseline {}, current {}); \
-                 record it again with `just accuracy-baseline`",
+                 record it again with `task accuracy-baseline`",
                 m.baseline, m.current
             ));
         }

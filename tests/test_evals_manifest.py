@@ -13,6 +13,7 @@ import tomllib
 from collections import Counter
 
 import pytest
+import yaml
 
 from evals import build_derived, runner, scoring, twins
 from evals import corpuslib as lib
@@ -430,12 +431,16 @@ def test_rust_disabled_rules_are_the_finding_rules_in_categories_the_eval_leaves
 
 
 def test_the_python_baseline_skips_the_formats_the_generator_assumes():
+    tasks = yaml.safe_load((lib.EVALS_DIR.parent / "Taskfile.yml").read_text("utf-8"))["tasks"]
     recipes = [
         line
-        for line in (lib.EVALS_DIR.parent / "justfile").read_text("utf-8").splitlines()
+        for task in tasks.values()
+        for cmd in task.get("cmds", [])
+        if isinstance(cmd, str)
+        for line in cmd.splitlines()
         if "python -m evals run --available" in line
     ]
-    assert len(recipes) == 2  # eval and eval-baseline
+    assert len(recipes) == 2  # eval-ratchet and eval-baseline
     assert not any("--skip-format" in line for line in recipes)  # the baseline includes rst
     assert build_derived.PYTHON_SKIPPED_FORMATS == {"rst"} | runner.PYTHON_UNSUPPORTED
 
