@@ -11,7 +11,15 @@ use schemars::transform::RecursiveTransform;
 use serde_json::{Map, Value, json};
 
 /// Where the v3 schemas are published; each file's `$id` is this base plus its file name.
-pub(crate) const BASE: &str = "https://slopvac.github.io/slopvac/schemas/v3/";
+/// It is `schema_base` of `docs/site.toml`, which the build script reads.
+pub(crate) const BASE: &str = match option_env!("SLOPVAC_SCHEMA_BASE") {
+    Some(base) => base,
+    None => SHIPPED_BASE,
+};
+
+/// The base for a build without `docs/site.toml`, such as one from a source distribution.
+/// A test keeps it equal to `schema_base`.
+pub(crate) const SHIPPED_BASE: &str = "https://slopvac.dev/schemas/v3/";
 
 /// A lower-case letter, then lower-case letters, digits and hyphens: pack, category, genre
 /// and context ids.
@@ -230,6 +238,27 @@ fn strip_string_type(schema: &mut Schema) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `schema_base` of `docs/site.toml`, read with a TOML parser.
+    fn configured_schema_base() -> String {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/site.toml");
+        let site: toml::Table = std::fs::read_to_string(path).unwrap().parse().unwrap();
+        site["schema_base"].as_str().unwrap().to_owned()
+    }
+
+    #[test]
+    fn the_schema_base_comes_from_docs_site_toml() {
+        assert_eq!(BASE, configured_schema_base());
+        assert_eq!(
+            id("common.schema.json"),
+            format!("{BASE}common.schema.json")
+        );
+    }
+
+    #[test]
+    fn the_shipped_base_equals_the_configured_one() {
+        assert_eq!(SHIPPED_BASE, configured_schema_base());
+    }
 
     #[test]
     fn number_at_most_matches_exactly_the_numbers_up_to_the_bound() {

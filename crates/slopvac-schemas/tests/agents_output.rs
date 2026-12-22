@@ -20,7 +20,7 @@ use slopvac_agents::review::{
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-const BASE: &str = "https://slopvac.github.io/slopvac/schemas/v3";
+const BASE: &str = "https://slopvac.dev/schemas/v3";
 const ORIGINAL: &str = include_str!("../../slopvac-agents/tests/fixtures/claims/original.md");
 const REVISED: &str = include_str!("../../slopvac-agents/tests/fixtures/claims/revised.md");
 

@@ -17,7 +17,7 @@ use serde_json::Value;
 use slopvac_plugin_loader::Manifest;
 use slopvac_schemas::generate;
 
-const BASE: &str = "https://slopvac.github.io/slopvac/schemas/v3/";
+const BASE: &str = "https://slopvac.dev/schemas/v3/";
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")

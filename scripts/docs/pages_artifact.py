@@ -1,0 +1,142 @@
+"""Finish the built docs site for GitHub Pages: the custom domain and the old base.
+
+    uv run python scripts/docs/pages_artifact.py site/dist
+
+Run it on the built site after rustdoc is copied in. It reads ``docs/site.toml``
+and changes only the directory it is given:
+
+- ``CNAME`` names the host of ``site_url``, so the artifact carries the custom domain.
+- Under the base path of ``legacy_url`` (``/slopvac/``, the base before the move), each schema and
+  each ``llms`` text file is a byte-for-byte copy, and each HTML page is a small page
+  that redirects to the same page under ``site_url``. GitHub Pages has no server
+  redirects, so the pages redirect with ``<meta http-equiv="refresh">``. Without
+  ``legacy_url`` the step writes ``CNAME`` only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+import posixpath
+import shutil
+import sys
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from build_site import SITE_CONFIG, Site, load_site
+
+
+@dataclass(frozen=True)
+class Copy:
+    """Serve the file at ``source`` (relative to the site root) unchanged."""
+
+    source: str
+
+
+@dataclass(frozen=True)
+class Redirect:
+    """Serve a page that sends the reader to ``target``, an absolute URL."""
+
+    target: str
+
+
+Entry = Copy | Redirect
+
+
+def cname(site: Site) -> str:
+    """The ``CNAME`` file body: the host of ``site_url``."""
+    host = urlsplit(site.url).hostname
+    if not host:
+        raise SystemExit(f"site_url {site.url!r} has no host")
+    return host + "\n"
+
+
+def _page_url(site: Site, path: str) -> str:
+    """The URL a built HTML file serves at: ``a/index.html`` is ``a/``."""
+    if posixpath.basename(path) == "index.html":
+        path = posixpath.dirname(path)
+        path = f"{path}/" if path else ""
+    return site.url + path
+
+
+def legacy_plan(paths: Iterable[str], site: Site) -> dict[str, Entry]:
+    """What the site serves under the old base path, keyed by path below the site root.
+
+    ``paths`` are the files of the built site, relative to its root. Schemas and the
+    ``llms`` files are copied; HTML pages redirect; other assets are left out.
+    """
+    if site.legacy_base is None:
+        return {}
+    legacy = site.legacy_base.strip("/")
+    schemas = site.schema_path("")
+    plan: dict[str, Entry] = {}
+    for path in sorted(paths):
+        if path == legacy or path.startswith(f"{legacy}/") or path == "404.html":
+            continue
+        if path.startswith(schemas) and path.endswith(".json"):
+            plan[f"{legacy}/{path}"] = Copy(path)
+        elif "/" not in path and path.startswith("llms") and path.endswith(".txt"):
+            plan[f"{legacy}/{path}"] = Copy(path)
+        elif path.endswith(".html"):
+            plan[f"{legacy}/{path}"] = Redirect(_page_url(site, path))
+    return plan
+
+
+def redirect_page(target: str) -> str:
+    """A page that moves the reader to ``target`` and tells search engines it moved."""
+    url = html.escape(target, quote=True)
+    return (
+        "<!doctype html>\n"
+        '<html lang="en">\n'
+        "<head>\n"
+        '<meta charset="utf-8">\n'
+        "<title>Moved</title>\n"
+        f'<link rel="canonical" href="{url}">\n'
+        '<meta name="robots" content="noindex">\n'
+        f'<meta http-equiv="refresh" content="0; url={url}">\n'
+        "</head>\n"
+        f'<body><p>This page moved to <a href="{url}">{url}</a>.</p></body>\n'
+        "</html>\n"
+    )
+
+
+def files_below(root: Path) -> list[str]:
+    return sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+
+
+def finish(dist: Path, site: Site) -> dict[str, Entry]:
+    """Write ``CNAME`` and the legacy tree into ``dist``; return the legacy plan."""
+    if site.legacy_base is not None:
+        legacy = dist / site.legacy_base.strip("/")
+        if legacy.exists():
+            shutil.rmtree(legacy)
+    plan = legacy_plan(files_below(dist), site)
+    (dist / "CNAME").write_text(cname(site))
+    for path, entry in plan.items():
+        target = dist / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(entry, Copy):
+            shutil.copyfile(dist / entry.source, target)
+        else:
+            target.write_text(redirect_page(entry.target))
+    return plan
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    parser.add_argument("dist", type=Path, help="the built site, such as site/dist")
+    parser.add_argument("--config", type=Path, default=SITE_CONFIG)
+    args = parser.parse_args(argv)
+    if not (args.dist / "index.html").is_file():
+        print(f"{args.dist}: no built site (index.html is missing)", file=sys.stderr)
+        return 1
+    plan = finish(args.dist, load_site(args.config))
+    copies = sum(isinstance(e, Copy) for e in plan.values())
+    print(f"CNAME written; {copies} copies and {len(plan) - copies} redirects under the old base")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

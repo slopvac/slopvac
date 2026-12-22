@@ -293,7 +293,7 @@
       "type": "object"
     }
   },
-  "$id": "https://slopvac.github.io/slopvac/schemas/v3/claims.schema.json",
+  "$id": "https://slopvac.dev/schemas/v3/claims.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "The document that `slopvac claims` prints by default: the sentences a revision changed or added, and the original sentences it dropped, with the literals and negations that differ. It is public output.",
   "properties": {

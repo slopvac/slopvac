@@ -6,12 +6,13 @@
 Pages are plain Markdown with no site-generator front matter, so any renderer
 can consume the tree. Raw JSON Schema files are written at their identity path,
 ``schemas/<api>/<name>``, so the file path under the site root plus the site URL
-equals the published ``$id``.
+is the schema's URL, and the schema's ``$id`` is ``schema_base`` plus its name.
 
-The site address comes from ``docs/site.toml``. Committed schemas carry an
-author-side ``$id`` prefix. Publishing rewrites that prefix to the configured
-site URL, so changing ``site_url`` (for example for a custom domain) needs no
-edit to the committed schemas.
+The site address comes from ``docs/site.toml``. ``site_url`` is where the site is
+served; ``schema_base`` is the ``$id`` prefix of every committed schema, a
+separate key, because a v3 ``$id`` is fixed within its version. The build
+publishes the committed schemas byte for byte and fails when their prefix is not
+``schema_base``.
 
 The hand-written guides in ``docs/guides/`` publish as ``guides/<slug>/`` with an index
 page; ``guide_pages`` rewrites their links.
@@ -113,12 +114,17 @@ class Site:
 
     url: str
     api_version: str
+    schema_base: str
+    # The base path of ``legacy_url``, where the site was served before it moved,
+    # such as ``/slopvac/``; None when no redirect window is open.
+    legacy_base: str | None = None
 
     def versioned_url(self, path: str) -> str:
         return f"{self.url}{self.api_version}/{path}"
 
     def schema_url(self, name: str) -> str:
-        return f"{self.url}{self.schema_path(name)}"
+        """The ``$id`` of the schema file ``name``."""
+        return f"{self.schema_base}{name}"
 
     def schema_path(self, name: str) -> str:
         return f"schemas/{self.api_version}/{name}"
@@ -129,7 +135,29 @@ def load_site(path: Path = SITE_CONFIG) -> Site:
     url = data["site_url"]
     if not url.endswith("/"):
         raise SystemExit(f"{path}: site_url must end with a slash")
-    return Site(url=url, api_version=data["api_version"])
+    api_version = data["api_version"]
+    schema_base = data["schema_base"]
+    if not (
+        schema_base.startswith("https://")
+        and schema_base.endswith(f"/schemas/{api_version}/")
+    ):
+        raise SystemExit(
+            f"{path}: schema_base must be an https URL ending in /schemas/{api_version}/"
+        )
+    legacy_url = data.get("legacy_url")
+    legacy_base = None
+    if legacy_url is not None:
+        legacy_base = urlsplit(legacy_url).path
+        if not (legacy_url.startswith("https://") and legacy_base.endswith("/") and legacy_base != "/"):
+            raise SystemExit(
+                f"{path}: legacy_url must be an https URL with a base path, such as https://host/old/"
+            )
+    return Site(
+        url=url,
+        api_version=api_version,
+        schema_base=schema_base,
+        legacy_base=legacy_base,
+    )
 
 
 def rule_name(category: str, local: str) -> str:
@@ -449,9 +477,9 @@ def generate_rules(listing: dict, site: Site | None = None) -> Pages:
 def generate_schemas(site: Site, schemas_dir: Path = SCHEMAS_DIR) -> Pages:
     """Publish each committed schema at its identity path, plus an index.
 
-    The committed ``$id`` prefix is an author-side placeholder: every schema must
-    use the same prefix and end it with its own file name. Publishing replaces
-    that prefix with the configured site URL.
+    Every schema's ``$id`` must be ``schema_base`` plus its own file name; a
+    schema with another prefix stops the build. The files publish unchanged, so
+    the published bytes are the committed bytes.
     """
     # The site publishes the committed schemas; `slopvac-schemas check` keeps them equal to the generator output.
     sources = {
@@ -466,11 +494,14 @@ def generate_schemas(site: Site, schemas_dir: Path = SCHEMAS_DIR) -> Pages:
         prefixes.add(schema_id.removesuffix(name))
     if len(prefixes) > 1:
         raise SystemExit(f"schemas use different $id prefixes: {sorted(prefixes)}")
+    if prefixes and prefixes != {site.schema_base}:
+        raise SystemExit(
+            f"schemas use the $id prefix {prefixes.pop()!r}, but schema_base is "
+            f"{site.schema_base!r}; run `python3 scripts/generated.py`"
+        )
     pages: Pages = {}
     index = ["# Schemas", "", f"JSON Schema files for API {site.api_version}.", ""]
     for name, text in sources.items():
-        for prefix in prefixes:
-            text = text.replace(prefix, f"{site.url}{site.schema_path('')}")
         pages[site.schema_path(name)] = text
         title = _text(json.loads(text).get("title", ""))
         index.append(f"- [{name}]({site.api_version}/{name}): {title}")
@@ -827,15 +858,14 @@ def broken_links(pages: Pages) -> list[str]:
 
 
 def schema_id_problems(pages: Pages, site: Site) -> list[str]:
-    """Published schema files whose ``$id`` is not their site URL."""
+    """Published schema files whose ``$id`` is not ``schema_base`` plus their name."""
     problems = []
     for path, text in pages.items():
         if path.endswith(".schema.json"):
             schema_id = json.loads(text).get("$id")
-            if schema_id != site.url + path:
-                problems.append(
-                    f"{path}: $id is {schema_id!r}, expected {site.url + path!r}"
-                )
+            expected = site.schema_url(posixpath.basename(path))
+            if path != site.schema_path(posixpath.basename(path)) or schema_id != expected:
+                problems.append(f"{path}: $id is {schema_id!r}, expected {expected!r}")
     return problems
 
 

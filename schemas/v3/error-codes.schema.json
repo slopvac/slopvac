@@ -53,7 +53,7 @@
       "type": "object"
     }
   },
-  "$id": "https://slopvac.github.io/slopvac/schemas/v3/error-codes.schema.json",
+  "$id": "https://slopvac.dev/schemas/v3/error-codes.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Every error and notice code of the registry and every retired one, as the generated file `docs/reference/error-codes.json`.",

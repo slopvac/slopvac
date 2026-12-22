@@ -4,3 +4,5 @@ dist/
 generated/
 public/schemas/
 src/content/docs/v3/
+public/llms.txt
+public/llms-full.txt

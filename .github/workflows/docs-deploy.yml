@@ -56,3 +56,20 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  # Fetches the home page, a rule page, llms.txt and a schema from slopvac.dev, and the
+  # schema at the old GitHub Pages address, and checks status 200 and the schema $id.
+  # It retries for about five minutes while the deploy and the CDN catch up.
+  probe:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Probe the deployed site
+        run: python3 scripts/docs/probe_site.py

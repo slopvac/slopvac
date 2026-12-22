@@ -269,12 +269,13 @@ tasks:
         EOF
 
   docs-site:
-    desc: Build the Starlight site into site/dist, then copy rustdoc to dist/api.
+    desc: Build the Starlight site into site/dist, copy rustdoc to dist/api, and add CNAME and the old-base redirects.
     cmds:
       - uv run python scripts/docs/build_site.py --starlight site
       - cd site && npm ci && npm run build
       - RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
       - rm -rf site/dist/api && cp -R target/doc site/dist/api
+      - uv run python scripts/docs/pages_artifact.py site/dist
 
   coverage:
     desc: Measure Rust line coverage; writes target/llvm-cov/lcov.info and prints a summary.

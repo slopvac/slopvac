@@ -15,7 +15,7 @@ use slopvac_diagrams::Format;
 use slopvac_engine::{Engine, Input, Settings};
 use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, NoticeLevel};
 
-const BASE: &str = "https://slopvac.github.io/slopvac/schemas/v3/";
+const BASE: &str = "https://slopvac.dev/schemas/v3/";
 
 /// A validator for one `Notice` of the published `lint-report` schema.
 fn notice_validator() -> jsonschema::Validator {

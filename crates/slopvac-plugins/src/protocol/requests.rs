@@ -533,7 +533,7 @@ mod tests {
         assert_eq!(request_len("recipe/plan", &params), Ok(want.len()));
     }
 
-    const BASE: &str = "https://slopvac.github.io/slopvac/schemas/v3";
+    const BASE: &str = "https://slopvac.dev/schemas/v3";
 
     fn schemas() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../schemas/v3")

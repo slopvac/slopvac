@@ -19,7 +19,7 @@ use slopvac_model::SchemaVersion;
 use slopvac_schemas::generate;
 use slopvac_styles::Style;
 
-const BASE: &str = "https://slopvac.github.io/slopvac/schemas/v3/";
+const BASE: &str = "https://slopvac.dev/schemas/v3/";
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")

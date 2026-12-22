@@ -430,7 +430,7 @@
       "type": "object"
     }
   },
-  "$id": "https://slopvac.github.io/slopvac/schemas/v3/rules-output.schema.json",
+  "$id": "https://slopvac.dev/schemas/v3/rules-output.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "The document that `slopvac rules --format json` prints. `slopvac explain RULE --format json` prints one entry of its `rules` list, described by `$defs/ExplainOutput`. Rule entries carry the qualified rule id and the facts the binary adds to the authoring shape in rule.schema.json: the category, the match kind, the documentation link and the severity after the configuration layers. This is an output document, so it is not valid input for a rule or category file. Unknown keys are errors, and keys that start with `x-` are ignored.",

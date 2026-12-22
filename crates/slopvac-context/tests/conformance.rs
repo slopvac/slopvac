@@ -18,7 +18,7 @@ mod conformance {
     use serde_json::Value;
     use slopvac_context::{GenreSpec, TaggerSpec};
 
-    const BASE: &str = "https://slopvac.github.io/slopvac/schemas/v3";
+    const BASE: &str = "https://slopvac.dev/schemas/v3";
 
     fn schemas() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/v3")
@@ -209,12 +209,16 @@ mod conformance {
     /// the valid conformance files and the built-in genre and tagger files of that time.
     #[test]
     fn schema_evolution_is_additive() {
+        // The snapshots keep the `$id` of their time. The prefix moved to slopvac.dev later
+        // (owner decision D1), so each takes the current `$id` and the shapes are compared.
+        let before_schema = |file: &str| {
+            let mut schema = read_json(&before(file));
+            schema["$id"] = Value::String(format!("{BASE}/{file}"));
+            schema
+        };
         let old_schemas = [
-            ("genre.schema.json", read_json(&before("genre.schema.json"))),
-            (
-                "tagger.schema.json",
-                read_json(&before("tagger.schema.json")),
-            ),
+            ("genre.schema.json", before_schema("genre.schema.json")),
+            ("tagger.schema.json", before_schema("tagger.schema.json")),
         ];
         let yaml_list = |file: &str| -> Vec<Value> {
             let v: Value =

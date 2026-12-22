@@ -4,13 +4,17 @@ The reference documentation is generated, so it cannot drift from the code and d
 
 ## Hosting
 
-The site is served from GitHub Pages. The address, including the base path, is one value: `site_url` in `docs/site.toml`. A custom domain later changes that value only. No generator or test writes the host name.
+The site is served from GitHub Pages at `https://slopvac.dev/`, a custom domain behind Cloudflare. The address, including the base path, is one value: `site_url` in `docs/site.toml`. No generator or test writes the host name. The rule links in `slopvac` output use the same value, which `crates/slopvac-report/build.rs` compiles in.
 
-The committed schemas under `schemas/v3/` carry an author-side `$id` prefix. Every schema must use the same prefix and end its `$id` with its own file name. Publishing rewrites that prefix, in `$id` and in cross-schema `$ref` values, to `site_url` followed by `schemas/v3/`. A published schema file is therefore at the path that its `$id` names. `task docs-check` and the test suite fail when a published `$id` does not equal the site URL plus the file path.
+The schema `$id` prefix is a separate key, `schema_base`, because a v3 `$id` is fixed within its version ([policies.md](contract/policies.md), section 3.2). `crates/slopvac-model/build.rs` reads it, so `python3 scripts/generated.py` writes it into every committed schema under `schemas/v3/`. The build publishes the committed schemas byte for byte and fails when their `$id` prefix is not `schema_base`. A published schema file is therefore at the path that its `$id` names. `task docs-check` and the test suite fail when a published `$id` does not equal `schema_base` plus the file name.
+
+Before the move to slopvac.dev the site was served at `legacy_url`, `https://slopvac.github.io/slopvac/`. With the custom domain set, GitHub Pages sends that address to the same path on slopvac.dev. `scripts/docs/pages_artifact.py` keeps that path working: under `/slopvac/` it writes a byte-identical copy of each schema and of the `llms` files, and a redirect page for each page. It also writes `CNAME`. Removing `legacy_url` ends the redirect window.
+
+After a deploy, `scripts/docs/probe_site.py` fetches the home page, a rule page, `llms.txt` and a schema, at the new address and at the old one. It checks for status 200 and for the `$id` from `schema_base`. The deploy workflow runs it, and you can run it by hand with `python3 scripts/docs/probe_site.py`.
 
 The site generator is Starlight (Astro), in `site/`. The build first writes plain Markdown with no framework front matter into a neutral directory. `--starlight site` then adapts that tree: the title moves into front matter, and links become route-relative so that they work under any base path. Generated content goes to `site/src/content/docs/v3/` and raw schemas to `site/public/schemas/v3/`. Both are ignored by git.
 
-The base path comes from `site_url`. `DOCS_BASE` overrides it for a preview build.
+The base path comes from `site_url`. `DOCS_BASE` overrides it for a preview build or for the subpath link check.
 
 ## URL layout
 
@@ -43,10 +47,11 @@ GitHub Pages publishes the site from `.github/workflows/docs-deploy.yml` on push
 4. Lint the generated Markdown with slopvac. `docs/site-lint.toml` holds the gate settings.
 5. Build the Starlight site.
 6. Build rustdoc with warnings denied and copy it to `dist/api`.
-7. Check internal links with lychee.
-8. In a run of `docs-deploy.yml`, upload the site as the Pages artifact. That includes a manual run on another ref. Only a run on `main` deploys the artifact.
+7. Write `CNAME` and the `/slopvac/` copies and redirect pages (`scripts/docs/pages_artifact.py`).
+8. Check internal links with lychee at the root base, then build the site again at the `/slopvac/` subpath and check it there too.
+9. In a run of `docs-deploy.yml`, upload the root-base site as the Pages artifact. That includes a manual run on another ref. Only a run on `main` deploys the artifact, and a probe job then checks the live site.
 
-Guides link to other guides and docs with plain relative Markdown paths. The build refuses an angle-bracket destination such as `[text](<file.md>)` and names the guide. A root-relative link is kept as written, so it must include the site base, for example `/slopvac/v3/cli/`.
+Guides link to other guides and docs with plain relative Markdown paths. The build refuses an angle-bracket destination such as `[text](<file.md>)` and names the guide. A root-relative link is kept as written, so it must include the site base, for example `/v3/cli/`.
 
 The repository publishes with the GitHub Actions source. Changing the source in the repository settings stops deployment.
 

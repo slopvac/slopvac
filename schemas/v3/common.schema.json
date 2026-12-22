@@ -179,7 +179,7 @@
       "type": "object"
     }
   },
-  "$id": "https://slopvac.github.io/slopvac/schemas/v3/common.schema.json",
+  "$id": "https://slopvac.dev/schemas/v3/common.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Shared $defs referenced by every v3 artifact schema.",
   "title": "slopvac v3 shared definitions"

@@ -1,8 +1,22 @@
-# The one place the published docs address is written. build_site.py reads it.
-# Publishing rewrites the `$id` prefix of every committed schema to this URL. A
-# v3 `$id` is fixed within its version (docs/contract/policies.md), so a custom
-# domain must not rewrite it. Moving to a new domain waits on the owner's decision
-# on a separate `schema_base` key. Include the base path and end the value with a
-# slash.
-site_url = "https://slopvac.github.io/slopvac/"
+# The one place the published docs address is written. build_site.py, the Astro
+# config and the build scripts of slopvac-report and slopvac-model read it.
+#
+# `site_url` is where the site is served. Include the base path and end the value
+# with a slash. Moving the site changes this value and the rule links that
+# outputs carry.
+site_url = "https://slopvac.dev/"
 api_version = "v3"
+
+# `schema_base` is the `$id` prefix of every v3 schema, separate from `site_url`.
+# A v3 `$id` is fixed within its version (docs/contract/policies.md), so this
+# value moves only by a contract change with a migration note. After a change,
+# run `python3 scripts/generated.py` to rewrite the committed schemas. End the
+# value with `schemas/<api_version>/`.
+schema_base = "https://slopvac.dev/schemas/v3/"
+
+# Where the site was served before the move to slopvac.dev. Once the custom domain
+# is set, GitHub Pages sends this address to the same path on slopvac.dev, so the
+# deploy keeps a copy of every schema and a redirect page for every page under its
+# base path (`/slopvac/`). Old links and pinned `$id` URLs keep resolving. Remove
+# the key to end the redirect window.
+legacy_url = "https://slopvac.github.io/slopvac/"

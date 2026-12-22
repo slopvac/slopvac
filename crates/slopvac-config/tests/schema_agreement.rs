@@ -16,7 +16,7 @@ use serde_json::Value;
 use slopvac_config::tree::{parse_toml, parse_yaml};
 use slopvac_config::{config_schema, validate_config, validate_frontmatter};
 
-const BASE: &str = "https://slopvac.github.io/slopvac/schemas/v3/";
+const BASE: &str = "https://slopvac.dev/schemas/v3/";
 
 /// Corpus files that only the reader refuses, each with what JSON Schema cannot say.
 const SHAPE_ONLY: &[(&str, &str)] = &[];
