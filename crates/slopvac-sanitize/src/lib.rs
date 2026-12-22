@@ -124,8 +124,9 @@ const fn json_escaped(c: char) -> bool {
     )
 }
 
-/// Spell the characters of [`json_escaped`] as lowercase `\uXXXX` escapes in an already
-/// serialized JSON document.
+/// Spell the C1 controls, the Arabic letter mark, the left-to-right and right-to-left marks,
+/// the line and paragraph separators, and the bidirectional embeddings, overrides and isolates
+/// as lowercase `\uXXXX` escapes in an already serialized JSON document.
 ///
 /// Outside a string, JSON holds only ASCII, so every such character is inside a string and the
 /// replacement leaves the document valid. A JSON parser reads back the exact string, and a
