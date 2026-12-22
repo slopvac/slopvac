@@ -1316,6 +1316,7 @@ mod tests {
             plugin: "acme".to_owned(),
             hook: hook.to_owned(),
             claim: None,
+            min: None,
             key: "hooks.reporters".to_owned(),
             place: String::new(),
         }

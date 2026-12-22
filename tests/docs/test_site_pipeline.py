@@ -273,11 +273,11 @@ def test_llms_full_body_links_point_at_their_canonical_pages(docs_base: str | No
     "phrase",
     [
         "built on PyO3",
-        "a fixer hook", "reporter plugins",
-        "Use it for a tagger, extractor, reporter or provider.",
+        "a fixer hook",
+        "Use it for a tagger, extractor, fixer or provider.",
         "Install the Python SDK.", 'pip install "slopvac-plugin[conformance]"',
         "run slopvac-plugin-conformance",
-        'Set `kind = "fixer"` in `[[plugin.hooks]]`.', "kind = 'reporter'",
+        'Set `kind = "fixer"` in `[[plugin.hooks]]`.', "kind = 'recipe'",
     ],
 )
 def test_llms_refuses_an_unshipped_feature(phrase: str) -> None:
@@ -290,7 +290,8 @@ def test_llms_refuses_an_unshipped_feature(phrase: str) -> None:
 @pytest.mark.parametrize(
     "text",
     ["Use reviewdog with `-reporter=github-pr-review`.", "A binary-extractor hook, a provider plugin.",
-     "Edit `slopvac-plugin.toml`.", 'Set `kind = "binary-extractor"` in `[[plugin.hooks]]`.'],
+     "Edit `slopvac-plugin.toml`.", 'Set `kind = "binary-extractor"` in `[[plugin.hooks]]`.',
+     "Write reporter plugins.", "Use it for a tagger, extractor, reporter or provider.", "kind = 'reporter'"],
 )
 def test_llms_keeps_words_that_name_no_unshipped_hook(text: str) -> None:
     pages = _pages()
@@ -364,9 +365,9 @@ def test_the_real_build_links_llms_files_under_the_docs_base(
 def test_this_release_wires_exactly_these_hook_kinds() -> None:
     """Independent of the gate: a kind that gets wired must come with its guide in the same change."""
     assert capabilities.wired_hook_kinds() == {
-        "Provider", "BinaryExtractor", "Tagger", "Extractor", "Scorer", "Recipe"
+        "Provider", "BinaryExtractor", "Tagger", "Extractor", "Scorer", "Recipe", "Reporter"
     }
-    assert set(capabilities.hook_kinds()) - capabilities.wired_hook_kinds() == {"Reporter", "Fixer"}
+    assert set(capabilities.hook_kinds()) - capabilities.wired_hook_kinds() == {"Fixer"}
 
 
 def test_a_route_kind_is_wired_only_when_the_host_calls_it(tmp_path: Path) -> None:

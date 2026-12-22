@@ -39,21 +39,9 @@ One run writes one format. To produce a second format, run `lint` once per forma
 
 ## Render with a plugin
 
-A code plugin can declare a `reporter` hook that turns the report into any text. First list the hook in `slopvac.toml`:
+A code plugin can declare a `reporter` hook that turns the report into any text. First list the hook under `reporters` in the `[hooks]` table of `slopvac.toml`, as `reporters = ["acme:html"]`. Give it settings in a `[hooks.options."acme:html"]` table, such as `title = "Weekly"`.
 
-```toml
-[hooks]
-reporters = ["acme:html"]
-
-[hooks.options."acme:html"]
-title = "Weekly"
-```
-
-Then select it by name:
-
-```sh
-slopvac lint docs/ --format plugin:acme:html --out report.html
-```
+Then select it by name with `slopvac lint docs/ --format plugin:acme:html --out report.html`.
 
 - `--format` always names the reporter. A listed reporter is not a default. `hook-not-allowed` refuses a hook that `reporters` does not list.
 - The plugin gets the schema-3 report that `--format json` writes. It also gets the `[hooks.options."acme:html"]` table as `options`.

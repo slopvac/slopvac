@@ -658,6 +658,31 @@ mod tests {
             Err("plugin-hook-missing")
         }
 
+        fn tag(
+            &self,
+            _: &str,
+            _: slopvac_plugins::hooks::Document,
+            _: usize,
+        ) -> Result<Option<Vec<slopvac_plugins::hooks::Tag>>, &'static str> {
+            Err("plugin-hook-missing")
+        }
+
+        fn extract_text(
+            &self,
+            _: &str,
+            _: slopvac_plugins::hooks::Document,
+        ) -> Result<Vec<slopvac_plugins::hooks::Segment>, &'static str> {
+            Err("plugin-hook-missing")
+        }
+
+        fn score(
+            &self,
+            _: &str,
+            _: slopvac_plugins::hooks::FindingsDocument,
+        ) -> Result<Option<f64>, &'static str> {
+            Err("plugin-hook-missing")
+        }
+
         fn render(
             &self,
             _: &str,
