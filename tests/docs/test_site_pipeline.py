@@ -272,8 +272,8 @@ def test_llms_full_body_links_point_at_their_canonical_pages(docs_base: str | No
 @pytest.mark.parametrize(
     "phrase",
     [
-        "recipe apply", "Recipe  Apply", "built on PyO3",
-        "A recipe hook plans files.", "Write a recipe.", "a fixer hook", "reporter plugins",
+        "built on PyO3",
+        "a fixer hook", "reporter plugins",
         "Use it for a tagger, extractor, reporter or provider.",
         "Install the Python SDK.", 'pip install "slopvac-plugin[conformance]"',
         "run slopvac-plugin-conformance",
@@ -363,8 +363,10 @@ def test_the_real_build_links_llms_files_under_the_docs_base(
 
 def test_this_release_wires_exactly_these_hook_kinds() -> None:
     """Independent of the gate: a kind that gets wired must come with its guide in the same change."""
-    assert capabilities.wired_hook_kinds() == {"Provider", "BinaryExtractor", "Tagger", "Extractor", "Scorer"}
-    assert set(capabilities.hook_kinds()) - capabilities.wired_hook_kinds() == {"Reporter", "Fixer", "Recipe"}
+    assert capabilities.wired_hook_kinds() == {
+        "Provider", "BinaryExtractor", "Tagger", "Extractor", "Scorer", "Recipe"
+    }
+    assert set(capabilities.hook_kinds()) - capabilities.wired_hook_kinds() == {"Reporter", "Fixer"}
 
 
 def test_a_route_kind_is_wired_only_when_the_host_calls_it(tmp_path: Path) -> None:
@@ -388,7 +390,7 @@ def test_real_guides_and_llms_teach_no_unwired_hook_and_no_sdk(site: dict[str, s
     names = [p for p in site if p.startswith("guides/")] + ["llms.txt"]
     assert llms.forbidden_problems(site, names) == []
     # A direct check that does not use the gate's own patterns.
-    unreleased = re.compile(r"recipe|\bSDK\b|slopvac-plugin-conformance|packages/slopvac-plugin", re.I)
+    unreleased = re.compile(r"\bSDK\b|slopvac-plugin-conformance|packages/slopvac-plugin", re.I)
     assert [n for n in names if unreleased.search(site[n])] == []
 
 
