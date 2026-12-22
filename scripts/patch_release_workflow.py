@@ -399,11 +399,17 @@ _SEAM_STEP = """\
       - name: Check the release binary for test seams
         shell: bash
         run: |
+          # Enumerate into a file first: process substitution would hide find's exit status,
+          # and a partial list must not pass. Under `bash -e`, a failing find stops the step.
+          set -euo pipefail
+          list="$(mktemp)"
+          find target -type f -path '*/dist/slopvac' -print0 > "$list"
           found=0
           while IFS= read -r -d '' binary; do
             found=1
             python3 scripts/ci/check_release_test_seams.py "$binary"
-          done < <(find target -type f -path '*/dist/slopvac' -print0)
+          done < "$list"
+          rm -f "$list"
           if [[ "$found" == 0 ]]; then
             echo "::error::dist built no slopvac binary under target/" >&2
             exit 1

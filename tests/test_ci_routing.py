@@ -159,6 +159,8 @@ def test_rust_class_runs_the_user_text_literal_coverage_test(path):
         "site/astro.config.mjs",
         "docs/site.toml",
         "docs/site-lint.toml",
+        ".lychee.toml",
+        "scripts/ci/check_site_links.sh",
         "scripts/docs/build_site.py",
         "tests/docs/test_build.py",
         "schemas/v3/common.schema.json",
@@ -185,17 +187,30 @@ def _docs_site_steps() -> list[dict]:
 
 def test_the_docs_site_checks_links_at_the_pages_base_and_the_root_base():
     steps = _docs_site_steps()
-    lychee = [s for s in steps if s.get("uses", "").startswith("lycheeverse/lychee-action@")]
-    assert len(lychee) == 2
-    for step in lychee:
-        # Pinned by full commit SHA, and offline so only internal links are checked.
-        assert re.fullmatch(r"lycheeverse/lychee-action@[0-9a-f]{40}", step["uses"])
-        assert "--offline" in step["with"]["args"].split()
+    names = [s.get("name") for s in steps]
+    actions = [s for s in steps if s.get("uses", "").startswith("lycheeverse/lychee-action@")]
+    # The action only installs lychee. Its `eval` would re-expand a glob and any
+    # config-derived path, so no argument may carry either (pinact enforces the SHA pin).
+    assert len(actions) == 1
+    args = actions[0]["with"]["args"]
+    assert args.split() == ["--version"]
+    checks = [s for s in steps if "check_site_links.sh" in s.get("run", "")]
+    assert [s["name"] for s in checks] == [
+        "Check internal links at the Pages base",
+        "Check internal links at the root base",
+    ]
+    for step in checks:
+        assert "${{" not in step["run"]  # paths reach the script through env only
+        assert set(step["env"]) == {"LINK_ROOT", "LINK_SITE", "LINK_OUT"}
+        assert names.index(actions[0]["name"]) < steps.index(step)
     root_build = next(s for s in steps if s.get("name") == "Build the site at the root base")
     assert root_build["env"]["DOCS_BASE"] == "/"
-    assert steps.index(root_build) < steps.index(lychee[1])
-    names = [s.get("name") for s in steps]
-    assert names.index("Check internal links at the Pages base") < names.index(root_build["name"])
+    assert steps.index(root_build) < steps.index(checks[1])
+    assert steps.index(checks[0]) < steps.index(root_build)
+    # tests/docs/test_site_link_check.py plants a broken nested link at both bases; the
+    # generator test step must run it with lychee required, not skipped.
+    test_step = steps[names.index("Test the generator")]
+    assert test_step["env"]["SLOPVAC_REQUIRE_LYCHEE"] == "1"
 
 
 def test_the_docs_site_lints_the_assembled_guides_after_building_the_binary():

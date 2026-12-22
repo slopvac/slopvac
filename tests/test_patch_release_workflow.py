@@ -267,6 +267,63 @@ def test_the_local_build_checks_the_shipped_binary_for_test_seams_before_attesti
     assert "continue-on-error" not in check
 
 
+def _run_seam_step(
+    workflow, tmp_path: Path, *, binaries: int, find_fails: bool = False, checker_exit: int = 0
+) -> subprocess.CompletedProcess[str]:
+    """Run the seam step's script in a scratch tree with a stub checker and, if asked, a
+    `find` that lists one binary and then hits an I/O error."""
+    steps = _steps(workflow, "build-local-artifacts")
+    script = next(s for s in steps if s.get("name") == "Check the release binary for test seams")
+    (tmp_path / "scripts" / "ci").mkdir(parents=True)
+    (tmp_path / "scripts" / "ci" / "check_release_test_seams.py").write_text(
+        f'import sys\nopen("seen", "a").write(sys.argv[1] + "\\n")\nsys.exit({checker_exit})\n'
+    )
+    (tmp_path / "target").mkdir()
+    for i in range(binaries):
+        binary = tmp_path / "target" / f"t{i}" / "dist" / "slopvac"
+        binary.parent.mkdir(parents=True)
+        binary.write_text("")
+    env = {**os.environ}
+    if find_fails:
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        fake = bin_dir / "find"
+        fake.write_text("#!/usr/bin/env bash\nprintf 'target/t0/dist/slopvac\\0'\nexit 1\n")
+        fake.chmod(0o755)
+        env["PATH"] = f"{bin_dir}:{env['PATH']}"
+    return subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script["run"]],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_the_seam_step_passes_when_every_binary_passes_the_checker(workflow, tmp_path):
+    result = _run_seam_step(workflow, tmp_path, binaries=2)
+    assert result.returncode == 0, result.stderr
+    assert len((tmp_path / "seen").read_text().splitlines()) == 2
+
+
+def test_the_seam_step_fails_when_no_binary_was_built(workflow, tmp_path):
+    result = _run_seam_step(workflow, tmp_path, binaries=0)
+    assert result.returncode != 0
+    assert "built no slopvac binary" in result.stderr
+
+
+def test_the_seam_step_fails_when_discovery_is_incomplete(workflow, tmp_path):
+    result = _run_seam_step(workflow, tmp_path, binaries=1, find_fails=True)
+    assert result.returncode != 0
+    assert not (tmp_path / "seen").exists()  # nothing was checked on a partial list
+
+
+def test_the_seam_step_fails_when_the_checker_fails(workflow, tmp_path):
+    result = _run_seam_step(workflow, tmp_path, binaries=2, checker_exit=1)
+    assert result.returncode != 0
+
+
 def test_the_host_job_rechecks_the_tag_before_the_downloads_and_before_the_release(
     workflow,
 ):

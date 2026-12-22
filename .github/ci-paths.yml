@@ -292,7 +292,10 @@ docs-site:
   - 'site/**'
   - 'docs/site.toml'
   - 'docs/site-lint.toml'
+  # The link checks read it.
+  - '.lychee.toml'
   - 'scripts/docs/**'
+  - 'scripts/ci/check_site_links.sh'
   - 'tests/docs/**'
   # The generator tests run in this job and use the locked dev environment.
   - 'pyproject.toml'
