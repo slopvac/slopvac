@@ -783,6 +783,7 @@ pub(crate) enum Envelope {
 ///
 /// # Errors
 /// The reason the message breaks the protocol.
+#[cfg(any(test, feature = "fuzzing"))]
 pub(crate) fn check_envelope(msg: &Value) -> Result<Envelope, String> {
     read_envelope(msg, &Overflow::default())
 }
