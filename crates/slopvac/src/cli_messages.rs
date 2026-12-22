@@ -197,7 +197,7 @@ pub(crate) enum IoMessage {
     #[code("cli-format-option")]
     #[text("--format {format}")]
     FormatOption {
-        /// The format name, one of a fixed list.
+        /// The format name, one of a fixed list, or `plugin:<plugin>:<hook>`.
         format: String,
     },
     /// Help for a format shorthand such as `--json`.
@@ -531,7 +531,7 @@ pub(crate) enum CliPhrase {
     /// Help for `lint --format`.
     #[code("cli-help-lint-format")]
     #[text(
-        "Report format. Without --format or a shorthand such as --json, --out and --open write html, a terminal gets pretty, and other output gets text. full is pretty with the source line quoted under a caret. json, codeclimate and rdjsonl spell C1 controls and bidirectional characters as \\uXXXX escapes (docs/contract/lint-report.md)."
+        "Report format. Without --format or a shorthand such as --json, --out and --open write html, a terminal gets pretty, and other output gets text. full is pretty with the source line quoted under a caret. json, codeclimate and rdjsonl spell C1 controls and bidirectional characters as \\uXXXX escapes (docs/contract/lint-report.md). plugin:<PLUGIN>:<HOOK> renders with a reporter hook that [hooks] reporters lists."
     )]
     HelpLintFormat,
     /// Help for `lint --language`.

@@ -287,7 +287,7 @@ fn assert_each_stops_lint(world: &World, cases: &[(&str, &str, &str)]) {
     }
 }
 
-/// A `[hooks]` route of each kind that `lint` does not call yet (fixer, reporter, recipe) stops the run with
+/// A `[hooks]` route of each kind that `lint` does not call yet (the fixer) stops the run with
 /// `config-hook-unsupported` before any document and any spawn, though the plugin is trusted and
 /// its manifest declares the hook as the route needs: no route is accepted and then ignored.
 #[test]
@@ -300,11 +300,6 @@ fn a_trusted_and_declared_route_of_a_kind_lint_does_not_call_stops_lint_before_a
             (
                 "fixer",
                 "[[hooks.fixers]]\nhook = \"provider:mend\"\nrules = [\"provider:*\"]\n",
-                UNSUPPORTED,
-            ),
-            (
-                "reporter",
-                "[hooks]\nreporters = [\"provider:html\"]\n",
                 UNSUPPORTED,
             ),
         ],

@@ -37,6 +37,37 @@ slopvac lint docs/ --json > report.json
 
 One run writes one format. To produce a second format, run `lint` once per format, or use the GitHub Action, which writes `rdjsonl`, SARIF and Code Climate in one step.
 
+## Render with a plugin
+
+A code plugin can declare a `reporter` hook that turns the report into any text. First list the hook in `slopvac.toml`:
+
+```toml
+[hooks]
+reporters = ["acme:html"]
+
+[hooks.options."acme:html"]
+title = "Weekly"
+```
+
+Then select it by name:
+
+```sh
+slopvac lint docs/ --format plugin:acme:html --out report.html
+```
+
+- `--format` always names the reporter. A listed reporter is not a default. `hook-not-allowed` refuses a hook that `reporters` does not list.
+- The plugin gets the schema-3 report that `--format json` writes. It also gets the `[hooks.options."acme:html"]` table as `options`.
+- On standard output, slopvac escapes the plugin text:
+  - A control character other than newline and tab shows as `\u{..}`.
+  - A backslash becomes two backslashes.
+  - `::` at the start of a line and `##[` get an escape.
+- `--out FILE` is the only raw path. The file holds the plugin's `output` byte for byte. Standard output gets the `report: <path>` line.
+- `--open` with a plugin format is a usage error. Open the `--out` file yourself.
+- The plugin's `media_type` changes nothing.
+- A timeout, an invalid result or a dead plugin exits 2 with the plugin's code. Standard output stays empty. slopvac creates no `--out` file and leaves an existing one as it was. Otherwise the exit code is the lint verdict.
+
+Run `slopvac plugins trust` for the plugin before the run. The [plugin protocol](../contract/plugin-protocol.md) describes the `reporter/render` request.
+
 ## Severity in each format
 
 A finding is an `error`, a `warning` or a `suggestion`. Each format renames them, and the mapping is fixed:

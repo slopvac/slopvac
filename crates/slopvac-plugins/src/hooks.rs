@@ -916,6 +916,23 @@ mod tests {
         }
     }
 
+    #[rstest]
+    #[case::output_not_a_string(json!({"output": 7, "media_type": "text/plain"}))]
+    #[case::no_media_type(json!({"output": "x"}))]
+    #[case::no_output(json!({"media_type": "text/plain"}))]
+    fn a_render_result_that_breaks_the_shape_is_plugin_output_invalid(#[case] result: Value) {
+        let error = parse_rendered(&result).unwrap_err();
+
+        assert_eq!(error.slopvac_code(), "plugin-output-invalid");
+    }
+
+    #[test]
+    fn a_render_result_with_output_and_media_type_parses() {
+        let rendered = parse_rendered(&json!({"output": "x", "media_type": "text/html"}));
+
+        assert_eq!(rendered.unwrap().output, "x");
+    }
+
     #[test]
     fn an_explicit_null_is_invalid_where_an_absent_field_is_empty() {
         let f = [finding(0, 2)];

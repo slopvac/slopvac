@@ -1085,10 +1085,9 @@ fn reject_explain_config_options(m: &ArgMatches) -> Result<(), CliError> {
     if !m.get_flag("explain-config") {
         return Ok(());
     }
-    if let Some(format) = output::explicit_format(m)
-        && format != Format::Text
-        && format != Format::Json
-    {
+    let other_format = output::explicit_format(m)
+        .is_some_and(|format| format != Format::Text && format != Format::Json);
+    if other_format || output::plugin_format(m).is_some() {
         return Err(LintOptionError::ExplainConfigFormat {
             flag: output::format_flag(m).unwrap_or_default(),
         }
@@ -1329,6 +1328,8 @@ fn lint(
         env,
         color: globals.color,
     };
+    // Before the run lints, so a refused command never writes a fix.
+    output::refuse_open_with_plugin(m)?;
     // Before any path can deliver a report, even the refused report of a config that does
     // not load, so no report replaces an input that the command line names. Options that
     // `--stdin` refuses are a usage error, and the run reports that first.
@@ -1566,6 +1567,7 @@ fn lint_with(
         binary_clock: Some(console.env.clock()),
         diff_scope: resolved.diff_scope,
         upgrade: resolved.upgrade,
+        reporter: output::plugin_format(m),
     };
     if m.get_flag("explain-config") {
         let explained = linter.explain_config(&request);

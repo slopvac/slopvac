@@ -23,8 +23,9 @@ use slopvac_plugin_loader::{BINARY_EXTRACTOR_KIND, Packs};
 use super::Purpose;
 use super::messages::{ClaimantLabel, RuleCatalogError};
 use crate::errors::CliError;
+use crate::output::PluginFormat;
 use crate::plugin_hooks::{PluginScorer, PluginTagger};
-use crate::plugin_host::{self, PluginHost, Route, RouteKind};
+use crate::plugin_host::{self, PluginHost, Reporter, Route, RouteKind};
 
 /// The plugin id that names a built-in extractor in a mapping. It is reserved for the
 /// built-in plugin, so no synced plugin takes it.
@@ -91,6 +92,8 @@ pub(crate) struct FormatMap {
     config: Option<Arc<LoadedConfig>>,
     /// The run's `--offline` flag.
     offline: bool,
+    /// The reporter that `--format plugin:<plugin>:<hook>` selects.
+    reporter: Option<PluginFormat>,
 }
 
 impl FormatMap {
@@ -121,7 +124,25 @@ impl FormatMap {
             hooks,
             config,
             offline: false,
+            reporter: None,
         }
+    }
+
+    /// This table for a run whose `--format` selects the reporter `reporter`, which the run
+    /// checks and starts a host for, though `lint` calls no other reporter.
+    #[must_use]
+    pub(crate) fn with_reporter(mut self, reporter: Option<PluginFormat>) -> Self {
+        self.reporter = reporter;
+        self
+    }
+
+    /// Whether `route` is the reporter that the run selected.
+    fn selects(&self, route: &Route) -> bool {
+        route.kind == RouteKind::Reporter
+            && self
+                .reporter
+                .as_ref()
+                .is_some_and(|r| r.plugin == route.plugin && r.hook == route.hook)
     }
 
     /// This table without its `[hooks]` routes, for the language server, which ignores
@@ -186,6 +207,7 @@ pub(crate) struct Routing {
     taggers: Vec<Arc<dyn CodeTagger>>,
     scorers: Vec<Arc<dyn CodeScorer>>,
     extractors: Vec<ExtractorRoute>,
+    reporter: Option<Reporter>,
 }
 
 /// One key of `[hooks.extractors]`: the suffix, and the hook of its plugin's host that reads
@@ -209,6 +231,7 @@ impl std::fmt::Debug for Routing {
             .field("taggers", &self.taggers.len())
             .field("scorers", &self.scorers.len())
             .field("extractors", &self.extractors.len())
+            .field("reporter", &self.reporter)
             .finish()
     }
 }
@@ -269,8 +292,24 @@ impl Routing {
         map: &FormatMap,
         purpose: Purpose,
     ) -> Result<Self, CliError> {
+        Self::with_preflight(packs, map, purpose, &|plugin| {
+            plugin_host::preflight(plugin, map.config(), map.is_offline())
+        })
+    }
+
+    /// [`Self::new`] with the preflight of one routed plugin supplied, so a test can name the
+    /// refusal of the trust gate, which reads the user's trust store.
+    fn with_preflight(
+        packs: Option<&Packs>,
+        map: &FormatMap,
+        purpose: Purpose,
+        preflight: &dyn Fn(&str) -> Result<(), CliError>,
+    ) -> Result<Self, CliError> {
         let claims = claims(packs);
         let mut routing = Self::default();
+        if let Some(selected) = &map.reporter {
+            plugin_host::check_selected(&map.hooks, selected)?;
+        }
         if let Some(config) = map.config() {
             plugin_host::check_options(config, &map.hooks)?;
         }
@@ -286,10 +325,23 @@ impl Routing {
                 return Err(unclaimed(mapped, &claimants));
             }
         }
-        let hosts = hosts(map)?;
+        let hosts = hosts(map, preflight)?;
         if purpose == Purpose::Match {
             plugin_host::check_called(&map.hooks)?;
         }
+        routing.reporter = map.reporter.as_ref().and_then(|selected| {
+            let host = hosts.get(&selected.plugin)?;
+            let options = map.config().map_or_else(
+                || serde_json::Value::Object(serde_json::Map::new()),
+                |config| plugin_host::reporter_options(config, &selected.key()),
+            );
+            Some(Reporter::new(
+                Arc::clone(host),
+                &selected.plugin,
+                &selected.hook,
+                options,
+            ))
+        });
         for mapped in &map.entries {
             let claimants = claims
                 .get(mapped.format.as_str())
@@ -368,6 +420,11 @@ impl Routing {
             .max_by_key(|r| r.suffix.len())
     }
 
+    /// The reporter that the run's `--format` selected, ready to render.
+    pub(crate) fn reporter(&self) -> Option<Reporter> {
+        self.reporter.clone()
+    }
+
     /// `engine` with these routes: each ambiguous format goes to no extractor, and each format
     /// mapped to a plugin hook goes to that hook.
     ///
@@ -419,9 +476,16 @@ fn unclaimed(mapped: &Mapped, claimants: &[&Claimant]) -> CliError {
 ///
 /// # Errors
 /// The first preflight refusal, in plugin order.
-fn hosts(map: &FormatMap) -> Result<BTreeMap<String, Arc<PluginHost>>, CliError> {
+fn hosts(
+    map: &FormatMap,
+    preflight: &dyn Fn(&str) -> Result<(), CliError>,
+) -> Result<BTreeMap<String, Arc<PluginHost>>, CliError> {
     let mut routed: BTreeMap<String, Vec<(slopvac_plugins::HookKind, String)>> = BTreeMap::new();
-    for route in map.routes().into_iter().filter(|r| r.kind.lint_calls()) {
+    let every = map.routes();
+    for route in every
+        .iter()
+        .filter(|r| r.kind.lint_calls() || map.selects(r))
+    {
         routed
             .entry(route.plugin.clone())
             .or_default()
@@ -429,7 +493,7 @@ fn hosts(map: &FormatMap) -> Result<BTreeMap<String, Arc<PluginHost>>, CliError>
     }
     let mut hosts = BTreeMap::new();
     for (plugin, hooks) in routed {
-        plugin_host::preflight(&plugin, map.config(), map.is_offline())?;
+        preflight(&plugin)?;
         let host = PluginHost::for_plugin(plugin.clone(), hooks, map.config.clone(), map.offline);
         hosts.insert(plugin, Arc::new(host));
     }
@@ -505,5 +569,187 @@ impl crate::doctor::RouteProbe for ConfigRoutes {
                 }
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::path::Path;
+
+    use slopvac_plugin_loader::Limits;
+
+    use super::*;
+    use crate::rule_catalog::Catalog as RuleCatalog;
+
+    /// The manifest of the plugin `acme`: two reporters and a tagger.
+    const MANIFEST: &str = "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\n\
+        slopvac_api = 1\nkind = \"code\"\n[provides]\n[plugin]\ncommand = \"bin/reporter\"\n\
+        args = []\nnetwork = false\n\
+        hooks = [{ kind = \"reporter\", id = \"html\" }, { kind = \"reporter\", id = \"other\" }, \
+        { kind = \"tagger\", id = \"sentinel\", tags = [\"acme-sentinel\"] }]\n\
+        features = { required = [], optional = [] }\n";
+
+    fn packs(dir: &Path) -> Packs {
+        std::fs::write(dir.join("slopvac-plugin.toml"), MANIFEST).unwrap();
+        let built_in = RuleCatalog::load().unwrap();
+        Packs::with_dir_within(dir, Limits::default(), &[], &built_in.built_in()).unwrap()
+    }
+
+    /// The map of a run over the config `hooks` (the text of the `[hooks]` table) whose
+    /// `--format` is `selector`.
+    fn map(dir: &Path, hooks: &str, selector: &str) -> FormatMap {
+        let config = slopvac_config::load_text(
+            &dir.join("slopvac.toml"),
+            "slopvac.toml",
+            format!("schema_version = 3\n{hooks}"),
+            crate::lint_settings::presets(),
+        )
+        .expect("the config loads");
+        FormatMap::of(Some(&config)).with_reporter(PluginFormat::parse(selector))
+    }
+
+    fn code(routing: Result<Routing, CliError>) -> Option<&'static str> {
+        routing.err().map(|e| e.code)
+    }
+
+    /// A preflight that passes and records the plugins it saw.
+    fn passing(seen: &RefCell<Vec<String>>) -> impl Fn(&str) -> Result<(), CliError> + '_ {
+        move |plugin| {
+            seen.borrow_mut().push(plugin.to_owned());
+            Ok(())
+        }
+    }
+
+    #[rstest::rstest]
+    #[case::no_hooks_table("", "plugin:acme:html")]
+    #[case::empty_list("[hooks]\nreporters = []\n", "plugin:acme:html")]
+    #[case::other_reporter_listed("[hooks]\nreporters = [\"acme:other\"]\n", "plugin:acme:html")]
+    #[case::listed_as_tagger("[hooks]\ntaggers = [\"acme:sentinel\"]\n", "plugin:acme:sentinel")]
+    #[case::unlisted_plugin("[hooks]\nreporters = [\"acme:html\"]\n", "plugin:nobody:html")]
+    fn an_unlisted_reporter_pick_is_hook_not_allowed_before_any_preflight(
+        #[case] hooks: &str,
+        #[case] selector: &str,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let packs = packs(dir.path());
+        let seen = RefCell::new(Vec::new());
+
+        let routing = Routing::with_preflight(
+            Some(&packs),
+            &map(dir.path(), hooks, selector),
+            Purpose::Match,
+            &passing(&seen),
+        );
+
+        assert_eq!(code(routing), Some("hook-not-allowed"));
+        assert!(seen.borrow().is_empty());
+    }
+
+    #[rstest::rstest]
+    #[case::tagger_kind("sentinel")]
+    #[case::undeclared("nope")]
+    fn a_listed_reporter_the_manifest_does_not_claim_is_config_hook_unclaimed(#[case] hook: &str) {
+        let dir = tempfile::tempdir().unwrap();
+        let packs = packs(dir.path());
+        let seen = RefCell::new(Vec::new());
+
+        let routing = Routing::with_preflight(
+            Some(&packs),
+            &map(
+                dir.path(),
+                &format!("[hooks]\nreporters = [\"acme:{hook}\"]\n"),
+                &format!("plugin:acme:{hook}"),
+            ),
+            Purpose::Match,
+            &passing(&seen),
+        );
+
+        assert_eq!(code(routing), Some("config-hook-unclaimed"));
+        assert!(seen.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_plugin_that_no_pack_loads_leaves_its_reporter_unclaimed() {
+        let dir = tempfile::tempdir().unwrap();
+        let seen = RefCell::new(Vec::new());
+
+        let routing = Routing::with_preflight(
+            None,
+            &map(
+                dir.path(),
+                "[hooks]\nreporters = [\"acme:html\"]\n",
+                "plugin:acme:html",
+            ),
+            Purpose::Match,
+            &passing(&seen),
+        );
+
+        assert_eq!(code(routing), Some("config-hook-unclaimed"));
+    }
+
+    #[test]
+    fn the_selected_reporter_plugin_is_preflighted_and_its_refusal_keeps_its_code() {
+        let dir = tempfile::tempdir().unwrap();
+        let packs = packs(dir.path());
+        let seen = RefCell::new(Vec::new());
+        let untrusted = |plugin: &str| {
+            seen.borrow_mut().push(plugin.to_owned());
+            Err(CliError::new("plugin-untrusted", "refused".to_owned()))
+        };
+
+        let routing = Routing::with_preflight(
+            Some(&packs),
+            &map(
+                dir.path(),
+                "[hooks]\nreporters = [\"acme:html\"]\n",
+                "plugin:acme:html",
+            ),
+            Purpose::Match,
+            &untrusted,
+        );
+
+        assert_eq!(code(routing), Some("plugin-untrusted"));
+        assert_eq!(*seen.borrow(), ["acme"]);
+    }
+
+    #[test]
+    fn a_listed_reporter_that_no_command_selects_is_not_preflighted() {
+        let dir = tempfile::tempdir().unwrap();
+        let packs = packs(dir.path());
+        let seen = RefCell::new(Vec::new());
+
+        let routing = Routing::with_preflight(
+            Some(&packs),
+            &map(dir.path(), "[hooks]\nreporters = [\"acme:html\"]\n", "json"),
+            Purpose::Describe,
+            &passing(&seen),
+        )
+        .unwrap();
+
+        assert!(routing.reporter().is_none());
+        assert!(seen.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_selected_listed_reporter_of_a_passing_plugin_is_ready_to_render() {
+        let dir = tempfile::tempdir().unwrap();
+        let packs = packs(dir.path());
+        let seen = RefCell::new(Vec::new());
+
+        let routing = Routing::with_preflight(
+            Some(&packs),
+            &map(
+                dir.path(),
+                "[hooks]\nreporters = [\"acme:html\"]\n",
+                "plugin:acme:html",
+            ),
+            Purpose::Match,
+            &passing(&seen),
+        )
+        .unwrap();
+
+        assert!(routing.reporter().is_some());
+        assert_eq!(*seen.borrow(), ["acme"]);
     }
 }

@@ -842,6 +842,7 @@ fix-unsafe-directory error
 fix-unsupported-platform error
 genre-failed error
 hook-not-allowed error
+hook-reporter-failed text
 hooks-not-in-lsp notice
 index-fetch-failed notice
 index-key-revoked notice

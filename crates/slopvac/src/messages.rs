@@ -90,6 +90,10 @@ pub static ALL: &[Registered] = &[
         crate::rule_catalog::hook_claim_entries,
     ),
     (
+        "rule catalog hook failures",
+        crate::rule_catalog::hook_failure_entries,
+    ),
+    (
         "rule catalog hook suffixes",
         crate::rule_catalog::hook_suffix_entries,
     ),

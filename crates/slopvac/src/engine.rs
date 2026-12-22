@@ -74,6 +74,9 @@ pub struct LintRequest {
     /// The help of a refusal for a config, terms file or blocklist newer than this build: the
     /// upgrade command of the install channel, looked up once per run.
     pub upgrade: slopvac_config::UpgradeHelp,
+    /// `--format plugin:<plugin>:<hook>`: the reporter that renders the report. The run checks
+    /// it before it lints any document.
+    pub reporter: Option<crate::output::PluginFormat>,
 }
 
 /// The result of one run.
@@ -92,6 +95,10 @@ pub struct RunOutcome {
     /// A refusal that stopped the run before anything was written, as when `--out` names an
     /// input. The CLI reports it and writes no report.
     pub refusal: Option<CliError>,
+    /// The reporter that the run's `--format plugin:<plugin>:<hook>` selected, checked and
+    /// ready to render. `None` for a built-in format, and for a run that stopped before it
+    /// linted: such a run renders nothing.
+    pub(crate) reporter: Option<crate::plugin_host::Reporter>,
 }
 
 impl Default for RunOutcome {
@@ -103,6 +110,7 @@ impl Default for RunOutcome {
             report: assemble(&[], Vec::new(), true),
             sources: HashMap::new(),
             refusal: None,
+            reporter: None,
         }
     }
 }
@@ -597,7 +605,9 @@ impl Linter for EngineLinter {
                     };
                 }
                 run.content_not_applied(&rules);
-                lint_items(request, root.as_ref(), items, &rules, run)
+                let mut outcome = lint_items(request, root.as_ref(), items, &rules, run);
+                outcome.reporter = rules.reporter();
+                outcome
             }
             Err(err) => failed(request, run, &err),
         }
@@ -796,6 +806,7 @@ fn prepare(
         .map_err(|err| config_error(&err, &request.root))?;
     let plugins = RunPlugins::of(root_config.as_deref())?
         .offline(request.offline)
+        .with_reporter(request.reporter.clone())
         .with_upgrade(request.upgrade.clone());
     let rules = Catalog::load_with(&plugins, &lint_settings::declared_contexts(), purpose)?;
     let targets = discover_targets(request, &rules);
@@ -2291,6 +2302,7 @@ fn outcome_of(
         report: assemble(&documents, run.notices, complete),
         sources,
         refusal: None,
+        reporter: None,
     }
 }
 
@@ -3025,6 +3037,7 @@ mod read_tests {
             binary_clock: None,
             diff_scope: None,
             upgrade: slopvac_config::UpgradeHelp::default(),
+            reporter: None,
         }
     }
 
@@ -3453,6 +3466,7 @@ mod fix_tests {
             binary_clock: None,
             diff_scope: None,
             upgrade: slopvac_config::UpgradeHelp::default(),
+            reporter: None,
         };
         let engine = Engine::new(
             Vec::new(),

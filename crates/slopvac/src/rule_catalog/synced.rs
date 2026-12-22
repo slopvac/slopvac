@@ -116,6 +116,13 @@ impl RunPlugins {
         self
     }
 
+    /// These plugins for a run whose `--format` selects the reporter `reporter`.
+    #[must_use]
+    pub(crate) fn with_reporter(mut self, reporter: Option<crate::output::PluginFormat>) -> Self {
+        self.formats = self.formats.with_reporter(reporter);
+        self
+    }
+
     /// Whether the run lists no plugin.
     pub(crate) const fn is_empty(&self) -> bool {
         self.ids.is_empty()
