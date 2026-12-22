@@ -409,7 +409,7 @@ The working directory of the plugin is its private copy of the installed tree (t
 
 ### 8.2 Paths the plugin returns
 
-Only recipes return paths. Each is relative to the project root with the same restrictions. The host also resolves symlinks and refuses any path that leaves the root, and refuses to write through a symlink that points out of it. Schema patterns are a first filter and not a boundary. The host check is the boundary.
+Only recipes return paths. Each is relative to the project root with the same restrictions. The host also refuses a path that is empty or longer than 1024 bytes, has more than 32 segments, or holds a control character or any of `:<>"|?*`. It refuses a segment that is empty, `.` or `..`, that ends in a dot or a space, or whose name before the first dot is a Windows device name such as `con`, `nul`, `com1` or `lpt1`. A path that ends in `/` has an empty last segment. The host also resolves symlinks and refuses any path that leaves the root, and refuses to write through a symlink that points out of it. Schema patterns are a first filter and not a boundary. The host check is the boundary.
 
 ## 9. Compatibility rules
 
