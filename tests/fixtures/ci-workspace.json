@@ -1,0 +1,242 @@
+{
+  "crates": {
+    "frontmatter-spans": "crates/frontmatter-spans",
+    "slopvac": "crates/slopvac",
+    "slopvac-agents": "crates/slopvac-agents",
+    "slopvac-comments": "crates/slopvac-comments",
+    "slopvac-config": "crates/slopvac-config",
+    "slopvac-context": "crates/slopvac-context",
+    "slopvac-diagrams": "crates/slopvac-diagrams",
+    "slopvac-engine": "crates/slopvac-engine",
+    "slopvac-extract": "crates/slopvac-extract",
+    "slopvac-fs": "crates/slopvac-fs",
+    "slopvac-lsp": "crates/slopvac-lsp",
+    "slopvac-messages": "crates/slopvac-messages",
+    "slopvac-messages-derive": "crates/slopvac-messages-derive",
+    "slopvac-migrate": "crates/slopvac-migrate",
+    "slopvac-model": "crates/slopvac-model",
+    "slopvac-office": "crates/slopvac-office",
+    "slopvac-parse": "crates/slopvac-parse",
+    "slopvac-pcre2": "crates/slopvac-pcre2",
+    "slopvac-plugin-loader": "crates/slopvac-plugin-loader",
+    "slopvac-plugins": "crates/slopvac-plugins",
+    "slopvac-pos": "crates/slopvac-pos",
+    "slopvac-report": "crates/slopvac-report",
+    "slopvac-rules": "crates/slopvac-rules",
+    "slopvac-sanitize": "crates/slopvac-sanitize",
+    "slopvac-schemas": "crates/slopvac-schemas",
+    "slopvac-styles": "crates/slopvac-styles",
+    "slopvac-terms": "crates/slopvac-terms",
+    "slopvac-text": "crates/slopvac-text",
+    "slopvac-update": "crates/slopvac-update"
+  },
+  "dependencies": {
+    "frontmatter-spans": [],
+    "slopvac": [
+      "frontmatter-spans",
+      "slopvac-agents",
+      "slopvac-comments",
+      "slopvac-config",
+      "slopvac-context",
+      "slopvac-diagrams",
+      "slopvac-engine",
+      "slopvac-extract",
+      "slopvac-fs",
+      "slopvac-lsp",
+      "slopvac-messages",
+      "slopvac-migrate",
+      "slopvac-model",
+      "slopvac-parse",
+      "slopvac-pcre2",
+      "slopvac-plugin-loader",
+      "slopvac-plugins",
+      "slopvac-pos",
+      "slopvac-report",
+      "slopvac-rules",
+      "slopvac-sanitize",
+      "slopvac-styles",
+      "slopvac-terms",
+      "slopvac-text",
+      "slopvac-update"
+    ],
+    "slopvac-agents": [
+      "slopvac-config",
+      "slopvac-context",
+      "slopvac-fs",
+      "slopvac-messages",
+      "slopvac-migrate",
+      "slopvac-model",
+      "slopvac-parse",
+      "slopvac-plugin-loader",
+      "slopvac-plugins",
+      "slopvac-sanitize",
+      "slopvac-text",
+      "slopvac-update"
+    ],
+    "slopvac-comments": [],
+    "slopvac-config": [
+      "frontmatter-spans",
+      "slopvac-comments",
+      "slopvac-extract",
+      "slopvac-fs",
+      "slopvac-messages",
+      "slopvac-model",
+      "slopvac-sanitize"
+    ],
+    "slopvac-context": [
+      "slopvac-config",
+      "slopvac-fs",
+      "slopvac-messages",
+      "slopvac-model",
+      "slopvac-pcre2",
+      "slopvac-rules",
+      "slopvac-sanitize",
+      "slopvac-text"
+    ],
+    "slopvac-diagrams": [
+      "slopvac-messages",
+      "slopvac-model",
+      "slopvac-parse"
+    ],
+    "slopvac-engine": [
+      "frontmatter-spans",
+      "slopvac-comments",
+      "slopvac-config",
+      "slopvac-context",
+      "slopvac-diagrams",
+      "slopvac-extract",
+      "slopvac-fs",
+      "slopvac-messages",
+      "slopvac-model",
+      "slopvac-office",
+      "slopvac-parse",
+      "slopvac-pos",
+      "slopvac-report",
+      "slopvac-rules",
+      "slopvac-sanitize",
+      "slopvac-terms",
+      "slopvac-text"
+    ],
+    "slopvac-extract": [
+      "slopvac-messages",
+      "slopvac-model"
+    ],
+    "slopvac-fs": [],
+    "slopvac-lsp": [
+      "frontmatter-spans",
+      "slopvac-config",
+      "slopvac-engine",
+      "slopvac-extract",
+      "slopvac-fs",
+      "slopvac-messages",
+      "slopvac-model",
+      "slopvac-parse",
+      "slopvac-rules",
+      "slopvac-sanitize",
+      "slopvac-terms"
+    ],
+    "slopvac-messages": [
+      "slopvac-messages-derive"
+    ],
+    "slopvac-messages-derive": [],
+    "slopvac-migrate": [
+      "frontmatter-spans",
+      "slopvac-agents",
+      "slopvac-config",
+      "slopvac-engine",
+      "slopvac-fs",
+      "slopvac-messages",
+      "slopvac-model",
+      "slopvac-parse",
+      "slopvac-plugin-loader",
+      "slopvac-rules",
+      "slopvac-sanitize",
+      "slopvac-terms"
+    ],
+    "slopvac-model": [
+      "slopvac-messages"
+    ],
+    "slopvac-office": [
+      "slopvac-extract"
+    ],
+    "slopvac-parse": [
+      "slopvac-messages",
+      "slopvac-model"
+    ],
+    "slopvac-pcre2": [],
+    "slopvac-plugin-loader": [
+      "slopvac-config",
+      "slopvac-context",
+      "slopvac-fs",
+      "slopvac-messages",
+      "slopvac-model",
+      "slopvac-plugins",
+      "slopvac-rules",
+      "slopvac-sanitize",
+      "slopvac-styles"
+    ],
+    "slopvac-plugins": [
+      "frontmatter-spans",
+      "slopvac-engine",
+      "slopvac-extract",
+      "slopvac-fs",
+      "slopvac-messages",
+      "slopvac-model",
+      "slopvac-sanitize",
+      "slopvac-update"
+    ],
+    "slopvac-pos": [
+      "slopvac-messages"
+    ],
+    "slopvac-report": [
+      "slopvac-messages",
+      "slopvac-model",
+      "slopvac-sanitize"
+    ],
+    "slopvac-rules": [
+      "frontmatter-spans",
+      "slopvac-diagrams",
+      "slopvac-fs",
+      "slopvac-messages",
+      "slopvac-model",
+      "slopvac-text"
+    ],
+    "slopvac-sanitize": [],
+    "slopvac-schemas": [
+      "slopvac",
+      "slopvac-agents",
+      "slopvac-config",
+      "slopvac-context",
+      "slopvac-migrate",
+      "slopvac-model",
+      "slopvac-plugin-loader",
+      "slopvac-plugins",
+      "slopvac-rules",
+      "slopvac-sanitize",
+      "slopvac-styles",
+      "slopvac-terms",
+      "slopvac-update"
+    ],
+    "slopvac-styles": [
+      "slopvac-config",
+      "slopvac-fs",
+      "slopvac-messages",
+      "slopvac-model"
+    ],
+    "slopvac-terms": [
+      "slopvac-fs",
+      "slopvac-messages",
+      "slopvac-model",
+      "slopvac-parse"
+    ],
+    "slopvac-text": [
+      "slopvac-messages",
+      "slopvac-pcre2"
+    ],
+    "slopvac-update": [
+      "slopvac-fs",
+      "slopvac-messages",
+      "slopvac-model"
+    ]
+  }
+}

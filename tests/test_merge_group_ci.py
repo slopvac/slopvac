@@ -400,9 +400,23 @@ def test_the_shards_and_doctests_restore_the_cache_the_warm_up_job_saves():
 TEST_JOBS = load("test.yml")["jobs"]
 
 
-def planned_rust(event: str, affected: str = "--workspace") -> dict[str, str]:
-    """The Rust matrix outputs that ci_plan.py writes for `event` (a push writes none)."""
+def planned_rust(
+    event: str, affected: str = "--workspace", mode: str | None = None, packages: str = ""
+) -> dict[str, str]:
+    """The Rust matrix outputs that ci_plan.py writes for `event` (a push writes none).
+
+    `mode` is the Rust test selection; None leaves the unnarrowed mode for the flags.
+    `packages` are the ones a filtered selection builds, by default `affected`.
+    """
+    packages = packages or affected
     scope = "all" if affected == "--workspace" else "scoped"
+    selection = {}
+    if mode is not None:
+        selection = {
+            "RUST_TESTS_MODE": mode,
+            "RUST_TESTS_FILTER": "rdeps(=a)" if mode == "filtered" else "",
+            "RUST_TESTS_PACKAGES": packages if mode == "filtered" else "",
+        }
     written, printed = run_plan_outputs(
         {
             "EVENT_NAME": event,
@@ -411,6 +425,7 @@ def planned_rust(event: str, affected: str = "--workspace") -> dict[str, str]:
             "RUST_SCOPE": scope,
             "RUST_MODIFIED": affected,
             "RUST_AFFECTED": affected,
+            **selection,
         }
     )
     assert written is not None, printed
@@ -454,19 +469,28 @@ def test_the_rust_shards_take_their_count_and_profile_from_the_plan():
 
 
 @pytest.mark.parametrize(
-    ("event", "affected", "parts", "profile"),
+    ("event", "affected", "mode", "parts", "profile"),
     [
-        ("pull_request", "--workspace", 6, "ci-pr"),
-        ("pull_request", "-p a -p b", 1, "ci-pr"),
-        ("pull_request", "-p a -p b -p c", 1, "ci-pr"),
-        ("pull_request", "-p a -p b -p c -p d", 6, "ci-pr"),
-        ("merge_group", "--workspace", 6, "ci"),
-        ("workflow_dispatch", "--workspace", 6, "ci-pr"),
-        ("schedule", "--workspace", 6, "ci-pr"),
+        ("pull_request", "--workspace", "all", 6, "ci-pr"),
+        # A selection narrowed to a few crates runs one leg: every leg restores the cache
+        # and builds the same packages again.
+        ("pull_request", "-p a", "filtered", 1, "ci-pr"),
+        ("pull_request", "-p a -p b -p c", "filtered", 1, "ci-pr"),
+        ("pull_request", "-p a -p b -p c -p d", "filtered", 6, "ci-pr"),
+        # The count is of the packages the selection builds, not of cargo-delta's crates.
+        ("pull_request", "-p a", ("filtered", "-p a -p b -p c -p d"), 6, "ci-pr"),
+        # A selection of every test runs every leg, however few crates cargo-delta named.
+        ("pull_request", "-p a", "all", 6, "ci-pr"),
+        ("merge_group", "--workspace", "all", 6, "ci"),
+        ("workflow_dispatch", "--workspace", "all", 6, "ci-pr"),
+        ("schedule", "--workspace", "all", 6, "ci-pr"),
     ],
 )
-def test_the_plan_sizes_the_rust_shards_and_picks_the_profile(event, affected, parts, profile):
-    written = planned_rust(event, affected)
+def test_the_plan_sizes_the_rust_shards_and_picks_the_profile(
+    event, affected, mode, parts, profile
+):
+    mode, packages = mode if isinstance(mode, tuple) else (mode, "")
+    written = planned_rust(event, affected, mode, packages)
     assert json.loads(written["rust_parts"]) == list(range(1, parts + 1))
     assert written["rust_parts_total"] == str(parts)
     assert written["rust_profile"] == profile

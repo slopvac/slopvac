@@ -18,9 +18,16 @@ The pytest suite is three plan keys, `test-sdk`, `test-tools` and `test-contract
 lane class is unknown and selects all three lanes.
 
 The Rust shards are sized here too: `rust_parts` (a JSON list for the matrix) and
-`rust_profile`. Each shard restores the warm rust-cache, builds the test binaries itself
-and runs its hash partition, so a shard costs its setup, a workspace build and its tests. A pull request whose affected crates are few runs one leg; a
-wider one runs PR_PARTS. The merge queue runs the full `ci` profile in QUEUE_PARTS shards.
+`rust_profile`. Each shard restores the warm rust-cache, builds the test binaries it runs
+and runs its hash partition, so a shard costs its setup, a build and its tests. A pull
+request runs PR_PARTS shards of the tests its change can affect
+(scripts/ci/rust_test_filter.py), or one shard when that selection is narrowed to at most
+SMALL_SELECTION crates; the merge queue runs the full `ci` profile in QUEUE_PARTS shards.
+The test selection only narrows a pull request: any other event, and a run whose routing
+was edited, must run every test, and a selection that breaks that rule fails this script.
+The plan's `rust` key reads the selection's mode, as the job's condition does, and a mode
+that disagrees with the `rust` path class (`none` exactly when the class did not match)
+fails this script too.
 The counts come from the JUnit timings of PR run 51054148120 (`ci-pr`, 2,152 summed
 test-seconds outside the build-tree binaries) and queue run 51056326953 (`ci`, 3,567,
 longest test 44 s), with each test mapped to its hash partition; the PR body of the
@@ -85,7 +92,9 @@ FAST = frozenset(
 # the archive change holds the 5-, 6- and 8-way arithmetic.
 PR_PARTS = 6
 QUEUE_PARTS = 6
-# A pull request whose affected crates number at most this many runs one leg.
+# A pull request whose test selection is narrowed to at most this many crates (the changed
+# crates and their dependents) runs one leg: each extra leg restores the cache and builds
+# the same binaries again. A selection of every test always runs PR_PARTS.
 SMALL_SELECTION = 3
 
 LANE_KEYS = {
@@ -118,6 +127,9 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
     # Any `code` change that no lane class claims is unknown: run every lane.
     unknown = flag(environ, "code") and not any(flag(environ, c) for c in LANE_KEYS.values())
     lanes = {key: on(klass) or unknown for key, klass in LANE_KEYS.items()}
+    # The test build and the shards follow the one Rust test selection
+    # (scripts/ci/rust_test_filter.py), as their own `if:` conditions do.
+    rust_tests = environ.get("RUST_TESTS_MODE", "") in ("all", "filtered")
 
     return {
         "heavy": heavy,
@@ -136,7 +148,7 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         "generated": on("generated"),
         # Only a push to main warms the cache; the gate skips on a push and never waits on it.
         "rust-cache-warm": event == "push" and on("rust"),
-        "rust": on("rust"),
+        "rust": rust_tests,
         "rust-doctests": on("rust"),
         "rust-musl-build": on("rust"),
         "rust-msrv": on("rust"),
@@ -154,9 +166,11 @@ def rust_shards(environ: dict[str, str]) -> tuple[list[int], str]:
     event = environ.get("EVENT_NAME", "")
     if event == "merge_group":
         return list(range(1, QUEUE_PARTS + 1)), "ci"
-    affected = environ.get("RUST_AFFECTED", "")
-    crates = affected.count("-p ") if affected.startswith("-p ") else None
-    if event == "pull_request" and crates is not None and crates <= SMALL_SELECTION:
+    narrowed = environ.get("RUST_TESTS_MODE", "") == "filtered"
+    packages = environ.get("RUST_TESTS_PACKAGES", "")
+    crates = packages.count("-p ") if packages.startswith("-p ") else None
+    small = crates is not None and crates <= SMALL_SELECTION
+    if event == "pull_request" and narrowed and small:
         return [1], "ci-pr"
     return list(range(1, PR_PARTS + 1)), "ci-pr"
 
@@ -169,15 +183,16 @@ def stages(gated: dict[str, bool]) -> dict[str, str]:
 def scope_problems(environ: dict[str, str]) -> list[str]:
     """Why the Rust scope breaks the whole-workspace rule, if it does."""
     force_all = environ.get("FORCE_ALL", "") == "true"
+    problems = selection_problems(environ, force_all)
     if not (force_all or flag(environ, "rust")):
-        return []
+        return problems
     scope = environ.get("RUST_SCOPE", "")
     modified = environ.get("RUST_MODIFIED", "")
     affected = environ.get("RUST_AFFECTED", "")
     if scope not in ("all", "scoped"):
-        return [f"rust scope was {scope!r}, expected all or scoped"]
+        return [*problems, f"rust scope was {scope!r}, expected all or scoped"]
     if scope == "all" and (modified != "--workspace" or affected != "--workspace"):
-        return ["rust scope is all but the cargo arguments are not --workspace"]
+        return [*problems, "rust scope is all but the cargo arguments are not --workspace"]
     if scope == "scoped" and (
         force_all
         or environ.get("EVENT_NAME", "") != "pull_request"
@@ -185,7 +200,32 @@ def scope_problems(environ: dict[str, str]) -> list[str]:
         or not modified.startswith("-p ")
         or not affected.startswith("-p ")
     ):
-        return ["rust scope is scoped where the whole workspace must run"]
+        return [*problems, "rust scope is scoped where the whole workspace must run"]
+    return problems
+
+
+def selection_problems(environ: dict[str, str], force_all: bool) -> list[str]:
+    """Why the Rust test selection breaks the whole-suite rule or the gate, if it does.
+
+    The plan and the Rust test jobs run on the selection's mode alone, so the mode must
+    agree with the `rust` path class: `none` exactly when the gate is closed.
+    """
+    mode = environ.get("RUST_TESTS_MODE", "")
+    selection = environ.get("RUST_TESTS_FILTER", "")
+    if mode not in ("all", "filtered", "none"):
+        return [f"rust test selection was {mode!r}, expected all, filtered or none"]
+    if (mode == "filtered") != bool(selection):
+        return ["rust test selection and its filterset disagree"]
+    packages = environ.get("RUST_TESTS_PACKAGES", "")
+    if (mode == "filtered") != packages.startswith("-p "):
+        return ["rust test selection and the packages it builds disagree"]
+    if mode != "all" and (force_all or environ.get("EVENT_NAME", "") != "pull_request"):
+        return ["rust test selection is narrowed where the whole suite must run"]
+    # The selection opens the gate for every event but a pull request, as for a forced run.
+    event = environ.get("EVENT_NAME", "")
+    gate_open = force_all or event != "pull_request" or flag(environ, "rust")
+    if (mode == "none") == gate_open:
+        return ["rust test selection disagrees with the rust path class"]
     return []
 
 

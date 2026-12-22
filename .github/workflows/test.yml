@@ -96,6 +96,11 @@ jobs:
       rust_scope: ${{ steps.scope.outputs.rust_scope }}
       rust_modified: ${{ steps.scope.outputs.rust_modified }}
       rust_affected: ${{ steps.scope.outputs.rust_affected }}
+      # Which tests the `rust` shards run: `all`, `filtered` (the nextest filterset and the
+      # `-p NAME` pairs that build it) or `none` (scripts/ci/rust_test_filter.py).
+      rust_tests_mode: ${{ steps.tests.outputs.rust_tests_mode }}
+      rust_tests_filter: ${{ steps.tests.outputs.rust_tests_filter }}
+      rust_tests_packages: ${{ steps.tests.outputs.rust_tests_packages }}
       # One boolean per gated job, for ci-gate (scripts/ci/ci_plan.py).
       plan: ${{ steps.plan.outputs.plan }}
       # `fast` or `slow` per plan key, for fast-gate and ci-gate (scripts/ci/ci_plan.py).
@@ -136,6 +141,7 @@ jobs:
               - '.github/ci-paths.yml'
               - '.github/workflows/test.yml'
               - 'scripts/ci/ci_plan.py'
+              - 'scripts/ci/rust_test_filter.py'
 
       # Every event but a pull request is an authoritative backstop: the merge queue,
       # pushes to main, and the nightly or manual full run select every suite whatever
@@ -178,6 +184,20 @@ jobs:
           FORCE_ALL: ${{ steps.force.outputs.force_all == 'true' || steps.filter.outputs.rust != 'true' }}
         run: python3 scripts/ci/rust_scope.py
 
+      # The one decision on the Rust tests: the plan and the `rust` shards both read its
+      # mode. A pull request the `rust` class does not match runs none (`none`). One
+      # it matches narrows only when every changed path is a crate's sources; any Cargo.toml,
+      # any other path, and any doubt select everything. Every other event runs the whole
+      # suite.
+      - name: Select the Rust tests
+        id: tests
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          FORCE_ALL: ${{ steps.force.outputs.force_all }}
+          RUST_GATE: ${{ steps.filter.outputs.rust }}
+        run: python3 scripts/ci/rust_test_filter.py
+
       - name: Report classification
         env:
           MATCHED: ${{ steps.filter.outputs.changes }}
@@ -204,6 +224,9 @@ jobs:
           RUST_SCOPE: ${{ steps.scope.outputs.rust_scope }}
           RUST_MODIFIED: ${{ steps.scope.outputs.rust_modified }}
           RUST_AFFECTED: ${{ steps.scope.outputs.rust_affected }}
+          RUST_TESTS_MODE: ${{ steps.tests.outputs.rust_tests_mode }}
+          RUST_TESTS_FILTER: ${{ steps.tests.outputs.rust_tests_filter }}
+          RUST_TESTS_PACKAGES: ${{ steps.tests.outputs.rust_tests_packages }}
           CODE: ${{ steps.filter.outputs.code }}
           PY_SDK: ${{ steps.filter.outputs.py-sdk }}
           PY_TOOLS: ${{ steps.filter.outputs.py-tools }}
@@ -526,11 +549,12 @@ jobs:
           "$RUNNER_TEMP/rst-floor/bin/python" "$fixtures/generate.py" --compat
 
   # The Rust suite on linux-x64, on every event. Each `rust` shard restores the warm
-  # rust-cache, builds the test binaries itself (only the workspace crates compile) and runs
+  # rust-cache, builds the test binaries it runs (only the workspace crates compile) and runs
   # its hash partition. A pull request runs the `ci-pr` nextest profile, which leaves out the
-  # heavy tests, in hash shards of its affected crates: one leg for a small selection, more
-  # otherwise. The merge queue runs the full `ci` profile, the heavy tests included. The
-  # shard counts come from JUnit timings (scripts/ci/ci_plan.py). Four test binaries need
+  # heavy tests, narrowed to the tests its change can affect (scripts/ci/rust_test_filter.py):
+  # one leg for a selection of three crates or fewer, six otherwise. The merge queue runs the
+  # full `ci` profile, the heavy tests included, in six shards. The shard counts come from
+  # JUnit timings (scripts/ci/ci_plan.py). Four test binaries need
   # the build machine (BUILD_TREE_TESTS: they build code in the run or read the cargo
   # registry), which the shards leave out; `rust-doctests` runs them with the doctests,
   # unsharded. The other platform legs (linux-arm64, the musl targets and macOS)
@@ -594,8 +618,8 @@ jobs:
     needs: changes
     if: >-
       !cancelled() && github.event_name != 'push' && (
-        needs.changes.outputs.force_all == 'true' ||
-        needs.changes.outputs.rust == 'true'
+        needs.changes.outputs.rust_tests_mode == 'all' ||
+        needs.changes.outputs.rust_tests_mode == 'filtered'
       )
     runs-on: ubuntu-latest
     strategy:
@@ -609,6 +633,9 @@ jobs:
       PART: ${{ matrix.part }}
       PARTS: ${{ needs.changes.outputs.rust_parts_total }}
       PROFILE: ${{ needs.changes.outputs.rust_profile }}
+      TESTS_MODE: ${{ needs.changes.outputs.rust_tests_mode }}
+      TESTS_FILTER: ${{ needs.changes.outputs.rust_tests_filter }}
+      TESTS_PACKAGES: ${{ needs.changes.outputs.rust_tests_packages }}
       # As in rust-cache-warm, whose cache this job restores: the same profile keeps it fresh.
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_DEV_STRIP: symbols
@@ -664,18 +691,54 @@ jobs:
 
       # The ci-pr profile is the `ci` profile without the heavy tests (.config/nextest.toml).
       # A pull request runs it; the merge queue runs the `ci` profile, heavy tests included.
-      # The shard runs the selection but BUILD_TREE_TESTS (-E filters execution, not the
-      # build), then the hash partition picks its tests; rust-doctests runs the binaries
-      # that need the build tree, unsharded.
-      # RUST_AFFECTED is `--workspace` or a checked list of `-p NAME` pairs; it is set on
-      # this step, not on the job, because rust-cache hashes RUST_* variables into its key.
+      # The shard runs the selection but BUILD_TREE_TESTS, then the hash partition picks its
+      # tests; rust-doctests runs the binaries that need the build tree, unsharded. TESTS_MODE
+      # picks the selection: `all` is the whole workspace; `filtered` adds the filterset of
+      # the affected crates and, because -E filters execution and not the build, builds only
+      # the packages it can match (TESTS_PACKAGES, checked `-p NAME` pairs). A shard never
+      # runs for `none`, and any other mode fails the step before cargo runs. The build is
+      # its own command, with the run's filterset, so the log shows how long it took.
       - name: Test
-        env:
-          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
         run: |
+          filter="not ($BUILD_TREE_TESTS)"
+          case "$TESTS_MODE" in
+            all) packages=--workspace ;;
+            filtered)
+              packages=$TESTS_PACKAGES
+              filter="($TESTS_FILTER) & $filter"
+              ;;
+            *)
+              echo "::error::unexpected Rust test selection '$TESTS_MODE'"
+              exit 1
+              ;;
+          esac
+          if [[ "$packages" != --workspace && "$packages" != "-p "* ]]; then
+            echo "::error::the Rust test selection names no package: '$packages'"
+            exit 1
+          fi
           # shellcheck disable=SC2086
-          cargo nextest run $RUST_AFFECTED --locked -E "not ($BUILD_TREE_TESTS)" \
+          cargo nextest run --no-run $packages --locked -E "$filter"
+          # shellcheck disable=SC2086
+          cargo nextest run $packages --locked -E "$filter" \
             --profile "$PROFILE" --no-tests=pass --partition "hash:$PART/$PARTS"
+
+      # A filterset can leave a shard's partition empty; nextest then passes, and the
+      # summary says so.
+      - name: Report an empty shard
+        if: success()
+        env:
+          JUNIT: target/nextest/${{ env.PROFILE }}/junit.xml
+        run: |
+          python3 - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+          path = os.environ["JUNIT"]
+          tests = int(ET.parse(path).getroot().get("tests", "0")) if os.path.exists(path) else 0
+          if tests == 0:
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+                  out.write("The test selection left this shard no test to run.\n")
+          print(f"{tests} tests ran in this shard")
+          PY
 
       - name: Upload JUnit report
         if: always()
