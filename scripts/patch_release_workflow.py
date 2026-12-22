@@ -20,6 +20,9 @@ so that is command injection. This script rewrites the generated text:
   script piped into a shell, and the generator fails if any such pipeline remains;
 * the binary dist builds is checked for test seams before it is attested
   (`scripts/ci/check_release_test_seams.py`);
+* the shell installer is rewritten by `scripts/release/patch_installer.py` before it is
+  uploaded: it fails closed when no checksum can be verified, takes its download location
+  from `--download-url` only, and ignores the download-URL environment variables;
 * artifacts are signed with minisign in a separate `sign` job that never installs or
   runs dist; the host job only verifies the signatures before it uploads them;
 * the Homebrew job pushes with a token minted from the release App, not a stored secret,
@@ -292,6 +295,24 @@ def _replace_once(text: str, old: str, new: str, what: str) -> str:
     return text.replace(old, new)
 
 
+_INSTALLER_ANCHOR = (
+    '          cp dist-manifest.json "$BUILD_MANIFEST_NAME"\n      - id: cargo-cyclonedx\n'
+)
+_INSTALLER_STEP = """\
+      - name: Harden the shell installer
+        shell: bash
+        run: python3 scripts/release/patch_installer.py target/distrib/slopvac-installer.sh
+"""
+
+
+def _harden_installer(text: str) -> str:
+    """Patch the installer that `dist build --artifacts=global` wrote, before it is uploaded."""
+    head, tail = _INSTALLER_ANCHOR.split("      - id: cargo-cyclonedx\n")
+    return _replace_once(
+        text, _INSTALLER_ANCHOR, head + _INSTALLER_STEP + "      - id: cargo-cyclonedx\n" + tail, "global build step"
+    )
+
+
 def harden(text: str) -> str:
     text = _replace_once(text, *_TRIGGER, "tag trigger")
     text = _replace_once(text, *_PR_TRIGGER, "pull request trigger")
@@ -349,6 +370,7 @@ def harden(text: str) -> str:
     text = _add_release_gate(text)
     text = _use_release_app_environment(text)
     text = _install_toolchain(text)
+    text = _harden_installer(text)
     _assert_clean(text)
     _assert_no_download_to_shell(text)
     _assert_permissions_understood(text)

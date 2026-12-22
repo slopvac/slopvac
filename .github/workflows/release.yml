@@ -315,6 +315,9 @@ jobs:
           echo "EOF" >> "$GITHUB_OUTPUT"
 
           cp dist-manifest.json "$BUILD_MANIFEST_NAME"
+      - name: Harden the shell installer
+        shell: bash
+        run: python3 scripts/release/patch_installer.py target/distrib/slopvac-installer.sh
       - id: cargo-cyclonedx
         shell: bash
         run: |
