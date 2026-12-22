@@ -119,7 +119,10 @@ def generate_llms(
     site_url = effective_site_url(site_url, docs_base)
     guides = _guide_pages(pages)
     covered = [*guides, *(p for _, p in REFERENCE_PAGES)]
-    problems = forbidden_problems(pages, covered, patterns)
+    # Only hand-written guides can teach what this release does not ship. The reference pages
+    # are generated from the binary and its registries, so they state what the code holds,
+    # such as the error codes that refuse an unwired hook kind.
+    problems = forbidden_problems(pages, guides, patterns)
     if problems:
         raise SystemExit("llms files: " + "; ".join(problems))
     index = ["# slopvac", "", "> Lint prose and source comments for AI writing patterns and general prose quality.", ""]

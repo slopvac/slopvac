@@ -289,8 +289,8 @@ def test_llms_refuses_an_unshipped_feature(phrase: str) -> None:
 
 @pytest.mark.parametrize(
     "text",
-    ["Use reviewdog with `-reporter=github-pr-review`.", "A tagger hook, an extractor hook.",
-     "Edit `slopvac-plugin.toml`.", 'Set `kind = "tagger"` in `[[plugin.hooks]]`.'],
+    ["Use reviewdog with `-reporter=github-pr-review`.", "A binary-extractor hook, a provider plugin.",
+     "Edit `slopvac-plugin.toml`.", 'Set `kind = "binary-extractor"` in `[[plugin.hooks]]`.'],
 )
 def test_llms_keeps_words_that_name_no_unshipped_hook(text: str) -> None:
     pages = _pages()
@@ -363,14 +363,31 @@ def test_the_real_build_links_llms_files_under_the_docs_base(
 
 def test_this_release_wires_exactly_these_hook_kinds() -> None:
     """Independent of the gate: a kind that gets wired must come with its guide in the same change."""
-    assert capabilities.wired_hook_kinds() == {"Tagger", "Extractor", "Provider", "BinaryExtractor"}
+    assert capabilities.wired_hook_kinds() == {"Provider", "BinaryExtractor"}
     assert set(capabilities.hook_kinds()) - capabilities.wired_hook_kinds() == {
-        "Reporter", "Fixer", "Scorer", "Recipe"
+        "Tagger", "Extractor", "Reporter", "Fixer", "Scorer", "Recipe"
     }
 
 
+def test_a_route_kind_is_wired_only_when_the_host_calls_it(tmp_path: Path) -> None:
+    """The host refuses a route kind it does not call, even where other code names the kind."""
+    _plant_plugin_crates(tmp_path, ("Tagger", "Recipe", "Provider"), used=("Tagger", "Recipe", "Provider"))
+    host = tmp_path / "crates/slopvac/src/plugin_host.rs"
+    host.parent.mkdir(parents=True, exist_ok=True)
+    host.write_text(
+        "pub(crate) enum RouteKind {\n    /// doc\n    Tagger,\n    Recipe,\n}\n\n"
+        "impl RouteKind {\n    pub(crate) const fn is_called(self) -> bool {\n        match self {\n"
+        "            Self::Tagger => true,\n            // later\n            Self::Recipe => false,\n"
+        "        }\n    }\n}\n"
+    )
+    assert capabilities.wired_hook_kinds(tmp_path) == {"Tagger", "Provider"}
+
+
 def test_real_guides_and_llms_teach_no_unwired_hook_and_no_sdk(site: dict[str, str]) -> None:
-    names = [p for p in site if p.startswith("guides/")] + ["llms.txt", "llms-full.txt"]
+    # llms-full.txt also carries the generated reference pages, which list every error code
+    # the binary holds, including those that refuse an unwired hook kind. The guides and the
+    # index are what teach, so those are checked; the guides reach llms-full.txt unchanged.
+    names = [p for p in site if p.startswith("guides/")] + ["llms.txt"]
     assert llms.forbidden_problems(site, names) == []
     # A direct check that does not use the gate's own patterns.
     unreleased = re.compile(r"recipe|\bSDK\b|slopvac-plugin-conformance|packages/slopvac-plugin", re.I)
@@ -515,3 +532,11 @@ def test_lint_checks_the_documents_the_report_names(tmp_path: Path) -> None:
     wrong = {"documents": [both["documents"][0], {"path": "c.md", "findings": []}]}
     assert lint_guides.lint(_fake_linter(tmp_path, wrong, 0), staged, 2) == 2
     assert lint_guides.lint(_fake_linter(tmp_path, both, 1), staged, 2) == 1
+
+
+def test_binary_extractor_wording_is_not_the_extractor_kind(tmp_path: Path) -> None:
+    """The binary extractor is wired while the segment extractor is not, so only the latter is flagged."""
+    _plant_plugin_crates(tmp_path, ("Extractor", "BinaryExtractor"), used=("BinaryExtractor",))
+    patterns = capabilities.unwired_kind_patterns(tmp_path)
+    assert not any(p.search("A trusted binary-extractor plugin receives the container") for p in patterns)
+    assert any(p.search("Write an extractor plugin") for p in patterns)

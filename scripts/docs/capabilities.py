@@ -55,12 +55,44 @@ def _user_sources(root: Path) -> list[str]:
     return texts
 
 
+def _route_kinds_called(root: Path) -> tuple[set[str], set[str]] | None:
+    """The route kinds of the host, and those the host calls, from `RouteKind::is_called`.
+
+    The host refuses a config route of a kind it does not call yet (`config-hook-unsupported`),
+    so for these kinds that match arm is the answer, not a use of the name elsewhere. ``None``
+    when the host has no route table, as in older trees.
+    """
+    path = root / "crates/slopvac/src/plugin_host.rs"
+    if not path.is_file():
+        return None
+    text = re.sub(r"(?m)^\s*//.*$", "", path.read_text())
+    enum = re.search(r"enum RouteKind \{(.*?)\n\}", text, re.S)
+    called = re.search(r"fn is_called\(self\) -> bool \{\s*match self \{(.*?)\n\s*\}\n\s*\}", text, re.S)
+    if not enum or not called:
+        raise SystemExit("capabilities: RouteKind or RouteKind::is_called not found in plugin_host.rs")
+    kinds = set(_VARIANT.findall(enum[1]))
+    yes: set[str] = set()
+    for arm in re.finditer(r"((?:\|?\s*Self::\w+\s*)+)=>\s*(true|false)", called[1]):
+        if arm[2] == "true":
+            yes.update(re.findall(r"Self::(\w+)", arm[1]))
+    return kinds, yes
+
+
 def wired_hook_kinds(root: Path = ROOT) -> set[str]:
-    """The kinds that code outside the plugin API definition uses."""
+    """The kinds the host calls.
+
+    A kind the host routes from config is wired when `RouteKind::is_called` says so. Any other
+    kind counts as wired when code outside the plugin API definition uses it.
+    """
+    routes = _route_kinds_called(root)
     methods = _methods_by_kind(root)
     sources = _user_sources(root)
     wired = set()
     for kind in hook_kinds(root):
+        if routes is not None and kind in routes[0]:
+            if kind in routes[1]:
+                wired.add(kind)
+            continue
         calls = "|".join(re.escape(m) for m in sorted(methods.get(kind, ())))
         direct = re.compile(rf"HookKind::{kind}\b")
         called = re.compile(rf"\.(?:{calls})\(") if calls else None
@@ -87,7 +119,8 @@ def unwired_kind_patterns(root: Path = ROOT) -> list[re.Pattern[str]]:
             continue
         word = _WORDS.get(kind, kind.lower())
         patterns += [
-            re.compile(rf"\b{word}s?\s+(?:hook|plugin)s?\b", re.I),
+            # "binary-extractor plugin" names the wired BinaryExtractor kind, not Extractor.
+            re.compile(rf"(?<!binary-)(?<!binary )\b{word}s?\s+(?:hook|plugin)s?\b", re.I),
             re.compile(rf"\b(?:hook|plugin)s?\s+(?:kind\s+)?{word}s?\b", re.I),
             re.compile(rf"\b{_ALL_KIND_WORDS}s?,?\s+(?:or\s+|and\s+)?{word}s?\b", re.I),
             re.compile(rf"\b{word}s?,?\s+(?:or\s+|and\s+)?{_ALL_KIND_WORDS}s?\b", re.I),
