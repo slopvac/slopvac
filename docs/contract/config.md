@@ -52,7 +52,7 @@ Scopes that apply to one file combine in file order, not by specificity. A glob 
 
 ### 1.3 Project-wide tables
 
-`guidance`, `network`, `review`, `plugins`, `index`, `formats`, `styles`, `extends`, `frontmatter`, `mode` and `exclude` apply to the whole run or to file selection. They are not part of the `Settings` patch. An `[[overrides]]` or `[[genres]]` block that names one is an error, and so is a front matter field of that name. 2.x already rejected `guidance` in an override (`Override._reject_guidance`). 3.0 extends the rule to the other tables.
+`guidance`, `network`, `review`, `plugins`, `index`, `formats`, `hooks`, `styles`, `extends`, `frontmatter`, `mode` and `exclude` apply to the whole run or to file selection. They are not part of the `Settings` patch. An `[[overrides]]` or `[[genres]]` block that names one is an error, and so is a front matter field of that name. 2.x already rejected `guidance` in an override (`Override._reject_guidance`). 3.0 extends the rule to the other tables.
 
 #### 1.3.1 Plugins
 
@@ -61,6 +61,7 @@ Scopes that apply to one file combine in file order, not by specificity. A glob 
 - Each `id` appears once. A repeated id is an error at the second entry.
 - A `source` that is not an `oci://` reference, an `https://` archive URL, a `git+https://` URL that ends in `@` and a 40-digit commit, or a path is invalid. Every `plugins` command, in CI or not, refuses the config with `config-invalid-value`, as it does for an invalid `id` or `version` requirement.
 - `core` is reserved for the built-in plugin, which the binary compiles in. An entry with the id `core` is an error.
+- A listed data plugin loads only after its content hash is trusted, the same as a code plugin (plugins.md, section 8).
 - A listed code plugin loads only after its content hash is trusted: `slopvac plugins trust` records trust, and in CI the `SLOPVAC_TRUST` exception of policies.md section 1.6 applies. Until then neither its process nor its data files load. A command that would call one of its hooks or read one of its data files exits 2. It reports the refusal with its code, such as `plugin-untrusted`, or `plugin-hash-mismatch` for files changed after trust.
 - A separate `[[packs]]` array is an unknown key.
 - `slopvac plugins add` appends an entry to the project's `slopvac.toml` and checks it by these rules. It also writes the entry's lock entry and installs the plugin (plugins.md, section 8). It grants no trust.
@@ -90,7 +91,21 @@ Scopes that apply to one file combine in file order, not by specificity. A glob 
 - Each value names one hook as `<plugin>:<hook>`. `core:<hook>` names a built-in extractor, because `core` is the id of the built-in plugin: `core:office` reads the Office Open XML and OpenDocument formats, and `core:diagrams` reads the PNG diagram formats. A value of another form is refused with `config-invalid-value`.
 - After the plugins load, the run checks each value. A value that names no `binary-extractor` hook of a listed plugin, or a hook that does not list the format, stops the run with `config-format-unclaimed` and exit 2. The message names the key and every hook that claims the format.
 - A mapped format goes only to the mapped hook, and the run reports no `binary-format-ambiguous` for it. A format without a key keeps the rule of section 5.5.1.
-- A mapped code plugin still needs `slopvac plugins trust`. The run starts it only when it lints a file of a mapped format.
+- A mapped code plugin still needs `slopvac plugins trust`. The run checks its trust before it lints any document, as section 1.3.4 says, and starts it only when it lints a file of a mapped format.
+
+#### 1.3.4 Plugin hooks
+
+`[hooks]` lists the code hooks that `lint` and `setup` may call. It is project-scoped like `[formats]`, and a later layer replaces each list. Each value names one hook as `<plugin>:<hook>`. A listed plugin's declarative rules, taggers, genres and styles apply as section 1.3.1 says. A data plugin needs trust too, because its data can change lint results: its content hash must be authorized by `plugins trust` or `SLOPVAC_TRUST` before its data loads. A code plugin's process starts only for a hook that one of three allowlists names: `[formats]` for binary extractors, `[review] provider` for the review provider, and `[hooks]` for every other kind.
+
+- `taggers` lists tagger hooks. Every tagger reads the same document, and the list order changes no result.
+- `extractors` maps a suffix to an extractor hook. A key matches `^\.[a-z0-9]+(\.[a-z0-9]+)*$`, is at most 32 bytes, and has a last segment that no built-in or binary format uses. Any other key is refused with `config-invalid-value`. The longest matching key wins. Named and walked files of a mapped suffix are selected, and `exclude` applies to them.
+- `[[hooks.scorers]]` entries take `hook` and an optional `min`. A score less than `min` fails the document's gate. A repeated `hook` is refused at the second entry.
+- `[[hooks.fixers]]` entries take `hook` and `rules`.
+- `reporters` lists the reporter hooks that `--format plugin:<plugin>:<hook>` may select. `recipes` lists the recipe hooks that `setup` may run.
+- `[hooks.options."<plugin>:<hook>"]` is sent as `options` to a hook that `reporters` or `recipes` lists. A table for any other hook is refused with `config-hook-options-invalid`. A table enables nothing.
+- Before it lints or plans, the command checks every hook it may call. The hook must be listed, installed, declared with that kind and claim in the manifest, and allowed by offline mode. Its trust hash must be authorized by `plugins trust` or `SLOPVAC_TRUST`, and not revoked. A failure exits 2 before any spawn. At spawn the host hashes the plugin tree again and runs the verified copy. A selector that names an unlisted hook exits 2 with `hook-not-allowed`.
+- A `[hooks]` route of a kind that slopvac does not call yet stops the run with `config-hook-unsupported` and exit 2, after the checks above and before any spawn.
+- Offline mode decides only whether the host starts a plugin. It does not contain one. A plugin that declares `network = true` does not start offline, for any hook.
 
 ### 1.4 Provenance
 

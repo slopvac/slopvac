@@ -474,6 +474,40 @@ fn explain_lists_the_values_a_key_replaced() {
     );
 }
 
+/// `[hooks]` is project-scoped, and a later layer replaces each list (config.md, section
+/// 1.3.4): a project config that extends a base sets its own `taggers`, and the explanation
+/// names the project file as the source and the base value as replaced.
+#[test]
+fn a_later_layer_replaces_a_hooks_list_and_the_explanation_names_both() {
+    let fx = Fixture::new();
+    fx.write(
+        "base.toml",
+        "schema_version = 3\n\n[hooks]\ntaggers = [\"provider:office\"]\n",
+    );
+    fx.write(
+        "slopvac.toml",
+        "schema_version = 3\nextends = [\"base.toml\"]\n\n[hooks]\ntaggers = [\"provider:sentinel\"]\n",
+    );
+    let r = load_at(&fx, "slopvac.toml").resolve(Path::new("notes.md"), &inputs(&NoPresets));
+    let taggers = r
+        .explain()
+        .into_iter()
+        .find(|e| e.path == "hooks.taggers")
+        .unwrap();
+
+    assert_eq!(taggers.value, json!(["provider:sentinel"]));
+    assert_eq!(
+        taggers.source,
+        src(ConfigLayer::Project, "slopvac.toml", 5, 1)
+    );
+    assert_eq!(taggers.overridden.len(), 1);
+    assert_eq!(taggers.overridden[0].value, json!(["provider:office"]));
+    assert_eq!(
+        taggers.overridden[0].source,
+        src(ConfigLayer::Extends, "base.toml", 4, 1)
+    );
+}
+
 struct Packs;
 
 impl Presets for Packs {

@@ -29,6 +29,110 @@ pub(crate) enum RuleCatalogError {
         /// The label of each hook that lists the format, quoted and comma separated.
         claimants: String,
     },
+    /// A `[hooks]` entry names a hook that no plugin the config lists declares with the kind,
+    /// or the claim, that its key needs.
+    #[code("config-hook-unclaimed")]
+    #[message(
+        "{place}: `{key}` names `{hook}`, but no plugin that the config lists declares {wanted}"
+    )]
+    HookUnclaimed {
+        /// Where the config sets the key, as `<file>:<line>:<column>`, escaped for one line.
+        place: String,
+        /// The config key, such as `hooks.taggers`, escaped for one line.
+        key: String,
+        /// The hook as the config writes it, escaped for one line.
+        hook: String,
+        /// The hook the key needs, from [`HookClaimPhrase`].
+        wanted: String,
+    },
+    /// A `[hooks]` entry routes a hook of a kind that slopvac does not call yet.
+    #[code("config-hook-unsupported")]
+    #[message(
+        "{place}: `{key}` names the {kind} hook `{hook}`, but slopvac does not call {kind} hooks yet; remove the entry"
+    )]
+    HookUnsupported {
+        /// Where the config sets the key, as `<file>:<line>:<column>`, escaped for one line.
+        place: String,
+        /// The config key, such as `hooks.taggers`, escaped for one line.
+        key: String,
+        /// The hook as the config writes it, escaped for one line.
+        hook: String,
+        /// The manifest kind, such as `tagger`.
+        kind: String,
+    },
+    /// A `[hooks.options]` table names a hook that neither `reporters` nor `recipes` lists.
+    #[code("config-hook-options-invalid")]
+    #[message(
+        "{place}: `hooks.options.\"{hook}\"` sets options for a hook that `hooks.reporters` and `hooks.recipes` do not list; an options table enables no hook"
+    )]
+    HookOptionsInvalid {
+        /// Where the config sets the table, as `<file>:<line>:<column>`, escaped for one line.
+        place: String,
+        /// The hook as the config writes it, escaped for one line.
+        hook: String,
+    },
+    /// The run routes a hook to a plugin whose `initialize` reply does not offer it.
+    #[code("plugin-hook-missing")]
+    #[message("the plugin did not offer the hook `{hook}` that the run routes to it")]
+    HookMissing {
+        /// The hook as `<plugin>:<hook>`, escaped for one line.
+        hook: String,
+    },
+}
+
+/// The part of [`RuleCatalogError::HookUnclaimed`] that names the hook a key needs.
+#[derive(Debug, Clone, PartialEq, Eq, Catalog)]
+pub(crate) enum HookClaimPhrase {
+    /// A hook of a kind, by its id.
+    #[code("config-hook-wanted")]
+    #[text("a {kind} hook `{hook}`")]
+    Hook {
+        /// The manifest kind, such as `tagger`.
+        kind: String,
+        /// The hook as the config writes it, escaped for one line.
+        hook: String,
+    },
+    /// A hook of a kind, by its id, that lists a claim.
+    #[code("config-hook-wanted-claim")]
+    #[text("a {kind} hook `{hook}` that claims `{claim}`")]
+    Claiming {
+        /// The manifest kind, such as `extractor`.
+        kind: String,
+        /// The hook as the config writes it, escaped for one line.
+        hook: String,
+        /// The claimed value, escaped for one line.
+        claim: String,
+    },
+}
+
+/// Why a `[hooks.extractors]` key is refused with `config-invalid-value`.
+#[derive(Debug, Clone, PartialEq, Eq, Catalog)]
+pub(crate) enum HookSuffixRefusal {
+    /// The key's last segment is a suffix that a built-in kind or binary format reads.
+    #[code("config-hook-suffix-built-in")]
+    #[text(
+        "{place}: `hooks.extractors.\"{suffix}\"` ends in `.{segment}`, which a built-in reader takes; a mapped suffix cannot replace a built-in reader"
+    )]
+    BuiltIn {
+        /// Where the config sets the key, as `<file>:<line>:<column>`, escaped for one line.
+        place: String,
+        /// The key, escaped for one line.
+        suffix: String,
+        /// Its last segment, escaped for one line.
+        segment: String,
+    },
+}
+
+/// The entries of `HookSuffixRefusal`, for the registry.
+#[must_use]
+pub fn hook_suffix_entries() -> &'static [Entry] {
+    <HookSuffixRefusal as Catalog>::entries()
+}
+
+/// The entries of `HookClaimPhrase`, for the registry.
+#[must_use]
+pub fn hook_claim_entries() -> &'static [Entry] {
+    <HookClaimPhrase as Catalog>::entries()
 }
 
 impl From<RuleCatalogError> for CliError {
@@ -81,6 +185,12 @@ pub(crate) enum RuleCatalogNotice {
         /// The rules that read the blocklist, comma separated.
         rules: String,
     },
+    /// The config names a `[hooks]` route, which the language server does not run in 3.0.
+    #[code("hooks-not-in-lsp")]
+    #[notice(
+        "the config names code hooks in `[hooks]`, which only the command line runs; the editor's findings can differ from `slopvac lint` for files that a tagger, extractor, scorer or fixer would change"
+    )]
+    HooksNotInLsp,
 }
 
 /// The entries of `RuleCatalogNotice`, for the registry.

@@ -94,6 +94,28 @@ impl Sandbox {
         }
         cmd
     }
+
+    /// [`Sandbox::slopvac`] with `SLOPVAC_TRUST` naming the content hash of each data plugin the
+    /// project's lock pins now, as for a user who trusted each data plugin they list.
+    fn slopvac_trusting_data(&self) -> Command {
+        let mut cmd = self.slopvac();
+        let hashes: Vec<String> = slopvac_plugins::lock::read_project_lock(&self.project(), false)
+            .map(|lock| {
+                lock.packs()
+                    .iter()
+                    .filter(|p| p.kind == slopvac_plugins::lock::PackKind::Data)
+                    .map(|p| {
+                        slopvac_plugins::trust::data_trust_hash(p.id.as_str(), p.digest.as_str())
+                            .to_string()
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !hashes.is_empty() {
+            cmd.env("SLOPVAC_TRUST", hashes.join(","));
+        }
+        cmd
+    }
 }
 
 /// A data plugin manifest that meets the manifest schema, for plugin `id` at `version`.
@@ -119,8 +141,9 @@ mod conformance {
         let paragraph = out.split("\n\n").next().unwrap();
         assert_eq!(
             paragraph,
-            "Record trust for the trust hash of an installed code plugin, after checking it \
-             against the lock and its provenance. Refuse an entry below its provenance floor \
+            "Record trust for an installed plugin, after checking it against the lock and its \
+             provenance: the trust hash of a code plugin, or the content hash that the lock pins \
+             for a data plugin. Refuse an entry below its provenance floor \
              with `lock-provenance-downgrade` unless `--allow-provenance-downgrade` is passed. \
              Exit 2 and record no trust when the plugin, the lock or a check is not valid."
         );
@@ -2152,9 +2175,10 @@ mod conformance {
         assert_eq!(trust_records(&sandbox), 0);
     }
 
-    /// A data plugin runs no code: trust refuses it with exit 2, and nothing is recorded.
+    /// A data plugin is trusted for the content the lock pins, so trust refuses one that is not
+    /// installed with exit 2, and nothing is recorded.
     #[test]
-    fn trust_of_a_data_plugin_exits_2_and_records_nothing() {
+    fn trust_of_a_data_plugin_that_is_not_installed_exits_2_and_records_nothing() {
         let sandbox = Sandbox::new();
         sandbox.write_lock(
             "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
@@ -2166,9 +2190,11 @@ mod conformance {
             .args(["--offline", "plugins", "trust", "style"])
             .assert()
             .code(2)
-            .stdout_eq("")
+            .stdout_eq(
+                "notice[revocation-list-missing]: no revocation list has been fetched; run `slopvac plugins sync` online\n",
+            )
             .stderr_eq(
-                "error[plugin-not-code]: `style` is a data plugin; it runs no code, so trust does not apply to it\n",
+                "error[plugins-trust-inputs-failed]: cannot load `style` to record trust: the installed plugin is missing or does not match the lock; run `slopvac plugins sync`\n",
             );
         assert_eq!(trust_records(&sandbox), 0);
     }
@@ -3410,7 +3436,7 @@ mod conformance {
     /// stderr.
     fn lint_doc(sandbox: &Sandbox) -> (Option<i32>, Vec<String>, String) {
         let out = sandbox
-            .slopvac()
+            .slopvac_trusting_data()
             .args(["lint", "--format", "json", "doc.md"])
             .output()
             .unwrap();
@@ -3721,7 +3747,12 @@ mod conformance {
 
     /// `slopvac prime` with `args`: the exit code, stdout and stderr.
     fn prime_with(sandbox: &Sandbox, args: &[&str]) -> (Option<i32>, String, String) {
-        let out = sandbox.slopvac().arg("prime").args(args).output().unwrap();
+        let out = sandbox
+            .slopvac_trusting_data()
+            .arg("prime")
+            .args(args)
+            .output()
+            .unwrap();
         (
             out.status.code(),
             String::from_utf8(out.stdout).unwrap(),

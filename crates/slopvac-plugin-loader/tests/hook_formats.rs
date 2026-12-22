@@ -56,7 +56,8 @@ fn every_listed_format_is_accepted() {
 
 #[test]
 fn another_hook_kind_has_no_formats() {
-    let manifest = Manifest::parse(&manifest("kind = \"tagger\"\nid = \"a\"")).expect("loads");
+    let manifest =
+        Manifest::parse(&manifest("kind = \"tagger\"\nid = \"a\"\ntags = [\"a\"]")).expect("loads");
     let formats = &manifest.plugin.expect("a plugin table").hooks[0].formats;
     assert_eq!(formats, &Vec::<String>::new());
 }

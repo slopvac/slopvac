@@ -178,13 +178,19 @@ fn signature_table(key_id: &str) -> String {
     format!("[plugins.signature]\nkey_id = \"{key_id}\"\nnot_before = \"{NOT_BEFORE}\"\n")
 }
 
-/// A trust store that trusts nothing. The loader asks it only for a code plugin, and these
-/// tests load a data plugin.
+/// A trust store that trusts no code plugin and every data plugin, as for a user who trusted
+/// the data plugin these tests load, so only the signature checks decide the load.
 struct NoTrust;
 
 impl TrustQuery for NoTrust {
-    fn trust(&self, _subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
-        Ok(Trust::Untrusted)
+    fn trust(&self, subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
+        Ok(
+            if subject.locked.kind == slopvac_plugins::lock::PackKind::Data {
+                Trust::Trusted
+            } else {
+                Trust::Untrusted
+            },
+        )
     }
 }
 

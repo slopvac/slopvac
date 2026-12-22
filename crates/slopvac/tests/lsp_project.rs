@@ -254,6 +254,28 @@ fn a_reload_shows_an_unknown_rule_in_the_new_config() -> TestResult {
     Ok(())
 }
 
+/// The language server ignores `[hooks]` in 3.0: a route it cannot run does not stop the load,
+/// and it says once that hooks are command-line only (config.md, section 1.3.4).
+#[test]
+fn a_config_that_names_hooks_loads_and_shows_that_hooks_are_cli_only() -> TestResult {
+    let dir = project(
+        "schema_version = 3\n\n[hooks]\ntaggers = [\"acme:sentinel\"]\n",
+        &[("top.md", SLOPPY)],
+    )?;
+    let root = dir.path().canonicalize().expect("canonical");
+    let mut session = Session::start(&root)?;
+    session.open(&root, "top.md", SLOPPY)?;
+
+    let shown = session.wait_for(|m| m["method"] == "window/showMessage")?;
+    let codes = session.codes(&root, "top.md")?;
+
+    let message = shown["params"]["message"].as_str().expect("message");
+    assert!(message.contains("only the command line runs"), "{message}");
+    assert!(codes.iter().any(|c| c == LEXICON), "{codes:?}");
+    session.finish()?;
+    Ok(())
+}
+
 #[test]
 fn a_config_that_breaks_is_shown_on_the_file_and_a_fixed_one_restores_the_findings() -> TestResult {
     let dir = project(OVERRIDE_OFF, &[])?;

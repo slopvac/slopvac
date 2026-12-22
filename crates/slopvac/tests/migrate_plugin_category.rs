@@ -120,6 +120,11 @@ impl Sandbox {
             .args(["--offline", "plugins", "sync"])
             .assert()
             .success();
+        // A data plugin's content changes lint results, so the user trusts it, as for code.
+        self.slopvac()
+            .args(["--offline", "plugins", "trust", "acme"])
+            .assert()
+            .success();
     }
 
     /// `lint --format json docs/guide.md`, which the migrated override covers.

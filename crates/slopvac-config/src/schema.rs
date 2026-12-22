@@ -89,6 +89,9 @@ pub enum Shape {
         /// Shape of each value.
         value: Box<Shape>,
     },
+    /// Any table, whatever its keys and values, such as the options of a hook, which only the
+    /// hook reads.
+    AnyTable,
     /// The `scalar` shape for a non-table value, the `table` shape for a table.
     Either {
         /// Shape of a non-table value.
@@ -117,6 +120,7 @@ const PROJECT_WIDE: &[&str] = &[
     "plugins",
     "index",
     "formats",
+    "hooks",
     "styles",
     "extends",
     "frontmatter",
@@ -316,6 +320,119 @@ fn formats() -> Shape {
             .iter()
             .map(|format| (format.as_str(), hook()))
             .collect(),
+        &[],
+    )
+}
+
+/// Whether `s` is a key of `[hooks.extractors]`: a dot, then lowercase ASCII letters and
+/// digits, in one or more dot-separated segments, at most [`HOOK_SUFFIX_MAX`] bytes. Whether the
+/// last segment belongs to a built-in kind is the run's check, which knows the kind table.
+pub(crate) fn is_hook_suffix(s: &str) -> bool {
+    s.len() <= HOOK_SUFFIX_MAX
+        && s.strip_prefix('.').is_some_and(|rest| {
+            rest.split('.').all(|segment| {
+                !segment.is_empty()
+                    && segment
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+            })
+        })
+}
+
+/// The longest key of `[hooks.extractors]`, in bytes.
+pub(crate) const HOOK_SUFFIX_MAX: usize = 32;
+
+/// The JSON Schema pattern that [`is_hook_suffix`] implements, with the length cap as
+/// `maxLength` beside it.
+pub(crate) const HOOK_SUFFIX_PATTERN: &str = r"^\.[a-z0-9]+(\.[a-z0-9]+)*(?![\s\S])";
+
+/// Whether `s` is a rule pattern of a `[[hooks.fixers]]` entry: a rule key, or `<plugin>:*`.
+pub(crate) fn is_fixer_rule(s: &str) -> bool {
+    s.strip_suffix(":*").map_or_else(|| is_rule_key(s), is_slug)
+}
+
+/// The JSON Schema pattern that [`is_fixer_rule`] implements.
+pub(crate) const FIXER_RULE_PATTERN: &str =
+    r"^(?:[a-z][a-z0-9-]*:\*|(?:[a-z][a-z0-9-]*:)?[A-Za-z0-9][A-Za-z0-9._-]*)(?![\s\S])";
+
+/// The `[hooks]` table: the code hooks that `lint` and `setup` may call (config.md, section
+/// 1.3.4). Each list names hooks as `<plugin>:<hook>`, each once. The run checks that each hook
+/// exists with the kind its key needs.
+fn hooks() -> Shape {
+    let hook = || Shape::Pattern {
+        name: ConfigPhrase::NounPluginHook.as_static(),
+        check: is_hook_ref,
+    };
+    let hooks = || Shape::List {
+        item: Box::new(hook()),
+        min_items: 0,
+        unique: true,
+        unique_key: None,
+    };
+    table(
+        vec![
+            ("taggers", hooks()),
+            (
+                "extractors",
+                Shape::Map {
+                    key: is_hook_suffix,
+                    key_name: ConfigPhrase::NounHookSuffix.as_static(),
+                    value: Box::new(hook()),
+                },
+            ),
+            (
+                "scorers",
+                Shape::List {
+                    item: Box::new(table(
+                        vec![
+                            ("hook", hook()),
+                            (
+                                "min",
+                                Shape::Num {
+                                    min: Some(0.0),
+                                    max: None,
+                                },
+                            ),
+                        ],
+                        &["hook"],
+                    )),
+                    min_items: 0,
+                    unique: false,
+                    unique_key: Some("hook"),
+                },
+            ),
+            (
+                "fixers",
+                list(table(
+                    vec![
+                        ("hook", hook()),
+                        (
+                            "rules",
+                            Shape::List {
+                                item: Box::new(Shape::Pattern {
+                                    name: ConfigPhrase::NounFixerRule.as_static(),
+                                    check: is_fixer_rule,
+                                }),
+                                min_items: 1,
+                                unique: true,
+                                unique_key: None,
+                            },
+                        ),
+                    ],
+                    &["hook", "rules"],
+                )),
+            ),
+            ("reporters", hooks()),
+            ("recipes", hooks()),
+            (
+                "options",
+                Shape::Map {
+                    key: is_hook_ref,
+                    key_name: ConfigPhrase::NounPluginHook.as_static(),
+                    value: Box::new(Shape::AnyTable),
+                },
+            ),
+        ],
         &[],
     )
 }
@@ -559,6 +676,7 @@ pub fn config_shape() -> Shape {
             ),
             ("index", index()),
             ("formats", formats()),
+            ("hooks", hooks()),
             (
                 "genres",
                 list(scoped(
@@ -889,6 +1007,11 @@ fn check(ctx: &mut Ctx<'_>, node: &Node, shape: &Shape, path: &[String]) {
             key_name,
             value,
         } => check_map(ctx, node, (*key, key_name), value, path),
+        Shape::AnyTable => {
+            if !matches!(node.value, Value::Table(_)) {
+                ctx.type_error(node, path, ConfigPhrase::KindTable.as_static(), None);
+            }
+        }
         Shape::Either { scalar, table } => {
             if matches!(node.value, Value::Table(_)) {
                 check(ctx, node, table, path);

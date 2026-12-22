@@ -577,6 +577,20 @@ pub(crate) enum ConfigPhrase {
     #[code("config-noun-rule-key")]
     #[text("rule or category name")]
     NounRuleKey,
+    /// Names a hook of the `[hooks]` table in a message.
+    #[code("config-noun-plugin-hook")]
+    #[text("plugin hook, as `<plugin>:<hook>`")]
+    NounPluginHook,
+    /// Names an extractor suffix key of `[hooks.extractors]` in a message.
+    #[code("config-noun-hook-suffix")]
+    #[text(
+        "file suffix, such as `.adoc`: lowercase letters and digits after each dot, at most 32 bytes"
+    )]
+    NounHookSuffix,
+    /// Names a rule pattern of a `[[hooks.fixers]]` entry in a message.
+    #[code("config-noun-fixer-rule")]
+    #[text("rule id, or `<plugin>:*` for every rule of a plugin")]
+    NounFixerRule,
     /// Names a relative path in a message.
     #[code("config-noun-relative-path")]
     #[text("path relative to the style file")]

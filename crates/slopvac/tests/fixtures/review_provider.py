@@ -42,6 +42,7 @@ bytes. The answer is one extracted segment that reads "extract_text" (default "W
 synergy."). "extract": "exit" writes PLUGIN-SECRET-MESSAGE to standard error and leaves, and
 "extract": "invalid" answers with a `segments` value that is not a list. "extract":
 "invalid_first" answers the first request that way and every later one as usual.
+"extract_locator" sets the segment's locator (default "w:p[1]").
 """
 
 import json
@@ -251,7 +252,7 @@ while True:
                 "outcome": "extracted",
                 "segments": [{
                     "part": "word/document.xml",
-                    "locator": "w:p[1]",
+                    "locator": s.get("extract_locator", "w:p[1]"),
                     "span": {"start": 0, "end": d["byte_length"]},
                     "text": s.get("extract_text", "We leverage synergy."),
                     "context": "prose",

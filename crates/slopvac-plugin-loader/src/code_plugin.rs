@@ -196,9 +196,16 @@ pub fn load_code_plugin(
         hooks: table
             .hooks
             .iter()
-            .map(|h| protocol::HookDecl {
-                formats: h.formats.clone(),
-                ..protocol::HookDecl::new(h.kind.clone(), h.id.clone())
+            .map(|h| {
+                protocol::HookDecl {
+                    formats: h.formats.clone(),
+                    ..protocol::HookDecl::new(h.kind.clone(), h.id.clone())
+                }
+                .with_claims(
+                    h.tags.clone(),
+                    h.suffixes.clone(),
+                    h.harnesses.clone(),
+                )
             })
             .collect(),
         features: FeatureSet {

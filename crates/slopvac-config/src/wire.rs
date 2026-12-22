@@ -24,10 +24,11 @@ use crate::schema::{
     BUDGET_NONE, DEFAULT_ALLOW, DEFAULT_FRONTMATTER_ENABLED, DEFAULT_GUIDANCE_DEPTH,
     DEFAULT_GUIDANCE_LEVEL, DEFAULT_GUIDANCE_REPORT, DEFAULT_GUIDANCE_REVIEW,
     DEFAULT_GUIDANCE_WRITE, DEFAULT_INDEX_DEFAULT, DEFAULT_LOCALE, DEFAULT_MODE, DEFAULT_OFFLINE,
-    DEFAULT_UPDATE_CHECK, GUIDANCE_DEPTHS, GUIDANCE_LEVELS, GUIDANCE_REPORT, GUIDANCE_REVIEW,
-    GUIDANCE_WRITE, HOOK_REF_PATTERN, INDEX_SOURCE_MAX, INDEX_SOURCE_PATTERN, LEVELS, LOCALES,
-    MIN_FILES, MIN_STRING, MINIMUM, MODES, PROFILES, REF_PATTERN, RULE_KEY_PATTERN, SCORE_MAX,
-    SETTINGS_KEYS, SHIFT_MAX, SHIFT_MIN, index_name_pattern,
+    DEFAULT_UPDATE_CHECK, FIXER_RULE_PATTERN, GUIDANCE_DEPTHS, GUIDANCE_LEVELS, GUIDANCE_REPORT,
+    GUIDANCE_REVIEW, GUIDANCE_WRITE, HOOK_REF_PATTERN, HOOK_SUFFIX_MAX, HOOK_SUFFIX_PATTERN,
+    INDEX_SOURCE_MAX, INDEX_SOURCE_PATTERN, LEVELS, LOCALES, MIN_FILES, MIN_STRING, MINIMUM, MODES,
+    PROFILES, REF_PATTERN, RULE_KEY_PATTERN, SCORE_MAX, SETTINGS_KEYS, SHIFT_MAX, SHIFT_MIN,
+    index_name_pattern,
 };
 
 /// The generator for the config schemas: the shared v3 settings, for what a reader accepts.
@@ -423,6 +424,127 @@ pub(crate) struct Formats {
     plantuml_png: Option<HookRef>,
 }
 
+/// A code hook of a plugin: `<plugin>:<hook>`. The run checks, before any plugin starts, that
+/// the plugin is listed, installed and trusted, and declares the hook with the kind and claim
+/// its key needs.
+#[derive(JsonSchema)]
+#[schemars(with = "String", extend("pattern" = HOOK_REF_PATTERN))]
+pub(crate) struct PluginHookRef;
+
+/// A key of `[hooks.extractors]`: a file suffix such as `.adoc`. Its last segment must not be
+/// a suffix that a built-in kind or binary format reads.
+#[derive(JsonSchema)]
+#[schemars(
+    with = "String",
+    extend("pattern" = HOOK_SUFFIX_PATTERN, "maxLength" = HOOK_SUFFIX_MAX)
+)]
+struct HookSuffix;
+
+/// A rule pattern of a fixer: a rule id, or `<plugin>:*` for every rule of that plugin.
+#[derive(JsonSchema)]
+#[schemars(with = "String", extend("pattern" = FIXER_RULE_PATTERN))]
+struct FixerRule;
+
+// File suffixes to extractor hooks.
+struct ExtractorMap;
+
+impl JsonSchema for ExtractorMap {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "ExtractorMap".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "type": "object",
+            "propertyNames": generator.subschema_for::<HookSuffix>(),
+            "additionalProperties": generator.subschema_for::<PluginHookRef>(),
+        })
+    }
+}
+
+// Hooks to the options table each one receives.
+struct HookOptionsMap;
+
+impl JsonSchema for HookOptionsMap {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "HookOptionsMap".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "type": "object",
+            "propertyNames": generator.subschema_for::<PluginHookRef>(),
+            "additionalProperties": {"type": "object"},
+        })
+    }
+}
+
+/// A scorer hook and the least score that passes the document's gate.
+#[derive(JsonSchema)]
+#[schemars(transform = x_extensions)]
+#[expect(
+    dead_code,
+    reason = "schema only: the derive reads the fields and no code reads a value"
+)]
+pub(crate) struct ScorerRoute {
+    hook: PluginHookRef,
+    /// A score below `min` fails the document's gate. Without it the score is reported only.
+    #[schemars(extend("minimum" = 0))]
+    min: Option<f64>,
+}
+
+/// A fixer hook and the rules whose findings it may fix.
+#[derive(JsonSchema)]
+#[schemars(transform = x_extensions)]
+#[expect(
+    dead_code,
+    reason = "schema only: the derive reads the fields and no code reads a value"
+)]
+pub(crate) struct FixerRoute {
+    hook: PluginHookRef,
+    #[schemars(extend("minItems" = 1, "uniqueItems" = true))]
+    rules: Vec<FixerRule>,
+}
+
+/// The code hooks that `lint` and `setup` may call. Project-scoped, and a later layer replaces
+/// each list. A code plugin starts only for a hook that `[formats]`, `[review] provider` or this
+/// table names, and only when its trust hash is authorized. Semantics: docs/contract/config.md,
+/// section 1.3.4.
+#[derive(JsonSchema)]
+#[schemars(transform = x_extensions)]
+#[expect(
+    dead_code,
+    reason = "schema only: the derive reads the fields and no code reads a value"
+)]
+pub(crate) struct Hooks {
+    /// Tagger hooks. The list order changes no result.
+    #[schemars(extend("uniqueItems" = true))]
+    taggers: Option<Vec<PluginHookRef>>,
+    /// File suffixes to extractor hooks. The longest matching key wins.
+    extractors: Option<ExtractorMap>,
+    /// Scorer hooks, each listed once.
+    scorers: Option<Vec<ScorerRoute>>,
+    /// Fixer hooks, in the order they receive findings.
+    fixers: Option<Vec<FixerRoute>>,
+    /// The reporter hooks that `--format plugin:<plugin>:<hook>` may select.
+    #[schemars(extend("uniqueItems" = true))]
+    reporters: Option<Vec<PluginHookRef>>,
+    /// The recipe hooks that `setup` may run.
+    #[schemars(extend("uniqueItems" = true))]
+    recipes: Option<Vec<PluginHookRef>>,
+    /// The `options` sent to a hook that `reporters` or `recipes` lists. A table enables
+    /// nothing.
+    options: Option<HookOptionsMap>,
+}
+
 /// A glob-scoped patch. Every matching block applies in file order and the last writer of a
 /// field wins.
 #[derive(JsonSchema)]
@@ -581,6 +703,7 @@ pub(crate) struct ConfigDocument {
     plugins: Option<Vec<PluginSource>>,
     index: Option<IndexConfig>,
     formats: Option<Formats>,
+    hooks: Option<Hooks>,
     genres: Option<Vec<GenreBlock>>,
     frontmatter: Option<FrontmatterPolicy>,
     guidance: Option<Guidance>,

@@ -83,6 +83,8 @@ It stops the same way when an override has a rule entry that 2.x ignored for som
 
 When the 2.x config sets `vocabulary.path`, `--preserve-behavior` also lists the companion style `core:legacy-<profile>-vocabulary`, so the word blocklist keeps reporting at the 2.x level. Two layouts stop with `migrate-output-invalid`, exit 2 and nothing written: a `vocabulary.path` that only an override sets, and a blocklist together with any profile switch in an override. A follow-up will support these layouts.
 
+A data plugin now needs trust, as a code plugin does, because its data changes lint results. After `slopvac plugins sync`, run `slopvac plugins trust <id>` once for each data plugin that the config lists or that a listed plugin requires. Until then `slopvac lint` stops with `plugin-untrusted` and exit 2. `slopvac plugins status` shows that the plugin is not trusted. In CI, name each content hash that `plugins trust` prints in `SLOPVAC_TRUST`. A changed data plugin has a new content hash and needs trust again.
+
 ## 5. Verify and undo
 <!-- prime: include -->
 

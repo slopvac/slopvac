@@ -523,7 +523,7 @@ fn the_group_lists_the_contract_subcommands() {
 fn the_help_names_every_subcommand_with_its_text() {
     let help = command().render_help().to_string();
     assert!(
-        help.contains("Record trust for the trust hash of an installed code plugin, after checking it against the lock and its provenance."),
+        help.contains("Record trust for an installed plugin, after checking it against the lock and its provenance"),
         "{help}"
     );
     assert!(help.contains("untrust"), "{help}");
@@ -980,7 +980,8 @@ fn status_names_the_kind_and_says_a_plugin_is_not_installed() {
     assert_eq!(ran.result.unwrap(), 2);
     assert_eq!(
         ran.out,
-        "style 1.2.0 (data): not installed; run `slopvac plugins sync`\n"
+        "style 1.2.0 (data): not installed; run `slopvac plugins sync`; \
+         not trusted; run `slopvac plugins trust style`\n"
     );
 }
 
@@ -993,7 +994,7 @@ fn status_flags_a_plugin_that_the_revocation_list_names() {
     assert_eq!(ran.result.unwrap(), 2);
     assert_eq!(
         ran.out,
-        "style 1.2.0 (data): not installed; run `slopvac plugins sync`; revoked\n"
+        "style 1.2.0 (data): not installed; run `slopvac plugins sync`; revoked; trust revoked\n"
     );
 }
 
@@ -1986,7 +1987,7 @@ fn trust_of_a_tree_changed_by_one_byte_records_and_prints_a_different_hash() {
 }
 
 #[test]
-fn trust_of_a_data_plugin_exits_2_with_plugin_not_code_and_records_nothing() {
+fn trust_of_a_data_plugin_that_is_not_installed_exits_2_and_records_nothing() {
     let f = Fixture::new();
     f.write_lock(&[oci_entry("style", "data", "1.2.0", "r.example", OTHER_HASH)]);
     let err = f
@@ -1995,7 +1996,7 @@ fn trust_of_a_data_plugin_exits_2_with_plugin_not_code_and_records_nothing() {
         })
         .result
         .unwrap_err();
-    assert_eq!(err.code(), "plugin-not-code");
+    assert_eq!(err.code(), "plugins-trust-inputs-failed");
     assert_eq!(err.exit_code(), 2);
     assert_eq!(TrustStore::open(f.state()).records().unwrap().len(), 0);
 }
@@ -2131,17 +2132,14 @@ fn untrust_of_a_plugin_with_no_record_exits_2_with_its_code() {
 }
 
 #[test]
-fn untrust_of_a_data_plugin_exits_2_with_plugin_not_code_and_changes_nothing() {
+fn untrust_of_a_data_plugin_removes_its_record() {
     let f = Fixture::new();
     f.write_lock(&[oci_entry("style", "data", "1.2.0", "r.example", OTHER_HASH)]);
     let store = TrustStore::open(f.state());
     store.record(record("style", HASH)).unwrap();
-    let err = f
-        .run(&["untrust", "style"], false, |s| s)
-        .result
-        .unwrap_err();
-    assert_eq!(err.code(), "plugin-not-code");
-    assert_eq!(store.records().unwrap().len(), 1);
+    let ran = f.run(&["untrust", "style"], false, |s| s);
+    assert_eq!(ran.result.unwrap(), 0);
+    assert_eq!(store.records().unwrap().len(), 0);
 }
 
 #[test]

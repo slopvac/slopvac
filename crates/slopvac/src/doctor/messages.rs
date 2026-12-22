@@ -220,6 +220,28 @@ pub(super) enum Doctor {
         /// The id of the code plugin that `plugins trust` takes.
         trust: String,
     },
+    /// One route of the project config, with its status before any spawn.
+    #[code("cli-doctor-line-route")]
+    #[text("route: {kind} {hook}: {status}")]
+    LineRoute {
+        /// The manifest kind of the hook.
+        kind: String,
+        /// The hook as `<plugin>:<hook>`, escaped for one line.
+        hook: String,
+        /// The route status name.
+        status: String,
+    },
+    /// One route of the project config that a check refuses with a code no other status names.
+    #[code("cli-doctor-line-route-refused")]
+    #[text("route: {kind} {hook}: refused: {code}")]
+    LineRouteRefused {
+        /// The manifest kind of the hook.
+        kind: String,
+        /// The hook as `<plugin>:<hook>`, escaped for one line.
+        hook: String,
+        /// The stable code of the refusal.
+        code: String,
+    },
     /// The trust store line.
     #[code("cli-doctor-line-trust")]
     #[text("trust: {status} ({approvals} plugin approvals, {pins} pinned keys)")]

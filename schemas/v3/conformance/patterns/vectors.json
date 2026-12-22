@@ -1574,6 +1574,54 @@
       "input": "P:h",
       "python": false,
       "rust": false
+    },
+    {
+      "pattern": "^\\.[a-z0-9]+(\\.[a-z0-9]+)*(?![\\s\\S])",
+      "input": ".adoc",
+      "python": true,
+      "rust": true
+    },
+    {
+      "pattern": "^\\.[a-z0-9]+(\\.[a-z0-9]+)*(?![\\s\\S])",
+      "input": ".tpl.adoc",
+      "python": true,
+      "rust": true
+    },
+    {
+      "pattern": "^\\.[a-z0-9]+(\\.[a-z0-9]+)*(?![\\s\\S])",
+      "input": ".adoc\n",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^\\.[a-z0-9]+(\\.[a-z0-9]+)*(?![\\s\\S])",
+      "input": ".ADOC",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^(?:[a-z][a-z0-9-]*:\\*|(?:[a-z][a-z0-9-]*:)?[A-Za-z0-9][A-Za-z0-9._-]*)(?![\\s\\S])",
+      "input": "acme:*",
+      "python": true,
+      "rust": true
+    },
+    {
+      "pattern": "^(?:[a-z][a-z0-9-]*:\\*|(?:[a-z][a-z0-9-]*:)?[A-Za-z0-9][A-Za-z0-9._-]*)(?![\\s\\S])",
+      "input": "acme:c.hit",
+      "python": true,
+      "rust": true
+    },
+    {
+      "pattern": "^(?:[a-z][a-z0-9-]*:\\*|(?:[a-z][a-z0-9-]*:)?[A-Za-z0-9][A-Za-z0-9._-]*)(?![\\s\\S])",
+      "input": "acme:*\n",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^(?:[a-z][a-z0-9-]*:\\*|(?:[a-z][a-z0-9-]*:)?[A-Za-z0-9][A-Za-z0-9._-]*)(?![\\s\\S])",
+      "input": "acme:",
+      "python": false,
+      "rust": false
     }
   ]
 }

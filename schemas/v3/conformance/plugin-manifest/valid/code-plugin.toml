@@ -13,6 +13,7 @@ network = false
 [[plugin.hooks]]
 kind = "tagger"
 id = "acme"
+tags = ["acme-term"]
 
 [plugin.features]
 required = []

@@ -118,6 +118,12 @@ impl Project {
             .args(["--offline", "plugins", "sync"])
             .assert()
             .success();
+        // A data plugin's content changes lint results, so the user trusts it, as for code.
+        project
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "acme"])
+            .assert()
+            .success();
         project
     }
 }

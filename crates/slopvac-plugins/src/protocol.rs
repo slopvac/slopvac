@@ -145,17 +145,54 @@ pub struct HookDecl {
     /// leaves it empty, and an empty list is absent on the wire.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub formats: Vec<String>,
+    /// The context kinds a `tagger` hook may emit (section 4.3). Every other kind leaves it
+    /// empty, and an empty list is absent on the wire.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    /// The file suffixes an `extractor` hook reads (section 4.3). Every other kind leaves it
+    /// empty, and an empty list is absent on the wire.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub suffixes: Vec<String>,
+    /// The agent harnesses a `recipe` hook plans for (section 4.3). Every other kind leaves it
+    /// empty, and an empty list is absent on the wire.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub harnesses: Vec<String>,
 }
 
 impl HookDecl {
-    /// A hook of `kind` with the plugin-local `id` and no formats.
+    /// A hook of `kind` with the plugin-local `id` and no formats or claims.
     #[must_use]
     pub fn new(kind: impl Into<String>, id: impl Into<String>) -> Self {
         Self {
             kind: kind.into(),
             id: id.into(),
             formats: Vec::new(),
+            tags: Vec::new(),
+            suffixes: Vec::new(),
+            harnesses: Vec::new(),
         }
+    }
+
+    /// This hook with the claims `tags`, `suffixes` and `harnesses`, each kept only on the kind
+    /// that defines it.
+    #[must_use]
+    pub fn with_claims(
+        mut self,
+        tags: Vec<String>,
+        suffixes: Vec<String>,
+        harnesses: Vec<String>,
+    ) -> Self {
+        let kind = HookKind::parse(&self.kind);
+        if kind == Some(HookKind::Tagger) {
+            self.tags = tags;
+        }
+        if kind == Some(HookKind::Extractor) {
+            self.suffixes = suffixes;
+        }
+        if kind == Some(HookKind::Recipe) {
+            self.harnesses = harnesses;
+        }
+        self
     }
 
     /// Whether this hook, from an `initialize` reply, is one that `declared` allows: the same
@@ -165,11 +202,17 @@ impl HookDecl {
     /// unknown field and is ignored (section 9).
     #[must_use]
     pub fn within(&self, declared: &Self) -> bool {
+        let inside = |offered: &[String], listed: &[String]| {
+            offered.iter().all(|value| listed.contains(value))
+        };
         self.kind == declared.kind
             && self.id == declared.id
             && (self.kind != HookKind::BinaryExtractor.as_str()
                 || (formats_have_shape(&self.formats)
                     && self.formats.iter().all(|f| declared.formats.contains(f))))
+            && inside(&self.tags, &declared.tags)
+            && inside(&self.suffixes, &declared.suffixes)
+            && inside(&self.harnesses, &declared.harnesses)
     }
 }
 
@@ -191,15 +234,62 @@ impl<'de> Deserialize<'de> for HookDecl {
             Other(serde::de::IgnoredAny),
         }
 
+        /// A key that is present, `null` included, is `Some`: only an absent key is `None`, so
+        /// an explicit `null` claim list is refused as the schema refuses it.
+        fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Formats>, D::Error> {
+            Formats::deserialize(d).map(Some)
+        }
+
         #[derive(Deserialize)]
         struct Wire {
             kind: String,
             id: String,
-            #[serde(default)]
+            #[serde(default, deserialize_with = "present")]
             formats: Option<Formats>,
+            #[serde(default, deserialize_with = "present")]
+            tags: Option<Formats>,
+            #[serde(default, deserialize_with = "present")]
+            suffixes: Option<Formats>,
+            #[serde(default, deserialize_with = "present")]
+            harnesses: Option<Formats>,
         }
 
-        let Wire { kind, id, formats } = Wire::deserialize(deserializer)?;
+        /// A claim list as found on its own kind: absent is empty, and a list keeps its values.
+        /// Any other value, an empty or repeating list included, is refused.
+        fn claim<E: serde::de::Error>(found: Option<Formats>) -> Result<Vec<String>, E> {
+            match found {
+                None => Ok(Vec::new()),
+                Some(Formats::List(list)) if formats_have_shape(&list) => Ok(list),
+                Some(_) => Err(E::custom(
+                    crate::messages::host::HostPhrase::HookClaimsShape.as_static(),
+                )),
+            }
+        }
+
+        let Wire {
+            kind,
+            id,
+            formats,
+            tags,
+            suffixes,
+            harnesses,
+        } = Wire::deserialize(deserializer)?;
+        let parsed = HookKind::parse(&kind);
+        let tags = if parsed == Some(HookKind::Tagger) {
+            claim(tags)?
+        } else {
+            Vec::new()
+        };
+        let suffixes = if parsed == Some(HookKind::Extractor) {
+            claim(suffixes)?
+        } else {
+            Vec::new()
+        };
+        let harnesses = if parsed == Some(HookKind::Recipe) {
+            claim(harnesses)?
+        } else {
+            Vec::new()
+        };
         let formats = if kind == HookKind::BinaryExtractor.as_str() {
             match formats {
                 Some(Formats::List(list)) if formats_have_shape(&list) => list,
@@ -212,7 +302,14 @@ impl<'de> Deserialize<'de> for HookDecl {
         } else {
             Vec::new()
         };
-        Ok(Self { kind, id, formats })
+        Ok(Self {
+            kind,
+            id,
+            formats,
+            tags,
+            suffixes,
+            harnesses,
+        })
     }
 }
 
@@ -348,6 +445,52 @@ pub struct InitializeResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn tagger(tags: &[&str]) -> HookDecl {
+        HookDecl::new("tagger", "t").with_claims(
+            tags.iter().map(|t| (*t).to_owned()).collect(),
+            Vec::new(),
+            Vec::new(),
+        )
+    }
+
+    #[test]
+    fn a_reply_claim_outside_the_manifest_list_is_not_within_it() {
+        let declared = tagger(&["a", "b"]);
+
+        assert!(tagger(&["a"]).within(&declared));
+        assert!(
+            tagger(&[]).within(&declared),
+            "a reply may leave its claims out"
+        );
+        assert!(!tagger(&["a", "c"]).within(&declared));
+    }
+
+    #[test]
+    fn a_claim_list_is_kept_only_on_the_kind_that_defines_it() {
+        let scorer = HookDecl::new("scorer", "s").with_claims(
+            vec!["a".into()],
+            vec![".x".into()],
+            vec!["h".into()],
+        );
+        let reply: HookDecl =
+            serde_json::from_str(r#"{"kind":"scorer","id":"s","tags":["a"]}"#).unwrap();
+
+        assert_eq!(scorer, HookDecl::new("scorer", "s"));
+        assert_eq!(reply, HookDecl::new("scorer", "s"));
+    }
+
+    #[test]
+    fn a_reply_claim_list_that_is_empty_null_or_repeats_is_refused() {
+        for body in [
+            r#"{"kind":"tagger","id":"t","tags":[]}"#,
+            r#"{"kind":"tagger","id":"t","tags":["a","a"]}"#,
+            r#"{"kind":"recipe","id":"r","harnesses":"zed"}"#,
+            r#"{"kind":"extractor","id":"e","suffixes":null}"#,
+        ] {
+            assert!(serde_json::from_str::<HookDecl>(body).is_err(), "{body}");
+        }
+    }
 
     #[test]
     fn hook_kind_round_trips_through_its_name() {

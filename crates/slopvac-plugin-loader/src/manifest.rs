@@ -301,19 +301,53 @@ pub struct HookDecl {
     /// The binary formats a `binary-extractor` hook reads, at least one and each once, from
     /// [`BINARY_FORMATS`]. Empty for every other kind, which may not set the key.
     pub formats: Vec<String>,
+    /// The context kinds a `tagger` hook may emit, at least one and each once, each a slug.
+    /// Empty for every other kind, which may not set the key.
+    pub tags: Vec<String>,
+    /// The file suffixes an `extractor` hook reads, such as `.adoc`, at least one and each once.
+    /// Empty for every other kind, which may not set the key.
+    pub suffixes: Vec<String>,
+    /// The agent harnesses a `recipe` hook plans for, at least one and each once, each a slug.
+    /// No two recipe hooks of one plugin list the same harness. Empty for every other kind,
+    /// which may not set the key.
+    pub harnesses: Vec<String>,
 }
 
 impl HookDecl {
-    /// Declare a hook of `kind` with the plugin-local `id` and no formats.
+    /// Declare a hook of `kind` with the plugin-local `id` and no formats or claims.
     #[must_use]
     pub fn new(kind: impl Into<String>, id: impl Into<String>) -> Self {
         Self {
             kind: kind.into(),
             id: id.into(),
             formats: Vec::new(),
+            tags: Vec::new(),
+            suffixes: Vec::new(),
+            harnesses: Vec::new(),
+        }
+    }
+
+    /// The claim list of this hook's kind, which a route must fall within: `tags` for a tagger,
+    /// `suffixes` for an extractor, `harnesses` for a recipe and `formats` for a binary
+    /// extractor. Empty for every other kind.
+    #[must_use]
+    pub fn claims(&self) -> &[String] {
+        match self.kind.as_str() {
+            TAGGER_KIND => &self.tags,
+            EXTRACTOR_KIND => &self.suffixes,
+            RECIPE_KIND => &self.harnesses,
+            BINARY_EXTRACTOR_KIND => &self.formats,
+            _ => &[],
         }
     }
 }
+
+/// The hook kind that must list the context kinds it emits in `tags`.
+pub const TAGGER_KIND: &str = "tagger";
+/// The hook kind that must list the file suffixes it reads in `suffixes`.
+pub const EXTRACTOR_KIND: &str = "extractor";
+/// The hook kind that must list the agent harnesses it plans for in `harnesses`.
+pub const RECIPE_KIND: &str = "recipe";
 
 /// The hook kind that must list the binary formats it reads.
 pub const BINARY_EXTRACTOR_KIND: &str = "binary-extractor";
@@ -407,7 +441,23 @@ fn plugin_schema(schema: &mut Schema) {
                 "items": {
                     "$ref": format!("{protocol}HookDecl"),
                     "patternProperties": {"^x-": {}},
-                    "unevaluatedProperties": false
+                    "unevaluatedProperties": false,
+                    // The manifest lists every claim its hooks may make (plugin-protocol.md,
+                    // section 4.3); an `initialize` reply may leave one out.
+                    "allOf": [
+                        {
+                            "if": {"properties": {"kind": {"const": TAGGER_KIND}}, "required": ["kind"]},
+                            "then": {"required": ["tags"]}
+                        },
+                        {
+                            "if": {"properties": {"kind": {"const": EXTRACTOR_KIND}}, "required": ["kind"]},
+                            "then": {"required": ["suffixes"]}
+                        },
+                        {
+                            "if": {"properties": {"kind": {"const": RECIPE_KIND}}, "required": ["kind"]},
+                            "then": {"required": ["harnesses"]}
+                        }
+                    ]
                 }
             }),
         );
@@ -988,15 +1038,78 @@ fn parse_runtime(obj: &Obj<'_>, command: &str) -> Result<(PluginRuntime, Option<
     }
 }
 
+/// The claim key that a hook of `kind` must list, if any: `tags` for a tagger, `suffixes` for
+/// an extractor and `harnesses` for a recipe (plugin-protocol.md, section 4.3).
+fn claim_key(kind: Option<&str>) -> Option<&'static str> {
+    match kind? {
+        TAGGER_KIND => Some("tags"),
+        EXTRACTOR_KIND => Some("suffixes"),
+        RECIPE_KIND => Some("harnesses"),
+        _ => None,
+    }
+}
+
+/// Whether `s` is a file suffix an extractor hook may claim: a dot, then lowercase ASCII letters
+/// and digits in one or more dot-separated segments, at most 32 bytes. The `[hooks.extractors]`
+/// keys of the config take the same form.
+fn is_suffix(s: &str) -> bool {
+    s.len() <= 32
+        && s.strip_prefix('.').is_some_and(|rest| {
+            rest.split('.').all(|segment| {
+                !segment.is_empty()
+                    && segment
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+            })
+        })
+}
+
+/// Whether `s` is a lowercase name, as [`slug`] accepts.
+fn is_claim_slug(s: &str) -> bool {
+    slug(s).is_ok()
+}
+
+/// The claim list `key` of the hook `h`: a nonempty array of distinct strings, each of the form
+/// `check` accepts, else the reason `form`.
+fn claim_list(h: &Obj<'_>, key: &str, check: fn(&str) -> bool, form: &str) -> Result<Vec<String>> {
+    let list = h
+        .required(key)?
+        .as_array()
+        .ok_or_else(|| err(&h.at(key), "must be an array"))?;
+    if list.is_empty() {
+        return Err(err(&h.at(key), "must list at least one value"));
+    }
+    let mut out: Vec<String> = Vec::with_capacity(list.len());
+    for (i, item) in list.iter().enumerate() {
+        let at = format!("{}/{i}", h.at(key));
+        let text = item.as_str().ok_or_else(|| err(&at, "must be a string"))?;
+        if !check(text) {
+            return Err(err(&at, form));
+        }
+        out.push(text.to_owned());
+    }
+    let unique: std::collections::BTreeSet<&str> = out.iter().map(String::as_str).collect();
+    if unique.len() != out.len() {
+        return Err(err(&h.at(key), "lists a value more than once"));
+    }
+    Ok(out)
+}
+
 /// One `[[plugin.hooks]]` entry at `pointer`. Only a `binary-extractor` hook takes `formats`,
 /// and it must: the protocol's `HookDecl` requires the list for that kind, and the manifest
-/// closes every hook entry, so the key is unknown on any other kind.
+/// closes every hook entry, so the key is unknown on any other kind. In the same way a `tagger`
+/// hook must list `tags`, an `extractor` hook `suffixes` and a `recipe` hook `harnesses`, and
+/// no other kind takes those keys (plugin-protocol.md, section 4.3).
 fn parse_hook(hook: &Value, pointer: String) -> Result<HookDecl> {
-    let binary = hook.get("kind").and_then(Value::as_str) == Some(BINARY_EXTRACTOR_KIND);
-    let allowed: &[&str] = if binary {
-        &["kind", "id", "formats"]
-    } else {
-        &["kind", "id"]
+    let kind_name = hook.get("kind").and_then(Value::as_str);
+    let binary = kind_name == Some(BINARY_EXTRACTOR_KIND);
+    let claim = claim_key(kind_name);
+    let allowed: &[&str] = match (binary, claim) {
+        (true, _) => &["kind", "id", "formats"],
+        (false, Some("tags")) => &["kind", "id", "tags"],
+        (false, Some("suffixes")) => &["kind", "id", "suffixes"],
+        (false, Some(_)) => &["kind", "id", "harnesses"],
+        (false, None) => &["kind", "id"],
     };
     let h = Obj::new(hook, pointer, allowed)?;
     let kind = slug(h.string("kind")?).map_err(|m| err(&h.at("kind"), m))?;
@@ -1025,7 +1138,26 @@ fn parse_hook(hook: &Value, pointer: String) -> Result<HookDecl> {
     } else {
         Vec::new()
     };
-    Ok(HookDecl { kind, id, formats })
+    let mut decl = HookDecl {
+        formats,
+        ..HookDecl::new(kind, id)
+    };
+    match claim {
+        Some("tags") => decl.tags = claim_list(&h, "tags", is_claim_slug, "not a lowercase name")?,
+        Some("suffixes") => {
+            decl.suffixes = claim_list(
+                &h,
+                "suffixes",
+                is_suffix,
+                "must be a dot and lowercase letters or digits, at most 32 bytes",
+            )?;
+        }
+        Some(_) => {
+            decl.harnesses = claim_list(&h, "harnesses", is_claim_slug, "not a lowercase name")?;
+        }
+        None => {}
+    }
+    Ok(decl)
 }
 
 /// A format id from [`BINARY_FORMATS`].
@@ -1078,6 +1210,17 @@ fn parse_plugin(value: &Value, pointer: String) -> Result<PluginTable> {
         .enumerate()
         .map(|(i, hook)| parse_hook(hook, format!("{}/{i}", obj.at("hooks"))))
         .collect::<Result<Vec<_>>>()?;
+    // A bare `setup <harness>` must name one recipe, so no two recipe hooks of one plugin claim
+    // the same harness (plugin-protocol.md, section 4.3).
+    let mut harnesses = std::collections::BTreeSet::new();
+    for (i, hook) in hooks.iter().enumerate() {
+        if hook.harnesses.iter().any(|h| !harnesses.insert(h.as_str())) {
+            return Err(err(
+                &format!("{}/{i}/harnesses", obj.at("hooks")),
+                "names a harness that another recipe hook of this plugin names",
+            ));
+        }
+    }
     let features = Obj::new(
         features_value,
         obj.at("features"),

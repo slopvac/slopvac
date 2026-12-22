@@ -185,7 +185,7 @@ pub enum SyncedError {
     },
 }
 
-/// The trust state of a code plugin's installed tree, as the caller's trust store records it.
+/// The trust state of a plugin's installed tree, as the caller's trust store records it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Trust {
@@ -273,8 +273,8 @@ impl<'a> TrustSubject<'a> {
     }
 }
 
-/// Answers the trust state of each code plugin that a load reaches. A load asks only about
-/// code plugins, and a data plugin needs no answer.
+/// Answers the trust state of each plugin that a load reaches and reads files of: every data
+/// plugin, and each code plugin that provides data files.
 ///
 /// The subject holds what the load verified: the lock entry, the root, the tree hash and the
 /// manifest bytes, from which an implementation can rebuild the plugin's launch spec without
@@ -453,13 +453,14 @@ pub(crate) fn same_requires(locked: &LockedPack, manifest: &Manifest) -> bool {
     declared == pinned
 }
 
-/// Refuse a code plugin unless `trust` trusts the installation `subject`. A data plugin needs
-/// no answer, and nor does a code plugin that provides no file this load reads, such as one
-/// with only hooks or `prime` snippets: the load uses nothing of it, and its hooks are checked
-/// for trust when they start (plugin-protocol.md, section 1). The prime command's load
-/// ([`LoadFor::Prime`]) reads the `prime` snippets too, so there a code plugin whose `prime`
-/// list is not empty needs the answer as well (plugins.md, section 8). Run after
-/// [`check_manifest`], so the manifest kind agrees with the lock kind.
+/// Refuse a plugin unless `trust` trusts the installation `subject`. A data plugin needs the
+/// answer for its content hash, because its rules, taggers, genres and styles change lint
+/// results (plugins.md, section 5). A code plugin that provides no file this load reads, such
+/// as one with only hooks or `prime` snippets, needs no answer: the load uses nothing of it,
+/// and its hooks are checked for trust before they start (plugin-protocol.md, section 1). The
+/// prime command's load ([`LoadFor::Prime`]) reads the `prime` snippets too, so there a code
+/// plugin whose `prime` list is not empty needs the answer as well (plugins.md, section 8).
+/// Run after [`check_manifest`], so the manifest kind agrees with the lock kind.
 fn check_trust(
     subject: &TrustSubject<'_>,
     trust: &dyn TrustQuery,
@@ -468,7 +469,7 @@ fn check_trust(
     let provides = &subject.manifest.provides;
     let reads_files =
         provides.needs_data_trust() || (load_for == LoadFor::Prime && !provides.prime.is_empty());
-    if subject.locked.kind == LockKind::Data || !reads_files {
+    if subject.locked.kind != LockKind::Data && !reads_files {
         return Ok(());
     }
     let id = subject.locked.id.to_string();

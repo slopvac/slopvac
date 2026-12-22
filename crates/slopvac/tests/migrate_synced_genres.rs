@@ -78,6 +78,12 @@ impl Sandbox {
             .args(["--offline", "plugins", "sync"])
             .assert()
             .success();
+        // A data plugin's content changes lint results, so the user trusts it, as for code.
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "acme"])
+            .assert()
+            .success();
         sandbox
     }
 

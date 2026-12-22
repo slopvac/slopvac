@@ -20,6 +20,10 @@
       {"id": "acme.tagger", "version": "0.4.1", "kind": "code", "state": "tampered"}
     ]
   },
+  "routes": [
+    {"kind": "binary-extractor", "hook": "acme.terms:office", "status": "untrusted", "code": null},
+    {"kind": "tagger", "hook": "acme.terms:sentinel", "status": "refused", "code": "trust-env-invalid"}
+  ],
   "trust": {
     "status": "ok",
     "error": null,

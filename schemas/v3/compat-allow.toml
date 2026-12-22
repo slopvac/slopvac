@@ -3446,3 +3446,276 @@ pointer = "/$defs/IndexExtraSource/pattern"
 kind = "pattern-changed"
 reason = "slopvac-8l4.4.19 replaces `\\s` and `\\S` in the extra-index source pattern with an explicit class that equals the reader's `char::is_whitespace` (Unicode White_Space). Python and ECMA-262 read `\\s` differently from the reader on U+001C to U+001F and U+FEFF; the class makes the pattern agree with the reader in every engine. The published pattern changes in both directions. Python now accepts U+001C to U+001F and refuses nothing new. ECMA-262 now accepts U+FEFF and now refuses U+0085, so a source with U+0085 in its host or suffix that an ECMA-262 schema consumer accepted is now refused. The reader already refused U+0085, so no source the reader takes is newly refused, and the reader agrees with the new pattern on every changed case."
 approved_by = "lead, slopvac-8l4.4.19 contract sign-off (PR body)"
+
+[[allow]]
+file = "config.schema.json"
+pointer = "/properties"
+kind = "constraint-changed"
+reason = "Hook wiring S1 (slopvac-8l4.9.214.8) adds one optional top-level key, `hooks`, which names the extractor, tagger and recipe hooks `lint` and `setup` may call (docs/contract/config.md section 1.3.4). The change only adds a property to an input schema, so every config accepted before is still accepted."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/properties/plugin/$ref(plugin-manifest.schema.json#/$defs/Plugin)/properties/hooks/items/$ref(plugin-protocol.schema.json#/$defs/HookDecl)/allOf/1/if"
+kind = "if-changed"
+reason = "Companion of the claim requirement for tagger, extractor and recipe hooks (slopvac-8l4.9.214.8): the generator appends one conditional per kind after the binary-extractor one, so the `if` of a new allOf member appears. The existing binary-extractor member keeps index 0."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/properties/plugin/$ref(plugin-manifest.schema.json#/$defs/Plugin)/properties/hooks/items/$ref(plugin-protocol.schema.json#/$defs/HookDecl)/allOf/2/if"
+kind = "if-changed"
+reason = "Companion of the claim requirement for tagger, extractor and recipe hooks (slopvac-8l4.9.214.8): the generator appends one conditional per kind after the binary-extractor one, so the `if` of a new allOf member appears. The existing binary-extractor member keeps index 0."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/properties/plugin/$ref(plugin-manifest.schema.json#/$defs/Plugin)/properties/hooks/items/$ref(plugin-protocol.schema.json#/$defs/HookDecl)/allOf/3/if"
+kind = "if-changed"
+reason = "Companion of the claim requirement for tagger, extractor and recipe hooks (slopvac-8l4.9.214.8): the generator appends one conditional per kind after the binary-extractor one, so the `if` of a new allOf member appears. The existing binary-extractor member keeps index 0."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/properties/plugin/$ref(plugin-manifest.schema.json#/$defs/Plugin)/properties/hooks/items/allOf/0/if"
+kind = "if-changed"
+reason = "Companion of the claim requirement for tagger, extractor and recipe hooks (slopvac-8l4.9.214.8): the generator appends one conditional per kind after the binary-extractor one, so the `if` of a new allOf member appears. The existing binary-extractor member keeps index 0."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/properties/plugin/$ref(plugin-manifest.schema.json#/$defs/Plugin)/properties/hooks/items/allOf/0/then/required/tags"
+kind = "required-added"
+reason = "Hook wiring S1 (slopvac-8l4.9.214.8) makes each tagger hook declare `tags`, each extractor hook `suffixes` and each recipe hook `harnesses` (design r3, \"Manifest claims and their validation\"). Before S1 none of those hook kinds was ever dispatched, and S1 refuses unwired kinds, so the tightening reaches only declarations that never ran. Same precedent as the binary-extractor `formats` entries."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/properties/plugin/$ref(plugin-manifest.schema.json#/$defs/Plugin)/properties/hooks/items/allOf/1/if"
+kind = "if-changed"
+reason = "Companion of the claim requirement for tagger, extractor and recipe hooks (slopvac-8l4.9.214.8): the generator appends one conditional per kind after the binary-extractor one, so the `if` of a new allOf member appears. The existing binary-extractor member keeps index 0."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/properties/plugin/$ref(plugin-manifest.schema.json#/$defs/Plugin)/properties/hooks/items/allOf/1/then/required/suffixes"
+kind = "required-added"
+reason = "Hook wiring S1 (slopvac-8l4.9.214.8) makes each tagger hook declare `tags`, each extractor hook `suffixes` and each recipe hook `harnesses` (design r3, \"Manifest claims and their validation\"). Before S1 none of those hook kinds was ever dispatched, and S1 refuses unwired kinds, so the tightening reaches only declarations that never ran. Same precedent as the binary-extractor `formats` entries."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/properties/plugin/$ref(plugin-manifest.schema.json#/$defs/Plugin)/properties/hooks/items/allOf/2/if"
+kind = "if-changed"
+reason = "Companion of the claim requirement for tagger, extractor and recipe hooks (slopvac-8l4.9.214.8): the generator appends one conditional per kind after the binary-extractor one, so the `if` of a new allOf member appears. The existing binary-extractor member keeps index 0."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/properties/plugin/$ref(plugin-manifest.schema.json#/$defs/Plugin)/properties/hooks/items/allOf/2/then/required/harnesses"
+kind = "required-added"
+reason = "Hook wiring S1 (slopvac-8l4.9.214.8) makes each tagger hook declare `tags`, each extractor hook `suffixes` and each recipe hook `harnesses` (design r3, \"Manifest claims and their validation\"). Before S1 none of those hook kinds was ever dispatched, and S1 refuses unwired kinds, so the tightening reaches only declarations that never ran. Same precedent as the binary-extractor `formats` entries."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/properties/plugin/$ref(plugin-manifest.schema.json#/$defs/Plugin)/allOf/0/$ref(plugin-protocol.schema.json#/$defs/PluginDeclaration)/properties/hooks/items/$ref(plugin-protocol.schema.json#/$defs/HookDecl)/allOf/1/if"
+kind = "if-changed"
+reason = "Companion of the claim requirement for tagger, extractor and recipe hooks (slopvac-8l4.9.214.8): the generator appends one conditional per kind after the binary-extractor one, so the `if` of a new allOf member appears. The existing binary-extractor member keeps index 0."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/properties/plugin/$ref(plugin-manifest.schema.json#/$defs/Plugin)/allOf/0/$ref(plugin-protocol.schema.json#/$defs/PluginDeclaration)/properties/hooks/items/$ref(plugin-protocol.schema.json#/$defs/HookDecl)/allOf/2/if"
+kind = "if-changed"
+reason = "Companion of the claim requirement for tagger, extractor and recipe hooks (slopvac-8l4.9.214.8): the generator appends one conditional per kind after the binary-extractor one, so the `if` of a new allOf member appears. The existing binary-extractor member keeps index 0."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/properties/plugin/$ref(plugin-manifest.schema.json#/$defs/Plugin)/allOf/0/$ref(plugin-protocol.schema.json#/$defs/PluginDeclaration)/properties/hooks/items/$ref(plugin-protocol.schema.json#/$defs/HookDecl)/allOf/3/if"
+kind = "if-changed"
+reason = "Companion of the claim requirement for tagger, extractor and recipe hooks (slopvac-8l4.9.214.8): the generator appends one conditional per kind after the binary-extractor one, so the `if` of a new allOf member appears. The existing binary-extractor member keeps index 0."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/$defs/Plugin/properties"
+kind = "constraint-changed"
+reason = "Follows from the new claim conditionals in the `hooks` items of the same object (slopvac-8l4.9.214.8): the `allOf` member list gains tagger, extractor and recipe entries."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/$defs/Plugin/properties/hooks/items/$ref(plugin-protocol.schema.json#/$defs/HookDecl)/allOf/1/if"
+kind = "if-changed"
+reason = "Companion of the claim requirement for tagger, extractor and recipe hooks (slopvac-8l4.9.214.8): the generator appends one conditional per kind after the binary-extractor one, so the `if` of a new allOf member appears. The existing binary-extractor member keeps index 0."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/$defs/Plugin/properties/hooks/items/$ref(plugin-protocol.schema.json#/$defs/HookDecl)/allOf/2/if"
+kind = "if-changed"
+reason = "Companion of the claim requirement for tagger, extractor and recipe hooks (slopvac-8l4.9.214.8): the generator appends one conditional per kind after the binary-extractor one, so the `if` of a new allOf member appears. The existing binary-extractor member keeps index 0."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/$defs/Plugin/properties/hooks/items/$ref(plugin-protocol.schema.json#/$defs/HookDecl)/allOf/3/if"
+kind = "if-changed"
+reason = "Companion of the claim requirement for tagger, extractor and recipe hooks (slopvac-8l4.9.214.8): the generator appends one conditional per kind after the binary-extractor one, so the `if` of a new allOf member appears. The existing binary-extractor member keeps index 0."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/$defs/Plugin/properties/hooks/items/allOf"
+kind = "constraint-changed"
+reason = "The generator emitted a lone binary-extractor conditional as bare `if`/`then`. With three more conditionals (slopvac-8l4.9.214.8) it emits an `allOf`; the binary-extractor member stays first and unchanged, and the added members are the claim requirements covered by the `required-added` entries."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/$defs/Plugin/properties/hooks/items/if"
+kind = "constraint-changed"
+reason = "The generator emitted a lone binary-extractor conditional as bare `if`/`then`. With three more conditionals (slopvac-8l4.9.214.8) it emits an `allOf`; the binary-extractor member stays first and unchanged, and the added members are the claim requirements covered by the `required-added` entries."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/$defs/Plugin/properties/hooks/items/then"
+kind = "constraint-changed"
+reason = "The generator emitted a lone binary-extractor conditional as bare `if`/`then`. With three more conditionals (slopvac-8l4.9.214.8) it emits an `allOf`; the binary-extractor member stays first and unchanged, and the added members are the claim requirements covered by the `required-added` entries."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/$defs/Plugin/properties/hooks/items/allOf/0/if"
+kind = "if-changed"
+reason = "Companion of the claim requirement for tagger, extractor and recipe hooks (slopvac-8l4.9.214.8): the generator appends one conditional per kind after the binary-extractor one, so the `if` of a new allOf member appears. The existing binary-extractor member keeps index 0."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/$defs/Plugin/properties/hooks/items/allOf/0/then/required/tags"
+kind = "required-added"
+reason = "Hook wiring S1 (slopvac-8l4.9.214.8) makes each tagger hook declare `tags`, each extractor hook `suffixes` and each recipe hook `harnesses` (design r3, \"Manifest claims and their validation\"). Before S1 none of those hook kinds was ever dispatched, and S1 refuses unwired kinds, so the tightening reaches only declarations that never ran. Same precedent as the binary-extractor `formats` entries."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/$defs/Plugin/properties/hooks/items/allOf/1/if"
+kind = "if-changed"
+reason = "Companion of the claim requirement for tagger, extractor and recipe hooks (slopvac-8l4.9.214.8): the generator appends one conditional per kind after the binary-extractor one, so the `if` of a new allOf member appears. The existing binary-extractor member keeps index 0."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/$defs/Plugin/properties/hooks/items/allOf/1/then/required/suffixes"
+kind = "required-added"
+reason = "Hook wiring S1 (slopvac-8l4.9.214.8) makes each tagger hook declare `tags`, each extractor hook `suffixes` and each recipe hook `harnesses` (design r3, \"Manifest claims and their validation\"). Before S1 none of those hook kinds was ever dispatched, and S1 refuses unwired kinds, so the tightening reaches only declarations that never ran. Same precedent as the binary-extractor `formats` entries."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/$defs/Plugin/properties/hooks/items/allOf/2/if"
+kind = "if-changed"
+reason = "Companion of the claim requirement for tagger, extractor and recipe hooks (slopvac-8l4.9.214.8): the generator appends one conditional per kind after the binary-extractor one, so the `if` of a new allOf member appears. The existing binary-extractor member keeps index 0."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/$defs/Plugin/properties/hooks/items/allOf/2/then/required/harnesses"
+kind = "required-added"
+reason = "Hook wiring S1 (slopvac-8l4.9.214.8) makes each tagger hook declare `tags`, each extractor hook `suffixes` and each recipe hook `harnesses` (design r3, \"Manifest claims and their validation\"). Before S1 none of those hook kinds was ever dispatched, and S1 refuses unwired kinds, so the tightening reaches only declarations that never ran. Same precedent as the binary-extractor `formats` entries."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/$defs/Plugin/allOf/0/$ref(plugin-protocol.schema.json#/$defs/PluginDeclaration)/properties/hooks/items/$ref(plugin-protocol.schema.json#/$defs/HookDecl)/allOf/1/if"
+kind = "if-changed"
+reason = "Companion of the claim requirement for tagger, extractor and recipe hooks (slopvac-8l4.9.214.8): the generator appends one conditional per kind after the binary-extractor one, so the `if` of a new allOf member appears. The existing binary-extractor member keeps index 0."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/$defs/Plugin/allOf/0/$ref(plugin-protocol.schema.json#/$defs/PluginDeclaration)/properties/hooks/items/$ref(plugin-protocol.schema.json#/$defs/HookDecl)/allOf/2/if"
+kind = "if-changed"
+reason = "Companion of the claim requirement for tagger, extractor and recipe hooks (slopvac-8l4.9.214.8): the generator appends one conditional per kind after the binary-extractor one, so the `if` of a new allOf member appears. The existing binary-extractor member keeps index 0."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/$defs/Plugin/allOf/0/$ref(plugin-protocol.schema.json#/$defs/PluginDeclaration)/properties/hooks/items/$ref(plugin-protocol.schema.json#/$defs/HookDecl)/allOf/3/if"
+kind = "if-changed"
+reason = "Companion of the claim requirement for tagger, extractor and recipe hooks (slopvac-8l4.9.214.8): the generator appends one conditional per kind after the binary-extractor one, so the `if` of a new allOf member appears. The existing binary-extractor member keeps index 0."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/HookDecl/allOf/1/if"
+kind = "if-changed"
+reason = "Companion of the claim requirement for tagger, extractor and recipe hooks (slopvac-8l4.9.214.8): the generator appends one conditional per kind after the binary-extractor one, so the `if` of a new allOf member appears. The existing binary-extractor member keeps index 0."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/HookDecl/allOf/2/if"
+kind = "if-changed"
+reason = "Companion of the claim requirement for tagger, extractor and recipe hooks (slopvac-8l4.9.214.8): the generator appends one conditional per kind after the binary-extractor one, so the `if` of a new allOf member appears. The existing binary-extractor member keeps index 0."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/HookDecl/allOf/3/if"
+kind = "if-changed"
+reason = "Companion of the claim requirement for tagger, extractor and recipe hooks (slopvac-8l4.9.214.8): the generator appends one conditional per kind after the binary-extractor one, so the `if` of a new allOf member appears. The existing binary-extractor member keeps index 0."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/InitializeResult/properties/capabilities/properties/hooks/items/$ref(plugin-protocol.schema.json#/$defs/HookDecl)/allOf/1/if"
+kind = "if-changed"
+reason = "Companion of the claim requirement for tagger, extractor and recipe hooks (slopvac-8l4.9.214.8): the generator appends one conditional per kind after the binary-extractor one, so the `if` of a new allOf member appears. The existing binary-extractor member keeps index 0."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/InitializeResult/properties/capabilities/properties/hooks/items/$ref(plugin-protocol.schema.json#/$defs/HookDecl)/allOf/2/if"
+kind = "if-changed"
+reason = "Companion of the claim requirement for tagger, extractor and recipe hooks (slopvac-8l4.9.214.8): the generator appends one conditional per kind after the binary-extractor one, so the `if` of a new allOf member appears. The existing binary-extractor member keeps index 0."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/InitializeResult/properties/capabilities/properties/hooks/items/$ref(plugin-protocol.schema.json#/$defs/HookDecl)/allOf/3/if"
+kind = "if-changed"
+reason = "Companion of the claim requirement for tagger, extractor and recipe hooks (slopvac-8l4.9.214.8): the generator appends one conditional per kind after the binary-extractor one, so the `if` of a new allOf member appears. The existing binary-extractor member keeps index 0."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/PluginDeclaration/properties/hooks/items/$ref(plugin-protocol.schema.json#/$defs/HookDecl)/allOf/1/if"
+kind = "if-changed"
+reason = "Companion of the claim requirement for tagger, extractor and recipe hooks (slopvac-8l4.9.214.8): the generator appends one conditional per kind after the binary-extractor one, so the `if` of a new allOf member appears. The existing binary-extractor member keeps index 0."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/PluginDeclaration/properties/hooks/items/$ref(plugin-protocol.schema.json#/$defs/HookDecl)/allOf/2/if"
+kind = "if-changed"
+reason = "Companion of the claim requirement for tagger, extractor and recipe hooks (slopvac-8l4.9.214.8): the generator appends one conditional per kind after the binary-extractor one, so the `if` of a new allOf member appears. The existing binary-extractor member keeps index 0."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/PluginDeclaration/properties/hooks/items/$ref(plugin-protocol.schema.json#/$defs/HookDecl)/allOf/3/if"
+kind = "if-changed"
+reason = "Companion of the claim requirement for tagger, extractor and recipe hooks (slopvac-8l4.9.214.8): the generator appends one conditional per kind after the binary-extractor one, so the `if` of a new allOf member appears. The existing binary-extractor member keeps index 0."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/conformance/valid/code-plugin.toml"
+kind = "corpus-rejected"
+reason = "The valid corpus file code-plugin.toml declares a tagger hook; S1 requires `tags` on it, so the file gains `tags` (slopvac-8l4.9.214.8). Only the tagger declaration was affected, and no tagger hook was dispatched before S1."
+approved_by = "owner-signed hook-wiring design r3 (slopvac-8l4.9.214)"

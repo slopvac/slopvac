@@ -2809,6 +2809,14 @@ mod binary_read_tests {
         .expect("lock");
     }
 
+    /// The `SLOPVAC_TRUST` value that trusts the data plugin [`install_backtracking_genre`]
+    /// wrote under `root`.
+    fn trust_of_installed_genre(root: &Path) -> String {
+        let digest =
+            slopvac_plugins::extract::tree_hash(&root.join("plugins/acme")).expect("digest");
+        slopvac_plugins::trust::data_trust_hash("acme", &digest.to_string()).to_string()
+    }
+
     /// When genre detection fails after extraction, the run reports the probe's error once
     /// and does not extract the container again to retry.
     #[test]
@@ -2825,7 +2833,11 @@ mod binary_read_tests {
         };
         let before = slopvac_engine::binary_extractions();
 
-        let outcome = EngineLinter.lint(&request);
+        // The data plugin is trusted, as a user trusts the plugins they list.
+        let outcome =
+            crate::rule_catalog::test_trust::with(&trust_of_installed_genre(&root), || {
+                EngineLinter.lint(&request)
+            });
 
         assert_eq!(slopvac_engine::binary_extractions() - before, 1);
         assert!(outcome.report.documents.is_empty(), "{:?}", outcome.report);

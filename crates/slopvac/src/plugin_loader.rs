@@ -291,6 +291,9 @@ impl TrustQuery for RecordedTrust {
         let Ok(trusted_env) = self.trusted_env.hashes() else {
             return Err(TrustQueryError::StoreUnreadable);
         };
+        if subject.locked.kind == slopvac_plugins::lock::PackKind::Data {
+            return self.data_trust(subject, trusted_env);
+        }
         let mut context =
             CodePluginContext::new(subject.tree.clone(), PLUGIN_PATH).with_exec(subject.exec);
         // The key that the load's pin check verified, as `plugins trust` takes it.
@@ -347,6 +350,44 @@ impl TrustQuery for RecordedTrust {
             Err(TrustError::Revocation(error)) => Err(TrustQueryError::RevocationInvalid(
                 slopvac_plugins::sync::revocation_failure(&error),
             )),
+            Err(error) => {
+                tracing::debug!(code = ?error.code(), plugin = %subject.locked.id, "trust store gave no answer");
+                Err(TrustQueryError::StoreUnreadable)
+            }
+        }
+    }
+}
+
+impl RecordedTrust {
+    /// The trust answer for a data plugin: its content hash, the lock's digest that the load
+    /// verified the tree against, named in `SLOPVAC_TRUST` or recorded by `plugins trust`, and
+    /// the lock entry not revoked.
+    fn data_trust(
+        &self,
+        subject: &TrustSubject<'_>,
+        trusted_env: &[slopvac_plugins::oci::Digest],
+    ) -> Result<Trust, TrustQueryError> {
+        if let Err(refusal) =
+            slopvac_plugins::sync::refuse_revoked(subject.locked, &self.revocations)
+        {
+            return if slopvac_messages::Catalog::code(&refusal) == "plugin-revoked" {
+                Ok(Trust::Revoked(refusal))
+            } else {
+                Err(TrustQueryError::RevocationInvalid(refusal))
+            };
+        }
+        let state = slopvac_plugins::trust::data_state(
+            &TrustStore::open(&self.trust_dir),
+            trusted_env,
+            subject.locked.id.as_str(),
+            subject.locked.digest.as_str(),
+        );
+        match state {
+            Ok((_, TrustState::Trusted | TrustState::TrustedByEnv)) => Ok(Trust::Trusted),
+            Ok((_, TrustState::Revoked)) => Ok(Trust::Revoked(
+                slopvac_plugins::sync::revoked_refusal(subject.locked),
+            )),
+            Ok((_, TrustState::Untrusted { .. })) => Ok(Trust::Untrusted),
             Err(error) => {
                 tracing::debug!(code = ?error.code(), plugin = %subject.locked.id, "trust store gave no answer");
                 Err(TrustQueryError::StoreUnreadable)

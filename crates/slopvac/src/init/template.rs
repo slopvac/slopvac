@@ -16,7 +16,7 @@ const WIDTH: usize = 78;
 /// Plain keys, in the order the template lists them.
 const SCALARS: [&str; 6] = ["mode", "extends", "styles", "exclude", "profile", "locale"];
 /// Tables.
-const TABLES: [&str; 10] = [
+const TABLES: [&str; 11] = [
     "thresholds",
     "categories",
     "rules",
@@ -26,6 +26,7 @@ const TABLES: [&str; 10] = [
     "network",
     "index",
     "formats",
+    "hooks",
     "review",
 ];
 /// Arrays of tables.

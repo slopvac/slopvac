@@ -1,0 +1,873 @@
+//! The plugin host and the route table of a run (config.md, section 1.3.4; plugin-protocol.md,
+//! section 1).
+//!
+//! A code plugin's process starts only for a route: a hook that `[formats]`, `[review] provider`
+//! or `[hooks]` names. The run builds its routes once, from the config and the manifests the
+//! load read, before any document is linted, and checks each routed plugin before it can start:
+//!
+//! 1. the plugin is listed, locked and installed;
+//! 2. its trust hash is authorized by `plugins trust` or `SLOPVAC_TRUST`, and not revoked;
+//! 3. its manifest declares each routed hook with the kind and the claim the route needs;
+//! 4. offline mode allows its launch.
+//!
+//! A failed check stops the command with its code and exit 2, and nothing is spawned. A
+//! [`PluginHost`] then starts each plugin lazily, at its first request, through the verified-copy
+//! launch of the trust gate, and serves every kind the run routes to that plugin. A timeout ends
+//! the plugin for the rest of the run: every later request of any kind gets `plugin-timeout`,
+//! and the host does not start it again.
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use slopvac_config::LoadedConfig;
+use slopvac_engine::HookFailure;
+use slopvac_extract::{BinaryFormat, Reply};
+use slopvac_plugin_loader::{
+    BINARY_EXTRACTOR_KIND, EXTRACTOR_KIND, Packs, RECIPE_KIND, TAGGER_KIND,
+};
+use slopvac_plugins::trust::TrustState;
+use slopvac_plugins::{HookKind, HostConfig, Plugin, PluginError, StderrLog};
+
+use crate::errors::CliError;
+use crate::rule_catalog::messages::{HookClaimPhrase, HookSuffixRefusal, RuleCatalogError};
+
+/// The code of a request to a plugin that a timeout ended earlier in the run.
+const TIMEOUT: &str = "plugin-timeout";
+
+/// The kind of hook a route reaches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum RouteKind {
+    /// A `[formats]` mapping to a plugin's `binary-extractor` hook.
+    BinaryExtractor,
+    /// `[hooks] taggers`.
+    Tagger,
+    /// `[hooks.extractors]`.
+    Extractor,
+    /// `[[hooks.scorers]]`.
+    Scorer,
+    /// `[[hooks.fixers]]`.
+    Fixer,
+    /// `[hooks] reporters`.
+    Reporter,
+    /// `[hooks] recipes`.
+    Recipe,
+}
+
+impl RouteKind {
+    /// The manifest kind of a hook this route may reach.
+    pub(crate) const fn manifest_kind(self) -> &'static str {
+        match self {
+            Self::BinaryExtractor => BINARY_EXTRACTOR_KIND,
+            Self::Tagger => TAGGER_KIND,
+            Self::Extractor => EXTRACTOR_KIND,
+            Self::Scorer => "scorer",
+            Self::Fixer => "fixer",
+            Self::Reporter => "reporter",
+            Self::Recipe => RECIPE_KIND,
+        }
+    }
+
+    /// The protocol kind of the hook.
+    pub(crate) const fn hook_kind(self) -> HookKind {
+        match self {
+            Self::BinaryExtractor => HookKind::BinaryExtractor,
+            Self::Tagger => HookKind::Tagger,
+            Self::Extractor => HookKind::Extractor,
+            Self::Scorer => HookKind::Scorer,
+            Self::Fixer => HookKind::Fixer,
+            Self::Reporter => HookKind::Reporter,
+            Self::Recipe => HookKind::Recipe,
+        }
+    }
+
+    /// Whether `lint` may call a hook of this kind, so its plugin is checked before a lint run.
+    /// A reporter is checked when `--format` selects it, and a recipe when `setup` runs it.
+    pub(crate) const fn lint_calls(self) -> bool {
+        !matches!(self, Self::Reporter | Self::Recipe)
+    }
+
+    /// Whether slopvac calls a hook of this kind. A route of a kind it does not call yet stops
+    /// the run with `config-hook-unsupported`, so no route is accepted and then ignored. Each
+    /// slice of the hook-wiring epic removes its kinds here as it wires their consumer: S2 the
+    /// tagger, extractor and scorer, S3 the reporter, S4 the fixer, and S6 the recipe.
+    pub(crate) const fn is_called(self) -> bool {
+        match self {
+            Self::BinaryExtractor => true,
+            // S2 wires the tagger, extractor and scorer into the lint pipeline, S3 the reporter
+            // into `--format`, S4 the fixer into `lint --fix`, and S6 the recipe into `setup`.
+            Self::Tagger
+            | Self::Extractor
+            | Self::Scorer
+            | Self::Reporter
+            | Self::Fixer
+            | Self::Recipe => false,
+        }
+    }
+}
+
+/// One route of a run: a hook that an allowlist names, with the claim it needs and where the
+/// config names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Route {
+    /// The kind of hook.
+    pub(crate) kind: RouteKind,
+    /// The plugin id, as the config writes it.
+    pub(crate) plugin: String,
+    /// The plugin-local hook id, as the config writes it.
+    pub(crate) hook: String,
+    /// The value the hook must claim: the format of a binary extractor, the suffix of an
+    /// extractor. `None` for a kind whose route claims nothing.
+    pub(crate) claim: Option<String>,
+    /// The config key that names the hook, such as `hooks.taggers`.
+    pub(crate) key: String,
+    /// Where the config sets the key, as `<file>:<line>:<column>`, escaped for one line.
+    pub(crate) place: String,
+}
+
+impl Route {
+    /// `<plugin>:<hook>`, escaped for one line.
+    pub(crate) fn label(&self) -> String {
+        slopvac_sanitize::line(&format!("{}:{}", self.plugin, self.hook))
+    }
+}
+
+/// Where `setting` comes from, as `<file>:<line>:<column>`, escaped for one line: a config file
+/// name can hold control characters, and the place reaches stderr.
+pub(crate) fn place_of(setting: &slopvac_config::Setting) -> String {
+    let source = &setting.source;
+    let place = match (source.file.as_deref(), source.line, source.column) {
+        (Some(file), Some(line), Some(column)) => format!("{file}:{line}:{column}"),
+        (Some(file), _, _) => file.to_owned(),
+        _ => String::new(),
+    };
+    slopvac_sanitize::line(&place)
+}
+
+/// The `[hooks]` routes of `config`, in key order and, within a key, in list order. Each list
+/// comes from the last layer that sets it, since a later layer replaces each list (config.md,
+/// section 1.3.4). The config validator already refused a value that is not `<plugin>:<hook>`.
+pub(crate) fn hook_routes(config: &LoadedConfig) -> Vec<Route> {
+    let mut routes = Vec::new();
+    let split = |v: &serde_json::Value| -> Option<(String, String)> {
+        let (plugin, hook) = v.as_str()?.split_once(':')?;
+        Some((plugin.to_owned(), hook.to_owned()))
+    };
+    for (key, kind) in [
+        ("taggers", RouteKind::Tagger),
+        ("reporters", RouteKind::Reporter),
+        ("recipes", RouteKind::Recipe),
+    ] {
+        let Some(setting) = config.project_setting(&["hooks", key]) else {
+            continue;
+        };
+        for (plugin, hook) in setting
+            .value
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(split)
+        {
+            routes.push(Route {
+                kind,
+                plugin,
+                hook,
+                claim: None,
+                key: format!("hooks.{key}"),
+                place: place_of(setting),
+            });
+        }
+    }
+    for (key, kind) in [("scorers", RouteKind::Scorer), ("fixers", RouteKind::Fixer)] {
+        let Some(setting) = config.project_setting(&["hooks", key]) else {
+            continue;
+        };
+        let entries = setting.value.as_array().into_iter().flatten();
+        for (plugin, hook) in entries.filter_map(|e| split(e.get("hook")?)) {
+            routes.push(Route {
+                kind,
+                plugin,
+                hook,
+                claim: None,
+                key: format!("hooks.{key}"),
+                place: place_of(setting),
+            });
+        }
+    }
+    // Each suffix is a key of its own, so each one keeps the place of the layer that set it.
+    for setting in extractor_settings(config) {
+        let Some(suffix) = setting.path.get(2) else {
+            continue;
+        };
+        if let Some((plugin, hook)) = split(&setting.value) {
+            routes.push(Route {
+                kind: RouteKind::Extractor,
+                plugin,
+                hook,
+                claim: Some(suffix.clone()),
+                key: format!("hooks.extractors.{}", slopvac_sanitize::line(suffix)),
+                place: place_of(setting),
+            });
+        }
+    }
+    routes
+}
+
+/// The settings of `[hooks.extractors]`, one per suffix, each the last that a layer sets.
+fn extractor_settings(config: &LoadedConfig) -> Vec<&slopvac_config::Setting> {
+    let mut suffixes: BTreeSet<&str> = BTreeSet::new();
+    for setting in config.files.iter().flat_map(|f| f.settings.iter()) {
+        if let [hooks, extractors, suffix] = setting.path.as_slice()
+            && hooks == "hooks"
+            && extractors == "extractors"
+        {
+            suffixes.insert(suffix.as_str());
+        }
+    }
+    suffixes
+        .into_iter()
+        .filter_map(|suffix| config.project_setting(&["hooks", "extractors", suffix]))
+        .collect()
+}
+
+/// Refuse a `[hooks.options."<plugin>:<hook>"]` table for a hook that neither `reporters` nor
+/// `recipes` lists: a table enables nothing (config.md, section 1.3.4).
+///
+/// # Errors
+/// `config-hook-options-invalid` for the first such table, in key order.
+pub(crate) fn check_options(config: &LoadedConfig, routes: &[Route]) -> Result<(), CliError> {
+    let selectable: BTreeSet<String> = routes
+        .iter()
+        .filter(|r| matches!(r.kind, RouteKind::Reporter | RouteKind::Recipe))
+        .map(|r| format!("{}:{}", r.plugin, r.hook))
+        .collect();
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    for setting in config.files.iter().flat_map(|f| f.settings.iter()) {
+        if let [hooks, options, hook, ..] = setting.path.as_slice()
+            && hooks == "hooks"
+            && options == "options"
+            && seen.insert(hook.as_str())
+            && !selectable.contains(hook.as_str())
+        {
+            return Err(CliError::from(RuleCatalogError::HookOptionsInvalid {
+                place: place_of(setting),
+                hook: slopvac_sanitize::line(hook),
+            }));
+        }
+    }
+    Ok(())
+}
+
+/// Refuse an extractor route whose suffix ends in a segment that a built-in text kind or binary
+/// format reads, such as `.md` or `.tpl.md`, so a file name matches either a built-in reader or
+/// mapped keys, never both (config.md, section 1.3.4).
+///
+/// # Errors
+/// `config-invalid-value` for the first such route, in route order.
+pub(crate) fn check_suffixes(routes: &[Route]) -> Result<(), CliError> {
+    for route in routes.iter().filter(|r| r.kind == RouteKind::Extractor) {
+        let Some(suffix) = &route.claim else {
+            continue;
+        };
+        let segment = suffix.rsplit('.').next().unwrap_or_default();
+        let text =
+            slopvac_engine::discover::FileKind::from_file_name(&format!("x.{segment}")).is_some();
+        let binary = BinaryFormat::ALL
+            .iter()
+            .any(|f| f.as_str().rsplit('-').next() == Some(segment));
+        if text || binary {
+            let refusal = HookSuffixRefusal::BuiltIn {
+                place: route.place.clone(),
+                suffix: slopvac_sanitize::line(suffix),
+                segment: slopvac_sanitize::line(segment),
+            };
+            return Err(CliError::new(
+                slopvac_config::Code::InvalidValue.as_str(),
+                slopvac_messages::render(&refusal),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Refuse a route of a kind that slopvac does not call yet ([`RouteKind::is_called`]), after the
+/// other checks pass, so the route is never accepted and then ignored.
+///
+/// # Errors
+/// `config-hook-unsupported` for the first such route, in route order.
+pub(crate) fn check_called(routes: &[Route]) -> Result<(), CliError> {
+    match routes.iter().find(|r| !r.kind.is_called()) {
+        Some(route) => Err(unsupported(route)),
+        None => Ok(()),
+    }
+}
+
+/// The error of a route of a kind that slopvac does not call yet.
+fn unsupported(route: &Route) -> CliError {
+    CliError::from(RuleCatalogError::HookUnsupported {
+        place: route.place.clone(),
+        key: route.key.clone(),
+        hook: route.label(),
+        kind: route.kind.manifest_kind().to_owned(),
+    })
+}
+
+/// Whether one of `hooks`, each `(kind, id, claims)`, is the hook that `route` names, with the
+/// route's kind and, when the route needs one, its claim. A run and `slopvac doctor` decide a
+/// route's claim with this one check.
+fn claims_route<'h>(
+    route: &Route,
+    hooks: impl IntoIterator<Item = (&'h str, &'h str, &'h [String])>,
+) -> bool {
+    hooks.into_iter().any(|(kind, id, claims)| {
+        id == route.hook
+            && kind == route.kind.manifest_kind()
+            && route
+                .claim
+                .as_ref()
+                .is_none_or(|claim| claims.contains(claim))
+    })
+}
+
+/// The claims of a hook of the protocol declaration: the list of its kind, as
+/// [`slopvac_plugin_loader::HookDecl::claims`] gives it for the manifest.
+fn declared_claims(hook: &slopvac_plugins::protocol::HookDecl) -> &[String] {
+    match hook.kind.as_str() {
+        TAGGER_KIND => &hook.tags,
+        EXTRACTOR_KIND => &hook.suffixes,
+        RECIPE_KIND => &hook.harnesses,
+        BINARY_EXTRACTOR_KIND => &hook.formats,
+        _ => &[],
+    }
+}
+
+/// Check each route against the manifests the load read, which are the bytes the trust hash
+/// covers: the plugin is loaded, declares the hook with the route's kind, and claims the route's
+/// value. Nothing starts.
+///
+/// # Errors
+/// `config-hook-unclaimed` for the first route that fails, in route order.
+pub(crate) fn check_claims(routes: &[Route], packs: Option<&Packs>) -> Result<(), CliError> {
+    for route in routes {
+        let hooks = packs
+            .into_iter()
+            .flat_map(Packs::packs)
+            .filter(|p| p.manifest().id.as_str() == route.plugin)
+            .flat_map(|p| p.manifest().plugin.iter().flat_map(|p| &p.hooks))
+            .map(|h| (h.kind.as_str(), h.id.as_str(), h.claims()));
+        if !claims_route(route, hooks) {
+            return Err(unclaimed(route));
+        }
+    }
+    Ok(())
+}
+
+/// The error of a route that no loaded plugin declares as the route needs.
+fn unclaimed(route: &Route) -> CliError {
+    let (kind, hook) = (route.kind.manifest_kind().to_owned(), route.label());
+    let wanted = match &route.claim {
+        Some(claim) => HookClaimPhrase::Claiming {
+            kind,
+            hook: hook.clone(),
+            claim: slopvac_sanitize::line(claim),
+        },
+        None => HookClaimPhrase::Hook {
+            kind,
+            hook: hook.clone(),
+        },
+    };
+    CliError::from(RuleCatalogError::HookUnclaimed {
+        place: route.place.clone(),
+        key: route.key.clone(),
+        hook,
+        wanted: slopvac_messages::render(&wanted),
+    })
+}
+
+/// Where one routed plugin stands before any spawn, as `slopvac doctor` reports it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RouteStatus {
+    /// Every check passes, so the plugin may start.
+    Ready,
+    /// No trust is recorded for its hash.
+    Untrusted,
+    /// The revocation list names it.
+    Revoked,
+    /// Its tree differs from the lock or from what trust recorded.
+    HashMismatch,
+    /// It is not listed, locked or installed.
+    NotInstalled,
+    /// Its manifest does not declare the hook as the route needs.
+    Unclaimed,
+    /// It declares network use and the run is offline.
+    OfflineRefused,
+    /// Every check passes, but slopvac does not call a hook of its kind yet, so a run stops
+    /// with `config-hook-unsupported`.
+    Unsupported,
+    /// A check refuses it with a code that no other status names, such as `trust-env-invalid`.
+    Refused(&'static str),
+}
+
+impl RouteStatus {
+    /// The status of a refusal with `code`.
+    pub(crate) fn of_code(code: &'static str) -> Self {
+        match code {
+            "plugin-untrusted" => Self::Untrusted,
+            "plugin-revoked" => Self::Revoked,
+            "plugin-hash-mismatch" | "plugin-tampered" => Self::HashMismatch,
+            "config-hook-unclaimed" => Self::Unclaimed,
+            "offline-network-needed" => Self::OfflineRefused,
+            "config-hook-unsupported" => Self::Unsupported,
+            "plugins-unknown-plugin" | "plugin-not-locked" | "plugin-not-installed" => {
+                Self::NotInstalled
+            }
+            other => Self::Refused(other),
+        }
+    }
+
+    /// The code of a [`Self::Refused`] status, which the report keeps beside the status.
+    pub(crate) const fn code(self) -> Option<&'static str> {
+        match self {
+            Self::Refused(code) => Some(code),
+            _ => None,
+        }
+    }
+
+    /// The status name of doctor.md.
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Ready => "ready",
+            Self::Untrusted => "untrusted",
+            Self::Revoked => "revoked",
+            Self::HashMismatch => "hash-mismatch",
+            Self::NotInstalled => "not-installed",
+            Self::Unclaimed => "unclaimed",
+            Self::OfflineRefused => "offline-refused",
+            Self::Unsupported => "unsupported",
+            Self::Refused(_) => "refused",
+        }
+    }
+}
+
+/// Check that the code plugin `id` may start for a run over `config`, without starting it: it
+/// is locked and installed, offline mode allows its launch, and the trust gate that a spawn
+/// goes through authorizes its hash. Only a hash that `plugins trust` recorded or that
+/// `SLOPVAC_TRUST` names passes.
+///
+/// # Errors
+/// The refusal under its own code, such as `plugins-unknown-plugin`, `plugin-not-installed`,
+/// `plugin-tampered`, `offline-network-needed`, `plugin-untrusted`, `plugin-revoked` or
+/// `trust-env-invalid`.
+pub(crate) fn preflight(
+    id: &str,
+    config: Option<&LoadedConfig>,
+    offline_flag: bool,
+) -> Result<(), CliError> {
+    inspect(id, config, offline_flag, None).map(drop)
+}
+
+/// Where the route `route` of a run over `config` stands, for `slopvac doctor`, checked in the
+/// order and with the checks of a run: the plugin is one the run loads and declares the hook as
+/// the route needs ([`check_claims`]), then the checks of [`preflight`], then the kind is one
+/// slopvac calls ([`check_called`]). Nothing is spawned.
+pub(crate) fn route_status(
+    route: &Route,
+    config: Option<&LoadedConfig>,
+    offline_flag: bool,
+) -> RouteStatus {
+    match inspect(&route.plugin, config, offline_flag, Some(route)) {
+        Err(error) => RouteStatus::of_code(error.code),
+        Ok(()) if !route.kind.is_called() => RouteStatus::Unsupported,
+        Ok(()) => RouteStatus::Ready,
+    }
+}
+
+/// The checks of [`preflight`]. With `route`, the route's claim is checked first, as a run
+/// checks it: a plugin that the run does not load, or whose declaration lacks the hook, fails
+/// with `config-hook-unclaimed`.
+fn inspect(
+    id: &str,
+    config: Option<&LoadedConfig>,
+    offline_flag: bool,
+    route: Option<&Route>,
+) -> Result<(), CliError> {
+    let root = config.map_or_else(PathBuf::new, |c| c.root.clone());
+    let env = crate::env::SystemEnv;
+    let offline = crate::offline::project(offline_flag, &env, config);
+    crate::run::with_plugin_runner(true, &env, &root, config, |runner, loader| {
+        let refused = |e: &slopvac_plugins::RunError| CliError::new(e.code(), e.to_string());
+        if let Some(route) = route
+            && !runner.loads(id).map_err(|e| refused(&e))?
+        {
+            return Err(unclaimed(route));
+        }
+        runner.require_trust_env().map_err(|e| refused(&e))?;
+        let locked = runner.locked_code(id).map_err(|e| refused(&e))?;
+        let (plugin, spec) = loader
+            .try_load(&locked)
+            .map_err(|e| CliError::new(e.code(), e.to_string()))?;
+        if let Some(route) = route {
+            let hooks = spec
+                .declaration
+                .hooks
+                .iter()
+                .map(|h| (h.kind.as_str(), h.id.as_str(), declared_claims(h)));
+            if !claims_route(route, hooks) {
+                return Err(unclaimed(route));
+            }
+        }
+        if offline && spec.declaration.network {
+            let refusal = PluginError::Offline(slopvac_sanitize::line(id));
+            return Err(CliError::new(refusal.slopvac_code(), refusal.to_string()));
+        }
+        match runner.trust_state(&plugin, spec).map_err(|e| refused(&e))? {
+            TrustState::Trusted | TrustState::TrustedByEnv => Ok(()),
+            TrustState::Revoked => {
+                let refusal = slopvac_plugins::sync::revoked_refusal(&locked);
+                Err(CliError::new(
+                    slopvac_messages::Catalog::code(&refusal),
+                    refusal.to_string(),
+                ))
+            }
+            TrustState::Untrusted { .. } => {
+                let refusal = PluginError::Untrusted(slopvac_sanitize::line(id));
+                Err(CliError::new(refusal.slopvac_code(), refusal.to_string()))
+            }
+        }
+    })
+}
+
+/// A started plugin, as the host uses it. [`Plugin`] implements it, and a test supplies its own.
+pub(crate) trait Hosted: Send {
+    /// Whether the plugin's `initialize` reply offers the hook.
+    fn offers(&self, kind: HookKind, hook: &str) -> bool;
+
+    /// Read one file of `format` through the binary extractor `hook`.
+    ///
+    /// # Errors
+    /// The code of the failure, such as `plugin-timeout`.
+    fn binary_extract(
+        &self,
+        hook: &str,
+        format: BinaryFormat,
+        bytes: &[u8],
+    ) -> Result<Reply, &'static str>;
+
+    /// The run is over, or the plugin is no longer used.
+    fn shutdown(self: Box<Self>);
+}
+
+impl Hosted for Plugin {
+    fn offers(&self, kind: HookKind, hook: &str) -> bool {
+        Self::offers(self, kind, hook)
+    }
+
+    fn binary_extract(
+        &self,
+        hook: &str,
+        format: BinaryFormat,
+        bytes: &[u8],
+    ) -> Result<Reply, &'static str> {
+        Self::binary_extract(self, hook, format, bytes, None).map_err(|e| e.slopvac_code())
+    }
+
+    fn shutdown(self: Box<Self>) {
+        // The run's result is already final, so the outcome of the shutdown changes nothing.
+        drop((*self).shutdown());
+    }
+}
+
+/// Starts the plugin of a host, or gives the code of the refusal.
+pub(crate) type Starter = Box<dyn Fn() -> Result<Box<dyn Hosted>, &'static str> + Send + Sync>;
+
+/// What a [`PluginHost`] holds: nothing before the first request, the started plugin, or the
+/// code that every later request gets, after a failed start or a timeout.
+enum State {
+    Idle,
+    Started(Box<dyn Hosted>),
+    Failed(&'static str),
+}
+
+/// One code plugin of a run, which serves every hook the run routes to it. It starts at the
+/// first request, through the same runner, trust gate and loader as `slopvac review`, and shuts
+/// down when the last engine of the run drops it. One request reaches the plugin at a time.
+pub(crate) struct PluginHost {
+    routed: Vec<(HookKind, String)>,
+    start: Starter,
+    state: Mutex<State>,
+}
+
+impl PluginHost {
+    /// A host for the plugin that `start` starts, which the run routes the hooks `routed` to.
+    pub(crate) fn new(routed: Vec<(HookKind, String)>, start: Starter) -> Self {
+        Self {
+            routed,
+            start,
+            state: Mutex::new(State::Idle),
+        }
+    }
+
+    /// A host for the code plugin `id` of a run over `config` with the `--offline` flag
+    /// `offline`. The plugin starts through the verified-copy launch of the trust gate, which
+    /// hashes the tree again, so a tree that changed after the run's preflight fails with
+    /// `plugin-hash-mismatch`.
+    pub(crate) fn for_plugin(
+        id: String,
+        routed: Vec<(HookKind, String)>,
+        config: Option<Arc<LoadedConfig>>,
+        offline: bool,
+    ) -> Self {
+        Self::new(
+            routed,
+            Box::new(move || start_plugin(&id, config.as_deref(), offline)),
+        )
+    }
+
+    /// Run `call` on the started plugin, starting it first when no request reached it yet.
+    /// A routed hook that the plugin's `initialize` reply omits gets `plugin-hook-missing`, and
+    /// other hooks of the plugin go on. A timeout ends the plugin for every later request.
+    fn with_started<T>(
+        &self,
+        kind: HookKind,
+        hook: &str,
+        call: impl FnOnce(&dyn Hosted) -> Result<T, &'static str>,
+    ) -> Result<T, HookFailure> {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if matches!(*state, State::Idle) {
+            *state = match (self.start)() {
+                Ok(plugin) => State::Started(plugin),
+                Err(code) => State::Failed(code),
+            };
+        }
+        let plugin = match &*state {
+            State::Started(plugin) => plugin,
+            State::Failed(code) => return Err(HookFailure::new(code)),
+            State::Idle => return Err(HookFailure::new(crate::plugin_loader::not_loaded_code())),
+        };
+        let routed = self.routed.iter().any(|(k, h)| *k == kind && h == hook);
+        if !routed || !plugin.offers(kind, hook) {
+            return Err(HookFailure::new(hook_missing_code()));
+        }
+        match call(plugin.as_ref()) {
+            Err(TIMEOUT) => {
+                // A plugin killed by a timeout serves no further request of any kind in the run
+                // (plugin-protocol.md, section 6.3), and the host does not start it again.
+                if let State::Started(plugin) =
+                    std::mem::replace(&mut *state, State::Failed(TIMEOUT))
+                {
+                    plugin.shutdown();
+                }
+                Err(HookFailure::new(TIMEOUT))
+            }
+            done => done.map_err(HookFailure::new),
+        }
+    }
+
+    /// Read one file of `format` through the binary extractor `hook`.
+    ///
+    /// # Errors
+    /// The host's failure, such as `plugin-timeout` or `plugin-hook-missing`.
+    pub(crate) fn extract(
+        &self,
+        hook: &str,
+        format: BinaryFormat,
+        bytes: &[u8],
+    ) -> Result<Reply, HookFailure> {
+        self.with_started(HookKind::BinaryExtractor, hook, |plugin| {
+            plugin.binary_extract(hook, format, bytes)
+        })
+    }
+}
+
+impl Drop for PluginHost {
+    /// The run is over: a started plugin gets `shutdown` and `exit`.
+    fn drop(&mut self) {
+        let state = std::mem::replace(
+            self.state.get_mut().unwrap_or_else(PoisonError::into_inner),
+            State::Idle,
+        );
+        if let State::Started(plugin) = state {
+            plugin.shutdown();
+        }
+    }
+}
+
+/// The code of a routed hook that the plugin's `initialize` reply omits, read from the catalog.
+fn hook_missing_code() -> &'static str {
+    slopvac_messages::Catalog::code(&RuleCatalogError::HookMissing {
+        hook: String::new(),
+    })
+}
+
+/// Start the code plugin `id`, or the code of the refusal. The runner starts offline, so it
+/// fetches nothing. In offline mode a plugin that declares network use does not start.
+fn start_plugin(
+    id: &str,
+    config: Option<&LoadedConfig>,
+    offline_flag: bool,
+) -> Result<Box<dyn Hosted>, &'static str> {
+    let root = config.map_or_else(PathBuf::new, |c| c.root.clone());
+    let env = crate::env::SystemEnv;
+    let offline = crate::offline::project(offline_flag, &env, config);
+    crate::run::with_plugin_runner(true, &env, &root, config, |runner, loader| {
+        let started = runner
+            .locked_code(id)
+            .and_then(|locked| runner.require_trust_env().map(|()| locked))
+            .map_err(|e| e.code())
+            .and_then(|locked| loader.try_load(&locked).map_err(|e| e.code()))
+            .and_then(|(plugin, spec)| {
+                runner
+                    .start(&plugin, spec, &host_config(offline))
+                    .map_err(|e| e.code())
+            });
+        Ok(started.map(|plugin| Box::new(plugin) as Box<dyn Hosted>))
+    })
+    .unwrap_or_else(|e: CliError| Err(e.code))
+}
+
+/// The host settings for a plugin of a lint run: its standard error reaches the debug log by
+/// length only, because the plugin receives whole documents and can echo them (threat model
+/// C1). `offline` is the run's resolved offline mode.
+fn host_config(offline: bool) -> HostConfig {
+    HostConfig {
+        stderr_log: StderrLog::Lengths,
+        offline,
+        ..HostConfig::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use slopvac_extract::Failure;
+
+    use super::*;
+
+    /// A started plugin that offers `offered` and answers each extract with the next code of
+    /// `answers`, or a reply once they run out.
+    struct Fake {
+        offered: Vec<String>,
+        answers: Mutex<Vec<&'static str>>,
+    }
+
+    impl Hosted for Fake {
+        fn offers(&self, kind: HookKind, hook: &str) -> bool {
+            kind == HookKind::BinaryExtractor && self.offered.iter().any(|h| h == hook)
+        }
+
+        fn binary_extract(
+            &self,
+            _hook: &str,
+            _format: BinaryFormat,
+            _bytes: &[u8],
+        ) -> Result<Reply, &'static str> {
+            match self.answers.lock().unwrap().pop() {
+                Some(code) => Err(code),
+                None => Ok(Reply::Failed(Failure::Malformed)),
+            }
+        }
+
+        fn shutdown(self: Box<Self>) {}
+    }
+
+    /// A host over [`Fake`] with `answers`, routed `routed` and offering `offered`, and the
+    /// count of its starts.
+    fn host(
+        routed: &[&str],
+        offered: &[&str],
+        answers: &[&'static str],
+    ) -> (PluginHost, Arc<AtomicUsize>) {
+        let starts = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&starts);
+        let offered: Vec<String> = offered.iter().map(|s| (*s).to_owned()).collect();
+        let answers: Vec<&'static str> = answers.iter().rev().copied().collect();
+        let host = PluginHost::new(
+            routed
+                .iter()
+                .map(|h| (HookKind::BinaryExtractor, (*h).to_owned()))
+                .collect(),
+            Box::new(move || {
+                counted.fetch_add(1, Ordering::SeqCst);
+                Ok(Box::new(Fake {
+                    offered: offered.clone(),
+                    answers: Mutex::new(answers.clone()),
+                }) as Box<dyn Hosted>)
+            }),
+        );
+        (host, starts)
+    }
+
+    fn code(result: Result<Reply, HookFailure>) -> Option<&'static str> {
+        result.err().map(HookFailure::code)
+    }
+
+    #[test]
+    fn one_host_starts_its_plugin_once_for_every_routed_hook() {
+        let (host, starts) = host(&["a", "b"], &["a", "b"], &[]);
+
+        assert_eq!(code(host.extract("a", BinaryFormat::Docx, b"x")), None);
+        assert_eq!(code(host.extract("b", BinaryFormat::Docx, b"x")), None);
+
+        assert_eq!(starts.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_timeout_fails_every_later_request_of_the_plugin_with_no_restart() {
+        let (host, starts) = host(&["a", "b"], &["a", "b"], &[TIMEOUT]);
+
+        let first = code(host.extract("a", BinaryFormat::Docx, b"x"));
+        let later_same = code(host.extract("a", BinaryFormat::Docx, b"x"));
+        let later_other = code(host.extract("b", BinaryFormat::Docx, b"x"));
+
+        assert_eq!(
+            (first, later_same, later_other),
+            (Some(TIMEOUT), Some(TIMEOUT), Some(TIMEOUT))
+        );
+        assert_eq!(starts.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_routed_hook_the_reply_omits_fails_alone_and_the_others_go_on() {
+        let (host, starts) = host(&["a", "b"], &["a"], &[]);
+
+        let missing = code(host.extract("b", BinaryFormat::Docx, b"x"));
+        let offered = code(host.extract("a", BinaryFormat::Docx, b"x"));
+
+        assert_eq!((missing, offered), (Some(hook_missing_code()), None));
+        assert_eq!(hook_missing_code(), "plugin-hook-missing");
+        assert_eq!(starts.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn another_failure_keeps_the_plugin_for_the_next_request() {
+        let (host, starts) = host(&["a"], &["a"], &["plugin-output-invalid"]);
+
+        let first = code(host.extract("a", BinaryFormat::Docx, b"x"));
+        let second = code(host.extract("a", BinaryFormat::Docx, b"x"));
+
+        assert_eq!((first, second), (Some("plugin-output-invalid"), None));
+        assert_eq!(starts.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_failed_start_gives_its_code_to_every_request_and_is_not_retried() {
+        let starts = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&starts);
+        let host = PluginHost::new(
+            vec![(HookKind::BinaryExtractor, "a".to_owned())],
+            Box::new(move || {
+                counted.fetch_add(1, Ordering::SeqCst);
+                Err("plugin-spawn-failed")
+            }),
+        );
+
+        let codes = [
+            code(host.extract("a", BinaryFormat::Docx, b"x")),
+            code(host.extract("a", BinaryFormat::Docx, b"x")),
+        ];
+
+        assert_eq!(codes, [Some("plugin-spawn-failed"); 2]);
+        assert_eq!(starts.load(Ordering::SeqCst), 1);
+    }
+}

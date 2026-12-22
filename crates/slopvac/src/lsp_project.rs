@@ -376,18 +376,32 @@ impl Project {
         }
         // The plugins of the project config, loaded through the lock, the store and the trust
         // answers that `slopvac lint` reads (config.md, section 1.3.1).
+        // The language server ignores `[hooks]` in 3.0 and says so once per workspace
+        // (config.md, section 1.3.4).
         let plugins = RunPlugins::of(config.as_deref()).map_err(fallback)?;
+        let names_hooks = plugins.has_hooks();
+        let plugins = plugins.without_hooks();
         let catalog = Catalog::load_with(
             &plugins,
             &lint_settings::declared_contexts(),
             Purpose::Match,
         )
         .map_err(fallback)?;
-        let notices = match &config {
+        let mut notices = match &config {
             Some(config) => lint_settings::validate_located(config, &catalog)
                 .map_err(|located| Box::new(self.located_failure(config, *located)))?,
             None => Vec::new(),
         };
+        if names_hooks
+            && let Ok(message) = slopvac_model::NoticeMessage::try_from_catalog(
+                &crate::rule_catalog::messages::RuleCatalogNotice::HooksNotInLsp,
+            )
+        {
+            notices.push(Notice::from_catalog(
+                slopvac_model::NoticeLevel::Info,
+                message,
+            ));
+        }
         let mut ready = Ready {
             catalog,
             configs: Bounded::new(MAX_CONFIGS),
@@ -397,7 +411,6 @@ impl Project {
             pending: Vec::new(),
         };
         ready.configs.insert(self.root.clone(), config);
-        let mut notices = notices;
         let discovery = Discovery::new(lint_settings::presets());
         for dir in active.iter().filter(|dir| **dir != self.root) {
             let found = match discovery.nearest(dir) {

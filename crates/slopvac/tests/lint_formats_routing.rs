@@ -250,10 +250,10 @@ fn a_failure_of_the_mapped_hook_leaves_its_document_unchecked(
     assert!(!all.contains("PLUGIN-SECRET"), "plugin text leaked: {all}");
 }
 
-/// A mapped plugin that is not trusted never starts: its document is unchecked under the
-/// trust gate's code, and the run exits 2.
+/// A mapped plugin that is not trusted never starts: the run's preflight refuses it under the
+/// trust gate's code before any document is linted, and the run exits 2.
 #[test]
-fn an_untrusted_mapped_plugin_leaves_its_document_unchecked_and_never_starts() {
+fn an_untrusted_mapped_plugin_stops_the_run_before_any_document_and_never_starts() {
     let world = World::with_hooks(("", ""), &config("docx = \"provider:office\"\n"), HOOKS);
     world
         .slopvac()
@@ -261,19 +261,29 @@ fn an_untrusted_mapped_plugin_leaves_its_document_unchecked_and_never_starts() {
         .assert()
         .success();
 
-    let (code, report, err) = lint(&world, &[("guide.docx", docx("Plain words."))]);
+    let (code, report, err) = lint(
+        &world,
+        &[
+            ("guide.docx", docx("Plain words.")),
+            ("notes.md", b"# Notes\n\nWe leverage synergy.\n".to_vec()),
+        ],
+    );
 
+    assert_eq!(code, Some(2), "{err}");
     assert_eq!(
-        unchecked(&report, "guide.docx"),
-        ["plugin-untrusted"],
+        report["notices"][0]["code"], "plugin-untrusted",
         "{report}\n{err}"
     );
-    assert_eq!(code, Some(2), "{err}");
+    assert_eq!(
+        report["documents"],
+        json!([]),
+        "no document was linted: {report}"
+    );
     assert_eq!(world.spawns(), 0, "an untrusted plugin started");
 }
 
-/// A mapped plugin that declares `network = true` never starts under `--offline`: its
-/// document is unchecked under `offline-network-needed`, and the run exits 2.
+/// A mapped plugin that declares `network = true` never starts under `--offline`: the run's
+/// preflight refuses it under `offline-network-needed` before any document, and the run exits 2.
 #[test]
 fn a_mapped_network_plugin_never_starts_offline() {
     let world = World::with_network_hooks(("", ""), &config("docx = \"provider:office\"\n"), HOOKS);
@@ -288,12 +298,16 @@ fn a_mapped_network_plugin_never_starts_offline() {
         &[("guide.docx", docx("Plain words."))],
     );
 
+    assert_eq!(code, Some(2), "{err}");
     assert_eq!(
-        unchecked(&report, "guide.docx"),
-        ["offline-network-needed"],
+        report["notices"][0]["code"], "offline-network-needed",
         "{report}\n{err}"
     );
-    assert_eq!(code, Some(2), "{err}");
+    assert_eq!(
+        report["documents"],
+        json!([]),
+        "no document was linted: {report}"
+    );
     assert_eq!(world.spawns(), 0, "a network plugin started offline");
 }
 

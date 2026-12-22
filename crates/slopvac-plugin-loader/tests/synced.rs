@@ -40,6 +40,8 @@ mod trust_conformance;
 struct Recorded {
     records: Vec<(String, PathBuf, Option<String>, TreeHash)>,
     fails: bool,
+    /// Whether every data plugin is trusted, as for a user who trusted each one they list.
+    data: bool,
 }
 
 /// The fingerprint of the key that signed `subject`, if any.
@@ -52,6 +54,16 @@ impl Recorded {
         Self {
             records: Vec::new(),
             fails: false,
+            data: true,
+        }
+    }
+
+    /// No trust recorded for any plugin, data plugins included.
+    const fn nothing() -> Self {
+        Self {
+            records: Vec::new(),
+            fails: false,
+            data: false,
         }
     }
 
@@ -59,6 +71,7 @@ impl Recorded {
         Self {
             records: vec![(id.to_owned(), root.to_owned(), None, tree)],
             fails: false,
+            data: true,
         }
     }
 
@@ -66,12 +79,16 @@ impl Recorded {
         Self {
             records: Vec::new(),
             fails: true,
+            data: true,
         }
     }
 }
 
 impl TrustQuery for Recorded {
     fn trust(&self, subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
+        if self.data && subject.locked.kind == slopvac_plugins::lock::PackKind::Data {
+            return Ok(Trust::Trusted);
+        }
         if self.fails {
             return Err(TrustQueryError::StoreUnreadable);
         }
@@ -107,6 +124,7 @@ impl trust_conformance::TrustStore for RecordedStore {
                 })
                 .collect(),
             fails: false,
+            data: false,
         })
     }
 
@@ -127,7 +145,7 @@ fn the_recorded_double_answers_the_shared_trust_cases(
     case(&RecordedStore);
 }
 
-/// No trust recorded for any plugin. A load of data plugins asks for none.
+/// No trust recorded for any code plugin, and every data plugin trusted.
 const NO_TRUST: &Recorded = &Recorded::none();
 
 /// A revocation cache with no list in it, as on a machine that never fetched one: every plugin
@@ -882,7 +900,54 @@ fn code_plugin(patterns: &[&str]) -> Spec {
     }
 }
 
-/// A hash that no installed tree has.
+/// A data plugin's rules change lint results, so its content hash needs trust too
+/// (plugins.md, section 5): with no record, the load refuses it before any file compiles.
+#[test]
+fn a_data_plugin_without_trust_is_refused_before_any_file_compiles() {
+    let mut w = World::new();
+    w.install(&Spec::new("acme").rules(&["("]));
+
+    let err = w
+        .load_trusting(&["acme"], &Recorded::nothing())
+        .unwrap_err();
+
+    assert!(
+        matches!(&err, SyncedError::Untrusted { id } if id == "acme"),
+        "{err:?}"
+    );
+    assert_eq!(err.code(), Some("plugin-untrusted"));
+}
+
+/// A data plugin whose content hash is trusted at its installed root loads its rules.
+#[test]
+fn a_data_plugin_trusted_at_its_tree_hash_loads() {
+    let mut w = World::new();
+    let root = w.install(&Spec::new("acme").rules(&["alpha"]));
+    let tree = tree_hash_as(&root, slopvac_plugins::extract::ExecSource::Modes).unwrap();
+    let record = Recorded {
+        data: false,
+        ..Recorded::trusting("acme", &root, tree)
+    };
+
+    let packs = w.load_trusting(&["acme"], &record).unwrap();
+
+    assert_eq!(loaded_ids(&packs), ["acme"]);
+}
+
+/// A store that cannot answer for a data plugin refuses it, as for a code plugin.
+#[test]
+fn a_data_plugin_whose_store_cannot_answer_is_refused() {
+    let mut w = World::new();
+    w.install(&Spec::new("acme").rules(&["alpha"]));
+    let failing = Recorded {
+        data: false,
+        ..Recorded::failing()
+    };
+
+    let err = w.load_trusting(&["acme"], &failing).unwrap_err();
+
+    assert!(matches!(err, SyncedError::TrustUnchecked { .. }), "{err:?}");
+}
 fn other_hash() -> TreeHash {
     TreeHash::parse(&format!("sha256:{}", "0".repeat(64))).unwrap()
 }
@@ -1269,8 +1334,9 @@ fn a_code_plugin_without_trust_is_refused_before_its_rule_file_parses(#[case] tr
     assert!(refused_for_trust(&err, &trust), "{err:?}");
 }
 
+/// A data plugin that the user trusted loads its rules; [`NO_TRUST`] trusts every data plugin.
 #[test]
-fn a_data_plugin_loads_with_no_trust_recorded() {
+fn a_trusted_data_plugin_loads_its_rules() {
     let mut w = World::new();
     w.install(&Spec::new("acme").rules(&["a"]));
 

@@ -181,7 +181,7 @@ pub(crate) const HOST_CODES: &[HostCode] = &[
     ),
     HostCode::new(
         "plugin-not-code",
-        "`slopvac plugins trust` or `untrust` named a data plugin, which runs no code and needs no trust.",
+        "A command that would start a plugin process named a data plugin, which runs no code.",
     ),
     HostCode::new("plugin-timeout", "A timer in section 6.3 expired."),
     HostCode::new("plugin-exited", "The process ended with requests pending."),

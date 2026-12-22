@@ -53,7 +53,7 @@ use crate::extract::{ExecSource, ExtractError, Snapshot, TreeHash, tree_snapshot
 use crate::host::{Launch, PluginSpec, SpawnGate};
 use crate::messages::trust::{self as messages, TrustPhrase, codes};
 use crate::oci::Digest;
-use crate::protocol::{HookDecl, PluginDeclaration};
+use crate::protocol::{FeatureSet, HookDecl, PluginDeclaration};
 use crate::pyenv::{EnvStore, ManagedEnv, PYTHON_FLAGS, PyEnvError, PythonRuntime, RuntimeResult};
 use crate::redacted::ExternalPath;
 use crate::revoke::{RevocationError, RevocationList, RevocationNotice, Revocations};
@@ -453,6 +453,89 @@ pub fn trust_hash(i: &TrustInputs<'_>, key: &TrustKey) -> Digest {
         "environment": i.environment,
     });
     Digest::of(&canonical_json(&doc))
+}
+
+/// The trust hash of a data plugin: the SHA-256 of the canonical JSON of
+/// `{"kind": "data", "name": <name>, "tree": <tree>, "v": 3}`, where `tree` is the content
+/// hash that the lock pins. A data plugin runs no code, so its launch is not part of the hash,
+/// and the `kind` key keeps the hash apart from every code plugin's (plugins.md, section 5).
+#[must_use]
+pub fn data_trust_hash(name: &str, tree: &str) -> Digest {
+    let doc = json!({
+        "v": 3,
+        "kind": "data",
+        "name": name,
+        "tree": tree,
+    });
+    Digest::of(&canonical_json(&doc))
+}
+
+/// Where the data plugin `name` at the content hash `tree` stands: named in `env`
+/// (`SLOPVAC_TRUST`), recorded in `store`, or not trusted. A revocation is the caller's check,
+/// against the lock entry, as for a code plugin's load.
+///
+/// # Errors
+/// [`TrustError::Corrupt`] for a damaged store.
+pub fn data_state(
+    store: &TrustStore,
+    env: &[Digest],
+    name: &str,
+    tree: &str,
+) -> Result<(Digest, TrustState), TrustError> {
+    let hash = data_trust_hash(name, tree);
+    if env.contains(&hash) {
+        return Ok((hash, TrustState::TrustedByEnv));
+    }
+    if store.is_trusted(&hash)? {
+        return Ok((hash, TrustState::Trusted));
+    }
+    let previously_trusted = store.records()?.iter().any(|r| r.name == name);
+    Ok((
+        hash,
+        TrustState::Untrusted {
+            changes: Vec::new(),
+            previously_trusted,
+        },
+    ))
+}
+
+impl TrustStore {
+    /// Record trust in the data plugin `name`, version `version`, from `source`, at the content
+    /// hash `tree`. Only `slopvac plugins trust` calls this. A data plugin declares no hook, no
+    /// network use and no feature.
+    ///
+    /// # Errors
+    /// Lock, read or write failures.
+    pub fn record_data(
+        &self,
+        name: &str,
+        version: &str,
+        source: &str,
+        tree: &str,
+        now: &str,
+    ) -> Result<TrustRecord, TrustError> {
+        self.record_with_key(|key| {
+            Ok(TrustRecord {
+                hash: data_trust_hash(name, tree).to_string(),
+                name: name.to_owned(),
+                version: Some(version.to_owned()),
+                source: source.to_owned(),
+                key_fingerprint: None,
+                manifest_digest: None,
+                key_id: None,
+                trust_key_id: Some(key.id().to_owned()),
+                declaration: DeclSummary::of(&PluginDeclaration {
+                    network: false,
+                    hooks: Vec::new(),
+                    features: FeatureSet {
+                        required: Vec::new(),
+                        optional: Vec::new(),
+                    },
+                }),
+                recorded_at: now.to_owned(),
+            })
+        })
+    }
 }
 
 /// The declaration, flattened for storage and for update diffs.

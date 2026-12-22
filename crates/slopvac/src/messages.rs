@@ -85,6 +85,14 @@ pub static ALL: &[Registered] = &[
         "rule catalog claimants",
         crate::rule_catalog::claimant_entries,
     ),
+    (
+        "rule catalog hook claims",
+        crate::rule_catalog::hook_claim_entries,
+    ),
+    (
+        "rule catalog hook suffixes",
+        crate::rule_catalog::hook_suffix_entries,
+    ),
     ("engine", crate::engine::message_entries),
     ("engine phrases", crate::engine::phrase_entries),
     ("owners", crate::owners::message_entries),

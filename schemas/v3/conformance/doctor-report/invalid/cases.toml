@@ -12,3 +12,4 @@
 "kind-plugin-retired.json" = "/plugins/items/1/kind"
 "config-layer-unknown.json" = "/config/sources/0/layer"
 "plugin-load-code-not-a-code.json" = "/plugins/items/0/load/code"
+"route-code-not-a-code.json" = "/routes/0/code"

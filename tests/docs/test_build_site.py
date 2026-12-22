@@ -62,6 +62,7 @@ network = true
 [[plugin.hooks]]
 kind = "tagger"
 id = "fences"
+tags = ["fence"]
 
 [plugin.features]
 required = []

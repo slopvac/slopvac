@@ -185,6 +185,30 @@
       "summary": "A front-matter field that `[frontmatter] allow` does not list."
     },
     {
+      "catalog": "rule catalog",
+      "code": "config-hook-options-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "RuleCatalogError",
+      "summary": "A `[hooks.options]` table names a hook that neither `reporters` nor `recipes` lists."
+    },
+    {
+      "catalog": "rule catalog",
+      "code": "config-hook-unclaimed",
+      "kind": "error",
+      "retired": false,
+      "source": "RuleCatalogError",
+      "summary": "A `[hooks]` entry names a hook that no plugin the config lists declares with the kind, or the claim, that its key needs."
+    },
+    {
+      "catalog": "rule catalog",
+      "code": "config-hook-unsupported",
+      "kind": "error",
+      "retired": false,
+      "source": "RuleCatalogError",
+      "summary": "A `[hooks]` entry routes a hook of a kind that slopvac does not call yet."
+    },
+    {
       "code": "config-invalid-toml",
       "kind": "error",
       "retired": true
@@ -569,6 +593,14 @@
       "retired": false,
       "source": "OwnersMessage",
       "summary": "`genre` failed for a reason other than a missing or oversized file."
+    },
+    {
+      "catalog": "rule catalog notices",
+      "code": "hooks-not-in-lsp",
+      "kind": "notice",
+      "retired": false,
+      "source": "RuleCatalogNotice",
+      "summary": "The config names a `[hooks]` route, which the language server does not run in 3.0."
     },
     {
       "catalog": "slopvac-plugins",
@@ -1130,6 +1162,14 @@
       "summary": "The installed tree hash, which covers paths and executable flags, differs from the hash that trust recorded. The same code covers a tree snapshot or verification that does not succeed (an unreadable root or directory, or a refused entry), a mismatched launch directory, and a failed managed Python environment check."
     },
     {
+      "catalog": "rule catalog",
+      "code": "plugin-hook-missing",
+      "kind": "error",
+      "retired": false,
+      "source": "RuleCatalogError",
+      "summary": "The run routes a hook to a plugin whose `initialize` reply does not offer it."
+    },
+    {
       "catalog": "plugin authoring",
       "code": "plugin-id-invalid",
       "kind": "error",
@@ -1583,7 +1623,7 @@
       "kind": "error",
       "retired": false,
       "source": "RunError",
-      "summary": "The files of a code plugin could not be loaded for trust."
+      "summary": "The files of a plugin could not be loaded for trust."
     },
     {
       "catalog": "slopvac-plugins",

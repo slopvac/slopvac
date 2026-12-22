@@ -4,22 +4,26 @@
 //! The run resolves each format once, from the manifests the load read, so no plugin starts
 //! to decide a route. A format the config maps goes to the mapped hook only. A format two or
 //! more hooks claim without a mapping goes to no extractor, and its files get
-//! `binary-format-ambiguous`. A format mapped to a plugin hook reaches that hook through
-//! [`PluginHost`], which starts the trusted plugin when the run lints the first file of a
-//! mapped format and shuts it down when the run ends.
+//! `binary-format-ambiguous`. A format mapped to a plugin hook reaches that hook through the
+//! plugin's [`PluginHost`], which the run checks before it lints anything and which starts the
+//! trusted plugin when the run lints the first file of a mapped format.
+//!
+//! The same table carries the run's `[hooks]` routes (config.md, section 1.3.4), so one host per
+//! plugin serves every kind the run routes to it, and every routed plugin is checked before the
+//! run lints its first document.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use slopvac_config::LoadedConfig;
 use slopvac_engine::{BinaryExtractor, Engine, EngineError, HookFailure};
 use slopvac_extract::{BinaryFormat, Deadline, Extractor, Failure, Family, Reply};
 use slopvac_plugin_loader::{BINARY_EXTRACTOR_KIND, Packs};
-use slopvac_plugins::{HostConfig, Plugin, StderrLog};
 
+use super::Purpose;
 use super::messages::{ClaimantLabel, RuleCatalogError};
 use crate::errors::CliError;
+use crate::plugin_host::{self, PluginHost, Route, RouteKind};
 
 /// The plugin id that names a built-in extractor in a mapping. It is reserved for the
 /// built-in plugin, so no synced plugin takes it.
@@ -77,11 +81,12 @@ struct Mapped {
     place: String,
 }
 
-/// The `[formats]` table of a run's root config, with the config itself when a mapping can
-/// need a plugin start.
+/// The `[formats]` table and the `[hooks]` routes of a run's root config, with the config
+/// itself when a route can need a plugin start.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct FormatMap {
     entries: Vec<Mapped>,
+    hooks: Vec<Route>,
     config: Option<Arc<LoadedConfig>>,
     /// The run's `--offline` flag.
     offline: bool,
@@ -99,14 +104,7 @@ impl FormatMap {
             .filter_map(|&format| {
                 let setting = config.project_setting(&["formats", format.as_str()])?;
                 let (plugin, hook) = setting.value.as_str()?.split_once(':')?;
-                let source = &setting.source;
-                // A config file name can hold control characters, and the place reaches stderr.
-                let place = match (source.file.as_deref(), source.line, source.column) {
-                    (Some(file), Some(line), Some(column)) => format!("{file}:{line}:{column}"),
-                    (Some(file), _, _) => file.to_owned(),
-                    _ => String::new(),
-                };
-                let place = slopvac_sanitize::line(&place);
+                let place = plugin_host::place_of(setting);
                 Some(Mapped {
                     format,
                     plugin: plugin.to_owned(),
@@ -115,12 +113,55 @@ impl FormatMap {
                 })
             })
             .collect();
-        let config = (!entries.is_empty()).then(|| Arc::new(config.clone()));
+        let hooks = plugin_host::hook_routes(config);
+        let config = (!entries.is_empty() || !hooks.is_empty()).then(|| Arc::new(config.clone()));
         Self {
             entries,
+            hooks,
             config,
             offline: false,
         }
+    }
+
+    /// This table without its `[hooks]` routes, for the language server, which ignores
+    /// `[hooks]` (config.md, section 1.3.4).
+    #[must_use]
+    pub(crate) fn without_hooks(mut self) -> Self {
+        self.hooks.clear();
+        self
+    }
+
+    /// Whether the config names any `[hooks]` route.
+    pub(crate) const fn has_hooks(&self) -> bool {
+        !self.hooks.is_empty()
+    }
+
+    /// Every route of the run: each `[formats]` mapping to a plugin hook, then the `[hooks]`
+    /// routes.
+    pub(crate) fn routes(&self) -> Vec<Route> {
+        let formats = self
+            .entries
+            .iter()
+            .filter(|m| m.plugin != BUILT_IN)
+            .map(|m| Route {
+                kind: RouteKind::BinaryExtractor,
+                plugin: m.plugin.clone(),
+                hook: m.hook.clone(),
+                claim: Some(m.format.as_str().to_owned()),
+                key: format!("formats.{}", m.format.as_str()),
+                place: m.place.clone(),
+            });
+        formats.chain(self.hooks.iter().cloned()).collect()
+    }
+
+    /// The root config of the run, when a route names a plugin.
+    pub(crate) fn config(&self) -> Option<&LoadedConfig> {
+        self.config.as_deref()
+    }
+
+    /// The run's `--offline` flag.
+    pub(crate) const fn is_offline(&self) -> bool {
+        self.offline
     }
 
     /// This table for a run whose `--offline` flag is `offline`.
@@ -188,13 +229,45 @@ impl Routing {
     /// of `map`. A mapping goes to the hook it names. Two or more claimants without a mapping
     /// make the format ambiguous. A format with one claimant and no mapping keeps its route.
     ///
+    /// Every plugin that a route of the run reaches, `[hooks]` included, is checked before any
+    /// document is linted and before anything is spawned: its manifest declares each routed hook
+    /// as the route needs, offline mode allows its launch, and its trust hash is authorized
+    /// (config.md, section 1.3.4). One host per plugin serves every route to it.
+    ///
+    /// A [`Purpose::Describe`] run calls no hook, so it keeps a `[hooks]` route of a kind that
+    /// slopvac does not call yet: `lint --explain-config` shows the route that `lint` refuses.
+    ///
     /// # Errors
     /// `config-format-unclaimed` for a mapping that names no hook that lists the format, a
-    /// built-in one included.
-    pub(crate) fn new(packs: Option<&Packs>, map: &FormatMap) -> Result<Self, CliError> {
+    /// built-in one included; `config-hook-options-invalid`, `config-hook-unclaimed`, and the
+    /// refusal of a routed plugin's preflight, such as `plugin-untrusted` or `plugin-revoked`;
+    /// then, for a [`Purpose::Match`] run, `config-hook-unsupported` for a `[hooks]` route of a
+    /// kind that slopvac does not call yet.
+    pub(crate) fn new(
+        packs: Option<&Packs>,
+        map: &FormatMap,
+        purpose: Purpose,
+    ) -> Result<Self, CliError> {
         let claims = claims(packs);
         let mut routing = Self::default();
-        let mut hosts: BTreeMap<String, Arc<PluginHost>> = BTreeMap::new();
+        if let Some(config) = map.config() {
+            plugin_host::check_options(config, &map.hooks)?;
+        }
+        plugin_host::check_suffixes(&map.hooks)?;
+        plugin_host::check_claims(&map.hooks, packs)?;
+        for mapped in &map.entries {
+            let claimants = claims
+                .get(mapped.format.as_str())
+                .map(|(_, c)| c.iter().collect::<Vec<_>>())
+                .unwrap_or_default();
+            if !claimants.iter().any(|c| c.is(&mapped.plugin, &mapped.hook)) {
+                return Err(unclaimed(mapped, &claimants));
+            }
+        }
+        let hosts = hosts(map)?;
+        if purpose == Purpose::Match {
+            plugin_host::check_called(&map.hooks)?;
+        }
         for mapped in &map.entries {
             let claimants = claims
                 .get(mapped.format.as_str())
@@ -206,14 +279,9 @@ impl Routing {
             else {
                 return Err(unclaimed(mapped, &claimants));
             };
-            if matches!(target, Claimant::Plugin { .. }) {
-                let host = hosts.entry(mapped.plugin.clone()).or_insert_with(|| {
-                    Arc::new(PluginHost::new(
-                        mapped.plugin.clone(),
-                        map.config.clone(),
-                        map.offline,
-                    ))
-                });
+            if matches!(target, Claimant::Plugin { .. })
+                && let Some(host) = hosts.get(&mapped.plugin)
+            {
                 routing
                     .plugins
                     .push((mapped.format, Arc::clone(host), mapped.hook.clone()));
@@ -270,118 +338,27 @@ fn unclaimed(mapped: &Mapped, claimants: &[&Claimant]) -> CliError {
     })
 }
 
-/// What a [`PluginHost`] holds: nothing before the first mapped file, the started plugin, or
-/// the code of the failed start, which every later file of the plugin gets too.
-enum State {
-    Idle,
-    Started(Box<Plugin>),
-    Failed(&'static str),
-}
-
-/// A code plugin that one or more `[formats]` mappings name. It starts when the run lints the
-/// first file of a mapped format, through the same runner, trust gate and loader as
-/// `slopvac review`, and shuts down when the last engine of the run drops it.
-pub(crate) struct PluginHost {
-    id: String,
-    config: Option<Arc<LoadedConfig>>,
-    /// The run's `--offline` flag, which the environment and the config can only turn on.
-    offline: bool,
-    state: Mutex<State>,
-}
-
-impl PluginHost {
-    const fn new(id: String, config: Option<Arc<LoadedConfig>>, offline: bool) -> Self {
-        Self {
-            id,
-            config,
-            offline,
-            state: Mutex::new(State::Idle),
-        }
+/// One host for each plugin that a route of the run reaches through `lint`, after its
+/// preflight: the routes of a plugin share its host, so it starts once per run at most. A plugin
+/// whose routes `lint` never calls, such as a reporter, is checked when its command selects it.
+///
+/// # Errors
+/// The first preflight refusal, in plugin order.
+fn hosts(map: &FormatMap) -> Result<BTreeMap<String, Arc<PluginHost>>, CliError> {
+    let mut routed: BTreeMap<String, Vec<(slopvac_plugins::HookKind, String)>> = BTreeMap::new();
+    for route in map.routes().into_iter().filter(|r| r.kind.lint_calls()) {
+        routed
+            .entry(route.plugin.clone())
+            .or_default()
+            .push((route.kind.hook_kind(), route.hook.clone()));
     }
-
-    /// The project root of the run, where the runner reads the lock and the config.
-    fn root(&self) -> PathBuf {
-        self.config
-            .as_ref()
-            .map_or_else(PathBuf::new, |c| c.root.clone())
+    let mut hosts = BTreeMap::new();
+    for (plugin, hooks) in routed {
+        plugin_host::preflight(&plugin, map.config(), map.is_offline())?;
+        let host = PluginHost::for_plugin(plugin.clone(), hooks, map.config.clone(), map.offline);
+        hosts.insert(plugin, Arc::new(host));
     }
-
-    /// Start the plugin, or the code of the refusal. The runner starts offline, so it
-    /// fetches nothing. In offline mode a plugin that declares network use does not start.
-    fn start(&self) -> Result<Plugin, &'static str> {
-        let root = self.root();
-        let env = crate::env::SystemEnv;
-        let offline = crate::offline::project(self.offline, &env, self.config.as_deref());
-        crate::run::with_plugin_runner(
-            true,
-            &env,
-            &root,
-            self.config.as_deref(),
-            |runner, loader| {
-                let started = runner
-                    .locked_code(&self.id)
-                    .and_then(|locked| runner.require_trust_env().map(|()| locked))
-                    .map_err(|e| e.code())
-                    .and_then(|locked| loader.try_load(&locked).map_err(|e| e.code()))
-                    .and_then(|(plugin, spec)| {
-                        runner
-                            .start(&plugin, spec, &host_config(offline))
-                            .map_err(|e| e.code())
-                    });
-                Ok(started)
-            },
-        )
-        .unwrap_or_else(|e: CliError| Err(e.code))
-    }
-
-    /// Read one file of `format` through the hook `hook`, starting the plugin first when no
-    /// file reached it yet.
-    fn extract(
-        &self,
-        hook: &str,
-        format: BinaryFormat,
-        bytes: &[u8],
-    ) -> Result<Reply, HookFailure> {
-        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        if matches!(*state, State::Idle) {
-            *state = match self.start() {
-                Ok(plugin) => State::Started(Box::new(plugin)),
-                Err(code) => State::Failed(code),
-            };
-        }
-        match &*state {
-            State::Started(plugin) => plugin
-                .binary_extract(hook, format, bytes, None)
-                .map_err(|e| HookFailure::new(e.slopvac_code())),
-            State::Failed(code) => Err(HookFailure::new(code)),
-            State::Idle => Err(HookFailure::new("plugin-not-loaded")),
-        }
-    }
-}
-
-impl Drop for PluginHost {
-    /// The run is over: a started plugin gets `shutdown` and `exit`. The run's result is
-    /// already final, so the outcome of the shutdown changes nothing.
-    fn drop(&mut self) {
-        let state = std::mem::replace(
-            self.state.get_mut().unwrap_or_else(PoisonError::into_inner),
-            State::Idle,
-        );
-        if let State::Started(plugin) = state {
-            drop((*plugin).shutdown());
-        }
-    }
-}
-
-/// The host settings for a binary extractor: its standard error reaches the debug log by
-/// length only, because the plugin receives the whole file and can echo it (threat model C1).
-/// `offline` is the run's resolved offline mode.
-fn host_config(offline: bool) -> HostConfig {
-    HostConfig {
-        stderr_log: StderrLog::Lengths,
-        offline,
-        ..HostConfig::default()
-    }
+    Ok(hosts)
 }
 
 /// One mapped format of a [`PluginHost`], as the engine's extractor for that format.
@@ -417,5 +394,41 @@ impl BinaryExtractor for PluginHook {
     ) -> Result<Reply, HookFailure> {
         let _ = deadline;
         self.host.extract(&self.hook, format, bytes)
+    }
+}
+
+/// The routes of a project config, as `slopvac doctor` reports them: each route with its status,
+/// checked as a run checks it before it lints, and with no plugin started.
+pub(crate) struct ConfigRoutes {
+    config: Option<Arc<LoadedConfig>>,
+    offline: bool,
+}
+
+impl ConfigRoutes {
+    /// The routes of `config`, the resolved project config, for a run whose `--offline` flag is
+    /// `offline`.
+    pub(crate) const fn new(config: Option<Arc<LoadedConfig>>, offline: bool) -> Self {
+        Self { config, offline }
+    }
+}
+
+impl crate::doctor::RouteProbe for ConfigRoutes {
+    fn routes(&self) -> Vec<crate::doctor::RouteLine> {
+        let Some(config) = self.config.as_deref() else {
+            return Vec::new();
+        };
+        FormatMap::of(Some(config))
+            .routes()
+            .iter()
+            .map(|route| {
+                let status = plugin_host::route_status(route, Some(config), self.offline);
+                crate::doctor::RouteLine {
+                    kind: route.kind.manifest_kind(),
+                    hook: route.label(),
+                    status: status.as_str(),
+                    code: status.code(),
+                }
+            })
+            .collect()
     }
 }

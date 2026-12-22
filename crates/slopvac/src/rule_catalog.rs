@@ -23,9 +23,14 @@ mod formats;
 pub(crate) mod messages;
 mod not_applied;
 mod synced;
+#[cfg(test)]
+pub(crate) use synced::test_trust;
 
+pub(crate) use formats::ConfigRoutes;
 use messages::RuleCatalogError;
-pub use messages::{claimant_entries, message_entries, notice_entries};
+pub use messages::{
+    claimant_entries, hook_claim_entries, hook_suffix_entries, message_entries, notice_entries,
+};
 pub(crate) use not_applied::{
     MAKES_RUN_INCOMPLETE, error as content_error, message as content_message,
     notice as content_notice,
@@ -192,14 +197,17 @@ impl RunContext {
     /// The genres and taggers of a run over `packs`: the built-in genres under their bare ids
     /// and each plugin's under `<plugin>:<genre>`, then the built-in taggers and the plugins'.
     /// The plugin genres follow `listed`, the order the root config lists the plugins in, so
-    /// a detection tie goes to the plugin listed last. The run's presets keep `packs`.
+    /// a detection tie goes to the plugin listed last. The run's presets keep `packs`, and its
+    /// routes are those of `formats` for `purpose` ([`formats::Routing::new`]).
     ///
     /// # Errors
-    /// `engine-unavailable` when a registry refuses what the load accepted.
+    /// `engine-unavailable` when a registry refuses what the load accepted, and the refusal of a
+    /// route.
     pub(crate) fn of(
         packs: Arc<Packs>,
         listed: &[PackId],
         formats: &formats::FormatMap,
+        purpose: Purpose,
     ) -> Result<Self, CliError> {
         let unavailable = |e: slopvac_context::Error| {
             crate::lint_terms::engine_unavailable(slopvac_sanitize::line(&e.to_string()))
@@ -208,7 +216,7 @@ impl RunContext {
             genres: Arc::new(packs.genre_registry(listed).map_err(unavailable)?),
             tagger: Arc::new(packs.tag_registry().map_err(unavailable)?),
             names: Arc::new(packs.genre_names()),
-            binary: Arc::new(formats::Routing::new(Some(&packs), formats)?),
+            binary: Arc::new(formats::Routing::new(Some(&packs), formats, purpose)?),
             presets: Arc::new(ShippedPresets::new(packs)),
         })
     }

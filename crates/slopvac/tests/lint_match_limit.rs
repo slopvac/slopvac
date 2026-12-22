@@ -90,6 +90,11 @@ fn install_plugin(project: &Path, home: &Path) {
         .args(["--offline", "plugins", "sync"])
         .assert()
         .success();
+    // A data plugin's content changes lint results, so the user trusts it, as for code.
+    slopvac(project, home)
+        .args(["--offline", "plugins", "trust", "acme"])
+        .assert()
+        .success();
 }
 
 #[test]

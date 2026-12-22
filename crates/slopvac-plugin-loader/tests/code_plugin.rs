@@ -30,7 +30,7 @@ fn manifest(id: &str, version: &str, plugin: &str) -> String {
 }
 
 const TABLE: &str = "command = \"bin/acme\"\nargs = [\"--serve\", \"x\"]\nnetwork = true\n\
-    hooks = [{ kind = \"tagger\", id = \"t\" }]\n\
+    hooks = [{ kind = \"tagger\", id = \"t\", tags = [\"t\"] }]\n\
     features = { required = [\"document-path\"], optional = [] }\n";
 
 /// A lock entry for `acme` 1.0.0 with the given kind and source line.
@@ -152,7 +152,7 @@ fn the_declaration_comes_from_the_plugin_table() {
         spec.declaration,
         PluginDeclaration {
             network: true,
-            hooks: vec![HookDecl::new("tagger", "t")],
+            hooks: vec![HookDecl::new("tagger", "t").with_claims(vec!["t".into()], vec![], vec![])],
             features: FeatureSet {
                 required: vec!["document-path".into()],
                 optional: vec![],
@@ -165,7 +165,7 @@ fn the_declaration_comes_from_the_plugin_table() {
 fn a_binary_extractor_hook_keeps_its_formats_in_the_declaration() {
     let dir = tempfile::tempdir().unwrap();
     let table = TABLE.replace(
-        "{ kind = \"tagger\", id = \"t\" }",
+        "{ kind = \"tagger\", id = \"t\", tags = [\"t\"] }",
         "{ kind = \"binary-extractor\", id = \"office\", formats = [\"pptx\", \"docx\"] }",
     );
     let context = install(dir.path(), &manifest("acme", "1.0.0", &table));
