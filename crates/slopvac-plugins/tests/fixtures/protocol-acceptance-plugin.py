@@ -1,8 +1,10 @@
 """Replay plugin for the protocol acceptance corpus.
 
-Usage: protocol-acceptance-plugin.py REPLY_FILE
+Usage: protocol-acceptance-plugin.py REPLY_FILE [INIT_FILE]
 
 It answers `initialize` with a fixed reply that offers every hook kind under the id `main`.
+When INIT_FILE is given, it answers `initialize` with the raw bytes of that file as the
+`result` instead, so the corpus can drive the host's handshake with any `InitializeResult`.
 For every other request it reads the raw bytes of REPLY_FILE, which the test writes before the
 call, and sends them as the `result` of a response with the request's id. The bytes are
 forwarded untouched, so the host's reader sees them exactly. Standard library only.
@@ -14,6 +16,7 @@ import sys
 inp = sys.stdin.buffer
 out = sys.stdout.buffer
 reply_file = sys.argv[1]
+init_file = sys.argv[2] if len(sys.argv) > 2 else None
 
 KINDS = ["tagger", "extractor", "reporter", "fixer", "scorer", "provider", "recipe"]
 HOOKS: list[dict] = [{"kind": k, "id": "main"} for k in KINDS]
@@ -56,7 +59,11 @@ while True:
         sys.exit(0)
     method = msg.get("method")
     id_ = msg.get("id")
-    if method == "initialize":
+    if method == "initialize" and init_file is not None:
+        with open(init_file, "rb") as f:
+            raw = f.read()
+        send(b'{"jsonrpc":"2.0","id":%d,"result":' % id_ + raw + b"}")
+    elif method == "initialize":
         send(json.dumps({"jsonrpc": "2.0", "id": id_, "result": INIT}).encode())
     elif method == "shutdown":
         send(json.dumps({"jsonrpc": "2.0", "id": id_, "result": None}).encode())

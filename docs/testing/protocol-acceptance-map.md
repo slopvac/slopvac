@@ -33,12 +33,14 @@ The corpus holds what the contract says a reader accepts and refuses. It checks 
 | `Content-Length` is required. It is a decimal number with no sign and no leading zeros, except for the single digit 0. | `length-arabic-indic-digit`, `length-decimal-point`, `length-double-zero`, `length-empty`, `length-exponent`, `length-fullwidth-digit`, `length-hex`, `length-inner-space`, `length-leading-zero`, `length-letters`, `length-minus-sign`, `length-minus-zero`, `length-plus-sign`, `length-plus-zero`, `length-underscore`, `zero-length-body` |
 | A second `Content-Length` header, even with the same value, is a framing error. | `length-duplicate-different`, `length-duplicate-other-case`, `length-duplicate-same` |
 | `Content-Length` is required. | `length-missing-empty-block`, `length-missing`, `two-frames-second-lacks-length` |
-| A frame that arrives only in part when the deadline passes counts as no reply. | `partial-body-empty`, `partial-body-half`, `partial-body-one-byte-short`, `partial-header-mid-name`, `partial-header-no-blank-line`, `partial-header-no-final-lf`, `two-frames-second-is-partial` |
+| A frame that arrives only in part when the deadline passes counts as no reply. (These cases end the stream at once, so they test the host's EOF behavior, a framing refusal, and neither a deadline nor `plugin-timeout`. The outcome waits on a contract decision about mid-frame EOF.) | `partial-body-empty`, `partial-body-half`, `partial-body-one-byte-short`, `partial-header-mid-name`, `partial-header-no-blank-line`, `partial-header-no-final-lf`, `two-frames-second-is-partial` |
 | The plugin writes nothing but frames to standard output. Any other byte there is a framing error. | `stray-blank-line-before-frame`, `stray-byte-after-frame`, `stray-crlf-after-frame`, `stray-nul-after-frame`, `stray-text-before-frame-no-eol`, `stray-text-before-frame` |
 
 ## Size cap (section 2.2)
 
 15 cases.
+
+These cases test the body limit a caller hands to the frame reader. They do not test how the host picks that limit before and after the handshake.
 
 | Contract sentence | Cases |
 |---|---|
@@ -153,7 +155,8 @@ The corpus holds what the contract says a reader accepts and refuses. It checks 
 | For other kinds formats is an unknown field and a reader ignores it. | `initialize-result-hook-formats-null-on-other`, `initialize-result-other-hook-formats-duplicate-is-ignored`, `initialize-result-other-hook-formats-empty-is-ignored`, `initialize-result-other-hook-formats-missing-is-ignored`, `initialize-result-other-hook-formats-null-is-ignored`, `initialize-result-other-hook-formats-number-is-ignored` |
 | Plugin-local hook identifier. | `initialize-result-hook-id-empty`, `initialize-result-hook-id-uppercase` |
 | A field the schema types as an integer must parse as an integer | `initialize-result-limit-float`, `initialize-result-version-float` |
-| The floor is 64 KiB (65536). | `initialize-result-limit-max-batch-documents-zero`, `initialize-result-limit-max-in-flight-zero`, `initialize-result-limit-max-message-bytes-below-floor` |
+| The floor is 64 KiB (65536). | `initialize-result-limit-max-message-bytes-below-floor` |
+| `schemas/v3/plugin-protocol.schema.json` types `limits.maxBatchDocuments` and `limits.maxInFlight` with `minimum: 1`. | `initialize-result-limit-max-batch-documents-zero`, `initialize-result-limit-max-in-flight-zero` |
 | Fields for sizes, counts, spans and finding indices also require 0 or more | `initialize-result-limit-negative` |
 | Integer, string and boolean fields are strict, as JSON types are | `initialize-result-network-string`, `initialize-result-version-string` |
 | Program name and version of the host or the plugin. | `initialize-result-plugin-name-empty` |
@@ -358,12 +361,9 @@ Every case below has `expect: host-disagrees`.
 | `initialize-result-feature-names-duplicate` | refuse plugin-output-invalid | accept | The schema sets uniqueItems on both feature lists; the host does not check. |
 | `initialize-result-hook-id-empty` | refuse plugin-output-invalid | accept | As initialize-result-hook-id-uppercase. |
 | `initialize-result-hook-id-uppercase` | refuse plugin-output-invalid | accept | HookId is `^[a-z][a-z0-9-]*`. The host matches the id against the manifest later, so a wrong id fails there as a declaration mismatch. |
-| `initialize-result-limit-max-batch-documents-zero` | refuse plugin-output-invalid | accept | The schema bounds this value. The host decodes the shape and checks the value when it negotiates the handshake, which this corpus does not run. |
-| `initialize-result-limit-max-in-flight-zero` | refuse plugin-output-invalid | accept | The schema bounds this value. The host decodes the shape and checks the value when it negotiates the handshake, which this corpus does not run. |
-| `initialize-result-limit-max-message-bytes-below-floor` | refuse plugin-output-invalid | accept | The schema bounds this value. The host decodes the shape and checks the value when it negotiates the handshake, which this corpus does not run. |
 | `initialize-result-plugin-info-as-positional-array` | refuse plugin-output-invalid | accept | The shape is an object (`type: object` in the schema), but the host decodes its typed messages with serde derive, which also takes the positional array form, so this array is accepted. |
 | `initialize-result-plugin-name-empty` | refuse plugin-output-invalid | accept | The schema gives Name.name and Name.version minLength 1; the host does not check it. Both are for logs only. |
-| `initialize-result-protocol-version-zero` | refuse plugin-output-invalid | accept | The schema bounds this value. The host decodes the shape and checks the value when it negotiates the handshake, which this corpus does not run. |
+| `initialize-result-protocol-version-zero` | refuse plugin-output-invalid | refuse protocol-version-unsupported | Run through the handshake: the host refuses version zero as unsupported, where the schema (`minimum: 1`) makes it an invalid reply. |
 | `recipe-file-as-positional-array` | refuse plugin-output-invalid | accept | The shape is an object (`type: object` in the schema), but the host decodes its typed messages with serde derive, which also takes the positional array form, so this array is accepted. |
 | `recipe-path-host-stricter-colon-inside-name` | accept | refuse plugin-output-invalid | The schema pattern allows this path, which has no `..` segment, no drive letter and no backslash. The contract leaves the extra checks to the host ('The host check is the boundary'), so this is a gap in the contract text, not a host bug. |
 | `recipe-path-host-stricter-dot-segment-middle` | accept | refuse plugin-output-invalid | The schema pattern allows this path, which has no `..` segment, no drive letter and no backslash. The contract leaves the extra checks to the host ('The host check is the boundary'), so this is a gap in the contract text, not a host bug. |

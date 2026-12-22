@@ -1,14 +1,8 @@
 {
   "area": "shapes",
   "kind": "reply:initialize",
-  "expect": "host-disagrees",
+  "expect": "refuse",
   "contract": "The floor is 64 KiB (65536).",
-  "host": {
-    "expect": "accept"
-  },
-  "contract_says": {
-    "expect": "refuse",
-    "code": "plugin-output-invalid"
-  },
-  "note": "The schema bounds this value. The host decodes the shape and checks the value when it negotiates the handshake, which this corpus does not run."
+  "code": "plugin-output-invalid",
+  "note": "Run through the handshake: the host refuses the value in its reply check, before initialization completes."
 }

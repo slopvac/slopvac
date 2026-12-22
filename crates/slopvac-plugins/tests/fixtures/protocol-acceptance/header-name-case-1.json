@@ -3,5 +3,5 @@
   "kind": "frame",
   "expect": "accept",
   "contract": "Header names compare without regard to case.",
-  "value": "frames=1"
+  "value": "frames=1 bodies=7:7b2261223a317d"
 }

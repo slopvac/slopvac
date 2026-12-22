@@ -11,7 +11,7 @@
 //! - `kind`: `frame` (a byte stream read frame by frame), `message` (one frame body: strict
 //!   JSON, then the JSON-RPC envelope), `reply:<hook-kind>` (the `result` of a response to that
 //!   hook's request, read through the typed validators), `reply:error` (an error object),
-//!   `reply:initialize` (an `InitializeResult`), `declaration` (a manifest `PluginDeclaration`)
+//!   `reply:initialize` (an `InitializeResult` the host takes through its handshake, `check_reply` included), `declaration` (a manifest `PluginDeclaration`)
 //!   or `path:document` / `path:resolve` (the path rules of section 8).
 //! - `expect`: `accept`, `refuse` or `host-disagrees`. `refuse` names the `code` the contract
 //!   gives. `accept` may name a `value`, the detail the reader reports (see [`Outcome`]).
@@ -29,12 +29,6 @@
 //! builder of the `slopvac-plugin` crate points the corpus at the new crate by implementing the
 //! trait for it and changing [`reader`]; no case changes.
 #![cfg(unix)]
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "test code: a panic is a failed test"
-)]
 
 #[expect(
     clippy::expect_used,
@@ -44,7 +38,7 @@
 )]
 mod common;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
@@ -57,7 +51,7 @@ use slopvac_plugins::hooks::{
     parse_error_object, plugin_path, resolve_in_root,
 };
 use slopvac_plugins::host::check_envelope_for_fuzzing;
-use slopvac_plugins::protocol::{InitializeResult, PluginDeclaration};
+use slopvac_plugins::protocol::{FeatureSet, HookDecl, PluginDeclaration};
 use slopvac_plugins::{Plugin, PluginError, PluginSpec, strict};
 
 /// What a reader makes of one case.
@@ -87,6 +81,7 @@ pub struct Case {
 }
 
 impl Case {
+    #[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
     fn kind(&self) -> &str {
         self.meta["kind"].as_str().expect("kind")
     }
@@ -149,13 +144,14 @@ impl ProtocolReader for HostReader {
         self.replay();
     }
 
+    #[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
     fn read(&mut self, case: &Case) -> Outcome {
         let kind = case.kind();
         match kind {
             "frame" => read_frames(case),
             "message" => read_message(&case.bytes),
             "reply:error" => read_error_object(&case.bytes),
-            "reply:initialize" => decode::<InitializeResult>(&case.bytes),
+            "reply:initialize" => handshake(&case.bytes),
             "declaration" => decode::<PluginDeclaration>(&case.bytes),
             "path:document" => document_path(case),
             "path:resolve" => self.resolve(case),
@@ -167,19 +163,50 @@ impl ProtocolReader for HostReader {
     }
 }
 
+#[expect(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test code: a panic is a failed test"
+)]
 fn read_frames(case: &Case) -> Outcome {
     let limit = case.meta["limit"]
         .as_u64()
         .map_or(DEFAULT_LIMIT, |l| usize::try_from(l).expect("limit"));
     let mut r = BufReader::new(&case.bytes[..]);
-    let mut frames = 0;
+    let mut bodies = Vec::new();
     loop {
         match read_frame(&mut r, limit) {
-            Ok(Some(_)) => frames += 1,
-            Ok(None) => return Outcome::Accept(Some(format!("frames={frames}"))),
+            Ok(Some(body)) => bodies.push(describe_body(&body)),
+            Ok(None) => {
+                return Outcome::Accept(Some(format!(
+                    "frames={} bodies={}",
+                    bodies.len(),
+                    bodies.join(",")
+                )));
+            }
             Err(FrameError::Framing(_)) => return Outcome::Refuse(VIOLATION.into()),
             Err(e @ FrameError::Io(_)) => panic!("{e}"),
         }
+    }
+}
+
+/// One frame body as `<length>:<hex>`; a body over 64 bytes keeps its first 32 and last 16.
+fn describe_body(body: &[u8]) -> String {
+    let hex = |b: &[u8]| {
+        b.iter()
+            .flat_map(|x| [x >> 4, x & 15])
+            .map(|n| char::from_digit(u32::from(n), 16).unwrap_or('?'))
+            .collect::<String>()
+    };
+    if body.len() <= 64 {
+        format!("{}:{}", body.len(), hex(body))
+    } else {
+        format!(
+            "{}:{}..{}",
+            body.len(),
+            hex(&body[..32]),
+            hex(&body[body.len() - 16..])
+        )
     }
 }
 
@@ -210,6 +237,7 @@ fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Outcome {
     }
 }
 
+#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
 fn document_path(case: &Case) -> Outcome {
     let req = case.request();
     let root = Path::new(req["root"].as_str().unwrap_or("/project"));
@@ -236,6 +264,7 @@ fn summary<T>(rows: impl IntoIterator<Item = (String, Result<T, String>)>) -> Ou
     }
 }
 
+#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
 fn ids(case: &Case, key: &str, default: &str) -> Vec<String> {
     case.request()[key].as_array().map_or_else(
         || vec![default.to_owned()],
@@ -260,6 +289,7 @@ fn documents(case: &Case) -> Vec<Document> {
         .collect()
 }
 
+#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
 fn findings_documents(case: &Case) -> Vec<FindingsDocument> {
     let spans = case.request()["findings"]
         .as_array()
@@ -287,22 +317,11 @@ fn findings_documents(case: &Case) -> Vec<FindingsDocument> {
 
 impl HostReader {
     /// The replay plugin, started on first use and again after a call that ended it.
+    #[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
     fn replay(&mut self) -> &mut Replay {
         self.replay.get_or_insert_with(|| {
-            let dir = tempfile::tempdir().expect("scratch dir");
+            let (dir, spec) = replay_spec(None);
             let answer = dir.path().join("answer");
-            fs::write(&answer, b"null").expect("answer");
-            let script = Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("tests/fixtures/protocol-acceptance-plugin.py");
-            let spec = PluginSpec {
-                name: "replay".into(),
-                program: common::python(),
-                args: vec![script.display().to_string(), answer.display().to_string()],
-                cwd: dir.path().to_path_buf(),
-                declaration: common::decl_all(),
-                path_env: "/usr/bin:/bin".into(),
-                env: Vec::new(),
-            };
             let plugin =
                 Plugin::start(&spec, &common::cfg(), &common::Allow).expect("replay plugin");
             Replay {
@@ -313,6 +332,11 @@ impl HostReader {
         })
     }
 
+    #[expect(
+        clippy::expect_used,
+        clippy::panic,
+        reason = "test code: a panic is a failed test"
+    )]
     fn hook_reply(&mut self, hook: &str, case: &Case) -> Outcome {
         let replay = self.replay();
         fs::write(&replay.answer, &case.bytes).expect("answer");
@@ -369,6 +393,7 @@ impl HostReader {
         outcome
     }
 
+    #[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
     fn resolve(&mut self, case: &Case) -> Outcome {
         let root = self.root.get_or_insert_with(|| {
             let dir = tempfile::tempdir().expect("root");
@@ -385,6 +410,86 @@ impl HostReader {
             Ok(_) => Outcome::Accept(None),
             Err(_) => Outcome::Refuse(OUTPUT_INVALID.into()),
         }
+    }
+}
+
+/// A scratch directory and the spec of a replay plugin in it. With `init`, the plugin answers
+/// `initialize` with those raw bytes as the `result`.
+#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
+fn replay_spec(init: Option<&[u8]>) -> (tempfile::TempDir, PluginSpec) {
+    let dir = tempfile::tempdir().expect("scratch dir");
+    let answer = dir.path().join("answer");
+    fs::write(&answer, b"null").expect("answer");
+    let script =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/protocol-acceptance-plugin.py");
+    let mut args = vec![script.display().to_string(), answer.display().to_string()];
+    if let Some(bytes) = init {
+        let file = dir.path().join("init");
+        fs::write(&file, bytes).expect("init");
+        args.push(file.display().to_string());
+    }
+    let spec = PluginSpec {
+        name: "replay".into(),
+        program: common::python(),
+        args,
+        cwd: dir.path().to_path_buf(),
+        declaration: common::decl_all(),
+        path_env: "/usr/bin:/bin".into(),
+        env: Vec::new(),
+    };
+    (dir, spec)
+}
+
+/// A manifest that lists exactly what the reply in `bytes` offers, so the handshake outcome
+/// shows the reply's own checks and not the manifest match. A reply that does not parse gets
+/// the all-hooks manifest.
+fn manifest_matching(bytes: &[u8]) -> PluginDeclaration {
+    let strings = |v: &Value| -> Vec<String> {
+        v.as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let Ok(reply) = serde_json::from_slice::<Value>(bytes) else {
+        return common::decl_all();
+    };
+    let caps = &reply["capabilities"];
+    let hooks = caps["hooks"]
+        .as_array()
+        .map(|hooks| {
+            hooks
+                .iter()
+                .map(|h| HookDecl {
+                    formats: strings(&h["formats"]),
+                    ..HookDecl::new(
+                        h["kind"].as_str().unwrap_or_default(),
+                        h["id"].as_str().unwrap_or_default(),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    PluginDeclaration {
+        network: caps["requiresNetwork"].as_bool().unwrap_or(false),
+        hooks,
+        features: FeatureSet {
+            required: strings(&caps["features"]["required"]),
+            optional: strings(&caps["features"]["optional"]),
+        },
+    }
+}
+
+/// The handshake itself: the host starts a plugin that answers `initialize` with `bytes`, so
+/// decoding and the host's own checks (`check_reply`) both run. Starting is the outcome.
+fn handshake(bytes: &[u8]) -> Outcome {
+    let (_dir, mut spec) = replay_spec(Some(bytes));
+    spec.declaration = manifest_matching(bytes);
+    match Plugin::start(&spec, &common::cfg(), &common::Allow) {
+        Ok(_plugin) => Outcome::Accept(None),
+        Err(e) => refuse(&e.error),
     }
 }
 
@@ -414,6 +519,7 @@ fn corpus_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/protocol-acceptance")
 }
 
+#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
 fn load(area: &str) -> Vec<Case> {
     let mut cases = Vec::new();
     let mut names: Vec<_> = fs::read_dir(corpus_dir())
@@ -441,6 +547,7 @@ fn load(area: &str) -> Vec<Case> {
     cases
 }
 
+#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
 fn spec_matches(outcome: &Outcome, spec: &Value) -> bool {
     match (spec["expect"].as_str().expect("expect"), outcome) {
         ("accept", Outcome::Accept(got)) => spec["value"]
@@ -586,6 +693,37 @@ fn the_corpus_is_well_formed() {
             problems.push(format!("{stem}: host-disagrees with no disagreement"));
         }
     }
+    problems.extend(map_mismatches(&halves.keys().cloned().collect()));
     assert!(problems.is_empty(), "{}", problems.join("\n"));
-    assert!(halves.len() >= 150, "only {} cases", halves.len());
+}
+
+/// Compare the case stems on disk with the stems the map lists, so a deleted or an unmapped case
+/// shows as a problem. A stem is a backticked token in the last cell of a map table row.
+#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
+fn map_mismatches(on_disk: &BTreeSet<String>) -> Vec<String> {
+    let map = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/testing/protocol-acceptance-map.md"),
+    )
+    .expect("map");
+    let mut mapped = BTreeSet::new();
+    let mut in_cases = false;
+    for line in map.lines() {
+        if line.starts_with("## ") {
+            in_cases =
+                !line.starts_with("## Host disagreements") && !line.starts_with("## Reading");
+        }
+        if !in_cases || !line.starts_with('|') {
+            continue;
+        }
+        let cell = line.rsplit_once("| ").map_or("", |(_, last)| last);
+        let cell = cell.trim_end_matches(" |").trim_end_matches('|');
+        mapped.extend(cell.split('`').skip(1).step_by(2).map(str::to_owned));
+    }
+    let missing = on_disk
+        .difference(&mapped)
+        .map(|s| format!("{s}: not in the map"));
+    let stale = mapped
+        .difference(on_disk)
+        .map(|s| format!("{s}: in the map, no case"));
+    missing.chain(stale).collect()
 }
