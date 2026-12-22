@@ -616,3 +616,27 @@ fn a_removal_whose_file_became_a_third_state_is_abandoned() {
     assert_eq!(world.read("f.md"), "third\n");
     assert_eq!(world.state_of("f.md").as_deref(), Some("abandoned"));
 }
+
+/// Lead ruling on the review: `--remove` runs the same route preflight as `--apply`, so a recipe
+/// that the allowlist no longer lists cannot drive a removal through its journal. The file and
+/// its entry stay.
+#[test]
+fn remove_runs_the_route_preflight() {
+    let world = World::new();
+    world.plan(&[write("a.md", "a\n")]);
+    world.setup(&["--apply"]).assert_ok();
+    fs::write(
+        world.project().join("slopvac.toml"),
+        "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"plugins/acme\"\n",
+    )
+    .unwrap();
+    let spawns = world.spawns();
+
+    world
+        .setup(&["--remove"])
+        .assert_refused("hook-not-allowed");
+
+    assert_eq!(world.read("a.md"), "a\n");
+    assert_eq!(world.state_of("a.md").as_deref(), Some("done"));
+    assert_eq!(world.spawns(), spawns, "the removal spawned the plugin");
+}

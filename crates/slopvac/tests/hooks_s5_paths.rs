@@ -4,7 +4,15 @@
 //! test writes, and the binary applies it with `slopvac setup acme:zed --apply`. A refusal
 //! test asserts exit 2, the error code on the `error[<code>]` line, and that neither the project
 //! nor the directory beside it changed. A path that the plan's parse refuses has the code
-//! `plugin-output-invalid`; one that the path policy refuses has `recipe-path-refused`.
+//! `plugin-output-invalid`. One that the path policy refuses has `recipe-path-denied` for a
+//! deny-list row, `recipe-path-needs-allow` for an `--allow-path` row without the flag, and
+//! `recipe-path-refused` for every other rule.
+//!
+//! The combinatorial name matrices (every device name, Windows form, deny-list and allow-path
+//! row, case variant and look-alike) run in process against the matcher, in
+//! `slopvac_agents::recipe::policy`'s unit tests. This file keeps one CLI case per refusal class
+//! and the cases that need a real file system: links, hard links, `extends` and the commit-time
+//! checks.
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -27,8 +35,14 @@ use serde_json::Value;
 /// also refuses most Windows names and two entries with one folded name.
 const PARSE: &str = "plugin-output-invalid";
 
-/// The code of a refusal by the path policy of section 6.3.
+/// The code of a refusal by the path policy of section 6.3, other than rule 6.
 const POLICY: &str = "recipe-path-refused";
+
+/// The code of a rule 6 `Refuse` row.
+const DENIED: &str = "recipe-path-denied";
+
+/// The code of a rule 6 `--allow-path` row without the flag.
+const NEEDS_ALLOW: &str = "recipe-path-needs-allow";
 
 /// Apply `plan` and assert it was refused with `code` and nothing written anywhere.
 #[track_caller]
@@ -92,7 +106,7 @@ fn the_first_failure_refuses_the_whole_plan_before_any_write() {
         &world,
         &[write("good.txt", "x\n"), write(".env", "SECRET=1\n")],
         &[],
-        POLICY,
+        DENIED,
     );
     assert!(!world.exists("good.txt"));
 }
@@ -153,22 +167,7 @@ fn a_dangling_link_as_the_target_is_refused() {
 /// > trailing dot or space, any of `<>:"|?*`, a control character, and a short-name form such
 /// > as `PROGRA~1`.
 #[rstest]
-#[case("f.txt.", PARSE)]
-#[case("f.txt ", PARSE)]
 #[case("dir./f.txt", PARSE)]
-#[case("dir /f.txt", PARSE)]
-#[case("a<b.txt", PARSE)]
-#[case("a>b.txt", PARSE)]
-#[case("a:b.txt", PARSE)]
-#[case("a\"b.txt", PARSE)]
-#[case("a|b.txt", PARSE)]
-#[case("a?b.txt", PARSE)]
-#[case("a*b.txt", PARSE)]
-#[case("d/a*b/f.txt", PARSE)]
-#[case("a\u{1}b.txt", PARSE)]
-#[case("a\u{7f}b.txt", PARSE)]
-#[case("PROGRA~1", POLICY)]
-#[case("PROGRA~1.TXT", POLICY)]
 #[case("docs/PROGRA~1/x.md", POLICY)]
 fn a_windows_ambiguous_name_is_refused_in_every_component(#[case] path: &str, #[case] code: &str) {
     let world = World::new();
@@ -180,26 +179,8 @@ fn a_windows_ambiguous_name_is_refused_in_every_component(#[case] path: &str, #[
 /// > is matched case-insensitively against the part of the component before its first dot,
 /// > with trailing spaces removed, so `COM¹.txt` and `nul .md` are refused.
 #[rstest]
-#[case("CON", PARSE)]
-#[case("con.txt", PARSE)]
-#[case("Prn.md", PARSE)]
-#[case("aux", PARSE)]
-#[case("NUL", PARSE)]
-#[case("nul .md", POLICY)]
-#[case("CONIN$", POLICY)]
-#[case("conout$.log", POLICY)]
-#[case("COM0", POLICY)]
-#[case("com9.txt", PARSE)]
 #[case("COM¹.txt", PARSE)]
-#[case("COM².txt", PARSE)]
-#[case("com³", PARSE)]
-#[case("LPT0", POLICY)]
-#[case("lpt9.x", PARSE)]
-#[case("LPT¹", PARSE)]
-#[case("lpt².txt", PARSE)]
-#[case("LPT³.md", PARSE)]
-#[case("dir/aux/x.md", PARSE)]
-#[case("x/NUL.tar.gz", PARSE)]
+#[case("nul .md", POLICY)]
 fn a_reserved_device_name_is_refused(#[case] path: &str, #[case] code: &str) {
     let world = World::new();
     refused(&world, &[write(path, "x\n")], &[], code);
@@ -210,14 +191,7 @@ fn a_reserved_device_name_is_refused(#[case] path: &str, #[case] code: &str) {
 /// Boundary: names that only resemble a device name are written.
 #[rstest]
 #[case("COM10.txt")]
-#[case("CONSOLE.md")]
-#[case("anul.txt")]
-#[case("COM.txt")]
-#[case("LPT10")]
-#[case(".con")]
-#[case(".nul")]
 #[case("com¹x.txt")]
-#[case("my~file.txt")]
 fn a_name_that_only_resembles_a_device_name_is_written(#[case] path: &str) {
     let world = World::new();
     accepted(&world, &[write(path, "x\n")], &[]);
@@ -297,42 +271,26 @@ fn two_entries_with_different_names_are_written_as_two_files() {
 ///
 /// A `Refuse` row is refused, and `--allow-path` with the exact path does not lift it.
 #[rstest]
-#[case(".git/config")]
 #[case("sub/.git/hooks/pre-commit")]
-#[case("a/b/c/.git/x")]
-#[case(".slopvac/x.toml")]
-#[case(".husky/pre-commit")]
-#[case(".githooks/pre-commit")]
-#[case(".env")]
 #[case(".env.local")]
-#[case(".envrc")]
-#[case(".pre-commit-config.yaml")]
-#[case("lefthook.yml")]
 fn a_refuse_row_is_refused_even_with_allow_path(#[case] path: &str) {
     let world = World::new();
-    refused(&world, &[write(path, "x\n")], &[], POLICY);
+    refused(&world, &[write(path, "x\n")], &[], DENIED);
     refused(
         &world,
         &[write(path, "x\n")],
         &["--allow-path", path],
-        POLICY,
+        DENIED,
     );
 }
 
 /// > 6. The deny list below is matched per component, NFC case-folded.
 ///
 /// A case variant of a `Refuse` row is refused.
-#[rstest]
-#[case(".GIT/config")]
-#[case("sub/.Git/x")]
-#[case(".HUSKY/pre-commit")]
-#[case(".Env")]
-#[case(".ENVRC")]
-#[case("LefthooK.YML")]
-#[case(".Pre-Commit-Config.YAML")]
-fn a_case_variant_of_a_refuse_row_is_refused(#[case] path: &str) {
+#[test]
+fn a_case_variant_of_a_refuse_row_is_refused() {
     let world = World::new();
-    refused(&world, &[write(path, "x\n")], &[], POLICY);
+    refused(&world, &[write("sub/.Git/x", "x\n")], &[], DENIED);
 }
 
 /// > 6. The deny list below is matched per component
@@ -340,10 +298,6 @@ fn a_case_variant_of_a_refuse_row_is_refused(#[case] path: &str) {
 /// Boundary: names that share a prefix with a row, but are not that component, are written.
 #[rstest]
 #[case(".gitignore")]
-#[case(".gitattributes")]
-#[case(".envfile")]
-#[case("docs/.githooks-notes.md")]
-#[case("lefthook.yaml")]
 #[case(".claude/other.json")]
 fn a_name_that_only_shares_a_prefix_with_a_row_is_written(#[case] path: &str) {
     let world = World::new();
@@ -358,41 +312,25 @@ fn a_name_that_only_shares_a_prefix_with_a_row_is_written(#[case] path: &str) {
 /// Each `--allow-path` row is refused without the flag, and written with the exact path.
 #[rstest]
 #[case(".github/workflows/ci.yml")]
-#[case(".gitlab-ci.yml")]
-#[case(".circleci/config.yml")]
-#[case("Jenkinsfile")]
-#[case("azure-pipelines.yml")]
-#[case(".github/CODEOWNERS")]
 #[case(".claude/settings.json")]
-#[case(".claude/settings.local.json")]
-#[case(".codex/config.toml")]
-#[case(".kiro/hooks/on-save.json")]
-#[case("opencode.json")]
-#[case(".vscode/tasks.json")]
-#[case(".devcontainer/devcontainer.json")]
-#[case(".idea/workspace.xml")]
 fn an_allow_path_row_needs_the_exact_path(#[case] path: &str) {
     let world = World::new();
-    refused(&world, &[write(path, "x\n")], &[], POLICY);
+    refused(&world, &[write(path, "x\n")], &[], NEEDS_ALLOW);
     accepted(&world, &[write(path, "x\n")], &["--allow-path", path]);
 }
 
 /// > `--allow-path` takes an exact path, never a glob.
 ///
-/// A glob, a parent directory and another file's path allow nothing.
-#[rstest]
-#[case(".github/**")]
-#[case(".github/workflows/*.yml")]
-#[case(".github")]
-#[case(".github/workflows/")]
-#[case(".github/workflows/other.yml")]
-fn allow_path_takes_an_exact_path_never_a_glob(#[case] allow: &str) {
+/// A glob allows nothing. The matcher's unit tests cover a parent directory, another file's
+/// path and a case variant.
+#[test]
+fn allow_path_takes_an_exact_path_never_a_glob() {
     let world = World::new();
     refused(
         &world,
         &[write(".github/workflows/ci.yml", "x\n")],
-        &["--allow-path", allow],
-        POLICY,
+        &["--allow-path", ".github/**"],
+        NEEDS_ALLOW,
     );
 }
 
@@ -407,7 +345,7 @@ fn a_case_variant_of_an_allow_path_row_is_refused_without_the_flag() {
         &world,
         &[write(".GitHub/Workflows/ci.yml", "x\n")],
         &[],
-        POLICY,
+        NEEDS_ALLOW,
     );
 }
 
@@ -564,7 +502,7 @@ fn removing_an_allow_path_target_needs_the_flag_again() {
         .assert_ok();
 
     let without = world.setup(&["--remove"]);
-    without.assert_refused(POLICY);
+    without.assert_refused(NEEDS_ALLOW);
     assert!(world.exists(".github/CODEOWNERS"));
     assert_eq!(
         world.state_of(".github/CODEOWNERS").as_deref(),
@@ -619,6 +557,6 @@ fn a_link_swapped_into_a_parent_between_apply_and_remove_is_refused() {
 fn a_remove_entry_on_a_denied_path_is_refused() {
     let world = World::new();
     world.put(".env", "SECRET=1\n");
-    refused(&world, &[remove(".env")], &[], POLICY);
+    refused(&world, &[remove(".env")], &[], DENIED);
     assert_eq!(world.read(".env"), "SECRET=1\n");
 }
