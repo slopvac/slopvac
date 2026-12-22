@@ -8,8 +8,8 @@ use std::sync::{Arc, Condvar, Mutex};
 
 use serde_json::{Value, json};
 use slopvac_plugin::{
-    BinaryDocument, BinaryOutcome, BinarySegment, Context, Document, HookError, Plugin, Segment,
-    Span, Tag, encode_frame, read_frame,
+    BinaryDocument, BinaryError, BinaryOutcome, BinarySegment, Context, Document, HookError,
+    Plugin, Segment, Span, Tag, encode_frame, read_frame,
 };
 
 #[cfg(test)]
@@ -543,4 +543,71 @@ fn the_257th_reader_answer_the_host_does_not_read_ends_serve_before_end_of_input
         "the 257th queued answer ends serve with the host-fault status, input still open"
     );
     drop(chunks);
+}
+
+/// The `initialize` reply of `plugin`.
+fn capabilities(plugin: Plugin) -> Value {
+    let mut host = Host::start(plugin);
+    host.send(
+        &json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": 1, "hostInfo": {"name": "t", "version": "1"},
+        "capabilities": {"hooks": ["tagger"], "features": ["x-a"]},
+        "offline": false,
+        "limits": {"maxMessageBytes": 1 << 20, "maxBatchDocuments": 64}}}),
+    );
+    host.recv()["result"]["capabilities"].clone()
+}
+
+/// The manifest lists a hook's tags, suffixes and harnesses (section 4), so a hook may leave
+/// them out of the reply, as the Python SDK's decorators do.
+#[test]
+fn a_tagger_registered_without_tags_leaves_them_out_of_the_reply() {
+    let tag = |_: &Document, _: &Context| -> Result<Vec<Tag>, HookError> { Ok(Vec::new()) };
+    let plugin = Plugin::new("test", "1")
+        .unwrap()
+        .tagger("t", &[], tag)
+        .unwrap();
+    assert_eq!(
+        capabilities(plugin)["hooks"],
+        json!([{"kind": "tagger", "id": "t"}])
+    );
+}
+
+/// The host checks the required and the optional list each on its own (`FeatureSet`).
+#[test]
+fn a_feature_may_be_both_required_and_optional() {
+    let plugin = Plugin::new("test", "1")
+        .unwrap()
+        .require_feature("x-a")
+        .unwrap()
+        .optional_feature("x-a")
+        .unwrap();
+    assert_eq!(
+        capabilities(plugin)["features"],
+        json!({"required": ["x-a"], "optional": ["x-a"]})
+    );
+}
+
+#[test]
+fn a_failed_binary_document_gets_internal_error_and_the_others_stand() {
+    let extract = |doc: &BinaryDocument, _ctx: &Context| {
+        if doc.id == "bad" {
+            return Err(BinaryError::Failed);
+        }
+        Ok(BinaryOutcome::NoSource)
+    };
+    let plugin = Plugin::new("test", "1")
+        .unwrap()
+        .binary_extractor("b", &["docx"], extract)
+        .unwrap();
+    let mut host = Host::start(plugin);
+    host.initialize(1 << 24);
+    let doc = |id: &str| json!({"id": id, "format": "docx", "byte_length": 0, "bytes": ""});
+    host.send(
+        &json!({"jsonrpc": "2.0", "id": 2, "method": "binary-extractor/extract",
+        "params": {"extractor": "b", "documents": [doc("good"), doc("bad")]}}),
+    );
+    let reply = host.recv();
+    assert_eq!(entry(&reply, "bad")["error"]["code"], -32603);
+    assert_eq!(entry(&reply, "good")["outcome"], "no-source");
 }

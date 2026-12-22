@@ -108,15 +108,15 @@ mod referee {
     }
 }
 
-/// The binary extractor on pull requests: the lifecycle cases every kind shares, through the
-/// binding, and the binary cases P20 to P24.
+/// The binary extractor: the lifecycle cases every kind shares, through the binding, and the
+/// binary cases P20 to P24. Both cases take over 1 s and run nightly (`.config/nextest.toml`);
+/// on pull requests the wheel smoke test of `wheels.yml` runs both examples under the referee.
 #[test]
 fn the_python_binary_extractor_example_passes_the_referee() {
     referee::check("binary-extractor", &["P16", "P17", "P18"]);
 }
 
-/// The tagger, nightly (`.config/nextest.toml`); the SDK's pytest suite runs it on pull
-/// requests too.
+/// The tagger. The SDK's pytest suite runs it on pull requests too.
 #[test]
 fn the_python_fence_tagger_example_passes_the_referee() {
     referee::check(

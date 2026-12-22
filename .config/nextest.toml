@@ -174,11 +174,6 @@ default-filter = '''
 # 0.8 to 1.0 s (the Python referee starts, then 24 cases spawn the example). It guards the Rust
 # SDK driver against the language-neutral suite, P1 to P24; a PR that changes the driver must
 # catch a break before merge. every_other_example_passes_the_referee (about 3 s) runs nightly.
-# PR-justified: slopvac-plugin-py::conformance the_python_binary_extractor_example_passes_the_referee
-# takes about 1.8 s (the referee spawns the Python example for each of the 24 cases). It guards
-# the Python binding over the driver against the language-neutral suite, P1 to P24; a PR that
-# changes the binding or the driver must catch a break before merge. The fence-tagger case
-# (about 1.4 s) runs nightly; the SDK's pytest suite runs that example on pull requests too.
 [profile.ci-pr]
 inherits = "ci"
 default-filter = '''
@@ -201,7 +196,7 @@ not test(/^perf_budget::/) & not (
   binary_id(slopvac-engine::budget_messages) |
   (binary_id(slopvac-plugin::conformance) & test(=every_other_example_passes_the_referee)) |
   binary_id(slopvac-plugin-node::conformance) |
-  (binary_id(slopvac-plugin-py::conformance) & test(=the_python_fence_tagger_example_passes_the_referee)) |
+  binary_id(slopvac-plugin-py::conformance) |
   (binary_id(slopvac-engine::golden) & test(/^golden::(stacklok_pages|corpus_documents)::/)) |
   binary_id(slopvac-engine::tag_build_budget) |
   binary_id(slopvac-rules::core_rules) |
