@@ -746,10 +746,10 @@ pub(crate) enum AgentsPhrase {
     )]
     RecipeJournalWhyInCheckout,
     /// Why the setup journal is refused: a directory or file of it belongs to another user, or
-    /// others may write it.
+    /// someone else may write it.
     #[code("recipe-journal-why-not-private")]
     #[text(
-        "the state directory, the journal directory or a journal file belongs to another user or is writable by others"
+        "the state directory, the journal directory or a journal file belongs to another user or is writable by its group or others"
     )]
     RecipeJournalWhyNotPrivate,
     /// Why the setup journal is refused: the journal directory or a journal file is a link.

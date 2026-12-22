@@ -377,6 +377,14 @@ pub fn remove_file_synced(dir: &Dir, name: &OsStr) -> std::io::Result<()> {
     sync_dir(dir)
 }
 
+/// Sync `dir`, so a rename or an unlink in it survives a crash.
+///
+/// # Errors
+/// The OS error of the sync.
+pub fn sync(dir: &Dir) -> std::io::Result<()> {
+    sync_dir(dir)
+}
+
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;

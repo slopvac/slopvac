@@ -359,7 +359,10 @@ impl Recipe {
                 return report.finish(false);
             }
         };
-        self.recover(&held, &mut journal, &mut report);
+        if let Err(e) = self.recover(&held, &mut journal, &mut report) {
+            report.errors.push(e);
+            return report.finish(false);
+        }
         let ops = match self.validate(files, &journal) {
             Ok(ops) => ops,
             Err(e) => {
@@ -417,7 +420,10 @@ impl Recipe {
             .filter(|e| e.state == State::Abandoned)
             .map(|e| e.path.clone())
             .collect();
-        self.recover(&held, &mut journal, &mut report);
+        if let Err(e) = self.recover(&held, &mut journal, &mut report) {
+            report.errors.push(e);
+            return report.finish(false);
+        }
         let paths: Vec<(String, State)> = journal
             .entries
             .iter()
@@ -777,8 +783,19 @@ impl Recipe {
         }
     }
 
-    /// Resolve every pending entry of the checkout (section 6.5, Recovery).
-    fn recover(&self, held: &Held, journal: &mut Journal, report: &mut Report) {
+    /// Resolve every pending entry of the checkout (section 6.5, Recovery). An entry that
+    /// recovery cannot prove is `abandoned` and reported in `report`. Before a write or removal
+    /// that already happened is finalized, the directory that holds the target is synced, so a
+    /// `done` or dropped entry never outlives its rename or unlink.
+    ///
+    /// # Errors
+    /// That sync or a journal save failed. The entry stays `pending` and the caller stops.
+    fn recover(
+        &self,
+        held: &Held,
+        journal: &mut Journal,
+        report: &mut Report,
+    ) -> Result<(), AgentsError> {
         let pending: Vec<String> = journal
             .entries
             .iter()
@@ -803,8 +820,14 @@ impl Recipe {
                 },
             };
             let is_before = id.as_ref() == entry.before.as_ref();
+            // The rename or unlink is visible; make it durable before the journal says so.
+            let sync = |place: Option<&Place>| match place {
+                Some(place) => owned::sync(&place.anchor).map_err(|e| io(&path, e)),
+                None => Ok(()),
+            };
             let failure = if entry.action == Action::Remove {
                 if id.is_none() {
+                    sync(place.as_ref())?;
                     journal.entries.remove(at);
                     self.prune(journal, &entry.created_dirs);
                     None
@@ -821,6 +844,7 @@ impl Recipe {
             } else {
                 let staged = entry.staged.as_ref();
                 if id.is_some() && id.as_ref() == staged.map(|s| &s.id) {
+                    sync(place.as_ref())?;
                     if entry.action == Action::Unmerge {
                         journal.entries.remove(at);
                     } else {
@@ -845,12 +869,10 @@ impl Recipe {
                     ))
                 }
             };
-            if let Err(e) = held.save(journal) {
-                report.errors.push(e);
-                return;
-            }
+            held.save(journal)?;
             report.errors.extend(failure);
         }
+        Ok(())
     }
 }
 

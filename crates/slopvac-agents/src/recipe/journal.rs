@@ -26,8 +26,12 @@
 //! # Where the journal may live
 //!
 //! The state directory must resolve, links followed, to a directory outside the checkout: a
-//! journal inside the checkout would prove nothing. It must belong to the user and others must
-//! not write it. `setup-journal` in it is created with mode 0700 and opened without following a
+//! The state directory must resolve, links followed, to a directory outside the checkout: a
+//! journal inside the checkout would prove nothing. The test compares device and inode of the
+//! state directory and each directory above it with the root, so it needs no path text, and it
+//! runs on the nearest existing directory before any state directory is created. The state
+//! directory must belong to the user, and neither group nor others may write it.
+//! `setup-journal` in it is created with mode 0700 and opened without following a
 //! link; it must belong to the user and give group and others no access. The lock and the
 //! journal are opened through that one directory handle, without following a link, and each
 //! must be a regular file of the user that group and others cannot write. Any other state is
@@ -260,25 +264,58 @@ fn refused_open(e: std::io::Error, at: &Dir, name: &str) -> AgentsError {
     }
 }
 
+/// Whether the directory `path`, or a directory above it, is the root: compared by device and
+/// inode, so no lossy path text takes part and a link or bind mount to the checkout counts.
+fn under_root(path: &Path, root: &RootId) -> std::io::Result<bool> {
+    use std::os::unix::fs::MetadataExt as _;
+    for dir in path.ancestors().filter(|a| !a.as_os_str().is_empty()) {
+        let meta = std::fs::metadata(dir)?;
+        if (meta.dev(), meta.ino()) == (root.device, root.inode) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The nearest directory of `path` or above it that exists, resolved.
+fn existing_ancestor(path: &Path) -> std::io::Result<std::path::PathBuf> {
+    let path = std::path::absolute(path)?;
+    for dir in path.ancestors() {
+        match std::fs::canonicalize(dir) {
+            Ok(found) => return Ok(found),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::ErrorKind::NotFound.into())
+}
+
 /// Open the journal directory under `state_dir`: private per-user state outside the checkout
-/// of `root`. `state_dir` is created when absent. It must resolve to a directory outside the
-/// root that belongs to the user and that others cannot write; `setup-journal` in it must be a
+/// of `root`. `state_dir` is created when absent, only after its nearest existing directory is
+/// found outside the root. It must resolve to a directory outside the root that belongs to the
+/// user and that neither group nor others can write; `setup-journal` in it must be a
 /// directory, not a link, of the user with no access for group or others.
 fn open_dir(state_dir: &Path, root: &RootId) -> Result<Dir, AgentsError> {
     use std::os::unix::fs::DirBuilderExt as _;
     let io = |e: std::io::Error| AgentsError::io(DIR, e);
+    let in_checkout = || invalid_dir(AgentsPhrase::RecipeJournalWhyInCheckout);
+    if under_root(&existing_ancestor(state_dir).map_err(io)?, root).map_err(io)? {
+        return Err(in_checkout());
+    }
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
         .create(state_dir)
         .map_err(io)?;
     let canonical = std::fs::canonicalize(state_dir).map_err(io)?;
-    if canonical.starts_with(&root.path) {
-        return Err(invalid_dir(AgentsPhrase::RecipeJournalWhyInCheckout));
-    }
     let state = Dir::open_ambient_dir(&canonical, ambient_authority()).map_err(io)?;
+    if under_root(&canonical, root).map_err(io)? {
+        return Err(in_checkout());
+    }
     let node = slopvac_fs::owned::dir_node(&state).map_err(io)?;
-    if !node.owned_by_user() || node.mode & 0o002 != 0 {
+    // Group write would let a member rename `setup-journal` away, so two opens could lock
+    // two directories.
+    if !node.owned_by_user() || node.mode & 0o022 != 0 {
         return Err(invalid_dir(AgentsPhrase::RecipeJournalWhyNotPrivate));
     }
     slopvac_fs::owned::open_private_dir(&state, DIR.as_ref())
@@ -425,15 +462,25 @@ mod tests {
         r.err().map(|e| e.code().to_owned()).unwrap_or_default()
     }
 
+    /// The identity of the directory `path` as a root.
+    fn real_root(path: &Path) -> RootId {
+        use std::os::unix::fs::MetadataExt as _;
+        let meta = std::fs::metadata(path).unwrap();
+        RootId {
+            device: meta.dev(),
+            inode: meta.ino(),
+            path: std::fs::canonicalize(path)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned(),
+        }
+    }
+
     #[test]
     fn a_state_directory_inside_the_checkout_is_refused() {
         let scratch = tempfile::tempdir().unwrap();
         let checkout = std::fs::canonicalize(scratch.path()).unwrap();
-        let root = RootId {
-            device: 1,
-            inode: 2,
-            path: checkout.to_string_lossy().into_owned(),
-        };
+        let root = real_root(&checkout);
         // Reached through a link from outside too: the check reads the resolved directory.
         let outside = tempfile::tempdir().unwrap();
         std::fs::create_dir(checkout.join("state")).unwrap();
@@ -442,6 +489,42 @@ mod tests {
             assert_eq!(code(open(&state, &root)), "recipe-journal-invalid");
         }
         assert!(!checkout.join("state").join(DIR).exists());
+    }
+
+    /// Review P1: a checkout whose name is not UTF-8. Its lossy path text differs from the
+    /// resolved state path, so only the identity test finds the state directory inside it, and
+    /// nothing is created there.
+    #[test]
+    fn a_state_directory_inside_a_checkout_with_a_non_utf8_name_is_refused() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let scratch = tempfile::tempdir().unwrap();
+        let checkout = scratch
+            .path()
+            .join(std::ffi::OsStr::from_bytes(b"repo-\xFF"));
+        std::fs::create_dir(&checkout).unwrap();
+        let root = real_root(&checkout);
+        let state = checkout.join("state").join("slopvac");
+        assert_eq!(code(open(&state, &root)), "recipe-journal-invalid");
+        assert!(!checkout.join("state").exists());
+    }
+
+    /// Review P2: the state directory alone, with no journal directory, lock or journal in it.
+    /// Group write refuses it, whatever the journal directory's own mode.
+    #[test]
+    fn a_state_directory_that_its_group_can_write_is_refused() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let scratch = tempfile::tempdir().unwrap();
+        let state = scratch.path().join("state");
+        std::fs::create_dir(&state).unwrap();
+        let mode = |m| std::fs::set_permissions(&state, std::fs::Permissions::from_mode(m));
+        mode(0o770).unwrap();
+        assert_eq!(code(open(&state, &root(7))), "recipe-journal-invalid");
+        assert!(!state.join(DIR).exists());
+        std::fs::create_dir(state.join(DIR)).unwrap();
+        std::fs::set_permissions(state.join(DIR), std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(code(open(&state, &root(7))), "recipe-journal-invalid");
+        mode(0o755).unwrap();
+        assert!(open(&state, &root(7)).is_ok());
     }
 
     #[test]

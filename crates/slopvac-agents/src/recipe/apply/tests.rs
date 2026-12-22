@@ -126,12 +126,54 @@ fn a_sync_failure_after_the_rename_keeps_the_pending_entry_for_recovery() {
     assert_eq!(fx.read("a.md"), "a\n");
     assert_eq!(fx.state_of("a.md"), Some(State::Pending));
 
+    // Review P1: recovery syncs the directory before it marks the entry `done`. When that sync
+    // fails too, the entry stays `pending` and the run stops before validation.
+    slopvac_fs::fault::fail_directory_sync(0, 1, 5);
+    let failed = fx
+        .recipe()
+        .apply(&[write("a.md", "a\n"), write("b.md", "b\n")]);
+    slopvac_fs::fault::clear_directory_sync();
+    assert_eq!((failed.exit, codes(&failed)), (2, vec!["setup-io"]));
+    assert_eq!(fx.state_of("a.md"), Some(State::Pending));
+    assert!(!fx.root.join("b.md").exists());
+
     let again = fx.recipe().apply(&plan);
     assert_eq!((again.exit, codes(&again)), (0, Vec::new()));
     assert_eq!(fx.state_of("a.md"), Some(State::Done));
     let removed = fx.recipe().remove();
     assert_eq!((removed.exit, codes(&removed)), (0, Vec::new()));
     assert!(!fx.root.join("a.md").exists());
+}
+
+/// Review P1, the unlink: when the directory sync after a removal's unlink fails, and the sync
+/// of recovery fails as well, the `pending` remove entry stays until a sync succeeds.
+#[test]
+fn a_sync_failure_after_an_unlink_keeps_the_pending_entry_until_recovery_syncs() {
+    let fx = Fixture::new();
+    assert_eq!(fx.recipe().apply(&[write("a.md", "a\n")]).exit, 0);
+    let report = hooked(
+        |point, path| {
+            if (point, path) == ("guarded", "a.md") {
+                // The next directory sync of this thread is the one after the unlink.
+                slopvac_fs::fault::fail_directory_sync(0, 1, 5);
+            }
+        },
+        || fx.recipe().remove(),
+    );
+    slopvac_fs::fault::clear_directory_sync();
+    assert_eq!((report.exit, codes(&report)), (2, vec!["setup-io"]));
+    assert!(!fx.root.join("a.md").exists());
+    assert_eq!(fx.state_of("a.md"), Some(State::Pending));
+
+    slopvac_fs::fault::fail_directory_sync(0, 1, 5);
+    let failed = fx.recipe().remove();
+    slopvac_fs::fault::clear_directory_sync();
+    assert_eq!((failed.exit, codes(&failed)), (2, vec!["setup-io"]));
+    assert_eq!(fx.state_of("a.md"), Some(State::Pending));
+
+    let removed = fx.recipe().remove();
+    assert_eq!((removed.exit, codes(&removed)), (0, Vec::new()));
+    assert_eq!(fx.journal().entries, Vec::new());
 }
 
 /// Review P2: two files in one directory that setup created. The directory's record survives
