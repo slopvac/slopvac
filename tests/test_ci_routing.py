@@ -27,7 +27,7 @@ import yaml
 
 from tests.ci_plan_runner import run_plan, run_plan_outputs
 from tests.workflow_expr import evaluate as evaluate_expr
-from tests.workflow_expr import render, run_jobs
+from tests.workflow_expr import run_jobs
 from tests.workflow_expr import value as expression_value
 
 ROOT = Path(__file__).resolve().parents[1]

@@ -22,7 +22,6 @@ import pytest
 import yaml
 
 from scripts.ci import plugins_check as pc
-from tests.workflow_expr import render
 
 ROOT = Path(__file__).resolve().parents[1]
 TEST = yaml.safe_load((ROOT / ".github" / "workflows" / "test.yml").read_text())
