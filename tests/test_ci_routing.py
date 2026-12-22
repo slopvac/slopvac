@@ -1382,11 +1382,14 @@ def test_no_shard_compiles():
 
 
 def test_the_shards_and_the_doctests_job_split_the_profile_selection():
-    # The shards run the profile's selection without the binaries that need the build tree;
-    # rust-doctests runs exactly those. Together they run what the profile selects.
+    # The archive leaves out the binaries that need the build tree, so the shards run the
+    # profile's selection without them; rust-doctests runs exactly those. Together they run what the profile selects.
+    (build,) = [s for s in JOBS["rust-build"]["steps"] if s.get("name") == "Build the test archive"]
+    (archive,) = [c for c in commands(build["run"]) if c[:3] == ["cargo", "nextest", "archive"]]
+    assert archive[archive.index("-E") + 1] == "not ($BUILD_TREE_TESTS)"
     (test,) = [s for s in JOBS["rust"]["steps"] if s.get("name") == "Test"]
     (shard,) = [c for c in commands(test["run"]) if c[:3] == ["cargo", "nextest", "run"]]
-    assert shard[shard.index("-E") + 1] == "not ($BUILD_TREE_TESTS)"
+    assert "-E" not in shard
     (step,) = [
         s for s in JOBS["rust-doctests"]["steps"]
         if s.get("name") == "Test the binaries that need the build tree"

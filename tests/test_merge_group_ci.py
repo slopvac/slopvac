@@ -367,8 +367,9 @@ def test_rust_cache_is_saved_only_from_main(where, context, saves):
 def test_the_doctests_job_restores_the_cache_the_archive_job_saves():
     # rust-doctests skips a push, so it never saves; it reads the cache rust-build saves on
     # main under the same shared key.
-    build = rust_cache_steps()[("test.yml", "rust-build")]["with"]
-    doctests = rust_cache_steps()[("test.yml", "rust-doctests")]["with"]
+    steps = rust_cache_steps()
+    build = steps[("test.yml", "rust-build")]["with"]
+    doctests = steps[("test.yml", "rust-doctests")]["with"]
     assert build["shared-key"] == doctests["shared-key"] == "linux-x64"
     assert doctests["save-if"] == "false"
 

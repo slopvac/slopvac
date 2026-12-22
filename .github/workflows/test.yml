@@ -629,8 +629,8 @@ jobs:
       # It is set on the step that uses it, not on the job: rust-cache hashes RUST_*
       # variables into its key, so a job-level scope would keep a scoped run from restoring
       # the cache that a `--workspace` run on main saved. The archive holds every test
-      # binary of the selection, the binaries they run and the build-script outputs; the
-      # nextest profile picks the tests when a shard runs them. A push to main builds it
+      # binary of the selection but BUILD_TREE_TESTS, the binaries they run and the
+      # build-script outputs; the nextest profile picks the tests when a shard runs them. A push to main builds it
       # to warm the cache and to catch a build break, and uploads nothing: the merge-group
       # run already ran the tests.
       - name: Build the test archive
@@ -638,7 +638,8 @@ jobs:
           RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
         run: |
           # shellcheck disable=SC2086
-          cargo nextest archive $RUST_AFFECTED --locked --archive-file "$RUNNER_TEMP/nextest.tar.zst"
+          cargo nextest archive $RUST_AFFECTED --locked -E "not ($BUILD_TREE_TESTS)" \
+            --archive-file "$RUNNER_TEMP/nextest.tar.zst"
           ls -l "$RUNNER_TEMP/nextest.tar.zst"
 
       # The archive is zstd already, so the upload stores it as is. The shards of this run
@@ -732,16 +733,15 @@ jobs:
       # A pull request runs it; the merge queue runs the `ci` profile, heavy tests included.
       # The archive extracts into the checkout, so `target/` holds the binaries at the paths
       # they were built with, and the profile's default filter still applies. The hash
-      # shards split the selection; the binaries that need the build machine are left to
-      # rust-doctests, unsharded. The archive carries no `target/tmp`, which cargo creates
+      # shards split the selection; the binaries that need the build machine are not in the
+      # archive, and rust-doctests runs them, unsharded. The archive carries no `target/tmp`, which cargo creates
       # at build time for the tests' CARGO_TARGET_TMPDIR, so the step creates it.
       - name: Test
         run: |
           mkdir -p target/tmp
           cargo nextest run --archive-file "$RUNNER_TEMP/nextest-archive/nextest.tar.zst" \
             --workspace-remap . --extract-to . --extract-overwrite \
-            --profile "$PROFILE" --no-tests=pass \
-            -E "not ($BUILD_TREE_TESTS)" --partition "hash:$PART/$PARTS"
+            --profile "$PROFILE" --no-tests=pass --partition "hash:$PART/$PARTS"
 
       - name: Upload JUnit report
         if: always()
@@ -752,9 +752,9 @@ jobs:
           if-no-files-found: ignore
 
   # nextest does not run doctests, and four test binaries need the build machine
-  # (BUILD_TREE_TESTS): they build code in the run or read the cargo registry. This job restores the cache rust-build
-  # saves on main and runs both, unsharded, next to the build, so it is off the shards'
-  # path.
+  # (BUILD_TREE_TESTS): they build code in the run or read the cargo registry. This job
+  # restores the cache rust-build saves on main and runs both, unsharded, next to the
+  # build, so it is off the shards' path.
   rust-doctests:
     name: Rust doctests
     needs: changes
