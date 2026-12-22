@@ -158,7 +158,16 @@ Reset: end the server process if it still runs, then reset as in `cli-rc-wheel`.
 - kind: `api`
 - exclusive: false
 
-Launch: run the `cli-rc-wheel` recipe, with its `set -eu` and its evidence. Keep `SLOPVAC_OFFLINE=1`: the candidate runs under `"$DENY"`, and only the fetches of the live site use the network. The fetches use `$VENV/bin/python` and its standard library (`urllib.request`), which follows HTTP redirects and reports the final URL. The search runs the Pagefind module that the site serves with Node.js 18 or later, named by its absolute path in `NODE`. The run records the date and the `Last-Modified` header of `https://slopvac.dev/`, because the site is deployed from `main` and can change between runs of one candidate.
+Launch: run the `cli-rc-wheel` recipe, with its `set -eu` and its evidence. Keep `SLOPVAC_OFFLINE=1`: the candidate runs under `"$DENY"`, and only the fetches of the live site use the network. The fetches use `$VENV/bin/python` and its standard library (`urllib.request`), which follows HTTP redirects and reports the final URL. A step parses what it fetches and never runs it on the host: the candidate runs only with argv lists checked in to `$REPO`. The run records the date and the `Last-Modified` header of `https://slopvac.dev/`, because the site is deployed from `main` and can change between runs of one candidate.
+
+The page scripts of the site, such as the search and the redirect pages, run only in an isolated browser: a container with no host mount, no credential and only the network. `CONTAINER` names the absolute path of `docker` or `podman`. Before the egress denial, the launch builds the image `slopvac-journey-browser:1` from a Dockerfile on standard input, so the build has no context directory:
+
+```sh
+printf 'FROM mcr.microsoft.com/playwright/python@sha256:42e251ec3238672c931be6c3565ff279690ae072c3e22058128d0412494f6866\nRUN python3 -m pip install --no-cache-dir --break-system-packages playwright==1.49.1\n' |
+  "$CONTAINER" build -q -t slopvac-journey-browser:1 -
+```
+
+A step runs it with `--rm -i --pull never --network bridge --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --user pwuser -e HOME=/tmp` and no `-v`, `--mount`, `--env-file` or other `-e`, and passes its script on standard input. The script first checks that it sees no credential-like variable and no host directory, and exits 125 when it does. Without `CONTAINER`, without the image, or on exit 125, the step is `blocked` with triage `environment`.
 
 Reset: as in `cli-rc-wheel`.
 
@@ -171,7 +180,7 @@ These scenarios need the network, so they run `unset SLOPVAC_OFFLINE`. The maint
 - J11: `report --gh --yes`, which files a live issue, and `report --open`, which opens the issue form in a browser.
 - J15: pre-commit and prek, which fetch the hook repository at its `rev`, and the GitHub Action, which runs on GitHub.
 - J16: `uvx`, `uv tool install` and `pip install` from PyPI, the release archive downloads with their `.minisig` files, and `self update`.
-- J19: the fetches of the live site `https://slopvac.dev/`, its old address `https://slopvac.github.io/slopvac/`, and the README at GitHub. The candidate itself runs under `"$DENY"`.
+- J19: the fetches of the live site `https://slopvac.dev/`, its old address `https://slopvac.github.io/slopvac/`, and the README at GitHub, and the isolated browser of `site-http`. The candidate itself runs under `"$DENY"`.
 
 ## Surface map
 

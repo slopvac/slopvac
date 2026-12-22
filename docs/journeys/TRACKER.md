@@ -349,7 +349,7 @@ journey: J18
 step: S5
 journey_version: 1
 commit: dc1da624a1de9e1f42cc7967017f84b28c241f58
-run: 2026-12-22T19-16Z
+run: 2026-12-22T19-49Z
 triage: product-question
 severity: P2
 flag: product-decision
@@ -359,13 +359,13 @@ status: open
 
 unconfirmed: found in the authoring check against a debug build of `origin/main`, not in a candidate run, because the candidate `3.0.0rc10` has no `[hooks]`.
 
-**Summary.** With `hk` locked, trusted and routed, `"$DENY" "$SLOPVAC" lint f.md` reports `plugin-spawn-failed` for `hk:fences` and `hk:count`, the document is `UNCHECKED`, and the plugin's start marker gets no line. The same command without `"$DENY"` passes, and `"$DENY" hk/plugin.py` starts the plugin. `"$DENY"` on Linux is `unshare --map-root-user --net`. The report gives no detail, so the cause is not known. The setup the launcher of `crates/slopvac-plugins/src/launch.rs` runs before it starts the plugin is one place to look; no test confirmed it, and the behaviour outside this setup is not known.
+**Summary.** With `hk` locked, trusted and routed, `"$DENY" "$SLOPVAC" lint t.md --format json` exits 2 and lists two `plugin-spawn-failed` entries under `unchecked`, whose messages name `hk:mark` and `hk:words`, and the plugin's start marker gets no line. The same command without `"$DENY"` passes, and `"$DENY" hk/plugin.py` starts the plugin. `"$DENY"` on Linux is `unshare --map-root-user --net`. The report gives no detail, so the cause is not known. The setup the launcher of `crates/slopvac-plugins/src/launch.rs` runs before it starts the plugin is one place to look; no test confirmed it, and the behaviour outside this setup is not known.
 
 **Repro.** J18 P3 and S1 to S4, then S5 with `"$DENY"` before `"$SLOPVAC"`.
 
-**Expected vs observed.** Expected: the tagger runs, `contexts_seen` is `['code']` and the exit is 0. Observed: exit 2, two `plugin-spawn-failed` entries in `unchecked`, no plugin process.
+**Expected vs observed.** Expected: the tagger runs, `contexts_seen` holds `code` and the exit is 1, from the core findings. Observed: exit 2, two `plugin-spawn-failed` entries in `unchecked`, no plugin process.
 
-**Evidence.** The authoring check of `docs/journeys/J18-plugin-hooks/runs/2026-12-22T19-16Z.md`.
+**Evidence.** The authoring evidence of `docs/journeys/J18-plugin-hooks/runs/2026-12-22T19-49Z.md`.
 
 **Triage rationale.** No contract says whether a plugin must start inside a user namespace without network. A maintainer decides whether this is a defect of the launcher or a supported limit, and whether the error should name the cause.
 
@@ -376,7 +376,7 @@ journey: J19
 step: S2
 journey_version: 1
 commit: 4a18e3fb620dbde55c6b4554729f3e1e03226284
-run: 2026-12-22T19-16Z
+run: 2026-12-22T19-42Z
 triage: suspected-regression
 severity: P3
 -->
@@ -387,8 +387,8 @@ status: open
 
 **Repro.** J19 S2.
 
-**Expected vs observed.** Expected: `uv tool install 'slopvac==3.0.0rc10'`. Observed: `uv tool install 'slopvac==3.0.0rc6'`.
+**Expected vs observed.** Expected: the pin of the linked release, `uv tool install 'slopvac==3.0.0rc10'`. Observed: `uv tool install 'slopvac==3.0.0rc6'`.
 
-**Evidence.** `docs/journeys/J19-docs-site/runs/2026-12-22T19-16Z.md`, section S2.
+**Evidence.** `docs/journeys/J19-docs-site/runs/2026-12-22T19-42Z.md`, section S2.
 
 **Triage rationale.** Intent evidence: `docs/guides/quick-start.md` sends the reader to the README for installation, and the README's install table names a pinned candidate until 3.0.0. Nothing states that the pin may lag the tag, so the stale pin is a suspected regression of the release step that bumps it.
