@@ -203,8 +203,9 @@ def test_a_deleted_benchmark_input_selects_its_family():
     assert packages(plan["command"]) == ["slopvac-engine"]
 
 
-def test_a_pull_request_builds_simulation_and_memory_like_the_baseline():
-    assert "-m simulation -m memory" in pr("Cargo.lock")["build"]
+def test_a_pull_request_builds_simulation_only_and_the_baseline_adds_memory():
+    assert " -m memory" not in pr("Cargo.lock")["build"]
+    assert "-m simulation" in pr("Cargo.lock")["build"]
     assert "-m simulation -m memory" in codspeed_plan.plan("push", [])["build"]
 
 
@@ -274,12 +275,11 @@ def test_walltime_keeps_its_generation_off_a_pull_request(context, gen):
     assert value(JOBS["benches"]["with"]["macro"], context) == gen
 
 
-# A pull request measures Simulation and Memory, as the baseline runs do. The shared block reads
-# `pr-mode` on a pull request and `mode` on every other event.
+# The shared block reads `pr-mode` on a pull request and `mode` on every other event.
 @pytest.mark.parametrize("job", ["benches", "exec"])
-def test_every_event_measures_simulation_and_memory(job):
+def test_a_pull_request_measures_simulation_only_and_other_events_add_memory(job):
+    assert JOBS[job]["with"]["pr-mode"] == "simulation"
     assert JOBS[job]["with"]["mode"] == "simulation,memory"
-    assert JOBS[job]["with"]["pr-mode"] == "simulation,memory"
 
 
 def test_the_benchmark_jobs_take_their_commands_from_the_plan():

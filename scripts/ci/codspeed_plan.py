@@ -12,7 +12,7 @@ request builds and runs only the families its diff can move, on small cases:
   exec     the `exec` entries of ./codspeed.yml that the diff can move, each a CLI start-up
            or one small fixture
 
-Every run, a pull request included, builds and measures Simulation and Memory.
+A pull request measures simulation only; the baseline runs add Memory.
 
 The run filter is a regex on the CodSpeed URI of a case, `file::function[argument]` (codspeed-rust
 v6.2.0, crates/divan_compat/src/compat/uri.rs), for example
@@ -117,6 +117,7 @@ EXEC_ENTRIES = (
 )
 
 BUILD = "cargo codspeed build -m simulation -m memory --locked --features codspeed"
+PR_BUILD = "cargo codspeed build -m simulation --locked --features codspeed"
 RUN = "cargo codspeed run"
 EXEC_BUILD = "cargo build --profile codspeed --locked -p slopvac"
 
@@ -195,7 +196,7 @@ def plan(event: str, paths: Sequence[str] | None, root: Path = ROOT) -> dict[str
     small = "|".join(f.small for f in chosen)
     return {
         "benches": bool(chosen),
-        "build": f"{BUILD} {packages}" if chosen else "",
+        "build": f"{PR_BUILD} {packages}" if chosen else "",
         "command": f"{RUN} {packages} '{small}'" if chosen else "",
         "exec": bool(entries),
         "exec_entries": entries,
