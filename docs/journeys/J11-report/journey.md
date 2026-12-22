@@ -175,7 +175,7 @@ print(sys.argv[2] in out, len(optional) > 0, [k for k in optional if k in q])
 EOF
 ```
 
-- **Expect:** `exit=0`. The first Python line is `True`: the preview holds one `###` section per field of `bug.yml`, in the form's order, with the form's labels. The URL line is `github.com /slopvac/slopvac/issues/new bug.yml [bug]: Crash on empty file True It_crashed No_crash`: the title carries the form's prefix `[bug]: `, and `version` is the binary version. The last line is `True True []`: the body names the binary version, the form has optional fields that the step did not give, and none of them is a parameter of the decoded URL.
+- **Expect:** `exit=0`. The first Python line is `True`: the preview holds one `###` section per field of `bug.yml`, in the form's order, with the form's labels. The URL line is `github.com /slopvac/slopvac/issues/new bug.yml [bug]: Crash on empty file True It_crashed No_crash`: the title carries the form's prefix `[bug]:` followed by a space, and `version` is the binary version. The last line is `True True []`: the body names the binary version, the form has optional fields that the step did not give, and none of them is a parameter of the decoded URL.
 - **Expect (negative):** the preview posts nothing and calls `gh` never. The step does not pin the text that fills an empty section of the body.
 - **Trace:** `docs/reference/cli.md` (`slopvac report`), `docs/contract/policies.md` lines 121-122 (without `--gh` the command is offline-safe and prints a prefilled issue-form URL), `.github/ISSUE_TEMPLATE/bug.yml` (the title prefix, the sections and the labels).
 

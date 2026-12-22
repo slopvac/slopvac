@@ -56,7 +56,7 @@ grep -c '^## ' o.txt
 ls -A | tr '\n' ' '; echo
 ```
 
-- **Expect:** the run prints `exit=0`. The guide starts with a level-1 Markdown heading (`# `), names the binary version at least once (count `1` or more), and has at least `2` second-level sections. The directory holds `.git o.txt slopvac.toml` and nothing else: `o.txt` is the output file of the step.
+- **Expect:** the run prints `exit=0`. The guide starts with a level-1 Markdown heading (a line starting with `#` and a space), names the binary version at least once (count `1` or more), and has at least `2` second-level sections. The directory holds `.git o.txt slopvac.toml` and nothing else: `o.txt` is the output file of the step.
 - **Expect (negative):** `prime` writes no file and creates no `.slopvac` directory.
 - **Trace:** `docs/reference/cli.md` (`slopvac prime`: print guidance for agents, one topic at a time), `docs/contract/policies.md` section 1 (`prime` reads local files only), `crates/slopvac-agents/src/prime.rs:31-35`.
 
@@ -75,7 +75,7 @@ sv_run "unknown" o.txt "$SLOPVAC" prime nosuch; grep -o '^error\[[a-z0-9-]*\]' o
 rm tp-*.txt
 ```
 
-- **Expect:** each topic prints `<topic> exit=0`, starts with a level-1 Markdown heading (`# `) and holds more than `5` lines. The eight outputs are distinct: the count of distinct hashes is `8`. `unknown exit=2` with `error[usage]`.
+- **Expect:** each topic prints `<topic> exit=0`, starts with a level-1 Markdown heading (a line starting with `#` and a space) and holds more than `5` lines. The eight outputs are distinct: the count of distinct hashes is `8`. `unknown exit=2` with `error[usage]`.
 - **Trace:** `docs/reference/cli.md` (`slopvac prime`), `slopvac prime --help` (the eight topics), `crates/slopvac-agents/src/prime.rs:33-45`.
 
 ### S3 — Choose the detail level {#S3}
