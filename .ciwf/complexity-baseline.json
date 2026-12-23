@@ -164,6 +164,8 @@
     "crates/slopvac-plugin/src/driver/base64.rs::decode": 19,
     "crates/slopvac-plugin/src/driver/hooks.rs::binary": 21,
     "crates/slopvac-plugin/src/frame.rs::read_frame_with": 18,
+    "crates/slopvac-plugin/src/hooks.rs::check_relative_path": 18,
+    "crates/slopvac-plugin/src/schema.rs::absent_not_null": 16,
     "crates/slopvac-plugins/src/apply/fs.rs::read_current_at": 17,
     "crates/slopvac-plugins/src/apply/plan.rs::check": 19,
     "crates/slopvac-plugins/src/apply/sensitive.rs::harness_warnings": 17,
@@ -174,7 +176,6 @@
     "crates/slopvac-plugins/src/extract.rs::hash_walk_with": 143,
     "crates/slopvac-plugins/src/extract.rs::publish_snapshot": 17,
     "crates/slopvac-plugins/src/extract.rs::scan_archive": 23,
-    "crates/slopvac-plugins/src/hooks.rs::check_relative_path": 18,
     "crates/slopvac-plugins/src/host.rs::reader_loop": 24,
     "crates/slopvac-plugins/src/host.rs::stderr_loop": 18,
     "crates/slopvac-plugins/src/index/cache.rs::open_dir": 16,
@@ -456,6 +457,13 @@
     {
       "reason": "first baseline",
       "count": 450
+    },
+    {
+      "reason": "functions #1661 added to main since 32fb70e1 (whitelizard.txt held them)",
+      "functions": [
+        "crates/slopvac-plugin/src/hooks.rs::check_relative_path",
+        "crates/slopvac-plugin/src/schema.rs::absent_not_null"
+      ]
     }
   ]
 }
