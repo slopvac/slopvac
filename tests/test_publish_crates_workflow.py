@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
 import pytest
 import yaml
+
+from tests.workflow_expr import evaluate as evaluate_expr
+from tests.workflow_expr import run_jobs
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "publish-crates.yml"
@@ -115,7 +120,16 @@ def test_a_stable_tag_needs_the_stable_version(gate) -> None:
 def test_the_ancestry_check_reads_origin_main(gate, tmp_path: Path) -> None:
     def git(*args: str) -> None:
         subprocess.run(
-            ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+            [
+                "git",
+                "-C",
+                str(tmp_path),
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                *args,
+            ],
             check=True,
             capture_output=True,
         )
@@ -164,13 +178,45 @@ def test_the_protected_job_is_gated_and_authenticates_by_trusted_publishing(
     jobs = workflow["jobs"]
     assert jobs["publish"]["environment"]["name"] == "crates-io"
     assert "environment" not in jobs["dry-run"]
-    assert "dry-run" in jobs["publish"]["needs"]
-    auth = [s for s in jobs["publish"]["steps"] if "crates-io-auth-action" in s.get("uses", "")]
+    assert jobs["publish"]["needs"] == "dry-run"
+    auth = [
+        s
+        for s in jobs["publish"]["steps"]
+        if "crates-io-auth-action" in s.get("uses", "")
+    ]
     assert len(auth) == 1
     owner_action, _, pin = auth[0]["uses"].partition("@")
     assert owner_action == "rust-lang/crates-io-auth-action"
     assert len(pin) == 40 and set(pin) <= set("0123456789abcdef")
-    assert "bootstrap-token" in auth[0]["if"]  # skipped when the bootstrap path is chosen
+
+
+CARGO_PUBLISH = "cargo publish --locked -p slopvac-plugin"
+
+
+def _publish_steps_that_run(workflow: dict, bootstrap: bool) -> list[dict]:
+    context = {"inputs.bootstrap-token": bootstrap}
+    return [
+        step
+        for step in workflow["jobs"]["publish"]["steps"]
+        if "if" not in step or evaluate_expr(str(step["if"]), context)
+    ]
+
+
+@pytest.mark.parametrize("bootstrap", [False, True])
+def test_exactly_one_credential_path_publishes(workflow: dict, bootstrap: bool) -> None:
+    ran = _publish_steps_that_run(workflow, bootstrap)
+    publishing = [s for s in ran if s.get("run", "").startswith("cargo publish")]
+    assert [s["run"] for s in publishing] == [CARGO_PUBLISH]
+    token = publishing[0]["env"]["CARGO_REGISTRY_TOKEN"]
+    auth_ran = any("crates-io-auth-action" in s.get("uses", "") for s in ran)
+    if bootstrap:
+        # Only the first publish reads the environment secret, and it skips the OIDC exchange.
+        assert token == "${{ secrets.CARGO_REGISTRY_TOKEN }}"
+        assert not auth_ran
+    else:
+        auth_id = next(s["id"] for s in ran if "crates-io-auth-action" in s.get("uses", ""))
+        assert token == f"${{{{ steps.{auth_id}.outputs.token }}}}"
+        assert "secrets." not in str(ran)
 
 
 def test_the_repository_secret_reaches_only_the_bootstrap_step(workflow: dict) -> None:
@@ -178,27 +224,73 @@ def test_the_repository_secret_reaches_only_the_bootstrap_step(workflow: dict) -
         (name, step["name"], step.get("if", ""))
         for name, job in workflow["jobs"].items()
         for step in job["steps"]
-        if "secrets." in str(step.get("env", ""))
+        if "secrets." in str(step)
     ]
-    assert len(with_secret) == 1
-    name, _, condition = with_secret[0]
-    assert name == "publish"
-    assert "inputs.bootstrap-token" in condition and "!" not in condition
+    assert with_secret == [
+        (
+            "publish",
+            "Publish with the bootstrap token",
+            "${{ inputs.bootstrap-token }}",
+        )
+    ]
+
+
+def test_the_dry_run_job_packages_with_the_exact_cargo_command(workflow: dict) -> None:
+    commands = [s.get("run", "") for s in workflow["jobs"]["dry-run"]["steps"]]
+    assert "cargo publish --dry-run --locked -p slopvac-plugin" in commands
+    assert not [c for c in commands if c.startswith("cargo publish") and "--dry-run" not in c]
 
 
 def test_each_job_checks_out_the_event_commit_without_credentials(workflow: dict) -> None:
     for name, job in workflow["jobs"].items():
         checkouts = [
-            s for s in job["steps"] if str(s.get("uses", "")).startswith("actions/checkout@")
+            s
+            for s in job["steps"]
+            if str(s.get("uses", "")).startswith("actions/checkout@")
         ]
         assert len(checkouts) == 1, name
         assert checkouts[0]["with"]["ref"] == "${{ github.sha }}", name
         assert checkouts[0]["with"]["persist-credentials"] is False, name
 
 
-def test_the_decision_step_runs_the_gate_script(workflow: dict) -> None:
+def _gate_output(workflow: dict, tmp_path: Path, **env: str) -> dict[str, str]:
+    """Run the real gate script as the `mode` step does and read its step output."""
     step = next(s for s in workflow["jobs"]["dry-run"]["steps"] if s.get("id") == "mode")
-    assert "crates_publish_gate.py" in step["run"]
+    assert step["run"] == "python3 scripts/ci/crates_publish_gate.py"
+    out = tmp_path / "out"
+    out.write_text("")
+    subprocess.run(
+        [sys.executable, str(GATE)],
+        check=True,
+        capture_output=True,
+        cwd=ROOT,
+        env={"PATH": os.environ["PATH"], "GITHUB_OUTPUT": str(out), **env},
+    )
+    return dict(line.split("=", 1) for line in out.read_text().splitlines())
+
+
+def test_the_publish_job_runs_only_when_the_gate_output_says_so(
+    workflow: dict, tmp_path: Path
+) -> None:
+    jobs = workflow["jobs"]
+    assert jobs["dry-run"]["outputs"]["publish"] == "${{ steps.mode.outputs.publish }}"
+    # A dispatch on an rc tag with dry-run on: the real gate says false, so the job is skipped.
+    refused = _gate_output(
+        workflow,
+        tmp_path,
+        EVENT="workflow_dispatch",
+        DRY_RUN="true",
+        REF_TYPE="tag",
+        REF_NAME=f"rc/v{VERSION}",
+        VERSION=VERSION,
+    )
+    assert refused == {"publish": "false"}
+    context = {"github.event_name": "workflow_dispatch"}
+    assert run_jobs(jobs, context, {"dry-run": refused}) == {"dry-run"}
+    assert run_jobs(jobs, context, {"dry-run": {"publish": "true"}}) == {
+        "dry-run",
+        "publish",
+    }
 
 
 def test_the_setup_guide_lists_the_owner_steps_in_order() -> None:
@@ -207,8 +299,9 @@ def test_the_setup_guide_lists_the_owner_steps_in_order() -> None:
     markers = [
         "Create the `crates-io` environment",
         "required reviewer",
-        "prevent self-review",
-        "admin",
+        "administrators to bypass",
+        "Prevent self-review on",
+        "Prevent self-review off",
         "`rc/v*` and `v*`",
         "trusted publisher",
         "bootstrap token",
