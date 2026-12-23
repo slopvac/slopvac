@@ -1028,8 +1028,9 @@ FLAG_ENV = {
 ALWAYS = {
     "fast-checks",
     "static-checks",
+    "hygiene",
 }
-SCANS = {"static-checks"}
+SCANS = {"static-checks", "hygiene"}
 # Gated jobs that run on one event only, whatever the classification.
 EVENT_ONLY = {
     "codeql": "workflow_dispatch",
@@ -1311,17 +1312,58 @@ def test_the_scans_leave_the_schedule_to_nightly_yml():
     assert selected({"force_all"}, "workflow_dispatch") & SCANS == SCANS
     nightly = load("nightly.yml")
     assert set(nightly["on"]) == {"schedule", "workflow_dispatch"}
-    assert nightly["jobs"]["supply-chain"]["with"]["mode"] == "full"
-    # test.yml runs the three scans as one job; nightly.yml keeps them apart for their SARIF.
+    # nightly.yml calls the same one-job static-checks block, in full mode, and its SARIF
+    # uploads read the part outputs.
+    assert nightly["jobs"]["static-checks"]["with"]["supply-chain-mode"] == "full"
     assert JOBS["static-checks"]["uses"].startswith(SHARED)
     assert JOBS["static-checks"]["uses"].split("@")[0].endswith("/static-checks.yml")
     assert not {"supply-chain", "workflow-security"} & set(JOBS)
-    for job in ("supply-chain", "security", "secrets-scan", "codeql"):
-        assert nightly["jobs"][job]["uses"].startswith(SHARED)
+    assert nightly["jobs"]["static-checks"]["uses"].split("@")[0].endswith("/static-checks.yml")
+    assert nightly["jobs"]["codeql"]["uses"].startswith(SHARED)
+
+
+def test_the_nightly_scanners_are_one_static_checks_call():
+    # Merge 1: zizmor, supply-chain, security and the secrets scan were three nightly jobs.
+    jobs = load("nightly.yml")["jobs"]
+    assert not {"supply-chain", "security", "secrets-scan"} & set(jobs)
+    for part in ("supply-chain", "security", "secrets-scan"):
+        upload = jobs[f"sarif-{part}"]
+        assert upload["needs"] == "static-checks"
+        assert f"needs.static-checks.outputs.{part}-sarif" in upload["if"]
+
+
+def test_hygiene_enforces_shear_and_vulture_on_the_live_python_roots_only():
+    job = JOBS["hygiene"]
+    assert job["uses"].split("@")[0].endswith("/hygiene.yml")
+    assert job["uses"].endswith(f"@{CI_WORKFLOWS_V3_6_0}")
+    with_ = job["with"]
+    assert with_["checks"] == with_["enforce"] == "shear vulture"
+    assert with_["vulture-whitelist"] == "vulture_allowlist.py"
+    roots = with_["vulture-paths"].split()
+    assert roots == ["packages/slopvac-plugin", "scripts", "tests", "evals"]
+    # The frozen 2.x reference is never a vulture root and its findings are dropped.
+    assert not any("slopvac-lint" in root for root in roots)
+    assert "packages/slopvac-lint" in with_["exclude-paths"]
+    assert "hygiene" in JOBS["ci-gate"]["needs"]
+    # The complexity baseline waits for ci-workflows v3.7.0, which can exclude the frozen tree.
+    assert not (ROOT / ".ciwf" / "complexity-baseline.json").exists()
+
+
+def test_the_hooks_leave_cargo_shear_to_the_hygiene_job():
+    steps = JOBS["fast-checks"]["steps"]
+    prek = next(step for step in steps if step.get("name") == "hooks: prek")
+    assert prek["env"]["SKIP"] == "cargo-shear"
+
+
+def test_codspeed_checks_its_inputs_statically():
+    jobs = load("codspeed.yml")["jobs"]
+    assert jobs["exec"]["with"]["static-matrix"] == "true"
+    # benches keeps the macro walltime jobs off a pull request, which need the check job.
+    assert jobs["benches"]["with"]["static-matrix"] == "${{ github.event_name == 'pull_request' }}"
 
 
 def test_the_secret_history_scan_is_a_part_of_static_checks_not_a_job_of_its_own():
-    # ci-workflows v3.5.1 runs the secrets scan first in static-checks, so a timeout in the
+    # ci-workflows v3.6.0 runs the secrets scan first in static-checks, so a timeout in the
     # supply-chain or security part no longer hides it. The separate job is gone.
     assert "secrets-scan" not in JOBS
     assert JOBS["static-checks"]["with"]["secrets-scan"] == "true"
@@ -3049,6 +3091,7 @@ FAST_KEYS = frozenset(
         "fast-checks",
         "rust-static",
         "static-checks",
+        "hygiene",
     }
 )
 SLOW_KEYS = frozenset(
@@ -3067,7 +3110,7 @@ SLOW_KEYS = frozenset(
         "heavy",
     }
 )
-CI_WORKFLOWS_V3_5_1 = "788846eab4f001dc2728fefd84ce406f16c8dcc2"
+CI_WORKFLOWS_V3_6_0 = "16834d4a6a9f9ac5842d8d380c5cdaac929750f2"
 STAGE_EVENTS = ["pull_request", "merge_group", "workflow_dispatch", "schedule", "push"]
 
 
@@ -3173,7 +3216,7 @@ def test_ci_gate_needs_every_plan_key_and_the_planner():
 
 
 def test_ci_gate_is_the_shared_workflow_at_the_v3_5_1_pin_and_reads_the_stages():
-    assert GATE["uses"] == SHARED + "ci-gate.yml@" + CI_WORKFLOWS_V3_5_1
+    assert GATE["uses"] == SHARED + "ci-gate.yml@" + CI_WORKFLOWS_V3_6_0
     assert GATE["with"]["stages"] == "${{ needs.changes.outputs.stages }}"
     assert "stage" not in GATE["with"]
     assert "stage-gate" not in GATE["with"]
@@ -3184,7 +3227,7 @@ def test_every_ci_workflows_call_in_test_yml_uses_the_v3_5_1_pin():
         n: j["uses"] for n, j in JOBS.items() if j.get("uses", "").startswith(SHARED)
     }
     assert calls
-    assert {uses.split("@")[1] for uses in calls.values()} == {CI_WORKFLOWS_V3_5_1}
+    assert {uses.split("@")[1] for uses in calls.values()} == {CI_WORKFLOWS_V3_6_0}
 
 
 @pytest.mark.parametrize("job", sorted(FAST_KEYS))

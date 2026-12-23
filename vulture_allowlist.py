@@ -14,3 +14,5 @@ _: Any = None
 _.ast_grep  # pytest fixture requested for its skip-if-missing side effect
 _.small_suite  # pytest fixture requested for its side effect (builds the suite)
 _.spawn_log  # pytest fixture requested for its side effect (patches the spawner)
+_.task  # plugin test fixtures: a hook parameter the SDK passes by keyword, unused by the fixture body
+_.index  # plugin conformance test: a loop variable that only counts

@@ -841,7 +841,7 @@ def test_root_jobs_run_for_everything_but_a_draft(workflow, job, context):
     assert runs(load(workflow)["jobs"][job]["if"], context) is True
 
 
-# The shared ci-gate (ci-workflows v3.5.1, ci-gate.yml) reads a draft from this expression.
+# The shared ci-gate (ci-workflows v3.6.0, ci-gate.yml) reads a draft from this expression.
 GATE_DRAFT = "${{ github.event.pull_request.draft == true }}"
 
 
@@ -1094,7 +1094,7 @@ def test_the_dependency_review_runs_in_the_queue_and_fails_closed(context, revie
     assert condition(TEST_JOBS["fast-checks"]["if"], ctx(MERGE_GROUP))
 
 
-@pytest.mark.parametrize(("workflow", "job"), [("test.yml", "static-checks"), ("nightly.yml", "supply-chain")])
+@pytest.mark.parametrize(("workflow", "job"), [("test.yml", "static-checks"), ("nightly.yml", "static-checks")])
 def test_the_supply_chain_audit_reads_the_release_workflow(workflow, job):
     # release.yml pins actions that dependency-review must attribute; an exclude that
     # matches it would drop their advisories. ci-workflows matches a pattern against the
@@ -1216,7 +1216,7 @@ def test_the_other_path_filtered_workflows_list_paths():
 # --- the TypeScript SDK workflow reports one required check ---------------------
 
 CHANGED_FILES = (
-    "sjors-agentic/ci-workflows/actions/changed-files@eb63735ff426eb8373feadb52f2de828c5398242"
+    "sjors-agentic/ci-workflows/actions/changed-files@16834d4a6a9f9ac5842d8d380c5cdaac929750f2"
 )
 
 

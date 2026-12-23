@@ -32,7 +32,7 @@ jobs:
   # `true`, so the heavy tier runs. The step summary lists the commit range to search
   # when the heavy tier fails.
   since:
-    uses: sjors-agentic/ci-workflows/.github/workflows/nightly-since.yml@788846eab4f001dc2728fefd84ce406f16c8dcc2 # v3.5.1
+    uses: sjors-agentic/ci-workflows/.github/workflows/nightly-since.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
     permissions:
       contents: read
       actions: read
@@ -153,34 +153,25 @@ jobs:
       - name: Build the schema generator
         run: cargo build --locked -p slopvac-schemas
 
-  # osv-scanner, cargo-deny (advisories block here), pip-audit and zizmor over the whole
-  # tree. Every severity fails.
-  supply-chain:
-    uses: sjors-agentic/ci-workflows/.github/workflows/supply-chain.yml@788846eab4f001dc2728fefd84ce406f16c8dcc2 # v3.5.1
-    permissions:
-      contents: read
-    with:
-      mode: full
-      severity: low
-
-  # actionlint, the SHA-pin check, and the OpenSSF Scorecard (report-only).
-  security:
-    uses: sjors-agentic/ci-workflows/.github/workflows/security.yml@788846eab4f001dc2728fefd84ce406f16c8dcc2 # v3.5.1
+  # The shared static-checks block, one job and one checkout for three parts. The secrets part
+  # runs gitleaks over the full history first. The supply-chain part runs osv-scanner, cargo-deny
+  # (advisories block here), pip-audit and zizmor over the whole tree, and every severity fails.
+  # The security part runs actionlint, the SHA-pin check and the OpenSSF Scorecard (report-only).
+  static-checks:
+    name: Static checks
+    uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
     permissions:
       contents: read
       actions: read
-
-  # gitleaks over the full history.
-  secrets-scan:
-    uses: sjors-agentic/ci-workflows/.github/workflows/secrets-scan.yml@788846eab4f001dc2728fefd84ce406f16c8dcc2 # v3.5.1
-    permissions:
-      contents: read
+    with:
+      supply-chain-mode: full
+      supply-chain-severity: low
 
   # Only these upload jobs hold security-events: write.
   sarif-supply-chain:
-    needs: supply-chain
-    if: ${{ !cancelled() && needs.supply-chain.outputs.sarif == 'true' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/sarif-upload.yml@788846eab4f001dc2728fefd84ce406f16c8dcc2 # v3.5.1
+    needs: static-checks
+    if: ${{ !cancelled() && needs.static-checks.outputs.supply-chain-sarif == 'true' }}
+    uses: sjors-agentic/ci-workflows/.github/workflows/sarif-upload.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
     permissions:
       contents: read
       security-events: write
@@ -190,9 +181,9 @@ jobs:
       category-prefix: supply-chain
 
   sarif-security:
-    needs: security
-    if: ${{ !cancelled() && needs.security.outputs.sarif == 'true' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/sarif-upload.yml@788846eab4f001dc2728fefd84ce406f16c8dcc2 # v3.5.1
+    needs: static-checks
+    if: ${{ !cancelled() && needs.static-checks.outputs.security-sarif == 'true' }}
+    uses: sjors-agentic/ci-workflows/.github/workflows/sarif-upload.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
     permissions:
       contents: read
       security-events: write
@@ -202,9 +193,9 @@ jobs:
       category-prefix: security
 
   sarif-secrets-scan:
-    needs: secrets-scan
-    if: ${{ !cancelled() && needs.secrets-scan.outputs.sarif == 'true' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/sarif-upload.yml@788846eab4f001dc2728fefd84ce406f16c8dcc2 # v3.5.1
+    needs: static-checks
+    if: ${{ !cancelled() && needs.static-checks.outputs.secrets-scan-sarif == 'true' }}
+    uses: sjors-agentic/ci-workflows/.github/workflows/sarif-upload.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
     permissions:
       contents: read
       security-events: write
@@ -215,7 +206,7 @@ jobs:
 
   # CodeQL advanced setup, one leg per language, on hosted runners.
   codeql:
-    uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@788846eab4f001dc2728fefd84ce406f16c8dcc2 # v3.5.1
+    uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
     permissions:
       contents: read
       security-events: write

@@ -78,13 +78,15 @@ FLAGS = (
 )
 
 # The fast stage: the lint and generated-file checks (`fast-checks`), the Rust static checks and
-# the static-checks job (the secrets, supply-chain and workflow-security scans). Every other plan
+# the static-checks job (the secrets, supply-chain and workflow-security scans) and the hygiene
+# job (cargo-shear and vulture). Every other plan
 # key is slow: it runs more than about 2 minutes, or starts late in the queue.
 FAST = frozenset(
     {
         "fast-checks",
         "rust-static",
         "static-checks",
+        "hygiene",
     }
 )
 
@@ -145,6 +147,7 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         "heavy": heavy,
         "fast-checks": True,
         "static-checks": scans,
+        "hygiene": scans,
         "codeql": event == "workflow_dispatch",
         "test-tools": lanes["test-tools"],
         "pytest": lanes["test-sdk"] or lanes["test-contracts"] or on("diagram-adapter"),

@@ -235,7 +235,7 @@ jobs:
       - name: List the changed files
         id: changed
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-        uses: sjors-agentic/ci-workflows/actions/changed-files@eb63735ff426eb8373feadb52f2de828c5398242 # v3.5.2
+        uses: sjors-agentic/ci-workflows/actions/changed-files@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
 
       # Which platform legs `rust-os` runs: each leg whose surface units, a root config
       # file, a lockfile, a workflow or an unknown path the change touches. macOS never runs
@@ -550,6 +550,8 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           # The worktree's mise.toml is the checkout's, outside the directory mise-action trusts.
           MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}:${{ steps.hooks-tree.outputs.dir }}
+          # The shared hygiene job runs cargo-shear and enforces it.
+          SKIP: cargo-shear
         run: |
           set -euo pipefail
           # HOOK_TOOLS is a list of mise tool names, so the word splitting is intended.
@@ -1709,6 +1711,7 @@ jobs:
       - fast-checks
       - rust-static
       - static-checks
+      - hygiene
     if: >-
       ${{ !cancelled() && !failure() &&
       needs.changes.outputs.heavy == 'true' }}
@@ -2097,7 +2100,7 @@ jobs:
 
   # The shared static-checks block (sjors-agentic/ci-workflows docs/static-checks.md): the
   # supply-chain and workflow-security parts in one job, so a run pays for one runner and
-  # one checkout. Its secrets-scan part is on: ci-workflows v3.5.1 runs the gitleaks history
+  # one checkout. Its secrets-scan part is on: ci-workflows v3.6.0 runs the gitleaks history
   # scan first after the shared setup, then the supply-chain and security parts, so a
   # timeout in either cannot hide the secret-specific result. It runs on every pull request, merge-group entry and manual
   # dispatch; a push to main skips it, because the merge group scanned the same tree. The
@@ -2117,7 +2120,7 @@ jobs:
     name: Static checks
     needs: changes
     if: github.event_name != 'push'
-    uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@788846eab4f001dc2728fefd84ce406f16c8dcc2 # v3.5.1
+    uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
     # The shared job asks for actions: read (the security part's Scorecard); a call must grant it.
     permissions:
       contents: read
@@ -2129,6 +2132,29 @@ jobs:
       supply-chain-report-only: cargo-deny
       security-scorecard: false
 
+  # The shared hygiene block (sjors-agentic/ci-workflows docs/hygiene.md): cargo-shear for unused
+  # Rust dependencies and vulture at confidence 100 for dead Python, both enforced. It runs where
+  # static-checks does. A pull request and a queue entry fail only on a finding that the base lacks
+  # (`policy: ratchet`); a dispatch judges every finding. The Python roots are the live ones:
+  # packages/slopvac-lint is the frozen 2.x reference, so `exclude-paths` drops its findings and
+  # no baseline names it. vulture_allowlist.py names the fixtures that look unused. The complexity
+  # check stays in the `complexity` lint suite until ci-workflows v3.7.0 can exclude the frozen tree.
+  # The prek `cargo-shear` hook does not run in `fast-checks`: this job runs it.
+  hygiene:
+    name: Hygiene
+    needs: changes
+    if: github.event_name != 'push'
+    uses: sjors-agentic/ci-workflows/.github/workflows/hygiene.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+    permissions:
+      contents: read
+    with:
+      policy: ratchet
+      checks: shear vulture
+      enforce: shear vulture
+      vulture-paths: packages/slopvac-plugin scripts tests evals
+      vulture-whitelist: vulture_allowlist.py
+      exclude-paths: packages/slopvac-lint/**
+
   # A manual dispatch of CI runs CodeQL too, as the old security.yml did; nightly.yml runs
   # it on its schedule. The shared codeql.yml runs on dispatch and the schedule only.
   # Like `heavy`, it waits for the fast jobs and runs only when none of them failed.
@@ -2139,10 +2165,11 @@ jobs:
       - fast-checks
       - rust-static
       - static-checks
+      - hygiene
     if: >-
       ${{ !cancelled() && !failure() &&
       github.event_name == 'workflow_dispatch' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@788846eab4f001dc2728fefd84ce406f16c8dcc2 # v3.5.1
+    uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
     permissions:
       contents: read
       security-events: write
@@ -2174,6 +2201,7 @@ jobs:
       - changes
       - fast-checks
       - static-checks
+      - hygiene
       - codeql
       - pytest
       - test-tools
@@ -2188,7 +2216,7 @@ jobs:
       - action-contract
       - docs-site
     if: ${{ always() && github.event_name != 'push' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@788846eab4f001dc2728fefd84ce406f16c8dcc2 # v3.5.1
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}
