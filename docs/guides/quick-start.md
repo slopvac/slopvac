@@ -35,7 +35,7 @@ Run `slopvac lint` with the files you want to check. In a terminal, slopvac grou
 
 <!-- embed: scenario/quick-start/lint-the-note -->
 
-The note fails. Three rules report six findings in ten words: five errors and one warning. The report also scores each document from 0 to 100, and this note scores 0.
+The note fails. Three rules report six findings in 13 words: five errors and one warning. The report also scores each document from 0 to 100, and this note scores 0.
 
 slopvac compares each document with the thresholds of the profile, and a document passes its gate only when it meets every threshold. The `normal` profile also sets limits for finding density and for Unicode dashes. The [threshold table](../contract/profiles.md#2-thresholds) lists them all. Two thresholds fail this note: it has errors, and its score is below 70. The report lists both reasons, so `slopvac lint` exits with code 1.
 
@@ -45,7 +45,7 @@ The second finding of the note shows the parts of a finding:
 
 - The rule id is `core:prose-inflation.slop-lexicon`. The part before the colon names the plugin that owns the rule, and `core` is the built-in set. The rest names the category and the rule.
 - The severity is `error`, so this finding alone fails the gate.
-- The finding points at line 1, column 4, where the matched text is `delve`.
+- The finding points at line 1, column 4, where the matched text is `leverage`.
 - The message says what to do: delete the word or replace it with a measurable claim.
 
 To learn more about a rule, run `slopvac explain` with its id. The explanation includes these parts:

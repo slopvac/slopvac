@@ -35,7 +35,7 @@ rule_ids = [
 ]
 [steps.expect]
 "summary.passed" = false
-"summary.words" = 10
+"summary.words" = 13
 "summary.errors" = 5
 "summary.warnings" = 1
 "summary.score" = 0.0
@@ -44,7 +44,7 @@ rule_ids = [
 "documents.0.findings.1.severity" = "error"
 "documents.0.findings.1.line" = 1
 "documents.0.findings.1.column" = 4
-"documents.0.findings.1.matched_text" = "delve"
+"documents.0.findings.1.matched_text" = "leverage"
 
 [[steps]]
 name = "Explain a rule"
