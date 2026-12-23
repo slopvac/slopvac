@@ -51,7 +51,7 @@ class Unit:
     package: str
     # Empty: every target of the package. Otherwise test targets, `lib` for the unit tests.
     targets: tuple[str, ...] = ()
-    # A nextest filterset over this unit's tests, ANDed with the unit's binaries.
+    # A nextest filterset over this unit's tests, combined (and) with the unit's binaries.
     tests: str = ""
 
 
