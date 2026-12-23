@@ -257,30 +257,6 @@ fn the_notice_of_a_missing_file_through_a_link_to_an_outside_directory_shows_it_
     Ok(())
 }
 
-/// An ordinary path setting that resolves to an in-root file named like a URL shows its full
-/// resolved path: the target name is never scanned as a URL.
-#[cfg(unix)]
-#[test]
-fn a_path_setting_resolving_to_an_in_root_file_named_like_a_url_shows_its_full_path() -> TestResult
-{
-    let dir = project_with("schema_version = 3\n[terms]\nfiles = [\"alias\"]\n")?;
-    fs::create_dir(dir.path().join("lists:archive?old"))?;
-    fs::write(dir.path().join("lists:archive?old/list.toml"), "")?;
-    std::os::unix::fs::symlink("lists:archive?old/list.toml", dir.path().join("alias"))?;
-    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))?;
-    assert_eq!(
-        setting(&doc, "terms.files")?["value"],
-        json!(["lists:archive?old/list.toml"]),
-        "{doc}"
-    );
-    let text = explain(dir.path(), &["a.md"]);
-    assert!(
-        text.contains("terms.files = [\"lists:archive?old/list.toml\"]"),
-        "{text}"
-    );
-    Ok(())
-}
-
 /// A link under the config root to a directory outside it shows as external in both forms.
 #[cfg(unix)]
 #[test]
@@ -346,109 +322,6 @@ fn a_whole_value_url_loses_the_whole_query(#[case] value: &str) -> TestResult {
     Ok(())
 }
 
-/// An authorityless URL in a path setting loses its query in both forms, also with a malformed
-/// escape in the query.
-#[rstest]
-#[case::subject("mailto:reader@example.test?subject=REDACT_ME")]
-#[case::fragment("mailto:reader@example.test#REDACT_ME")]
-#[case::bad_escape("mailto:reader@example.test?subject=50% REDACT_ME")]
-fn an_authorityless_url_in_a_path_setting_loses_its_query(#[case] value: &str) -> TestResult {
-    let dir = project_with(&format!(
-        "schema_version = 3\n[terms]\nfiles = [{value:?}]\n"
-    ))?;
-    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))?;
-    assert!(!doc.to_string().contains("REDACT_ME"), "{doc}");
-    assert_eq!(
-        setting(&doc, "terms.files")?["value"],
-        json!(["mailto:reader@example.test"]),
-        "{doc}"
-    );
-    let text = explain(dir.path(), &["a.md"]);
-    assert!(!text.contains("REDACT_ME"), "{text}");
-    assert!(
-        text.contains("terms.files = [\"mailto:reader@example.test\"]"),
-        "{text}"
-    );
-    Ok(())
-}
-
-/// `lists://archive%/list.toml` is a legal Unix path the loader follows: a link `archive%` out
-/// of the root shows as external in both forms, though the text is not a valid URL.
-#[cfg(unix)]
-#[test]
-fn a_path_setting_through_a_link_with_a_bare_percent_shows_as_external() -> TestResult {
-    let outside = tempfile::tempdir()?;
-    let dir =
-        project_with("schema_version = 3\n[terms]\nfiles = [\"lists://archive%/list.toml\"]\n")?;
-    fs::create_dir(dir.path().join("lists:"))?;
-    std::os::unix::fs::symlink(outside.path(), dir.path().join("lists:/archive%"))?;
-    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))?;
-    assert_eq!(
-        setting(&doc, "terms.files")?["value"],
-        json!(["<external>/list.toml"]),
-        "{doc}"
-    );
-    let text = explain(dir.path(), &["a.md"]);
-    assert!(
-        text.contains("terms.files = [\"<external>/list.toml\"]"),
-        "{text}"
-    );
-    Ok(())
-}
-
-/// An external config's `mailto:` path setting shows as external with no query, in both forms.
-#[test]
-fn an_external_authorityless_url_path_setting_shows_no_query() -> TestResult {
-    let outer = tempfile::tempdir()?;
-    let proj = outer.path().join("proj");
-    let shared = outer.path().join("shared");
-    fs::create_dir(&proj)?;
-    fs::create_dir(&shared)?;
-    fs::write(
-        proj.join("slopvac.toml"),
-        "schema_version = 3\nextends = [\"../shared/base.toml\"]\n",
-    )?;
-    fs::write(proj.join("a.md"), "# Title\n\nText.\n")?;
-    fs::write(
-        shared.join("base.toml"),
-        "schema_version = 3\n[terms]\nfiles = [\"mailto:reader@example.test?subject=PRIVATE\"]\n",
-    )?;
-    let json_out = explain(&proj, &["--format", "json", "a.md"]);
-    let text = explain(&proj, &["a.md"]);
-    for out in [&json_out, &text] {
-        assert!(!out.contains("PRIVATE"), "{out}");
-        assert!(!out.contains("subject="), "{out}");
-    }
-    assert!(
-        text.contains("terms.files = [\"<external>/mailto:reader@example.test\"]"),
-        "{text}"
-    );
-    let doc: Value = serde_json::from_str(&json_out)?;
-    assert_eq!(
-        setting(&doc, "terms.files")?["value"],
-        json!(["<external>/mailto:reader@example.test"]),
-        "{doc}"
-    );
-    Ok(())
-}
-
-/// A real in-root path `lists://archive%/list.toml` shows as that path, not as `lists:`.
-#[cfg(unix)]
-#[test]
-fn an_in_root_path_with_a_bare_percent_shows_in_full() -> TestResult {
-    let dir =
-        project_with("schema_version = 3\n[terms]\nfiles = [\"lists://archive%/list.toml\"]\n")?;
-    fs::create_dir_all(dir.path().join("lists:/archive%"))?;
-    fs::write(dir.path().join("lists:/archive%/list.toml"), "")?;
-    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))?;
-    assert_eq!(
-        setting(&doc, "terms.files")?["value"],
-        json!(["lists:/archive%/list.toml"]),
-        "{doc}"
-    );
-    Ok(())
-}
-
 /// A URL value with a bare percent in its query keeps its scheme, host and path.
 #[test]
 fn a_url_with_a_bare_percent_in_its_query_keeps_its_path() -> TestResult {
@@ -461,5 +334,222 @@ fn a_url_with_a_bare_percent_in_its_query_keeps_its_path() -> TestResult {
         json!(["https://example.test/list"]),
         "{doc}"
     );
+    Ok(())
+}
+
+/// The file-system setup a labelled value needs, made under `outer`, which holds the project in
+/// `proj/` and a directory outside it in `outside/`.
+#[derive(Debug, Clone, Copy)]
+enum Setup {
+    /// Nothing exists at the value.
+    None,
+    /// The value names a file that exists, at the path the operating system reads.
+    File(&'static str),
+    /// `proj/<name>` is a link to `outside/`.
+    LinkOut(&'static str),
+    /// `outer/back` is a link to `proj/inside/`, so `../back/...` lies inside.
+    LinkBackIn,
+}
+
+impl Setup {
+    fn make(self, outer: &Path) -> TestResult {
+        let proj = outer.join("proj");
+        match self {
+            Self::None => {}
+            Self::File(path) => {
+                let file = proj.join(path);
+                fs::create_dir_all(file.parent().ok_or("a parent")?)?;
+                fs::write(file, "")?;
+            }
+            #[cfg(unix)]
+            Self::LinkOut(name) => {
+                std::os::unix::fs::symlink(outer.join("outside"), proj.join(name))?;
+            }
+            #[cfg(unix)]
+            Self::LinkBackIn => {
+                fs::create_dir(proj.join("inside"))?;
+                std::os::unix::fs::symlink(proj.join("inside"), outer.join("back"))?;
+            }
+            #[cfg(not(unix))]
+            Self::LinkOut(_) | Self::LinkBackIn => {}
+        }
+        Ok(())
+    }
+}
+
+/// The text that no output may hold for these values.
+const SECRET: &str = "REDACT_ME";
+
+/// The labels of path-setting values from the security reviews of slopvac-8l4.23.209, in both
+/// forms, as the final value and as a replaced one, for both path settings. The label is exact,
+/// the run exits 0, and neither stream holds the secret or a panic.
+#[rstest]
+#[case::url_over_an_existing_collapsed_path(
+    "https://user:REDACT_ME@example.test/list.toml",
+    Setup::File("https:/user:REDACT_ME@example.test/list.toml"),
+    "https://example.test/list.toml"
+)]
+#[case::url_query_after_a_slash_under_an_outside_link(
+    "https://example.test/list.toml?token=prefix/REDACT_ME",
+    Setup::LinkOut("https:"),
+    "https://example.test/list.toml"
+)]
+#[case::url_with_user_info_and_no_path_under_an_outside_link(
+    "https://user:REDACT_ME@example.test",
+    Setup::LinkOut("https:"),
+    "https://example.test/"
+)]
+#[case::query_before_the_at_sign(
+    "https://user:REDACT_ME?x@example.test",
+    Setup::LinkOut("https:"),
+    "<redacted>"
+)]
+#[case::colon_name_under_an_outside_link(
+    "link:?token=prefix/REDACT_ME",
+    Setup::LinkOut("link:?token=prefix"),
+    "<redacted>"
+)]
+#[case::text_before_a_url(
+    "aé https://demo:REDACT_ME@example.test/list.toml",
+    Setup::None,
+    "<redacted>"
+)]
+#[case::climb_into_the_project_through_a_link(
+    "../back/https://demo:REDACT_ME@example.test/list.toml",
+    Setup::LinkBackIn,
+    "<redacted>"
+)]
+#[case::mailto_query(
+    "mailto:reader@example.test?subject=REDACT_ME",
+    Setup::None,
+    "<redacted>"
+)]
+#[case::mailto_fragment("mailto:reader@example.test#REDACT_ME", Setup::None, "<redacted>")]
+#[case::bare_percent_host_is_a_url(
+    "lists://archive%/list.toml",
+    Setup::File("lists:/archive%/list.toml"),
+    "lists://archive%/list.toml"
+)]
+#[case::space_and_query(
+    "my notes?draft.toml",
+    Setup::File("my notes?draft.toml"),
+    "my notes?draft.toml"
+)]
+#[case::space_and_fragment(
+    "my notes#v2.toml",
+    Setup::File("my notes#v2.toml"),
+    "my notes#v2.toml"
+)]
+#[case::drive_backslash(
+    "C:\\drafts\\notes#draft.toml",
+    Setup::None,
+    "C:\\drafts\\notes#draft.toml"
+)]
+#[case::drive_slash_query(
+    "C:/drafts/notes?draft.toml",
+    Setup::None,
+    "C:/drafts/notes?draft.toml"
+)]
+#[case::drive_double_slash("C://drafts/notes.toml", Setup::None, "C:/drafts/notes.toml")]
+#[case::link_into_the_project("alias", Setup::File("lists:archive?old/list.toml"), "alias")]
+fn a_path_setting_value_shows_its_label(
+    #[case] value: &str,
+    #[case] setup: Setup,
+    #[case] label: &str,
+) -> TestResult {
+    if cfg!(not(unix)) && matches!(setup, Setup::LinkOut(_) | Setup::LinkBackIn) {
+        return Ok(());
+    }
+    let outer = tempfile::tempdir()?;
+    let proj = outer.path().join("proj");
+    fs::create_dir_all(outer.path().join("outside"))?;
+    fs::create_dir(&proj)?;
+    // Both path settings hold the value. An override for `a.md` replaces it, so the record of
+    // `a.md` lists it as replaced and the record of `b.md` shows it as the final value.
+    fs::write(
+        proj.join("slopvac.toml"),
+        format!(
+            "schema_version = 3\n\n[terms]\nfiles = [{value:?}]\nblocklists = [{value:?}]\n\n[[overrides]]\nfiles = [\"a.md\"]\n\n[overrides.terms]\nfiles = [\"plain.toml\"]\nblocklists = [\"plain.toml\"]\n"
+        ),
+    )?;
+    for input in ["a.md", "b.md"] {
+        fs::write(proj.join(input), "# Title\n\nText.\n")?;
+    }
+    setup.make(outer.path())?;
+    #[cfg(unix)]
+    if value == "alias" {
+        std::os::unix::fs::symlink("lists:archive?old/list.toml", proj.join("alias"))?;
+    }
+    // Per input: the final value, and the value it replaced.
+    let expected = [
+        (json!(["plain.toml"]), Some(json!([label]))),
+        (json!([label]), None),
+    ];
+    let mut outputs = Vec::new();
+    for format in ["json", "text"] {
+        let out = slopvac(&proj)
+            .args([
+                "lint",
+                "--explain-config",
+                "--format",
+                format,
+                "a.md",
+                "b.md",
+            ])
+            .output()?;
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        let (stdout, stderr) = (
+            String::from_utf8(out.stdout)?,
+            String::from_utf8(out.stderr)?,
+        );
+        assert!(!stderr.contains("panicked"), "{stderr}");
+        for key in ["terms.files", "terms.blocklists"] {
+            for (index, (shown, replaced_by)) in expected.iter().enumerate() {
+                if format == "json" {
+                    let doc: Value = serde_json::from_str(&stdout)?;
+                    let entry = doc["inputs"][index]["settings"]
+                        .as_array()
+                        .ok_or("a `settings` list")?
+                        .iter()
+                        .find(|s| s["key"] == json!(key))
+                        .ok_or_else(|| format!("no `{key}` setting in {doc}"))?;
+                    assert_eq!(&entry["value"], shown, "{doc}");
+                    assert_eq!(
+                        entry["replaced"].get(0).map(|r| &r["value"]),
+                        replaced_by.as_ref(),
+                        "{doc}"
+                    );
+                } else {
+                    // The record of the input, its setting's line, then the line of the value
+                    // it replaced, if any. The text form escapes each value for the terminal.
+                    let record = stdout.split("\n\n").nth(index).ok_or("a record")?;
+                    let prefix = format!("{key} = ");
+                    let mut lines = record.lines().skip_while(|l| !l.starts_with(&prefix));
+                    let value_of = |line: Option<&str>, prefix: &str| {
+                        line.and_then(|l| l.trim_start().strip_prefix(prefix))
+                            .and_then(|rest| rest.split("  [").next())
+                            .map(str::to_owned)
+                    };
+                    assert_eq!(
+                        value_of(lines.next(), &prefix),
+                        Some(slopvac_sanitize::line(&shown.to_string())),
+                        "{stdout}"
+                    );
+                    assert_eq!(
+                        value_of(lines.next(), "replaced "),
+                        replaced_by
+                            .as_ref()
+                            .map(|v| slopvac_sanitize::line(&v.to_string())),
+                        "{stdout}"
+                    );
+                }
+            }
+        }
+        outputs.push(stdout);
+        outputs.push(stderr);
+    }
+    for out in outputs {
+        assert!(!out.contains(SECRET), "{out}");
+    }
     Ok(())
 }

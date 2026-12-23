@@ -171,6 +171,9 @@ ureq = { version = "=3.5.2", default-features = false, features = [
   "rustls",
   "platform-verifier",
 ] }
+# `--explain-config` classifies a path-setting value as a URL with the WHATWG parser, so no
+# label is cut from the text by hand (slopvac-8l4.23.209).
+url = "2.5"
 # No default features and none added: the Office reader takes only ZIP metadata and header
 # checks from zip, and inflates entries itself with the workspace `flate2` entry and its
 # Rust backend. Office and ODF use only the stored and deflate methods, so no codec, no
