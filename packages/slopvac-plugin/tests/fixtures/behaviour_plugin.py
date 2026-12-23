@@ -11,7 +11,7 @@ import sys
 import threading
 import time
 
-from slopvac_plugin import Plugin, RpcError, Span, Tag
+from slopvac_plugin import Plugin, RecipeFile, RpcError, Span, Tag
 
 mode = sys.argv[1] if len(sys.argv) > 1 else ""
 plugin = Plugin(
@@ -106,6 +106,12 @@ def chatty(doc, ctx):
 @plugin.tagger("features")
 def features(doc, ctx):
     return [Tag("prose", doc.span(0, 0), 1.0, ",".join(sorted(ctx.features)))]
+
+
+@plugin.recipe("planned")
+def planned(harness, options, ctx):
+    """Plans the files the `files` option lists, each as `[path, action, content]`."""
+    return [RecipeFile(*file) for file in options["files"]]
 
 
 if __name__ == "__main__":

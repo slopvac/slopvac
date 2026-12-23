@@ -28,6 +28,7 @@ mod driver;
 mod frame;
 mod in_flight;
 mod limits;
+mod output_rule;
 mod reply;
 mod strict;
 mod typed;
@@ -59,6 +60,7 @@ pub use limits::{
     DEFAULT_MAX_MESSAGE_BYTES, MAX_EDITS_PER_DOCUMENT, MAX_IN_FLIGHT_CEILING, MAX_INSERTED_BYTES,
     MAX_REQUEST_ID, MIN_MESSAGE_BYTES, PRE_INIT_MAX_BODY, REQUEST_CANCELLED_MESSAGE,
 };
+pub use output_rule::OutputRule;
 pub use reply::{
     Envelope, EnvelopeError, ReplyBody, ReplyError, Span, WireError, checked, is_kebab,
     match_entries, parse_error_object, read_envelope,

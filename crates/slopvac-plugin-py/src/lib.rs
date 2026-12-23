@@ -574,7 +574,9 @@ impl Recipe for PyHook {
                 .map(|(path, action, content)| match (action.as_str(), content) {
                     ("write", Some(content)) => Ok(RecipeFile::write(path, content)),
                     ("merge", Some(content)) => Ok(RecipeFile::merge(path, content)),
-                    ("remove", None) => Ok(RecipeFile::remove(path)),
+                    // Content is optional on a remove (the schema requires it only for write
+                    // and merge), and the host ignores it, so a remove never carries it.
+                    ("remove", _) => Ok(RecipeFile::remove(path)),
                     _ => Err(Failure::Failed),
                 })
                 .collect()

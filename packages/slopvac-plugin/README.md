@@ -20,7 +20,7 @@ What the driver does for you:
 - **Host faults.** A host that keeps more than `maxInFlight` requests pending ends the plugin with exit status 1, as a framing error does (section 6.1). The 0.2 SDK waited for a free slot instead.
 - **Standard output.** `run()` points `print`, logging and descriptor 1 at standard error. Only frames reach the real standard output.
 - **Offline mode.** When the host sets `offline`, the driver answers a provider request with `offline` (-32007) and skips the handler.
-- **Output checks.** Before it sends a result, it checks spans, fixer edits, scores, recipe paths and the binary budgets. Output that breaks a rule fails its document with `internal-error`, and the SDK logs the cause without document text.
+- **Output checks.** Before it sends a result, it checks spans, fixer edits, scores, recipe paths and the binary budgets. Output that breaks a rule fails its document with `internal-error`. The driver then writes `slopvac-plugin: output-invalid[<code>]` to standard error, with no document text. The code is the id of the host's message for that rule. The generated Rust reference of `slopvac_plugin::OutputRule` lists the codes.
 
 Spans are UTF-8 byte offsets. `Document.span(start, end)` converts character offsets, and `Document.data` holds the bytes. It raises `ValueError` for offsets that [the position contract](../../docs/contract/positions.md) calls invalid: outside the text, a start after the end, or between the CR and LF of one CRLF.
 

@@ -9,7 +9,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use serde_json::{Value, json};
 use slopvac_plugin::{
     BinaryDocument, BinaryError, BinaryOutcome, BinarySegment, Context, Document, HookError,
-    Plugin, Segment, Span, Tag, encode_frame, read_frame,
+    Plugin, RecipeFile, Segment, Span, Tag, encode_frame, read_frame,
 };
 
 #[cfg(test)]
@@ -163,7 +163,7 @@ mod host {
             self.send(
                 &json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
                 "protocolVersion": 1, "hostInfo": {"name": "t", "version": "1"},
-                "capabilities": {"hooks": ["tagger", "extractor", "binary-extractor"], "features": []},
+                "capabilities": {"hooks": ["tagger", "extractor", "binary-extractor", "recipe"], "features": []},
                 "offline": false,
                 "limits": {"maxMessageBytes": max_message_bytes, "maxBatchDocuments": 64}}}),
             );
@@ -662,4 +662,46 @@ fn a_plugin_error_keeps_its_data_and_the_others_stand() {
             "retry_after": 3, "detail": {"at": [1, 2]}, "slopvac_code": "quota-exceeded"}})
     );
     assert_eq!(entry(&reply, "good")["tags"], json!([]));
+}
+
+/// The plan of a recipe that writes one file at the path the `path` option names.
+#[cfg(test)]
+fn plan_at(path: &str) -> Value {
+    let plan = |_: &str, options: &serde_json::Map<String, Value>, _: &Context| {
+        Ok(vec![RecipeFile::write(
+            options["path"].as_str().unwrap(),
+            "x",
+        )])
+    };
+    let plugin = Plugin::new("test", "1")
+        .unwrap()
+        .recipe("r", &["h"], plan)
+        .unwrap();
+    let mut host = Host::start(plugin);
+    host.initialize(1 << 24);
+    host.send(&json!({"jsonrpc": "2.0", "id": 2, "method": "recipe/plan",
+        "params": {"harness": "h", "recipe": "r", "options": {"path": path}}}));
+    host.recv()
+}
+
+/// `RecipeFile.path` matches with ECMAScript `.`, which no line terminator matches, so a path
+/// with any of the four is output the schema refuses.
+#[rstest::rstest]
+#[case::line_feed("a\nb")]
+#[case::carriage_return("a\rb")]
+#[case::line_separator("a\u{2028}b")]
+#[case::paragraph_separator("a\u{2029}b")]
+fn a_recipe_path_with_a_line_terminator_is_invalid_output(#[case] path: &str) {
+    let reply = plan_at(path);
+    assert_eq!(reply["error"]["code"], -32603, "{reply}");
+    assert_eq!(reply["error"]["data"]["slopvac_code"], "internal-error");
+}
+
+#[test]
+fn a_recipe_path_with_other_whitespace_is_planned() {
+    let reply = plan_at("a b\tc\u{85}d");
+    assert_eq!(
+        reply["result"]["files"],
+        json!([{"path": "a b\tc\u{85}d", "action": "write", "content": "x"}])
+    );
 }

@@ -93,9 +93,10 @@ slow-timeout = { period = "120s", terminate-after = 3 }
 # The repository's uv environment, with the Python SDK as an editable install, so maturin builds
 # its native module from crates/slopvac-plugin-py. The tests that run the SDK as installed use
 # it: the Python conformance referee, and the host tests that copy the installed SDK into a
-# plugin tree (sdk_hooks, and the trust-gate case of trust).
+# plugin tree (sdk_hooks, and the trust-gate case of trust). Those tests import the module with
+# the host Python, so the script builds for the host even on a musl leg.
 [scripts.setup.build-plugin-py-env]
-command = "uv sync --locked --extra dev --all-packages --no-install-package slopvac"
+command = "bash scripts/ci/build-plugin-py-env.sh"
 slow-timeout = { period = "300s", terminate-after = 2 }
 
 [[profile.ci.scripts]]

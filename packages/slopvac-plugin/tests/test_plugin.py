@@ -172,6 +172,14 @@ def test_span_past_the_end_is_never_sent(start):
     reply = s.request("tagger/tag", mixed_batch("bad-span"))
     # Section 5.3: output that breaks a rule fails its document; the others stand.
     document_error(reply, -32603, "internal-error")
+    result_of(s.request("shutdown"))
+    s.notify("exit")
+    assert s.wait(5) == 0
+    # The log names the broken rule by its registry id, once, and carries no document data.
+    lines = s.stderr_after_exit(5).splitlines()
+    rule = "slopvac-plugin: output-invalid[plugins-hooks-tag-span]"
+    assert [line for line in lines if "output-invalid" in line] == [rule]
+    assert not [line for line in lines if "past the end" in line or "héllo" in line]
 
 
 def test_crash_in_a_hook_is_internal_error_and_the_log_omits_the_message(start):
@@ -204,6 +212,31 @@ def test_a_plugin_error_reaches_the_wire_with_its_data(start):
             "slopvac_code": "quota-exceeded",
         },
     }
+
+
+def plan(start, *files: list) -> dict:
+    s = start(script("behaviour_plugin.py"))
+    handshake(s)
+    params = {"harness": "h", "recipe": "planned", "options": {"files": list(files)}}
+    return s.request("recipe/plan", params)
+
+
+def test_a_remove_with_content_is_planned_as_a_remove(start):
+    """0.2 accepted content on a remove, and the schema allows it: the plan stands."""
+    reply = plan(start, ["old.md", "remove", ""], ["new.md", "write", "x"])
+    assert result_of(reply) == {
+        "files": [
+            {"path": "old.md", "action": "remove"},
+            {"path": "new.md", "action": "write", "content": "x"},
+        ]
+    }
+
+
+@pytest.mark.parametrize("terminator", ["\n", "\r", "\u2028", "\u2029"])
+def test_a_recipe_path_with_a_line_terminator_is_never_sent(start, terminator):
+    """The schema's ECMAScript `.` matches no line terminator, so the path breaks it."""
+    reply = plan(start, [f"a{terminator}b", "write", "x"])
+    error_of(reply, -32603, "internal-error")
 
 
 def test_reply_over_the_limit_becomes_message_too_large(start):

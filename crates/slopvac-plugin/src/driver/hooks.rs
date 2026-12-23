@@ -8,12 +8,14 @@
 //! Output that breaks a rule of a reporter, provider or recipe fails the request.
 
 use std::collections::HashSet;
+use std::io::Write as _;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::limits::{MAX_EDITS_PER_DOCUMENT, MAX_INSERTED_BYTES};
+use crate::output_rule::OutputRule;
 use crate::reply::Span;
 use crate::strict::Overflow;
 use crate::typed::from_value;
@@ -265,7 +267,7 @@ fn fit<T: Serialize>(id: u64, result: Result<T, Outcome>, max_body: usize) -> Ou
     match success_body(id, &result) {
         Ok(body) if body.len() <= max_body => Outcome::Body(body),
         Ok(_) => Outcome::Error(ErrorObject::too_large()),
-        Err(_) => Outcome::Error(ErrorObject::internal(OUTPUT_INVALID)),
+        Err(_) => output_invalid(OutputRule::Other),
     }
 }
 
@@ -313,12 +315,29 @@ fn bad_params() -> Outcome {
     Outcome::Error(ErrorObject::invalid_params(BAD_PARAMS))
 }
 
-fn output_invalid() -> Outcome {
-    Outcome::Error(ErrorObject::internal(OUTPUT_INVALID))
+/// The answer to output that breaks `rule`, which [`report`] logs.
+fn output_invalid(rule: OutputRule) -> Outcome {
+    Outcome::Error(invalid_error(rule))
+}
+
+/// The error object of output that breaks `rule`, which [`report`] logs.
+fn invalid_error(rule: OutputRule) -> ErrorObject {
+    report(rule);
+    ErrorObject::internal(OUTPUT_INVALID)
+}
+
+/// Write the line that names the broken rule to standard error, once per invalid output. The
+/// line carries the rule's registry id only, never document data (policies section 1.7).
+fn report(rule: OutputRule) {
+    // A machine-readable code line, not a message: the code names the registry entry.
+    // ast-grep-ignore: user-text-literal
+    let line = format!("slopvac-plugin: output-invalid[{}]\n", rule.code());
+    // Standard error is the plugin's log; losing a line must not fail the request.
+    let _ = std::io::stderr().lock().write_all(line.as_bytes());
 }
 
 /// Output that breaks a rule of the contract.
-struct Invalid;
+struct Invalid(OutputRule);
 
 #[derive(Deserialize)]
 struct WireDocument {
@@ -398,8 +417,8 @@ fn per_document<T: Serialize>(
         }
         let body = match produce(&doc, &selected) {
             Ok(Ok(members)) => EntryBody::Ok(members),
-            Ok(Err(Invalid)) => EntryBody::Err {
-                error: ErrorObject::internal(OUTPUT_INVALID),
+            Ok(Err(Invalid(rule))) => EntryBody::Err {
+                error: invalid_error(rule),
             },
             Err(e) => EntryBody::Err {
                 error: ErrorObject::of_hook(&e).ok_or(Outcome::Cancelled)?,
@@ -419,13 +438,18 @@ struct Tags {
 }
 
 fn check_tags(doc: &Document, tags: Vec<Tag>) -> Result<Tags, Invalid> {
-    let ok = tags.iter().all(|t| {
-        t.span.fits(&doc.text)
-            && crate::is_kebab(&t.kind)
-            && t.confidence.is_finite()
-            && (0.0..=1.0).contains(&t.confidence)
-    });
-    if ok { Ok(Tags { tags }) } else { Err(Invalid) }
+    for t in &tags {
+        if !t.span.fits(&doc.text) {
+            return Err(Invalid(OutputRule::TagSpan));
+        }
+        if !crate::is_kebab(&t.kind) {
+            return Err(Invalid(OutputRule::TagKind));
+        }
+        if !(t.confidence.is_finite() && (0.0..=1.0).contains(&t.confidence)) {
+            return Err(Invalid(OutputRule::TagConfidence));
+        }
+    }
+    Ok(Tags { tags })
 }
 
 #[derive(Serialize)]
@@ -436,8 +460,14 @@ struct Segments {
 fn check_segments(doc: &Document, segments: Vec<super::api::Segment>) -> Result<Segments, Invalid> {
     let mut end = 0;
     for seg in &segments {
-        if !seg.span.fits(&doc.text) || !crate::is_kebab(&seg.context) || seg.span.start < end {
-            return Err(Invalid);
+        if !seg.span.fits(&doc.text) {
+            return Err(Invalid(OutputRule::SegmentSpan));
+        }
+        if !crate::is_kebab(&seg.context) {
+            return Err(Invalid(OutputRule::SegmentContext));
+        }
+        if seg.span.start < end {
+            return Err(Invalid(OutputRule::Other));
         }
         end = seg.span.end;
     }
@@ -454,29 +484,32 @@ struct Edits {
 /// inserted bytes stay within the lesser of 1 MiB and four times the selected spans plus 4 KiB.
 fn check_edits(doc: &Document, findings: &[Finding], edits: Vec<Edit>) -> Result<Edits, Invalid> {
     if edits.len() > MAX_EDITS_PER_DOCUMENT {
-        return Err(Invalid);
+        return Err(Invalid(OutputRule::EditsExceed));
     }
     let mut inserted: u64 = 0;
     for e in &edits {
-        let inside = findings
-            .get(e.finding)
-            .is_some_and(|f| f.span.contains(&e.span));
-        if !e.span.fits(&doc.text) || !inside {
-            return Err(Invalid);
+        if !e.span.fits(&doc.text) {
+            return Err(Invalid(OutputRule::EditSpan));
+        }
+        let Some(finding) = findings.get(e.finding) else {
+            return Err(Invalid(OutputRule::EditMissingFinding));
+        };
+        if !finding.span.contains(&e.span) {
+            return Err(Invalid(OutputRule::EditOutsideFinding));
         }
         inserted = inserted.saturating_add(e.text.len() as u64);
     }
     let spanned: u64 = findings.iter().map(|f| f.span.end - f.span.start).sum();
     let limit = (MAX_INSERTED_BYTES as u64).min(spanned.saturating_mul(4).saturating_add(4096));
     if inserted > limit {
-        return Err(Invalid);
+        return Err(Invalid(OutputRule::InsertedExceed));
     }
     let mut spans: Vec<Span> = edits.iter().map(|e| e.span).collect();
     spans.sort_by_key(|s| (s.start, s.end));
     let mut reach = 0;
     for s in spans {
         if s.start < reach {
-            return Err(Invalid);
+            return Err(Invalid(OutputRule::EditsOverlap));
         }
         reach = reach.max(s.end);
     }
@@ -489,10 +522,12 @@ struct Score {
 }
 
 fn check_score(score: f64) -> Result<Score, Invalid> {
-    if score.is_finite() && score >= 0.0 {
-        Ok(Score { score })
+    if !score.is_finite() {
+        Err(Invalid(OutputRule::ScoreNotNumber))
+    } else if score < 0.0 {
+        Err(Invalid(OutputRule::ScoreNegative))
     } else {
-        Err(Invalid)
+        Ok(Score { score })
     }
 }
 
@@ -584,7 +619,7 @@ fn provider(
                 text: c.text,
                 model: c.model,
             }),
-            Ok(_) => return Err(output_invalid()),
+            Ok(_) => return Err(output_invalid(OutputRule::Other)),
             Err(e) => EntryBody::Err {
                 error: ErrorObject::of_hook(&e).ok_or(Outcome::Cancelled)?,
             },
@@ -612,25 +647,27 @@ fn recipe(h: &dyn Recipe, params: &Value, ctx: &Context) -> Result<Files, Outcom
     let files = h
         .plan(harness, &options, ctx)
         .map_err(|e| request_error(&e))?;
-    let ok = files.iter().all(|f| {
-        relative_path(&f.path) && (f.action == RecipeAction::Remove || f.content.is_some())
-    });
-    if ok {
-        Ok(Files { files })
-    } else {
-        Err(output_invalid())
+    for f in &files {
+        if !relative_path(&f.path) {
+            return Err(output_invalid(OutputRule::RecipePath));
+        }
+        if f.action != RecipeAction::Remove && f.content.is_none() {
+            return Err(output_invalid(OutputRule::RecipeNoContent));
+        }
     }
+    Ok(Files { files })
 }
 
-/// The `RecipeFile.path` pattern: not empty, not absolute, no drive, no backslash and no `..`
-/// segment. The host's check of section 8.2 is the boundary; this keeps a plugin from sending
-/// what the schema refuses.
+/// The `RecipeFile.path` pattern: not empty, not absolute, no drive, no backslash, no `..`
+/// segment and no line terminator. The pattern is ECMAScript, where `.` matches none of the
+/// four line terminators, so a path with one does not match. The host's check of section 8.2
+/// is the boundary; this keeps a plugin from sending what the schema refuses.
 fn relative_path(path: &str) -> bool {
     let drive = matches!(path.as_bytes(), [letter, b':', ..] if letter.is_ascii_alphabetic());
     !path.is_empty()
         && !path.starts_with('/')
         && !drive
-        && !path.contains('\\')
+        && !path.contains(['\\', '\n', '\r', '\u{2028}', '\u{2029}'])
         && !path.split('/').any(|s| s == "..")
 }
 
@@ -705,8 +742,8 @@ fn binary(
         let body = if formats.contains(&doc.format) {
             match h.extract(&doc, ctx) {
                 Ok(outcome) => {
-                    check_binary(&doc, outcome).unwrap_or_else(|Invalid| EntryBody::Err {
-                        error: ErrorObject::internal(OUTPUT_INVALID),
+                    check_binary(&doc, outcome).unwrap_or_else(|Invalid(rule)| EntryBody::Err {
+                        error: invalid_error(rule),
                     })
                 }
                 Err(e) => match ErrorObject::of_binary(&e) {
@@ -732,7 +769,7 @@ fn binary(
 fn fit_binary(id: u64, mut results: Vec<BinaryEntry>, max_body: usize) -> Outcome {
     loop {
         let Ok(body) = success_body(id, &BorrowedResults { results: &results }) else {
-            return output_invalid();
+            return output_invalid(OutputRule::Other);
         };
         if body.len() <= max_body {
             return Outcome::Body(body);
@@ -849,7 +886,7 @@ fn check_binary(
         });
     }
     if !shape_ok {
-        return Err(Invalid);
+        return Err(Invalid(OutputRule::Other));
     }
     let len = doc.bytes.len() as u64;
     let mut locators = HashSet::new();
@@ -864,7 +901,7 @@ fn check_binary(
             && crate::is_kebab(&s.role)
             && s.role.len() <= MAX_ROLE_CHARS;
         if !ok {
-            return Err(Invalid);
+            return Err(Invalid(OutputRule::Other));
         }
     }
     for u in &unsupported {
@@ -873,7 +910,7 @@ fn check_binary(
             .as_ref()
             .is_none_or(|m| !m.is_empty() && !over(m, MAX_NAME_CHARS));
         if !name_ok(&u.part) || !u.locator.as_ref().is_none_or(|l| name_ok(l)) || !media {
-            return Err(Invalid);
+            return Err(Invalid(OutputRule::Other));
         }
     }
     Ok(EntryBody::Ok(BinaryMembers {

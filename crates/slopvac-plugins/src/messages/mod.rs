@@ -59,3 +59,20 @@ pub fn message_entries() -> &'static [Entry] {
         .concat()
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use slopvac_plugin::OutputRule;
+
+    /// The driver of both plugin SDKs logs a broken output rule by its code alone, so each code
+    /// must be an entry here: the registry owns the wording.
+    #[test]
+    fn every_output_rule_the_driver_logs_is_a_registry_entry() {
+        let missing: Vec<&str> = OutputRule::ALL
+            .iter()
+            .map(|rule| rule.code())
+            .filter(|code| !super::message_entries().iter().any(|e| e.code == *code))
+            .collect();
+        assert!(missing.is_empty(), "no registry entry for {missing:?}");
+    }
+}

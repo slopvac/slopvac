@@ -1941,8 +1941,9 @@ def test_the_sdk_environment_setup_runs_for_every_test_of_the_installed_sdk():
     ]
     assert assignment["filter"] == PY_ENV_TESTS
     command = shlex.split(config["scripts"]["setup"][PY_ENV_SETUP]["command"])
-    assert command[:4] == ["uv", "sync", "--locked", "--extra"]
-    assert "--all-packages" in command
+    assert command == ["bash", "scripts/ci/build-plugin-py-env.sh"]
+    script = (ROOT / command[1]).read_text()
+    assert "exec uv sync --locked --extra dev --all-packages" in script
     # Each of those tests runs where the build tree is, never in a shard.
     build_tree = TEST["env"]["BUILD_TREE_TESTS"]
     for term in re.findall(r"binary_id\([^)]*\)", PY_ENV_TESTS):
@@ -1975,8 +1976,11 @@ def test_each_example_has_its_own_binary_filtered_setup_script():
         assert list(ROOT.glob(f"crates/{package}/tests/{test_file}.rs"))
 
 
-def test_a_change_to_the_example_build_script_selects_the_rust_job():
-    assert "rust" in classes_of(["scripts/ci/build-examples.sh"])
+@pytest.mark.parametrize(
+    "script", ["scripts/ci/build-examples.sh", "scripts/ci/build-plugin-py-env.sh"]
+)
+def test_a_change_to_a_setup_script_selects_the_rust_job(script):
+    assert "rust" in classes_of([script])
 
 
 STUB_CARGO = """#!/usr/bin/env bash

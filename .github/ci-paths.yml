@@ -189,6 +189,7 @@ rust:
   # slopvac-plugin-node::conformance compiles the TypeScript SDK's examples with this script.
   - 'scripts/ci/build-ts-examples.sh'
   - 'packages/slopvac-plugin-ts/**'
+  - 'scripts/ci/build-plugin-py-env.sh'
   - 'scripts/ci/build-tree-tests.sh'
   - 'scripts/install_cargo_delta.sh'
   - 'scripts/install_release_archive.sh'
