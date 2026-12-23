@@ -10,6 +10,11 @@ name: Nightly
 # test.yml runs the same scanners on pull requests, merge groups and a manual dispatch:
 # supply-chain audits the whole tree there except on a pull request, and the secrets scan
 # reads the commit range, beside a scan of the tree.
+# Two narrow jobs cover what test.yml no longer runs on a schedule. plugins-check runs every
+# first-party plugin against this checkout and the latest stable v3, as the all-plugin
+# selection of scripts/ci/plugins_check.py does. plugins-check and cache-generated save, on
+# main, the cargo caches that test.yml's plugin and generated-file steps restore but save only
+# on main and skip pushes. The cache keys match test.yml's (tests/test_nightly_cache_writers.py).
 on:
   schedule:
     - cron: "41 3 * * *"
@@ -44,6 +49,109 @@ jobs:
     uses: ./.github/workflows/heavy.yml
     permissions:
       contents: read
+
+  # Every first-party plugin, validated, tested and double-built with the binary from this
+  # checkout and with the latest signed v3 release. A pull request or queue run checks only
+  # the plugins it changes, so an engine change or a new stable release is caught here.
+  # plugins_check.py selects every plugin on a schedule or dispatch, and the steps repeat
+  # test.yml's. The cache step saves the "plugins" key that test.yml restores. No CARGO_* or
+  # RUST* variable is set: rust-cache hashes them into the key.
+  plugins-check:
+    name: Plugins against HEAD and the latest v3
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.4"
+          enable-cache: true
+
+      - name: "Plugins: Select every plugin"
+        id: select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: python3 scripts/ci/plugins_check.py select
+
+      - name: "Plugins: Cache cargo artifacts"
+        if: steps.select.outputs.changed == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: plugins
+          add-job-id-key: "false"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: "Plugins: Build the slopvac binary"
+        if: steps.select.outputs.changed == 'true'
+        run: cargo build --release --locked -p slopvac
+
+      - name: "Plugins: Validate, test and double-build with the HEAD binary"
+        if: steps.select.outputs.changed == 'true'
+        env:
+          DIRS: ${{ steps.select.outputs.dirs }}
+        run: >-
+          python3 scripts/ci/plugins_check.py run
+          --slopvac "$GITHUB_WORKSPACE/target/release/slopvac" --label HEAD
+
+      - name: "Plugins: Install minisign"
+        if: steps.select.outputs.changed == 'true'
+        run: bash scripts/install_minisign.sh
+
+      # With no published v3 release the helper prints a notice and the next step skips.
+      - name: "Plugins: Download and verify the latest v3 release"
+        id: release
+        if: steps.select.outputs.changed == 'true'
+        env:
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/plugins_check.py release --dest "$RUNNER_TEMP/slopvac-release"
+
+      - name: "Plugins: Validate, test and double-build with the release binary"
+        if: steps.release.outputs.found == 'true'
+        env:
+          DIRS: ${{ steps.select.outputs.dirs }}
+          RELEASE_BIN: ${{ steps.release.outputs.bin }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: python3 scripts/ci/plugins_check.py run --slopvac "$RELEASE_BIN" --label "$RELEASE_TAG" --release
+
+  # Builds what the generated-files job of test.yml builds, only to save its cargo cache on
+  # main. That job skips pushes, so nothing else repopulates the cache after an eviction. It
+  # runs no generator and checks no drift.
+  cache-generated:
+    name: Generated-files cache
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: generated
+          add-job-id-key: "false"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # `cargo run -p slopvac-schemas` is the generator build that test.yml's job pays for.
+      - name: Build the schema generator
+        run: cargo build --locked -p slopvac-schemas
 
   # osv-scanner, cargo-deny (advisories block here), pip-audit and zizmor over the whole
   # tree. Every severity fails.

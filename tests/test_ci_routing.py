@@ -826,7 +826,7 @@ def every_suite(event: str) -> set[str]:
     """The gated jobs a forced run selects on `event`."""
     jobs = set(PLAN_KEYS)
     jobs -= {job for job, only in EVENT_ONLY.items() if only != event}
-    return jobs - SCANS if event == "schedule" else jobs
+    return jobs
 
 
 def plan_env(
@@ -957,7 +957,7 @@ FLAG_SETS = [set(), {"force_all"}, *({flag} for flag in FLAG_ENV.values() if fla
 # The plan and each job's own `if:` must agree, or ci-gate fails a run that did what its
 # conditions said. Neither reads the other, so this checks every gated job on the events
 # the gate runs on (a push runs no gate).
-@pytest.mark.parametrize("event", ["pull_request", "merge_group", "workflow_dispatch", "schedule"])
+@pytest.mark.parametrize("event", ["pull_request", "merge_group", "workflow_dispatch"])
 @pytest.mark.parametrize("flags", FLAG_SETS, ids=lambda f: ",".join(sorted(f)) or "none")
 def test_the_plan_agrees_with_every_gated_job_condition(flags, event):
     plan, printed = plan_for(flags, event)
@@ -1000,12 +1000,11 @@ def heavy_output(event: str) -> str:
     [
         ("pull_request", False),
         ("merge_group", False),
-        ("schedule", False),
         ("workflow_dispatch", True),
     ],
 )
 def test_the_heavy_tier_runs_on_a_dispatch_only(event, runs):
-    # A pull request and the merge queue never run it, and the schedule leaves it to nightly.yml.
+    # A pull request and the merge queue never run it; nightly.yml calls it on its schedule.
     plan, printed = plan_for({"force_all"}, event)
     assert plan is not None, printed
     assert plan["heavy"] is runs
@@ -1032,10 +1031,11 @@ def test_a_label_starts_no_run():
     assert "labeled" not in TEST["on"]["pull_request"]["types"]
 
 
-@pytest.mark.parametrize(("event", "runs"), [("schedule", False), ("workflow_dispatch", True)])
-def test_the_scans_leave_the_schedule_to_nightly_yml(event, runs):
-    assert (selected({"force_all"}, event) & SCANS == SCANS) is runs
-    assert (selected({"force_all"}, event) & SCANS == set()) is not runs
+def test_the_scans_leave_the_schedule_to_nightly_yml():
+    # test.yml has no schedule: its queue entries and dispatches run the scans (a push does not),
+    # and the nightly scans live in nightly.yml alone.
+    assert "schedule" not in TEST["on"]
+    assert selected({"force_all"}, "workflow_dispatch") & SCANS == SCANS
     nightly = load("nightly.yml")
     assert set(nightly["on"]) == {"schedule", "workflow_dispatch"}
     assert nightly["jobs"]["supply-chain"]["with"]["mode"] == "full"
@@ -1407,9 +1407,7 @@ def test_a_push_to_main_keeps_the_other_cache_warming_builds(job, step_name):
     assert step_runs_on(warm_up_step(job, step_name), "push") is True
 
 
-@pytest.mark.parametrize(
-    "event", ["merge_group", "push", "schedule", "workflow_dispatch"]
-)
+@pytest.mark.parametrize("event", ["merge_group", "push", "workflow_dispatch"])
 def test_gate_expects_every_suite_to_succeed_on_the_queue_and_main(event, tmp_path):
     forced = force_all_for(event, False, tmp_path) == "force_all=true"
     assert forced
