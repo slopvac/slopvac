@@ -21,17 +21,6 @@
 //! them before the first test of this binary. In CI a missing pack fails the test; elsewhere,
 //! such as under plain `cargo test`, the test skips with a note.
 #![cfg(unix)]
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unwrap_used,
-    reason = "test code: a panic is a failed test"
-)]
-#![allow(
-    clippy::print_stderr,
-    reason = "a skipped or expected-to-fail case leaves a note in the test output"
-)]
-
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
@@ -59,6 +48,10 @@ fn staged_dir() -> PathBuf {
 }
 
 /// The staged pack `id`, or `None` with a note when it is not staged outside CI.
+#[expect(
+    clippy::print_stderr,
+    reason = "a skipped or expected-to-fail case leaves a note in the test output"
+)]
 fn staged(id: &str) -> Option<PathBuf> {
     let dir = staged_dir().join(id);
     // A code pack is complete only with its executable: the manifest alone is a partial stage.
@@ -92,6 +85,11 @@ struct Entry {
     known_bug: Option<String>,
 }
 
+#[expect(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test helper: a panic is a failed test"
+)]
 fn index() -> Vec<Entry> {
     let text = fs::read_to_string(examples().join("index.toml")).unwrap();
     let doc: toml::Table = toml::from_str(&text).unwrap();
@@ -122,6 +120,7 @@ fn index() -> Vec<Entry> {
         .collect()
 }
 
+#[expect(clippy::panic, reason = "test helper: a panic is a failed test")]
 fn entry(id: &str) -> Entry {
     index()
         .into_iter()
@@ -130,6 +129,11 @@ fn entry(id: &str) -> Entry {
 }
 
 /// The cases of `fixture`, with `{plugin}` replaced by `plugin`.
+#[expect(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test helper: a panic is a failed test"
+)]
 fn cases(fixture: &str, plugin: &str) -> Vec<Value> {
     let path = examples().join("fixtures").join(fixture).join("cases.json");
     let text = fs::read_to_string(&path)
@@ -198,6 +202,7 @@ impl World {
     }
 
     /// Write the project config: the top-level keys, the listed packs, then the tables.
+    #[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
     fn write_config(&self) {
         let mut text = format!("schema_version = 3\n{}\n", self.head);
         for id in &self.lists {
@@ -212,6 +217,7 @@ impl World {
     }
 
     /// Run one setup command and require exit 0.
+    #[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
     fn must(&self, args: &[&str]) {
         let out = self.slopvac().args(args).output().unwrap();
         assert!(
@@ -223,6 +229,7 @@ impl World {
     }
 
     /// A project with `packs` added and trusted, the case's config and input files.
+    #[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
     fn new(case: &Value, fixture: &Path) -> Option<Self> {
         let world = Self {
             dir: tempfile::tempdir().unwrap(),
@@ -279,6 +286,7 @@ impl World {
     }
 
     /// Apply the config changes of `step` and run its command.
+    #[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
     fn run_step(&mut self, step: &Value) -> (Vec<String>, std::process::Output) {
         if let Some(head) = step["head"].as_str() {
             head.clone_into(&mut self.head);
@@ -302,6 +310,11 @@ impl World {
     }
 
     /// Run one step and check every expectation it lists.
+    #[expect(
+        clippy::panic,
+        clippy::unwrap_used,
+        reason = "test helper: a panic is a failed test"
+    )]
     fn step(&mut self, step: &Value, at: &str) {
         let (args, out) = self.run_step(step);
         let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
@@ -371,10 +384,17 @@ fn str_of(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_owned()
 }
 
+#[expect(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test helper: a panic is a failed test"
+)]
 fn strings(v: &Value) -> Vec<String> {
-    v.as_array()
-        .map(|a| a.iter().map(|s| s.as_str().unwrap().to_owned()).collect())
-        .unwrap_or_default()
+    match v {
+        Value::Null => Vec::new(),
+        Value::Array(a) => a.iter().map(|s| s.as_str().unwrap().to_owned()).collect(),
+        other => panic!("an assertion list must be an array of strings, not {other}"),
+    }
 }
 
 /// The code of the first `error[<code>]:` diagnostic. Only a command that prints no JSON on a
@@ -400,6 +420,11 @@ fn matches(actual: &Value, want: &Value) -> bool {
 
 /// One check of `cases.json`: `equals`, `contains` (an array element that matches, or a
 /// substring), or `count` of the array elements that match `where`.
+#[expect(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test helper: a panic is a failed test"
+)]
 fn check_json(doc: &Value, check: &Value, context: &str) {
     let pointer = check["pointer"].as_str().unwrap();
     let actual = doc
@@ -429,6 +454,7 @@ fn check_json(doc: &Value, check: &Value, context: &str) {
     }
 }
 
+#[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
 fn copy_tree(from: &Path, to: &Path) {
     use std::os::unix::fs::PermissionsExt;
     fs::create_dir_all(to).unwrap();
@@ -449,6 +475,11 @@ fn copy_tree(from: &Path, to: &Path) {
 /// `lint` step must still fail with that bug's code, and the case stops there; the steps
 /// before it run as written. A fix makes the test fail, so the marker comes out of the index.
 /// A case that never reaches a `lint` step fails too: the marker must be consumed.
+#[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
+#[expect(
+    clippy::print_stderr,
+    reason = "a skipped or expected-to-fail case leaves a note in the test output"
+)]
 fn run_fixture(fixture: &str, plugin: &str, known_bug: Option<&str>) {
     let dir = examples().join("fixtures").join(fixture);
     for case in cases(fixture, plugin) {
@@ -520,6 +551,11 @@ mod suite {
 
     /// The locked uv environment in CI; outside CI also `python3` and a throwaway uv
     /// environment, or `None` with a note.
+    #[expect(clippy::panic, reason = "test helper: a panic is a failed test")]
+    #[expect(
+        clippy::print_stderr,
+        reason = "a skipped or expected-to-fail case leaves a note in the test output"
+    )]
     pub(super) fn python() -> Option<Vec<String>> {
         if in_ci() {
             let python = locked();
@@ -551,6 +587,7 @@ mod suite {
     }
 
     /// The cases that skip for a hook kind, as for the SDK examples of that kind.
+    #[expect(clippy::panic, reason = "test helper: a panic is a failed test")]
     fn skipped(decorator: &str) -> &'static [&'static str] {
         match decorator {
             "tagger" | "extractor" | "scorer" => {
@@ -566,6 +603,11 @@ mod suite {
     }
 
     /// Run the suite against the staged pack `id` and check every case.
+    #[expect(
+        clippy::panic,
+        clippy::unwrap_used,
+        reason = "test helper: a panic is a failed test"
+    )]
     pub(super) fn check(id: &str) {
         let e = entry(id);
         assert_eq!(e.kind, "code", "{id}: only SDK plugins face the suite");
