@@ -186,8 +186,6 @@ pr = true
 
 [[plugin]]
 id = "ts-tagger"
-known_bug = "lint refuses the plugin with plugin-too-large. Its load caps the installed tree of a code plugin at 32 MiB. Policies.md section 1.9 caps only the manifest of a code plugin. A Bun-compiled executable is about 150 MB"
-known_bug_code = "plugin-too-large"
 type = "code"
 language = "typescript"
 decorator = "tagger"
@@ -200,8 +198,6 @@ pr = false
 
 [[plugin]]
 id = "ts-extractor"
-known_bug = "lint refuses the plugin with plugin-too-large. Its load caps the installed tree of a code plugin at 32 MiB. Policies.md section 1.9 caps only the manifest of a code plugin. A Bun-compiled executable is about 150 MB"
-known_bug_code = "plugin-too-large"
 type = "code"
 language = "typescript"
 decorator = "extractor"
@@ -214,8 +210,6 @@ pr = false
 
 [[plugin]]
 id = "ts-reporter"
-known_bug = "lint refuses the plugin with plugin-too-large. Its load caps the installed tree of a code plugin at 32 MiB. Policies.md section 1.9 caps only the manifest of a code plugin. A Bun-compiled executable is about 150 MB"
-known_bug_code = "plugin-too-large"
 type = "code"
 language = "typescript"
 decorator = "reporter"
@@ -228,8 +222,6 @@ pr = false
 
 [[plugin]]
 id = "ts-fixer"
-known_bug = "lint refuses the plugin with plugin-too-large. Its load caps the installed tree of a code plugin at 32 MiB. Policies.md section 1.9 caps only the manifest of a code plugin. A Bun-compiled executable is about 150 MB"
-known_bug_code = "plugin-too-large"
 type = "code"
 language = "typescript"
 decorator = "fixer"
@@ -242,8 +234,6 @@ pr = false
 
 [[plugin]]
 id = "ts-scorer"
-known_bug = "lint refuses the plugin with plugin-too-large. Its load caps the installed tree of a code plugin at 32 MiB. Policies.md section 1.9 caps only the manifest of a code plugin. A Bun-compiled executable is about 150 MB"
-known_bug_code = "plugin-too-large"
 type = "code"
 language = "typescript"
 decorator = "scorer"
@@ -280,8 +270,6 @@ pr = false
 
 [[plugin]]
 id = "ts-binary-extractor"
-known_bug = "lint refuses the plugin with plugin-too-large. Its load caps the installed tree of a code plugin at 32 MiB. Policies.md section 1.9 caps only the manifest of a code plugin. A Bun-compiled executable is about 150 MB"
-known_bug_code = "plugin-too-large"
 type = "code"
 language = "typescript"
 decorator = "binary-extractor"
