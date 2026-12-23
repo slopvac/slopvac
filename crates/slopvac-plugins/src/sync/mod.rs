@@ -804,6 +804,14 @@ struct GitSettings {
     rewrite: Option<(String, String)>,
 }
 
+impl GitSettings {
+    /// Lower the memory cap to `bytes`. A larger value leaves the cap as it is, so a test can
+    /// never run git with more memory than production allows.
+    fn lower_memory(&mut self, bytes: u64) {
+        self.memory = self.memory.min(bytes);
+    }
+}
+
 impl<'a> Syncer<'a> {
     /// `project_root` anchors `path` sources. `policy` carries the keys: the
     /// compiled first-party keys and the keys the user pinned. `revocations`
@@ -855,11 +863,11 @@ impl<'a> Syncer<'a> {
         self
     }
 
-    /// Test seam: a lower memory limit for `git`.
+    /// Test seam: a lower memory limit for `git`. A value above the current limit is ignored.
     #[doc(hidden)]
     #[must_use]
     pub fn with_git_memory_for_tests(mut self, bytes: u64) -> Self {
-        self.git.memory = bytes;
+        self.git.lower_memory(bytes);
         self
     }
 
@@ -2038,5 +2046,38 @@ fn not_a_directory() -> io::Error {
     #[cfg(not(unix))]
     {
         io::Error::from(io::ErrorKind::NotADirectory)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn settings(memory: u64) -> GitSettings {
+        GitSettings {
+            timeout: GIT_TIMEOUT,
+            memory,
+            launcher: Launcher::CurrentExe,
+            rewrite: None,
+        }
+    }
+
+    /// The test seam can lower the git memory cap but never raise it, from the default or
+    /// from a cap that a test already lowered.
+    #[rstest::rstest]
+    #[case::lower_than_default(git::GIT_MEMORY_BYTES, 1 << 20, 1 << 20)]
+    #[case::above_default(git::GIT_MEMORY_BYTES, u64::MAX, git::GIT_MEMORY_BYTES)]
+    #[case::above_a_lowered_cap(1 << 20, 2 << 20, 1 << 20)]
+    #[case::below_a_lowered_cap(2 << 20, 1 << 20, 1 << 20)]
+    fn the_test_memory_seam_only_lowers_the_cap(
+        #[case] start: u64,
+        #[case] asked: u64,
+        #[case] want: u64,
+    ) {
+        let mut git = settings(start);
+
+        git.lower_memory(asked);
+
+        assert_eq!(git.memory, want);
     }
 }

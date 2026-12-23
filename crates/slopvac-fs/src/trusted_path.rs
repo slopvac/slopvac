@@ -484,20 +484,42 @@ mod tests {
         assert_eq!(find(&path_of(&[&l.open]), &l.project), None);
     }
 
+    /// A program owned by a user who is neither root nor the current user is refused, whoever
+    /// runs the test: the files are claimed for that user, so the case holds under root too.
     #[cfg(unix)]
     #[test]
     fn a_program_owned_by_another_user_is_refused() {
-        // The tests run as the owner of every file here. Standing in for a
-        // different user makes the same files belong to someone else.
         let l = layout();
         let path = path_of(&[&l.trusted]);
+        let tool = l.trusted.join("tool");
+        let me = SystemHost.uid();
+        let foreign = if me == 1 { 2 } else { 1 };
         let found = |host: &Fake| find_in("tool", &path, &l.project, host);
-        assert_eq!(found(&Fake::me()), Some(l.trusted.join("tool")));
+        assert_eq!(found(&Fake::me()), Some(tool.clone()));
+        let claimed = Fake::me()
+            .claim(&l.trusted, foreign, 0, 0o755)
+            .claim(&tool, foreign, 0, 0o755);
+        assert_eq!(found(&claimed), None);
+    }
+
+    /// A program that root owns, under directories that root owns, is trusted for a user who
+    /// owns none of them. Every entry on the way is claimed for root with its real mode.
+    #[cfg(unix)]
+    #[test]
+    fn a_root_owned_program_is_trusted() {
+        let l = layout();
+        let path = path_of(&[&l.trusted]);
+        let tool = l.trusted.join("tool");
+        let me = SystemHost.uid();
         let other = Fake {
-            uid: SystemHost.uid() + 1,
+            uid: if me == 1 { 2 } else { 1 },
             ..Fake::me()
         };
-        assert_eq!(found(&other), None);
+        let host = tool.ancestors().fold(other, |host, step| {
+            let mode = SystemHost.stat(step).unwrap().mode;
+            host.claim(step, 0, 0, mode)
+        });
+        assert_eq!(find_in("tool", &path, &l.project, &host), Some(tool));
     }
 
     /// Docker Desktop's layout: a link in a trusted `bin` to a program under a
