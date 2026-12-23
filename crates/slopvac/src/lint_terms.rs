@@ -169,10 +169,14 @@ fn paths_at(resolved: &Resolved, key: &str, root: &Path) -> Vec<PathBuf> {
 pub fn inputs(resolved: &Resolved, root: &Path) -> TermInputs {
     let mut files = paths_at(resolved, "files", root);
     // Without a `terms.files` setting, lint reads the project file `.slopvac/terms.toml` when
-    // it exists (plugins.md, README). Any `terms.files` list replaces that default.
+    // it exists (plugins.md, README). Any `terms.files` list replaces that default. Only a
+    // missing file is skipped: any other failure to reach it, such as a directory on the way
+    // that denies traversal, is read like a listed file and so reports the coded `terms-io`.
     if resolved.get(&["terms", "files"]).is_none() {
         let default = root.join(DEFAULT_TERMS_FILE);
-        if default.is_file() {
+        let missing =
+            std::fs::metadata(&default).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+        if !missing {
             files.push(default);
         }
     }

@@ -354,10 +354,21 @@ impl Sandbox {
         Self::lint_output(cmd)
     }
 
+    /// [`Self::lint`] with the options `extra` after `doc.md`.
+    fn lint_with_args(&self, extra: &[&str]) -> (Option<i32>, Value, String) {
+        Self::lint_output_with(self.slopvac(), extra)
+    }
+
     /// Run `cmd` as `lint --format json doc.md`: the exit code, the report and stderr.
-    fn lint_output(mut cmd: Command) -> (Option<i32>, Value, String) {
+    fn lint_output(cmd: Command) -> (Option<i32>, Value, String) {
+        Self::lint_output_with(cmd, &[])
+    }
+
+    /// [`Self::lint_output`] with the options `extra` after `doc.md`.
+    fn lint_output_with(mut cmd: Command, extra: &[&str]) -> (Option<i32>, Value, String) {
         let out = cmd
             .args(["lint", "--format", "json", "doc.md"])
+            .args(extra)
             .output()
             .expect("run");
         let report = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
@@ -453,6 +464,12 @@ fn a_synced_data_plugin_rule_reports_its_finding() {
 /// document budget leaves the weighted category score to decide the document score (as in
 /// `lint_category_weights`). A category at 100 with weight 1000 lifts that score to about 100.
 fn score_with_the_plugin_rule_off(tail: &str) -> f64 {
+    plugin_category_score("[rules]\n\"acme:c.hit\" = \"off\"\n", tail, &[])
+}
+
+/// As [`score_with_the_plugin_rule_off`], with `rules` as the config's `[rules]` table and the
+/// lint options `args`, which together must turn `acme:c.hit` off.
+fn plugin_category_score(rules: &str, tail: &str, args: &[&str]) -> f64 {
     let heavy = format!(
         r#"{{"schema_version":3,"id":"c","title":"T","description":"D","weight":1000.0,"rules":[{{"id":"hit","name":"N","message":"Found {{match}}.","severity":"warning","match":{{"kind":"tokens","tokens":["{WORD}"]}},"citation":{{"source":"s"}}}}]}}"#
     );
@@ -479,12 +496,11 @@ fn score_with_the_plugin_rule_off(tail: &str) -> f64 {
         format!(
             "{config}\n[thresholds]\nmax_total_per_100_words = 1000\n\n\
              [categories.prose-craft]\nweight = 50.0\nmax_per_100_words = 0.01\n\n\
-             [categories.orwell]\nweight = 50.0\n\n\
-             [rules]\n\"acme:c.hit\" = \"off\"\n{tail}"
+             [categories.orwell]\nweight = 50.0\n\n{rules}{tail}"
         ),
     )
     .unwrap();
-    let (code, report, stderr) = sandbox.lint();
+    let (code, report, stderr) = sandbox.lint_with_args(args);
     assert!(
         matches!(code, Some(0 | 1)),
         "a complete run: {report}\n{stderr}"
@@ -509,6 +525,21 @@ fn a_plugin_category_with_every_rule_off_weighs_nothing_in_the_score() {
         "the weighted categories lower the score: {zero}"
     );
     assert!((inactive - zero).abs() < 1e-9, "{inactive} vs {zero}");
+}
+
+/// `--disable` on the last enabled rule of a category makes the category inactive, so the
+/// weight in its rule data counts for nothing, as when the config turns that rule off
+/// (config.md, section 4).
+#[test]
+fn disabling_the_last_enabled_rule_of_a_plugin_category_zeroes_its_weight() {
+    let disable = ["--disable", "acme:c.hit"];
+    let disabled = plugin_category_score("", "", &disable);
+    let zero = plugin_category_score("", "\n[categories.\"acme:c\"]\nweight = 0.0\n", &disable);
+    assert!(
+        zero < 90.0,
+        "the weighted categories lower the score: {zero}"
+    );
+    assert!((disabled - zero).abs() < 1e-9, "{disabled} vs {zero}");
 }
 
 /// A weight that the config sets explicitly wins over inactivity: the same inactive category

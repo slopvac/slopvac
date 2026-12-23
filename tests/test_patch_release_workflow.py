@@ -267,6 +267,54 @@ def test_the_local_build_checks_the_shipped_binary_for_test_seams_before_attesti
     assert "continue-on-error" not in check
 
 
+def test_the_local_build_runs_the_packaged_binary_for_the_docs_address_before_attesting(workflow):
+    """The packaged binary must link rules to the published docs before it is attested, signed
+    or uploaded; a debug build from the checkout is no evidence for the release artifact."""
+    steps = _steps(workflow, "build-local-artifacts")
+    names = [step.get("name") for step in steps]
+    check_name = "Check the release binary links the published docs"
+    assert names.index("Build artifacts") < names.index(check_name) < names.index("Attest")
+    assert names.index(check_name) < names.index("Upload artifacts")
+    check = steps[names.index(check_name)]
+    assert "scripts/ci/check_release_docs_base.py" in check["run"]
+    assert "continue-on-error" not in check
+    assert "if" not in check
+
+
+def test_the_docs_address_step_fails_closed_without_a_binary_or_on_a_bad_one(workflow, tmp_path):
+    steps = _steps(workflow, "build-local-artifacts")
+    script = next(
+        s for s in steps if s.get("name") == "Check the release binary links the published docs"
+    )
+    (tmp_path / "scripts" / "ci").mkdir(parents=True)
+    checker = tmp_path / "scripts" / "ci" / "check_release_docs_base.py"
+
+    def run(binaries: int, exit_code: int) -> subprocess.CompletedProcess[str]:
+        checker.write_text(
+            f'import sys\nopen("seen", "a").write(sys.argv[1] + "\\n")\nsys.exit({exit_code})\n'
+        )
+        shutil.rmtree(tmp_path / "target", ignore_errors=True)
+        (tmp_path / "target").mkdir()
+        for i in range(binaries):
+            binary = tmp_path / "target" / f"t{i}" / "dist" / "slopvac"
+            binary.parent.mkdir(parents=True)
+            binary.write_text("")
+        return subprocess.run(
+            ["bash", "-e", "-c", script["run"]],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    assert run(0, 0).returncode != 0
+    assert run(2, 1).returncode != 0
+    (tmp_path / "seen").unlink()
+    ok = run(2, 0)
+    assert ok.returncode == 0, ok.stderr
+    assert len((tmp_path / "seen").read_text().splitlines()) == 2
+
+
 def _run_seam_step(
     workflow, tmp_path: Path, *, binaries: int, find_fails: bool = False, checker_exit: int = 0
 ) -> subprocess.CompletedProcess[str]:
