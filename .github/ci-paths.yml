@@ -159,6 +159,7 @@ py-contracts:
   - 'packages/slopvac-plugin/**'
   - 'mise.toml'
   # The repository's own lint config: the plugin it trusts, its lock and the CI trust pin.
+  - 'slopvac.toml'
   - '.slopvac/**'
   - 'plugins/terms/**'
   - 'pyproject.toml'

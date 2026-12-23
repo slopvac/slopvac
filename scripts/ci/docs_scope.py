@@ -43,6 +43,8 @@ TEMPLATE = "crates/slopvac/templates/slopvac.toml"
 # lint config, the core rules, the audit and its checks.
 WHOLE_TREE_PREFIXES = (
     ".slopvac",
+    # The plugin changes findings in documents the diff does not touch.
+    "plugins/terms/",
     "crates/slopvac-plugin-loader/core/",
     ".github/workflows/markdown-audit.yml",
     ".github/actions/markdown-audit/",

@@ -21,11 +21,24 @@ ROOT = Path(__file__).resolve().parents[1]
 ACTION = ROOT / ".github" / "actions" / "markdown-audit" / "action.yml"
 HOSTILE_NAME = "::error::pwned::add-mask::x"
 
+PIN = "sha256:" + "ab12" * 16
+# An authored document that the root config excludes, as the repository config excludes
+# `packages/slopvac-lint/**`. The all-files and authored scans clear `exclude` and list it.
+EXCLUDED = "docs/excluded.md"
+
 _STUB_SLOPVAC = f"""#!{sys.executable}
 import json, os, sys, time
 from pathlib import Path
 
+PIN = {PIN!r}
+EXCLUDED = {EXCLUDED!r}
+
 args = sys.argv[1:]
+# The repository config trusts the `terms` plugin, so the real binary exits 2 with
+# `plugin-untrusted` when the run names no matching pin, and writes no report.
+if os.environ.get("SLOPVAC_TRUST") != PIN:
+    print("plugin-untrusted", file=sys.stderr)
+    sys.exit(2)
 if "--explain-config" in args:
     # The routing check: one record per input, as `--explain-config --format json` prints.
     case = json.loads(Path(os.environ["AUDIT_CASE"]).read_text())
@@ -37,6 +50,9 @@ if "--explain-config" in args:
     if not args[args.index("json") + 1:]:
         sys.exit(2)
     for name in args[args.index("json") + 1:]:
+        # Like the real CLI, the routing run applies the root config's `exclude`.
+        if name == EXCLUDED:
+            continue
         if os.path.realpath(name) not in seen:
             seen.add(os.path.realpath(name))
             files.append(name)
@@ -47,25 +63,12 @@ if "--explain-config" in args:
             "path": path,
             "config_root": ".",
             "config_sources": [core, project],
-            "profile": "normal",
-            "genre": {{"id": "reference", "source": "default"}},
-            # The real report: only README.md resolves `thresholds.min_score`, from its
-            # override block; other documents resolve it from the default, which the report
-            # leaves out. Every document resolves other keys.
+            "profile": "strict" if path == "AGENTS.md" or path.startswith("docs/reference/") else "normal",
+            "genre": {{"id": "reference" if path.startswith("docs/reference/") else "consumer", "source": "default"}},
+            # The real report lists a resolved key only when a layer sets it: no document
+            # resolves `thresholds.min_score`, which every one takes from the default.
             "settings": [
                 {{"key": "guidance.level", "value": "standard", "source": core, "replaced": []}},
-                *(
-                    [
-                        {{
-                            "key": "thresholds.min_score",
-                            "value": 0,
-                            "source": {{"layer": "override", "file": "slopvac.toml", "line": 68, "column": 1}},
-                            "replaced": [],
-                        }}
-                    ]
-                    if path.rsplit("/", 1)[-1] == "README.md"
-                    else []
-                ),
             ],
             "rules": {{"total": 120, "configured": {{"error": 0, "warning": 0, "suggestion": 8, "off": 0}}}},
             "configured_rules": [],
@@ -99,7 +102,7 @@ documents = [
     }}
     for path in files
     # The configured scan applies the root slopvac.toml, which excludes CHANGELOG.md.
-    if not (scan == "configured" and path == "CHANGELOG.md")
+    if not (scan == "configured" and path in ("CHANGELOG.md", EXCLUDED))
 ]
 report = {{
     "documents": documents,
@@ -143,7 +146,9 @@ def _git(repo: Path, *args: str) -> None:
     )
 
 
-def make_repo(root: Path, extra_files: dict | None = None, symlinks: dict | None = None) -> Path:
+def make_repo(
+    root: Path, extra_files: dict | None = None, symlinks: dict | None = None, drop: tuple = ()
+) -> Path:
     repo = root / "repo"
     bin_dir = root / "bin"
     repo.mkdir()
@@ -155,9 +160,12 @@ def make_repo(root: Path, extra_files: dict | None = None, symlinks: dict | None
         "CHANGELOG.md": "# Changes\n",
         ".github/action-fixtures/f.md": "# Fixture\n",
         "packages/slopvac-lint/docs/rules.md": "# Rules\n",
+        ".slopvac/ci-trust.txt": PIN + "\n",
         "slopvac.toml": 'schema_version = 3\nexclude = [\n  "CHANGELOG.md",\n]\n',
     }
     files.update(extra_files or {})
+    for name in drop:
+        del files[name]
     for name, text in files.items():
         path = repo / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -214,7 +222,7 @@ def assert_output_contract(
 
 def run_audit(root: Path, case: dict, *, raw: bool = False) -> subprocess.CompletedProcess:
     """Run the audit step. With `raw`, the output is bytes, with no newline translation."""
-    repo = make_repo(root, case.get("files"), case.get("symlinks"))
+    repo = make_repo(root, case.get("files"), case.get("symlinks"), tuple(case.get("drop", ())))
     # The step calls `tempfile.mkdtemp`, so keep its files under the test directory.
     scratch = root / "tmp"
     scratch.mkdir()
@@ -229,7 +237,7 @@ def run_audit(root: Path, case: dict, *, raw: bool = False) -> subprocess.Comple
     case_file = root / "case.json"
     case_file.write_text(json.dumps(case), encoding="utf-8")
     env = {
-        **os.environ,
+        **{k: v for k, v in os.environ.items() if k != "SLOPVAC_TRUST"},
         "PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}",
         "AUDIT_CASE": str(case_file),
         "TMPDIR": str(scratch),

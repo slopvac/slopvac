@@ -37,6 +37,15 @@ runs:
         # `sys.path`, and no `PYTHON*` variables or user site. A file in the checkout cannot
         # shadow an import. `-P` alone would leave the environment and user site in play.
         set -uo pipefail
+        # The repository config lists the `terms` plugin, and a fresh runner records no trust
+        # for it. The pin comes from the one reader, which fails unless the file holds exactly
+        # one digest. The hash is public. Without it every scan exits 2 with plugin-untrusted.
+        if ! SLOPVAC_TRUST="$(python3 scripts/ci/terms_trust.py --print-validated)"; then
+          echo "the terms trust pin is missing or malformed"
+          echo "Audit failed (exit 2)"
+          exit 2
+        fi
+        export SLOPVAC_TRUST
         status=0
         uv run --no-project --with=markdown-it-py==4.3.0 python -I - \
           2>"$RUNNER_TEMP/markdown-audit.stderr" <<'PY' || status=$?
@@ -251,13 +260,18 @@ runs:
         )
         if bad:
             stop("\n".join(bad))
-        # Routing: the repository config must resolve for every authored document. The run
-        # passes no `--config`, so discovery is under test too. Failures print fixed text.
+        # Routing: the repository config must resolve for every authored document that it
+        # does not exclude. The run passes no `--config`, so discovery is under test too, and
+        # the root `exclude` applies: `--explain-config` lists no excluded document, which the
+        # authored scan, with `exclude` cleared, still holds. Failures print fixed text.
+        routed = [path for path in authored_files if canonical[path] in configured]
+        if authored_files and not routed:
+            stop("routing: the repository config excludes every authored document")
         if not authored_files:
             print("ROUTING skipped: no authored document", flush=True)
         else:
             routing = command(
-                "routing", [binary, "lint", "--explain-config", "--format", "json", *authored_files]
+                "routing", [binary, "lint", "--explain-config", "--format", "json", *routed]
             )
             if routing.returncode != 0:
                 stop(f"routing: the linter exited {routing.returncode}")
@@ -270,7 +284,7 @@ runs:
                 stop("\n".join(bad))
             routing_paths = [relative("routing", i, d) for i, d in enumerate(routing_document["inputs"])]
             bad = document_set_problems(
-                "routing", routing_paths, {canonical[p] for p in authored_files}
+                "routing", routing_paths, {canonical[p] for p in routed}
             ) or routing_problems(
                 routing_document["inputs"], routing_paths, original.get("styles")
             )

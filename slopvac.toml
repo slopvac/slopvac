@@ -56,7 +56,13 @@ files = [".slopvac/terms.toml"]
 # Genres pick rule levels and the review checklist. Detection already finds docs/design
 # and docs/reference; these blocks name the rest.
 [[genres]]
-files = ["docs/contract/**", "docs/design/**", "CONTRIBUTING.md", "docs/engineering.md", "docs/testing*.md"]
+files = [
+  "docs/contract/**",
+  "docs/design/**",
+  "CONTRIBUTING.md",
+  "docs/engineering.md",
+  "docs/testing*.md",
+]
 genre = "internal"
 
 [[genres]]

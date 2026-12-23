@@ -10,18 +10,34 @@ schema_version = 3
 
 terms = [
   # The product. Lowercase in running text; "Slopvac" is an accepted variant.
-  { term = "slopvac", kind = "product", variants = ["Slopvac", "SlopVac"] },
+  { term = "slopvac", kind = "product", variants = [
+    "Slopvac",
+    "SlopVac",
+  ] },
   # Tools the docs compare against or integrate with
-  { term = "MegaLinter", kind = "product", variants = ["Megalinter", "Mega-Linter"] },
+  { term = "MegaLinter", kind = "product", variants = [
+    "Megalinter",
+    "Mega-Linter",
+  ] },
   { term = "Trunk Code Quality", kind = "product", case_sensitive = true },
   { term = "Vale", kind = "product", case_sensitive = true },
-  { term = "reviewdog", kind = "product", variants = ["Reviewdog", "ReviewDog"] },
-  { term = "release-please", kind = "product", variants = ["Release-please", "Release Please"] },
+  { term = "reviewdog", kind = "product", variants = [
+    "Reviewdog",
+    "ReviewDog",
+  ] },
+  { term = "release-please", kind = "product", variants = [
+    "Release-please",
+    "Release Please",
+  ] },
   { term = "pre-commit", kind = "product" },
-  { term = "nextest", kind = "product", variants = ["Nextest"] },
+  { term = "nextest", kind = "product", variants = [
+    "Nextest",
+  ] },
   { term = "PCRE2", kind = "product" },
   { term = "Claude Code", kind = "product" },
-  { term = "OpenCode", kind = "product", variants = ["Opencode"] },
+  { term = "OpenCode", kind = "product", variants = [
+    "Opencode",
+  ] },
   { term = "Kiro", kind = "product", case_sensitive = true },
   { term = "Codex", kind = "product", case_sensitive = true },
   { term = "Simplified Technical English", kind = "proper-noun" },

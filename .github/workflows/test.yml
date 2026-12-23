@@ -748,7 +748,11 @@ jobs:
           # holds it. `python3 scripts/generated.py --write --only terms-trust` re-locks the
           # plugin and rewrites the file; `generated.py` fails on a stale one. A changed plugin
           # has a new hash, so a stale pin would fail this gate with plugin-untrusted.
-          SLOPVAC_TRUST="$(tr -d '[:space:]' < .slopvac/ci-trust.txt)"
+          # The reader fails unless the file holds exactly one digest, before any lint runs.
+          if ! SLOPVAC_TRUST="$(python3 scripts/ci/terms_trust.py --print-validated)"; then
+            echo "the terms trust pin is missing or malformed" >&2
+            exit 2
+          fi
           export SLOPVAC_TRUST
           targets=(README.md CONTRIBUTING.md SECURITY.md THREAT_MODEL.md AGENTS.md SUPPORT.md docs)
           template=true

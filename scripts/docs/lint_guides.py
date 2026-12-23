@@ -22,6 +22,8 @@ from pathlib import Path
 import build_site
 import scenarios
 
+_TRUST = Path(__file__).resolve().parents[1] / "ci" / "terms_trust.py"
+
 
 def pinned_trust() -> str:
     """The ``SLOPVAC_TRUST`` hash of the prose gate, from the one file that holds it.
@@ -29,7 +31,13 @@ def pinned_trust() -> str:
     The root ``slopvac.toml`` lists the ``terms`` plugin, and the isolated home of this run
     records no trust, so the run needs the same hash the prose gate uses.
     """
-    return (build_site.ROOT / ".slopvac" / "ci-trust.txt").read_text(encoding="utf-8").strip()
+    done = subprocess.run(
+        [sys.executable, str(_TRUST), "--print-validated", str(build_site.ROOT / ".slopvac" / "ci-trust.txt")],
+        capture_output=True, text=True, check=False,
+    )
+    if done.returncode != 0:
+        raise SystemExit(done.stderr.strip() or "the terms trust pin is invalid")
+    return done.stdout.strip()
 
 
 def stage(pages: dict[str, str], directory: Path) -> list[Path]:

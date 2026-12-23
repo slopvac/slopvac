@@ -16,6 +16,12 @@ lock, and the script copies it to `.slopvac/plugins.lock`. The pin is then the h
 (`data_trust_hash`, crates/slopvac-plugins/src/trust.rs). That hash is public, not a secret.
 
 Usage: python3 scripts/ci/terms_trust.py [--check]
+       python3 scripts/ci/terms_trust.py --print-validated [FILE]
+
+`--print-validated` is the one reader of the pin. The binary parses `SLOPVAC_TRUST` as a list,
+so the file must hold exactly one `sha256:<64 lowercase hex>` line: a split, a comma-separated
+or a second digest fails here, before any lint runs. The gate step of test.yml, the composite
+Markdown audit and `scripts/docs/lint_guides.py` all read the pin through it.
 """
 
 from __future__ import annotations
@@ -41,6 +47,18 @@ PIN = ROOT / ".slopvac" / "ci-trust.txt"
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 
 
+def read_pin(path: Path = PIN) -> str:
+    """The digest in the pin file, which must hold exactly one digest line and nothing else."""
+    try:
+        text = path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        sys.exit(f"cannot read the trust pin {path.name}: {error.__class__.__name__}")
+    line = text.removesuffix("\n")
+    if not DIGEST.fullmatch(line):
+        sys.exit(f"{path.name} must hold exactly one sha256:<64 lowercase hex> line")
+    return line
+
+
 def trust_hash(tree: str) -> str:
     """The `SLOPVAC_TRUST` value of the data plugin `terms` whose tree digest is `tree`."""
     document = {"v": 3, "kind": "data", "name": PLUGIN, "tree": tree}
@@ -51,7 +69,7 @@ def trust_hash(tree: str) -> str:
 def build() -> str:
     """Build the CLI from the checkout, under its pinned toolchain, and return its path."""
     done = subprocess.run(
-        ["cargo", "build", "--quiet", "--locked", "-p", "slopvac", "--message-format=json"],
+        ["cargo", "build", "--quiet", "--locked", "--offline", "-p", "slopvac", "--message-format=json"],
         cwd=ROOT, capture_output=True, text=True, check=False,
     )
     if done.returncode != 0:
@@ -64,10 +82,18 @@ def build() -> str:
     sys.exit("cargo build -p slopvac named no slopvac executable")
 
 
-def relock(binary: list[str], scratch: Path) -> str:
+def reject_links(source: Path) -> None:
+    """Stop when the plugin tree holds a link: the binary rejects one (`extract.rs`)."""
+    for path in [source, *source.rglob("*")]:
+        if path.is_symlink():
+            sys.exit(f"the plugin tree holds a link, which the binary rejects: {path.relative_to(source)}")
+
+
+def relock(binary: list[str], scratch: Path, source: Path = ROOT / SOURCE) -> str:
     """The lockfile text that `plugins add` writes for the plugin tree of the repository."""
+    reject_links(source)
     project = scratch / "project"
-    shutil.copytree(ROOT / SOURCE, project / SOURCE)
+    shutil.copytree(source, project / SOURCE, symlinks=True)
     (project / "slopvac.toml").write_text("schema_version = 3\n", encoding="utf-8")
     state = scratch / "state"
     env = {
@@ -103,7 +129,14 @@ def tree_digest(lock_text: str) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     parser.add_argument("--check", action="store_true", help="write nothing; exit 1 on drift")
+    parser.add_argument(
+        "--print-validated", nargs="?", const=".slopvac/ci-trust.txt", metavar="FILE",
+        help="print the validated digest of FILE (default .slopvac/ci-trust.txt), then stop",
+    )
     args = parser.parse_args(argv)
+    if args.print_validated is not None:
+        print(read_pin(Path(args.print_validated)))
+        return 0
     binary = [os.environ.get("SLOPVAC_BIN") or build()]
     with tempfile.TemporaryDirectory() as scratch:
         lock_text = relock(binary, Path(scratch))

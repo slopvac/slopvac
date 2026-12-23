@@ -3440,8 +3440,17 @@ def test_a_terms_config_only_change_reaches_both_prose_gates():
     assert "docs-site" in outputs
 
 
-def test_the_prose_gate_reads_its_trust_pin_from_the_one_file():
+def test_the_prose_gate_gets_its_pin_from_the_one_reader_and_not_from_the_workflow():
+    # The behaviour (what the lint receives, and a refusal of a bad pin) runs the real step in
+    # tests/test_docs_scope.py. Here: the pin is not hard-coded, and the step calls the reader.
     steps = JOBS["fast-checks"]["steps"]
     step = next(s for s in steps if s.get("name") == "prose: gate this repo's own docs")
     assert "SLOPVAC_TRUST" not in step.get("env", {})
-    assert ".slopvac/ci-trust.txt" in step["run"]
+    code = [ln for ln in step["run"].splitlines() if not ln.lstrip().startswith("#")]
+    assert any("scripts/ci/terms_trust.py --print-validated" in ln for ln in code)
+    assert not any("tr -d" in ln for ln in code)
+
+
+def test_a_root_config_change_runs_the_contracts_lane():
+    # The contract tests read slopvac.toml for the audit routing and the trust pin.
+    assert "py-contracts" in classes_of(["slopvac.toml"])
