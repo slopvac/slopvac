@@ -58,6 +58,8 @@ name = "Try the safe fixes"
 argv = ["lint", "note.md", "--fix", "--format", "json"]
 exit = 1
 parse = "json"
+same_findings_as = "Lint the note"
+leaves_files = true
 rule_ids = [
   "core:orwell.unsupported-evaluative",
   "core:prose-craft.first-person-plural",

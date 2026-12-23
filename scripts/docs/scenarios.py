@@ -37,7 +37,7 @@ FIXTURES_DIR = SCENARIOS_DIR / "fixtures"
 STEP_TIMEOUT = 60  # seconds one step may run
 _STEP_KEYS = {
     "name", "argv", "exit", "write", "stdin", "parse", "expect", "rule_ids",
-    "notice_codes", "files_after", "note",
+    "notice_codes", "files_after", "note", "same_findings_as", "leaves_files",
 }
 _TOP_KEYS = {
     "id", "title", "summary", "example", "hooks", "files", "binary_files", "executable", "gate",
@@ -58,6 +58,10 @@ class Step:
     notice_codes: tuple[str, ...] | None = None
     files_after: tuple[str, ...] | None = None
     note: str = ""
+    # The name of an earlier step whose findings this step must repeat exactly.
+    same_findings_as: str | None = None
+    # True when the step must leave every file of the working directory byte for byte as it found it.
+    leaves_files: bool = False
 
 
 @dataclass(frozen=True)
@@ -83,6 +87,8 @@ class StepResult:
     stdout: str
     parsed: Any
     files: tuple[str, ...]
+    # The files whose bytes differ after the step from what the step started with.
+    changed: tuple[str, ...] = ()
 
 
 def _unknown(where: str, keys: set[str], allowed: set[str]) -> None:
@@ -111,6 +117,7 @@ def _step(where: str, raw: dict) -> Step:
         parse=raw.get("parse", "none"), expect=dict(raw.get("expect", {})),
         rule_ids=opt("rule_ids"), notice_codes=opt("notice_codes"),
         files_after=opt("files_after"), note=raw.get("note", ""),
+        same_findings_as=raw.get("same_findings_as"), leaves_files=bool(raw.get("leaves_files", False)),
     )
 
 
@@ -123,6 +130,16 @@ def load_scenario(path: Path) -> Scenario:
     steps = tuple(_step(f"{where}: step {n}", s) for n, s in enumerate(raw.get("steps", []), 1))
     if not steps:
         raise SystemExit(f"{where}: a scenario needs at least one step")
+    for n, s in enumerate(steps):
+        if not step_slug(s):
+            raise SystemExit(f"{where}: step {s.name!r} needs an ASCII letter or digit for its embed name")
+        if step_slug(s) in RESERVED_EMBED_NAMES:
+            raise SystemExit(f"{where}: step {s.name!r} has the reserved embed name {step_slug(s)}")
+        if s.same_findings_as is not None:
+            if s.parse != "json" or s.same_findings_as not in {e.name for e in steps[:n]}:
+                raise SystemExit(f"{where}: {s.name!r} compares findings with an earlier step that parses json")
+            if next(e for e in steps if e.name == s.same_findings_as).parse != "json":
+                raise SystemExit(f"{where}: {s.name!r} compares findings with an earlier step that parses json")
     slugs = [step_slug(s) for s in steps]
     if repeated := sorted({s for s in slugs if slugs.count(s) > 1}):
         raise SystemExit(f"{where}: two steps share the embed name {', '.join(repeated)}")
@@ -231,6 +248,10 @@ def _inventory(work: Path) -> tuple[str, ...]:
     ))
 
 
+def _contents(work: Path) -> dict[str, bytes]:
+    return {p.relative_to(work).as_posix(): p.read_bytes() for p in work.rglob("*") if p.is_file()}
+
+
 def _put(work: Path, files: dict[str, str]) -> None:
     for name, text in files.items():
         target = work / name
@@ -264,13 +285,16 @@ def run_scenario(scenario: Scenario, binary: Path, root: Path | None = None) -> 
         results = []
         for step in scenario.steps:
             _put(work, step.write)
+            before = _contents(work)
             done = subprocess.run(
                 [*prefix, str(binary), "--offline", *step.argv],
                 cwd=work, env=env, input=step.stdin, capture_output=True, text=True,
                 timeout=STEP_TIMEOUT, check=False,
             )
             parsed = json.loads(done.stdout) if step.parse == "json" else None
-            results.append(StepResult(done.returncode, done.stdout, parsed, _inventory(work)))
+            after = _contents(work)
+            changed = tuple(sorted(n for n in before.keys() | after.keys() if before.get(n) != after.get(n)))
+            results.append(StepResult(done.returncode, done.stdout, parsed, _inventory(work), changed))
         return results
     finally:
         shutil.rmtree(base, ignore_errors=True)
@@ -310,11 +334,24 @@ def check_step(step: Step, result: StepResult) -> list[str]:
             problems.append(f"{step.name}: notice codes are {codes}")
     if step.files_after is not None and result.files != tuple(sorted(step.files_after)):
         problems.append(f"{step.name}: files are {result.files}")
+    if step.leaves_files and result.changed:
+        problems.append(f"{step.name}: changed {', '.join(result.changed)}")
     return problems
 
 
+def _findings(parsed: Any) -> list[Any]:
+    return [d["findings"] for d in parsed["documents"]]
+
+
 def check_scenario(scenario: Scenario, results: list[StepResult]) -> list[str]:
-    return [p for s, r in zip(scenario.steps, results, strict=True) for p in check_step(s, r)]
+    problems = [p for s, r in zip(scenario.steps, results, strict=True) for p in check_step(s, r)]
+    by_name = {s.name: r for s, r in zip(scenario.steps, results, strict=True)}
+    for step, result in zip(scenario.steps, results, strict=True):
+        if step.same_findings_as is None:
+            continue
+        if _findings(result.parsed) != _findings(by_name[step.same_findings_as].parsed):
+            problems.append(f"{step.name}: findings differ from those of {step.same_findings_as}")
+    return problems
 
 
 # --- rendering -----------------------------------------------------------------
@@ -353,6 +390,10 @@ def render_step(step: Step, heading: bool = True) -> list[str]:
         facts.append("- rule ids: " + (", ".join(f"`{r}`" for r in sorted(step.rule_ids)) or "none"))
     if step.notice_codes is not None:
         facts.append("- notice codes: " + (", ".join(f"`{c}`" for c in sorted(step.notice_codes)) or "none"))
+    if step.same_findings_as is not None:
+        facts.append(f"- findings: the same as in step {step.same_findings_as!r}")
+    if step.leaves_files:
+        facts.append("- every file is unchanged")
     if step.files_after is not None:
         facts.append("- files afterwards: " + ", ".join(f"`{f}`" for f in sorted(step.files_after)))
     if facts:
@@ -382,9 +423,16 @@ def render_inputs(scenario: Scenario) -> str:
     return _joined(_input_lines(scenario))
 
 
+# Embed names a scenario page owns, so that no step can take one over.
+RESERVED_EMBED_NAMES = frozenset({"inputs"})
+
+
 def step_slug(step: Step) -> str:
-    """The step name in lower case with hyphens: the last part of its embed id."""
-    return "-".join("".join(c if c.isalnum() else " " for c in step.name.lower()).split())
+    """The step name as ASCII lower case with hyphens: the last part of its embed id.
+
+    The grammar is the marker grammar of ``guide_pages``: ``[a-z0-9-]`` here, a subset of its ids.
+    """
+    return "-".join("".join(c if c.isascii() and c.isalnum() else " " for c in step.name.lower()).split())
 
 
 def render_one_step(step: Step) -> str:
@@ -405,3 +453,18 @@ def render_scenario(scenario: Scenario, level: int = 2) -> str:
         lines += [("#" * (level + 1)) + line[3:] if line.startswith("###") else line
                   for line in render_step(step)]
     return _joined(lines)
+
+
+def scenario_embeds(loaded: dict[str, Scenario]) -> dict[str, str]:
+    """The guide embed ids of the scenarios: the whole scenario, its inputs and each step."""
+    out: dict[str, str] = {}
+    for sid, scenario in loaded.items():
+        # A gated scenario is published only through its own page, when its gate is open.
+        if scenario.gate:
+            continue
+        out[f"scenario/{sid}"] = render_scenario(scenario, 3)
+        # A page that walks through the scenario embeds its parts one at a time, by step name.
+        out[f"scenario/{sid}/inputs"] = render_inputs(scenario)
+        for step in scenario.steps:
+            out[f"scenario/{sid}/{step_slug(step)}"] = render_one_step(step)
+    return out

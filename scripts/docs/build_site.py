@@ -772,15 +772,7 @@ def guide_embeds(binary: Path | None) -> dict[str, str]:
     out["action-inputs"] = fragments.action_inputs(ACTION_YML)
     for key, (path, lang) in FILE_EMBEDS.items():
         out[key] = fragments.fence((ROOT / path).read_text(encoding="utf-8"), lang)
-    for sid, scenario in scenarios.load_all().items():
-        # A gated scenario is published only through its own page, when its gate is open.
-        if scenario.gate:
-            continue
-        out[f"scenario/{sid}"] = scenarios.render_scenario(scenario, 3)
-        # A page that walks through the scenario embeds its parts one at a time, by step name.
-        out[f"scenario/{sid}/inputs"] = scenarios.render_inputs(scenario)
-        for step in scenario.steps:
-            out[f"scenario/{sid}/{scenarios.step_slug(step)}"] = scenarios.render_one_step(step)
+    out.update(scenarios.scenario_embeds(scenarios.load_all()))
     return out
 
 

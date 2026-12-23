@@ -11,6 +11,10 @@ on:
         description: Upload the built site as the Pages artifact.
         type: boolean
         default: false
+      full-replay:
+        description: Run the full scenario replays (the full_replay tests) instead of the pull-request smoke cases.
+        type: boolean
+        default: false
   workflow_dispatch:
 
 permissions:
@@ -144,7 +148,11 @@ jobs:
           python3 scripts/docs/egress.py probe --expect closed
       - name: Run the docs scenarios
         if: github.event_name != 'push'
-        run: uv run --extra dev pytest tests/docs/test_scenarios.py
+        env:
+          # The default filter leaves the full_replay tests out; the nightly docs-replay.yml
+          # selects them. A plain pull request runs the one-invocation smoke cases instead.
+          REPLAY_FILTER: ${{ inputs.full-replay && 'full_replay' || 'not pre30_2x and not full_replay' }}
+        run: uv run --extra dev pytest tests/docs/test_scenarios.py -m "$REPLAY_FILTER"
       # Runs after a partial or failed setup too. An absent rule is fine; a failed deletion
       # or a tagged rule left behind fails the job.
       - name: Remove the egress deny

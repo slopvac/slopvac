@@ -12,6 +12,7 @@ fail here before merge, and no cheaper check proves that a rendered command stil
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import subprocess
 import sys
@@ -24,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "docs"))
 
 import egress
+import guide_pages
 import scenarios
 from fake_firewall import FakeFirewall
 
@@ -36,7 +38,19 @@ def test_there_are_scenarios() -> None:
     assert {"quick-start", "agent-setup", "agent-integration"} <= ALL.keys()
 
 
-@pytest.mark.parametrize("name", sorted(ALL))
+# The quick start replays eight stateful commands; its whole-run replay moves to the nightly
+# tier (`-m full_replay`), and `test_the_quick_start_smoke_lints_the_padded_note` keeps one
+# invocation on pull requests.
+FULL_REPLAY = {"quick-start"}
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param(n, marks=pytest.mark.full_replay) if n in FULL_REPLAY else n
+        for n in sorted(ALL)
+    ],
+)
 def test_scenario_runs_as_recorded(name: str, slopvac_binary: Path, tmp_path: Path) -> None:  # noqa: F811
     scenario = ALL[name]
     results = scenarios.run_scenario(scenario, slopvac_binary, tmp_path)
@@ -240,12 +254,64 @@ def test_two_steps_with_one_embed_name_are_refused(tmp_path: Path) -> None:
         scenarios.load_scenario(path)
 
 
-def test_a_step_embed_holds_that_step_without_its_heading() -> None:
-    step = scenarios.Step(name="Lint the note", argv=("lint", "note.md"), exit=1)
-    assert scenarios.step_slug(step) == "lint-the-note"
-    lines = scenarios.render_one_step(step).splitlines()
-    assert not any(line.startswith("#") for line in lines)
-    assert "slopvac lint note.md" in lines
+def _toml_scenario(tmp_path: Path, *names: str) -> scenarios.Scenario:
+    steps = "".join(f'[[steps]]\nname = "{n}"\nargv = ["lint", "a.md"]\nexit = 0\n' for n in names)
+    path = tmp_path / "x.toml"
+    path.write_text(f'id = "x"\ntitle = "t"\n[files]\n"a.md" = "Plain.\\n"\n{steps}')
+    return scenarios.load_scenario(path)
+
+
+def _guide(tmp_path: Path, body: str, loaded: scenarios.Scenario) -> str:
+    guides = tmp_path / "guides"
+    guides.mkdir()
+    (guides / "g.md").write_text(f"# G\n\n{body}\n")
+    pages = guide_pages.generate_guides(
+        guides, "https://example.com/r", tag="v1",
+        embeds=scenarios.scenario_embeds({"x": loaded}), enforce_provenance=False,
+    )
+    return pages["guides/g.md"]
+
+
+def test_a_step_named_inputs_cannot_replace_the_input_files(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit, match="reserved"):
+        _toml_scenario(tmp_path, "Inputs")
+
+
+def test_a_step_embed_expands_to_that_step_without_its_heading(tmp_path: Path) -> None:
+    loaded = _toml_scenario(tmp_path, "Lint the note")
+    page = _guide(tmp_path, "<!-- embed: scenario/x/lint-the-note -->", loaded)
+    assert "slopvac lint a.md" in page.splitlines()
+    assert "Exit code: 0." in page
+    assert "### Lint the note" not in page
+    assert "embed:" not in page
+
+
+def test_an_escaped_non_ascii_step_name_registers_what_a_marker_can_name(tmp_path: Path) -> None:
+    loaded = _toml_scenario(tmp_path, "Caf\\u00E9 check")
+    key = f"scenario/x/{scenarios.step_slug(loaded.steps[0])}"
+    assert key.isascii()
+    page = _guide(tmp_path, f"<!-- embed: {key} -->", loaded)
+    assert "slopvac lint a.md" in page.splitlines()
+
+
+def test_a_step_name_without_ascii_letters_or_digits_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit, match="ASCII"):
+        _toml_scenario(tmp_path, "\\u00E9\\u00E8")
+
+
+@pytest.mark.parametrize(
+    "marker",
+    [
+        "<!-- embed: scenario/x/caf\u00e9-check -->",
+        "<!-- embed: scenario/x/lint-the-note --> trailing",
+        "<!--embed: scenario/x/lint-the-note-->",
+        "<!-- embed: -->",
+    ],
+)
+def test_a_malformed_embed_marker_is_refused_not_kept(tmp_path: Path, marker: str) -> None:
+    loaded = _toml_scenario(tmp_path, "Lint the note")
+    with pytest.raises(SystemExit, match="embed"):
+        _guide(tmp_path, marker, loaded)
 
 
 def test_an_ancestor_config_does_not_reach_a_scenario(
@@ -275,3 +341,76 @@ def test_unknown_fixture_keys_are_refused(tmp_path: Path) -> None:
     path.write_text('id = "x"\ntitle = "t"\nbogus = 1\n[[steps]]\nname = "n"\nargv = []\nexit = 0\n')
     with pytest.raises(SystemExit, match="bogus"):
         scenarios.load_scenario(path)
+
+
+def _report(*findings: dict) -> dict:
+    return {"documents": [{"findings": list(findings)}], "summary": {"errors": len(findings)}}
+
+
+def _finding(rule: str = "core:a", line: int = 1, column: int = 4) -> dict:
+    return {"rule_id": rule, "line": line, "column": column, "matched_text": "delve"}
+
+
+def _fix_scenario() -> scenarios.Scenario:
+    lint = scenarios.Step(name="Lint", argv=("lint",), exit=1, parse="json")
+    fix = scenarios.Step(
+        name="Fix", argv=("lint", "--fix"), exit=1, parse="json",
+        same_findings_as="Lint", leaves_files=True,
+    )
+    return scenarios.Scenario("x", "t", "", False, (), {}, (lint, fix))
+
+
+def _two_runs(first: dict, second: dict, changed: tuple[str, ...] = ()) -> list[scenarios.StepResult]:
+    return [
+        scenarios.StepResult(1, "", first, ("note.md",)),
+        scenarios.StepResult(1, "", second, ("note.md",), changed),
+    ]
+
+
+def test_a_fix_run_that_changes_nothing_passes() -> None:
+    results = _two_runs(_report(_finding()), _report(_finding()))
+    assert scenarios.check_scenario(_fix_scenario(), results) == []
+
+
+@pytest.mark.parametrize(
+    ("second", "changed", "expected"),
+    [
+        (_report(_finding(column=9)), (), "findings differ"),
+        (_report(_finding(), _finding("core:b")), (), "findings differ"),
+        (_report(_finding(rule="core:b")), (), "findings differ"),
+        (_report(_finding()), ("note.md",), "changed note.md"),
+    ],
+)
+def test_a_fix_run_that_edits_the_file_or_moves_a_finding_is_reported(
+    second: dict, changed: tuple[str, ...], expected: str
+) -> None:
+    problems = scenarios.check_scenario(_fix_scenario(), _two_runs(_report(_finding()), second, changed))
+    assert any(expected in p for p in problems), problems
+
+
+@pytest.mark.parametrize("raw", ['same_findings_as = "Later"', 'same_findings_as = "Nope"'])
+def test_same_findings_must_name_an_earlier_step(tmp_path: Path, raw: str) -> None:
+    path = tmp_path / "x.toml"
+    path.write_text(
+        'id = "x"\ntitle = "t"\n'
+        f'[[steps]]\nname = "A"\nargv = []\nexit = 0\nparse = "json"\n{raw}\n'
+        '[[steps]]\nname = "Later"\nargv = []\nexit = 0\nparse = "json"\n'
+    )
+    with pytest.raises(SystemExit, match="earlier step"):
+        scenarios.load_scenario(path)
+
+
+def test_the_quick_start_fix_step_pins_the_note_and_its_findings() -> None:
+    step = next(s for s in ALL["quick-start"].steps if s.name == "Try the safe fixes")
+    assert step.leaves_files is True
+    assert step.same_findings_as == "Lint the note"
+
+
+def test_the_quick_start_smoke_lints_the_padded_note(slopvac_binary: Path, tmp_path: Path) -> None:  # noqa: F811
+    """One binary invocation on every PR; the full stateful replay runs in the nightly tier."""
+    full = ALL["quick-start"]
+    step = next(s for s in full.steps if s.name == "Lint the note")
+    smoke = dataclasses.replace(full, steps=(step,))
+    results = scenarios.run_scenario(smoke, slopvac_binary, tmp_path)
+    assert len(results) == 1
+    assert scenarios.check_scenario(smoke, results) == []

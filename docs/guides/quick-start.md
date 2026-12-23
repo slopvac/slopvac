@@ -2,7 +2,7 @@
 
 On a new project, `slopvac init` creates a config and `slopvac lint` checks your documents. When a finding is unclear, `slopvac explain` describes its rule. The steps below run these commands on a one-sentence note, then fix the note and lint it again. The last step explains the exit codes that scripts and CI read.
 
-Every command and result on this page comes from a recorded run. The test suite repeats that run against the built binary, so a change that breaks a command on this page fails the tests.
+Every command and result on this page comes from a recorded run. A pull request runs the lint step of this page against the built binary. The nightly docs replay repeats every step. A change that breaks a command on this page therefore fails the tests, at the latest the night after it merges.
 
 ## Before you start
 
@@ -17,7 +17,7 @@ To follow along exactly, create a file named `note.md` in an empty directory. It
 
 ## Step 1: Create a config
 
-Run `slopvac init` in the project directory. It writes a commented `slopvac.toml`. Each commented line holds one setting, set to its default or to an example value. The only active settings are the schema version and the `normal` profile.
+Run `slopvac init` in the project directory. It writes a `slopvac.toml` that includes commented settings, each set to its default or to an example value, next to explanatory comments. The only active settings are the schema version and the `normal` profile.
 
 With `--skip-agents`, `init` writes the config and nothing else. Without the flag, `init` also installs steering for an agent harness, which the [agent setup guide](agent-setup.md) describes.
 
@@ -37,7 +37,7 @@ Run `slopvac lint` with the files you want to check. In a terminal, slopvac prin
 
 The note fails. Three rules report six findings in ten words: five errors and one warning. The report also scores each document from 0 to 100, and this note scores 0.
 
-slopvac compares the error count and the score of each document with thresholds. A document passes its gate only when it meets every threshold. With the config that `init` wrote, a document fails when it has any error or when its score is below 70. The report lists both reasons for this note, so `slopvac lint` exits with code 1.
+slopvac compares each document with the thresholds of the profile, and a document passes its gate only when it meets every threshold. The `normal` profile also sets limits for finding density and for Unicode dashes. The [threshold table](../contract/profiles.md#2-thresholds) lists them all. Two thresholds fail this note: it has errors, and its score is below 70. The report lists both reasons, so `slopvac lint` exits with code 1.
 
 ## Step 3: Read a finding
 
@@ -59,7 +59,7 @@ To learn more about a rule, run `slopvac explain` with its id. The explanation i
 
 ## Step 4: Fix the note
 
-Some rules carry a safe replacement. `slopvac lint --fix` applies those replacements to the file. The rules that fired on this note carry none, because each finding needs a rewrite. The `--fix` run leaves every finding in place, and the lint still exits with code 1:
+Some rules carry a safe replacement. `slopvac lint --fix` applies those replacements to the file. The rules that fired on this note carry none, because each finding needs a rewrite. The recorded `--fix` run leaves `note.md` unchanged. It reports the same findings at the same positions as the first lint, so it still exits with code 1:
 
 <!-- embed: scenario/quick-start/try-the-safe-fixes -->
 

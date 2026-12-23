@@ -201,7 +201,14 @@ def _rewrite(
     return text
 
 
+_EMBED_LIKE = re.compile(r"^[ \t]*<!--\s*embed\b.*$", re.M)
+
+
 def _expand(text: str, source: str, embeds: Mapping[str, str]) -> str:
+    # A line that looks like a marker but misses the grammar would survive as a comment.
+    for line in _EMBED_LIKE.finditer(text):
+        if not _EMBED.fullmatch(line[0]):
+            raise SystemExit(f"{source}: malformed embed marker {line[0].strip()!r}")
     def replace(match: re.Match[str]) -> str:
         key = match[1]
         if key not in embeds:

@@ -1,0 +1,24 @@
+name: Docs replay
+# The nightly tier of the docs scenarios. Pull requests run the smoke cases of tests/docs
+# (docs-site.yml through test.yml); this workflow replays the whole stateful scenarios that
+# carry the full_replay marker, for example the quick start, against the built binary.
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    name: Replay the full docs scenarios
+    uses: ./.github/workflows/docs-site.yml
+    permissions:
+      contents: read
+    with:
+      full-replay: true
