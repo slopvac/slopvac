@@ -157,7 +157,7 @@ fn sent(case: &Case, key: &str, default: &str) -> Vec<String> {
 fn sent_findings(case: &Case) -> Vec<hooks::Finding> {
     case.request()["findings"]
         .as_array()
-        .map(|spans| {
+        .map_or_else(Vec::new, |spans| {
             spans
                 .iter()
                 .map(|s| hooks::Finding {
@@ -171,7 +171,6 @@ fn sent_findings(case: &Case) -> Vec<hooks::Finding> {
                 })
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// One row per sent id: `ok`, or the code that failed it. The host's summary form.

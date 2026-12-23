@@ -11,8 +11,8 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;
 use slopvac_extract::{
-    BinaryFormat, BudgetName, ByteSpan, Extraction, Extractor, Failure, FieldFault,
-    InvalidReason, Reply, Segment, Unsupported, ValidationError, validate,
+    BinaryFormat, BudgetName, ByteSpan, Extraction, Extractor, Failure, FieldFault, InvalidReason,
+    Reply, Segment, Unsupported, ValidationError, validate,
 };
 use slopvac_plugin::binary::{EntryError, WireEntry, WireFailure, WireRead};
 
@@ -102,7 +102,9 @@ fn failure(failure: WireFailure) -> Result<Failure, PluginError> {
         WireFailure::Malformed => Failure::Malformed,
         WireFailure::Budget { budget, limit } => Failure::Budget { budget, limit },
         other => {
-            return Err(PluginError::OutputInvalid(Refusal::new(format!("{other:?}"))));
+            return Err(PluginError::OutputInvalid(Refusal::new(format!(
+                "{other:?}"
+            ))));
         }
     })
 }
@@ -161,7 +163,9 @@ pub(crate) fn decode_entry(entry: &Value) -> Result<Reply, PluginError> {
     match slopvac_plugin::binary::decode_entry(entry) {
         Ok(WireEntry::Read(read)) => Ok(Reply::Read(extraction(read))),
         Ok(WireEntry::Failed(f)) => failure(f).map(Reply::Failed),
-        Ok(other) => Err(PluginError::OutputInvalid(Refusal::new(format!("{other:?}")))),
+        Ok(other) => Err(PluginError::OutputInvalid(Refusal::new(format!(
+            "{other:?}"
+        )))),
         Err(e) => Err(entry_error(entry, e)),
     }
 }

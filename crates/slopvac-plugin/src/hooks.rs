@@ -1062,9 +1062,7 @@ mod tests {
     fn bare_completions<T>(r: Result<T, CompletionsError>) -> Result<T, CompletionsError> {
         r.map_err(|e| match e {
             CompletionsError::Refused(e) => CompletionsError::Refused(e.unplaced().clone()),
-            CompletionsError::ErrorObject(e) => {
-                CompletionsError::ErrorObject(e.unplaced().clone())
-            }
+            CompletionsError::ErrorObject(e) => CompletionsError::ErrorObject(e.unplaced().clone()),
         })
     }
 
@@ -1144,7 +1142,11 @@ mod tests {
     #[case(vec![edit(0, 2, 4, ""), edit(0, 3, 3, "")], ReplyError::EditsOverlap)]
     #[case(vec![edit(0, 2, 2, &"y".repeat(4113))], ReplyError::InsertedExceed { inserted: 4113, cap: 4112 })]
     fn an_edit_names_the_rule_it_breaks(#[case] edits: Vec<Value>, #[case] want: ReplyError) {
-        let got = bare(parse_edits(&json!({ "edits": edits }), "0123456789", &[finding(2, 6)]));
+        let got = bare(parse_edits(
+            &json!({ "edits": edits }),
+            "0123456789",
+            &[finding(2, 6)],
+        ));
         assert_eq!(got, Err(want));
     }
 
@@ -1228,7 +1230,10 @@ mod tests {
                 }
             })
         );
-        assert_eq!(bare(parse_recipe(&json!({}))), Err(ReplyError::FilesMissing));
+        assert_eq!(
+            bare(parse_recipe(&json!({}))),
+            Err(ReplyError::FilesMissing)
+        );
         assert_eq!(
             plan(json!({"path": "a", "action": "remove"})).map(|f| f.len()),
             Ok(1)
