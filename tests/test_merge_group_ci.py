@@ -1121,13 +1121,13 @@ def test_the_mutation_workflow_is_report_only_and_never_runs_in_the_queue():
 
 
 # The side workflows trimmed on a pull request (slopvac-8l4.23.177.26).
-def test_ts_sdk_addon_builds_one_target_on_a_pull_request_and_five_otherwise():
+def test_ts_sdk_addon_builds_one_target_on_a_pull_request_and_four_otherwise():
     include = load("ts-sdk.yml")["jobs"]["addon"]["strategy"]["matrix"]["include"]
     pr = cast("list[dict]", expression_value(include, {"github.event_name": "pull_request"}))
     assert [row["target"] for row in pr] == ["x86_64-unknown-linux-gnu"]
     for event in ("push", "schedule", "workflow_dispatch"):
         rows = cast("list[dict]", expression_value(include, {"github.event_name": event}))
-        assert len(rows) == 5
+        assert len(rows) == 4
 
 
 def test_codspeed_checks_its_inputs_in_the_simulation_job_on_a_pull_request():
