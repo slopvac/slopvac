@@ -1,0 +1,29 @@
+{
+  "decorator": "data",
+  "cases": [
+    {
+      "id": "not-applied",
+      "cards": ["S6.06"],
+      "packs": ["data-blocklist"],
+      "files": { "b.md": "b.md" },
+      "steps": [
+        {
+          "run": ["plugins", "list", "--format", "json"],
+          "exit": 0,
+          "json": [
+            { "pointer": "/result/plugins/0/provides/blocklists", "equals": ["blocklists/vp.yml"] }
+          ]
+        },
+        {
+          "run": ["lint", "--format", "json", "--min-score", "0", "b.md"],
+          "exit": 2,
+          "json": [
+            { "pointer": "/notices", "equals": [{ "code": "plugin-content-not-applied", "level": "warning", "message": "plugin `data-blocklist` provides blocklist that this run does not apply, so their checks did not run", "data": { "kinds": ["blocklist"], "plugin": "data-blocklist" } }] },
+            { "pointer": "/documents/0/findings", "equals": [] }
+          ],
+          "files": { "b.md": "qqq here.\n" }
+        }
+      ]
+    }
+  ]
+}

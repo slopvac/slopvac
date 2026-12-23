@@ -1,0 +1,18 @@
+# Validation plugin `rs-scorer` on the Rust SDK. `bin/probe` is built from `src/main.rs`;
+# `scripts/validation-plugins/stage.sh rs-scorer` builds it and stages the pack.
+schema_version = 3
+id = "rs-scorer"
+version = "1.0.0"
+slopvac_api = 1
+kind = "code"
+description = "Validation plugin: the scorer sentinel and refusal on the Rust SDK."
+license = "Apache-2.0"
+
+[plugin]
+command = "bin/probe"
+args = []
+network = false
+hooks = [
+  { kind = "scorer", id = "probe" },
+]
+features = { required = [], optional = [] }

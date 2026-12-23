@@ -1,0 +1,39 @@
+{
+  "decorator": "data",
+  "cases": [
+    {
+      "id": "dependency-only",
+      "cards": ["S6.05"],
+      "packs": ["data-dep-host", "data-dep"],
+      "lists": ["data-dep-host"],
+      "files": { "d.md": "d.md" },
+      "steps": [
+        {
+          "run": ["prime"],
+          "exit": 0,
+          "stdout_contains": ["DEP-NOTE"]
+        },
+        {
+          "run": ["prime", "write"],
+          "exit": 0,
+          "stdout_lacks": ["DEP-NOTE"]
+        },
+        {
+          "run": ["lint", "--format", "json", "--min-score", "0", "d.md"],
+          "exit": 0,
+          "json": [
+            { "pointer": "/documents/0/findings", "count": 0, "where": { "rule_id": "core:terms.casing" } }
+          ]
+        },
+        {
+          "lists": ["data-dep-host", "data-dep"],
+          "run": ["lint", "--format", "json", "--min-score", "0", "d.md"],
+          "exit": 0,
+          "json": [
+            { "pointer": "/documents/0/findings", "count": 1, "where": { "rule_id": "core:terms.casing", "matched_text": "zorbleflux" } }
+          ]
+        }
+      ]
+    }
+  ]
+}

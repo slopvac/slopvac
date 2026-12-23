@@ -1,0 +1,25 @@
+{
+  "schema_version": 3,
+  "id": "vp",
+  "title": "Validation pack",
+  "description": "Rules whose findings name the artifact that produced them.",
+  "rules": [
+    {
+      "id": "category-hit",
+      "name": "Category hit",
+      "message": "Found {match}.",
+      "severity": "warning",
+      "match": { "kind": "tokens", "tokens": ["vpcategoryhit"] },
+      "citation": { "source": "validation fixture" }
+    },
+    {
+      "id": "tagger-hit",
+      "name": "Tagger hit",
+      "message": "Found {match} inside the vp-data-tag context.",
+      "severity": "warning",
+      "match": { "kind": "tokens", "tokens": ["zorbleflux"] },
+      "contexts": { "only": ["vp-data-tag"] },
+      "citation": { "source": "validation fixture" }
+    }
+  ]
+}

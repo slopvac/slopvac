@@ -1,0 +1,50 @@
+{
+  "decorator": "fixer",
+  "cases": [
+    {
+      "id": "sentinel",
+      "cards": ["S7d.409", "S7b.04", "S7c.71"],
+      "packs": ["{plugin}"],
+      "config": "[[hooks.fixers]]\nhook = \"{plugin}:probe\"\nrules = [\"core:orwell.unsupported-evaluative\"]\n",
+      "files": { "a.md": "sentinel.md" },
+      "steps": [
+        {
+          "run": ["lint", "--fix", "--dry-run", "--min-score", "0", "a.md"],
+          "exit": 1,
+          "files": { "a.md": "It is robust.\n" }
+        },
+        {
+          "run": ["lint", "--fix", "--format", "json", "--min-score", "0", "a.md"],
+          "exit": 0,
+          "files": { "a.md": "It is vpfixed.\n" },
+          "json": [
+            { "pointer": "/documents/0/findings", "equals": [] },
+            { "pointer": "/notices", "equals": [] }
+          ]
+        },
+        {
+          "run": ["lint", "--fix", "--format", "json", "--min-score", "0", "a.md"],
+          "exit": 0,
+          "files": { "a.md": "It is vpfixed.\n" }
+        }
+      ]
+    },
+    {
+      "id": "refusal",
+      "cards": ["S7b.09", "S7c.73"],
+      "packs": ["{plugin}"],
+      "config": "[[hooks.fixers]]\nhook = \"{plugin}:probe\"\nrules = [\"core:orwell.unsupported-evaluative\"]\n",
+      "files": { "a.md": "refusal.md" },
+      "steps": [
+        {
+          "run": ["lint", "--fix", "--format", "json", "--min-score", "0", "a.md"],
+          "exit": 2,
+          "files": { "a.md": "It is robust. vp-refuse\n" },
+          "json": [
+            { "pointer": "/notices", "count": 1, "where": { "code": "internal-error", "level": "warning", "path": "a.md" } }
+          ]
+        }
+      ]
+    }
+  ]
+}

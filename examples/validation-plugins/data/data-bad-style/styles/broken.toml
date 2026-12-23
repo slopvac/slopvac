@@ -1,0 +1,3 @@
+schema_version = 3
+description = "A style with a key that no style may set."
+vp_unknown_key = true

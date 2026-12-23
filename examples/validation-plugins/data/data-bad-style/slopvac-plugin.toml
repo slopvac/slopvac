@@ -1,0 +1,12 @@
+# Control: a style file with a key the style schema does not have. The load refuses the
+# whole plugin with the config code of the problem.
+schema_version = 3
+id = "data-bad-style"
+version = "1.0.0"
+slopvac_api = 1
+kind = "data"
+description = "Validation control: a malformed style file."
+license = "Apache-2.0"
+
+[provides]
+styles = ["styles/broken.toml"]

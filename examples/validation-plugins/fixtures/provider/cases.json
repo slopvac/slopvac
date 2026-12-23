@@ -1,0 +1,41 @@
+{
+  "decorator": "provider",
+  "cases": [
+    {
+      "id": "sentinel",
+      "cards": ["S7d.410", "S7c.71"],
+      "packs": ["{plugin}"],
+      "config": "[review]\nprovider = \"{plugin}\"\nmodel = \"fixture\"\n",
+      "files": { "a.md": "revised.md", "old.md": "original.md" },
+      "steps": [
+        {
+          "run": ["review", "a.md", "--original", "old.md", "--type", "rewrite"],
+          "exit": 0,
+          "json": [
+            { "pointer": "/request/task", "equals": "rewrite" },
+            { "pointer": "/request/model", "equals": "fixture" },
+            { "pointer": "/request/items", "count": 2, "where": {} },
+            { "pointer": "/uses_provider", "equals": true },
+            { "pointer": "/report", "contains": "VP-REVIEW" }
+          ],
+          "files": { "a.md": "The cache holds ten entries.\n", "old.md": "Cache holds ten entries.\n" }
+        }
+      ]
+    },
+    {
+      "id": "refusal",
+      "cards": ["S7c.73"],
+      "packs": ["{plugin}"],
+      "config": "[review]\nprovider = \"{plugin}\"\nmodel = \"vp-malformed\"\n",
+      "files": { "a.md": "revised.md", "old.md": "original.md" },
+      "steps": [
+        {
+          "run": ["review", "a.md", "--original", "old.md", "--type", "rewrite"],
+          "exit": 2,
+          "stdout": "",
+          "stderr_code": "internal-error"
+        }
+      ]
+    }
+  ]
+}

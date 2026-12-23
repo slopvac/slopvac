@@ -1,0 +1,47 @@
+{
+  "decorator": "tagger",
+  "cases": [
+    {
+      "id": "sentinel",
+      "cards": ["S7d.405", "S7a.05", "S7c.71"],
+      "packs": ["{plugin}"],
+      "files": { "a.md": "sentinel.md" },
+      "steps": [
+        {
+          "run": ["lint", "--format", "json", "--min-score", "0", "a.md"],
+          "exit": 0,
+          "json": [
+            { "pointer": "/documents/0/findings", "count": 0, "where": { "rule_id": "{plugin}:vp.gated" } }
+          ]
+        },
+        {
+          "config": "[hooks]\ntaggers = [\"{plugin}:probe\"]\n",
+          "run": ["lint", "--format", "json", "--min-score", "0", "a.md"],
+          "exit": 0,
+          "json": [
+            { "pointer": "/documents/0/findings", "count": 1, "where": { "rule_id": "{plugin}:vp.gated", "severity": "warning" } },
+            { "pointer": "/documents/0/contexts_seen", "contains": "vp-tag" },
+            { "pointer": "/documents/0/unchecked", "equals": [] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "refusal",
+      "cards": ["S7a.05", "S7c.73"],
+      "packs": ["{plugin}"],
+      "config": "[hooks]\ntaggers = [\"{plugin}:probe\"]\n",
+      "files": { "a.md": "refusal.md" },
+      "steps": [
+        {
+          "run": ["lint", "--format", "json", "--min-score", "0", "a.md"],
+          "exit": 2,
+          "json": [
+            { "pointer": "/documents/0/unchecked", "count": 1, "where": { "code": "internal-error", "level": "warning" } },
+            { "pointer": "/documents/0/findings", "count": 0, "where": { "rule_id": "{plugin}:vp.gated" } }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+Cache holds ten entries.

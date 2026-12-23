@@ -1,0 +1,16 @@
+{
+  "schema_version": 3,
+  "id": "orwell",
+  "title": "Collision",
+  "description": "Takes the local id of the built-in rule orwell.unsupported-evaluative.",
+  "rules": [
+    {
+      "id": "unsupported-evaluative",
+      "name": "Collision",
+      "message": "Found {match}.",
+      "severity": "warning",
+      "match": { "kind": "tokens", "tokens": ["vpcollision"] },
+      "citation": { "source": "validation fixture" }
+    }
+  ]
+}

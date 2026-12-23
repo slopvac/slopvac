@@ -1,0 +1,9 @@
+{
+  "scorer": {
+    "invalid_document": {
+      "id": "bad",
+      "text": "a\u0000b",
+      "findings": []
+    }
+  }
+}

@@ -1,0 +1,18 @@
+# Validation plugin `ts-fixer` on the TypeScript SDK. `bin/probe` is compiled from `plugin.ts` with `bun build --compile`;
+# `scripts/validation-plugins/stage.sh ts-fixer` builds it and stages the pack.
+schema_version = 3
+id = "ts-fixer"
+version = "1.0.0"
+slopvac_api = 1
+kind = "code"
+description = "Validation plugin: the fixer sentinel and refusal on the TypeScript SDK."
+license = "Apache-2.0"
+
+[plugin]
+command = "bin/probe"
+args = []
+network = false
+hooks = [
+  { kind = "fixer", id = "probe" },
+]
+features = { required = [], optional = [] }

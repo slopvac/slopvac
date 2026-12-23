@@ -226,6 +226,12 @@ arithmetic_side_effects = "allow"
 [profile.dev]
 debug = "line-tables-only"
 
+# The content hash of a plugin tree runs SHA-256 over every byte. Unoptimised, it takes about
+# 25 s for the 150 MB of a Bun-compiled TypeScript plugin, so every test that adds or trusts
+# one would wait that long per command.
+[profile.dev.package.sha2]
+opt-level = 3
+
 # Release builds optimise for size (opt-level "s", fat LTO) to cut binary size and peak
 # RSS; the five hot crates on the lint path stay at opt-level 3 so lint time holds.
 # Same-job A/B on ubuntu-24.04: GitHub Actions run 47628730561.

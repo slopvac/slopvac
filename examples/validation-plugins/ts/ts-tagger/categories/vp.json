@@ -1,0 +1,28 @@
+{
+  "schema_version": 3,
+  "id": "vp",
+  "title": "Validation pack",
+  "description": "A rule that fires only in the vp-tag context.",
+  "rules": [
+    {
+      "id": "gated",
+      "name": "Gated",
+      "message": "Found {match} inside the vp-tag context.",
+      "severity": "warning",
+      "match": {
+        "kind": "tokens",
+        "tokens": [
+          "zorbleflux"
+        ]
+      },
+      "contexts": {
+        "only": [
+          "vp-tag"
+        ]
+      },
+      "citation": {
+        "source": "validation fixture"
+      }
+    }
+  ]
+}

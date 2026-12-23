@@ -1,0 +1,6 @@
+# Listed as `styles = ["data-full:vp-strict"]`, it raises the category-hit rule to error.
+schema_version = 3
+description = "Raises data-full:vp.category-hit to error."
+
+[rules]
+"data-full:vp.category-hit" = "error"

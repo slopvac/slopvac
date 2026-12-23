@@ -1,0 +1,21 @@
+# Validation plugin `ts-extractor` on the TypeScript SDK. `bin/probe` is compiled from `plugin.ts` with `bun build --compile`;
+# `scripts/validation-plugins/stage.sh ts-extractor` builds it and stages the pack.
+schema_version = 3
+id = "ts-extractor"
+version = "1.0.0"
+slopvac_api = 1
+kind = "code"
+description = "Validation plugin: the extractor sentinel and refusal on the TypeScript SDK."
+license = "Apache-2.0"
+
+[provides]
+categories = ["categories/vp.json"]
+
+[plugin]
+command = "bin/probe"
+args = []
+network = false
+hooks = [
+  { kind = "extractor", id = "probe", suffixes = [".vp"] },
+]
+features = { required = [], optional = [] }

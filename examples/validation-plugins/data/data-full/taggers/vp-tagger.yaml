@@ -1,0 +1,5 @@
+schema_version: 3
+id: vp-tagger
+tag: vp-data-tag
+match:
+  - pattern: 'vptaggerhit'
