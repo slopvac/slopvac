@@ -17,7 +17,7 @@ on:
 permissions: {}
 
 # A retitle or a push replaces the pull request's older run. Any other event gets its own group.
-# Not `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`: GitHub orders waiting runs by when they start waiting, so a
+# Not `cancel-in-progress: false`: GitHub orders waiting runs by when they start waiting, so a
 # stale edit could reach the group after a newer one and publish its old title verdict on the
 # head, which is worse than a cancelled check that we rerun. The real fix is a ci-gate input
 # (bead slopvac-8l4.23.177.20).
