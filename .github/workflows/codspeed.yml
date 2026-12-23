@@ -107,6 +107,9 @@ jobs:
       build: ${{ needs.plan.outputs.build }}
       command: ${{ needs.plan.outputs.command }}
       arch: '["x64"]'
+      # On a pull request the simulation job checks the inputs itself and the check job is
+      # skipped. The check job plans the walltime jobs, so every other event keeps it.
+      static-matrix: ${{ github.event_name == 'pull_request' }}
       macro: ${{ github.event_name == 'pull_request' && 'none' || inputs.gen || 'gen1' }}
       macro-schedule: "17 3 * * *"
       macro-build: cargo codspeed build -m walltime --locked --features codspeed -p slopvac --bench plugin_host
@@ -136,6 +139,8 @@ jobs:
       # request the build step also cuts that file to the entries the diff can move.
       build: ${{ needs.plan.outputs.exec-build }}
       arch: '["x64"]'
+      # No paths and no macro jobs: the simulation job checks the inputs and the check job goes.
+      static-matrix: true
       macro: none
       # The baseline build and run take about 6 minutes; a pull request targets 5.
       timeout-minutes: 60

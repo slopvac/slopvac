@@ -19,9 +19,10 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     paths:
-      - "crates/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
+      # cargo-mutants mutates Rust sources and runs the tests: a Markdown or fixture change in
+      # crates/ moves no mutant. The lock file changes no line the diff mode mutates.
+      - "crates/**/*.rs"
+      - "**/Cargo.toml"
       - "rust-toolchain.toml"
       - ".cargo/mutants.toml"
       - ".github/workflows/mutation.yml"

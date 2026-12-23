@@ -134,6 +134,8 @@ dist build --artifacts=local --tag v<version>
 
 `dist plan` needs a tag whose version equals the version in `Cargo.toml`. On pull requests the `plan` job in `release.yml` runs the same check (`pr-run-mode = "plan"`), so nothing builds or publishes from a branch.
 
+The dry run starts only when a pull request changes a file it reads: `dist-workspace.toml`, `Cargo.toml`, `Cargo.lock`, any `crates/*/Cargo.toml`, `release.yml`, `release-provenance.yml`, or the install and provenance scripts (`scripts/install_cargo_dist.sh`, `scripts/release_provenance.py`, `scripts/release_ruleset.py`). `dist plan` reads the whole Cargo workspace, so every workspace manifest counts: a manifest edit that turns dist on for another binary starts it. Source-only and documentation-only changes skip it. The filter lives in `scripts/patch_release_workflow.py`; change it there and update the `on` pin.
+
 ## Maintainer setup
 
 A maintainer must do these once. No workflow does them.

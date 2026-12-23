@@ -16,6 +16,7 @@ import shlex
 import subprocess
 import sys
 from pathlib import Path
+from typing import cast
 
 import pytest
 import yaml
@@ -23,6 +24,7 @@ import yaml
 from tests.ci_plan_runner import run_plan_outputs
 from tests.workflow_expr import evaluate as evaluate_expr
 from tests.workflow_expr import render
+from tests.workflow_expr import value as expression_value
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 
@@ -758,16 +760,17 @@ ROOT_JOBS = [
     ("release-gate.yml", "ts-sdk-referee"),
     ("release.yml", "route"),
     ("test.yml", "changes"),
-    ("ts-sdk.yml", "check"),
-    ("ts-sdk.yml", "plan"),
+    ("ts-sdk.yml", "changes"),
     ("validation-plugins.yml", "validation-plugins"),
     ("wheels.yml", "build"),
     ("wheels.yml", "plugin-sdk"),
-    ("wheels.yml", "plugin-sdk-sdist"),
 ]
 
-# Root jobs that run on the schedule and a dispatch only, so no pull request runs them.
+# Root jobs that run off a pull request only (the schedule, a dispatch, a release), so no pull request runs them.
 SCHEDULED_ROOT_JOBS = [("ts-sdk.yml", "referee")]
+
+# Root jobs that run on a push, a tag and a dispatch but never on a pull request.
+OFF_PULL_REQUEST_ROOT_JOBS = [("wheels.yml", "plugin-sdk-sdist")]
 
 
 def test_every_job_that_needs_nothing_is_listed_as_a_root():
@@ -777,7 +780,7 @@ def test_every_job_that_needs_nothing_is_listed_as_a_root():
         for job, spec in workflow["jobs"].items()
         if "needs" not in spec
     ]
-    assert sorted(roots) == sorted(ROOT_JOBS + SCHEDULED_ROOT_JOBS)
+    assert sorted(roots) == sorted(ROOT_JOBS + SCHEDULED_ROOT_JOBS + OFF_PULL_REQUEST_ROOT_JOBS)
 
 
 @pytest.mark.parametrize(
@@ -786,6 +789,20 @@ def test_every_job_that_needs_nothing_is_listed_as_a_root():
 @pytest.mark.parametrize(("workflow", "job"), SCHEDULED_ROOT_JOBS)
 def test_scheduled_root_jobs_skip_every_pull_request_and_queue_run(workflow, job, context):
     assert not runs(load(workflow)["jobs"][job]["if"], context)
+
+
+@pytest.mark.parametrize(
+    "context", [DRAFT_PR, CONVERTED, READY_PR], ids=["draft", "converted", "ready"]
+)
+@pytest.mark.parametrize(("workflow", "job"), OFF_PULL_REQUEST_ROOT_JOBS)
+def test_off_pull_request_root_jobs_skip_every_pull_request(workflow, job, context):
+    assert not runs(load(workflow)["jobs"][job]["if"], context)
+
+
+@pytest.mark.parametrize("context", [MERGE_GROUP, PUSH_MAIN, TAG_PUSH], ids=["queue", "main", "tag"])
+@pytest.mark.parametrize(("workflow", "job"), OFF_PULL_REQUEST_ROOT_JOBS)
+def test_off_pull_request_root_jobs_run_elsewhere(workflow, job, context):
+    assert runs(load(workflow)["jobs"][job]["if"], context) is True
 
 
 @pytest.mark.parametrize("context", [DRAFT_PR, CONVERTED], ids=["draft", "converted"])
@@ -1101,3 +1118,171 @@ def test_the_mutation_workflow_is_report_only_and_never_runs_in_the_queue():
     assert runs(diff["if"], PULL_REQUEST)
     # No job sets the shared workflow's gate, so a low score reports and never fails.
     assert all("gate" not in job.get("with", {}) for job in workflow["jobs"].values())
+
+
+# The side workflows trimmed on a pull request (slopvac-8l4.23.177.26).
+def test_ts_sdk_addon_builds_one_target_on_a_pull_request_and_four_otherwise():
+    include = load("ts-sdk.yml")["jobs"]["addon"]["strategy"]["matrix"]["include"]
+    pr = cast("list[dict]", expression_value(include, {"github.event_name": "pull_request"}))
+    assert [row["target"] for row in pr] == ["x86_64-unknown-linux-gnu"]
+    for event in ("push", "schedule", "workflow_dispatch"):
+        rows = cast("list[dict]", expression_value(include, {"github.event_name": event}))
+        assert len(rows) == 4
+
+
+def test_codspeed_checks_its_inputs_in_the_simulation_job_on_a_pull_request():
+    jobs = load("codspeed.yml")["jobs"]
+    assert str(jobs["exec"]["with"]["static-matrix"]).lower() == "true"
+    assert jobs["benches"]["with"]["static-matrix"] == (
+        "${{ github.event_name == 'pull_request' }}"
+    )
+
+
+def _path_filter_matches(patterns: list[str], path: str) -> bool:
+    """Match a path as GitHub does: `*` stays in a segment, `**` crosses them, `**/` may be empty."""
+    for pattern in patterns:
+        regex = (
+            re.escape(pattern)
+            .replace(r"\*\*/", "\0")
+            .replace(r"\*\*", ".*")
+            .replace(r"\*", "[^/]*")
+            .replace("\0", "(?:.*/)?")
+        )
+        if re.fullmatch(regex, path):
+            return True
+    return False
+
+
+# What a pull request that touches only this path does to the workflow: start it or not.
+PATH_FILTER_CASES = [
+    ("release.yml", "Cargo.toml", True),
+    ("release.yml", "Cargo.lock", True),
+    ("release.yml", "dist-workspace.toml", True),
+    ("release.yml", "crates/slopvac/Cargo.toml", True),
+    ("release.yml", "crates/slopvac-plugin/Cargo.toml", True),
+    ("release.yml", ".github/workflows/release.yml", True),
+    ("release.yml", "scripts/release_provenance.py", True),
+    ("release.yml", "crates/slopvac/src/main.rs", False),
+    ("release.yml", "crates/slopvac/src/Cargo.toml", False),
+    ("release.yml", "docs/release/distribution.md", False),
+    ("mutation.yml", "crates/slopvac/src/main.rs", True),
+    ("mutation.yml", "crates/slopvac-plugin/Cargo.toml", True),
+    ("mutation.yml", "Cargo.toml", True),
+    ("mutation.yml", "rust-toolchain.toml", True),
+    ("mutation.yml", ".cargo/mutants.toml", True),
+    ("mutation.yml", "crates/slopvac/README.md", False),
+    ("mutation.yml", "Cargo.lock", False),
+    ("mutation.yml", "docs/release/distribution.md", False),
+]
+
+
+@pytest.mark.parametrize(("name", "path", "starts"), PATH_FILTER_CASES)
+def test_the_release_dry_run_and_mutation_testing_start_only_on_the_paths_they_read(
+    name, path, starts
+):
+    patterns = load(name)["on"]["pull_request"]["paths"]
+    assert _path_filter_matches(patterns, path) is starts
+
+
+def test_the_other_path_filtered_workflows_list_paths():
+    for name in ("validation-plugins.yml", "wheels.yml"):
+        assert load(name)["on"]["pull_request"]["paths"], name
+
+
+# --- the TypeScript SDK workflow reports one required check ---------------------
+
+CHANGED_FILES = (
+    "sjors-agentic/ci-workflows/actions/changed-files@eb63735ff426eb8373feadb52f2de828c5398242"
+)
+
+
+def _ts_sdk() -> dict:
+    return load("ts-sdk.yml")
+
+
+def test_ts_sdk_runs_on_the_merge_queue():
+    assert "merge_group" in _ts_sdk()["on"]
+
+
+@pytest.mark.parametrize("event", ["pull_request", "merge_group"])
+def test_ts_sdk_has_no_paths_filter_on_a_pull_request_or_the_queue(event):
+    # A workflow skipped by `paths:` reports no check, and a required check that never
+    # reports blocks the merge. Only the `changes` job may filter.
+    trigger = _ts_sdk()["on"][event]
+    assert "paths" not in trigger
+    assert "paths-ignore" not in trigger
+
+
+def test_ts_sdk_pull_request_types_exclude_edited():
+    # An `edited` run is skipped by the draft condition and would become the latest run.
+    assert "edited" not in _ts_sdk()["on"]["pull_request"]["types"]
+
+
+def test_ts_sdk_classifies_the_diff_in_a_pinned_changes_job():
+    steps = _ts_sdk()["jobs"]["changes"]["steps"]
+    uses = [step.get("uses", "") for step in steps]
+    assert [u for u in uses if u.startswith("sjors-agentic/ci-workflows/actions/changed-files@")] == [
+        CHANGED_FILES
+    ]
+    # One change-detection mechanism: dorny/paths-filter stays inside the planner (test.yml).
+    assert not [u for u in uses if u.startswith("dorny/paths-filter@")]
+
+
+def test_ts_sdk_changes_job_feeds_the_listed_files_and_base_to_the_classifier():
+    steps = _ts_sdk()["jobs"]["changes"]["steps"]
+    (step,) = [s for s in steps if s.get("id") == "filter"]
+    assert step["run"] == "python3 scripts/ci/ts_sdk_paths.py"
+    assert step["env"]["CHANGED_FILES"] == "${{ steps.changed.outputs.files }}"
+    assert "merge_group.base_sha" in step["env"]["BASE_SHA"]
+
+
+@pytest.mark.parametrize("job", ["check", "addon"])
+def test_ts_sdk_jobs_wait_for_the_changes_output(job):
+    jobs = _ts_sdk()["jobs"]
+    assert jobs[job]["needs"] == "changes"
+    assert "needs.changes.outputs.run == 'true'" in jobs[job]["if"]
+    off = {"github": READY_PR, "needs": {"changes": {"outputs": {"run": "false"}}}}
+    on = {"github": READY_PR, "needs": {"changes": {"outputs": {"run": "true"}}}}
+    assert evaluate(jobs[job]["if"], off) == "false"
+    assert evaluate(jobs[job]["if"], on) == "true"
+
+
+@pytest.mark.parametrize(
+    ("event", "sdk", "runs"),
+    [
+        ("pull_request", "true", "true"),
+        ("merge_group", "true", "true"),
+        ("pull_request", "false", "false"),
+        ("merge_group", "false", "false"),
+        ("push", "", "true"),
+        ("schedule", "", "true"),
+        ("workflow_dispatch", "", "true"),
+    ],
+)
+def test_ts_sdk_changes_job_runs_the_sdk_jobs_on_an_sdk_path_or_without_a_diff(event, sdk, runs):
+    template = _ts_sdk()["jobs"]["changes"]["outputs"]["run"]
+    context = {"github": {"event_name": event}, "steps": {"filter": {"outputs": {"sdk": sdk}}}}
+    assert evaluate(template, context) == runs
+
+
+def test_ts_sdk_verdict_always_runs_and_fails_only_on_a_failed_or_cancelled_job():
+    jobs = _ts_sdk()["jobs"]
+    verdict = jobs["verdict"]
+    # `always()` keeps it running when every SDK job skipped because `changes` found nothing.
+    assert verdict["if"].replace(" ", "") == "${{always()}}"
+    assert set(verdict["needs"]) == {"changes", "check", "addon", "referee"}
+    assert set(verdict["needs"]) == set(jobs) - {"verdict"}
+    assert "permissions" not in verdict or verdict["permissions"] == {}
+    (step,) = verdict["steps"]
+    script = step["run"]
+
+    def run(results: str) -> int:
+        env = {**os.environ, "RESULTS": results}
+        return subprocess.run(["bash", "-ec", script], env=env, capture_output=True, check=False).returncode
+
+    assert step["env"]["RESULTS"] == "${{ join(needs.*.result, ' ') }}"
+    assert run("success skipped skipped skipped") == 0
+    assert run("success success success skipped") == 0
+    assert run("skipped skipped skipped skipped") == 0
+    assert run("success failure skipped skipped") == 1
+    assert run("success cancelled skipped skipped") == 1

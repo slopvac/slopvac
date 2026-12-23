@@ -9,25 +9,23 @@ name: TypeScript SDK
 # - `referee`, on the schedule and a dispatch only, calls ts-sdk-referee.yml: every compiled
 #   example against the referee (`slopvac-plugin-node::conformance`, nextest profile
 #   `ts-referee`). The release gate calls the same workflow for every candidate and release.
-# - `plan` and `addon` build the release addon of each of the four release targets and uploads it as
+# - `addon` builds the release addon of each of the four release targets and uploads it as
 #   the `ts-addon-<target>` artifact for the platform packages under `npm/`. A pull request
-#   builds the three Linux targets only; a push to main, the schedule and a dispatch build
+#   builds the x86_64 glibc target only; a push to main, the schedule and a dispatch build
 #   all four.
+# - `changes` classifies the diff of a pull request or a queue entry, and `verdict` reports the
+#   one required check. A `paths:` filter on a pull request or the queue would leave the check
+#   unreported, and a required check that never reports blocks the merge. So the workflow has no
+#   such filter: the SDK jobs skip on `changes`, and `verdict` runs always and fails only when
+#   an SDK job failed or was cancelled. Add `TypeScript SDK / verdict` to the required checks.
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
-    paths:
-      - ".github/workflows/ts-sdk.yml"
-      - "crates/slopvac-plugin/**"
-      - "crates/slopvac-plugin-node/**"
-      - "packages/slopvac-plugin-ts/**"
-      - "scripts/ci/ts-sdk-consumer-smoke.sh"
-      - "schemas/v3/plugin-protocol.schema.json"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "mise.toml"
-      - "mise.lock"
+  # The merge queue builds each entry on gh-readonly-queue/main/pr-N-<sha>; the diff base is
+  # github.event.merge_group.base_sha, which the `changes` job passes to git for deleted files.
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
     paths:
@@ -48,9 +46,64 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: Changes
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      # A pull request or a queue entry runs the SDK jobs only when the diff touches a path
+      # below. Any other event (push, schedule, dispatch) has no diff to classify and runs them.
+      run: >-
+        ${{ steps.filter.outputs.sdk == 'true'
+        || (github.event_name != 'pull_request' && github.event_name != 'merge_group') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: List the changed files
+        id: changed
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        uses: sjors-agentic/ci-workflows/actions/changed-files@eb63735ff426eb8373feadb52f2de828c5398242 # v3.5.2
+
+      # An SDK path is a root file, a workflow, an action, a script or a crate, package or
+      # schema of the SDK (scripts/ci/ts_sdk_paths.py). An unreadable list runs the SDK jobs.
+      - name: Classify changed files
+        id: filter
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          CHANGED_FILES: ${{ steps.changed.outputs.files }}
+          # The deleted files come from git: changed-files lists none.
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: python3 scripts/ci/ts_sdk_paths.py
+
+  # The one check to require: it reports on every pull request and queue entry, whether or not
+  # `changes` found an SDK path. A skipped job counts as passed; a failed or cancelled one fails.
+  verdict:
+    name: verdict
+    if: ${{ always() }}
+    needs: [changes, check, addon, referee]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail when any SDK job failed or was cancelled
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          case " $RESULTS " in
+            *" failure "* | *" cancelled "*) exit 1 ;;
+          esac
+
   check:
     name: Check
-    if: github.event.pull_request.draft != true
+    needs: changes
+    if: ${{ github.event.pull_request.draft != true && needs.changes.outputs.run == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -130,43 +183,25 @@ jobs:
         working-directory: .
         run: bash scripts/ci/ts-sdk-consumer-smoke.sh
 
-  # The addon targets of this run: the Linux ones on a pull request, all four otherwise.
-  plan:
-    name: Plan the addon targets
-    if: github.event.pull_request.draft != true
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      targets: ${{ steps.plan.outputs.targets }}
-    steps:
-      - id: plan
-        env:
-          EVENT: ${{ github.event_name }}
-          ALL: >-
-            [
-              {"os": "macos-15", "target": "aarch64-apple-darwin", "linux": false},
-              {"os": "ubuntu-24.04", "target": "x86_64-unknown-linux-gnu", "linux": true},
-              {"os": "ubuntu-24.04-arm", "target": "aarch64-unknown-linux-gnu", "linux": true},
-              {"os": "ubuntu-24.04", "target": "x86_64-unknown-linux-musl", "linux": true}
-            ]
-        run: |
-          set -euo pipefail
-          if [ "$EVENT" = pull_request ]; then
-            filter='map(select(.linux))'
-          else
-            filter='.'
-          fi
-          echo "targets=$(jq -c "$filter" <<<"$ALL")" >> "$GITHUB_OUTPUT"
-
   addon:
     name: Addon ${{ matrix.target }}
-    needs: plan
+    needs: changes
+    if: ${{ github.event.pull_request.draft != true && needs.changes.outputs.run == 'true' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      # A pull request builds the glibc x86_64 addon only, which `check` also loads. A push to
+      # main, the schedule and a dispatch build all four release targets.
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.targets) }}
+        include: >-
+          ${{ fromJSON(github.event_name == 'pull_request'
+          && '[{"os": "ubuntu-24.04", "target": "x86_64-unknown-linux-gnu"}]'
+          || '[
+          {"os": "macos-15", "target": "aarch64-apple-darwin"},
+          {"os": "ubuntu-24.04", "target": "x86_64-unknown-linux-gnu"},
+          {"os": "ubuntu-24.04-arm", "target": "aarch64-unknown-linux-gnu"},
+          {"os": "ubuntu-24.04", "target": "x86_64-unknown-linux-musl"}]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
