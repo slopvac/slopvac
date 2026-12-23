@@ -25,7 +25,8 @@ docs_scope = importlib.util.module_from_spec(_spec)
 sys.modules[_spec.name] = docs_scope
 _spec.loader.exec_module(docs_scope)
 
-PROSE_PATHS = ["README.md", "packages/slopvac-lint/README.md", "docs/", "packages/slopvac-lint/docs/"]
+FILE_SET = ["README.md", "CONTRIBUTING.md", "SECURITY.md", "THREAT_MODEL.md", "AGENTS.md", "SUPPORT.md", "docs"]
+PROSE_PATHS = ["README.md", "CONTRIBUTING.md", "SECURITY.md", "THREAT_MODEL.md", "AGENTS.md", "SUPPORT.md", "docs/"]
 
 
 @pytest.mark.parametrize("event", ["merge_group", "push", "schedule", "workflow_dispatch"])
@@ -43,10 +44,10 @@ def test_a_pull_request_lints_the_changed_documents_only():
 def test_the_prose_gate_keeps_only_the_documents_it_covers():
     result = docs_scope.scope(
         "pull_request",
-        ["docs/a.md", "CHANGELOG.md", "packages/slopvac-lint/docs/g.md", "docsx/y.md", "README.md"],
+        ["docs/a.md", "CHANGELOG.md", "packages/slopvac-lint/docs/g.md", "docsx/y.md", "README.md", "SECURITY.md"],
         PROSE_PATHS,
     )
-    assert result.files == ("README.md", "docs/a.md", "packages/slopvac-lint/docs/g.md")
+    assert result.files == ("README.md", "SECURITY.md", "docs/a.md")
 
 
 def test_the_prose_gate_covers_every_suffix_the_cli_walk_lints():
@@ -163,9 +164,9 @@ STARTER = ["lint", "--mode", "code-comments", "crates/slopvac/templates/slopvac.
 @pytest.mark.parametrize(
     ("scope", "docs"),
     [
-        (None, ["lint", "README.md", "packages/slopvac-lint/README.md", "docs", "packages/slopvac-lint/docs"]),
+        (None, ["lint", *FILE_SET]),
         ({"mode": "full", "files": [], "template": True},
-         ["lint", "README.md", "packages/slopvac-lint/README.md", "docs", "packages/slopvac-lint/docs"]),
+         ["lint", *FILE_SET]),
         ({"mode": "changed", "files": ["docs/a.md", "README.md"], "template": False}, ["lint", "docs/a.md", "README.md"]),
     ],
     ids=["no-scope-file", "full", "changed"],

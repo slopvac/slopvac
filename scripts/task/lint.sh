@@ -8,7 +8,7 @@ if (( $# > 0 )); then
 fi
 status=0
 cargo run --locked -q -p slopvac -- lint \
-    README.md packages/slopvac-lint/README.md docs packages/slopvac-lint/docs || status=$?
+    README.md CONTRIBUTING.md SECURITY.md THREAT_MODEL.md AGENTS.md SUPPORT.md docs || status=$?
 comments=0
 cargo run --locked -q -p slopvac -- lint --mode code-comments \
     crates/slopvac/templates/slopvac.toml || comments=$?

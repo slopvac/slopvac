@@ -26,9 +26,12 @@ WORKFLOW = ROOT / ".github" / "workflows" / "test.yml"
 GATE = "prose: gate this repo's own docs"
 FILE_SET = (
     "README.md",
-    "packages/slopvac-lint/README.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "THREAT_MODEL.md",
+    "AGENTS.md",
+    "SUPPORT.md",
     "docs",
-    "packages/slopvac-lint/docs",
 )
 
 
