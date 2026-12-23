@@ -58,7 +58,9 @@ def test_each_page_has_one_row_per_rule(ledger: dict) -> None:
     per_page = collections.Counter(x["page"] for x in ledger["verdicts"])
     assert len(per_page) == ledger["pages"]
     assert set(per_page.values()) == {ledger["rules"]}
-    assert len({(x["page"], x["rule"]) for x in ledger["verdicts"]}) == len(ledger["verdicts"])
+    assert len({(x["page"], x["rule"]) for x in ledger["verdicts"]}) == len(
+        ledger["verdicts"]
+    )
 
 
 def test_partial_scope_is_never_judged(ledger: dict) -> None:
@@ -79,7 +81,9 @@ def test_incomplete_names_its_excluded_range(ledger: dict) -> None:
 
 
 def test_engineering_fabricated_citations_is_not_a_page_pass(ledger: dict) -> None:
-    row = _row(ledger, ENGINEERING, "core:ai-tells-content-shape.fabricated-citations-remainder")
+    row = _row(
+        ledger, ENGINEERING, "core:ai-tells-content-shape.fabricated-citations-remainder"
+    )
     assert "197-281" in row["scope"]
     assert row["verdict"] == "incomplete"
     assert [e["lines"] for e in row["excluded"]] == ["197-281"]
@@ -90,7 +94,9 @@ def test_departures_table_is_not_a_one_sentence_table(ledger: dict) -> None:
     text = (ROOT / ENGINEERING).read_text(encoding="utf-8")
     assert text.splitlines()[DEPARTURES[0] - 1] == "## Approved departures"
     assert _table_data_rows(text, *DEPARTURES) >= 2
-    row = _row(ledger, ENGINEERING, "core:ai-tells-formatting.table-wrapping-one-sentence")
+    row = _row(
+        ledger, ENGINEERING, "core:ai-tells-formatting.table-wrapping-one-sentence"
+    )
     assert row["verdict"] not in {"fail-fixed", "fail-open"}
     assert row.get("line") != DEPARTURES[0]
 
@@ -104,13 +110,19 @@ def test_open_table_work_names_the_long_sentence_rules(ledger: dict) -> None:
     assert len(work) == 1
     assert work[0]["bead"] == "slopvac-8l4.24.66"
     assert "core:ai-tells-formatting.table-wrapping-one-sentence" not in work[0]["rules"]
-    assert {"core:prose-craft.sentence-length", "core:prose-discipline.run-on"} <= set(work[0]["rules"])
+    assert {"core:prose-craft.sentence-length", "core:prose-discipline.run-on"} <= set(
+        work[0]["rules"]
+    )
 
 
 def test_batch_rows_share_one_revision(ledger: dict) -> None:
     """Within the batch, a page has one blob and a rule one section hash."""
     batch = ledger["batch_8l4_24_34"]["pages"]
-    rows = [x for x in ledger["verdicts"] if x["page"] in batch and x["verdict"] != "not-reviewed"]
+    rows = [
+        x
+        for x in ledger["verdicts"]
+        if x["page"] in batch and x["verdict"] != "not-reviewed"
+    ]
     for page in batch:
         assert len({x["page_revision"] for x in rows if x["page"] == page}) == 1, page
     by_rule = collections.defaultdict(set)
@@ -120,12 +132,18 @@ def test_batch_rows_share_one_revision(ledger: dict) -> None:
 
 
 def test_plan_meta_narration_row_is_a_head_read(ledger: dict) -> None:
-    row = _row(ledger, "docs/design/slopvac-3.md", "core:ai-tells-structure.meta-narration-remainder")
+    row = _row(
+        ledger,
+        "docs/design/slopvac-3.md",
+        "core:ai-tells-structure.meta-narration-remainder",
+    )
     assert row["method"] == "read"
     assert row["verdict"] == "pass"
     assert row["line"] is None
     assert "changes" not in row
-    assert "This document records the decisions" not in (ROOT / row["page"]).read_text(encoding="utf-8")
+    assert "This document records the decisions" not in (ROOT / row["page"]).read_text(
+        encoding="utf-8"
+    )
 
 
 def test_github_action_keeps_legacy_fork_anchor() -> None:
