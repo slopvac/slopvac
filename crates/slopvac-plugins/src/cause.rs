@@ -18,6 +18,7 @@ use crate::messages::sync::{
     update_busy,
 };
 use crate::messages::trust::{TrustPhrase, program_refused, store_damaged, trust_env_invalid};
+use crate::pyenv::PyEnvError;
 use crate::revoke::RevocationError;
 use crate::sign::{SignError, is_key_id};
 use crate::sync::SyncError;
@@ -162,7 +163,13 @@ pub(crate) fn sync(root: &Path, e: &SyncError) -> Reported {
         | SyncError::Revoked { .. }
         | SyncError::LockMismatch(_)
         // The path is the source as the lock writes it, under the project root.
-        | SyncError::PathLink { .. } => e.to_string(),
+        | SyncError::PathLink { .. }
+        // Catalog sentences that name no path: the install hint, and the interpreter directory
+        // by its variable only.
+        | SyncError::PythonEnv {
+            source: PyEnvError::UvNotFound | PyEnvError::PythonDirUntrusted(_),
+            ..
+        } => e.to_string(),
         _ => withheld(e.code()),
     };
     Reported::new(e.code(), text)

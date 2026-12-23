@@ -23,6 +23,7 @@
 mod wheel_fixture;
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command as StdCommand, Output};
 
@@ -203,10 +204,53 @@ fn pylock(sha: &str) -> String {
     )
 }
 
+/// A temporary directory that removes itself although an environment build sealed directories
+/// below it read-only (`0555`), which [`tempfile::TempDir`] alone cannot remove. On drop, during
+/// a panic too, it gives every directory below it its owner's write and search bits back, never
+/// through a symlink, and then the `TempDir` removes the tree.
+struct Scratch(tempfile::TempDir);
+
+impl Scratch {
+    fn new() -> Self {
+        Self(tempfile::tempdir().unwrap())
+    }
+
+    fn path(&self) -> &Path {
+        self.0.path()
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        unseal(self.0.path());
+    }
+}
+
+/// Makes `dir` and every directory below it writable by its owner. A symlink is never followed:
+/// the entry type comes from the directory listing, and `dir` itself from `symlink_metadata`.
+fn unseal(dir: &Path) {
+    let Ok(meta) = fs::symlink_metadata(dir) else {
+        return;
+    };
+    if !meta.file_type().is_dir() {
+        return;
+    }
+    let mode = meta.permissions().mode() | 0o700;
+    let _ = fs::set_permissions(dir, fs::Permissions::from_mode(mode));
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            unseal(&entry.path());
+        }
+    }
+}
+
 /// A project with the pack `acme` in `plugins/acme`, not yet added, and per-user directories of
 /// its own.
 struct World {
-    dir: tempfile::TempDir,
+    dir: Scratch,
     /// `PATH` of every run.
     path: String,
     /// `UV_PYTHON_INSTALL_DIR` of every run, when set.
@@ -226,7 +270,7 @@ enum Pack {
 impl World {
     fn new(wheel: &[u8], pack: Pack, path: String, pythons: Option<PathBuf>) -> Self {
         let world = Self {
-            dir: tempfile::tempdir().unwrap(),
+            dir: Scratch::new(),
             path,
             pythons,
         };
@@ -305,31 +349,6 @@ impl World {
             "--json",
         ])
     }
-
-    /// List and lock the pack by its tree hash, as `plugins add` would, without a run.
-    fn lock(&self) {
-        let project = self.project();
-        let digest = slopvac_plugins::extract::tree_hash_as(
-            &project.join("plugins/acme"),
-            slopvac_plugins::extract::ExecSource::Modes,
-        )
-        .unwrap();
-        fs::write(
-            project.join("slopvac.toml"),
-            "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"plugins/acme\"\n",
-        )
-        .unwrap();
-        fs::create_dir_all(project.join(".slopvac")).unwrap();
-        fs::write(
-            project.join(".slopvac/plugins.lock"),
-            format!(
-                "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"code\"\n\
-                 version = \"1.0.0\"\nslopvac_api = 1\nsource = \"plugins/acme\"\n\
-                 digest = \"{digest}\"\n"
-            ),
-        )
-        .unwrap();
-    }
 }
 
 fn stderr(out: &Output) -> String {
@@ -348,10 +367,16 @@ fn json(out: &Output) -> Value {
 
 /// The `error.code` of a failed JSON run, which exited 2.
 fn failed_with(out: &Output) -> String {
+    failure(out).0
+}
+
+/// The `error.code` and `error.message` of a failed JSON run, which exited 2.
+fn failure(out: &Output) -> (String, String) {
     assert_eq!(out.status.code(), Some(2), "{}", stderr(out));
     let doc = json(out);
     assert!(doc.get("result").is_none(), "{doc}");
-    doc["error"]["code"].as_str().unwrap().to_owned()
+    let text = |key: &str| doc["error"][key].as_str().unwrap_or_default().to_owned();
+    (text("code"), text("message"))
 }
 
 /// The live world: the SDK's wheel in a pack, uv on `PATH`, and its managed interpreters.
@@ -421,21 +446,133 @@ fn live_a_pack_whose_wheels_do_not_match_its_lock_fails_closed(#[case] pack: Pac
     assert_eq!(linted.stdout, b"");
 }
 
-/// The pull-request case: with no uv on `PATH`, sync cannot build the environment that the
-/// pack's manifest asks for, so it fails instead of installing a plugin that cannot run.
-#[test]
-fn sync_without_uv_fails_closed_for_a_python_pack() {
+/// A wheel that installs one empty module, for the cases that need no SDK.
+fn small_wheel() -> Vec<u8> {
+    let module = tempfile::tempdir().unwrap();
+    fs::write(module.path().join("__init__.py"), "").unwrap();
+    sdk_wheel(module.path())
+}
+
+/// A world with a valid pack and wheel and no uv on `PATH`, with `pythons` as
+/// `UV_PYTHON_INSTALL_DIR`, made from the world's directory.
+fn without_uv(pythons: impl FnOnce(&Path) -> Option<PathBuf>) -> (World, tempfile::TempDir) {
     let empty = tempfile::tempdir().unwrap();
-    let world = World::new(
-        b"not a wheel",
+    let mut world = World::new(
+        &small_wheel(),
         Pack::Good,
         empty.path().display().to_string(),
         None,
     );
-    world.lock();
+    world.pythons = pythons(world.dir.path());
+    (world, empty)
+}
 
+/// Whether a plugin store below the world's data directory holds an installed tree: a
+/// non-empty `trees` directory anywhere below it.
+fn has_trees(world: &World) -> bool {
+    fn walk(dir: &Path) -> bool {
+        fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|entry| {
+                let path = entry.path();
+                entry.file_type().is_ok_and(|t| t.is_dir())
+                    && ((entry.file_name() == "trees"
+                        && fs::read_dir(&path).is_ok_and(|mut e| e.next().is_some()))
+                        || walk(&path))
+            })
+    }
+    walk(&world.data())
+}
+
+/// The pull-request case: with no uv on `PATH`, `add` and `sync` cannot build the environment
+/// that the pack's manifest asks for. Each fails with the code of that cause and its install
+/// hint, instead of installing a plugin that cannot run.
+#[test]
+fn sync_without_uv_fails_closed_for_a_python_pack() {
+    let (world, _empty) = without_uv(|_| None);
+
+    for out in [world.add(), world.slopvac(&["plugins", "sync", "--json"])] {
+        let (code, message) = failure(&out);
+        assert_eq!(code, "plugins-pyenv-uv-not-found", "{message}");
+        assert!(message.contains("plugin `acme`"), "{message}");
+        assert!(message.contains("install uv"), "{message}");
+    }
+    assert!(!has_trees(&world), "a tree was installed");
+}
+
+/// uv's interpreter directory is refused before anything runs when it resolves inside the
+/// project or its checkout, or when others can change it or a directory above it (threat model
+/// Y6). No uv is on `PATH`, so a directory that passed would fail with
+/// `plugins-pyenv-uv-not-found` instead.
+#[rstest::rstest]
+#[case::inside_the_project(|root: &Path| mkdir(&root.join("project/.pythons"), 0o700))]
+#[case::inside_the_checkout(|root: &Path| {
+    mkdir(&root.join(".git"), 0o700);
+    mkdir(&root.join("pythons"), 0o700)
+})]
+#[case::a_link_into_the_project(|root: &Path| {
+    let target = mkdir(&root.join("project/.pythons"), 0o700);
+    std::os::unix::fs::symlink(target, root.join("link")).unwrap();
+    root.join("link")
+})]
+#[case::group_writable(|root: &Path| mkdir(&root.join("pythons"), 0o770))]
+#[case::other_writable(|root: &Path| mkdir(&root.join("pythons"), 0o707))]
+#[case::a_writable_ancestor(|root: &Path| {
+    mkdir(&root.join("open"), 0o777);
+    mkdir(&root.join("open/pythons"), 0o700)
+})]
+#[case::missing_under_a_writable_ancestor(|root: &Path| {
+    mkdir(&root.join("open"), 0o777);
+    root.join("open/not/yet")
+})]
+fn an_unsafe_interpreter_directory_is_refused_before_anything_runs(
+    #[case] pythons: fn(&Path) -> PathBuf,
+) {
+    let (world, _empty) = without_uv(|root| Some(pythons(root)));
+
+    for out in [world.add(), world.slopvac(&["plugins", "sync", "--json"])] {
+        let (code, message) = failure(&out);
+        assert_eq!(code, "plugins-pyenv-python-dir-untrusted", "{message}");
+        assert!(message.contains("UV_PYTHON_INSTALL_DIR"), "{message}");
+    }
+    assert!(!has_trees(&world), "a tree was installed");
+}
+
+/// `path` as a new directory with `mode`.
+fn mkdir(path: &Path, mode: u32) -> PathBuf {
+    fs::create_dir_all(path).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    path.to_path_buf()
+}
+
+/// The cleanup guard removes a tree whose directories are sealed `0555`, also when the test
+/// panics, and changes nothing through a symlink that points out of the tree.
+#[test]
+fn a_sealed_scratch_tree_is_removed_even_after_a_panic() {
+    let outside = tempfile::tempdir().unwrap();
+    let kept = mkdir(&outside.path().join("kept"), 0o555);
+    let mut root = PathBuf::new();
+    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let scratch = Scratch::new();
+        root = scratch.path().to_path_buf();
+        let sealed = root.join("env/lib");
+        fs::create_dir_all(&sealed).unwrap();
+        fs::write(sealed.join("module.py"), "").unwrap();
+        std::os::unix::fs::symlink(&kept, root.join("env/link")).unwrap();
+        for dir in [&sealed, &root.join("env")] {
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o555)).unwrap();
+        }
+        panic!("a failed test");
+    }));
+
+    assert!(panicked.is_err());
+    assert!(!root.exists(), "the sealed tree was left behind");
+    let mode = fs::metadata(&kept).unwrap().permissions().mode() & 0o777;
+    fs::set_permissions(&kept, fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(
-        failed_with(&world.slopvac(&["plugins", "sync", "--json"])),
-        "sync-failed"
+        mode, 0o555,
+        "the guard changed a directory through a symlink"
     );
 }

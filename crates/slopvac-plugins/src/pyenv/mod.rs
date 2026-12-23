@@ -162,6 +162,11 @@ pub enum PyEnvError {
     },
     /// The installer setup is unusable.
     Installer(String),
+    /// No `uv` was found to build with.
+    UvNotFound,
+    /// The directory of uv's managed interpreters is not one to run an interpreter from: it is
+    /// relative, inside the project or its checkout, or others can change it (Y6).
+    PythonDirUntrusted(slopvac_fs::DirRefusal),
     /// Offline, and no managed interpreter matches the request.
     OfflinePythonMissing(String),
     /// A uv or interpreter run failed.
@@ -203,12 +208,6 @@ pub enum PyEnvError {
 }
 
 impl PyEnvError {
-    /// The installer is unusable because no `uv` was found to build with.
-    #[must_use]
-    pub fn uv_not_found() -> Self {
-        Self::Installer(PyenvText::UvNotFound.to_string())
-    }
-
     /// The message as built, before escaping. Do not print it.
     #[must_use]
     pub fn unescaped(&self) -> String {
@@ -238,6 +237,13 @@ impl PyEnvError {
             }
             .to_string(),
             Self::Installer(m) => PyenvText::InstallerRefused { detail: m.clone() }.to_string(),
+            Self::UvNotFound => PyenvText::UvNotFound.to_string(),
+            Self::PythonDirUntrusted(why) => match why {
+                slopvac_fs::DirRefusal::NotAbsolute => PyenvText::PythonDirRelative,
+                slopvac_fs::DirRefusal::Inside => PyenvText::PythonDirInside,
+                slopvac_fs::DirRefusal::Untrusted => PyenvText::PythonDirOpen,
+            }
+            .to_string(),
             Self::OfflinePythonMissing(r) => {
                 PyenvText::OfflinePythonMissing { request: r.clone() }.to_string()
             }
@@ -329,6 +335,21 @@ impl PyEnvError {
 
 /// `NotAbsolute` for an installer path. A relative path that climbs out of the working
 /// directory shows as `<external>/<file name>` (policies section 1.7).
+/// The directory of uv's managed interpreters, canonical, when it is a place to run an
+/// interpreter from (threat model Y6): absolute, outside the project and the git checkout that
+/// holds it, and closed to other users up to the root, by the rule that the `uv` lookup applies
+/// ([`slopvac_fs::trusted_dir`]). Sync checks it before uv runs.
+///
+/// # Errors
+/// [`PyEnvError::PythonDirUntrusted`] with the reason.
+pub fn trusted_python_dir(dir: &Path, project_root: &Path) -> Result<PathBuf, PyEnvError> {
+    let checkout = project_root
+        .ancestors()
+        .find(|step| fs::symlink_metadata(step.join(".git")).is_ok())
+        .unwrap_or(project_root);
+    slopvac_fs::trusted_dir(dir, &[project_root, checkout]).map_err(PyEnvError::PythonDirUntrusted)
+}
+
 fn not_absolute(path: &Path) -> String {
     PyenvText::NotAbsolute {
         path: slopvac_fs::display_under_root(path, Path::new(".")),

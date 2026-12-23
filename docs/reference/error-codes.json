@@ -1659,6 +1659,22 @@
     },
     {
       "catalog": "slopvac-plugins",
+      "code": "plugins-pyenv-python-dir-untrusted",
+      "kind": "error",
+      "retired": false,
+      "source": "SyncMessage",
+      "summary": "The directory of uv's managed interpreters is relative, inside the project or its checkout, or open to other users."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-pyenv-uv-not-found",
+      "kind": "error",
+      "retired": false,
+      "source": "SyncMessage",
+      "summary": "No uv was found to build a Python plugin's environment with."
+    },
+    {
+      "catalog": "slopvac-plugins",
       "code": "plugins-setup-failed",
       "kind": "error",
       "retired": false,

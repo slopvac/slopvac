@@ -56,6 +56,64 @@ pub fn find_trusted_outside(
     find_outside(program, &path, &excluded, &SystemHost)
 }
 
+/// Why [`trusted_dir`] refused a directory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DirRefusal {
+    /// The path is relative, so it would resolve against the working directory.
+    NotAbsolute,
+    /// It resolves, links followed, inside one of the excluded trees.
+    Inside,
+    /// It, or a directory above it, can be changed by someone other than root or the current
+    /// user (the rule of the module documentation).
+    Untrusted,
+}
+
+/// `dir`, link-resolved, when it lies in none of the trees of `excluded` and passes the trust
+/// rule that [`find_trusted`] applies to a `PATH` directory. A directory that does not exist yet
+/// is judged by its deepest existing ancestor, which must pass the same checks: only the current
+/// user or root can then create the rest.
+///
+/// # Errors
+/// The first [`DirRefusal`] that applies.
+pub fn trusted_dir(dir: &Path, excluded: &[&Path]) -> Result<PathBuf, DirRefusal> {
+    let excluded: Vec<PathBuf> = excluded
+        .iter()
+        .map(|root| std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf()))
+        .collect();
+    trusted_dir_on(dir, &excluded, &SystemHost)
+}
+
+fn trusted_dir_on(
+    dir: &Path,
+    excluded: &[PathBuf],
+    host: &dyn Host,
+) -> Result<PathBuf, DirRefusal> {
+    if !dir.is_absolute() {
+        return Err(DirRefusal::NotAbsolute);
+    }
+    let mut existing = dir;
+    let mut rest = Vec::new();
+    let base = loop {
+        if let Ok(real) = std::fs::canonicalize(existing) {
+            break real;
+        }
+        // A missing `..` or root has no name to create later: refuse it.
+        rest.push(existing.file_name().ok_or(DirRefusal::Untrusted)?);
+        existing = existing.parent().ok_or(DirRefusal::Untrusted)?;
+    };
+    let full = rest
+        .iter()
+        .rev()
+        .fold(base.clone(), |path, name| path.join(name));
+    if excluded.iter().any(|root| full.starts_with(root)) {
+        return Err(DirRefusal::Inside);
+    }
+    if !trusted_path(&base, host) {
+        return Err(DirRefusal::Untrusted);
+    }
+    Ok(full)
+}
+
 /// What a directory entry says about who may change it.
 #[derive(Clone, Copy)]
 struct Stat {
@@ -602,5 +660,44 @@ mod tests {
     #[case::not_a_prefix("adm", None)]
     fn groups_are_looked_up_by_name(#[case] name: &str, #[case] gid: Option<u32>) {
         assert_eq!(group_gid(GROUPS, name), gid);
+    }
+
+    /// A directory to use, such as uv's managed interpreters: one only the user can change is
+    /// accepted as its canonical path, even before it exists, and each unsafe place is refused.
+    #[cfg(unix)]
+    #[test]
+    fn a_directory_is_trusted_only_outside_the_excluded_trees_and_closed_to_others() {
+        use std::os::unix::fs::PermissionsExt;
+        let l = layout();
+        let base = l.trusted.parent().unwrap().to_path_buf();
+        let check = |dir: &Path| trusted_dir(dir, &[&l.project]);
+        std::os::unix::fs::symlink(l.project.join("bin"), base.join("alias")).unwrap();
+        let inner = l.open.join("inner");
+        std::fs::create_dir(&inner).unwrap();
+        std::fs::set_permissions(&inner, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+        assert_eq!(check(&l.trusted), Ok(l.trusted.clone()));
+        assert_eq!(
+            check(&l.trusted.join("not/yet")),
+            Ok(l.trusted.join("not/yet"))
+        );
+        assert_eq!(check(Path::new("pythons")), Err(DirRefusal::NotAbsolute));
+        assert_eq!(check(&l.project.join("pythons")), Err(DirRefusal::Inside));
+        assert_eq!(check(&base.join("alias")), Err(DirRefusal::Inside));
+        assert_eq!(check(&l.open), Err(DirRefusal::Untrusted));
+        assert_eq!(check(&inner), Err(DirRefusal::Untrusted));
+        assert_eq!(check(&l.open.join("not/yet")), Err(DirRefusal::Untrusted));
+    }
+
+    /// Writable by a group, other than an admin group that the user is in, is refused.
+    #[cfg(unix)]
+    #[test]
+    fn a_group_writable_directory_is_not_trusted() {
+        let l = layout();
+        let host = Fake::me().claim(&l.trusted, SystemHost.uid(), 5000, 0o775);
+        assert_eq!(
+            trusted_dir_on(&l.trusted, std::slice::from_ref(&l.project), &host),
+            Err(DirRefusal::Untrusted)
+        );
     }
 }

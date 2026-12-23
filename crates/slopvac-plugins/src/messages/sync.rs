@@ -14,6 +14,7 @@ use slopvac_messages::{Catalog, Entry};
 use slopvac_sanitize::line as esc;
 
 use crate::lock::{LockDiff, PackId};
+use crate::pyenv::PyEnvError;
 use crate::sync::{CacheCause, FieldFault};
 
 /// The published error codes of sync, the lock and update.
@@ -69,6 +70,15 @@ pub(crate) enum SyncMessage {
     #[code("plugin-revoked")]
     #[message("plugin `{id}`: {what} is on the revocation list")]
     PluginRevoked { id: String, what: String },
+    /// No uv was found to build a Python plugin's environment with.
+    #[code("plugins-pyenv-uv-not-found")]
+    #[message("{detail}")]
+    PyenvUvNotFound { detail: String },
+    /// The directory of uv's managed interpreters is relative, inside the project or its
+    /// checkout, or open to other users.
+    #[code("plugins-pyenv-python-dir-untrusted")]
+    #[message("{detail}")]
+    PyenvPythonDirUntrusted { detail: String },
     /// Any other failure of a sync, status or check.
     #[code("sync-failed")]
     #[message("{detail}")]
@@ -1137,12 +1147,23 @@ pub(crate) fn cache_tampered(id: &PackId, path: &Path) -> String {
     .to_string()
 }
 
-/// `sync-failed` for a Python environment that could not be built.
-pub(crate) fn pack_env(id: &PackId, cause: &impl Display) -> String {
-    sync_failed(&SyncText::PackEnv {
+/// The code of [`SyncError::PythonEnv`](crate::sync::SyncError::PythonEnv) for a Python
+/// environment that could not be built: `plugins-pyenv-uv-not-found` without uv,
+/// `plugins-pyenv-python-dir-untrusted` for an interpreter directory that is refused, else
+/// `sync-failed`.
+pub(crate) fn pack_env(id: &PackId, cause: &PyEnvError) -> String {
+    let detail = SyncText::PackEnv {
         id: s(id),
         cause: s(cause),
-    })
+    }
+    .to_string();
+    match cause {
+        PyEnvError::UvNotFound => SyncMessage::PyenvUvNotFound { detail }.to_string(),
+        PyEnvError::PythonDirUntrusted(_) => {
+            SyncMessage::PyenvPythonDirUntrusted { detail }.to_string()
+        }
+        _ => SyncMessage::SyncFailed { detail }.to_string(),
+    }
 }
 
 /// `sync-failed` for the data directory.

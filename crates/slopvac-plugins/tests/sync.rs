@@ -2782,6 +2782,98 @@ mod python {
         );
     }
 
+    /// A sync that published the tree of a Python plugin from an archive and then could not
+    /// build its environment takes the tree back: the failed sync leaves no installed tree
+    /// without its environment, whether uv is missing or the build fails.
+    #[rstest]
+    #[case::no_uv(false, EMPTY_LOCK.to_owned())]
+    #[case::a_failed_build(true, format!(
+        "lock-version = \"1.0\"\n\n[[packages]]\nname = \"demo\"\nversion = \"1.0\"\nsdist = {{ path = \"demo-1.0.tar.gz\", hashes = {{ sha256 = \"{}\" }} }}\n",
+        "ab".repeat(32)
+    ))]
+    fn a_failed_environment_build_takes_back_the_tree_that_the_sync_published(
+        #[case] with_uv: bool,
+        #[case] pylock: String,
+    ) {
+        let env = Env::new();
+        let bytes = targz(&[
+            ("slopvac-plugin.toml", PLUGIN_MANIFEST.as_bytes()),
+            ("plugin.py", b"print('plugin')\n"),
+            ("pylock.toml", pylock.as_bytes()),
+        ]);
+        fs::create_dir_all(env.project.path().join("dist")).unwrap();
+        fs::write(env.project.path().join("dist/py.tar.gz"), &bytes).unwrap();
+        let lock = lock_text(&[format!(
+            "\n[[plugins]]\nid = \"py\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"dist/py.tar.gz\"\ndigest = \"{}\"\n",
+            Digest::of(&bytes)
+        )]);
+        let uv = fake_uv(&env.data.path().join("uv-bin"), &Fake::real());
+        let envs = EnvStore::open(env.data.path().join("envs"), env.project.path());
+        let build = PythonBuild {
+            envs: &envs,
+            uv: with_uv.then_some(uv.as_path()),
+            python_install_dir: Path::new("/nonexistent/uv-python"),
+            manifests: &crate::common::FixtureManifests,
+        };
+        let (store, revs) = (env.store(), env.revocations(NOW));
+        let pol = KeyPolicy::default();
+        let syncer = Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs);
+
+        let err = syncer.with_python(build).sync(&lock).unwrap_err();
+
+        assert!(
+            matches!(
+                (&err, with_uv),
+                (
+                    SyncError::PythonEnv {
+                        source: PyEnvError::UvNotFound,
+                        ..
+                    },
+                    false
+                ) | (
+                    SyncError::PythonEnv {
+                        source: PyEnvError::SourceOnly { .. },
+                        ..
+                    },
+                    true
+                )
+            ),
+            "{err:?}"
+        );
+        env.assert_no_trees();
+    }
+
+    /// An interpreter directory inside the project is refused before uv runs.
+    #[test]
+    fn an_interpreter_directory_inside_the_project_is_refused_before_uv_runs() {
+        let t = Setup::python(&PLUGIN_FILES);
+        let inside = t.env.project.path().join(".pythons");
+        fs::create_dir(&inside).unwrap();
+        let build = PythonBuild {
+            python_install_dir: &inside,
+            ..t.build()
+        };
+        let (store, revs) = (t.env.store(), t.env.revocations(NOW));
+        let pol = KeyPolicy::default();
+        let syncer = Syncer::new(&store, Network::Offline, &pol, t.env.project.path(), &revs);
+
+        let err = syncer.with_python(build).sync(&t.lock).unwrap_err();
+
+        assert!(
+            matches!(
+                &err,
+                SyncError::PythonEnv {
+                    source: PyEnvError::PythonDirUntrusted(slopvac_fs::DirRefusal::Inside),
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+        assert_eq!(err.code(), "plugins-pyenv-python-dir-untrusted");
+        assert_eq!(t.uv_log(), "", "uv ran");
+    }
+
     /// A store that rewrites the manifest of the in-place plugin right after the pass that
     /// accepted the tree, with a manifest that asks for another Python.
     fn rewriting_store(t: &Setup) -> slopvac_plugins::sync::Store {
