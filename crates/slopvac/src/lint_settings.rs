@@ -340,6 +340,23 @@ pub(crate) fn redacted(source: &ConfigSource, root: &Path) -> ConfigSource {
     shown
 }
 
+/// `source` with its file labelled as [`LoadedConfig::file_labels`] labels it, so the lint report
+/// and `--explain-config` name each config file alike. A file that is not one of the config's
+/// files, such as a document, is shown as [`redacted`] shows it.
+pub(crate) fn redacted_in(source: &ConfigSource, config: &LoadedConfig) -> ConfigSource {
+    let label = source
+        .file
+        .as_deref()
+        .and_then(|file| config.label_of(file));
+    match label {
+        Some(label) => ConfigSource {
+            file: Some(label),
+            ..source.clone()
+        },
+        None => redacted(source, &config.root),
+    }
+}
+
 /// Check a config against the catalogue.
 ///
 /// Returns one `config-unknown-rule` warning notice for each rule id that a config file, an
@@ -451,7 +468,7 @@ fn blocklists_unused_notice(
         .iter()
         .flat_map(|file| file.settings.iter())
         .rfind(|setting| setting.path == ["terms", "blocklists"])
-        .map(|setting| redacted(&setting.source, &config.root));
+        .map(|setting| redacted_in(&setting.source, config));
     let file = source.as_ref().and_then(|source| source.file.clone());
     let place = match (&file, source.as_ref().map(|s| (s.line, s.column))) {
         (Some(file), Some((Some(line), Some(column)))) => format!("{file}:{line}:{column}"),
@@ -1004,11 +1021,56 @@ pub fn genre_assignments(config: &LoadedConfig) -> Vec<GenreAssignment> {
 
 /// Each key of `resolved` with its final value and the values it replaced, for
 /// `--explain-config`. A `categories` or `rules` key is grouped under the catalogue entry it
-/// names, so `x`, `core:x` and a shipped preset's `core:x` are one entry with one history. A
-/// key that names no entry, or more than one, keeps its own spelling. The entry is shown under
-/// the spelling of the contribution that won. A shipped preset's bare keys load as
-/// `core:<key>` (see `qualified_to_core`), and are shown as the preset's author wrote them.
+/// names, so `x`, `core:x` and a shipped preset's `core:x` are one entry with one history. The
+/// entry shows under its qualified id (`<plugin>:<id>`), whichever way a layer spelled it. A
+/// key that names no entry, or more than one, keeps its own spelling, the one of the
+/// contribution that won. A shipped preset's bare keys load as `core:<key>` (see
+/// `qualified_to_core`); when such a key names no entry it shows as the preset's author wrote it.
 pub(crate) fn explain(resolved: &Resolved, catalog: &Catalog) -> Vec<slopvac_config::Explained> {
+    let mut explained = explain_layers(resolved, catalog);
+    add_profile_thresholds(&mut explained);
+    explained
+}
+
+/// The thresholds that the profile supplies, each as a key of its own with the origin of
+/// `profile.name`, the layer that chose the profile. A threshold that a layer sets keeps its
+/// own entry, and a profile with no value for a threshold adds none. `max_unicode_dashes` is
+/// 0 in every profile (profiles.md, section 2).
+fn add_profile_thresholds(explained: &mut Vec<slopvac_config::Explained>) {
+    let Some(profile) = explained.iter().find(|e| e.path == "profile.name") else {
+        return;
+    };
+    let name = profile.value.as_str().unwrap_or("normal").to_owned();
+    let source = profile.source.clone();
+    let (density, errors, score) = profile_thresholds(&name);
+    let supplied = [
+        ("thresholds.max_errors", errors.map(Json::from)),
+        (
+            "thresholds.max_total_per_100_words",
+            density.map(Json::from),
+        ),
+        ("thresholds.max_unicode_dashes", Some(Json::from(0))),
+        ("thresholds.min_score", score.map(Json::from)),
+    ];
+    for (path, value) in supplied {
+        let Some(value) = value else { continue };
+        if explained.iter().any(|e| e.path == path) {
+            continue;
+        }
+        let at = explained.partition_point(|e| e.path.split('.').lt(path.split('.')));
+        explained.insert(
+            at,
+            slopvac_config::Explained {
+                path: path.to_owned(),
+                value,
+                source: source.clone(),
+                overridden: Vec::new(),
+            },
+        );
+    }
+}
+
+fn explain_layers(resolved: &Resolved, catalog: &Catalog) -> Vec<slopvac_config::Explained> {
     resolved.explain_grouped(|path, contribution| {
         let mut shown = path.to_vec();
         let mut group = path.to_vec();
@@ -1025,8 +1087,12 @@ pub(crate) fn explain(resolved: &Resolved, catalog: &Catalog) -> Vec<slopvac_con
                 fallback = Some(path.to_vec());
                 *key = bare.to_owned();
             }
+            // An entry that names one catalogue entry shows under that entry's qualified id,
+            // whichever way a layer spelled it, so every key reads one way.
             if let Some(identity) = identity_of(catalog, head, &path[1]) {
-                group[1] = identity;
+                group[1].clone_from(&identity);
+                *key = identity;
+                fallback = None;
             }
         }
         let key = GroupedKey::new(group, shown, rank);
@@ -1949,9 +2015,10 @@ pub(crate) mod tests {
         assert_eq!(entry.value, json!("off"));
     }
 
-    // A plugin ships a category `ste-vocabulary`, and the project sets it by its bare name. The
-    // `ste` preset's `ste-vocabulary` names no core category. Stripping the preset's `core:`
-    // would print both under one path, so the preset's entry keeps the qualified spelling.
+    // A plugin ships a category `ste-vocabulary`, and the project sets it by its bare name,
+    // which `explain` shows as the plugin's qualified id. The `ste` preset's `ste-vocabulary`
+    // names no core category, so it keeps the spelling of its author and the two entries stay
+    // apart.
     #[test]
     fn a_preset_key_stays_qualified_when_its_bare_spelling_is_another_entries_path() {
         let rules = catalog_of(&[("core", "style"), ("alpha", "ste-vocabulary")]);
@@ -1966,8 +2033,11 @@ pub(crate) mod tests {
         assert_eq!(
             entries,
             [
-                ("categories.ste-vocabulary.severity", &json!("error")),
-                ("categories.\"core:ste-vocabulary\".severity", &json!("off")),
+                (
+                    "categories.\"alpha:ste-vocabulary\".severity",
+                    &json!("error")
+                ),
+                ("categories.ste-vocabulary.severity", &json!("off")),
             ]
         );
     }

@@ -1406,9 +1406,7 @@ fn explain_config_shows_a_user_override_of_a_preset_rule_as_replacing_the_preset
         .collect();
     assert_eq!(
         entries,
-        [format!(
-            "rules.\"{spelling}\" = \"error\"  [project slopvac.toml:5:1]"
-        )],
+        ["rules.\"core:ste-practices.latin-abbreviation\" = \"error\"  [project slopvac.toml:5:1]"],
         "{stdout}"
     );
     assert!(stdout.contains("    replaced \"off\"  [style"), "{stdout}");

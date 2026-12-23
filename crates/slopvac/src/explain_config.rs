@@ -7,18 +7,17 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::Serialize;
-use slopvac_config::Explained;
+use slopvac_config::{Explained, LoadedConfig};
 use slopvac_engine::{Level, Settings};
 use slopvac_model::{
     ConfigSource, GenreSource, NonEmptyString, PluginContentNotAppliedNoticeData, RuleId,
     SchemaVersion, Severity, x_extensions,
 };
 
-use crate::lint_settings::{RuleOrigin, redacted};
+use crate::lint_settings::{RuleOrigin, redacted_in};
 use crate::rule_catalog::Catalog;
 
 /// The document: one record per input, in argument order. Field order is the JSON key order.
@@ -115,7 +114,7 @@ impl ExplainInput {
     pub(crate) fn new(
         path: &str,
         config_root: &str,
-        root: &Path,
+        config: &LoadedConfig,
         settings: &Settings,
         explained: &crate::explain_label::ShownSettings,
         origins: &[RuleOrigin],
@@ -130,7 +129,7 @@ impl ExplainInput {
                 ExplainConfiguredRule {
                     id: origin.id.clone(),
                     level,
-                    source: redacted(&origin.source, root),
+                    source: redacted_in(&origin.source, config),
                 }
             })
             .collect();
@@ -141,7 +140,7 @@ impl ExplainInput {
             config_sources: settings
                 .config_sources
                 .iter()
-                .map(|source| redacted(source, root))
+                .map(|source| redacted_in(source, config))
                 .collect(),
             profile: settings.profile.as_str().to_owned(),
             genre: ExplainGenre {
@@ -151,7 +150,7 @@ impl ExplainInput {
             settings: explained
                 .as_slice()
                 .iter()
-                .map(|entry| ExplainSetting::of(entry, root))
+                .map(|entry| ExplainSetting::of(entry, config))
                 .collect(),
             rules: ExplainRuleCounts {
                 total: catalog.rules().count(),
@@ -219,18 +218,18 @@ struct ExplainSetting {
 }
 
 impl ExplainSetting {
-    fn of(entry: &Explained, root: &Path) -> Self {
+    fn of(entry: &Explained, config: &LoadedConfig) -> Self {
         Self {
             key: entry.path.clone(),
             value: ExplainValue::of(&entry.value),
-            source: redacted(&entry.source, root),
+            source: redacted_in(&entry.source, config),
             replaced: entry
                 .overridden
                 .iter()
                 .rev()
                 .map(|c| ExplainReplaced {
                     value: ExplainValue::of(&c.value),
-                    source: redacted(&c.source, root),
+                    source: redacted_in(&c.source, config),
                 })
                 .collect(),
         }

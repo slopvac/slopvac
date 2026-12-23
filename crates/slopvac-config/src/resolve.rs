@@ -733,9 +733,9 @@ pub fn render_explain(config: &LoadedConfig, explained: &[Explained], root: &str
     let mut out = String::new();
     let root = ConfigText::ExplainRoot { root: line(root) };
     let _ = writeln!(out, "{root}");
-    for f in &config.files {
+    for (f, label) in config.files.iter().zip(config.file_labels()) {
         let file = ConfigText::ExplainFile {
-            file: line(&f.display),
+            file: line(&label),
             layer: line(layer_name(f.layer)),
         };
         let _ = writeln!(out, "{file}");

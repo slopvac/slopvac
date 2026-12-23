@@ -60,6 +60,14 @@ impl<'p> Discovery<'p> {
         self.load_cached(path, &label).map(Some)
     }
 
+    /// The path of the config that applies to files in `dir`, found as [`Discovery::nearest`]
+    /// finds it but not loaded.
+    pub fn nearest_path(&self, dir: &Path) -> Result<Option<PathBuf>, ConfigError> {
+        let dir = fs::canonicalize(dir)
+            .map_err(|source| ConfigError::io(dir.display().to_string(), source))?;
+        self.find(&dir)
+    }
+
     /// Load the config at `path` and apply it to every file, as `--config` does.
     pub fn explicit(&self, path: &Path) -> Result<Arc<LoadedConfig>, ConfigError> {
         self.explicit_in(Path::new(""), path)

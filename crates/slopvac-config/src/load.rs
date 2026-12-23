@@ -100,6 +100,39 @@ impl LoadedConfig {
     pub fn dependencies(&self) -> &[PathBuf] {
         &self.dependencies
     }
+    /// The label of each file, in the order of [`LoadedConfig::files`], as a report shows it:
+    /// relative to the root under it, else `<external>/<file name>` (policies.md, section
+    /// 1.7). Two files outside the root that share a name get `<external>/2/<file name>`,
+    /// `<external>/3/<file name>` and so on, so no two files share a label. The lint report
+    /// and `--explain-config` both use these labels.
+    #[must_use]
+    pub fn file_labels(&self) -> Vec<String> {
+        let mut used = std::collections::HashSet::new();
+        self.files
+            .iter()
+            .map(|f| {
+                let shown = slopvac_fs::display_under_root(&self.root.join(&f.display), &self.root);
+                let mut label = shown.clone();
+                let mut n = 2;
+                while !used.insert(label.clone()) {
+                    label = match shown.strip_prefix("<external>/") {
+                        Some(rest) => format!("<external>/{n}/{rest}"),
+                        None => format!("{shown}#{n}"),
+                    };
+                    n += 1;
+                }
+                label
+            })
+            .collect()
+    }
+
+    /// The label of the file whose `display` is given, from [`LoadedConfig::file_labels`].
+    #[must_use]
+    pub fn label_of(&self, display: &str) -> Option<String> {
+        let at = self.files.iter().position(|f| f.display == display)?;
+        self.file_labels().into_iter().nth(at)
+    }
+
     /// The setting that gives a whole-run key its value: the last one that a config file
     /// sets, extended files first and the project config last. `None` when no file sets
     /// the key, so the core default applies.

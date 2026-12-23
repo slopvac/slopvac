@@ -229,6 +229,9 @@ impl Fingerprint {
 struct Run {
     /// The diffs of a dry run.
     diff: String,
+    /// The config files whose failure the run has reported, so one broken config is reported
+    /// once however many documents sit under it.
+    failed_configs: HashSet<String>,
     incomplete: Vec<CliError>,
     notices: Vec<Notice>,
     /// What stops a lint run before it writes a fix or a report.
@@ -236,6 +239,20 @@ struct Run {
 }
 
 impl Run {
+    /// Record a config that did not load: an exit-2 error and a report notice that names the
+    /// config file. The documents under it are not linted. A config is reported once.
+    fn config_failed(&mut self, error: CliError, root: &Path) {
+        let key = format!(
+            "{}\0{}",
+            error.code,
+            error.path.as_deref().unwrap_or_default()
+        );
+        if self.failed_configs.insert(key) {
+            self.notices.push(failure_notice(&error, root));
+            self.incomplete.push(error);
+        }
+    }
+
     /// Record an input that was not checked: an exit-2 error and a report notice.
     ///
     /// `message` is raw text that may hold a hostile file name. The report formats escape it
@@ -454,6 +471,7 @@ fn redact_quoted(text: &str, root: &Path) -> String {
 /// ours and stay.
 fn describe_rejected(
     rejected: &slopvac_config::Rejected,
+    file: &str,
     root: &Path,
     esc: &dyn Fn(&str) -> String,
 ) -> String {
@@ -474,13 +492,11 @@ fn describe_rejected(
             };
             let place = match d.position(&rejected.text) {
                 Some((line, column)) => SeverityMessage::Location {
-                    file: esc(&rejected.file),
+                    file: esc(file),
                     line,
                     column,
                 },
-                None => SeverityMessage::LocationFile {
-                    file: esc(&rejected.file),
-                },
+                None => SeverityMessage::LocationFile { file: esc(file) },
             };
             text.push_str(&esc(&redact_quoted(&d.message, root)));
             text.push_str("\n ");
@@ -500,7 +516,14 @@ fn describe_rejected(
 /// The text of a refused config, with `esc` applied to every untrusted part.
 fn config_message(err: &ConfigError, root: &Path, esc: &dyn Fn(&str) -> String) -> String {
     match err {
-        ConfigError::Rejected(rejected) => describe_rejected(rejected, root, esc),
+        ConfigError::Rejected(rejected) => {
+            // The label inside the error is relative to the config's own directory, which
+            // names no file the user can find when a nested config fails.
+            let file = err
+                .source_file()
+                .map_or_else(|| rejected.file.clone(), |f| redact::shown_path(f, root));
+            describe_rejected(rejected, &file, root, esc)
+        }
         ConfigError::Io { path, .. } | ConfigError::TooLarge { path, .. } => {
             // The path is the label the caller gave, which may be absolute. Discovery labels
             // the nearest config with its file name alone, which would show a config above the
@@ -521,7 +544,12 @@ fn config_message(err: &ConfigError, root: &Path, esc: &dyn Fn(&str) -> String) 
 pub(crate) fn config_error(err: &ConfigError, root: &Path) -> CliError {
     let message = config_message(err, root, &|text| line(text));
     let raw = config_message(err, root, &str::to_owned);
-    let error = CliError::new(err.code().as_str(), message).with_report_message(&raw);
+    let mut error = CliError::new(err.code().as_str(), message).with_report_message(&raw);
+    // The notice names the config file as a user can find it: relative to the root, or
+    // `<external>/<name>` outside it (config.md, section 1.4.1).
+    if let Some(file) = err.source_file() {
+        error = error.with_path(redact::shown_path(file, root));
+    }
     match budget_data(err) {
         Some(data) => error.with_data(data),
         None => error,
@@ -701,7 +729,7 @@ impl Linter for EngineLinter {
                     crate::explain_config::ExplainInput::new(
                         &item.shown,
                         &root,
-                        &config.root,
+                        config,
                         &settings,
                         &explained,
                         &origins,
@@ -782,8 +810,8 @@ fn prepare(
             return Ok((rules, Vec::new()));
         }
     }
-    run.notices
-        .extend(validate_configs(request, &targets, &configs, &rules)?);
+    let notices = validate_configs(request, &targets, &configs, &rules, run)?;
+    run.notices.extend(notices);
     let items = collect(request, &targets, &configs, &rules, run)?;
     Ok((rules, items))
 }
@@ -914,41 +942,50 @@ fn validate_configs(
     targets: &[Result<TargetFiles, DiscoverError>],
     configs: &Configs<'_>,
     rules: &Catalog,
+    run: &mut Run,
 ) -> Result<Vec<Notice>, CliError> {
-    let mut dirs: Vec<PathBuf> = Vec::new();
+    // Each directory, and whether the run names it: a target directory, the parent of a target
+    // file, standard input or the root. A config that fails to load in a named directory is
+    // reported at once. The directory of a discovered file is not named, so its failure waits
+    // for the file, where an enclosing exclusion can drop it (see `collect_targets`).
+    let mut dirs: BTreeMap<PathBuf, bool> = BTreeMap::new();
+    let mut add = |dir: PathBuf, named: bool| {
+        *dirs.entry(dir).or_insert(false) |= named;
+    };
     if request.stdin.is_some() {
-        dirs.push(request.root.clone());
+        add(request.root.clone(), true);
     }
     for (target, found) in request.targets.iter().zip(targets) {
         let path = request.root.join(target);
         // Every file a target reaches, whether it names a file, a directory or a glob, has
         // its own nearest config. All of them are checked, before any exclusion drops a file.
         if let Ok(found) = found {
-            dirs.extend(
-                found
-                    .files
-                    .iter()
-                    .map(|(_, resolved)| config_dir(&request.root, &resolved.path)),
-            );
+            for (_, resolved) in &found.files {
+                add(config_dir(&request.root, &resolved.path), false);
+            }
         }
         if path.is_dir() {
-            dirs.push(path);
+            add(path, true);
         } else if let Some(parent) = path.parent().filter(|p| p.is_dir()) {
-            dirs.push(parent.to_path_buf());
+            add(parent.to_path_buf(), true);
         }
     }
-    dirs.sort();
-    dirs.dedup();
     if dirs.is_empty() {
-        dirs.push(request.root.clone());
+        dirs.insert(request.root.clone(), true);
     }
     let mut seen = HashSet::new();
     let mut pairs = HashSet::new();
     let mut notices = Vec::new();
-    for dir in dirs {
-        let found = configs
-            .of(&dir)
-            .map_err(|e| config_error(&e, &request.root))?;
+    for (dir, named) in dirs {
+        let found = match configs.of(&dir) {
+            Ok(found) => found,
+            Err(err) => {
+                if named {
+                    run.config_failed(config_error(&err, &request.root), &request.root);
+                }
+                continue;
+            }
+        };
         if let Some(config) = found
             && seen.insert(config.root.clone())
         {
@@ -1035,7 +1072,7 @@ fn collect(
     if let Some(bytes) = &request.stdin {
         collect_stdin(request, bytes, configs, run, &mut items)?;
     }
-    collect_targets(request, targets, configs, rules, run, &mut items)?;
+    collect_targets(request, targets, configs, rules, run, &mut items);
     unique_identities(&mut items);
     Ok(items)
 }
@@ -1259,7 +1296,7 @@ fn collect_targets(
     rules: &Catalog,
     run: &mut Run,
     items: &mut Vec<Item>,
-) -> Result<(), CliError> {
+) {
     let shower = redact::PathShower::new(&request.root);
     // Every listing of one file merges before any file is read, so the kind and the name that
     // format detection reads do not depend on which target listed the file first.
@@ -1294,7 +1331,9 @@ fn collect_targets(
                 continue;
             };
             let shown = shower.shown(&file.path, resolved.canonical.as_deref());
-            let config = config_for(configs, &request.root, &canonical)?;
+            let Ok(config) = config_or_skip(configs, request, &canonical, run) else {
+                continue;
+            };
             // Exclusions apply first, whether the config was found or named with `--config`,
             // so an excluded file is never read, parsed or reported.
             if let Some((loaded, rel)) = &config
@@ -1368,7 +1407,6 @@ fn collect_targets(
             });
         }
     }
-    Ok(())
 }
 
 /// The file a document resolves to. The shown path, the config and the read all take it
@@ -1413,19 +1451,71 @@ fn config_for(
     root: &Path,
     file: &Path,
 ) -> Result<Option<(Arc<LoadedConfig>, PathBuf)>, CliError> {
+    config_for_file(configs, root, file).map_err(|e| config_error(&e, root))
+}
+
+/// The config of `file`, or `Err` when its config does not load: that failure stops the
+/// documents under the config, not the run. The enclosing config's `exclude` still drops them
+/// first, as it drops them when the config loads, and a dropped file reports nothing.
+fn config_or_skip(
+    configs: &Configs<'_>,
+    request: &LintRequest,
+    file: &Path,
+    run: &mut Run,
+) -> Result<Option<(Arc<LoadedConfig>, PathBuf)>, ()> {
+    match config_for_file(configs, &request.root, file) {
+        Ok(config) => Ok(config),
+        Err(err) => {
+            if !excluded_by_enclosing(configs, &request.root, file) {
+                run.config_failed(config_error(&err, &request.root), &request.root);
+            }
+            Err(())
+        }
+    }
+}
+
+/// [`config_for`] with the failure of the config load left as it is.
+fn config_for_file(
+    configs: &Configs<'_>,
+    root: &Path,
+    file: &Path,
+) -> Result<Option<(Arc<LoadedConfig>, PathBuf)>, ConfigError> {
     let absolute = if file.is_absolute() {
         file.to_path_buf()
     } else {
         root.join(file)
     };
     let dir = config_dir(root, file);
-    let found = configs.of(&dir).map_err(|e| config_error(&e, root))?;
+    let found = configs.of(&dir)?;
     Ok(found.map(|config| {
         let rel = absolute
             .strip_prefix(&config.root)
             .map_or_else(|_| absolute.clone(), Path::to_path_buf);
         (config, rel)
     }))
+}
+
+/// Whether the config that encloses the nearest config of `file` excludes `file`. It is the
+/// fallback for a nearest config that fails to load: that config's own `exclude` is unknown,
+/// so only the enclosing one can drop the file.
+fn excluded_by_enclosing(configs: &Configs<'_>, root: &Path, file: &Path) -> bool {
+    let absolute = if file.is_absolute() {
+        file.to_path_buf()
+    } else {
+        root.join(file)
+    };
+    let Ok(Some(nearest)) = configs.discovery.nearest_path(&config_dir(root, file)) else {
+        return false;
+    };
+    let Some(outer) = nearest.parent().and_then(Path::parent) else {
+        return false;
+    };
+    let Ok(Some(config)) = configs.of(outer) else {
+        return false;
+    };
+    absolute
+        .strip_prefix(&config.root)
+        .is_ok_and(|rel| config.is_excluded(rel))
 }
 
 /// One problem in a document's `slopvac:` block, worded without the document's values.
@@ -2513,17 +2603,13 @@ fn unsupported_entry(item: &Item, err: &EngineError, format: InputFormat) -> Opt
     ))
 }
 
-/// The display name of each config file and whether it was pulled in by `extends`.
+/// The label of each config file (see [`LoadedConfig::file_labels`]) and whether it was pulled in by `extends`.
 pub(crate) fn config_files(config: &LoadedConfig) -> Vec<(String, bool)> {
     config
         .files
         .iter()
-        .map(|f| {
-            (
-                f.display.clone(),
-                f.layer == slopvac_model::ConfigLayer::Extends,
-            )
-        })
+        .zip(config.file_labels())
+        .map(|(f, label)| (label, f.layer == slopvac_model::ConfigLayer::Extends))
         .collect()
 }
 
