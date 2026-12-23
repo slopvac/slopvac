@@ -20,9 +20,11 @@ refuses to start the scenario.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 import tempfile
 import tomllib
@@ -111,13 +113,17 @@ def _step(where: str, raw: dict) -> Step:
     def opt(key: str) -> tuple[str, ...] | None:
         return tuple(raw[key]) if key in raw else None
 
+    leaves = raw.get("leaves_files", False)
+    if not isinstance(leaves, bool):
+        raise SystemExit(f"{where}: leaves_files must be true or false")
+
     return Step(
         name=raw["name"], argv=tuple(raw["argv"]), exit=raw["exit"],
         write=dict(raw.get("write", {})), stdin=raw.get("stdin"),
         parse=raw.get("parse", "none"), expect=dict(raw.get("expect", {})),
         rule_ids=opt("rule_ids"), notice_codes=opt("notice_codes"),
         files_after=opt("files_after"), note=raw.get("note", ""),
-        same_findings_as=raw.get("same_findings_as"), leaves_files=bool(raw.get("leaves_files", False)),
+        same_findings_as=raw.get("same_findings_as"), leaves_files=leaves,
     )
 
 
@@ -248,8 +254,24 @@ def _inventory(work: Path) -> tuple[str, ...]:
     ))
 
 
-def _contents(work: Path) -> dict[str, bytes]:
-    return {p.relative_to(work).as_posix(): p.read_bytes() for p in work.rglob("*") if p.is_file()}
+def _digest(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as handle:
+        while chunk := handle.read(1 << 16):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _contents(work: Path) -> dict[str, str]:
+    """A digest per regular file, read in chunks; a link is recorded by its target, never followed."""
+    found: dict[str, str] = {}
+    for p in work.rglob("*"):
+        mode = p.lstat().st_mode
+        if stat.S_ISLNK(mode):
+            found[p.relative_to(work).as_posix()] = "link:" + os.readlink(p)
+        elif stat.S_ISREG(mode):
+            found[p.relative_to(work).as_posix()] = _digest(p)
+    return found
 
 
 def _put(work: Path, files: dict[str, str]) -> None:
@@ -285,15 +307,17 @@ def run_scenario(scenario: Scenario, binary: Path, root: Path | None = None) -> 
         results = []
         for step in scenario.steps:
             _put(work, step.write)
-            before = _contents(work)
+            before = _contents(work) if step.leaves_files else {}
             done = subprocess.run(
                 [*prefix, str(binary), "--offline", *step.argv],
                 cwd=work, env=env, input=step.stdin, capture_output=True, text=True,
                 timeout=STEP_TIMEOUT, check=False,
             )
             parsed = json.loads(done.stdout) if step.parse == "json" else None
-            after = _contents(work)
-            changed = tuple(sorted(n for n in before.keys() | after.keys() if before.get(n) != after.get(n)))
+            changed: tuple[str, ...] = ()
+            if step.leaves_files:
+                after = _contents(work)
+                changed = tuple(sorted(n for n in before.keys() | after.keys() if before.get(n) != after.get(n)))
             results.append(StepResult(done.returncode, done.stdout, parsed, _inventory(work), changed))
         return results
     finally:

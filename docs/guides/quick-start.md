@@ -2,7 +2,7 @@
 
 On a new project, `slopvac init` creates a config and `slopvac lint` checks your documents. When a finding is unclear, `slopvac explain` describes its rule. The steps below run these commands on a one-sentence note, then fix the note and lint it again. The last step explains the exit codes that scripts and CI read.
 
-Every command and result on this page comes from a recorded run. A pull request replays every step of this page against the built binary. A change that breaks a command on this page therefore fails the tests before it merges.
+Every command and result on this page comes from a recorded run. When a pull request changes the docs site, CI replays the commands on this page against the built binary. It checks the listed expectations, such as exit codes, rule ids and file names. A change that breaks one of them fails before it merges.
 
 ## Before you start
 
@@ -25,13 +25,13 @@ With `--skip-agents`, `init` writes the config and nothing else. Without the fla
 
 After the run, the directory holds your note and the new `slopvac.toml`. Commit the config with your project, so that every contributor and CI job lints with the same settings.
 
-Running `init` a second time is safe. When `slopvac.toml` already exists, `init` keeps it:
+Running `init` a second time is safe. When `slopvac.toml` already exists, `init` keeps it. The recorded run writes a short config first. It then runs `init` and checks that the file is byte for byte the same:
 
 <!-- embed: scenario/quick-start/keep-an-existing-config -->
 
 ## Step 2: Lint a document
 
-Run `slopvac lint` with the files you want to check. In a terminal, slopvac prints each document with its findings, one per line. For a document that fails, it then prints the reasons, and the last line sums up the whole run. The recorded run asks for the JSON report with `--format json`, because the test suite checks fields of that report. Without `--format`, a terminal gets the `pretty` format. [Choose an output format](output-formats.md) describes the other formats.
+Run `slopvac lint` with the files you want to check. In a terminal, slopvac groups the findings under their document, and long messages may wrap. For a document that fails, it then prints the reasons. The last line sums up the whole run. The recorded run asks for the JSON report with `--format json`, because the test suite checks fields of that report. Without `--format`, a terminal gets the `pretty` format, unless a shorthand flag, `--out` or `--open` selects another one. [Choose an output format](output-formats.md) describes the other formats.
 
 <!-- embed: scenario/quick-start/lint-the-note -->
 

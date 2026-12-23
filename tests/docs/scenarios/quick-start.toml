@@ -18,7 +18,10 @@ name = "Keep an existing config"
 argv = ["init", "--skip-agents"]
 exit = 0
 files_after = ["note.md", "slopvac.toml"]
+leaves_files = true
 note = "A second run keeps the file. Pass `--force` to overwrite it."
+[steps.write]
+"slopvac.toml" = "schema_version = 3\nprofile = \"normal\"\n# Kept by init.\n"
 
 [[steps]]
 name = "Lint the note"

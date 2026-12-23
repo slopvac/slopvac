@@ -12,10 +12,12 @@ fail here before merge, and no cheaper check proves that a rendered command stil
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -275,9 +277,7 @@ def test_a_step_embed_expands_to_that_step_without_its_heading(tmp_path: Path) -
 
 def test_an_escaped_non_ascii_step_name_registers_what_a_marker_can_name(tmp_path: Path) -> None:
     loaded = _toml_scenario(tmp_path, "Caf\\u00E9 check")
-    key = f"scenario/x/{scenarios.step_slug(loaded.steps[0])}"
-    assert key.isascii()
-    page = _guide(tmp_path, f"<!-- embed: {key} -->", loaded)
+    page = _guide(tmp_path, "<!-- embed: scenario/x/caf-check -->", loaded)
     assert "slopvac lint a.md" in page.splitlines()
 
 
@@ -365,7 +365,6 @@ def test_a_fix_run_that_changes_nothing_passes() -> None:
         (_report(_finding(column=9)), (), "findings differ"),
         (_report(_finding(), _finding("core:b")), (), "findings differ"),
         (_report(_finding(rule="core:b")), (), "findings differ"),
-        (_report(_finding()), ("note.md",), "changed note.md"),
     ],
 )
 def test_a_fix_run_that_edits_the_file_or_moves_a_finding_is_reported(
@@ -387,7 +386,94 @@ def test_same_findings_must_name_an_earlier_step(tmp_path: Path, raw: str) -> No
         scenarios.load_scenario(path)
 
 
-def test_the_quick_start_fix_step_pins_the_note_and_its_findings() -> None:
-    step = next(s for s in ALL["quick-start"].steps if s.name == "Try the safe fixes")
-    assert step.leaves_files is True
-    assert step.same_findings_as == "Lint the note"
+def _rewrite_note(cwd: Path) -> None:
+    (Path(cwd) / "note.md").write_bytes(b"new\n")
+
+
+def _run_with_edit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, edit: Callable[[Path], None], *, leaves: bool = True,
+    files: dict[str, str] | None = None,
+) -> tuple[scenarios.Scenario, list[scenarios.StepResult]]:
+    """Run the fix scenario with a process double that returns identical lint JSON and calls ``edit``."""
+    report = json.dumps(_report(_finding()))
+
+    def fake_run(argv, **kwargs):
+        if "--fix" in argv:
+            edit(kwargs["cwd"])
+        return subprocess.CompletedProcess(argv, 1, report, "")
+
+    monkeypatch.setattr(scenarios, "network_prefix", lambda: [])
+    monkeypatch.setattr(scenarios.subprocess, "run", fake_run)
+    scenario = _fix_scenario()
+    fix = replace(scenario.steps[1], leaves_files=leaves)
+    scenario = replace(scenario, files=files or {"note.md": "old\n"}, steps=(scenario.steps[0], fix))
+    return scenario, scenarios.run_scenario(scenario, Path("/bin/slopvac"), tmp_path)
+
+
+def test_a_fix_run_that_rewrites_the_note_is_caught_by_the_runner(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    scenario, results = _run_with_edit(
+        monkeypatch, tmp_path, _rewrite_note
+    )
+    problems = scenarios.check_scenario(scenario, results)
+    assert any("Fix: changed note.md" in p for p in problems), problems
+
+
+def test_a_fix_run_that_leaves_the_note_alone_passes_in_the_runner(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    scenario, results = _run_with_edit(monkeypatch, tmp_path, lambda cwd: None)
+    assert scenarios.check_scenario(scenario, results) == []
+
+
+def test_a_step_that_does_not_ask_for_the_byte_check_is_not_snapshotted(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, results = _run_with_edit(
+        monkeypatch, tmp_path, _rewrite_note, leaves=False
+    )
+    assert results[1].changed == ()
+
+
+def test_the_byte_check_does_not_follow_a_link_out_of_the_work_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside.txt"
+    outside.write_bytes(b"secret\n")
+
+    def edit(cwd: Path) -> None:
+        outside.write_bytes(b"changed\n")
+
+    def link(cwd: Path) -> None:
+        (Path(cwd) / "link.md").symlink_to(outside)
+
+    # The link is made before the step starts: put it in place from the first step's double.
+    seen: list[Path] = []
+    original_edit = edit
+
+    def both(cwd: Path) -> None:
+        original_edit(cwd)
+        seen.append(Path(cwd))
+
+    report = json.dumps(_report(_finding()))
+
+    def fake_run(argv, **kwargs):
+        if "--fix" in argv:
+            both(kwargs["cwd"])
+        else:
+            link(kwargs["cwd"])
+        return subprocess.CompletedProcess(argv, 1, report, "")
+
+    monkeypatch.setattr(scenarios, "network_prefix", lambda: [])
+    monkeypatch.setattr(scenarios.subprocess, "run", fake_run)
+    results = scenarios.run_scenario(_fix_scenario(), Path("/bin/slopvac"), tmp_path)
+    assert results[1].changed == ()
+
+
+@pytest.mark.parametrize("value", ["0", '"false"', "1"])
+def test_leaves_files_must_be_a_toml_boolean(tmp_path: Path, value: str) -> None:
+    path = tmp_path / "x.toml"
+    path.write_text(f'id = "x"\ntitle = "t"\n[[steps]]\nname = "A"\nargv = []\nexit = 0\nleaves_files = {value}\n')
+    with pytest.raises(SystemExit, match="leaves_files must be true or false"):
+        scenarios.load_scenario(path)
