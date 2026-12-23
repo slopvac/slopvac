@@ -337,129 +337,18 @@ fn a_url_with_a_bare_percent_in_its_query_keeps_its_path() -> TestResult {
     Ok(())
 }
 
-/// The file-system setup a labelled value needs, made under `outer`, which holds the project in
-/// `proj/` and a directory outside it in `outside/`.
-#[derive(Debug, Clone, Copy)]
-enum Setup {
-    /// Nothing exists at the value.
-    None,
-    /// The value names a file that exists, at the path the operating system reads.
-    File(&'static str),
-    /// `proj/<name>` is a link to `outside/`.
-    LinkOut(&'static str),
-    /// `outer/back` is a link to `proj/inside/`, so `../back/...` lies inside.
-    LinkBackIn,
-}
-
-impl Setup {
-    fn make(self, outer: &Path) -> TestResult {
-        let proj = outer.join("proj");
-        match self {
-            Self::None => {}
-            Self::File(path) => {
-                let file = proj.join(path);
-                fs::create_dir_all(file.parent().ok_or("a parent")?)?;
-                fs::write(file, "")?;
-            }
-            #[cfg(unix)]
-            Self::LinkOut(name) => {
-                std::os::unix::fs::symlink(outer.join("outside"), proj.join(name))?;
-            }
-            #[cfg(unix)]
-            Self::LinkBackIn => {
-                fs::create_dir(proj.join("inside"))?;
-                std::os::unix::fs::symlink(proj.join("inside"), outer.join("back"))?;
-            }
-            #[cfg(not(unix))]
-            Self::LinkOut(_) | Self::LinkBackIn => {}
-        }
-        Ok(())
-    }
-}
-
 /// The text that no output may hold for these values.
 const SECRET: &str = "REDACT_ME";
 
-/// The labels of path-setting values from the security reviews of slopvac-8l4.23.209, in both
-/// forms, as the final value and as a replaced one, for both path settings. The label is exact,
-/// the run exits 0, and neither stream holds the secret or a panic.
-#[rstest]
-#[case::url_over_an_existing_collapsed_path(
-    "https://user:REDACT_ME@example.test/list.toml",
-    Setup::File("https:/user:REDACT_ME@example.test/list.toml"),
-    "https://example.test/list.toml"
-)]
-#[case::url_query_after_a_slash_under_an_outside_link(
-    "https://example.test/list.toml?token=prefix/REDACT_ME",
-    Setup::LinkOut("https:"),
-    "https://example.test/list.toml"
-)]
-#[case::url_with_user_info_and_no_path_under_an_outside_link(
-    "https://user:REDACT_ME@example.test",
-    Setup::LinkOut("https:"),
-    "https://example.test/"
-)]
-#[case::query_before_the_at_sign(
-    "https://user:REDACT_ME?x@example.test",
-    Setup::LinkOut("https:"),
-    "<redacted>"
-)]
-#[case::colon_name_under_an_outside_link(
-    "link:?token=prefix/REDACT_ME",
-    Setup::LinkOut("link:?token=prefix"),
-    "<redacted>"
-)]
-#[case::text_before_a_url(
-    "aé https://demo:REDACT_ME@example.test/list.toml",
-    Setup::None,
-    "<redacted>"
-)]
-#[case::climb_into_the_project_through_a_link(
-    "../back/https://demo:REDACT_ME@example.test/list.toml",
-    Setup::LinkBackIn,
-    "<redacted>"
-)]
-#[case::mailto_query(
-    "mailto:reader@example.test?subject=REDACT_ME",
-    Setup::None,
-    "<redacted>"
-)]
-#[case::mailto_fragment("mailto:reader@example.test#REDACT_ME", Setup::None, "<redacted>")]
-#[case::bare_percent_host_is_a_url(
-    "lists://archive%/list.toml",
-    Setup::File("lists:/archive%/list.toml"),
-    "lists://archive%/list.toml"
-)]
-#[case::space_and_query(
-    "my notes?draft.toml",
-    Setup::File("my notes?draft.toml"),
-    "my notes?draft.toml"
-)]
-#[case::space_and_fragment(
-    "my notes#v2.toml",
-    Setup::File("my notes#v2.toml"),
-    "my notes#v2.toml"
-)]
-#[case::drive_backslash(
-    "C:\\drafts\\notes#draft.toml",
-    Setup::None,
-    "C:\\drafts\\notes#draft.toml"
-)]
-#[case::drive_slash_query(
-    "C:/drafts/notes?draft.toml",
-    Setup::None,
-    "C:/drafts/notes?draft.toml"
-)]
-#[case::drive_double_slash("C://drafts/notes.toml", Setup::None, "C:/drafts/notes.toml")]
-#[case::link_into_the_project("alias", Setup::File("lists:archive?old/list.toml"), "alias")]
-fn a_path_setting_value_shows_its_label(
-    #[case] value: &str,
-    #[case] setup: Setup,
-    #[case] label: &str,
-) -> TestResult {
-    if cfg!(not(unix)) && matches!(setup, Setup::LinkOut(_) | Setup::LinkBackIn) {
-        return Ok(());
-    }
+/// A URL whose last path segment is a nested URL's authority, as the configured value of both
+/// path settings, in both forms, as the final value and as a replaced one, with a file at the
+/// path the text collapses to. The label holds only the outer scheme and host, the run exits 0,
+/// and neither stream holds the secret or a panic. The labels of the other value classes are
+/// pinned in-process (`explain_label.rs`).
+#[test]
+fn a_path_setting_value_shows_its_label() -> TestResult {
+    let value = "https://outer.test/https://user:REDACT_ME@inner.test";
+    let label = "https://outer.test/...";
     let outer = tempfile::tempdir()?;
     let proj = outer.path().join("proj");
     fs::create_dir_all(outer.path().join("outside"))?;
@@ -475,11 +364,9 @@ fn a_path_setting_value_shows_its_label(
     for input in ["a.md", "b.md"] {
         fs::write(proj.join(input), "# Title\n\nText.\n")?;
     }
-    setup.make(outer.path())?;
-    #[cfg(unix)]
-    if value == "alias" {
-        std::os::unix::fs::symlink("lists:archive?old/list.toml", proj.join("alias"))?;
-    }
+    let collapsed = proj.join("https:/outer.test/https:/user:REDACT_ME@inner.test");
+    fs::create_dir_all(collapsed.parent().ok_or("a parent")?)?;
+    fs::write(collapsed, "")?;
     // Per input: the final value, and the value it replaced.
     let expected = [
         (json!(["plain.toml"]), Some(json!([label]))),
