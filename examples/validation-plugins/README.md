@@ -73,15 +73,6 @@ A fixture check reads only fields of the JSON output. Two commands print no JSON
 `error[<code>]:` line of standard error. A `prime` step checks that the snippet's marker is in
 the output or absent from it.
 
-## Known product bug
-
-The TypeScript packs that `slopvac lint` loads carry `known_bug_code = "plugin-too-large"` in
-`index.toml`. A Bun-compiled executable is about 150 MB, and the synced-plugin load of `lint`
-refuses a code plugin whose installed tree is over 32 MiB, though `docs/contract/policies.md`
-section 1.9 caps only the manifest of a code plugin. The test expects each case's first `lint`
-step to fail with that code, and fails once it no longer does. `setup` and `review` do not
-apply that cap, so `ts-recipe` and `ts-provider` pass in full.
-
 ## The raw wire fixture
 
 `rs-provider-wire` is not an SDK plugin. The SDKs echo each item id themselves, so no SDK plugin
