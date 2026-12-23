@@ -54,9 +54,10 @@ fn core_features(package: &str) -> Vec<String> {
         .collect()
 }
 
+/// The host turns on `schema` only: it generates the protocol schema from the core's wire types.
 #[test]
 fn the_production_host_builds_the_core_without_the_driver() {
-    assert_eq!(core_features("slopvac"), Vec::<String>::new());
+    assert_eq!(core_features("slopvac"), ["schema"]);
 }
 
 /// The check sees a resolved feature: built for itself, the core has its default driver.

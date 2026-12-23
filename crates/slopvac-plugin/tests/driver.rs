@@ -699,9 +699,46 @@ fn a_recipe_path_with_a_line_terminator_is_invalid_output(#[case] path: &str) {
 
 #[test]
 fn a_recipe_path_with_other_whitespace_is_planned() {
-    let reply = plan_at("a b\tc\u{85}d");
+    let reply = plan_at("a b\u{a0}c\u{3000}d");
     assert_eq!(
         reply["result"]["files"],
-        json!([{"path": "a b\tc\u{85}d", "action": "write", "content": "x"}])
+        json!([{"path": "a b\u{a0}c\u{3000}d", "action": "write", "content": "x"}])
+    );
+}
+
+/// The driver checks a plan with the host's rules (section 8.2), so a path the host refuses
+/// fails the request here instead of at the host.
+#[rstest::rstest]
+#[case::control("a\tb")]
+#[case::device_name("docs/con.md")]
+#[case::reserved_char("a?b")]
+#[case::dot_segment("a/./b")]
+fn a_recipe_path_the_host_refuses_is_invalid_output(#[case] path: &str) {
+    let reply = plan_at(path);
+    assert_eq!(reply["error"]["code"], -32603, "{reply}");
+    assert_eq!(reply["error"]["data"]["slopvac_code"], "internal-error");
+}
+
+/// Two paths that fold to one collision key are one file on a case-insensitive file system.
+#[test]
+fn a_recipe_plan_with_two_paths_that_fold_together_is_invalid_output() {
+    let plan = |_: &str, _: &serde_json::Map<String, Value>, _: &Context| {
+        Ok(vec![
+            RecipeFile::write("Agents.md", "x"),
+            RecipeFile::write("AGENTS.md", "y"),
+        ])
+    };
+    let plugin = Plugin::new("test", "1")
+        .unwrap()
+        .recipe("r", &["h"], plan)
+        .unwrap();
+    let mut host = Host::start(plugin);
+    host.initialize(1 << 24);
+    host.send(&json!({"jsonrpc": "2.0", "id": 2, "method": "recipe/plan",
+        "params": {"harness": "h", "recipe": "r"}}));
+    let reply = host.recv();
+    assert_eq!(
+        reply["error"]["data"]["slopvac_code"], "internal-error",
+        "{reply}"
     );
 }

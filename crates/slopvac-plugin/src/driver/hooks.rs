@@ -14,9 +14,9 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::limits::{MAX_EDITS_PER_DOCUMENT, MAX_INSERTED_BYTES};
+use crate::hooks::{self, EditShape};
 use crate::output_rule::OutputRule;
-use crate::reply::Span;
+use crate::reply::{ReplyError, Span};
 use crate::strict::Overflow;
 use crate::typed::from_value;
 
@@ -341,6 +341,12 @@ fn report(rule: OutputRule) {
 /// Output that breaks a rule of the contract.
 struct Invalid(OutputRule);
 
+impl From<ReplyError> for Invalid {
+    fn from(e: ReplyError) -> Self {
+        Self(e.rule())
+    }
+}
+
 #[derive(Deserialize)]
 struct WireDocument {
     id: String,
@@ -441,15 +447,7 @@ struct Tags {
 
 fn check_tags(doc: &Document, tags: Vec<Tag>) -> Result<Tags, Invalid> {
     for t in &tags {
-        if !t.span.fits(&doc.text) {
-            return Err(Invalid(OutputRule::TagSpan));
-        }
-        if !crate::is_kebab(&t.kind) {
-            return Err(Invalid(OutputRule::TagKind));
-        }
-        if !(t.confidence.is_finite() && (0.0..=1.0).contains(&t.confidence)) {
-            return Err(Invalid(OutputRule::TagConfidence));
-        }
+        hooks::check_tag(&doc.text, &t.kind, t.span, t.confidence)?;
     }
     Ok(Tags { tags })
 }
@@ -460,19 +458,10 @@ struct Segments {
 }
 
 fn check_segments(doc: &Document, segments: Vec<super::api::Segment>) -> Result<Segments, Invalid> {
-    let mut end = 0;
     for seg in &segments {
-        if !seg.span.fits(&doc.text) {
-            return Err(Invalid(OutputRule::SegmentSpan));
-        }
-        if !crate::is_kebab(&seg.context) {
-            return Err(Invalid(OutputRule::SegmentContext));
-        }
-        if seg.span.start < end {
-            return Err(Invalid(OutputRule::Other));
-        }
-        end = seg.span.end;
+        hooks::check_segment(&doc.text, seg.span, &seg.context)?;
     }
+    hooks::check_segment_order(segments.iter().map(|s| s.span))?;
     Ok(Segments { segments })
 }
 
@@ -481,40 +470,21 @@ struct Edits {
     edits: Vec<Edit>,
 }
 
-/// The fixer rules of section 5.2 and the per-document budget of the threat model (TM-14):
-/// each edit names a selected finding and lies inside its span, no two edits overlap, and the
-/// inserted bytes stay within the lesser of 1 MiB and four times the selected spans plus 4 KiB.
+/// The fixer rules of section 5.2 and the per-document budget of the threat model (TM-14),
+/// as the host checks them ([`hooks::check_edits`]).
 fn check_edits(doc: &Document, findings: &[Finding], edits: Vec<Edit>) -> Result<Edits, Invalid> {
-    if edits.len() > MAX_EDITS_PER_DOCUMENT {
-        return Err(Invalid(OutputRule::EditsExceed));
-    }
-    let mut inserted: u64 = 0;
-    for e in &edits {
-        if !e.span.fits(&doc.text) {
-            return Err(Invalid(OutputRule::EditSpan));
-        }
-        let Some(finding) = findings.get(e.finding) else {
-            return Err(Invalid(OutputRule::EditMissingFinding));
-        };
-        if !finding.span.contains(&e.span) {
-            return Err(Invalid(OutputRule::EditOutsideFinding));
-        }
-        inserted = inserted.saturating_add(e.text.len() as u64);
-    }
-    let spanned: u64 = findings.iter().map(|f| f.span.end - f.span.start).sum();
-    let limit = (MAX_INSERTED_BYTES as u64).min(spanned.saturating_mul(4).saturating_add(4096));
-    if inserted > limit {
-        return Err(Invalid(OutputRule::InsertedExceed));
-    }
-    let mut spans: Vec<Span> = edits.iter().map(|e| e.span).collect();
-    spans.sort_by_key(|s| (s.start, s.end));
-    let mut reach = 0;
-    for s in spans {
-        if s.start < reach {
-            return Err(Invalid(OutputRule::EditsOverlap));
-        }
-        reach = reach.max(s.end);
-    }
+    let spans: Vec<Span> = findings.iter().map(|f| f.span).collect();
+    let shapes: Vec<EditShape> = edits
+        .iter()
+        .map(|e| {
+            EditShape::new(
+                u64::try_from(e.finding).unwrap_or(u64::MAX),
+                e.span,
+                e.text.len(),
+            )
+        })
+        .collect();
+    hooks::check_edits(&doc.text, &spans, &shapes)?;
     Ok(Edits { edits })
 }
 
@@ -524,13 +494,8 @@ struct Score {
 }
 
 fn check_score(score: f64) -> Result<Score, Invalid> {
-    if !score.is_finite() {
-        Err(Invalid(OutputRule::ScoreNotNumber))
-    } else if score < 0.0 {
-        Err(Invalid(OutputRule::ScoreNegative))
-    } else {
-        Ok(Score { score })
-    }
+    hooks::check_score(score)?;
+    Ok(Score { score })
 }
 
 #[derive(Deserialize)]
@@ -617,11 +582,13 @@ fn provider(
         let mut item = Item::new(w.id, w.text);
         item.instruction = w.instruction;
         let body = match h.complete(&item, p.task, &p.model, ctx) {
-            Ok(c) if !c.model.is_empty() => EntryBody::Ok(Completed {
-                text: c.text,
-                model: c.model,
-            }),
-            Ok(_) => return Err(output_invalid(OutputRule::Other)),
+            Ok(c) => match hooks::check_model(&c.model) {
+                Ok(()) => EntryBody::Ok(Completed {
+                    text: c.text,
+                    model: c.model,
+                }),
+                Err(e) => return Err(output_invalid(e.rule())),
+            },
             Err(e) => EntryBody::Err {
                 error: ErrorObject::of_hook(&e).ok_or(Outcome::Cancelled)?,
             },
@@ -649,28 +616,28 @@ fn recipe(h: &dyn Recipe, params: &Value, ctx: &Context) -> Result<Files, Outcom
     let files = h
         .plan(harness, &options, ctx)
         .map_err(|e| request_error(&e))?;
+    let mut paths = hooks::RecipePaths::new();
     for f in &files {
         if !relative_path(&f.path) {
             return Err(output_invalid(OutputRule::RecipePath));
         }
-        if f.action != RecipeAction::Remove && f.content.is_none() {
-            return Err(output_invalid(OutputRule::RecipeNoContent));
+        let action = match f.action {
+            RecipeAction::Write => hooks::RecipeAction::Write,
+            RecipeAction::Merge => hooks::RecipeAction::Merge,
+            RecipeAction::Remove => hooks::RecipeAction::Remove,
+        };
+        if let Err(e) = paths.check(&f.path, action, f.content.is_some()) {
+            return Err(output_invalid(e.rule()));
         }
     }
     Ok(Files { files })
 }
 
-/// The `RecipeFile.path` pattern: not empty, not absolute, no drive, no backslash, no `..`
-/// segment and no line terminator. The pattern is ECMAScript, where `.` matches none of the
-/// four line terminators, so a path with one does not match. The host's check of section 8.2
-/// is the boundary; this keeps a plugin from sending what the schema refuses.
+/// The `RecipeFile.path` pattern of the schema, on top of the host's rules
+/// ([`hooks::RecipePaths`]): no line terminator. The pattern is ECMAScript, where `.` matches
+/// none of the four line terminators, so a path with one does not match.
 fn relative_path(path: &str) -> bool {
-    let drive = matches!(path.as_bytes(), [letter, b':', ..] if letter.is_ascii_alphabetic());
-    !path.is_empty()
-        && !path.starts_with('/')
-        && !drive
-        && !path.contains(['\\', '\n', '\r', '\u{2028}', '\u{2029}'])
-        && !path.split('/').any(|s| s == "..")
+    !path.contains(['\n', '\r', '\u{2028}', '\u{2029}'])
 }
 
 #[derive(Deserialize)]

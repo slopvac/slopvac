@@ -2,8 +2,7 @@
 //! the id echo of a batch, span bounds and out-of-range numbers (plugin-protocol.md sections 2,
 //! 5.2, 5.3 and 5.4).
 //!
-//! The per-hook validators of each result shape stay in the host until bead
-//! `slopvac-8l4.9.216.19` moves them here.
+//! The per-hook validators of each result shape live in [`hooks`](crate::hooks).
 
 use std::collections::HashMap;
 
@@ -11,7 +10,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
 
+use crate::hooks::PathError;
 use crate::limits::MAX_REQUEST_ID;
+use crate::output_rule::OutputRule;
 use crate::strict::Overflow;
 
 /// Why a message breaks the JSON-RPC envelope. Fatal for the connection.
@@ -155,6 +156,105 @@ pub enum ReplyError {
     /// A reader reads a number that no finite `f64` holds.
     #[error("non-finite number")]
     NonFinite,
+    /// A list field of an entry is present and not an array.
+    #[error("{field} is not an array")]
+    FieldNotArray {
+        /// The field, such as `tags`.
+        field: String,
+    },
+    /// A value does not have the shape of its wire type.
+    #[error("{what} does not parse")]
+    ParseFailed {
+        /// What was read, such as `tag`.
+        what: String,
+        /// The decoder's account. Not an interface.
+        error: String,
+    },
+    /// A tag kind is not kebab-case.
+    #[error("tag kind is not kebab-case")]
+    TagKind {
+        /// The kind the plugin sent.
+        kind: String,
+    },
+    /// A tag span is outside the text or not on valid offsets.
+    #[error("tag span outside the text")]
+    TagSpan,
+    /// A tag confidence is not a number from 0 to 1.
+    #[error("tag confidence outside 0 to 1")]
+    TagConfidence,
+    /// A segment context is not kebab-case.
+    #[error("segment context is not kebab-case")]
+    SegmentContext,
+    /// A segment span is outside the text, not on valid offsets, or before or across the
+    /// segment ahead of it.
+    #[error("segment span outside the text or out of order")]
+    SegmentSpan,
+    /// A score is not a number.
+    #[error("score is not a number")]
+    ScoreNotNumber,
+    /// A score is negative.
+    #[error("score is negative")]
+    ScoreNegative,
+    /// A fixer sent more edits than the per-document cap.
+    #[error("too many edits")]
+    EditsExceed {
+        /// The edits sent.
+        count: usize,
+        /// The cap.
+        max: usize,
+    },
+    /// An edit names a finding the request did not send.
+    #[error("edit names an unsent finding")]
+    EditMissingFinding {
+        /// The index the edit names.
+        finding: u64,
+    },
+    /// An edit span is outside the text or not on valid offsets.
+    #[error("edit span outside the text")]
+    EditSpan,
+    /// An edit lies outside the span of its finding.
+    #[error("edit outside its finding")]
+    EditOutsideFinding {
+        /// The index of the finding.
+        index: usize,
+    },
+    /// Two edits overlap.
+    #[error("edits overlap")]
+    EditsOverlap,
+    /// The edits insert more bytes than the per-document cap.
+    #[error("edits insert too many bytes")]
+    InsertedExceed {
+        /// The bytes inserted.
+        inserted: usize,
+        /// The cap.
+        cap: usize,
+    },
+    /// A provider entry without `error` lacks `text` or a non-empty `model`.
+    #[error("provider entry without text or model")]
+    ProviderEntry,
+    /// A recipe result has no `files` array.
+    #[error("recipe result without a files array")]
+    FilesMissing,
+    /// A recipe path is not a relative path the host accepts.
+    #[error("recipe path refused: {reason}")]
+    RecipePath {
+        /// The path.
+        path: String,
+        /// Why it is refused.
+        reason: PathError,
+    },
+    /// A recipe write or merge has no content.
+    #[error("recipe write or merge without content")]
+    RecipeNoContent {
+        /// The path.
+        path: String,
+    },
+    /// Two recipe paths fold to one collision key.
+    #[error("recipe path planned twice")]
+    RecipePathTwice {
+        /// The later path.
+        path: String,
+    },
     /// A refusal of the value at `pointer`, a JSON Pointer (RFC 6901) into the checked value.
     #[error("{error}")]
     At {
@@ -186,7 +286,7 @@ impl ReplyError {
         }
     }
 
-    fn at(self, pointer: impl Into<String>) -> Self {
+    pub(crate) fn at(self, pointer: impl Into<String>) -> Self {
         let pointer = pointer.into();
         if pointer.is_empty() {
             return self;
@@ -194,6 +294,42 @@ impl ReplyError {
         Self::At {
             pointer,
             error: Box::new(self),
+        }
+    }
+
+    /// The refusal with `prefix` ahead of its place, for a check that read a part of a value.
+    pub(crate) fn under(self, prefix: &str) -> Self {
+        match self {
+            Self::At { pointer, error } => Self::At {
+                pointer: format!("{prefix}{pointer}"),
+                error,
+            },
+            other => other.at(prefix),
+        }
+    }
+
+    /// The output rule this error breaks, which the driver names on standard error.
+    #[must_use]
+    pub fn rule(&self) -> OutputRule {
+        match self.unplaced() {
+            Self::TagKind { .. } => OutputRule::TagKind,
+            Self::TagSpan => OutputRule::TagSpan,
+            Self::TagConfidence => OutputRule::TagConfidence,
+            Self::SegmentContext => OutputRule::SegmentContext,
+            Self::SegmentSpan => OutputRule::SegmentSpan,
+            Self::ScoreNotNumber => OutputRule::ScoreNotNumber,
+            Self::ScoreNegative => OutputRule::ScoreNegative,
+            Self::EditsExceed { .. } => OutputRule::EditsExceed,
+            Self::EditMissingFinding { .. } => OutputRule::EditMissingFinding,
+            Self::EditSpan => OutputRule::EditSpan,
+            Self::EditOutsideFinding { .. } => OutputRule::EditOutsideFinding,
+            Self::EditsOverlap => OutputRule::EditsOverlap,
+            Self::InsertedExceed { .. } => OutputRule::InsertedExceed,
+            Self::ProviderEntry => OutputRule::ProviderEntry,
+            Self::RecipePath { .. } => OutputRule::RecipePath,
+            Self::RecipeNoContent { .. } => OutputRule::RecipeNoContent,
+            Self::RecipePathTwice { .. } => OutputRule::RecipePathTwice,
+            _ => OutputRule::Other,
         }
     }
 }

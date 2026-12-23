@@ -13,7 +13,7 @@
 //! `HookDecl` (`protocol.rs`), holds a list of strings or an ignored value, and the one flattened
 //! field, `FindingsDocument::document` (`hooks.rs`), is on a type the host only serializes. The
 //! test `the_decoded_modules_add_no_untagged_enum_or_flattened_field` fails when another one
-//! appears in `protocol.rs`, `hooks.rs` or `binary.rs`.
+//! appears in `protocol.rs`, `binary.rs` or the core's `hooks.rs`.
 
 pub(crate) use slopvac_plugin::from_value;
 
@@ -27,7 +27,7 @@ mod tests {
     fn the_decoded_modules_add_no_untagged_enum_or_flattened_field() {
         let sources = [
             ("protocol.rs", include_str!("protocol.rs")),
-            ("hooks.rs", include_str!("hooks.rs")),
+            ("hooks.rs", include_str!("../../slopvac-plugin/src/hooks.rs")),
             ("binary.rs", include_str!("binary.rs")),
         ];
         let mut found = Vec::new();

@@ -11,15 +11,13 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock};
 use std::time::{Duration, SystemTime};
 
 use flate2::read::MultiGzDecoder;
-use regex::Regex;
 use sha2::{Digest as _, Sha256};
 use slopvac_sanitize::line as esc;
-use unicode_normalization::UnicodeNormalization;
 
 use crate::hooks::check_relative_path;
 use crate::manifest_head::entry_point;
@@ -466,52 +464,7 @@ fn claim_with_parents(
     claim(names, rel, is_dir)
 }
 
-/// Keys under which two names count as the same file. Names collide when any
-/// key matches; the prefixes keep the two key spaces apart. The sensitive-path
-/// deny list classifies from these same keys.
-///
-/// Both keys first drop every `Default_Ignorable_Code_Point` (zero-width
-/// space, soft hyphen, the joiners, variation selectors and so on). ext4
-/// casefold strips them before it folds, so `.slopvac` and `.slop\u{200B}vac`
-/// name the same file there. The HFS+ comparison table skips some of them, such
-/// as U+200C and U+FEFF, so `.slop\u{200C}vac` is the same file there too.
-///
-/// The canonical key is the caseless match of Unicode 3.13 (D145):
-/// `NFD(toCasefold(NFD(x)))`. The case fold is the full, table-backed
-/// `CaseFolding.txt` fold from the `caseless` crate, so `ς` and `Σ` meet at `σ`
-/// and both `ß` and `ẞ` become `ss`, with none of the context rules of
-/// `str::to_lowercase`.
-///
-/// That fold is not a superset of file system equivalence. NTFS compares names
-/// by an uppercase table, which merges `I` with the dotless `ı` (U+0131) where
-/// default folding keeps them apart. The second key models it: NFC, then simple
-/// per-character uppercasing, keeping a character whose uppercase is more than
-/// one character. The keys can merge more names than a given file system does,
-/// which only refuses more archives; pack paths are not limited to ASCII, so
-/// refusing non-ASCII names was not an option.
-pub fn collision_keys(path: &str) -> [String; 2] {
-    static IGNORABLE: LazyLock<Regex> = LazyLock::new(|| {
-        #[expect(
-            clippy::expect_used,
-            reason = "a constant pattern that always compiles"
-        )]
-        Regex::new(r"\p{Default_Ignorable_Code_Point}").expect("a valid constant pattern")
-    });
-    let path = IGNORABLE.replace_all(path, "");
-    let decomposed: String = path.nfd().collect();
-    let canonical: String = caseless::default_case_fold_str(&decomposed).nfd().collect();
-    let upper: String = path
-        .nfc()
-        .map(|c| {
-            let mut up = c.to_uppercase();
-            match (up.next(), up.next()) {
-                (Some(u), None) => u,
-                _ => c,
-            }
-        })
-        .collect();
-    [format!("c:{canonical}"), format!("n:{upper}")]
-}
+pub use slopvac_plugin::hooks::collision_keys;
 
 #[cfg(unix)]
 fn create_file(path: &Path, executable: bool) -> io::Result<File> {

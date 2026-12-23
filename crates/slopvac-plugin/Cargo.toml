@@ -16,13 +16,20 @@ default = ["driver"]
 # frames reaches the host (P14). The host depends on this crate with `default-features = false`,
 # so it never compiles the driver, and `slopvac-plugins/tests/core_driver_edge.rs` checks that.
 driver = ["dep:rustix"]
+# The JSON Schema of the hook wire types, from which the host generates the protocol schema.
+schema = ["dep:schemars"]
 
 [dependencies]
+# The collision keys of recipe paths: case folding, normalization, default-ignorable code points.
+caseless.workspace = true
+regex.workspace = true
 rustix = { workspace = true, features = ["stdio"], optional = true }
+schemars = { workspace = true, optional = true }
 serde.workspace = true
 # `RawValue` lets the strict reader see each number's literal before it is converted.
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror.workspace = true
+unicode-normalization.workspace = true
 
 [dev-dependencies]
 rstest.workspace = true

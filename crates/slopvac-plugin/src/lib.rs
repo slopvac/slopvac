@@ -4,10 +4,11 @@
 //! The core is the part of `docs/contract/plugin-protocol.md` that both sides of the wire need:
 //! the bounded Content-Length frame codec, the strict JSON reader with its out-of-range number
 //! side-channel ([`Overflow`]), the typed object-only decode, the JSON-RPC envelope, the checks
-//! every reply shares, the shared limits and the in-flight table with the cancel rules of
-//! section 6. It owns no thread, no descriptor and no prose: each error is a typed value that
-//! the caller renders. It depends only on `serde`, `serde_json` and `thiserror`, and has no
-//! `unsafe`.
+//! every reply shares, the hook wire types with their per-hook validators ([`hooks`]), the
+//! shared limits and the in-flight table with the cancel rules of section 6. It owns no
+//! thread, no descriptor and no prose: each error is a typed value that the caller renders. It
+//! depends on no other slopvac crate, and has no `unsafe`. The optional `schema` feature
+//! derives the JSON Schema of the wire types with `schemars`.
 //!
 //! # The Rust plugin SDK
 //!
@@ -26,10 +27,13 @@ mod codes;
 #[cfg(feature = "driver")]
 mod driver;
 mod frame;
+pub mod hooks;
 mod in_flight;
 mod limits;
 mod output_rule;
 mod reply;
+#[cfg(feature = "schema")]
+pub mod schema;
 mod strict;
 mod typed;
 

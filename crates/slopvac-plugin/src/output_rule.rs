@@ -40,8 +40,12 @@ pub enum OutputRule {
     RecipePath,
     /// A recipe write or merge has no content.
     RecipeNoContent,
-    /// Any other rule: segments out of order, a binary outcome that breaks section 5.5, or a
-    /// result that does not encode.
+    /// Two recipe paths fold to one collision key.
+    RecipePathTwice,
+    /// A provider answer has no model name.
+    ProviderEntry,
+    /// Any other rule: a binary outcome that breaks section 5.5, or a result that does not
+    /// encode.
     Other,
 }
 
@@ -63,6 +67,8 @@ impl OutputRule {
         Self::ScoreNegative,
         Self::RecipePath,
         Self::RecipeNoContent,
+        Self::RecipePathTwice,
+        Self::ProviderEntry,
         Self::Other,
     ];
 
@@ -85,6 +91,8 @@ impl OutputRule {
             Self::ScoreNegative => "plugins-hooks-score-negative",
             Self::RecipePath => "plugins-hooks-recipe-path",
             Self::RecipeNoContent => "plugins-hooks-recipe-no-content",
+            Self::RecipePathTwice => "plugins-hooks-recipe-path-twice",
+            Self::ProviderEntry => "plugins-hooks-provider-entry",
             Self::Other => "plugin-output-invalid",
         }
     }
