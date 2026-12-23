@@ -30,7 +30,7 @@ expression: "raw(&[\"rules\", \"--category\", \"ai-residue\", \"--format\", \"js
       "weight": 1.5
     },
     {
-      "description": "Defects in what the prose contains rather than how it is arranged: fabricated citations, fake specificity, vaporware description, dilution, and rationale nobody asked for.",
+      "description": "Defects in what the prose contains rather than how it is arranged: fabricated citations, fake specificity, vaporware description, dilution, and rationale the reader did not request.",
       "id": "ai-tells-content-shape",
       "plugin": "core",
       "recommended_for": [
