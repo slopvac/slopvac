@@ -1,9 +1,10 @@
 //! Every Node-API item of the addon. The `#[napi]` macros and the thread-safe function emit
 //! `unsafe`, so this module alone allows it (docs/engineering.md, approved departures). The
-//! module itself writes no `unsafe` block: everything here goes through napi-rs's safe API.
+//! module writes no `unsafe` block: everything here goes through napi-rs's safe API, and its one
+//! hand-written `unsafe` is the declaration of `_exit`, the exit fallback of [`stdio`].
 #![allow(
     unsafe_code,
-    reason = "the napi-rs macros expand to unsafe Node-API calls; no hand-written unsafe here"
+    reason = "the napi-rs macros expand to unsafe Node-API calls, and `_exit` is a C declaration"
 )]
 #![expect(
     clippy::needless_pass_by_value,
@@ -158,7 +159,9 @@ pub fn take_stdout() -> napi::Result<()> {
 /// Serve the plugin `config` (JSON) on the process's standard streams, calling `dispatch`
 /// for each handler call. It returns at once: the driver runs on threads of its own. When the
 /// host is done it calls `exit` with status 0 after `shutdown` and 1 otherwise, and `exit`
-/// ends the process from the JavaScript thread. No native thread ends the process.
+/// ends the process from the JavaScript thread. When that thread has not ended the process
+/// within [`stdio::EXIT_GRACE`], because a handler blocks it, a native thread ends it with
+/// the same status through `_exit`.
 ///
 /// # Errors
 /// A config the driver refuses, or standard output that cannot be taken.
@@ -169,10 +172,28 @@ pub fn serve(config: String, dispatch: JsDispatch, exit: JsExit) -> napi::Result
     let dispatch: Arc<dyn Dispatch> = Arc::new(NodeDispatch(dispatch));
     let plugin =
         plugin(&config, &dispatch).map_err(|e| Error::new(Status::InvalidArg, e.to_string()))?;
-    stdio::serve(plugin, move |code| {
-        // A queued call runs on the JavaScript thread once it is free. A call that fails means
-        // the runtime is already ending the process, so there is nothing left to do.
-        let _ = exit.call(code, ThreadsafeFunctionCallMode::Blocking);
-    })
+    stdio::serve(
+        plugin,
+        move |code| {
+            // A queued call runs on the JavaScript thread once it is free. A call that fails
+            // means the runtime is already ending the process, so there is nothing left to do.
+            let _ = exit.call(code, ThreadsafeFunctionCallMode::Blocking);
+        },
+        hard_exit,
+    )
     .map_err(|e| Error::new(Status::GenericFailure, e.to_string()))
+}
+
+// SAFETY: `_exit` is the POSIX call of the C library that every supported target links (the
+// addon ships for macOS and Linux only). Its signature matches: it takes any `int` status,
+// reads no memory of the caller and does not return, so a call from safe code is sound.
+unsafe extern "C" {
+    /// End the process with `status` at once, running no exit handler and no destructor.
+    safe fn _exit(status: std::ffi::c_int) -> !;
+}
+
+/// The exit fallback of [`stdio::serve`]: end the process with `code` from a native thread
+/// without racing the JavaScript runtime's teardown for the status.
+fn hard_exit(code: i32) -> ! {
+    _exit(code)
 }

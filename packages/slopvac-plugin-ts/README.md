@@ -57,6 +57,10 @@ plugin for each kind.
   standard error.
 - **End of input exits at once.** The driver exits the process when the host is done,
   without waiting for a handler that still runs: status 0 after `shutdown`, 1 otherwise.
+  The exit runs on the JavaScript thread. A synchronous handler that blocks that thread
+  delays it only briefly. The driver then ends the process itself, with the same status.
+  That exit does not wait for `process.on("exit")` listeners or output that Node still buffers.
+  The driver writes every frame before it exits.
 
 ## Ship it as one executable
 

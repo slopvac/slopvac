@@ -807,7 +807,9 @@ pub fn installed_provides(
 /// from the bytes the hash covers and no file is opened a second time. A data plugin keeps every
 /// file, up to [`PLUGIN_TREE_CAP`] in all. A code plugin keeps each file of at most
 /// [`CODE_FILE_CAP`] and hashes a larger one as a stream without keeping it, so its program
-/// may be as large as the tree budget allows: policies.md, section 1.9, caps only its manifest.
+/// may be as large as the tree budget allows: policies.md, section 1.9, caps only its manifest,
+/// at 1 MiB. A file that grows past its cap while it is read is listed as over, so its own read
+/// reports it.
 fn hash_and_keep(
     locked: &LockedPack,
     tree: &VerifiedTree,
@@ -854,9 +856,11 @@ fn hash_and_keep(
         Ok((hash, source)) if hash == tree.hash => Ok(source),
         // Only a hash that was computed and differs is tampering.
         Ok(_) => Err(SyncedError::Tampered { id }),
-        Err(ExtractError::CaptureLimit { cap, .. }) => Err(SyncedError::TooLarge {
+        // A code plugin keeps its manifest under its own cap and lists any other file over its
+        // cap, so only its manifest stops the pass. A data plugin's cap is its whole tree.
+        Err(ExtractError::CaptureLimit { path, cap }) => Err(SyncedError::TooLarge {
             id,
-            part: crate::messages::TooLargePart::Tree,
+            part: too_large_part(&path),
             cap,
         }),
         // A failed read, a link or another file that is not regular: the walk did not finish,
@@ -868,6 +872,16 @@ fn hash_and_keep(
                 source,
             }),
         }),
+    }
+}
+
+/// The part of a plugin that a capture limit on the file `path` names: the manifest when it is
+/// that file, and otherwise the tree, whose cap a data plugin's capture counts against.
+fn too_large_part(path: &str) -> crate::messages::TooLargePart {
+    if path == crate::MANIFEST_FILE {
+        crate::messages::TooLargePart::Manifest
+    } else {
+        crate::messages::TooLargePart::Tree
     }
 }
 
@@ -917,6 +931,17 @@ fn load_inner(
             // The cached archive hashes to something other than the lock pins: a hash was
             // computed and does not match.
             Err(SyncError::DigestMismatch { .. }) => return Err(SyncedError::Tampered { id }),
+            // The archive pass keeps only the manifest, under its 1 MiB cap.
+            Err(SyncError::Extract {
+                source: ExtractError::CaptureLimit { path, cap },
+                ..
+            }) => {
+                return Err(SyncedError::TooLarge {
+                    id,
+                    part: too_large_part(&path),
+                    cap,
+                });
+            }
             Err(source) => {
                 return Err(SyncedError::StoreUnreadable {
                     id,

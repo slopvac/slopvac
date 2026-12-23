@@ -616,6 +616,40 @@ fn a_code_plugin_whose_program_is_over_32_mib_loads() {
     assert_eq!(loaded_ids(&packs), ["acme"]);
 }
 
+/// A code plugin's manifest has its own 1 MiB capture cap (policies.md, section 1.9). At the
+/// cap the load keeps it and the manifest parser decides; one byte over, the load refuses it as
+/// too large and names the manifest.
+#[rstest]
+#[case::at_the_cap(0)]
+#[case::one_byte_over(1)]
+fn a_code_plugin_manifest_is_capped_at_1_mib(#[case] over: usize) {
+    let mut w = World::new();
+    let mut spec = code_plugin(&["a"]);
+    let mut manifest = spec.manifest().into_bytes();
+    manifest.push(b'#');
+    manifest.resize((1 << 20) + over - 1, b' ');
+    manifest.push(b'\n');
+    spec.raw_files.push(("slopvac-plugin.toml", manifest));
+    let tree = w.install(&spec);
+    let record = Recorded::trusting(
+        "acme",
+        &tree,
+        tree_hash_as(&tree, slopvac_plugins::extract::ExecSource::Modes).unwrap(),
+    );
+
+    let err = w.load_trusting(&["acme"], &record).unwrap_err();
+
+    if over == 0 {
+        assert_ne!(err.code(), Some("plugin-too-large"), "{err}");
+    } else {
+        assert_eq!(err.code(), Some("plugin-too-large"), "{err}");
+        assert_eq!(
+            err.to_string(),
+            "the manifest `slopvac-plugin.toml` of plugin `acme` is over the 1048576 byte limit for a load"
+        );
+    }
+}
+
 /// A file of a code plugin over the rule-file cap is not kept, and a `provides` entry that names
 /// it is refused as too large for its kind, as a read of its bytes would be.
 #[test]

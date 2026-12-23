@@ -12,16 +12,23 @@
 //!
 //! The reader runs on a thread of its own, so the JavaScript thread stays free to run
 //! handlers. When the driver is done, the reader hands the exit status to the JavaScript
-//! thread, which ends the process with `process.exit` (P10 to P13). The reader never ends the
-//! process itself: a native thread that calls `exit` while the JavaScript runtime runs races
-//! the runtime's own teardown, which aborted the process or lost the status. A handler that
-//! awaits does not delay the exit; one that blocks the JavaScript thread delays it until it
-//! returns.
+//! thread, which ends the process with `process.exit` (P10 to P13). That is the normal path:
+//! a native thread that calls `exit` while the JavaScript runtime runs races the runtime's own
+//! teardown, which aborted the process or lost the status. A handler that awaits does not
+//! delay the exit.
+//!
+//! A handler that blocks the JavaScript thread would hold the exit until it returns, past the
+//! host's kill. So a deadline thread, started before the hand-over, ends the process with the
+//! same status through `_exit` once [`EXIT_GRACE`] has passed. `_exit` runs no exit handler
+//! and no destructor, so it never races the runtime's teardown for the status. It can cut a
+//! late teardown short, which then loses only what that teardown had left to do: the driver
+//! has already written and flushed every frame.
 
 use std::fs::File;
 use std::io;
 use std::os::fd::AsFd;
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
 use slopvac_plugin::Plugin;
@@ -33,6 +40,10 @@ fn blocking(fd: impl AsFd) -> io::Result<()> {
     }
     Ok(())
 }
+
+/// How long the JavaScript thread has to take the exit before the deadline thread ends the
+/// process itself. It is well under the host's two-second kill (plugin-protocol.md, section 3).
+pub(crate) const EXIT_GRACE: Duration = Duration::from_millis(500);
 
 /// The frame descriptor between [`take`] and [`serve`]. `None` before the first take and
 /// after the serve.
@@ -53,10 +64,16 @@ pub(crate) fn take() -> io::Result<()> {
     Ok(())
 }
 
-/// Serve `plugin` on a reader thread, which passes the exit status to `exit` when the driver
-/// is done and then waits for the process to end. It takes the streams first if [`take`] has
-/// not. A second serve fails: the frame descriptor is gone.
-pub(crate) fn serve(plugin: Plugin, exit: impl FnOnce(i32) + Send + 'static) -> io::Result<()> {
+/// Serve `plugin` on a reader thread. When the driver is done, the reader starts a deadline
+/// thread and passes the exit status to `exit`, which hands it to the JavaScript thread. If the
+/// process still runs after [`EXIT_GRACE`], the deadline thread calls `hard_exit` with the same
+/// status. It takes the streams first if [`take`] has not. A second serve fails: the frame
+/// descriptor is gone.
+pub(crate) fn serve(
+    plugin: Plugin,
+    exit: impl FnOnce(i32) + Send + 'static,
+    hard_exit: fn(i32) -> !,
+) -> io::Result<()> {
     take()?;
     let frames = FRAMES
         .lock()
@@ -69,8 +86,17 @@ pub(crate) fn serve(plugin: Plugin, exit: impl FnOnce(i32) + Send + 'static) -> 
         .name("slopvac-reader".to_owned())
         .spawn(move || {
             let code = plugin.serve(io::stdin().lock(), frames);
+            // The deadline runs apart from the hand-over, so nothing that waits for the
+            // JavaScript thread can hold it. A deadline thread that cannot start leaves the
+            // normal path as it was.
+            let _ = std::thread::Builder::new()
+                .name("slopvac-exit-deadline".to_owned())
+                .spawn(move || {
+                    std::thread::sleep(EXIT_GRACE);
+                    hard_exit(code)
+                });
             exit(code);
-            // The JavaScript thread ends the process; this thread only waits for it.
+            // The JavaScript thread or the deadline ends the process; this thread only waits.
             loop {
                 std::thread::park();
             }
