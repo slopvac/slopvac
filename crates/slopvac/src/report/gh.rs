@@ -335,6 +335,12 @@ pub fn command_line(title: &str, body_file: &Path) -> Option<String> {
     )
 }
 
+/// Whether `now` is at or past `deadline`. The run loop asks only this, so one test pins the
+/// boundary.
+fn expired(now: Instant, deadline: Instant) -> bool {
+    now >= deadline
+}
+
 /// What one run of `gh` answered.
 struct Answer {
     /// The exit status, `None` when the run was killed at the deadline.
@@ -370,6 +376,8 @@ fn run(
     timeout: Duration,
     cap: usize,
 ) -> Result<Answer, GhError> {
+    #[cfg(test)]
+    tests::RUN_TIMEOUT.with(|t| t.set(Some(timeout)));
     let mut command = Command::new(program);
     command
         .arg0("gh")
@@ -405,7 +413,7 @@ fn run(
     loop {
         match has_exited(&child) {
             Ok(true) => break,
-            Ok(false) if Instant::now() < deadline => {
+            Ok(false) if !expired(Instant::now(), deadline) => {
                 std::thread::sleep(Duration::from_millis(10));
             }
             Err(e) => {
@@ -556,18 +564,56 @@ mod tests {
         );
     }
 
+    thread_local! {
+        /// The timeout the last `run` on this thread was given.
+        pub(super) static RUN_TIMEOUT: std::cell::Cell<Option<Duration>> =
+            const { std::cell::Cell::new(None) };
+    }
+
     #[cfg(unix)]
     #[test]
-    fn a_create_that_outlives_its_deadline_is_killed_and_fails_in_bounded_time() {
+    fn a_create_that_outlives_its_deadline_is_killed_and_fails() {
+        // Never exits on its own, and the deadline has passed when it starts: only a run that
+        // honours its deadline ends. Without that the test waits for nextest's slow-timeout.
         let dir = tempfile::tempdir().unwrap();
-        let gh = SystemGh::at(
-            script(dir.path(), "exec sleep 30"),
-            Duration::from_millis(300),
-        );
+        let gh = SystemGh::at(script(dir.path(), "exec sleep 3600"), Duration::ZERO);
+        // `Failed(None)` is the run killed at the deadline: a process that exited carries a code.
         assert_eq!(
             gh.create("t", Path::new("/tmp/b")),
             Err(GhError::Failed(None))
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn every_call_runs_gh_under_the_timeout_it_was_built_with() {
+        let dir = tempfile::tempdir().unwrap();
+        let timeout = Duration::from_secs(7);
+        let gh = SystemGh::at(script(dir.path(), "echo '[]'"), timeout);
+        assert!(timeout != GH_TIMEOUT);
+        let calls: [(&str, &dyn Fn()); 3] = [
+            ("check", &|| drop(gh.check())),
+            ("create", &|| drop(gh.create("t", Path::new("/tmp/b")))),
+            ("search", &|| drop(gh.search("t"))),
+        ];
+        for (name, call) in calls {
+            RUN_TIMEOUT.with(|t| t.set(None));
+            call();
+            assert_eq!(
+                RUN_TIMEOUT.with(std::cell::Cell::take),
+                Some(timeout),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_deadline_expires_exactly_at_its_instant() {
+        let start = Instant::now();
+        let at = start + Duration::from_secs(60);
+        assert!(!expired(start + Duration::new(59, 999_999_999), at));
+        assert!(expired(at, at));
+        assert!(expired(at + Duration::from_nanos(1), at));
     }
 
     #[cfg(unix)]

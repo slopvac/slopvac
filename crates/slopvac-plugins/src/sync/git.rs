@@ -268,7 +268,7 @@ impl<'a> Git<'a> {
             request,
             repo: work.join("repo"),
             work,
-            deadline: Instant::now() + request.timeout,
+            deadline: deadline_after(Instant::now(), request.timeout),
         };
         let mut init = git.command();
         init.args(["init", "--quiet", "--bare"]);
@@ -604,6 +604,17 @@ fn dir_size(dir: &Path) -> u64 {
     total
 }
 
+/// Whether `now` is at or past `deadline`. Every deadline check goes through here, so one
+/// test pins the boundary for all of them.
+fn expired(now: Instant, deadline: Instant) -> bool {
+    now >= deadline
+}
+
+/// The deadline of a run that starts at `start` and may take `timeout`.
+fn deadline_after(start: Instant, timeout: Duration) -> Instant {
+    start + timeout
+}
+
 const KILLED_TIME: u8 = 1;
 const KILLED_SIZE: u8 = 2;
 
@@ -640,7 +651,7 @@ impl Supervised {
                 if flag.load(Ordering::SeqCst) {
                     return Some(child);
                 }
-                let reason = if Instant::now() >= deadline {
+                let reason = if expired(Instant::now(), deadline) {
                     KILLED_TIME
                 } else if tick.is_multiple_of(4)
                     && watch.as_ref().is_some_and(|w| dir_size(&w.dir) > w.max)
@@ -706,7 +717,7 @@ impl Supervised {
                         .reap()
                         .map_err(|e| failed(messages::git_waiting(what, &e)))?;
                 }
-                Ok(false) if Instant::now() < self.deadline => thread::sleep(POLL),
+                Ok(false) if !expired(Instant::now(), self.deadline) => thread::sleep(POLL),
                 Ok(false) => {
                     child.kill_tree();
                     return Err(failed(messages::git_timed_out(what)));
@@ -1033,15 +1044,63 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_command_past_its_deadline_is_killed() {
+        // Never exits on its own, and the deadline has passed when it starts: only the watchdog
+        // honouring the deadline ends it. Without that the test waits for nextest's slow-timeout.
         let mut cmd = Command::new("/bin/sleep");
-        cmd.arg("30");
-        let mut job =
-            Supervised::spawn(cmd, Instant::now() + Duration::from_millis(200), None).unwrap();
+        cmd.arg("3600");
+        let mut job = Supervised::spawn(cmd, Instant::now(), None).unwrap();
         drop(job.stdin.take());
         let err = job.finish("sleep").unwrap_err();
         assert!(
-            matches!(&err, GitError::Failed(m) if m.contains("timed out")),
+            matches!(&err, GitError::Failed(m) if *m == messages::git_timed_out("sleep")),
             "{err:?}"
+        );
+    }
+
+    #[test]
+    fn a_deadline_expires_exactly_at_its_instant() {
+        let start = Instant::now();
+        let at = start + Duration::from_secs(60);
+        assert!(!expired(start + Duration::new(59, 999_999_999), at));
+        assert!(expired(at, at));
+        assert!(expired(at + Duration::from_nanos(1), at));
+    }
+
+    #[test]
+    fn a_run_may_take_the_whole_timeout_and_no_more() {
+        let start = Instant::now();
+        let timeout = Duration::from_secs(7);
+        assert_eq!(deadline_after(start, timeout), start + timeout);
+    }
+
+    /// `Git::prepare` arms the deadline of every command from the request's own timeout.
+    #[cfg(unix)]
+    #[test]
+    fn the_deadline_comes_from_the_timeout_of_the_request() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("git");
+        std::fs::write(&script, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let timeout = Duration::from_secs(7);
+        let request = Request {
+            git: &script,
+            url: "https://git.test/repo",
+            commit: &"a".repeat(40),
+            allow_local: false,
+            timeout,
+            limits: Limits::default(),
+            confinement: None,
+        };
+        let scratch = dir.path().join("scratch");
+        std::fs::create_dir(&scratch).unwrap();
+        let before = Instant::now();
+        let git = Git::prepare(&request, &scratch).unwrap();
+        let after = Instant::now();
+        assert!(
+            deadline_after(before, timeout) <= git.deadline
+                && git.deadline <= deadline_after(after, timeout),
+            "armed for another timeout than {timeout:?}"
         );
     }
 }

@@ -10,6 +10,7 @@ import importlib.util
 import subprocess
 
 import pytest
+import yaml
 
 from tests.test_ci_routing import LANES, ROOT, classes_of, in_class, lanes_for
 
@@ -133,3 +134,19 @@ def test_the_file_list_sees_root_level_and_sdk_tests():
     # A root-level file listed in two lanes must be caught.
     both = [pytest_lanes.lane_args("tools"), pytest_lanes.lane_args("contracts")]
     assert sum(collects(a, "tests/contract/test_x.py") for a in both) == 1
+
+
+@pytest.mark.parametrize("job", sorted(LANE_OF_JOB))
+def test_a_pytest_lane_leaves_the_2x_package_out_of_its_environment(job):
+    """No recurring lane imports the 2.x `slopvac` package, so none may install it.
+
+    Every test that imports it carries `pre30_2x`, which the recurring runs deselect. A lane
+    that runs `uv run --locked` instead of `uv sync ... --no-install-package slopvac` builds
+    the 2.x package on each run for nothing.
+    """
+    workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text("utf-8"))
+    steps = workflow["jobs"][job]["steps"]
+    runs = [s["run"] for s in steps if "pytest_lanes.py" in s.get("run", "")]
+    assert len(runs) == 1, job
+    assert "--no-install-package slopvac" in runs[0], runs[0]
+    assert "uv run --locked" not in runs[0], runs[0]
