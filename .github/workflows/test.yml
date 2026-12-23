@@ -1484,14 +1484,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash scripts/install_minisign.sh
 
-      # It sets the C compiler and archiver of the two macOS targets only.
+      # It sets the C compiler and archiver of the macOS target only.
       - name: "macOS: install zig as the macOS C compiler"
         id: zig
         if: ${{ !cancelled() && steps.minisign.outcome == 'success' }}
         run: bash scripts/install_zig.sh
 
       # One cache for the two parts: each writes its own target directory
-      # (x86_64-unknown-linux-musl and the two Apple targets).
+      # (x86_64-unknown-linux-musl and aarch64-apple-darwin).
       - name: Cache cargo artifacts
         if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

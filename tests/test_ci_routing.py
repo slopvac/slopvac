@@ -506,11 +506,6 @@ def test_folded_job_runs_exactly_when_routed(job, klass, true_outputs, runs):
     assert evaluate(JOBS[job]["if"], outputs) is runs
 
 
-# The one toolchain a workflow may install beyond the pinned channel: the dated nightly of the
-# fuzz schedule, which the sanitizers need. No check builds with the declared rust-version.
-EXTRA_TOOLCHAINS = {("rust-fuzz.yml", '"$NIGHTLY"')}
-
-
 def _workflow_steps():
     for path in sorted(WORKFLOWS.glob("*.yml")):
         for job in (load(path.name).get("jobs") or {}).values():
@@ -518,24 +513,16 @@ def _workflow_steps():
                 yield path.name, step
 
 
-def test_no_workflow_installs_a_toolchain_other_than_the_pinned_channel():
-    install = re.compile(r"rustup\s+toolchain\s+install\s+(\S+)")
-    plus = re.compile(r"\bcargo\s+\"?\+(\S+)")
-    found = []
-    for name, step in _workflow_steps():
-        run = step.get("run") or ""
-        found += [
-            (name, m.group(1))
-            for m in install.finditer(run)
-            if (name, m.group(1)) not in EXTRA_TOOLCHAINS
-        ]
-        found += [
-            (name, m.group(0))
-            for m in plus.finditer(run)
-            if "NIGHTLY" not in m.group(1)
-        ]
-        if "msrv" in step.get("name", "").lower():
-            found.append((name, step["name"]))
+def test_no_workflow_names_an_msrv_toolchain():
+    # Every Rust job installs the pinned toolchain through scripts/ci/install-rust-toolchain.sh
+    # (test_rust_toolchain_helper.py), and CI does not check the rust-version floor.
+    msrv = re.compile(r"msrv|\+\$\{?msrv|rust-version", re.IGNORECASE)
+    found = [
+        (name, text)
+        for name, step in _workflow_steps()
+        for text in (step.get("name") or "", step.get("run") or "")
+        if msrv.search(text)
+    ]
     assert found == []
 
 
