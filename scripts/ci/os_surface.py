@@ -10,13 +10,16 @@ Subcommands:
 
   plan        For test.yml's `changes` job. Reads EVENT_NAME, CHANGED_FILES (the JSON
               array of ci-workflows' actions/changed-files) and BASE_SHA, whose diff to HEAD
-              adds the deleted paths that list leaves out, and writes `os_legs`, the matrix
-              rows of the `rust-os` job, to GITHUB_OUTPUT. A pull request runs the Linux legs
-              whose surface it touches, except linux-arm64-musl; macOS never runs on one. A merge group runs
-              every leg whose surface it touches. Any other event runs none here: nightly.yml
-              and publish-pypi.yml run every leg through heavy.yml. A root config file, a
-              lockfile, a workflow, a shared CI input, an unclassified path or an unreadable
-              file list runs every leg the event allows.
+              adds the deleted paths that list leaves out, and writes two outputs to
+              GITHUB_OUTPUT: `os_legs`, the matrix rows of the blocking `rust-os` job, and
+              `os_legs_report_only`, the rows of the `rust-os-macos` job, which ci-gate does
+              not need (a temporary split). macOS is the only report-only leg. A pull request
+              runs the Linux legs whose surface it touches, except linux-arm64-musl; macOS
+              never runs on one. A merge group runs every leg whose surface it touches. Any
+              other event runs none here: nightly.yml and publish-pypi.yml run every leg
+              through heavy.yml. A root config file, a lockfile, a workflow, a shared CI
+              input, an unclassified path or an unreadable file list runs every leg the event
+              allows.
   args LEG    Print the cargo nextest arguments of the leg's test set, one per line.
   run LEG -- ARGS
               Run `cargo nextest run` on the leg's test set, with ARGS after the selection.
@@ -66,6 +69,10 @@ class Leg:
     # Whether a pull request may run the leg. macOS never does (owner rule), and
     # linux-arm64-musl, the union of two other legs, runs in the merge queue only.
     on_pull_request: bool = True
+    # Temporary (2026-12-23): the leg runs in the merge queue but ci-gate does not wait for
+    # it, because hosted macOS runners were not being acquired. Nightly and release
+    # candidates (heavy.yml) still require it. Revert when capacity is confirmed.
+    report_only_in_queue: bool = False
 
     @property
     def musl(self) -> bool:
@@ -139,7 +146,13 @@ LEGS = {
             target="aarch64-unknown-linux-musl",
             on_pull_request=False,
         ),
-        Leg("macos-arm64", "macos-latest", MACOS, on_pull_request=False),
+        Leg(
+            "macos-arm64",
+            "macos-latest",
+            MACOS,
+            on_pull_request=False,
+            report_only_in_queue=True,
+        ),
     )
 }
 
@@ -367,14 +380,24 @@ def plan(environ: Mapping[str, str]) -> int:
         deleted = deleted_files(base)
         files = None if deleted is None else [*files, *deleted]
     legs = legs_for(environ.get("EVENT_NAME", ""), files)
-    rows = json.dumps([matrix_row(leg) for leg in legs], separators=(",", ":"))
+    event = environ.get("EVENT_NAME", "")
+    report_only = [
+        leg for leg in legs if leg.report_only_in_queue and event == "merge_group"
+    ]
+    blocking = [leg for leg in legs if leg not in report_only]
+    rows = json.dumps([matrix_row(leg) for leg in blocking], separators=(",", ":"))
+    report_rows = json.dumps(
+        [matrix_row(leg) for leg in report_only], separators=(",", ":")
+    )
     if files is None:
         print("The changed-file list is unreadable: every leg the event allows runs.")
     print(f"os_legs={rows}")
+    print(f"os_legs_report_only={report_rows}")
     output = environ.get("GITHUB_OUTPUT")
     if output:
         with open(output, "a", encoding="utf-8") as out:
             out.write(f"os_legs={rows}\n")
+            out.write(f"os_legs_report_only={report_rows}\n")
     return 0
 
 

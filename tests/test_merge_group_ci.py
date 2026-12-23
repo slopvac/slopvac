@@ -339,6 +339,7 @@ def test_every_rust_cache_step_is_checked():
         ("test.yml", "rust-build-checks"),
         ("heavy.yml", "rust"),
         ("test.yml", "rust-os"),
+        ("test.yml", "rust-os-macos"),
         ("test.yml", "pytest"),
         ("test.yml", "fast-checks"),
         ("test.yml", "fast-checks:plugins"),
@@ -349,7 +350,12 @@ def test_every_rust_cache_step_is_checked():
 
 # The shards, the doctests and the OS legs restore rust-cache-warm's entry and never save. The two caches of
 # fast-checks save only on main, where nightly.yml writes the same keys (the job skips pushes).
-RESTORE_ONLY = {("test.yml", "rust-doctests"), ("test.yml", "rust"), ("test.yml", "rust-os")}
+RESTORE_ONLY = {
+    ("test.yml", "rust-doctests"),
+    ("test.yml", "rust"),
+    ("test.yml", "rust-os"),
+    ("test.yml", "rust-os-macos"),
+}
 
 
 @pytest.mark.parametrize(
