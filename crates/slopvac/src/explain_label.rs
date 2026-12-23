@@ -4,8 +4,8 @@
 //! The configured string is classified once, from the string as configured and the resolved
 //! path, into one of four disjoint classes:
 //!
-//! - a recognized URL, with a scheme and a host and no ambiguity, prints its scheme and host as
-//!   the WHATWG parser of the `url` crate spells them, then the fixed suffix [`PATH_SUFFIX`]
+//! - a recognized URL, with a scheme and a non-empty written authority and no ambiguity, prints
+//!   its scheme and host as the WHATWG parser of the `url` crate spells them, then the fixed suffix [`PATH_SUFFIX`]
 //!   when it has a path. No port, user-info, path segment, query or fragment reaches the label,
 //!   so a numeric password that a parser could read as a port never shows;
 //! - an ambiguous or rejected value prints [`REDACTED`]: a drive prefix with `://` anywhere
@@ -125,6 +125,11 @@ fn clean_url(raw: &str, url: &url::Url) -> bool {
     let Some(after) = raw.get(lead..).filter(|_| written) else {
         return false;
     };
+    // The parser skips extra slashes (`https:///x` reads `x` as the host), so a host it shows
+    // may be a written path segment. Only a non-empty written authority is unambiguous.
+    if after.starts_with(['/', '?', '#']) {
+        return false;
+    }
     let authority = &after[..after.find('/').unwrap_or(after.len())];
     !authority
         .rsplit_once('@')
@@ -436,6 +441,10 @@ mod tests {
     #[case::tab_in_host("https://exa\tmple.test/list.toml", REDACTED)]
     #[case::leading_space(" https://example.test/list.toml", REDACTED)]
     #[case::empty_host("file:///etc/REDACT_ME/list.toml", REDACTED)]
+    #[case::r3_https_empty_authority("https:///REDACT_ME/list.toml", REDACTED)]
+    #[case::r3_http_empty_authority("http:///REDACT_ME", REDACTED)]
+    #[case::r3_four_slashes("https:////REDACT_ME", REDACTED)]
+    #[case::r3_no_slashes("https:REDACT_ME/y", REDACTED)]
     #[case::query_in_path("my notes?draft.toml", REDACTED)]
     #[case::external_name_with_at("/etc/OUTSIDE-DIR/user:REDACT_ME@host", REDACTED)]
     #[case::absolute_path("/etc/OUTSIDE-DIR/abs.toml", "<external>")]

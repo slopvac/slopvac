@@ -334,7 +334,7 @@ const SECRET: &str = "REDACT_ME";
 
 /// The configured values of both path settings, one or more per label class, with the label
 /// each shows. The r2 inputs of PR #1669 are among them.
-const LABELLED: [(&str, &str); 9] = [
+const LABELLED: [(&str, &str); 10] = [
     (
         "https://user:REDACT_ME@example.test:8443/list.toml",
         "https://example.test/...",
@@ -349,6 +349,7 @@ const LABELLED: [(&str, &str); 9] = [
         "<redacted>",
     ),
     ("mailto:reader@example.test?subject=REDACT_ME", "<redacted>"),
+    ("https:///REDACT_ME/list.toml", "<redacted>"),
     ("/etc/REDACT_ME-DIR/abs.toml", "<external>"),
     ("link/REDACT_ME/list.toml", "<external>"),
     ("lists/in.toml", "lists/in.toml"),
