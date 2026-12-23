@@ -42,18 +42,31 @@ def workflow(name: str) -> dict:
     return yaml.safe_load((WORKFLOWS / name).read_text())
 
 
+def plan_outputs(event: str, files: list[str]) -> dict[str, list[str]]:
+    """The leg names under each output the `plan` step writes."""
+    with tempfile.TemporaryDirectory() as where:
+        out = Path(where) / "github-output"
+        out.write_text("")
+        environ = {
+            "EVENT_NAME": event,
+            "CHANGED_FILES": json.dumps(files),
+            "GITHUB_OUTPUT": str(out),
+        }
+        assert SURFACE.plan(environ) == 0
+        pairs = [line.split("=", 1) for line in out.read_text().splitlines()]
+    return {k: [row["name"] for row in json.loads(v)] for k, v in pairs}
+
+
 def planned(event: str, files: list[str] | str) -> list[str]:
-    """The leg names the `plan` step writes for `event` and the changed `files`."""
+    """Every leg the `plan` step runs for `event` and the changed `files`, blocking or not."""
     text = files if isinstance(files, str) else json.dumps(files)
     with tempfile.TemporaryDirectory() as where:
         out = Path(where) / "github-output"
         out.write_text("")
         environ = {"EVENT_NAME": event, "CHANGED_FILES": text, "GITHUB_OUTPUT": str(out)}
         assert SURFACE.plan(environ) == 0
-        (line,) = out.read_text().splitlines()
-    key, value = line.split("=", 1)
-    assert key == "os_legs"
-    return [row["name"] for row in json.loads(value)]
+        pairs = [line.split("=", 1) for line in out.read_text().splitlines()]
+    return [row["name"] for _, v in pairs for row in json.loads(v)]
 
 
 LINUX = ["linux-arm64", "linux-x64-musl"]
@@ -398,8 +411,8 @@ def plan_in(repo: Path, monkeypatch, event: str, base: str) -> list[str]:
             "GITHUB_OUTPUT": str(out),
         }
         assert SURFACE.plan(environ) == 0
-        value = out.read_text().split("=", 1)[1]
-    return [row["name"] for row in json.loads(value)]
+        pairs = [line.split("=", 1) for line in out.read_text().splitlines()]
+    return [row["name"] for _, v in pairs for row in json.loads(v)]
 
 
 def test_a_deleted_surface_file_runs_its_leg_though_changed_files_omits_it(
@@ -418,3 +431,26 @@ def test_a_deleted_surface_file_runs_its_leg_though_changed_files_omits_it(
     assert plan_in(tmp_path, monkeypatch, "merge_group", base) == ["macos-arm64"]
     # A base git cannot read runs every leg the event allows.
     assert plan_in(tmp_path, monkeypatch, "merge_group", "0" * 40) == QUEUE
+
+
+def test_the_macos_leg_is_report_only_in_the_merge_queue_and_the_others_block():
+    # Temporary (2026-12-23): ci-gate must not wait for a macOS runner. `os_legs` feeds the
+    # gated `rust-os` job; `os_legs_report_only` feeds `rust-os-macos`, which the gate lacks.
+    out = plan_outputs("merge_group", ["Cargo.lock"])
+    assert out["os_legs"] == [*LINUX, "linux-arm64-musl"]
+    assert out["os_legs_report_only"] == ["macos-arm64"]
+    assert plan_outputs("merge_group", ["crates/slopvac-fs/src/acl.rs"]) == {
+        "os_legs": [],
+        "os_legs_report_only": ["macos-arm64"],
+    }
+
+
+def test_the_report_only_job_is_not_a_ci_gate_need():
+    jobs = workflow("test.yml")["jobs"]
+    assert "rust-os-macos" in jobs
+    assert "rust-os-macos" not in jobs["ci-gate"]["needs"]
+    assert "rust-os" in jobs["ci-gate"]["needs"]
+    assert (
+        jobs["rust-os-macos"]["strategy"]["matrix"]["include"]
+        == "${{ fromJSON(needs.changes.outputs.os_legs_report_only) }}"
+    )

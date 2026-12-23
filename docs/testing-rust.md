@@ -53,9 +53,11 @@ When a leg runs:
 | Event | linux-arm64, linux-x64-musl | macos-arm64, linux-arm64-musl |
 |---|---|---|
 | Pull request | When a changed file is in its units, a known input of its tests, a root config file, a lockfile, a workflow or an unclassified path | Never |
-| Merge queue | The same rule | The same rule |
+| Merge queue | The same rule | The same rule; macos-arm64 is report-only (below) |
 | Nightly | Always, the OS surface | Always, the OS surface |
 | Release candidate | Always, the whole suite | Always, the whole suite |
+
+In the merge queue the macos-arm64 leg runs in its own job, `rust-os-macos`, which ci-gate does not need: it is temporarily report-only in the queue because hosted macOS runners were not being acquired (2026-12-23); revert when capacity is confirmed. The linux-arm64 and musl legs stay blocking, and nightly and release candidates still require macOS.
 
 `Rust macOS cross-check` and `Rust musl build` still build the affected crates for those targets on each Rust change (`RUST_AFFECTED`: the whole workspace when the scope is all, as in the merge queue), because a change to a crate can break code that only builds there. The macOS leg also runs clippy over the targets it tests.
 

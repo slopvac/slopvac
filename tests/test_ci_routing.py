@@ -65,14 +65,16 @@ def test_every_path_class_is_a_changes_output_and_vice_versa():
         "stages",
         "heavy",
         "os_legs",
+        "os_legs_report_only",
         "rust-os",
     }
     assert set(JOBS["changes"]["outputs"]) - scope_outputs == set(CLASSES)
 
 
 def test_gate_needs_every_job():
-    # ci-gate needs the planner and every gated job.
-    assert set(GATE_NEEDS) == set(JOBS) - {"ci-gate"}
+    # ci-gate needs the planner and every gated job. `rust-os-macos` is report-only in the
+    # merge queue (temporary, 2026-12-23), so the gate does not need it.
+    assert set(GATE_NEEDS) == set(JOBS) - {"ci-gate", "rust-os-macos"}
 
 
 # --- path classes -----------------------------------------------------------
