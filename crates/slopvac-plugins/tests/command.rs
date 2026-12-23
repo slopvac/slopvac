@@ -2856,6 +2856,33 @@ fn status_names_the_code_beside_a_withheld_loader_failure() {
     );
 }
 
+/// A loader whose signature check could not read the trust store's pins.
+struct TrustStoreLoader;
+
+impl PluginLoader for TrustStoreLoader {
+    fn load(&self, _: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+        Err(LoadError::trust_store(
+            "plugin `fake` cannot be checked against the trust store, so nothing from it loads"
+                .to_owned(),
+        ))
+    }
+}
+
+#[test]
+fn status_stops_with_a_store_failure_when_the_load_cannot_read_the_trust_store() {
+    let f = code_fixture();
+    let err = f
+        .run(&["status"], false, |s| s.loader(TrustStoreLoader))
+        .result
+        .unwrap_err();
+    assert_eq!(err.code(), "plugins-store-failed");
+    assert_eq!(err.exit_code(), 2);
+    assert_eq!(
+        err.to_string(),
+        "plugin `fake` cannot be checked against the trust store, so nothing from it loads"
+    );
+}
+
 const STORE_WITHHELD: &str =
     "plugins-store-failed: details are withheld because they can name paths outside the project";
 

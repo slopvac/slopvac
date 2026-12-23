@@ -1538,15 +1538,19 @@ fn revoked(runner: &Runner<'_>, pack: &LockedPack, list: &crate::revoke::Revocat
 const TRUST_UNKNOWN: &str = "plugins-part-trust-unknown";
 const TRUST_INPUTS: &str = "plugins-trust-inputs-failed";
 
-fn trust_part(runner: &Runner<'_>, env: &[Digest], pack: &LockedPack) -> CliText {
+fn trust_part(runner: &Runner<'_>, env: &[Digest], pack: &LockedPack) -> Result<CliText, RunError> {
     let id = pack.id.clone();
     let Some(loader) = runner.loader else {
-        return CliText::PartTrustUnknown {
+        return Ok(CliText::PartTrustUnknown {
             why: render(&CliText::WhyNoLoader),
-        };
+        });
     };
-    let state = loader
-        .load(pack)
+    let result = match loader.load(pack) {
+        // An unreadable trust store is a store failure, never an unknown state.
+        Err(LoadError::TrustStore { refusal }) => return Err(RunError::Failed { source: refusal }),
+        other => other,
+    };
+    let state = result
         .map_err(|_| withheld(TRUST_UNKNOWN))
         .and_then(|(vp, spec)| {
             runner
@@ -1566,7 +1570,7 @@ fn trust_part(runner: &Runner<'_>, env: &[Digest], pack: &LockedPack) -> CliText
                 }
             })
         });
-    match state {
+    Ok(match state {
         Ok(TrustState::Trusted) => CliText::PartTrusted,
         Ok(TrustState::TrustedByEnv) => CliText::PartTrustedEnv,
         Ok(TrustState::Revoked) => CliText::PartTrustRevoked,
@@ -1574,7 +1578,7 @@ fn trust_part(runner: &Runner<'_>, env: &[Digest], pack: &LockedPack) -> CliText
             id: id.as_str().to_owned(),
         },
         Err(why) => CliText::PartTrustUnknown { why },
-    }
+    })
 }
 
 fn state_part(s: &PackStatus) -> CliText {
@@ -1630,7 +1634,7 @@ fn run_status(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> 
             parts.push(CliText::PartRevoked);
         }
         parts.push(match pack.kind {
-            PackKind::Code => trust_part(runner, env, pack),
+            PackKind::Code => trust_part(runner, env, pack)?,
             PackKind::Data if is_revoked => CliText::PartTrustRevoked,
             PackKind::Data => data_trust_part(runner, env, pack),
         });
@@ -3023,11 +3027,35 @@ fn run_trust(
     }
 }
 
+/// The refusal that `plugins trust` reports for a load that did not give a plugin.
+fn load_refusal(id: &str, e: LoadError) -> RunError {
+    match e {
+        // The sentence names the plugin from the locked entry that was loaded, never an id that
+        // the loader supplies.
+        LoadError::StoreUnreadable { .. } => RunError::Failed {
+            source: Reported::new(
+                "plugin-store-unreadable",
+                render(&CliText::LoadStoreUnreadable { id: line(id) }),
+            ),
+        },
+        LoadError::TrustStore { refusal } => RunError::Failed { source: refusal },
+        LoadError::ManifestMismatch { field, .. } => RunError::Failed {
+            source: Reported::new(
+                "plugin-manifest-mismatch",
+                render(&CliText::LoadManifestMismatch {
+                    id: line(id),
+                    field: field.to_owned(),
+                }),
+            ),
+        },
+        _ => RunError::TrustInputs {
+            id: line(id),
+            detail: line(&withheld(TRUST_INPUTS)),
+        },
+    }
+}
+
 /// `plugins trust` for the code plugin `id` of `lock`.
-#[allow(
-    clippy::too_many_lines,
-    reason = "one sequence: load, verify, gate, record, report; each step maps its own refusal"
-)]
 fn run_trust_code(
     runner: &Runner<'_>,
     lock: &Lockfile,
@@ -3093,27 +3121,7 @@ fn run_trust_code(
         }
         load => load,
     };
-    let (vp, spec) = load.map_err(|e| match e {
-        // The sentence names the plugin from the locked entry that was loaded, never an id that
-        // the loader supplies.
-        LoadError::StoreUnreadable { .. } => RunError::Failed {
-            source: Reported::new(
-                "plugin-store-unreadable",
-                render(&CliText::LoadStoreUnreadable { id: line(id) }),
-            ),
-        },
-        LoadError::TrustStore { refusal } => RunError::Failed { source: refusal },
-        LoadError::ManifestMismatch { field, .. } => RunError::Failed {
-            source: Reported::new(
-                "plugin-manifest-mismatch",
-                render(&CliText::LoadManifestMismatch {
-                    id: line(id),
-                    field: field.to_owned(),
-                }),
-            ),
-        },
-        _ => refused(withheld(TRUST_INPUTS)),
-    })?;
+    let (vp, spec) = load.map_err(|e| load_refusal(id, e))?;
     let signer = verify_cached()?;
     let (gate, spec) = runner
         .prepared(env, &vp, spec, TRUST_INPUTS)
