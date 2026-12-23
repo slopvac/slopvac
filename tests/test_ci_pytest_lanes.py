@@ -7,6 +7,7 @@ the plan that scripts/ci/ci_plan.py writes for a class of changed paths.
 from __future__ import annotations
 
 import importlib.util
+import re
 import subprocess
 
 import pytest
@@ -14,7 +15,9 @@ import yaml
 
 from tests.test_ci_routing import LANES, ROOT, classes_of, in_class, lanes_for
 
-SPEC = importlib.util.spec_from_file_location("pytest_lanes", ROOT / "scripts/ci/pytest_lanes.py")
+SPEC = importlib.util.spec_from_file_location(
+    "pytest_lanes", ROOT / "scripts/ci/pytest_lanes.py"
+)
 assert SPEC is not None and SPEC.loader is not None
 pytest_lanes = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(pytest_lanes)
@@ -55,7 +58,11 @@ TEST_FILES = [
 
 @pytest.mark.parametrize("path", TEST_FILES)
 def test_every_test_file_is_in_exactly_one_lane(path):
-    lanes = [lane for lane in LANE_OF_JOB.values() if collects(pytest_lanes.lane_args(lane), path)]
+    lanes = [
+        lane
+        for lane in LANE_OF_JOB.values()
+        if collects(pytest_lanes.lane_args(lane), path)
+    ]
     assert len(lanes) == 1, f"{path} is in lanes {lanes}"
     assert collects(pytest_lanes.lane_args("full"), path)
 
@@ -65,7 +72,10 @@ def test_the_listed_binary_backed_files_exist():
 
 
 def test_the_docs_tests_stay_with_the_docs_site_job():
-    assert not any(collects(pytest_lanes.lane_args(lane), "tests/docs/test_x.py") for lane in pytest_lanes.LANES)
+    assert not any(
+        collects(pytest_lanes.lane_args(lane), "tests/docs/test_x.py")
+        for lane in pytest_lanes.LANES
+    )
 
 
 # --- routing outcomes ---------------------------------------------------------
@@ -84,7 +94,10 @@ def test_every_tracked_file_of_the_code_class_reaches_a_lane():
 @pytest.mark.parametrize(
     ("paths", "lanes"),
     [
-        (["packages/slopvac-plugin/src/slopvac_plugin/models.py"], {"test-sdk", "test-contracts"}),
+        (
+            ["packages/slopvac-plugin/src/slopvac_plugin/models.py"],
+            {"test-sdk", "test-contracts"},
+        ),
         (["scripts/ci/check_rust_pins.py"], {"test-tools"}),
         (["scripts/release_gate.py"], {"test-tools", "test-contracts"}),
         (["tests/test_rust_scope.py"], {"test-tools"}),
@@ -116,7 +129,9 @@ def test_a_claimed_code_change_does_not_widen():
 
 @pytest.mark.parametrize("event", ["merge_group", "workflow_dispatch", "schedule"])
 def test_the_queue_the_dispatch_and_the_schedule_run_every_lane(event):
-    assert lanes_for([], event) == set()  # no diff alone selects nothing on a pull request
+    assert (
+        lanes_for([], event) == set()
+    )  # no diff alone selects nothing on a pull request
     from tests.test_ci_routing import selected
 
     assert selected({"force_all"}, event) & LANES == LANES
@@ -136,6 +151,9 @@ def test_the_file_list_sees_root_level_and_sdk_tests():
     assert sum(collects(a, "tests/contract/test_x.py") for a in both) == 1
 
 
+WORKFLOW = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text("utf-8"))
+
+
 @pytest.mark.parametrize("job", sorted(LANE_OF_JOB))
 def test_a_pytest_lane_leaves_the_2x_package_out_of_its_environment(job):
     """No recurring lane imports the 2.x `slopvac` package, so none may install it.
@@ -144,9 +162,14 @@ def test_a_pytest_lane_leaves_the_2x_package_out_of_its_environment(job):
     that runs `uv run --locked` instead of `uv sync ... --no-install-package slopvac` builds
     the 2.x package on each run for nothing.
     """
-    workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text("utf-8"))
-    steps = workflow["jobs"][job]["steps"]
+    steps = WORKFLOW["jobs"][job]["steps"]
     runs = [s["run"] for s in steps if "pytest_lanes.py" in s.get("run", "")]
     assert len(runs) == 1, job
-    assert "--no-install-package slopvac" in runs[0], runs[0]
-    assert "uv run --locked" not in runs[0], runs[0]
+    script = runs[0].replace("\\\n", " ")  # join the continued lines of each command
+    assert "--no-install-package slopvac" in script, script
+    # `uv run` syncs again unless told not to, and would put the 2.x package back.
+    pytest = [c for c in script.splitlines() if "-m pytest" in c]
+    assert len(pytest) == 1, script
+    assert re.match(
+        r"\s*uv run (--\S+ )*--no-sync (--\S+ )*python -m pytest ", pytest[0]
+    ), pytest[0]

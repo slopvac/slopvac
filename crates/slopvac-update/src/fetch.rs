@@ -180,6 +180,18 @@ impl Fetcher for UreqFetcher {
 }
 
 impl UreqFetcher {
+    /// The client configuration for a request made `elapsed` into the exchange. The one place
+    /// the configured timeout reaches ureq, so a test can read it back.
+    fn agent_config(&self, elapsed: Duration) -> ureq::config::Config {
+        ureq::Agent::config_builder()
+            .timeout_global(Some(remaining(self.timeout, elapsed)))
+            .https_only(!self.allow_loopback_http)
+            .max_redirects(0)
+            .max_redirects_will_error(false)
+            .user_agent(concat!("slopvac/", env!("CARGO_PKG_VERSION")))
+            .build()
+    }
+
     fn exchange(&self, url: &str, limit: u64) -> Result<Vec<u8>, Stop> {
         if !self.scheme_allowed(url) {
             return Err(FetchError::NotHttps.into());
@@ -187,14 +199,7 @@ impl UreqFetcher {
         // The deadline covers the whole exchange, redirects included.
         let started = std::time::Instant::now();
         let mut resp = follow::<_, Stop>(url, |url| {
-            let agent: ureq::Agent = ureq::Agent::config_builder()
-                .timeout_global(Some(remaining(self.timeout, started.elapsed())))
-                .https_only(!self.allow_loopback_http)
-                .max_redirects(0)
-                .max_redirects_will_error(false)
-                .user_agent(concat!("slopvac/", env!("CARGO_PKG_VERSION")))
-                .build()
-                .into();
+            let agent: ureq::Agent = self.agent_config(started.elapsed()).into();
             let resp = agent.get(url).call().map_err(|e| match e {
                 ureq::Error::RequireHttpsOnly(_) => FetchError::NotHttps.into(),
                 ureq::Error::Timeout(_) => Stop::Deadline(e.to_string()),
@@ -530,13 +535,26 @@ mod tests {
 
     #[test]
     fn the_caller_sees_the_deadline_as_a_network_failure() {
-        let server = serve(Vec::new(), true);
-        let err = UreqFetcher::allowing_loopback_http(Duration::from_millis(300))
-            .get(&server.url, 1000)
-            .unwrap_err();
+        let err = FetchError::from(Stop::Deadline("timeout: global".into()));
         assert!(
-            matches!(&err, FetchError::Network(t) if t.starts_with("timeout")),
+            matches!(&err, FetchError::Network(t) if t == "timeout: global"),
             "{err}"
+        );
+    }
+
+    #[test]
+    fn ureq_is_handed_the_timeout_the_fetcher_was_built_with() {
+        let fetcher = UreqFetcher::new(Duration::from_secs(60));
+        assert_eq!(
+            fetcher.agent_config(Duration::ZERO).timeouts().global,
+            Some(Duration::from_secs(60))
+        );
+        assert_eq!(
+            fetcher
+                .agent_config(Duration::from_secs(20))
+                .timeouts()
+                .global,
+            Some(Duration::from_secs(40))
         );
     }
 

@@ -628,6 +628,9 @@ struct Supervised {
     done: Arc<AtomicBool>,
     killed: Arc<AtomicU8>,
     deadline: Instant,
+    /// The deadline the watchdog was armed with, kept so a test can compare it.
+    #[cfg(test)]
+    armed: Instant,
     /// The size limit of the watched directory, for the error text.
     watched_max: u64,
 }
@@ -645,13 +648,14 @@ impl Supervised {
         let done = Arc::new(AtomicBool::new(false));
         let killed = Arc::new(AtomicU8::new(0));
         let (flag, why) = (Arc::clone(&done), Arc::clone(&killed));
+        let watchdog_deadline = deadline;
         let watchdog = thread::spawn(move || {
             let mut tick = 0u32;
             loop {
                 if flag.load(Ordering::SeqCst) {
                     return Some(child);
                 }
-                let reason = if expired(Instant::now(), deadline) {
+                let reason = if expired(Instant::now(), watchdog_deadline) {
                     KILLED_TIME
                 } else if tick.is_multiple_of(4)
                     && watch.as_ref().is_some_and(|w| dir_size(&w.dir) > w.max)
@@ -686,6 +690,8 @@ impl Supervised {
             done,
             killed,
             deadline,
+            #[cfg(test)]
+            armed: watchdog_deadline,
             watched_max,
         })
     }
@@ -1070,7 +1076,19 @@ mod tests {
     fn a_run_may_take_the_whole_timeout_and_no_more() {
         let start = Instant::now();
         let timeout = Duration::from_secs(7);
-        assert_eq!(deadline_after(start, timeout), start + timeout);
+        assert_eq!(deadline_after(start, timeout).duration_since(start), timeout);
+    }
+
+    /// The deadline `Supervised::spawn` is handed is the one the watchdog and `finish` use.
+    #[cfg(unix)]
+    #[test]
+    fn the_supervisor_keeps_the_deadline_it_was_given() {
+        let at = Instant::now() + Duration::from_secs(3600);
+        let mut cmd = Command::new("/bin/sleep");
+        cmd.arg("3600");
+        let job = Supervised::spawn(cmd, at, None).unwrap();
+        assert_eq!(job.deadline, at);
+        assert_eq!(job.armed, at);
     }
 
     /// `Git::prepare` arms the deadline of every command from the request's own timeout.
@@ -1097,10 +1115,10 @@ mod tests {
         let before = Instant::now();
         let git = Git::prepare(&request, &scratch).unwrap();
         let after = Instant::now();
+        let armed = git.deadline.duration_since(before);
         assert!(
-            deadline_after(before, timeout) <= git.deadline
-                && git.deadline <= deadline_after(after, timeout),
-            "armed for another timeout than {timeout:?}"
+            armed >= timeout && armed <= timeout + after.duration_since(before),
+            "armed for {armed:?}, not the {timeout:?} of the request"
         );
     }
 }
