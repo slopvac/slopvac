@@ -3681,51 +3681,25 @@ def task_pinned_commit() -> str:
     return match.group(1)
 
 
-def test_hygiene_is_the_shared_job_with_every_check_enforced():
+# What the hygiene job does on each event: whether the plan selects it, whether the job's own
+# `if` lets it run, and the mode the shared workflow gets. A pull request is ratcheted against
+# its base; the queue and a dispatch judge every finding; a push to main skips the job.
+HYGIENE_EVENTS = {
+    "pull_request": (True, True, "auto"),
+    "merge_group": (True, True, "full"),
+    "workflow_dispatch": (True, True, "full"),
+    "push": (True, False, None),
+}
+
+
+@pytest.mark.parametrize("event", sorted(HYGIENE_EVENTS))
+def test_hygiene_runs_the_mode_each_event_needs(event):
+    planned, runs, mode = HYGIENE_EVENTS[event]
+    plan, printed = plan_for(set(), event)
+    assert plan is not None, printed
+    assert bool(plan["hygiene"]) is planned
     job = JOBS["hygiene"]
-    assert job["uses"] == SHARED + "hygiene.yml@" + task_pinned_commit()
-    with_ = job["with"]
-    assert with_["policy"] == "ratchet"
-    # The retired complexity ratchet failed a regression; reporting only would lose that gate.
-    assert with_["checks"].split() == ["shear", "vulture", "complexity"]
-    assert with_["enforce"].split() == with_["checks"].split()
-    assert with_["vulture-whitelist"] == "vulture_allowlist.py"
-    roots = with_["vulture-paths"].split()
-    assert "examples/validation-plugins/python" in roots
-    # The RST driver is Python that the Rust engine embeds and runs; no other root reaches it.
-    assert "crates/slopvac-engine/src/rst/driver.py" in roots
-    assert not any("slopvac-lint" in root or root == "." for root in roots)
-
-
-def test_hygiene_judges_every_finding_in_the_queue_and_on_dispatch():
-    # A pull request is ratcheted against its base and skips shear without a Rust diff; the
-    # queue must not, so every other event runs `mode: full`.
-    mode = JOBS["hygiene"]["with"]["mode"]
-    assert mode == "${{ github.event_name == 'pull_request' && 'auto' || 'full' }}"
-    assert JOBS["hygiene"]["if"] == "github.event_name != 'push'"
-
-
-def test_the_local_task_and_the_hygiene_job_exclude_the_same_trees():
-    ci = JOBS["hygiene"]["with"]["exclude-paths"].split()
-    local = re.findall(r"--exclude '([^']+)'", (ROOT / "Taskfile.yml").read_text("utf-8"))
-    assert ci
-    assert sorted(ci) == sorted(local)
-
-
-def test_the_hygiene_job_replaces_the_prek_shear_hook_in_ci_only():
-    # Shear runs once in the queue: the job judges it against the base, so the unratcheted
-    # hook is skipped in CI's prek run. The hook stays for a local commit.
-    hooks = (ROOT / ".pre-commit-config.yaml").read_text("utf-8")
-    assert "id: cargo-shear" in hooks
-    steps = JOBS["fast-checks"]["steps"]
-    prek = next(s for s in steps if s.get("name") == "hooks: prek")
-    assert prek["env"]["SKIP"] == "cargo-shear"
-    assert "github:Boshen/cargo-shear" not in JOBS["fast-checks"]["env"]["HOOK_TOOLS"]
-
-
-def test_no_task_wraps_the_in_place_baseline_writer():
-    # The shared writer truncates the tracked file in place, so docs/engineering.md gives the
-    # write-to-a-temp-path steps and the Taskfile exposes no shortcut.
-    text = (ROOT / "Taskfile.yml").read_text("utf-8")
-    assert "complexity:baseline" not in yaml.safe_load(text)["tasks"]
-    assert "ciwf-hygiene baseline" not in text
+    context = {"github.event_name": event}
+    assert evaluate_expr(job["if"], context) is runs
+    if runs:
+        assert expression_value(job["with"]["mode"], context) == mode

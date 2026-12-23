@@ -661,6 +661,19 @@ jobs:
               raise SystemExit("target complexity exceeded 15:\n" + "\n".join(failed))
           PY
 
+      # ci-workflows scores a Go file only inside a module, and unicode_tables.go has no go.mod,
+      # so the shared hygiene job never sees it. The retired task ran lizard on it at the same
+      # limit; keep that narrow check until ci-workflows reads standalone Go files. lizard
+      # exits 1 on a function over the limit, which fails the step.
+      - name: "complexity: Go tables generator"
+        if: >-
+          ${{ !cancelled() && steps.uv.outcome == 'success' && steps.checkout.outcome == 'success' &&
+          (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.lint == 'true') &&
+          (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.complexity == 'true') }}
+        run: >-
+          uvx --from lizard==1.26.2 lizard -l go -Ecognitive -C 1000 -L 100000 -T cognitive_complexity=15 -w
+          crates/slopvac-pos/tools/unicode_tables.go
+
       - name: "shell-lint: shellcheck"
         if: >-
           ${{ !cancelled() && steps.checkout.outcome == 'success' &&

@@ -186,29 +186,32 @@ Detail and tool choice: [`testing-rust.md`](testing-rust.md).
 
 Cognitive complexity is capped at 15 per function. The shared ci-workflows hygiene check (`complexity`, v3.7.0) measures every language with one tool each: complexipy for Python, `lizard -Ecognitive` for Rust and the rest. Run `task complexity` before you push a change to code.
 
-- Baseline. `.ciwf/complexity-baseline.json` maps `<file>::<function>` to the score a function above 15 may keep. A function over the limit that is new, or that scores higher than its entry, fails `task complexity`. The file replaced `complexipy-snapshot.json` and `whitelizard.txt`; it holds every function they listed, at the same Python scores, and adds the functions the wider scan reads (`docs`, `fuzz`, `examples`, `crates/**/tools`).
+- Baseline. `.ciwf/complexity-baseline.json` maps `<file>::<function>` to the score a function above 15 may keep. A function over the limit that is new, or that scores higher than its entry, fails `task hygiene:ci` (`task complexity` and `task hygiene` only report). The file replaced `complexipy-snapshot.json` and `whitelizard.txt`; it holds every function they listed, at the same Python scores, and adds the functions the wider scan reads (`docs`, `fuzz`, `examples`, `crates/**/tools`).
 - Excluded paths. The `exclude-paths` of the `hygiene` job in `.github/workflows/test.yml` and the `complexity-run` task in `Taskfile.yml` name the same trees: `packages/slopvac-lint` (the 2.x reference; the golden contract pins its source by hash in `python_src_sha256`, so a refactor would break the contract), `tests/golden`, every `fixtures` directory, and the three generated files of `slopvac_plugin`. `tests/test_ci_routing.py` keeps the two lists equal.
 - Update the baseline only to shrink it. No Taskfile task wraps the writer, because `ciwf-hygiene baseline` truncates the tracked file in place, so an interrupt leaves invalid JSON and loses uncommitted edits. Copy the tracked tree to a temp directory, write there, check the result and move it into place:
 
   ```sh
+  set -euo pipefail
   t=$(mktemp -d)
+  trap 'rm -rf "$t"' EXIT
   git ls-files -z | xargs -0 cp --parents -t "$t"
   git -C "$t" init -q
-  cd "$t"
-  uvx --python 3.12 --from git+https://github.com/sjors-agentic/ci-workflows@544f376abd2b5c105f52408287f6cd5b649e809c \
+  git -C "$t" add -A
+  (cd "$t" && uvx --python 3.12 --from git+https://github.com/sjors-agentic/ci-workflows@544f376abd2b5c105f52408287f6cd5b649e809c \
     ciwf-hygiene baseline --limit 15 \
     --exclude 'packages/slopvac-lint/**' --exclude 'tests/golden/**' --exclude '**/fixtures/**' \
     --exclude 'packages/slopvac-plugin/src/slopvac_plugin/_models.py' \
     --exclude 'packages/slopvac-plugin/src/slopvac_plugin/_values.py' \
-    --exclude 'packages/slopvac-plugin/src/slopvac_plugin/conformance/_unsafe_ranges.py'
+    --exclude 'packages/slopvac-plugin/src/slopvac_plugin/conformance/_unsafe_ranges.py')
   python -m json.tool "$t/.ciwf/complexity-baseline.json" > /dev/null
-  cd -
+  # On an unchanged tree the writer must reproduce the checked-in file byte for byte.
+  # Set SAME=1 for that run; a different or empty result stops before the file is replaced.
+  if [ "${SAME:-0}" = 1 ]; then cmp "$t/.ciwf/complexity-baseline.json" .ciwf/complexity-baseline.json; fi
   cp "$t/.ciwf/complexity-baseline.json" .ciwf/complexity-baseline.json.new
   mv .ciwf/complexity-baseline.json.new .ciwf/complexity-baseline.json
-  rm -rf "$t"
   ```
 
-  The helper accepts only a root inside a git repository, hence the `git init` of the copy.
+  The helper accepts only a root inside a git repository and lists tracked files only, hence the `git init` and `git add -A` of the copy; without the `add` it writes an empty baseline. Run the block once with `SAME=1` on a clean tree to prove it reproduces the file, then again after you simplify a function.
 
   Check in `git diff` that no score rose and no entry appeared, and commit the file. Add an entry only with `--grow "<reason>"` (after `baseline`) and a reviewer's agreement.
 - What CI enforces. The `hygiene` job fails on cargo-shear, vulture and complexity findings (`enforce: shear vulture complexity`). On a pull request it fails only on a finding new to the base; a merge group and a dispatch judge every finding. `tests/test_complexity_hygiene.py` runs `task complexity` on throwaway trees: a function at 15 passes, one above 15 fails, and a listed function raised above its recorded score fails. The retired lizard step in `.github/workflows/test.yml` (lint suite `complexity`) still measures two frozen-package files (`cli.py` and `score.py`).

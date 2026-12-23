@@ -195,17 +195,42 @@ tasks:
           scripts/perf/perf.py check --idle-checked
 
   complexity:
-    desc: Complexity ratchet (ci-workflows hygiene); fails on a function over 15 that is new or worse than the baseline.
+    desc: Complexity ratchet (ci-workflows hygiene), report only; `ENFORCE=complexity` or `task hygiene:ci` enforces.
     summary: |
       Runs the shared `ciwf-hygiene` helper at the pinned ci-workflows release, the code the
-      CI `hygiene` job runs, so a local run and CI agree. The excludes below must equal the
-      `exclude-paths` of the `hygiene` job in `.github/workflows/test.yml`
-      (`tests/test_ci_routing.py` keeps them equal). `task complexity -- --enforce none` only warns.
-      Shrink the baseline with the steps in docs/engineering.md; no task wraps the writer,
-      which truncates the tracked file in place.
+      CI `hygiene` job runs. A local run reports and never fails (`--enforce none`); the same
+      holds for a prek hook. `task complexity ENFORCE=complexity` fails on a finding, and
+      `task hygiene:ci` reproduces CI. The
+      excludes below must equal the `exclude-paths` of the `hygiene` job in
+      `.github/workflows/test.yml`. Shrink the baseline with the steps in docs/engineering.md;
+      no task wraps the writer, which truncates the tracked file in place.
     cmds:
       - task: complexity-run
-        vars: {ARGS: 'local --mode full --checks complexity --enforce complexity'}
+        vars: {ARGS: 'local --mode full --checks complexity --enforce {{.ENFORCE | default "none"}}'}
+
+  hygiene:
+    desc: Shear, vulture and complexity as the CI hygiene job runs them, report only.
+    cmds:
+      - task: complexity-run
+        vars:
+          ARGS: >-
+            local --mode full --checks "shear vulture complexity"
+            --enforce none
+            --vulture-paths "packages/slopvac-plugin scripts tests evals
+            examples/validation-plugins/python crates/slopvac-engine/src/rst/driver.py"
+            --vulture-whitelist vulture_allowlist.py
+
+  hygiene:ci:
+    desc: Reproduce the CI hygiene job exactly (merge-group full mode); fails on any finding.
+    cmds:
+      - task: complexity-run
+        vars:
+          ARGS: >-
+            local --mode full --checks "shear vulture complexity"
+            --enforce "shear vulture complexity"
+            --vulture-paths "packages/slopvac-plugin scripts tests evals
+            examples/validation-plugins/python crates/slopvac-engine/src/rst/driver.py"
+            --vulture-whitelist vulture_allowlist.py
 
   complexity-run:
     internal: true
