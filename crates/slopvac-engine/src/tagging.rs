@@ -211,7 +211,7 @@ impl<'a> View<'a> {
             source_len: source.len(),
             title,
             front_matter,
-            scalars: front_matter.map(scalar_text).unwrap_or_default(),
+            scalars: front_matter.map_or_default(scalar_text),
             entries,
             by_text,
             prepared,
@@ -348,12 +348,9 @@ impl View<'_> {
                 .filter(|&i| marked[i]);
             let extents = owner.map(|i| {
                 extents.entry(i).or_insert_with(|| {
-                    Extents::new(
-                        self.entries[i]
-                            .projection
-                            .map(|p| p.extents().iter().map(|s| s.start()..s.end()).collect())
-                            .unwrap_or_default(),
-                    )
+                    Extents::new(self.entries[i].projection.map_or_default(|p| {
+                        p.extents().iter().map(|s| s.start()..s.end()).collect()
+                    }))
                 })
             });
             let before = sink.len();

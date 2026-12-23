@@ -236,8 +236,7 @@ fn a_refused_config_keeps_the_loader_codes_as_a_typed_source() {
     let err = refused_plan(dir.path(), REPEATED_SCOPE);
     let codes: Vec<Code> = std::error::Error::source(&err)
         .and_then(|s| s.downcast_ref::<LoadRefusal>())
-        .map(|cause| cause.codes().collect())
-        .unwrap_or_default();
+        .map_or_default(|cause| cause.codes().collect());
     assert_eq!(codes, [Code::DuplicateScope], "{err:?}");
 }
 

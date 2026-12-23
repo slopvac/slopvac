@@ -468,8 +468,7 @@ fn verify_statement(
     // statement and checked once the signature holds. A statement that does not parse
     // fails the same way inside `sign::verify`.
     let claimed = sign::parse_canonical::<Statement>(artifact.statement, MAX_STATEMENT_BYTES)
-        .map(|s| s.version)
-        .unwrap_or_default();
+        .map_or_default(|s| s.version);
     let expect = Expectation {
         id: INDEX_ARTIFACT_ID,
         registry,

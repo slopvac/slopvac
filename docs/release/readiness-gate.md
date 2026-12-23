@@ -36,7 +36,7 @@ The reusable workflow `.github/workflows/release-gate.yml` runs this mode in the
 Full mode stays the promotion check. Before a candidate is promoted to stable, the maintainer checks out the candidate tag and runs `python3 scripts/release_gate.py --candidate rc/vX.Y.Z-rc.N`, which adds two groups of items to the command items:
 
 - the tracker items `release-beads`, `no-stubs` and `soft-blocked`, which need `bd`;
-- every recorded approval in `release-evidence.toml`: the security review, the five signed-artifact triples, the action contract, the hook contract, the policies doc, the accessibility pass and the release validation (see [Recorded approvals](#recorded-approvals)).
+- every recorded approval in `release-evidence.toml`: the security review, the four signed-artifact triples, the action contract, the hook contract, the policies doc, the accessibility pass and the release validation (see [Recorded approvals](#recorded-approvals)).
 
 ## Items
 
@@ -142,7 +142,7 @@ A person gives these approvals, so the script reads them from `scripts/release-e
 | Item id | Approval | Bead |
 | --- | --- | --- |
 | `security-review` | Security review sign-off for the plugin host, trust store, OCI client, and extraction | `slopvac-8l4.9.11` |
-| `signed-artifacts-<triple>` | Signed installed artifacts, one item for each of the five distribution targets: `aarch64-apple-darwin`, `x86_64-apple-darwin`, `aarch64-unknown-linux-gnu`, `x86_64-unknown-linux-gnu`, `x86_64-unknown-linux-musl` | `slopvac-8l4.13.3` |
+| `signed-artifacts-<triple>` | Signed installed artifacts, one item for each of the four distribution targets: `aarch64-apple-darwin`, `aarch64-unknown-linux-gnu`, `x86_64-unknown-linux-gnu`, `x86_64-unknown-linux-musl` | `slopvac-8l4.13.3` |
 | `action-contract` | GitHub Action contract | `slopvac-8l4.13.6` |
 | `hook-contract` | Published pre-commit hook contract | `slopvac-8l4.13.8` |
 | `policies-doc` | `docs/contract/policies.md` approved | `slopvac-8l4.2.12` |

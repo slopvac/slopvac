@@ -20,7 +20,6 @@ VERSION=0.5.5
 target="$(release_target)"
 case "$target" in
 aarch64-apple-darwin) sha256=c296b0821c02ad13cbea6a7173ba6c37fa777acc7d066c5ff8570a600aeb62a7 ;;
-x86_64-apple-darwin) sha256=98beb669323396428b5c6c7003adc4235207442c7b025743366ee98759b2c3a6 ;;
 x86_64-unknown-linux-gnu) sha256=9136714bd6e1ac703f5c2c889af578d9783852886d6ebfe18d471555637ad2b3 ;;
 *)
 	echo "no pinned cargo-cyclonedx digest for ${target}" >&2

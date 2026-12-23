@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install a pinned zig on a Linux runner and set it up as the C compiler for the
-# x86_64-apple-darwin and aarch64-apple-darwin Rust targets.
+# aarch64-apple-darwin Rust target.
 #
 # The Rust macOS cross-check runs `cargo check --target <darwin>` on Linux. `check` links
 # nothing, but the build scripts of ring, pcre2-sys and the tree-sitter grammars still
@@ -65,12 +65,12 @@ rm "$archive" "$archive.minisig"
 zig="$dest/$name/zig"
 "$zig" version
 
-# cc-rs passes clang's `--target=<triple>`, which zig cannot parse, so each wrapper drops
+# cc-rs passes clang's `--target=<triple>`, which zig cannot parse, so the wrapper drops
 # it and names the target with zig's own `-target` flag.
 bin="$dest/bin"
 mkdir -p "$bin"
-for target in x86_64 aarch64; do
-	cat >"$bin/cc-${target}-macos" <<EOF
+target=aarch64
+cat >"$bin/cc-${target}-macos" <<EOF
 #!/bin/sh
 for arg do
 	shift
@@ -79,14 +79,11 @@ for arg do
 done
 exec '$zig' cc -target ${target}-macos "\$@"
 EOF
-	chmod 0755 "$bin/cc-${target}-macos"
-done
+chmod 0755 "$bin/cc-${target}-macos"
 printf '#!/bin/sh\nexec %s ar "$@"\n' "'$zig'" >"$bin/ar"
 chmod 0755 "$bin/ar"
 
 {
-	echo "CC_x86_64_apple_darwin=$bin/cc-x86_64-macos"
 	echo "CC_aarch64_apple_darwin=$bin/cc-aarch64-macos"
-	echo "AR_x86_64_apple_darwin=$bin/ar"
 	echo "AR_aarch64_apple_darwin=$bin/ar"
 } >>"${GITHUB_ENV:?GITHUB_ENV must be set}"

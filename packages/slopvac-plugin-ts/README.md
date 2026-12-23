@@ -74,7 +74,7 @@ bun build --compile plugin.ts --outfile my-plugin
 The executable embeds the Bun runtime and the addon, so the manifest declares it as a
 `native` plugin, and the trust hash covers the runtime along with the code. Build one
 executable for each target you ship. The addon comes from the platform package of the
-target: `@slopvac/plugin-darwin-arm64`, `-darwin-x64`, `-linux-arm64-gnu`, `-linux-x64-gnu`
+target: `@slopvac/plugin-darwin-arm64`, `-linux-arm64-gnu`, `-linux-x64-gnu`
 or `-linux-x64-musl`.
 
 ## Test it against the referee

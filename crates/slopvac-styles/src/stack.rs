@@ -24,8 +24,7 @@ impl<S: StyleSource> Presets for StylePresets<S> {
 
     fn style_layers(&self, listed: &[String]) -> Vec<Vec<Setting>> {
         apply_order(listed, &self.0)
-            .map(|chain| chain.iter().map(|(_, s)| s.layer().to_vec()).collect())
-            .unwrap_or_default()
+            .map_or_default(|chain| chain.iter().map(|(_, s)| s.layer().to_vec()).collect())
     }
 
     fn check_styles(&self, listed: &[String]) -> Result<(), PresetFailure> {

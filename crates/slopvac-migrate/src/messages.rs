@@ -1043,9 +1043,7 @@ fn engine_failure(error: &Error) -> Box<dyn Catalog> {
             detail: source.to_string(),
         }
         .to_string(),
-        other => std::error::Error::source(other)
-            .map(ToString::to_string)
-            .unwrap_or_default(),
+        other => std::error::Error::source(other).map_or_default(ToString::to_string),
     };
     Box::new(MigrateMessage::LintFailed { detail })
 }

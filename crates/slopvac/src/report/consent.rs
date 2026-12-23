@@ -580,7 +580,7 @@ impl Store {
     /// one, then replace it only if it still holds the bytes that were read.
     fn set(&self, consent: Consent, now: u64) -> Result<(), StateProblem> {
         let locked = self.lock_and_read()?;
-        let unattended = locked.record()?.map(|r| r.unattended).unwrap_or_default();
+        let unattended = locked.record()?.map_or_default(|r| r.unattended);
         locked.commit(&Record {
             schema: SCHEMA,
             consent,

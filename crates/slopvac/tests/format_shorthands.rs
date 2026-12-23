@@ -66,8 +66,20 @@ fn finish(cmd: Command) -> Run {
 }
 
 /// Run `slopvac <args>` in the project's directory.
+///
+/// The cache directory is private to the project and emptied before each run: doctor samples
+/// its live bytes, so a shared or leftover cache would make two runs of one command differ.
 fn run(p: &Project, args: &[&str]) -> Run {
-    finish(binary(p.dir.path()).args(args))
+    let cache = p.dir.path().join(".slopvac-cache");
+    if cache.exists() {
+        std::fs::remove_dir_all(&cache).expect("empty the cache");
+    }
+    std::fs::create_dir(&cache).expect("create the cache");
+    finish(
+        binary(p.dir.path())
+            .env("SLOPVAC_CACHE_DIR", &cache)
+            .args(args),
+    )
 }
 
 /// Run `slopvac lint doc.md <flags>`.

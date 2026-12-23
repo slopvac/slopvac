@@ -649,7 +649,8 @@ fn binary_segment(
 
 /// The `slopvac_plugin._core` module.
 #[pymodule]
-fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+#[pyo3(name = "_core")]
+fn core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Builder>()?;
     m.add_class::<Request>()?;
     Ok(())

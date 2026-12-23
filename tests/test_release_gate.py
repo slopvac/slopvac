@@ -48,7 +48,6 @@ COMMANDS = {
 }
 TRIPLES = [
     "aarch64-apple-darwin",
-    "x86_64-apple-darwin",
     "aarch64-unknown-linux-gnu",
     "x86_64-unknown-linux-gnu",
     "x86_64-unknown-linux-musl",
@@ -610,7 +609,7 @@ def test_main_exits_zero_and_lists_every_item(cli, evidence):
     code, rows = cli(evidence)
     # 3 tracker items + suites-configured + compat-pending + 11 commands + 11 approvals.
     assert code == 0
-    assert len(rows) == 27
+    assert len(rows) == 26
     assert {r["status"] for r in rows} == {"pass"}
 
 
@@ -653,7 +652,7 @@ def test_main_prints_a_table_by_default(monkeypatch, capsys, evidence):
     )
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "| Item | Status | Evidence |"
-    assert len(out) == 2 + 27
+    assert len(out) == 2 + 26
 
 
 # --- command-only mode -------------------------------------------------------

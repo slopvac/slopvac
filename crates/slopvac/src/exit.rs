@@ -10,7 +10,6 @@ pub const GATE_FAILED: u8 = 1;
 pub const INCOMPLETE: u8 = 2;
 
 /// Convert a code to a process exit status.
-#[must_use]
 pub fn code(value: u8) -> ExitCode {
     ExitCode::from(value)
 }

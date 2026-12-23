@@ -100,7 +100,7 @@ impl Sandbox {
     fn slopvac_trusting_data(&self) -> Command {
         let mut cmd = self.slopvac();
         let hashes: Vec<String> = slopvac_plugins::lock::read_project_lock(&self.project(), false)
-            .map(|lock| {
+            .map_or_default(|lock| {
                 lock.packs()
                     .iter()
                     .filter(|p| p.kind == slopvac_plugins::lock::PackKind::Data)
@@ -109,8 +109,7 @@ impl Sandbox {
                             .to_string()
                     })
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         if !hashes.is_empty() {
             cmd.env("SLOPVAC_TRUST", hashes.join(","));
         }

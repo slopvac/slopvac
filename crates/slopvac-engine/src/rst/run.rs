@@ -264,8 +264,7 @@ fn finish(
     }
     let stderr = err_rx
         .recv_timeout(Duration::from_millis(200))
-        .map(|raw| String::from_utf8_lossy(&raw).trim().to_owned())
-        .unwrap_or_default();
+        .map_or_default(|raw| String::from_utf8_lossy(&raw).trim().to_owned());
     Err(RstError::Failed {
         converter: interpreter.to_owned(),
         status: status.code().map_or_else(

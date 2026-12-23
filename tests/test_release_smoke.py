@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -219,24 +221,6 @@ def test_every_installer_run_uses_the_bytes_whose_signature_was_verified():
     assert {"macos-15", "ubuntu-24.04"} <= set(job["strategy"]["matrix"]["os"])
 
 
-INTEL_MACOS = ("macos-13", "macos-15-intel", "macos-15-large", "macos-12")
-
-
-def _is_intel_macos(os_label: str) -> bool:
-    return any(label in str(os_label) for label in INTEL_MACOS)
-
-
-def _matrix_rows(workflow: dict, jobs=None) -> list[tuple[str, dict]]:
-    rows = []
-    for name, job in workflow["jobs"].items():
-        if jobs is not None and name not in jobs:
-            continue
-        matrix = job.get("strategy", {}).get("matrix", {})
-        rows += [(name, row) for row in matrix.get("include", [])]
-        rows += [(name, {"os": os}) for os in matrix.get("os", [])]
-    return rows
-
-
 def _load(name: str) -> dict:
     path = ROOT / ".github" / "workflows" / name
     return yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -257,7 +241,6 @@ def wheel_rows(event: str, job: str = "build") -> list[dict]:
 
 FULL_WHEEL_TARGETS = {
     "aarch64-apple-darwin",
-    "x86_64-apple-darwin",
     "x86_64-unknown-linux-gnu",
     "aarch64-unknown-linux-gnu",
     "x86_64-unknown-linux-musl",
@@ -266,8 +249,7 @@ FULL_WHEEL_TARGETS = {
 
 @pytest.mark.parametrize("job", WHEEL_JOBS)
 def test_a_pull_request_builds_only_the_linux_wheels(job):
-    # macOS runners are slow to get; a pull request builds no macOS wheel, the Intel one
-    # included, and so never tests one.
+    # macOS runners are slow to get; a pull request builds no macOS wheel.
     rows = wheel_rows("pull_request", job)
     assert {row["target"] for row in rows} == {
         t for t in FULL_WHEEL_TARGETS if t.endswith(("-linux-gnu", "-linux-musl"))
@@ -286,31 +268,26 @@ def test_a_release_the_schedule_and_a_dispatch_build_every_wheel(event, job):
     assert set(triggers) == {"workflow_call", "workflow_dispatch", "schedule", "pull_request"}
 
 
-def test_no_test_matrix_runs_on_an_intel_macos_runner():
-    # Heavy tier and release smoke: every row is a test row.
-    for name in ("heavy.yml", "release-smoke.yml"):
-        rows = _matrix_rows(_load(name))
-        assert rows, name
-        for job, row in rows:
-            assert not _is_intel_macos(row.get("os", "")), (name, job, row)
-            assert not _is_intel_macos(row.get("runner", "")), (name, job, row)
-    # Wheels: Intel is built, so it may stay, but its smoke test must not run.
+def test_no_workflow_or_script_names_the_intel_macos_target():
+    # Intel macOS is dropped from every build, test and release target (owner, 2026-12-23).
+    tracked = subprocess.run(
+        ["git", "ls-files", ".github", "scripts", "dist-workspace.toml"],
+        cwd=ROOT, capture_output=True, text=True, check=True,
+    ).stdout.split()  # fmt: skip
+    files = [ROOT / name for name in tracked if (ROOT / name).is_file()]
+    assert files
+    # Intel runner labels (macos-13, macos-<n>-intel, macos-<n>-large) and the Rust triple.
+    intel = re.compile(r"x86_64-apple-darwin|macos-13\b|macos-\d+-(?:intel|large)\b")
+    named = [
+        str(f.relative_to(ROOT))
+        for f in files
+        if intel.search(f.read_text(encoding="utf-8", errors="replace"))
+    ]
+    assert not named
+
+
+def test_the_sdk_wheel_smoke_steps_run_by_matrix_smoke():
     wheels = _load("wheels.yml")
-    smoke = next(
-        step
-        for step in wheels["jobs"]["build"]["steps"]
-        if "uvx" in step.get("run", "")
-    )
-    for job in WHEEL_JOBS:
-        for row in wheel_rows("schedule", job):
-            if _is_intel_macos(row["os"]):
-                # The CLI wheel's smoke is a flag; the SDK wheel's names where it runs.
-                assert row.get("smoke") in (False, "none"), (job, row)
-                assert row["target"] == "x86_64-apple-darwin"
-            # By target too, so a move of the Intel row to another runner keeps it untested.
-            if row["target"] == "x86_64-apple-darwin":
-                assert row.get("smoke") in (False, "none"), (job, row)
-    assert "matrix.target != 'x86_64-apple-darwin'" in smoke["if"]
     sdk_smokes = [
         step["if"]
         for step in wheels["jobs"]["plugin-sdk"]["steps"]

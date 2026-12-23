@@ -321,12 +321,11 @@ impl Env {
     /// The names of the files in the store's blob directory, sorted.
     fn blobs(&self) -> Vec<String> {
         let mut names: Vec<String> = fs::read_dir(self.dir.path().join("store/blobs"))
-            .map(|d| {
+            .map_or_default(|d| {
                 d.map(|e| e.unwrap().file_name().into_string().unwrap())
                     .filter(|n| !n.starts_with('.'))
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         names.sort();
         names
     }

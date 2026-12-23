@@ -44,9 +44,8 @@ fn generated_patterns_match_python_on_unicode_edge_texts() {
         let pattern = Pattern::new(source, entry["i"].as_bool().unwrap())
             .unwrap_or_else(|e| panic!("{source:?} must compile: {e}"));
         for (index, text) in texts.iter().enumerate() {
-            let want: Vec<std::ops::Range<usize>> = entry["m"]
-                .get(index.to_string())
-                .map(|spans| {
+            let want: Vec<std::ops::Range<usize>> =
+                entry["m"].get(index.to_string()).map_or_default(|spans| {
                     spans
                         .as_array()
                         .unwrap()
@@ -55,8 +54,7 @@ fn generated_patterns_match_python_on_unicode_edge_texts() {
                             bytes(text, s[0].as_u64().unwrap())..bytes(text, s[1].as_u64().unwrap())
                         })
                         .collect()
-                })
-                .unwrap_or_default();
+                });
             hits += want.len();
             let got = pattern.find_all(text).unwrap();
             if got != want {

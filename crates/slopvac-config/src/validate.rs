@@ -593,8 +593,7 @@ pub fn run(
     }
     let paths: Vec<PathBuf> = matches
         .get_many::<PathBuf>("paths")
-        .map(|v| v.cloned().collect())
-        .unwrap_or_default();
+        .map_or_default(|v| v.cloned().collect());
     let config = matches.get_one::<PathBuf>("config");
     let report = validate(cwd, config.map(PathBuf::as_path), &paths, presets, checks);
     for p in &report.problems {

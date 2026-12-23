@@ -394,8 +394,7 @@ fn kind_of_path(kind: &FileKind, path: &Path) -> Result<Kind, &'static str> {
 /// (`discover::file_name`): invalid bytes become U+FFFD and the extension survives.
 fn file_name(path: &Path) -> String {
     path.file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default()
+        .map_or_default(|n| n.to_string_lossy().into_owned())
 }
 
 fn kind_of_language(plan: &StdinPlan) -> Result<Kind, &'static str> {

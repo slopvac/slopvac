@@ -214,7 +214,7 @@ fn command_lines(cli: &Command) -> Vec<CommandLine> {
                 usage.push(' ');
                 usage.push_str(&positional(arg));
             }
-            let about = c.get_about().map(ToString::to_string).unwrap_or_default();
+            let about = c.get_about().map_or_default(ToString::to_string);
             CommandLine {
                 usage,
                 about: about.trim_end_matches('.').to_owned(),

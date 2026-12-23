@@ -57,9 +57,7 @@ fn kind_name(kind: MatchKind) -> &'static str {
 /// The serde name of a plain enum value such as a severity: a lowercase or kebab-case word,
 /// so the JSON string needs no escapes.
 fn word<T: Serialize>(value: &T) -> String {
-    serde_json::to_string(value)
-        .map(|quoted| quoted.trim_matches('"').to_owned())
-        .unwrap_or_default()
+    serde_json::to_string(value).map_or_default(|quoted| quoted.trim_matches('"').to_owned())
 }
 
 /// The part of a message a reader sees: slots read as `<name>`, not `{name}`.
@@ -152,8 +150,7 @@ impl Filter {
         Ok(Self {
             categories: m
                 .get_many::<String>("category")
-                .map(|v| v.cloned().collect())
-                .unwrap_or_default(),
+                .map_or_default(|v| v.cloned().collect()),
             kind,
             genre,
             lineage: Vec::new(),

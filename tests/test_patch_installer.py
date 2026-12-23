@@ -54,7 +54,6 @@ smoke = _load("release_smoke", ROOT / "scripts" / "release_smoke.py")
 ARCHIVES = (
     "slopvac-aarch64-apple-darwin.tar.gz",
     "slopvac-aarch64-unknown-linux-gnu.tar.gz",
-    "slopvac-x86_64-apple-darwin.tar.gz",
     "slopvac-x86_64-unknown-linux-gnu.tar.gz",
     "slopvac-x86_64-unknown-linux-musl.tar.gz",
 )

@@ -459,7 +459,7 @@ mod tests {
     }
 
     fn code(r: Result<(Held, Journal), AgentsError>) -> String {
-        r.err().map(|e| e.code().to_owned()).unwrap_or_default()
+        r.err().map_or_default(|e| e.code().to_owned())
     }
 
     /// The identity of the directory `path` as a root.

@@ -178,7 +178,7 @@ mod conformance {
             entry.is_some(),
             "the agents catalog holds review-report-untrusted"
         );
-        entry.map(|e| e.template.to_owned()).unwrap_or_default()
+        entry.map_or_default(|e| e.template.to_owned())
     }
 
     /// A result that plugin-protocol.md section 5.3 refuses is `review-provider-reply-invalid`.
@@ -1051,8 +1051,7 @@ mod conformance {
         let plan = plan(&out);
         let mut keys: Vec<&str> = plan
             .as_object()
-            .map(|o| o.keys().map(String::as_str).collect())
-            .unwrap_or_default();
+            .map_or_default(|o| o.keys().map(String::as_str).collect());
         keys.sort_unstable();
         assert_eq!(
             keys,

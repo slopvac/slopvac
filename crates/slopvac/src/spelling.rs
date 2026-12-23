@@ -45,14 +45,13 @@ impl Spelling {
         let allow = resolved
             .get(&["terms", "allow"])
             .and_then(Json::as_array)
-            .map(|words| {
+            .map_or_default(|words| {
                 words
                     .iter()
                     .filter_map(Json::as_str)
                     .map(str::to_owned)
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         Self {
             tag: locale.tag(),
             allow,

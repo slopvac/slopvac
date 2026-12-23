@@ -21,7 +21,6 @@ VERSION=0.5.0
 target="$(release_target)"
 case "$target" in
 aarch64-apple-darwin) sha256=67ca698cb6bf6cdac9f2d087182a3ce60012973e2b968d49f7081555cf510279 ;;
-x86_64-apple-darwin) sha256=1fefc4536c55ca8bea45fd3c51eacf348a00e82b946b6d1eed1bb06a43f3c235 ;;
 aarch64-unknown-linux-gnu) sha256=61e648999b954036ea64bc74baeaddb9ecd0641f800094248d540f182adb67ff ;;
 x86_64-unknown-linux-gnu) sha256=d1d330bf209a494145bd19a62fe59d97767b593415e1c41d160307dad2dde75f ;;
 *)

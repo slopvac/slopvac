@@ -372,8 +372,7 @@ mod conformance {
             .unwrap_or_else(|e| panic!("stdout is not JSON ({e}): {out:?}"));
         let codes: Vec<&str> = report["notices"]
             .as_array()
-            .map(|list| list.iter().filter_map(|n| n["code"].as_str()).collect())
-            .unwrap_or_default();
+            .map_or_default(|list| list.iter().filter_map(|n| n["code"].as_str()).collect());
         assert!(!codes.contains(&"update-available"), "notices: {codes:?}");
         Ok(())
     }

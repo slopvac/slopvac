@@ -1132,7 +1132,7 @@ jobs:
 
   # Pull requests test linux-x64 only, so code that compiles on Linux but not on macOS
   # reached the merge queue: on #838 rustix's RawMode is u16 on macOS and u32 on Linux.
-  # This job type-checks both macOS targets from Linux. `cargo check` links nothing, and
+  # This job type-checks the macOS target from Linux. `cargo check` links nothing, and
   # zig compiles the C in the build scripts, so no Apple SDK is needed. It also runs in
   # the queue, which runs no macOS test leg (nightly.yml and a dispatch run heavy.yml), and on main to save its cache.
   rust-macos-check:
@@ -1157,7 +1157,7 @@ jobs:
         run: bash scripts/ci/install-rust-toolchain.sh
 
       - name: Add the macOS targets
-        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+        run: rustup target add aarch64-apple-darwin
 
       # install_zig.sh verifies the zig tarball's signature with this pinned minisign.
       - name: Install minisign
@@ -1177,7 +1177,7 @@ jobs:
         run: |
           # shellcheck disable=SC2086
           cargo check $RUST_AFFECTED --all-targets --locked \
-            --target x86_64-apple-darwin --target aarch64-apple-darwin
+            --target aarch64-apple-darwin
         env:
           RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
 

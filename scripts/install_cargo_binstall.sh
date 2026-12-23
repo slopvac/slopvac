@@ -23,10 +23,6 @@ aarch64-apple-darwin)
 	suffix=zip
 	sha256=69cfe1156ad39e91f4e6802db1ce1e2f02ac926452d6c20fd14a328c68f676c8
 	;;
-x86_64-apple-darwin)
-	suffix=zip
-	sha256=1bb92ce2e92b32db64c4f4f9c29c836991ff7b37bf4be1f227334f596c287b1b
-	;;
 aarch64-unknown-linux-gnu)
 	target=aarch64-unknown-linux-musl
 	suffix=tgz

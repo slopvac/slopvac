@@ -301,13 +301,11 @@ impl Fixture {
     /// The names of the extracted trees in the store, sorted.
     fn trees(&self) -> Vec<String> {
         let dir = self.base.path().join("cache/trees");
-        let mut names: Vec<String> = fs::read_dir(dir)
-            .map(|d| {
-                d.map(|e| e.unwrap().file_name().into_string().unwrap())
-                    .filter(|n| !n.starts_with('.'))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let mut names: Vec<String> = fs::read_dir(dir).map_or_default(|d| {
+            d.map(|e| e.unwrap().file_name().into_string().unwrap())
+                .filter(|n| !n.starts_with('.'))
+                .collect()
+        });
         names.sort();
         names
     }
@@ -315,13 +313,11 @@ impl Fixture {
     /// The names of the archives in the store, sorted.
     fn blobs(&self) -> Vec<String> {
         let dir = self.base.path().join("cache/blobs");
-        let mut names: Vec<String> = fs::read_dir(dir)
-            .map(|d| {
-                d.map(|e| e.unwrap().file_name().into_string().unwrap())
-                    .filter(|n| !n.starts_with('.'))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let mut names: Vec<String> = fs::read_dir(dir).map_or_default(|d| {
+            d.map(|e| e.unwrap().file_name().into_string().unwrap())
+                .filter(|n| !n.starts_with('.'))
+                .collect()
+        });
         names.sort();
         names
     }

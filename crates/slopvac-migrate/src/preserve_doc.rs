@@ -306,12 +306,11 @@ fn read_config(doc: &DocumentMut, legacy: &Legacy, ctx: &mut Ctx<'_>) -> Option<
         let files = t
             .get("files")
             .and_then(Item::as_array)
-            .map(|arr| {
+            .map_or_default(|arr| {
                 arr.iter()
                     .filter_map(|v| v.as_str().map(str::to_owned))
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         overrides.push(Block2 {
             files,
             profile: read_profile(t, &path.key("profile"), ctx),

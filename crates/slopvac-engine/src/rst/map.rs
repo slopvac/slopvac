@@ -1440,8 +1440,7 @@ mod tests {
                 .prop_map(|(start, extra, cell, table, pieces)| {
                     let end = start + extra;
                     let cell = cell
-                        .map(|(r, c, n)| format!(r#","cell":[{r},{c},{n}]"#))
-                        .unwrap_or_default();
+                        .map_or_default(|(r, c, n)| format!(r#","cell":[{r},{c},{n}]"#));
                     if table {
                         format!(r#"{{"tag":"table","table":true,"start":{start},"end":{end}}}"#)
                     } else {

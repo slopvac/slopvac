@@ -272,12 +272,11 @@ fn sent_ids<'a>(result: &'a Value, key: &str) -> Vec<&'a str> {
     result
         .get("results")
         .and_then(Value::as_array)
-        .map(|a| {
+        .map_or_default(|a| {
             a.iter()
                 .filter_map(|e| e.get(key).and_then(Value::as_str))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// What the host does with the entries of a per-document result: match them to the sent ids,

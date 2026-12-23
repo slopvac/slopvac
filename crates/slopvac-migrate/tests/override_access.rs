@@ -43,8 +43,7 @@ fn sources(dir: &Path, out: &mut Vec<(String, String)>) -> std::io::Result<()> {
         } else if path.extension().is_some_and(|e| e == "rs") {
             let name = path
                 .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
+                .map_or_default(|n| n.to_string_lossy().into_owned());
             out.push((name, fs::read_to_string(&path)?));
         }
     }

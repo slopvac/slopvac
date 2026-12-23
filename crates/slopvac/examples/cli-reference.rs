@@ -80,7 +80,7 @@ fn index(root: &Command) -> String {
     out.push_str("## Commands\n\n");
     for sub in visible_subcommands(root) {
         let name = sub.get_name();
-        let about = sub.get_about().map(ToString::to_string).unwrap_or_default();
+        let about = sub.get_about().map_or_default(ToString::to_string);
         let _ = writeln!(out, "- [`{name}`]({name}.md): {}", prose(&about));
     }
     if has_help_subcommand(root) {
@@ -207,8 +207,7 @@ fn description(arg: &Arg) -> String {
     let help = arg
         .get_long_help()
         .or_else(|| arg.get_help())
-        .map(ToString::to_string)
-        .unwrap_or_default();
+        .map_or_default(ToString::to_string);
     prose(&help)
 }
 

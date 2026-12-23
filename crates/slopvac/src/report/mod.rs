@@ -281,8 +281,7 @@ pub fn run(
         .expect("clap limits the values to the keys");
     let answers: Vec<String> = m
         .get_many::<String>("field")
-        .map(|v| v.cloned().collect())
-        .unwrap_or_default();
+        .map_or_default(|v| v.cloned().collect());
     let text = m
         .get_one::<PathBuf>("include-text")
         .map(|p| issue::read_sample(p))

@@ -2490,7 +2490,7 @@ fn run_add(
             return Err(add_failed(root, e, shown));
         }
     };
-    let req = written.map(|(_, req)| req).unwrap_or_default();
+    let req = written.map_or_default(|(_, req)| req);
     let version = added.entry.version.to_string();
     sink.say(&CliText::AddAdded {
         id: shown.clone(),

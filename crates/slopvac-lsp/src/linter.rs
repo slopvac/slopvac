@@ -242,8 +242,7 @@ fn scanner_reads_line(text: &str, site: usize) -> bool {
 pub fn buffer_kind(path: &str) -> Kind {
     let name = Path::new(path)
         .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|n| n.to_string_lossy().into_owned());
     match FileKind::from_file_name(&name) {
         Some(FileKind::Mdx) => Kind::Mdx,
         Some(FileKind::Rst) => Kind::Rst,
@@ -259,8 +258,7 @@ pub fn buffer_kind(path: &str) -> Kind {
 fn comment_only(path: &str) -> bool {
     let name = Path::new(path)
         .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|n| n.to_string_lossy().into_owned());
     FileKind::from_file_name(&name).is_some_and(|kind| !kind.is_prose())
 }
 

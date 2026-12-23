@@ -177,7 +177,6 @@ def test_the_command_line_exits_zero_for_the_exact_set_and_one_for_a_stray(dist)
 
 MATRIX = [
     "aarch64-apple-darwin",
-    "x86_64-apple-darwin",
     "x86_64-unknown-linux-gnu",
     "aarch64-unknown-linux-gnu",
     "x86_64-unknown-linux-musl",
@@ -185,7 +184,6 @@ MATRIX = [
 # Platform tags worked out from the PEP 600, 656 and macOS naming rules.
 MATRIX_TAGS = [
     "macosx_11_0_arm64",
-    "macosx_10_12_x86_64",
     "manylinux_2_17_x86_64.manylinux2014_x86_64",
     "manylinux_2_17_aarch64.manylinux2014_aarch64",
     "musllinux_1_2_x86_64",
@@ -198,11 +196,13 @@ def test_the_exact_target_set_passes(dist):
     prov.check_dist(dist, "3.0.0", targets=MATRIX)
 
 
-def test_five_wheels_for_the_wrong_platforms_are_refused(dist):
-    for tag in ["win_amd64", "win32", "win_arm64", "macosx_11_0_arm64", "any"]:
+def test_four_wheels_with_an_intel_macos_wheel_in_place_of_musl_are_refused(dist):
+    # Same count as the matrix: only a target-set check refuses this.
+    for tag in [*MATRIX_TAGS[:-1], "macosx_10_12_x86_64"]:
         write_wheel(dist, "3.0.0", tag)
     message = refused(dist, "3.0.0", targets=MATRIX)
     assert "unexpected wheel" in message
+    assert "macosx_10_12_x86_64" in message
     assert "missing wheel for x86_64-unknown-linux-musl" in message
 
 

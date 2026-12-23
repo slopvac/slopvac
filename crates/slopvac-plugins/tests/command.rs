@@ -3422,9 +3422,8 @@ mod native_archive {
         assert_eq!(err.code(), "sync-failed");
         let trees = f.cache().join("trees");
         // The staging directory stays, empty. No tree was published.
-        let installed: Vec<_> = fs::read_dir(&trees)
-            .map(|d| d.map(|e| e.unwrap().file_name()).collect())
-            .unwrap_or_default();
+        let installed: Vec<_> =
+            fs::read_dir(&trees).map_or_default(|d| d.map(|e| e.unwrap().file_name()).collect());
         assert!(
             installed.iter().all(|n| n.to_str() == Some(".staging")),
             "{installed:?}"

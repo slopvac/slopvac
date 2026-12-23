@@ -329,8 +329,7 @@ impl Routing {
         for mapped in &map.entries {
             let claimants = claims
                 .get(mapped.format.as_str())
-                .map(|(_, c)| c.iter().collect::<Vec<_>>())
-                .unwrap_or_default();
+                .map_or_default(|(_, c)| c.iter().collect::<Vec<_>>());
             if !claimants.iter().any(|c| c.is(&mapped.plugin, &mapped.hook)) {
                 return Err(unclaimed(mapped, &claimants));
             }
@@ -343,8 +342,7 @@ impl Routing {
         for mapped in &map.entries {
             let claimants = claims
                 .get(mapped.format.as_str())
-                .map(|(_, c)| c.iter().collect::<Vec<_>>())
-                .unwrap_or_default();
+                .map_or_default(|(_, c)| c.iter().collect::<Vec<_>>());
             let Some(target) = claimants
                 .iter()
                 .find(|c| c.is(&mapped.plugin, &mapped.hook))
@@ -367,8 +365,7 @@ impl Routing {
             match route.kind {
                 RouteKind::Tagger => {
                     let declared = plugin_host::declared(packs, route)
-                        .map(|d| d.tags.iter().cloned().collect())
-                        .unwrap_or_default();
+                        .map_or_default(|d| d.tags.iter().cloned().collect());
                     routing.taggers.push(Arc::new(PluginTagger {
                         host: Arc::clone(host),
                         hook: route.hook.clone(),
@@ -501,10 +498,7 @@ fn reporter(map: &FormatMap, hosts: &BTreeMap<String, Arc<PluginHost>>) -> Optio
 /// The fixers `entries`, with the policy that protects the root config and its `extends`
 /// graph from them.
 fn fixers_of(map: &FormatMap, entries: Vec<PluginFixer>) -> Fixers {
-    let protected = map
-        .config()
-        .map(LoadedConfig::dependencies)
-        .unwrap_or_default();
+    let protected = map.config().map_or_default(LoadedConfig::dependencies);
     Fixers {
         entries,
         policy: Policy::new(Vec::new(), protected),

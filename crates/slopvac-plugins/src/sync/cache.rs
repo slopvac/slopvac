@@ -1015,8 +1015,7 @@ impl Store {
             Err(ExtractError::Refused(_)) => {
                 let dir = self
                     .recorded(locked)
-                    .map(|hash| self.tree_dir(&hash))
-                    .unwrap_or_default();
+                    .map_or_default(|hash| self.tree_dir(&hash));
                 Ok(TreeState::Tampered(dir))
             }
             Err(e) => Err(SyncError::Store(e.unescaped())),

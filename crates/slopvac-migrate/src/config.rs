@@ -713,7 +713,7 @@ fn turn_on_vocabulary_rules(t: &mut dyn TableLike, project_levels: &[String]) {
 fn level_keys(t: &dyn TableLike, key: &str) -> Vec<String> {
     t.get(key)
         .and_then(Item::as_table_like)
-        .map(|table| {
+        .map_or_default(|table| {
             table
                 .iter()
                 .filter(|(_, v)| {
@@ -723,7 +723,6 @@ fn level_keys(t: &dyn TableLike, key: &str) -> Vec<String> {
                 .map(|(k, _)| k.to_owned())
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// Flag keys of a sub-table that 3.0 does not know. Known keys copy as they are.
