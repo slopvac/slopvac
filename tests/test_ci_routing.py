@@ -1803,6 +1803,7 @@ BUILD_TREE_BINARIES = {
     ("slopvac-plugin", "conformance"),
     ("slopvac-plugin-py", "conformance"),
     ("slopvac-plugins", "sdk_hooks"),
+    ("slopvac", "managed_python"),
     ("slopvac-plugins", "trust"),
 }
 
@@ -1877,7 +1878,10 @@ def test_build_tree_binaries_match_the_filter_and_exist():
     ("affected", "expected"),
     [
         ("--workspace", BUILD_TREE_BINARIES),
-        ("-p slopvac-terms -p slopvac", {("slopvac-terms", "reference_example")}),
+        (
+            "-p slopvac-terms -p slopvac",
+            {("slopvac-terms", "reference_example"), ("slopvac", "managed_python")},
+        ),
         (
             "-p slopvac-messages -p slopvac-comments -p slopvac-cli",
             {("slopvac-messages", "ui"), ("slopvac-comments", "scanners")},
@@ -1892,7 +1896,7 @@ def test_the_build_tree_step_builds_only_the_affected_build_tree_targets(affecte
 
 
 def test_the_build_tree_step_builds_nothing_without_an_affected_build_tree_package():
-    run = build_tree_run("-p slopvac -p slopvac-lsp")
+    run = build_tree_run("-p slopvac-cli -p slopvac-lsp")
     assert run.returncode == 0, run.stderr
     assert run.cargo is None
 
@@ -1928,6 +1932,7 @@ EXAMPLE_SETUPS = [
 PY_ENV_SETUP = "build-plugin-py-env"
 PY_ENV_TESTS = (
     "binary_id(slopvac-plugin-py::conformance) | binary_id(slopvac-plugins::sdk_hooks) | "
+    "(binary_id(slopvac::managed_python) & test(/^live_/)) | "
     "(binary_id(slopvac-plugins::trust) & "
     "test(=unix_only::the_python_sdk_example_tags_through_the_host_behind_the_trust_gate))"
 )
