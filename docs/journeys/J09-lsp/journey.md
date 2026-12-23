@@ -1,7 +1,7 @@
 ---
 id: J09
 title: Lint in an editor through the language server
-version: 3
+version: 4
 status: draft
 last_reviewed: 2026-12-13
 actors: [editor-user]
@@ -396,6 +396,22 @@ grep -E '^(diagnostics|server-exit|error)' o.out | cut -c1-120
 - **Expect (negative):** the ranged event is never linted as the whole text: no `diagnostics r.md` line between the refusal and the full change holds findings.
 - **Trace:** `docs/contract/policies.md` section 1.9 (`lsp-change-ranged`), `docs/reference/error-codes.lock` (`lsp-change-ranged`), PR #1644.
 
+### S20 — Refuse an encoded frame over the cap before reading its body {#S20}
+
+- **Do:** this boundary is separate from the decoded-text cap of S16. Send only the header of a frame whose `Content-Length` is 65 MiB plus one byte (68157441), and no body byte, once before `initialize` and once after the handshake. Each session ends at the header.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j09/p"
+CL=$(( 65 * 1024 * 1024 + 1 )); echo "content-length=$CL"
+sv_run "before initialize" o.out LSP "raw=Content-Length: $CL\r\n\r\n" eof; grep -E '^(server-exit|diagnostics)|^error' o.out
+sv_run "after initialized" o.out LSP init initialized "raw=Content-Length: $CL\r\n\r\n" eof; grep -E '^(server-exit|diagnostics)|^error' o.out
+```
+
+- **Expect:** `content-length=68157441`. Both runs print `exit=0` (the client reports the server's exit). The first session prints `server-exit=2` and `error[lsp-protocol-error]`, because the frame came before `initialized`. The second prints `server-exit=2` and `error[lsp-io-failed]`. Neither prints a `diagnostics` line. The client sent no body byte, so only the header can have caused the refusal.
+- **Expect (negative):** no run ends with `server-exit=0`, and no handler sees a message. A document of 64 MiB or less whose JSON escaping makes the frame larger than 65 MiB ends the session the same way, and S16 does not cover it.
+- **Trace:** `docs/contract/policies.md` section 1.9 (decoded text 64 MiB per document; encoded frame 65 MiB per message, refused from the header with `lsp-io-failed`, or `lsp-protocol-error` before `initialized`), PR #1644. <!-- 3.0: bead slopvac-8l4.23.198, PR #1644 (open): until it merges, the frame cap is 1,048,576 bytes of body in `docs/contract/policies.md:221` and this step is `blocked` with a `candidate` reason -->
+
 ## Success criteria
 
 - SC1: In S2 the rule ids of the language server equal the rule ids of `lint` for the same file: 4 of 4, and 0 extra.
@@ -406,6 +422,7 @@ grep -E '^(diagnostics|server-exit|error)' o.out | cut -c1-120
 - SC6: Step S11 gives the same session as S2 with egress denied, and exits 0.
 - SC7: In S12 an untrusted data plugin gives 0 plugin findings and 1 `lsp-lint-incomplete` diagnostic, and the trusted plugin gives its rule; in S13 a `[hooks]` route gives exactly 1 `window/showMessage` of level 2 that names `[hooks]`, and no other `window/showMessage`.
 - SC8: In S14 a client that offers dynamic registration gets 1 `client/registerCapability` request with 3 globs, and a client that does not gets 0. In S15 and S18 the document shows 1 `lsp-lint-incomplete` while a terms file or the lock does not load, and its findings again after the fix. In S17 the unsupported diagrams are 2 diagnostics of severity 3. S16 gives the `document-too-large` notice for the 64 MiB document and keeps the server running.
+- SC10: In S20 an encoded frame header of 65 MiB plus one byte ends 2 of 2 sessions with `server-exit=2`, `lsp-protocol-error` before `initialized` and `lsp-io-failed` after it, and no body is read.
 - SC9: In S16 and S19, each of the 2 oversized documents and the 1 ranged change gets a diagnostic with its code and no finding, the session goes on, the next full text under the cap gets 4 findings again, and the server exits 0.
 
 ## Known gaps
@@ -427,4 +444,7 @@ grep -E '^(diagnostics|server-exit|error)' o.out | cut -c1-120
   Evidence: PR #1608, `docs/contract/policies.md` (`hooks-not-in-lsp`), `docs/contract/plugins.md` section 8 · by: coder agent (intent-gated)
 - **Δ3** 2026-12-23 · S16, +S19 · behavior-change
   A document over the 64 MiB cap gets `document-too-large` and the session goes on, for `didOpen` and a full-text `didChange`. A `didChange` event with a `range` is refused with `lsp-change-ranged`.
+  Evidence: PR #1644, `docs/contract/policies.md` section 1.9 · by: journey-scribe (intent-gated)
+- **Δ4** 2026-12-24 · +S20 · behavior-change
+  An encoded frame over 65 MiB ends the language server session at its header, apart from the 64 MiB decoded-text cap.
   Evidence: PR #1644, `docs/contract/policies.md` section 1.9 · by: journey-scribe (intent-gated)

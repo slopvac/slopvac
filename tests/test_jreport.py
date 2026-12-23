@@ -94,11 +94,14 @@ version: 2
 """
 
 
+BLOCKED_BODY = "## S2 -- BLOCKED\n\nReason: candidate: no such command yet, #1646\n"
+
+
 def record(
     result="blocked", steps="{S1: pass, S2: blocked}", candidate="3.0.0rc11", body=None
 ):
     if body is None:
-        body = "## S2 -- BLOCKED\n\nReason: candidate: no such command yet, #1646\n"
+        body = BLOCKED_BODY
     return (
         f"---\njourney: J99\njourney_version: 2\ncandidate: {candidate}\ncommit: abc\n"
         f"date: 2026-12-23T00:00Z\nmode: full\ninterface: cli-rc-wheel\nresult: {result}\n"
@@ -146,6 +149,17 @@ def test_run_record_with_a_candidate_reason_passes(tmp_path, capsys):
         record().replace("candidate: 3.0.0rc11\n", ""),
         record().replace("journey_version: 2", "journey_version: 1"),
         "",
+        # Contradictory records: the map and the sections must agree both ways.
+        record(result="pass", steps="{S1: pass, S2: pass}", body=BLOCKED_BODY),
+        record(body="## S2 -- PASS\n\nReason: environment: no host\n"),
+        record(result="fail", steps="{S1: pass, S2: fail}", body=""),
+        record(result="fail", steps="{S1: pass, S2: fail}", body="## S2 -- PASS\n"),
+        record(result="pass", steps="{S1: pass, S2: pass}", body="## S2 - PASS\n"),
+        record(result="pass", steps="{S1: pass, S2: pass}", body="## S3 -- PASS\n"),
+        record(body=BLOCKED_BODY + "\n## S2 -- BLOCKED\n\nReason: environment: x\n"),
+        record().replace("result: blocked\n", "result: blocked\nresult: pass\n"),
+        record().replace("mode: full\n", "mode: full\nmode: smoke\n"),
+        record(steps="{S1: pass, S1: fail, S2: blocked}"),
     ],
     ids=[
         "no-section",
@@ -161,6 +175,16 @@ def test_run_record_with_a_candidate_reason_passes(tmp_path, capsys):
         "no-candidate",
         "other-version",
         "empty",
+        "pass-step-with-blocked-section",
+        "blocked-step-with-pass-section",
+        "fail-step-without-section",
+        "fail-step-with-pass-section",
+        "malformed-heading",
+        "section-for-unnamed-step",
+        "two-sections-for-one-step",
+        "duplicate-result-key",
+        "duplicate-mode-key",
+        "duplicate-step-entry",
     ],
 )
 def test_incomplete_run_record_fails_closed(tmp_path, capsys, text):
@@ -170,13 +194,38 @@ def test_incomplete_run_record_fails_closed(tmp_path, capsys, text):
     assert "Traceback" not in result.stderr
 
 
-def test_run_template_is_one_edit_from_valid(tmp_path, capsys):
+@pytest.mark.parametrize(
+    "text",
+    [
+        record(result="pass", steps="{S1: pass, S2: skipped}", body="## S2 -- SKIPPED\n"),
+        record(result="pass", steps="{S1: pass, S2: pass}", body="## S2 \u2014 PASS\n"),
+        record(
+            result="fail",
+            steps="{S1: pass, S2: fail}",
+            body="## S2 -- FAIL\n\nExpected 0, saw 1.\n",
+        ),
+    ],
+    ids=["skipped-section", "em-dash-heading-of-older-records", "fail-section"],
+)
+def test_matching_sections_pass(tmp_path, capsys, text):
+    result = run_record(tmp_path, capsys, text)
+    assert result.returncode == 0, result.stderr
+
+
+def test_filled_run_template_passes(tmp_path, capsys):
     template = (JREPORT.parents[1] / "RUN-TEMPLATE.md").read_text()
     assert run_record(tmp_path, capsys, template, with_journey=False).returncode == 1
+    filled = (
+        template.replace("journey: J00", "journey: J99")
+        .replace("3.0.0rcN\n", "3.0.0rc11\n", 1)
+        .replace('<git rev-parse "rc/v3.0.0-rc.N^{commit}">', "abc123")
+        .replace("YYYY-MM-DDTHH:MMZ", "2026-12-23T00:00Z")
+        .replace("(<shell>, <OS> <architecture>)", "(fish, linux x86_64)")
+        .replace("#0000", "#1646")
+    )
+    result = run_record(tmp_path, capsys, filled)
+    assert result.returncode == 1  # the template names journey_version 1, JOURNEY is 2
     result = run_record(
-        tmp_path,
-        capsys,
-        template.replace("3.0.0rcN\n", "3.0.0rc11\n", 1),
-        with_journey=False,
+        tmp_path, capsys, filled.replace("journey_version: 1", "journey_version: 2")
     )
     assert result.returncode == 0, result.stderr

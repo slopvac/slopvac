@@ -1,7 +1,7 @@
 ---
 id: J18
 title: Route code plugins of each SDK through every hook kind
-version: 2
+version: 3
 status: draft
 last_reviewed: 2026-12-22
 actors: [plugin-author, project-owner]
@@ -23,7 +23,7 @@ A plugin author writes code plugins with the Rust, Python and TypeScript SDKs, w
 
 - P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the release under test. The steps use `$VENV`, `$SLOPVAC`, `$JROOT` and `$DENY` from that recipe.
 - P2: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh` in the checkout under test. The steps source it for `sv_run LABEL OUT CMD...`, which prints `LABEL exit=N` and keeps standard output and standard error in `OUT`. Where a step needs the JSON report alone, it writes it with `--out` or reads standard output only.
-- P3: The Python SDK `slopvac-plugin` (the PyO3 build over the Rust driver) is installed from PyPI into `$VENV` with its `conformance` extra before the egress denial, so the plugin process of S1 imports it from `$VENV/bin/python` and S12 runs `slopvac-plugin-conformance`. `SDK_PY` names its version. This block installs it, defines the helpers of S12 to S21 and creates the project `$JROOT/work/j18/p`:
+- P3: The Python SDK `slopvac-plugin` (the PyO3 build over the Rust driver) is installed from PyPI into `$VENV` with its `conformance` extra before the egress denial, so the plugin process of S1 imports it from `$VENV/bin/python` and S12 runs `slopvac-plugin-conformance`. `SDK_PY` names its version. <!-- 3.0: PR #1613 (open): release of slopvac-plugin 0.2.1, the pin that `SDK_PY` defaults to; until it merges, the install fails and every step from S1 that imports the SDK is `blocked` with a `candidate` reason --> This block installs it, defines the helpers of S12 to S21 and creates the project `$JROOT/work/j18/p`:
 
 ```sh
 # Run parameters. SDK_PY: the Python SDK that ships with 3.0; VP: the staged validation plugins (P6).
@@ -44,6 +44,9 @@ vp_new() {
   "$DENY" "$SLOPVAC" plugins add "$1" --source "./$1" --format json > add.json 2> add.err || echo "$1 add exit=$?"
   "$DENY" "$SLOPVAC" plugins trust "$1" > trust.txt 2>&1 || echo "$1 trust exit=$?"
 }
+# jx LABEL OUT ERR CMD...: run CMD with standard output in OUT and standard error in ERR, print "LABEL exit=N"
+# and keep the `set -eu` session alive when CMD exits 1 or 2, as many steps expect. JSON never mixes with stderr.
+jx() { l="$1"; o="$2"; e="$3"; shift 3; rc=0; "$@" > "$o" 2> "$e" || rc=$?; echo "$l exit=$rc"; }
 # cnt FILE KEY FIELD=VALUE...: how many entries of the list at the dotted KEY match every FIELD.
 cnt() {
   "$VENV/bin/python" - "$@" <<'EOF'
@@ -152,12 +155,12 @@ wc -l < "$J/spawn.log"
 ```sh
 . "$JLIB"
 J="$JROOT/work/j18"; cd "$J/p"
-"$DENY" "$SLOPVAC" plugins add hk --source ./hk --format json > add.json; echo "add exit=$?"
+jx "add" add.json add.err "$DENY" "$SLOPVAC" plugins add hk --source ./hk --format json
 "$VENV/bin/python" -c 'import json; d=json.load(open("add.json")); r=d["result"]; print(r["id"], r["version_requirement"], r["version"], sorted(n["code"] for n in d["notices"]))'
 "$VENV/bin/python" -c 'import tomllib; print(tomllib.load(open("slopvac.toml","rb"))["plugins"])'
-"$DENY" "$SLOPVAC" plugins list --json > list.json; echo "list exit=$?"
+jx "list" list.json list.err "$DENY" "$SLOPVAC" plugins list --json
 "$VENV/bin/python" -c 'import json; r=json.load(open("list.json"))["result"]; print([(p["id"], p["kind"], p["state"]) for p in r["plugins"]])'
-"$DENY" "$SLOPVAC" doctor --json > doctor.json; echo "doctor exit=$?"
+jx "doctor" doctor.json doctor.err "$DENY" "$SLOPVAC" doctor --json
 "$VENV/bin/python" -c 'import json; d=json.load(open("doctor.json")); print(d["ok"], d.get("routes", "no routes key"))'
 wc -l < "$J/spawn.log"
 ```
@@ -194,9 +197,9 @@ rules = ["core:prose-inflation.slop-lexicon"]
 label = "j18"
 EOF
 printf 'We leverage robust tools.\n' > a.md
-"$DENY" "$SLOPVAC" doctor --json > doctor.json; echo "doctor exit=$?"
+jx "doctor" doctor.json doctor.err "$DENY" "$SLOPVAC" doctor --json
 "$VENV/bin/python" -c 'import json; d=json.load(open("doctor.json")); print(d["ok"], sorted((r["kind"], r["hook"], r["status"]) for r in d["routes"]))'
-"$DENY" "$SLOPVAC" lint a.md --format json > o.json 2> e.txt; echo "lint exit=$?"
+jx "lint" o.json e.txt "$DENY" "$SLOPVAC" lint a.md --format json
 "$VENV/bin/python" -c 'import json; d=json.load(open("o.json")); print([n["code"] for n in d["notices"]], d["documents"])'
 wc -l < "$J/spawn.log"
 ```
@@ -213,9 +216,9 @@ wc -l < "$J/spawn.log"
 . "$JLIB"
 J="$JROOT/work/j18"; cd "$J/p"
 sv_run "trust" o.txt "$DENY" "$SLOPVAC" plugins trust hk; grep -E '^trusted|Trust is not containment' o.txt | cut -c1-60
-"$DENY" "$SLOPVAC" doctor --json > doctor.json; echo "doctor exit=$?"
+jx "doctor" doctor.json doctor.err "$DENY" "$SLOPVAC" doctor --json
 "$VENV/bin/python" -c 'import json; d=json.load(open("doctor.json")); print(d["ok"], sorted({r["status"] for r in d["routes"]}), len(d["routes"]))'
-"$DENY" "$SLOPVAC" setup --list --format json > list.json; echo "setuplist exit=$?"
+jx "setuplist" list.json list.err "$DENY" "$SLOPVAC" setup --list --format json
 "$VENV/bin/python" -c 'import json; d=json.load(open("list.json")); print([(h["name"], h["source"], h["hook"], h["status"]) for h in d["harnesses"] if h["source"] == "recipe"])'
 wc -l < "$J/spawn.log"
 ```
@@ -295,7 +298,7 @@ sv_run "nomin" o.txt "$SLOPVAC" lint c.md --format json --out o.json
 . "$JLIB"
 J="$JROOT/work/j18"; cd "$J/p"
 n0=$(wc -l < "$J/spawn.log")
-"$SLOPVAC" lint c.md --format plugin:hk:echo > out.txt; echo "echo exit=$?"
+jx "echo" out.txt out.err "$SLOPVAC" lint c.md --format plugin:hk:echo
 printf 'hk-report passed=True options={"label": "j18"}\n' > want.txt
 cmp out.txt want.txt && echo "stdout equals the reporter output"
 sv_run "file" o.txt "$SLOPVAC" lint c.md --format plugin:hk:echo --out r.txt
@@ -338,15 +341,15 @@ sv_run "again" o.txt "$SLOPVAC" lint a.md --format json --out o.json
 J="$JROOT/work/j18"; cd "$J/p"
 S() { "$VENV/bin/python" -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["mode"], d["exit"], [(f["path"], f["action"], f["state"]) for f in d["files"]])' "$1"; }
 before=$(ls -A | sort | tr '\n' ' ')
-"$SLOPVAC" setup hk:zed --format json > s.json; echo "plan exit=$?"; S s.json
+jx "plan" s.json s.err "$SLOPVAC" setup hk:zed --format json; S s.json
 sv_run "diff" o.txt "$SLOPVAC" setup hk:zed --diff; grep -c 'slopvac for zed' o.txt
-"$SLOPVAC" setup hk:zed --check --format json > s.json; echo "check exit=$?"; S s.json
+jx "check" s.json s.err "$SLOPVAC" setup hk:zed --check --format json; S s.json
 [ "$(ls -A | sort | tr '\n' ' ')" = "$before" ] && echo "plan, diff and check wrote nothing"
-"$SLOPVAC" setup hk:zed --apply --format json > s.json; echo "apply exit=$?"; S s.json
+jx "apply" s.json s.err "$SLOPVAC" setup hk:zed --apply --format json; S s.json
 printf '# slopvac for zed\n' | cmp - .zed/slopvac.md && echo "file written"
-"$SLOPVAC" setup hk:zed --check --format json > s.json; echo "check exit=$?"; S s.json
+jx "check" s.json s.err "$SLOPVAC" setup hk:zed --check --format json; S s.json
 n0=$(wc -l < "$J/spawn.log")
-"$DENY" "$SLOPVAC" setup hk:zed --remove --format json > s.json; echo "remove exit=$?"; S s.json
+jx "remove" s.json s.err "$DENY" "$SLOPVAC" setup hk:zed --remove --format json; S s.json
 [ "$(wc -l < "$J/spawn.log")" = "$n0" ] && echo "remove started no plugin"
 test -e .zed/slopvac.md && echo "FILE LEFT" || echo "file removed"
 sv_run "vim" o.txt "$DENY" "$SLOPVAC" setup hk:vim; grep -o '^error\[[a-z-]*\]' o.txt
@@ -369,13 +372,13 @@ n0=$(wc -l < "$J/spawn.log")
 sv_run "options" o.txt "$DENY" "$SLOPVAC" lint c.md; grep -o '^error\[[a-z-]*\]' o.txt
 cp s.bak slopvac.toml
 printf '# changed\n' >> hk/plugin.py
-"$DENY" "$SLOPVAC" doctor --json > doctor.json; echo "doctor exit=$?"
+jx "doctor" doctor.json doctor.err "$DENY" "$SLOPVAC" doctor --json
 "$VENV/bin/python" -c 'import json; d=json.load(open("doctor.json")); print(d["ok"], sorted({r["status"] for r in d["routes"]}))'
-"$DENY" "$SLOPVAC" lint c.md --format json > o.json 2> e.txt; echo "lint exit=$?"
+jx "lint" o.json e.txt "$DENY" "$SLOPVAC" lint c.md --format json
 "$VENV/bin/python" -c 'import json; d=json.load(open("o.json")); print([n["code"] for n in d["notices"]], d["documents"])'
 [ "$(wc -l < "$J/spawn.log")" = "$n0" ] && echo "no spawn"
 cp p.bak hk/plugin.py
-"$DENY" "$SLOPVAC" doctor --json > doctor.json; echo "restored exit=$?"
+jx "restored" doctor.json doctor.err "$DENY" "$SLOPVAC" doctor --json
 "$VENV/bin/python" -c 'import json; d=json.load(open("doctor.json")); print(d["ok"], sorted({r["status"] for r in d["routes"]}))'
 ```
 
@@ -385,25 +388,48 @@ cp p.bak hk/plugin.py
 
 ### S12 — Build the validation plugins of the three SDKs and pass the conformance suite {#S12}
 
-- **Do:** for each hook kind and each SDK language, run the conformance suite of `slopvac-plugin` on the staged pack, with the sample requests of its fixture.
+- **Do:** list the code packs from `examples/validation-plugins/index.toml`, not from a constructed list of ids. For each pack, run the conformance suite of `slopvac-plugin` on the staged pack with the sample requests of its fixture, and keep its exit status and JSON report. Then read every report.
 
 ```sh
 . "$JLIB"
-J="$JROOT/work/j18"; cd "$J"
-for kind in tagger extractor scorer reporter fixer provider recipe binary-extractor; do
-  for lang in rs ts py; do
-    id="$lang-$kind"; M="$VP/$id/slopvac-plugin.toml"
-    set -- $("$VENV/bin/python" -c 'import sys, tomllib; p=tomllib.load(open(sys.argv[1],"rb"))["plugin"]; print(p.get("runtime","native"), p["command"])' "$M")
-    case "$1" in python) cmd="$VENV/bin/python $VP/$id/$2" ;; *) cmd="$VP/$id/$2" ;; esac
-    rc=0; "$DENY" "$VENV/bin/slopvac-plugin-conformance" --manifest "$M" --inputs "$FX/$kind/conformance-inputs.json" --format json -- $cmd > "$J/c-$id.json" 2> "$J/c-$id.err" || rc=$?
-    echo "$id conformance exit=$rc"
-  done
-done | sed 's/.* //' | sort | uniq -c | awk '{ print $1, $2 }'
+J="$JROOT/work/j18"; cd "$J"; rm -f c-*.json c-*.err c-*.rc
+"$VENV/bin/python" - "$REPO/examples/validation-plugins/index.toml" > packs.txt <<'PY'
+import sys, tomllib
+for p in tomllib.load(open(sys.argv[1], "rb"))["plugin"]:
+    if p["type"] == "code":
+        print(p["id"], p["fixture"].replace("{plugin}", p["id"]), ",".join(p.get("referee_skip", [])) or "-")
+PY
+while read -r id fixture skip; do
+  M="$VP/$id/slopvac-plugin.toml"
+  set -- $("$VENV/bin/python" -c 'import sys, tomllib; p=tomllib.load(open(sys.argv[1],"rb"))["plugin"]; print(p.get("runtime","native"), p["command"])' "$M")
+  case "$1" in python) cmd="$VENV/bin/python $VP/$id/$2" ;; *) cmd="$VP/$id/$2" ;; esac
+  rc=0; "$DENY" "$VENV/bin/slopvac-plugin-conformance" --manifest "$M" --inputs "$FX/$fixture/conformance-inputs.json" --format json -- $cmd > "$J/c-$id.json" 2> "$J/c-$id.err" || rc=$?
+  echo "$rc" > "$J/c-$id.rc"
+done < packs.txt
+"$VENV/bin/python" - <<'PY'
+import collections, json, pathlib
+packs = [line.split() for line in pathlib.Path("packs.txt").read_text().splitlines()]
+langs = collections.Counter(p[0].split("-")[0] for p in packs)
+harness = collections.Counter(pathlib.Path(f"c-{p[0]}.rc").read_text().strip() for p in packs)
+bad, skipped = [], {}
+for id_, _fixture, skip in packs:
+    report = json.load(open(f"c-{id_}.json"))
+    status = {r["id"]: r["status"] for r in report["results"]}
+    gone = sorted(c for c, s in status.items() if s == "skip")
+    want = skip.split(",") if skip != "-" else []
+    if want:
+        skipped[id_] = gone
+    if not report["ok"] or status.get("P11") != "pass" or status.get("P13") != "pass" or gone != want:
+        bad.append(id_)
+print(len(packs), sorted(langs.items()))
+print(sorted(harness.items()))
+print(skipped, bad)
+PY
 ```
 
-- **Expect:** the one line `24 exit=0`: each of the 24 packs, 8 hook kinds in Rust, TypeScript and Python, passes every applicable case from P1 to P24 with exit 0. The suite runs under `"$DENY"`, so no plugin opens a connection. <!-- 3.0: PR #1646 (Rust and TypeScript packs), part B of bead slopvac-8l4.23.169 (Python packs), PR #1641 and #1642 (the SDKs over one driver) -->
-- **Expect (negative):** no pack exits 1 for P11 (exit without shutdown) or P13 (an oversized body).
-- **Trace:** `packages/slopvac-plugin/README.md` (Run the conformance suite), `docs/contract/plugin-protocol.md` section 12.2 (P1 to P24), `examples/validation-plugins/README.md`.
+- **Expect:** `32 [('py', 16), ('rs', 8), ('ts', 8)]`, `[('0', 32)]` and `{'py-drawio-labels': ['P7']} []`. The index lists 32 code packs: the 8 hook kinds in each of Rust and TypeScript, and 16 Python packs, which are the 8 `py-<kind>` packs and 8 more (`py-admonitions`, `py-po-extractor`, `py-counts-reporter`, `py-plain-words`, `py-reading-ease`, `py-numbers-review`, `py-ci-recipe`, `py-drawio-labels`). The data packs and the wire fixture `rs-provider-wire` are not SDK plugins and have no suite run. The harness exits 0 for each of the 32: P1 to P24 run and every applicable case passes, and the suite skips P7 for `py-drawio-labels` alone, as `referee_skip` in the index says. The `bad` list is empty. The suite runs under `"$DENY"`, so no plugin opens a connection. <!-- 3.0: PR #1646 (Rust and TypeScript packs), PR #1647 (the 16 Python packs, bead slopvac-8l4.23.169), PR #1648 (a TypeScript plugin loads and exits cleanly), PR #1641 and #1642 (the SDKs over one driver) -->
+- **Expect (negative):** the child exit 1 of P11 (exit without `shutdown`) and P13 (a body over `maxMessageBytes`) is not a failure: `docs/contract/plugin-protocol.md:707-709` requires exit status 1 from the plugin in P11 and P13 (P12's exit is at once). The suite starts the plugin, observes that exit and reports `pass` for P11 and P13, so the harness exit stays 0. A pack that exits 0 there fails the case and the harness exits 1. The step therefore reads the harness status apart from the P11 and P13 results, and it counts a nonzero harness status for any pack as the failure, not the child's exit 1.
+- **Trace:** `packages/slopvac-plugin/README.md` (Run the conformance suite: exit 0 means every applicable case passed, and `--format json` gives `results` and `ok`), `docs/contract/plugin-protocol.md` section 12.2 (P1 to P24; P11 and P13 at lines 707 to 709), `examples/validation-plugins/index.toml` (`type`, `fixture`, `referee_skip`), `examples/validation-plugins/README.md`.
 
 ### S13 — Tag through the validation tagger of each SDK {#S13}
 
@@ -413,16 +439,16 @@ done | sed 's/.* //' | sort | uniq -c | awk '{ print $1, $2 }'
 . "$JLIB"
 for lang in rs ts py; do
   id="$lang-tagger"; vp_new "$id"; cp "$FX/tagger/sentinel.md" a.md
-  "$SLOPVAC" lint --format json --min-score 0 a.md > o.json 2> e.txt; echo "$id unrouted exit=$?"; cnt o.json documents.0.findings rule_id="$id:vp.gated"
+  jx "$id unrouted" o.json e.txt "$SLOPVAC" lint --format json --min-score 0 a.md; cnt o.json documents.0.findings rule_id="$id:vp.gated"
   printf '\n[hooks]\ntaggers = ["%s:probe"]\n' "$id" >> slopvac.toml
-  "$SLOPVAC" lint --format json --min-score 0 a.md > o.json 2> e.txt; echo "$id routed exit=$?"; cnt o.json documents.0.findings rule_id="$id:vp.gated" severity=warning
+  jx "$id routed" o.json e.txt "$SLOPVAC" lint --format json --min-score 0 a.md; cnt o.json documents.0.findings rule_id="$id:vp.gated" severity=warning
   "$VENV/bin/python" "$JREP" get o.json documents.0.contexts_seen documents.0.unchecked
   cp "$FX/tagger/refusal.md" a.md
-  "$SLOPVAC" lint --format json --min-score 0 a.md > o.json 2> e.txt; echo "$id refusal exit=$?"; cnt o.json documents.0.unchecked code=internal-error level=warning
+  jx "$id refusal" o.json e.txt "$SLOPVAC" lint --format json --min-score 0 a.md; cnt o.json documents.0.unchecked code=internal-error level=warning
 done
 ```
 
-- **Expect:** per language: `<id> unrouted exit=0` and `0`, `<id> routed exit=0` and `1`, a `contexts_seen` list that holds `"vp-tag"` and `[]` for `unchecked`, then `<id> refusal exit=2` and `1`: a tag span one byte past the text is refused with `internal-error`, and the run is incomplete. The TypeScript pack loads like the others. <!-- 3.0: bead slopvac-8l4.9.215.6 (a Bun plugin loads under the manifest-only size cap) -->
+- **Expect:** per language: `<id> unrouted exit=0` and `0`, `<id> routed exit=0` and `1`, a `contexts_seen` list that holds `"vp-tag"` and `[]` for `unchecked`, then `<id> refusal exit=2` and `1`: a tag span one byte past the text is refused with `internal-error`, and the run is incomplete. The TypeScript pack loads like the others. <!-- 3.0: bead slopvac-8l4.9.215.6 and PR #1648 (a Bun plugin loads under the manifest-only size cap and exits cleanly); PR #1647 for the Python pack -->
 - **Expect (negative):** no run reports `plugin-too-large`.
 - **Trace:** `examples/validation-plugins/fixtures/tagger/cases.json`, `docs/contract/config.md` section 1.3.4 (`taggers`), `docs/contract/policies.md` section 1.9 (the cap covers the manifest of a code plugin).
 
@@ -436,15 +462,15 @@ for lang in rs ts py; do
   id="$lang-extractor"; vp_new "$id"
   printf '\n[hooks.extractors]\n".vp" = "%s:probe"\n' "$id" >> slopvac.toml
   cp "$FX/extractor/sentinel.vp" a.vp
-  "$SLOPVAC" lint --format json --min-score 0 a.vp > o.json 2> e.txt; echo "$id sentinel exit=$?"; cnt o.json documents.0.findings rule_id="$id:vp.gated" severity=warning
+  jx "$id sentinel" o.json e.txt "$SLOPVAC" lint --format json --min-score 0 a.vp; cnt o.json documents.0.findings rule_id="$id:vp.gated" severity=warning
   "$VENV/bin/python" "$JREP" get o.json documents.0.contexts_seen documents.0.unchecked
   cp "$FX/extractor/refusal.vp" a.vp
-  "$SLOPVAC" lint --format json --min-score 0 a.vp > o.json 2> e.txt; echo "$id refusal exit=$?"; cnt o.json documents.0.unchecked code=internal-error path=a.vp
+  jx "$id refusal" o.json e.txt "$SLOPVAC" lint --format json --min-score 0 a.vp; cnt o.json documents.0.unchecked code=internal-error path=a.vp
   "$VENV/bin/python" "$JREP" get o.json documents.0.findings
 done
 ```
 
-- **Expect:** per language: `<id> sentinel exit=0` and `1`, a `contexts_seen` list that holds `"vp-segment"` and `[]`. `<id> refusal exit=2`, `1` and `[]`: a segment span past the text gives `internal-error` and no finding.
+- **Expect:** per language: `<id> sentinel exit=0` and `1`, a `contexts_seen` list that holds `"vp-segment"` and `[]`. `<id> refusal exit=2`, `1` and `[]`: a segment span past the text gives `internal-error` and no finding. <!-- 3.0: PR #1646 (the Rust and TypeScript packs and their fixtures), PR #1647 (the Python packs), PR #1648 (a TypeScript plugin loads and exits cleanly) -->
 - **Trace:** `examples/validation-plugins/fixtures/extractor/cases.json`, `docs/contract/config.md` section 1.3.4 (`extractors`).
 
 ### S15 — Gate through the validation scorer of each SDK {#S15}
@@ -458,16 +484,16 @@ for lang in rs ts py; do
   for m in 143 100; do
     cp base.toml slopvac.toml; printf '\n[[hooks.scorers]]\nhook = "%s:probe"\nmin = %s\n' "$id" "$m" >> slopvac.toml
     cp "$FX/scorer/sentinel.md" a.md
-    "$SLOPVAC" lint --format json --min-score 0 a.md > o.json 2> e.txt; echo "$id min$m exit=$?"
+    jx "$id min$m" o.json e.txt "$SLOPVAC" lint --format json --min-score 0 a.md
     "$VENV/bin/python" "$JREP" get o.json documents.0.plugin_scores summary.passed
   done
   cp "$FX/scorer/refusal.md" a.md
-  "$SLOPVAC" lint --format json --min-score 0 a.md > o.json 2> e.txt; echo "$id refusal exit=$?"
+  jx "$id refusal" o.json e.txt "$SLOPVAC" lint --format json --min-score 0 a.md
   "$VENV/bin/python" "$JREP" get o.json documents.0.plugin_scores; cnt o.json documents.0.unchecked code=internal-error
 done
 ```
 
-- **Expect:** per language: `<id> min143 exit=1`, `[{"hook":"<id>:probe","score":142.5,"min":143.0,"status":"below-min"}]` and `false`. `<id> min100 exit=0`, `[{"hook":"<id>:probe","score":142.5,"min":100.0,"status":"scored"}]` and `true`. `<id> refusal exit=2`, `[{"hook":"<id>:probe","min":100.0,"status":"failed"}]` and `1`: a score of -1 is refused.
+- **Expect:** per language: `<id> min143 exit=1`, `[{"hook":"<id>:probe","score":142.5,"min":143.0,"status":"below-min"}]` and `false`. `<id> min100 exit=0`, `[{"hook":"<id>:probe","score":142.5,"min":100.0,"status":"scored"}]` and `true`. `<id> refusal exit=2`, `[{"hook":"<id>:probe","min":100.0,"status":"failed"}]` and `1`: a score of -1 is refused. <!-- 3.0: PR #1646 (the Rust and TypeScript packs and their fixtures), PR #1647 (the Python packs), PR #1648 (a TypeScript plugin loads and exits cleanly) -->
 - **Trace:** `examples/validation-plugins/fixtures/scorer/cases.json`, `docs/contract/config.md` section 1.3.4 (`[[hooks.scorers]]`).
 
 ### S16 — Render through the validation reporter of each SDK {#S16}
@@ -479,15 +505,15 @@ done
 for lang in rs ts py; do
   id="$lang-reporter"; vp_new "$id"; cp "$FX/reporter/clean.md" clean.md; cp "$FX/reporter/bad.md" bad.md
   printf '\n[hooks]\nreporters = ["%s:probe", "%s:bytes"]\n' "$id" "$id" >> slopvac.toml
-  "$SLOPVAC" lint --format "plugin:$id:probe" clean.md > c.out; echo "$id clean exit=$?"; cat c.out; echo
-  "$SLOPVAC" lint --format "plugin:$id:probe" --out gate.json bad.md; echo "$id bad exit=$?"; cat gate.json; echo
-  "$SLOPVAC" lint --format "plugin:$id:bytes" clean.md > b.out; echo "$id bytes exit=$?"
-  "$SLOPVAC" lint --format "plugin:$id:bytes" --out raw.txt clean.md; echo "$id raw exit=$?"
+  jx "$id clean" c.out c.err "$SLOPVAC" lint --format "plugin:$id:probe" clean.md; cat c.out; echo
+  jx "$id bad" bad.out bad.err "$SLOPVAC" lint --format "plugin:$id:probe" --out gate.json bad.md; cat gate.json; echo
+  jx "$id bytes" b.out b.err "$SLOPVAC" lint --format "plugin:$id:bytes" clean.md
+  jx "$id raw" r.out r.err "$SLOPVAC" lint --format "plugin:$id:bytes" --out raw.txt clean.md
   "$VENV/bin/python" -c 'import sys; print(open(sys.argv[1],"rb").read() == b"vp\\u{1b}\n\\u{3a}:x\n", open(sys.argv[2],"rb").read() == b"vp\x1b\n::x\n")' b.out raw.txt
 done
 ```
 
-- **Expect:** per language: `<id> clean exit=0` and `{"passed":true,"producer":"VP"}`, `<id> bad exit=1` and `{"passed":false,"producer":"VP"}` in the file. `<id> bytes exit=0` and `<id> raw exit=0`, then `True True`: on standard output the host escapes the ESC byte and the line-start `::`, and with `--out` it writes the reporter's bytes unchanged. <!-- 3.0: the plugin-output sanitizer -->
+- **Expect:** per language: `<id> clean exit=0` and `{"passed":true,"producer":"VP"}`, `<id> bad exit=1` and `{"passed":false,"producer":"VP"}` in the file. `<id> bytes exit=0` and `<id> raw exit=0`, then `True True`: on standard output the host escapes the ESC byte and the line-start `::`, and with `--out` it writes the reporter's bytes unchanged. <!-- 3.0: PR #1646 (the Rust and TypeScript packs and their fixtures), PR #1647 (the Python packs), PR #1648 (a TypeScript plugin loads and exits cleanly); reporter escaping: `docs/contract/plugin-protocol.md:146` and the S7b.02 case of PR #1646, which names no bead or PR for the host sanitizer itself -->
 - **Expect (negative):** no raw ESC byte and no line-start `::` reaches standard output.
 - **Trace:** `examples/validation-plugins/fixtures/reporter/cases.json`, `docs/contract/plugin-protocol.md` (a reporter returns text), `docs/contract/config.md` section 1.3.4 (`reporters`).
 
@@ -500,18 +526,18 @@ done
 for lang in rs ts py; do
   id="$lang-fixer"; vp_new "$id"; cp "$FX/fixer/sentinel.md" a.md
   printf '\n[[hooks.fixers]]\nhook = "%s:probe"\nrules = ["core:orwell.unsupported-evaluative"]\n' "$id" >> slopvac.toml
-  "$SLOPVAC" lint --fix --dry-run --min-score 0 a.md > d.out 2>&1; echo "$id dry exit=$?"; printf 'It is robust.\n' | cmp - a.md && echo "unchanged"
+  jx "$id dry" d.out d.err "$SLOPVAC" lint --fix --dry-run --min-score 0 a.md; printf 'It is robust.\n' | cmp - a.md && echo "unchanged"
   for n in 1 2; do
-    "$SLOPVAC" lint --fix --format json --min-score 0 a.md > o.json 2> e.txt; echo "$id fix$n exit=$?"; printf 'It is vpfixed.\n' | cmp - a.md && echo "fixed"
+    jx "$id fix$n" o.json e.txt "$SLOPVAC" lint --fix --format json --min-score 0 a.md; printf 'It is vpfixed.\n' | cmp - a.md && echo "fixed"
   done
   "$VENV/bin/python" "$JREP" get o.json documents.0.findings notices
   cp "$FX/fixer/refusal.md" a.md
-  "$SLOPVAC" lint --fix --format json --min-score 0 a.md > o.json 2> e.txt; echo "$id refusal exit=$?"
+  jx "$id refusal" o.json e.txt "$SLOPVAC" lint --fix --format json --min-score 0 a.md
   printf 'It is robust. vp-refuse\n' | cmp - a.md && echo "unchanged"; cnt o.json notices code=internal-error path=a.md
 done
 ```
 
-- **Expect:** per language: `<id> dry exit=1` and `unchanged`. `<id> fix1 exit=0` and `fixed`, `<id> fix2 exit=0` and `fixed`: the second run finds nothing to fix and leaves the file. Then `[]` and `[]`. `<id> refusal exit=2`, `unchanged` and `1`: an edit outside its finding is refused whole, and the file keeps its bytes.
+- **Expect:** per language: `<id> dry exit=1` and `unchanged`. `<id> fix1 exit=0` and `fixed`, `<id> fix2 exit=0` and `fixed`: the second run finds nothing to fix and leaves the file. Then `[]` and `[]`. `<id> refusal exit=2`, `unchanged` and `1`: an edit outside its finding is refused whole, and the file keeps its bytes. <!-- 3.0: PR #1646 (the Rust and TypeScript packs and their fixtures), PR #1647 (the Python packs), PR #1648 (a TypeScript plugin loads and exits cleanly) -->
 - **Trace:** `examples/validation-plugins/fixtures/fixer/cases.json`, `docs/guides/writing-plugins.md` (Fix findings with a plugin).
 
 ### S18 — Set up through the validation recipe of each SDK {#S18}
@@ -526,17 +552,17 @@ for lang in rs ts py; do
   for mode in plan diff apply check remove; do
     case $mode in plan) opt= ;; *) opt="--$mode" ;; esac
     case $mode in remove) pre="$DENY" ;; *) pre= ;; esac
-    $pre "$SLOPVAC" setup "$id:zed" --format json $opt > s.json 2> e.txt; echo "$id $mode exit=$?"
+    jx "$id $mode" s.json e.txt $pre "$SLOPVAC" setup "$id:zed" --format json $opt
     case $mode in diff) "$VENV/bin/python" "$JREP" get s.json files.0.diff ;; *) "$VENV/bin/python" "$JREP" get s.json mode files.0.state ;; esac
     test -e docs/VP.md && echo "docs/VP.md present" || echo "docs/VP.md absent"
   done
-  "$SLOPVAC" setup "$id:vim" --format json > s.json 2> e.txt; echo "$id vim exit=$?"
+  jx "$id vim" s.json e.txt "$SLOPVAC" setup "$id:vim" --format json
   grep -o '^error\[[a-z-]*\]' e.txt | head -1; wc -c < s.json | tr -d ' '
   test -e docs || test -e ../outside.md || echo "nothing written"
 done
 ```
 
-- **Expect:** per language, in order: `<id> plan exit=0`, `"plan"`, `"planned"` and `docs/VP.md absent`; `<id> diff exit=0`, `"VP-body\n"` and `docs/VP.md absent`; `<id> apply exit=0`, `"apply"`, `"committed"` and `docs/VP.md present`; `<id> check exit=0`, `"check"`, `"current"` and `docs/VP.md present`; `<id> remove exit=0`, `"remove"`, `"removed"` and `docs/VP.md absent`. `<id> vim exit=2`, `error[internal-error]`, `0` bytes on standard output and `nothing written`.
+- **Expect:** per language, in order: `<id> plan exit=0`, `"plan"`, `"planned"` and `docs/VP.md absent`; `<id> diff exit=0`, `"VP-body\n"` and `docs/VP.md absent`; `<id> apply exit=0`, `"apply"`, `"committed"` and `docs/VP.md present`; `<id> check exit=0`, `"check"`, `"current"` and `docs/VP.md present`; `<id> remove exit=0`, `"remove"`, `"removed"` and `docs/VP.md absent`. `<id> vim exit=2`, `error[internal-error]`, `0` bytes on standard output and `nothing written`. <!-- 3.0: PR #1646 (the Rust and TypeScript packs and their fixtures), PR #1647 (the Python packs) -->
 - **Expect (negative):** the plan, diff and check write nothing; the removal runs under `"$DENY"` and starts no plugin; a recipe path outside the project is refused before any write.
 - **Trace:** `examples/validation-plugins/fixtures/recipe/cases.json`, `docs/guides/agent-setup.md` (Set up a harness from a plugin recipe).
 
@@ -549,19 +575,19 @@ done
 for id in rs-provider ts-provider py-provider rs-provider-wire; do
   vp_new "$id"; cp "$FX/provider/revised.md" a.md; cp "$FX/provider/original.md" old.md
   cp slopvac.toml base.toml; printf '\n[review]\nprovider = "%s"\nmodel = "fixture"\n' "$id" >> slopvac.toml
-  "$SLOPVAC" review a.md --original old.md --type rewrite > r.json 2> e.txt; echo "$id review exit=$?"
+  jx "$id review" r.json e.txt "$SLOPVAC" review a.md --original old.md --type rewrite
   case $id in
     *-wire) grep -o '^error\[[a-z-]*\]' e.txt | head -1; continue ;;
   esac
   "$VENV/bin/python" "$JREP" get r.json request.task request.model uses_provider
   "$VENV/bin/python" -c 'import json,sys; d=json.load(open(sys.argv[1])); print(len(d["request"]["items"]), "VP-REVIEW" in json.dumps(d["report"]))' r.json
   cp base.toml slopvac.toml; printf '\n[review]\nprovider = "%s"\nmodel = "vp-malformed"\n' "$id" >> slopvac.toml
-  "$SLOPVAC" review a.md --original old.md --type rewrite > r.json 2> e.txt; echo "$id malformed exit=$?"
+  jx "$id malformed" r.json e.txt "$SLOPVAC" review a.md --original old.md --type rewrite
   grep -o '^error\[[a-z-]*\]' e.txt | head -1
 done
 ```
 
-- **Expect:** for each SDK pack: `<id> review exit=0`, `"rewrite"`, `"fixture"`, `true`, then `2 True`: the request carries two items and the report holds the completion `VP-REVIEW`. `<id> malformed exit=2` and `error[internal-error]`: the SDK refuses an empty model name before it answers. `rs-provider-wire review exit=2` and `error[review-provider-reply-invalid]`.
+- **Expect:** for each SDK pack: `<id> review exit=0`, `"rewrite"`, `"fixture"`, `true`, then `2 True`: the request carries two items and the report holds the completion `VP-REVIEW`. `<id> malformed exit=2` and `error[internal-error]`: the SDK refuses an empty model name before it answers. `rs-provider-wire review exit=2` and `error[review-provider-reply-invalid]`. <!-- 3.0: PR #1646 (the Rust and TypeScript packs and their fixtures), PR #1647 (the Python packs) -->
 - **Expect (negative):** no provider run opens a network connection: each pack declares `network = false`.
 - **Trace:** `examples/validation-plugins/fixtures/provider/cases.json` and `fixtures/provider-wire/cases.json`, `docs/contract/plugin-protocol.md` (provider), `docs/guides/choosing-review-models.md`.
 
@@ -575,44 +601,63 @@ for lang in rs ts py; do
   id="$lang-binary-extractor"; vp_new "$id"; cp "$FX/binary-extractor/sample.docx" a.docx; cp slopvac.toml base.toml
   printf '\n[rules]\n"core:prose-inflation.slop-lexicon" = "error"\n' >> base.toml
   cp base.toml slopvac.toml; printf '\n[formats]\ndocx = "%s:probe"\n' "$id" >> slopvac.toml
-  "$SLOPVAC" lint --format json --min-score 0 a.docx > o.json 2> e.txt; echo "$id mapped exit=$?"
+  jx "$id mapped" o.json e.txt "$SLOPVAC" lint --format json --min-score 0 a.docx
   "$VENV/bin/python" -c 'import json,sys; f=json.load(open(sys.argv[1]))["documents"][0]["findings"]; print([(x["rule_id"], x["origin"]["locator"], x["origin"]["segment"]) for x in f])' o.json
   cp slopvac.toml mapped.toml; cp base.toml slopvac.toml
-  "$SLOPVAC" lint --format json --min-score 0 a.docx > o.json 2> e.txt; echo "$id unmapped exit=$?"; cnt o.json documents.0.unchecked code=binary-format-ambiguous
-  cp mapped.toml slopvac.toml; "$DENY" "$SLOPVAC" plugins untrust "$id" > u.txt 2>&1; echo "$id untrust exit=$?"
-  "$DENY" "$SLOPVAC" lint --format json --min-score 0 a.docx > o.json 2> e.txt; echo "$id untrusted exit=$?"; cnt o.json notices code=plugin-untrusted
+  jx "$id unmapped" o.json e.txt "$SLOPVAC" lint --format json --min-score 0 a.docx; cnt o.json documents.0.unchecked code=binary-format-ambiguous
+  cp mapped.toml slopvac.toml; jx "$id untrust" u.txt u.err "$DENY" "$SLOPVAC" plugins untrust "$id"
+  jx "$id untrusted" o.json e.txt "$DENY" "$SLOPVAC" lint --format json --min-score 0 a.docx; cnt o.json notices code=plugin-untrusted
   "$VENV/bin/python" "$JREP" get o.json documents
 done
 ```
 
-- **Expect:** per language: `<id> mapped exit=1` and `[('core:prose-inflation.slop-lexicon', 'VP-part-1', 's1')]`: the finding carries the locator that only the plugin knows. `<id> unmapped exit=2` and `1`: two readers claim DOCX and none is mapped. `<id> untrust exit=0`, `<id> untrusted exit=2`, `1` and `[]`: the untrusted plugin never starts, so the untrusted run is safe under `"$DENY"`.
+- **Expect:** per language: `<id> mapped exit=1` and `[('core:prose-inflation.slop-lexicon', 'VP-part-1', 's1')]`: the finding carries the locator that only the plugin knows. `<id> unmapped exit=2` and `1`: two readers claim DOCX and none is mapped. `<id> untrust exit=0`, `<id> untrusted exit=2`, `1` and `[]`: the untrusted plugin never starts, so the untrusted run is safe under `"$DENY"`. <!-- 3.0: PR #1646 (the Rust and TypeScript packs and their fixtures), PR #1647 (the Python packs), PR #1648 (a TypeScript plugin loads and exits cleanly) -->
 - **Trace:** `examples/validation-plugins/fixtures/binary-extractor/cases.json`, `docs/contract/config.md` section 1.3.3 (`[formats]`), `docs/guides/binary-inputs.md`.
 
 ### S21 — Load every slot of the validation data packs {#S21}
 
-- **Do:** add `data-full` and lint its two fixtures; switch to its strict style; read `prime` and the provides of `plugins list`. Then add each control pack, the dependency pair and the blocklist pack, each in a new project.
+- **Do:** add `data-full` and lint its two fixtures; switch to its strict style; read `prime` and the provides of `plugins list`. Then add each control pack in a new project. Add the dependency pair `data-dep` and `data-dep-host` in one project, trust both, and list only the host in the config: lint a file that the dependency's term matches, with the host alone and with both listed. Last, add the blocklist pack in a new project.
 
 ```sh
 . "$JLIB"
 vp_new data-full; cp "$FX/data-full/a.md" a.md; cp "$FX/data-full/b.vpg.md" b.vpg.md
-"$DENY" "$SLOPVAC" lint --format json --min-score 0 a.md b.vpg.md > o.json 2> e.txt; echo "full exit=$?"
+jx "full" o.json e.txt "$DENY" "$SLOPVAC" lint --format json --min-score 0 a.md b.vpg.md
 for w in rule_id=data-full:vp.category-hit rule_id=data-full:vp.tagger-hit matched_text=vptermhit; do cnt o.json documents.0.findings "$w"; done
 "$VENV/bin/python" "$JREP" get o.json documents.1.genre.id documents.1.genre.source notices
 sed -i.bak '1a\
 styles = ["data-full:vp-strict"]' slopvac.toml
-"$DENY" "$SLOPVAC" lint --format json --min-score 0 a.md > o.json 2> e.txt; echo "strict exit=$?"; cnt o.json documents.0.findings rule_id=data-full:vp.category-hit severity=error
+jx "strict" o.json e.txt "$DENY" "$SLOPVAC" lint --format json --min-score 0 a.md; cnt o.json documents.0.findings rule_id=data-full:vp.category-hit severity=error
 "$DENY" "$SLOPVAC" prime | grep -c VP-FULL-NOTE; "$DENY" "$SLOPVAC" prime write | grep -c VP-FULL-NOTE || true
 "$DENY" "$SLOPVAC" plugins list --format json > l.json; "$VENV/bin/python" "$JREP" get l.json result.plugins.0.provides.configs result.plugins.0.provides.prime
 for id in data-bad-style data-collision; do
   vp_new "$id"; cp "$FX/data-controls/a.md" a.md
-  "$DENY" "$SLOPVAC" lint --format json --min-score 0 a.md > o.json 2> e.txt; echo "$id exit=$?"; "$VENV/bin/python" "$JREP" get o.json notices.0.code documents
+  jx "$id" o.json e.txt "$DENY" "$SLOPVAC" lint --format json --min-score 0 a.md; "$VENV/bin/python" "$JREP" get o.json notices.0.code documents
 done
+cd "$J/vp"; rm -rf dep; mkdir dep; cd dep; git init -q; printf 'schema_version = 3\n' > slopvac.toml
+cp -R "$VP/data-dep" ./data-dep; cp -R "$VP/data-dep-host" ./data-dep-host; cp "$FX/data-dep/d.md" d.md
+for id in data-dep data-dep-host; do
+  jx "$id add" "$id.add.json" "$id.add.err" "$DENY" "$SLOPVAC" plugins add "$id" --source "./$id" --format json
+  jx "$id trust" "$id.trust.txt" "$id.trust.err" "$DENY" "$SLOPVAC" plugins trust "$id"
+done
+cp slopvac.toml both.toml
+"$VENV/bin/python" - <<'PY'
+import tomllib
+text = open("both.toml").read()
+head, *blocks = text.split("[[plugins]]")
+keep = [b for b in blocks if tomllib.loads("[[plugins]]" + b)["plugins"][0]["id"] != "data-dep"]
+open("slopvac.toml", "w").write(head + "".join("[[plugins]]" + b for b in keep))
+print(sorted(p["id"] for p in tomllib.load(open("slopvac.toml", "rb"))["plugins"]))
+PY
+"$DENY" "$SLOPVAC" prime | grep -c DEP-NOTE || true; "$DENY" "$SLOPVAC" prime write | grep -c DEP-NOTE || true
+jx "host only" o.json e.txt "$DENY" "$SLOPVAC" lint --format json --min-score 0 d.md; cnt o.json documents.0.findings rule_id=core:terms.casing
+cp both.toml slopvac.toml
+jx "both listed" o.json e.txt "$DENY" "$SLOPVAC" lint --format json --min-score 0 d.md; cnt o.json documents.0.findings rule_id=core:terms.casing matched_text=zorbleflux
 vp_new data-blocklist; cp "$FX/data-blocklist/b.md" b.md
-"$DENY" "$SLOPVAC" lint --format json --min-score 0 b.md > o.json 2> e.txt; echo "blocklist exit=$?"; "$VENV/bin/python" "$JREP" get o.json notices.0.code notices.0.data documents.0.findings
+jx "blocklist" o.json e.txt "$DENY" "$SLOPVAC" lint --format json --min-score 0 b.md; "$VENV/bin/python" "$JREP" get o.json notices.0.code notices.0.data documents.0.findings
 ```
 
-- **Expect:** `full exit=0`, then `1`, `1` and `1`: a category rule, a tagger-gated rule and a term of the pack each give one finding. Then `"data-full:vp-genre"`, `"detected"` and `[]`. `strict exit=1` and `1`: the pack's style raises its rule to `error`. `1` and `0`: the pack's prime note shows in the base guidance and not in `prime write`. Then `["configs/vp.toml"]` and `["prime/vp.md"]`. `data-bad-style exit=2` with `"config-unknown-key"` and `[]`, `data-collision exit=2` with `"plugin-rule-id-collision"` and `[]`. `blocklist exit=2`, `"plugin-content-not-applied"`, `{"kinds":["blocklist"],"plugin":"data-blocklist"}` and `[]`.
-- **Trace:** `examples/validation-plugins/fixtures/data-full/cases.json`, `fixtures/data-controls/cases.json` and `fixtures/data-blocklist/cases.json`, `docs/contract/plugins.md` sections 1 to 6.
+- **Expect:** `full exit=0`, then `1`, `1` and `1`: a category rule, a tagger-gated rule and a term of the pack each give one finding. Then `"data-full:vp-genre"`, `"detected"` and `[]`. `strict exit=1` and `1`: the pack's style raises its rule to `error`. `1` and `0`: the pack's prime note shows in the base guidance and not in `prime write`. Then `["configs/vp.toml"]` and `["prime/vp.md"]`. `data-bad-style exit=2` with `"config-unknown-key"` and `[]`, `data-collision exit=2` with `"plugin-rule-id-collision"` and `[]`. For the pair: `data-dep add exit=0`, `data-dep trust exit=0`, `data-dep-host add exit=0` and `data-dep-host trust exit=0`, then `['data-dep-host']`: the config lists the host alone. Then `1` and `0`: `prime` shows `DEP-NOTE` that the required pack brings, and `prime write` does not. `host only exit=0` and `0`: the pack's term applies only when the project lists the pack itself, so `core:terms.casing` finds nothing. `both listed exit=0` and `1`: with both listed, the term `zorbleflux` gives one finding. Last, `blocklist exit=2`, `"plugin-content-not-applied"`, `{"kinds":["blocklist"],"plugin":"data-blocklist"}` and `[]`.
+- **Trace:** `examples/validation-plugins/fixtures/data-full/cases.json`, `fixtures/data-controls/cases.json` and `fixtures/data-blocklist/cases.json`, `examples/validation-plugins/fixtures/data-dep/cases.json` (case `dependency-only`: packs `data-dep-host` and `data-dep`, listing `data-dep-host` alone, then both), `docs/contract/plugins.md` sections 1 to 6. <!-- 3.0: PR #1646 (the data packs); the pair comes from PR #1647's index, which lists `data-dep` and `data-dep-host` -->
 
 ### S22 — Run a Python plugin in a managed environment {#S22}
 
@@ -622,7 +667,7 @@ vp_new data-blocklist; cp "$FX/data-blocklist/b.md" b.md
 . "$JLIB"
 J="$JROOT/work/j18"; rm -rf "$J/py"; mkdir -p "$J/py/hkpy/wheels"; cd "$J/py"; git init -q
 printf 'schema_version = 3\n' > slopvac.toml
-env -u SLOPVAC_OFFLINE uvx --no-config pip download --no-deps --only-binary :all: -d hkpy/wheels "slopvac-plugin==$SDK_PY" > dl.txt 2>&1; echo "download exit=$?"
+jx "download" dl.txt dl.err env -u SLOPVAC_OFFLINE uvx --no-config pip download --no-deps --only-binary :all: -d hkpy/wheels "slopvac-plugin==$SDK_PY"
 cat > hkpy/slopvac-plugin.toml <<'EOF'
 schema_version = 3
 id = "hkpy"
@@ -670,7 +715,7 @@ sv_run "add" o.txt env -u SLOPVAC_OFFLINE "$SLOPVAC" plugins add hkpy --source .
 sv_run "trust" o.txt "$DENY" "$SLOPVAC" plugins trust hkpy
 printf '\n[hooks]\ntaggers = ["hkpy:mark"]\n' >> slopvac.toml
 printf '%%%% code\nWe leverage robust tools.\n' > t.md
-"$SLOPVAC" lint t.md --format json > o.json 2> e.txt; echo "lint exit=$?"
+jx "lint" o.json e.txt "$SLOPVAC" lint t.md --format json
 "$VENV/bin/python" -c 'import json; print("code" in json.load(open("o.json"))["documents"][0]["contexts_seen"])'
 read -r exe flags < spawn.log; case "$exe" in "$VENV"/*) echo "RAN THE RECIPE PYTHON" ;; *) echo "managed interpreter" ;; esac; echo "$flags"
 ```
@@ -686,12 +731,12 @@ read -r exe flags < spawn.log; case "$exe" in "$VENV"/*) echo "RAN THE RECIPE PY
 - SC3: S5 to S10 each give the exit code and the report, file or plan state that their Expect names. The tag appears only with its route (S5). The findings fall on line 2 only of the extracted file (S6). The gate passes at `min = 7` and fails at `min = 8` on the same score (S7). The reporter output, on standard output and with `--out`, equals the expected bytes (S8). The fix gives the expected bytes (S9). The recipe states go `planned`, `missing`, `committed`, `current` and `removed` (S10).
 - SC4: Every refusal (S3, S8, S10, S11) exits 2 with the code that its Expect names.
 - SC5: Every candidate call that starts no plugin runs under `"$DENY"`, and every refusal of S3, S8, S10 and S11 and the removal of S10 are among them.
-- SC6: S12 gives 24 of 24 conformance runs with exit 0. S13 to S20 give the same exit codes and JSON fields for the Rust, TypeScript and Python pack of each hook kind, 3 of 3, and no run reports `plugin-too-large`.
-- SC7: S21 loads 7 of the 8 `provides` slots of `data-full` and refuses the 3 control packs with their codes. S22 runs the plugin with an interpreter outside `$VENV`, with `isolated=1` and `nobytecode=1`.
+- SC6: S12 gives 32 of 32 conformance runs with harness exit 0, and P11 and P13 pass in each. S13 to S20 give the same exit codes and JSON fields for the Rust, TypeScript and Python pack of each hook kind, 3 of 3, and no run reports `plugin-too-large`.
+- SC7: S21 loads 7 of the 8 `provides` slots of `data-full`, runs the dependency pair with 1 finding once both are listed, and refuses the 3 control packs with their codes. S22 runs the plugin with an interpreter outside `$VENV`, with `isolated=1` and `nobytecode=1`.
 
 ## Known gaps
 
-- G1: The dependency pair `data-dep` and `data-dep-host` of the validation plugins is not covered: its case lists only one of the two installed packs, which `vp_new` does not set up. Unconfirmed.
+- G1: Resolved by S21, which installs `data-dep` and `data-dep-host` together and lists the host alone, as the case `dependency-only` does.
 - G2: A provider that answers with the network on, and a binary extractor for a PNG diagram, are not covered: S19 and S20 route offline packs and DOCX only. Unconfirmed.
 - G3: A plugin installed from an OCI, archive or git source, with a signature and a pinned key, is not covered: the steps add `hk` by path only. The lifecycle commands `search`, `outdated`, `update`, `pin`, `rotate`, `build` and `publish`, and their flags, belong to J08. Unconfirmed.
 - G4: Data plugin trust and `SLOPVAC_TRUST` in CI are not covered. The local lifecycle commands `plugins new`, `add --version`, `untrust`, `status`, `sync` and `doctor --config` are not covered either. Unconfirmed.
@@ -713,3 +758,6 @@ read -r exe flags < spawn.log; case "$exe" in "$VENV"/*) echo "RAN THE RECIPE PY
 - **Δ2** 2026-12-23 · S1, S12, S13, S14, S15, S16, S17, S18, +S19, +S20, +S21, +S22 · behavior-change
   S12 to S18 run the validation plugins of the Rust, TypeScript and Python SDKs, each through the conformance suite and its fixture. New steps cover the provider and binary extractor hooks, the data packs and a Python plugin in a managed environment.
   Evidence: PR #1641, #1642, #1646, bead slopvac-8l4.9.215.6, bead slopvac-8l4.9.216.23 · by: journey-scribe (intent-gated)
+- **Δ3** 2026-12-24 · S1 to S22 · behavior-change
+  The steps that expect a non-zero exit capture it with `jx`, which keeps JSON apart from stderr. S12 reads the 32 code packs from `examples/validation-plugins/index.toml`, including the 16 Python packs, and tells the harness exit 0 from the child exit 1 of P11 and P13. S21 runs the dependency pair.
+  Evidence: PR #1613, #1646, #1647, #1648, `docs/contract/plugin-protocol.md:707-709` · by: journey-scribe (intent-gated)

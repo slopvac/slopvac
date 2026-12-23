@@ -43,7 +43,11 @@ or `prior-failure`, and a reason. A `candidate` reason also cites the bead or pu
 request (`slopvac-...` or `#<n>`) that brings the feature, because the journey states
 3.0 behaviour and only the run says that this candidate lacks it. With JOURNEY, the
 path of the `journey.md`, `journey` and `journey_version` must match its front matter
-and `steps` must name each of its steps once and no other step.
+and `steps` must name each of its steps once and no other step. Front matter that repeats a key
+or a `steps` entry is invalid. A section `## <step> -- PASS|FAIL|BLOCKED|SKIPPED` (the
+`\u2014` separator of older records also reads) must name the result that `steps` gives that
+step, and a step marked `fail` or `blocked` needs one. Front matter parsing is
+`journeys.py`'s, so the linter and this check read a record alike.
 The helper fails closed. When FILE is missing, is not one JSON value, or lacks the
 expected shape, it prints `invalid-json` (`invalid-run` for `run`) to standard output and the cause to standard
 error, and exits 1. A pipeline that counts lines from an invalid report therefore cannot
@@ -51,9 +55,25 @@ report a clean zero: run the helper to a file first and check its exit code. It 
 for a usage error. `get` still prints `<absent>` for a missing key of a valid report.
 """
 
+import importlib.util
 import json
 import re
 import sys
+from pathlib import Path
+
+
+def _shared():
+    """`docs/journeys/journeys.py`: one parser for journeys and run records."""
+    path = Path(__file__).resolve().parents[1] / "journeys.py"
+    spec = importlib.util.spec_from_file_location("journeys_shared", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+journeys = _shared()
 
 ABSENT = "<absent>"
 CODE = re.compile(r"^(?:error|warning|notice)\[([a-z0-9-]+)\]")
@@ -71,8 +91,7 @@ RUN_KEYS = (
 )
 RESULTS = ("pass", "fail", "blocked", "skipped")
 CANDIDATE = re.compile(r"^3\.\d+\.\d+(?:rc\d+)?$")
-STEP = re.compile(r"^### (S\d+[a-z]?) .*\{#\1\}\s*$", re.M)
-BLOCKED = re.compile(r"^## (S\d+[a-z]?) -- BLOCKED\s*$", re.M)
+HEADING = re.compile(r"^## (S\d+[a-z]?) (?:--|\u2014) (PASS|FAIL|BLOCKED|SKIPPED)\s*$")
 REASON = re.compile(r"^Reason: (candidate|environment|prior-failure): (\S.*)$", re.M)
 CITES = re.compile(r"(?:slopvac-[0-9a-z.]+|#\d+)")
 
@@ -172,32 +191,34 @@ def explain(report):
 
 
 def front_matter(text, path):
-    """The front matter of a run record or a journey: flat scalars and inline maps."""
-    lines = text.splitlines()
-    if not lines or lines[0].strip() != "---":
-        raise Invalid(f"{path} has no front matter")
-    fields = {}
-    for line in lines[1:]:
-        if line.strip() == "---":
-            return fields
-        if not line.strip() or line.lstrip().startswith("#"):
+    """The front matter of a run record or a journey, parsed by `journeys.py`."""
+    problems = []
+    fields = journeys.parse_frontmatter(text, problems)
+    if fields is None:
+        raise Invalid(f"{path} has no terminated front matter")
+    if problems:
+        raise Invalid(f"{path}: front matter has {'; '.join(problems)}")
+    return fields
+
+
+def sections(text, path):
+    """Map each `## S<n> -- <STATUS>` heading of a run record to its section body."""
+    found, marks = {}, list(re.finditer(r"^## .*$", text, re.M))
+    for i, mark in enumerate(marks):
+        if not re.match(r"## S\d", mark.group(0)):
             continue
-        key, sep, raw = line.partition(":")
-        if not sep:
-            raise Invalid(f"{path}: front matter line without a key: {line!r}")
-        raw = raw.split(" #")[0].strip()
-        if raw.startswith("{"):
-            if not raw.endswith("}"):
-                raise Invalid(f"{path}: `{key.strip()}` is not one inline map")
-            entries = {}
-            for part in filter(None, (p.strip() for p in raw[1:-1].split(","))):
-                name, sep, value = part.partition(":")
-                if not sep or name.strip() in entries:
-                    raise Invalid(f"{path}: `{key.strip()}` has a bad entry {part!r}")
-                entries[name.strip()] = value.strip()
-            raw = entries
-        fields[key.strip()] = raw
-    raise Invalid(f"{path} has unterminated front matter")
+        head = HEADING.match(mark.group(0))
+        if not head:
+            raise Invalid(
+                f"{path}: malformed section heading {mark.group(0)!r}"
+                " (want `## S<n> -- PASS|FAIL|BLOCKED|SKIPPED`)"
+            )
+        step = head.group(1)
+        if step in found:
+            raise Invalid(f"{path}: step {step} has two sections")
+        end = marks[i + 1].start() if i + 1 < len(marks) else len(text)
+        found[step] = (head.group(2).lower(), text[mark.end() : end])
+    return found
 
 
 def run_record(path, journey_path):
@@ -222,18 +243,23 @@ def run_record(path, journey_path):
         raise Invalid(f"{path}: no step passed, so the run is no pass")
     if fm["result"] != want:
         raise Invalid(f"{path}: result is {fm['result']!r}, the steps give {want!r}")
-    sections = {m.group(1): m.end() for m in BLOCKED.finditer(text)}
+    found = sections(text, path)
+    for step, (shown, _) in found.items():
+        if step not in steps:
+            raise Invalid(f"{path}: section for {step}, which `steps` does not name")
+        if shown != steps[step]:
+            raise Invalid(
+                f"{path}: `steps` marks {step} {steps[step]!r}, its section says {shown.upper()}"
+            )
     reasons = []
     for step, result in steps.items():
+        if result in ("fail", "blocked") and step not in found:
+            raise Invalid(
+                f"{path}: {result} step {step} has no `## {step} -- {result.upper()}` section"
+            )
         if result != "blocked":
             continue
-        if step not in sections:
-            raise Invalid(
-                f"{path}: blocked step {step} has no `## {step} -- BLOCKED` section"
-            )
-        body = text[sections[step] :]
-        following = re.search(r"^## ", body, re.M)
-        reason = REASON.search(body[: following.start()] if following else body)
+        reason = REASON.search(found[step][1])
         if not reason:
             raise Invalid(
                 f"{path}: blocked step {step} has no `Reason: <kind>: <text>` line"
@@ -251,7 +277,11 @@ def run_record(path, journey_path):
                 raise Invalid(
                     f"{path}: {key} {fm[key]!r} differs from the journey's {jfm.get(jkey)!r}"
                 )
-        ids = STEP.findall(journey_text)
+        ids = [
+            m.group(1)
+            for m in map(journeys.STEP_HEADING.match, journey_text.splitlines())
+            if m
+        ]
         if sorted(steps) != sorted(ids) or len(ids) != len(set(ids)):
             extra, absent = sorted(set(steps) - set(ids)), sorted(set(ids) - set(steps))
             raise Invalid(

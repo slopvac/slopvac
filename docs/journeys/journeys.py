@@ -34,9 +34,14 @@ def frontmatter_is_unterminated(text: str) -> bool:
     return all(line.strip() != "---" for line in lines[1:])
 
 
-def parse_frontmatter(text: str) -> dict | None:
+def parse_frontmatter(text: str, problems: list[str] | None = None) -> dict | None:
     """Parse the minimal YAML subset the format uses (scalars, inline
-    lists/dicts, no nesting). Returns None when absent or unterminated."""
+    lists/dicts, no nesting). Returns None when absent or unterminated.
+
+    A key or an inline-map entry that appears twice is appended to `problems`
+    (when given) as `duplicate key `k`` or `duplicate entry `k` in `m``; the
+    later value still wins, so a caller that ignores `problems` keeps the old
+    behavior."""
     lines = text.splitlines()
     if not lines or lines[0].strip() != "---":
         return None
@@ -48,6 +53,8 @@ def parse_frontmatter(text: str) -> dict | None:
             continue
         key, _, raw = line.partition(":")
         key, raw = key.strip(), raw.split(" #")[0].strip()
+        if key in fm and problems is not None:
+            problems.append(f"duplicate key `{key}`")
         if raw.startswith("[") and raw.endswith("]"):
             inner = raw[1:-1].strip()
             fm[key] = [v.strip() for v in inner.split(",") if v.strip()] if inner else []
@@ -56,6 +63,8 @@ def parse_frontmatter(text: str) -> dict | None:
             inner = raw[1:-1].strip()
             for part in filter(None, (p.strip() for p in inner.split(","))):
                 k, _, v = part.partition(":")
+                if k.strip() in entries and problems is not None:
+                    problems.append(f"duplicate entry `{k.strip()}` in `{key}`")
                 entries[k.strip()] = v.strip()
             fm[key] = entries
         else:
@@ -223,10 +232,12 @@ def lint_journey(jdir: Path, errors: list[str], seen_ids: dict) -> None:
     path = jdir / "journey.md"
     text = path.read_text(encoding="utf-8")
     rel = f"{jdir.name}/journey.md"
-    fm = parse_frontmatter(text)
+    problems: list[str] = []
+    fm = parse_frontmatter(text, problems)
     if not fm:
         errors.append(f"{rel}: missing or unterminated frontmatter")
         return
+    errors.extend(f"{rel}: frontmatter has {problem}" for problem in problems)
     for key in REQUIRED_KEYS:
         if key not in fm:
             errors.append(f"{rel}: frontmatter missing `{key}`")
@@ -275,11 +286,13 @@ def lint_journey(jdir: Path, errors: list[str], seen_ids: dict) -> None:
                 errors.append(f"{rel}:{n}: delta Δ{m.group(1)} references unknown step {ref}")
 
     for run in sorted((jdir / "runs").glob("*.md")) if (jdir / "runs").is_dir() else []:
-        rfm = parse_frontmatter(run.read_text(encoding="utf-8"))
+        run_problems: list[str] = []
+        rfm = parse_frontmatter(run.read_text(encoding="utf-8"), run_problems)
         rrel = f"{jdir.name}/runs/{run.name}"
         if not rfm:
             errors.append(f"{rrel}: missing frontmatter")
             continue
+        errors.extend(f"{rrel}: frontmatter has {problem}" for problem in run_problems)
         if rfm.get("journey") != jid:
             errors.append(f"{rrel}: journey `{rfm.get('journey')}` != `{jid}`")
         if rfm.get("result") not in {"pass", "fail", "blocked"}:

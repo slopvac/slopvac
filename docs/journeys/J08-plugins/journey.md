@@ -1,7 +1,7 @@
 ---
 id: J08
 title: Add, trust and publish plugins
-version: 3
+version: 4
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user, plugin-author]
@@ -37,6 +37,7 @@ J08_INDEX_PLUGIN=${J08_INDEX_PLUGIN:-terms}
 J08_OLD_VERSION=${J08_OLD_VERSION:-}
 command -v minisign > /dev/null
 ```
+- P8: S38 needs a signed fixture, `J08_REVOKED_FIXTURE`: a directory with `plugin/` (a data plugin of id `revoked-demo`, with a manifest and one category file) and `revocations.json`, the cache document (`schema_version`, `fetched_at`, `statement`, `minisig`) of a revocation list that the slopvac release root signed and whose `digests` name the `sha256` digest of that plugin's tree. The root secret key stays with the release workflow (`tests/test_revocation_list.py` builds the lists), so a run takes the fixture from release engineering and a run without it records S38 as `blocked` with an `environment` reason. No journey step signs a list, and none sets a release key: the candidate only trusts the key compiled into it.
 
 ## Steps
 
@@ -606,12 +607,15 @@ SRC=$("$VENV/bin/python" -c 'import tomllib; print(tomllib.load(open("../a/.slop
 rm -rf ../c; mkdir ../c; cd ../c; git init -q; printf 'schema_version = 3\n' > slopvac.toml
 ON plugins add "$ID" --source "$SRC" --format json > a.json 2> a.err; echo "oci exit=$?"
 cmp -s ../a/.slopvac/plugins.lock .slopvac/plugins.lock && echo "same lock as by id"
-sv_run "other namespace" o.txt env -u SLOPVAC_OFFLINE "$SLOPVAC" plugins add "$ID" --namespace acme; grep -o '^error\[[a-z0-9-]*\]' o.txt
+cd ..; rm -rf d; mkdir d; cd d; git init -q; printf 'schema_version = 3\n' > slopvac.toml
+rc=0; ON plugins add "$ID" --namespace acme --format json > o.json 2> o.err || rc=$?; echo "other namespace exit=$rc"
+"$VENV/bin/python" -c 'import json; a=json.load(open("o.json")); print(a["command"], a["error"]["code"], "result" in a)'
+[ ! -e .slopvac/plugins.lock ] && ! grep -q plugins slopvac.toml && echo "config and lock untouched"
 ```
 
-- **Expect:** `search exit=0` and one listing `('slopvac', '<id>', ['slopvac'], 'ghcr.io')`: the signed default index lists the plugin. `add exit=0`, then `<id> ^<version> True`: `plugins add` without `--source` resolves the id through the index and locks the newest version, with a caret requirement. `1 True ['key_id', 'not_before']`: the config holds one entry for the id, and the lock records the `oci://ghcr.io/slopvac/...` source with its verified signature. `1 True`: the add recorded one provenance floor, on `ghcr.io`. `pinned exit=0` and `>=0.1`. `oci exit=0` and `same lock as by id`. `other namespace exit=2` and `error[plugins-add-not-listed]`.
-- **Expect (negative):** no add writes a lock entry without a signature for an `oci://` source, and the refused add leaves the config and the lock of `c` as the `oci` add left them.
-- **Trace:** `docs/contract/plugins.md` section 8 (`plugins add` without `--source`, `plugins-add-not-listed`), `docs/contract/plugin-index.md` sections 5 to 7 (the default index is signed), `docs/reference/cli.md` (`plugins add`: `--source`, `--version`, `--namespace`, `--index`).
+- **Expect:** `search exit=0` and one listing `('slopvac', '<id>', ['slopvac'], 'ghcr.io')`: the signed default index lists the plugin. `add exit=0`, then `<id> ^<version> True`: `plugins add` without `--source` resolves the id through the index and locks the newest version, with a caret requirement. `1 True ['key_id', 'not_before']`: the config holds one entry for the id, and the lock records the `oci://ghcr.io/slopvac/...` source with its verified signature. `1 True`: the add recorded one provenance floor, on `ghcr.io`. `pinned exit=0` and `>=0.1`. `oci exit=0` and `same lock as by id`. `other namespace exit=2`, then `add plugins-add-not-listed False` and `config and lock untouched`. The refused add runs in a fresh project `d`: in `c` the id is already configured, and `plugins add` refuses a configured id with `config-invalid-value` before it resolves a namespace (`crates/slopvac-plugins/src/cli.rs:2193`), so a retry there would test the wrong refusal.
+- **Expect (negative):** no add writes a lock entry without a signature for an `oci://` source, and the refused add writes no lock and adds no `plugins` entry to the config of `d`.
+- **Trace:** `docs/contract/plugins.md` section 8 (`plugins add` without `--source`, `plugins-add-not-listed` at lines 175 to 180), `docs/contract/plugin-index.md` sections 5 to 7 (the default index is signed), `docs/reference/cli.md` (`plugins add`: `--source`, `--version`, `--namespace`, `--index`).
 
 ### S33 — Compare two versions with outdated and update {#S33}
 
@@ -800,6 +804,41 @@ cmp "$J/pbf/add.json" "$J/pbj/add.json" && echo "add: --json equals --format jso
 - **Expect (negative):** the alias gives no field that `--format json` lacks, and no run reaches the network.
 - **Trace:** `docs/reference/cli.md` (`--json`: alias for `--format json` of `plugins list`, `add`, `search`, `sync`, `outdated`, `update` and `publish`). S29 and S31 cover `search` and `publish`.
 
+### S38 — Refuse a revoked plugin from a cached revocation list {#S38}
+
+- **Do:** add the fixture plugin by path and trust it, so that both gates are open. Then place the signed revocation list of the fixture in the state directory as the cache, and run `plugins sync` and `lint` offline. Put the earlier cache back.
+
+```sh
+. "$JLIB"
+: "${J08_REVOKED_FIXTURE:?see P8}"
+J="$JROOT/work/j08"; cd "$J"; rm -rf rv; mkdir rv; cd rv; git init -q; printf 'schema_version = 3\n' > slopvac.toml
+cp -R "$J08_REVOKED_FIXTURE/plugin" plug
+printf 'Utilize the tool.\n' > u.md
+CACHE="$XDG_STATE_HOME/slopvac/revocations.json"; mkdir -p "$(dirname "$CACHE")"
+[ -e "$CACHE" ] && cp "$CACHE" cache.keep
+sv_run "add" a.json "$DENY" "$SLOPVAC" plugins add revoked-demo --source plug --format json
+sv_run "trust" t.txt "$DENY" "$SLOPVAC" plugins trust revoked-demo
+"$VENV/bin/python" - "$J08_REVOKED_FIXTURE/revocations.json" <<'EOF2'
+import json, sys, tomllib
+lock = [p for p in tomllib.load(open(".slopvac/plugins.lock", "rb"))["plugins"] if p["id"] == "revoked-demo"][0]
+cache = json.load(open(sys.argv[1]))
+named = json.loads(cache["statement"])["digests"]
+print(sorted(cache), lock["digest"] in named)
+EOF2
+cp "$J08_REVOKED_FIXTURE/revocations.json" "$CACHE"; cp "$CACHE" cache.placed
+rc=0; "$DENY" "$SLOPVAC" plugins sync --format json > s.json 2> s.err || rc=$?; echo "sync exit=$rc"
+"$VENV/bin/python" -c 'import json; d=json.load(open("s.json")); print(d["command"], d["error"]["code"], "result" in d)'
+rc=0; "$DENY" "$SLOPVAC" lint --format json u.md > l.json 2> l.err || rc=$?; echo "lint exit=$rc"
+grep -o '^error\[[a-z0-9-]*\]' l.err | head -1
+"$VENV/bin/python" -c 'import json; d=json.load(open("l.json")); print([f["rule_id"] for x in d.get("documents", []) for f in x["findings"] if f["rule_id"].startswith("revoked-demo:")])' || echo "no report"
+cmp "$CACHE" cache.placed && echo "cache unchanged"
+if [ -e cache.keep ]; then cp cache.keep "$CACHE"; else rm -f "$CACHE"; fi
+```
+
+- **Expect:** `add exit=0` and `trust exit=0`: the plugin is trusted before the list exists, and `plugins add` of a path source needs no network. The fixture check prints `['fetched_at', 'minisig', 'schema_version', 'statement'] True`: the cache holds the release-signed statement and names the digest that the lock pins. `sync exit=2`, then `sync plugin-revoked False`: a failure document with an `error` object and no `result`. `lint exit=2`, then `error[plugin-revoked]`, then `[]`: no rule of the plugin runs, although the trust store still holds its hash. `cache unchanged`: the offline commands read the cache and write nothing.
+- **Expect (negative):** a revoked plugin is not usable because it is trusted, and neither command fetches the list: both run under `"$DENY"`. A list that does not verify gives `revocation-cache-invalid` instead (`docs/contract/policies.md`), so the `plugin-revoked` exit proves that the signature of the fixture verified against the compiled release key.
+- **Trace:** `docs/contract/policies.md:601` (`plugin-revoked`: `plugins sync` and the synced-plugin load refuse a locked artifact that the cached list names, "also when its hash is trusted"), `docs/contract/policies.md` section 1.7 and the `revocation-cache-invalid` row (the cache is read offline, never refreshed), `docs/contract/threat-model.md` R3, `crates/slopvac/tests/synced_signature.rs:585-640` (the same refusal at the library level). A list that the release root signs is the only one the candidate accepts, so P8 supplies it.
+
 ## Success criteria
 
 - SC1: The refusals of S3, S14, S15, S16, S24 and S28 give the exit code and the code that each Expect names, and 0 files change in the trust store (S14, S15), the plugin directory (S3, S16), or the config and lock (S24).
@@ -808,6 +847,7 @@ cmp "$J/pbf/add.json" "$J/pbj/add.json" && echo "add: --json equals --format jso
 - SC4: S16 gives two layouts with the same digest from the same inputs, and both builds exit 0.
 - SC5: No step pushes a plugin (S31 runs `plugins publish` only to its refusals), and no step but S32 and S33 reaches the network. Every other step that adds, syncs, trusts or lints with a plugin runs under `"$DENY"`, and S19 ends with exit 2 for `sync`, `search` and `update`.
 - SC6: S26 refuses a changed plugin tree in 3 of 3 commands (`sync`, `status`, `lint`) and leaves the lock byte-identical.
+- SC9: S38 refuses the revoked, trusted plugin in 2 of 2 commands (`sync`, `lint`) with `plugin-revoked`, from the cache alone and with the network denied.
 - SC8: S32 locks the plugin by id with a verified signature and 1 provenance floor, S33 moves the lock from the old to the newer version, S34 refuses the unsigned entry in 3 of 3 commands, and S35 moves 1 pin to the new key.
 - SC7: S29 gives 3 listings for the 2 extra indexes with both `acme/terms-plus` entries marked `conflicting`, `--index` limits the result to one index, and `--json` equals `--format json` byte for byte. S30 and S31 exit 2 with the documented code for every refusal, and push nothing.
 
@@ -844,3 +884,6 @@ cmp "$J/pbf/add.json" "$J/pbj/add.json" && echo "add: --json equals --format jso
 - **Δ3** 2026-12-23 · S32, S33, S34, S35 · behavior-change
   The index add, the version update, the provenance floor and a successful rotation are steps of 3.0 behaviour against the signed default index and its revocation list, with the network on.
   Evidence: `docs/contract/plugins.md` sections 7 and 8, `docs/contract/plugin-index.md` section 5 · by: journey-scribe (intent-gated)
+- **Δ4** 2026-12-24 · S32, +S38 · behavior-change
+  S32 tests the namespace refusal in a fresh project, because a configured id is refused before namespace resolution. S38 proves that a cached, release-signed revocation list overrides existing trust offline.
+  Evidence: `docs/contract/plugins.md:175-180`, `docs/contract/policies.md:601` · by: journey-scribe (intent-gated)

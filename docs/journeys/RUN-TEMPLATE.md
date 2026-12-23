@@ -27,6 +27,11 @@ below with one `Reason:` line of one of these kinds:
   `minisign`, a sandbox that exits 125 or no registry access.
 - `Reason: prior-failure: <step>` when an earlier failed step owns the defect.
 
+`BLOCKED` appears only in a section heading of a step that `steps` marks blocked, and in no
+other step's section: a pass whose section says BLOCKED is a contradiction that the check
+refuses. Records from before 3.0 (no `candidate`, and a Unicode dash in headings) stay as history; see
+FORMAT.md, Run files.
+
 Delete this comment in the record.
 -->
 
