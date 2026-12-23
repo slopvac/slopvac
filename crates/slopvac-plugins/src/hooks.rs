@@ -398,9 +398,9 @@ pub(crate) fn checked<T>(
     slopvac_plugin::checked(v, overflow, read)
 }
 
-/// The error for a number that no finite `f64` holds, where a typed reader reads it.
-pub(crate) fn non_finite() -> PluginError {
-    invalid(crate::messages::trust::StrictPhrase::NonFinite.as_static())
+/// The error for a number that no finite `f64` holds, where a typed reader reads it, at `place`.
+pub(crate) fn non_finite(place: &str) -> PluginError {
+    invalid(crate::messages::trust::StrictPhrase::NonFinite.as_static()).under(place)
 }
 
 /// Decode `v` as `T` through [`crate::typed::from_value`], so a struct given as an array is

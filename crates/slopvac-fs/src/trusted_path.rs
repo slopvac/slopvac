@@ -496,10 +496,11 @@ mod tests {
         let foreign = if me == 1 { 2 } else { 1 };
         let found = |host: &Fake| find_in("tool", &path, &l.project, host);
         assert_eq!(found(&Fake::me()), Some(tool.clone()));
-        let claimed = Fake::me()
-            .claim(&l.trusted, foreign, 0, 0o755)
-            .claim(&tool, foreign, 0, 0o755);
-        assert_eq!(found(&claimed), None);
+        // One owner at a time: either check alone refuses it.
+        let foreign_program = Fake::me().claim(&tool, foreign, 0, 0o755);
+        assert_eq!(found(&foreign_program), None, "the program's owner");
+        let foreign_directory = Fake::me().claim(&l.trusted, foreign, 0, 0o755);
+        assert_eq!(found(&foreign_directory), None, "the directory's owner");
     }
 
     /// A program that root owns, under directories that root owns, is trusted for a user who

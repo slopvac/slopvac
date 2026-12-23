@@ -285,7 +285,9 @@ pub(crate) fn reads_overflow(kind: Kind, params: &Value, overflow: &Overflow) ->
         _ => &[],
     };
     whole.iter().any(|at| !overflow.under(at).is_empty())
-        || overflow.is_read_by(params, |v| read_params(kind, v))
+        || overflow
+            .first_read_by(params, |v| read_params(kind, v))
+            .is_some()
 }
 
 /// The params decoding of [`run`] for `kind`, without the handler call.

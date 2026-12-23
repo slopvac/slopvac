@@ -407,8 +407,8 @@ impl Plugin {
             .map_err(CompleteError::Host)?;
         let ids: Vec<&str> = request.items.iter().map(|i| i.id.as_str()).collect();
         let read = |v: &Value| check_completions(v, &ids);
-        if result.overflow.is_read_by(&result.value, read) {
-            return Err(CompleteError::Refused(non_finite()));
+        if let Some(place) = result.overflow.first_read_by(&result.value, read) {
+            return Err(CompleteError::Refused(non_finite(place)));
         }
         read(&result.value)
     }

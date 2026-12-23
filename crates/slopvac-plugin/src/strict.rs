@@ -159,13 +159,18 @@ impl Overflow {
         )
     }
 
-    /// Whether `read` reads one of these places in `value`.
+    /// The first of these places that `read` reads in `value`, relative to it: where a
+    /// non-finite number sits that the reader would take.
     ///
     /// A typed reader takes either a number or a string at each place it reads, never both,
     /// and a reader of anything else takes neither. So a place where `read` refuses `0` or
     /// `"x"` is one it reads; a place where it takes both is one it ignores.
-    pub fn is_read_by<T, E>(&self, value: &Value, read: impl Fn(&Value) -> Result<T, E>) -> bool {
-        self.0.iter().any(|p| {
+    pub fn first_read_by<T, E>(
+        &self,
+        value: &Value,
+        read: impl Fn(&Value) -> Result<T, E>,
+    ) -> Option<&str> {
+        self.0.iter().map(String::as_str).find(|p| {
             [Value::from(0), Value::from("x")].into_iter().any(|probe| {
                 let mut v = value.clone();
                 if let Some(slot) = v.pointer_mut(p) {

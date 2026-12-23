@@ -39,7 +39,7 @@ fn cases() -> Vec<(&'static str, String)> {
         ),
         (
             "ProtocolViolation",
-            PluginError::ProtocolViolation(h()).to_string(),
+            PluginError::ProtocolViolation(h().into()).to_string(),
         ),
         (
             "OutputInvalid",

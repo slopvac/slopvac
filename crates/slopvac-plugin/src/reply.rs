@@ -327,15 +327,15 @@ pub fn match_entries<'a>(
 /// 2.2). A place that `read` ignores, such as an extension field, leaves the value valid.
 ///
 /// # Errors
-/// [`ReplyError::NonFinite`] for a non-finite number that `read` reads, and whatever `read`
-/// returns.
+/// [`ReplyError::NonFinite`], placed at the number, for a non-finite number that `read` reads,
+/// and whatever `read` returns.
 pub fn checked<T, E: From<ReplyError>>(
     v: &Value,
     overflow: &Overflow,
     read: impl Fn(&Value) -> Result<T, E>,
 ) -> Result<T, E> {
-    if overflow.is_read_by(v, &read) {
-        return Err(ReplyError::NonFinite.into());
+    if let Some(place) = overflow.first_read_by(v, &read) {
+        return Err(ReplyError::NonFinite.at(place).into());
     }
     read(v)
 }

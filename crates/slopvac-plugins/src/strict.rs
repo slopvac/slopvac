@@ -179,12 +179,12 @@ mod tests {
             (r#"{"x":{"deep":[1e999]}}"#, false),
         ] {
             let (v, overflow) = parse_wire(text.as_bytes()).unwrap();
-            assert_eq!(overflow.is_read_by(&v, read), typed, "{text}");
+            assert_eq!(overflow.first_read_by(&v, read).is_some(), typed, "{text}");
         }
         // A struct of optional fields cannot take the null placeholder for itself.
         let (v, overflow) = parse_wire(br#"{"x":1e999}"#).unwrap();
         let x = overflow.under("/x");
-        assert!(x.is_read_by(&v["x"], read));
+        assert_eq!(x.first_read_by(&v["x"], read), Some(""));
     }
 
     #[test]

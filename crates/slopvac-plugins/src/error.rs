@@ -130,8 +130,12 @@ pub enum PluginError {
         stderr: String,
     },
     /// A framing error, a limit breach or a duplicate key.
-    #[error("{}", messages::protocol_violation(.0))]
-    ProtocolViolation(String),
+    ///
+    /// Its refusal carries the JSON Pointer of the offending value in the message when the
+    /// message broke a rule the strict reader or the envelope check names, and is empty for a
+    /// failure of the stream as a whole.
+    #[error("{}", messages::protocol_violation(&.0.reason))]
+    ProtocolViolation(Refusal),
     /// A result does not match its schema or breaks a rule such as span bounds. The refusal
     /// carries the JSON Pointer of the offending value.
     #[error("{}", messages::output_invalid(&.0.reason))]
@@ -209,12 +213,13 @@ impl From<&serde_json::Error> for EncodeCause {
 }
 
 impl PluginError {
-    /// The JSON Pointer of the value that an [`PluginError::OutputInvalid`] refused, relative to
-    /// the result; `None` for every other error.
+    /// The JSON Pointer of the value that a [`PluginError::OutputInvalid`] refused, relative to
+    /// the result, or that a [`PluginError::ProtocolViolation`] refused, relative to the message;
+    /// `None` for every other error.
     #[must_use]
     pub fn pointer(&self) -> Option<&str> {
         match self {
-            Self::OutputInvalid(r) => Some(&r.pointer),
+            Self::OutputInvalid(r) | Self::ProtocolViolation(r) => Some(&r.pointer),
             _ => None,
         }
     }

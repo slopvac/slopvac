@@ -694,10 +694,15 @@ impl Shared {
     }
 
     fn violation(&self, msg: impl Into<String>) {
-        self.fail(PluginError::ProtocolViolation(messages::named(
-            &self.name,
-            &msg.into(),
-        )));
+        self.violation_at(Refusal::new(msg));
+    }
+
+    /// `violation` for a refusal that keeps the pointer to the refused value.
+    fn violation_at(&self, refusal: Refusal) {
+        self.fail(PluginError::ProtocolViolation(Refusal {
+            reason: messages::named(&self.name, &refusal.reason),
+            pointer: refusal.pointer,
+        }));
     }
 
     /// Route one message. `Ok(true)` means a pending request got its reply.
@@ -706,7 +711,7 @@ impl Shared {
         msg: &Value,
         overflow: &Overflow,
         unsolicited: &mut u32,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, Refusal> {
         let unmatched = |n: &mut u32| {
             *n += 1;
             // Counts even when the message also crosses the plugin's own cap.
@@ -719,8 +724,9 @@ impl Shared {
             } else {
                 charged.map(|()| false)
             }
+            .map_err(Refusal::new)
         };
-        let (id, reply) = match read_envelope(msg, overflow).map_err(|r| r.reason)? {
+        let (id, reply) = match read_envelope(msg, overflow)? {
             Envelope::Unsolicited => return unmatched(unsolicited),
             Envelope::Reply { id, reply } => (id, reply),
         };
@@ -903,10 +909,10 @@ fn reader_loop(shared: &Shared, stdout: impl Read, limits_ready: &Receiver<()>) 
                 }
                 let (msg, overflow) = match strict::parse_wire(&body) {
                     Ok(v) => v,
-                    Err(m) => return shared.violation(m.reason),
+                    Err(m) => return shared.violation_at(m),
                 };
                 match shared.dispatch(&msg, &overflow, &mut unsolicited) {
-                    Err(m) => return shared.violation(m),
+                    Err(m) => return shared.violation_at(m),
                     Ok(true) if !negotiated => {
                         if limits_ready.recv().is_err() {
                             return;
@@ -1674,7 +1680,7 @@ impl Plugin {
     ) -> Result<Self, StartError> {
         if let Some(m) = cfg.budget.breach() {
             return Err(StartError {
-                error: PluginError::ProtocolViolation(messages::named(&spec.name, &m)),
+                error: PluginError::ProtocolViolation(messages::named(&spec.name, &m).into()),
                 teardown: Teardown::default(),
             });
         }
@@ -1688,7 +1694,7 @@ impl Plugin {
             .budget
             .admit(|| spawn(spec, launch, cfg))
             .map_err(|m| StartError {
-                error: PluginError::ProtocolViolation(messages::named(&spec.name, &m)),
+                error: PluginError::ProtocolViolation(messages::named(&spec.name, &m).into()),
                 teardown: Teardown::default(),
             })??;
         let group = Arc::clone(&conn.shared.group);
@@ -1737,19 +1743,19 @@ impl Plugin {
             }
             Err(e) => return Err(e),
         };
-        if result
+        if let Some(place) = result
             .overflow
-            .is_read_by(&result.value, |v| InitializeResult::deserialize(v))
+            .first_read_by(&result.value, |v| InitializeResult::deserialize(v))
         {
             return Err(PluginError::OutputInvalid(
-                messages::named(
+                Refusal::new(messages::named(
                     &spec.name,
                     &HostText::InitializeResult {
                         error: StrictPhrase::NonFinite.as_static().to_owned(),
                     }
                     .to_string(),
-                )
-                .into(),
+                ))
+                .at(place),
             ));
         }
         let reply: InitializeResult =
@@ -1975,7 +1981,7 @@ impl Plugin {
                 Ok(w) if w.is_null() => acknowledged = true,
                 Ok(_) => {
                     refused = Some(PluginError::ProtocolViolation(
-                        HostPhrase::ShutdownNotNull.as_static().to_owned(),
+                        HostPhrase::ShutdownNotNull.as_static().into(),
                     ));
                 }
                 // While shutting down, an end of the stream or of the process fails the
@@ -2011,7 +2017,7 @@ impl Plugin {
         let stdout_drained =
             shared.reader_done.recv_timeout(DRAIN_WAIT) != Err(RecvTimeoutError::Timeout);
         let violation = match lock(&shared.dead).as_ref() {
-            Some(PluginError::ProtocolViolation(m)) => Some(m.clone()),
+            Some(PluginError::ProtocolViolation(r)) => Some(r.reason.clone()),
             _ => None,
         };
         if left_unanswered {
