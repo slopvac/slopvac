@@ -22,7 +22,8 @@ const ZERO_SCORE_MULTIPLE: f64 = 4.0;
 const MAX_SUGGESTION_PENALTY: f64 = 15.0;
 /// The suggestion density at which that penalty is spent.
 const SUGGESTION_PENALTY_FULL_AT: f64 = 6.0;
-/// The rule whose findings `Thresholds::max_unicode_dashes` counts.
+/// The rule whose findings `Thresholds::max_unicode_dashes` counts when the caller gives no
+/// dash count of the source.
 const UNICODE_DASH_RULE: &str = "prose-format.no-unicode-dash";
 
 /// A category as the scorer needs it.
@@ -234,6 +235,7 @@ fn failure_reasons(
     overall: f64,
     thresholds: &Thresholds,
     unchecked: &[Notice],
+    dashes: Option<usize>,
 ) -> Vec<String> {
     let errors = count(gated, Severity::Error);
     let warnings = count(gated, Severity::Warning);
@@ -258,10 +260,12 @@ fn failure_reasons(
         reasons.push(crate::messages::EngineText::GateWarnings { warnings, limit }.to_string());
     }
     if let Some(limit) = thresholds.max_unicode_dashes {
-        let dashes = findings
-            .iter()
-            .filter(|f| f.rule_id().local() == UNICODE_DASH_RULE)
-            .count();
+        let dashes = dashes.unwrap_or_else(|| {
+            findings
+                .iter()
+                .filter(|f| f.rule_id().local() == UNICODE_DASH_RULE)
+                .count()
+        });
         if dashes > limit {
             reasons.push(crate::messages::EngineText::GateDashes { dashes, limit }.to_string());
         }
@@ -344,6 +348,22 @@ pub fn score_document(
     thresholds: &Thresholds,
     unchecked: &[Notice],
 ) -> Scoring {
+    score_document_counting(findings, words, categories, thresholds, unchecked, None)
+}
+
+/// [`score_document`] with the number of Unicode em and en dashes in the document's source.
+/// `max_unicode_dashes` gates on this count, so it holds when the `no-unicode-dash` rule is
+/// off. `None` counts the findings of that rule instead, for a document whose source the
+/// caller does not hold.
+#[must_use]
+pub fn score_document_counting(
+    findings: &[Finding],
+    words: usize,
+    categories: &BTreeMap<CategoryName, CategoryInfo>,
+    thresholds: &Thresholds,
+    unchecked: &[Notice],
+    dashes: Option<usize>,
+) -> Scoring {
     let mut by_category: BTreeMap<&CategoryName, Vec<&Finding>> =
         categories.keys().map(|k| (k, Vec::new())).collect();
     for finding in findings {
@@ -390,6 +410,7 @@ pub fn score_document(
         overall,
         thresholds,
         unchecked,
+        dashes,
     );
     let all: Vec<&Finding> = findings.iter().collect();
     let per = if measurable(words) {

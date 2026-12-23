@@ -47,7 +47,7 @@ use crate::messages::EngineNotice;
 use crate::metrics::{self, Subject};
 use crate::prepare::{Frame, Prepared, ProseBlock, Sentences, Unit, html_file, with_html_prose};
 use crate::rst::{RstAdapter, RstError, RstOptions};
-use crate::score::{CategoryInfo, score_document};
+use crate::score::{CategoryInfo, score_document_counting};
 use crate::settings::{Level, Settings};
 use crate::skip::{self, SkipRanges};
 use crate::structure::{self, Check};
@@ -698,6 +698,8 @@ pub(crate) struct Counts {
     pub(crate) words: usize,
     pub(crate) sentences: usize,
     pub(crate) paragraphs: usize,
+    /// The Unicode em and en dashes in the source, when the document's text is at hand.
+    pub(crate) unicode_dashes: Option<usize>,
 }
 
 /// The result of one lint run, as [`Engine::lint_outcome`] returns it.
@@ -1768,6 +1770,16 @@ impl Engine {
                 words,
                 sentences: prepared.sentence_count(),
                 paragraphs: prepared.paragraph_count(),
+                // The characters the `no-unicode-dash` rule matches, counted over the whole
+                // source as that raw-scope rule scans it, so the ceiling holds when the rule
+                // is off.
+                unicode_dashes: Some(
+                    input
+                        .source
+                        .chars()
+                        .filter(|c| matches!(c, '\u{2014}' | '\u{2013}'))
+                        .count(),
+                ),
             },
             findings,
             unchecked,
@@ -1788,13 +1800,15 @@ impl Engine {
             words,
             sentences,
             paragraphs,
+            unicode_dashes,
         } = counts;
-        let scoring = score_document(
+        let scoring = score_document_counting(
             &findings,
             words,
             &self.categories,
             &self.settings.thresholds,
             &unchecked,
+            unicode_dashes,
         );
         Document {
             path: NonEmptyString::new(path).unwrap_or_else(|_| {
