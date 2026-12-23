@@ -131,11 +131,6 @@ pub struct Document {
     /// code, and their source can hold elements that the HTML parser skips. In source order.
     /// The HTML and reStructuredText paths fill this.
     pub unindexed_code: Vec<Span>,
-    /// The spans of the table-cell blocks that continue the cell of an earlier block. An HTML
-    /// cell with block children, `<td><p>a</p><p>b</p></td>`, is one block for each child, and
-    /// the later ones are listed here. A cell of a Markdown, MDX or reStructuredText table is
-    /// one block, so those paths leave this empty. In source order.
-    pub cell_continuations: Vec<Span>,
 }
 
 fn body_text(source: &PositionError) -> String {

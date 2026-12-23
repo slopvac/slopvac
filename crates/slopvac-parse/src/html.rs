@@ -334,9 +334,6 @@ struct Table {
     /// The cell being read, as row and column. Each table keeps its own, so the cell of an
     /// outer table comes back when an inner table ends.
     cell: Option<(usize, usize)>,
-    /// The blocks the cell being read has produced so far. A cell with block children such as
-    /// `<td><p>a</p><p>b</p></td>` is several blocks of one cell.
-    fragments: usize,
 }
 
 enum Step {
@@ -350,8 +347,6 @@ struct Walker<'a> {
     text: &'a str,
     blocks: Vec<Block>,
     code_spans: Vec<Span>,
-    /// The spans of the cell blocks after the first of their cell.
-    cell_continuations: Vec<Span>,
     prose: Prose,
     headings: Vec<u8>,
     tables: Vec<Table>,
@@ -369,7 +364,6 @@ impl<'a> Walker<'a> {
             text,
             blocks: Vec::new(),
             code_spans: Vec::new(),
-            cell_continuations: Vec::new(),
             prose: Prose::new(Rc::clone(&map)),
             headings: Vec::new(),
             tables: Vec::new(),
@@ -402,18 +396,15 @@ impl<'a> Walker<'a> {
         let Self {
             mut blocks,
             mut code_spans,
-            mut cell_continuations,
             ..
         } = self;
         blocks.sort_by_key(|b| (b.span.start(), std::cmp::Reverse(b.span.end())));
         code_spans.sort_by_key(Span::start);
-        cell_continuations.sort_by_key(Span::start);
         Document {
             blocks,
             code_spans,
             html_blocks: Vec::new(),
             unindexed_code: Vec::new(),
-            cell_continuations,
         }
     }
 
@@ -555,7 +546,6 @@ impl<'a> Walker<'a> {
                 if let Some(table) = self.tables.last_mut() {
                     let row = table.row.unwrap_or(0);
                     table.cell = Some((row, table.column));
-                    table.fragments = 0;
                     table.column += 1;
                 }
             }
@@ -690,18 +680,9 @@ impl<'a> Walker<'a> {
         };
         if let Some((projection, first, last)) = self.prose.take() {
             let containers = self.copy_containers();
-            let span = self.span(first, last);
-            if matches!(kind, BlockKind::TableCell { .. })
-                && let Some(table) = self.tables.last_mut()
-            {
-                if table.fragments > 0 {
-                    self.cell_continuations.push(span);
-                }
-                table.fragments += 1;
-            }
             self.blocks.push(Block {
                 kind,
-                span,
+                span: self.span(first, last),
                 projection: Some(projection),
                 containers,
             });

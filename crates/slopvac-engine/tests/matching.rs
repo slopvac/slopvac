@@ -662,17 +662,7 @@ fn a_sentence_rule_matches_the_second_sentence_of_a_table_cell_at_its_exact_posi
 
 #[rstest]
 #[case::mdx("a.mdx", "|H|\n|-|\n|Stop it. Then wait.|\n", 3)]
-#[case::standalone_html(
-    "a.html",
-    "<table>\n<tr>\n<td>Stop it. Then wait.</td>\n</tr>\n</table>\n",
-    3
-)]
-#[case::standalone_html_two_paragraphs(
-    "a.html",
-    "<table><tr><td><p>Stop it.</p><p>Then wait.</p></td></tr></table>\n",
-    1
-)]
-fn a_sentence_rule_matches_a_later_sentence_of_an_mdx_or_html_cell_at_its_exact_position(
+fn a_sentence_rule_matches_a_later_sentence_of_an_mdx_cell_at_its_exact_position(
     #[case] path: &str,
     #[case] source: &str,
     #[case] line: usize,
@@ -682,12 +672,7 @@ fn a_sentence_rule_matches_a_later_sentence_of_an_mdx_or_html_cell_at_its_exact_
         &json!({"kind": "pattern", "pattern": r"^Then wait"}),
         &json!({"scope": "sentence"}),
     )]);
-    let input = if path == "a.mdx" {
-        Input::mdx(path, source)
-    } else {
-        Input::html(path, source)
-    };
-    let doc = e.lint(&input).unwrap();
+    let doc = e.lint(&Input::mdx(path, source)).unwrap();
     assert_eq!(doc.findings.len(), 1, "{:?}", doc.findings);
     let f = &doc.findings[0];
     let at = source.find("Then wait").unwrap();
@@ -695,6 +680,22 @@ fn a_sentence_rule_matches_a_later_sentence_of_an_mdx_or_html_cell_at_its_exact_
     assert_eq!((span.start(), span.end()), (at, at + "Then wait".len()));
     assert_eq!(f.start().line(), line);
     assert_eq!(f.matched_text(), "Then wait");
+}
+
+/// Pins today's behaviour of standalone HTML, which the table-cell sentence promise leaves
+/// out (bead slopvac-8l4.24.68): `lint` joins the text of a source line into one paragraph, so
+/// a sentence runs across adjacent cells. Markdown and MDX cells are split apart; see the
+/// MDX case above. When the bead lands, this must flip to one finding at `Next one`.
+#[test]
+fn standalone_html_cells_on_one_line_still_share_a_sentence() {
+    let e = engine(&[rule(
+        "second",
+        &json!({"kind": "pattern", "pattern": r"^Next one"}),
+        &json!({"scope": "sentence"}),
+    )]);
+    let source = "<table><tr><td>No period</td><td>Next one.</td></tr></table>\n";
+    let doc = e.lint(&Input::html("a.html", source)).unwrap();
+    assert!(doc.findings.is_empty(), "{:?}", doc.findings);
 }
 
 #[test]

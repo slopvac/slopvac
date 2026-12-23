@@ -132,6 +132,20 @@ fn a_reporting_verb_needs_a_clause_not_a_direct_object() {
 
 /// "Hold" modifies "times" here, so "that" would make the sentence wrong. "Done means these
 /// hold:" is the clause shape the branch exists for.
+/// A clause that ends the sentence with a listed finite verb fires, as it did in 2.x, and a
+/// direct object does not. "A green light means the service runs." and "A green light means a
+/// successful run." differ only in the last word.
+#[test]
+fn a_listed_verb_that_ends_the_clause_still_fires() {
+    check(&[
+        ("A green light means the service runs.", true),
+        ("A green light means a successful run.", false),
+        ("The log shows the job fails.", true),
+        ("Check the release notes.", false),
+        ("Check the error messages.", false),
+    ]);
+}
+
 #[test]
 fn these_hold_as_a_noun_compound_is_not_a_clause() {
     check(&[

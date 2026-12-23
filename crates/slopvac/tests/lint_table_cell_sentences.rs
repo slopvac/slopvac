@@ -9,7 +9,6 @@
 
 use std::fs;
 
-use rstest::rstest;
 use serde_json::Value;
 use snapbox::cmd::{Command, cargo_bin};
 
@@ -32,9 +31,17 @@ fn findings(source: &str) -> Vec<Value> {
 
 /// Lint `source` as `doc.md` with the config `config` and return its findings.
 fn findings_with(source: &str, config: &str) -> Vec<Value> {
+    findings_of(&[("doc.md", source)], config).remove(0)
+}
+
+/// Lint every `(name, source)` in one run with the config `config` and return the findings of
+/// each document, in the order given.
+fn findings_of(docs: &[(&str, &str)], config: &str) -> Vec<Vec<Value>> {
     let dir = tempfile::tempdir().expect("tempdir");
     fs::write(dir.path().join("slopvac.toml"), config).expect("write config");
-    fs::write(dir.path().join("doc.md"), source).expect("write doc");
+    for (name, source) in docs {
+        fs::write(dir.path().join(name), source).expect("write doc");
+    }
     let mut cmd = Command::new(cargo_bin!("slopvac"));
     for var in [
         "SLOPVAC_OFFLINE",
@@ -48,15 +55,22 @@ fn findings_with(source: &str, config: &str) -> Vec<Value> {
         .env("NO_COLOR", "1")
         .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .current_dir(dir.path())
-        .args(["lint", "--format", "json", "doc.md"])
+        .args(["lint", "--format", "json"])
+        .args(docs.iter().map(|(name, _)| name))
         .output()
         .expect("run");
     let report: Value = serde_json::from_slice(&out.stdout)
         .unwrap_or_else(|e| panic!("a JSON report ({e}): {out:?}"));
-    report["documents"][0]["findings"]
-        .as_array()
-        .expect("findings")
-        .clone()
+    let documents = report["documents"].as_array().expect("documents");
+    docs.iter()
+        .map(|(name, _)| {
+            let doc = documents
+                .iter()
+                .find(|d| d["path"].as_str().is_some_and(|p| p.ends_with(name)))
+                .unwrap_or_else(|| panic!("a document for {name}: {report:?}"));
+            doc["findings"].as_array().expect("findings").clone()
+        })
+        .collect()
 }
 
 /// The rule ids of `findings`, in report order.
@@ -108,27 +122,39 @@ fn a_single_long_sentence_in_a_cell_still_fires() {
 /// counted as one. `want` is the count for each rule in [`SENTENCE_RULES`]: what is left are
 /// single sentences over the limit. `plugin-protocol-666` was one finding of a single
 /// 24-word sentence before and stays so.
-#[rstest]
-#[case::engineering_258("engineering-258.md", [0, 0, 4, 0])]
-#[case::engineering_119("engineering-119.md", [0, 0, 0, 0])]
-#[case::engineering_216("engineering-216.md", [0, 0, 0, 0])]
-#[case::engineering_251("engineering-251.md", [2, 0, 2, 1])]
-#[case::policies_45("policies-45.md", [0, 0, 1, 0])]
-#[case::plugin_protocol_290("plugin-protocol-290.md", [0, 0, 1, 0])]
-#[case::plugin_protocol_666("plugin-protocol-666.md", [0, 0, 0, 1])]
-fn a_docs_row_fires_only_on_its_long_single_sentences(
-    #[case] name: &str,
-    #[case] want: [usize; 4],
-) {
-    let path = format!(
-        "{}/tests/fixtures/table_cells/{name}",
-        env!("CARGO_MANIFEST_DIR")
-    );
-    let source = fs::read_to_string(&path).expect("read fixture");
-    let found = findings_with(&source, STE_CONFIG);
-    let ids = rule_ids(&found);
-    let got = SENTENCE_RULES.map(|rule| ids.iter().filter(|id| **id == rule).count());
-    assert_eq!(got, want, "{found:?}");
+/// One run lints all of the rows; `want` is the count for each rule in [`SENTENCE_RULES`].
+#[test]
+fn a_docs_row_fires_only_on_its_long_single_sentences() {
+    let rows: [(&str, [usize; 4]); 7] = [
+        ("engineering-258.md", [0, 0, 4, 0]),
+        ("engineering-119.md", [0, 0, 0, 0]),
+        ("engineering-216.md", [0, 0, 0, 0]),
+        ("engineering-251.md", [2, 0, 2, 1]),
+        ("policies-45.md", [0, 0, 1, 0]),
+        ("plugin-protocol-290.md", [0, 0, 1, 0]),
+        ("plugin-protocol-666.md", [0, 0, 0, 1]),
+    ];
+    let sources: Vec<String> = rows
+        .iter()
+        .map(|(name, _)| {
+            let path = format!(
+                "{}/tests/fixtures/table_cells/{name}",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            fs::read_to_string(&path).expect("read fixture")
+        })
+        .collect();
+    let docs: Vec<(&str, &str)> = rows
+        .iter()
+        .zip(&sources)
+        .map(|((name, _), source)| (*name, source.as_str()))
+        .collect();
+    let found = findings_of(&docs, STE_CONFIG);
+    for (((name, want), found), _) in rows.iter().zip(&found).zip(&sources) {
+        let ids = rule_ids(found);
+        let got = SENTENCE_RULES.map(|rule| ids.iter().filter(|id| **id == rule).count());
+        assert_eq!(got, *want, "{name}: {found:?}");
+    }
 }
 
 #[test]

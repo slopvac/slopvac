@@ -36,7 +36,6 @@ pub(crate) fn finish(mut blocks: Vec<Block>, mut code_spans: Vec<Span>) -> Docum
         code_spans,
         html_blocks: Vec::new(),
         unindexed_code: Vec::new(),
-        cell_continuations: Vec::new(),
     }
 }
 

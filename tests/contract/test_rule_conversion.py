@@ -265,9 +265,7 @@ def test_rule_conversion_carries_allowlist_comparison_exceptions_and_drops_nulls
         ("code-span", {"name": "code-span"}),
     ],
 )
-def test_only_the_mechanical_exceptions_become_detectors(
-    name: str, want: dict
-) -> None:
+def test_only_the_mechanical_exceptions_become_detectors(name: str, want: dict) -> None:
     rule = convert.convert_rule(
         {
             "id": "r",
@@ -400,9 +398,7 @@ def _shipped_text() -> str:
 
 def test_no_shipped_category_names_a_removed_rule() -> None:
     text = _shipped_text()
-    assert [
-        r for r in sorted(convert.REMOVED_RULES) if r.split(".", 1)[1] in text
-    ] == []
+    assert [r for r in sorted(convert.REMOVED_RULES) if r.split(".", 1)[1] in text] == []
 
 
 def test_no_shipped_category_describes_a_removed_check() -> None:
@@ -460,9 +456,7 @@ def test_text_that_names_only_a_removed_rule_fails_conversion() -> None:
 
 
 def test_an_unrelated_custom_citation_with_the_same_words_survives() -> None:
-    text = (
-        "Our product groups independent requirements into separate mechanizable rules."
-    )
+    text = "Our product groups independent requirements into separate mechanizable rules."
     rule = {
         "id": "custom.rule",
         "citation": text,
@@ -538,3 +532,39 @@ def test_a_citation_note_override_compares_the_raw_note_not_the_scrubbed_one(
     }
     with pytest.raises(convert.ConversionError, match="cat.rule-a"):
         convert.convert_category(category)
+
+
+def _override_inputs() -> tuple[str, dict, dict]:
+    """The category, raw 2.x rule and converted rule of the one 3.x override."""
+    key = next(iter(convert.RULE_OVERRIDES))
+    category_id, rule_id = key.rsplit(".", 1)
+    category = next(
+        c
+        for c in convert.load_categories(convert.DEFAULT_RULES_DIR)
+        if c["id"] == category_id
+    )
+    source = next(r for r in category["rules"] if r["id"] == rule_id)
+    return category_id, source, convert.convert_rule(source)
+
+
+def test_a_rule_override_applies_when_both_source_hashes_match() -> None:
+    category_id, source, rule = _override_inputs()
+    out = convert.apply_rule_override(category_id, source, rule)
+    override = convert.RULE_OVERRIDES[f"{category_id}.{source['id']}"]
+    assert out["match"]["pattern"] == override["pattern"]
+    assert out["citation"]["note"] == override["note"]
+
+
+@pytest.mark.parametrize(
+    ("field", "message"),
+    [("pattern", "2.x pattern"), ("note", "2.x note")],
+)
+def test_a_drifted_2x_source_rejects_the_override(field: str, message: str) -> None:
+    """Each hash is checked alone: the other field still matches."""
+    category_id, source, rule = _override_inputs()
+    if field == "pattern":
+        source = {**source, "pattern": str(source["pattern"]) + " "}
+    else:
+        source = {**source, "provenance": {**source["provenance"], "note": "changed"}}
+    with pytest.raises(convert.ConversionError, match=message):
+        convert.apply_rule_override(category_id, source, rule)
