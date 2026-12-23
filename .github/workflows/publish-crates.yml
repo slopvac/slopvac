@@ -133,7 +133,8 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          current="$(git ls-remote origin "refs/tags/$TAG^{}" "refs/tags/$TAG" | awk '/\^\{\}$/ {p=$1} {l=$1} END {print p ? p : l}')"
+          current="$(git ls-remote origin "refs/tags/$TAG^{}" "refs/tags/$TAG" |
+            awk '/\^\{\}$/ {p=$1} {l=$1} END {print p ? p : l}')"
           if [[ "$current" != "$SHA" ]]; then
             echo "$TAG moved to ${current:-nothing}; the dry run checked $SHA" >&2
             exit 1
