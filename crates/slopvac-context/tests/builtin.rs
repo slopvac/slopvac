@@ -380,3 +380,70 @@ fn enforced_invariant_reads_the_cleaned_sentence(#[case] sentence: &str, #[case]
     let kinds = kinds_for("a.md", &src, sentence);
     assert_eq!(has(&kinds, "enforced-invariant"), want, "{kinds:?}");
 }
+
+/// F5: the mechanism may come in the next sentence of the same paragraph, and a heading counts
+/// only when the first paragraph of its section names it.
+#[rstest]
+#[case::next_sentence(
+    "# T\n\nAn index never grants access. The server rejects every grant.\n",
+    "An index never grants access.",
+    "enforced-invariant",
+    true
+)]
+#[case::next_sentence_without_mechanism(
+    "# T\n\nAn index never grants access. It is a plain file.\n",
+    "An index never grants access.",
+    "enforced-invariant",
+    false
+)]
+#[case::next_paragraph_is_too_far(
+    "# T\n\nAn index never grants access.\n\nThe server rejects every grant.\n",
+    "An index never grants access.",
+    "enforced-invariant",
+    false
+)]
+#[case::heading_with_mechanism(
+    "# T\n\n## An index never grants access\n\nThe server rejects every grant.\n",
+    "An index never grants access",
+    "enforced-invariant",
+    true
+)]
+#[case::heading_without_mechanism(
+    "# T\n\n## An index never grants access\n\nIt is a plain file.\n",
+    "An index never grants access",
+    "enforced-invariant",
+    false
+)]
+#[case::heading_mechanism_in_a_later_paragraph(
+    "# T\n\n## An index never grants access\n\nIt is a plain file.\n\nThe server rejects every grant.\n",
+    "An index never grants access",
+    "enforced-invariant",
+    false
+)]
+#[case::expect_label(
+    "# T\n\n- **Expect:** `prime` writes no file.\n",
+    "`prime` writes no file.",
+    "requirement",
+    true
+)]
+#[case::expect_negative_label(
+    "# T\n\n**Expect (negative):** `prime` writes no file and creates no `.slopvac` directory.\n",
+    "`prime` writes no file and creates no `.slopvac` directory.",
+    "requirement",
+    true
+)]
+#[case::no_label(
+    "# T\n\nThe `prime` command writes no file.\n",
+    "The `prime` command writes no file.",
+    "requirement",
+    false
+)]
+fn reach_beyond_one_sentence(
+    #[case] src: &str,
+    #[case] needle: &str,
+    #[case] kind: &str,
+    #[case] want: bool,
+) {
+    let kinds = kinds_for("a.md", src, needle);
+    assert_eq!(has(&kinds, kind), want, "{kinds:?}");
+}

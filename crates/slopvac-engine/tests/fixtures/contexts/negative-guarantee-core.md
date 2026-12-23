@@ -23,3 +23,12 @@ The decorator is no type system; it never will be.
 
 <!-- fires: known gap fp, the explanation is in the sentence before (django corpus shape) -->
 SET handlers are always terminal. They never cascade to more deletes.
+
+<!-- silent: fp, the next sentence of the paragraph names the mechanism -->
+The index never grants access. The server rejects every grant.
+
+<!-- fires: tp, the next sentence names no mechanism -->
+The index never grants access. It is a plain file.
+
+<!-- silent: fp, a line under an Expect label is a requirement -->
+**Expect (negative):** the index never grants access.

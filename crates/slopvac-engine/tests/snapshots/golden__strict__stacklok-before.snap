@@ -837,6 +837,20 @@ expression: project(&doc)
       }
     },
     {
+      "column": 24,
+      "end_column": 33,
+      "end_line": 254,
+      "fix": null,
+      "line": 254,
+      "matched_text": "shows the",
+      "rule_id": "core:ste-practices.omitted-conjunction-that",
+      "severity": "warning",
+      "span": {
+        "end": 12527,
+        "start": 12518
+      }
+    },
+    {
       "column": 1,
       "end_column": null,
       "end_line": null,
@@ -1030,6 +1044,20 @@ expression: project(&doc)
       }
     },
     {
+      "column": 39,
+      "end_column": 48,
+      "end_line": 314,
+      "fix": null,
+      "line": 314,
+      "matched_text": "shows the",
+      "rule_id": "core:ste-practices.omitted-conjunction-that",
+      "severity": "warning",
+      "span": {
+        "end": 15987,
+        "start": 15978
+      }
+    },
+    {
       "column": 23,
       "end_column": 24,
       "end_line": 316,
@@ -1055,20 +1083,6 @@ expression: project(&doc)
       "span": {
         "end": 16083,
         "start": 16082
-      }
-    },
-    {
-      "column": 1,
-      "end_column": 41,
-      "end_line": 320,
-      "fix": null,
-      "line": 320,
-      "matched_text": "An allow-always decision never overrides",
-      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
-      "severity": "warning",
-      "span": {
-        "end": 16139,
-        "start": 16099
       }
     },
     {
@@ -1735,10 +1749,10 @@ expression: project(&doc)
     "reason_count": 4
   },
   "paragraphs": 68,
-  "score": 50.8,
-  "sentences": 312,
+  "score": 50.6,
+  "sentences": 311,
   "suggestions": 3,
-  "total_findings": 126,
-  "warnings": 49,
+  "total_findings": 127,
+  "warnings": 50,
   "words": 3621
 }

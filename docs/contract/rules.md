@@ -316,8 +316,11 @@ A match that starts in the sentence before, for example at its closing period, i
   - A negated imperative at its start: `do not`, `don't`, `avoid` or `never`.
   - A negated literal: `not`, `no`, `never`, `without`, `neither` or `nor`, then up to three words, then a backticked span, a command-line flag or a path. A flag is one or two dashes, a letter and at least one more letter, digit, `_` or `-`, so `--force` and `-vv` count and `-v` does not. A path starts with `/`, `./` or `../`.
 
+  - A line under an `Expect` label, `**Expect:**` or `**Expect (negative):**`: every sentence of the block counts, because a negative claim is the point of that line.
+
   The tagger reads the sentence text of the projection, which masks inline code. In Markdown only the flag and path forms of a negated literal therefore match.
 - `enforced-invariant` tags a sentence that says how a guarantee is enforced. It has an enforcement verb that neither of the two words before it negates: a form of `reject`, `refuse`, `deny`, `block`, `validate`, `enforce`, `prevent`, `require`, `drop`, `ignore`, `fail` or `error`, or `returns an error`. The negating words are `never`, `not`, `no`, `without`, `cannot`, `neither`, `nor` and any word that ends in `n't`. `error`, `errors`, `deny`, `block`, `blocks` and `drop` count only right after `will`, `would`, `can`, `could`, `may`, `might`, `must`, `shall`, `should`, `do`, `does`, `did`, `also`, `always` or `still`, so `will block path traversal` counts, and `the error message`, `a deny`, `error-prone` and `the firewall blocks the port` do not. Or it has a mechanism clause: `because`, `since`, `so that`, or `so` after a comma or a semicolon.
+  A sentence also counts when the next sentence of the same paragraph has one of these. A heading counts only when the first paragraph of its section does.
 
 Both taggers match without regard to case.
 

@@ -4,7 +4,9 @@
 //! tagger and lost no observed true positive. The paragraph-level invariant form was too
 //! loose, so only the sentence-level form exists here.
 
-use crate::{BlockKind, DocumentView, Error, Pattern, Tag, TagSink, Tagger};
+use crate::{
+    BlockKind, BlockView, DocumentView, Error, Pattern, SentenceView, Tag, TagSink, Tagger,
+};
 
 use super::text::clean;
 
@@ -14,22 +16,85 @@ const NEGATED_LITERAL: &str = r"\b(?:not|no|never|without|neither|nor)\s+(?:\w+\
 const ENFORCEMENT: &str = r"\b(?:rejects?|rejected|refus(?:es?|ed)|den(?:y|ies|ied)|blocks?|blocked|validat(?:es?|ed)|enforc(?:es?|ed)|prevents?|prevented|requires?|drops?|dropped|ignores?|ignored|fails?|failed|errors?|returns?\s+an?\s+error)\b";
 const MECHANISM: &str = r"\b(?:because|since)\b|,\s*so\s|;\s*so\s|\bso that\b";
 
+/// A line that opens with an `Expect` label (`**Expect:**`, `**Expect (negative):**`).
+const EXPECT_LABEL: &str = r"^\W*Expect(?:\s*\([^)]*\))?\s*:";
+
+/// How [`sentence_tags`] reads beyond a single sentence.
+#[derive(Clone, Copy, Default)]
+struct Reach<'a> {
+    /// A sentence also tags when the next sentence of its block would.
+    next_sentence: bool,
+    /// A block that opens with this label tags every sentence.
+    label: Option<&'a Pattern>,
+    /// A heading tags when the first paragraph of its section would.
+    headings: bool,
+}
+
+/// The sentences of one block with what the test found in each.
+struct Read<'a> {
+    sentences: Vec<SentenceView<'a>>,
+    found: Vec<Option<String>>,
+}
+
 fn sentence_tags(
     doc: &dyn DocumentView,
     kind: &str,
     confidence: f32,
+    reach: Reach<'_>,
     test: impl Fn(&str) -> Result<Option<String>, Error>,
     sink: &mut TagSink,
 ) -> Result<(), Error> {
-    for b in doc.blocks() {
+    let blocks = doc.blocks();
+    // Each sentence is tested once, so a heading that looks ahead adds no second read.
+    let mut read: Vec<Option<Read<'_>>> = Vec::with_capacity(blocks.len());
+    for b in &blocks {
         if matches!(b.kind, BlockKind::Heading | BlockKind::CodeBlock) {
+            read.push(None);
             continue;
         }
-        for s in doc.sentences(&b)? {
-            if let Some(evidence) = test(s.text)? {
+        let sentences = doc.sentences(b)?;
+        let mut found = Vec::with_capacity(sentences.len());
+        for s in &sentences {
+            found.push(test(s.text)?);
+        }
+        read.push(Some(Read { sentences, found }));
+    }
+    for (i, b) in blocks.iter().enumerate() {
+        let Some(this) = &read[i] else {
+            if b.kind == BlockKind::Heading
+                && reach.headings
+                && let Some(evidence) = section_evidence(&blocks[i + 1..], &read[i + 1..])
+            {
                 sink.push_with(|| Tag {
                     kind: kind.to_string(),
-                    span: s.span,
+                    span: b.span.clone(),
+                    confidence,
+                    evidence: format!("{evidence} (first paragraph of the section)").into(),
+                })?;
+            }
+            continue;
+        };
+        let labelled = match reach.label {
+            Some(p) => p.is_match(b.text)?,
+            None => false,
+        };
+        for (n, s) in this.sentences.iter().enumerate() {
+            let evidence = if labelled {
+                Some(format!("{kind}: expectation label"))
+            } else if let Some(own) = &this.found[n] {
+                Some(own.clone())
+            } else if reach.next_sentence {
+                this.found
+                    .get(n + 1)
+                    .and_then(Option::as_ref)
+                    .map(|next| format!("{next} (next sentence)"))
+            } else {
+                None
+            };
+            if let Some(evidence) = evidence {
+                sink.push_with(|| Tag {
+                    kind: kind.to_string(),
+                    span: s.span.clone(),
                     confidence,
                     evidence: evidence.into(),
                 })?;
@@ -39,11 +104,25 @@ fn sentence_tags(
     Ok(())
 }
 
+/// The evidence of the first sentence of the first paragraph of a section that the test
+/// accepted. `blocks` starts right behind the heading; the section ends at the next heading.
+fn section_evidence(blocks: &[BlockView<'_>], read: &[Option<Read<'_>>]) -> Option<String> {
+    for (b, r) in blocks.iter().zip(read) {
+        match b.kind {
+            BlockKind::Heading => break,
+            BlockKind::Paragraph => return r.as_ref()?.found.iter().flatten().next().cloned(),
+            _ => {}
+        }
+    }
+    None
+}
+
 /// Tags sentences that state a requirement.
 pub struct RequirementTagger {
     normative: Pattern,
     negated_imperative: Pattern,
     negated_literal: Pattern,
+    expect_label: Pattern,
 }
 
 impl RequirementTagger {
@@ -53,6 +132,7 @@ impl RequirementTagger {
             normative: Pattern::new_caseless(NORMATIVE)?,
             negated_imperative: Pattern::new_caseless(NEGATED_IMPERATIVE)?,
             negated_literal: Pattern::new_caseless(NEGATED_LITERAL)?,
+            expect_label: Pattern::new(EXPECT_LABEL)?,
         })
     }
 }
@@ -77,6 +157,10 @@ impl Tagger for RequirementTagger {
             doc,
             "requirement",
             0.8,
+            Reach {
+                label: Some(&self.expect_label),
+                ..Reach::default()
+            },
             |s| {
                 let cleaned = clean(s);
                 if let Some(m) = self.normative.find(&cleaned)? {
@@ -276,6 +360,11 @@ impl Tagger for EnforcedInvariantTagger {
             doc,
             "enforced-invariant",
             0.7,
+            Reach {
+                next_sentence: true,
+                headings: true,
+                ..Reach::default()
+            },
             |s| {
                 let text = clean(s);
                 if let Some(v) = self.enforcement_verb(&text)? {

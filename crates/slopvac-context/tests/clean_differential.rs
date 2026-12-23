@@ -88,6 +88,7 @@ mod old {
         doc: &dyn DocumentView,
         kind: &str,
         confidence: f32,
+        next_sentence: bool,
         test: impl Fn(&str) -> Result<Option<String>, Error>,
     ) -> Result<Vec<Tag>, Error> {
         let mut out = Vec::new();
@@ -100,8 +101,20 @@ mod old {
                 sentences.is_ok(),
                 "the sentence limit ended a corpus document"
             );
-            for s in sentences.into_iter().flatten() {
-                if let Some(evidence) = test(s.text)? {
+            let sentences: Vec<_> = sentences.into_iter().flatten().collect();
+            let found = sentences
+                .iter()
+                .map(|s| test(s.text))
+                .collect::<Result<Vec<_>, _>>()?;
+            for (n, s) in sentences.into_iter().enumerate() {
+                // The oracle reads a sentence's own result, then the next one's.
+                let evidence = found[n].clone().or_else(|| {
+                    found
+                        .get(n + 1)
+                        .filter(|_| next_sentence)
+                        .and_then(|next| next.as_ref().map(|e| format!("{e} (next sentence)")))
+                });
+                if let Some(evidence) = evidence {
                     out.push(Tag {
                         kind: kind.to_string(),
                         span: s.span,
@@ -130,7 +143,7 @@ mod old {
         }
 
         pub(crate) fn tag(&self, doc: &dyn DocumentView) -> Result<Vec<Tag>, Error> {
-            sentence_tags(doc, "requirement", 0.8, |s| {
+            sentence_tags(doc, "requirement", 0.8, false, |s| {
                 let cleaned = clean(s);
                 if let Some(m) = self.normative.find(&cleaned)? {
                     let word = cleaned[m]
@@ -213,7 +226,7 @@ mod old {
         }
 
         pub(crate) fn tag(&self, doc: &dyn DocumentView) -> Result<Vec<Tag>, Error> {
-            sentence_tags(doc, "enforced-invariant", 0.7, |s| {
+            sentence_tags(doc, "enforced-invariant", 0.7, true, |s| {
                 let text = clean(s);
                 if let Some(v) = self.enforcement_verb(&text)? {
                     return Ok(Some(format!("enforced-invariant: enforcement verb `{v}`")));
@@ -288,8 +301,7 @@ fn dotless_and_dotted_capital_i_do_not_spell_a_verb_cue_in_either_tagger() {
     let new = EnforcedInvariantTagger::new().unwrap();
     let old = old::Enforced::new().unwrap();
     for cue in ["w\u{131}ll", "w\u{130}ll", "will"] {
-        let doc =
-            PlainDocument::from_markdown("a.md", &format!("# T\n\nIt {cue} blocks the port.\n"));
+        let doc = PlainDocument::from_markdown("a.md", &format!("It {cue} blocks the port.\n"));
         assert_eq!(observed(new.tag(&doc)), observed(old.tag(&doc)), "{cue}");
     }
 }
@@ -305,7 +317,8 @@ proptest! {
 
     #[test]
     fn the_enforced_invariant_tagger_matches_the_old_algorithm(t in text()) {
-        let doc = PlainDocument::from_markdown("a.md", &format!("# T\n\nx {t}\n"));
+        // No heading: a heading is tagged from its section, which the oracle does not model.
+        let doc = PlainDocument::from_markdown("a.md", &format!("x {t}\n"));
         let new = EnforcedInvariantTagger::new().unwrap();
         let old = old::Enforced::new().unwrap();
         prop_assert_eq!(observed(new.tag(&doc)), observed(old.tag(&doc)));
