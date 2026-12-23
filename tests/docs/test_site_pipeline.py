@@ -361,8 +361,13 @@ def _plant_plugin_crates(
 ) -> None:
     plugins = root / "crates" / "slopvac-plugins" / "src"
     plugins.mkdir(parents=True)
-    variants = "".join(f"    /// doc\n    {k},\n" for k in kinds)
-    (plugins / "protocol.rs").write_text(f"pub enum HookKind {{\n{variants}}}\n")
+    schema = root / "schemas" / "v3" / "plugin-protocol.schema.json"
+    schema.parent.mkdir(parents=True)
+    arms = [
+        {"if": {"properties": {"method": {"const": f"{re.sub(r'(?<=[a-z])(?=[A-Z])', '-', k).lower()}/run"}}}}
+        for k in kinds
+    ]
+    schema.write_text(json.dumps({"$defs": {"Call": {"allOf": [{"if": {"const": "initialize"}}, *arms]}}}))
     (plugins / "api.rs").write_text(
         "impl Plugin {\n    pub fn tag(&self) {\n        call(HookKind::Tagger);\n    }\n"
         "    pub fn recipe(&self) {\n        call(HookKind::Recipe);\n    }\n}\n"
@@ -492,6 +497,17 @@ def test_this_release_wires_exactly_these_hook_kinds() -> None:
         "Fixer",
     }
     assert set(capabilities.hook_kinds()) - capabilities.wired_hook_kinds() == set()
+
+
+def test_the_core_crate_and_the_sdk_bindings_do_not_wire_a_kind(tmp_path: Path) -> None:
+    """The core declares every kind and the SDK dispatches every kind; neither is a host wiring."""
+    _plant_plugin_crates(tmp_path, ("Tagger", "Recipe", "BinaryExtractor"), used=("Tagger",))
+    for crate in ("slopvac-plugin", "slopvac-plugin-node", "slopvac-plugin-py"):
+        src = tmp_path / "crates" / crate / "src"
+        src.mkdir(parents=True)
+        (src / "driver.rs").write_text("let _ = [HookKind::Recipe, HookKind::BinaryExtractor];\n")
+    assert capabilities.hook_kinds(tmp_path) == ["Tagger", "Recipe", "BinaryExtractor"]
+    assert capabilities.wired_hook_kinds(tmp_path) == {"Tagger"}
 
 
 def test_a_route_kind_is_wired_only_when_the_host_calls_it(tmp_path: Path) -> None:

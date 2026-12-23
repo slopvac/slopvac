@@ -1,37 +1,58 @@
 """What this release ships, read from the code, so the published pages can be checked.
 
 A guide must not teach a plugin hook that nothing calls yet. The list of hook kinds
-comes from ``HookKind`` in ``crates/slopvac-plugins/src/protocol.rs``. A kind counts as
-wired when code outside the plugin API itself uses it: a ``HookKind::<Kind>`` reference
-or a call of the ``PluginApi`` method that serves it (``api.rs`` maps method to kind).
-The plugin crate's definition, message and test files do not count as a use.
+comes from the hook methods of the generated protocol schema (``schemas/v3``), which the
+``HookKind`` enum of the ``slopvac-plugin`` core crate backs. A kind counts as wired when
+host code outside the plugin API itself uses it: a ``HookKind::<Kind>`` reference or a call
+of the ``PluginApi`` method that serves it (``api.rs`` maps method to kind). The plugin
+host's definition, message and test files do not count as a use, and neither does the core
+crate or an SDK binding: they declare and dispatch every kind by design.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 _PLUGINS = Path("crates/slopvac-plugins/src")
+_SCHEMA = Path("schemas/v3/plugin-protocol.schema.json")
+# The core declares every kind and the SDK bindings dispatch every kind: neither wires a host.
+_SDK_CRATES = frozenset({"slopvac-plugin", "slopvac-plugin-node", "slopvac-plugin-py"})
 # Definition, wire and message files of the plugin crate: they name every kind by design.
 _DEFINITION_FILES = frozenset(
     {"api.rs", "hooks.rs", "protocol.rs", "protocol_corpus.rs", "lib.rs"}
 )
 _DEFINITION_DIRS = frozenset({"protocol", "messages"})
-_ENUM = re.compile(r"pub enum HookKind \{(.*?)\n\}", re.S)
 _VARIANT = re.compile(r"^\s+([A-Z][A-Za-z]+),", re.M)
 PLUGIN_TYPE = re.compile(r"\bPlugin\b")
 _METHOD = re.compile(r"(?m)^\s*pub fn (\w+)")
 
 
 def hook_kinds(root: Path = ROOT) -> list[str]:
-    """Every hook kind the host knows, in declaration order."""
-    text = (root / _PLUGINS / "protocol.rs").read_text()
-    match = _ENUM.search(text)
-    if not match:
-        raise SystemExit("capabilities: HookKind enum not found in protocol.rs")
-    return _VARIANT.findall(re.sub(r"(?m)^\s*///.*$", "", match[1]))
+    """Every hook kind the protocol knows, in declaration order.
+
+    Read from the ``<kind>/<verb>`` method constants of the generated protocol schema.
+    """
+    path = root / _SCHEMA
+    if not path.is_file():
+        raise SystemExit(f"capabilities: {_SCHEMA} not found")
+    kinds: list[str] = []
+    stack: list[object] = [json.loads(path.read_text())["$defs"]["Call"]]
+    while stack:
+        node = stack.pop(0)
+        if isinstance(node, dict):
+            const = node.get("const")
+            found = re.fullmatch(r"([a-z]+(?:-[a-z]+)*)/[a-z]+", const) if isinstance(const, str) else None
+            if found and found[1] not in kinds:
+                kinds.append(found[1])
+            stack[:0] = list(node.values())
+        elif isinstance(node, list):
+            stack[:0] = node
+    if not kinds:
+        raise SystemExit(f"capabilities: no hook methods found in {_SCHEMA}")
+    return ["".join(w.capitalize() for w in k.split("-")) for k in kinds]
 
 
 def _methods_by_kind(root: Path) -> dict[str, set[str]]:
@@ -47,6 +68,8 @@ def _user_sources(root: Path) -> list[str]:
     texts = []
     for path in sorted((root / "crates").glob("*/src/**/*.rs")):
         rel = path.relative_to(root)
+        if rel.parts[1] in _SDK_CRATES:
+            continue
         if rel.parent == _PLUGINS or _PLUGINS in rel.parents:
             inside = rel.relative_to(_PLUGINS)
             if inside.name in _DEFINITION_FILES or inside.parts[0] in _DEFINITION_DIRS:

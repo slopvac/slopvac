@@ -8,22 +8,25 @@
 //! Output that breaks a rule of a reporter, provider or recipe fails the request.
 
 use std::collections::HashSet;
-use std::io::Write as _;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::binary::{
+    BudgetName, ExtractionError, ReadOutcome, SegmentFields, UnsupportedFields, check_extraction,
+};
+use crate::hooks;
 use crate::limits::{MAX_EDITS_PER_DOCUMENT, MAX_INSERTED_BYTES};
 use crate::output_rule::OutputRule;
-use crate::reply::Span;
+use crate::reply::{ReplyError, Span};
 use crate::strict::Overflow;
 use crate::typed::from_value;
 
 use super::api::{
     BinaryBudget, BinaryDocument, BinaryExtractor, BinaryOutcome, BinarySegment, BinaryUnsupported,
     Context, Document, Edit, Extractor, Finding, Fixer, HookError, Item, Provider, Recipe,
-    RecipeAction, RecipeFile, Reporter, Scorer, Tag, Tagger, Task,
+    RecipeAction, RecipeFile, Reporter, Scorer, SegmentKind, Tag, Tagger, Task,
 };
 use super::base64;
 use super::wire::{
@@ -31,106 +34,8 @@ use super::wire::{
     Results, success_body,
 };
 
-/// The binary format ids of the 3.0 list (section 5.5.1).
-pub(crate) const BINARY_FORMATS: &[&str] = &[
-    "docx",
-    "docm",
-    "dotx",
-    "dotm",
-    "pptx",
-    "pptm",
-    "ppsx",
-    "ppsm",
-    "potx",
-    "potm",
-    "xlsx",
-    "xlsm",
-    "xltx",
-    "xltm",
-    "odt",
-    "odp",
-    "ods",
-    "drawio-png",
-    "excalidraw-png",
-    "plantuml-png",
-];
-
-/// Segments one binary document may hold, unsupported entries included (section 5.5.5).
-const MAX_SEGMENTS: usize = 1_000_000;
-/// Characters of a part name or a locator (section 5.5.5).
-const MAX_NAME_CHARS: usize = 1024;
-/// Characters of a locator once the host escapes it, the bound of `origin.locator`
-/// (section 5.5.5).
-const MAX_ESCAPED_LOCATOR_CHARS: usize = 3072;
-/// Bytes of extracted text per binary document (section 5.5.5).
-const MAX_TEXT_BYTES: usize = 32 * 1024 * 1024;
-/// Characters of a role or a `media_type` (section 5.5.3).
-const MAX_ROLE_CHARS: usize = 64;
-
 /// The hook kinds of protocol v1.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Kind {
-    Tagger,
-    Extractor,
-    Reporter,
-    Fixer,
-    Scorer,
-    Provider,
-    Recipe,
-    BinaryExtractor,
-}
-
-impl Kind {
-    pub(crate) const ALL: [Self; 8] = [
-        Self::Tagger,
-        Self::Extractor,
-        Self::Reporter,
-        Self::Fixer,
-        Self::Scorer,
-        Self::Provider,
-        Self::Recipe,
-        Self::BinaryExtractor,
-    ];
-
-    /// The kind name, which is also the params key that names the hook id.
-    pub(crate) fn name(self) -> &'static str {
-        match self {
-            Self::Tagger => "tagger",
-            Self::Extractor => "extractor",
-            Self::Reporter => "reporter",
-            Self::Fixer => "fixer",
-            Self::Scorer => "scorer",
-            Self::Provider => "provider",
-            Self::Recipe => "recipe",
-            Self::BinaryExtractor => "binary-extractor",
-        }
-    }
-
-    /// The params key that names the hook id. A binary extractor uses `extractor`.
-    fn key(self) -> &'static str {
-        match self {
-            Self::BinaryExtractor => "extractor",
-            other => other.name(),
-        }
-    }
-
-    pub(crate) fn method(self) -> &'static str {
-        match self {
-            Self::Tagger => "tagger/tag",
-            Self::Extractor => "extractor/extract",
-            Self::Reporter => "reporter/render",
-            Self::Fixer => "fixer/fix",
-            Self::Scorer => "scorer/score",
-            Self::Provider => "provider/complete",
-            Self::Recipe => "recipe/plan",
-            Self::BinaryExtractor => "binary-extractor/extract",
-        }
-    }
-
-    pub(crate) fn of_method(method: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|k| k.method() == method)
-    }
-}
+pub(crate) use crate::protocol::HookKind as Kind;
 
 /// A registered handler.
 pub(crate) enum Handler {
@@ -210,7 +115,7 @@ pub(crate) fn run(
 ) -> Outcome {
     let Some(hook_id) = params
         .as_object()
-        .and_then(|p| p.get(kind.key()))
+        .and_then(|p| p.get(kind.params_key()))
         .and_then(Value::as_str)
     else {
         return Outcome::Error(ErrorObject::invalid_params(BAD_PARAMS));
@@ -292,7 +197,10 @@ pub(crate) fn reads_overflow(kind: Kind, params: &Value, overflow: &Overflow) ->
 
 /// The params decoding of [`run`] for `kind`, without the handler call.
 fn read_params(kind: Kind, params: &Value) -> Result<(), ()> {
-    params.get(kind.key()).and_then(Value::as_str).ok_or(())?;
+    params
+        .get(kind.params_key())
+        .and_then(Value::as_str)
+        .ok_or(())?;
     let ok = match kind {
         Kind::Tagger | Kind::Extractor | Kind::Fixer | Kind::Scorer => {
             from_value::<DocumentParams>(params).is_ok()
@@ -331,15 +239,26 @@ fn invalid_error(rule: OutputRule) -> ErrorObject {
 /// Write the line that names the broken rule to standard error, once per invalid output. The
 /// line carries the rule's registry id only, never document data (policies section 1.7).
 fn report(rule: OutputRule) {
+    // Standard error is the plugin's log; losing a line must not fail the request.
+    let _ = write_report(&mut std::io::stderr().lock(), rule);
+}
+
+/// Write the standard-error line of `rule` to `out`: its registry id only.
+fn write_report(out: &mut impl std::io::Write, rule: OutputRule) -> std::io::Result<()> {
     // A machine-readable code line, not a message: the code names the registry entry.
     // ast-grep-ignore: user-text-literal
     let line = format!("slopvac-plugin: output-invalid[{}]\n", rule.code());
-    // Standard error is the plugin's log; losing a line must not fail the request.
-    let _ = std::io::stderr().lock().write_all(line.as_bytes());
+    out.write_all(line.as_bytes())
 }
 
 /// Output that breaks a rule of the contract.
 struct Invalid(OutputRule);
+
+impl From<ReplyError> for Invalid {
+    fn from(e: ReplyError) -> Self {
+        Self(e.rule())
+    }
+}
 
 #[derive(Deserialize)]
 struct WireDocument {
@@ -440,16 +359,13 @@ struct Tags {
 }
 
 fn check_tags(doc: &Document, tags: Vec<Tag>) -> Result<Tags, Invalid> {
+    // The SDK names the span before the kind, where the host checks the kind first, so a tag
+    // that breaks both keeps the code the SDK always logged.
     for t in &tags {
         if !t.span.fits(&doc.text) {
             return Err(Invalid(OutputRule::TagSpan));
         }
-        if !crate::is_kebab(&t.kind) {
-            return Err(Invalid(OutputRule::TagKind));
-        }
-        if !(t.confidence.is_finite() && (0.0..=1.0).contains(&t.confidence)) {
-            return Err(Invalid(OutputRule::TagConfidence));
-        }
+        hooks::check_tag(&doc.text, &t.kind, t.span, t.confidence)?;
     }
     Ok(Tags { tags })
 }
@@ -460,14 +376,14 @@ struct Segments {
 }
 
 fn check_segments(doc: &Document, segments: Vec<super::api::Segment>) -> Result<Segments, Invalid> {
+    // Each segment is checked in full before the next, span first, then context, then order;
+    // an overlap logs `plugin-output-invalid`, as it always did.
     let mut end = 0;
     for seg in &segments {
         if !seg.span.fits(&doc.text) {
             return Err(Invalid(OutputRule::SegmentSpan));
         }
-        if !crate::is_kebab(&seg.context) {
-            return Err(Invalid(OutputRule::SegmentContext));
-        }
+        hooks::check_segment(&doc.text, seg.span, &seg.context)?;
         if seg.span.start < end {
             return Err(Invalid(OutputRule::Other));
         }
@@ -484,6 +400,11 @@ struct Edits {
 /// The fixer rules of section 5.2 and the per-document budget of the threat model (TM-14):
 /// each edit names a selected finding and lies inside its span, no two edits overlap, and the
 /// inserted bytes stay within the lesser of 1 MiB and four times the selected spans plus 4 KiB.
+///
+/// The SDK reports a fault in its own order: per edit the span, the finding and its range, then
+/// the inserted bytes, then overlap. The host checks the finding before the span and overlap
+/// before the inserted bytes ([`hooks::check_edits`]), so an output that breaks several rules
+/// logs a different code there.
 fn check_edits(doc: &Document, findings: &[Finding], edits: Vec<Edit>) -> Result<Edits, Invalid> {
     if edits.len() > MAX_EDITS_PER_DOCUMENT {
         return Err(Invalid(OutputRule::EditsExceed));
@@ -501,7 +422,10 @@ fn check_edits(doc: &Document, findings: &[Finding], edits: Vec<Edit>) -> Result
         }
         inserted = inserted.saturating_add(e.text.len() as u64);
     }
-    let spanned: u64 = findings.iter().map(|f| f.span.end - f.span.start).sum();
+    let spanned: u64 = findings
+        .iter()
+        .map(|f| f.span.end.saturating_sub(f.span.start))
+        .sum();
     let limit = (MAX_INSERTED_BYTES as u64).min(spanned.saturating_mul(4).saturating_add(4096));
     if inserted > limit {
         return Err(Invalid(OutputRule::InsertedExceed));
@@ -524,13 +448,8 @@ struct Score {
 }
 
 fn check_score(score: f64) -> Result<Score, Invalid> {
-    if !score.is_finite() {
-        Err(Invalid(OutputRule::ScoreNotNumber))
-    } else if score < 0.0 {
-        Err(Invalid(OutputRule::ScoreNegative))
-    } else {
-        Ok(Score { score })
-    }
+    hooks::check_score(score)?;
+    Ok(Score { score })
 }
 
 #[derive(Deserialize)]
@@ -617,11 +536,13 @@ fn provider(
         let mut item = Item::new(w.id, w.text);
         item.instruction = w.instruction;
         let body = match h.complete(&item, p.task, &p.model, ctx) {
-            Ok(c) if !c.model.is_empty() => EntryBody::Ok(Completed {
-                text: c.text,
-                model: c.model,
-            }),
-            Ok(_) => return Err(output_invalid(OutputRule::Other)),
+            Ok(c) => match check_model(&c.model) {
+                Ok(()) => EntryBody::Ok(Completed {
+                    text: c.text,
+                    model: c.model,
+                }),
+                Err(Invalid(rule)) => return Err(output_invalid(rule)),
+            },
             Err(e) => EntryBody::Err {
                 error: ErrorObject::of_hook(&e).ok_or(Outcome::Cancelled)?,
             },
@@ -632,6 +553,16 @@ fn provider(
         });
     }
     Ok(Results { results })
+}
+
+/// The model a provider names in its reply. An empty one logs `plugin-output-invalid`, as it
+/// always did, where the host's own check ([`hooks::check_model`]) names the entry.
+fn check_model(model: &str) -> Result<(), Invalid> {
+    if model.is_empty() {
+        return Err(Invalid(OutputRule::Other));
+    }
+    hooks::check_model(model)?;
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -649,28 +580,28 @@ fn recipe(h: &dyn Recipe, params: &Value, ctx: &Context) -> Result<Files, Outcom
     let files = h
         .plan(harness, &options, ctx)
         .map_err(|e| request_error(&e))?;
+    let mut paths = crate::hooks::RecipePaths::new();
     for f in &files {
         if !relative_path(&f.path) {
             return Err(output_invalid(OutputRule::RecipePath));
         }
-        if f.action != RecipeAction::Remove && f.content.is_none() {
-            return Err(output_invalid(OutputRule::RecipeNoContent));
+        let action = match f.action {
+            RecipeAction::Write => hooks::RecipeAction::Write,
+            RecipeAction::Merge => hooks::RecipeAction::Merge,
+            RecipeAction::Remove => hooks::RecipeAction::Remove,
+        };
+        if let Err(e) = paths.check(&f.path, action, f.content.is_some()) {
+            return Err(output_invalid(e.rule()));
         }
     }
     Ok(Files { files })
 }
 
-/// The `RecipeFile.path` pattern: not empty, not absolute, no drive, no backslash, no `..`
-/// segment and no line terminator. The pattern is ECMAScript, where `.` matches none of the
-/// four line terminators, so a path with one does not match. The host's check of section 8.2
-/// is the boundary; this keeps a plugin from sending what the schema refuses.
+/// The `RecipeFile.path` pattern of the schema, on top of the host's rules
+/// ([`hooks::RecipePaths`]): no line terminator. The pattern is ECMAScript, where `.` matches
+/// none of the four line terminators, so a path with one does not match.
 fn relative_path(path: &str) -> bool {
-    let drive = matches!(path.as_bytes(), [letter, b':', ..] if letter.is_ascii_alphabetic());
-    !path.is_empty()
-        && !path.starts_with('/')
-        && !drive
-        && !path.contains(['\\', '\n', '\r', '\u{2028}', '\u{2029}'])
-        && !path.split('/').any(|s| s == "..")
+    !path.contains(['\n', '\r', '\u{2028}', '\u{2029}'])
 }
 
 #[derive(Deserialize)]
@@ -791,135 +722,86 @@ fn fit_binary(id: u64, mut results: Vec<BinaryEntry>, max_body: usize) -> Outcom
     }
 }
 
-/// A part, locator or unsupported name: 1 to 1024 characters with no control or
-/// bidirectional control character. `Err(Some(_))` is the `part` or `locator` budget.
-fn name_ok(name: &str) -> bool {
-    !name.is_empty()
-        && !name.chars().any(|c| {
-            matches!(c, '\u{0}'..='\u{1f}' | '\u{7f}'..='\u{9f}' | '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+impl SegmentFields for BinarySegment {
+    fn part(&self) -> &str {
+        &self.part
+    }
+    fn locator(&self) -> &str {
+        &self.locator
+    }
+    fn span(&self) -> Span {
+        self.span
+    }
+    fn text(&self) -> &str {
+        &self.text
+    }
+    fn context(&self) -> &str {
+        &self.context
+    }
+    fn role(&self) -> &str {
+        &self.role
+    }
+    fn kind(&self) -> Option<&str> {
+        self.kind.map(|k| match k {
+            SegmentKind::Resource => "resource",
+            SegmentKind::Element => "element",
         })
-}
-
-/// Whether `s` holds more than `limit` code points, without counting past `limit + 1`.
-fn over(s: &str, limit: usize) -> bool {
-    s.chars().nth(limit).is_some()
-}
-
-/// Whether a document with `segments` segments and `unsupported` entries breaks the segment
-/// budget, which counts both (section 5.5.5).
-fn over_count(segments: usize, unsupported: usize) -> bool {
-    segments
-        .checked_add(unsupported)
-        .is_none_or(|n| n > MAX_SEGMENTS)
-}
-
-/// The code points of `locator` once the host escapes it for the report: `%`, the controls,
-/// U+2028, U+2029 and the bidirectional marks and controls become `%XX` per UTF-8 byte
-/// (lint-report.md, section Locator).
-fn escaped_len(locator: &str) -> usize {
-    locator
-        .chars()
-        .map(|c| {
-            let escaped = matches!(c, '%' | '\u{0}'..='\u{1f}' | '\u{7f}'..='\u{9f}' | '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}' | '\u{2029}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
-            if escaped { 3 * c.len_utf8() } else { 1 }
-        })
-        .sum()
-}
-
-/// The part and locator budgets that segments and unsupported entries share: the locator as
-/// sent, then escaped.
-fn name_breach(part: &str, locator: Option<&str>) -> Option<(BinaryBudget, u64)> {
-    if over(part, MAX_NAME_CHARS) {
-        return Some((BinaryBudget::Part, MAX_NAME_CHARS as u64));
     }
-    let locator = locator?;
-    if over(locator, MAX_NAME_CHARS) {
-        return Some((BinaryBudget::Locator, MAX_NAME_CHARS as u64));
-    }
-    (escaped_len(locator) > MAX_ESCAPED_LOCATOR_CHARS)
-        .then_some((BinaryBudget::Locator, MAX_ESCAPED_LOCATOR_CHARS as u64))
 }
 
-/// The first budget the output breaks, in the order of the host's validator
-/// (`slopvac-extract` `check_budgets`), so the breach the driver reports is the one the host
-/// would find.
-fn budget_breach(
-    segments: &[BinarySegment],
-    unsupported: &[BinaryUnsupported],
-) -> Option<(BinaryBudget, u64)> {
-    if over_count(segments.len(), unsupported.len()) {
-        return Some((BinaryBudget::Segments, MAX_SEGMENTS as u64));
+impl UnsupportedFields for BinaryUnsupported {
+    fn part(&self) -> &str {
+        &self.part
     }
-    let mut text: usize = 0;
-    for s in segments {
-        if let Some(breach) = name_breach(&s.part, Some(&s.locator)) {
-            return Some(breach);
-        }
-        text = text.saturating_add(s.text.len());
-        if text > MAX_TEXT_BYTES {
-            return Some((BinaryBudget::Text, MAX_TEXT_BYTES as u64));
-        }
+    fn locator(&self) -> Option<&str> {
+        self.locator.as_deref()
     }
-    unsupported
-        .iter()
-        .find_map(|u| name_breach(&u.part, u.locator.as_deref()))
+    fn media_type(&self) -> Option<&str> {
+        self.media_type.as_deref()
+    }
 }
 
-/// Check a binary outcome. Budgets come first, and a breach fails the document with
-/// `extract-budget`; any other broken rule fails the document with `internal-error`.
+/// The wire budget of a breach the core names. The core names only the four output budgets.
+fn wire_budget(budget: &BudgetName) -> Option<BinaryBudget> {
+    match budget {
+        BudgetName::Segments => Some(BinaryBudget::Segments),
+        BudgetName::Part => Some(BinaryBudget::Part),
+        BudgetName::Locator => Some(BinaryBudget::Locator),
+        BudgetName::Text => Some(BinaryBudget::Text),
+        _ => None,
+    }
+}
+
+/// Check a binary outcome with the host's rules ([`check_extraction`]). A budget breach
+/// fails the document with `extract-budget`; any other broken rule fails the document with
+/// `internal-error`.
 fn check_binary(
     doc: &BinaryDocument,
     outcome: BinaryOutcome,
 ) -> Result<EntryBody<BinaryMembers>, Invalid> {
-    let (name, segments, unsupported, shape_ok) = match outcome {
+    let (read, segments, unsupported) = match outcome {
         BinaryOutcome::Extracted {
             segments,
             unsupported,
-        } => {
-            let ok = !segments.is_empty();
-            ("extracted", segments, unsupported, ok)
-        }
-        BinaryOutcome::Empty { unsupported } => ("empty", Vec::new(), unsupported, true),
-        BinaryOutcome::NoSource => ("no-source", Vec::new(), Vec::new(), true),
+        } => (ReadOutcome::Extracted, segments, unsupported),
+        BinaryOutcome::Empty { unsupported } => (ReadOutcome::Empty, Vec::new(), unsupported),
+        BinaryOutcome::NoSource => (ReadOutcome::NoSource, Vec::new(), Vec::new()),
     };
-    if let Some((budget, limit)) = budget_breach(&segments, &unsupported) {
-        return Ok(EntryBody::Err {
-            error: ErrorObject::budget(budget, limit),
-        });
+    let len = u64::try_from(doc.bytes.len()).unwrap_or(u64::MAX);
+    match check_extraction(len, read, &segments, &unsupported) {
+        Ok(()) => Ok(EntryBody::Ok(BinaryMembers {
+            outcome: read.as_str(),
+            segments,
+            unsupported,
+        })),
+        Err(ExtractionError::Budget { budget, limit }) => match wire_budget(&budget) {
+            Some(budget) => Ok(EntryBody::Err {
+                error: ErrorObject::budget(budget, limit),
+            }),
+            None => Err(Invalid(OutputRule::Other)),
+        },
+        Err(ExtractionError::Invalid(_)) => Err(Invalid(OutputRule::Other)),
     }
-    if !shape_ok {
-        return Err(Invalid(OutputRule::Other));
-    }
-    let len = doc.bytes.len() as u64;
-    let mut locators = HashSet::new();
-    for s in &segments {
-        let ok = s.span.start <= s.span.end
-            && s.span.end <= len
-            && !s.text.is_empty()
-            && name_ok(&s.part)
-            && name_ok(&s.locator)
-            && locators.insert(s.locator.as_str())
-            && crate::is_kebab(&s.context)
-            && crate::is_kebab(&s.role)
-            && s.role.len() <= MAX_ROLE_CHARS;
-        if !ok {
-            return Err(Invalid(OutputRule::Other));
-        }
-    }
-    for u in &unsupported {
-        let media = u
-            .media_type
-            .as_ref()
-            .is_none_or(|m| !m.is_empty() && !over(m, MAX_NAME_CHARS));
-        if !name_ok(&u.part) || !u.locator.as_ref().is_none_or(|l| name_ok(l)) || !media {
-            return Err(Invalid(OutputRule::Other));
-        }
-    }
-    Ok(EntryBody::Ok(BinaryMembers {
-        outcome: name,
-        segments,
-        unsupported,
-    }))
 }
 
 /// The internal error a panicking or unspawnable handler gets.
@@ -932,8 +814,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::{
-        BinaryDocument, BinaryOutcome, BinarySegment, BinaryUnsupported, MAX_SEGMENTS, Span,
-        check_binary, over_count,
+        BinaryDocument, BinaryOutcome, BinarySegment, BinaryUnsupported, Span, check_binary,
     };
 
     /// The entry a document with `segments` and `unsupported` gets: its members, or
@@ -956,21 +837,6 @@ mod tests {
 
     fn segment(locator: &str) -> BinarySegment {
         BinarySegment::new("p", locator, Span::new(0, 0), "t", "prose", "body")
-    }
-
-    /// Unsupported entries count toward the segment budget (section 5.5.5). The count is
-    /// pinned on the numbers, since a million entries would take this test past a second.
-    #[rstest::rstest]
-    #[case(1, MAX_SEGMENTS - 1, false)]
-    #[case(1, MAX_SEGMENTS, true)]
-    #[case(0, MAX_SEGMENTS + 1, true)]
-    #[case(usize::MAX, 1, true)]
-    fn segments_and_unsupported_entries_share_the_count(
-        #[case] segments: usize,
-        #[case] skipped: usize,
-        #[case] breach: bool,
-    ) {
-        assert_eq!(over_count(segments, skipped), breach);
     }
 
     /// As in the host's validator, a budget breach comes before the outcome's shape: an
@@ -1006,5 +872,201 @@ mod tests {
                 None => assert_eq!(got["outcome"], "extracted"),
             }
         }
+    }
+
+    // ---- the rule an output that breaks several rules names
+    //
+    // The error the plugin returns is one umbrella (`hook produced invalid output`) whatever
+    // the rule, and standard error names the rule. The two are pinned apart: the rule and the
+    // line it logs, and separately the error object, which must not vary with the rule.
+
+    use super::{
+        Document, Edit, Finding, Invalid, OutputRule, Tag, check_edits, check_model, check_score,
+        check_segments, check_tags, invalid_error, write_report,
+    };
+    use crate::driver::api::Segment;
+    use crate::driver::wire::{ErrorObject, OUTPUT_INVALID};
+    use crate::limits::MAX_EDITS_PER_DOCUMENT;
+
+    const TEXT: &str = "0123456789";
+
+    fn doc() -> Document {
+        Document::new("d", TEXT)
+    }
+
+    fn rule<T>(got: Result<T, Invalid>) -> OutputRule {
+        got.err()
+            .map_or_else(|| panic!("the output was accepted"), |Invalid(rule)| rule)
+    }
+
+    fn tag(kind: &str, start: u64, end: u64, confidence: f64) -> Tag {
+        Tag::new(kind, Span::new(start, end), confidence, "")
+    }
+
+    #[rstest::rstest]
+    #[case::span_and_kind(tag("Bad Kind", 0, 99, 0.5), OutputRule::TagSpan)]
+    #[case::span_and_confidence(tag("ok", 0, 99, 7.0), OutputRule::TagSpan)]
+    #[case::kind_and_confidence(tag("Bad Kind", 0, 1, 7.0), OutputRule::TagKind)]
+    #[case::all_three(tag("Bad Kind", 5, 1, f64::NAN), OutputRule::TagSpan)]
+    #[case::kind(tag("Bad Kind", 0, 1, 0.5), OutputRule::TagKind)]
+    #[case::confidence(tag("ok", 0, 1, f64::NAN), OutputRule::TagConfidence)]
+    fn a_tag_that_breaks_several_rules_names_the_span_first(
+        #[case] bad: Tag,
+        #[case] want: OutputRule,
+    ) {
+        assert_eq!(rule(check_tags(&doc(), vec![bad.clone()])), want);
+        // A good tag ahead of it changes nothing.
+        assert_eq!(
+            rule(check_tags(&doc(), vec![tag("ok", 0, 1, 0.5), bad])),
+            want
+        );
+    }
+
+    fn segment_at(start: u64, end: u64, context: &str) -> Segment {
+        Segment::new(Span::new(start, end), context)
+    }
+
+    #[rstest::rstest]
+    #[case::span_and_context(vec![segment_at(0, 99, "Bad Context")], OutputRule::SegmentSpan)]
+    #[case::context(vec![segment_at(0, 1, "Bad Context")], OutputRule::SegmentContext)]
+    #[case::overlap(
+        vec![segment_at(0, 5, "prose"), segment_at(4, 6, "prose")],
+        OutputRule::Other
+    )]
+    #[case::overlap_is_checked_after_the_context_of_the_same_segment(
+        vec![segment_at(0, 5, "prose"), segment_at(4, 6, "Bad Context")],
+        OutputRule::SegmentContext
+    )]
+    #[case::overlap_is_checked_after_the_span_of_the_same_segment(
+        vec![segment_at(0, 5, "prose"), segment_at(4, 99, "prose")],
+        OutputRule::SegmentSpan
+    )]
+    #[case::the_first_broken_segment_wins_over_a_later_one(
+        vec![segment_at(0, 5, "prose"), segment_at(4, 6, "prose"), segment_at(0, 99, "prose")],
+        OutputRule::Other
+    )]
+    #[case::a_later_segment_that_breaks_two_rules(
+        vec![segment_at(0, 5, "prose"), segment_at(5, 99, "Bad Context")],
+        OutputRule::SegmentSpan
+    )]
+    fn a_segment_names_the_first_rule_it_breaks_in_the_sdk_order(
+        #[case] segments: Vec<Segment>,
+        #[case] want: OutputRule,
+    ) {
+        assert_eq!(rule(check_segments(&doc(), segments)), want);
+    }
+
+    fn edit_at(finding: usize, start: u64, end: u64, text: &str) -> Edit {
+        Edit::new(finding, Span::new(start, end), text)
+    }
+
+    fn finding_at(start: u64, end: u64) -> Finding {
+        Finding::new("r", "warning", Span::new(start, end), "m")
+    }
+
+    #[rstest::rstest]
+    #[case::span_before_finding(vec![edit_at(9, 0, 99, "")], OutputRule::EditSpan)]
+    #[case::missing_finding(vec![edit_at(9, 0, 1, "")], OutputRule::EditMissingFinding)]
+    #[case::outside_finding(vec![edit_at(0, 3, 7, "")], OutputRule::EditOutsideFinding)]
+    #[case::inserted_before_overlap(
+        vec![edit_at(0, 0, 2, &"x".repeat(3000)), edit_at(0, 1, 3, &"x".repeat(3000))],
+        OutputRule::InsertedExceed
+    )]
+    #[case::overlap(
+        vec![edit_at(0, 0, 2, "x"), edit_at(0, 1, 3, "x")],
+        OutputRule::EditsOverlap
+    )]
+    #[case::a_later_edit_breaks_two_rules(
+        vec![edit_at(0, 0, 1, "x"), edit_at(9, 0, 99, "x")],
+        OutputRule::EditSpan
+    )]
+    fn an_edit_names_the_first_rule_it_breaks_in_the_sdk_order(
+        #[case] edits: Vec<Edit>,
+        #[case] want: OutputRule,
+    ) {
+        assert_eq!(rule(check_edits(&doc(), &[finding_at(0, 4)], edits)), want);
+    }
+
+    #[test]
+    fn too_many_edits_come_before_any_edit_is_read() {
+        let edits = (0..=MAX_EDITS_PER_DOCUMENT)
+            .map(|_| edit_at(9, 0, 99, ""))
+            .collect();
+        assert_eq!(
+            rule(check_edits(&doc(), &[finding_at(0, 4)], edits)),
+            OutputRule::EditsExceed
+        );
+    }
+
+    #[test]
+    fn a_score_and_a_provider_model_keep_their_codes() {
+        assert_eq!(rule(check_score(f64::NAN)), OutputRule::ScoreNotNumber);
+        assert_eq!(rule(check_score(-1.0)), OutputRule::ScoreNegative);
+        // The host's own check names the entry; the SDK logs the umbrella code.
+        assert_eq!(rule(check_model("")), OutputRule::Other);
+        assert!(check_model("m").is_ok());
+    }
+
+    #[rstest::rstest]
+    #[case(OutputRule::TagSpan, "plugins-hooks-tag-span")]
+    #[case(OutputRule::TagKind, "plugins-hooks-tag-kind")]
+    #[case(OutputRule::SegmentSpan, "plugins-hooks-segment-span")]
+    #[case(OutputRule::EditSpan, "plugins-hooks-edit-span")]
+    #[case(OutputRule::EditsOverlap, "plugins-hooks-edits-overlap")]
+    #[case(OutputRule::InsertedExceed, "plugins-hooks-inserted-exceed")]
+    #[case(OutputRule::Other, "plugin-output-invalid")]
+    fn the_standard_error_line_names_only_the_rule(#[case] r: OutputRule, #[case] code: &str) {
+        let mut out = Vec::new();
+        write_report(&mut out, r).unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            format!("slopvac-plugin: output-invalid[{code}]\n")
+        );
+    }
+
+    #[test]
+    fn the_error_object_is_the_same_whichever_rule_was_broken() {
+        let umbrella = serde_json::to_value(ErrorObject::internal(OUTPUT_INVALID)).unwrap();
+        for r in OutputRule::ALL.iter().copied() {
+            assert_eq!(serde_json::to_value(invalid_error(r)).unwrap(), umbrella);
+        }
+        assert_eq!(umbrella["message"], OUTPUT_INVALID);
+    }
+
+    /// A recipe file names its first broken rule: the path, then the missing content, then a
+    /// path an earlier file of the plan folds onto.
+    #[test]
+    fn a_recipe_file_names_the_first_rule_it_breaks() {
+        let mut paths = crate::hooks::RecipePaths::new();
+        let write = crate::hooks::RecipeAction::Write;
+        paths.check("a.md", write, true).unwrap();
+        let mut named = |path: &str, content: bool| {
+            let refused = paths.check(path, write, content).unwrap_err();
+            Invalid::from(refused).0
+        };
+        assert_eq!(named("../A.md", true), OutputRule::RecipePath);
+        assert_eq!(named("../A.md", false), OutputRule::RecipePath);
+        assert_eq!(named("A.md", false), OutputRule::RecipeNoContent);
+        assert_eq!(named("A.md", true), OutputRule::RecipePathTwice);
+    }
+
+    /// The budgets of a binary reply are read in the host's order: the part before the locator
+    /// of one segment, and the segments before the unsupported entries.
+    #[test]
+    fn a_binary_reply_that_breaks_two_budgets_names_the_first() {
+        let long = "x".repeat(1025);
+        let part_and_locator = BinarySegment::new(
+            long.clone(),
+            long.clone(),
+            Span::new(0, 0),
+            "t",
+            "prose",
+            "body",
+        );
+        let got = checked(vec![part_and_locator], Vec::new());
+        assert_eq!(got, json!({"budget": "part", "limit": 1024}));
+        let unsupported = BinaryUnsupported::new(long.clone());
+        let got = checked(vec![segment(&long)], vec![unsupported]);
+        assert_eq!(got, json!({"budget": "locator", "limit": 1024}));
     }
 }

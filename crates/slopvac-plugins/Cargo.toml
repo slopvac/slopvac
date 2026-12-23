@@ -44,14 +44,12 @@ winapi-util = "0.1"
 base64.workspace = true
 cap-fs-ext.workspace = true
 cap-std.workspace = true
-caseless.workspace = true
 clap.workspace = true
 crossbeam-channel.workspace = true
 flate2.workspace = true
 getrandom.workspace = true
 hmac.workspace = true
 minisign-verify.workspace = true
-regex.workspace = true
 rustix.workspace = true
 schemars.workspace = true
 semver.workspace = true
@@ -65,7 +63,7 @@ slopvac-messages.workspace = true
 slopvac-model.workspace = true
 # The protocol core the SDKs share: codec, strict JSON, envelope and reply checks. The
 # workspace entry sets `default-features = false`, so the host never builds the driver.
-slopvac-plugin.workspace = true
+slopvac-plugin = { workspace = true, features = ["schema"] }
 slopvac-sanitize.workspace = true
 slopvac-update.workspace = true
 tar.workspace = true
@@ -74,7 +72,6 @@ thiserror.workspace = true
 toml.workspace = true
 toml_edit.workspace = true
 tracing.workspace = true
-unicode-normalization.workspace = true
 ureq.workspace = true
 
 [dev-dependencies]

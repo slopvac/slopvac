@@ -3,7 +3,6 @@
 //! Shapes follow `schemas/v3/plugin-protocol.schema.json`. Unknown fields are
 //! ignored in every message (plugin-protocol.md section 9).
 
-use crate::messages::host::HostPhrase;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -23,113 +22,16 @@ pub(crate) use requests::{
     request_len, request_len_as,
 };
 
-/// Highest protocol version the host speaks.
-pub const PROTOCOL_VERSION: u32 = 1;
-/// Lowest protocol version the host speaks.
-pub const MIN_PROTOCOL_VERSION: u32 = 1;
-/// The one registered v1 feature.
-pub const FEATURE_DOCUMENT_PATH: &str = "document-path";
+use slopvac_plugin::protocol::{
+    DeclError, HookFields, check_feature_names, check_listed_formats, check_name_version,
+    is_claim_list,
+};
+pub use slopvac_plugin::protocol::{
+    FEATURE_DOCUMENT_PATH, HookKind, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION,
+};
 
 /// The lifecycle method names the host sends. Hook methods come from [`HookKind::method`].
-pub(crate) mod method {
-    /// The first request.
-    pub(crate) const INITIALIZE: &str = "initialize";
-    /// The notification that ends the handshake.
-    pub(crate) const INITIALIZED: &str = "initialized";
-    /// The request that starts the shutdown.
-    pub(crate) const SHUTDOWN: &str = "shutdown";
-    /// The notification that tells the plugin to leave.
-    pub(crate) const EXIT: &str = "exit";
-    /// The notification that withdraws a request.
-    pub(crate) const CANCEL_REQUEST: &str = "$/cancelRequest";
-    /// The tagger hook.
-    pub(crate) const TAGGER_TAG: &str = "tagger/tag";
-    /// The extractor hook.
-    pub(crate) const EXTRACTOR_EXTRACT: &str = "extractor/extract";
-    /// The reporter hook.
-    pub(crate) const REPORTER_RENDER: &str = "reporter/render";
-    /// The fixer hook.
-    pub(crate) const FIXER_FIX: &str = "fixer/fix";
-    /// The scorer hook.
-    pub(crate) const SCORER_SCORE: &str = "scorer/score";
-    /// The provider hook.
-    pub(crate) const PROVIDER_COMPLETE: &str = "provider/complete";
-    /// The recipe hook.
-    pub(crate) const RECIPE_PLAN: &str = "recipe/plan";
-    /// The binary extractor hook.
-    pub(crate) const BINARY_EXTRACTOR_EXTRACT: &str = "binary-extractor/extract";
-}
-
-/// A hook kind the host knows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum HookKind {
-    /// Context tags.
-    Tagger,
-    /// Split a format into prose segments.
-    Extractor,
-    /// Render a report as text.
-    Reporter,
-    /// Propose edits.
-    Fixer,
-    /// Compute scores.
-    Scorer,
-    /// Ask a model.
-    Provider,
-    /// Plan agent-harness files.
-    Recipe,
-    /// Read prose out of a binary file (section 5.5).
-    BinaryExtractor,
-}
-
-impl HookKind {
-    /// Every kind, in declaration order.
-    pub const ALL: [Self; 8] = [
-        Self::Tagger,
-        Self::Extractor,
-        Self::Reporter,
-        Self::Fixer,
-        Self::Scorer,
-        Self::Provider,
-        Self::Recipe,
-        Self::BinaryExtractor,
-    ];
-
-    /// The kind name on the wire.
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Tagger => "tagger",
-            Self::Extractor => "extractor",
-            Self::Reporter => "reporter",
-            Self::Fixer => "fixer",
-            Self::Scorer => "scorer",
-            Self::Provider => "provider",
-            Self::Recipe => "recipe",
-            Self::BinaryExtractor => "binary-extractor",
-        }
-    }
-
-    /// The JSON-RPC method for this kind.
-    #[must_use]
-    pub fn method(self) -> &'static str {
-        match self {
-            Self::Tagger => method::TAGGER_TAG,
-            Self::Extractor => method::EXTRACTOR_EXTRACT,
-            Self::Reporter => method::REPORTER_RENDER,
-            Self::Fixer => method::FIXER_FIX,
-            Self::Scorer => method::SCORER_SCORE,
-            Self::Provider => method::PROVIDER_COMPLETE,
-            Self::Recipe => method::RECIPE_PLAN,
-            Self::BinaryExtractor => method::BINARY_EXTRACTOR_EXTRACT,
-        }
-    }
-
-    /// Parse a wire name. Unknown kinds give `None` and are ignored by callers.
-    #[must_use]
-    pub fn parse(s: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|k| k.as_str() == s)
-    }
-}
+pub(crate) use slopvac_plugin::protocol::method;
 
 /// One hook a plugin offers or may offer.
 ///
@@ -209,7 +111,7 @@ impl HookDecl {
         self.kind == declared.kind
             && self.id == declared.id
             && (self.kind != HookKind::BinaryExtractor.as_str()
-                || (formats_have_shape(&self.formats)
+                || (is_claim_list(&self.formats)
                     && self.formats.iter().all(|f| declared.formats.contains(f))))
             && inside(&self.tags, &declared.tags)
             && inside(&self.suffixes, &declared.suffixes)
@@ -217,128 +119,70 @@ impl HookDecl {
     }
 }
 
-/// Whether `formats` is a nonempty list with each id once, as `HookDecl` requires of a
-/// `binary-extractor` hook.
-fn formats_have_shape(formats: &[String]) -> bool {
-    let mut seen = std::collections::BTreeSet::new();
-    !formats.is_empty() && formats.iter().all(|f| seen.insert(f.as_str()))
-}
-
-/// `formats` and the claim lists as found: a list of strings, or any other value, which only
-/// the hook kind that reads the field refuses.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Formats {
-    List(Vec<String>),
-    Other(serde::de::IgnoredAny),
-}
-
-/// A key that is present, `null` included, is `Some`: only an absent key is `None`, so an
-/// explicit `null` claim list is refused as the schema refuses it.
-fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Formats>, D::Error> {
-    Formats::deserialize(d).map(Some)
-}
-
-/// A hook declaration as found, before the rules that depend on its kind.
-#[derive(Deserialize)]
-struct HookWire {
-    kind: String,
-    id: String,
-    #[serde(default, deserialize_with = "present")]
-    formats: Option<Formats>,
-    #[serde(default, deserialize_with = "present")]
-    tags: Option<Formats>,
-    #[serde(default, deserialize_with = "present")]
-    suffixes: Option<Formats>,
-    #[serde(default, deserialize_with = "present")]
-    harnesses: Option<Formats>,
-}
-
-/// The first rule that a decoded hook declaration breaks: the place of the refused value below
-/// the hook, and the phrase that names the rule.
-fn hook_fault(w: &HookWire) -> Option<(&'static str, HostPhrase)> {
-    let bad_claim = |found: &Option<Formats>| match found {
-        None => false,
-        Some(Formats::List(list)) => !formats_have_shape(list),
-        Some(Formats::Other(_)) => true,
+/// The host's text for a declaration rule the core names.
+fn decl_text(e: &DeclError) -> String {
+    use crate::messages::host::HostPhrase;
+    let phrase = match e {
+        DeclError::HookIdShape => HostPhrase::HookIdShape,
+        DeclError::HookClaimsShape => HostPhrase::HookClaimsShape,
+        DeclError::BinaryFormatsShape => HostPhrase::BinaryFormatsShape,
+        DeclError::BinaryFormatsUnlisted => HostPhrase::BinaryFormatsUnlisted,
+        DeclError::FeatureNamesShape => HostPhrase::FeatureNamesShape,
+        DeclError::NameVersionEmpty => HostPhrase::NameVersionEmpty,
+        other => return other.to_string(),
     };
-    if !crate::hooks::is_kebab(&w.id) {
-        return Some(("/id", HostPhrase::HookIdShape));
-    }
-    let parsed = HookKind::parse(&w.kind);
-    for (kind, field, found) in [
-        (HookKind::Tagger, "/tags", &w.tags),
-        (HookKind::Extractor, "/suffixes", &w.suffixes),
-        (HookKind::Recipe, "/harnesses", &w.harnesses),
-    ] {
-        if parsed == Some(kind) && bad_claim(found) {
-            return Some((field, HostPhrase::HookClaimsShape));
-        }
-    }
-    if w.kind == HookKind::BinaryExtractor.as_str() {
-        match &w.formats {
-            Some(Formats::List(list)) if formats_have_shape(list) => {}
-            Some(_) => return Some(("/formats", HostPhrase::BinaryFormatsShape)),
-            None => return Some(("", HostPhrase::BinaryFormatsShape)),
-        }
-    }
-    None
+    phrase.as_static().to_owned()
+}
+
+/// A declaration rule the core names, as a decode error with the host's text.
+fn decl_error<E: serde::de::Error>(e: &DeclError) -> E {
+    E::custom(decl_text(e))
 }
 
 /// The place, below the hook declaration `hook`, of the value whose rule the decode of
 /// [`HookDecl`] refused, or `""` when the hook breaks none of those rules.
 pub(crate) fn hook_fault_place(hook: &serde_json::Value) -> &'static str {
-    crate::typed::from_value::<HookWire>(hook)
-        .ok()
-        .and_then(|w| hook_fault(&w))
-        .map_or("", |(place, _)| place)
+    let Ok(fields) = crate::typed::from_value::<HookFields>(hook) else {
+        return "";
+    };
+    let kind = HookKind::parse(&fields.kind);
+    let has_formats = fields.formats.is_some();
+    match fields.check() {
+        Err(DeclError::HookIdShape) => "/id",
+        Err(DeclError::HookClaimsShape) => match kind {
+            Some(HookKind::Tagger) => "/tags",
+            Some(HookKind::Extractor) => "/suffixes",
+            Some(HookKind::Recipe) => "/harnesses",
+            _ => "",
+        },
+        Err(DeclError::BinaryFormatsShape) if has_formats => "/formats",
+        _ => "",
+    }
+}
+
+/// The host's name for the shape the core calls `Wire`: a hook that is not an object reads
+/// `expected struct HookWire`, the text the host printed before the type moved into the core.
+fn relabel_hook_wire<E: serde::de::Error>(e: E) -> E {
+    let text = e.to_string();
+    match text.strip_suffix("expected struct Wire") {
+        Some(head) => E::custom(format_args!("{head}expected struct HookWire")),
+        None => e,
+    }
 }
 
 impl<'de> Deserialize<'de> for HookDecl {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        /// A claim list as found on its own kind: absent is empty, and a list keeps its values.
-        fn claim(found: Option<Formats>) -> Vec<String> {
-            match found {
-                Some(Formats::List(list)) => list,
-                _ => Vec::new(),
-            }
-        }
-
-        let wire = HookWire::deserialize(deserializer)?;
-        if let Some((_, phrase)) = hook_fault(&wire) {
-            return Err(serde::de::Error::custom(phrase.as_static()));
-        }
-        let HookWire {
-            kind,
-            id,
-            formats,
-            tags,
-            suffixes,
-            harnesses,
-        } = wire;
-        let parsed = HookKind::parse(&kind);
-        let own = |k: HookKind, found| {
-            if parsed == Some(k) {
-                claim(found)
-            } else {
-                Vec::new()
-            }
-        };
-        let tags = own(HookKind::Tagger, tags);
-        let suffixes = own(HookKind::Extractor, suffixes);
-        let harnesses = own(HookKind::Recipe, harnesses);
-        let formats = if kind == HookKind::BinaryExtractor.as_str() {
-            claim(formats)
-        } else {
-            Vec::new()
-        };
+        let hook = HookFields::deserialize(deserializer)
+            .map_err(relabel_hook_wire)?
+            .check()
+            .map_err(|e| decl_error(&e))?;
         Ok(Self {
-            kind,
-            id,
-            formats,
-            tags,
-            suffixes,
-            harnesses,
+            kind: hook.kind,
+            id: hook.id,
+            formats: hook.formats,
+            tags: hook.tags,
+            suffixes: hook.suffixes,
+            harnesses: hook.harnesses,
         })
     }
 }
@@ -376,20 +220,10 @@ impl<'de> Deserialize<'de> for FeatureSet {
             optional: Vec<String>,
         }
 
-        /// Every name is kebab-case and appears once.
-        fn names_ok(names: &[String]) -> bool {
-            let mut seen = std::collections::BTreeSet::new();
-            names
-                .iter()
-                .all(|n| crate::hooks::is_kebab(n) && seen.insert(n.as_str()))
-        }
-
         let Wire { required, optional } = Wire::deserialize(deserializer)?;
-        if !(names_ok(&required) && names_ok(&optional)) {
-            return Err(serde::de::Error::custom(
-                crate::messages::host::HostPhrase::FeatureNamesShape.as_static(),
-            ));
-        }
+        check_feature_names(&required)
+            .and_then(|()| check_feature_names(&optional))
+            .map_err(|e| decl_error(&e))?;
         Ok(Self { required, optional })
     }
 }
@@ -433,7 +267,7 @@ fn unlisted_format(hooks: &[HookDecl]) -> Option<(usize, usize)> {
     hooks.iter().enumerate().find_map(|(i, h)| {
         h.formats
             .iter()
-            .position(|f| slopvac_extract::BinaryFormat::from_id(f).is_none())
+            .position(|f| check_listed_formats([f.as_str()]).is_err())
             .map(|j| (i, j))
     })
 }
@@ -485,11 +319,12 @@ impl<'de> Deserialize<'de> for PluginDeclaration {
             hooks,
             features,
         } = Wire::deserialize(deserializer)?;
-        if unlisted_format(&hooks).is_some() {
-            return Err(serde::de::Error::custom(
-                crate::messages::host::HostPhrase::BinaryFormatsUnlisted.as_static(),
-            ));
-        }
+        check_listed_formats(
+            hooks
+                .iter()
+                .flat_map(|h| h.formats.iter().map(String::as_str)),
+        )
+        .map_err(|e| decl_error(&e))?;
         Ok(Self {
             network,
             hooks,
@@ -519,11 +354,7 @@ impl<'de> Deserialize<'de> for NameVersion {
         }
 
         let Wire { name, version } = Wire::deserialize(deserializer)?;
-        if name.is_empty() || version.is_empty() {
-            return Err(serde::de::Error::custom(
-                crate::messages::host::HostPhrase::NameVersionEmpty.as_static(),
-            ));
-        }
+        check_name_version(&name, &version).map_err(|e| decl_error(&e))?;
         Ok(Self { name, version })
     }
 }

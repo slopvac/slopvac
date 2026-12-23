@@ -60,10 +60,6 @@ pub(crate) const BINARY_INPUT_DECLINED: &str = slopvac_plugin::BINARY_INPUT_DECL
 /// The code of a binary extractor that hit a limit. The protocol schema names it in the rule
 /// for `data.budget` and `data.limit`.
 pub(crate) const EXTRACT_BUDGET: &str = slopvac_plugin::EXTRACT_BUDGET.name;
-/// The code of a binary extractor whose input breaks the format.
-pub(crate) const EXTRACT_MALFORMED: &str = slopvac_plugin::EXTRACT_MALFORMED.name;
-/// The code of a binary extractor whose input is encrypted or protected by a password.
-pub(crate) const BINARY_ENCRYPTED: &str = slopvac_plugin::BINARY_ENCRYPTED.name;
 /// The notice for content that an extractor skipped. It is never a per-document error, and the
 /// protocol schema refuses it as one.
 pub(crate) const EXTRACT_UNSUPPORTED: &str = "extract-unsupported";

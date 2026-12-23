@@ -3,7 +3,8 @@
 //! Each constant is the `description` of the definition of the same name in
 //! `schemas/v3/plugin-protocol.schema.json`. A type takes its constant through
 //! `#[schemars(description = ...)]`, so the published text lives next to the code that the
-//! schema describes.
+//! schema describes. The descriptions of the hook wire types sit with those types in the
+//! protocol core, `slopvac_plugin::schema::text`.
 
 /// Description of `RequestId`.
 pub(crate) const REQUEST_ID: &str = "Request id. Integers from 1 to 2^53-1, unique among the requests of one connection and never reused after completion or cancellation. Strings, null, fractions and larger values are invalid in v1.";
@@ -37,14 +38,8 @@ pub(crate) const SUCCESS_RESPONSE: &str = "Response that carries a result. The s
 /// Description of `Response`.
 pub(crate) const RESPONSE: &str = "Success or error response.";
 
-/// Description of `PluginDocument`.
-pub(crate) const PLUGIN_DOCUMENT: &str = "One document in a batch. text is the full UTF-8 source. Every span in a result is a byte range into this text. path is present only when the plugin requested the document-path feature and the host granted it. It is relative to the project root, or <stdin>, or <external>/<file name>. It is never absolute.";
-
 /// Description of `Documents`.
 pub(crate) const DOCUMENTS: &str = "Batch of documents for one request. The host splits a batch to stay under the limits agreed in initialize. Ids are unique within the array.";
-
-/// Description of `PluginFinding`.
-pub(crate) const PLUGIN_FINDING: &str = "A finding as passed to fixers and scorers. Spans index the text of the document that carries the finding.";
 
 /// Description of `DocumentResult`.
 pub(crate) const DOCUMENT_RESULT: &str = "Fields shared by every per-document result. document echoes a Document id. error marks only this document as failed; the host reports the run as incomplete (exit 2) and keeps the other documents.";
@@ -62,19 +57,12 @@ pub(crate) const INITIALIZE_RESULT: &str = "Reply to initialize. protocolVersion
 pub(crate) const CANCEL_PARAMS: &str =
     "Parameters of $/cancelRequest. id names a request the sender no longer wants answered.";
 
-/// Description of `Tag`.
-pub(crate) const TAG: &str =
-    "A context tag: kind, span, confidence and evidence, as the plan defines for taggers.";
-
 /// Description of `TagParams`.
 pub(crate) const TAG_PARAMS: &str = "tagger/tag. Run the named tagger over each document.";
 
 /// Description of `TagResult`.
 pub(crate) const TAG_RESULT: &str =
     "One entry per requested document. Tags may overlap and may arrive in any order.";
-
-/// Description of `Segment`.
-pub(crate) const SEGMENT: &str = "A region of prose that the extractor hands to the rules. span is the source range it came from. text is the converted text when it differs from the source bytes in span; a finding in converted text maps to the whole span. context labels the region, for example prose or code.";
 
 /// Description of `ExtractParams`.
 pub(crate) const EXTRACT_PARAMS: &str = "extractor/extract. Split each document into segments.";
@@ -91,9 +79,6 @@ pub(crate) const BINARY_DOCUMENT: &str = "One binary document in a batch. bytes 
 
 /// Description of `BinarySpan`.
 pub(crate) const BINARY_SPAN: &str = "Physical provenance of a segment: a half-open range [start, end) of byte offsets into the decoded bytes of the document, with start at most end and end at most byte_length. The host checks the bounds. It has no character-boundary rule, and unlike common Span it is an open object (plugin-protocol.md section 9). Matching and rendered positions never use it; they use offsets into the segment text.";
-
-/// Description of `WireSpan`: the description of common `Span`, and how it differs.
-pub(crate) const WIRE_SPAN: &str = "Half-open range [start, end) of byte offsets into the original file bytes, BOM included. The end is exclusive, start is at most end, and both offsets fall on code point boundaries and never between the CR and LF of one CRLF. See docs/contract/positions.md. Unlike common Span, this object is open (section 9).";
 
 /// Description of `BinarySegment`.
 pub(crate) const BINARY_SEGMENT: &str = "A region of prose that a binary extractor hands to the rules. part names the container member, locator the place inside it. The locator alone identifies the segment and is unique within one document result, across all parts; when a format's ids repeat across parts, the extractor folds the part into the locator. Both hold 1 to 1024 characters with no control or bidirectional-control characters. The 1024-character bound is a fixed host cap: the host reports a longer value as extract-budget, and the pattern bound is a backstop for other readers. span is physical provenance only. text is the extracted UTF-8 prose that rules match; findings use offsets into it. context is a context tag. role is the structural role, from an extensible set. kind, which is optional, is what the locator names: resource for a container part or element for an XML element; the host copies it into the origin.kind of each finding in the segment (plugin-protocol.md section 5.5.3).";
@@ -116,9 +101,6 @@ pub(crate) const BINARY_EXTRACT_RESULT: &str = "One entry per requested document
 /// Description of `RenderParams`.
 pub(crate) const RENDER_PARAMS: &str = "reporter/render. report is one lint report with schema_version 3. Its shape is the lint-report schema; this schema checks only the version so that the two schemas can evolve apart. options holds reporter-specific settings from the config.";
 
-/// Description of `RenderResult`.
-pub(crate) const RENDER_RESULT: &str = "Rendered text. The host writes it to stdout or to the file the user named. The host strips terminal control characters other than newline and tab before it writes to a terminal.";
-
 /// Description of `FixParams`.
 pub(crate) const FIX_PARAMS: &str = "fixer/fix. Propose edits for the selected findings of each document. findings holds only the findings the user selected to fix. They define the envelope of what edits may touch.";
 
@@ -140,9 +122,6 @@ pub(crate) const COMPLETE_RESULT: &str = "One entry per requested item. model is
 /// Description of `RecipeParams`.
 pub(crate) const RECIPE_PARAMS: &str = "recipe/plan. Plan the files that set up one agent harness. The plugin writes nothing; the host applies the plan. options holds the flags of the setup command.";
 
-/// Description of `RecipeFile`.
-pub(crate) const RECIPE_FILE: &str = "One file operation in a recipe. path is relative to the project root, with no .. segment, no drive letter and no backslash. write creates or replaces the file. merge replaces a block that carries a slopvac marker, appends a managed block to an existing file that has none, and creates the file when it does not exist. remove deletes the file or the block. content is required for write and merge.";
-
 /// Description of `RecipeResult`.
 pub(crate) const RECIPE_RESULT: &str = "The plan. The host shows it, checks every path against the project root after symlink resolution, and applies it only when the command allows writes.";
 
@@ -151,9 +130,6 @@ pub(crate) const CALL: &str = "A request or notification, dispatched on method. 
 
 /// Description of `PluginDeclaration`.
 pub(crate) const PLUGIN_DECLARATION: &str = "Pre-spawn declaration. The plugin manifest embeds it, and the manifest is part of the content that `slopvac plugins trust` hashes (plugin-manifest schema, owner slopvac-8l4.2.4). The host decides whether to spawn from this declaration, never from the initialize reply. network true allows the plugin to open connections, and the host does not spawn it in offline mode. hooks lists every hook the plugin may offer. features lists the features it may require or request. The initialize reply must stay inside the declaration.";
-
-/// Description of `FixEdit`.
-pub(crate) const FIX_EDIT: &str = "An edit with the finding that authorizes it. finding is the zero-based index into the findings array of the same document in the request. The host accepts the edit only when span lies inside the span of that finding, endpoints included. A zero-width span is an insertion and follows the same rule.";
 
 /// Description of the `requiresNetwork` member of the `initialize` reply.
 pub(crate) const REQUIRES_NETWORK: &str =

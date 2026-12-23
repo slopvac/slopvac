@@ -4,26 +4,22 @@
 //! The validator checks the budgets first, then the shape of the result, then every field,
 //! and only then builds the output, so a rejected document allocates nothing new.
 
-use std::collections::HashMap;
 use std::fmt;
 
 use slopvac_messages::Catalog;
 use slopvac_model::{
-    ContextTag, Origin, OriginKind, OriginLabel, OriginLocator, SegmentId, SegmentRange, is_slug,
+    ContextTag, Origin, OriginKind, OriginLabel, OriginLocator, SegmentId, SegmentRange,
+};
+use slopvac_plugin::binary::{
+    BudgetName, ExtractionError, ExtractionInvalid, FieldFault as CoreFault, MAX_SEGMENTS,
+    ReadOutcome, check_extraction, escape_locator,
 };
 
-use crate::budget::{
-    BudgetName, MAX_ESCAPED_LOCATOR_CHARS, MAX_LOCATOR_CHARS, MAX_MEDIA_TYPE_CHARS, MAX_PART_CHARS,
-    MAX_ROLE_CHARS, MAX_SEGMENTS, MAX_TEXT_BYTES,
-};
 use crate::codes;
 use crate::detect::name_promises_source;
-use crate::locator::{escape_locator, escaped_len};
 use crate::messages::{ExtractPhrase, ExtractText};
 use crate::outcome::Disposition;
-use crate::segment::{
-    ByteSpan, Extraction, Extractor, Failure, ReadOutcome, Reply, Segment, Unsupported,
-};
+use crate::segment::{ByteSpan, Extraction, Extractor, Failure, Reply, Unsupported};
 
 /// The longest label, in code points (lint-report.md, section Locator).
 const LABEL_MAX_CHARS: usize = 256;
@@ -69,13 +65,13 @@ pub enum FieldFault {
     Context,
     /// The role is not a lower-case slug.
     Role,
-    /// The role is longer than [`MAX_ROLE_CHARS`].
+    /// The role is longer than [`MAX_ROLE_CHARS`](crate::MAX_ROLE_CHARS).
     RoleLength,
     /// The kind is not `resource` or `element`.
     Kind,
     /// The media type is empty.
     MediaTypeEmpty,
-    /// The media type is longer than [`MAX_MEDIA_TYPE_CHARS`].
+    /// The media type is longer than [`MAX_MEDIA_TYPE_CHARS`](crate::MAX_MEDIA_TYPE_CHARS).
     MediaTypeLength,
 }
 
@@ -400,11 +396,12 @@ impl Outcome {
     pub fn disposition(&self, name: &str) -> Disposition {
         match self {
             Self::Read(validated) => match validated.outcome {
-                ReadOutcome::Extracted | ReadOutcome::Empty => Disposition::Complete,
                 ReadOutcome::NoSource if name_promises_source(name) => {
                     Disposition::Incomplete(codes::BINARY_NO_SOURCE)
                 }
                 ReadOutcome::NoSource => Disposition::InfoNotice(codes::BINARY_NO_SOURCE),
+                // `extracted` and `empty`, and any outcome a later protocol adds.
+                _ => Disposition::Complete,
             },
             Self::Failed(failure) => failure.disposition(),
         }
@@ -441,9 +438,7 @@ pub fn validate(byte_length: u64, reply: Reply, extractor: Extractor) -> Result<
             Ok(Outcome::Failed(failure))
         }
         Reply::Read(extraction) => {
-            check_budgets(&extraction)?;
-            check_shape(&extraction, extractor)?;
-            check_fields(byte_length, &extraction, extractor)?;
+            check_read(byte_length, &extraction, extractor)?;
             build(extraction, extractor).map(Outcome::Read)
         }
     }
@@ -464,176 +459,67 @@ fn check_failure(failure: &Failure, extractor: Extractor) -> Result<()> {
     }
 }
 
-/// Whether `s` holds more than `limit` code points, without counting past `limit + 1`.
-fn over(s: &str, limit: u64) -> bool {
-    usize::try_from(limit).is_ok_and(|n| s.chars().nth(n).is_some())
-}
-
 const fn breach(budget: BudgetName, limit: u64) -> ValidationError {
     ValidationError::Budget { budget, limit }
 }
 
-fn check_budgets(extraction: &Extraction) -> Result<()> {
-    let count = u64::try_from(extraction.segments.len())
-        .ok()
-        .zip(u64::try_from(extraction.unsupported.len()).ok())
-        .and_then(|(a, b)| a.checked_add(b));
-    if count.is_none_or(|n| n > MAX_SEGMENTS) {
-        return Err(breach(BudgetName::Segments, MAX_SEGMENTS));
-    }
-    let mut text: u64 = 0;
-    for segment in &extraction.segments {
-        check_names(&segment.part, Some(&segment.locator))?;
-        text = u64::try_from(segment.text.len())
-            .ok()
-            .and_then(|n| text.checked_add(n))
-            .filter(|n| *n <= MAX_TEXT_BYTES)
-            .ok_or_else(|| breach(BudgetName::Text, MAX_TEXT_BYTES))?;
-    }
-    for entry in &extraction.unsupported {
-        check_names(&entry.part, entry.locator.as_deref())?;
-    }
-    Ok(())
-}
-
-/// The part and locator budgets that segments and unsupported entries share.
-fn check_names(part: &str, locator: Option<&str>) -> Result<()> {
-    if over(part, MAX_PART_CHARS) {
-        return Err(breach(BudgetName::Part, MAX_PART_CHARS));
-    }
-    locator.map_or(Ok(()), check_locator)
-}
-
-/// The two locator limits of section 5.5.5, in order: as sent, then escaped.
-fn check_locator(locator: &str) -> Result<()> {
-    if over(locator, MAX_LOCATOR_CHARS) {
-        return Err(breach(BudgetName::Locator, MAX_LOCATOR_CHARS));
-    }
-    let escaped = u64::try_from(escaped_len(locator));
-    if escaped.map_or(true, |n| n > MAX_ESCAPED_LOCATOR_CHARS) {
-        return Err(breach(BudgetName::Locator, MAX_ESCAPED_LOCATOR_CHARS));
-    }
-    Ok(())
-}
-
-fn check_shape(extraction: &Extraction, extractor: Extractor) -> Result<()> {
-    let reason = match extraction.outcome {
-        ReadOutcome::Extracted if extraction.segments.is_empty() => InvalidReason::NoSegments,
-        ReadOutcome::Empty | ReadOutcome::NoSource if !extraction.segments.is_empty() => {
-            InvalidReason::SegmentsNotAllowed(extraction.outcome)
-        }
-        ReadOutcome::NoSource if !extraction.unsupported.is_empty() => {
-            InvalidReason::UnsupportedNotAllowed
-        }
-        _ => return Ok(()),
-    };
-    Err(ValidationError::invalid(extractor, reason))
-}
-
-/// A character that 5.5.3 forbids in a part or locator: a control (U+0000 to U+001F,
-/// U+007F to U+009F) or a bidirectional control (U+061C, U+200E, U+200F, U+202A to U+202E,
-/// U+2066 to U+2069).
-const fn forbidden(c: char) -> bool {
-    matches!(
-        c,
-        '\u{0}'..='\u{1F}' | '\u{7F}'..='\u{9F}' | '\u{61C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+/// The rules every outcome passes, which the protocol core holds so that the Rust SDK checks
+/// a handler's outcome the same way.
+fn check_read(byte_length: u64, extraction: &Extraction, extractor: Extractor) -> Result<()> {
+    check_extraction(
+        byte_length,
+        extraction.outcome,
+        &extraction.segments,
+        &extraction.unsupported,
     )
-}
-
-fn name_fault(value: &str, empty: FieldFault, character: FieldFault) -> Option<FieldFault> {
-    if value.is_empty() {
-        Some(empty)
-    } else if value.chars().any(forbidden) {
-        Some(character)
-    } else {
-        None
-    }
-}
-
-fn segment_fault(byte_length: u64, segment: &Segment) -> Option<FieldFault> {
-    name_fault(
-        &segment.part,
-        FieldFault::PartEmpty,
-        FieldFault::PartCharacter,
-    )
-    .or_else(|| {
-        name_fault(
-            &segment.locator,
-            FieldFault::LocatorEmpty,
-            FieldFault::LocatorCharacter,
-        )
-    })
-    .or_else(|| {
-        let span = segment.span;
-        if span.start() > span.end() {
-            Some(FieldFault::SpanReversed)
-        } else if span.end() > byte_length {
-            Some(FieldFault::SpanBeyondFile)
-        } else {
-            None
-        }
-    })
-    .or_else(|| segment.text.is_empty().then_some(FieldFault::TextEmpty))
-    .or_else(|| (!is_slug(&segment.context)).then_some(FieldFault::Context))
-    .or_else(|| (!is_slug(&segment.role)).then_some(FieldFault::Role))
-    .or_else(|| over(&segment.role, MAX_ROLE_CHARS).then_some(FieldFault::RoleLength))
-    .or_else(|| {
-        let unknown = segment
-            .kind
-            .as_deref()
-            .is_some_and(|k| OriginKind::parse(k).is_none());
-        unknown.then_some(FieldFault::Kind)
+    .map_err(|e| match e {
+        ExtractionError::Budget { budget, limit } => breach(budget, limit),
+        ExtractionError::Invalid(reason) => ValidationError::invalid(extractor, reason.into()),
     })
 }
 
-fn unsupported_fault(entry: &Unsupported) -> Option<FieldFault> {
-    name_fault(
-        &entry.part,
-        FieldFault::PartEmpty,
-        FieldFault::PartCharacter,
-    )
-    .or_else(|| {
-        entry
-            .locator
-            .as_deref()
-            .and_then(|l| name_fault(l, FieldFault::LocatorEmpty, FieldFault::LocatorCharacter))
-    })
-    .or_else(|| {
-        entry.media_type.as_deref().and_then(|m| {
-            if m.is_empty() {
-                Some(FieldFault::MediaTypeEmpty)
-            } else {
-                over(m, MAX_MEDIA_TYPE_CHARS).then_some(FieldFault::MediaTypeLength)
+impl From<ExtractionInvalid> for InvalidReason {
+    fn from(reason: ExtractionInvalid) -> Self {
+        match reason {
+            ExtractionInvalid::NoSegments => Self::NoSegments,
+            ExtractionInvalid::SegmentsNotAllowed(outcome) => Self::SegmentsNotAllowed(outcome),
+            ExtractionInvalid::UnsupportedNotAllowed => Self::UnsupportedNotAllowed,
+            ExtractionInvalid::Segment { ordinal, fault } => Self::Segment {
+                ordinal,
+                fault: fault.into(),
+            },
+            ExtractionInvalid::Unsupported { ordinal, fault } => Self::Unsupported {
+                ordinal,
+                fault: fault.into(),
+            },
+            ExtractionInvalid::DuplicateSegment { ordinal, first } => {
+                Self::DuplicateSegment { ordinal, first }
             }
-        })
-    })
+            ExtractionInvalid::DuplicateLocator { ordinal, first } => {
+                Self::DuplicateLocator { ordinal, first }
+            }
+        }
+    }
 }
 
-fn check_fields(byte_length: u64, extraction: &Extraction, extractor: Extractor) -> Result<()> {
-    let invalid = |reason| ValidationError::invalid(extractor, reason);
-    let mut seen: HashMap<&str, (usize, &str)> = HashMap::with_capacity(extraction.segments.len());
-    for (ordinal, segment) in (1..).zip(&extraction.segments) {
-        if let Some(fault) = segment_fault(byte_length, segment) {
-            return Err(invalid(InvalidReason::Segment { ordinal, fault }));
-        }
-        // The locator alone must be unique, because the report's origin.locator carries it
-        // alone. A repeat in the same part is the duplicate pair of section 5.5.3.
-        let entry = (ordinal, segment.part.as_str());
-        if let Some((first, part)) = seen.insert(segment.locator.as_str(), entry) {
-            let reason = if part == segment.part {
-                InvalidReason::DuplicateSegment { ordinal, first }
-            } else {
-                InvalidReason::DuplicateLocator { ordinal, first }
-            };
-            return Err(invalid(reason));
-        }
-    }
-    for (ordinal, entry) in (1..).zip(&extraction.unsupported) {
-        if let Some(fault) = unsupported_fault(entry) {
-            return Err(invalid(InvalidReason::Unsupported { ordinal, fault }));
+impl From<CoreFault> for FieldFault {
+    fn from(fault: CoreFault) -> Self {
+        match fault {
+            CoreFault::PartEmpty => Self::PartEmpty,
+            CoreFault::PartCharacter => Self::PartCharacter,
+            CoreFault::LocatorEmpty => Self::LocatorEmpty,
+            CoreFault::LocatorCharacter => Self::LocatorCharacter,
+            CoreFault::SpanReversed => Self::SpanReversed,
+            CoreFault::SpanBeyondFile => Self::SpanBeyondFile,
+            CoreFault::TextEmpty => Self::TextEmpty,
+            CoreFault::Context => Self::Context,
+            CoreFault::Role => Self::Role,
+            CoreFault::RoleLength => Self::RoleLength,
+            CoreFault::Kind => Self::Kind,
+            CoreFault::MediaTypeEmpty => Self::MediaTypeEmpty,
+            CoreFault::MediaTypeLength => Self::MediaTypeLength,
         }
     }
-    Ok(())
 }
 
 /// The display label of a locator: U+2028 and U+2029 become spaces, and the result is cut

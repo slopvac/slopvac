@@ -3322,6 +3322,7 @@ dependencies = [
  "serde_json",
  "slopvac-messages",
  "slopvac-model",
+ "slopvac-plugin",
  "thiserror",
 ]
 
@@ -3484,11 +3485,15 @@ dependencies = [
 name = "slopvac-plugin"
 version = "3.0.0-rc.10"
 dependencies = [
+ "caseless",
+ "regex",
  "rstest",
  "rustix",
+ "schemars",
  "serde",
  "serde_json",
  "thiserror",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -3551,7 +3556,6 @@ dependencies = [
  "base64",
  "cap-fs-ext",
  "cap-std",
- "caseless",
  "clap",
  "close_fds",
  "crossbeam-channel",
@@ -3564,7 +3568,6 @@ dependencies = [
  "minisign",
  "minisign-verify",
  "pulldown-cmark",
- "regex",
  "rstest",
  "rustix",
  "rustls",
@@ -3588,7 +3591,6 @@ dependencies = [
  "toml",
  "toml_edit",
  "tracing",
- "unicode-normalization",
  "ureq",
  "winapi-util",
  "zip",

@@ -48,24 +48,7 @@ const ROLE_MAX: u32 = 64;
 
 // ---- transforms
 
-/// Drop the description of each member of an object schema. The doc comments of the fields are
-/// for readers of the code. The published schema describes each definition and not its members.
-pub(crate) fn bare_fields(schema: &mut Schema) {
-    if let Some(Value::Object(properties)) = schema.get_mut("properties") {
-        for member in properties.values_mut() {
-            if let Value::Object(member) = member {
-                member.remove("description");
-            }
-        }
-    }
-}
-
-/// [`bare_fields`], and drop the description of the object itself, for an inline object that the
-/// published schema does not describe.
-pub(crate) fn bare_entry(schema: &mut Schema) {
-    bare_fields(schema);
-    schema.remove("description");
-}
+pub(crate) use slopvac_plugin::schema::{bare_entry, bare_fields};
 
 /// Remove `name` from `required`.
 fn optional(schema: &mut Schema, name: &str) {
@@ -675,19 +658,6 @@ struct BinarySpan {
     end: u64,
 }
 
-/// A text span in a protocol message: the fields and bounds of common `Span`, but an open
-/// object, as every protocol message is (plugin-protocol.md section 9).
-#[derive(JsonSchema)]
-#[schemars(rename = "WireSpan", description = text::WIRE_SPAN, transform = bare_fields)]
-#[expect(
-    dead_code,
-    reason = "schema only: the derive reads the fields and no code reads a value"
-)]
-pub(crate) struct WireSpan {
-    start: u64,
-    end: u64,
-}
-
 /// A region of prose that a binary extractor returns.
 #[derive(JsonSchema)]
 #[schemars(rename = "BinarySegment", description = text::BINARY_SEGMENT, transform = bare_fields)]
@@ -1149,6 +1119,32 @@ mod tests {
     use crate::protocol::HookDecl;
 
     const DOC: &str = include_str!("../../../../docs/contract/plugin-protocol.md");
+
+    /// The schema of `T` on its own, as the protocol generator builds it.
+    fn alone<T: JsonSchema>() -> (String, Value) {
+        let schema = SchemaSettings::draft2020_12()
+            .into_generator()
+            .into_root_schema_for::<T>()
+            .to_value();
+        (T::schema_id().into_owned(), schema)
+    }
+
+    /// The core restates the common definitions its wire types name, since it depends on no
+    /// other slopvac crate. A stand-in must carry the common type's schema id and schema, or a
+    /// generator that meets both would keep one of them silently.
+    #[test]
+    fn the_core_stand_ins_equal_the_common_definitions() {
+        use slopvac_plugin::schema as core;
+        assert_eq!(alone::<core::RuleId>(), alone::<slopvac_model::RuleId>());
+        assert_eq!(
+            alone::<core::Severity>(),
+            alone::<slopvac_model::Severity>()
+        );
+        assert_eq!(
+            alone::<core::ContextTag>(),
+            alone::<slopvac_model::ContextTag>()
+        );
+    }
 
     /// Section 5.1 of plugin-protocol.md, whose method table the drift test checks. Its prefix
     /// differs from the `generated` blocks of section 10, whose reader refuses a block with its

@@ -1,9 +1,11 @@
 //! The output of a binary extractor before validation: segments, skipped content and the
 //! per-document failures (plugin-protocol.md sections 5.5.3 and 5.5.4).
 
-use crate::budget::BudgetName;
 use crate::codes;
 use crate::outcome::Disposition;
+use slopvac_plugin::Span;
+use slopvac_plugin::binary::{BudgetName, SegmentFields, UnsupportedFields};
+use slopvac_plugin::binary::{DeclineReason, ReadOutcome};
 
 /// A byte range `[start, end)` into the decoded file: provenance only. The validator checks
 /// that `start <= end <= byte_length`.
@@ -130,30 +132,6 @@ impl Unsupported {
     }
 }
 
-/// The outcome of an extractor that read the document.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum ReadOutcome {
-    /// The file holds prose: one or more segments.
-    Extracted,
-    /// A valid file with no prose: no segments.
-    Empty,
-    /// A valid container with no embedded source: no segments and no skipped content.
-    NoSource,
-}
-
-impl ReadOutcome {
-    /// The wire spelling of `outcome`.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Extracted => "extracted",
-            Self::Empty => "empty",
-            Self::NoSource => "no-source",
-        }
-    }
-}
-
 /// What an extractor returned for a document it read, before validation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -179,38 +157,6 @@ impl Extraction {
             segments,
             unsupported,
         }
-    }
-}
-
-/// Why an extractor declines a whole document (`binary-input-declined`, -32008). The enum is
-/// closed: a new reason is a contract change.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum DeclineReason {
-    /// The extractor does not know the format id.
-    UnknownFormat,
-    /// The extractor reads the format, but not this variant of it.
-    VariantUnsupported,
-}
-
-impl DeclineReason {
-    /// Every reason, in the order of the protocol.
-    pub const ALL: &'static [Self] = &[Self::UnknownFormat, Self::VariantUnsupported];
-
-    /// The wire spelling of `data.reason`.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::UnknownFormat => "unknown-format",
-            Self::VariantUnsupported => "variant-unsupported",
-        }
-    }
-
-    /// The reason with this wire spelling. `None` is a protocol violation, which
-    /// [`crate::InvalidReason::DeclineReason`] reports.
-    #[must_use]
-    pub fn from_wire(value: &str) -> Option<Self> {
-        Self::ALL.iter().copied().find(|r| r.as_str() == value)
     }
 }
 
@@ -281,4 +227,40 @@ pub enum Extractor {
     BuiltIn,
     /// A third-party plugin run through the wire adapter: `plugin-output-invalid`.
     Plugin,
+}
+
+impl SegmentFields for Segment {
+    fn part(&self) -> &str {
+        &self.part
+    }
+    fn locator(&self) -> &str {
+        &self.locator
+    }
+    fn span(&self) -> Span {
+        Span::new(self.span.start, self.span.end)
+    }
+    fn text(&self) -> &str {
+        &self.text
+    }
+    fn context(&self) -> &str {
+        &self.context
+    }
+    fn role(&self) -> &str {
+        &self.role
+    }
+    fn kind(&self) -> Option<&str> {
+        self.kind.as_deref()
+    }
+}
+
+impl UnsupportedFields for Unsupported {
+    fn part(&self) -> &str {
+        &self.part
+    }
+    fn locator(&self) -> Option<&str> {
+        self.locator.as_deref()
+    }
+    fn media_type(&self) -> Option<&str> {
+        self.media_type.as_deref()
+    }
 }

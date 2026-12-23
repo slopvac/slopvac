@@ -65,7 +65,7 @@ pub use api::{
 #[cfg(unix)]
 pub use stdio::take_stdout;
 
-use hooks::{BINARY_FORMATS, Handler, Hook, HookDecl, Kind, Outcome, Session};
+use hooks::{Handler, Hook, HookDecl, Kind, Outcome, Session};
 use outbox::Outbox;
 use wire::{ErrorObject, Range, error_frame, success_body};
 
@@ -336,7 +336,7 @@ impl Plugin {
         handler: Handler,
         extra: impl FnOnce(&mut HookDecl),
     ) -> Result<Self, SetupError> {
-        let kind = handler.kind().name();
+        let kind = handler.kind().as_str();
         if !slug(id) {
             return Err(SetupError::InvalidHookId { id: id.to_owned() });
         }
@@ -418,7 +418,9 @@ impl Plugin {
         formats: &[&str],
         hook: impl BinaryExtractor,
     ) -> Result<Self, SetupError> {
-        let formats = values(id, formats, true, |f| BINARY_FORMATS.contains(&f))?;
+        let formats = values(id, formats, true, |f| {
+            crate::binary::BinaryFormat::from_id(f).is_some()
+        })?;
         self.hook(id, Handler::BinaryExtractor(Box::new(hook)), |d| {
             d.formats = formats;
         })

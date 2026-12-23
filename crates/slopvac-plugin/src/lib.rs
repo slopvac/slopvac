@@ -4,10 +4,12 @@
 //! The core is the part of `docs/contract/plugin-protocol.md` that both sides of the wire need:
 //! the bounded Content-Length frame codec, the strict JSON reader with its out-of-range number
 //! side-channel ([`Overflow`]), the typed object-only decode, the JSON-RPC envelope, the checks
-//! every reply shares, the shared limits and the in-flight table with the cancel rules of
-//! section 6. It owns no thread, no descriptor and no prose: each error is a typed value that
-//! the caller renders. It depends only on `serde`, `serde_json` and `thiserror`, and has no
-//! `unsafe`.
+//! every reply shares, the hook wire types with their per-hook validators ([`hooks`]), the
+//! binary extractor contract ([`binary`]), the lifecycle names ([`protocol`]), the
+//! shared limits and the in-flight table with the cancel rules of section 6. It owns no
+//! thread, no descriptor and no prose: each error is a typed value that the caller renders. It
+//! depends on no other slopvac crate, and has no `unsafe`. The optional `schema` feature
+//! derives the JSON Schema of the wire types with `schemars`.
 //!
 //! # The Rust plugin SDK
 //!
@@ -18,18 +20,23 @@
 //! and no async runtime. The `examples` directory holds one small plugin per hook kind; build
 //! one with `cargo build -p slopvac-plugin --example tagger`.
 //!
-//! The host depends on this crate with `default-features = false`, and
-//! `slopvac-plugins/tests/core_driver_edge.rs` checks that the features Cargo resolves for this
-//! crate in the `slopvac` binary's normal and build graph are empty.
+//! The host depends on this crate with `default-features = false` and the `schema` feature, and
+//! `slopvac-plugins/tests/core_driver_edge.rs` checks that `schema` is the only feature Cargo
+//! resolves for this crate in the `slopvac` binary's normal and build graph.
 
+pub mod binary;
 mod codes;
 #[cfg(feature = "driver")]
 mod driver;
 mod frame;
+pub mod hooks;
 mod in_flight;
 mod limits;
 mod output_rule;
+pub mod protocol;
 mod reply;
+#[cfg(feature = "schema")]
+pub mod schema;
 mod strict;
 mod typed;
 

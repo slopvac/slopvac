@@ -1,279 +1,27 @@
 //! Request and result types for the hooks, with the host-side validation.
 //!
-//! A plugin result is never trusted: spans, ids, edits and paths are checked
-//! here before any other code sees them (plugin-protocol.md sections 5 and 8).
+//! A plugin result is never trusted: spans, ids, edits and paths are checked before any other
+//! code sees them (plugin-protocol.md sections 5 and 8). The wire types and the per-hook
+//! validators live in the protocol core, [`slopvac_plugin::hooks`], which the plugin SDKs share;
+//! this module renders the core's typed [`ReplyError`] through the host's message registry, so
+//! a diagnostic reads as it did before the core held the rules.
 
-use std::collections::HashSet;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use slopvac_plugin::ReplyError;
+use slopvac_plugin::hooks::{self as core, CompletionsError, PathError, ResolveError};
 
 use crate::error::{CompleteError, PluginError, Refusal, RpcError};
-use crate::extract::collision_keys;
 use crate::messages::host::{HostPhrase, HostText};
-use crate::protocol::schema::{bare_entry, bare_fields};
-use crate::protocol::text;
 use crate::strict::Overflow;
-use slopvac_plugin::ReplyError;
 
+pub use slopvac_plugin::hooks::{
+    CompleteItem, CompleteRequest, Completion, Document, EditShape, Finding, FindingsDocument,
+    FixEdit, RecipeAction, RecipeFile, RecipePaths, Rendered, Segment, Tag,
+};
+pub use slopvac_plugin::hooks::{ProviderTask, RELATIVE_PATH_PATTERN};
 pub use slopvac_plugin::{MAX_EDITS_PER_DOCUMENT, MAX_INSERTED_BYTES, Span, is_kebab};
-
-/// The pattern that the schema publishes for the `path` of a document and of a recipe file:
-/// relative, with no drive letter, no backslash and no `..` segment. The text is the published
-/// string, byte for byte, so a reader of the schema sees no change. It uses `.`, which the schema
-/// pattern subset forbids, so `patterns.rs` lists it as pending. The checks of
-/// [`check_relative_path`] are stricter, and the host applies them to every path. The host does not
-/// compile this pattern.
-pub(crate) const RELATIVE_PATH_PATTERN: &str =
-    r"^(?!/)(?![A-Za-z]:)(?!.*\\)(?!(.*/)?\.\.(/|(?![\s\S]))).+(?![\s\S])";
-
-/// One document sent to a hook.
-///
-/// Fields sit in alphabetical order, the order of the wire bytes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[schemars(
-    rename = "PluginDocument",
-    description = text::PLUGIN_DOCUMENT,
-    transform = bare_fields
-)]
-pub struct Document {
-    /// Id unique inside the request.
-    #[schemars(length(min = 1))]
-    pub id: String,
-    /// Media type, when known.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(transform = slopvac_model::absent_not_null)]
-    pub media_type: Option<String>,
-    /// Relative path. Sent only when `document-path` is granted.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(
-        transform = slopvac_model::absent_not_null,
-        extend("pattern" = RELATIVE_PATH_PATTERN)
-    )]
-    pub path: Option<String>,
-    /// UTF-8 text.
-    pub text: String,
-}
-
-/// A finding sent to a fixer or scorer.
-///
-/// Fields sit in alphabetical order, the order of the wire bytes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[schemars(
-    rename = "PluginFinding",
-    description = text::PLUGIN_FINDING,
-    transform = bare_fields
-)]
-pub struct Finding {
-    /// Message text.
-    pub message: String,
-    /// Qualified rule id.
-    #[schemars(with = "slopvac_model::RuleId")]
-    pub rule: String,
-    /// `error`, `warning` or `suggestion`.
-    #[schemars(with = "slopvac_model::Severity")]
-    pub severity: String,
-    /// Where the finding sits.
-    #[schemars(with = "crate::protocol::schema::WireSpan")]
-    pub span: Span,
-}
-
-/// A document with the findings a fixer or scorer sees.
-///
-/// `findings` is declared first so that, with the flattened document, the keys keep
-/// alphabetical order, the order of the wire bytes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-pub struct FindingsDocument {
-    /// The selected findings.
-    pub findings: Vec<Finding>,
-    /// The document.
-    #[serde(flatten)]
-    pub document: Document,
-}
-
-/// A context tag from a tagger.
-#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
-#[schemars(description = text::TAG, transform = bare_fields)]
-pub struct Tag {
-    /// Context tag name.
-    #[schemars(with = "slopvac_model::ContextTag")]
-    pub kind: String,
-    /// Where it applies.
-    #[schemars(with = "crate::protocol::schema::WireSpan")]
-    pub span: Span,
-    /// 0 to 1.
-    #[schemars(extend("minimum" = 0, "maximum" = 1))]
-    pub confidence: f64,
-    /// Why the tagger thinks so.
-    pub evidence: String,
-}
-
-/// A prose segment from an extractor.
-#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
-#[schemars(description = text::SEGMENT, transform = bare_fields)]
-pub struct Segment {
-    /// Source span.
-    #[schemars(with = "crate::protocol::schema::WireSpan")]
-    pub span: Span,
-    /// Context of the segment.
-    #[schemars(with = "slopvac_model::ContextTag")]
-    pub context: String,
-    /// Converted text when it differs from the source.
-    #[serde(default, deserialize_with = "present_string")]
-    #[schemars(transform = slopvac_model::absent_not_null)]
-    pub text: Option<String>,
-}
-
-/// An optional string field: absent is `None`, but a present `null` is an error.
-fn present_string<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    String::deserialize(d).map(Some)
-}
-
-/// An edit from a fixer.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
-#[schemars(description = text::FIX_EDIT, transform = bare_fields)]
-pub struct FixEdit {
-    /// Index into the findings sent for the document.
-    pub finding: u64,
-    /// Replaced range.
-    #[schemars(with = "crate::protocol::schema::WireSpan")]
-    pub span: Span,
-    /// Replacement text.
-    pub text: String,
-}
-
-/// What a recipe wants done to a file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-#[schemars(inline, transform = bare_entry)]
-pub enum RecipeAction {
-    /// Create or replace.
-    Write,
-    /// Merge into an existing file.
-    Merge,
-    /// Delete.
-    Remove,
-}
-
-/// One file in a recipe plan.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
-#[schemars(
-    description = text::RECIPE_FILE,
-    transform = bare_fields,
-    extend(
-        "if" = {"properties": {"action": {"enum": ["write", "merge"]}}},
-        "then" = {"required": ["content"]}
-    )
-)]
-pub struct RecipeFile {
-    /// Path relative to the project root.
-    #[schemars(extend("pattern" = RELATIVE_PATH_PATTERN))]
-    pub path: String,
-    /// What to do.
-    pub action: RecipeAction,
-    /// New content for write and merge.
-    #[serde(default, deserialize_with = "present_string")]
-    #[schemars(transform = slopvac_model::absent_not_null)]
-    pub content: Option<String>,
-}
-
-/// A rendered report.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
-#[schemars(
-    rename = "RenderResult",
-    description = text::RENDER_RESULT,
-    transform = bare_fields
-)]
-pub struct Rendered {
-    /// The text. Callers sanitise it before a terminal write.
-    pub output: String,
-    /// Its media type.
-    pub media_type: String,
-}
-
-/// One provider answer.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Completion {
-    /// Echoed item id.
-    pub item: String,
-    /// Model output. Untrusted.
-    pub text: String,
-    /// Model name the provider reports.
-    pub model: String,
-}
-
-/// The review task of `provider/complete`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-#[schemars(inline, rename_all = "kebab-case")]
-#[non_exhaustive]
-pub enum ProviderTask {
-    /// Check the changed claims.
-    FactCheck,
-    /// Review the changed passages.
-    Update,
-    /// Review the whole document.
-    Rewrite,
-}
-
-impl ProviderTask {
-    /// The task as the protocol names it.
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::FactCheck => "fact-check",
-            Self::Update => "update",
-            Self::Rewrite => "rewrite",
-        }
-    }
-}
-
-/// What a `provider/complete` call sends, apart from the hook id that the handshake picks: the
-/// `task`, the `model` when one is set, and the `items`.
-///
-/// `slopvac review` prints this value in its plan and sends the same value, so the dry run
-/// and the call cannot drift apart.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[schemars(inline, deny_unknown_fields, transform = bare_fields)]
-#[non_exhaustive]
-pub struct CompleteRequest {
-    /// The review task.
-    pub task: ProviderTask,
-    /// The reviewer model. A call needs one; a dry run without one leaves it out.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(length(min = 1), transform = slopvac_model::absent_not_null)]
-    pub model: Option<String>,
-    /// The items, at least one.
-    #[schemars(length(min = 1))]
-    pub items: Vec<CompleteItem>,
-}
-
-impl CompleteRequest {
-    /// A request for `task` on `model` with `items`.
-    #[must_use]
-    pub fn new(task: ProviderTask, model: Option<String>, items: Vec<CompleteItem>) -> Self {
-        Self { task, model, items }
-    }
-}
-
-/// An item sent to a provider.
-///
-/// Fields sit in alphabetical order, the order of the wire bytes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[schemars(inline, transform = bare_entry)]
-pub struct CompleteItem {
-    /// Id unique inside the request.
-    #[schemars(length(min = 1))]
-    pub id: String,
-    /// Extra instruction.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(transform = slopvac_model::absent_not_null)]
-    pub instruction: Option<String>,
-    /// Text to review.
-    pub text: String,
-}
 
 fn invalid(msg: impl Into<String>) -> PluginError {
     PluginError::OutputInvalid(Refusal::new(msg))
@@ -282,16 +30,6 @@ fn invalid(msg: impl Into<String>) -> PluginError {
 /// [`invalid`] for the value at `pointer`, relative to the value being parsed.
 fn invalid_at(pointer: impl Into<String>, msg: impl Into<String>) -> PluginError {
     PluginError::OutputInvalid(Refusal::new(msg).at(pointer))
-}
-
-/// The place of `field` in `v` when `v` holds it, else `""`: the object that lacks it, as a
-/// JSON Schema validator reports a missing field.
-fn field_place(v: &Value, field: &str) -> String {
-    if v.get(field).is_some() {
-        format!("/{field}")
-    } else {
-        String::new()
-    }
 }
 
 /// The index of `entry` in the `results` list of `result`, the place a per-entry error sits
@@ -304,18 +42,21 @@ pub(crate) fn entry_place(result: &Value, entry: &Value) -> String {
         .map_or_else(String::new, |i| format!("/results/{i}"))
 }
 
+fn rpc_error(e: slopvac_plugin::WireError) -> RpcError {
+    RpcError {
+        code: e.code,
+        message: e.message,
+        plugin_code: e.slopvac_code,
+        data: e.data,
+    }
+}
+
 /// Parse a JSON-RPC error object (also used for per-entry errors).
 ///
 /// # Errors
 /// [`PluginError::OutputInvalid`] when a required field is missing or mistyped.
 pub fn parse_error_object(v: &Value) -> Result<RpcError, PluginError> {
-    let e = slopvac_plugin::parse_error_object(v)?;
-    Ok(RpcError {
-        code: e.code,
-        message: e.message,
-        plugin_code: e.slopvac_code,
-        data: e.data,
-    })
+    Ok(rpc_error(slopvac_plugin::parse_error_object(v)?))
 }
 
 /// Match `results` entries to the sent document ids, by `key`.
@@ -333,22 +74,81 @@ pub fn match_entries<'a>(
     Ok(slopvac_plugin::match_entries(result, key, sent)?)
 }
 
-/// The host's text for a reply that breaks a shared check. The core names the check; the host
-/// renders it through its registry, so the diagnostic reads as it did before the core existed.
-fn reply_text(e: &ReplyError) -> String {
+/// The host's reason for a refused relative path.
+fn path_text(e: &PathError) -> String {
     let phrase = match e {
-        ReplyError::EntryKeyMissing { key } => {
-            return HostText::EntryKeyMissing { key: key.clone() }.to_string();
+        PathError::ReservedChar { character } => {
+            return HostText::PathReservedChar {
+                character: character.to_string(),
+            }
+            .to_string();
         }
-        ReplyError::ResultNotRequested { id } => {
-            return HostText::ResultNotRequested { id: id.clone() }.to_string();
+        PathError::SegmentNotNormal { segment } => {
+            return HostText::SegmentNotNormal {
+                segment: segment.clone(),
+            }
+            .to_string();
         }
-        ReplyError::ResultDuplicate { id } => {
-            return HostText::ResultDuplicate { id: id.clone() }.to_string();
+        PathError::ReservedName { segment } => {
+            return HostText::ReservedName {
+                segment: segment.clone(),
+            }
+            .to_string();
         }
-        ReplyError::ResultMissing { id } => {
-            return HostText::ResultMissing { id: id.clone() }.to_string();
+        PathError::Empty => HostPhrase::PathEmpty,
+        PathError::TooLong => HostPhrase::PathTooLong,
+        PathError::Absolute => HostPhrase::PathAbsolute,
+        PathError::Control => HostPhrase::PathControl,
+        PathError::Drive => HostPhrase::PathDrive,
+        PathError::Segments => HostPhrase::PathSegments,
+        PathError::SegmentDotSpace => HostPhrase::SegmentDotSpace,
+        other => return other.to_string(),
+    };
+    phrase.as_static().to_owned()
+}
+
+/// The host's text for a reply that breaks a core check. The core names the check; the host
+/// renders it through its registry.
+fn reply_text(e: &ReplyError) -> String {
+    let text = match e {
+        ReplyError::EntryKeyMissing { key } => HostText::EntryKeyMissing { key: key.clone() },
+        ReplyError::ResultNotRequested { id } => HostText::ResultNotRequested { id: id.clone() },
+        ReplyError::ResultDuplicate { id } => HostText::ResultDuplicate { id: id.clone() },
+        ReplyError::ResultMissing { id } => HostText::ResultMissing { id: id.clone() },
+        ReplyError::FieldNotArray { field } => HostText::FieldNotArray {
+            field: field.clone(),
+        },
+        ReplyError::ParseFailed { what, error } => HostText::ParseFailed {
+            what: what.clone(),
+            error: error.clone(),
+        },
+        ReplyError::TagKind { kind } => HostText::TagKind { kind: kind.clone() },
+        ReplyError::EditsExceed { count, max } => HostText::EditsExceed {
+            count: *count,
+            max: *max,
+        },
+        ReplyError::EditMissingFinding { finding } => {
+            HostText::EditMissingFinding { finding: *finding }
         }
+        ReplyError::EditOutsideFinding { index } => HostText::EditOutsideFinding { index: *index },
+        ReplyError::InsertedExceed { inserted, cap } => HostText::InsertedExceed {
+            inserted: *inserted,
+            cap: *cap,
+        },
+        ReplyError::RecipePath { path, reason } => HostText::RecipePath {
+            path: path.clone(),
+            reason: path_text(reason),
+        },
+        ReplyError::RecipeNoContent { path } => HostText::RecipeNoContent { path: path.clone() },
+        ReplyError::RecipePathTwice { path } => HostText::RecipePathTwice { path: path.clone() },
+        other => return reply_phrase(other),
+    };
+    text.to_string()
+}
+
+/// The host's fixed text for a core check that carries no detail.
+fn reply_phrase(e: &ReplyError) -> String {
+    let phrase = match e {
         ReplyError::NonFinite => {
             return crate::messages::trust::StrictPhrase::NonFinite
                 .as_static()
@@ -358,6 +158,16 @@ fn reply_text(e: &ReplyError) -> String {
         ReplyError::ErrorMessageMissing => HostPhrase::ErrorMessageMissing,
         ReplyError::ErrorPluginCode => HostPhrase::ErrorPluginCode,
         ReplyError::ResultsMissing => HostPhrase::ResultsMissing,
+        ReplyError::TagSpan => HostPhrase::TagSpan,
+        ReplyError::TagConfidence => HostPhrase::TagConfidence,
+        ReplyError::SegmentContext => HostPhrase::SegmentContext,
+        ReplyError::SegmentSpan => HostPhrase::SegmentSpan,
+        ReplyError::ScoreNotNumber => HostPhrase::ScoreNotNumber,
+        ReplyError::ScoreNegative => HostPhrase::ScoreNegative,
+        ReplyError::EditSpan => HostPhrase::EditSpan,
+        ReplyError::EditsOverlap => HostPhrase::EditsOverlap,
+        ReplyError::ProviderEntry => HostPhrase::ProviderEntry,
+        ReplyError::FilesMissing => HostPhrase::FilesMissing,
         other => return other.to_string(),
     };
     phrase.as_static().to_owned()
@@ -366,20 +176,6 @@ fn reply_text(e: &ReplyError) -> String {
 impl From<ReplyError> for PluginError {
     fn from(e: ReplyError) -> Self {
         invalid_at(e.pointer(), reply_text(e.unplaced()))
-    }
-}
-
-fn array_of<'a>(entry: &'a Value, field: &str) -> Result<&'a [Value], PluginError> {
-    match entry.get(field) {
-        None => Ok(&[]),
-        Some(Value::Array(a)) => Ok(a),
-        Some(_) => Err(invalid_at(
-            format!("/{field}"),
-            HostText::FieldNotArray {
-                field: field.to_owned(),
-            }
-            .to_string(),
-        )),
     }
 }
 
@@ -403,27 +199,12 @@ pub(crate) fn non_finite(place: &str) -> PluginError {
     invalid(crate::messages::trust::StrictPhrase::NonFinite.as_static()).under(place)
 }
 
-/// Decode `v` as `T` through [`crate::typed::from_value`], so a struct given as an array is
-/// refused wherever the typed decoder reaches it (the `typed` module lists the shapes).
-pub(crate) fn from<T: for<'de> Deserialize<'de>>(v: &Value, what: &str) -> Result<T, PluginError> {
-    slopvac_plugin::from_value_at::<T>(v).map_err(|e| {
-        invalid_at(
-            e.pointer,
-            HostText::ParseFailed {
-                what: what.to_owned(),
-                error: e.error.to_string(),
-            }
-            .to_string(),
-        )
-    })
-}
-
 /// How many tags one document entry holds, read before any of them is parsed.
 ///
 /// # Errors
 /// [`PluginError::OutputInvalid`] when `tags` is present and not an array.
 pub fn tag_count(entry: &Value) -> Result<usize, PluginError> {
-    array_of(entry, "tags").map(<[Value]>::len)
+    Ok(core::tag_count(entry)?)
 }
 
 /// Parse and check the tags of one document entry.
@@ -431,32 +212,7 @@ pub fn tag_count(entry: &Value) -> Result<usize, PluginError> {
 /// # Errors
 /// [`PluginError::OutputInvalid`] for a bad span, confidence or tag name.
 pub fn parse_tags(entry: &Value, text: &str) -> Result<Vec<Tag>, PluginError> {
-    (0..)
-        .zip(array_of(entry, "tags")?)
-        .map(|(i, v)| {
-            let at = |field: &str| format!("/tags/{i}{field}");
-            let tag: Tag = from(v, "tag").map_err(|e| e.under(&at("")))?;
-            if !is_kebab(&tag.kind) {
-                return Err(invalid_at(
-                    at("/kind"),
-                    HostText::TagKind {
-                        kind: tag.kind.clone(),
-                    }
-                    .to_string(),
-                ));
-            }
-            if !tag.span.fits(text) {
-                return Err(invalid_at(at("/span"), HostPhrase::TagSpan.as_static()));
-            }
-            if !(0.0..=1.0).contains(&tag.confidence) {
-                return Err(invalid_at(
-                    at("/confidence"),
-                    HostPhrase::TagConfidence.as_static(),
-                ));
-            }
-            Ok(tag)
-        })
-        .collect()
+    Ok(core::parse_tags(entry, text)?)
 }
 
 /// Parse and check the segments of one document entry.
@@ -465,34 +221,7 @@ pub fn parse_tags(entry: &Value, text: &str) -> Result<Vec<Tag>, PluginError> {
 /// [`PluginError::OutputInvalid`] for a bad context, a span outside the text, or segments that
 /// are out of source order or overlap.
 pub fn parse_segments(entry: &Value, text: &str) -> Result<Vec<Segment>, PluginError> {
-    let segments: Vec<Segment> = (0..)
-        .zip(array_of(entry, "segments")?)
-        .map(|(i, v)| {
-            let at = |field: &str| format!("/segments/{i}{field}");
-            let seg: Segment = from(v, "segment").map_err(|e| e.under(&at("")))?;
-            if !is_kebab(&seg.context) {
-                return Err(invalid_at(
-                    at("/context"),
-                    HostPhrase::SegmentContext.as_static(),
-                ));
-            }
-            if !seg.span.fits(text) {
-                return Err(invalid_at(at("/span"), HostPhrase::SegmentSpan.as_static()));
-            }
-            Ok(seg)
-        })
-        .collect::<Result<_, _>>()?;
-    // In source order and non-overlapping: a segment may start where the one before it ends.
-    if let Some(i) = segments
-        .windows(2)
-        .position(|w| w[1].span.start < w[0].span.end)
-    {
-        return Err(invalid_at(
-            format!("/segments/{}/span", i + 1),
-            HostPhrase::SegmentSpan.as_static(),
-        ));
-    }
-    Ok(segments)
+    Ok(core::parse_segments(entry, text)?)
 }
 
 /// Parse a score entry. A missing score is `None`.
@@ -500,19 +229,7 @@ pub fn parse_segments(entry: &Value, text: &str) -> Result<Vec<Segment>, PluginE
 /// # Errors
 /// [`PluginError::OutputInvalid`] for a negative or non-finite score.
 pub fn parse_score(entry: &Value) -> Result<Option<f64>, PluginError> {
-    match entry.get("score") {
-        None => Ok(None),
-        Some(v) => {
-            let s = v
-                .as_f64()
-                .ok_or_else(|| invalid_at("/score", HostPhrase::ScoreNotNumber.as_static()))?;
-            if s.is_finite() && s >= 0.0 {
-                Ok(Some(s))
-            } else {
-                Err(invalid_at("/score", HostPhrase::ScoreNegative.as_static()))
-            }
-        }
-    }
+    Ok(core::parse_score(entry)?)
 }
 
 /// Parse and check the edits of one fixer entry against the sent document.
@@ -529,67 +246,7 @@ pub fn parse_edits(
     text: &str,
     findings: &[Finding],
 ) -> Result<Vec<FixEdit>, PluginError> {
-    let raw = array_of(entry, "edits")?;
-    if raw.len() > MAX_EDITS_PER_DOCUMENT {
-        return Err(invalid_at(
-            "/edits",
-            HostText::EditsExceed {
-                count: raw.len(),
-                max: MAX_EDITS_PER_DOCUMENT,
-            }
-            .to_string(),
-        ));
-    }
-    let edits: Vec<FixEdit> = (0..)
-        .zip(raw)
-        .map(|(i, v)| from(v, "edit").map_err(|e| e.under(&format!("/edits/{i}"))))
-        .collect::<Result<_, _>>()?;
-    for (i, e) in edits.iter().enumerate() {
-        let at = |field: &str| format!("/edits/{i}{field}");
-        let idx = usize::try_from(e.finding)
-            .ok()
-            .filter(|&i| i < findings.len());
-        let Some(idx) = idx else {
-            return Err(invalid_at(
-                at("/finding"),
-                HostText::EditMissingFinding { finding: e.finding }.to_string(),
-            ));
-        };
-        if !e.span.fits(text) {
-            return Err(invalid_at(at("/span"), HostPhrase::EditSpan.as_static()));
-        }
-        if !findings[idx].span.contains(&e.span) {
-            return Err(invalid_at(
-                at("/span"),
-                HostText::EditOutsideFinding { index: idx }.to_string(),
-            ));
-        }
-    }
-    let mut order: Vec<&FixEdit> = edits.iter().collect();
-    order.sort_by_key(|e| (e.span.start, e.span.end));
-    for pair in order.windows(2) {
-        let (a, b) = (pair[0].span, pair[1].span);
-        if a.end > b.start {
-            return Err(invalid_at("/edits", HostPhrase::EditsOverlap.as_static()));
-        }
-    }
-    let span_bytes: u64 = findings
-        .iter()
-        .map(|f| f.span.end.saturating_sub(f.span.start))
-        .sum();
-    let cap = usize::try_from(span_bytes)
-        .unwrap_or(usize::MAX)
-        .saturating_mul(4)
-        .saturating_add(4096)
-        .min(MAX_INSERTED_BYTES);
-    let inserted: usize = edits.iter().map(|e| e.text.len()).sum();
-    if inserted > cap {
-        return Err(invalid_at(
-            "/edits",
-            HostText::InsertedExceed { inserted, cap }.to_string(),
-        ));
-    }
-    Ok(edits)
+    Ok(core::parse_edits(entry, text, findings)?)
 }
 
 /// Parse the result of a renderer.
@@ -597,7 +254,7 @@ pub fn parse_edits(
 /// # Errors
 /// [`PluginError::OutputInvalid`] when `output` or `media_type` is missing.
 pub fn parse_rendered(result: &Value) -> Result<Rendered, PluginError> {
-    from(result, "render result")
+    Ok(core::parse_rendered(result)?)
 }
 
 /// Parse and check the result of a provider against the sent item ids.
@@ -624,122 +281,20 @@ pub fn check_completions(
     result: &Value,
     sent: &[&str],
 ) -> Result<Vec<Result<Completion, RpcError>>, CompleteError> {
-    let entries = match_entries(result, "item", sent).map_err(CompleteError::Refused)?;
-    entries
-        .into_iter()
-        .map(|e| {
-            let place = entry_place(result, e);
-            if let Some(err) = e.get("error") {
-                return Ok(Err(parse_error_object(err).map_err(|x| {
-                    CompleteError::Host(x.under(&format!("{place}/error")))
-                })?));
-            }
-            let text = e.get("text").and_then(Value::as_str);
-            let model = e
-                .get("model")
-                .and_then(Value::as_str)
-                .filter(|m| !m.is_empty());
-            let (Some(text), Some(model)) = (text, model) else {
-                return Err(CompleteError::Refused(invalid_at(
-                    place,
-                    HostPhrase::ProviderEntry.as_static(),
-                )));
-            };
-            let item = e.get("item").and_then(Value::as_str).unwrap_or_default();
-            Ok(Ok(Completion {
-                item: item.to_owned(),
-                text: text.to_owned(),
-                model: model.to_owned(),
-            }))
-        })
-        .collect()
+    let entries = core::parse_completions(result, sent).map_err(|e| match e {
+        CompletionsError::ErrorObject(e) => CompleteError::Host(e.into()),
+        CompletionsError::Refused(e) => CompleteError::Refused(e.into()),
+        other => CompleteError::Refused(invalid(other.to_string())),
+    })?;
+    Ok(entries.into_iter().map(|e| e.map_err(rpc_error)).collect())
 }
-
-const WINDOWS_RESERVED: [&str; 28] = [
-    "con",
-    "prn",
-    "aux",
-    "nul",
-    "com1",
-    "com2",
-    "com3",
-    "com4",
-    "com5",
-    "com6",
-    "com7",
-    "com8",
-    "com9",
-    "lpt1",
-    "lpt2",
-    "lpt3",
-    "lpt4",
-    "lpt5",
-    "lpt6",
-    "lpt7",
-    "lpt8",
-    "lpt9",
-    // Superscript digits are device names too (U+00B9, U+00B2, U+00B3).
-    "com\u{b9}",
-    "com\u{b2}",
-    "com\u{b3}",
-    "lpt\u{b9}",
-    "lpt\u{b2}",
-    "lpt\u{b3}",
-];
 
 /// Check a recipe path as text: relative, normal segments, no Windows tricks.
 ///
 /// # Errors
 /// The reason the path is refused.
 pub fn check_relative_path(p: &str) -> Result<(), String> {
-    if p.is_empty() {
-        return Err(HostPhrase::PathEmpty.as_static().into());
-    }
-    if p.len() > 1024 {
-        return Err(HostPhrase::PathTooLong.as_static().into());
-    }
-    if p.starts_with('/') || p.contains('\\') {
-        return Err(HostPhrase::PathAbsolute.as_static().into());
-    }
-    if p.chars().any(char::is_control) {
-        return Err(HostPhrase::PathControl.as_static().into());
-    }
-    let bytes = p.as_bytes();
-    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
-        return Err(HostPhrase::PathDrive.as_static().into());
-    }
-    if let Some(c) = p
-        .chars()
-        .find(|c| matches!(c, ':' | '<' | '>' | '"' | '|' | '?' | '*'))
-    {
-        return Err(HostText::PathReservedChar {
-            character: c.to_string(),
-        }
-        .to_string());
-    }
-    let segments: Vec<&str> = p.split('/').collect();
-    if segments.len() > 32 {
-        return Err(HostPhrase::PathSegments.as_static().into());
-    }
-    for seg in segments {
-        if seg.is_empty() || seg == "." || seg == ".." {
-            return Err(HostText::SegmentNotNormal {
-                segment: seg.to_owned(),
-            }
-            .to_string());
-        }
-        if seg.ends_with('.') || seg.ends_with(' ') {
-            return Err(HostPhrase::SegmentDotSpace.as_static().into());
-        }
-        let stem = seg.split('.').next().unwrap_or(seg).to_ascii_lowercase();
-        if WINDOWS_RESERVED.contains(&stem.as_str()) {
-            return Err(HostText::ReservedName {
-                segment: seg.to_owned(),
-            }
-            .to_string());
-        }
-    }
-    Ok(())
+    core::check_relative_path(p).map_err(|e| path_text(&e))
 }
 
 /// Parse and check a recipe plan.
@@ -747,59 +302,7 @@ pub fn check_relative_path(p: &str) -> Result<(), String> {
 /// # Errors
 /// [`PluginError::OutputInvalid`] for a bad path, action or missing content.
 pub fn parse_recipe(result: &Value) -> Result<Vec<RecipeFile>, PluginError> {
-    let files = result
-        .get("files")
-        .and_then(Value::as_array)
-        .ok_or_else(|| {
-            invalid_at(
-                field_place(result, "files"),
-                HostPhrase::FilesMissing.as_static(),
-            )
-        })?;
-    let mut seen = HashSet::new();
-    (0..)
-        .zip(files)
-        .map(|(i, v)| {
-            let at = |field: &str| format!("/files/{i}{field}");
-            let f: RecipeFile = from(v, "recipe file").map_err(|e| e.under(&at("")))?;
-            check_relative_path(&f.path).map_err(|e| {
-                invalid_at(
-                    at("/path"),
-                    HostText::RecipePath {
-                        path: f.path.clone(),
-                        reason: e,
-                    }
-                    .to_string(),
-                )
-            })?;
-            if matches!(f.action, RecipeAction::Write | RecipeAction::Merge) && f.content.is_none()
-            {
-                return Err(invalid_at(
-                    at(""),
-                    HostText::RecipeNoContent {
-                        path: f.path.clone(),
-                    }
-                    .to_string(),
-                ));
-            }
-            // Deliberately refuses raw-path collisions: the parser runs before any
-            // filesystem access, so two paths folding to one key are refused even
-            // if a symlink would send them to different targets. Apply still checks
-            // the resolved targets.
-            let keys = collision_keys(&f.path);
-            if keys.iter().any(|k| seen.contains(k)) {
-                return Err(invalid_at(
-                    at("/path"),
-                    HostText::RecipePathTwice {
-                        path: f.path.clone(),
-                    }
-                    .to_string(),
-                ));
-            }
-            seen.extend(keys);
-            Ok(f)
-        })
-        .collect()
+    Ok(core::parse_recipe(result)?)
 }
 
 /// Resolve a recipe path under `root`, refusing any route that leaves it.
@@ -811,78 +314,28 @@ pub fn parse_recipe(result: &Value) -> Result<Vec<RecipeFile>, PluginError> {
 /// # Errors
 /// The reason the target is refused.
 pub fn resolve_in_root(root: &Path, rel: &str) -> Result<PathBuf, String> {
-    check_relative_path(rel)?;
-    let root = root.canonicalize().map_err(|e| {
-        HostText::ProjectRoot {
-            error: e.to_string(),
+    core::resolve_in_root(root, rel).map_err(|e| match e {
+        ResolveError::Path(e) => path_text(&e),
+        ResolveError::ProjectRoot(error) => HostText::ProjectRoot {
+            error: error.to_string(),
         }
-        .to_string()
-    })?;
-    let mut cur = root.clone();
-    let mut rest = rel.split('/');
-    for seg in rest.by_ref() {
-        cur.push(seg);
-        match std::fs::symlink_metadata(&cur) {
-            Ok(m) if m.file_type().is_symlink() => {
-                let resolved = cur.canonicalize().map_err(|e| {
-                    HostText::Symlink {
-                        path: cur.display().to_string(),
-                        error: e.to_string(),
-                    }
-                    .to_string()
-                })?;
-                if !resolved.starts_with(&root) {
-                    return Err(HostText::LeavesRoot {
-                        path: rel.to_owned(),
-                    }
-                    .to_string());
-                }
-                cur = resolved;
-            }
-            Ok(_) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                cur.extend(rest);
-                break;
-            }
-            Err(e) => {
-                return Err(HostText::PathError {
-                    path: cur.display().to_string(),
-                    error: e.to_string(),
-                }
-                .to_string());
-            }
+        .to_string(),
+        ResolveError::Symlink { path, error } => HostText::Symlink {
+            path: path.display().to_string(),
+            error: error.to_string(),
         }
-    }
-    Ok(cur)
+        .to_string(),
+        ResolveError::LeavesRoot { path } => HostText::LeavesRoot { path }.to_string(),
+        ResolveError::Io { path, error } => HostText::PathError {
+            path: path.display().to_string(),
+            error: error.to_string(),
+        }
+        .to_string(),
+        other => other.to_string(),
+    })
 }
 
-/// The path a plugin sees for a document (section 8.1).
-///
-/// `None` is standard input and gives `<stdin>`. A path under `root` becomes
-/// root-relative with `/` separators. Any other path becomes
-/// `<external>/<file name>`.
-#[must_use]
-pub fn plugin_path(root: &Path, path: Option<&Path>) -> String {
-    let Some(path) = path else {
-        return "<stdin>".to_owned();
-    };
-    if let Ok(rel) = path.strip_prefix(root) {
-        let parts: Vec<String> = rel
-            .components()
-            .filter_map(|c| match c {
-                Component::Normal(s) => Some(s.to_string_lossy().into_owned()),
-                _ => None,
-            })
-            .collect();
-        if !parts.is_empty() && !rel.components().any(|c| matches!(c, Component::ParentDir)) {
-            return parts.join("/");
-        }
-    }
-    let name = path
-        .file_name()
-        .map_or_else(|| "file".to_owned(), |n| n.to_string_lossy().into_owned());
-    format!("<external>/{name}")
-}
+pub use slopvac_plugin::hooks::plugin_path;
 
 #[cfg(test)]
 mod tests {
