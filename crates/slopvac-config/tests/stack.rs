@@ -166,7 +166,13 @@ fn maps_merge_by_key_and_lists_replace() {
     assert_eq!(r.get(&["exclude"]), Some(&json!(["a/**"])));
     assert_eq!(
         r.to_json()["rules"],
-        json!({"core:one": "off", "core:two": "error"})
+        json!({
+            "core:one": "off",
+            "core:two": "error",
+            // The core layer ships these two rules off.
+            "core:prose-craft.latinisms": "off",
+            "core:prose-inclusive.exclusive": "off",
+        })
     );
 }
 

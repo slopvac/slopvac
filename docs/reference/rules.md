@@ -1022,7 +1022,7 @@ Drop the hyphen after an -ly adverb
 Use the English phrase
 
 - **Kind.** substitution (a from/to map; the message names the replacement)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** prose
 - **Fix.** Write the English phrase.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
@@ -1325,7 +1325,7 @@ Do not assume the reader's input device
 Replace an exclusionary term with its settled form
 
 - **Kind.** substitution (a from/to map; the message names the replacement)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** prose
 - **Fix.** Use the settled replacement.
 - **AI register signal.** `none` (unmeasured)
