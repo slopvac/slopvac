@@ -1,14 +1,16 @@
 name: Validation plugins
 
-# The validation plugins of examples/validation-plugins: the data packs and the Rust and
-# TypeScript SDK plugins that the 3.0 GA walk-through and the docs examples use. The nextest
+# The validation plugins of examples/validation-plugins: the data packs and the Rust, TypeScript
+# and Python SDK plugins that the 3.0 GA walk-through and the docs examples use. The nextest
 # binary slopvac::validation_plugins stages every pack with scripts/validation-plugins/stage.sh
 # (its setup scripts in .config/nextest.toml), installs each through the built `slopvac` with
 # `plugins add` offline, runs the sentinel and refusal cases of its fixture, and runs each SDK
-# plugin through the pure-Python conformance suite, P1 to P24.
+# plugin through the pure-Python conformance suite, P1 to P24. stage.sh builds the Python SDK
+# wheel with uv for the Python packs, and managed::<pack> installs each one as it ships, from its
+# pylock.toml and that wheel.
 #
 # - A pull request that touches a pack, its fixtures, the SDKs or this test runs the `vp-pr`
-#   profile: the index check and the fast data and Rust cases. The TypeScript cases run
+#   profile: the index check, the fast data and Rust cases, and managed::py_tagger. The TypeScript cases run
 #   nightly only, until the SDK's intermittent exit status (conformance P11 and P13) is fixed.
 # - The nightly schedule and a dispatch run the `vp` profile: every case.
 #
@@ -28,7 +30,9 @@ on:
       - "crates/slopvac-plugin-node/**"
       - "crates/slopvac-plugin-loader/**"
       - "crates/slopvac-plugins/**"
-      - "packages/slopvac-plugin/src/slopvac_plugin/conformance/**"
+      - "crates/slopvac/src/run.rs"
+      - "packages/slopvac-plugin/**"
+      - "crates/slopvac-plugin-py/**"
       - "packages/slopvac-plugin-ts/**"
       - "Cargo.lock"
       - "mise.lock"
@@ -98,6 +102,11 @@ jobs:
 
       - name: Provision the conformance environment
         run: uv sync --locked
+
+      # managed::<pack> installs each Python pack offline, and the offline installer accepts
+      # only a uv-managed interpreter: the runner's system Python does not count.
+      - name: Install a uv-managed Python for the managed packs
+        run: uv python install 3.14
 
       - name: Type-check the TypeScript validation plugins
         working-directory: packages/slopvac-plugin-ts

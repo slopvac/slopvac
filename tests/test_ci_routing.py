@@ -374,6 +374,13 @@ def test_the_egress_deny_steps_hide_no_firewall_failure():
     assert steps["Remove the egress deny"]["if"].startswith("always()")
 
 
+def test_the_validation_plugins_smoke_runs_on_a_cli_dispatch_change():
+    # The managed Python wiring lives in the CLI's dispatch, not in a pack or a plugins crate.
+    paths = load("validation-plugins.yml")["on"]["pull_request"]["paths"]
+    assert "crates/slopvac/src/run.rs" in paths
+    assert "scripts/validation-plugins/**" in paths
+
+
 @pytest.mark.parametrize(
     "path",
     [
@@ -3281,3 +3288,12 @@ def test_a_push_to_main_runs_no_gate_and_still_warms_the_caches():
 def test_a_push_whose_changes_job_failed_skips_the_jobs_that_need_only_changes(job):
     assert job in graph("push")
     assert job not in graph("push", fail=frozenset({"changes"}))
+
+
+def test_the_validation_plugins_job_installs_a_uv_managed_python_before_the_managed_packs():
+    # The offline installer of managed::<pack> refuses the runner's system Python.
+    steps = load("validation-plugins.yml")["jobs"]["validation-plugins"]["steps"]
+    runs = [str(s.get("run", "")) for s in steps]
+    install = next(i for i, run in enumerate(runs) if run.startswith("uv python install "))
+    nextest = next(i for i, run in enumerate(runs) if "--test validation_plugins" in run)
+    assert install < nextest

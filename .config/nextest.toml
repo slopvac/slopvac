@@ -40,8 +40,9 @@ setup = "build-ts-examples"
 
 # The validation plugins of examples/validation-plugins, staged into target/validation-plugins
 # by scripts/validation-plugins/stage.sh before the first test of slopvac::validation_plugins
-# that reads them: the data and Rust packs for every test but the TypeScript ones, and the
-# TypeScript packs, which need node, npm and bun, only for the `ts_` tests. The `ci` and
+# that reads them: the data and Rust packs for every test but the TypeScript and Python ones,
+# the TypeScript packs, which need node, npm and bun, only for the `ts_` tests, and the Python
+# packs, which need uv, only for the `py_` tests. The `ci` and
 # `ci-pr` profiles leave the binary out; .github/workflows/validation-plugins.yml runs the
 # `vp` and `vp-pr` profiles below.
 [scripts.setup.stage-validation-plugins]
@@ -52,9 +53,17 @@ slow-timeout = { period = "300s", terminate-after = 2 }
 command = "bash scripts/validation-plugins/stage.sh --lang ts"
 slow-timeout = { period = "300s", terminate-after = 2 }
 
+[scripts.setup.stage-validation-plugins-py]
+command = "bash scripts/validation-plugins/stage.sh --lang python"
+slow-timeout = { period = "300s", terminate-after = 2 }
+
 [[profile.default.scripts]]
-filter = "binary_id(slopvac::validation_plugins) & not test(/::ts_/)"
+filter = "binary_id(slopvac::validation_plugins) & not test(/::ts_/) & not test(/::py_/)"
 setup = "stage-validation-plugins"
+
+[[profile.default.scripts]]
+filter = "binary_id(slopvac::validation_plugins) & test(/::py_/)"
+setup = "stage-validation-plugins-py"
 
 [[profile.default.scripts]]
 filter = "binary_id(slopvac::validation_plugins) & test(/::ts_/)"
@@ -162,6 +171,14 @@ default-filter = "binary_id(slopvac-plugin-node::conformance)"
 # trust` and two runs). It is the one pull-request case that installs a data pack from its
 # directory and lints with it, the packaging contract of the validation packs; a PR that
 # changes a pack or the install path must catch a break before the walk-through uses it.
+# PR-justified: managed::py_tagger takes about 3.6 s. It installs the Python pack as it ships, from
+# its pylock.toml and SDK wheel, through the offline installer of the host (uv, no network), then
+# adds, syncs and trusts it through the CLI and lints with it in its managed environment, so a
+# broken lock, a hash mismatch or a CLI path that skips the managed environment fails it, and the
+# finding must reach the JSON report. managed::py_tagger_rejects_a_corrupt_lock_or_wheel (about
+# 1.3 s) proves the installer check with a corrupted lock and a tampered wheel. A PR that changes
+# the SDK, a pack, the managed runtime or the CLI dispatch (crates/slopvac/src/run.rs) must catch
+# these before merge. The other Python cases (2 to 11 s each) run nightly.
 [profile.vp]
 inherits = "ci"
 default-filter = "binary_id(slopvac::validation_plugins)"
@@ -173,7 +190,9 @@ binary_id(slopvac::validation_plugins) & (
   test(=the_index_lists_every_pack_with_its_fixture) |
   test(=host::data_blocklist) |
   test(=host::rs_provider_wire) |
-  test(=referee::rs_tagger)
+  test(=referee::rs_tagger) |
+  test(=managed::py_tagger) |
+  test(=managed::py_tagger_rejects_a_corrupt_lock_or_wheel)
 )
 '''
 

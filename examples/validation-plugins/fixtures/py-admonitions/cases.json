@@ -1,0 +1,93 @@
+{
+  "decorator": "tagger",
+  "cases": [
+    {
+      "id": "alert",
+      "cards": [
+        "S7d.405"
+      ],
+      "packs": [
+        "{plugin}"
+      ],
+      "config": "[hooks]\ntaggers = [\"{plugin}:alerts\"]\n",
+      "files": {
+        "a.md": "alert.md"
+      },
+      "steps": [
+        {
+          "run": [
+            "lint",
+            "--format",
+            "json",
+            "--min-score",
+            "0",
+            "a.md"
+          ],
+          "exit": 0,
+          "json": [
+            {
+              "pointer": "/documents/0/findings",
+              "count": 1,
+              "where": {
+                "rule_id": "{plugin}:admonition.filler"
+              }
+            },
+            {
+              "pointer": "/documents/0/findings",
+              "contains": {
+                "rule_id": "{plugin}:admonition.filler",
+                "severity": "warning",
+                "span": {
+                  "start": 37,
+                  "end": 46
+                }
+              }
+            },
+            {
+              "pointer": "/documents/0/contexts_seen",
+              "contains": "admonition"
+            },
+            {
+              "pointer": "/documents/0/unchecked",
+              "equals": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "unlisted",
+      "cards": [
+        "S7d.405"
+      ],
+      "packs": [
+        "{plugin}"
+      ],
+      "files": {
+        "a.md": "alert.md"
+      },
+      "steps": [
+        {
+          "run": [
+            "lint",
+            "--format",
+            "json",
+            "--min-score",
+            "0",
+            "a.md"
+          ],
+          "exit": 0,
+          "json": [
+            {
+              "pointer": "/documents/0/findings",
+              "count": 0,
+              "where": {
+                "rule_id": "{plugin}:admonition.filler"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

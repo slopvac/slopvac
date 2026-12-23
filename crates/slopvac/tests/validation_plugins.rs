@@ -11,9 +11,18 @@
 //!   directories, which is the reset the READMEs describe.
 //!   A step may also set `env` and check `stderr_contains`: the SDK refusals log a withheld
 //!   standard-error line under `SLOPVAC_LOG=debug`, whose length names the refusal.
+//! - `managed::<pack>` installs a Python pack as it ships, for the managed Python runtime, with
+//!   its `pylock.toml` and SDK wheel, through the offline installer of the host (the lock and the
+//!   wheel hashes are checked there), then adds, syncs and trusts it through the CLI and runs the
+//!   first case of its fixture, whose JSON report each step checks field by field. On a pull
+//!   request only `managed::py_tagger` runs; the other packs run nightly.
+//!   `managed::py_tagger_rejects_a_corrupt_lock_or_wheel` proves the installer check can fail. The `host::` and `referee::` tests of a Python pack run its native stage instead:
+//!   the same `plugin.py` started by a `bin/probe` launcher in an SDK environment of the
+//!   staging (`scripts/validation-plugins/stage.sh`).
 //! - `referee::<pack>` runs the pure-Python conformance suite (P1 to P24) against each code
 //!   plugin's staged executable with its own manifest, and expects the statuses of the SDK
-//!   examples of the same hook kind: the cases that apply pass, the others skip.
+//!   examples of the same hook kind: the cases that apply pass, the others skip. A pack's
+//!   `referee_skip` in the index adds the cases that cannot apply to it, each with its reason.
 //!
 //! The packs are staged by `scripts/validation-plugins/stage.sh` into
 //! `target/validation-plugins` (or `$VP_STAGED`). The nextest setup scripts
@@ -48,16 +57,51 @@ fn staged_dir() -> PathBuf {
 }
 
 /// The staged pack `id`, or `None` with a note when it is not staged outside CI.
+fn staged(id: &str) -> Option<PathBuf> {
+    staged_in(&staged_dir(), id, true)
+}
+
+/// Whether the pack `id` under `root` is completely staged: [`staged_dir`] for the native
+/// stage, its `managed` directory for a Python pack as it ships. A native code pack is complete
+/// only with its executable (`native`): the manifest alone is a partial stage. A managed copy
+/// has no executable; it is complete only with `plugin.py`, its `pylock.toml` and every wheel
+/// the lock names, which stage.sh publishes together.
+fn staged_complete(root: &Path, id: &str, native: bool) -> bool {
+    let dir = root.join(id);
+    if !dir.join("slopvac-plugin.toml").is_file() {
+        return false;
+    }
+    if native {
+        return entry(id).kind != "code" || dir.join("bin/probe").is_file();
+    }
+    dir.join("plugin.py").is_file()
+        && locked_wheels(&dir)
+            .is_some_and(|w| !w.is_empty() && w.iter().all(|wheel| dir.join(wheel).is_file()))
+}
+
+/// The wheel paths that the `pylock.toml` of the managed copy `dir` names, or `None` when it
+/// is missing or not a lock.
+fn locked_wheels(dir: &Path) -> Option<Vec<String>> {
+    let lock: toml::Table =
+        toml::from_str(&fs::read_to_string(dir.join("pylock.toml")).ok()?).ok()?;
+    let mut wheels = Vec::new();
+    for package in lock.get("packages")?.as_array()? {
+        for wheel in package.get("wheels")?.as_array()? {
+            wheels.push(wheel.get("path")?.as_str()?.to_owned());
+        }
+    }
+    Some(wheels)
+}
+
+/// The pack `id` staged under `root` (see [`staged_complete`]), or `None` with a note when it
+/// is not staged outside CI.
 #[expect(
     clippy::print_stderr,
     reason = "a skipped or expected-to-fail case leaves a note in the test output"
 )]
-fn staged(id: &str) -> Option<PathBuf> {
-    let dir = staged_dir().join(id);
-    // A code pack is complete only with its executable: the manifest alone is a partial stage.
-    let complete = dir.join("slopvac-plugin.toml").is_file()
-        && (entry(id).kind != "code" || dir.join("bin/probe").is_file());
-    if complete {
+fn staged_in(root: &Path, id: &str, native: bool) -> Option<PathBuf> {
+    let dir = root.join(id);
+    if staged_complete(root, id, native) {
         return Some(dir);
     }
     assert!(
@@ -83,6 +127,9 @@ struct Entry {
     fixture: String,
     /// The code of a product bug that stops the pack's cases (`known_bug_code`), if any.
     known_bug: Option<String>,
+    /// The conformance cases that skip for this pack on top of those of its hook kind
+    /// (`referee_skip`), each with its reason in the index.
+    referee_skip: Vec<String>,
 }
 
 #[expect(
@@ -115,6 +162,14 @@ fn index() -> Vec<Entry> {
                     .get("known_bug_code")
                     .and_then(toml::Value::as_str)
                     .map(str::to_owned),
+                referee_skip: p
+                    .get("referee_skip")
+                    .and_then(toml::Value::as_array)
+                    .map_or_else(Vec::new, |a| {
+                        a.iter()
+                            .filter_map(|c| c.as_str().map(str::to_owned))
+                            .collect()
+                    }),
             }
         })
         .collect()
@@ -185,7 +240,10 @@ impl World {
             .env("XDG_CONFIG_HOME", home.join("config"))
             .env("XDG_DATA_HOME", home.join("data"))
             .env("XDG_STATE_HOME", home.join("state"))
-            .env("NO_COLOR", "1");
+            .env("NO_COLOR", "1")
+            // The sandboxed HOME holds no interpreter, and offline uv cannot fetch one: the
+            // managed environments use the interpreters the host already has.
+            .env("UV_PYTHON_INSTALL_DIR", uv_python_dir());
         for var in [
             "SLOPVAC_OFFLINE",
             "SLOPVAC_LOG",
@@ -228,9 +286,10 @@ impl World {
         );
     }
 
-    /// A project with `packs` added and trusted, the case's config and input files.
+    /// A project with `packs` staged under `from` added and, with `trust`, trusted, and the
+    /// case's config and input files.
     #[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
-    fn new(case: &Value, fixture: &Path) -> Option<Self> {
+    fn new(case: &Value, fixture: &Path, from: &Path, trust: bool) -> Option<Self> {
         let world = Self {
             dir: tempfile::tempdir().unwrap(),
             head: str_of(&case["head"]),
@@ -242,7 +301,7 @@ impl World {
         let packs = strings(&case["packs"]);
         for id in &packs {
             let dest = world.project().join(id);
-            copy_tree(&staged(id)?, &dest);
+            copy_tree(&staged_in(from, id, !from.ends_with("managed"))?, &dest);
             if case["spawn_log"] == true {
                 let manifest = dest.join("slopvac-plugin.toml");
                 let text = fs::read_to_string(&manifest).unwrap();
@@ -262,7 +321,7 @@ impl World {
                 &format!("./{id}"),
             ]);
         }
-        for id in &packs {
+        for id in packs.iter().filter(|_| trust) {
             world.must(&["--offline", "plugins", "trust", id]);
         }
         let lists = strings(&case["lists"]);
@@ -484,7 +543,7 @@ fn run_fixture(fixture: &str, plugin: &str, known_bug: Option<&str>) {
     let dir = examples().join("fixtures").join(fixture);
     for case in cases(fixture, plugin) {
         let id = case["id"].as_str().unwrap().to_owned();
-        let Some(mut world) = World::new(&case, &dir) else {
+        let Some(mut world) = World::new(&case, &dir, &staged_dir(), true) else {
             return;
         };
         let mut reached = false;
@@ -519,6 +578,208 @@ fn run_fixture(fixture: &str, plugin: &str, known_bug: Option<&str>) {
 fn host(id: &str) {
     let e = entry(id);
     run_fixture(&e.fixture, &e.id, e.known_bug.as_deref());
+}
+
+/// The files of `dir` as `(relative path, bytes)`, in path order.
+#[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
+fn tree_files(dir: &Path, prefix: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
+    let mut items: Vec<_> = fs::read_dir(dir).unwrap().map(|i| i.unwrap()).collect();
+    items.sort_by_key(fs::DirEntry::file_name);
+    for item in items {
+        let path = prefix.join(item.file_name());
+        if item.file_type().unwrap().is_dir() {
+            tree_files(&item.path(), &path, out);
+        } else {
+            out.push((path, fs::read(item.path()).unwrap()));
+        }
+    }
+}
+
+/// The managed copy `pack` as the offline installer of the host reads it: the tree is archived
+/// and extracted into a private store, and the same `uv`-driven build that `plugins sync` runs
+/// for a managed Python pack (`EnvStore::build_as`, offline) installs its locked wheels. The
+/// lock and each wheel hash are checked there, independent of the CLI wiring. The error is the
+/// installer's refusal.
+#[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
+fn install_offline(pack: &Path, scratch: &Path) -> Result<(), String> {
+    use slopvac_plugins::extract::{ExecSource, Limits, extract_targz};
+    use slopvac_plugins::pyenv::{EnvStore, InstallNetwork, Installer};
+
+    let mut files = Vec::new();
+    tree_files(pack, Path::new(""), &mut files);
+    let mut tar = tar::Builder::new(Vec::new());
+    for (path, bytes) in &files {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(bytes.len() as u64);
+        header.set_mode(0o644);
+        header.set_cksum();
+        tar.append_data(&mut header, path, bytes.as_slice())
+            .unwrap();
+    }
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    std::io::Write::write_all(&mut gz, &tar.into_inner().unwrap()).unwrap();
+    let archive = gz.finish().unwrap();
+    let extracted = extract_targz(
+        archive.as_slice(),
+        &scratch.join("cache"),
+        Limits::default(),
+    )
+    .map_err(|e| e.to_string())?;
+    let uv = find_uv();
+    let installer = Installer {
+        uv,
+        python_install_dir: uv_python_dir().to_path_buf(),
+        python: ">=3.11".into(),
+        network: InstallNetwork::Offline,
+    };
+    fs::create_dir_all(scratch.join("project")).unwrap();
+    EnvStore::open(scratch.join("envs"), scratch.join("project"))
+        .build_as(
+            &installer,
+            &extracted.root,
+            &extracted.hash,
+            ExecSource::Listed,
+        )
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// The uv on `PATH`.
+#[expect(clippy::panic, reason = "a test helper: a panic is a failed test")]
+fn find_uv() -> PathBuf {
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .map(|d| d.join("uv"))
+        .find(|p| p.is_file())
+        .unwrap_or_else(|| panic!("no uv on PATH"))
+}
+
+/// Where the host's uv keeps its managed interpreters: `UV_PYTHON_INSTALL_DIR` if it is set,
+/// else `uv python dir`.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper: a panic is a failed test"
+)]
+fn uv_python_dir() -> &'static Path {
+    static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        if let Some(dir) = std::env::var_os("UV_PYTHON_INSTALL_DIR") {
+            return PathBuf::from(dir);
+        }
+        let out = Command::new(find_uv())
+            .args(["python", "dir"])
+            .output()
+            .unwrap();
+        PathBuf::from(String::from_utf8(out.stdout).unwrap().trim())
+    })
+}
+
+/// The managed install of the Python pack `id`: the pack as it ships, with `pylock.toml` and the
+/// SDK wheel.
+///
+/// 1. The staged copy is installed through the offline installer (`install_offline`), which
+///    checks the lock and every wheel hash. This holds whatever the CLI wiring.
+/// 2. The pack is added, synced offline and trusted through the CLI, then the steps of its
+///    fixture's first case run; each step checks the exit code and the fields of the JSON report,
+///    so a finding that does not reach the report fails the test.
+#[expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "a test helper: a panic is a failed test"
+)]
+fn managed(id: &str) {
+    let e = entry(id);
+    assert_eq!(
+        e.language, "python",
+        "{id}: only a Python pack has a managed install"
+    );
+    let Some(pack) = staged_in(&staged_dir().join("managed"), id, false) else {
+        return;
+    };
+    let scratch = tempfile::tempdir().unwrap();
+    if let Err(why) = install_offline(&pack, scratch.path()) {
+        panic!("{id}: the offline installer refuses the managed copy: {why}");
+    }
+    managed_via_cli(&e);
+}
+
+/// Add, sync and trust the managed pack of `e` through the CLI, then run the steps of its
+/// fixture's first case.
+#[expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "a test helper: a panic is a failed test"
+)]
+fn managed_via_cli(e: &Entry) {
+    let id = e.id.as_str();
+    let dir = examples().join("fixtures").join(&e.fixture);
+    let case = cases(&e.fixture, &e.id)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| panic!("{}: no case", e.fixture));
+    let Some(mut world) = World::new(&case, &dir, &staged_dir().join("managed"), false) else {
+        return;
+    };
+    world.must(&["--offline", "plugins", "sync"]);
+    let trust = world
+        .slopvac()
+        .args(["--offline", "plugins", "trust", id])
+        .output()
+        .unwrap();
+    assert!(
+        trust.status.success(),
+        "{id}: `plugins trust` failed: {}",
+        String::from_utf8_lossy(&trust.stderr)
+    );
+    for (n, step) in case["steps"].as_array().unwrap().iter().enumerate() {
+        world.step(step, &format!("{id} managed {} step {}:", e.fixture, n + 1));
+    }
+}
+
+/// Negative controls of the artifact check: the pristine managed copy installs, and a copy with
+/// a corrupted `pylock.toml`, or a wheel whose bytes no longer match the hash in the lock, is
+/// refused by the same offline installer. Without them a green `managed::<pack>` could mean
+/// that nothing was checked.
+#[expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "a test helper: a panic is a failed test"
+)]
+fn managed_rejects_corrupt_inputs() {
+    let Some(pack) = staged_in(&staged_dir().join("managed"), "py-tagger", false) else {
+        return;
+    };
+    let scratch = tempfile::tempdir().unwrap();
+    let copy = |name: &str| {
+        let to = scratch.path().join(name).join("py-tagger");
+        copy_tree(&pack, &to);
+        to
+    };
+    let run =
+        |name: &str, to: &Path| install_offline(to, &scratch.path().join(format!("run-{name}")));
+    let good = copy("good");
+    if let Err(why) = run("good", &good) {
+        panic!("the pristine managed copy does not install: {why}");
+    }
+    let bad_lock = copy("lock");
+    let lock = fs::read_to_string(bad_lock.join("pylock.toml")).unwrap();
+    fs::write(
+        bad_lock.join("pylock.toml"),
+        lock.replace("lock-version = \"1.0\"", "lock-version = ["),
+    )
+    .unwrap();
+    let Err(refused) = run("lock", &bad_lock) else {
+        panic!("a corrupted pylock.toml installed");
+    };
+    assert!(refused.contains("the Python lock is refused"), "{refused}");
+    let bad_wheel = copy("wheel");
+    let wheel = locked_wheels(&bad_wheel).unwrap().remove(0);
+    let mut bytes = fs::read(bad_wheel.join(&wheel)).unwrap();
+    bytes.extend_from_slice(b"tampered");
+    fs::write(bad_wheel.join(&wheel), bytes).unwrap();
+    let Err(refused) = run("wheel", &bad_wheel) else {
+        panic!("a wheel with another hash installed");
+    };
+    assert!(refused.contains("the lock pins"), "{refused}");
 }
 
 /// The pure-Python conformance suite, as `slopvac-plugin-node::conformance` runs it.
@@ -656,7 +917,9 @@ mod suite {
         let want: BTreeMap<String, String> = (1..=24)
             .map(|n| format!("P{n}"))
             .map(|case| {
-                let status = if skipped(&e.decorator).contains(&case.as_str()) {
+                let status = if skipped(&e.decorator).contains(&case.as_str())
+                    || e.referee_skip.contains(&case)
+                {
                     "skip"
                 } else {
                     "pass"
@@ -678,7 +941,7 @@ fn the_index_lists_every_pack_with_its_fixture() {
     let mut listed: Vec<String> = entries.iter().map(|e| e.path.clone()).collect();
     listed.sort();
     let mut found = Vec::new();
-    for lang in ["data", "rust", "ts"] {
+    for lang in ["data", "rust", "ts", "python"] {
         for item in fs::read_dir(examples().join(lang)).unwrap() {
             let path = item.unwrap().path();
             if path.join("slopvac-plugin.toml").is_file() {
@@ -699,10 +962,49 @@ fn the_index_lists_every_pack_with_its_fixture() {
         // Loads the cases: it fails on no cases and on a case with no steps.
         cases(&e.fixture, &e.id);
         assert!(
-            ["data", "rust", "typescript"].contains(&e.language.as_str()),
+            ["data", "rust", "typescript", "python"].contains(&e.language.as_str()),
             "{e:?}"
         );
     }
+}
+
+/// A managed copy that stage.sh was interrupted on holds a manifest and no more: it is not
+/// staged. It is complete only with `plugin.py`, its lock and every wheel the lock names.
+#[test]
+fn a_managed_copy_is_staged_only_with_its_plugin_lock_and_wheel() {
+    let scratch = tempfile::tempdir().unwrap();
+    let pack = scratch.path().join("py-tagger");
+    let write = |name: &str, text: &str| {
+        let path = pack.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    let lock = "lock-version = \"1.0\"\n[[packages]]\nname = \"x\"\nversion = \"1\"\n\
+                wheels = [{ path = \"wheels/x-1-py3-none-any.whl\", hashes = { sha256 = \"00\" } }]\n";
+    write("slopvac-plugin.toml", "name = \"py-tagger\"\n");
+    assert!(
+        !staged_complete(scratch.path(), "py-tagger", false),
+        "manifest only"
+    );
+    write("plugin.py", "");
+    write("pylock.toml", lock);
+    assert!(
+        !staged_complete(scratch.path(), "py-tagger", false),
+        "no wheel"
+    );
+    write("wheels/x-1-py3-none-any.whl", "wheel");
+    assert!(staged_complete(scratch.path(), "py-tagger", false));
+    fs::remove_file(pack.join("plugin.py")).unwrap();
+    assert!(
+        !staged_complete(scratch.path(), "py-tagger", false),
+        "no plugin.py"
+    );
+    write("plugin.py", "");
+    write("pylock.toml", "this is not a lock");
+    assert!(
+        !staged_complete(scratch.path(), "py-tagger", false),
+        "unreadable lock"
+    );
 }
 
 /// One host test and, for an SDK plugin, one conformance test per pack. The data packs that
@@ -711,6 +1013,16 @@ macro_rules! packs {
     (host: $($name:ident => $id:literal),* $(,)?) => {
         mod host {
             $(#[test] fn $name() { super::host($id); })*
+        }
+    };
+}
+
+macro_rules! managed {
+    ($($name:ident => $id:literal),* $(,)?) => {
+        mod managed {
+            $(#[test] fn $name() { super::managed($id); })*
+            // Named `py_` so the nextest setup script stages the Python packs for it.
+            #[test] fn py_tagger_rejects_a_corrupt_lock_or_wheel() { super::managed_rejects_corrupt_inputs(); }
         }
     };
 }
@@ -745,6 +1057,22 @@ packs!(host:
     ts_provider => "ts-provider",
     ts_recipe => "ts-recipe",
     ts_binary_extractor => "ts-binary-extractor",
+    py_tagger => "py-tagger",
+    py_extractor => "py-extractor",
+    py_reporter => "py-reporter",
+    py_fixer => "py-fixer",
+    py_scorer => "py-scorer",
+    py_provider => "py-provider",
+    py_recipe => "py-recipe",
+    py_binary_extractor => "py-binary-extractor",
+    py_admonitions => "py-admonitions",
+    py_po_extractor => "py-po-extractor",
+    py_counts_reporter => "py-counts-reporter",
+    py_plain_words => "py-plain-words",
+    py_reading_ease => "py-reading-ease",
+    py_numbers_review => "py-numbers-review",
+    py_ci_recipe => "py-ci-recipe",
+    py_drawio_labels => "py-drawio-labels",
 );
 
 referees!(
@@ -764,4 +1092,39 @@ referees!(
     ts_provider => "ts-provider",
     ts_recipe => "ts-recipe",
     ts_binary_extractor => "ts-binary-extractor",
+    py_tagger => "py-tagger",
+    py_extractor => "py-extractor",
+    py_reporter => "py-reporter",
+    py_fixer => "py-fixer",
+    py_scorer => "py-scorer",
+    py_provider => "py-provider",
+    py_recipe => "py-recipe",
+    py_binary_extractor => "py-binary-extractor",
+    py_admonitions => "py-admonitions",
+    py_po_extractor => "py-po-extractor",
+    py_counts_reporter => "py-counts-reporter",
+    py_plain_words => "py-plain-words",
+    py_reading_ease => "py-reading-ease",
+    py_numbers_review => "py-numbers-review",
+    py_ci_recipe => "py-ci-recipe",
+    py_drawio_labels => "py-drawio-labels",
+);
+
+managed!(
+    py_tagger => "py-tagger",
+    py_extractor => "py-extractor",
+    py_reporter => "py-reporter",
+    py_fixer => "py-fixer",
+    py_scorer => "py-scorer",
+    py_provider => "py-provider",
+    py_recipe => "py-recipe",
+    py_binary_extractor => "py-binary-extractor",
+    py_admonitions => "py-admonitions",
+    py_po_extractor => "py-po-extractor",
+    py_counts_reporter => "py-counts-reporter",
+    py_plain_words => "py-plain-words",
+    py_reading_ease => "py-reading-ease",
+    py_numbers_review => "py-numbers-review",
+    py_ci_recipe => "py-ci-recipe",
+    py_drawio_labels => "py-drawio-labels",
 );

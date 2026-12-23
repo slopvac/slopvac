@@ -1,0 +1,6 @@
+# Translator comment: robust.
+msgid "It is robust."
+msgstr "We leverage the cache."
+
+msgid "Read the log."
+msgstr ""

@@ -1,0 +1,138 @@
+{
+  "decorator": "binary-extractor",
+  "cases": [
+    {
+      "id": "labels",
+      "cards": [
+        "S7d.412"
+      ],
+      "packs": [
+        "{plugin}"
+      ],
+      "config": "[formats]\ndrawio-png = \"{plugin}:labels\"\n",
+      "files": {
+        "diagram.drawio.png": "diagram.drawio.png"
+      },
+      "steps": [
+        {
+          "run": [
+            "lint",
+            "--format",
+            "json",
+            "--min-score",
+            "0",
+            "diagram.drawio.png"
+          ],
+          "exit": 1,
+          "json": [
+            {
+              "pointer": "/documents/0/findings",
+              "count": 1,
+              "where": {
+                "rule_id": "core:prose-inflation.slop-lexicon",
+                "origin": {
+                  "locator": "drawio/label[1]",
+                  "segment": "s1",
+                  "range": {
+                    "start": 3,
+                    "end": 11
+                  }
+                }
+              }
+            },
+            {
+              "pointer": "/documents/0/unchecked",
+              "equals": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "no-source",
+      "cards": [
+        "S7d.412"
+      ],
+      "packs": [
+        "{plugin}"
+      ],
+      "config": "[formats]\ndrawio-png = \"{plugin}:labels\"\n",
+      "files": {
+        "plain.drawio.png": "plain.drawio.png"
+      },
+      "steps": [
+        {
+          "run": [
+            "lint",
+            "--format",
+            "json",
+            "--min-score",
+            "0",
+            "plain.drawio.png"
+          ],
+          "exit": 2,
+          "json": [
+            {
+              "pointer": "/documents/0/unchecked",
+              "count": 1,
+              "where": {
+                "code": "binary-no-source",
+                "level": "warning",
+                "path": "plain.drawio.png"
+              }
+            },
+            {
+              "pointer": "/documents/0/findings",
+              "equals": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "compressed",
+      "cards": [
+        "S7d.412"
+      ],
+      "packs": [
+        "{plugin}"
+      ],
+      "config": "[formats]\ndrawio-png = \"{plugin}:labels\"\n",
+      "files": {
+        "compressed.drawio.png": "compressed.drawio.png"
+      },
+      "steps": [
+        {
+          "run": [
+            "lint",
+            "--format",
+            "json",
+            "--min-score",
+            "0",
+            "compressed.drawio.png"
+          ],
+          "exit": 0,
+          "json": [
+            {
+              "pointer": "/notices",
+              "count": 1,
+              "where": {
+                "code": "extract-unsupported",
+                "level": "info",
+                "path": "compressed.drawio.png"
+              }
+            },
+            {
+              "pointer": "/documents/0/findings",
+              "equals": []
+            },
+            {
+              "pointer": "/documents/0/unchecked",
+              "equals": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

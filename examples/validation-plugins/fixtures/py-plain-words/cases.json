@@ -1,0 +1,60 @@
+{
+  "decorator": "fixer",
+  "cases": [
+    {
+      "id": "plain",
+      "cards": [
+        "S7d.409",
+        "S7b.04"
+      ],
+      "packs": [
+        "{plugin}"
+      ],
+      "config": "[[hooks.fixers]]\nhook = \"{plugin}:plain\"\nrules = [\"core:prose-inflation.slop-lexicon\"]\n",
+      "files": {
+        "a.md": "a.md"
+      },
+      "steps": [
+        {
+          "run": [
+            "lint",
+            "--fix",
+            "--format",
+            "json",
+            "--min-score",
+            "0",
+            "a.md"
+          ],
+          "exit": 1,
+          "files": {
+            "a.md": "They use the cache. It is robust.\n"
+          },
+          "json": [
+            {
+              "pointer": "/documents/0/findings",
+              "count": 0,
+              "where": {
+                "rule_id": "core:prose-inflation.slop-lexicon",
+                "span": {
+                  "start": 5,
+                  "end": 13
+                }
+              }
+            },
+            {
+              "pointer": "/documents/0/findings",
+              "count": 1,
+              "where": {
+                "rule_id": "core:prose-inflation.slop-lexicon"
+              }
+            },
+            {
+              "pointer": "/notices",
+              "equals": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

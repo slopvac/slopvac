@@ -736,7 +736,7 @@ jx "lint" o.json e.txt "$SLOPVAC" lint t.md --format json
 read -r exe flags < spawn.log; case "$exe" in "$VENV"/*) echo "RAN THE RECIPE PYTHON" ;; *) echo "managed interpreter" ;; esac; echo "$flags"
 ```
 
-- **Expect:** `download exit=0`, `add exit=0` and `trust exit=0`. `lint exit=1` and `True`: the tag reaches the report. The spawn log line names an interpreter outside `$VENV`, so the step prints `managed interpreter`, then `isolated=1 nobytecode=1`: the host runs `<env>/bin/python -I -B plugin.py` in the environment that it built from the plugin's `pylock.toml`. <!-- 3.0: bead slopvac-8l4.9.216.23 (managed Python runtime) -->
+- **Expect:** `download exit=0`, `add exit=0` and `trust exit=0`. `lint exit=1` and `True`: the tag reaches the report. The spawn log line names an interpreter outside `$VENV`, so the step prints `managed interpreter`, then `isolated=1 nobytecode=1`: the host runs `<env>/bin/python -I -B plugin.py` in the environment that it built from the plugin's `pylock.toml`.
 - **Expect (negative):** the plugin does not start from the `python` on `PATH`, and the build installs only the locked wheel.
 - **Trace:** `docs/contract/plugins.md` section 2 (`runtime = "python"`, K4a), `docs/contract/threat-model.md` section 6.6 (Y1 to Y6), `docs/guides/writing-plugins.md` (Make the command packable).
 
@@ -773,7 +773,7 @@ read -r exe flags < spawn.log; case "$exe" in "$VENV"/*) echo "RAN THE RECIPE PY
 -->
 - **Δ2** 2026-12-23 · S1, S12, S13, S14, S15, S16, S17, S18, +S19, +S20, +S21, +S22 · behavior-change
   S12 to S18 run the validation plugins of the Rust, TypeScript and Python SDKs, each through the conformance suite and its fixture. New steps cover the provider and binary extractor hooks, the data packs and a Python plugin in a managed environment.
-  Evidence: PR #1641, #1642, #1646, bead slopvac-8l4.9.215.6, bead slopvac-8l4.9.216.23 · by: journey-scribe (intent-gated)
+  Evidence: PR #1641, #1642, #1646, #1649, bead slopvac-8l4.9.215.6, bead slopvac-8l4.9.216.23 · by: journey-scribe (intent-gated)
 - **Δ3** 2026-12-24 · S1 to S22 · behavior-change
   The steps that expect a non-zero exit capture it with `jx`, which keeps JSON apart from stderr. S12 reads the 32 code packs from `examples/validation-plugins/index.toml`, including the 16 Python packs, and tells the harness exit 0 from the child exit 1 of P11 and P13. S21 runs the dependency pair.
   Evidence: PR #1613, #1646, #1647, #1648, `docs/contract/plugin-protocol.md:707-709` · by: journey-scribe (intent-gated)

@@ -1,0 +1,77 @@
+{
+  "decorator": "scorer",
+  "cases": [
+    {
+      "id": "flesch",
+      "cards": [
+        "S7d.408"
+      ],
+      "packs": [
+        "{plugin}"
+      ],
+      "config": "[[hooks.scorers]]\nhook = \"{plugin}:flesch\"\nmin = 60\n",
+      "files": {
+        "plain.md": "plain.md",
+        "dense.md": "dense.md"
+      },
+      "steps": [
+        {
+          "run": [
+            "lint",
+            "--format",
+            "json",
+            "--min-score",
+            "0",
+            "plain.md"
+          ],
+          "exit": 0,
+          "json": [
+            {
+              "pointer": "/documents/0/plugin_scores",
+              "equals": [
+                {
+                  "hook": "{plugin}:flesch",
+                  "score": 119.2,
+                  "min": 60.0,
+                  "status": "scored"
+                }
+              ]
+            },
+            {
+              "pointer": "/summary/passed",
+              "equals": true
+            }
+          ]
+        },
+        {
+          "run": [
+            "lint",
+            "--format",
+            "json",
+            "--min-score",
+            "0",
+            "dense.md"
+          ],
+          "exit": 1,
+          "json": [
+            {
+              "pointer": "/documents/0/plugin_scores",
+              "equals": [
+                {
+                  "hook": "{plugin}:flesch",
+                  "score": 0.0,
+                  "min": 60.0,
+                  "status": "below-min"
+                }
+              ]
+            },
+            {
+              "pointer": "/documents/0/unchecked",
+              "equals": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
