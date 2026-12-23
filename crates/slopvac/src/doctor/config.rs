@@ -47,6 +47,10 @@ enum SourceError {
         /// The one-based line of the first problem.
         line: String,
     },
+    /// The TOML parser failed on the file, so no line caused it.
+    #[code("doctor-config-parser-failed")]
+    #[text("the TOML parser failed on this file")]
+    ParserFailed,
     /// A `schema_version` newer than this build reads.
     #[code("doctor-config-unsupported-version")]
     #[text("unsupported schema_version")]
@@ -267,6 +271,7 @@ fn classify(rejected: &Rejected, first: &Diagnostic) -> (SourceStatus, SourceErr
     match first.code {
         Code::LegacyVersion => (SourceStatus::Legacy, SourceError::Legacy),
         Code::UnsupportedVersion => (SourceStatus::Invalid, SourceError::UnsupportedVersion),
+        Code::Parse if !first.located => (SourceStatus::Invalid, SourceError::ParserFailed),
         Code::Parse => (SourceStatus::Invalid, SourceError::NotToml { line }),
         Code::UnknownKey => (SourceStatus::Invalid, SourceError::UnknownKey { line }),
         Code::ExtendsCycle => (SourceStatus::Invalid, SourceError::ExtendsLoop { line }),
@@ -285,5 +290,37 @@ fn classify(rejected: &Rejected, first: &Diagnostic) -> (SourceStatus, SourceErr
             (SourceStatus::Invalid, SourceError::ExtendsBudget { line })
         }
         _ => (SourceStatus::Invalid, SourceError::Invalid { line }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A refused config whose first diagnostic is a failure of the parser: the diagnostic of
+    /// malformed TOML, marked as caused by no position.
+    fn parser_failure() -> ConfigError {
+        let mut err = slopvac_config::check_text("slopvac.toml", "a = \n".to_owned())
+            .expect_err("malformed TOML is refused");
+        if let ConfigError::Rejected(rejected) = &mut err {
+            rejected.diagnostics[0].located = false;
+            rejected.path = Some(PathBuf::from("slopvac.toml"));
+            rejected.reads = vec![PathBuf::from("slopvac.toml")];
+        }
+        err
+    }
+
+    /// A failure of the parser is an `invalid` source with its own fixed message, which names
+    /// no line; the report is then not ok, which is what makes doctor exit 2.
+    #[test]
+    fn a_parser_failure_is_an_invalid_source_with_no_line() {
+        let scan = scan(Path::new("."), None, &Err(parser_failure()));
+        assert_eq!(scan.sources.len(), 1, "{:?}", scan.sources);
+        assert_eq!(scan.sources[0].status, SourceStatus::Invalid);
+        assert_eq!(
+            scan.sources[0].error.as_deref(),
+            Some("the TOML parser failed on this file")
+        );
+        assert!(scan.unresolved);
     }
 }

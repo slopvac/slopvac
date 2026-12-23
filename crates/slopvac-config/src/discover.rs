@@ -214,6 +214,7 @@ fn legacy(
             help: Some(ConfigPhrase::HelpMigrate.text()),
             path: Vec::new(),
             excerpt: true,
+            located: true,
             data: None,
         }],
     }))

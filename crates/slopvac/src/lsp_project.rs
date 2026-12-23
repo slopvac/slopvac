@@ -484,6 +484,7 @@ impl Project {
             ConfigError::Rejected(rejected) => rejected
                 .diagnostics
                 .first()
+                .filter(|d| d.located)
                 .map(|d| (rejected.text.clone(), d.span.start)),
             ConfigError::Io { .. } | ConfigError::TooLarge { .. } => None,
         };
@@ -868,6 +869,23 @@ mod tests {
     use super::*;
 
     const WAIT: Duration = Duration::from_secs(20);
+
+    /// A failure of the parser has no position, so the language server shows it on the file
+    /// and not at byte 0, while malformed TOML keeps its position.
+    #[test]
+    fn a_parser_failure_has_no_position_in_the_language_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = project_linter(dir.path());
+        let project = &server.linter.project;
+        let malformed =
+            slopvac_config::check_text("slopvac.toml", "a = \n".to_owned()).unwrap_err();
+        assert!(project.failure_of(&malformed).position.is_some());
+        let mut failure = malformed;
+        if let ConfigError::Rejected(rejected) = &mut failure {
+            rejected.diagnostics[0].located = false;
+        }
+        assert!(project.failure_of(&failure).position.is_none());
+    }
     const SLOPPY: &str = "We leverage a robust, seamless solution to delve into the data.\n";
     const LEXICON: &str = "core:prose-inflation.slop-lexicon";
     const LEXICON_OFF: &str =

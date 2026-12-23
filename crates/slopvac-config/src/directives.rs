@@ -742,6 +742,7 @@ fn over_cap(cap: usize, span: Range<usize>) -> Read {
             help: None,
             path: vec!["directive".into()],
             excerpt: true,
+            located: true,
             data: None,
         }],
         parser_failure: false,
@@ -788,6 +789,7 @@ pub fn read(doc: &str, file: &str, policy: &Policy) -> Read {
                 help: None,
                 path: vec!["directive".into()],
                 excerpt: true,
+                located: true,
                 data: None,
             });
         }

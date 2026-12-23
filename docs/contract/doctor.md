@@ -69,6 +69,7 @@ The `error` text is one of these fixed messages. It holds no file content. `<lin
 | Any other read failure. | `cannot read the file` |
 | A 2.x file. | ``2.x configuration: run `slopvac migrate` `` |
 | Not valid TOML. | `not valid TOML (line <line>)` |
+| The TOML parser failed on the file, so no line caused it. The source is `invalid`, and doctor exits 2 like any other refused file. | `the TOML parser failed on this file` |
 | An unsupported `schema_version`. | `unsupported schema_version` |
 | An unknown key. | `unknown key (line <line>)` |
 | Any other validation failure. | `invalid configuration (line <line>)` |

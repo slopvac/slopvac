@@ -42,6 +42,13 @@ pub(crate) enum SeverityMessage {
         #[count]
         column: usize,
     },
+    /// The place a diagnostic points at when no position in the file caused it: the file alone.
+    #[code("cli-severity-location-file")]
+    #[text("--> {file}")]
+    LocationFile {
+        /// The config file as shown.
+        file: String,
+    },
     /// The heading before a diagnostic's help text.
     #[code("cli-severity-help")]
     #[text("help:")]

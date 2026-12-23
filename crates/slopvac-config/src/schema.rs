@@ -885,6 +885,7 @@ impl Ctx<'_> {
             help,
             path: path.to_vec(),
             excerpt: true,
+            located: true,
             data: None,
         });
     }

@@ -257,7 +257,8 @@ pub(crate) fn parse_diagnostic(e: crate::tree::ParseError) -> Diagnostic {
         span: e.span.unwrap_or(0..0),
         help: None,
         path: Vec::new(),
-        excerpt: true,
+        excerpt: !e.parser_failure,
+        located: !e.parser_failure,
         data: None,
     }
 }
@@ -612,6 +613,7 @@ impl Loader<'_, '_> {
             help: refusal.help,
             path: vec!["index".to_owned(), "extra".to_owned()],
             excerpt: true,
+            located: true,
             data: refusal.data,
         })
     }
@@ -645,6 +647,7 @@ impl Loader<'_, '_> {
             help: refusal.help,
             path: Vec::new(),
             excerpt: true,
+            located: true,
             data: refusal.data,
         })
     }
@@ -670,6 +673,7 @@ impl Loader<'_, '_> {
                 help: None,
                 path: vec!["styles".into()],
                 excerpt: true,
+                located: true,
                 data: None,
             });
         }
@@ -719,6 +723,7 @@ impl Loader<'_, '_> {
                         help: Some(ConfigPhrase::HelpMergeBlocks.text()),
                         path: vec![table.into(), index.to_string(), "files".into()],
                         excerpt: true,
+                        located: true,
                         data: None,
                     });
                     continue;
@@ -738,6 +743,7 @@ impl Loader<'_, '_> {
                             help: None,
                             path: vec![table.into(), index.to_string(), "files".into()],
                             excerpt: true,
+                            located: true,
                             data: None,
                         });
                         continue;
@@ -989,6 +995,7 @@ impl Loader<'_, '_> {
                         help: r.help,
                         path: vec!["extends".into()],
                         excerpt: true,
+                        located: true,
                         data: r.data,
                     }],
                 }))
@@ -1127,6 +1134,7 @@ fn check_exclude(tree: &Node, diagnostics: &mut Vec<Diagnostic>) {
                 help: None,
                 path: vec!["exclude".into(), i.to_string()],
                 excerpt: true,
+                located: true,
                 data: None,
             });
         }

@@ -922,6 +922,27 @@ fn an_oversize_project_config_stops_a_command_with_config_too_large(#[case] args
         ));
 }
 
+/// The legacy-config refusal carries its migrate help once: the diagnostic holds it, and the
+/// engine adds none.
+#[test]
+fn the_legacy_config_refusal_prints_its_migrate_help_once() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("slopvac.toml"), "schema_version = 2\n").unwrap();
+    snapbox::cmd::Command::new(snapbox::cmd::cargo_bin!("slopvac"))
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .current_dir(dir.path())
+        .args(["--version", "--json"])
+        .assert()
+        .code(2)
+        .stdout_eq("")
+        .stderr_eq(snapbox::str![[r"
+error[config-legacy-version]: `schema_version = 2` marks a 2.x config
+ --> slopvac.toml:1:18
+help: run `slopvac migrate` to convert it
+
+"]]);
+}
+
 #[rstest::rstest]
 #[case::not_toml("{{{\n", "error[config-parse]")]
 #[case::unknown_key("schema_version = 3\nbogus = 1\n", "error[config-unknown-key]")]

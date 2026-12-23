@@ -463,7 +463,6 @@ fn describe_rejected(
         .iter()
         .enumerate()
         .map(|(i, d)| {
-            let (line, column) = d.location(&rejected.text);
             let mut text = if i == 0 {
                 String::new()
             } else {
@@ -474,13 +473,19 @@ fn describe_rejected(
                 lead.push(' ');
                 lead
             };
+            let place = match d.position(&rejected.text) {
+                Some((line, column)) => SeverityMessage::Location {
+                    file: esc(&rejected.file),
+                    line,
+                    column,
+                },
+                None => SeverityMessage::LocationFile {
+                    file: esc(&rejected.file),
+                },
+            };
             text.push_str(&esc(&redact_quoted(&d.message, root)));
             text.push_str("\n ");
-            text.push_str(&slopvac_messages::render(&SeverityMessage::Location {
-                file: esc(&rejected.file),
-                line,
-                column,
-            }));
+            text.push_str(&slopvac_messages::render(&place));
             if let Some(help) = &d.help {
                 text.push('\n');
                 text.push_str(&slopvac_messages::render(&SeverityMessage::Help));
@@ -495,7 +500,7 @@ fn describe_rejected(
 
 /// The text of a refused config, with `esc` applied to every untrusted part.
 fn config_message(err: &ConfigError, root: &Path, esc: &dyn Fn(&str) -> String) -> String {
-    let mut message = match err {
+    match err {
         ConfigError::Rejected(rejected) => describe_rejected(rejected, root, esc),
         ConfigError::Io { path, .. } | ConfigError::TooLarge { path, .. } => {
             // The path is the label the caller gave, which may be absolute. Discovery labels
@@ -511,14 +516,7 @@ fn config_message(err: &ConfigError, root: &Path, esc: &dyn Fn(&str) -> String) 
                 &redact::shown_path(file.unwrap_or(label), root),
             ))
         }
-    };
-    if err.is_legacy() {
-        message.push('\n');
-        message.push_str(&slopvac_messages::render(&SeverityMessage::Help));
-        message.push(' ');
-        message.push_str(&slopvac_config::help_migrate());
     }
-    message
 }
 
 pub(crate) fn config_error(err: &ConfigError, root: &Path) -> CliError {
@@ -3619,5 +3617,46 @@ mod input_phrase_tests {
         let notice = failure_notice(&CliError::new("Not Kebab", "refused"), Path::new("."));
         assert_eq!(notice.code.to_string(), "lint-failed");
         assert_eq!(notice.message.to_string(), "refused");
+    }
+}
+
+#[cfg(test)]
+mod parser_failure_tests {
+    use super::*;
+
+    /// A refused config whose first diagnostic is a failure of the parser: the diagnostic of
+    /// malformed TOML, marked as caused by no position.
+    fn parser_failure() -> ConfigError {
+        let mut err = slopvac_config::check_text("slopvac.toml", "a = \n".to_owned())
+            .expect_err("malformed TOML is refused");
+        if let ConfigError::Rejected(rejected) = &mut err {
+            rejected.diagnostics[0].located = false;
+        }
+        err
+    }
+
+    /// A failure of the parser keeps `config-parse` and names the file with no line or column,
+    /// where malformed TOML names both.
+    #[test]
+    fn a_parser_failure_is_config_parse_with_no_invented_position() {
+        let located = config_error(
+            &slopvac_config::check_text("slopvac.toml", "a = \n".to_owned()).unwrap_err(),
+            Path::new("."),
+        );
+        let unplaced = config_error(&parser_failure(), Path::new("."));
+        assert_eq!(unplaced.code, "config-parse");
+        assert_eq!(located.code, "config-parse");
+        let pointer = |m: &str| {
+            m.lines()
+                .find(|l| l.contains("slopvac.toml"))
+                .map(str::to_owned)
+        };
+        let located_pointer = pointer(&located.message).expect("a pointer line");
+        let unplaced_pointer = pointer(&unplaced.message).expect("a pointer line");
+        assert!(
+            located_pointer.matches(':').count() >= 2,
+            "{located_pointer}"
+        );
+        assert!(!unplaced_pointer.contains(':'), "{unplaced_pointer}");
     }
 }

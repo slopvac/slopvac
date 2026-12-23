@@ -3,6 +3,7 @@
 # RETIRED in crates/slopvac/src/messages.rs and keep its line here.
 agents-config-failure text
 agents-config-invalid-setting text
+agents-config-invalid-setting-unplaced text
 agents-help-claims-about text
 agents-help-claims-format text
 agents-help-original text
@@ -330,6 +331,7 @@ cli-selection-unknown text
 cli-severity-help text
 cli-severity-later-code text
 cli-severity-location text
+cli-severity-location-file text
 cli-severity-shift-from text
 cli-severity-unknown-style text
 cli-stdin-document-too-large text
@@ -630,6 +632,7 @@ doctor-config-legacy text
 doctor-config-not-found text
 doctor-config-not-toml text
 doctor-config-not-utf8 text
+doctor-config-parser-failed text
 doctor-config-too-large text
 doctor-config-unknown-key text
 doctor-config-unreadable text

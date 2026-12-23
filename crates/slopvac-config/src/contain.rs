@@ -151,6 +151,23 @@ mod tests {
             assert!(malformed.span.is_some());
         }
 
+        /// A contained failure is reported as `config-parse` with no position, and malformed
+        /// TOML keeps its own.
+        #[test]
+        fn a_contained_failure_is_config_parse_with_no_position() {
+            let first = |error: crate::ConfigError| match error {
+                crate::ConfigError::Rejected(r) => {
+                    (r.diagnostics[0].code, r.diagnostics[0].located)
+                }
+                other => panic!("not a rejection: {other:?}"),
+            };
+            inject_panic();
+            let contained = crate::check_text("slopvac.toml", "a = 1\n".to_owned()).unwrap_err();
+            let malformed = crate::check_text("slopvac.toml", "a = \n".to_owned()).unwrap_err();
+            assert_eq!(first(contained), (crate::Code::Parse, false));
+            assert_eq!(first(malformed), (crate::Code::Parse, true));
+        }
+
         #[test]
         fn check_text_reports_config_parse_for_a_panic() {
             inject_panic();

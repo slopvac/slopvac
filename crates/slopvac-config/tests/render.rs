@@ -107,6 +107,7 @@ fn a_lone_cr_ends_a_rendered_line() {
             help: None,
             path: vec![],
             excerpt: true,
+            located: true,
             data: None,
         };
         let out = render(SourceFile { name: "f.md", text }, &[d]);

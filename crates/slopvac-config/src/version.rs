@@ -85,6 +85,7 @@ pub fn check_version(root: &Node, text: &str) -> Result<(), Diagnostic> {
             help: Some(ConfigPhrase::HelpMigrate.text()),
             path,
             excerpt: true,
+            located: true,
             data: None,
         });
     };
@@ -100,6 +101,7 @@ pub fn check_version(root: &Node, text: &str) -> Result<(), Diagnostic> {
             help: Some(ConfigPhrase::HelpMigrate.text()),
             path,
             excerpt: true,
+            located: true,
             data: None,
         }),
         Value::Int(n) if n > SUPPORTED => Err(Diagnostic {
@@ -117,6 +119,7 @@ pub fn check_version(root: &Node, text: &str) -> Result<(), Diagnostic> {
             help: Some(ConfigPhrase::HelpUpgrade.text()),
             path,
             excerpt: true,
+            located: true,
             data: None,
         }),
         _ => Ok(()),
