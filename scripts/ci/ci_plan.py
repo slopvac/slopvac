@@ -66,7 +66,7 @@ FLAGS = (
     "plugins",
 )
 
-# The fast stage: lint, the static-checks job (the supply-chain and workflow-security scans) and the secrets scan. Every
+# The fast stage: lint, the static-checks job (the secrets, supply-chain and workflow-security scans). Every
 # other plan key is slow: it runs more than about 2 minutes, or starts late in the queue.
 # `quick-lint` also holds the fuzz-lock check, the tree secrets scan, the merge-group
 # dependency review and the plugin checks as steps, so they take no runner of their own.
@@ -78,18 +78,18 @@ FAST = frozenset(
         "rust-static",
         "generated",
         "static-checks",
-        "secrets-scan",
     }
 )
 
 
 # A shard costs its setup, a workspace build from the warm cache and its tests.
-# Six shards for both profiles. Eight finished the tests sooner on paper, but each run then
-# asked for eight runners at once under the org cap of 20, and the shards waited for
-# them; six free two slots per run and keep a shard at about three minutes. The PR body of
-# the archive change holds the 5-, 6- and 8-way arithmetic.
+# A pull request runs six shards and the merge queue eight. The queue runs the full `ci`
+# profile, heavy tests included, and its critical path was the Rust shards at 390 to 445 s
+# (run 51203593361). Eight shards cut each to 2 to 3 minutes, which the owner accepts. A
+# pull request keeps six: it runs the lighter `ci-pr` profile, and eight runners at once
+# under the org cap of 20 made the shards wait for a slot when three runs overlapped.
 PR_PARTS = 6
-QUEUE_PARTS = 6
+QUEUE_PARTS = 8
 # A pull request whose test selection is narrowed to at most this many crates (the changed
 # crates and their dependents) runs one leg: each extra leg restores the cache and builds
 # the same binaries again. A selection of every test always runs PR_PARTS.
@@ -134,7 +134,6 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         "quick-lint": True,
         "hooks": True,
         "static-checks": scans,
-        "secrets-scan": scans,
         "codeql": event == "workflow_dispatch",
         **lanes,
         "diagram-adapter": on("diagram-adapter"),

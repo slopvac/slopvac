@@ -714,7 +714,7 @@ jobs:
   # its hash partition. A pull request runs the `ci-pr` nextest profile, which leaves out the
   # heavy tests, narrowed to the tests its change can affect (scripts/ci/rust_test_filter.py):
   # one leg for a selection of three crates or fewer, six otherwise. The merge queue runs the
-  # full `ci` profile, the heavy tests included, in six shards. The shard counts come from
+  # full `ci` profile, the heavy tests included, in eight shards. The shard counts come from
   # JUnit timings (scripts/ci/ci_plan.py). Four test binaries need
   # the build machine (BUILD_TREE_TESTS: they build code in the run or read the cargo
   # registry), which the shards leave out; `rust-doctests` runs them with the doctests,
@@ -725,7 +725,7 @@ jobs:
   # shard matrix and the doctests as two gated jobs.
   #
   # rust-cache-warm is the one job that saves the cache, on a push to main. The shards,
-  # the doctests and the merge groups only restore it, so six shards never race to save.
+  # the doctests and the merge groups only restore it, so the shards never race to save.
   rust-cache-warm:
     name: Rust cache warm-up
     needs: changes
@@ -811,7 +811,7 @@ jobs:
       - name: Install the pinned toolchain
         run: bash scripts/ci/install-rust-toolchain.sh
 
-      # Restore only: the push to main saves the cache, so six shards never race to save.
+      # Restore only: the push to main saves the cache, so the shards never race to save.
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -1061,7 +1061,6 @@ jobs:
       - rust-static
       - generated
       - static-checks
-      - secrets-scan
     if: >-
       ${{ !cancelled() && !failure() &&
       needs.changes.outputs.heavy == 'true' }}
@@ -1181,7 +1180,7 @@ jobs:
     name: Hooks
     needs: changes
     if: github.event_name != 'push'
-    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@e8f08c94d8e81f04adef68b00203fc6ef20312a6 # v3.5.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@788846eab4f001dc2728fefd84ce406f16c8dcc2 # v3.5.1
     permissions:
       contents: read
     with:
@@ -1640,9 +1639,9 @@ jobs:
 
   # The shared static-checks block (sjors-agentic/ci-workflows docs/static-checks.md): the
   # supply-chain and workflow-security parts in one job, so a run pays for one runner and
-  # one checkout. Its secrets-scan part is off: the history scan runs as the `secrets-scan`
-  # job below, because inside this job it starts after both parts and a timeout in either
-  # would hide the secret-specific result. It runs on every pull request, merge-group entry and manual
+  # one checkout. Its secrets-scan part is on: ci-workflows v3.5.1 runs the gitleaks history
+  # scan first after the shared setup, then the supply-chain and security parts, so a
+  # timeout in either cannot hide the secret-specific result. It runs on every pull request, merge-group entry and manual
   # dispatch; a push to main skips it, because the merge group scanned the same tree. The
   # nightly full scans, the SARIF uploads and CodeQL live in nightly.yml, so it skips on the
   # schedule. It stays on a hosted runner.
@@ -1661,27 +1660,17 @@ jobs:
     name: Static checks
     needs: changes
     if: github.event_name != 'push' && github.event_name != 'schedule'
-    uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@e8f08c94d8e81f04adef68b00203fc6ef20312a6 # v3.5.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@788846eab4f001dc2728fefd84ce406f16c8dcc2 # v3.5.1
     # The shared job asks for actions: read (the security part's Scorecard); a call must grant it.
     permissions:
       contents: read
       actions: read
     with:
-      secrets-scan: false
+      secrets-scan: true
       supply-chain-mode: ${{ github.event_name == 'pull_request' && 'auto' || 'full' }}
       supply-chain-severity: low
       supply-chain-report-only: cargo-deny
       security-scorecard: false
-
-  # gitleaks over the commits of the pull request or merge-group range, on its own runner so
-  # it waits for nothing but the plan.
-  secrets-scan:
-    name: Secrets scan
-    needs: changes
-    if: github.event_name != 'push' && github.event_name != 'schedule'
-    uses: sjors-agentic/ci-workflows/.github/workflows/secrets-scan.yml@e8f08c94d8e81f04adef68b00203fc6ef20312a6 # v3.5.0
-    permissions:
-      contents: read
 
   # A manual dispatch of CI runs CodeQL too, as the old security.yml did; nightly.yml runs
   # it on the schedule. The shared codeql.yml runs on dispatch and the schedule only.
@@ -1696,11 +1685,10 @@ jobs:
       - rust-static
       - generated
       - static-checks
-      - secrets-scan
     if: >-
       ${{ !cancelled() && !failure() &&
       github.event_name == 'workflow_dispatch' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@e8f08c94d8e81f04adef68b00203fc6ef20312a6 # v3.5.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@788846eab4f001dc2728fefd84ce406f16c8dcc2 # v3.5.1
     permissions:
       contents: read
       security-events: write
@@ -1733,7 +1721,6 @@ jobs:
       - quick-lint
       - hooks
       - static-checks
-      - secrets-scan
       - codeql
       - test-sdk
       - test-tools
@@ -1754,7 +1741,7 @@ jobs:
       - markdown-audit
       - docs-site
     if: ${{ always() && github.event_name != 'push' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@e8f08c94d8e81f04adef68b00203fc6ef20312a6 # v3.5.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@788846eab4f001dc2728fefd84ce406f16c8dcc2 # v3.5.1
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}

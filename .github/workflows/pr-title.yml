@@ -16,17 +16,18 @@ on:
 
 permissions: {}
 
-# A retitle or a push replaces the pull request's older run. Any other event gets its own group.
+# A retitle or a push starts a run in the pull request's group, and the older run finishes: a
+# cancelled run would leave a cancelled `pr-title` check on the head. Any other event gets its own group.
 concurrency:
   group: >-
     ${{ github.event_name == 'pull_request' &&
     format('title-pr-{0}', github.event.pull_request.number) ||
     format('title-{0}-{1}', github.sha, github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   pr-title:
-    uses: sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@e8f08c94d8e81f04adef68b00203fc6ef20312a6 # v3.5.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@788846eab4f001dc2728fefd84ce406f16c8dcc2 # v3.5.1
     permissions: {}
     with:
       # The history uses comma-separated scopes, such as `fix(lsp,config)`: any scope without

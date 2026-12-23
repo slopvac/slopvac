@@ -720,9 +720,8 @@ ALWAYS = {
     "quick-lint",
     "hooks",
     "static-checks",
-    "secrets-scan",
 }
-SCANS = {"static-checks", "secrets-scan"}
+SCANS = {"static-checks"}
 # Gated jobs that run on one event only, whatever the classification.
 EVENT_ONLY = {
     "codeql": "workflow_dispatch",
@@ -956,15 +955,12 @@ def test_the_scans_leave_the_schedule_to_nightly_yml(event, runs):
         assert nightly["jobs"][job]["uses"].startswith(SHARED)
 
 
-def test_the_secret_history_scan_is_its_own_job_that_waits_for_nothing_but_the_plan():
-    # Inside static-checks the gitleaks part runs after supply-chain and security, so a
-    # timeout in either hides the secret-specific result. The history scan stays a job of
-    # its own, and the static-checks job leaves that part off.
-    job = JOBS["secrets-scan"]
-    assert job["uses"].split("@")[0] == SHARED + "secrets-scan.yml"
-    assert job["needs"] == "changes"
-    assert JOBS["static-checks"]["with"]["secrets-scan"] == "false"
-    assert "secrets-scan" in PLAN_KEYS and "secrets-scan" in JOBS["ci-gate"]["needs"]
+def test_the_secret_history_scan_is_a_part_of_static_checks_not_a_job_of_its_own():
+    # ci-workflows v3.5.1 runs the secrets scan first in static-checks, so a timeout in the
+    # supply-chain or security part no longer hides it. The separate job is gone.
+    assert "secrets-scan" not in JOBS
+    assert JOBS["static-checks"]["with"]["secrets-scan"] == "true"
+    assert "secrets-scan" not in PLAN_KEYS and "secrets-scan" not in JOBS["ci-gate"]["needs"]
 
 
 @pytest.mark.parametrize(("event", "mode"), [("pull_request", "auto"), ("merge_group", "full"), ("workflow_dispatch", "full")])
@@ -2665,7 +2661,6 @@ FAST_KEYS = frozenset(
         "rust-static",
         "generated",
         "static-checks",
-        "secrets-scan",
     }
 )
 SLOW_KEYS = frozenset(
@@ -2686,7 +2681,7 @@ SLOW_KEYS = frozenset(
         "heavy",
     }
 )
-CI_WORKFLOWS_V3_5_0 = "e8f08c94d8e81f04adef68b00203fc6ef20312a6"
+CI_WORKFLOWS_V3_5_1 = "788846eab4f001dc2728fefd84ce406f16c8dcc2"
 STAGE_EVENTS = ["pull_request", "merge_group", "workflow_dispatch", "schedule", "push"]
 
 
@@ -2790,19 +2785,19 @@ def test_ci_gate_needs_every_plan_key_and_the_planner():
     assert set(GATE_NEEDS) == set(plan) | {"changes"}
 
 
-def test_ci_gate_is_the_shared_workflow_at_the_v3_5_0_pin_and_reads_the_stages():
-    assert GATE["uses"] == SHARED + "ci-gate.yml@" + CI_WORKFLOWS_V3_5_0
+def test_ci_gate_is_the_shared_workflow_at_the_v3_5_1_pin_and_reads_the_stages():
+    assert GATE["uses"] == SHARED + "ci-gate.yml@" + CI_WORKFLOWS_V3_5_1
     assert GATE["with"]["stages"] == "${{ needs.changes.outputs.stages }}"
     assert "stage" not in GATE["with"]
     assert "stage-gate" not in GATE["with"]
 
 
-def test_every_ci_workflows_call_in_test_yml_uses_the_v3_5_0_pin():
+def test_every_ci_workflows_call_in_test_yml_uses_the_v3_5_1_pin():
     calls = {
         n: j["uses"] for n, j in JOBS.items() if j.get("uses", "").startswith(SHARED)
     }
     assert calls
-    assert {uses.split("@")[1] for uses in calls.values()} == {CI_WORKFLOWS_V3_5_0}
+    assert {uses.split("@")[1] for uses in calls.values()} == {CI_WORKFLOWS_V3_5_1}
 
 
 @pytest.mark.parametrize("job", sorted(FAST_KEYS))

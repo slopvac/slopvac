@@ -22,7 +22,7 @@ from tests.workflow_expr import value as expression_value
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
-V3_5_0 = "e8f08c94d8e81f04adef68b00203fc6ef20312a6"
+V3_5_1 = "788846eab4f001dc2728fefd84ce406f16c8dcc2"
 
 
 def load(name: str) -> dict:
@@ -193,7 +193,7 @@ NIGHTLY = load("nightly.yml")["jobs"]
 def test_the_nightly_run_reads_the_last_green_nightly_first():
     since = NIGHTLY["since"]
     assert since["uses"] == (
-        "sjors-agentic/ci-workflows/.github/workflows/nightly-since.yml@" + V3_5_0
+        "sjors-agentic/ci-workflows/.github/workflows/nightly-since.yml@" + V3_5_1
     )
     assert since["permissions"] == {"contents": "read", "actions": "read"}
     # An unchanged main skips the heavy tier, whatever the age of the last nightly run.
