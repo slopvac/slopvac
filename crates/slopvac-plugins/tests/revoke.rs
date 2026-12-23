@@ -2055,11 +2055,67 @@ fn open_fifo_writer(
 /// own thread (it owns the fixture through the `Arc`), so the test fails and nothing else does.
 /// The store is a regular file again afterwards, with its bytes before the rotation when the
 /// rotation wrote nothing.
+fn rendezvous<F>(
+    r: &Arc<Rotation>,
+    revoked: &[&str],
+    limit: Duration,
+    rotate: F,
+) -> Result<(RotationResult, LocksAtReads), String>
+where
+    F: FnOnce(&Rotation, &Revocations) -> RotationResult + Send + 'static,
+{
+    rendezvous_in(Publish::ResultFirst, r, revoked, limit, rotate)
+}
+
+/// The order in which the rotation thread publishes how it ended: the result into the channel
+/// and the `done` flag the FIFO writer polls. `ResultFirst` is the order the rendezvous relies
+/// on. `FlagFirst` exists so a test can show that the rendezvous notices the reverse.
+#[derive(Clone, Copy)]
+enum Publish {
+    ResultFirst,
+    FlagFirst,
+}
+
+/// Publish `result` and set `done` in `order`. Between the two operations a test-only
+/// barrier holds the thread while `done` is already set (only `FlagFirst` gets there) until
+/// the reader has made its one non-blocking look at the channel, so the reverse order always
+/// loses that look instead of racing it. The barrier gives up at `deadline`.
+fn publish(
+    order: Publish,
+    tx: &std::sync::mpsc::Sender<RotationResult>,
+    done: &AtomicBool,
+    looked: &AtomicBool,
+    deadline: std::time::Instant,
+    result: RotationResult,
+) {
+    let barrier = || {
+        while done.load(Ordering::SeqCst)
+            && !looked.load(Ordering::SeqCst)
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    match order {
+        Publish::ResultFirst => {
+            let _ = tx.send(result);
+            barrier();
+            done.store(true, Ordering::SeqCst);
+        }
+        Publish::FlagFirst => {
+            done.store(true, Ordering::SeqCst);
+            barrier();
+            let _ = tx.send(result);
+        }
+    }
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "one rendezvous: the FIFO writes, the deadline and the wake-up share its locals"
 )]
-fn rendezvous<F>(
+fn rendezvous_in<F>(
+    order: Publish,
     r: &Arc<Rotation>,
     revoked: &[&str],
     limit: Duration,
@@ -2084,15 +2140,15 @@ where
     }
     let deadline = std::time::Instant::now() + limit;
     let done = Arc::new(AtomicBool::new(false));
+    // Set once the reader has looked at the channel without blocking: the test-only barrier
+    // in `publish` releases on it.
+    let looked = Arc::new(AtomicBool::new(false));
     let (tx, rx) = std::sync::mpsc::channel();
     {
-        let (r, done) = (Arc::clone(r), Arc::clone(&done));
+        let (r, done, looked) = (Arc::clone(r), Arc::clone(&done), Arc::clone(&looked));
         std::thread::spawn(move || {
             let result = rotate(&r, &revocations);
-            // Queue the result before the flag: a reader that sees `done` then finds it in
-            // the channel, so "already finished" never races the send.
-            let _ = tx.send(result);
-            done.store(true, Ordering::SeqCst);
+            publish(order, &tx, &done, &looked, deadline, result);
         });
     }
     let state = r.state.path();
@@ -2141,6 +2197,7 @@ where
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => return Err(panicked(&seen)),
                 Err(std::sync::mpsc::TryRecvError::Empty) => None,
             };
+            looked.store(true, Ordering::SeqCst);
             // Otherwise open both FIFOs read-write so a rotation blocked on one wakes and reads end of
             // file, then say how it ended.
             let grace = std::time::Instant::now() + WAKE_GRACE;
@@ -2257,6 +2314,26 @@ fn k20_rendezvous_reports_a_rotation_that_finished_first() {
     .unwrap_err();
     assert!(why.contains("finished without opening"), "{why}");
     assert!(why.contains("had already finished with Err"), "{why}");
+}
+
+/// The reverse publication order (flag before result) is what the test above must catch: the
+/// reader sees `done` while the channel is empty, so the result only arrives during the
+/// wake-up and is reported as "returned ... while the helper was timing out".
+#[test]
+fn k20_rendezvous_misses_a_finished_rotation_when_the_flag_is_published_first() {
+    let r = Arc::new(Rotation::new(&key(OLD_PUB)));
+    fs::remove_file(r.path("rotation.json")).unwrap();
+    let why = rendezvous_in(
+        Publish::FlagFirst,
+        &r,
+        &[],
+        FIFO_DEADLINE,
+        |r, revocations| r.rotate(&new_fp(), revocations),
+    )
+    .unwrap_err();
+    assert!(why.contains("finished without opening"), "{why}");
+    assert!(!why.contains("had already finished with Err"), "{why}");
+    assert!(why.contains("while the helper was timing out"), "{why}");
 }
 
 /// A rotation reads the revocation list while it holds the trust store lock and the cache

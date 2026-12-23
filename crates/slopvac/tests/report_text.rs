@@ -10,7 +10,9 @@
 )]
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt;
+#[path = "../../../test-support/child_writer.rs"]
+mod child_writer;
+
 use std::path::Path;
 use std::time::Duration;
 
@@ -141,8 +143,7 @@ fn full_bug(extra: &[&str]) -> Vec<String> {
 
 fn fake_gh(dir: &Path, script: &str) {
     let gh = dir.join("gh");
-    std::fs::write(&gh, format!("#!/bin/sh\n{script}\n")).unwrap();
-    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    child_writer::write_executable(&gh, &format!("#!/bin/sh\n{script}\n"));
 }
 
 /// The `error[...]` line on stderr.

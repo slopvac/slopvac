@@ -5,6 +5,9 @@
     reason = "test code: a panic is a failed test"
 )]
 
+#[cfg(unix)]
+#[path = "../../../test-support/child_writer.rs"]
+mod child_writer;
 mod log_capture;
 mod oci_server;
 #[cfg(unix)]
@@ -1478,36 +1481,6 @@ mod windows_helpers {
     }
 }
 
-/// Fork gate for the tests that write a helper script and then run it. A fork in one thread
-/// copies every file descriptor another thread has open; if that descriptor is the write end
-/// of a script, running the script fails with `ETXTBSY` until the child's `exec` closes it.
-/// Writing takes the gate exclusively and every spawn (the lookups, `ps`) takes it shared,
-/// so no fork happens while a script is open for writing.
-static FORK_GATE: std::sync::RwLock<()> = std::sync::RwLock::new(());
-
-/// Write `body` to `path` as an executable file, with no fork in flight.
-#[cfg(unix)]
-fn write_executable(path: &std::path::Path, body: &str) {
-    use std::os::unix::fs::PermissionsExt;
-    let _exclusive = FORK_GATE
-        .write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    std::fs::write(path, body).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
-
-/// `creds.credential(host)` under the shared side of [`FORK_GATE`].
-fn gated_credential(
-    creds: &DefaultCredentials,
-    host: &str,
-) -> Result<Option<slopvac_plugins::oci::Credential>, OciError> {
-    use slopvac_plugins::oci::CredentialSource;
-    let _shared = FORK_GATE
-        .read()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    creds.credential(host)
-}
-
 #[cfg(unix)]
 mod helpers {
     use std::os::unix::fs::PermissionsExt;
@@ -1552,7 +1525,7 @@ mod helpers {
         .unwrap();
         if let Some(body) = script {
             let p = bin.join(format!("docker-credential-{store}"));
-            write_executable(&p, &format!("#!/bin/sh\n{body}\n"));
+            child_writer::write_executable(&p, &format!("#!/bin/sh\n{body}\n"));
         }
         let creds = DefaultCredentials {
             docker_config_dir: Some(dir.clone()),
@@ -1579,7 +1552,7 @@ mod helpers {
         timeout: Duration,
     ) -> Result<Option<slopvac_plugins::oci::Credential>, OciError> {
         let (dir, creds) = setup(name, store, script, timeout);
-        let r = gated_credential(&creds, "ghcr.io");
+        let r = creds.credential("ghcr.io");
         let _ = Path::new(&dir);
         std::fs::remove_dir_all(&dir).unwrap();
         r
@@ -1592,7 +1565,7 @@ mod helpers {
         let bin = dir.join("bin");
         // `bin/docker-credential-good` links to `bin/tool`, as a shim links to its manager.
         stand_in::credential_helper(&bin, "docker-credential-good");
-        let got = gated_credential(&creds, "ghcr.io");
+        let got = creds.credential("ghcr.io");
         let got = got.unwrap().expect("the helper answered");
         assert_eq!(got.secret, "tok");
     }
@@ -1672,11 +1645,11 @@ mod helpers {
         let marker = dir.join("descendant.pid");
         let bin = dir.join("bin").join("docker-credential-tree");
         let body = script.replace("$MARKER", marker.to_str().unwrap());
-        write_executable(&bin, &format!("#!/bin/sh\n{body}\n"));
+        child_writer::write_executable(&bin, &format!("#!/bin/sh\n{body}\n"));
         let mut timeout = first;
         for _ in 0..4 {
             creds.helper_timeout = Some(timeout);
-            let result = gated_credential(&creds, "ghcr.io").map(drop);
+            let result = creds.credential("ghcr.io").map(drop);
             if let Some(pid) = std::fs::read_to_string(&marker)
                 .ok()
                 .and_then(|text| text.trim().parse::<u32>().ok())
@@ -1693,9 +1666,6 @@ mod helpers {
     /// yet is a zombie (state `Z`) and counts as gone.
     fn process_is_gone(pid: u32) -> bool {
         let alive = || {
-            let _shared = FORK_GATE
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let out = std::process::Command::new("/bin/ps")
                 .args(["-o", "stat=", "-p", &pid.to_string()])
                 .output()
@@ -1793,7 +1763,7 @@ mod helpers {
     fn plant(dir: &Path, store: &str, marker: &Path, mode: u32) {
         std::fs::create_dir_all(dir).unwrap();
         let file = dir.join(format!("docker-credential-{store}"));
-        write_executable(&file, &marking_script(marker));
+        child_writer::write_executable(&file, &marking_script(marker));
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).unwrap();
     }
 
@@ -1822,7 +1792,7 @@ mod helpers {
 
     /// The lookup is refused with the typed error and the helper never ran.
     fn refused(creds: &DefaultCredentials, marker: &Path) -> OciError {
-        let err = gated_credential(creds, "ghcr.io").unwrap_err();
+        let err = creds.credential("ghcr.io").unwrap_err();
         assert!(matches!(err, OciError::HelperUntrusted { .. }), "{err:?}");
         assert!(!marker.exists(), "the planted helper ran");
         err
@@ -1852,7 +1822,7 @@ mod helpers {
         let store = format!("planted{}", std::process::id());
         let cwd = std::env::current_dir().unwrap();
         let file = cwd.join(format!("docker-credential-{store}"));
-        write_executable(&file, &marking_script(&marker));
+        child_writer::write_executable(&file, &marking_script(&marker));
         let creds = creds_for(&base, &store, "", &base.join("project"));
         let result = std::panic::catch_unwind(|| refused(&creds, &marker));
         std::fs::remove_file(&file).unwrap();
@@ -1915,7 +1885,7 @@ mod helpers {
         )
         .unwrap();
         creds.auth_files = vec![file];
-        let got = gated_credential(&creds, "ghcr.io").unwrap().unwrap();
+        let got = creds.credential("ghcr.io").unwrap().unwrap();
         assert_eq!(got.username, "from-auth-file");
         assert!(!marker.exists(), "the helper started");
     }
@@ -1933,7 +1903,7 @@ mod helpers {
             &base,
         );
         creds.project_root = None;
-        let err = gated_credential(&creds, "ghcr.io").unwrap_err();
+        let err = creds.credential("ghcr.io").unwrap_err();
         assert_eq!(err.code(), Some("credential-helper-project-unknown"));
         assert_eq!(
             err.to_string(),
@@ -1973,7 +1943,7 @@ mod helpers {
         plant(&base.join("trusted"), "both", &good_marker, 0o755);
         let search = std::env::join_paths([project.join("tools"), base.join("trusted")]).unwrap();
         let creds = creds_for(&base, "both", search.to_str().unwrap(), &project);
-        let got = gated_credential(&creds, "ghcr.io").unwrap().unwrap();
+        let got = creds.credential("ghcr.io").unwrap().unwrap();
         assert_eq!(got.username, "bob");
         assert!(good_marker.exists(), "the trusted helper did not run");
         assert!(!bad_marker.exists(), "the planted helper ran");
@@ -1990,7 +1960,7 @@ mod helpers {
         let link = base.join("link");
         std::os::unix::fs::symlink(base.join("a:b/bin"), &link).unwrap();
         let creds = creds_for(&base, "colon", link.to_str().unwrap(), &project);
-        let got = gated_credential(&creds, "ghcr.io").unwrap().unwrap();
+        let got = creds.credential("ghcr.io").unwrap().unwrap();
         assert_eq!(got.username, "bob");
         assert!(
             real_marker.exists(),
@@ -2019,7 +1989,7 @@ mod helpers {
         plant(&base.join("trusted"), "both", &good_marker, 0o755);
         let search = std::env::join_paths([linked, base.join("trusted")]).unwrap();
         let creds = creds_for(&base, "both", search.to_str().unwrap(), &project);
-        let got = gated_credential(&creds, "ghcr.io").unwrap().unwrap();
+        let got = creds.credential("ghcr.io").unwrap().unwrap();
         assert_eq!(got.username, "bob");
         assert!(good_marker.exists(), "the trusted helper did not run");
         assert!(!bad_marker.exists(), "the planted helper ran");
@@ -2036,14 +2006,10 @@ fn github_token_applies_to_ghcr_whatever_the_host_case() {
         ..DefaultCredentials::default()
     };
     for host in ["ghcr.io", "GHCR.IO", "Ghcr.Io"] {
-        let c = gated_credential(&creds, host).unwrap();
+        let c = creds.credential(host).unwrap();
         assert_eq!(c.map(|c| c.secret), Some("t".to_owned()), "{host}");
     }
-    assert!(
-        gated_credential(&creds, "ghcr.io.evil.example")
-            .unwrap()
-            .is_none()
-    );
+    assert!(creds.credential("ghcr.io.evil.example").unwrap().is_none());
 }
 
 #[test]
@@ -2059,14 +2025,11 @@ fn docker_config_auth_keys_match_the_host_case_insensitively_and_the_port_exactl
         ..DefaultCredentials::default()
     };
     for host in ["registry.example:5000", "REGISTRY.EXAMPLE:5000"] {
-        let c = gated_credential(&creds, host).unwrap();
+        let c = creds.credential(host).unwrap();
         assert_eq!(c.map(|c| c.username), Some("alice".to_owned()), "{host}");
     }
     for other in ["registry.example:5001", "registry.example"] {
-        assert!(
-            gated_credential(&creds, other).unwrap().is_none(),
-            "{other}"
-        );
+        assert!(creds.credential(other).unwrap().is_none(), "{other}");
     }
 }
 
@@ -2478,7 +2441,7 @@ mod config_key_case {
             ("fallback", "from-creds-store"),
         ] {
             let p = bin.join(format!("docker-credential-{name}"));
-            write_executable(
+            child_writer::write_executable(
                 &p,
                 &format!(
                     "#!/bin/sh\ncat >/dev/null; echo '{{\"Username\":\"{user}\",\"Secret\":\"s\"}}'\n"
@@ -2489,7 +2452,7 @@ mod config_key_case {
         creds.project_root = Some(dir.path().join("project"));
         // The outcome is the helper's reply; the timer only stops a hang.
         creds.helper_timeout = Some(std::time::Duration::from_secs(3600));
-        let user = |host: &str| gated_credential(&creds, host).unwrap().unwrap().username;
+        let user = |host: &str| creds.credential(host).unwrap().unwrap().username;
         assert_eq!(user("registry.example:5000"), "from-cred-helpers");
         assert_eq!(user("REGISTRY.EXAMPLE:5000"), "from-cred-helpers");
         assert_eq!(user("registry.example:5001"), "from-creds-store");
@@ -2502,7 +2465,7 @@ mod config_key_case {
             "REGISTRY.example": {"auth": base64_std(b"bob:two")},
         }}));
         for host in ["registry.example", "Registry.Example"] {
-            let err = gated_credential(&creds, host).unwrap_err();
+            let err = creds.credential(host).unwrap_err();
             assert!(matches!(err, OciError::Credential(_)), "{err:?}");
             assert!(err.to_string().contains("conflicting"), "{err}");
         }
@@ -2514,9 +2477,7 @@ mod config_key_case {
             "registry.example": {"auth": base64_std(b"alice:one")},
             "REGISTRY.example": {"auth": base64_std(b"alice:one")},
         }}));
-        let c = gated_credential(&creds, "registry.example")
-            .unwrap()
-            .unwrap();
+        let c = creds.credential("registry.example").unwrap().unwrap();
         assert_eq!((c.username.as_str(), c.secret.as_str()), ("alice", "one"));
     }
 
@@ -2526,7 +2487,7 @@ mod config_key_case {
             "registry.example": "one",
             "REGISTRY.example": "two",
         }}));
-        let err = gated_credential(&creds, "registry.example").unwrap_err();
+        let err = creds.credential("registry.example").unwrap_err();
         assert!(matches!(err, OciError::Credential(_)), "{err:?}");
         assert!(err.to_string().contains("conflicting"), "{err}");
     }

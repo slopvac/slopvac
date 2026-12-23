@@ -495,8 +495,14 @@ impl Gh for SystemGh {
     }
 }
 
+#[cfg(all(test, unix))]
+#[path = "../../../../test-support/child_writer.rs"]
+mod child_writer;
+
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use super::child_writer;
     use super::*;
 
     #[test]
@@ -535,22 +541,11 @@ mod tests {
         assert_eq!(args.last().unwrap().as_bytes(), b"/tmp/b\xffody.md");
     }
 
-    /// A stand-in `gh` with this script body.
-    ///
-    /// A separate process writes the file. If this process held the write descriptor, a
-    /// fork on another test thread would copy it, and running the script before that child
-    /// reaches `exec` would fail with `ETXTBSY` ("Text file busy"). No descriptor to the
-    /// script is open in any forking process once `sh` has exited.
+    /// A stand-in `gh` with this script body, written by a child process.
     #[cfg(unix)]
     fn script(dir: &Path, body: &str) -> std::path::PathBuf {
         let path = dir.join("gh");
-        let written = Command::new("sh")
-            .args(["-c", r#"printf '%s\n' "$1" > "$2" && chmod 755 "$2""#, "sh"])
-            .arg(format!("#!/bin/sh\n{body}"))
-            .arg(&path)
-            .status()
-            .unwrap();
-        assert!(written.success(), "writing the stand-in gh");
+        child_writer::write_executable(&path, &format!("#!/bin/sh\n{body}\n"));
         path
     }
 
