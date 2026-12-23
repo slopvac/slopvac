@@ -307,6 +307,9 @@ def test_no_test_matrix_runs_on_an_intel_macos_runner():
                 # The CLI wheel's smoke is a flag; the SDK wheel's names where it runs.
                 assert row.get("smoke") in (False, "none"), (job, row)
                 assert row["target"] == "x86_64-apple-darwin"
+            # By target too, so a move of the Intel row to another runner keeps it untested.
+            if row["target"] == "x86_64-apple-darwin":
+                assert row.get("smoke") in (False, "none"), (job, row)
     assert "matrix.target != 'x86_64-apple-darwin'" in smoke["if"]
     sdk_smokes = [
         step["if"]
