@@ -975,14 +975,14 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b[A-Z]{2,}'s",
+        "pattern": "\\b[A-Z]{2,}'s(?!\\s+(?!(?:and|or|but|are|were|have|had|do|did|can|will|may|must|should|that|which|who|in|on|of|for|to|with|from|as|at|by|than)\\b)[A-Za-z`\\x00])",
         "ignore_case": false
       },
       "examples": [
         {
           "bad": "three API's",
           "good": "three APIs",
-          "note": "\"the API's rate limit\" is a correct possessive and must NOT fire. The pattern alone cannot tell the two apart."
+          "note": "\"the API's rate limit\" and \"the SDK's native module\" are correct possessives and do not fire: a word that is not a conjunction, a preposition or an auxiliary after the `'s` reads as the noun it owns."
         }
       ],
       "fix": "Delete the apostrophe.",
@@ -991,7 +991,7 @@
       "citation": {
         "source": "Retired Vale style — prose-craft/PluralAbbreviation.yml",
         "url": "https://github.com/srobroek/slopvac/blob/75f3bf9182c3df40197e3c4ead2432d9da01ca7b/vale-styles/prose-craft/PluralAbbreviation.yml",
-        "note": "PARTIAL CONVERSION. The Vale rule is `extends: sequence` with three tokens: `\\b[A-Z]{2,}`, `'s`, and a third that NEGATES on a following noun (`tag: NN|NNS|NNP|NNPS`), because a genuine possessive has one. Our schema has no POS-keyed sequence kind, and kind=vocabulary is a controlled-vocabulary lookup rather than a tag-sequence negation. Only the first two tokens are reproduced here, so the rule WILL fire on every correct possessive. It is therefore advisory at every tier, including strict, and must not be promoted until the engine gains a POS checker. The Vale `sequence` form stays live as the accurate implementation."
+        "note": "PARTIAL CONVERSION. The Vale rule is `extends: sequence` with three tokens: `\\b[A-Z]{2,}`, `'s`, and a third that NEGATES on a following noun (`tag: NN|NNS|NNP|NNPS`), because a genuine possessive has one. Our schema has no POS-keyed sequence kind, and kind=vocabulary is a controlled-vocabulary lookup rather than a tag-sequence negation. The pattern stands in for the third token: a possessive has a noun after it, so the match stops when a word follows that is not a conjunction, a preposition or an auxiliary. A possessive before one of those words (\"the API's and the CLI's\") still fires, and a plural before a verb (\"SDK's use\") does not. The Vale `sequence` form stays live as the accurate implementation."
       }
     }
   ]
