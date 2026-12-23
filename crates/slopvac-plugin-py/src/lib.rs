@@ -37,10 +37,67 @@ use slopvac_plugin::{
     Segment, SegmentKind, Span, Tag, Tagger, Task,
 };
 
+/// A `list[str]` argument. `PyO3` refuses a bare `str` for a `Vec<String>`, so the stub says
+/// `list[str]`, which `Sequence[str]` would not.
+#[derive(FromPyObject)]
+#[pyo3(transparent)]
+struct StrList(Vec<String>);
+
+/// A bridge function the author's handler hides behind.
+#[derive(FromPyObject)]
+#[pyo3(transparent)]
+struct Callback(Py<PyAny>);
+
+/// A Python binary file object.
+#[derive(FromPyObject)]
+#[pyo3(transparent)]
+struct BinaryIo(Py<PyAny>);
+
+/// The stub's types for the arguments above; the stub generator is a `stub-gen` feature only.
+#[cfg(feature = "stub-gen")]
+mod stub_types {
+    use std::collections::{HashMap, HashSet};
+
+    use pyo3_stub_gen::{PyStubType, TypeInfo};
+
+    use super::{BinaryIo, Callback, StrList};
+
+    impl PyStubType for StrList {
+        fn type_output() -> TypeInfo {
+            TypeInfo::list_of::<String>()
+        }
+    }
+
+    impl PyStubType for Callback {
+        fn type_output() -> TypeInfo {
+            named(
+                "collections.abc.Callable[..., typing.Any]",
+                &["collections.abc", "typing"],
+            )
+        }
+    }
+
+    impl PyStubType for BinaryIo {
+        fn type_output() -> TypeInfo {
+            named("typing.BinaryIO", &["typing"])
+        }
+    }
+
+    fn named(name: &str, imports: &[&str]) -> TypeInfo {
+        TypeInfo {
+            name: name.to_owned(),
+            source_module: None,
+            import: imports.iter().map(|m| (*m).into()).collect::<HashSet<_>>(),
+            type_refs: HashMap::new(),
+        }
+    }
+}
+
 /// A plugin under construction: the driver's `Plugin` builder, which the Python `Plugin`
-/// fills as its decorators run, until `run` or `serve` takes it. Each refusal raises
-/// `ValueError`.
-#[pyo3_stub_gen::derive::gen_stub_pyclass]
+/// fills as its decorators run, until `run` or `serve` takes it. A setup the driver refuses (a bad name, version,
+/// limit or hook) raises `ValueError`. A builder that `run` or `serve` has already taken, or
+/// that a failed `hook` call consumed, raises `RuntimeError`.
+#[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyclass)]
 #[pyclass(frozen, module = "slopvac_plugin._core")]
 struct Builder {
     plugin: Mutex<Option<Plugin>>,
@@ -49,14 +106,14 @@ struct Builder {
 
 /// The view of one request that a Python `Context` reads: its id, the session's offline mode
 /// and features, and the cancel flag (`is_set`, as on `threading.Event`).
-#[pyo3_stub_gen::derive::gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyclass)]
 #[pyclass(frozen, module = "slopvac_plugin._core")]
 struct Request {
     ctx: Context,
     features: Arc<[String]>,
 }
 
-#[pyo3_stub_gen::derive::gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pymethods)]
 #[pymethods]
 impl Request {
     /// The request id.
@@ -91,7 +148,7 @@ fn setup_error(e: &slopvac_plugin::SetupError) -> PyErr {
     PyValueError::new_err(e.to_string())
 }
 
-#[pyo3_stub_gen::derive::gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pymethods)]
 #[pymethods]
 impl Builder {
     #[new]
@@ -103,12 +160,13 @@ impl Builder {
         name: String,
         version: String,
         network: bool,
-        required: Vec<String>,
-        optional: Vec<String>,
+        required: StrList,
+        optional: StrList,
         max_in_flight: usize,
         max_message_bytes: u64,
         max_batch_documents: usize,
     ) -> PyResult<Self> {
+        let (required, optional) = (required.0, optional.0);
         let mut plugin = Plugin::new(name, version)
             .map_err(|e| setup_error(&e))?
             .network(network);
@@ -131,21 +189,8 @@ impl Builder {
 
     /// Register `call`, a bridge function, as the hook `kind`/`id`. `values` are the tags,
     /// suffixes, harnesses or formats its declaration lists.
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "PyO3 extracts a Python list argument into an owned Vec"
-    )]
-    fn hook(
-        &self,
-        kind: &str,
-        id: &str,
-        values: Vec<String>,
-        #[gen_stub(override_type(
-            type_repr = "collections.abc.Callable[..., typing.Any]",
-            imports = ("collections.abc", "typing")
-        ))]
-        call: Py<PyAny>,
-    ) -> PyResult<()> {
+    fn hook(&self, kind: &str, id: &str, values: StrList, call: Callback) -> PyResult<()> {
+        let (values, call) = (values.0, call.0);
         let mut slot = self.plugin.lock().unwrap_or_else(PoisonError::into_inner);
         let plugin = slot.take().ok_or_else(served)?;
         let hook = PyHook {
@@ -194,16 +239,8 @@ impl Builder {
     }
 
     /// Serve on two Python binary file objects and return the exit status.
-    fn serve(
-        &self,
-        py: Python<'_>,
-        #[gen_stub(override_type(type_repr = "typing.BinaryIO", imports = ("typing",)))] stdin: Py<
-            PyAny,
-        >,
-        #[gen_stub(override_type(type_repr = "typing.BinaryIO", imports = ("typing",)))] stdout: Py<
-            PyAny,
-        >,
-    ) -> PyResult<i32> {
+    fn serve(&self, py: Python<'_>, stdin: BinaryIo, stdout: BinaryIo) -> PyResult<i32> {
+        let (stdin, stdout) = (stdin.0, stdout.0);
         let plugin = self.take()?;
         Ok(py.detach(move || plugin.serve(BufReader::new(PyRead(stdin)), PyWrite(stdout))))
     }
@@ -672,6 +709,7 @@ fn binary_segment(
 }
 
 // The stub's module docstring, which a `#[pymodule]` doc comment does not reach.
+#[cfg(feature = "stub-gen")]
 pyo3_stub_gen::module_doc!(
     "slopvac_plugin._core",
     "The native driver of the SDK, built from `crates/slopvac-plugin-py`.\n\nAuthors use `slopvac_plugin.Plugin`; this module is its engine."

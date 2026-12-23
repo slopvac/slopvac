@@ -18,11 +18,12 @@ __all__ = [
 class Builder:
     r"""
     A plugin under construction: the driver's `Plugin` builder, which the Python `Plugin`
-    fills as its decorators run, until `run` or `serve` takes it. Each refusal raises
-    `ValueError`.
+    fills as its decorators run, until `run` or `serve` takes it. A setup the driver refuses (a bad name, version,
+    limit or hook) raises `ValueError`. A builder that `run` or `serve` has already taken, or
+    that a failed `hook` call consumed, raises `RuntimeError`.
     """
-    def __new__(cls, name: builtins.str, version: builtins.str, network: builtins.bool, required: typing.Sequence[builtins.str], optional: typing.Sequence[builtins.str], max_in_flight: builtins.int, max_message_bytes: builtins.int, max_batch_documents: builtins.int) -> Builder: ...
-    def hook(self, kind: builtins.str, id: builtins.str, values: typing.Sequence[builtins.str], call: collections.abc.Callable[..., typing.Any]) -> None:
+    def __new__(cls, name: builtins.str, version: builtins.str, network: builtins.bool, required: builtins.list[builtins.str], optional: builtins.list[builtins.str], max_in_flight: builtins.int, max_message_bytes: builtins.int, max_batch_documents: builtins.int) -> Builder: ...
+    def hook(self, kind: builtins.str, id: builtins.str, values: builtins.list[builtins.str], call: collections.abc.Callable[..., typing.Any]) -> None:
         r"""
         Register `call`, a bridge function, as the hook `kind`/`id`. `values` are the tags,
         suffixes, harnesses or formats its declaration lists.

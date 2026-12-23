@@ -19,15 +19,16 @@ doctest = false
 
 [dependencies]
 pyo3.workspace = true
-pyo3-stub-gen.workspace = true
+pyo3-stub-gen = { workspace = true, optional = true }
 serde_json.workspace = true
 # The binding wraps the driver, so it turns on the feature the host leaves off.
 slopvac-plugin = { workspace = true, features = ["driver"] }
 
 [features]
 # Builds the `stub_gen` binary that writes the `_core` stub (scripts/generated.py, entry
-# `py-sdk-stub`). It links libpython, so only that entry turns it on.
-stub-gen = []
+# `py-sdk-stub`), and compiles the stub metadata on the binding's items. It links libpython and
+# pulls in pyo3-stub-gen, so only that entry turns it on; the maturin wheel build leaves it off.
+stub-gen = ["dep:pyo3-stub-gen"]
 
 [[bin]]
 name = "stub_gen"
