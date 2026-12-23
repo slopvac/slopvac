@@ -1,7 +1,6 @@
 //! How the core rules `prose-craft.sentence-length` and `prose-discipline.run-on` read a
-//! Markdown table. A cell ends a sentence, and a cell of several sentences counts as one
-//! sentence (`docs/contract/policies.md`: "A cell of two or more sentences counts as one
-//! sentence until a later release"). These tests pin that 2.x-compatible behaviour.
+//! Markdown table. A cell is split into sentences like any other block, and a sentence never
+//! crosses a cell boundary (`docs/contract/policies.md`, the `table-cells` budget).
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -10,16 +9,31 @@
 
 use std::fs;
 
+use rstest::rstest;
 use serde_json::Value;
 use snapbox::cmd::{Command, cargo_bin};
 
 const SENTENCE_LENGTH: &str = "core:prose-craft.sentence-length";
 const RUN_ON: &str = "core:prose-discipline.run-on";
+/// The rules that count the words or clauses of one sentence.
+const SENTENCE_RULES: [&str; 4] = [
+    SENTENCE_LENGTH,
+    RUN_ON,
+    "core:ste-descriptive.sentence-too-long-descriptive",
+    "core:ste-procedural.sentence-too-long-procedural",
+];
+/// The repository's own config turns these STE categories on, as suggestions.
+const STE_CONFIG: &str = "schema_version = 3\n[categories]\n\"core:ste-descriptive\" = \"suggestion\"\n\"core:ste-procedural\" = \"suggestion\"\n";
 
 /// Lint `source` as `doc.md` with the shipped core rules and return its findings.
 fn findings(source: &str) -> Vec<Value> {
+    findings_with(source, "schema_version = 3\n")
+}
+
+/// Lint `source` as `doc.md` with the config `config` and return its findings.
+fn findings_with(source: &str, config: &str) -> Vec<Value> {
     let dir = tempfile::tempdir().expect("tempdir");
-    fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").expect("write config");
+    fs::write(dir.path().join("slopvac.toml"), config).expect("write config");
     fs::write(dir.path().join("doc.md"), source).expect("write doc");
     let mut cmd = Command::new(cargo_bin!("slopvac"));
     for var in [
@@ -68,18 +82,49 @@ fn a_row_of_short_one_sentence_cells_passes_both_rules_although_the_row_is_long(
 }
 
 #[test]
-fn a_cell_of_several_short_sentences_counts_as_one_sentence_of_the_summed_words() {
-    // Today's deliberate behaviour per policies.md (a multi-sentence cell counts as one sentence
-    // until a later release), not a desired end state: five sentences of eight words are one
-    // sentence of 40 words, over the limit of 34.
+fn a_cell_of_several_short_sentences_is_several_sentences() {
+    // Five sentences of eight words: 40 words in the cell, over the limit of 34 if the cell
+    // were one sentence.
     let sentence = "One two three four five six seven eight.";
     let source = format!("# Title\n\n|H|\n|-|\n|{}|\n", [sentence; 5].join(" "));
     let found = findings(&source);
+    assert_eq!(rule_ids(&found), Vec::<&str>::new(), "{found:?}");
+}
+
+#[test]
+fn a_single_long_sentence_in_a_cell_still_fires() {
+    let sentence = format!("{}.", ["word"; 40].join(" "));
+    let source = format!("# Title\n\n|H|\n|-|\n|{sentence}|\n");
+    let found = findings(&source);
     assert_eq!(rule_ids(&found), [SENTENCE_LENGTH], "{found:?}");
-    assert_eq!(
-        found[0]["message"],
-        "sentence of 40 words > 34 -- split it, or convert the enumeration to a list"
+}
+
+/// Rows of the repository's own docs, each with its table header. Before cells were split,
+/// each fired `sentence-length` or a STE sentence-length rule on a cell of many sentences
+/// counted as one. `want` is the count for each rule in [`SENTENCE_RULES`]: what is left are
+/// single sentences over the limit. `plugin-protocol-666` was one finding of a single
+/// 24-word sentence before and stays so.
+#[rstest]
+#[case::engineering_258("engineering-258.md", [0, 0, 4, 0])]
+#[case::engineering_119("engineering-119.md", [0, 0, 0, 0])]
+#[case::engineering_216("engineering-216.md", [0, 0, 0, 0])]
+#[case::engineering_251("engineering-251.md", [2, 0, 2, 1])]
+#[case::policies_45("policies-45.md", [0, 0, 1, 0])]
+#[case::plugin_protocol_290("plugin-protocol-290.md", [0, 0, 1, 0])]
+#[case::plugin_protocol_666("plugin-protocol-666.md", [0, 0, 0, 1])]
+fn a_docs_row_fires_only_on_its_long_single_sentences(
+    #[case] name: &str,
+    #[case] want: [usize; 4],
+) {
+    let path = format!(
+        "{}/tests/fixtures/table_cells/{name}",
+        env!("CARGO_MANIFEST_DIR")
     );
+    let source = fs::read_to_string(&path).expect("read fixture");
+    let found = findings_with(&source, STE_CONFIG);
+    let ids = rule_ids(&found);
+    let got = SENTENCE_RULES.map(|rule| ids.iter().filter(|id| **id == rule).count());
+    assert_eq!(got, want, "{found:?}");
 }
 
 #[test]
@@ -93,10 +138,9 @@ fn a_row_of_cells_with_one_clause_boundary_each_is_no_run_on() {
 }
 
 #[test]
-fn a_single_cell_with_four_clause_boundaries_is_a_run_on() {
-    // Two sentences with two boundaries each: as ordinary prose neither fires, so the finding
-    // shows the cell counts as one sentence with four boundaries (the 2.x behaviour).
+fn a_cell_of_two_sentences_with_two_clause_boundaries_each_is_no_run_on() {
+    // Four boundaries in the cell, over the limit of three if the cell were one sentence.
     let source = "# Title\n\n|H|\n|-|\n|He ran, and she hid, and they left. It slept, and they hid, and it ended.|\n";
     let found = findings(source);
-    assert_eq!(rule_ids(&found), [RUN_ON], "{found:?}");
+    assert_eq!(rule_ids(&found), Vec::<&str>::new(), "{found:?}");
 }

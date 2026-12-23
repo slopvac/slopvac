@@ -945,7 +945,7 @@ expression: project(&doc)
   },
   "paragraphs": 83,
   "score": 69.0,
-  "sentences": 349,
+  "sentences": 351,
   "suggestions": 0,
   "total_findings": 69,
   "warnings": 28,

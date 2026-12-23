@@ -11,7 +11,7 @@ use slopvac_parse::{
     parse_html_segments, split_fences,
 };
 use slopvac_rules::Scope;
-use slopvac_text::{Sentence, cell_sentence, split_sentences_within};
+use slopvac_text::{Sentence, split_sentences_within};
 
 use crate::directives::Lines;
 use crate::exceptions::TextOrigin;
@@ -595,18 +595,11 @@ pub(crate) struct Composite {
     parts: Vec<Part>,
 }
 
-/// One block of the document text: where its text starts, and its sentences.
+/// One block of the document text: where its text starts, and the index of the prose block
+/// whose sentences, as [`Prepared::new`] split them, it reads.
 struct Part {
     at: usize,
-    sentences: PartSentences,
-}
-
-/// The sentences of one block of the document text, in the offsets of the block.
-enum PartSentences {
-    /// The sentences of the prose block at this index, as [`Prepared::new`] split them.
-    Block(usize),
-    /// The sentences of a table cell, split as prose for the document text.
-    Split(Vec<Sentence>),
+    block: usize,
 }
 
 /// The sentences of the text a unit is cut from.
@@ -633,10 +626,7 @@ impl<'p> Sentences<'p> {
                     })
                     .checked_sub(1)?;
                 let part = &parts[index];
-                let sentences = match &part.sentences {
-                    PartSentences::Block(block) => blocks.get(*block)?.sentences.as_slice(),
-                    PartSentences::Split(sentences) => sentences.as_slice(),
-                };
+                let sentences = blocks.get(part.block)?.sentences.as_slice();
                 sentence_at(sentences, at - part.at)
             }
         }
@@ -661,7 +651,8 @@ pub(crate) fn sentence_budget(source_len: usize) -> usize {
 
 /// Bytes of the document for each table cell it may hold.
 ///
-/// A cell is one sentence and costs no split, so it gets a looser divisor than prose. A
+/// A cell's first sentence is charged here, not to the sentence budget, so it gets a looser
+/// divisor than prose. A
 /// table of cells of one character, `|a|a|a|`, has one for every 2 bytes and is no real
 /// table: a table in the repository's own docs holds one for every 30 bytes. One for every
 /// 4 bytes leaves that table a margin of 7 times.
@@ -781,21 +772,22 @@ impl<'a> Prepared<'a> {
                 }
                 continue;
             };
-            // The reference counts a table cell as one sentence, whatever it contains.
-            let sentences = if matches!(block.kind, BlockKind::TableCell { .. }) {
-                // A cell is charged on its own budget, before its record is built.
+            // A table cell is split as prose, but its first sentence is charged to the cell
+            // budget, before any record is built, and only the rest to the sentence budget.
+            let free = if matches!(block.kind, BlockKind::TableCell { .. }) {
                 cells_left = cells_left
                     .checked_sub(1)
                     .ok_or(EngineError::CellBudget { limit: cell_limit })?;
-                cell_sentence(projection.text())?.into_iter().collect()
+                1
             } else {
-                let found = split_sentences_within(projection.text(), balance.left())?
-                    .ok_or(EngineError::SentenceBudget { limit })?;
-                balance
-                    .spend(found.len())
-                    .ok_or(EngineError::SentenceBudget { limit })?;
-                found
+                0
             };
+            let found = split_sentences_within(projection.text(), balance.left() + free)?
+                .ok_or(EngineError::SentenceBudget { limit })?;
+            balance
+                .spend(found.len().saturating_sub(free))
+                .ok_or(EngineError::SentenceBudget { limit })?;
+            let sentences = found;
             blocks.push(ProseBlock {
                 kind: &block.kind,
                 contained: !block.containers.is_empty(),
@@ -887,14 +879,10 @@ impl<'a> Prepared<'a> {
     /// are the ones [`Prepared::new`] already split and charged, so the document text builds
     /// none of its own for them.
     ///
-    /// A table cell is the exception. Its block holds the cell as one sentence, as the
-    /// reference counts it, while the document text splits the cell as prose. Those sentences
-    /// are built here and charged to the document, as every split the document keeps is.
     fn composite(&self) -> Result<&Composite, EngineError> {
         self.composite
             .get_or_init(|| {
                 let projection = join(self.blocks.iter().map(|b| b.projection));
-                let limit = self.balance.limit();
                 let mut parts = Vec::new();
                 let mut at = 0;
                 // The same blocks and separators as `join`.
@@ -902,18 +890,7 @@ impl<'a> Prepared<'a> {
                     if block.projection.tokens().is_empty() {
                         continue;
                     }
-                    let sentences = if matches!(block.kind, BlockKind::TableCell { .. }) {
-                        let found =
-                            split_sentences_within(block.projection.text(), self.balance.left())?
-                                .ok_or(EngineError::SentenceBudget { limit })?;
-                        self.balance
-                            .spend(found.len())
-                            .ok_or(EngineError::SentenceBudget { limit })?;
-                        PartSentences::Split(found)
-                    } else {
-                        PartSentences::Block(index)
-                    };
-                    parts.push(Part { at, sentences });
+                    parts.push(Part { at, block: index });
                     at += block.projection.text().len() + 1;
                 }
                 Ok(Composite { projection, parts })

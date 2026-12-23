@@ -154,11 +154,20 @@ fn one_cell_table(cell: &str, eol: &str) -> String {
 #[case::plain_crlf("Stop it. Wait now.", "\r\n")]
 #[case::inline_code_lf("Stop `x`. Wait now.", "\n")]
 #[case::inline_code_crlf("Stop `x`. Wait now.", "\r\n")]
-fn a_table_cell_is_one_sentence_for_a_sentence_metric(#[case] cell: &str, #[case] eol: &str) {
-    // 2.x measures the cell as one sentence of four words, not two sentences of two.
-    let rule = gt("sentence_words", 3.0);
+fn a_table_cell_is_split_into_sentences_for_a_sentence_metric(
+    #[case] cell: &str,
+    #[case] eol: &str,
+) {
+    // The cell is two sentences of two words, not one sentence of four.
+    let rule = gt("sentence_words", 1.0);
     let doc = lint(&rule, &one_cell_table(cell, eol));
-    assert_eq!(hits(&doc), [(3, "Got 4 over 3.".to_owned())]);
+    assert_eq!(
+        hits(&doc),
+        [
+            (3, "Got 2 over 1.".to_owned()),
+            (3, "Got 2 over 1.".to_owned())
+        ]
+    );
 }
 
 #[rstest]
@@ -166,9 +175,9 @@ fn a_table_cell_is_one_sentence_for_a_sentence_metric(#[case] cell: &str, #[case
 #[case::plain_crlf("The valve opens. Close the door now.", "\r\n")]
 #[case::inline_code_lf("The `valve` opens. Close the door now.", "\n")]
 #[case::inline_code_crlf("The `valve` opens. Close the door now.", "\r\n")]
-fn a_table_cell_takes_its_text_type_from_its_opening(#[case] cell: &str, #[case] eol: &str) {
-    // The cell opens with a descriptive sentence, so the whole cell is descriptive and a
-    // procedural limit skips it, although its second sentence is an instruction alone.
+fn each_sentence_of_a_table_cell_has_its_own_text_type(#[case] cell: &str, #[case] eol: &str) {
+    // The cell opens with a descriptive sentence, but its second sentence is an instruction,
+    // so a procedural limit reads only the second: four words.
     let rule = metric(
         "sentence_words",
         1.0,
@@ -176,7 +185,7 @@ fn a_table_cell_takes_its_text_type_from_its_opening(#[case] cell: &str, #[case]
         &json!({"scope": "sentence", "text_type": "procedural"}),
     );
     let doc = lint(&rule, &one_cell_table(cell, eol));
-    assert_eq!(hits(&doc), []);
+    assert_eq!(hits(&doc), [(3, "Got 4 over 1.".to_owned())]);
 }
 
 #[test]

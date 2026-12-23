@@ -667,7 +667,9 @@ def test_word_count_rule_is_silent_on_a_short_sentence(compiled, tmp_path):
         # sentence after "verify".
         ("Check the workflow runs in CI.", True),
         ("Check the URL redirects to the login page.", False),
-        ("It means the credentials lack write access.", False),
+        ("It means the credentials grant write access.", False),
+        ("It means the credentials lack write access.", True),
+        ("Done means these hold:", True),
         ("Verify the release notes.", True),
     ],
 )

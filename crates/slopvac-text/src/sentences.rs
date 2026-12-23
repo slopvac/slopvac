@@ -28,27 +28,6 @@ pub struct Sentence {
     pub text_type: TextType,
 }
 
-/// A table cell as one sentence, unsplit, or none when it has no word-like text.
-///
-/// The reference makes one sentence of each cell, whatever punctuation it holds, so a cell
-/// of two sentences counts as one sentence of the words of both. `start` and `end` cover
-/// the trimmed text.
-pub fn cell_sentence(text: &str) -> Result<Option<Sentence>, TextError> {
-    let part = py_strip(text);
-    if part.is_empty() || !WORDLIKE.is_match(part)? {
-        return Ok(None);
-    }
-    let leading = text.len() - py_lstrip(text).len();
-    counted::cell();
-    Ok(Some(Sentence {
-        text: part.to_owned(),
-        start: leading,
-        end: leading + part.len(),
-        word_count: count_words(part)?,
-        text_type: classify_text_type(part)?,
-    }))
-}
-
 static LIST_MARKER: LazyLock<Regex> = LazyLock::new(|| re(r"^(?:[-*+]|\d+[.)]|[A-Za-z][.)])\s+"));
 static COLON_END: LazyLock<Regex> = LazyLock::new(|| re(r":\s*\z"));
 /// The reference tests `(?<![A-Za-z.])(?:[A-Za-z]\.){2,}\z` on the prefix ending at each
@@ -362,21 +341,12 @@ mod counted {
     thread_local! {
         static BUILT: Cell<usize> = const { Cell::new(0) };
         static CUTS: Cell<usize> = const { Cell::new(0) };
-        static CELLS: Cell<usize> = const { Cell::new(0) };
         static LIVE: Cell<usize> = const { Cell::new(0) };
         static PEAK: Cell<usize> = const { Cell::new(0) };
     }
 
     pub(super) fn cut() {
         CUTS.with(|c| c.set(c.get() + 1));
-    }
-
-    pub(super) fn cell() {
-        CELLS.with(|c| c.set(c.get() + 1));
-    }
-
-    pub(super) fn take_cells() -> usize {
-        CELLS.with(|c| c.replace(0))
     }
 
     pub(super) fn take_cuts() -> usize {
@@ -413,9 +383,6 @@ mod counted {
     pub(super) fn cut() {}
 
     #[inline(always)]
-    pub(super) fn cell() {}
-
-    #[inline(always)]
     pub(super) fn live(_n: usize) {}
 }
 
@@ -437,14 +404,6 @@ pub fn take_sentences_built() -> usize {
 #[must_use]
 pub fn take_cuts_found() -> usize {
     counted::take_cuts()
-}
-
-/// The records [`cell_sentence`] built on this thread since the last call.
-#[cfg(feature = "work-counters")]
-#[doc(hidden)]
-#[must_use]
-pub fn take_cell_records_built() -> usize {
-    counted::take_cells()
 }
 
 /// The most sentence records alive at once on this thread since the last call: the records the
@@ -642,13 +601,6 @@ pub fn split_sentences_tail(text: &str, keep: usize) -> Result<Vec<Sentence>, Te
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_cell_with_two_sentences_is_one_sentence() {
-        let cell = cell_sentence(" Stops it. Then waits. ").unwrap().unwrap();
-        assert_eq!(cell.text, "Stops it. Then waits.");
-        assert_eq!((cell.start, cell.end, cell.word_count), (1, 22, 4));
-    }
 
     #[test]
     #[expect(
@@ -865,7 +817,10 @@ mod tests {
 
     #[test]
     fn a_cell_without_words_is_no_sentence() {
-        assert_eq!(cell_sentence("  ---  ").unwrap(), None);
+        assert_eq!(
+            split_sentences_within("  ---  ", 1).unwrap(),
+            Some(Vec::new())
+        );
     }
 
     fn shapes() -> Vec<(&'static str, String)> {

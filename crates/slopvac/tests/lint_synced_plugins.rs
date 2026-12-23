@@ -4558,23 +4558,23 @@ fn a_code_block_a_plugin_tagger_reads_draws_on_the_count_of_the_prose(
     assert_sentence_budget(&sandbox, &source, exit);
 }
 
-/// The prose split and the split of the composite text that a plugin lexical rule of document
-/// scope reads draw on one sentence count (policies.md, the sentences row). The composite text
-/// reads the sentences the prose split already holds and builds none for them, but it splits a
-/// table cell as prose, which the prose split counts as one cell. A paragraph of 70000
-/// sentences and two table cells of 35000 make a document of about 560,000 bytes, whose limit
-/// is 135,538. The prose split holds 70000 and leaves 65,538. Each cell's split of 35000 fits
-/// in that alone, so a composite that checked the count without charging it would pass; both
-/// together, with the one sentence of the header cell, are 70001, and the run is refused. A
-/// fenced code block that no tagger reads adds 40,000 bytes and no sentence to either split,
-/// which lifts the limit to 140,539, just above the 140001, and the run passes. A composite
-/// that was charged twice holds 140002 and fails that case.
-/// The same rule at sentence scope builds no composite text and passes without the padding.
+/// The prose split, table cells included, and the composite text that a plugin lexical rule
+/// of document scope reads draw on one sentence count (policies.md, the sentences and
+/// table-cells rows). The prose split charges all but the first sentence of each cell, and the
+/// composite text reads the sentences the prose split already holds and builds none. A
+/// paragraph of 70000 sentences and two table cells of 35000 make a document of about 560,000
+/// bytes, whose limit is 135,538. The prose split holds 70000 and leaves 65,538. Each cell's
+/// split of 35000 fits in that alone, so a split that checked the count without charging it
+/// would pass; both together charge 69,998, and the run is refused. A fenced code block that
+/// no tagger reads adds 40,000 bytes and no sentence, which lifts the limit to 140,539, just
+/// above the 139,998, and the run passes. A composite that charged the cells again holds
+/// 209,996 and fails that case.
 #[rstest]
 #[case::a_document_rule(true, false, 2)]
 #[case::a_document_rule_with_padding(true, true, 0)]
-#[case::a_sentence_rule(false, false, 0)]
-fn the_composite_text_a_plugin_document_rule_reads_draws_on_the_count_of_the_prose(
+#[case::a_sentence_rule(false, false, 2)]
+#[case::a_sentence_rule_with_padding(false, true, 0)]
+fn table_cells_and_the_composite_text_draw_on_the_count_of_the_prose(
     #[case] document_scope: bool,
     #[case] padded: bool,
     #[case] exit: i32,

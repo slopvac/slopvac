@@ -1736,7 +1736,7 @@ expression: project(&doc)
   },
   "paragraphs": 68,
   "score": 50.8,
-  "sentences": 311,
+  "sentences": 312,
   "suggestions": 3,
   "total_findings": 126,
   "warnings": 49,
