@@ -120,6 +120,9 @@ fn codes(notices: &[Notice]) -> Vec<(&str, NoticeLevel)> {
     notices.iter().map(|n| (n.code.as_str(), n.level)).collect()
 }
 
+/// A function that packs named entries into a ZIP.
+type ZipWriterFn = fn(&[(&str, &[u8])]) -> Vec<u8>;
+
 /// A ZIP package of stored entries.
 fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
     let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
@@ -1522,6 +1525,15 @@ const ODF_NS: &str = concat!(
 /// An OOXML package: `main` of content type `main_type`, related from the package root, and
 /// the other `parts`, each with its content type and XML.
 fn package(main: &str, main_type: &str, parts: &[(&str, &str, String)]) -> Vec<u8> {
+    package_with(main, main_type, parts, zip)
+}
+
+fn package_with(
+    main: &str,
+    main_type: &str,
+    parts: &[(&str, &str, String)],
+    write: ZipWriterFn,
+) -> Vec<u8> {
     let mut types = format!(
         r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/{main}" ContentType="{main_type}"/>"#
     );
@@ -1541,7 +1553,7 @@ fn package(main: &str, main_type: &str, parts: &[(&str, &str, String)]) -> Vec<u
         ("_rels/.rels", root.as_bytes()),
     ];
     entries.extend(parts.iter().map(|(n, _, xml)| (*n, xml.as_bytes())));
-    zip(&entries)
+    write(&entries)
 }
 
 fn relationships(kind: &str, target: &str) -> String {
@@ -1681,4 +1693,89 @@ fn the_builtin_office_extractor_lints_a_real_package_with_its_origin(
     assert_eq!((origin.range().start(), origin.range().end()), (3, 11));
     assert_eq!(finding.matched_text(), "leverage");
     assert!(finding.fix().is_none(), "{path}");
+}
+
+// --- Container offsets of Office entries ---
+
+const PARAGRAPHS: [&str; 2] = ["Café résumé — leverage it.", "Naïve 日本語 leverage too."];
+
+fn two_paragraph_docx(write: ZipWriterFn) -> Vec<u8> {
+    let mut body = String::new();
+    for t in PARAGRAPHS {
+        write!(body, "<w:p><w:r><w:t>{t}</w:t></w:r></w:p>").unwrap();
+    }
+    let document = format!("<w:document {WORD_NS}><w:body>{body}</w:body></w:document>");
+    package_with(
+        "word/document.xml",
+        DOCX_MAIN,
+        &[("word/document.xml", DOCX_MAIN, document)],
+        write,
+    )
+}
+
+/// Per finding: the segment text range, the matched text and the container span.
+type Offsets = ((usize, usize), String, (usize, usize));
+
+fn container_offsets(bytes: &[u8]) -> Vec<Offsets> {
+    let (doc, _) = engine(&[dull()])
+        .lint_binary(&BinaryInput::new("a.docx", bytes))
+        .unwrap();
+    doc.findings
+        .iter()
+        .map(|f| {
+            let range = f.origin().unwrap().range();
+            let span = f.extent().unwrap().span;
+            (
+                (range.start(), range.end()),
+                f.matched_text().to_owned(),
+                (span.start(), span.end()),
+            )
+        })
+        .collect()
+}
+
+fn find(haystack: &[u8], needle: &str) -> usize {
+    haystack
+        .windows(needle.len())
+        .position(|w| w == needle.as_bytes())
+        .unwrap()
+}
+
+#[test]
+fn a_stored_entry_reports_the_container_bytes_of_its_paragraph() {
+    let bytes = two_paragraph_docx(zip);
+    let found = container_offsets(&bytes);
+    assert_eq!(found.len(), 2);
+    for (text, (range, matched, span)) in PARAGRAPHS.iter().zip(found) {
+        let at = text.find("leverage").unwrap();
+        assert_eq!(range, (at, at + "leverage".len()), "{text}");
+        assert_eq!(matched, "leverage");
+        let start = find(&bytes, text);
+        assert_eq!(span, (start, start + text.len()), "{text}");
+    }
+}
+
+/// A checked-in package whose `word/document.xml` is deflated and holds [`PARAGRAPHS`].
+const DEFLATED_DOCX: &[u8] = include_bytes!("fixtures/deflated-paragraphs.docx");
+
+#[test]
+fn a_deflated_entry_reports_its_whole_compressed_data() {
+    let mut archive = zip::ZipArchive::new(Cursor::new(DEFLATED_DOCX)).unwrap();
+    let entry = archive.by_name_raw(b"word/document.xml").unwrap();
+    assert_ne!(entry.compression(), CompressionMethod::Stored);
+    let data = usize::try_from(entry.data_start().unwrap()).unwrap();
+    let whole = (
+        data,
+        data + usize::try_from(entry.compressed_size()).unwrap(),
+    );
+    drop(entry);
+
+    let found = container_offsets(DEFLATED_DOCX);
+    assert_eq!(found.len(), 2);
+    for (text, (range, matched, span)) in PARAGRAPHS.iter().zip(found) {
+        let at = text.find("leverage").unwrap();
+        assert_eq!(range, (at, at + "leverage".len()), "{text}");
+        assert_eq!(matched, "leverage");
+        assert_eq!(span, whole, "{text}: every paragraph shares the entry data");
+    }
 }

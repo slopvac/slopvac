@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 import sys
 import tomllib
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -51,10 +52,20 @@ def test_a_scenario_labels_exactly_the_hook_kinds_its_plugin_declares() -> None:
             assert set(s.hooks) == _declared_kinds(s), s.id
 
 
-def test_the_binary_extractor_scenario_reads_a_checked_in_binary_file() -> None:
+def test_the_binary_extractor_scenario_reads_checked_in_binary_files() -> None:
     s = ALL["hook-binary-extractor"]
-    assert s.binary_files == {"notes.docx": "synthetic.docx"}
-    assert (scenarios.FIXTURES_DIR / "synthetic.docx").read_bytes()[:2] == b"PK"
+    assert s.binary_files == {
+        "notes.docx": "synthetic.docx",
+        "packed.docx": "synthetic-deflated.docx",
+        "blank.docx": "synthetic-blank.docx",
+    }
+    for name in s.binary_files.values():
+        assert (scenarios.FIXTURES_DIR / name).read_bytes()[:2] == b"PK"
+
+
+def test_the_deflated_fixture_stores_its_document_compressed() -> None:
+    with zipfile.ZipFile(scenarios.FIXTURES_DIR / "synthetic-deflated.docx") as package:
+        assert package.getinfo("word/document.xml").compress_type == zipfile.ZIP_DEFLATED
 
 
 @pytest.mark.parametrize("sid", sorted(s.id for s in ALL.values() if s.executable and s.hooks))
