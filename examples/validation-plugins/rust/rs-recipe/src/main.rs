@@ -7,8 +7,20 @@
 use serde_json::{Map, Value};
 use slopvac_plugin::{Context, HookError, Plugin, RecipeFile, SetupError};
 
-fn probe(harness: &str, _options: &Map<String, Value>, _ctx: &Context) -> Result<Vec<RecipeFile>, HookError> {
-    let path = if harness == "vim" { "../outside.md" } else { "docs/VP.md" };
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the hook trait returns a Result; this hook never fails"
+)]
+fn probe(
+    harness: &str,
+    _options: &Map<String, Value>,
+    _ctx: &Context,
+) -> Result<Vec<RecipeFile>, HookError> {
+    let path = if harness == "vim" {
+        "../outside.md"
+    } else {
+        "docs/VP.md"
+    };
     Ok(vec![RecipeFile::write(path, "VP-body\n")])
 }
 

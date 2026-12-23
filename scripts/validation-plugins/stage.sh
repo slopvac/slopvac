@@ -9,8 +9,9 @@
 # copy. A code pack also gets its executable at bin/probe:
 # - a Rust pack (rust/rs-*): `cargo build --locked -p slopvac-plugin --example vp_rs_<name>`
 #   in the profile $VP_PROFILE (default dev), then the example is copied;
-# - a TypeScript pack (ts/ts-*): the SDK addon is built when it is missing, then
-#   `bun build --compile plugin.ts` writes bin/probe. It needs node, npm and bun.
+# - a TypeScript pack (ts/ts-*): the SDK addon is built, then `bun build --compile plugin.ts`
+#   writes bin/probe. It needs node, npm and bun; outside CI a missing one stops the staging
+#   with a note and exit 0, so the TypeScript tests skip; in CI it fails.
 # A data pack is copied as it is. With --skip-build the Rust examples are not rebuilt; they
 # must already be in the profile directory. It prints the path of each staged pack.
 set -euo pipefail
@@ -73,11 +74,19 @@ for id in "${ids[@]}"; do
       ;;
     ts-*)
       if [ "$ts_ready" = false ]; then
+        for tool in "${BUN:-bun}" node npm; do
+          if ! command -v "$tool" >/dev/null 2>&1; then
+            if [ -n "${CI:-}" ]; then
+              echo "stage.sh: CI must stage the TypeScript packs: no $tool on PATH" >&2
+              exit 1
+            fi
+            echo "stage.sh: no $tool on PATH; $id and the other TypeScript packs are not staged" >&2
+            exit 0
+          fi
+        done
         sdk="$root/packages/slopvac-plugin-ts"
-        if [ ! -f "$sdk/slopvac-plugin.node" ]; then
-          (cd "$sdk" && { [ -d node_modules ] || npm ci --ignore-scripts --no-audit --no-fund >&2; } \
-            && node scripts/build-addon.mjs >&2)
-        fi
+        (cd "$sdk" && { [ -d node_modules ] || npm ci --ignore-scripts --no-audit --no-fund --silent; } \
+          && node scripts/build-addon.mjs) >&2
         ts_ready=true
       fi
       rm -f "$dest/plugin.ts"

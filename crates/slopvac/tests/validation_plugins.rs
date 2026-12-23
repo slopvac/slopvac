@@ -25,8 +25,13 @@
     clippy::unwrap_used,
     reason = "test code: a panic is a failed test"
 )]
+#![allow(
+    clippy::print_stderr,
+    reason = "a skipped or expected-to-fail case leaves a note in the test output"
+)]
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -45,8 +50,10 @@ fn examples() -> PathBuf {
 
 /// The directory the packs are staged in.
 fn staged_dir() -> PathBuf {
-    std::env::var_os("VP_STAGED")
-        .map_or_else(|| Path::new(ROOT).join("target/validation-plugins"), PathBuf::from)
+    std::env::var_os("VP_STAGED").map_or_else(
+        || Path::new(ROOT).join("target/validation-plugins"),
+        PathBuf::from,
+    )
 }
 
 /// The staged pack `id`, or `None` with a note when it is not staged outside CI.
@@ -76,6 +83,8 @@ struct Entry {
     decorator: String,
     path: String,
     fixture: String,
+    /// The code of a product bug that stops the pack's cases (`known_bug_code`), if any.
+    known_bug: Option<String>,
 }
 
 fn index() -> Vec<Entry> {
@@ -99,6 +108,10 @@ fn index() -> Vec<Entry> {
                 decorator: s("decorator"),
                 path: s("path"),
                 fixture: s("fixture"),
+                known_bug: p
+                    .get("known_bug_code")
+                    .and_then(toml::Value::as_str)
+                    .map(str::to_owned),
             }
         })
         .collect()
@@ -168,9 +181,11 @@ impl World {
     fn write_config(&self) {
         let mut text = format!("schema_version = 3\n{}\n", self.head);
         for id in &self.lists {
-            text.push_str(&format!(
-                "[[plugins]]\nid = \"{id}\"\nsource = \"./{id}\"\nversion = \"^1.0.0\"\n\n"
-            ));
+            writeln!(
+                text,
+                "[[plugins]]\nid = \"{id}\"\nsource = \"./{id}\"\nversion = \"^1.0.0\"\n"
+            )
+            .unwrap();
         }
         text.push_str(&self.config);
         fs::write(self.project().join("slopvac.toml"), text).unwrap();
@@ -205,10 +220,20 @@ impl World {
                 let manifest = dest.join("slopvac-plugin.toml");
                 let text = fs::read_to_string(&manifest).unwrap();
                 let arg = format!("args = [{:?}]", world.spawn_log().display().to_string());
-                assert!(text.contains("args = []"), "{id}: no `args = []` to replace");
+                assert!(
+                    text.contains("args = []"),
+                    "{id}: no `args = []` to replace"
+                );
                 fs::write(&manifest, text.replacen("args = []", &arg, 1)).unwrap();
             }
-            world.must(&["--offline", "plugins", "add", id, "--source", &format!("./{id}")]);
+            world.must(&[
+                "--offline",
+                "plugins",
+                "add",
+                id,
+                "--source",
+                &format!("./{id}"),
+            ]);
         }
         for id in &packs {
             world.must(&["--offline", "plugins", "trust", id]);
@@ -233,8 +258,8 @@ impl World {
         fs::read_to_string(self.spawn_log()).map_or(0, |s| s.lines().count())
     }
 
-    /// Run one step and check every expectation it lists.
-    fn step(&mut self, step: &Value, at: &str) {
+    /// Apply the config changes of `step` and run its command.
+    fn run_step(&mut self, step: &Value) -> (Vec<String>, std::process::Output) {
         if let Some(head) = step["head"].as_str() {
             head.clone_into(&mut self.head);
         }
@@ -247,6 +272,12 @@ impl World {
         self.write_config();
         let args = strings(&step["run"]);
         let out = self.slopvac().args(&args).output().unwrap();
+        (args, out)
+    }
+
+    /// Run one step and check every expectation it lists.
+    fn step(&mut self, step: &Value, at: &str) {
+        let (args, out) = self.run_step(step);
         let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
         let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
         let at = format!("{at} `slopvac {}`", args.join(" "));
@@ -260,13 +291,23 @@ impl World {
             assert_eq!(stdout, want, "stdout of {context}");
         }
         for want in strings(&step["stdout_contains"]) {
-            assert!(stdout.contains(&want), "want {want:?} in the stdout of {context}");
+            assert!(
+                stdout.contains(&want),
+                "want {want:?} in the stdout of {context}"
+            );
         }
         for want in strings(&step["stdout_lacks"]) {
-            assert!(!stdout.contains(&want), "want no {want:?} in the stdout of {context}");
+            assert!(
+                !stdout.contains(&want),
+                "want no {want:?} in the stdout of {context}"
+            );
         }
         if let Some(code) = step["stderr_code"].as_str() {
-            assert_eq!(diagnostic_code(&stderr), Some(code), "error code of {context}");
+            assert_eq!(
+                diagnostic_code(&stderr),
+                Some(code),
+                "error code of {context}"
+            );
         }
         if let Some(checks) = step["json"].as_array() {
             let doc: Value = serde_json::from_str(&stdout)
@@ -307,9 +348,11 @@ fn strings(v: &Value) -> Vec<String> {
 /// The code of the first `error[<code>]:` diagnostic. Only a command that prints no JSON on a
 /// failure (`review`, `setup`) is checked this way: the code is the stable part of the line.
 fn diagnostic_code(stderr: &str) -> Option<&str> {
-    stderr
-        .lines()
-        .find_map(|l| l.strip_prefix("error[")?.split_once("]:").map(|(code, _)| code))
+    stderr.lines().find_map(|l| {
+        l.strip_prefix("error[")?
+            .split_once("]:")
+            .map(|(code, _)| code)
+    })
 }
 
 /// Whether `actual` holds every field of `want`, recursively for objects. Any other value
@@ -347,7 +390,10 @@ fn check_json(doc: &Value, check: &Value, context: &str) {
             .unwrap_or_else(|| panic!("{pointer} is no array in {context}"));
         let want = &check["where"];
         let got = items.iter().filter(|a| matches(a, want)).count();
-        assert_eq!(got as u64, n, "{pointer} entries matching {want} in {context}");
+        assert_eq!(
+            got as u64, n,
+            "{pointer} entries matching {want} in {context}"
+        );
     }
 }
 
@@ -367,8 +413,10 @@ fn copy_tree(from: &Path, to: &Path) {
     }
 }
 
-/// Run every case of `fixture` for `plugin`.
-fn run_fixture(fixture: &str, plugin: &str) {
+/// Run every case of `fixture` for `plugin`. With a known product bug, each case's first
+/// `lint` step must still fail with that bug's code, and the case stops there; the steps
+/// before it run as written. A fix makes the test fail, so the marker comes out of the index.
+fn run_fixture(fixture: &str, plugin: &str, known_bug: Option<&str>) {
     let dir = examples().join("fixtures").join(fixture);
     for case in cases(fixture, plugin) {
         let id = case["id"].as_str().unwrap().to_owned();
@@ -376,7 +424,23 @@ fn run_fixture(fixture: &str, plugin: &str) {
             return;
         };
         for (n, step) in case["steps"].as_array().unwrap().iter().enumerate() {
-            world.step(step, &format!("{plugin} {fixture}/{id} step {}:", n + 1));
+            let at = format!("{plugin} {fixture}/{id} step {}:", n + 1);
+            match known_bug {
+                Some(code) if step["run"][0] == "lint" => {
+                    let (args, out) = world.run_step(step);
+                    let stderr = String::from_utf8_lossy(&out.stderr);
+                    assert_eq!(
+                        (out.status.code(), diagnostic_code(&stderr)),
+                        (Some(2), Some(code)),
+                        "{at} `slopvac {}` no longer shows the known bug {code}; remove \
+                         known_bug from index.toml: {stderr}",
+                        args.join(" ")
+                    );
+                    eprintln!("{at} expected to fail: known bug {code}");
+                    break;
+                }
+                _ => world.step(step, &at),
+            }
         }
     }
 }
@@ -384,7 +448,7 @@ fn run_fixture(fixture: &str, plugin: &str) {
 /// The host cases of the pack `id`.
 fn host(id: &str) {
     let e = entry(id);
-    run_fixture(&e.fixture, &e.id);
+    run_fixture(&e.fixture, &e.id, e.known_bug.as_deref());
 }
 
 /// The pure-Python conformance suite, as `slopvac-plugin-node::conformance` runs it.
@@ -546,7 +610,10 @@ fn the_index_lists_every_pack_with_its_fixture() {
     assert_eq!(listed, found);
     for e in &entries {
         assert!(e.path.ends_with(&format!("/{}", e.id)), "{e:?}");
-        let fixture = examples().join("fixtures").join(&e.fixture).join("cases.json");
+        let fixture = examples()
+            .join("fixtures")
+            .join(&e.fixture)
+            .join("cases.json");
         assert!(fixture.is_file(), "{e:?}: no {}", fixture.display());
         assert!(
             ["data", "rust", "typescript"].contains(&e.language.as_str()),

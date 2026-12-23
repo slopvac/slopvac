@@ -629,6 +629,7 @@ def test_every_pull_request_workflow_runs_when_a_draft_is_marked_ready():
         "release.yml",
         "test.yml",
         "ts-sdk.yml",
+        "validation-plugins.yml",
         "wheels.yml",
     }
     # test.yml also runs when a label is added, so the `ci:heavy` label starts the
@@ -753,6 +754,7 @@ ROOT_JOBS = [
     ("test.yml", "changes"),
     ("ts-sdk.yml", "check"),
     ("ts-sdk.yml", "plan"),
+    ("validation-plugins.yml", "validation-plugins"),
     ("wheels.yml", "build"),
     ("wheels.yml", "plugin-sdk"),
     ("wheels.yml", "plugin-sdk-sdist"),

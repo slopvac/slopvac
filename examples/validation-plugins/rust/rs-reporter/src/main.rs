@@ -8,13 +8,29 @@
 use serde_json::{Map, Value, json};
 use slopvac_plugin::{Context, HookError, Plugin, Rendered, SetupError};
 
-fn probe(report: &Value, _options: &Map<String, Value>, _ctx: &Context) -> Result<Rendered, HookError> {
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the hook trait returns a Result; this hook never fails"
+)]
+fn probe(
+    report: &Value,
+    _options: &Map<String, Value>,
+    _ctx: &Context,
+) -> Result<Rendered, HookError> {
     let passed = report["summary"]["passed"].clone();
     let body = json!({"producer": "VP", "passed": passed});
     Ok(Rendered::new(body.to_string()).with_media_type("application/json"))
 }
 
-fn bytes(_report: &Value, _options: &Map<String, Value>, _ctx: &Context) -> Result<Rendered, HookError> {
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the hook trait returns a Result; this hook never fails"
+)]
+fn bytes(
+    _report: &Value,
+    _options: &Map<String, Value>,
+    _ctx: &Context,
+) -> Result<Rendered, HookError> {
     Ok(Rendered::new("vp\u{1b}\n::x\n"))
 }
 

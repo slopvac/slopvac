@@ -101,6 +101,7 @@ def test_empty_guides_dir_builds_a_page_set_without_broken_links(
     assert {p for p in pages if p.startswith("guides/")} == {
         "guides/examples.md",
         "guides/index.md",
+        "guides/validation-plugins.md",
     }
     assert build_site.broken_links(pages) == []
 

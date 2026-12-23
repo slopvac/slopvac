@@ -33,5 +33,7 @@ fn probe(doc: &Document, findings: &[Finding], _ctx: &Context) -> Result<Vec<Edi
 }
 
 fn main() -> Result<(), SetupError> {
-    Plugin::new("rs-fixer", "1.0.0")?.fixer("probe", probe)?.run()
+    Plugin::new("rs-fixer", "1.0.0")?
+        .fixer("probe", probe)?
+        .run()
 }

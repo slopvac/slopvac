@@ -158,7 +158,10 @@ fn probe(doc: &BinaryDocument, _ctx: &Context) -> Result<BinaryOutcome, BinaryEr
 
 fn main() -> Result<(), SetupError> {
     if let Some(log) = std::env::args_os().nth(1) {
-        let opened = std::fs::OpenOptions::new().create(true).append(true).open(log);
+        let opened = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log);
         if let Ok(mut file) = opened {
             let _ = writeln!(file, "started");
         }

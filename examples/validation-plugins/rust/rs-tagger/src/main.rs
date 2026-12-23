@@ -13,7 +13,11 @@ fn probe(doc: &Document, _ctx: &Context) -> Result<Vec<Tag>, HookError> {
         return Ok(Vec::new());
     }
     let len = doc.text.len() as u64;
-    let end = if doc.text.contains("vp-refuse") { len + 1 } else { len };
+    let end = if doc.text.contains("vp-refuse") {
+        len + 1
+    } else {
+        len
+    };
     Ok(vec![Tag::new("vp-tag", Span::new(0, end), 1.0, "VP")])
 }
 

@@ -8,6 +8,10 @@
 
 use slopvac_plugin::{Completion, Context, HookError, Item, Plugin, SetupError, Task};
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the hook trait returns a Result; this hook never fails"
+)]
 fn probe(_item: &Item, _task: Task, model: &str, _ctx: &Context) -> Result<Completion, HookError> {
     let name = if model == "vp-malformed" { "" } else { model };
     Ok(Completion::new("VP-REVIEW", name))

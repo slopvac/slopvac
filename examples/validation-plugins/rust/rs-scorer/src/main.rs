@@ -9,9 +9,15 @@ fn probe(doc: &Document, _findings: &[Finding], _ctx: &Context) -> Result<f64, H
     if doc.text.contains('\0') {
         return Err(HookError::document_invalid("the document holds a NUL byte"));
     }
-    Ok(if doc.text.contains("vp-refuse") { -1.0 } else { 142.5 })
+    Ok(if doc.text.contains("vp-refuse") {
+        -1.0
+    } else {
+        142.5
+    })
 }
 
 fn main() -> Result<(), SetupError> {
-    Plugin::new("rs-scorer", "1.0.0")?.scorer("probe", probe)?.run()
+    Plugin::new("rs-scorer", "1.0.0")?
+        .scorer("probe", probe)?
+        .run()
 }

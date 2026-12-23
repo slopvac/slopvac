@@ -1,0 +1,113 @@
+name: Validation plugins
+
+# The validation plugins of examples/validation-plugins: the data packs and the Rust and
+# TypeScript SDK plugins that the 3.0 GA walk-through and the docs examples use. The nextest
+# binary slopvac::validation_plugins stages every pack with scripts/validation-plugins/stage.sh
+# (its setup scripts in .config/nextest.toml), installs each through the built `slopvac` with
+# `plugins add` offline, runs the sentinel and refusal cases of its fixture, and runs each SDK
+# plugin through the pure-Python conformance suite, P1 to P24.
+#
+# - A pull request that touches a pack, its fixtures, the SDKs or this test runs the `vp-pr`
+#   profile: the index check and one fast case per language.
+# - The nightly schedule and a dispatch run the `vp` profile: every case.
+#
+# The `ci` and `ci-pr` profiles of test.yml leave the binary out, because their runners install
+# no Bun.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    paths:
+      - ".github/workflows/validation-plugins.yml"
+      - ".config/nextest.toml"
+      - "examples/validation-plugins/**"
+      - "scripts/validation-plugins/**"
+      - "crates/slopvac/tests/validation_plugins.rs"
+      - "crates/slopvac-plugin/**"
+      - "crates/slopvac-plugin-node/**"
+      - "crates/slopvac-plugin-loader/**"
+      - "crates/slopvac-plugins/**"
+      - "packages/slopvac-plugin/src/slopvac_plugin/conformance/**"
+      - "packages/slopvac-plugin-ts/**"
+      - "Cargo.lock"
+      - "mise.lock"
+  schedule:
+    - cron: "41 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validation-plugins-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  validation-plugins:
+    name: Validation plugins
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      # mise verifies the node and bun downloads against mise.lock.
+      - name: Install node and bun
+        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          version: 2026.11.9
+          # The mise binary for the runner: SHA256SUMS of mise v2026.11.9, linux-arm64 and linux-x64.
+          sha256: >-
+            ${{ runner.arch == 'ARM64'
+            && 'b8dd05af6447cee933928664982a8cb2fa646e6951cfc8539db23ce2554a7b04'
+            || 'f13f3e5ec88807e0161669b3aa07a91d84478cdf1e95b5b92b63f85a25d42395' }}
+          install_args: --locked node bun
+          cache: false
+          env: false
+          add_shims_to_path: false
+      - name: Put node and bun on PATH
+        run: |
+          set -eu
+          for tool in node bun; do
+            mise bin-paths "$tool" >> "$GITHUB_PATH"
+          done
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: validation-plugins
+          save-if: ${{ github.event_name == 'schedule' }}
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with:
+          tool: nextest@0.9.152
+
+      # The conformance suite runs in the repository's locked uv environment.
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.4"
+          enable-cache: false
+
+      - name: Provision the conformance environment
+        run: uv sync --locked
+
+      - name: Type-check the TypeScript validation plugins
+        working-directory: packages/slopvac-plugin-ts
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx tsc -p ../../examples/validation-plugins/ts/tsconfig.json
+
+      # The setup scripts stage the packs once; in CI a missing tool or pack fails the run.
+      - name: Run the validation plugins
+        env:
+          PROFILE: ${{ github.event_name == 'pull_request' && 'vp-pr' || 'vp' }}
+        run: >-
+          cargo nextest run -p slopvac --test validation_plugins --locked
+          --profile "$PROFILE"

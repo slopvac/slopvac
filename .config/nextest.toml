@@ -38,9 +38,32 @@ slow-timeout = { period = "300s", terminate-after = 2 }
 filter = "binary_id(slopvac-plugin-node::conformance)"
 setup = "build-ts-examples"
 
+# The validation plugins of examples/validation-plugins, staged into target/validation-plugins
+# by scripts/validation-plugins/stage.sh before the first test of slopvac::validation_plugins
+# that reads them: the data and Rust packs for every test but the TypeScript ones, and the
+# TypeScript packs, which need node, npm and bun, only for the `ts_` tests. The `ci` and
+# `ci-pr` profiles leave the binary out; .github/workflows/validation-plugins.yml runs the
+# `vp` and `vp-pr` profiles below.
+[scripts.setup.stage-validation-plugins]
+command = "bash scripts/validation-plugins/stage.sh --lang data --lang rust"
+slow-timeout = { period = "300s", terminate-after = 2 }
+
+[scripts.setup.stage-validation-plugins-ts]
+command = "bash scripts/validation-plugins/stage.sh --lang ts"
+slow-timeout = { period = "300s", terminate-after = 2 }
+
+[[profile.default.scripts]]
+filter = "binary_id(slopvac::validation_plugins) & not test(/::ts_/)"
+setup = "stage-validation-plugins"
+
+[[profile.default.scripts]]
+filter = "binary_id(slopvac::validation_plugins) & test(/::ts_/)"
+setup = "stage-validation-plugins-ts"
+
 [profile.ci]
 default-filter = '''
-not test(/^perf_budget::/) & not binary_id(slopvac-plugin-node::conformance) & not (
+not test(/^perf_budget::/) & not binary_id(slopvac-plugin-node::conformance) &
+not binary_id(slopvac::validation_plugins) & not (
   (binary_id(slopvac-comments::parity) & (
       test(=everything_2x_kept_is_still_extracted) |
       test(=the_only_additions_over_2x_are_the_listed_ones)
@@ -129,6 +152,29 @@ path = "junit.xml"
 inherits = "ci"
 default-filter = "binary_id(slopvac-plugin-node::conformance)"
 
+# The validation plugins (examples/validation-plugins), on the runner of
+# .github/workflows/validation-plugins.yml, which provisions node, npm, bun and uv. `vp` runs
+# every case, nightly and on a dispatch. `vp-pr` runs the pull-request selection.
+# PR-justified: host::data_blocklist takes about 1.1 s (an offline `plugins add`, a `plugins
+# trust` and two runs). It is the one pull-request case that installs a data pack from its
+# directory and lints with it, the packaging contract of the validation packs; a PR that
+# changes a pack or the install path must catch a break before the walk-through uses it.
+[profile.vp]
+inherits = "ci"
+default-filter = "binary_id(slopvac::validation_plugins)"
+
+[profile.vp-pr]
+inherits = "ci"
+default-filter = '''
+binary_id(slopvac::validation_plugins) & (
+  test(=the_index_lists_every_pack_with_its_fixture) |
+  test(=host::data_blocklist) |
+  test(=host::rs_provider_wire) |
+  test(=referee::rs_tagger) |
+  test(=referee::ts_tagger)
+)
+'''
+
 # The pull-request selection: the `ci` profile without the heavy tests. The merge queue runs
 # the `ci` profile, heavy tests included. The heavy tests
 # (summed 1,714 s of the 2,950 s suite, measured on the merge-group runs 50732549950 and
@@ -200,6 +246,7 @@ not test(/^perf_budget::/) & not (
   (binary_id(slopvac-plugin::conformance) & test(=every_other_example_passes_the_referee)) |
   binary_id(slopvac-plugin-node::conformance) |
   binary_id(slopvac-plugin-py::conformance) |
+  binary_id(slopvac::validation_plugins) |
   (binary_id(slopvac-engine::golden) & test(/^golden::(stacklok_pages|corpus_documents)::/)) |
   binary_id(slopvac-engine::tag_build_budget) |
   binary_id(slopvac-rules::core_rules) |
