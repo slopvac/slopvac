@@ -6,3 +6,5 @@ declare class TextDecoder {
 }
 
 declare function setTimeout(callback: (value?: unknown) => void, ms?: number): unknown;
+
+declare const console: { log(...data: unknown[]): void };

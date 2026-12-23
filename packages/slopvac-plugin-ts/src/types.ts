@@ -56,8 +56,13 @@ export interface Completion {
   model: string;
 }
 
-/** One file of a recipe plan. The path is relative to the project root. */
-export type RecipeFile = wire.RecipeFile;
+/**
+ * One file of a recipe plan. The path is relative to the project root. `write` and `merge`
+ * carry the file's content, as the contract requires; `remove` needs none.
+ */
+export type RecipeFile =
+  | (Omit<wire.RecipeFile, "action" | "content"> & { action: "write" | "merge"; content: string })
+  | (Omit<wire.RecipeFile, "action"> & { action: "remove" });
 
 /** One binary document. `bytes` is the decoded file. */
 export type BinaryDocument = Omit<wire.BinaryDocument, "bytes" | "byte_length"> & {

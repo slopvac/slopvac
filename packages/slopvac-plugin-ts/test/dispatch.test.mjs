@@ -63,18 +63,60 @@ test("a rejected promise of a binary budget names the budget", async () => {
   assert.deepEqual(await c.settled, { rejected: { kind: "budget", budget: "segments", limit: 3 } });
 });
 
-test("a stray throw is internal and the log names no message", async (t) => {
+test("a stray throw is internal and the fixed log line names neither its name nor its message", async (t) => {
   const lines = [];
   t.mock.method(process.stderr, "write", (line) => lines.push(line));
   const run = dispatcher([
-    { kind: "scorer", id: "s", handler: () => { throw new TypeError("secret document text"); } },
+    {
+      kind: "scorer",
+      id: "s",
+      handler: (d) => {
+        const e = new TypeError("secret document text");
+        e.name = d.text;
+        throw e;
+      },
+    },
   ]);
-  const c = call({ ...doc, findings: [] });
+  const c = call({ document: { id: "d", text: "secret name" }, findings: [] });
   run(c.call);
   assert.deepEqual(await c.settled, { rejected: { kind: "internal" } });
-  assert.equal(lines.length, 1);
-  assert.ok(lines[0].includes("TypeError"));
-  assert.ok(!lines[0].includes("secret"));
+  assert.deepEqual(lines, ["@slopvac/plugin: the scorer hook s failed; answered internal-error\n"]);
+});
+
+/** An error whose `name` getter throws, as a hostile or broken handler can raise. */
+function nameThrows() {
+  const e = new Error("x");
+  Object.defineProperty(e, "name", {
+    get() {
+      throw new Error("name getter");
+    },
+  });
+  return e;
+}
+
+for (const [how, handler] of [
+  ["synchronously", () => { throw nameThrows(); }],
+  ["from a promise", async () => { throw nameThrows(); }],
+]) {
+  test(`a throw ${how} whose name getter throws still settles the call`, { timeout: 2000 }, async (t) => {
+    const lines = [];
+    t.mock.method(process.stderr, "write", (line) => lines.push(line));
+    const run = dispatcher([{ kind: "tagger", id: "t", tags: ["code"], handler }]);
+    const c = call(doc);
+    assert.doesNotThrow(() => run(c.call));
+    assert.deepEqual(await c.settled, { rejected: { kind: "internal" } });
+    assert.equal(lines.length, 1);
+  });
+}
+
+test("a failing log write does not keep the call from settling", { timeout: 2000 }, async (t) => {
+  t.mock.method(process.stderr, "write", () => {
+    throw new Error("EPIPE");
+  });
+  const run = dispatcher([{ kind: "tagger", id: "t", tags: ["code"], handler: () => { throw new RangeError("r"); } }]);
+  const c = call(doc);
+  assert.doesNotThrow(() => run(c.call));
+  assert.deepEqual(await c.settled, { rejected: { kind: "internal" } });
 });
 
 test("the context reads the call's cancel flag and features", async () => {
@@ -97,9 +139,9 @@ test("the context reads the call's cancel flag and features", async () => {
 
 test("the binary handler gets the decoded bytes", async () => {
   const run = dispatcher([
-    { kind: "binary-extractor", id: "b", formats: ["docx"], handler: (d) => ({ outcome: d.bytes.length === 2 ? "no-source" : "empty" }) },
+    { kind: "binary-extractor", id: "b", formats: ["docx"], handler: (d) => ({ outcome: d.bytes[0] === 1 && d.bytes[1] === 0xff && d.bytes.length === 2 ? "no-source" : "empty" }) },
   ]);
-  const c = call({ document: { id: "d", format: "docx" } }, { bytes: new Uint8Array([1, 2]) });
+  const c = call({ document: { id: "d", format: "docx" } }, { bytes: new Uint8Array([1, 0xff]) });
   run(c.call);
   assert.deepEqual(await c.settled, { resolved: { outcome: "no-source" } });
 });

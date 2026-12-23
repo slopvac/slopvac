@@ -2,7 +2,7 @@
 // handler call. It decodes the input, runs the handler, awaits its result and settles the
 // call with the result's JSON or the thrown error's. It never throws back into the addon.
 
-import { Cancelled, encodeThrown } from "./errors";
+import { Cancelled, encodeThrown, INTERNAL, INTERNAL_ERROR } from "./errors";
 import type { NativeCall } from "./native";
 import type {
   BinaryExtractorHandler,
@@ -21,6 +21,14 @@ import type {
   TaggerHandler,
   Task,
 } from "./types";
+
+/** The SDK's diagnostics, by code. Each is fixed text over the hook's declared kind and id,
+ * which the driver checked at registration, and never over a value a handler or a document
+ * supplies. */
+const DIAGNOSTICS = {
+  "hook-failed": (hook: Pick<Hook, "kind" | "id">): string =>
+    `@slopvac/plugin: the ${hook.kind} hook ${hook.id} failed; answered ${INTERNAL_ERROR.name}\n`,
+} as const;
 
 /** A registered hook: its manifest declaration and its handler. */
 export type Hook =
@@ -95,13 +103,30 @@ function run(hook: Hook, p: Payload, call: NativeCall, ctx: Context): HandlerRes
   }
 }
 
-/** One line on standard error for a stray throw: where, never the message, which can quote
- * document text. */
-function logStray(hook: Hook, thrown: unknown): void {
-  const what = thrown instanceof Error ? thrown.name : typeof thrown;
-  process.stderr.write(
-    `@slopvac/plugin: the ${hook.kind} hook ${hook.id} threw ${what}; answered internal-error\n`,
-  );
+/** One line on standard error for a stray throw. It reads nothing of the thrown value: its
+ * `name` and `message` can quote document text, and a getter on either can throw. */
+function logStray(hook: Hook): void {
+  try {
+    process.stderr.write(DIAGNOSTICS["hook-failed"](hook));
+  } catch {
+    // The call is settled already, and standard error is the only place to report to.
+  }
+}
+
+/** Reject `call` with the JSON of `thrown`, then log a stray throw. Encoding reads the thrown
+ * value, which can throw, so any failure there answers `internal-error`; the log comes after
+ * the call is settled, so no log failure can leave it unsettled. */
+function rejectThrown(call: NativeCall, hook: Hook, thrown: unknown): void {
+  let json = INTERNAL;
+  try {
+    json = encodeThrown(thrown);
+  } catch {
+    json = INTERNAL;
+  }
+  call.reject(json);
+  if (json === INTERNAL) {
+    logStray(hook);
+  }
 }
 
 /** The dispatcher over `hooks`, indexed as the addon's config lists them. */
@@ -109,16 +134,10 @@ export function dispatcher(hooks: readonly Hook[]): (call: NativeCall) => void {
   return (call) => {
     const hook = hooks[call.hook];
     if (hook === undefined) {
-      call.reject('{"kind":"internal"}');
+      call.reject(INTERNAL);
       return;
     }
-    const settle = (thrown: unknown): void => {
-      const json = encodeThrown(thrown);
-      if (json === '{"kind":"internal"}') {
-        logStray(hook, thrown);
-      }
-      call.reject(json);
-    };
+    const settle = (thrown: unknown): void => rejectThrown(call, hook, thrown);
     let result: HandlerResult;
     try {
       const payload = JSON.parse(call.payload) as Payload;

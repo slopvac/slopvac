@@ -64,6 +64,12 @@ export class BudgetExceeded extends Error {
   }
 }
 
+/** The section 10 code a stray throw answers, as `slopvac-plugin`'s `codes.rs` registers it. */
+export const INTERNAL_ERROR = { number: -32603, name: "internal-error" } as const;
+
+/** The JSON the addon reads for a throw that is no known error. */
+export const INTERNAL = '{"kind":"internal"}';
+
 /** The JSON the addon reads for a thrown value: a known error, or `internal`. */
 export function encodeThrown(thrown: unknown): string {
   if (thrown instanceof DocumentInvalid) {
@@ -92,5 +98,5 @@ export function encodeThrown(thrown: unknown): string {
   if (thrown instanceof BudgetExceeded) {
     return JSON.stringify({ kind: "budget", budget: thrown.budget, limit: thrown.limit });
   }
-  return '{"kind":"internal"}';
+  return INTERNAL;
 }

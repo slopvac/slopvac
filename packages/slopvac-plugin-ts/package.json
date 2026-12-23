@@ -19,7 +19,7 @@
   "scripts": {
     "addon": "node scripts/build-addon.mjs",
     "build": "tsc -p tsconfig.json",
-    "check": "tsc -p tsconfig.json --noEmit && tsc -p examples/tsconfig.json --noEmit",
+    "check": "tsc -p tsconfig.json --noEmit && tsc -p examples/tsconfig.json --noEmit && tsc -p test/tsconfig.json",
     "generate": "node scripts/gen-types.mjs",
     "docs": "typedoc",
     "examples": "node scripts/build-examples.mjs",

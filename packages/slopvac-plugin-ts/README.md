@@ -44,10 +44,13 @@ plugin for each kind.
 - **Errors.** Throw `DocumentInvalid` or `PluginError` to fail one document, or one item, and
   leave the others standing. A binary extractor throws `VariantUnsupported`, `Encrypted`,
   `Malformed` or `BudgetExceeded`. Any other throw becomes `internal-error`, and the SDK logs
-  one line to standard error that names the hook and the error type, never the error message.
+  one fixed line to standard error that names the hook. It reads nothing of the thrown value,
+  neither its type nor its message, and the call is answered before the line is written.
 - **Cancellation is cooperative.** The driver answers a cancelled request at once, from a
-  native thread, even while a synchronous handler runs. A handler that wants to stop early
-  reads `ctx.cancelled` or calls `ctx.throwIfCancelled()`.
+  native thread, even while a synchronous handler runs. One exception: while 64 cancelled
+  handlers still run, the driver defers a further cancel, and that request is answered with
+  its handler's result. A handler that wants to stop early reads `ctx.cancelled` or calls
+  `ctx.throwIfCancelled()`.
 - **Standard output carries frames only.** Importing the package moves descriptor 1 to a
   private frame descriptor and points descriptor 1 at standard error. `console.log`,
   `process.stdout.write` and any child process that inherits stdio therefore write to
