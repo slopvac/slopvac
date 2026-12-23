@@ -891,6 +891,11 @@
       "citation": {
         "source": "AI tells catalog — structure.md (\"Negative/exclusion inventory\")",
         "note": "Mechanizable vocabulary for inventories that announce what is absent without giving the reader a decision, constraint, result, or reproduction path. Judgement remainder in ai-tells-structure.negative-inventory-remainder. Requirement exception: a match is dropped when its sentence tail (to the next `.`, `!`, `?` or line break) holds must/shall/should, \"is required\" or a clause-initial do not/don't/never; a pin phrase is also dropped after a modal or a leading imperative. Requirement text earlier in a different sentence is a known 2.x gap, handled by the 3.0 requirement context."
+      },
+      "contexts": {
+        "skip": [
+          "out-of-scope"
+        ]
       }
     },
     {

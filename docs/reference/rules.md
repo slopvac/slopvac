@@ -597,6 +597,7 @@ Cut low-value negative inventory
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
+- **Contexts.** skip `out-of-scope`
 - **Fix.** State the actionable behavior, enforced constraint, or reproducible result; delete the inventory otherwise.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
 - **AI register signal.** `weak` (catalog)
