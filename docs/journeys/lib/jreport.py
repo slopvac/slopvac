@@ -9,6 +9,9 @@ Usage:
   jreport.py get FILE KEY...   print the value at each dotted KEY as compact JSON
   jreport.py codes FILE        print the message id of each `error[...]`, `warning[...]`
                                or `notice[...]` line, in order
+  jreport.py run FILE [JOURNEY]
+                               check a run record (docs/journeys/RUN-TEMPLATE.md) and print
+                               one summary line and one line per blocked step
 
 FILE is a path, or `-` for standard input. Standard library only.
 
@@ -28,8 +31,21 @@ The value prints as JSON. A source without a file prints `-` as its location.
 A KEY of `get` names object members and list indexes with dots, such as
 `documents.0.genre.id`. A missing key prints `<absent>`. Values print as JSON,
 so a boolean is `true` or `false` and a string keeps its quotes.
+`run` prints, for a run record that holds:
+  R <result> candidate=<version> steps=<n> pass=<n> fail=<n> blocked=<n> skipped=<n>
+  B <step> <kind> <reason>           one per blocked step, in the order of `steps`
+A run record is valid when its front matter has every key of the template, `candidate`
+is a published version such as `3.0.0rc11` (the `SLOPVAC_RC` of the run), every step
+result is pass, fail, blocked or skipped, and `result` is `fail` when a step failed,
+else `blocked` when a step is blocked, else `pass`. Each blocked step needs a section
+`## <step> -- BLOCKED` whose `Reason:` line names one kind, `candidate`, `environment`
+or `prior-failure`, and a reason. A `candidate` reason also cites the bead or pull
+request (`slopvac-...` or `#<n>`) that brings the feature, because the journey states
+3.0 behaviour and only the run says that this candidate lacks it. With JOURNEY, the
+path of the `journey.md`, `journey` and `journey_version` must match its front matter
+and `steps` must name each of its steps once and no other step.
 The helper fails closed. When FILE is missing, is not one JSON value, or lacks the
-expected shape, it prints `invalid-json` to standard output and the cause to standard
+expected shape, it prints `invalid-json` (`invalid-run` for `run`) to standard output and the cause to standard
 error, and exits 1. A pipeline that counts lines from an invalid report therefore cannot
 report a clean zero: run the helper to a file first and check its exit code. It exits 2
 for a usage error. `get` still prints `<absent>` for a missing key of a valid report.
@@ -41,6 +57,24 @@ import sys
 
 ABSENT = "<absent>"
 CODE = re.compile(r"^(?:error|warning|notice)\[([a-z0-9-]+)\]")
+RUN_KEYS = (
+    "journey",
+    "journey_version",
+    "candidate",
+    "commit",
+    "date",
+    "mode",
+    "interface",
+    "result",
+    "steps",
+    "findings",
+)
+RESULTS = ("pass", "fail", "blocked", "skipped")
+CANDIDATE = re.compile(r"^3\.\d+\.\d+(?:rc\d+)?$")
+STEP = re.compile(r"^### (S\d+[a-z]?) .*\{#\1\}\s*$", re.M)
+BLOCKED = re.compile(r"^## (S\d+[a-z]?) -- BLOCKED\s*$", re.M)
+REASON = re.compile(r"^Reason: (candidate|environment|prior-failure): (\S.*)$", re.M)
+CITES = re.compile(r"(?:slopvac-[0-9a-z.]+|#\d+)")
 
 
 class Invalid(Exception):
@@ -137,11 +171,119 @@ def explain(report):
                     )
 
 
+def front_matter(text, path):
+    """The front matter of a run record or a journey: flat scalars and inline maps."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        raise Invalid(f"{path} has no front matter")
+    fields = {}
+    for line in lines[1:]:
+        if line.strip() == "---":
+            return fields
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        key, sep, raw = line.partition(":")
+        if not sep:
+            raise Invalid(f"{path}: front matter line without a key: {line!r}")
+        raw = raw.split(" #")[0].strip()
+        if raw.startswith("{"):
+            if not raw.endswith("}"):
+                raise Invalid(f"{path}: `{key.strip()}` is not one inline map")
+            entries = {}
+            for part in filter(None, (p.strip() for p in raw[1:-1].split(","))):
+                name, sep, value = part.partition(":")
+                if not sep or name.strip() in entries:
+                    raise Invalid(f"{path}: `{key.strip()}` has a bad entry {part!r}")
+                entries[name.strip()] = value.strip()
+            raw = entries
+        fields[key.strip()] = raw
+    raise Invalid(f"{path} has unterminated front matter")
+
+
+def run_record(path, journey_path):
+    text = read(path)
+    fm = front_matter(text, path)
+    missing = [key for key in RUN_KEYS if key not in fm]
+    if missing:
+        raise Invalid(f"{path} lacks {', '.join(missing)}")
+    candidate, steps = fm["candidate"], fm["steps"]
+    if not isinstance(candidate, str) or not CANDIDATE.match(candidate):
+        raise Invalid(
+            f"{path}: candidate {candidate!r} is not a version such as 3.0.0rc11"
+        )
+    if not isinstance(steps, dict) or not steps:
+        raise Invalid(f"{path}: steps holds no step result")
+    bad = {s: r for s, r in steps.items() if r not in RESULTS}
+    if bad:
+        raise Invalid(f"{path}: step results outside {RESULTS}: {bad}")
+    counts = {r: sum(1 for v in steps.values() if v == r) for r in RESULTS}
+    want = "fail" if counts["fail"] else "blocked" if counts["blocked"] else "pass"
+    if counts["pass"] == 0 and want == "pass":
+        raise Invalid(f"{path}: no step passed, so the run is no pass")
+    if fm["result"] != want:
+        raise Invalid(f"{path}: result is {fm['result']!r}, the steps give {want!r}")
+    sections = {m.group(1): m.end() for m in BLOCKED.finditer(text)}
+    reasons = []
+    for step, result in steps.items():
+        if result != "blocked":
+            continue
+        if step not in sections:
+            raise Invalid(
+                f"{path}: blocked step {step} has no `## {step} -- BLOCKED` section"
+            )
+        body = text[sections[step] :]
+        following = re.search(r"^## ", body, re.M)
+        reason = REASON.search(body[: following.start()] if following else body)
+        if not reason:
+            raise Invalid(
+                f"{path}: blocked step {step} has no `Reason: <kind>: <text>` line"
+            )
+        if reason.group(1) == "candidate" and not CITES.search(reason.group(2)):
+            raise Invalid(
+                f"{path}: the candidate reason of {step} cites no bead or pull request"
+            )
+        reasons.append((step, reason.group(1), reason.group(2)))
+    if journey_path is not None:
+        journey_text = read(journey_path)
+        jfm = front_matter(journey_text, journey_path)
+        for key, jkey in (("journey", "id"), ("journey_version", "version")):
+            if fm[key] != jfm.get(jkey):
+                raise Invalid(
+                    f"{path}: {key} {fm[key]!r} differs from the journey's {jfm.get(jkey)!r}"
+                )
+        ids = STEP.findall(journey_text)
+        if sorted(steps) != sorted(ids) or len(ids) != len(set(ids)):
+            extra, absent = sorted(set(steps) - set(ids)), sorted(set(ids) - set(steps))
+            raise Invalid(
+                f"{path}: steps differ from the journey: extra {extra}, absent {absent}"
+            )
+    print(
+        f"R {want} candidate={candidate} steps={len(steps)} pass={counts['pass']}"
+        f" fail={counts['fail']} blocked={counts['blocked']} skipped={counts['skipped']}"
+    )
+    for step, kind, reason in reasons:
+        print(f"B {step} {kind} {reason}")
+
+
 def main(argv):
-    if len(argv) < 2 or argv[0] not in ("lint", "explain", "get", "codes"):
-        print("usage: jreport.py lint|explain|get|codes FILE [KEY...]", file=sys.stderr)
+    if len(argv) < 2 or argv[0] not in ("lint", "explain", "get", "codes", "run"):
+        print(
+            "usage: jreport.py lint|explain|get|codes|run FILE [KEY...|JOURNEY]",
+            file=sys.stderr,
+        )
         return 2
     command, path = argv[0], argv[1]
+    if command == "run":
+        if len(argv) > 3:
+            print("usage: jreport.py run FILE [JOURNEY]", file=sys.stderr)
+            return 2
+        try:
+            run_record(path, argv[2] if len(argv) == 3 else None)
+            return 0
+        except Invalid as error:
+            print("invalid-run")
+            print(f"jreport: {error}", file=sys.stderr)
+            return 1
     try:
         if command == "codes":
             for line in read(path).splitlines():

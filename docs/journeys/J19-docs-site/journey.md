@@ -1,20 +1,22 @@
 ---
 id: J19
 title: Learn slopvac from the documentation site
-version: 1
+version: 2
 status: draft
 last_reviewed: 2026-12-22
 actors: [new-user]
 surfaces: [site, reference, lint, init, explain]
 interfaces: [cli-rc-wheel, site-http]
-trace: [docs/site.md, docs/site.toml, docs/guides/quick-start.md, tests/docs/scenarios/quick-start.toml, scripts/docs/scenarios.py, scripts/docs/probe_site.py, README.md, CHANGELOG.md]
+trace: [docs/site.md, docs/site.toml, docs/landing.md, scripts/docs/landing.py, examples/validation-plugins/index.toml, docs/guides/quick-start.md, tests/docs/scenarios/quick-start.toml, scripts/docs/scenarios.py, scripts/docs/probe_site.py, README.md, CHANGELOG.md]
 ---
 
 ## Goal
 
-A new user lands on `https://slopvac.dev/` and finds the install command. The user follows the quick start against the installed release and reads the page of a rule that the lint reported. Then the user searches the site, fetches `llms.txt`, and follows an old link from before the move to slopvac.dev. Done means these hold:
+A new user lands on the landing page of `https://slopvac.dev/`, sees a finding and the rule families, and finds the install command. The user follows the quick start against the installed release and reads the page of a rule that the lint reported. Then the user searches the site, fetches `llms.txt`, and follows an old link from before the move to slopvac.dev. Done means these hold:
 
+- The landing page has its six sections, and its install commands and rule families agree with the release and its catalog.
 - The install command agrees with the release that the site links.
+- A plugin author finds the plugin guides, the validation plugins and the SDK reference.
 - Every published quick-start command equals the checked-in argv that the page is generated from, and the candidate gives each exit code and fact of that argv.
 - The rule page matches `slopvac explain`.
 - The deploy probe passes, and each site section of `docs/site.md` answers 200 at its own address.
@@ -24,9 +26,9 @@ No step executes content fetched from the site on the operator's host.
 
 ## Preconditions
 
-- P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the release under test. The steps use `$REPO`, `$VENV`, `$SLOPVAC`, `$JROOT` and `$DENY` from that recipe. `$REPO` is the checkout under test. The steps read its checked-in quick-start scenario (`tests/docs/scenarios/quick-start.toml`), its scenario runner (`scripts/docs/scenarios.py`), its deploy probe (`scripts/docs/probe_site.py`) and `docs/site.toml`. They write nothing there.
+- P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the release under test. The steps use `$REPO`, `$VENV`, `$SLOPVAC`, `$JROOT` and `$DENY` from that recipe. `$REPO` is the checkout under test. The steps read its checked-in quick-start scenario (`tests/docs/scenarios/quick-start.toml`), its scenario runner (`scripts/docs/scenarios.py`), its deploy probe (`scripts/docs/probe_site.py`) and `docs/site.toml`. It also reads `docs/landing.md` and `examples/validation-plugins/index.toml`. They write nothing there.
 - P2: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh` in the checkout under test. The steps source it for `sv_run LABEL OUT CMD...`.
-- P3: The `site-http` profile of `docs/journeys/README.md` applies. The steps fetch the live site over HTTPS with `$VENV/bin/python` and the standard library, and they only parse what they fetch. The candidate runs only under `"$DENY"`, with the argv of the checked-in scenario. S7 runs the page scripts of the site in the isolated browser of that profile, named by `CONTAINER` and the image `slopvac-journey-browser:1`. Without that browser S7 is `blocked`, with triage `environment`.
+- P3: The `site-http` profile of `docs/journeys/README.md` applies. The steps fetch the live site over HTTPS with `$VENV/bin/python` and the standard library, and they only parse what they fetch. The candidate runs only under `"$DENY"`, with the argv of the checked-in scenario. S7 runs the page scripts of the site in the isolated browser of that profile, named by `CONTAINER` and the image `slopvac-journey-browser:1`. A run without that browser records S7 with the reason kind `environment`.
 - P4: The site is the one that `docs-deploy.yml` last published from `main`. A run records the date and the `Last-Modified` header of the home page, because the site can change between runs without a new release.
 - P5: This block creates the work directory and the fetch helper. `fetch.py URL OUT` writes the body to `OUT` and prints the status, the final URL after HTTP redirects, and the media type:
 
@@ -53,16 +55,28 @@ F() { "$VENV/bin/python" "$J/fetch.py" "$@"; }
 
 ### S1 — Land on the home page {#S1}
 
-- **Do:** fetch `https://slopvac.dev/` and read its title and the links of its main content.
+- **Do:** fetch `https://slopvac.dev/`. Read its top-level heading and the ids of its second-level headings, and check that each fragment link of the main content names an element of the page and that the main content loads no image and no external resource.
 
 ```sh
 J="$JROOT/work/j19"; cd "$J"
 F https://slopvac.dev/ home.html
-"$VENV/bin/python" -c 'import re; s=open("home.html").read(); print(re.findall(r"<title>([^<]*)</title>", s)); print("v3/guides/quick-start/" in re.findall(r"href=\"([^\"]+)\"", s.split("<main",1)[1]))'
+"$VENV/bin/python" - "$REPO/docs/landing.md" <<'EOF'
+import html, re, sys
+page = open("home.html").read()
+main = page.split("<main", 1)[1]
+headline = open(sys.argv[1]).read().splitlines()[0].removeprefix("# ")
+h1 = [html.unescape(re.sub(r"<[^>]+>", "", h)).strip() for h in re.findall(r"<h1[^>]*>(.*?)</h1>", page, re.S)]
+print(headline in h1)
+print(re.findall(r'<h2 id="([^"]+)"', main))
+ids = set(re.findall(r'\sid="([^"]+)"', page))
+print(sorted(f for f in re.findall(r'href="#([^"]+)"', main) if f not in ids))
+print("guides/quick-start/" in " ".join(re.findall(r'href="([^"]+)"', main)))
+print(len(re.findall(r"<img\b", main)), len(re.findall(r'\ssrc="https?://(?!slopvac\.dev/)', page)))
+EOF
 ```
 
-- **Expect:** `200 https://slopvac.dev/ text/html`, the title `['slopvac | slopvac']`, and `True`: the main content links to the quick start.
-- **Trace:** `docs/site.md` (Hosting: `site_url` is `https://slopvac.dev/`).
+- **Expect:** `200 https://slopvac.dev/ text/html`. Then `True`: the page heading is the headline of `docs/landing.md`. Then `['see-a-finding', 'install', 'what-it-checks', 'exit-codes', 'where-it-fits', 'reference']`, then `[]`: every fragment link, such as the hero buttons `#install` and `#see-a-finding`, reaches an element of the page. Then `True` and `0 0`: the page links the quick start and loads no image and no resource from another host. <!-- 3.0: PR #1635 (landing page, bead slopvac-8l4.24.29) -->
+- **Trace:** `docs/site.md` (Hosting: `site_url` is `https://slopvac.dev/`; Landing page), `docs/landing.md`.
 
 ### S2 — Find the install command {#S2}
 
@@ -247,15 +261,67 @@ with sync_playwright() as pw:
     browser.close()
 EOF
 CONTAINER=$(command -v podman || command -v docker || true)
-"${CONTAINER:?S7 is blocked: no isolated browser}" run --rm -i --pull never --network bridge --read-only \
+"${CONTAINER:?S7 needs an isolated browser}" run --rm -i --pull never --network bridge --read-only \
   --tmpfs /tmp --shm-size 1g --cap-drop ALL --security-opt no-new-privileges --user pwuser -e HOME=/tmp \
   slopvac-journey-browser:1 python3 - < browser.py
 echo "browser exit=$?"
 ```
 
 - **Expect:** `isolation ok [] []`: the container sees no credential-like variable and no host directory. Then `search ['https://slopvac.dev/v3/rules/prose-inflation/slop-lexicon/']`: the first result is the rule page of S4. Then two lines, each ending `-> https://slopvac.dev/v3/guides/quick-start/#exit-codes`. The `/slopvac/` copy gets there by its redirect page. The old address first follows the HTTP redirect of GitHub Pages to the `/slopvac/` copy on slopvac.dev, then that page. The last line is `browser exit=0`.
-- **Expect (negative):** neither old address ends on a 404, on another page or without its fragment. An `isolation FAILED` line, or exit 125, makes the step `blocked` with triage `environment`: the script stops before it opens a page.
+- **Expect (negative):** neither old address ends on a 404, on another page or without its fragment. After an `isolation FAILED` line, or exit 125, the script stops before it opens a page, and the run records the reason kind `environment`.
 - **Trace:** `docs/site.md` (Hosting: the inline script of the redirect page keeps the fragment; the site generator is Starlight, which builds the Pagefind search).
+
+### S8 — Match the landing page to the release and its catalog {#S8}
+
+- **Do:** read the two install commands of the landing page and the version they pin. Check that PyPI has that version as a wheel. When it is the candidate under test, compare the family list and the rule total of `What it checks` with `slopvac rules --format json` of the candidate.
+
+```sh
+J="$JROOT/work/j19"; cd "$J"
+"$DENY" "$SLOPVAC" rules --format json > rules.json; echo "rules exit=$?"
+"$VENV/bin/python" - <<'EOF' > landing.txt
+import html, json, re
+main = open("home.html").read().split("<main", 1)[1]
+code = [html.unescape(re.sub(r"<[^>]+>", "", c)) for c in re.findall(r"<pre[^>]*>(.*?)</pre>", main.split('id="install"', 1)[1].split("<h2", 1)[0], re.S)]
+pins = sorted({v for c in code for v in re.findall(r"slopvac==([0-9][0-9a-z.]*)", c)})
+print("pins", pins, [c.split()[0] for c in code])
+checks = main.split('id="what-it-checks"', 1)[1].split("<h2", 1)[0]
+families = re.findall(r"<li>", checks.split("</ul>", 1)[0])
+total = re.findall(r"The catalog holds (\d+) rules", html.unescape(re.sub(r"<[^>]+>", "", checks)))
+listing = json.load(open("rules.json"))
+prefixes = {c["id"].split("-")[0] for c in listing["categories"]}
+print("families", len(families), len(prefixes), "rules", total, len(listing["rules"]))
+EOF
+cat landing.txt
+V=$(sed -n 's/^pins \[.\(.*\).\] .*/\1/p' landing.txt)
+F "https://pypi.org/pypi/slopvac/$V/json" pypi.json
+"$VENV/bin/python" -c 'import json; print(any(f["packagetype"] == "bdist_wheel" for f in json.load(open("pypi.json"))["urls"]))'
+[ "$V" = "$SLOPVAC_RC" ] && echo "the site pins the candidate" || echo "the site pins $V, not the candidate"
+```
+
+- **Expect:** `rules exit=0`. `pins ['<V>'] ['uv', 'uvx']`: one version, in both the `uv tool install` and the `uvx --from` command, and no other install channel. `200 https://pypi.org/pypi/slopvac/<V>/json application/json` and `True`: PyPI holds a wheel of that version. When the site pins the candidate, `families <n> <n> rules ['<r>'] <r>`: the page lists one family per category prefix of the candidate's catalog and the candidate's rule total. When it pins another release, the run records the date of P4 and compares nothing more (G3). <!-- 3.0: PR #1635 (the install and family sections are generated from the workspace version and `slopvac rules --format json`) -->
+- **Expect (negative):** the install section names no archive, installer, Homebrew formula or `cargo install`.
+- **Trace:** `docs/site.md` (Landing page), `scripts/docs/landing.py` (`render_install`, `render_families`).
+
+### S9 — Find the plugin guides and the SDK reference {#S9}
+
+- **Do:** fetch the plugin guides, the validation plugin page and the API reference of each SDK, and read the links of the validation plugin page.
+
+```sh
+J="$JROOT/work/j19"; cd "$J"
+for u in v3/guides/writing-plugins/ v3/guides/publishing-plugins/ v3/guides/validation-plugins/ api/python/slopvac_plugin.html api/slopvac_plugin/; do
+  F "https://slopvac.dev/$u" page.html | cut -d' ' -f1,3
+done
+F https://slopvac.dev/v3/guides/validation-plugins/ vp.html > /dev/null
+"$VENV/bin/python" - "$REPO/examples/validation-plugins/index.toml" <<'EOF'
+import re, sys, tomllib
+ids = [p["id"] for p in tomllib.load(open(sys.argv[1], "rb"))["plugin"]]
+text = open("vp.html").read()
+print(len(ids), sum(1 for i in ids if f">{i}<" in text))
+EOF
+```
+
+- **Expect:** five lines `200 text/html`: the guides for writing and publishing a plugin, the validation plugin page, the Python SDK reference and the Rust SDK reference. Then `<n> <n>`: the validation plugin page names every pack of `examples/validation-plugins/index.toml`. <!-- 3.0: PR #1646 (`guides/validation-plugins.md`, rendered by `scripts/docs/validation_plugin_pages.py`), PR #1641 (the Python API reference at `/api/python/`) -->
+- **Trace:** `docs/site.md` (site sections), `packages/slopvac-plugin/README.md` (API reference address), `examples/validation-plugins/README.md`.
 
 ## Success criteria
 
@@ -264,6 +330,8 @@ echo "browser exit=$?"
 - SC3: The rule URL from `explain` (S4) answers 200 at `https://slopvac.dev/` with no redirect, and it is the page's canonical URL. The page agrees with `explain` on 3 of 3 fields: id, severity and kind.
 - SC4: The deploy probe passes all of its checks (S5).
 - SC5: 11 of 11 sections answer 200 at their own address with their media type, 0 links of `llms.txt` fail or leave `https://slopvac.dev/v3/`, and the `/slopvac/llms.txt` copy is byte-identical (S6).
+- SC7: The landing page shows 6 of 6 sections with 0 broken fragment links and 0 external resources (S1), pins 1 version in 2 of 2 install commands with a wheel on PyPI, and, for the candidate's own release, lists 1 family per category prefix and the candidate's rule total (S8).
+- SC8: 5 of 5 plugin and SDK pages answer 200, and the validation plugin page names every pack of the index (S9).
 - SC6: In the isolated browser the first search result for `slop lexicon` is the rule page of S4, and both old deep links end on the new page with the fragment `#exit-codes` (S7).
 
 ## Known gaps
@@ -281,3 +349,6 @@ echo "browser exit=$?"
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+- **Δ2** 2026-12-23 · S1, +S8, +S9 · behavior-change
+  The site root is the 3.0 landing page, generated from `docs/landing.md`, the catalog and the workspace version. The site lists the validation plugins and the Python SDK reference.
+  Evidence: PR #1635, PR #1646, PR #1641, `docs/site.md` · by: journey-scribe (intent-gated)

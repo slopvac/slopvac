@@ -98,13 +98,13 @@ if test "$L" = "$WANT"; then echo "version line matches the candidate"; else ech
 
 ### S4 — Verify the release archives and their signatures {#S4}
 
-- **Do:** check that `minisign` is installed. Download the macOS arm64 archive and its `.minisig` file of the candidate from the GitHub prerelease into scratch, and verify them with `minisign -Vm <archive> -p keys/slopvac-release.pub`. Then flip one byte in a scratch copy of the archive and verify the copy against the same signature. The step stops with `blocked:` when `minisign` is missing, and it fails when the archive does not answer 200.
+- **Do:** check that `minisign` is installed. Download the macOS arm64 archive and its `.minisig` file of the candidate from the GitHub prerelease into scratch, and verify them with `minisign -Vm <archive> -p keys/slopvac-release.pub`. Then flip one byte in a scratch copy of the archive and verify the copy against the same signature. The step stops with `needs:` when `minisign` is missing, and it fails when the archive does not answer 200.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j16"
 s4=pass
-if ! command -v minisign > /dev/null 2>&1; then echo "blocked: minisign is not installed"; s4=blocked; fi
+if ! command -v minisign > /dev/null 2>&1; then echo "needs: minisign is not installed"; s4=environment; fi
 BASE="https://github.com/slopvac/slopvac/releases/download/rc/v3.0.0-rc.${SLOPVAC_RC##*rc}"
 ARCHIVE=slopvac-aarch64-apple-darwin.tar.gz
 if test "$s4" = pass; then
@@ -156,19 +156,19 @@ fi
 echo "S4 result: $s4"
 ```
 
-- **Expect:** `archive http 200` prints, then `minisign checksum exit=0` and `checksum exit=0`: the signed `.sha256` file names the hash of the archive. Then `minisign exit=0` and the `trusted comment` field of the `.minisig` file, `slopvac-release file:slopvac-aarch64-apple-darwin.tar.gz version:3.0.0-rc.N`, then `verifier accepted; signed comment names the archive and the candidate`. The step reads the verifier's exit status and the signed field, and no sentence of the verifier. `minisign tampered exit=` prints a non-zero number and `minisign original exit=0` prints, then `one flipped byte is the only difference and the verifier refused it`. The last line is `S4 result: pass`. The step never ends the session: a missing `minisign` prints `blocked: minisign is not installed` and `S4 result: blocked`, and an archive that does not answer 200 prints `fail: JV-0013 archive http <code>` and `S4 result: fail`. A transport error of curl (every transfer has a 15 second connect limit and a 60 second limit) prints `fail: transport error curl exit <n>` and `S4 result: fail`, so a missing asset and a transport failure stay apart. S4a to S8 then still run in the same session.
+- **Expect:** `archive http 200` prints, then `minisign checksum exit=0` and `checksum exit=0`: the signed `.sha256` file names the hash of the archive. Then `minisign exit=0` and the `trusted comment` field of the `.minisig` file, `slopvac-release file:slopvac-aarch64-apple-darwin.tar.gz version:3.0.0-rc.N`, then `verifier accepted; signed comment names the archive and the candidate`. The step reads the verifier's exit status and the signed field, and no sentence of the verifier. `minisign tampered exit=` prints a non-zero number and `minisign original exit=0` prints, then `one flipped byte is the only difference and the verifier refused it`. The last line is `S4 result: pass`. The step never ends the session: a missing `minisign` prints `needs: minisign is not installed` and `S4 result: environment`, and an archive that does not answer 200 prints `fail: JV-0013 archive http <code>` and `S4 result: fail`. A transport error of curl (every transfer has a 15 second connect limit and a 60 second limit) prints `fail: transport error curl exit <n>` and `S4 result: fail`, so a missing asset and a transport failure stay apart. S4a to S8 then still run in the same session.
 - **Expect (negative):** the changed archive does not verify (`docs/release/distribution.md`, Signatures), and the step downloads nothing outside the scratch directory.
 - **Trace:** `docs/release/candidates.md` (step 7: the `prerelease` job attaches the archives, checksums, wheels and `.minisig` files to the prerelease, then publishes it; Install a candidate: "The GitHub prerelease also carries the archives for manual download, each with a `.minisig` file"), `docs/release/distribution.md` (Signatures).
 
 ### S4a — Verify a signed wheel against PyPI {#S4a}
 
-- **Do:** download the Linux x86_64 wheel of the candidate and its `.minisig` file from the GitHub prerelease, verify the signature, and compare the SHA-256 of the wheel with the digest that the PyPI JSON API gives for the same file name. The step stops with `blocked:` when `minisign` is missing.
+- **Do:** download the Linux x86_64 wheel of the candidate and its `.minisig` file from the GitHub prerelease, verify the signature, and compare the SHA-256 of the wheel with the digest that the PyPI JSON API gives for the same file name. The step stops with `needs:` when `minisign` is missing.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j16"
 s4a=pass
-if ! command -v minisign > /dev/null 2>&1; then echo "blocked: minisign is not installed"; s4a=blocked; fi
+if ! command -v minisign > /dev/null 2>&1; then echo "needs: minisign is not installed"; s4a=environment; fi
 BASE="https://github.com/slopvac/slopvac/releases/download/rc/v3.0.0-rc.${SLOPVAC_RC##*rc}"
 WHEEL="slopvac-$SLOPVAC_RC-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
 if test "$s4a" = pass; then
@@ -193,7 +193,7 @@ fi
 echo "S4a result: $s4a"
 ```
 
-- **Expect:** `minisign wheel exit=0` prints, then `pypi files with this name: 1`, `signed wheel equals the PyPI wheel` and `S4a result: pass`. A missing `minisign` prints `blocked: minisign is not installed` and `S4a result: blocked`, and the session goes on.
+- **Expect:** `minisign wheel exit=0` prints, then `pypi files with this name: 1`, `signed wheel equals the PyPI wheel` and `S4a result: pass`. A missing `minisign` prints `needs: minisign is not installed` and `S4a result: environment`, and the session goes on.
 - **Expect (negative):** the step installs nothing and downloads nothing outside the scratch directory.
 - **Trace:** `docs/release/candidates.md` (step 6: `sign` signs the archives, checksums and wheels with minisign; step 8: the prerelease carries the wheels and `.minisig` files), `docs/release/distribution.md` (Signatures: candidate wheels on PyPI carry no `.minisig`; the signed copies are on the GitHub prerelease).
 
@@ -348,7 +348,7 @@ rm -f "$XDG_CONFIG_HOME/slopvac/slopvac-receipt.json"
 - **Expect:** `offline exit=2` prints, then `error[offline-network-needed]`. `current exit=0` prints, then `slopvac 3.0.0-rc.N is up to date.` with the number of the candidate: the newest stable release on GitHub (`v2.18.1` when this campaign ran) is not newer than the candidate. `closed proxy exit=2` prints, then `error[update-check-failed]`. `bad cache exit=2` prints, then `error[self-update-failed]: environment variable SLOPVAC_CACHE_DIR is not valid UTF-8`. Then `binary unchanged` and `slopvac` for the one file of `bin` print.
 - **Expect (negative):** no run changes the installed binary: its SHA-256 is the same after all four, and no `slopvac.update.lock` or other file appears beside it.
 - **Trace:** `docs/release/distribution.md` (the codes of `self update`: `offline-network-needed`, `update-check-failed`, `self-update-failed`; a latest release that is not newer reports up to date and exits 0).
-- **Result in this campaign:** `update-prerelease-refused`, a successful update, `update-verification-failed`, `update-lock-unsafe`, `update-in-progress`, `update-interrupted` and a failed download are `blocked`, triage `environment`: the lookup and the downloads are pinned to `github.com` and `api.github.com` over HTTPS (`crates/slopvac-update/src/fetch.rs`), and `3.0.0rc10` has no override of the release source. No stable 3.x release exists, and a candidate is never the latest release.
+- **Result in this campaign:** `update-prerelease-refused`, a successful update, `update-verification-failed`, `update-lock-unsafe`, `update-in-progress`, `update-interrupted` and a failed download need a stable release: the lookup and the downloads are pinned to `github.com` and `api.github.com` over HTTPS (`crates/slopvac-update/src/fetch.rs`), and `3.0.0rc10` has no override of the release source. No stable 3.x release exists, and a candidate is never the latest release.
 
 ### S10 — Install a stable release with the installer or Homebrew {#S10}
 
@@ -362,13 +362,13 @@ echo "latest $latest"
 for u in "https://github.com/slopvac/slopvac/releases/latest/download/slopvac-installer.sh" "https://github.com/slopvac/slopvac/releases/download/rc/v3.0.0-rc.${SLOPVAC_RC##*rc}/slopvac-installer.sh" "https://raw.githubusercontent.com/slopvac/homebrew-tap/main/Formula/slopvac.rb"; do
   printf '%s %s\n' "$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' -L "$u")" "${u##*/}"
 done
-case "$latest" in v3.*) echo "stable 3.x exists" ;; *) echo "blocked: no stable 3.x release" ;; esac
+case "$latest" in v3.*) echo "stable 3.x exists" ;; *) echo "needs: no stable 3.x release" ;; esac
 ```
 
-- **Expect:** on a campaign with a stable 3.x release, `latest v3.x.y` prints, the installer of the latest release and the Homebrew formula answer `200`, the prerelease of the candidate answers `404` for the installer (candidates get no installers and no formula), and `stable 3.x exists` prints. On this campaign (`latest v2.18.1`) all three answer `404` and `blocked: no stable 3.x release` prints.
+- **Expect:** on a campaign with a stable 3.x release, `latest v3.x.y` prints, the installer of the latest release and the Homebrew formula answer `200`, the prerelease of the candidate answers `404` for the installer (candidates get no installers and no formula), and `stable 3.x exists` prints. Before the first stable 3.x release all three answer `404` and `needs: no stable 3.x release` prints.
 - **Expect (negative):** the candidate's prerelease has no installer script and no formula, so no route of this journey installs a candidate with the installer or Homebrew.
 - **Trace:** `docs/release/distribution.md` ("Candidates get no Homebrew formula and no installers"; the installer and the tap serve stable releases), `docs/release/candidates.md`.
-- **Result in this campaign:** `blocked`, triage `environment`: no stable 3.x release exists. The installer script and the Homebrew formula therefore have no run, and the installer route of `self update` (S9) has no successful run either.
+- **Needs:** a stable 3.x release. Before 3.0.0 the line `needs: no stable 3.x release` prints, and the run records the reason kind `candidate`. The installer script and the Homebrew formula therefore have no run, and the installer route of `self update` (S9) has no successful run either.
 
 ### S11 — Load the Elvish completion script {#S11}
 
@@ -398,7 +398,7 @@ grep -c -x -e '--format' "$OUT"
 - **Expect:** `completions elvish exit=0` prints, then `elvish exit=0` prints, then `$true`, `$true` and `1`: the script parses, registers the `slopvac` completer, and offers the options of `lint`, among them `--format` once.
 - **Expect (negative):** the step does not print `edit namespace left`, and Elvish reports no compile error.
 - **Trace:** `docs/reference/cli.md` (`slopvac completions`: elvish).
-- **Result in this campaign:** runs with Elvish 0.21.0 from `dl.elv.sh` (SHA-256 checked) on `PATH`. A host with no Elvish is `blocked`, triage `environment`.
+- **Result in this campaign:** runs with Elvish 0.21.0 from `dl.elv.sh` (SHA-256 checked) on `PATH`. A run on a host with no Elvish records the reason kind `environment`.
 
 ### S12 — Compare the man pages with the whole command tree {#S12}
 
@@ -446,12 +446,12 @@ echo "more than the top page"
 - SC3: S6 prints 1 man page that renders, and S7 writes one page for each top-level command that `--help` lists and for each `plugins` subcommand that `plugins --help` lists.
 - SC4: S8 refuses 3 `self update` calls with exit 2 and `self-update-unmanaged`, and leaves 2 binaries unchanged.
 - SC5: S4 verifies 1 signed archive and its signed checksum against the published key and refuses 1 tampered copy, or fails with the HTTP status of the missing archive. S4a verifies 1 signed wheel whose SHA-256 equals the PyPI digest.
-- SC6: S2 and S3 each exit 0 and match the metadata and the version line to the candidate, or print a mismatch. S9 gives 4 outcomes for an installer-managed copy with 0 changes to its binary. S11 loads 1 completion script in Elvish. S12 compares the set of declared command paths with the set of written pages, name for name. S10 is blocked with 3 HTTP 404 answers.
+- SC6: S2 and S3 each exit 0 and match the metadata and the version line to the candidate, or print a mismatch. S9 gives 4 outcomes for an installer-managed copy with 0 changes to its binary. S11 loads 1 completion script in Elvish. S12 compares the set of declared command paths with the set of written pages, name for name. S10 gives 3 HTTP 200 answers once a stable 3.x release exists.
 
 ## Known gaps
 
 - G1: S9 runs an installer-managed copy through the codes that need no release: `offline-network-needed`, up to date, `update-check-failed` and `self-update-failed`. It runs no successful update, no `update-prerelease-refused`, `update-verification-failed`, `update-lock-unsafe`, `update-in-progress`, `update-interrupted` or failed download, because the release source is pinned to GitHub and no stable 3.x release exists. A maintainer has not confirmed this gap.
-- G2: The shell installer and Homebrew routes have no run. S10 probes them and is `blocked` until a stable 3.x release exists. Candidates get no installer and no formula (`docs/release/distribution.md`). A maintainer has not confirmed this gap.
+- G2: The shell installer and Homebrew routes have no run. S10 probes them, and runs once a stable 3.x release exists. Candidates get no installer and no formula (`docs/release/distribution.md`). A maintainer has not confirmed this gap.
 - G3: S11 loads the Elvish script with the editor namespace replaced by a local variable, because Elvish defines `edit:` only on a terminal. It does not drive the completer from a terminal session. A maintainer has not confirmed this gap.
 - G4: S4 and S4a need the GitHub prerelease of the candidate. The run record states the HTTP status of the archive. A maintainer has not confirmed this gap.
 - G5: The shell installer of a stable release, which fails closed on a download it cannot verify and takes a `--download-url`, is not attached to candidates, so no step runs it. `release-smoke.yml` tests it after the stable tag. A maintainer has not confirmed this gap.

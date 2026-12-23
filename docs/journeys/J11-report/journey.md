@@ -37,7 +37,7 @@ EOF
 chmod +x "$JROOT/bin/gh"
 ```
 
-- P4: No step files an issue or opens a browser: S9, which would file with the real `gh`, is `blocked`. S12 to S14 run a fixture `gh` that they write themselves. S10 runs `--open` against the stub opener of the recipe, and S11 runs `--gh --yes` and `--unattended` only to their refusals before `gh` starts, all under `"$DENY"`. The fields `BUG` and `FP` from P3 are set again by each step that uses them. P3 puts a stub `gh` first on `PATH`: it records its arguments in `$GH_RECORD` (P3 exports it as `$JROOT/gh.record`, and the stub stops when it is unset) and exits 97, so no `gh` command can reach GitHub. Every step that passes `--gh` first runs `test "$(command -v gh)" = "$JROOT/bin/gh"`, and the run stops when the check fails. `--gh` runs in no other form.
+- P4: Only S9 files an issue, with the real `gh` and the approval of the maintainers. No other step files an issue or opens a browser. S12 to S14 run a fixture `gh` that they write themselves. S10 runs `--open` against the stub opener of the recipe, and S11 runs `--gh --yes` and `--unattended` only to their refusals before `gh` starts, all under `"$DENY"`. The fields `BUG` and `FP` from P3 are set again by each step that uses them. P3 puts a stub `gh` first on `PATH`: it records its arguments in `$GH_RECORD` (P3 exports it as `$JROOT/gh.record`, and the stub stops when it is unset) and exits 97, so no `gh` command can reach GitHub. Every step that passes `--gh` first runs `test "$(command -v gh)" = "$JROOT/bin/gh"`, and the run stops when the check fails. `--gh` runs in no other form.
 
 - P5: Step state: shared. All steps of this journey run in one session, in the order of the step list, after the setup blocks of the preconditions. A step reads what the setup blocks and earlier steps created, so a step run alone in a new session can fail or give a wrong result. To re-check one step, run the journey again from S1.
 
@@ -272,7 +272,8 @@ test -e "$GH_RECORD" && echo "GH CALLED" || echo "gh not called"
 ### S9 — File a report to a live repository {#S9}
 
 - **Do:** this step does not run in a forecast run. `report --gh --yes` with the real `gh` and a logged-in account files an issue in `slopvac/slopvac`, and a validation run files no live issue. S12 and S13 run the same command against a recording `gh` fixture.
-- **Expect:** none. The step is `blocked` with triage `environment` and the reason "live issue, outside the forecast runs". A validator with the approval of the maintainers runs it once per release with a throwaway title, and closes the issue by hand.
+- **Needs:** the real `gh`, logged in, and the approval of the maintainers for one live issue per release. A run without them records the reason kind `environment`.
+- **Expect:** the validator files once per release with a throwaway title: `report --gh --yes` exits 0, the new issue carries the labels and the fields of its form, and the validator closes it by hand.
 - **Trace:** `docs/reference/cli.md` (`--yes`, `--unattended`, `--open`), `docs/contract/policies.md` section 1.5 (`--gh --yes`, the search for a duplicate, `report-consent-missing`, `report-rate-limited`, `report-private-data`).
 
 ### S10 — Open the prefilled form {#S10}
@@ -292,7 +293,7 @@ wc -l < "$OPEN_RECORD" | tr -d ' '
 rm -f "$OPEN_RECORD"
 ```
 
-- **Expect:** `offline exit=0` and `not opened`: offline mode prints the URL and opens nothing. `online exit=0`, the record holds `1` line, and `opened the printed URL`. An exit of 125 means the sandbox failed, and the step is `blocked` with triage `environment`.
+- **Expect:** `offline exit=0` and `not opened`: offline mode prints the URL and opens nothing. `online exit=0`, the record holds `1` line, and `opened the printed URL`. An exit of 125 means the sandbox failed: the run records the step with the reason kind `environment` (RUN-TEMPLATE.md).
 - **Expect (negative):** `--open` posts nothing and starts no browser: the opener on `PATH` is the stub of the recipe.
 - **Trace:** `docs/contract/policies.md` line 121 (`--open` starts the browser, except in offline mode or while the configuration does not resolve; then the URL is only printed), `crates/slopvac/src/report/mod.rs:466-470`.
 

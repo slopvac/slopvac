@@ -1,7 +1,7 @@
 ---
 id: J13
 title: Lint Word, PowerPoint, Excel and OpenDocument files
-version: 3
+version: 4
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
@@ -456,7 +456,7 @@ echo "no file changed"
 
 ### S18 — Render a binary finding through a reporter hook {#S18}
 
-- **Do:** trust the code plugin `rep`, whose `table` reporter hook prints `R <rule> <locator>` per finding, and lint `report.docx` with `--format plugin:rep:table`.
+- **Do:** trust the code plugin `rep`, whose `table` reporter hook prints `R <rule> <locator>` per finding, list the hook in `[hooks] reporters`, and lint `report.docx` with `--format plugin:rep:table`. Then lint once more with the hook left out of the list.
 
 ```sh
 . "$JLIB"
@@ -467,29 +467,36 @@ printf 'schema_version = 3\n' > slopvac.toml
 "$SLOPVAC" plugins add rep --source plugins/rep > "$C/r.out" 2>&1
 "$SLOPVAC" plugins trust rep > "$C/r.out" 2>&1
 printf '\n[formats]\ndocx = "core:office"\n' >> slopvac.toml
+cp slopvac.toml unlisted.toml
+printf '\n[hooks]\nreporters = ["rep:table"]\n' >> slopvac.toml
+h0=$(shasum -a 256 report.docx slopvac.toml)
 sv_run "reporter" "$C/r.out" "$SLOPVAC" lint --format plugin:rep:table --out "$Q/out.txt" report.docx
-grep -c "invalid value 'plugin:rep:table'" "$C/r.out" || test "$?" -eq 1
-if test -e "$Q/out.txt"; then grep -c '^R .*word/document.xml' "$Q/out.txt" || test "$?" -eq 1; else echo 0; fi
+grep -c '^R .*word/document.xml' "$Q/out.txt"
+[ "$h0" = "$(shasum -a 256 report.docx slopvac.toml)" ] && echo "inputs unchanged"
+sv_run "unlisted" "$C/r.out" "$SLOPVAC" lint --config unlisted.toml --format plugin:rep:table report.docx
+grep -o '^error\[[a-z-]*\]' "$C/r.out" | head -1
 ```
 
-- **Expect:** BLOCKED on rc10. The reporter hook reached `lint --format` after `3.0.0rc10` (#1616), and rc10 prints `reporter exit=2`, then `1` for the refused value and `0` for the report. On a later candidate, `reporter exit=1` prints, then `0` and a count above 0 of `R ... word/document.xml` lines: the hook renders the origin locator of each finding.
-- **Expect (negative):** the run changes neither `report.docx` nor the config.
-- **Trace:** `docs/contract/plugin-protocol.md` (5.2 reporters), `docs/guides/output-formats.md`.
+- **Expect:** `reporter exit=1`, then a count above 0 of `R ... word/document.xml` lines: the hook renders the origin locator of each finding. Then `inputs unchanged`. `unlisted exit=2` and `error[hook-not-allowed]`: a reporter runs only when `[hooks] reporters` lists it. <!-- 3.0: PR #1616 (reporter selector), docs/contract/config.md section 1.3.4 -->
+- **Expect (negative):** the run changes neither `report.docx` nor the config, and the unlisted selector starts no plugin.
+- **Trace:** `docs/contract/plugin-protocol.md` (5.2 reporters), `docs/contract/config.md` section 1.3.4 (`reporters`, `hook-not-allowed`), `docs/guides/output-formats.md`.
 
 ### S19 — Preview a fix on a binary file {#S19}
 
-- **Do:** run `lint --fix --dry-run` on `report.docx`.
+- **Do:** run `lint --fix --dry-run` on `report.docx` and compare the directory before and after.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j13"
+h0=$(find . -type f | sort | xargs shasum -a 256 | shasum -a 256)
 sv_run "dry run" "$C/r.out" "$SLOPVAC" lint --fix --dry-run report.docx
-grep -c 'unexpected argument' "$C/r.out"
+grep -c -E '^(\+\+\+|---) ' "$C/r.out" || test "$?" -eq 1
+[ "$h0" = "$(find . -type f | sort | xargs shasum -a 256 | shasum -a 256)" ] && echo "directory unchanged"
 ```
 
-- **Expect:** BLOCKED on rc10. The option `--dry-run` landed after `3.0.0rc10` (#1621, `docs/reference/cli.md`), and rc10 prints `dry run exit=2` and `1`. On a later candidate, `dry run exit=1` prints the findings, no diff for the file (a binary host takes no edit), and a snapshot of the fixture directory is unchanged.
-- **Expect (negative):** the file is not rewritten under either build.
-- **Trace:** `docs/reference/cli.md` (`--dry-run`), `docs/contract/positions.md`.
+- **Expect:** `dry run exit=1`: the exit code follows the report of the file as it is. Then `0`: a binary host takes no edit, so the preview holds no diff header. Then `directory unchanged`. <!-- 3.0: PR #1621 (`--dry-run`) -->
+- **Expect (negative):** the file is not rewritten.
+- **Trace:** `docs/reference/cli.md` (`--dry-run`), `docs/guides/writing-plugins.md` (binary hosts get no plugin fix), `docs/contract/positions.md`.
 
 ## Success criteria
 
@@ -504,7 +511,6 @@ grep -c 'unexpected argument' "$C/r.out"
 ## Known gaps
 
 - G1: S15 covers the parts that the guide lists and S1 to S5 leave out, one fixture per extractor. It does not cover PowerPoint comments that a legacy reply links to its parent through `p15:threadingInfo` (the fixture writes the reply as a second legacy comment), or the header and footer declarations of a presentation that sit outside `office:presentation`. A maintainer has not confirmed this gap.
-- G2: S18 (reporter hook) and S19 (`--fix --dry-run`) are BLOCKED on `3.0.0rc10`: #1616 and #1621 landed after it. They need a later candidate. Until then no run proves the reporter output or the dry-run diff on a binary file.
 - G3: S13 compares each variant with its plain fixture, so a variant whose content type is read but whose parts differ from the plain form is not covered. The encrypted OpenDocument case (S14) uses an entry whose bytes are not XML, not a real encrypted file from an office suite.
 - G4: S14 covers the budget `xml-depth` only. The other budgets (`zip-entries`, `entry`, `container`, `zip-ratio`, `input` and the XML limits) need large or crafted packages and no step runs them. A maintainer has not confirmed this gap.
 - G5: S16 routes `docx` only. No step routes a PNG or another format to a plugin, and none covers a plugin answer that declines or fails.
@@ -521,5 +527,8 @@ grep -c 'unexpected argument' "$C/r.out"
   The CLI now routes a binary format to the reader that `[formats]` names, and refuses an entry that names no reader of the format with `config-format-unclaimed`. S8 reads the linted paths from the JSON report.
   Evidence: #1139 (route a format mapped in `[formats]` to its binary extractor, `crates/slopvac/src/rule_catalog/formats.rs`), `docs/contract/config.md` 1.3.3 · by: journey-scribe (intent-gated)
 - **Δ3** 2026-12-22 · +S13, +S14, +S15, +S16, +S17, +S18, +S19 · behavior-change
-  Adds the variant suffixes, the strict, encrypted and over-deep refusals, the omitted parts, routing between two readers, the 12 report formats, the reporter hook and `--fix --dry-run`. S18 and S19 are blocked on rc10.
+  Adds the variant suffixes, the strict, encrypted and over-deep refusals, the omitted parts, routing between two readers, the 12 report formats, the reporter hook and `--fix --dry-run`.
   Evidence: #1139, #1616, #1621, `docs/contract/plugin-protocol.md` (Format ids) · by: journey-scribe (intent-gated)
+- **Δ4** 2026-12-23 · S18, S19 · behavior-change
+  A plugin reporter runs only when `[hooks] reporters` lists it, and `--fix --dry-run` previews a binary file without a diff or a write.
+  Evidence: PR #1616, PR #1621, `docs/contract/config.md` section 1.3.4 · by: journey-scribe (intent-gated)

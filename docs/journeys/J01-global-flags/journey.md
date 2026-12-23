@@ -263,7 +263,7 @@ sv_run "flag" sv.out env -u SLOPVAC_OFFLINE "$DENY" "$SLOPVAC" --offline plugins
 sv_run "env" sv.out "$DENY" env SLOPVAC_OFFLINE=1 "$SLOPVAC" plugins search terms; "$VENV/bin/python" "$JREP" codes sv.out | head -1
 ```
 
-- **Expect:** each run prints `<label> exit=2`, and the first code after it is `offline-network-needed`. The label `flag` or `env` names the source. An exit of 125 means the sandbox failed, and the step is `blocked` with triage `environment`.
+- **Expect:** each run prints `<label> exit=2`, and the first code after it is `offline-network-needed`. The label `flag` or `env` names the source. An exit of 125 means the sandbox failed: the run records the step with the reason kind `environment` (RUN-TEMPLATE.md).
 - **Expect (negative):** neither run exits 0 or prints a search result. Without the offline guard, the same command under `"$DENY"` ends with another code, so the step fails when the guard regresses.
 - **Trace:** `docs/contract/policies.md` section 1.3 (a command that needs the network exits 2 with `offline-network-needed`, and `plugins search` opens no connection), `docs/contract/plugin-index.md` section 9.
 
@@ -277,7 +277,7 @@ rc=0; env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK "$DENY" "$SLOPVAC" docto
 "$VENV/bin/python" "$JREP" get d.json ok offline.effective offline.sources update.checks
 ```
 
-- **Expect:** the status line reads `exit=0`, and the values are `true`, `false`, `[]` and `"enabled"`. An exit of 125 means the sandbox failed, and the step is `blocked` with triage `environment`.
+- **Expect:** the status line reads `exit=0`, and the values are `true`, `false`, `[]` and `"enabled"`. An exit of 125 means the sandbox failed: the run records the step with the reason kind `environment` (RUN-TEMPLATE.md).
 - **Expect (negative):** the run reports no source of offline mode and does not set `ok` to false because the network is down.
 - **Trace:** `docs/contract/policies.md` section 1.3, `docs/contract/doctor.md` sections 2.1 and 2.2.
 
@@ -310,7 +310,7 @@ for c in "rules" "explain core:orwell.unsupported-evaluative" "validate" "genre 
 done
 ```
 
-- **Expect:** part 1 prints `doctor --json: exit=0 false []` for the control and `exit=0 true ["flag"]` for each position of `--offline`. Part 2 prints `exit=1` with an escape count above 0 for the first run, the control, and `exit=1 escapes=0` for `--color never` and `--no-color`, each first and last. Part 3 prints `exit=0` for each of the thirty-six runs. An exit of 125 means the sandbox failed, and the step is `blocked` with triage `environment`.
+- **Expect:** part 1 prints `doctor --json: exit=0 false []` for the control and `exit=0 true ["flag"]` for each position of `--offline`. Part 2 prints `exit=1` with an escape count above 0 for the first run, the control, and `exit=1 escapes=0` for `--color never` and `--no-color`, each first and last. Part 3 prints `exit=0` for each of the thirty-six runs. An exit of 125 means the sandbox failed: the run records the step with the reason kind `environment` (RUN-TEMPLATE.md).
 - **Expect (negative):** the control of part 1 does not report `flag`, so a source that no flag set cannot satisfy the position checks. The control of part 2 has escape bytes, so a count of 0 proves that the flag removed them. No run exits 2 with the code `usage`, so no command refuses a global flag in either position.
 - **Trace:** `slopvac --help` (`--offline`, `--color` and `--no-color` are global options), `docs/contract/policies.md` sections 1.3 and 2.1, `docs/reference/cli.md`.
 

@@ -1,7 +1,7 @@
 ---
 id: J09
 title: Lint in an editor through the language server
-version: 2
+version: 3
 status: draft
 last_reviewed: 2026-12-13
 actors: [editor-user]
@@ -227,7 +227,7 @@ sv_run "" d.out env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK "$DENY" "$VENV
 ```
 
 - **Expect:** the run prints `exit=0`. The client prints `initialize ok server=slopvac`, a line `diagnostics a.md count=4`, a line that starts with `hover **core:`, `shutdown result=null`, `server-exit=0` and `stderr (empty)`.
-- **Expect (negative):** the session needs no network: no reply is missing, late or an error, and the server writes nothing to standard error. An exit of 125 means the sandbox failed, and the step is `blocked` with triage `environment`.
+- **Expect (negative):** the session needs no network: no reply is missing, late or an error, and the server writes nothing to standard error. An exit of 125 means the sandbox failed: the run records the step with the reason kind `environment` (RUN-TEMPLATE.md).
 - **Trace:** `docs/contract/policies.md` (`slopvac lsp` opens no connection), `docs/reference/cli.md` (`slopvac lsp`).
 
 ### S12 — Load a data plugin only after trust {#S12}
@@ -321,22 +321,22 @@ grep -E '^diagnostics' o.out | cut -d' ' -f1-4
 - **Expect (negative):** while the terms file does not load, the document shows no finding, so it is never shown as clean.
 - **Trace:** `docs/contract/config.md` section 2 (a terms file that does not load gives one `lsp-lint-incomplete` per open document; the server reads the config again when the client saves a config file or reports a change to one). The server reads a terms file again with the config and does not watch the terms file: a change to `t.toml` alone, reported through file watching, does not reload it, and this step does not assert otherwise.
 
-### S16 — Refuse a document over the size cap {#S16}
+### S16 — Refuse a document over the size cap and keep the session {#S16}
 
-- **Do:** open a document of 64 MiB and one byte.
+- **Do:** open a document of 64 MiB and one byte, then a small document. Send the large text as a full-text `didChange` of the small document, then the small text again.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j09"; rm -rf big; mkdir big; cd big; git init -q; printf 'schema_version = 3\n' > slopvac.toml
 "$VENV/bin/python" -c 'open("big.md", "w").write("a" * (64 * 1024 * 1024 + 1) + "\n")'
-printf 'We utilize the cache.\n' > small.md
-sv_run "big" o.out LSP init initialized open=big.md wait=3 open=small.md wait=3 shutdown exit
-grep -E '^(diagnostics|server-exit|stderr|error)' o.out | cut -c1-120
+printf 'We utilize the cache.\n' > small.md; cp small.md small.src
+sv_run "big" o.out LSP init initialized open=big.md wait=3 open=small.md wait=3 change=small.md:big.md wait=3 change=small.md:small.src wait=3 shutdown exit
+grep -E '^(diagnostics|server-exit|error)' o.out | cut -c1-120
 ```
 
-- **Expect:** `big exit=0` and, on 3.0, a diagnostic notice with the code `document-too-large` for `big.md`, no finding for it, then `diagnostics small.md count=4` and `server-exit=0` (`docs/contract/policies.md` line 220: the server drops the document and publishes the notice instead of findings).
-- **Expect (negative):** the session does not end with an error because one document is too large.
-- **Trace:** `docs/contract/policies.md` line 220 (document cap, language server), `crates/slopvac-lsp/src/frame.rs:39-40` (the frame cap is the document cap). Finding JV-0021.
+- **Expect:** `big exit=0`, then in order: `diagnostics big.md count=1 codes=document-too-large`, `diagnostics small.md count=4`, `diagnostics small.md count=1 codes=document-too-large`, `diagnostics small.md count=4` and `server-exit=0`. The server drops a document over the cap, publishes the notice instead of findings, and lints it again after a full-text change under the cap. <!-- 3.0: bead slopvac-8l4.23.198, PR #1644 -->
+- **Expect (negative):** the session does not end with an error because one document is too large, and no line starts with `error`.
+- **Trace:** `docs/contract/policies.md` section 1.9 (document in the language server: 64 MiB of decoded text; the frame cap is 65 MiB), PR #1644. Finding JV-0021.
 
 ### S17 — Show an unsupported diagram as an information diagnostic {#S17}
 
@@ -378,6 +378,24 @@ grep -E '^diagnostics' o.out | cut -d' ' -f1-4
 - **Expect (negative):** while the lock does not match the config, the document shows no finding of the plugin and no clean result.
 - **Trace:** `crates/slopvac/src/lsp_project.rs:359-364` (the lock pins the plugins the config lists, so a change to it loads them again), `docs/contract/plugins.md` section 8 (a data plugin loads only after the user trusts it, so the step needs `plugins trust` of a data plugin). Behaviour of 3.0 after #1608.
 
+### S19 — Refuse a ranged change and recover on a full change {#S19}
+
+- **Do:** open a document, send a `didChange` whose event carries a `range`, then a full-text change.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j09"; rm -rf rng; mkdir rng; cd rng; git init -q; printf 'schema_version = 3\n' > slopvac.toml
+printf 'We utilize the cache.\n' > r.md; cp r.md r.src
+URI="file://$PWD/r.md"
+RANGED='{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"'"$URI"'","version":5},"contentChanges":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":2}},"text":"I"}]}}'
+sv_run "ranged" o.out LSP init initialized open=r.md wait=3 "frame=$RANGED" wait=3 change=r.md:r.src wait=3 shutdown exit
+grep -E '^(diagnostics|server-exit|error)' o.out | cut -c1-120
+```
+
+- **Expect:** `ranged exit=0`, then in order: `diagnostics r.md count=4`, `diagnostics r.md count=1 codes=lsp-change-ranged`, `diagnostics r.md count=4` and `server-exit=0`. The server advertises full sync only, so it drops the document on a ranged event and lints again only on the whole text. <!-- 3.0: bead slopvac-8l4.23.198, PR #1644 -->
+- **Expect (negative):** the ranged event is never linted as the whole text: no `diagnostics r.md` line between the refusal and the full change holds findings.
+- **Trace:** `docs/contract/policies.md` section 1.9 (`lsp-change-ranged`), `docs/reference/error-codes.lock` (`lsp-change-ranged`), PR #1644.
+
 ## Success criteria
 
 - SC1: In S2 the rule ids of the language server equal the rule ids of `lint` for the same file: 4 of 4, and 0 extra.
@@ -388,6 +406,7 @@ grep -E '^diagnostics' o.out | cut -d' ' -f1-4
 - SC6: Step S11 gives the same session as S2 with egress denied, and exits 0.
 - SC7: In S12 an untrusted data plugin gives 0 plugin findings and 1 `lsp-lint-incomplete` diagnostic, and the trusted plugin gives its rule; in S13 a `[hooks]` route gives exactly 1 `window/showMessage` of level 2 that names `[hooks]`, and no other `window/showMessage`.
 - SC8: In S14 a client that offers dynamic registration gets 1 `client/registerCapability` request with 3 globs, and a client that does not gets 0. In S15 and S18 the document shows 1 `lsp-lint-incomplete` while a terms file or the lock does not load, and its findings again after the fix. In S17 the unsupported diagrams are 2 diagnostics of severity 3. S16 gives the `document-too-large` notice for the 64 MiB document and keeps the server running.
+- SC9: In S16 and S19, each of the 2 oversized documents and the 1 ranged change gets a diagnostic with its code and no finding, the session goes on, the next full text under the cap gets 4 findings again, and the server exits 0.
 
 ## Known gaps
 
@@ -406,3 +425,6 @@ grep -E '^diagnostics' o.out | cut -d' ' -f1-4
 - **Δ2** 2026-12-22 · +S12, +S13 · behavior-change
   The language server loads a listed data plugin only when it is trusted, and shows `plugin-untrusted` on the config and `lsp-lint-incomplete` on each open document otherwise. It runs no code hook, drops `[hooks]` routes and says so once per workspace with `hooks-not-in-lsp`.
   Evidence: PR #1608, `docs/contract/policies.md` (`hooks-not-in-lsp`), `docs/contract/plugins.md` section 8 · by: coder agent (intent-gated)
+- **Δ3** 2026-12-23 · S16, +S19 · behavior-change
+  A document over the 64 MiB cap gets `document-too-large` and the session goes on, for `didOpen` and a full-text `didChange`. A `didChange` event with a `range` is refused with `lsp-change-ranged`.
+  Evidence: PR #1644, `docs/contract/policies.md` section 1.9 · by: journey-scribe (intent-gated)

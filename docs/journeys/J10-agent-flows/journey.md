@@ -330,7 +330,8 @@ sv_run "same" o.txt "$SLOPVAC" review big-fact.md --original big-old.md --dry-ru
 ### S14 — Run a review against a live provider {#S14}
 
 - **Do:** this step does not run in a forecast run. `review` without `--dry-run` against a hosted model sends the document to a vendor and may cost money, and a validation run makes no live call. S19 runs the same command against a scripted local provider.
-- **Expect:** none. The step is `blocked` with triage `environment` and the reason "live model call, outside the forecast runs". A validator with an approved budget runs it once per release: it trusts a provider plugin that holds the credentials, sets `[review] provider` and `model`, and checks the exit code and the keys of the JSON, never the wording of the model's answer.
+- **Needs:** an approved budget for one live model call per release. A run without it records the reason kind `environment`.
+- **Expect:** a validator with the budget runs it once per release: it trusts a provider plugin that holds the credentials, sets `[review] provider` and `model`, and checks the exit code and the keys of the JSON, never the wording of the model's answer.
 - **Trace:** `slopvac prime review` (a model provider is a plugin that runs only after `slopvac plugins trust` and a `[review] provider` entry), `docs/contract/policies.md` lines 160-167.
 
 ### S15 — List the claims that a revision changed {#S15}
@@ -550,7 +551,7 @@ sv_run "plugin topic" q.txt "$SLOPVAC" prime write; grep -c 'Plugin marker line'
 - SC3: S8 gives 6 of 6 harnesses whose files equal the `--list` row, and 2 of 2 `--agent` installs add the reviewer file.
 - SC4: S7, S9 and S10 leave the text of the user outside the managed block byte for byte as it was.
 - SC5: S12 gives 3 of 3 automatic review types for the three revisions and keeps each of the 3 explicit types it is given. S13 gives 4 of 4 refusals with exit 2, and its plan with the same model on both sides exits 0 with a notice.
-- SC6: No step calls a hosted model provider: S14 is the only step that would, and it is `blocked`. S19 gives 6 of 6 runs with the documented result against a scripted local provider, and 0 runs reach a model host.
+- SC6: Only S14 calls a hosted model provider, once per release with an approved budget. S19 gives 6 of 6 runs with the documented result against a scripted local provider, and 0 runs reach a model host.
 - SC7: S17 gives 7 of 7 setup documents whose `exit` equals the exit code and whose file states match the Expect, and S18 gives 5 of 5 refusals with exit 2 and no file written.
 - SC8: S20 plans 0 files, refuses the workflow file without `--allow-path` with 0 files written, writes both with it and removes both. S21 gives the same bytes for no `[guidance]` table, `level = "standard"` and `--level default`, and the notes follow the built-in text under their own heading.
 
