@@ -20,6 +20,9 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.ci_plan_runner import run_plan_outputs
+from tests.workflow_expr import evaluate as evaluate_expr
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "ci" / "os_surface.py"
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -42,31 +45,37 @@ def workflow(name: str) -> dict:
     return yaml.safe_load((WORKFLOWS / name).read_text())
 
 
-def plan_outputs(event: str, files: list[str]) -> dict[str, list[str]]:
-    """The leg names under each output the `plan` step writes."""
+def run_plan(environ: dict[str, str]) -> dict[str, str]:
+    """The raw `name=value` lines the `plan` step writes, keys kept."""
     with tempfile.TemporaryDirectory() as where:
         out = Path(where) / "github-output"
         out.write_text("")
-        environ = {
-            "EVENT_NAME": event,
-            "CHANGED_FILES": json.dumps(files),
-            "GITHUB_OUTPUT": str(out),
-        }
-        assert SURFACE.plan(environ) == 0
+        assert SURFACE.plan({**environ, "GITHUB_OUTPUT": str(out)}) == 0
         pairs = [line.split("=", 1) for line in out.read_text().splitlines()]
-    return {k: [row["name"] for row in json.loads(v)] for k, v in pairs}
+    return {k: v for k, v in pairs}
+
+
+def leg_names(raw: dict[str, str]) -> dict[str, list[str]]:
+    return {k: [row["name"] for row in json.loads(v)] for k, v in raw.items()}
+
+
+def plan_outputs(event: str, files: list[str] | str) -> dict[str, list[str]]:
+    """The leg names under each output the `plan` step writes, keys kept apart."""
+    text = files if isinstance(files, str) else json.dumps(files)
+    return leg_names(run_plan({"EVENT_NAME": event, "CHANGED_FILES": text}))
 
 
 def planned(event: str, files: list[str] | str) -> list[str]:
-    """Every leg the `plan` step runs for `event` and the changed `files`, blocking or not."""
-    text = files if isinstance(files, str) else json.dumps(files)
-    with tempfile.TemporaryDirectory() as where:
-        out = Path(where) / "github-output"
-        out.write_text("")
-        environ = {"EVENT_NAME": event, "CHANGED_FILES": text, "GITHUB_OUTPUT": str(out)}
-        assert SURFACE.plan(environ) == 0
-        pairs = [line.split("=", 1) for line in out.read_text().splitlines()]
-    return [row["name"] for _, v in pairs for row in json.loads(v)]
+    """Every leg `plan` runs for `event` and `files`, blocking or not.
+
+    Each leg must sit under the output of the job that runs it: macOS under the
+    report-only output, every other leg under the blocking one.
+    """
+    out = plan_outputs(event, files)
+    assert set(out) == {"os_legs", "os_legs_report_only"}
+    assert all(n != "macos-arm64" for n in out["os_legs"])
+    assert all(n == "macos-arm64" for n in out["os_legs_report_only"])
+    return [*out["os_legs"], *out["os_legs_report_only"]]
 
 
 LINUX = ["linux-arm64", "linux-x64-musl"]
@@ -401,18 +410,9 @@ def git(repo: Path, *args: str) -> str:
 
 def plan_in(repo: Path, monkeypatch, event: str, base: str) -> list[str]:
     monkeypatch.setattr(SURFACE, "ROOT", repo)
-    with tempfile.TemporaryDirectory() as where:
-        out = Path(where) / "github-output"
-        out.write_text("")
-        environ = {
-            "EVENT_NAME": event,
-            "CHANGED_FILES": "[]",
-            "BASE_SHA": base,
-            "GITHUB_OUTPUT": str(out),
-        }
-        assert SURFACE.plan(environ) == 0
-        pairs = [line.split("=", 1) for line in out.read_text().splitlines()]
-    return [row["name"] for _, v in pairs for row in json.loads(v)]
+    raw = run_plan({"EVENT_NAME": event, "CHANGED_FILES": "[]", "BASE_SHA": base})
+    out = leg_names(raw)
+    return [*out["os_legs"], *out["os_legs_report_only"]]
 
 
 def test_a_deleted_surface_file_runs_its_leg_though_changed_files_omits_it(
@@ -454,3 +454,74 @@ def test_the_report_only_job_is_not_a_ci_gate_need():
         jobs["rust-os-macos"]["strategy"]["matrix"]["include"]
         == "${{ fromJSON(needs.changes.outputs.os_legs_report_only) }}"
     )
+
+
+def selected_jobs(event: str, files: list[str]) -> dict[str, bool]:
+    """Which of `rust-os` and `rust-os-macos` run: their `if`, read against the real outputs.
+
+    `os_legs` and `os_legs_report_only` come from `os_surface.py plan`; the `rust-os`
+    output comes from ci_plan.py, fed `os_legs` as test.yml feeds it.
+    """
+    raw = run_plan({"EVENT_NAME": event, "CHANGED_FILES": json.dumps(files)})
+    written, _ = run_plan_outputs({"EVENT_NAME": event, "OS_LEGS": raw["os_legs"]})
+    assert written is not None
+    context = {
+        "github.event_name": event,
+        "needs.changes.result": "success",
+        "needs.changes.outputs.os_legs": raw["os_legs"],
+        "needs.changes.outputs.os_legs_report_only": raw["os_legs_report_only"],
+        "needs.changes.outputs.rust-os": written["rust-os"],
+    }
+    jobs = workflow("test.yml")["jobs"]
+    return {
+        name: evaluate_expr(
+            re.sub(r"outputs\['([\w-]+)'\]", r"outputs.\1", jobs[name]["if"]), context
+        )
+        for name in ("rust-os", "rust-os-macos")
+    }
+
+
+@pytest.mark.parametrize(
+    ("event", "files", "blocking", "report_only", "runs"),
+    [
+        (
+            "merge_group",
+            ["crates/slopvac-fs/src/acl.rs"],
+            [],
+            ["macos-arm64"],
+            {"rust-os": False, "rust-os-macos": True},
+        ),
+        (
+            "merge_group",
+            ["crates/slopvac-comments/src/lib.rs"],
+            ["linux-arm64", "linux-arm64-musl"],
+            [],
+            {"rust-os": True, "rust-os-macos": False},
+        ),
+        (
+            "merge_group",
+            ["Cargo.lock"],
+            [*LINUX, "linux-arm64-musl"],
+            ["macos-arm64"],
+            {"rust-os": True, "rust-os-macos": True},
+        ),
+        (
+            "pull_request",
+            ["crates/slopvac-fs/src/acl.rs"],
+            [],
+            [],
+            {"rust-os": False, "rust-os-macos": False},
+        ),
+        (
+            "pull_request",
+            ["Cargo.lock"],
+            LINUX,
+            [],
+            {"rust-os": True, "rust-os-macos": False},
+        ),
+    ],
+)
+def test_the_jobs_the_planner_outputs_select(event, files, blocking, report_only, runs):
+    out = plan_outputs(event, files)
+    assert out == {"os_legs": blocking, "os_legs_report_only": report_only}
+    assert selected_jobs(event, files) == runs

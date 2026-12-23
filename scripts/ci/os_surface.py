@@ -10,13 +10,16 @@ Subcommands:
 
   plan        For test.yml's `changes` job. Reads EVENT_NAME, CHANGED_FILES (the JSON
               array of ci-workflows' actions/changed-files) and BASE_SHA, whose diff to HEAD
-              adds the deleted paths that list leaves out, and writes `os_legs`, the matrix
-              rows of the `rust-os` job, to GITHUB_OUTPUT. A pull request runs the Linux legs
-              whose surface it touches, except linux-arm64-musl; macOS never runs on one. A merge group runs
-              every leg whose surface it touches. Any other event runs none here: nightly.yml
-              and publish-pypi.yml run every leg through heavy.yml. A root config file, a
-              lockfile, a workflow, a shared CI input, an unclassified path or an unreadable
-              file list runs every leg the event allows.
+              adds the deleted paths that list leaves out, and writes two outputs to
+              GITHUB_OUTPUT: `os_legs`, the matrix rows of the blocking `rust-os` job, and
+              `os_legs_report_only`, the rows of the `rust-os-macos` job, which ci-gate does
+              not need (a temporary split). macOS is the only report-only leg. A pull request
+              runs the Linux legs whose surface it touches, except linux-arm64-musl; macOS
+              never runs on one. A merge group runs every leg whose surface it touches. Any
+              other event runs none here: nightly.yml and publish-pypi.yml run every leg
+              through heavy.yml. A root config file, a lockfile, a workflow, a shared CI
+              input, an unclassified path or an unreadable file list runs every leg the event
+              allows.
   args LEG    Print the cargo nextest arguments of the leg's test set, one per line.
   run LEG -- ARGS
               Run `cargo nextest run` on the leg's test set, with ARGS after the selection.
