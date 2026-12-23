@@ -16,16 +16,18 @@ use std::path::Path;
 
 use semver::Version;
 use slopvac_model::{ApiVersion, PackId};
-#[cfg(feature = "test-support")]
-use slopvac_plugins::extract::tree_hash_capturing_files_observed;
 use slopvac_plugins::extract::{ExecSource, ExtractError, Limits as ExtractLimits, TreeHash};
+#[cfg(feature = "test-support")]
+use slopvac_plugins::extract::{
+    tree_hash_capturing_files_observed, tree_hash_keeping_small_observed,
+};
 use slopvac_plugins::lock::{LockedPack, Lockfile, PackId as LockPackId, PackKind as LockKind};
 use slopvac_plugins::provenance::{ProvenanceError, ProvenanceStore};
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PublicKey, RESERVED_ID};
 #[cfg(feature = "test-support")]
 use slopvac_plugins::sync::OpenedDir;
-use slopvac_plugins::sync::{Store, SyncError};
+use slopvac_plugins::sync::{Store, SyncError, VerifiedTree};
 use slopvac_plugins::{PluginError, Reported, RunError};
 use slopvac_rules::{CompileOptions, RuleSet};
 
@@ -39,8 +41,17 @@ use crate::{Budget, Limits, LoadedPack, Manifest, PackError, PackKind, Packs, So
 #[cfg(feature = "test-support")]
 type HashObserver<'a> = &'a mut dyn FnMut(&str, &Path);
 
-/// Most bytes of one plugin tree a load keeps in memory.
+/// The callback behind a [`HashObserver`], whatever the borrow that reaches it.
+#[cfg(feature = "test-support")]
+type Observer<'a> = dyn FnMut(&str, &Path) + 'a;
+
+/// Most bytes of the tree of one data plugin a load keeps in memory (policies.md, section 1.9).
 const PLUGIN_TREE_CAP: u64 = 32 << 20;
+
+/// The largest file of a code plugin a load keeps in memory: the largest cap of any file the
+/// loader reads, the rule-file cap. A larger file, such as the plugin's program, is hashed as a
+/// stream and only its name is kept.
+const CODE_FILE_CAP: u64 = slopvac_rules::MAX_RULE_FILE_BYTES;
 
 /// Why the synced plugins did not load. Every text comes from the message catalog.
 #[derive(Debug, thiserror::Error)]
@@ -615,12 +626,15 @@ pub fn load_synced(
 /// that crosses a budget, so no later pack is read. A caller that loaded the core pack through
 /// the same `budget` makes the budget cover the whole run.
 ///
-/// A load keeps the files of one plugin tree in memory while it hashes them, up to 32 MiB in all.
-/// A larger tree is refused with [`SyncedError::TooLarge`], which says the tree is too big for
-/// a load and nothing about its integrity.
+/// A load keeps the files of a data plugin's tree in memory while it hashes them, up to 32 MiB in
+/// all. A larger tree is refused with [`SyncedError::TooLarge`], which says the tree is too big
+/// for a load and nothing about its integrity. A code plugin's tree has no such cap: the load
+/// keeps each file of at most 2 MiB, the rule-file cap, and hashes a larger one, such as the
+/// plugin's program, as a stream without keeping it. A provided file over that size is refused
+/// as too large for its kind.
 ///
 /// # Errors
-/// As [`load_synced`], [`SyncedError::TooLarge`] for a tree over that limit, and
+/// As [`load_synced`], [`SyncedError::TooLarge`] for a data plugin's tree over that limit, and
 /// [`PackError::Budget`] (wrapped in [`SyncedError::Pack`]) when a budget is crossed.
 #[expect(
     clippy::too_many_arguments,
@@ -776,31 +790,103 @@ pub fn installed_provides(
             });
         }
     };
-    let files = match tree.hash_capturing_files(PLUGIN_TREE_CAP) {
-        Ok((hash, files)) if hash == tree.hash => files,
-        Ok(_) => return Err(SyncedError::Tampered { id }),
-        Err(ExtractError::CaptureLimit { cap, .. }) => {
-            return Err(SyncedError::TooLarge {
-                id,
-                part: crate::messages::TooLargePart::Tree,
-                cap,
-            });
-        }
-        Err(source) => {
-            return Err(SyncedError::StoreUnreadable {
-                id,
-                source: Box::new(SyncError::Extract {
-                    id: locked.id.clone(),
-                    source,
-                }),
-            });
-        }
-    };
+    let source = hash_and_keep(
+        locked,
+        &tree,
+        #[cfg(feature = "test-support")]
+        None,
+    )?;
     let origin = match locked.kind {
         LockKind::Data => Source::Pack,
         LockKind::Code => Source::Plugin,
     };
-    Ok(crate::expanded_provides(&MemorySource::new(files), origin)?)
+    Ok(crate::expanded_provides(&source, origin)?)
+}
+
+/// Hash `tree` in one pass that keeps the files a load of `locked` can read, so the pack is read
+/// from the bytes the hash covers and no file is opened a second time. A data plugin keeps every
+/// file, up to [`PLUGIN_TREE_CAP`] in all. A code plugin keeps each file of at most
+/// [`CODE_FILE_CAP`] and hashes a larger one as a stream without keeping it, so its program
+/// may be as large as the tree budget allows: policies.md, section 1.9, caps only its manifest,
+/// at 1 MiB. A file that grows past its cap while it is read is listed as over, so its own read
+/// reports it.
+fn hash_and_keep(
+    locked: &LockedPack,
+    tree: &VerifiedTree,
+    #[cfg(feature = "test-support")] observer: Option<&mut Observer<'_>>,
+) -> Result<MemorySource, SyncedError> {
+    let id = locked.id.to_string();
+    #[cfg(feature = "test-support")]
+    let opened = tree.opened.as_ref().map(OpenedDir::dir);
+    let hashed = match locked.kind {
+        LockKind::Data => {
+            #[cfg(feature = "test-support")]
+            let hashed = match observer {
+                Some(observer) => tree_hash_capturing_files_observed(
+                    &tree.dir,
+                    opened,
+                    PLUGIN_TREE_CAP,
+                    tree.exec,
+                    observer,
+                ),
+                None => tree.hash_capturing_files(PLUGIN_TREE_CAP),
+            };
+            #[cfg(not(feature = "test-support"))]
+            let hashed = tree.hash_capturing_files(PLUGIN_TREE_CAP);
+            hashed.map(|(hash, files)| (hash, MemorySource::new(files)))
+        }
+        LockKind::Code => {
+            #[cfg(feature = "test-support")]
+            let hashed = match observer {
+                Some(observer) => tree_hash_keeping_small_observed(
+                    &tree.dir,
+                    opened,
+                    CODE_FILE_CAP,
+                    tree.exec,
+                    observer,
+                ),
+                None => tree.hash_keeping_small(CODE_FILE_CAP),
+            };
+            #[cfg(not(feature = "test-support"))]
+            let hashed = tree.hash_keeping_small(CODE_FILE_CAP);
+            hashed.map(|(hash, kept)| (hash, MemorySource::with_over(kept.files, kept.over)))
+        }
+    };
+    match hashed {
+        Ok((hash, source)) if hash == tree.hash => Ok(source),
+        // Only a hash that was computed and differs is tampering.
+        Ok(_) => Err(SyncedError::Tampered { id }),
+        // A code plugin keeps its manifest under its own cap and lists any other file over its
+        // cap, so only its manifest stops the pass. A data plugin's cap is its whole tree, so
+        // whichever file crosses it, the manifest included, the tree is over.
+        Err(ExtractError::CaptureLimit { path, cap }) => Err(SyncedError::TooLarge {
+            id,
+            part: too_large_part(locked.kind == LockKind::Code, &path),
+            cap,
+        }),
+        // A failed read, a link or another file that is not regular: the walk did not finish,
+        // so nothing was compared.
+        Err(source) => Err(SyncedError::StoreUnreadable {
+            id,
+            source: Box::new(SyncError::Extract {
+                id: locked.id.clone(),
+                source,
+            }),
+        }),
+    }
+}
+
+/// The part of a plugin that a capture limit on the file `path` names. A pass that caps the
+/// manifest on its own (`manifest_capped`: the archive pass, and the tree pass of a code plugin)
+/// names the manifest when it crossed that cap. A data plugin's tree pass counts every file
+/// against one tree budget, so a limit there is the tree's even when the manifest is the file
+/// that crossed it.
+fn too_large_part(manifest_capped: bool, path: &str) -> crate::messages::TooLargePart {
+    if manifest_capped && path == crate::MANIFEST_FILE {
+        crate::messages::TooLargePart::Manifest
+    } else {
+        crate::messages::TooLargePart::Tree
+    }
 }
 
 #[expect(
@@ -849,6 +935,17 @@ fn load_inner(
             // The cached archive hashes to something other than the lock pins: a hash was
             // computed and does not match.
             Err(SyncError::DigestMismatch { .. }) => return Err(SyncedError::Tampered { id }),
+            // The archive pass keeps only the manifest, under its 1 MiB cap.
+            Err(SyncError::Extract {
+                source: ExtractError::CaptureLimit { path, cap },
+                ..
+            }) => {
+                return Err(SyncedError::TooLarge {
+                    id,
+                    part: too_large_part(true, &path),
+                    cap,
+                });
+            }
             Err(source) => {
                 return Err(SyncedError::StoreUnreadable {
                     id,
@@ -856,44 +953,12 @@ fn load_inner(
                 });
             }
         };
-        // One pass hashes the tree and keeps its files, so the pack below is read from the
-        // bytes the hash covers and no file is opened a second time.
-        #[cfg(feature = "test-support")]
-        let hashed = match after_hash.as_deref_mut() {
-            Some(observer) => tree_hash_capturing_files_observed(
-                &tree.dir,
-                tree.opened.as_ref().map(OpenedDir::dir),
-                PLUGIN_TREE_CAP,
-                tree.exec,
-                observer,
-            ),
-            None => tree.hash_capturing_files(PLUGIN_TREE_CAP),
-        };
-        #[cfg(not(feature = "test-support"))]
-        let hashed = tree.hash_capturing_files(PLUGIN_TREE_CAP);
-        let files = match hashed {
-            Ok((hash, files)) if hash == tree.hash => files,
-            // Only a hash that was computed and differs is tampering.
-            Ok(_) => return Err(SyncedError::Tampered { id }),
-            Err(ExtractError::CaptureLimit { cap, .. }) => {
-                return Err(SyncedError::TooLarge {
-                    id,
-                    part: crate::messages::TooLargePart::Tree,
-                    cap,
-                });
-            }
-            // A failed read, a link or another file that is not regular: the walk did not
-            // finish, so nothing was compared.
-            Err(source) => {
-                return Err(SyncedError::StoreUnreadable {
-                    id,
-                    source: Box::new(SyncError::Extract {
-                        id: locked.id.clone(),
-                        source,
-                    }),
-                });
-            }
-        };
+        let source = hash_and_keep(
+            &locked,
+            &tree,
+            #[cfg(feature = "test-support")]
+            after_hash.as_deref_mut(),
+        )?;
         let origin = match locked.kind {
             LockKind::Data => Source::Pack,
             LockKind::Code => Source::Plugin,
@@ -904,7 +969,6 @@ fn load_inner(
         // budget charge, but not before the integrity pass reads the files from disk. An
         // unreadable file in an untrusted plugin reports `SyncedError::StoreUnreadable`,
         // because the install is damaged whatever its trust state.
-        let source = MemorySource::new(files);
         // `load_checked` reads the manifest before it calls the check, so the captured bytes
         // are there whenever the check runs.
         let manifest_bytes = source.bytes(crate::MANIFEST_FILE).unwrap_or_default();

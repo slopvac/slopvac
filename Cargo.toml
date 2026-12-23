@@ -257,6 +257,11 @@ opt-level = 3
 [profile.release.package.slopvac-engine]
 opt-level = 3
 
+# A run hashes the whole tree of each code plugin it loads, and a compiled TypeScript plugin is
+# one executable of about 150 MB, so sha2 stays at opt-level 3 like the hot crates above.
+[profile.release.package.sha2]
+opt-level = 3
+
 # The binary that CodSpeed runs (codspeed.yml, `exec` entries): the release settings with the
 # symbols kept, because flamegraphs of a stripped binary show only unknown symbols.
 [profile.codspeed]

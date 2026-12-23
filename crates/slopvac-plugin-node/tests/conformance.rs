@@ -19,6 +19,11 @@
 //! The `ci` and `ci-pr` profiles leave this binary out, since their runners have no Bun; the
 //! `ts-referee` profile runs it nightly and in the release gate
 //! (`.github/workflows/ts-sdk-referee.yml`).
+//!
+//! One more test runs the compiled tagger fifty times to each ending, `shutdown` then `exit`
+//! and `exit` alone, with its input held open so only `exit` can end it, and the referee's P11
+//! and P13 fifty times, so an exit that is ignored, races the runtime's teardown, aborts or
+//! loses the status fails it.
 #![cfg(unix)]
 
 use std::collections::BTreeMap;
@@ -151,10 +156,21 @@ mod referee {
     /// Run the suite against `example` and return each case's status, with whether the
     /// referee exited 0 (every applicable case passed).
     fn run(python: &[String], example: &str, exe: &Path) -> (bool, BTreeMap<String, String>) {
+        run_only(python, example, exe, None)
+    }
+
+    /// [`run`] for the cases `only` names, comma-separated, or every case for `None`.
+    pub(super) fn run_only(
+        python: &[String],
+        example: &str,
+        exe: &Path,
+        only: Option<&str>,
+    ) -> (bool, BTreeMap<String, String>) {
         let dir = Path::new(ROOT).join("crates/slopvac-plugin/tests/conformance");
         let out = Command::new(&python[0])
             .args(&python[1..])
             .args(["-m", "slopvac_plugin.conformance", "--format", "json"])
+            .args(only.map(|cases| ["--only", cases]).into_iter().flatten())
             .arg("--manifest")
             .arg(dir.join(format!("{example}.declaration.json")))
             .arg("--inputs")
@@ -247,4 +263,143 @@ fn every_other_typescript_example_passes_the_referee() {
     for (name, exe) in built {
         referee::check(&python, &name, &exe);
     }
+}
+
+/// One `Content-Length` frame of the JSON-RPC message `message`.
+#[cfg(test)]
+fn frame(message: &Value) -> Vec<u8> {
+    let body = message.to_string();
+    let mut out = format!("Content-Length: {}\r\n\r\n", body.len()).into_bytes();
+    out.extend_from_slice(body.as_bytes());
+    out
+}
+
+/// How long one exchange waits for a reply or for the exit before it kills the plugin. The
+/// host's own kill comes two seconds after `exit` (plugin-protocol.md, section 3).
+#[cfg(test)]
+const EXCHANGE_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Read one `Content-Length` frame from `out` and parse its body, or `None` at the end of the
+/// output.
+#[cfg(test)]
+fn read_frame(out: &mut impl std::io::BufRead) -> Option<Value> {
+    let mut length = None;
+    loop {
+        let mut line = String::new();
+        if out.read_line(&mut line).ok()? == 0 {
+            return None;
+        }
+        let line = line.trim_end();
+        if line.is_empty() {
+            break;
+        }
+        if let Some(n) = line.strip_prefix("Content-Length: ") {
+            length = Some(n.parse::<usize>().ok()?);
+        }
+    }
+    let mut body = vec![0; length?];
+    out.read_exact(&mut body).ok()?;
+    serde_json::from_slice(&body).ok()
+}
+
+/// Run one exchange with `exe` and return how it ended: `initialize` and `initialized`, then
+/// `shutdown` when `shut_down`, then `exit`. Each reply is read and checked before the next
+/// message, and standard input stays open until the plugin exits, so only `exit` can end it:
+/// an end of input gives the same statuses and would hide a plugin that ignores `exit`. A step
+/// that takes longer than [`EXCHANGE_LIMIT`] kills the plugin and fails.
+#[cfg(test)]
+fn exchange(exe: &Path, shut_down: bool) -> std::process::ExitStatus {
+    use std::io::{BufReader, Write as _};
+    use std::process::Stdio;
+    use std::time::Instant;
+    let mut child = Command::new(exe)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap());
+    let (frames, replies) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        while let Some(frame) = read_frame(&mut output) {
+            if frames.send(frame).is_err() {
+                break;
+            }
+        }
+    });
+    let reply = |child: &mut std::process::Child| {
+        replies.recv_timeout(EXCHANGE_LIMIT).unwrap_or_else(|e| {
+            let _ = child.kill();
+            panic!("no reply ({e}); the plugin was killed")
+        })
+    };
+    let mut send = |message: Value| input.write_all(&frame(&message)).unwrap();
+    send(serde_json::json!({
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": {
+            "protocolVersion": 2, "minProtocolVersion": 1,
+            "hostInfo": {"name": "exit-loop", "version": "1"},
+            "capabilities": {"hooks": ["tagger"], "features": []},
+            "offline": true,
+            "limits": {"maxMessageBytes": 16_777_216, "maxBatchDocuments": 64},
+        },
+    }));
+    let initialized = reply(&mut child);
+    assert_eq!(initialized["id"], 1, "{initialized}");
+    assert_eq!(initialized["result"]["protocolVersion"], 1, "{initialized}");
+    send(serde_json::json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}));
+    if shut_down {
+        send(serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "shutdown"}));
+        assert_eq!(
+            reply(&mut child),
+            serde_json::json!({"jsonrpc": "2.0", "id": 2, "result": null})
+        );
+    }
+    send(serde_json::json!({"jsonrpc": "2.0", "method": "exit"}));
+    let end = Instant::now() + EXCHANGE_LIMIT;
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() >= end {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("the plugin ignored `exit` with its input open; it was killed");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    drop(input);
+    status
+}
+
+/// The compiled plugin ends the process with the driver's status, never aborts and never loses
+/// it at exit (plugin-protocol.md, section 3, step 5). Fifty exchanges of each ending, with
+/// input held open so only `exit` can end the plugin, and fifty runs of the referee's P11 and
+/// P13 catch an exit that races the runtime's teardown.
+#[test]
+fn the_typescript_tagger_exits_with_the_protocol_status_on_every_run() {
+    use std::os::unix::process::ExitStatusExt as _;
+    let Some(python) = referee::python() else {
+        return;
+    };
+    let Some(built) = referee::examples(&["tagger"]) else {
+        return;
+    };
+    let exe = &built["tagger"];
+    let mut wrong = Vec::new();
+    for run in 0..50 {
+        for (shut_down, want) in [(true, 0), (false, 1)] {
+            let status = exchange(exe, shut_down);
+            if status.code() != Some(want) {
+                wrong.push((run, want, status.code(), status.signal()));
+            }
+        }
+        let (passed, statuses) = referee::run_only(&python, "tagger", exe, Some("P11,P13"));
+        if !passed {
+            wrong.push((run, -1, None, None));
+            eprintln!("run {run}: {statuses:?}");
+        }
+    }
+    assert!(wrong.is_empty(), "(run, wanted, status, signal): {wrong:?}");
 }

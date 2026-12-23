@@ -1863,6 +1863,11 @@ enum Keep<'a> {
     Sized(&'a str, u64),
     /// Every file, up to this many bytes in all.
     All(u64),
+    /// Every file of at most this many bytes. A larger file is hashed as a stream and only its
+    /// name is kept, and so is one that grows past the cap while it is read. The manifest at
+    /// the root is the exception: it is kept up to [`MAX_CAPTURE_BYTES`], and a larger one is a
+    /// capture limit. The tree budget bounds the total.
+    Each(u64),
 }
 
 /// The capture buffer could not be allocated. It is the inner error of the `io::Error` that a
@@ -2267,6 +2272,93 @@ pub fn tree_hash_capturing_files_in(
     hash_walk_in(dir, Some(opened), &Keep::All(cap), exec, &mut |_, _| {})
 }
 
+/// What [`tree_hash_keeping_small_as`] read: every file of at most the cap, by relative path, as
+/// the pass hashed it, and the names of the larger files, which the pass hashed as a stream and
+/// did not keep.
+#[derive(Debug, Default)]
+pub struct SmallFiles {
+    /// The bytes of each file at or under the cap.
+    pub files: std::collections::BTreeMap<String, Vec<u8>>,
+    /// The files over the cap.
+    pub over: std::collections::BTreeSet<String>,
+}
+
+/// [`tree_hash_as`], and every file of at most `per_file` bytes as the same pass hashed it. A
+/// larger file is hashed as a stream and never held in memory, so a code plugin whose program is
+/// one large executable loads without keeping it. The tree budget bounds what is kept.
+///
+/// The manifest at the root is always kept, up to 1 MiB, as [`tree_hash_capturing_as`] keeps it.
+/// A file that grows past `per_file` while the pass reads it is hashed to its end and listed in
+/// [`SmallFiles::over`].
+///
+/// # Errors
+/// As [`tree_hash_as`], and [`ExtractError::CaptureLimit`] for a manifest over 1 MiB, naming it.
+pub fn tree_hash_keeping_small_as(
+    dir: &Path,
+    per_file: u64,
+    exec: ExecSource,
+) -> Result<(TreeHash, SmallFiles), ExtractError> {
+    tree_hash_keeping_small(dir, None, per_file, exec, &mut |_, _| {})
+}
+
+/// [`tree_hash_keeping_small_as`] from the open directory `opened`, whose path is `dir`, as
+/// [`tree_hash_capturing_files_in`] walks it.
+///
+/// # Errors
+/// As [`tree_hash_keeping_small_as`].
+pub fn tree_hash_keeping_small_in(
+    opened: &cap_std::fs::Dir,
+    dir: &Path,
+    per_file: u64,
+    exec: ExecSource,
+) -> Result<(TreeHash, SmallFiles), ExtractError> {
+    tree_hash_keeping_small(dir, Some(opened), per_file, exec, &mut |_, _| {})
+}
+
+/// Test seam: [`tree_hash_keeping_small_as`], with `after_hash` called for each file right after
+/// the pass has read it.
+///
+/// # Errors
+/// As [`tree_hash_keeping_small_as`].
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub fn tree_hash_keeping_small_observed(
+    dir: &Path,
+    opened: Option<&cap_std::fs::Dir>,
+    per_file: u64,
+    exec: ExecSource,
+    after_hash: &mut dyn FnMut(&str, &Path),
+) -> Result<(TreeHash, SmallFiles), ExtractError> {
+    tree_hash_keeping_small(dir, opened, per_file, exec, after_hash)
+}
+
+fn tree_hash_keeping_small(
+    dir: &Path,
+    opened: Option<&cap_std::fs::Dir>,
+    per_file: u64,
+    exec: ExecSource,
+    after_hash: &mut dyn FnMut(&str, &Path),
+) -> Result<(TreeHash, SmallFiles), ExtractError> {
+    let walked = hash_walk_with(
+        dir,
+        &Keep::Each(per_file),
+        after_hash,
+        &mut Hooks::default(),
+        &Walk {
+            opened,
+            ..Walk::new(exec)
+        },
+        None,
+    )?;
+    Ok((
+        walked.hash,
+        SmallFiles {
+            files: walked.kept,
+            over: walked.unkept,
+        },
+    ))
+}
+
 /// What one pass over a tree gives a spawn: the hash, every file by relative path, and the files
 /// that have the execute bit in the hash. The executable files are metadata of the pass: no file
 /// stands in for them.
@@ -2443,6 +2535,8 @@ impl Level {
 struct Walked {
     hash: TreeHash,
     kept: std::collections::BTreeMap<String, Vec<u8>>,
+    /// The files that [`Keep::Each`] hashed without keeping them.
+    unkept: std::collections::BTreeSet<String>,
     executable: Vec<String>,
 }
 
@@ -2519,6 +2613,7 @@ fn hash_walk_with(
     let mut budget = tree_budget;
     let mut sidecar: Option<Vec<u8>> = None;
     let mut captured = std::collections::BTreeMap::new();
+    let mut unkept = std::collections::BTreeSet::new();
     let mut keep_left = match keep {
         Keep::All(total) => *total,
         _ => 0,
@@ -2572,12 +2667,23 @@ fn hash_walk_with(
                 Keep::Nothing => false,
                 Keep::File(name) | Keep::Sized(name, _) => *name == rel,
                 Keep::All(_) => true,
+                // The manifest is always kept, under its own cap, so an oversized one is a
+                // capture limit that names it and never a file the load lists as over.
+                Keep::Each(cap) => rel == MANIFEST_FILE || meta.len() <= *cap,
             };
+            if !wanted && matches!(keep, Keep::Each(_)) {
+                unkept.insert(rel.clone());
+            }
+            // A file other than the manifest that [`Keep::Each`] keeps is hashed to its end even
+            // when it grows past the cap during the read. It is then listed as over, as it would
+            // have been had it been that large before the read, so its own read reports it.
+            let lists_growth = matches!(keep, Keep::Each(_)) && rel != MANIFEST_FILE;
             // The capture cap is checked first, before the tree budget, so a file over
             // both is a capture limit and never a tree size violation.
             let (capture_cap, reported_cap) = match keep {
                 Keep::All(total) => (keep_left, *total),
-                Keep::Sized(_, cap) => (*cap, *cap),
+                Keep::Each(_) if rel == MANIFEST_FILE => (MAX_CAPTURE_BYTES, MAX_CAPTURE_BYTES),
+                Keep::Sized(_, cap) | Keep::Each(cap) => (*cap, *cap),
                 _ => (MAX_CAPTURE_BYTES, MAX_CAPTURE_BYTES),
             };
             if wanted && meta.len() > capture_cap {
@@ -2614,52 +2720,64 @@ fn hash_walk_with(
                 None => None,
             };
             let (sha, len) = if wanted || rel == EXEC_SIDECAR {
-                // The list is bounded by the tree. A file kept for the caller is bounded
-                // by what the caller allows.
-                let cap = if wanted { capture_cap } else { budget };
-                // A file kept for the caller is read to its cap plus one byte at most, so a
+                // The list is bounded by the tree, and so is a file whose growth is listed. A
+                // file kept for the caller is bounded by what the caller allows.
+                let strict = wanted && !lists_growth;
+                let cap = if wanted && !(lists_growth && rel == EXEC_SIDECAR) {
+                    capture_cap
+                } else {
+                    budget
+                };
+                // A file kept under a strict cap is read to its cap plus one byte at most, so a
                 // file that grew since its metadata was read costs no more than that.
-                let bound = if wanted {
+                let bound = if strict {
                     cap.min(u64::MAX - 1) + 1
                 } else {
                     u64::MAX
                 };
-                let tee = hash_captured(&mut f, cap, bound, budget, wanted, &rel);
+                let tee = hash_captured(&mut f, cap, bound, budget, strict, &rel);
                 hooks.after_read(&tee);
                 let Captured {
                     hashed, kept, over, ..
                 } = tee;
                 // The capture cap decides first: a file that outgrew it is a capture limit,
                 // whether or not the tree budget ran out in the same read.
-                if over {
-                    // A file kept for the caller over its cap is a limit of its own. The
-                    // executable list over the tree budget is a tree size violation.
-                    return Err(if wanted {
-                        ExtractError::CaptureLimit {
-                            path: rel.clone(),
-                            cap: reported_cap,
-                        }
-                    } else {
-                        refused(TransportText::ExtractTreeSize { path: rel.clone() }.to_string())
+                if over && strict {
+                    return Err(ExtractError::CaptureLimit {
+                        path: rel.clone(),
+                        cap: reported_cap,
                     });
                 }
+                // A file whose growth is listed was hashed to its end: it is over the tree
+                // budget only when the hash says so.
+                let grew = over && lists_growth && rel != EXEC_SIDECAR;
+                if over && !grew {
+                    // The executable list over the tree budget is a tree size violation.
+                    return Err(refused(
+                        TransportText::ExtractTreeSize { path: rel.clone() }.to_string(),
+                    ));
+                }
                 let hashed = hashed?;
+                // `Keep::Each` never copies, so a dropped capture is never a partial copy.
+                debug_assert!(!lists_growth || out.is_none());
                 if let Some(out) = out.as_mut() {
                     out.write_all(&kept).map_err(io_err(
                         TransportText::ExtractEntryWrite { what: rel.clone() }.to_string(),
                     ))?;
                 }
-                if wanted {
+                if rel == EXEC_SIDECAR {
+                    sidecar = Some(kept.clone());
+                }
+                if grew || (lists_growth && wanted && kept.len() as u64 > capture_cap) {
+                    // It outgrew the cap during the read: it is listed as over, as it would
+                    // have been had it been that large before, and its bytes are dropped.
+                    unkept.insert(rel.clone());
+                } else if wanted {
                     // The capture held at most `keep_left` bytes, so this cannot underflow.
                     if matches!(keep, Keep::All(_)) {
                         keep_left -= kept.len() as u64;
                     }
-                    if rel == EXEC_SIDECAR {
-                        sidecar = Some(kept.clone());
-                    }
                     captured.insert(rel.clone(), kept);
-                } else {
-                    sidecar = Some(kept);
                 }
                 hashed
             } else {
@@ -2717,6 +2835,7 @@ fn hash_walk_with(
     Ok(Walked {
         hash: tree_hash_of(files),
         kept: captured,
+        unkept,
         executable,
     })
 }
@@ -3526,6 +3645,90 @@ mod single_read_tests {
 
         assert_eq!(hash, expected);
         assert_eq!(kept.get("m.toml").map(Vec::as_slice), Some(&b"first\n"[..]));
+    }
+
+    /// A pass that keeps small files keeps each file at or under the cap, lists each larger one
+    /// by name without its bytes, and hashes the tree as a plain hash does.
+    #[test]
+    fn keeping_small_files_lists_the_larger_ones_and_hashes_the_whole_tree() {
+        let scratch = tempfile::tempdir().unwrap();
+        fs::write(scratch.path().join("m.toml"), b"1234").unwrap();
+        fs::create_dir_all(scratch.path().join("bin")).unwrap();
+        fs::write(scratch.path().join("bin/program"), b"12345").unwrap();
+
+        let (hash, kept) =
+            tree_hash_keeping_small_as(scratch.path(), 4, ExecSource::Listed).unwrap();
+
+        assert_eq!(
+            hash,
+            tree_hash_as(scratch.path(), ExecSource::Listed).unwrap()
+        );
+        assert_eq!(
+            kept.files.into_iter().collect::<Vec<_>>(),
+            [("m.toml".to_owned(), b"1234".to_vec())]
+        );
+        assert_eq!(kept.over.into_iter().collect::<Vec<_>>(), ["bin/program"]);
+    }
+
+    /// A pass that keeps small files keeps the manifest under its own 1 MiB cap, whatever the
+    /// per-file cap, and refuses a larger manifest as a capture limit that names it.
+    #[rstest::rstest]
+    #[case::at_the_cap(0)]
+    #[case::one_byte_over(1)]
+    fn keeping_small_files_caps_the_manifest_at_1_mib(#[case] over: u64) {
+        let scratch = tempfile::tempdir().unwrap();
+        let len = usize::try_from(MAX_CAPTURE_BYTES + over).unwrap();
+        fs::write(scratch.path().join(MANIFEST_FILE), vec![b'#'; len]).unwrap();
+
+        let kept = tree_hash_keeping_small_as(scratch.path(), 4, ExecSource::Listed);
+
+        if over == 0 {
+            let (_, kept) = kept.unwrap();
+            assert_eq!(kept.files.get(MANIFEST_FILE).map(Vec::len), Some(len));
+            assert!(kept.over.is_empty());
+        } else {
+            assert!(
+                matches!(&kept, Err(ExtractError::CaptureLimit { path, cap })
+                    if path == MANIFEST_FILE && *cap == MAX_CAPTURE_BYTES),
+                "{kept:?}"
+            );
+        }
+    }
+
+    /// A file that grows past the per-file cap while the pass reads it is hashed to its end and
+    /// listed as over, as a file that size before the read would be: never a capture limit.
+    #[test]
+    fn keeping_small_files_lists_a_file_that_grew_while_it_was_read() {
+        let scratch = tempfile::tempdir().unwrap();
+        fs::write(scratch.path().join(MANIFEST_FILE), b"m").unwrap();
+        let grows = scratch.path().join("c.json");
+        fs::write(&grows, b"1234").unwrap();
+        let mut before = |rel: &str, path: &Path| {
+            if rel == "c.json" {
+                fs::write(path, b"1234567890").unwrap();
+            }
+            Ok(())
+        };
+
+        let walked = hash_walk_with(
+            scratch.path(),
+            &Keep::Each(4),
+            &mut |_, _| {},
+            &mut Hooks {
+                before_read: Some(&mut before),
+                after_read: None,
+            },
+            &Walk::new(ExecSource::Listed),
+            None,
+        )
+        .unwrap();
+
+        assert_eq!(
+            walked.hash,
+            tree_hash_as(scratch.path(), ExecSource::Listed).unwrap()
+        );
+        assert_eq!(walked.kept.keys().collect::<Vec<_>>(), [MANIFEST_FILE]);
+        assert_eq!(walked.unkept.into_iter().collect::<Vec<_>>(), ["c.json"]);
     }
 
     #[test]
