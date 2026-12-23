@@ -529,7 +529,7 @@ for lang in rs ts py; do
 done
 ```
 
-- **Expect:** per language: `<id> clean exit=0` and `{"passed":true,"producer":"VP"}`, `<id> bad exit=1` and `{"passed":false,"producer":"VP"}` in the file. `<id> bytes exit=0` and `<id> raw exit=0`, then `True True`: on standard output the host escapes the ESC byte and the line-start `::`, and with `--out` it writes the reporter's bytes unchanged. <!-- 3.0: PR #1646 (the Rust and TypeScript packs and their fixtures), PR #1647 (the Python packs), PR #1648 (a TypeScript plugin loads and exits cleanly); reporter escaping: `docs/contract/plugin-protocol.md:146` and the S7b.02 case of PR #1646, which names no bead or PR for the host sanitizer itself -->
+- **Expect:** per language: `<id> clean exit=0` and `{"passed":true,"producer":"VP"}`, `<id> bad exit=1` and `{"passed":false,"producer":"VP"}` in the file. `<id> bytes exit=0` and `<id> raw exit=0`, then `True True`: on standard output the host escapes the ESC byte and the line-start `::`, and with `--out` it writes the reporter's bytes unchanged. <!-- 3.0: PR #1646 (the Rust and TypeScript packs and their fixtures), PR #1647 (the Python packs), PR #1648 (a TypeScript plugin loads and exits cleanly); reporter escaping: `docs/contract/plugin-protocol.md:146` and the S7b.02 case of PR #1646, the host sanitizer is bead slopvac-8l4.9.32 (stdout goes through it in `crates/slopvac/src/output.rs:381-398`) -->
 - **Expect (negative):** no raw ESC byte and no line-start `::` reaches standard output.
 - **Trace:** `examples/validation-plugins/fixtures/reporter/cases.json`, `docs/contract/plugin-protocol.md` (a reporter returns text), `docs/contract/config.md` section 1.3.4 (`reporters`).
 
