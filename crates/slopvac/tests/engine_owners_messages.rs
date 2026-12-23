@@ -80,7 +80,7 @@ const SUMMARY_ONE: &str =
     "1 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0: FAIL\n";
 
 #[test]
-fn a_2x_config_is_refused_with_the_migrate_help_after_its_own() {
+fn a_2x_config_is_refused_with_the_migrate_help_once() {
     let project = Project::new();
     let dir = project.case(
         "legacy",
@@ -94,12 +94,12 @@ fn a_2x_config_is_refused_with_the_migrate_help_after_its_own() {
     assert_eq!(
         stdout,
         format!(
-            "notice[config-legacy-version]: this file has no `schema_version`, so it is a 2.x config\\u{{a}} --> slopvac.toml:1:1\\u{{a}}help: run `slopvac migrate` to convert it\\u{{a}}help: run `slopvac migrate` to convert it\n{SUMMARY}"
+            "notice[config-legacy-version]: this file has no `schema_version`, so it is a 2.x config\\u{{a}} --> slopvac.toml:1:1\\u{{a}}help: run `slopvac migrate` to convert it\n{SUMMARY}"
         )
     );
     assert_eq!(
         stderr,
-        "error[config-legacy-version]: this file has no `schema_version`, so it is a 2.x config\n --> slopvac.toml:1:1\nhelp: run `slopvac migrate` to convert it\nhelp: run `slopvac migrate` to convert it\n"
+        "error[config-legacy-version]: this file has no `schema_version`, so it is a 2.x config\n --> slopvac.toml:1:1\nhelp: run `slopvac migrate` to convert it\n"
     );
 }
 

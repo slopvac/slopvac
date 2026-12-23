@@ -382,6 +382,15 @@ pub(crate) enum AgentsText {
         #[count]
         column: usize,
     },
+    /// A setting problem with no position in the file, such as a failure of the parser itself.
+    #[code("agents-config-invalid-setting-unplaced")]
+    #[text("error[{code}]: invalid setting {key} at {file}")]
+    ConfigInvalidSettingUnplaced {
+        code: String,
+        key: String,
+        #[display_path]
+        file: String,
+    },
     /// The begin and end markers are missing one half or repeated.
     #[code("steering-markers-malformed")]
     #[text("malformed or ambiguous slopvac markers in {path}; repair the begin/end pair first")]

@@ -167,6 +167,10 @@ pub struct Diagnostic {
     /// Whether the rendering quotes the source line of the span. `false` shows the location
     /// only: for a block that a parser failed on, the text of the block must not be echoed.
     pub excerpt: bool,
+    /// Whether `span` is where the problem is. `false` for a failure of the parser itself,
+    /// which no position in the text caused: the rendering names the file alone, and a
+    /// consumer shows no line, column or range (a language server shows it on the file).
+    pub located: bool,
 }
 
 impl Diagnostic {
@@ -192,6 +196,12 @@ impl Diagnostic {
     #[must_use]
     pub fn location(&self, text: &str) -> (usize, usize) {
         self.location_in(&LineIndex::new(text))
+    }
+
+    /// The location, or `None` for a diagnostic with no position of its own.
+    #[must_use]
+    pub fn position(&self, text: &str) -> Option<(usize, usize)> {
+        self.located.then(|| self.location(text))
     }
 
     /// One-based line and column of the span start, from a line index of the text built once
@@ -258,7 +268,7 @@ fn render_as(source: SourceFile<'_>, diagnostics: &[Diagnostic], toml_config: bo
 
 /// One diagnostic, with an excerpt unless it opts out of one.
 fn render_either(renderer: &Renderer, source: SourceFile<'_>, d: &Diagnostic) -> String {
-    if d.excerpt {
+    if d.excerpt && d.located {
         render_one(renderer, source, d)
     } else {
         render_located(renderer, source, d)
@@ -267,12 +277,15 @@ fn render_either(renderer: &Renderer, source: SourceFile<'_>, d: &Diagnostic) ->
 
 /// One diagnostic with its file, line and column and no excerpt of the text.
 fn render_located(renderer: &Renderer, source: SourceFile<'_>, d: &Diagnostic) -> String {
-    let (line, column) = d.location(source.text);
+    let origin = match d.position(source.text) {
+        Some((line, column)) => Origin::path(source.name).line(line).char_column(column),
+        None => Origin::path(source.name),
+    };
     let mut report = vec![
         Level::ERROR
             .primary_title(d.message.clone())
             .id(d.code.as_str())
-            .element(Origin::path(source.name).line(line).char_column(column)),
+            .element(origin),
     ];
     if let Some(help) = &d.help {
         report.push(Group::with_title(Level::HELP.secondary_title(help.clone())));
@@ -429,6 +442,7 @@ mod tests {
             help: None,
             path: vec!["rules".into(), "a/b~c".into()],
             excerpt: true,
+            located: true,
             data: None,
         };
         assert_eq!(d.pointer(), "/rules/a~1b~0c");
@@ -475,6 +489,7 @@ mod tests {
             help: None,
             path: vec![],
             excerpt: true,
+            located: true,
             data: None,
         };
         let out = render(

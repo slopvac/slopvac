@@ -248,18 +248,24 @@ impl fmt::Display for ConfigFailure {
                     if i > 0 {
                         f.write_str("\n")?;
                     }
-                    let (line, col) = d.location(&r.text);
                     let key = redacted_pointer(&d.path);
-                    f.write_str(
-                        &AgentsText::ConfigInvalidSetting {
+                    let text = match d.position(&r.text) {
+                        Some((line, column)) => AgentsText::ConfigInvalidSetting {
                             code: d.code.as_str().to_owned(),
                             key,
                             file: r.file.clone(),
                             line,
-                            column: col,
+                            column,
                         }
                         .to_string(),
-                    )?;
+                        None => AgentsText::ConfigInvalidSettingUnplaced {
+                            code: d.code.as_str().to_owned(),
+                            key,
+                            file: r.file.clone(),
+                        }
+                        .to_string(),
+                    };
+                    f.write_str(&text)?;
                 }
                 Ok(())
             }

@@ -47,6 +47,10 @@ enum SourceError {
         /// The one-based line of the first problem.
         line: String,
     },
+    /// The TOML parser failed on the file, so no line caused it.
+    #[code("doctor-config-parser-failed")]
+    #[text("the TOML parser failed on this file")]
+    ParserFailed,
     /// A `schema_version` newer than this build reads.
     #[code("doctor-config-unsupported-version")]
     #[text("unsupported schema_version")]
@@ -267,6 +271,7 @@ fn classify(rejected: &Rejected, first: &Diagnostic) -> (SourceStatus, SourceErr
     match first.code {
         Code::LegacyVersion => (SourceStatus::Legacy, SourceError::Legacy),
         Code::UnsupportedVersion => (SourceStatus::Invalid, SourceError::UnsupportedVersion),
+        Code::Parse if !first.located => (SourceStatus::Invalid, SourceError::ParserFailed),
         Code::Parse => (SourceStatus::Invalid, SourceError::NotToml { line }),
         Code::UnknownKey => (SourceStatus::Invalid, SourceError::UnknownKey { line }),
         Code::ExtendsCycle => (SourceStatus::Invalid, SourceError::ExtendsLoop { line }),

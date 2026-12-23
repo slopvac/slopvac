@@ -128,6 +128,7 @@ impl Style {
                     path: Vec::new(),
                     data: None,
                     excerpt: true,
+                    located: true,
                 }],
             ),
         })?;
