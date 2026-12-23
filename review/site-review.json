@@ -3,9 +3,9 @@
  "pages": 26,
  "rules": 72,
  "counts": {
-  "not-reviewed": 863,
-  "pass": 985,
-  "fail-fixed": 24
+  "not-reviewed": 791,
+  "pass": 1052,
+  "fail-fixed": 29
  },
  "verdicts": [
   {
@@ -14321,578 +14321,829 @@
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-content-shape.fabricated-citations-remainder",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "f3093fdda482cb27",
+   "scope": "whole page, 88 non-blank lines; rule unit: document"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-content-shape.vaporware-description",
-   "verdict": "not-reviewed",
-   "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "verdict": "fail-fixed",
+   "line": 84,
+   "evidence": "\"A follow-up will support these layouts.\"",
+   "changes": [
+    {
+     "line": 84,
+     "before": "... a blocklist together with any profile switch in an override. A follow-up will support these layouts.",
+     "after": "... a blocklist together with any profile switch in an override."
+    }
+   ],
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "8fab8657bf3c9a8c",
+   "scope": "whole page, 88 non-blank lines; rule unit: document"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-content-shape.elegant-variation",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "5060b91f12cc0a64",
+   "scope": "whole page, 88 non-blank lines; rule unit: document"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-content-shape.one-point-dilution",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "00bd3234f08a9e95",
+   "scope": "whole page, 88 non-blank lines; rule unit: document"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-content-shape.padded-symmetry",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "cd8596d3687f9224",
+   "scope": "whole page, 88 non-blank lines; rule unit: document"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-content-shape.textbook-connector-runs",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "c7403edaff30983b",
+   "scope": "whole page, 88 non-blank lines; rule unit: paragraph"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-content-shape.over-writing-remainder",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "f824fe13f52ac27d",
+   "scope": "whole page, 88 non-blank lines; rule unit: paragraph"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-content-shape.unasked-for-rationale",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "cc5d4b94cecfcccc",
+   "scope": "whole page, 88 non-blank lines; rule unit: paragraph"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-content-shape.epigram-closer-remainder",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "ac27bf8839cd885f",
+   "scope": "whole page, 88 non-blank lines; rule unit: paragraph"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-formatting.table-wrapping-one-sentence",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "054e388f9a3f02a4",
+   "scope": "whole page, 88 non-blank lines; rule unit: document"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-register.faux-candor-remainder",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "072833b8158b0c7a",
+   "scope": "whole page, 88 non-blank lines; rule unit: paragraph"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-register.intensifier-tics-remainder",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "7054c5158e13446c",
+   "scope": "whole page, 88 non-blank lines; rule unit: sentence"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-register.over-formatting-reflex",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "64d2531eceffc895",
+   "scope": "whole page, 88 non-blank lines; rule unit: document"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-register.hedged-symmetry",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "590481a2088f620c",
+   "scope": "whole page, 88 non-blank lines; rule unit: paragraph"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-register.figurative-verb-verdict-remainder",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "2aa19ea96fefb3a7",
+   "scope": "whole page, 88 non-blank lines; rule unit: sentence"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-register.urgency-inflation-remainder",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "1902ce1c8578cfc8",
+   "scope": "whole page, 88 non-blank lines; rule unit: paragraph"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-register.organic-consequence-remainder",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "d4eb4550c05f54fa",
+   "scope": "whole page, 88 non-blank lines; rule unit: sentence"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-register.false-agency-remainder",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "bc0c97f267b0be5c",
+   "scope": "whole page, 88 non-blank lines; rule unit: sentence"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-register.anthropomorphised-justification-remainder",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "3f43c6d3e09b35f0",
+   "scope": "whole page, 88 non-blank lines; rule unit: sentence"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-register.disclaimed-claim-remainder",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "a429e6644f0f84ce",
+   "scope": "whole page, 88 non-blank lines; rule unit: sentence"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-structure.contrastive-inversion-remainder",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "30863b0ca4f4b86d",
+   "scope": "whole page, 88 non-blank lines; rule unit: paragraph"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-structure.staccato-negative-parallel-remainder",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "eba4b7140c3f20eb",
+   "scope": "whole page, 88 non-blank lines; rule unit: paragraph"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-structure.tricolon-abuse-remainder",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "bf82e50ad3098444",
+   "scope": "whole page, 88 non-blank lines; rule unit: document"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-structure.false-suspense-remainder",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "f9040dc56c81b99e",
+   "scope": "whole page, 88 non-blank lines; rule unit: paragraph"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-structure.meta-narration-remainder",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "3c3a4c4d11bf1e1e",
+   "scope": "whole page, 88 non-blank lines; rule unit: paragraph"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-structure.heading-echo",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "6b0f413e6fc29dd3",
+   "scope": "whole page, 88 non-blank lines; rule unit: paragraph"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-structure.summary-closer-remainder",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "d4fde4e01c8229dd",
+   "scope": "whole page, 88 non-blank lines; rule unit: document"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-structure.listicle-in-a-trench-coat",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "8ff66e66eb501548",
+   "scope": "whole page, 88 non-blank lines; rule unit: document"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-structure.anaphora-abuse",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "c6428463f99ae99e",
+   "scope": "whole page, 88 non-blank lines; rule unit: paragraph"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-structure.analogy-stack-authority",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "ad68128c15b6b34c",
+   "scope": "whole page, 88 non-blank lines; rule unit: paragraph"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-structure.invented-concept-label",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "105ad5d0ee1842cc",
+   "scope": "whole page, 88 non-blank lines; rule unit: document"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-structure.cataphoric-lead-in-remainder",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "fa5f87316f1f5da6",
+   "scope": "whole page, 88 non-blank lines; rule unit: paragraph"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-structure.hollow-acknowledgment",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "006872b7afc8d767",
+   "scope": "whole page, 88 non-blank lines; rule unit: paragraph"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-structure.absolute-assertion-remainder",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "a7ce1ae5259ddde3",
+   "scope": "whole page, 88 non-blank lines; rule unit: sentence"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-structure.negative-inventory-remainder",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "221d7d791063c01d",
+   "scope": "whole page, 88 non-blank lines; rule unit: paragraph"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-structure.think-of-it-as-remainder",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "8a1878a0ac7a7187",
+   "scope": "whole page, 88 non-blank lines; rule unit: paragraph"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-structure.false-range",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "d89d979d402579ad",
+   "scope": "whole page, 88 non-blank lines; rule unit: sentence"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-structure.vague-attribution-remainder",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "943a5c85b9487049",
+   "scope": "whole page, 88 non-blank lines; rule unit: sentence"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ai-tells-structure.audience-straddle-remainder",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "a14a0cdf4bf573d4",
+   "scope": "whole page, 88 non-blank lines; rule unit: document"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:orwell.concrete-floor",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "e0978b76457067d8",
+   "scope": "whole page, 88 non-blank lines; rule unit: document"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:prose-discipline.competing-actor-terms",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "6a288877f4fbb63e",
+   "scope": "whole page, 88 non-blank lines; rule unit: document"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:prose-discipline.marketing-register",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "9107a414d231cbfe",
+   "scope": "whole page, 88 non-blank lines; rule unit: paragraph"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:prose-discipline.overloaded-sentence",
-   "verdict": "not-reviewed",
-   "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "verdict": "fail-fixed",
+   "line": 80,
+   "evidence": "\"Such a category is set in that override, or in another override whose files meet its files, and a category that 3.0 removed does not count there.\"",
+   "changes": [
+    {
+     "line": 80,
+     "before": "Such a category is set in that override, or in another override whose files meet its files, and a category that 3.0 removed does not count there.",
+     "after": "Such a category is set in that override, or in another override whose files meet its files. A category that 3.0 removed does not count there."
+    }
+   ],
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "f934f6435fd45791",
+   "scope": "whole page, 88 non-blank lines; rule unit: sentence"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:prose-discipline.hedged-into-uselessness",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "4784ede156f6b694",
+   "scope": "whole page, 88 non-blank lines; rule unit: document"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:prose-discipline.negative-guarantee-remainder",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "de8bcf9ae0bedd21",
+   "scope": "whole page, 88 non-blank lines; rule unit: paragraph"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:prose-discipline.bare-quantifier-with-figure-available",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "46002f0ae414a019",
+   "scope": "whole page, 88 non-blank lines; rule unit: document"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:prose-discipline.no-longer-change-remainder",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "826e66a3730d0785",
+   "scope": "whole page, 88 non-blank lines; rule unit: paragraph"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:prose-scope.code-change-prose-scope",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "889c3755b78dffeb",
+   "scope": "whole page, 88 non-blank lines; rule unit: document"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:prose-scope.mixed-content-types",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "a7920dce81375772",
+   "scope": "whole page, 88 non-blank lines; rule unit: document"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ste-descriptive.information-not-gradual",
-   "verdict": "not-reviewed",
-   "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "verdict": "fail-fixed",
+   "line": 82,
+   "evidence": "\"It stops the same way when an override has a rule entry that 2.x ignored for some files, and the guard that turns the rule off for them repeats the `files` of an existing override but cannot merge into it.\" (41 words, guard introduced mid-sentence)",
+   "changes": [
+    {
+     "line": 82,
+     "before": "It stops the same way when an override has a rule entry that 2.x ignored for some files, and the guard that turns the rule off for them repeats the `files` of an existing override but cannot merge into it. A guard with a `files` list of its own is added at the end instead. ... The guard would repeat the `files` of the earlier override, and 3.0 refuses two overrides with the same `files`, with `config-duplicate-scope`.",
+     "after": "It also stops that way for some rule entries that 2.x ignored for some files. For those files, the command adds a guard override that turns the rule off. A guard with a `files` list of its own is added at the end. A guard that repeats the `files` of an existing override must merge into it, and the command stops when it cannot. The merge fails when ... 3.0 refuses two overrides with the same `files`, with `config-duplicate-scope`."
+    }
+   ],
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "1d55a6ef61c41510",
+   "scope": "whole page, 88 non-blank lines; rule unit: paragraph"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ste-descriptive.missing-key-word-structure",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "90eb26739b2d31cd",
+   "scope": "whole page, 88 non-blank lines; rule unit: paragraph"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ste-descriptive.paragraph-without-related-information",
-   "verdict": "not-reviewed",
+   "verdict": "fail-fixed",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "The \"Causes:\" list item \"A rule or category name that is not in the rename table. A `slopvac-allow` comment that ends on a later line does not stop the command ...\" holds a non-cause.",
+   "changes": [
+    {
+     "line": null,
+     "before": "- A rule or category name that is not in the rename table. A `slopvac-allow` comment that ends on a later line does not stop the command, whatever id it names: 2.x rejected it, so migrate leaves it as written and warns ...",
+     "after": "The non-blocking comment case is its own paragraph after the list: \"A `slopvac-allow` comment that ends on a later line does not stop the command, whatever id it names. 2.x rejected such a comment, so ...\""
+    }
+   ],
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "3644ef4da0d8eee7",
+   "scope": "whole page, 88 non-blank lines; rule unit: paragraph"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ste-descriptive.paragraph-has-multiple-topics",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "5b58231886bbbd35",
+   "scope": "whole page, 88 non-blank lines; rule unit: paragraph"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ste-nouns.long-domain-term-without-short-form",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "99e062168fffcd07",
+   "scope": "whole page, 88 non-blank lines; rule unit: document"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ste-practices.word-swap-insufficient",
-   "verdict": "not-reviewed",
-   "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "verdict": "fail-fixed",
+   "line": 131,
+   "evidence": "\"`schema_version = 3` or higher\" and \"not under a URL you wrote down\"",
+   "changes": [
+    {
+     "line": 131,
+     "before": "that has `schema_version = 3` or higher. / Register each schema under the `$id` that its file carries, not under a URL you wrote down.",
+     "after": "that has a `schema_version` of 3 or later. / Register each schema under the `$id` that its file carries, instead of a URL you wrote down."
+    }
+   ],
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "95683124f81e18f3",
+   "scope": "whole page, 88 non-blank lines; rule unit: sentence"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ste-practices.word-sense-incorrect",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "a444abfc85e30df3",
+   "scope": "whole page, 88 non-blank lines; rule unit: sentence"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ste-practices.ambiguous-preposition-with",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "92a396e47f0260b0",
+   "scope": "whole page, 88 non-blank lines; rule unit: sentence"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ste-punctuation.parentheses-misuse",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "a4107872d9d64f0f",
+   "scope": "whole page, 88 non-blank lines; rule unit: sentence"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ste-safety.risk-level-word-missing-or-wrong",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "9ef26075d2ef4204",
+   "scope": "whole page, 88 non-blank lines; rule unit: paragraph"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ste-sentences.sentence-not-short-or-clear",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "bd8303fd40247eae",
+   "scope": "whole page, 88 non-blank lines; rule unit: sentence"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ste-sentences.missing-connector-between-related-sentences",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "b7f856311ce1c16d",
+   "scope": "whole page, 88 non-blank lines; rule unit: paragraph"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ste-verbs.past-participle-not-adjectival",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "96c889dc6de24536",
+   "scope": "whole page, 88 non-blank lines; rule unit: sentence"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ste-verbs.gerund-outside-noun-use",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "c633bfa5ec05d8f7",
+   "scope": "whole page, 88 non-blank lines; rule unit: sentence"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ste-words.word-used-outside-permitted-sense",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "a849661e110140e4",
+   "scope": "whole page, 88 non-blank lines; rule unit: sentence"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ste-words.domain-noun-category-membership",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "7c3456ba6a4d197b",
+   "scope": "whole page, 88 non-blank lines; rule unit: sentence"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ste-words.unapproved-word-not-a-domain-noun",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "63c714f3e44bf120",
+   "scope": "whole page, 88 non-blank lines; rule unit: sentence"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ste-words.domain-noun-not-organization-approved",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "b7b48e681facc80d",
+   "scope": "whole page, 88 non-blank lines; rule unit: document"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ste-words.domain-noun-too-long-or-unclear",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "ec212272f292b9e9",
+   "scope": "whole page, 88 non-blank lines; rule unit: sentence"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:ste-words.domain-verb-category-membership",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "99d2dbebf3cd8d82",
+   "scope": "whole page, 88 non-blank lines; rule unit: sentence"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:diagram.over-explained",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "5308e1fea7ded901",
+   "scope": "whole page, 88 non-blank lines; rule unit: document"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:diagram.prose-restates",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "36248a812a139c5e",
+   "scope": "whole page, 88 non-blank lines; rule unit: document"
   },
   {
    "page": "docs/migrate-2-to-3.md",
    "rule": "core:diagram.note-needed",
-   "verdict": "not-reviewed",
+   "verdict": "pass",
    "line": null,
-   "evidence": "Only a regex scan of this page ran; no line-by-line judgment was made. No scan hit.",
-   "method": "scan"
+   "evidence": "Page read in full; no instance.",
+   "method": "read",
+   "page_revision": "2286f48ed7664bbe6096916941daea8c341bc8a6",
+   "rule_revision": "49dfe50b55b38925",
+   "scope": "whole page, 88 non-blank lines; rule unit: document"
   },
   {
    "page": "docs/model-recommendations.md",
@@ -18370,5 +18621,6 @@
  ],
  "rechecks_note": "Second pass over the 14 read pages: overloaded-sentence and every rule with an explicit pattern (connector, anaphora, false range, listicle, cataphoric lead-in, no-longer, bare quantifier, intensifier, negative guarantee, think-of, analogy, vague attribution, hedge) were rechecked on the final text. Judgment kept: writing-plugins.md \"These commands read no project config\" rests on crates/slopvac/src/preflight.rs (plugin authoring commands take Mode::Skip); agent-setup.md \"It starts no plugin\" rests on the list branch of crates/slopvac/src/setup_recipe.rs, with no test that names the guarantee (untested).",
  "rules_doc_revision": "ffdde2b276902dbfdf41e81011fae6bfa7f4a7a3",
- "revision_note": "page_revision is the git blob SHA of the page, rule_revision the first 16 hex of the SHA-256 of the rule section in docs/reference/rules.md, scope the text checked. A pass needs no quote."
+ "revision_note": "page_revision is the git blob SHA of the page, rule_revision the first 16 hex of the SHA-256 of the rule section in docs/reference/rules.md, scope the text checked. A pass needs no quote.",
+ "migrate_guide_note": "docs/migrate-2-to-3.md was read against the 72 judgement rules for bead slopvac-8l4.24.34 and split from PR #1683. The fixes edit the source crates/slopvac-migrate/data/migrate-guide.md, which `slopvac migrate` and `prime migrate` embed, and the page was regenerated with `cargo run -p slopvac-schemas -- write`. rule_revision is the first 16 hex of the SHA-256 of the rules.md section from its `#### `<rule>`` heading up to the next heading, at rules.md blob fb343a85703848554a60466569fa30c1b382eab4."
 }
