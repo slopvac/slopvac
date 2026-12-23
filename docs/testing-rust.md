@@ -8,12 +8,21 @@ Worked examples of each tool live in [`crates/slopvac/tests/testing_toolkit.rs`]
 
 | Need | Tool | Where |
 |---|---|---|
-| Run tests | `cargo nextest run` | Everywhere. Pull requests run `--profile ci-pr`, narrowed to the tests their change can affect, in one leg for a selection of three crates or fewer and six shards otherwise, which leaves out the heavy tests in `.config/nextest.toml`; the merge queue runs `--profile ci` in six shards, heavy tests included. Each shard builds its tests from the warm rust-cache that `Rust cache warm-up` saves on `main`; nightly and every release candidate run `--profile ci`: the whole suite on linux-x64, and on the other platform legs the [OS surface](#os-surface) nightly and the whole suite on a release candidate. Neither profile runs `slopvac-plugin-node::conformance`, the TypeScript SDK referee, because those runners install no Bun: the `ts-referee` profile runs it in `.github/workflows/ts-sdk-referee.yml`, nightly and in the release gate. Neither profile runs `slopvac::validation_plugins`, the validation plugins of `examples/validation-plugins`, either. `.github/workflows/validation-plugins.yml` runs the `vp-pr` profile on a pull request and the `vp` profile nightly. |
+| Run tests | `cargo nextest run` | Everywhere. The CI profiles are listed under [Test profiles](#test-profiles). |
 | Doctests | `cargo test --doc` | nextest does not run them. |
 | Command-line behaviour | snapbox | `crates/<crate>/tests/*.rs`, driving the built binary. |
 | Large or structured output | insta | Beside the test, in `snapshots/`. |
 | Same behaviour, different data | rstest | Name each case with `#[case::name]`. |
 | An invariant over any input | proptest | Parsers, config merge, span arithmetic. |
+
+## Test profiles
+
+- Pull requests run `--profile ci-pr`, narrowed to the tests their change can affect. A selection of three crates or fewer runs in one leg, and a larger one in six shards. The profile leaves out the heavy tests in `.config/nextest.toml`.
+- The merge queue runs `--profile ci` in six shards, heavy tests included.
+- Each shard builds its tests from the warm rust-cache that `Rust cache warm-up` saves on `main`.
+- Nightly and every release candidate run `--profile ci`: the whole suite on `linux-x64`. The other platform legs run the [OS surface](#os-surface) nightly and the whole suite on a release candidate.
+- Neither profile runs `slopvac-plugin-node::conformance`, the TypeScript SDK referee, because those runners install no Bun. The `ts-referee` profile runs it in `.github/workflows/ts-sdk-referee.yml`, nightly and in the release gate.
+- Neither profile runs `slopvac::validation_plugins`, the validation plugins of `examples/validation-plugins`. `.github/workflows/validation-plugins.yml` runs the `vp-pr` profile on a pull request and the `vp` profile nightly.
 
 ## Rules
 
@@ -25,49 +34,58 @@ Worked examples of each tool live in [`crates/slopvac/tests/testing_toolkit.rs`]
 
 ## OS surface
 
-linux-x64 runs the whole suite. Each other platform leg runs only the tests of the code that behaves differently there, plus a build of those targets for its platform. [`scripts/ci/os_surface.py`](../scripts/ci/os_surface.py) holds the units; test.yml's `rust-os` job and heavy.yml read it. Print a leg's selection with `python3 scripts/ci/os_surface.py args macos-arm64`.
+`linux-x64` runs the whole suite. Each other platform leg runs only the tests of the code that behaves differently there, plus a build of those targets for its platform. [`scripts/ci/os_surface.py`](../scripts/ci/os_surface.py) holds the units; test.yml's `rust-os` job and heavy.yml read it. Print a leg's selection with `python3 scripts/ci/os_surface.py args macos-arm64`.
 
 | Leg | Unit | Tests | Why it differs there |
 |---|---|---|---|
-| macos-arm64 | `slopvac-plugins` | all | Process control (pidfd, `/proc`, subreaper, rlimits), the run copy and extraction branch on `target_os`. Most macOS-only CI failures were here: `extract::single_read_tests`, `runner_start`, `sync`. |
-| macos-arm64 | `slopvac-fs` | all | ACLs: the extended ACL on macOS, the POSIX ACL attributes on Linux. |
-| macos-arm64 | `slopvac-engine` | unit tests, `fix_file`, `diagram_eval_example`, `private_dir` | The commit's ACL checks branch on `target_os`. `fix_file` holds macOS-only cases; the FIFO refusal of `diagram_eval_example` failed on macOS only. |
-| macos-arm64 | `slopvac-update` | all | The update lock reads `/proc/locks` on Linux only; the release target depends on the platform. |
-| macos-arm64 | `slopvac-pcre2` | all | The vendored C library and its JIT, which maps memory differently on Apple silicon. |
-| macos-arm64 | `slopvac-agents` | `setup_safety`, only `a_deep_project_with_a_short_root_still_removes_with_an_outside_peer` | macOS has its own path limit and resolves symlinks differently, which a Linux run cannot prove. |
-| macos-arm64 | `slopvac-migrate` | `extends_bounds` | The file system ignores case, so an `extends` spelled in another case resolves. |
-| macos-arm64 | `slopvac` | unit tests, `open`, `format_shorthands`, `plugins_author` | The opener (`open` or `xdg-open`) and the umask probe of `plugins new`. |
-| linux-arm64 | `slopvac-pcre2` | all | PCRE2's JIT has its own aarch64 code generator. |
-| linux-arm64 | `slopvac-comments` | all | The tree-sitter grammars are C, where `char` is unsigned on aarch64 Linux. |
-| linux-arm64, linux-x64-musl | `slopvac-engine`, `slopvac-rules`, `slopvac` | `golden`, `core_rules`, `engine::jit_parity_tests` | The rules end to end on the platform's regex engine: the aarch64 JIT, or the interpreter on musl. |
-| linux-x64-musl | `slopvac-plugins` | all | Process spawning and descriptor limits go through musl's libc; `launcher` and `binary_extract` failed on musl only. |
-| linux-x64-musl | `slopvac-pcre2` | all | PCRE2 builds without its JIT on musl. |
-| linux-x64-musl | `slopvac-update` | all | A static build picks the musl release archive. |
+| `macos-arm64` | `slopvac-plugins` | all | Process control (pidfd, `/proc`, subreaper, rlimits), the run copy and extraction branch on `target_os`. Most macOS-only CI failures were here: `extract::single_read_tests`, `runner_start`, `sync`. |
+| `macos-arm64` | `slopvac-fs` | all | ACLs: the extended ACL on macOS, the POSIX ACL attributes on Linux. |
+| `macos-arm64` | `slopvac-engine` | unit tests, `fix_file`, `diagram_eval_example`, `private_dir` | The commit's ACL checks branch on `target_os`. `fix_file` holds macOS-only cases; the FIFO refusal of `diagram_eval_example` failed on macOS only. |
+| `macos-arm64` | `slopvac-update` | all | The update lock reads `/proc/locks` on Linux only; the release target depends on the platform. |
+| `macos-arm64` | `slopvac-pcre2` | all | The vendored C library and its JIT, which maps memory differently on Apple silicon. |
+| `macos-arm64` | `slopvac-agents` | `setup_safety`, only `a_deep_project_with_a_short_root_still_removes_with_an_outside_peer` | macOS has its own path limit and resolves symlinks differently, which a Linux run cannot prove. |
+| `macos-arm64` | `slopvac-migrate` | `extends_bounds` | The file system ignores case, so an `extends` spelled in another case resolves. |
+| `macos-arm64` | `slopvac` | unit tests, `open`, `format_shorthands`, `plugins_author` | The opener (`open` or `xdg-open`) and the umask probe of `plugins new`. |
+| `linux-arm64` | `slopvac-pcre2` | all | PCRE2's JIT has its own aarch64 code generator. |
+| `linux-arm64` | `slopvac-comments` | all | The tree-sitter grammars are C, where `char` is unsigned on aarch64 Linux. |
+| `linux-arm64`, `linux-x64-musl` | `slopvac-engine`, `slopvac-rules`, `slopvac` | `golden`, `core_rules`, `engine::jit_parity_tests` | The rules end to end on the platform's regex engine: the aarch64 JIT, or the interpreter on musl. |
+| `linux-x64-musl` | `slopvac-plugins` | all | Process spawning and descriptor limits go through musl's libc; `launcher` and `binary_extract` failed on musl only. |
+| `linux-x64-musl` | `slopvac-pcre2` | all | PCRE2 builds without its JIT on musl. |
+| `linux-x64-musl` | `slopvac-update` | all | A static build picks the musl release archive. |
 
-linux-arm64-musl runs the units of linux-arm64 and linux-x64-musl together.
+`linux-arm64-musl` runs the units of `linux-arm64` and `linux-x64-musl` together.
 
 Read and dropped: `cfg(unix)` code that calls the same POSIX interface on Linux and macOS (`slopvac-agents` apart from that test, `slopvac-styles`, `slopvac-plugin`, `slopvac-plugin-loader`, `slopvac-migrate`'s symlinks), `slopvac-lsp` (one Linux-only test of non-UTF-8 names), Windows-only code (`slopvac-config`, `slopvac-update`'s Windows paths; 3.0 has no Windows leg), and tests that a `target_os` condition only turns off. The cdylibs `slopvac-plugin-py` and `slopvac-plugin-node` build per platform in wheels.yml and the SDK workflows. `tests/test_ci_os_surface.py` fails when a crate whose sources name a target OS, libc or architecture is in no leg and not listed in `NOT_OS_SURFACE`.
 
 When a leg runs:
 
-| Event | linux-arm64, linux-x64-musl | macos-arm64, linux-arm64-musl |
+| Event | `linux-arm64`, `linux-x64-musl` | `macos-arm64`, `linux-arm64-musl` |
 |---|---|---|
 | Pull request | When a changed file is in its units, a known input of its tests, a root config file, a lockfile, a workflow or an unclassified path | Never |
-| Merge queue | The same rule | The same rule; macos-arm64 is report-only (below) |
+| Merge queue | The same rule | The same rule; `macos-arm64` is report-only (below) |
 | Nightly | Always, the OS surface | Always, the OS surface |
 | Release candidate | Always, the whole suite | Always, the whole suite |
 
-In the merge queue the macos-arm64 leg runs in its own job, `rust-os-macos`, which ci-gate does not need: it is temporarily report-only in the queue because hosted macOS runners were not being acquired (2026-12-23); revert when capacity is confirmed. The linux-arm64 and musl legs stay blocking, and nightly and release candidates still require macOS.
+In the merge queue the `macos-arm64` leg runs in its own job, `rust-os-macos`, which `ci-gate` does not need. The leg is report-only in the queue because hosted macOS runners were not being acquired (2026-12-23). Revert that when capacity is confirmed. The `linux-arm64` and musl legs stay blocking, and nightly and release candidates still require macOS.
 
 `Rust macOS cross-check` and `Rust musl build` still build the affected crates for those targets on each Rust change (`RUST_AFFECTED`: the whole workspace when the scope is all, as in the merge queue), because a change to a crate can break code that only builds there. The macOS leg also runs clippy over the targets it tests.
 
 ## Conformance tests
 
-The release gate runs every test whose name starts with `conformance::`. Put a test that checks a row of the [policies.md](contract/policies.md#4-conformance-tests) section 4 table, or a published conformance corpus, inside a `mod conformance { ... }` block in its test file, and begin the block with `use super::*;` when it needs the helpers above it. Keep `mod` declarations of support files, such as `mod support;`, outside the block, because an inline module looks for its files in another directory.
+The release gate runs every test whose name starts with `conformance::`. Put a test that checks a row of the [policies.md](contract/policies.md#4-conformance-tests) section 4 table, or a published conformance corpus, inside a `mod conformance { ... }` block in its test file. Begin the block with `use super::*;` when it needs the helpers of the file. Keep `mod` declarations of support files, such as `mod support;`, outside the block, because an inline module looks for its files in another directory.
 
-Mark each row test with the doc line `/// Conformance: <ID>`, for example `/// Conformance: N11`. One test may serve several rows: `/// Conformance: N11, N17`. A pytest, `tests/contract/test_policies_section4_rows.py`, reads the row IDs from the table. It fails when a row has no marked test and is not on the pytest's ungated list, when an ungated row carries a marker, when a marker names an ID that the table lacks, and when a marked test is outside the module. Each ungated entry names the row, a one-line reason and a bead. A marker counts only on a runnable test whose `cfg` the pytest can read and that holds on Linux (`unix`, `test` or `target_os = "linux"`), so a `not(...)`, `all(...)` or `any(...)` condition does not count.
+Mark each row test with the doc line `/// Conformance: <ID>`, for example `/// Conformance: N11`. One test can name more than one row: `/// Conformance: N11, N17`. A pytest, `tests/contract/test_policies_section4_rows.py`, reads the row IDs from the table. It fails in these cases:
 
-The H1 row also has an axe-core run, which a Rust test cannot do. The reusable workflow `.github/workflows/a11y.yml`, called by the `a11y` job of `test.yml` and by `release-gate.yml`, runs `node tests/a11y/check-report.mjs` in the Playwright image pinned by digest. The script loads the two reviewed HTML report snapshots in Chromium, with the network blocked, in the light and the dark scheme, and fails on any axe-core violation. To run it locally, install the pinned dependencies with `npm ci --prefix tests/a11y` and the browser with `npx --prefix tests/a11y playwright install chromium`. The job first runs the script on `tests/a11y/fixtures/missing-alt.html` and requires exit 1, so a script that cannot fail fails the job.
+- A row has no marked test and is not on the pytest's ungated list.
+- An ungated row carries a marker.
+- A marker names an ID that the table lacks.
+- A marked test is outside the module.
+
+Each ungated entry names the row, a one-line reason and a bead. A marker counts only on a runnable test whose `cfg` the pytest can read and that holds on Linux (`unix`, `test` or `target_os = "linux"`), so a `not(...)`, `all(...)` or `any(...)` condition does not count.
+
+The H1 row also has an axe-core run, which a Rust test cannot do. The reusable workflow `.github/workflows/a11y.yml`, called by the `a11y` job of `test.yml` and by `release-gate.yml`, runs `node tests/a11y/check-report.mjs` in the Playwright image pinned by digest. The script loads the two reviewed HTML report snapshots in Chromium, with the network blocked, in the light and the dark scheme, and fails on any axe-core violation.
+
+To run it locally, install the pinned dependencies with `npm ci --prefix tests/a11y` and the browser with `npx --prefix tests/a11y playwright install chromium`. The job first runs the script on `tests/a11y/fixtures/missing-alt.html` and requires exit 1, so a script that cannot fail fails the job.
 
 The marker belongs to the item just below its block of doc comments and attributes, and that item must be the test function. Keep the marker and the `#[test]` in one block with no blank line, and no other item between them. The pytest reads every attribute of the block, including those above the marker, so an `#[ignore]` or a `cfg` there stops the marker from counting. Put marked tests in a top-level `crates/<crate>/tests/<name>.rs` file that uses the default test harness. A marker in a subdirectory of `tests/`, in a target with `harness = false`, or in a crate with `autotests = false` does not count, and the pytest reports it with the reason.
 
@@ -83,7 +101,7 @@ Some leaks stay. A test that a timeout, `SIGKILL` or a full disk ends never runs
 
 ## Snapshots
 
-Review pending snapshots with `cargo insta review`, or accept them with `cargo insta accept`. CI never writes snapshots: insta treats a missing or different snapshot as a failure when the `CI` variable is set. Commit the `.snap` files.
+Review pending snapshots with `cargo insta review`, or accept them with `cargo insta accept`. When the `CI` variable is set, insta treats a missing or different snapshot as a failure and writes no snapshot file. Commit the `.snap` files.
 
 The `--help` snapshot in `testing_toolkit.rs` changes whenever the command tree changes. The change that edits the CLI updates the snapshot in the same pull request.
 
@@ -93,7 +111,7 @@ proptest saves failing cases to a `<test file>.proptest-regressions` file next t
 
 ## Fuzzing
 
-The `fuzz/` crate holds cargo-fuzz targets for the boundaries that read untrusted input: `config_load` and `parse_document` (Markdown, MDX and HTML), and `lint_document` and `fix_document` (the core rules over any text). Each target must not panic on any input, and some assert a property: `fix_document` checks that a safe fix is idempotent and edits only inside its finding. The crate is excluded from the workspace, so `cargo test --workspace` never compiles it. `cargo fuzz` needs the nightly toolchain, but the unit tests of the crate do not: the `plan` job of `rust-fuzz.yml` runs `cargo test --locked --manifest-path fuzz/Cargo.toml --lib` on the pinned toolchain before any campaign starts. [fuzz/README.md](../fuzz/README.md) describes the seeds, the budgets and how to add a target.
+The `fuzz/` crate holds cargo-fuzz targets for the boundaries that read untrusted input: `config_load` and `parse_document` (Markdown, MDX and HTML), and `lint_document` and `fix_document` (the core rules over any text). Each target must not panic on any input, and some assert a property: `fix_document` checks that a safe fix is idempotent and edits only inside its finding. The crate is excluded from the workspace, so `cargo test --workspace` never compiles it. `cargo fuzz` needs the nightly toolchain, and the unit tests of the crate do not. The `plan` job of `rust-fuzz.yml` runs `cargo test --locked --manifest-path fuzz/Cargo.toml --lib` on the pinned toolchain before any campaign starts. [fuzz/README.md](../fuzz/README.md) describes the seeds, the budgets and how to add a target.
 
 ```sh
 task fuzz TARGET=config_load SECONDS=120   # target, then seconds (default 60)
@@ -103,11 +121,17 @@ The scheduled workflow `rust-fuzz.yml` runs every target for 5 minutes each nigh
 
 ## Mutation testing
 
-`task mutants` runs cargo-mutants, which changes the code and reports changes that no test catches. Pass a crate name to limit the run: `task mutants PACKAGE=slopvac-text`. Settings live in `.cargo/mutants.toml`. A full run takes hours, so `mutation.yml` runs it weekly and on demand through the shared mutation workflow. On a pull request the same workflow mutates the changed lines and the code that a test the change touches or deletes covers. Neither run gates a pull request. Both list at most 50 surviving mutants, with the total, in the job summary and the `results` output. The workflow uploads no `mutants.out` artifact, so run `task mutants` locally for the full output. Each survivor is behaviour a test should pin down.
+`task mutants` runs cargo-mutants, which changes the code and reports changes that no test catches. Pass a crate name to limit the run: `task mutants PACKAGE=slopvac-text`. Settings live in `.cargo/mutants.toml`.
+
+A full run takes hours, so `mutation.yml` runs it weekly and on demand through the shared mutation workflow. On a pull request the same workflow mutates the changed lines and the code that a test the change touches or deletes covers. Neither run gates a pull request. Both list at most 50 surviving mutants, with the total, in the job summary and the `results` output. The workflow uploads no `mutants.out` artifact, so run `task mutants` locally for the full output. Each survivor is behaviour a test should pin down.
 
 ## Benchmarks
 
-`task bench` runs the divan benchmarks in `crates/slopvac-engine/benches/lint.rs`, in a release build. Pass divan options after the recipe name, for example `task bench -- lint_markdown`. The workflow `.github/workflows/codspeed.yml` uploads the same benchmarks to CodSpeed on pushes to `main`, on pull requests and every night. A pull request run uses the CPU simulation instrument only; the baseline runs on `main`, and the nightly run, release candidates and a manual dispatch add Memory (a dispatch runs it even when `macro_test` is false). All of them run on a hosted x64 runner. Locally the benches use plain `divan`. CodSpeed builds them with `--features codspeed`, which swaps in `codspeed-divan-compat`, a crate that keeps the divan API. The swap is a feature of each crate with a bench, not a dependency of every build, because the compat crate turns on clap's `wrap_help` and would change the `slopvac --help` output. CodSpeed reports a change in the check **CodSpeed Performance Analysis** and in a pull request comment. The check is report-only: no benchmark asserts a time, and no ruleset requires the check.
+`task bench` runs the divan benchmarks in `crates/slopvac-engine/benches/lint.rs`, in a release build. Pass divan options after the recipe name, for example `task bench -- lint_markdown`. The workflow `.github/workflows/codspeed.yml` uploads the same benchmarks to CodSpeed on pushes to `main`, on pull requests and every night. A pull request run uses the CPU simulation instrument only; the baseline runs on `main`, and the nightly run, release candidates and a manual dispatch add Memory (a dispatch runs it even when `macro_test` is false). All of them run on a hosted x64 runner.
+
+Locally the benches use plain `divan`. CodSpeed builds them with `--features codspeed`, which swaps in `codspeed-divan-compat`, a crate that keeps the divan API. The swap is a feature of each crate with a bench, not a dependency of every build, because the compat crate turns on clap's `wrap_help` and would change the `slopvac --help` output.
+
+CodSpeed reports a change in the check **CodSpeed Performance Analysis** and in a pull request comment. The check is report-only: no benchmark asserts a time, and no ruleset requires the check.
 
 - `lint_markdown` lints `scripts/perf/fixtures/clean.md` and `scripts/perf/fixtures/readme.md` with the core rules at the `normal` profile. The engine is built before the timed loop, so the numbers hold the lint alone.
 - `build_core_engine` compiles the core rules and builds the engine. The bench reads the category files before the timer starts, because the binary compiles them in.
@@ -119,9 +143,11 @@ Every engine bench builds its engine with the `normal` profile, the `reference` 
 
 `crates/slopvac-agents/benches/claims.rs` holds `repeated_sentences` and `near_repeated_sentences`. They call `slopvac_agents::claims::compare`, the claim comparison of `slopvac review`, on 50, 200 or 500 sentences per side, with an identical copy or a copy that changes one word in each sentence. The strings are built before the timer starts. Run them with `cargo bench -p slopvac-agents --bench claims`; the benchmark sits in `slopvac-agents`, because `slopvac-agents` already depends on `slopvac-engine`.
 
-`crates/slopvac/benches/plugin_host.rs` holds two wall-time benchmarks, each with a `walltime-justified:` comment that names the cost the simulation can't see. `review_with_plugin` runs `slopvac review` against the trusted provider plugin of `scripts/perf/fixtures/plugin`, so it starts a subprocess. `lint_corpus_directory` runs `slopvac lint docs` over 60 copies of the README fixture, so it reads files and lints them on parallel threads. CodSpeed runs them only in walltime mode, on a Gen 1 macro runner (arm64): the workflow runs them on the nightly schedule, on a release-candidate tag, and on a manual dispatch with `macro_test` set (`gen: gen2` picks the x64 runner). A pull request never starts them, the label `bench:macro` included: dispatch the workflow on the branch to measure it. Run them locally with `cargo bench -p slopvac --bench plugin_host`. They need `/usr/bin/python3`.
+`crates/slopvac/benches/plugin_host.rs` holds two wall-time benchmarks, each with a `walltime-justified:` comment that names the cost the simulation can't see. `review_with_plugin` runs `slopvac review` against the trusted provider plugin of `scripts/perf/fixtures/plugin`, so it starts a subprocess. `lint_corpus_directory` runs `slopvac lint docs` over 60 copies of the README fixture, so it reads files and lints them on parallel threads. CodSpeed runs them only in walltime mode, on a Gen 1 macro runner (arm64). The workflow runs them on the nightly schedule, on a release-candidate tag, and on a manual dispatch with `macro_test` set (`gen: gen2` picks the x64 runner). Pull requests do not start them, even with the label `bench:macro`. To measure a branch, dispatch the workflow on it. Run them locally with `cargo bench -p slopvac --bench plugin_host`. They need `/usr/bin/python3`.
 
-The `exec` job benchmarks the shipped binary as a program. It builds `slopvac` with the `codspeed` profile, which has the release settings and keeps the symbols, and runs the `exec` entries of `codspeed.yml` at the repository root: `--version`, `rules`, `explain` and the lint of the clean fixture. A pull request runs them under simulation only; the baseline runs add Memory. Each command must exit 0, which is why the lint of the README fixture, which has findings, isn't one. A push to `main`, the nightly run and a release candidate run every benchmark, so the baseline that CodSpeed fills a partial pull request run from stays complete.
+The `exec` job benchmarks the shipped binary as a program. It builds `slopvac` with the `codspeed` profile, which has the release settings and keeps the symbols. It then runs the `exec` entries of `codspeed.yml` at the repository root: `--version`, `rules`, `explain` and the lint of the clean fixture.
+
+A pull request runs them under simulation only, and the baseline runs add Memory. Each command must exit 0, which is why the lint of the README fixture, which has findings, isn't one. A push to `main`, the nightly run and a release candidate run every benchmark, so the baseline that CodSpeed fills a partial pull request run from stays complete.
 
 A pull request builds and runs only the benchmarks its diff can move, on small cases. The `plan` job (`scripts/ci/codspeed_plan.py`) reads the changed paths and the dependency edges of the workspace crates. It selects the small lint fixture (`lint_markdown` on `clean.md`), the 50-sentence claims cases and the `exec` entries that the diff reaches, and it cuts `codspeed.yml` to those entries before the exec run. A shared crate, the lockfile, the toolchain or the workflow selects every family. The target for a pull request is 1 minute for `plan`, 5 minutes for `benches` and 5 minutes for `exec`.
 

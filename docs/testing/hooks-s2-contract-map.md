@@ -1,6 +1,6 @@
 # Hook wiring S2 contract map
 
-Source: `hook-wiring-design-r3.md`, sections 1 (Tagger), 2 (Extractor), 5 (Scorer) and "Trust and routing (shared)". One row per test; a parametrised test (`#[rstest]`) is one row with several cases. The quoted text is the head of the doc comment above the test, which holds the full contract sentences.
+Source: `hook-wiring-design-r3.md`, sections 1 (Tagger), 2 (Extractor), 5 (Scorer) and "Trust and routing (shared)". One row per test; a parametrised test (`#[rstest]`) is one row with all its cases. The quoted text is the head of the doc comment above the test, which holds the full contract sentences.
 
 | Contract sentence | Test (file::name) | Kind |
 |---|---|---|
@@ -56,7 +56,7 @@ Source: `hook-wiring-design-r3.md`, sections 1 (Tagger), 2 (Extractor), 5 (Score
 | Lint `doc.md` and return the run. | `hooks_s2_tagger::lint` | behavior |
 | **Enable.** `[hooks] taggers = ["acme:domain"]`. The manifest hook declares `tags`, the context kinds it may emit, as a list of at least one slug. | `hooks_s2_tagger::a_listed_tagger_tags_a_sentence_and_a_gated_rule_fires_only_in_it` | behavior |
 | A listed plugin whose hook isn't named in `[hooks]` changes nothing: the process never starts, and the gated rule never fires. | `hooks_s2_tagger::a_tagger_hook_that_hooks_does_not_name_changes_nothing` | behavior |
-| A code plugin's process starts only for a route, and an untrusted plugin never starts.  Preflight calls `TrustGate::state` and accepts only an authorized hash: `Untrusted` is `plugin-untrusted`, and the command stops with exit 2 before any document is linted. | `hooks_s2_tagger::an_untrusted_tagger_plugin_never_starts` | refusal |
+| A code plugin's process starts only for a route, and an untrusted plugin never starts. Preflight calls `TrustGate::state` and accepts only an authorized hash: `Untrusted` is `plugin-untrusted`, and the command stops with exit 2 before any document is linted. | `hooks_s2_tagger::an_untrusted_tagger_plugin_never_starts` | refusal |
 | Order. `collect_tags_with` runs every registered tagger over the same `DocumentView`, so no tagger reads another's tags. | `hooks_s2_tagger::permuting_the_tagger_list_changes_no_report_and_no_tagger_reads_another` | behavior, nightly |
 | Reserved kinds. Each code tagger's `tags` and `<plugin>:tagger/<id>` go through `check_taggers` before spawn. | `hooks_s2_tagger::a_code_tagger_may_not_emit_a_reserved_kind` | refusal |
 | Reserved kinds. A reused tagger id is refused: a code tagger's `<plugin>:tagger/<id>` may not repeat the id of a declarative tagger of the same plugin. | `hooks_s2_tagger::a_code_tagger_may_not_reuse_a_declarative_tagger_id` | refusal |
@@ -83,9 +83,9 @@ Source: `hook-wiring-design-r3.md`, sections 1 (Tagger), 2 (Extractor), 5 (Score
 
 ## Contract sentences not tested
 
-- **Timeouts in the PR tier**: the two timeout cases need the `test-hook-timeout` feature, which no checked-in workflow enables yet, so CI does not run them. They do not assert that cancellation reaches the plugin.
-- **Reserved kinds, code tagger against every other code tagger and every synced plugin's declarative tags**: plugins.md section 5 says two plugin taggers may set one tag, and the design sentence says the check runs against every other code tagger. The two disagree, so only the id and core/genre cases are tested. The design needs a ruling.
-- **Request count per document in process**: only the nightly CLI case counts requests; no PR-tier case counts them.
-- **`confidence` not finite**: JSON cannot carry NaN or infinity, and a bare `1e999` confidence fails its entry like any out-of-range number; no tagger case pins it.
-- **Sections 3, 4 and 6 (reporter, fixer, recipe)** and the S5 races, path and journal cases: out of this slice.
-- **`--explain-config`, doctor and LSP rows** of the shared section: S1.
+- Timeouts in the PR tier: the two timeout cases need the `test-hook-timeout` feature, which no checked-in workflow enables yet, so CI does not run them. They do not assert that cancellation reaches the plugin.
+- Reserved kinds, code tagger against every other code tagger and every synced plugin's declarative tags: plugins.md section 5 says two plugin taggers may set one tag, and the design sentence says the check runs against every other code tagger. The two disagree, so only the id and core/genre cases are tested. The design needs a ruling.
+- Request count per document in process: only the nightly CLI case counts requests; no PR-tier case counts them.
+- `confidence` not finite: JSON cannot carry NaN or infinity, and a bare `1e999` confidence fails its entry like any out-of-range number; no tagger case pins it.
+- Sections 3, 4 and 6 (reporter, fixer, recipe) and the S5 races, path and journal cases: out of this slice.
+- `--explain-config`, doctor and LSP rows of the shared section: S1.
