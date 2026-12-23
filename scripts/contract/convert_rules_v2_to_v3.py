@@ -219,6 +219,15 @@ CATEGORY_DESCRIPTION_OVERRIDES = {
         "Governs how a document marks a risk and orders the command.",
     ),
 }
+# Fix texts that the 3.x messages replace. The 2.x source is not edited; a fix equal to the
+# stale text below is replaced at conversion, and any other fix fails the conversion, so an
+# entry that drifts from its source is found at once. Keyed by full rule id: (stale, new).
+FIX_OVERRIDES = {
+    "prose-agency.unattributed-recommendation": (
+        "Name the recommender, or drop the frame and give the instruction.",
+        "Name the recommender, or drop the frame and say what to do.",
+    ),
+}
 # Citation notes that name a retired file or a stale fact. The 2.x source is not edited;
 # a note equal to the stale text below is replaced at conversion, and any other note
 # fails the conversion, so an entry that drifts from its source is found at once.
@@ -448,6 +457,17 @@ def apply_rule_override(category_id: str, source: dict, rule: dict) -> dict:
     }
 
 
+def _apply_fix_override(category_id: str, source: dict, rule: dict) -> dict:
+    """Replace the stale fix of ``rule``; ``source`` is the raw 2.x rule."""
+    key = f"{category_id}.{rule['id']}"
+    override = FIX_OVERRIDES.get(key)
+    if override is None:
+        return rule
+    if source.get("fix") != override[0]:
+        raise ConversionError(f"{key}: the fix no longer matches the stale text of its override")
+    return {**rule, "fix": override[1]}
+
+
 def convert_category(category: dict) -> dict:
     """One 2.x category mapping to a v3 category instance."""
     if not CATEGORY_ID.fullmatch(str(category.get("id", ""))):
@@ -465,7 +485,10 @@ def convert_category(category: dict) -> dict:
         apply_rule_override(
             category["id"],
             r,
-            _apply_citation_note_override(category["id"], r, convert_rule(r)),
+            _apply_fix_override(
+                category["id"], r,
+                _apply_citation_note_override(category["id"], r, convert_rule(r)),
+            ),
         )
         for r in category["rules"]
         if f"{category['id']}.{r['id']}" not in REMOVED_RULES

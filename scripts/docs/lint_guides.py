@@ -21,20 +21,15 @@ from pathlib import Path
 
 import build_site
 import scenarios
-import yaml
-
-PROSE_GATE_STEP = "prose: gate this repo's own docs"
 
 
 def pinned_trust() -> str:
-    """The ``SLOPVAC_TRUST`` hash of the prose gate in test.yml, the one place that pins it.
+    """The ``SLOPVAC_TRUST`` hash of the prose gate, from the one file that holds it.
 
     The root ``slopvac.toml`` lists the ``terms`` plugin, and the isolated home of this run
     records no trust, so the run needs the same hash the prose gate uses.
     """
-    workflow = yaml.safe_load((build_site.ROOT / ".github" / "workflows" / "test.yml").read_text())
-    steps = workflow["jobs"]["fast-checks"]["steps"]
-    return next(s for s in steps if s.get("name") == PROSE_GATE_STEP)["env"]["SLOPVAC_TRUST"]
+    return (build_site.ROOT / ".slopvac" / "ci-trust.txt").read_text(encoding="utf-8").strip()
 
 
 def stage(pages: dict[str, str], directory: Path) -> list[Path]:

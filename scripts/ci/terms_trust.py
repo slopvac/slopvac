@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Lock the repository's own `terms` plugin again and write the CI trust pin.
+
+The prose gate of test.yml and the assembled-guide lint run in a fresh state directory that
+records no trust, so they name the trust hash of the plugin in `SLOPVAC_TRUST`
+(docs/contract/policies.md, section 1.6). That hash changes with every edit under
+`plugins/terms`, which release-please also edits on each release. So this script derives it
+and `scripts/generated.py` keeps it in step, instead of a hand-kept value in the workflow.
+
+It runs the documented re-lock sequence (docs/contract/plugins.md, section 8) in a scratch
+project that holds a copy of `plugins/terms` and an empty config, so the real config and its
+lock are never moved by a failed run: `plugins add terms --source ./plugins/terms` writes the
+lock, and the script copies it to `.slopvac/plugins.lock`. The pin is then the hash that
+`plugins trust terms` records for a data plugin: the digest of the canonical JSON document
+`{"kind": "data", "name": "terms", "tree": <lock digest>, "v": 3}`
+(`data_trust_hash`, crates/slopvac-plugins/src/trust.rs). That hash is public, not a secret.
+
+Usage: python3 scripts/ci/terms_trust.py [--check]
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+PLUGIN = "terms"
+SOURCE = "plugins/terms"
+REQUIREMENT = "^0.1.0"
+LOCK = ROOT / ".slopvac" / "plugins.lock"
+PIN = ROOT / ".slopvac" / "ci-trust.txt"
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+
+
+def trust_hash(tree: str) -> str:
+    """The `SLOPVAC_TRUST` value of the data plugin `terms` whose tree digest is `tree`."""
+    document = {"v": 3, "kind": "data", "name": PLUGIN, "tree": tree}
+    canonical = json.dumps(document, sort_keys=True, separators=(",", ":"))
+    return "sha256:" + hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def build() -> str:
+    """Build the CLI from the checkout, under its pinned toolchain, and return its path."""
+    done = subprocess.run(
+        ["cargo", "build", "--quiet", "--locked", "-p", "slopvac", "--message-format=json"],
+        cwd=ROOT, capture_output=True, text=True, check=False,
+    )
+    if done.returncode != 0:
+        sys.exit(f"cargo build -p slopvac failed ({done.returncode}):\n{done.stderr}")
+    for line in done.stdout.splitlines():
+        message = json.loads(line) if line.startswith("{") else {}
+        if message.get("reason") == "compiler-artifact" and message.get("executable"):
+            if message["target"]["name"] == "slopvac":
+                return message["executable"]
+    sys.exit("cargo build -p slopvac named no slopvac executable")
+
+
+def relock(binary: list[str], scratch: Path) -> str:
+    """The lockfile text that `plugins add` writes for the plugin tree of the repository."""
+    project = scratch / "project"
+    shutil.copytree(ROOT / SOURCE, project / SOURCE)
+    (project / "slopvac.toml").write_text("schema_version = 3\n", encoding="utf-8")
+    state = scratch / "state"
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": str(state),
+        "XDG_DATA_HOME": str(state / "data"),
+        "XDG_STATE_HOME": str(state / "state"),
+        "XDG_CONFIG_HOME": str(state / "config"),
+        "XDG_CACHE_HOME": str(state / "cache"),
+        "SLOPVAC_NO_UPDATE_CHECK": "1",
+        "SLOPVAC_OFFLINE": "1",
+    }
+    for name in ("CARGO_HOME", "RUSTUP_HOME", "CARGO_TARGET_DIR", "CARGO_BUILD_JOBS"):
+        if name in os.environ:
+            env[name] = os.environ[name]
+    done = subprocess.run(
+        [*binary, "plugins", "add", PLUGIN, "--source", f"./{SOURCE}", "--version", REQUIREMENT],
+        cwd=project, env=env, capture_output=True, text=True, check=False,
+    )
+    if done.returncode != 0:
+        sys.exit(f"plugins add {PLUGIN} failed ({done.returncode}):\n{done.stdout}{done.stderr}")
+    return (project / ".slopvac" / "plugins.lock").read_text(encoding="utf-8")
+
+
+def tree_digest(lock_text: str) -> str:
+    (entry,) = tomllib.loads(lock_text)["plugins"]
+    digest = entry["digest"]
+    if entry["id"] != PLUGIN or not DIGEST.fullmatch(digest):
+        sys.exit(f"the lock does not hold one sha256 entry for {PLUGIN!r}")
+    return digest
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
+    parser.add_argument("--check", action="store_true", help="write nothing; exit 1 on drift")
+    args = parser.parse_args(argv)
+    binary = [os.environ.get("SLOPVAC_BIN") or build()]
+    with tempfile.TemporaryDirectory() as scratch:
+        lock_text = relock(binary, Path(scratch))
+    pin = trust_hash(tree_digest(lock_text)) + "\n"
+    stale = [
+        path.relative_to(ROOT).as_posix()
+        for path, text in ((LOCK, lock_text), (PIN, pin))
+        if not path.is_file() or path.read_text(encoding="utf-8") != text
+    ]
+    if args.check:
+        if stale:
+            print("stale: " + ", ".join(stale) + "; run python3 scripts/ci/terms_trust.py")
+        return 1 if stale else 0
+    LOCK.parent.mkdir(exist_ok=True)
+    LOCK.write_text(lock_text, encoding="utf-8")
+    PIN.write_text(pin, encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

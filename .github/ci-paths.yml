@@ -158,6 +158,9 @@ py-contracts:
   - 'packages/slopvac-lint/tests/**'
   - 'packages/slopvac-plugin/**'
   - 'mise.toml'
+  # The repository's own lint config: the plugin it trusts, its lock and the CI trust pin.
+  - '.slopvac/**'
+  - 'plugins/terms/**'
   - 'pyproject.toml'
   - 'uv.lock'
   - '**/conftest.py'
@@ -312,6 +315,9 @@ generated:
   - 'pyproject.toml'
   - 'uv.lock'
   - 'scripts/sync_release_please_crates.py'
+  # The lock of the repository's own plugin and the trust pin that CI derives from it.
+  - 'scripts/ci/terms_trust.py'
+  - '.slopvac/**'
   - 'plugins/**'
   - 'fuzz/Cargo.lock'
   - 'release-please-config.json'
@@ -357,6 +363,9 @@ docs-site:
   - 'docs/reference/**'
   - 'docs/contract/plugin-protocol.md'
   - 'slopvac.toml'
+  # The repository's own lint config: the plugin it trusts, its lock and the CI trust pin.
+  - '.slopvac/**'
+  - 'plugins/terms/**'
   - 'action.yml'
   # The site also reads the removed-rules contract and the plugin examples.
   - 'docs/contract/compat/removed-rules.toml'
@@ -422,6 +431,9 @@ docs:
   - '**/*.rst'
   - '**/*.html'
   - 'slopvac.toml'
+  # The repository's own lint config: the plugin it trusts, its lock and the CI trust pin.
+  - '.slopvac/**'
+  - 'plugins/terms/**'
   - 'crates/slopvac/templates/slopvac.toml'
   - 'packages/slopvac-lint/src/slopvac/rules/**'
 
@@ -465,6 +477,9 @@ lint:
   - '.markdownlint-cli2.yaml'
   - 'action.yml'
   - 'slopvac.toml'
+  # The repository's own lint config: the plugin it trusts, its lock and the CI trust pin.
+  - '.slopvac/**'
+  - 'plugins/terms/**'
   - 'pyproject.toml'
   - 'uv.lock'
   - 'mise.lock'
