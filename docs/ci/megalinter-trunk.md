@@ -2,7 +2,14 @@
 
 Slopvac ships a MegaLinter plugin descriptor and a Trunk linter definition. Both install the slopvac wheel from PyPI, run `slopvac lint` on prose files, and fail on exit 1 and exit 2. The files live in `integrations/` in this repository.
 
-Both integrations pin version 3.0.0, the first release with the `slopvac lint` command they call. Until that release is on PyPI, neither descriptor can install slopvac, so neither has run end to end. The descriptor tests in `tests/test_integration_descriptors.py` are not integration acceptance. They validate the descriptor structure, check the MegaLinter descriptor against the upstream schema, and keep the version pins in step. `test_descriptor_command_is_accepted_by_the_cli` runs the built slopvac CLI once per descriptor with the arguments that descriptor builds, and expects exit 0 or 1 and a SARIF report. `test_lint_help_lists_every_descriptor_flag` runs only `slopvac lint --help` and checks that three flag names, `--format`, `--out` and `--config`, appear in the output. No test runs MegaLinter or Trunk, installs the wheel, or checks how either tool reads the exit code or the SARIF report. Real runs of both tools wait for 3.0.0 on PyPI and are tracked in `slopvac-8l4.13.47`.
+Both integrations pin version 3.0.0, the first release with the `slopvac lint` command they call. Until that release is on PyPI, neither descriptor can install slopvac. Neither has run end to end.
+
+The descriptor tests in `tests/test_integration_descriptors.py` are not integration acceptance. They validate the descriptor structure, check the MegaLinter descriptor against the upstream schema, and keep the version pins in step.
+
+- `test_descriptor_command_is_accepted_by_the_cli` runs the built slopvac CLI once per descriptor with the arguments that descriptor builds, and expects exit 0 or 1 and a SARIF report.
+- `test_lint_help_lists_every_descriptor_flag` runs only `slopvac lint --help` and checks that three flag names, `--format`, `--out` and `--config`, appear in the output.
+
+No test runs MegaLinter or Trunk, installs the wheel, or checks how either tool reads the exit code or the SARIF report. Real runs of both tools wait for 3.0.0 on PyPI and are tracked in `slopvac-8l4.13.47`.
 
 ## Windows
 
@@ -16,7 +23,7 @@ Slopvac 3.0 has no native Windows build. On Windows, run MegaLinter and Trunk in
 | 1 | The check found problems. | Error. | Findings from the SARIF report. |
 | 2 | The check was incomplete. | Error. | Tool failure. |
 
-MegaLinter counts any nonzero exit as an error. Trunk accepts only the exit codes in `success_codes`, and the definition lists 0 and 1. In MegaLinter, leave `DISABLE_ERRORS` and `DISABLE_ERRORS_IF_LESS_THAN` unset for this linter, including the `PROSE_SLOPVAC_` prefixed forms, because they turn a failed or incomplete check into a pass.
+MegaLinter counts any nonzero exit as an error. Trunk accepts only the exit codes in `success_codes`. The definition lists 0 and 1. In MegaLinter, leave `DISABLE_ERRORS` and `DISABLE_ERRORS_IF_LESS_THAN` unset for this linter, including the `PROSE_SLOPVAC_` prefixed forms, because they turn a failed or incomplete check into a pass.
 
 ## MegaLinter
 
@@ -47,8 +54,8 @@ lint:
 
 ## Update the pin
 
-Each release changes three version strings: `slopvac==` in the MegaLinter descriptor and the two `known_good_version` fields in the Trunk definition. A test fails when they disagree. They are not in release-please `extra-files`, because the root version is still 2.x and a marker would rewrite the 3.0.0 pin to a 2.x number at the next 2.x release.
+Each release changes three version strings: `slopvac==` in the MegaLinter descriptor and the two `known_good_version` fields in the Trunk definition. A test fails when they disagree. They are not in release-please `extra-files`. The root version is still 2.x, so a marker would rewrite the 3.0.0 pin to a 2.x number at the next 2.x release.
 
 ## Upstream contributions
 
-After the 3.0 release, the maintainers plan two upstream pull requests: the MegaLinter descriptor, which would move into the `SPELL` descriptor next to Vale and proselint, and the Trunk definition in `trunk-io/plugins`.
+After the 3.0 release, the maintainers plan two upstream pull requests. One moves the MegaLinter descriptor into the `SPELL` descriptor next to Vale and proselint. The other adds the Trunk definition to `trunk-io/plugins`.

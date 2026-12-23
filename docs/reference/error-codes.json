@@ -949,7 +949,7 @@
       "kind": "error",
       "retired": false,
       "source": "MigrateMessage",
-      "summary": "A file changed after the migration was planned or written."
+      "summary": "A file changed after the migration computed its edits or after it wrote them."
     },
     {
       "catalog": "slopvac-migrate",
@@ -2508,7 +2508,7 @@
       "kind": "error",
       "retired": false,
       "source": "SyncMessage",
-      "summary": "The signature gate refused the artifact."
+      "summary": "The signature check failed for the artifact."
     },
     {
       "catalog": "slopvac-agents",

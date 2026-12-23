@@ -2,5 +2,5 @@
   "area": "shapes",
   "kind": "reply:recipe",
   "expect": "accept",
-  "contract": "merge replaces a block that carries a slopvac marker and creates the file otherwise."
+  "contract": "merge replaces a block that carries a slopvac marker, appends a managed block to an existing file that has none, and creates the file when it does not exist."
 }

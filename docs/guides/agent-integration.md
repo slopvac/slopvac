@@ -1,6 +1,6 @@
 # Integrate with an agent
 
-An agent that writes prose asks slopvac for guidance before it writes and for a review plan when it hands the work over. Two commands do this, and the exit and notice codes tell the agent what to do next.
+An agent that writes prose asks slopvac for guidance before it writes and for a review plan when it hands the work over. Two commands do this. Their exit and notice codes tell the agent what to do next.
 
 ## Before writing
 

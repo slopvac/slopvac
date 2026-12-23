@@ -169,7 +169,7 @@ These cases test the body limit a caller hands to the frame reader. They do not 
 | A provider refused the call because offline mode is on. | `provider-entry-with-error-needs-no-text` |
 | Closed enums such as `task`, `action` and `severity` stay closed, so a new value needs a new protocol version. | `recipe-action-unknown`, `recipe-action-uppercase` |
 | The plan. | `recipe-empty-plan`, `recipe-write-file` |
-| merge replaces a block that carries a slopvac marker and creates the file otherwise. | `recipe-merge-with-content` |
+| merge replaces a block that carries a slopvac marker, appends a managed block to an existing file that has none, and creates the file when it does not exist. | `recipe-merge-with-content` |
 | content is required for write and merge. | `recipe-merge-without-content`, `recipe-write-without-content` |
 | remove deletes the file or the block. | `recipe-remove-with-content-is-allowed`, `recipe-remove-without-content` |
 | Rendered text. | `reporter-empty-output`, `reporter-output-and-media-type` |

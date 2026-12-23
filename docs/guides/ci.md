@@ -20,7 +20,7 @@ A pull request from a fork gets a read-only token, so the Action falls back to a
 
 ## What offline lint does not do
 
-The lint steps run with `--offline`. Offline is a launch policy: slopvac opens no connection of its own, and it refuses to start a plugin that declares network use. A trusted plugin that does start is not confined by it. The threat model states this as "Trust is not containment" in [threat-model.md](../contract/threat-model.md). Review every plugin you trust.
+The lint steps run with `--offline`. Offline is a launch policy: slopvac opens no connection of its own. It refuses to start a plugin that declares network use. A trusted plugin that does start is not confined by it. The threat model states this as "Trust is not containment" in [threat-model.md](../contract/threat-model.md). Review every plugin you trust.
 
 ## Exit codes
 

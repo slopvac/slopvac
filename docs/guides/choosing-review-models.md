@@ -27,11 +27,11 @@ Slopvac can compare model names only. It reads them from the config, from flags 
 | Reviewer subagent | `slopvac setup <harness> --agent --reviewer-model <model>`. It writes the `model:` line of the reviewer agent file. |
 | Reviewer through a provider plugin | `provider` and `model` under `[review]` in the config, or `--reviewer-model` on `slopvac review`. |
 
-For the name that slopvac compares, a flag wins over the config, and the config wins over the name a provider reports. For the author, the flag wins over `author_model`. When no source names the author, the author is unknown.
+For the name that slopvac compares, the order of precedence is the flag, then the config, then the name a provider reports. For the author, the flag wins over `author_model`. When no source names the author, the author is unknown.
 
 ## Harnesses
 
-`slopvac setup` supports `agents`, `codex`, `omp`, `kiro`, `claude` and `opencode`. Only `claude` and `opencode` have a reviewer agent file. `setup --agent` on any other harness is a usage error. For those harnesses, slopvac installs steering and the skill. The reviewer is then whatever fresh-context reviewer your harness starts, and you choose its model with that harness's own settings.
+`slopvac setup` supports `agents`, `codex`, `omp`, `kiro`, `claude` and `opencode`. Only `claude` and `opencode` have a reviewer agent file. `setup --agent` on any other harness is a usage error. For those harnesses, slopvac installs steering and the skill. The reviewer is then whatever fresh-context reviewer your harness starts. You choose its model with that harness's own settings.
 
 ### OpenCode
 
@@ -95,4 +95,4 @@ The command prints the review type and why, the scope, the exact payload, the mo
 
 ## Model recommendations
 
-[Reviewer model recommendations](../model-recommendations.md) ranks models by eval results. The published rows are the 2026-12-20 mechanical and update results, scored by detection by quotation; nearly every model scored 1.00, so they do not separate the models. The rewrite rows come from the 2026-11 runs, rescored on 2026-12-21 with the fixed scorers and no model call. They are matched over 11 planted tasks. `gpt-6.1-sol` ranks first, but only its lead over `gpt-6-luna` is clear of noise. Treat the recommendations as a starting point, not as a verdict.
+[Reviewer model recommendations](../model-recommendations.md) ranks models by eval results. The published rows are the 2026-12-20 mechanical and update results, scored by detection by quotation. Nearly every model scored 1.00, so they do not separate the models. The rewrite rows come from the 2026-11 runs, rescored on 2026-12-21 with the fixed scorers and no model call. They are matched over 11 planted tasks. `gpt-6.1-sol` ranks first, but only its lead over `gpt-6-luna` is clear of noise.

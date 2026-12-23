@@ -185,12 +185,12 @@ pub static RETIRED: &[Retired] = &[
     Retired {
         code: "plugins-pyenv-manifest-not-regular",
         kind: Kind::Text,
-        note: "The host no longer reads the manifest file for the Python runtime; the plugin loader reads it.",
+        note: "The plugin loader, not the host, reads the manifest file for the Python runtime.",
     },
     Retired {
         code: "plugins-pyenv-manifest-too-large",
         kind: Kind::Text,
-        note: "The host no longer reads the manifest file for the Python runtime; the plugin loader caps it.",
+        note: "The plugin loader, not the host, caps the size of the manifest file for the Python runtime.",
     },
     Retired {
         code: "plugins-pyenv-missing-field",
@@ -205,7 +205,7 @@ pub static RETIRED: &[Retired] = &[
     Retired {
         code: "plugins-pyenv-runtime-needs-code-kind",
         kind: Kind::Text,
-        note: "The plugin loader refuses a `[plugin]` table in a data plugin. See plugins-pyenv-manifest-invalid.",
+        note: "The plugin loader returns an error for a `[plugin]` table in a data plugin. See plugins-pyenv-manifest-invalid.",
     },
     Retired {
         code: "plugins-pyenv-toml-at",

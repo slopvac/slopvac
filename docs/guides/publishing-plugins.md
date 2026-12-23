@@ -44,7 +44,7 @@ slopvac plugins publish . --to oci://ghcr.io/<namespace>/<name> \
 - Keep the secret key outside the plugin directory: the build packs every file under it.
 - `plugins build` writes to `target/plugin/` and makes no network call.
 
-`publish` checks the signature, the statement and the cached revocation list before it uses the network, and pushes only the bytes it checked. Registry credentials come from your Docker config or a credential helper. A refusal with `registry-write-denied` means the credentials lack write access, such as the `write:packages` scope of a GitHub token. An offline run (`--offline`, `SLOPVAC_OFFLINE=1` or `[network] offline = true`) stops with `offline-network-needed` after the checks.
+`publish` checks the signature, the statement and the cached revocation list before it uses the network. It pushes only the bytes it checked. Registry credentials come from your Docker config or a credential helper. A refusal with `registry-write-denied` means the credentials lack write access, such as the `write:packages` scope of a GitHub token. An offline run (`--offline`, `SLOPVAC_OFFLINE=1` or `[network] offline = true`) stops with `offline-network-needed` after the checks.
 
 A tag that already names a different artifact stops the publish (`plugin-version-exists`). Publish a new version instead. OCI has no create-only tag, so two simultaneous publishes of one version can both succeed.
 

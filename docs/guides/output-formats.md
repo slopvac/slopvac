@@ -1,6 +1,6 @@
 # Choose an output format
 
-`slopvac lint` writes one report in the format you pick. This guide says which format fits which consumer. The field-level contract is [lint-report.md](../contract/lint-report.md), and the flags are in the [command-line reference](../reference/cli.md).
+`slopvac lint` writes one report in the format you pick. The field-level contract is [lint-report.md](../contract/lint-report.md). The flags are in the [command-line reference](../reference/cli.md).
 
 ## Pick a format
 
@@ -39,14 +39,14 @@ One run writes one format. To produce a second format, run `lint` once per forma
 
 ## Render with a plugin
 
-A code plugin can declare a `reporter` hook that turns the lint report into any text. The workflow has four steps:
+A code plugin can declare a `reporter` hook that turns the lint report into any text. Use one in this order:
 
 1. Trust the plugin with `slopvac plugins trust`.
 2. List the hook under `reporters` in the `[hooks]` table of `slopvac.toml`. Settings for it go in a `[hooks.options."<plugin>:<hook>"]` table.
 3. Pick the hook as the format of a run. The [command-line reference](../reference/cli.md) lists the `--format` selector for a plugin and the `--out` option.
 4. Read the result on standard output, or in the file that `--out` names.
 
-A reporter is never a default format, and a hook that `reporters` does not list is refused. A failed reporter ends the run as incomplete and leaves any existing `--out` file as it was. Standard output shows the plugin text escaped, and the `--out` file holds it as the plugin wrote it. The request, the reply and the failure codes are in the [plugin protocol](../contract/plugin-protocol.md), and the hook settings are in the [configuration contract](../contract/config.md).
+A reporter is never a default format. A hook that `reporters` does not list is refused. A failed reporter ends the run as incomplete and leaves any existing `--out` file as it was. Standard output shows the plugin text escaped, and the `--out` file holds it as the plugin wrote it. The request, the reply and the failure codes are in the [plugin protocol](../contract/plugin-protocol.md). The hook settings are in the [configuration contract](../contract/config.md).
 
 ## Severity in each format
 
