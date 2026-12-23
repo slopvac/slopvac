@@ -500,7 +500,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "(?<![\\w-])(?:(?:might|could|can|should|would)\\s+(?:\\w+\\s+)?(?:help(?:s)?\\s+(?:to\\s+)?|serve\\s+to\\s+|work\\s+to\\s+|tend\\s+to\\s+)?\\w+|may\\s+(?:\\w+\\s+)?(?:help(?:s)?\\s+(?:to\\s+)?|serve\\s+to\\s+|work\\s+to\\s+|tend\\s+to\\s+)\\w+)\\s+(?<!\\bat\\s)(?:some|certain|various|several|many|most)\\s+(?:of\\s+)?(?:the\\s+)?\\w+|(?<![\\w-])in\\s+(?:some|certain|many|most)\\s+cases?(?![\\w-])",
+        "pattern": "(?<![\\w-])(?:(?:might|could|can|should|would)\\s+|may\\s+(?!(?:(?:serve|use|share|reuse|hold|contain|include|list|cover|define|declare|specify|select|choose|name|set|pass)\\s+(?:some|certain|various|several|many|most)|have\\s+as\\s+many)\\b))(?:\\w+\\s+)?(?:help(?:s)?\\s+(?:to\\s+)?|serve\\s+to\\s+|work\\s+to\\s+|tend\\s+to\\s+)?\\w+\\s+(?<!\\bat\\s)(?:some|certain|various|several|many|most)\\s+(?:of\\s+)?(?:the\\s+)?\\w+|(?<![\\w-])in\\s+(?:some|certain|many|most)\\s+cases?(?![\\w-])",
         "ignore_case": true
       },
       "exceptions": [

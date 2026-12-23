@@ -20,3 +20,20 @@ The tiny cache stays warm.
 
 <!-- fires: tp, "numerous" with no count -->
 The run reports numerous warnings.
+
+<!-- silent: fp, a conditional clause that holds the quantifier before its comma -->
+If the client retries several requests, stop.
+
+<!-- silent: fp, a conditional clause with a longer quantifier -->
+Stop when a number of requests fail.
+
+<!-- silent: fp, a clause after unless -->
+Retry unless various checks fail.
+
+<!-- fires: tp, the comma ends the conditional clause, so the main clause is vague -->
+<!-- matches: several -->
+If the client times out, it retries several requests.
+
+<!-- fires: tp, a longer quantifier with no conditional clause -->
+<!-- matches: a number of -->
+The client retries a number of requests.

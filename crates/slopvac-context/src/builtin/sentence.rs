@@ -19,15 +19,19 @@ const MECHANISM: &str = r"\b(?:because|since)\b|,\s*so\s|;\s*so\s|\bso that\b";
 /// A line that opens with an `Expect` label (`**Expect:**`, `**Expect (negative):**`).
 const EXPECT_LABEL: &str = r"^\W*Expect(?:\s*\([^)]*\))?\s*:";
 
+/// Whether the evidence sentence (the second argument) is about the guarantee (the first).
+type Addresses = fn(&str, &str) -> bool;
+
 /// How [`sentence_tags`] reads beyond a single sentence.
 #[derive(Clone, Copy, Default)]
 struct Reach<'a> {
-    /// A sentence also tags when the next sentence of its block would.
-    next_sentence: bool,
-    /// A block that opens with this label tags every sentence.
-    label: Option<&'a Pattern>,
-    /// A heading tags when the first paragraph of its section would.
-    headings: bool,
+    /// A sentence also tags when the next sentence of its block would and is about it.
+    next_sentence: Option<Addresses>,
+    /// A block that opens with this label gets the second tag kind on every sentence.
+    label: Option<(&'a Pattern, &'a str)>,
+    /// A heading tags when a sentence of the first paragraph of its section would and is about
+    /// the heading.
+    headings: Option<Addresses>,
 }
 
 /// The sentences of one block with what the test found in each.
@@ -62,8 +66,9 @@ fn sentence_tags(
     for (i, b) in blocks.iter().enumerate() {
         let Some(this) = &read[i] else {
             if b.kind == BlockKind::Heading
-                && reach.headings
-                && let Some(evidence) = section_evidence(&blocks[i + 1..], &read[i + 1..])
+                && let Some(addresses) = reach.headings
+                && let Some(evidence) =
+                    section_evidence(b.text, addresses, &blocks[i + 1..], &read[i + 1..])
             {
                 sink.push_with(|| Tag {
                     kind: kind.to_string(),
@@ -74,20 +79,27 @@ fn sentence_tags(
             }
             continue;
         };
-        let labelled = match reach.label {
-            Some(p) => p.is_match(b.text)?,
-            None => false,
+        let label = match reach.label {
+            Some((p, label_kind)) if p.is_match(b.text)? => Some(label_kind),
+            _ => None,
         };
         for (n, s) in this.sentences.iter().enumerate() {
-            let evidence = if labelled {
-                Some(format!("{kind}: expectation label"))
-            } else if let Some(own) = &this.found[n] {
+            if let Some(label_kind) = label {
+                sink.push_with(|| Tag {
+                    kind: label_kind.to_string(),
+                    span: s.span.clone(),
+                    confidence,
+                    evidence: format!("{label_kind}: expectation label").into(),
+                })?;
+            }
+            let evidence = if let Some(own) = &this.found[n] {
                 Some(own.clone())
-            } else if reach.next_sentence {
-                this.found
+            } else if let Some(addresses) = reach.next_sentence {
+                this.sentences
                     .get(n + 1)
-                    .and_then(Option::as_ref)
-                    .map(|next| format!("{next} (next sentence)"))
+                    .zip(this.found.get(n + 1).and_then(Option::as_ref))
+                    .filter(|(next, _)| addresses(s.text, next.text))
+                    .map(|(_, next)| format!("{next} (next sentence)"))
             } else {
                 None
             };
@@ -105,16 +117,89 @@ fn sentence_tags(
 }
 
 /// The evidence of the first sentence of the first paragraph of a section that the test
-/// accepted. `blocks` starts right behind the heading; the section ends at the next heading.
-fn section_evidence(blocks: &[BlockView<'_>], read: &[Option<Read<'_>>]) -> Option<String> {
+/// accepted and that is about the heading. `blocks` starts right behind the heading; the
+/// section ends at the next heading.
+fn section_evidence(
+    heading: &str,
+    addresses: Addresses,
+    blocks: &[BlockView<'_>],
+    read: &[Option<Read<'_>>],
+) -> Option<String> {
     for (b, r) in blocks.iter().zip(read) {
         match b.kind {
             BlockKind::Heading => break,
-            BlockKind::Paragraph => return r.as_ref()?.found.iter().flatten().next().cloned(),
+            BlockKind::Paragraph => {
+                let r = r.as_ref()?;
+                return r
+                    .sentences
+                    .iter()
+                    .zip(&r.found)
+                    .find_map(|(s, found)| found.as_ref().filter(|_| addresses(heading, s.text)))
+                    .cloned();
+            }
             _ => {}
         }
     }
     None
+}
+
+/// Words that a guarantee and its enforcement share without being about the same thing.
+const COMMON_WORDS: [&str; 52] = [
+    "never", "does", "that", "this", "with", "from", "have", "will", "would", "could", "should",
+    "must", "shall", "only", "also", "always", "every", "each", "when", "then", "than", "their",
+    "there", "they", "them", "these", "those", "which", "what", "into", "onto", "over", "under",
+    "after", "before", "about", "because", "since", "while", "where", "your", "other", "same",
+    "some", "such", "more", "most", "just", "been", "being", "were", "even",
+];
+
+/// The word without a plural, tense or final `e`, so `edits`, `edited` and `edit`, and `file`
+/// and `files`, compare equal.
+fn stem(word: &str) -> &str {
+    for suffix in ["ing", "ed", "es", "s", "e"] {
+        if let Some(rest) = word.strip_suffix(suffix)
+            && rest.chars().count() >= 3
+            && !(suffix == "s" && rest.ends_with('s'))
+        {
+            return rest;
+        }
+    }
+    word
+}
+
+/// The stems of the content words of a sentence: four letters or more, none of the
+/// [`COMMON_WORDS`].
+fn content_stems(text: &str) -> Vec<String> {
+    clean(text)
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.chars().count() >= 4)
+        .map(str::to_lowercase)
+        .filter(|w| !COMMON_WORDS.contains(&w.as_str()))
+        .map(|w| stem(&w).to_owned())
+        .collect()
+}
+
+/// Whether `evidence` is about what `guarantee` promises: it names the same subject or object
+/// (a content word they share), or it refers back to the guarantee with a pronoun (`It
+/// rejects the edit`, `A hook checks it`). Enforcement of something else does not count.
+fn addresses_guarantee(guarantee: &str, evidence: &str) -> bool {
+    let cleaned = clean(evidence);
+    let mut words = cleaned
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty());
+    let leads_with_pronoun = words.next().is_some_and(|w| {
+        ["it", "this", "that", "these", "those", "they"]
+            .iter()
+            .any(|p| w.eq_ignore_ascii_case(p))
+    });
+    if leads_with_pronoun
+        || cleaned
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|w| w.eq_ignore_ascii_case("it") || w.eq_ignore_ascii_case("them"))
+    {
+        return true;
+    }
+    let own = content_stems(guarantee);
+    content_stems(evidence).iter().any(|w| own.contains(w))
 }
 
 /// Tags sentences that state a requirement.
@@ -143,7 +228,7 @@ impl Tagger for RequirementTagger {
     }
 
     fn emitted_tags(&self) -> Vec<&str> {
-        vec!["requirement"]
+        vec!["requirement", "expectation"]
     }
 
     fn tag(&self, doc: &dyn DocumentView) -> Result<Vec<Tag>, Error> {
@@ -158,7 +243,7 @@ impl Tagger for RequirementTagger {
             "requirement",
             0.8,
             Reach {
-                label: Some(&self.expect_label),
+                label: Some((&self.expect_label, "expectation")),
                 ..Reach::default()
             },
             |s| {
@@ -361,8 +446,8 @@ impl Tagger for EnforcedInvariantTagger {
             "enforced-invariant",
             0.7,
             Reach {
-                next_sentence: true,
-                headings: true,
+                next_sentence: Some(addresses_guarantee),
+                headings: Some(addresses_guarantee),
                 ..Reach::default()
             },
             |s| {

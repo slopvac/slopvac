@@ -948,6 +948,7 @@
       "contexts": {
         "skip": [
           "requirement",
+          "expectation",
           "enforced-invariant"
         ]
       },

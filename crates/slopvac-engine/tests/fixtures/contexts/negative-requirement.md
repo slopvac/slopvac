@@ -6,7 +6,15 @@ The job does not check titles, and a merge group runs the check without a token.
 <!-- silent: fp, a description of behaviour (docs/journeys/J05-config/journey.md:50) -->
 The base config does not merge in unless the file lists it.
 
+<!-- silent: fp, the match would join two independent clauses -->
+You must not deploy and the mirror starts without a token.
+
+<!-- fires: tp, one clause with a compound verb keeps the match -->
+<!-- matches: must not push and merge without -->
+You must not push and merge without a review.
+
 <!-- fires: tp, a prohibition with must not -->
+<!-- matches: must not write to the cache unless -->
 A plugin must not write to the cache unless it holds the lock.
 
 <!-- fires: tp, "cannot" states what is required -->

@@ -128,6 +128,10 @@ const INTERPRETED: &[(&str, &str)] = &[
         "starts with a lookahead on the determiner list that its consuming part repeats, so most positions fail at the first check",
     ),
     (
+        "core:prose-inflation.vague-quantifier",
+        "its conditional-clause lookbehind follows a `(?=(?:several|various|numerous|...)\\b)` guard on the quantifier words, so the interpreter rejects every other word boundary at once",
+    ),
+    (
         "core:ste-procedural.condition-after-command",
         "anchored at `^`, so the interpreter tries only line starts; its alternatives have no shared leading literal to guard on",
     ),

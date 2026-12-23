@@ -13,6 +13,9 @@
 //! - `<!-- fires: <name> -->` or `<!-- silent: <name> -->`: starts a case. The lines up to
 //!   the next case directive are the document. The rule must report at least one finding
 //!   on a `fires` document and none on a `silent` document.
+//! - `<!-- matches: a | b -->` (optional, inside a case): the matched texts of the rule's
+//!   findings, in order, are exactly these. It pins the span of a `fires` case and counts
+//!   its findings; `matches: ` with nothing after it expects none.
 //!
 //! The harness checks the rule's own findings only; other rules may fire on the document.
 #![allow(
@@ -36,6 +39,7 @@ struct Case {
     name: String,
     fires: bool,
     document: String,
+    matches: Option<Vec<String>>,
 }
 
 struct Fixture {
@@ -74,7 +78,20 @@ fn parse(file: &str, text: &str) -> Fixture {
                 name: name.to_owned(),
                 fires: verb == "fires",
                 document: String::new(),
+                matches: None,
             }),
+            Some(("matches", list)) => {
+                let case = fixture
+                    .cases
+                    .last_mut()
+                    .unwrap_or_else(|| panic!("{file}: `matches` before a case"));
+                case.matches = Some(
+                    list.split(" | ")
+                        .filter(|m| !m.is_empty())
+                        .map(str::to_owned)
+                        .collect(),
+                );
+            }
             _ => {
                 if let Some(case) = fixture.cases.last_mut() {
                     case.document.push_str(line);
@@ -170,11 +187,21 @@ fn every_context_fixture_case_holds() {
             let doc = engine
                 .lint(&Input::markdown("a.md", &case.document))
                 .unwrap();
-            let count = doc
+            let matched: Vec<&str> = doc
                 .findings
                 .iter()
                 .filter(|f| f.rule_id().as_str() == fixture.rule)
-                .count();
+                .map(slopvac_model::Finding::matched_text)
+                .collect();
+            let count = matched.len();
+            if let Some(want) = &case.matches
+                && matched != *want
+            {
+                failures.push(format!(
+                    "{} / {}: expected the matches {want:?}, rule matched {matched:?}",
+                    fixture.file, case.name,
+                ));
+            }
             if (count > 0) != case.fires {
                 failures.push(format!(
                     "{} / {}: expected {}, rule reported {count} finding(s)",

@@ -14,3 +14,17 @@ This could potentially help reduce some of the noise.
 
 <!-- fires: tp, two hedges in one phrase -->
 The retry fires in some cases.
+
+<!-- fires: tp, "may" before a verb that is not about permission is a hedge -->
+<!-- matches: may cause several failures -->
+The patch may cause several failures.
+
+<!-- silent: fp, "may use" states what is permitted -->
+A test may use several fixtures.
+
+<!-- silent: fp, "may have as many" states a limit that the reader sets (React rendering-elements) -->
+If you are integrating React into an existing app, you may have as many isolated root DOM nodes as you like.
+
+<!-- fires: tp, "may have several" is a guess about effects -->
+<!-- matches: may have several effects -->
+The patch may have several effects.

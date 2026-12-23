@@ -530,7 +530,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "(?:\\b(?:must\\s+not|shall\\s+not|may\\s+not|never|cannot|can't)\\b|(?:(?<![a-z,]\\s)|(?<=\\bbut\\s|\\band\\s|\\bthen\\s|\\balso\\s|\\balways\\s|\\bplease\\s))\\b(?:do\\s+not|don't)\\b)[^.!?;:,\\n]{1,60}\\b(?:without|unless|until you)\\b",
+        "pattern": "(?:\\b(?:must\\s+not|shall\\s+not|may\\s+not|never|cannot|can't)\\b|(?:(?<![a-z,]\\s)|(?<=\\bbut\\s|\\band\\s|\\bthen\\s|\\balso\\s|\\balways\\s|\\bplease\\s))\\b(?:do\\s+not|don't)\\b)(?:(?!\\b(?:and|but|or|so|then|while)\\s+(?:the|a|an|it|they|we|you|he|she|this|that|these|those|there|each|every|its|their|our|your|my|his|her|no|all|any|some)\\b)[^.!?;:,\\n]){1,60}\\b(?:without|unless|until you)\\b",
         "ignore_case": true
       },
       "examples": [
@@ -974,7 +974,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b[A-Z]{2,}'s(?!\\s+(?!(?:and|or|but|are|were|have|had|do|did|can|will|may|must|should|that|which|who|in|on|of|for|to|with|from|as|at|by|than)\\b)[A-Za-z`\\x00])",
+        "pattern": "(?:(?:(?<=\\b(?i:both)\\s)|(?<=\\b(?i:all)\\s)|(?<=\\b(?i:these)\\s)|(?<=\\b(?i:those)\\s)|(?<=\\b(?i:many)\\s)|(?<=\\b(?i:several)\\s)|(?<=\\b(?i:few)\\s)|(?<=\\b(?i:two)\\s)|(?<=\\b(?i:three)\\s)|(?<=\\b(?i:four)\\s)|(?<=\\b(?i:five)\\s)|(?<=\\b(?i:six)\\s)|(?<=\\b(?i:seven)\\s)|(?<=\\b(?i:eight)\\s)|(?<=\\b(?i:nine)\\s)|(?<=\\b(?i:ten)\\s)|(?<=\\b(?i:multiple)\\s)|(?<=\\b(?i:various)\\s))\\b[A-Z]{2,}'s|\\b[A-Z]{2,}'s(?!\\s+(?!(?:and|or|but|are|were|have|had|do|did|can|will|may|must|should|that|which|who|in|on|of|for|to|with|from|as|at|by|than)\\b)[A-Za-z`\\x00]))",
         "ignore_case": false
       },
       "examples": [
@@ -990,7 +990,7 @@
       "citation": {
         "source": "Retired Vale style — prose-craft/PluralAbbreviation.yml",
         "url": "https://github.com/srobroek/slopvac/blob/75f3bf9182c3df40197e3c4ead2432d9da01ca7b/vale-styles/prose-craft/PluralAbbreviation.yml",
-        "note": "PARTIAL CONVERSION. The Vale rule is `extends: sequence` with three tokens: `\\b[A-Z]{2,}`, `'s`, and a third that NEGATES on a following noun (`tag: NN|NNS|NNP|NNPS`), because a genuine possessive has one. Our schema has no POS-keyed sequence kind, and kind=vocabulary is a controlled-vocabulary lookup rather than a tag-sequence negation. The pattern stands in for the third token: a possessive has a noun after it, so the match stops when a word follows that is not a conjunction, a preposition or an auxiliary. A possessive before one of those words (\"the API's and the CLI's\") still fires, and a plural before a verb (\"SDK's use\") does not. The Vale `sequence` form stays live as the accurate implementation."
+        "note": "PARTIAL CONVERSION. The Vale rule is `extends: sequence` with three tokens: `\\b[A-Z]{2,}`, `'s`, and a third that NEGATES on a following noun (`tag: NN|NNS|NNP|NNPS`), because a genuine possessive has one. Our schema has no POS-keyed sequence kind, and kind=vocabulary is a controlled-vocabulary lookup rather than a tag-sequence negation. The pattern stands in for the third token: a possessive has a noun after it, so the match stops when a word follows that is not a conjunction, a preposition or an auxiliary, and a plural determiner before the abbreviation (`both`, `all`, `these`, `two`, ...) makes it a plural whatever follows. A possessive before one of those words (\"the API's and the CLI's\") still fires, and a plural before a verb (\"SDK's use\") does not. The Vale `sequence` form stays live as the accurate implementation."
       }
     }
   ]

@@ -12,8 +12,16 @@ We support three API's.
 <!-- fires: tp, a plural initialism before a preposition -->
 The SDK's in the monorepo share one version.
 
-<!-- fires: tp, a plural initialism before a conjunction -->
+<!-- fires: tp, a plural initialism before a conjunction (the second plural, before a verb, is a known gap) -->
+<!-- matches: SDK's -->
 Both the SDK's and the CLI's ship together.
+
+<!-- fires: tp, a plural initialism before a verb, after a plural determiner -->
+<!-- matches: SDK's -->
+Both SDK's ship today.
+
+<!-- silent: fp, the same shape as a possessive: a noun phrase follows -->
+The SDK's native module ships today.
 
 <!-- silent: fp, a possessive before a code span that the projection masks (docs/engineering.md:166) -->
 The job installs no uv. CI's `hooks` job gets uv from mise.

@@ -420,22 +420,58 @@ fn enforced_invariant_reads_the_cleaned_sentence(#[case] sentence: &str, #[case]
     "enforced-invariant",
     false
 )]
+#[case::next_sentence_unrelated_enforcement(
+    "# T\n\nThe agent never edits the lockfile. The UI validates theme names.\n",
+    "The agent never edits the lockfile.",
+    "enforced-invariant",
+    false
+)]
+#[case::next_sentence_names_the_same_object(
+    "# T\n\nThe agent never edits the lockfile. A hook rejects every edit to the lockfile.\n",
+    "The agent never edits the lockfile.",
+    "enforced-invariant",
+    true
+)]
+#[case::next_sentence_refers_back_with_a_pronoun(
+    "# T\n\nThe agent never edits the lockfile. A hook rejects it.\n",
+    "The agent never edits the lockfile.",
+    "enforced-invariant",
+    true
+)]
+#[case::heading_unrelated_enforcement(
+    "# T\n\n## The agent never edits the lockfile\n\nThe UI validates theme names.\n",
+    "The agent never edits the lockfile",
+    "enforced-invariant",
+    false
+)]
+#[case::heading_names_the_same_object(
+    "# T\n\n## The agent never edits the lockfile\n\nA hook rejects every edit to the lockfile.\n",
+    "The agent never edits the lockfile",
+    "enforced-invariant",
+    true
+)]
 #[case::expect_label(
     "# T\n\n- **Expect:** `prime` writes no file.\n",
     "`prime` writes no file.",
-    "requirement",
+    "expectation",
     true
 )]
 #[case::expect_negative_label(
     "# T\n\n**Expect (negative):** `prime` writes no file and creates no `.slopvac` directory.\n",
     "`prime` writes no file and creates no `.slopvac` directory.",
-    "requirement",
+    "expectation",
     true
+)]
+#[case::expect_label_is_not_a_requirement(
+    "# T\n\n**Expect:** the index is a plain file.\n",
+    "the index is a plain file.",
+    "requirement",
+    false
 )]
 #[case::no_label(
     "# T\n\nThe `prime` command writes no file.\n",
     "The `prime` command writes no file.",
-    "requirement",
+    "expectation",
     false
 )]
 fn reach_beyond_one_sentence(
