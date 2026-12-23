@@ -800,9 +800,7 @@ def test_ci_gate_reads_the_plan_of_the_changes_job():
         "plan": "${{ needs.changes.outputs.plan }}",
         "planner": "changes",
         "stages": "${{ needs.changes.outputs.stages }}",
-        # The verdict job folds the PR title check and the heavy tier's verdict (BaseLoader: strings).
-        "pr-title": "true",
-        "pr-title-scope-pattern": r"[^()\s]+",
+        # The verdict job folds the heavy tier's verdict (BaseLoader: strings).
         "heavy-gate": "true",
     }
     assert GATE["permissions"] == {}

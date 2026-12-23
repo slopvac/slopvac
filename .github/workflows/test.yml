@@ -27,7 +27,7 @@ on:
   # the same concurrency group. A label starts no run: the `ci:heavy` label is gone, because
   # the heavy tier runs on a dispatch, nightly and every release candidate only.
   pull_request:
-    types: [opened, edited, synchronize, reopened, ready_for_review, converted_to_draft]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   push:
     branches: [main]
   # The merge queue builds each entry on gh-readonly-queue/main/pr-N-<sha>. The
@@ -1713,11 +1713,8 @@ jobs:
       plan: ${{ needs.changes.outputs.plan }}
       planner: changes
       stages: ${{ needs.changes.outputs.stages }}
-      # The PR title check and the heavy tier verdict run inside the verdict job, so a run
-      # starts no pr-title or heavy-gate job. No `bot-login`: no PR counts as a release PR
-      # here, because the heavy tier runs on a dispatch only and a release PR skips it.
-      pr-title: true
-      # The history uses comma-separated scopes, such as `fix(lsp,config)`: any scope without
-      # whitespace or parentheses.
-      pr-title-scope-pattern: '[^()\s]+'
+      # The heavy tier verdict runs inside the verdict job, so a run starts no heavy-gate job.
+      # No `bot-login`: no PR counts as a release PR here, because the heavy tier runs on a
+      # dispatch only and a release PR skips it. The PR title check stays in pr-title.yml: it
+      # must rerun on a retitle (`edited`), and test.yml must not.
       heavy-gate: true
