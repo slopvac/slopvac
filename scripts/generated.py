@@ -122,9 +122,9 @@ ENTRIES: tuple[Entry, ...] = (
         outputs=("packages/slopvac-plugin-ts/api",),
         needs=("schemas", "ts-sdk-types"),
     ),
-    # The Python SDK's stub for the native module. pyo3-stub-gen reads the `gen_stub` items of
-    # crates/slopvac-plugin-py and the package's pyproject.toml; `stub_gen` links libpython, so
-    # only this entry builds it (`stub-gen` feature).
+    # The Python SDK's stub for the native module. `stub_gen` builds the binding's cdylib with
+    # the `stub-gen` feature (pyo3's `experimental-inspect`), and pyo3-introspection writes the
+    # stub from the description embedded in it. Only this entry turns that feature on.
     Entry(
         "py-sdk-stub",
         (
@@ -141,7 +141,6 @@ ENTRIES: tuple[Entry, ...] = (
         ),
         inputs=(
             "crates/slopvac-plugin-py",
-            "packages/slopvac-plugin/pyproject.toml",
             "Cargo.toml",
             "Cargo.lock",
             "rust-toolchain.toml",

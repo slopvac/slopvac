@@ -38,66 +38,51 @@ use slopvac_plugin::{
 };
 
 /// A `list[str]` argument. `PyO3` refuses a bare `str` for a `Vec<String>`, so the stub says
-/// `list[str]`, which `Sequence[str]` would not.
-#[derive(FromPyObject)]
-#[pyo3(transparent)]
+/// `list[str]`, which `Vec`'s own `SupportsGetItem[int, str]` would not.
 struct StrList(Vec<String>);
 
 /// A bridge function the author's handler hides behind.
-#[derive(FromPyObject)]
-#[pyo3(transparent)]
 struct Callback(Py<PyAny>);
 
 /// A Python binary file object.
-#[derive(FromPyObject)]
-#[pyo3(transparent)]
 struct BinaryIo(Py<PyAny>);
 
-/// The stub's types for the arguments above; the stub generator is a `stub-gen` feature only.
-#[cfg(feature = "stub-gen")]
-mod stub_types {
-    use std::collections::{HashMap, HashSet};
+// Each wrapper extracts exactly as its inner type does, with the inner type's error, so the
+// exceptions a bad argument raises are those of the plain parameter. The wrappers exist for
+// `INPUT_TYPE`, the stub's type, which pyo3 compiles only with `experimental-inspect` (the
+// `stub-gen` feature turns it on).
+macro_rules! delegate_extract {
+    ($wrapper:ident($inner:ty) => $hint:expr) => {
+        impl<'a, 'py> FromPyObject<'a, 'py> for $wrapper {
+            type Error = <$inner as FromPyObject<'a, 'py>>::Error;
 
-    use pyo3_stub_gen::{PyStubType, TypeInfo};
+            #[cfg(feature = "stub-gen")]
+            const INPUT_TYPE: pyo3::inspect::PyStaticExpr = $hint;
 
-    use super::{BinaryIo, Callback, StrList};
-
-    impl PyStubType for StrList {
-        fn type_output() -> TypeInfo {
-            TypeInfo::list_of::<String>()
+            fn extract(obj: Borrowed<'a, 'py, PyAny>) -> Result<Self, Self::Error> {
+                <$inner as FromPyObject<'a, 'py>>::extract(obj).map(Self)
+            }
         }
-    }
-
-    impl PyStubType for Callback {
-        fn type_output() -> TypeInfo {
-            named(
-                "collections.abc.Callable[..., typing.Any]",
-                &["collections.abc", "typing"],
-            )
-        }
-    }
-
-    impl PyStubType for BinaryIo {
-        fn type_output() -> TypeInfo {
-            named("typing.BinaryIO", &["typing"])
-        }
-    }
-
-    fn named(name: &str, imports: &[&str]) -> TypeInfo {
-        TypeInfo {
-            name: name.to_owned(),
-            source_module: None,
-            import: imports.iter().map(|m| (*m).into()).collect::<HashSet<_>>(),
-            type_refs: HashMap::new(),
-        }
-    }
+    };
 }
+
+delegate_extract!(StrList(Vec<String>) => pyo3::type_hint_subscript!(
+    pyo3::type_hint_identifier!("builtins", "list"),
+    pyo3::type_hint_identifier!("builtins", "str")
+));
+delegate_extract!(Callback(Py<PyAny>) => pyo3::type_hint_subscript!(
+    pyo3::type_hint_identifier!("collections.abc", "Callable"),
+    pyo3::inspect::PyStaticExpr::Constant {
+        value: pyo3::inspect::PyStaticConstant::Ellipsis
+    },
+    pyo3::type_hint_identifier!("typing", "Any")
+));
+delegate_extract!(BinaryIo(Py<PyAny>) => pyo3::type_hint_identifier!("typing", "BinaryIO"));
 
 /// A plugin under construction: the driver's `Plugin` builder, which the Python `Plugin`
 /// fills as its decorators run, until `run` or `serve` takes it. A setup the driver refuses (a bad name, version,
 /// limit or hook) raises `ValueError`. A builder that `run` or `serve` has already taken, or
 /// that a failed `hook` call consumed, raises `RuntimeError`.
-#[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyclass)]
 #[pyclass(frozen, module = "slopvac_plugin._core")]
 struct Builder {
     plugin: Mutex<Option<Plugin>>,
@@ -106,14 +91,12 @@ struct Builder {
 
 /// The view of one request that a Python `Context` reads: its id, the session's offline mode
 /// and features, and the cancel flag (`is_set`, as on `threading.Event`).
-#[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyclass)]
 #[pyclass(frozen, module = "slopvac_plugin._core")]
 struct Request {
     ctx: Context,
     features: Arc<[String]>,
 }
 
-#[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pymethods)]
 #[pymethods]
 impl Request {
     /// The request id.
@@ -148,7 +131,6 @@ fn setup_error(e: &slopvac_plugin::SetupError) -> PyErr {
     PyValueError::new_err(e.to_string())
 }
 
-#[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pymethods)]
 #[pymethods]
 impl Builder {
     #[new]
@@ -708,28 +690,13 @@ fn binary_segment(
     })
 }
 
-// The stub's module docstring, which a `#[pymodule]` doc comment does not reach.
-#[cfg(feature = "stub-gen")]
-pyo3_stub_gen::module_doc!(
-    "slopvac_plugin._core",
-    "The native driver of the SDK, built from `crates/slopvac-plugin-py`.\n\nAuthors use `slopvac_plugin.Plugin`; this module is its engine."
-);
-
-/// The `slopvac_plugin._core` module.
+/// The native driver of the SDK, built from `crates/slopvac-plugin-py`.
+///
+/// Authors use `slopvac_plugin.Plugin`; this module is its engine.
 #[pymodule]
 #[pyo3(name = "_core")]
-fn core(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_class::<Builder>()?;
-    m.add_class::<Request>()?;
-    Ok(())
-}
-
-/// The stub generator's view of the module: `src/bin/stub_gen.rs` reads the pyproject next to
-/// the package and the `gen_stub` items above.
-#[cfg(feature = "stub-gen")]
-pub fn stub_info() -> pyo3_stub_gen::Result<pyo3_stub_gen::StubInfo> {
-    pyo3_stub_gen::StubInfo::from_pyproject_toml(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../packages/slopvac-plugin/pyproject.toml"
-    ))
+mod core {
+    // The declarative form, which pyo3's introspection (and so the stub) can see.
+    #[pymodule_export]
+    use super::{Builder, Request};
 }
