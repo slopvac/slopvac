@@ -235,7 +235,7 @@ jobs:
       - name: List the changed files
         id: changed
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-        uses: sjors-agentic/ci-workflows/actions/changed-files@eb63735ff426eb8373feadb52f2de828c5398242 # v3.5.2
+        uses: sjors-agentic/ci-workflows/actions/changed-files@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
 
       # Which platform legs `rust-os` runs: each leg whose surface units, a root config
       # file, a lockfile, a workflow or an unknown path the change touches. macOS never runs
@@ -2097,7 +2097,7 @@ jobs:
 
   # The shared static-checks block (sjors-agentic/ci-workflows docs/static-checks.md): the
   # supply-chain and workflow-security parts in one job, so a run pays for one runner and
-  # one checkout. Its secrets-scan part is on: ci-workflows v3.5.1 runs the gitleaks history
+  # one checkout. Its secrets-scan part is on: ci-workflows v3.6.0 runs the gitleaks history
   # scan first after the shared setup, then the supply-chain and security parts, so a
   # timeout in either cannot hide the secret-specific result. It runs on every pull request, merge-group entry and manual
   # dispatch; a push to main skips it, because the merge group scanned the same tree. The
@@ -2117,7 +2117,7 @@ jobs:
     name: Static checks
     needs: changes
     if: github.event_name != 'push'
-    uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@788846eab4f001dc2728fefd84ce406f16c8dcc2 # v3.5.1
+    uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
     # The shared job asks for actions: read (the security part's Scorecard); a call must grant it.
     permissions:
       contents: read
@@ -2142,7 +2142,7 @@ jobs:
     if: >-
       ${{ !cancelled() && !failure() &&
       github.event_name == 'workflow_dispatch' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@788846eab4f001dc2728fefd84ce406f16c8dcc2 # v3.5.1
+    uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
     permissions:
       contents: read
       security-events: write
@@ -2188,7 +2188,7 @@ jobs:
       - action-contract
       - docs-site
     if: ${{ always() && github.event_name != 'push' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@788846eab4f001dc2728fefd84ce406f16c8dcc2 # v3.5.1
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}
