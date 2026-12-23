@@ -379,7 +379,7 @@ def test_a_new_rule_that_floods_human_text_is_a_regression(base):
     }
 
 
-def labelled_run(base_data, tmp_path, monkeypatch, bad_share):
+def labelled_run(tmp_path, monkeypatch, bad_share):
     """Baseline: every finding on human text labelled true. Now: `bad_share` of them false."""
     manifest, results = build()
     for d in manifest["documents"]:
@@ -413,7 +413,7 @@ def labelled_run(base_data, tmp_path, monkeypatch, bad_share):
 
 
 def test_precision_is_gated_through_the_cli(tmp_path, monkeypatch, capsys):
-    res, good, worse = labelled_run(None, tmp_path, monkeypatch, bad_share=0.5)
+    res, good, worse = labelled_run(tmp_path, monkeypatch, bad_share=0.5)
     baseline = tmp_path / "base.json"
     assert (
         cli.main(["baseline", str(res), "--labels", str(good), "--out", str(baseline)])
@@ -442,7 +442,7 @@ def test_precision_is_gated_through_the_cli(tmp_path, monkeypatch, capsys):
 
 
 def test_unchanged_precision_passes_through_the_cli(tmp_path, monkeypatch):
-    res, good, _ = labelled_run(None, tmp_path, monkeypatch, bad_share=0.0)
+    res, good, _ = labelled_run(tmp_path, monkeypatch, bad_share=0.0)
     baseline = tmp_path / "base.json"
     assert (
         cli.main(["baseline", str(res), "--labels", str(good), "--out", str(baseline)])
@@ -523,7 +523,7 @@ def _core_prefix_files(res, *label_files):
 def test_core_labelled_rust_results_keep_precision_through_score_and_gate(
     tmp_path, monkeypatch, capsys
 ):
-    res, good, worse = labelled_run(None, tmp_path, monkeypatch, bad_share=0.5)
+    res, good, worse = labelled_run(tmp_path, monkeypatch, bad_share=0.5)
     baseline = tmp_path / "base.json"
     assert (
         cli.main(["baseline", str(res), "--labels", str(good), "--out", str(baseline)])
@@ -545,7 +545,7 @@ def test_core_labelled_rust_results_keep_precision_through_score_and_gate(
 
 
 def test_conflicting_label_aliases_exit_2(tmp_path, monkeypatch, capsys):
-    res, good, _ = labelled_run(None, tmp_path, monkeypatch, bad_share=0.0)
+    res, good, _ = labelled_run(tmp_path, monkeypatch, bad_share=0.0)
     rows = [json.loads(line) for line in good.read_text().splitlines()]
     clash = dict(rows[0], rule="core:" + rows[0]["rule"], label="fp")
     good.write_text("\n".join(json.dumps(r) for r in [*rows, clash]))
@@ -581,7 +581,7 @@ def test_agreeing_label_aliases_are_merged():
 def test_a_document_that_spells_one_rule_both_ways_exits_2_in_score_and_gate(
     tmp_path, monkeypatch, capsys
 ):
-    res, good, _ = labelled_run(None, tmp_path, monkeypatch, bad_share=0.0)
+    res, good, _ = labelled_run(tmp_path, monkeypatch, bad_share=0.0)
     baseline = tmp_path / "base.json"
     assert (
         cli.main(["baseline", str(res), "--labels", str(good), "--out", str(baseline)])

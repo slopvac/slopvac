@@ -730,7 +730,7 @@ def judge_items(
             if stop.is_set():
                 return
             try:
-                answer = _charged_ask(ask, prompt, gate, model, stop, budget is None)
+                answer = _charged_ask(ask, prompt, gate, model, stop)
             except models.Stopped:
                 return
             except ProviderFailure as exc:
@@ -810,9 +810,8 @@ def _charged_ask(
     budget: models.Budget,
     model: str,
     stop: threading.Event,
-    unmetered: bool,
 ) -> Asked:
-    """Reserve one call unless `stop` is set, then ask. `unmetered` skips the ledger.
+    """Reserve one call unless `stop` is set, then ask.
 
     A plain-string answer carries no usage.
     """

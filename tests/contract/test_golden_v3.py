@@ -1543,7 +1543,7 @@ def _parity_binary(monkeypatch, deltas):
     monkeypatch.setattr(
         golden,
         "run_binary",
-        lambda command, mode, prof, ins, flavor="3x": (
+        lambda command, mode, _prof, _ins, flavor="3x": (
             cased if flavor == "3x" else parity,
             runs,
         ),
