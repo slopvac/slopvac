@@ -39,10 +39,10 @@ members = ["packages/slopvac-lint", "packages/slopvac-plugin"]
 # `packages/slopvac-lint` is the 2.x package; its suite runs once with its own config
 # (`pytest packages/slopvac-lint`), so a bare root run leaves it out.
 testpaths = ["packages/slopvac-plugin/tests", "tests"]
-# Recurring runs leave out the one-time 2.x checks; `-m pre30_2x` on the command line replaces
-# this filter and selects them. They also leave out the landing page's real-binary tests,
-# which the release gate's `landing-real` item runs with `-m landing_real`. That item runs in
-# the release-gate workflow: on release calls and on pull requests that change the gate's files.
+# Recurring runs leave out the one-time 2.x checks and the landing page's real-binary tests.
+# `-m pre30_2x` on the command line replaces this filter and selects them. The release gate's
+# `landing-real` item runs `-m landing_real`. That item runs in the release-gate workflow: on
+# release calls and on pull requests that change the gate's files.
 addopts = "-q -m 'not pre30_2x and not landing_real'"
 markers = [
   "compat(*row_ids): proves the named preserve rows of docs/contract/compat/matrix.md (the Python tag; Rust tests use `/// Compat:`)",

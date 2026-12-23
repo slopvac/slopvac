@@ -4,7 +4,7 @@ The scenarios are argv fixtures under ``tests/docs/scenarios``. Each runs in a f
 directory with an isolated home and an allowlisted environment. The tests assert exit
 codes, parsed report fields and file inventories, never CLI text.
 
-Runtime: each scenario takes about 0.5 to 1.5 s with the debug binary, because every step
+Runtime: each scenario takes about 0.5 to 2.5 s with the debug binary, because every step
 starts a real process under an empty network namespace. PR-justified: the guides render
 these same fixtures, so a PR that touches a rendered command or the docs pipeline must
 fail here before merge, and no cheaper check proves that a rendered command still runs.
@@ -12,10 +12,12 @@ fail here before merge, and no cheaper check proves that a rendered command stil
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -24,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "docs"))
 
 import egress
+import guide_pages
 import scenarios
 from fake_firewall import FakeFirewall
 
@@ -229,6 +232,75 @@ def test_a_binary_fixture_outside_the_fixtures_directory_is_refused(
         scenarios.load_scenario(path)
 
 
+def test_two_steps_with_one_embed_name_are_refused(tmp_path: Path) -> None:
+    path = tmp_path / "x.toml"
+    path.write_text(
+        'id = "x"\ntitle = "t"\n'
+        '[[steps]]\nname = "Lint it"\nargv = []\nexit = 0\n'
+        '[[steps]]\nname = "Lint, it!"\nargv = []\nexit = 0\n'
+    )
+    with pytest.raises(SystemExit, match="embed name lint-it"):
+        scenarios.load_scenario(path)
+
+
+def _toml_scenario(tmp_path: Path, *names: str) -> scenarios.Scenario:
+    steps = "".join(f'[[steps]]\nname = "{n}"\nargv = ["lint", "a.md"]\nexit = 0\n' for n in names)
+    path = tmp_path / "x.toml"
+    path.write_text(f'id = "x"\ntitle = "t"\n[files]\n"a.md" = "Plain.\\n"\n{steps}')
+    return scenarios.load_scenario(path)
+
+
+def _guide(tmp_path: Path, body: str, loaded: scenarios.Scenario) -> str:
+    guides = tmp_path / "guides"
+    guides.mkdir()
+    (guides / "g.md").write_text(f"# G\n\n{body}\n")
+    pages = guide_pages.generate_guides(
+        guides, "https://example.com/r", tag="v1",
+        embeds=scenarios.scenario_embeds({"x": loaded}), enforce_provenance=False,
+    )
+    return pages["guides/g.md"]
+
+
+def test_a_step_named_inputs_cannot_replace_the_input_files(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit, match="reserved"):
+        _toml_scenario(tmp_path, "Inputs")
+
+
+def test_a_step_embed_expands_to_that_step_without_its_heading(tmp_path: Path) -> None:
+    loaded = _toml_scenario(tmp_path, "Lint the note")
+    page = _guide(tmp_path, "<!-- embed: scenario/x/lint-the-note -->", loaded)
+    assert "slopvac lint a.md" in page.splitlines()
+    assert "Exit code: 0." in page
+    assert "### Lint the note" not in page
+    assert "embed:" not in page
+
+
+def test_an_escaped_non_ascii_step_name_registers_what_a_marker_can_name(tmp_path: Path) -> None:
+    loaded = _toml_scenario(tmp_path, "Caf\\u00E9 check")
+    page = _guide(tmp_path, "<!-- embed: scenario/x/caf-check -->", loaded)
+    assert "slopvac lint a.md" in page.splitlines()
+
+
+def test_a_step_name_without_ascii_letters_or_digits_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit, match="ASCII"):
+        _toml_scenario(tmp_path, "\\u00E9\\u00E8")
+
+
+@pytest.mark.parametrize(
+    "marker",
+    [
+        "<!-- embed: scenario/x/caf\u00e9-check -->",
+        "<!-- embed: scenario/x/lint-the-note --> trailing",
+        "<!--embed: scenario/x/lint-the-note-->",
+        "<!-- embed: -->",
+    ],
+)
+def test_a_malformed_embed_marker_is_refused_not_kept(tmp_path: Path, marker: str) -> None:
+    loaded = _toml_scenario(tmp_path, "Lint the note")
+    with pytest.raises(SystemExit, match="embed"):
+        _guide(tmp_path, marker, loaded)
+
+
 def test_an_ancestor_config_does_not_reach_a_scenario(
     slopvac_binary: Path,  # noqa: F811
     tmp_path: Path,
@@ -255,4 +327,153 @@ def test_unknown_fixture_keys_are_refused(tmp_path: Path) -> None:
     path = tmp_path / "x.toml"
     path.write_text('id = "x"\ntitle = "t"\nbogus = 1\n[[steps]]\nname = "n"\nargv = []\nexit = 0\n')
     with pytest.raises(SystemExit, match="bogus"):
+        scenarios.load_scenario(path)
+
+
+def _report(*findings: dict) -> dict:
+    return {"documents": [{"findings": list(findings)}], "summary": {"errors": len(findings)}}
+
+
+def _finding(rule: str = "core:a", line: int = 1, column: int = 4) -> dict:
+    return {"rule_id": rule, "line": line, "column": column, "matched_text": "delve"}
+
+
+def _fix_scenario() -> scenarios.Scenario:
+    lint = scenarios.Step(name="Lint", argv=("lint",), exit=1, parse="json")
+    fix = scenarios.Step(
+        name="Fix", argv=("lint", "--fix"), exit=1, parse="json",
+        same_findings_as="Lint", leaves_files=True,
+    )
+    return scenarios.Scenario("x", "t", "", False, (), {}, (lint, fix))
+
+
+def _two_runs(first: dict, second: dict, changed: tuple[str, ...] = ()) -> list[scenarios.StepResult]:
+    return [
+        scenarios.StepResult(1, "", first, ("note.md",)),
+        scenarios.StepResult(1, "", second, ("note.md",), changed),
+    ]
+
+
+def test_a_fix_run_that_changes_nothing_passes() -> None:
+    results = _two_runs(_report(_finding()), _report(_finding()))
+    assert scenarios.check_scenario(_fix_scenario(), results) == []
+
+
+@pytest.mark.parametrize(
+    ("second", "changed", "expected"),
+    [
+        (_report(_finding(column=9)), (), "findings differ"),
+        (_report(_finding(), _finding("core:b")), (), "findings differ"),
+        (_report(_finding(rule="core:b")), (), "findings differ"),
+    ],
+)
+def test_a_fix_run_that_edits_the_file_or_moves_a_finding_is_reported(
+    second: dict, changed: tuple[str, ...], expected: str
+) -> None:
+    problems = scenarios.check_scenario(_fix_scenario(), _two_runs(_report(_finding()), second, changed))
+    assert any(expected in p for p in problems), problems
+
+
+@pytest.mark.parametrize("raw", ['same_findings_as = "Later"', 'same_findings_as = "Nope"'])
+def test_same_findings_must_name_an_earlier_step(tmp_path: Path, raw: str) -> None:
+    path = tmp_path / "x.toml"
+    path.write_text(
+        'id = "x"\ntitle = "t"\n'
+        f'[[steps]]\nname = "A"\nargv = []\nexit = 0\nparse = "json"\n{raw}\n'
+        '[[steps]]\nname = "Later"\nargv = []\nexit = 0\nparse = "json"\n'
+    )
+    with pytest.raises(SystemExit, match="earlier step"):
+        scenarios.load_scenario(path)
+
+
+def _rewrite_note(cwd: Path) -> None:
+    (Path(cwd) / "note.md").write_bytes(b"new\n")
+
+
+def _run_with_edit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, edit: Callable[[Path], None], *, leaves: bool = True,
+    files: dict[str, str] | None = None,
+) -> tuple[scenarios.Scenario, list[scenarios.StepResult]]:
+    """Run the fix scenario with a process double that returns identical lint JSON and calls ``edit``."""
+    report = json.dumps(_report(_finding()))
+
+    def fake_run(argv, **kwargs):
+        if "--fix" in argv:
+            edit(kwargs["cwd"])
+        return subprocess.CompletedProcess(argv, 1, report, "")
+
+    monkeypatch.setattr(scenarios, "network_prefix", lambda: [])
+    monkeypatch.setattr(scenarios.subprocess, "run", fake_run)
+    scenario = _fix_scenario()
+    fix = replace(scenario.steps[1], leaves_files=leaves)
+    scenario = replace(scenario, files=files or {"note.md": "old\n"}, steps=(scenario.steps[0], fix))
+    return scenario, scenarios.run_scenario(scenario, Path("/bin/slopvac"), tmp_path)
+
+
+def test_a_fix_run_that_rewrites_the_note_is_caught_by_the_runner(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    scenario, results = _run_with_edit(
+        monkeypatch, tmp_path, _rewrite_note
+    )
+    problems = scenarios.check_scenario(scenario, results)
+    assert any("Fix: changed note.md" in p for p in problems), problems
+
+
+def test_a_fix_run_that_leaves_the_note_alone_passes_in_the_runner(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    scenario, results = _run_with_edit(monkeypatch, tmp_path, lambda cwd: None)
+    assert scenarios.check_scenario(scenario, results) == []
+
+
+def test_a_step_that_does_not_ask_for_the_byte_check_is_not_snapshotted(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, results = _run_with_edit(
+        monkeypatch, tmp_path, _rewrite_note, leaves=False
+    )
+    assert results[1].changed == ()
+
+
+def test_the_byte_check_does_not_follow_a_link_out_of_the_work_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside.txt"
+    outside.write_bytes(b"secret\n")
+
+    def edit(cwd: Path) -> None:
+        outside.write_bytes(b"changed\n")
+
+    def link(cwd: Path) -> None:
+        (Path(cwd) / "link.md").symlink_to(outside)
+
+    # The link is made before the step starts: put it in place from the first step's double.
+    seen: list[Path] = []
+    original_edit = edit
+
+    def both(cwd: Path) -> None:
+        original_edit(cwd)
+        seen.append(Path(cwd))
+
+    report = json.dumps(_report(_finding()))
+
+    def fake_run(argv, **kwargs):
+        if "--fix" in argv:
+            both(kwargs["cwd"])
+        else:
+            link(kwargs["cwd"])
+        return subprocess.CompletedProcess(argv, 1, report, "")
+
+    monkeypatch.setattr(scenarios, "network_prefix", lambda: [])
+    monkeypatch.setattr(scenarios.subprocess, "run", fake_run)
+    results = scenarios.run_scenario(_fix_scenario(), Path("/bin/slopvac"), tmp_path)
+    assert results[1].changed == ()
+
+
+@pytest.mark.parametrize("value", ["0", '"false"', "1"])
+def test_leaves_files_must_be_a_toml_boolean(tmp_path: Path, value: str) -> None:
+    path = tmp_path / "x.toml"
+    path.write_text(f'id = "x"\ntitle = "t"\n[[steps]]\nname = "A"\nargv = []\nexit = 0\nleaves_files = {value}\n')
+    with pytest.raises(SystemExit, match="leaves_files must be true or false"):
         scenarios.load_scenario(path)
