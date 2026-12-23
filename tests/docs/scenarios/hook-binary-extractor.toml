@@ -104,8 +104,12 @@ argv = ["lint", "notes.docx", "--format", "json"]
 exit = 1
 parse = "json"
 rule_ids = ["core:prose-inflation.slop-lexicon"]
-note = "One finding, in the second paragraph: the origin names the container place and the range counts characters of the segment text."
+note = "One finding, in the second paragraph. The origin names the container place, `origin.range` counts UTF-8 bytes of the segment text, and `span` is the place in the container that the extractor reported for the segment."
 
+# The finding's `span` is the container place as the engine reports it today: the extractor's
+# span of the whole stored `word/document.xml` entry, [816,1102), not the second paragraph's
+# text at [1072,1109). Bead slopvac-8l4.10.45 tracks the offset mapping; when it lands, this
+# fixture moves to the paragraph's range and adds non-ASCII text.
 [steps.expect]
 "summary.findings" = 1
 "documents.0.findings.0.matched_text" = "delves"
@@ -113,3 +117,5 @@ note = "One finding, in the second paragraph: the origin names the container pla
 "documents.0.findings.0.origin.kind" = "element"
 "documents.0.findings.0.origin.range.start" = 9
 "documents.0.findings.0.origin.range.end" = 15
+"documents.0.findings.0.span.start" = 816
+"documents.0.findings.0.span.end" = 1102

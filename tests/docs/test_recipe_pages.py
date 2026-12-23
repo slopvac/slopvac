@@ -22,9 +22,11 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "docs"))
 
 import build_site
+import egress
 import host_gates
 import recipe_pages
 import scenarios
+from fake_firewall import FakeFirewall
 
 from tests.real_binary import slopvac_binary  # noqa: F401  (fixture)
 
@@ -241,9 +243,11 @@ def test_an_executable_file_gets_the_execute_bit_and_runs_offline_with_no_namesp
         seen["argv"] = list(argv)
         return subprocess.CompletedProcess(argv, 0, "", "")
 
-    monkeypatch.setattr(scenarios.subprocess, "run", fake_run)
-    monkeypatch.setenv(scenarios.EGRESS_ENV, "1")
-    monkeypatch.setattr(scenarios, "_external_connect_succeeds", lambda: False)
+    firewall = FakeFirewall(other=fake_run)
+    monkeypatch.setattr(scenarios.subprocess, "run", firewall)
+    monkeypatch.setattr(egress.shutil, "which", lambda tool, path=None: f"/usr/sbin/{tool}")
+    monkeypatch.setattr(egress, "external_open", lambda: [])
+    egress.install(os.getuid())
     scenario = _load(tmp_path, 'executable = ["a.py"]')
     scenarios.run_scenario(scenario, Path("/bin/true"), tmp_path)
     assert seen["mode"] == 0o111
@@ -321,8 +325,10 @@ def test_the_default_embeds_hold_the_ungated_scenarios_only(slopvac_binary: Path
 
 
 def test_llms_files_omit_a_recipe_section_whose_host_test_has_not_passed(
-    site_obj, tmp_path: Path
+    site_obj, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # CI exports a passing report before pytest runs; the report-free build must not read it.
+    monkeypatch.delenv(host_gates.ENV_REPORT, raising=False)
     preview, apply_ = ALL["recipe-preview-check"], ALL["recipe-apply"]
     only_preview = _junit(tmp_path / "p.xml", passed=list(GATES[preview.gate]))
 

@@ -11,6 +11,8 @@ on:
       - "site/**"
       - "docs/site.toml"
       - "docs/site-lint.toml"
+      # The gates of the recipe guide (scripts/docs/host_gates.py).
+      - "docs/host-gates.toml"
       - "docs/contract/compat/removed-rules.toml"
       - "docs/reference/plugin-protocol-codes.json"
       - "packages/slopvac-plugin/examples/**"

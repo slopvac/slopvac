@@ -196,6 +196,7 @@ def test_rust_class_runs_the_user_text_literal_coverage_test(path):
         "action.yml",
         # tests/docs/test_journey_step_state.py reads every journey file.
         "docs/journeys/J01-global-flags/journey.md",
+        "docs/host-gates.toml",
     ],
 )
 def test_docs_site_class_includes(path):
@@ -253,6 +254,43 @@ def test_the_docs_site_lints_the_assembled_guides_after_building_the_binary():
 def test_the_pages_deploy_runs_on_a_push_under_plugins():
     workflow = load("docs-deploy.yml")
     assert "plugins/**" in workflow["on"]["push"]["paths"]
+
+
+def test_the_pages_deploy_runs_on_a_push_that_changes_only_the_host_gates():
+    workflow = load("docs-deploy.yml")
+    assert "docs/host-gates.toml" in workflow["on"]["push"]["paths"]
+
+
+@pytest.mark.parametrize(
+    "name", ["Install cargo-nextest", "Run the host tests that gate the recipe guide"]
+)
+@pytest.mark.parametrize(
+    ("event", "upload", "runs"),
+    [("push", True, True), ("push", False, False), ("pull_request", False, True),
+     ("merge_group", False, True)],
+)
+def test_the_deploy_build_runs_the_gate_tests_before_it_uploads(name, event, upload, runs):
+    """docs-deploy.yml calls the build on a push with upload set; it must gate on fresh tests."""
+    steps = _docs_site_steps()
+    names = [s.get("name") for s in steps]
+    step = steps[names.index(name)]
+    context = {"github.event_name": event, "inputs.upload": upload}
+    assert evaluate_expr(step["if"], context) is runs
+    assert names.index(name) < names.index("Generate the pages") < names.index(
+        "Upload the Pages artifact"
+    )
+    assert load("docs-deploy.yml")["jobs"]["build"]["with"]["upload"] == "true"
+
+
+def test_the_egress_deny_steps_hide_no_firewall_failure():
+    """scripts/docs/egress.py owns the rules; no step may swallow its failure."""
+    steps = {s.get("name"): s for s in _docs_site_steps()}
+    for name in ("Deny egress for the runner user", "Remove the egress deny"):
+        run = steps[name]["run"]
+        assert "scripts/docs/egress.py" in run
+        assert "|| true" not in run and "|| continue" not in run
+        assert "continue-on-error" not in steps[name]
+    assert steps["Remove the egress deny"]["if"].startswith("always()")
 
 
 @pytest.mark.parametrize(

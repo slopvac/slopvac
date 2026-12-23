@@ -92,8 +92,9 @@ jobs:
           failIfEmpty: false
           jobSummary: false
           output: lychee/install.md
+      # The deploy build (docs-deploy.yml, upload set) needs nextest for the gate tests below.
       - name: Install cargo-nextest
-        if: github.event_name != 'push'
+        if: github.event_name != 'push' || inputs.upload
         uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
         with:
           tool: nextest@0.9.152
@@ -101,10 +102,11 @@ jobs:
       # passed (docs/host-gates.toml). Run exactly those tests with the `ci` profile from this
       # checkout, and hand this run's JUnit report to both builds of the site below. The report
       # is removed first, so only a fresh one can open a gate.
-      # A push to main runs no suite (the merge-group run tested the tree), so it has no report
-      # and the recipe guide stays out of that build.
+      # The deploy build runs them too, on the tree it publishes, so a guide whose tests pass
+      # reaches the site. A push from test.yml builds without upload, runs no suite (the
+      # merge-group run tested the tree) and leaves the recipe guide out.
       - name: Run the host tests that gate the recipe guide
-        if: github.event_name != 'push'
+        if: github.event_name != 'push' || inputs.upload
         run: |
           set -euo pipefail
           rm -f target/nextest/ci/junit.xml
@@ -122,10 +124,14 @@ jobs:
         run: uv run --extra dev pytest tests/docs --ignore=tests/docs/test_scenarios.py
       # The scenarios that run a code plugin cannot use `unshare -rn`: the host refuses a
       # plugin whose directories have an owner that the namespace cannot map (bead
-      # slopvac-8l4.23.201). They run as the runner user instead, behind an egress deny: an
-      # iptables OUTPUT rule that rejects every packet this user starts, except on loopback.
-      # Replies on connections that already exist stay open, so the runner keeps its link to
-      # GitHub. The test environment is installed first, because the deny blocks downloads.
+      # slopvac-8l4.23.201). They run as the runner user instead, behind an egress deny:
+      # iptables and ip6tables OUTPUT rules, tagged slopvac-docs-egress and scoped to this
+      # UID, that reject every packet the user starts except on loopback. Replies on
+      # connections that already exist stay open, so the runner keeps its link to GitHub.
+      # scripts/docs/egress.py owns the rules; a missing tool or a failed command fails the
+      # job. The scenario runner checks the rules itself before it launches a plugin. The
+      # probes before and after only corroborate. The test environment is installed first,
+      # because the deny blocks downloads.
       - name: Install the test environment before the egress deny
         if: github.event_name != 'push'
         run: uv sync --extra dev
@@ -133,43 +139,17 @@ jobs:
         if: github.event_name != 'push'
         run: |
           set -euo pipefail
-          uid="$(id -u)"
-          for tool in iptables ip6tables; do
-            command -v "$tool" >/dev/null || continue
-            sudo "$tool" -I OUTPUT 1 -m owner --uid-owner "$uid" ! -o lo -j REJECT
-            sudo "$tool" -I OUTPUT 1 -m conntrack --ctstate ESTABLISHED,RELATED \
-              -m owner --uid-owner "$uid" -j ACCEPT
-          done
-      # A TCP connect to an external address must fail before any scenario runs.
-      - name: Prove that the egress deny holds
-        if: github.event_name != 'push'
-        run: |
-          python3 - <<'PY'
-          import socket, sys
-          try:
-              socket.create_connection(("1.1.1.1", 443), timeout=5).close()
-          except OSError as err:
-              print("egress denied:", err)
-              sys.exit(0)
-          print("::error::an external connect succeeded: the egress deny is not active")
-          sys.exit(1)
-          PY
+          python3 scripts/docs/egress.py probe --expect open
+          python3 scripts/docs/egress.py install
+          python3 scripts/docs/egress.py probe --expect closed
       - name: Run the docs scenarios
         if: github.event_name != 'push'
-        env:
-          SLOPVAC_DOCS_EGRESS_DENIED: "1"
         run: uv run --extra dev pytest tests/docs/test_scenarios.py
+      # Runs after a partial or failed setup too. An absent rule is fine; a failed deletion
+      # or a tagged rule left behind fails the job.
       - name: Remove the egress deny
         if: always() && github.event_name != 'push'
-        run: |
-          set -euo pipefail
-          uid="$(id -u)"
-          for tool in iptables ip6tables; do
-            command -v "$tool" >/dev/null || continue
-            sudo "$tool" -D OUTPUT -m owner --uid-owner "$uid" ! -o lo -j REJECT || true
-            sudo "$tool" -D OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED \
-              -m owner --uid-owner "$uid" -j ACCEPT || true
-          done
+        run: python3 scripts/docs/egress.py remove
       # The pages go outside the checkout. The linter skips ignored paths, and
       # build/ is ignored.
       - name: Generate the pages

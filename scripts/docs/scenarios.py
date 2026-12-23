@@ -11,10 +11,11 @@ Each run gets a fresh working directory and home, an allowlisted environment, th
 binary pinned through ``SLOPVAC_BIN``, ``--offline``, and a network denial. A text-only
 scenario runs in an empty network namespace (``unshare -rn``). A scenario that runs a code
 plugin cannot: the host refuses a plugin whose directories have an owner that a user
-namespace cannot map (bead slopvac-8l4.23.201). It runs only when an egress deny for the
-runner user is active (``SLOPVAC_DOCS_EGRESS_DENIED=1``, set by ``docs-site.yml`` after an
-iptables owner rule is in place), and the runner then probes that an external connect fails.
-Without the deny it refuses to start the scenario.
+namespace cannot map (bead slopvac-8l4.23.201). It runs only after the runner finds the
+egress deny for this user in both iptables and ip6tables (``egress.verify``: the tagged,
+UID-scoped rules at the head of OUTPUT, loopback allowed). A TCP and DNS probe then has to
+fail as corroboration. No environment flag authorizes a launch; without the rules the runner
+refuses to start the scenario.
 """
 
 from __future__ import annotations
@@ -22,13 +23,14 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import socket
 import subprocess
 import tempfile
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+import egress
 
 SCENARIOS_DIR = Path(__file__).resolve().parents[2] / "tests" / "docs" / "scenarios"
 FIXTURES_DIR = SCENARIOS_DIR / "fixtures"
@@ -180,35 +182,25 @@ def network_prefix(allow_network: bool | None = None) -> list[str]:
     return list(_NETNS)
 
 
-EGRESS_ENV = "SLOPVAC_DOCS_EGRESS_DENIED"
-_PROBE_ADDRESS = ("1.1.1.1", 443)
-
-
-def _external_connect_succeeds() -> bool:
-    try:
-        socket.create_connection(_PROBE_ADDRESS, timeout=3).close()
-    except OSError:
-        return False
-    return True
-
-
 def require_egress_deny() -> list[str]:
     """The empty prefix of a scenario that runs a plugin, after proof that egress is denied.
 
-    Fails closed: the runner needs ``SLOPVAC_DOCS_EGRESS_DENIED=1`` (the claim that an egress
-    deny for this user is in place) and a failed TCP connect to an external address (the
-    probe). ``SLOPVAC_DOCS_ALLOW_NETWORK`` does not lift this: it never applies to a plugin.
+    Fails closed. The proof is the policy itself: ``egress.verify`` checks with ``iptables -C``
+    and ``ip6tables -C`` that the tagged rules for this UID exist and head OUTPUT. The probes
+    corroborate it and never replace it. ``SLOPVAC_DOCS_ALLOW_NETWORK`` does not lift this.
     """
-    if os.environ.get(EGRESS_ENV) != "1":
+    try:
+        egress.verify(os.getuid())
+    except egress.EgressError as err:
         raise SystemExit(
             "a scenario that runs a code plugin cannot use a network namespace (bead "
-            f"slopvac-8l4.23.201) and needs an egress deny for this user: set {EGRESS_ENV}=1 "
-            "once one is active (docs-site.yml adds an iptables owner rule)."
-        )
-    if _external_connect_succeeds():
+            f"slopvac-8l4.23.201) and needs an egress deny for this user; {err}. "
+            "Install it with scripts/docs/egress.py install (docs-site.yml does)."
+        ) from None
+    if opened := egress.external_open():
         raise SystemExit(
-            f"{EGRESS_ENV}=1 is set, but a connection to {_PROBE_ADDRESS[0]} succeeded: "
-            "the egress deny is not active, so no plugin scenario runs."
+            "the egress deny rules are in place, but a probe got through "
+            f"({', '.join(opened)}): the deny is not active, so no plugin scenario runs."
         )
     return []
 

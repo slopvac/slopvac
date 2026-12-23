@@ -52,7 +52,9 @@ def test_results(report: Path) -> dict[str, bool]:
     for case in root.iter("testcase"):
         identity = f"{case.get('classname')}::{case.get('name')}"
         if identity in results:
-            raise SystemExit(f"host-test report {report}: {identity} appears more than once")
+            raise SystemExit(
+                f"host-test report {report}: {identity} appears more than once"
+            )
         results[identity] = not any(case.find(tag) is not None for tag in _NOT_PASS)
     return results
 
