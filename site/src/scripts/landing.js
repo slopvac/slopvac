@@ -25,7 +25,8 @@ for (const hit of hits) {
   });
 }
 
-// The button keeps its accessible name; the result is announced here, in a polite live region.
+// A button keeps its visible label and its accessible name. The result shows in the button's
+// `.copy-result` element and is announced here, in a polite live region.
 const copyStatus = document.getElementById('copy-status');
 const announce = (message) => {
   copyStatus.textContent = '';
@@ -34,17 +35,16 @@ const announce = (message) => {
 };
 
 for (const button of document.querySelectorAll('button[data-copy]')) {
-  const label = button.querySelector('span');
-  const idle = label.textContent;
+  const result = button.querySelector('.copy-result');
   button.addEventListener('click', () => {
     const text = document.getElementById(button.dataset.copy).textContent.trim();
     const done = (state, message, spoken) => {
       button.dataset.state = state;
-      label.textContent = message;
+      result.textContent = message;
       announce(spoken);
       setTimeout(() => {
         delete button.dataset.state;
-        label.textContent = idle;
+        result.textContent = '';
       }, 2000);
     };
     if (!navigator.clipboard) {

@@ -45,6 +45,7 @@ h1 em { font-style: italic; color: var(--red); }
 .copy { display: inline-flex; align-items: center; gap: 0.4rem; background: transparent; color: var(--ink); border: 1px solid var(--rule); padding: 0.35rem 0.65rem; font: 600 0.85rem var(--serif); cursor: pointer; }
 .copy:hover { border-color: var(--ink); }
 .copy svg { width: 14px; height: 14px; }
+.copy-result:empty { display: none; }
 .copy[data-state="done"] { color: var(--green); border-color: var(--green); }
 .copy[data-state="fail"] { color: var(--red); border-color: var(--red); }
 

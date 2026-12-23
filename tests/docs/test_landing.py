@@ -3,17 +3,20 @@
 The fast tests feed ``landing`` small inputs with expected values written out by hand.
 The tests marked ``landing_real`` build the page from the checkout's core plugin, the
 generated facts and a real run of the ``landing`` scenario. They spawn cargo and the
-binary, so the default pull request pytest suite leaves them out (``pyproject.toml``
-addopts). The release gate runs them (item ``landing-real`` in
-``scripts/release-gate.toml``) on every candidate and stable tag and on pull requests that
-trigger the release-gate workflow. On any pull request the site build itself runs the same
-page generation and stops when the binary and the fixture disagree.
+binary, so a plain pytest run leaves them out (``pyproject.toml`` addopts). The release-gate
+workflow runs them (item ``landing-real`` in ``scripts/release-gate.toml``) on every
+candidate and stable tag and on pull requests that change a path it watches. On any pull
+request the site build itself runs the same page generation and stops when the binary and
+the fixture disagree.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
+import subprocess
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
@@ -95,6 +98,25 @@ def test_assembly_splits_the_hero_the_sections_and_the_footer() -> None:
     assert [s.layout for s in page.sections] == list(landing.LAYOUTS)
     assert page.section("inputs").blocks[0].text == "Lede of 3 formats."
     assert page.footer == "The footer."
+
+
+def test_markdownlint_waivers_are_not_part_of_the_copy(tmp_path) -> None:
+    """The source carries `markdownlint-disable-line` comments on the lines that the Markdown
+    rules flag; the page, its headline and its checked headings read as if they were absent."""
+    waived = (
+        _source()
+        .replace("# Lint the *words*.", "# Lint the *words*. <!-- markdownlint-disable-line MD026 -->")
+        .replace("- [Agents](#agents)", "- [Agents](#agents) <!-- markdownlint-disable-line MD051 -->")
+        .replace("## Heading *runs*", "## Heading *runs* <!-- markdownlint-disable-line MD026 -->")
+    )
+    assert waived.count("markdownlint-disable-line") == 3
+    page = _assemble(waived)
+    assert page.hero.title == "Lint the *words*."
+    assert page.hero.actions[1] == ("Agents", "#agents")
+    assert page.section("runs").heading == "Heading *runs*"
+    assert "markdownlint" not in page.markdown()
+    built = [("h1", "Lint the <em>words</em>."), *[("h2", f"Heading <em>{x}</em>") for x in landing.LAYOUTS]]
+    assert landing.check_headings(_dist(tmp_path, *built), waived) == []
 
 
 def test_sections_out_of_layout_order_fail_the_build() -> None:
@@ -248,15 +270,15 @@ def test_the_catalog_counts_the_core_category_files(tmp_path) -> None:
 
 
 def test_the_install_line_is_the_plain_command() -> None:
-    """The docs describe 3.0 as shipped, so the line never allows pre-releases."""
     assert landing.INSTALL_COMMAND == "uv tool install slopvac"
-    assert "--prerelease" not in landing.INSTALL_COMMAND
 
 
-def test_the_build_takes_no_install_switch() -> None:
-    # The line follows the version, so a switch that did nothing would only mislead.
-    with pytest.raises(SystemExit):
+def test_the_build_rejects_an_install_switch(capsys) -> None:
+    # The line is fixed, so a switch that did nothing would only mislead.
+    with pytest.raises(SystemExit) as stop:
         build_site.main(["--install", "published"])
+    assert stop.value.code == 2
+    assert "unrecognized arguments: --install published" in capsys.readouterr().err
 
 
 # --- the runs ----------------------------------------------------------------------------
@@ -402,17 +424,68 @@ def test_a_copy_button_keeps_its_visible_phrase_in_its_accessible_name() -> None
     buttons = _buttons(body)
     assert [text for _, text in buttons] == ["Copy", "Copy prompt", "Copy"]
     for attrs, text in buttons:
-        name = attrs.get("aria-label", text)
-        assert name.startswith(text), (name, text)
+        assert attrs["aria-label"].startswith(text), (attrs["aria-label"], text)
 
 
-def test_copy_results_are_announced_through_a_polite_status_region() -> None:
+def test_each_copy_button_holds_a_separate_result_element() -> None:
+    body, _ = _home()
+    for m in re.finditer(r"<button[^>]*data-copy[^>]*>(.*?)</button>", body, re.S):
+        assert re.search(r'<span class="copy-label">[^<]+</span>', m[1]), m[1]
+        assert '<span class="copy-result" aria-hidden="true"></span>' in m[1], m[1]
+
+
+def test_the_copy_results_have_one_polite_status_region() -> None:
     body, _ = _home()
     regions = re.findall(r'<[^>]*id="copy-status"[^>]*>', body)
     assert len(regions) == 1
     assert 'role="status"' in regions[0] and 'aria-live="polite"' in regions[0]
-    script = (ROOT / "site" / "src" / "scripts" / "landing.js").read_text(encoding="utf-8")
-    assert "copy-status" in script
+
+
+needs_node = pytest.mark.skipif(
+    shutil.which("node") is None and not os.environ.get("SLOPVAC_REQUIRE_NODE"),
+    reason="node is not on PATH (CI sets SLOPVAC_REQUIRE_NODE)",
+)
+
+
+def _click_every_copy_button(clipboard: str) -> list[dict]:
+    """Run ``landing.js`` over the generated buttons with the given clipboard and return each
+    button's state right after the click, once the result is announced and after the reset."""
+    body, _ = _home()
+    buttons = [{"label": text, "aria": attrs["aria-label"], "target": attrs["data-copy"]}
+               for attrs, text in _buttons(body)]
+    payload = {"script": (ROOT / "site" / "src" / "scripts" / "landing.js").read_text("utf-8"),
+               "buttons": buttons, "clipboard": clipboard}
+    done = subprocess.run(
+        [shutil.which("node") or "node", str(ROOT / "tests" / "docs" / "landing_copy_dom.mjs"),
+         json.dumps(payload)],
+        capture_output=True, text=True, check=True, timeout=60,
+    )
+    return json.loads(done.stdout)
+
+
+@needs_node
+@pytest.mark.parametrize("clipboard, state, result, spoken", [
+    ("ok", "done", "Copied", "Copied to the clipboard"),
+    ("refuse", "fail", "Copy unavailable", "Copy failed: the clipboard refused the text"),
+    ("missing", "fail", "Copy unavailable", "Copy failed: the clipboard is unavailable"),
+])
+def test_a_copy_result_never_changes_the_button_label_or_name(
+    clipboard: str, state: str, result: str, spoken: str
+) -> None:
+    body, _ = _home()
+    names = {attrs["data-copy"]: (attrs["aria-label"], text) for attrs, text in _buttons(body)}
+    runs = _click_every_copy_button(clipboard)
+    assert len(runs) == len(names) == 3
+    for run, (name, label) in zip(runs, names.values(), strict=True):
+        for moment in ("clicked", "shown", "reset"):
+            # The visible action and the accessible name stay put through every state.
+            assert (run[moment]["label"], run[moment]["name"]) == (label, name), moment
+        # The result shows in its own element and is announced by the live region.
+        assert (run["shown"]["state"], run["shown"]["result"]) == (state, result)
+        assert run["shown"]["status"] == spoken
+        assert (run["reset"]["state"], run["reset"]["result"]) == (None, "")
+    if clipboard == "ok":
+        assert len(runs[-1]["written"]) == 3 and "text of" in runs[-1]["written"][0]
 
 
 def test_the_page_is_written_as_the_root_route(tmp_path) -> None:
@@ -491,9 +564,13 @@ def test_the_licence_file_names_the_copyright_of_each_bundled_subset() -> None:
     assert "Copyright 2018 The Fraunces" not in text and "Copyright 2014 The Source Serif" not in text
 
 
-def test_the_astro_build_publishes_the_font_licence() -> None:
-    config = (ROOT / "site" / "astro.config.mjs").read_text(encoding="utf-8")
-    assert "OFL.txt" in config and "astro:build:done" in config
+def test_the_post_build_check_fails_a_site_without_the_font_licence(tmp_path, capsys) -> None:
+    # The docs-site job runs this entry point on site/dist (.github/workflows/docs-site.yml),
+    # so a build that drops the licence copy fails there.
+    dist = _font_dist(tmp_path, licence=False)
+    (dist / "index.html").write_text("<h1>H</h1>", encoding="utf-8")
+    assert landing.main([str(dist)]) == 1
+    assert "holds fonts but no OFL.txt" in capsys.readouterr().err
 
 
 def test_the_fonts_stylesheet_points_at_the_published_licence() -> None:
@@ -544,4 +621,6 @@ def test_the_counts_come_from_the_core_plugin_and_the_facts(real) -> None:
 @pytest.mark.landing_real
 def test_the_built_page_carries_the_plain_install_line(real) -> None:
     assert real.install == "uv tool install slopvac"
-    assert "--prerelease" not in real.markdown()
+    page = starlight.home_page(real, "v3")
+    assert '<code id="install">uv tool install slopvac</code>' in page
+    assert 'data-copy="install"' in page

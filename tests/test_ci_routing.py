@@ -345,16 +345,12 @@ def test_the_pages_deploy_runs_on_a_push_that_changes_the_landing_page(path):
     assert any(fnmatch.fnmatchcase(path, p) for p in patterns), path
 
 
-def test_the_landing_page_builds_pass_no_install_switch():
-    # The install line follows the workspace version (tests/docs/test_landing.py), so no
-    # build chooses it: the workflow passes no switch and sets no variable for one.
+def test_the_docs_site_checks_the_built_landing_page():
+    # The post-build check reads site/dist: the headings and the font licence.
     steps = _docs_site_steps()
-    generate = [s for s in steps if s.get("name", "").startswith("Generate the pages")]
-    assert len(generate) == 2
-    for step in generate:
-        assert "LANDING_INSTALL" not in step.get("env", {})
-        assert "--install" not in step["run"]
-    assert any(s.get("name") == "Check the landing page headings" for s in steps)
+    check = [s for s in steps if s.get("name") == "Check the landing page headings"]
+    assert len(check) == 1
+    assert check[0]["run"] == "uv run python scripts/docs/landing.py site/dist"
 
 
 def test_the_pages_deploy_runs_on_a_push_under_plugins():

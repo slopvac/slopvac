@@ -1,9 +1,9 @@
-# Lint the *words*, not just the code.
+# Lint the *words*, not just the code. <!-- markdownlint-disable-line MD026 -->
 
 slopvac finds filler, hedges, inflated words and AI tells in your docs, slides and code comments in {{languages}} languages. It names the rule behind each finding, scores each file from 0 to 100 and briefs your agent before it writes.
 
 - [Read the quick start](guides/quick-start.md)
-- [Or let your agent set it up](#agents)
+- [Or let your agent set it up](#agents) <!-- markdownlint-disable-line MD051 -->
 
 > Run slopvac on note.md and fix what it finds
 
@@ -15,7 +15,7 @@ The agent rewrote the sentence.
 
 Lint Word, PowerPoint and Excel files without converting them. Each finding names the paragraph, slide or cell that holds it.
 
-## Your agent drafts. *slopvac* briefs it and plans the review.
+## Your agent drafts. *slopvac* briefs it and plans the review. <!-- markdownlint-disable-line MD026 -->
 
 <!-- landing: agents -->
 

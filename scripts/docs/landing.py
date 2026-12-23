@@ -137,6 +137,12 @@ _MARKER = re.compile(r"^<!-- landing: ([a-z-]+) -->$")
 _PLACEHOLDER = re.compile(r"\{\{([a-z_]+)\}\}")
 _HEADING = re.compile(r"^## (.+)$", re.MULTILINE)
 _FOOTER = "<!-- landing: footer -->"
+# `docs/landing.md` is linted as Markdown (the `markdownlint` step of the Fast checks job). Two
+# rules reject copy that is approved as written: MD026 flags the full stop that ends the
+# headline and a section heading, and MD051 flags `(#agents)`, an anchor that Astro adds to
+# the built page and that the source does not hold. Each line carries a trailing
+# `markdownlint-disable-line` comment for its one rule; the build removes it before it parses.
+_LINT_WAIVER = re.compile(r"[ \t]*<!-- markdownlint-disable-line MD\d{3} -->")
 _FENCE_OPEN = re.compile(r"^(`{3,})([a-z]*)$")
 _ORDERED = re.compile(r"^\d+\. (.+)$")
 _LINK_ITEM = re.compile(r"^\[([^\]]+)\]\(([^)\s]+)\)$")
@@ -652,7 +658,7 @@ def assemble(
 ) -> Landing:
     """Split ``source`` into the hero, the sections and the footer, expand its
     placeholders and check every section against its layout."""
-    copy = expand(source, values)
+    copy = expand(_LINT_WAIVER.sub("", source), values)
     body, sep, footer = copy.partition("\n" + _FOOTER + "\n")
     if not sep:
         raise LandingError(f"docs/landing.md has no {_FOOTER} line")
@@ -756,7 +762,7 @@ def check_headings(dist: Path, source: str | None = None) -> list[str]:
     if not index.is_file():
         return [f"{index} is not built"]
     text = source if source is not None else SOURCE.read_text(encoding="utf-8")
-    expected = [h.strip().replace("*", "") for h in _HEADING.findall(text)]
+    expected = [h.strip().replace("*", "") for h in _HEADING.findall(_LINT_WAIVER.sub("", text))]
     parser = _Headings()
     parser.feed(index.read_text(encoding="utf-8"))
     found = parser.found

@@ -115,11 +115,13 @@ def _inline(text: str, api_version: str) -> str:
 
 def _copy_button(target: str, label: str, aria: str) -> str:
     """A copy button. Its accessible name starts with the visible ``label`` (WCAG 2.5.3) and
-    adds what it copies; ``landing.js`` announces the result through ``#copy-status``."""
+    adds what it copies. The label and the name never change: ``landing.js`` shows the result in
+    ``.copy-result`` and announces it through ``#copy-status``."""
     if not aria.startswith(label):
         raise ValueError(f"the name {aria!r} of a copy button must start with {label!r}")
     return (f'<button class="copy" type="button" data-copy="{target}" aria-label="{aria}">'
-            f"{_COPY_ICON}<span>{label}</span></button>")
+            f'{_COPY_ICON}<span class="copy-label">{label}</span>'
+            '<span class="copy-result" aria-hidden="true"></span></button>')
 
 
 def _hits(text: str, findings: tuple[landing.Finding, ...]) -> list[tuple[int, int, list]]:
