@@ -54,7 +54,7 @@ pub(crate) enum SyncMessage {
         /// Empty, or the sentence of [`SyncText::Relock`] for a plugin in the project's directory.
         relock: String,
     },
-    /// The signature gate refused the artifact.
+    /// The signature check failed for the artifact.
     #[code("signature-invalid")]
     #[message("{detail}")]
     SignatureInvalid { detail: String },
@@ -222,7 +222,7 @@ pub(crate) enum SyncText {
     #[code("plugins-sync-plugin-cause")]
     #[text("plugin `{id}`: {cause}")]
     PluginCause { id: String, cause: String },
-    /// The signature gate refused the artifact.
+    /// The signature check failed for the artifact.
     #[code("plugins-sync-sign-failed")]
     #[text("plugin `{id}`: signature check failed: {cause}")]
     SignFailed { id: String, cause: String },

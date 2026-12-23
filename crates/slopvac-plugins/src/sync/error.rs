@@ -180,7 +180,7 @@ pub enum SyncError {
         #[source]
         source: OciError,
     },
-    /// The signature gate refused the artifact.
+    /// The signature check failed for the artifact.
     #[error("{}", messages::sign_failed(id, source))]
     Sign {
         /// Pack id.

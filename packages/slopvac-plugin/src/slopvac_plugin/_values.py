@@ -83,7 +83,7 @@ class Completion:
 
 @dataclass(frozen=True)
 class RecipeFile:
-    """One planned file operation. path is relative to the project root, with no .. segment, no drive letter and no backslash. write creates or replaces the file. merge replaces a block that carries a slopvac marker and creates the file otherwise. remove deletes the file or the block. content is required for write and merge."""
+    """One file operation in a recipe. path is relative to the project root, with no .. segment, no drive letter and no backslash. write creates or replaces the file. merge replaces a block that carries a slopvac marker and creates the file otherwise. remove deletes the file or the block. content is required for write and merge."""
 
     path: str
     action: str

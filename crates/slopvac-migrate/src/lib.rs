@@ -222,7 +222,7 @@ pub enum Error {
     /// is in the way or was not written by this tool.
     #[error("{}", messages::text(self))]
     Unsafe(String),
-    /// A file changed after the migration was planned, or after it was written. Nothing
+    /// A file changed after the migration computed its edits, or after it wrote them. Nothing
     /// more is written.
     #[error("{}", messages::text(self))]
     Changed(String),

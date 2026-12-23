@@ -1,6 +1,6 @@
 # Choose an output format
 
-`slopvac lint` writes one report in the format you pick. This guide says which format fits which consumer. The field-level contract is [lint-report.md](../contract/lint-report.md), and the flags are in the [command-line reference](../reference/cli.md).
+`slopvac lint` writes one report in the format you pick. The field-level contract is [lint-report.md](../contract/lint-report.md), and the flags are in the [command-line reference](../reference/cli.md).
 
 ## Pick a format
 

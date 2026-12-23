@@ -34,7 +34,7 @@ pub(crate) enum MigrateMessage {
     #[code("migrate-unsafe-path")]
     #[message("unsafe: {detail}")]
     UnsafePath { detail: String },
-    /// A file changed after the migration was planned or written.
+    /// A file changed after the migration computed its edits or after it wrote them.
     #[code("migrate-file-changed")]
     #[message("changed: {detail}")]
     FileChanged { detail: String },

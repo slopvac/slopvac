@@ -1,7 +1,6 @@
 # Slopvac 3.0 plan
 
 Status: approved direction, 2026-11-14. Beads epic `slopvac-8l4`, labelled `slopvac-3.0`, tracks the work.
-This document records the decisions, the evidence behind them, and the order of work.
 slopvac 3.0 is a Rust rewrite with a public data and plugin API. It also absorbs the fixes that were meant for 2.x, because no further 2.x release ships.
 
 ## Inputs

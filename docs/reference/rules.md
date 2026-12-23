@@ -92,7 +92,7 @@ Replace a universal slogan with a title
 
 ### AI tells -- content shape (`core:ai-tells-content-shape`)
 
-Defects in what the prose contains rather than how it is arranged: fabricated citations, fake specificity, vaporware description, dilution, and rationale nobody asked for.
+Defects in what the prose contains rather than how it is arranged: fabricated citations, fake specificity, vaporware description, dilution, and rationale the reader did not request.
 
 Weight **1.5**. Recommended for `consumer`, `reference`, `internal`, `change-comms`.
 
@@ -2119,7 +2119,7 @@ These rules need a reader and never produce lint findings. Each one shows its re
 
 ### AI tells -- content shape (`core:ai-tells-content-shape`)
 
-Defects in what the prose contains rather than how it is arranged: fabricated citations, fake specificity, vaporware description, dilution, and rationale nobody asked for.
+Defects in what the prose contains rather than how it is arranged: fabricated citations, fake specificity, vaporware description, dilution, and rationale the reader did not request.
 
 Weight **1.5**. Recommended for `consumer`, `reference`, `internal`, `change-comms`.
 
