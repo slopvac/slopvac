@@ -88,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
     pages = build_site.build(site)
     with tempfile.TemporaryDirectory(prefix="docs-guides-") as tmp:
         staged = stage(pages, Path(tmp))
-        landing = build_site.landing_page(pages, site, stable=lambda: False)
+        landing = build_site.landing_page(pages, site)
         staged.append(stage_landing(landing.markdown(), Path(tmp)))
         return lint(binary, staged, inventory_count(pages) + 1)
 

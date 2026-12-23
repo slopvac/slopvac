@@ -283,6 +283,8 @@ fuzz-locks:
 generated:
   - '.github/workflows/**'
   - 'scripts/generated.py'
+  # Written by scripts/generated.py from the Rust registries; the drift check compares it.
+  - 'scripts/docs/landing-facts.json'
   # The crate map that tests/test_rust_test_filter.py reads.
   - 'scripts/ci/rust_test_filter.py'
   - 'tests/fixtures/ci-workspace.json'

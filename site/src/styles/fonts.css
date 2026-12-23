@@ -1,5 +1,6 @@
 /* Fraunces, Source Serif 4 and Courier Prime, bundled under the SIL Open Font License 1.1:
-   see site/src/fonts/OFL.txt. Latin and Latin Extended subsets. */
+   see site/src/fonts/OFL.txt, published beside the fonts as _astro/OFL.txt by the build
+   (astro.config.mjs). Latin and Latin Extended subsets. */
 @font-face {
   font-family: "Courier Prime";
   font-style: normal;

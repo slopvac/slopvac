@@ -38,7 +38,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -871,17 +871,15 @@ def build(
 def landing_page(
     pages: Mapping[str, str],
     site: Site,
-    stable: Callable[[], bool] = landing.newest_is_stable,
 ) -> landing.Landing:
     """The site's landing page, from ``docs/landing.md``, the core plugin and a real run.
 
     ``pages`` maps each neutral page path to its text, so the landing page's links can be
     checked against the pages they name. ``site`` gives the published address of the
-    agent-setup guide. ``stable`` says whether the newest wheel on PyPI is a stable
-    release, which picks the install line; a test passes a stub.
+    agent-setup guide.
     """
     return landing.build(
-        pages, stable(), landing.load_facts(), slopvac_binary(),
+        pages, landing.load_facts(), slopvac_binary(),
         site.versioned_url("guides/agent-setup/"),
     )
 
@@ -995,12 +993,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--no-landing",
         action="store_true",
         help="with --starlight, skip the landing page (for builds from test data)",
-    )
-    parser.add_argument(
-        "--install",
-        choices=("preview", "published"),
-        default="preview",
-        help="ignored; every build shows the same install line",
     )
     args = parser.parse_args(argv)
     site = load_site(args.config)

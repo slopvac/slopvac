@@ -25,26 +25,35 @@ for (const hit of hits) {
   });
 }
 
+// The button keeps its accessible name; the result is announced here, in a polite live region.
+const copyStatus = document.getElementById('copy-status');
+const announce = (message) => {
+  copyStatus.textContent = '';
+  // A fresh text node each time, so a repeated result is announced again.
+  setTimeout(() => { copyStatus.textContent = message; }, 50);
+};
+
 for (const button of document.querySelectorAll('button[data-copy]')) {
   const label = button.querySelector('span');
   const idle = label.textContent;
   button.addEventListener('click', () => {
     const text = document.getElementById(button.dataset.copy).textContent.trim();
-    const done = (state, message) => {
+    const done = (state, message, spoken) => {
       button.dataset.state = state;
       label.textContent = message;
+      announce(spoken);
       setTimeout(() => {
         delete button.dataset.state;
         label.textContent = idle;
       }, 2000);
     };
     if (!navigator.clipboard) {
-      done('fail', 'Copy unavailable');
+      done('fail', 'Copy unavailable', 'Copy failed: the clipboard is unavailable');
       return;
     }
     navigator.clipboard.writeText(text).then(
-      () => done('done', 'Copied'),
-      () => done('fail', 'Copy unavailable'),
+      () => done('done', 'Copied', 'Copied to the clipboard'),
+      () => done('fail', 'Copy unavailable', 'Copy failed: the clipboard refused the text'),
     );
   });
 }

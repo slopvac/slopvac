@@ -24,9 +24,9 @@ No number, finding or format list on the page is typed by hand:
   ``scripts/docs/landing-facts.json``, which ``scripts/generated.py`` writes from the Rust
   registries. The tables below give each registry id its words on the page; an id without
   words, or words for an id the registry lacks, stops the build.
-- The install line names no version. It is ``uv tool install slopvac`` when the newest
-  wheel on PyPI is a stable release, looked up when the site is built, and
-  ``uv tool install --prerelease allow slopvac`` otherwise, including when the lookup fails.
+- The install line is ``INSTALL_COMMAND``, ``uv tool install slopvac``. It names no version
+  and never allows pre-releases: the site goes live with 3.0.0, so the docs describe 3.0 as
+  shipped.
 
 A link in the copy names a page of the neutral tree (``guides/ci.md``), an API reference
 the site build adds (``API_ROUTES``) or one of the ``EXTERNAL`` addresses; the build fails
@@ -43,8 +43,7 @@ import json
 import re
 import sys
 import tomllib
-import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import Path
@@ -59,7 +58,6 @@ FACTS = ROOT / "scripts" / "docs" / "landing-facts.json"
 CARGO = ROOT / "Cargo.toml"
 CORE_CATEGORIES = ROOT / "crates" / "slopvac-plugin-loader" / "core" / "categories"
 SCENARIO = "landing"
-PYPI_JSON = "https://pypi.org/pypi/slopvac/json"
 
 # The sections in page order, by the layout their first line names.
 LAYOUTS = ("inputs", "agents", "runs", "tune", "plugins", "next")
@@ -114,6 +112,13 @@ NAMED_LANGUAGES = {
     "kotlin": "Kotlin", "shell": "shell",
 }
 TOML_LANGUAGE = "toml"
+# Every comment language of the registry, by discovery name. The page counts them, so a new
+# language must be added here, and a removed one dropped, on purpose.
+KNOWN_LANGUAGES = (
+    "c", "clojure", "cpp", "csharp", "css", "dart", "elixir", "fsharp", "go", "haskell", "java",
+    "javascript", "julia", "kotlin", "less", "lua", "perl", "php", "powershell", "proto",
+    "python", "r", "ruby", "rust", "scala", "scss", "shell", "swift", "toml", "typescript",
+)
 FILE_NAMES = {"gemfile": "Gemfile", "rakefile": "Rakefile", "brewfile": "Brewfile",
               "sconstruct": "SConstruct"}
 # The harnesses by registry name. `agents` is the generic one: any agent that reads AGENTS.md.
@@ -136,7 +141,6 @@ _FENCE_OPEN = re.compile(r"^(`{3,})([a-z]*)$")
 _ORDERED = re.compile(r"^\d+\. (.+)$")
 _LINK_ITEM = re.compile(r"^\[([^\]]+)\]\(([^)\s]+)\)$")
 _LABELLED = re.compile(r"^(.+?): (.+)$")
-_PEP440 = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:rc([1-9]\d*))?")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,}).*?^ {0,3}\1[ \t]*$", re.MULTILINE | re.DOTALL)
 _CODE_SPAN = re.compile(r"(`+)(?!`).*?(?<!`)\1(?!`)", re.DOTALL)
 _ABSOLUTE_LINK = re.compile(r"\]\(((?:[a-z][a-z0-9+.-]*:|/)[^)\s]*)\)", re.IGNORECASE)
@@ -406,8 +410,9 @@ def input_columns(facts: Mapping[str, list]) -> tuple[Column, ...]:
     _covers("binary formats", [f for _, ids in OFFICE for f in ids], facts["binary_formats"])
     _covers("extensionless names", list(FILE_NAMES), facts["source_file_names"])
     languages = facts["comment_languages"]
-    named = [n for n in NAMED_LANGUAGES if n not in languages]
-    if named or TOML_LANGUAGE not in languages:
+    _covers("comment languages", list(KNOWN_LANGUAGES), languages)
+    named = [n for n in NAMED_LANGUAGES if n not in KNOWN_LANGUAGES]
+    if named or TOML_LANGUAGE not in KNOWN_LANGUAGES:
         raise LandingError(f"the landing page names languages the code lacks: {named}")
     documents = [(label, detail) for label, detail, _ in DOCUMENTS]
     if EXTRACTED[2] in facts["hook_kinds"]:
@@ -471,52 +476,7 @@ def licence(cargo: Path = CARGO) -> str:
 
 # --- install ---------------------------------------------------------------------------
 
-
-def _pep440_key(version: str) -> tuple[int, int, int, int, int] | None:
-    """A sort key for ``X.Y.Z`` and ``X.Y.ZrcN``, a release after its candidates; ``None``
-    for any other form, which the install line never treats as the newest."""
-    match = _PEP440.fullmatch(version)
-    if match is None:
-        return None
-    major, minor, patch, rc = match.groups()
-    return int(major), int(minor), int(patch), 1 if rc is None else 0, int(rc or 0)
-
-
-def newest_wheel(releases: Mapping[str, list[dict]]) -> str | None:
-    """The newest version of PyPI's ``releases`` table that has a wheel that is not yanked."""
-    best: tuple[tuple[int, int, int, int, int], str] | None = None
-    for version, files in releases.items():
-        key = _pep440_key(version)
-        if key is None or (best is not None and key <= best[0]):
-            continue
-        if any(f.get("packagetype") == "bdist_wheel" and not f.get("yanked") for f in files):
-            best = key, version
-    return best[1] if best else None
-
-
-def _fetch_pypi() -> object:
-    with urllib.request.urlopen(PYPI_JSON, timeout=20) as response:
-        return json.load(response)
-
-
-def newest_is_stable(fetch: Callable[[], object] = _fetch_pypi) -> bool:
-    """Whether the newest wheel on PyPI is a stable release.
-
-    ``False`` when only pre-releases exist and when the lookup fails in any way, so the
-    install line then allows pre-releases and cannot fail on a missing stable wheel."""
-    try:
-        data = fetch()
-        releases = data["releases"] if isinstance(data, dict) else None
-        newest = newest_wheel(releases) if isinstance(releases, dict) else None
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return False
-    return newest is not None and "rc" not in newest
-
-
-def install_command(stable: bool) -> str:
-    """The install command: plain when the newest release is stable, else it allows
-    pre-releases. It names no version."""
-    return "uv tool install slopvac" if stable else "uv tool install --prerelease allow slopvac"
+INSTALL_COMMAND = "uv tool install slopvac"
 
 
 # --- assembly --------------------------------------------------------------------------
@@ -725,14 +685,13 @@ def assemble(
 
 def build(
     pages: Mapping[str, str],
-    stable: bool,
     facts: Mapping[str, list],
     binary: Path,
     agent_setup_url: str,
     source: str | None = None,
 ) -> Landing:
     """The landing page from the neutral pages, the core plugin, the generated facts and
-    a real run of the ``landing`` scenario. ``stable`` sets the install line."""
+    a real run of the ``landing`` scenario."""
     scenario = scenarios.load_all()[SCENARIO]
     results = scenarios.run_scenario(scenario, binary)
     problems = scenarios.check_scenario(scenario, results)
@@ -753,7 +712,7 @@ def build(
     }
     text = source if source is not None else SOURCE.read_text(encoding="utf-8")
     page = assemble(
-        text, values, pages, install=install_command(stable), columns=input_columns(facts),
+        text, values, pages, install=INSTALL_COMMAND, columns=input_columns(facts),
         runs=read_runs(scenario, results),
     )
     named = set(re.findall(r"`([a-z]+)`", page.section("runs").blocks[0].items[-1]))
@@ -810,11 +769,27 @@ def check_headings(dist: Path, source: str | None = None) -> list[str]:
     return problems
 
 
+def check_fonts(dist: Path) -> list[str]:
+    """Problems with the bundled fonts of the built site: the SIL Open Font License of
+    ``site/src/fonts/OFL.txt`` must sit in the directory of every ``.woff2`` file, so it is
+    published with the fonts it covers."""
+    fonts = sorted(dist.rglob("*.woff2"))
+    if not fonts:
+        return [f"{dist} holds no .woff2 file; the page bundles its fonts"]
+    return [
+        f"{directory} holds fonts but no OFL.txt"
+        for directory in sorted({f.parent for f in fonts})
+        if not (directory / "OFL.txt").is_file()
+    ]
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Check the headings of the built landing page.")
+    parser = argparse.ArgumentParser(
+        description="Check the headings and the font licence of the built landing page."
+    )
     parser.add_argument("dist", type=Path, help="the built site, for example site/dist")
     args = parser.parse_args(argv)
-    problems = check_headings(args.dist)
+    problems = [*check_headings(args.dist), *check_fonts(args.dist)]
     for problem in problems:
         print(f"landing page: {problem}", file=sys.stderr)
     return 1 if problems else 0

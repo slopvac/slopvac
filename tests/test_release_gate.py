@@ -594,6 +594,13 @@ def test_a_non_string_evidence_id_is_an_evidence_file_failure(tmp_path, bad_id):
 # --- command line ------------------------------------------------------------
 
 
+# 3 tracker items + suites-configured + compat-pending + 12 commands + 10 approvals.
+EXPECTED_IDS = sorted([
+    "release-beads", "no-stubs", "soft-blocked", "suites-configured", "compat-pending",
+    *COMMANDS, *(f"evidence:{i}" for i in EVIDENCE_IDS),
+])
+
+
 @pytest.fixture
 def cli(monkeypatch, capsys):
     """Run `main` with a fake runner; return (exit code, parsed JSON rows)."""
@@ -611,9 +618,8 @@ def cli(monkeypatch, capsys):
 def test_main_exits_zero_and_lists_every_item(cli, evidence):
     code, rows = cli(evidence)
     assert code == 0
-    ids = {r["id"] for r in rows}
-    assert {"landing-real", "golden", *(f"evidence:{i}" for i in EVIDENCE_IDS)} <= ids
-    assert set(COMMANDS) <= ids
+    assert sorted(r["id"] for r in rows) == EXPECTED_IDS
+    assert len(rows) == 27
     assert {r["status"] for r in rows} == {"pass"}
 
 
@@ -649,15 +655,20 @@ def test_main_forwards_the_evidence_path(cli, tmp_path):
     assert (code, failing) == (1, [f"evidence:{missing}"])
 
 
-def test_main_prints_a_table_by_default(monkeypatch, capsys, evidence):
+def test_main_prints_a_table_by_default(cli, monkeypatch, capsys, evidence):
+    _, rows = cli(evidence)
+    assert sorted(r["id"] for r in rows) == EXPECTED_IDS
     monkeypatch.setattr(gate, "run_process", fake_runner({}))
     assert (
         gate.main(["--evidence", str(evidence), "--candidate", CANDIDATE_TAG]) == 0
     )
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "| Item | Status | Evidence |"
-    rows = out[2:]
-    assert any("landing-real" in row for row in rows)
+    table = [[c.strip() for c in row.strip("|").split("|")] for row in out[2:]]
+    # One table row per JSON row: the same items in the same order, none dropped.
+    assert [row[0] for row in table] == [r["title"] for r in rows]
+    assert [row[1].lower() for row in table] == [r["status"] for r in rows]
+    assert len(table) == 27
 
 
 # --- command-only mode -------------------------------------------------------

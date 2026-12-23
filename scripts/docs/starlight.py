@@ -114,6 +114,10 @@ def _inline(text: str, api_version: str) -> str:
 
 
 def _copy_button(target: str, label: str, aria: str) -> str:
+    """A copy button. Its accessible name starts with the visible ``label`` (WCAG 2.5.3) and
+    adds what it copies; ``landing.js`` announces the result through ``#copy-status``."""
+    if not aria.startswith(label):
+        raise ValueError(f"the name {aria!r} of a copy button must start with {label!r}")
     return (f'<button class="copy" type="button" data-copy="{target}" aria-label="{aria}">'
             f"{_COPY_ICON}<span>{label}</span></button>")
 
@@ -274,7 +278,7 @@ def _agents(s: landing.Section, v: str) -> list[str]:
         f"<h3>{_inline(slip.text, v)}</h3>",
         f'<blockquote id="agent-prompt">{prompt_html}</blockquote>',
         f'<div class="row">{_inline(guide.text, v)}',
-        _copy_button("agent-prompt", "Copy prompt", "Copy agent prompt") + "</div>",
+        _copy_button("agent-prompt", "Copy prompt", "Copy prompt for the agent") + "</div>",
         "</div></div></div></div></section>",
         '<div class="wrap">',
     ]
@@ -399,6 +403,7 @@ def home_page(page: landing.Landing, api_version: str) -> str:
         "</div>",
         "</main>",
         f'<div class="wrap"><footer>{_inline(page.footer, v)}</footer></div>',
+        '<p id="copy-status" class="sr-only" role="status" aria-live="polite"></p>',
         "<script>import '../scripts/landing.js';</script>",
         "</body>",
         "</html>",

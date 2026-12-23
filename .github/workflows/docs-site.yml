@@ -152,14 +152,10 @@ jobs:
         run: python3 scripts/docs/egress.py remove
       # The pages go outside the checkout. The linter skips ignored paths, and
       # build/ is ignored.
-      # The Pages deploy (upload set) pins the newest wheel on PyPI in the install command.
-      # Any other run is a preview and pins the checkout's version, labelled as such.
       - name: Generate the pages
-        env:
-          LANDING_INSTALL: ${{ inputs.upload && 'published' || 'preview' }}
         run: >-
           uv run python scripts/docs/build_site.py
-          --out "$RUNNER_TEMP/site-src" --starlight site --install "$LANDING_INSTALL"
+          --out "$RUNNER_TEMP/site-src" --starlight site
           ${SLOPVAC_HOST_TESTS_JUNIT:+--host-tests-junit "$SLOPVAC_HOST_TESTS_JUNIT"}
       # The step fails on exit 1 (a gate failed) and on exit 2 (the run was incomplete or
       # the invocation was invalid). Exit 2 is never a pass. The step prints the real exit
@@ -200,7 +196,8 @@ jobs:
           npm ci
           npm run build
       # Starlight renders a card title as a paragraph, so the page builds its own headings;
-      # the check reads the built page. Lychee checks the link fragments below.
+      # the check reads the built page, and that OFL.txt sits beside the fonts. Lychee checks
+      # the link fragments below.
       - name: Check the landing page headings
         run: uv run python scripts/docs/landing.py site/dist
       - name: Build rustdoc
@@ -238,10 +235,9 @@ jobs:
       - name: Generate the pages at the subpath base
         env:
           DOCS_BASE: /slopvac/
-          LANDING_INSTALL: ${{ inputs.upload && 'published' || 'preview' }}
         run: >-
           uv run python scripts/docs/build_site.py
-          --out "$RUNNER_TEMP/site-src-subpath" --starlight site --install "$LANDING_INSTALL"
+          --out "$RUNNER_TEMP/site-src-subpath" --starlight site
       - name: Build the site at the subpath base
         working-directory: site
         env:

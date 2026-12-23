@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import { CSP } from './src/csp.mjs';
@@ -12,6 +13,21 @@ export default defineConfig({
   base: process.env.DOCS_BASE ?? base,
   trailingSlash: 'always',
   integrations: [
+    {
+      // The OFL requires the licence text to travel with the fonts, which the build emits
+      // into _astro/. scripts/docs/landing.py check_fonts fails the build without it.
+      name: 'publish-font-licence',
+      hooks: {
+        'astro:build:done': ({ dir }) => {
+          const out = new URL('_astro/', dir);
+          mkdirSync(fileURLToPath(out), { recursive: true });
+          copyFileSync(
+            new URL('./src/fonts/OFL.txt', import.meta.url),
+            new URL('OFL.txt', out),
+          );
+        },
+      },
+    },
     starlight({
       title: 'slopvac',
       // The policy lives in src/csp.mjs, which the landing page reads too.

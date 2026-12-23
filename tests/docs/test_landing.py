@@ -155,7 +155,7 @@ FACTS = {
     "prose_suffixes": [s for *_, ids in landing.DOCUMENTS for s in ids],
     "binary_formats": [f for _, ids in landing.OFFICE for f in ids],
     "source_file_names": list(landing.FILE_NAMES),
-    "comment_languages": [*landing.NAMED_LANGUAGES, landing.TOML_LANGUAGE, "lua"],
+    "comment_languages": list(landing.KNOWN_LANGUAGES),
     "hook_kinds": ["extractor"],
 }
 
@@ -163,7 +163,7 @@ FACTS = {
 def test_the_format_columns_count_the_languages_of_the_registry() -> None:
     columns = landing.input_columns(FACTS)
     assert [c.heading for c in columns] == ["Documents", "Source comments", "Office and diagrams"]
-    count = len(landing.NAMED_LANGUAGES) + 2
+    count = len(landing.KNOWN_LANGUAGES)
     assert columns[1].items[0][0] == f"{count} languages"
 
 
@@ -173,7 +173,10 @@ def test_the_format_columns_count_the_languages_of_the_registry() -> None:
     ("prose_suffixes", [*FACTS["prose_suffixes"], ".adoc"]),
     ("source_file_names", ["gemfile"]),
     ("comment_languages", ["python"]),
-], ids=["new-format", "dropped-format", "new-suffix", "dropped-name", "named-language-gone"])
+    ("comment_languages", [*FACTS["comment_languages"], "cobol"]),
+    ("comment_languages", FACTS["comment_languages"][1:]),
+], ids=["new-format", "dropped-format", "new-suffix", "dropped-name", "named-language-gone",
+        "unknown-language", "dropped-language"])
 def test_a_registry_and_its_words_must_match(key: str, ids: list[str]) -> None:
     with pytest.raises(landing.LandingError):
         landing.input_columns({**FACTS, key: ids})
@@ -244,58 +247,16 @@ def test_the_catalog_counts_the_core_category_files(tmp_path) -> None:
 # --- the install line --------------------------------------------------------------------
 
 
-def test_the_install_line_allows_prereleases_only_without_a_stable_release() -> None:
-    assert landing.install_command(True) == "uv tool install slopvac"
-    assert landing.install_command(False) == "uv tool install --prerelease allow slopvac"
+def test_the_install_line_is_the_plain_command() -> None:
+    """The docs describe 3.0 as shipped, so the line never allows pre-releases."""
+    assert landing.INSTALL_COMMAND == "uv tool install slopvac"
+    assert "--prerelease" not in landing.INSTALL_COMMAND
 
 
-def _wheel(*, yanked: bool = False) -> list[dict]:
-    return [{"packagetype": "sdist"}, {"packagetype": "bdist_wheel", "yanked": yanked}]
-
-
-def test_the_newest_published_wheel_is_the_newest_release_with_a_wheel() -> None:
-    releases = {
-        "3.0.0rc2": _wheel(),
-        "3.0.0rc9": _wheel(),
-        "3.0.0rc10": [{"packagetype": "sdist"}],  # uploaded without a wheel
-        "3.0.0rc11": _wheel(yanked=True),
-        "2.9.9": _wheel(),
-        "3.0.0.dev1": _wheel(),
-        "3.0.0rc": _wheel(),
-    }
-    assert landing.newest_wheel(releases) == "3.0.0rc9"
-    assert landing.newest_wheel({**releases, "3.0.0": _wheel()}) == "3.0.0"
-    assert landing.newest_wheel({"3.0.0rc10": _wheel(), "3.0.0rc9": _wheel()}) == "3.0.0rc10"
-    assert landing.newest_wheel({}) is None
-
-
-def test_the_lookup_reports_whether_the_newest_wheel_is_stable() -> None:
-    assert not landing.newest_is_stable(lambda: {"releases": {"3.0.0rc9": _wheel()}})
-    assert landing.newest_is_stable(lambda: {"releases": {"3.0.0rc9": _wheel(), "3.0.0": _wheel()}})
-
-
-def _raises(error: Exception):
-    def fetch():
-        raise error
-
-    return fetch
-
-
-@pytest.mark.parametrize(
-    "fetch",
-    [
-        _raises(OSError("no network")),
-        _raises(json.JSONDecodeError("bad", "", 0)),
-        lambda: ["not", "a", "document"],
-        lambda: {"releases": ["not", "a", "table"]},
-        lambda: {"releases": {"3.0.0rc9": "not files"}},
-        lambda: {"info": {}},
-        lambda: {"releases": {"3.0.0rc10": [{"packagetype": "sdist"}]}},
-    ],
-    ids=["network", "json", "list", "list-releases", "bad-files", "no-releases", "no-wheel"],
-)
-def test_a_failed_lookup_allows_prereleases(fetch) -> None:
-    assert landing.newest_is_stable(fetch) is False
+def test_the_build_takes_no_install_switch() -> None:
+    # The line follows the version, so a switch that did nothing would only mislead.
+    with pytest.raises(SystemExit):
+        build_site.main(["--install", "published"])
 
 
 # --- the runs ----------------------------------------------------------------------------
@@ -427,6 +388,33 @@ def test_no_copy_becomes_an_astro_expression() -> None:
     assert re.findall(r"\{[^}]*\}", body) == ["{CSP}"]
 
 
+def _buttons(body: str) -> list[tuple[dict[str, str], str]]:
+    """Each ``button[data-copy]`` as (attributes, visible text)."""
+    found = []
+    for m in re.finditer(r"<button([^>]*data-copy[^>]*)>(.*?)</button>", body, re.S):
+        attrs = dict(re.findall(r'([\w-]+)="([^"]*)"', m.group(1)))
+        found.append((attrs, re.sub(r"<[^>]+>", "", m.group(2)).strip()))
+    return found
+
+
+def test_a_copy_button_keeps_its_visible_phrase_in_its_accessible_name() -> None:
+    body, _ = _home()
+    buttons = _buttons(body)
+    assert [text for _, text in buttons] == ["Copy", "Copy prompt", "Copy"]
+    for attrs, text in buttons:
+        name = attrs.get("aria-label", text)
+        assert name.startswith(text), (name, text)
+
+
+def test_copy_results_are_announced_through_a_polite_status_region() -> None:
+    body, _ = _home()
+    regions = re.findall(r'<[^>]*id="copy-status"[^>]*>', body)
+    assert len(regions) == 1
+    assert 'role="status"' in regions[0] and 'aria-live="polite"' in regions[0]
+    script = (ROOT / "site" / "src" / "scripts" / "landing.js").read_text(encoding="utf-8")
+    assert "copy-status" in script
+
+
 def test_the_page_is_written_as_the_root_route(tmp_path) -> None:
     docs = tmp_path / "src" / "content" / "docs"
     docs.mkdir(parents=True)
@@ -467,6 +455,52 @@ def test_a_site_without_a_built_landing_page_is_reported(tmp_path) -> None:
     assert landing.check_headings(tmp_path, _source())
 
 
+# --- the bundled fonts --------------------------------------------------------------------
+
+FONTS = ROOT / "site" / "src" / "fonts"
+
+
+def _font_dist(tmp_path: Path, *, licence: bool) -> Path:
+    media = tmp_path / "_astro"
+    media.mkdir()
+    (media / "fraunces-latin.1a2b3c.woff2").write_bytes(b"wOF2")
+    if licence:
+        (media / "OFL.txt").write_text("SIL OPEN FONT LICENSE", encoding="utf-8")
+    return tmp_path
+
+
+def test_the_built_site_ships_the_font_licence_beside_the_fonts(tmp_path) -> None:
+    assert landing.check_fonts(_font_dist(tmp_path, licence=True)) == []
+
+
+def test_a_built_site_without_the_font_licence_is_reported(tmp_path) -> None:
+    assert landing.check_fonts(_font_dist(tmp_path, licence=False))
+
+
+def test_a_built_site_without_fonts_is_reported(tmp_path) -> None:
+    assert landing.check_fonts(tmp_path)
+
+
+def test_the_licence_file_names_the_copyright_of_each_bundled_subset() -> None:
+    text = (FONTS / "OFL.txt").read_text(encoding="utf-8")
+    # These are the notices the WOFF2 files carry in their name tables.
+    assert "Copyright 2020 The Fraunces Project Authors (github.com/undercasetype/Fraunces)" in text
+    assert "2014 - 2021 Adobe Systems Incorporated" in text
+    assert "Reserved Font Name" in text and "Source" in text
+    assert "Copyright 2015 The Courier Prime Project Authors" in text
+    assert "Copyright 2018 The Fraunces" not in text and "Copyright 2014 The Source Serif" not in text
+
+
+def test_the_astro_build_publishes_the_font_licence() -> None:
+    config = (ROOT / "site" / "astro.config.mjs").read_text(encoding="utf-8")
+    assert "OFL.txt" in config and "astro:build:done" in config
+
+
+def test_the_fonts_stylesheet_points_at_the_published_licence() -> None:
+    css = (ROOT / "site" / "src" / "styles" / "fonts.css").read_text(encoding="utf-8")
+    assert "_astro/OFL.txt" in css.split("@font-face", 1)[0]
+
+
 # --- the real page (release gate) --------------------------------------------------------
 
 
@@ -486,7 +520,7 @@ SITE = build_site.load_site()
 
 @pytest.fixture(scope="module")
 def real() -> landing.Landing:
-    return build_site.landing_page(_EveryPage(), SITE, stable=lambda: False)
+    return build_site.landing_page(_EveryPage(), SITE)
 
 
 @pytest.mark.landing_real
@@ -508,6 +542,6 @@ def test_the_counts_come_from_the_core_plugin_and_the_facts(real) -> None:
 
 
 @pytest.mark.landing_real
-def test_the_install_line_follows_the_lookup() -> None:
-    stable = build_site.landing_page(_EveryPage(), SITE, stable=lambda: True)
-    assert stable.install == landing.install_command(True)
+def test_the_built_page_carries_the_plain_install_line(real) -> None:
+    assert real.install == "uv tool install slopvac"
+    assert "--prerelease" not in real.markdown()

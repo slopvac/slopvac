@@ -345,15 +345,15 @@ def test_the_pages_deploy_runs_on_a_push_that_changes_the_landing_page(path):
     assert any(fnmatch.fnmatchcase(path, p) for p in patterns), path
 
 
-def test_the_landing_page_sources_select_the_docs_site_job_and_its_install_mode():
-    # The deploy workflow builds with the published install version; every other run
-    # is a preview.
+def test_the_landing_page_builds_pass_no_install_switch():
+    # The install line follows the workspace version (tests/docs/test_landing.py), so no
+    # build chooses it: the workflow passes no switch and sets no variable for one.
     steps = _docs_site_steps()
     generate = [s for s in steps if s.get("name", "").startswith("Generate the pages")]
     assert len(generate) == 2
     for step in generate:
-        assert step["env"]["LANDING_INSTALL"] == "${{ inputs.upload && 'published' || 'preview' }}"
-        assert '--install "$LANDING_INSTALL"' in step["run"]
+        assert "LANDING_INSTALL" not in step.get("env", {})
+        assert "--install" not in step["run"]
     assert any(s.get("name") == "Check the landing page headings" for s in steps)
 
 
@@ -822,6 +822,15 @@ def test_every_input_and_output_of_the_typescript_declarations_routes_to_the_dri
     assert in_class("generated", path, "removed")
 
 
+def test_the_generated_landing_facts_route_to_the_drift_job_and_the_docs_site():
+    # scripts/generated.py writes this file from the Rust registries; a hand edit must reach
+    # the drift check, and the site reads it.
+    path = "scripts/docs/landing-facts.json"
+    assert in_class("generated", path)
+    assert in_class("generated", path, "removed")
+    assert in_class("docs-site", path)
+
+
 def test_the_generated_error_codes_file_routes_to_rust():
     # `task generated` regenerates the file from the message registry in the Rust job.
     assert in_class("rust", "docs/reference/error-codes.json")
@@ -1001,6 +1010,21 @@ def test_pages_permissions_exist_only_on_the_main_deploy_job():
 
 def test_docs_deploy_runs_on_pushes_to_main():
     assert load("docs-deploy.yml")["on"]["push"]["branches"] == ["main"]
+
+
+def test_docs_deploy_never_runs_on_a_tag_push():
+    # The site goes live with 3.0.0 by a push to main; no release or candidate tag publishes it.
+    assert "tags" not in load("docs-deploy.yml")["on"]["push"]
+
+
+@pytest.mark.parametrize(
+    ("ref", "deploys"),
+    [("refs/heads/main", True), ("refs/tags/v3.0.0", False), ("refs/tags/rc/v3.0.0-rc.11", False),
+     ("refs/heads/docs/landing-page", False), ("refs/pull/1/merge", False)],
+)
+def test_the_pages_deploy_job_runs_on_main_only(ref, deploys):
+    condition = load("docs-deploy.yml")["jobs"]["deploy"]["if"]
+    assert evaluate_expr(condition, {"github.ref": ref}) is deploys
 
 
 def test_docs_deploy_never_runs_on_pull_requests():
