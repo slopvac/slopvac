@@ -581,7 +581,7 @@ fn recipe(h: &dyn Recipe, params: &Value, ctx: &Context) -> Result<Files, Outcom
     let files = h
         .plan(harness, &options, ctx)
         .map_err(|e| request_error(&e))?;
-    let mut paths = hooks::RecipePaths::new();
+    let mut paths = crate::hooks::RecipePaths::new();
     for f in &files {
         if !relative_path(&f.path) {
             return Err(output_invalid(OutputRule::RecipePath));
@@ -1030,5 +1030,42 @@ mod tests {
             assert_eq!(serde_json::to_value(invalid_error(r)).unwrap(), umbrella);
         }
         assert_eq!(umbrella["message"], OUTPUT_INVALID);
+    }
+
+    /// A recipe file names its first broken rule: the path, then the missing content, then a
+    /// path an earlier file of the plan folds onto.
+    #[test]
+    fn a_recipe_file_names_the_first_rule_it_breaks() {
+        let mut paths = crate::hooks::RecipePaths::new();
+        let write = crate::hooks::RecipeAction::Write;
+        paths.check("a.md", write, true).unwrap();
+        let mut named = |path: &str, content: bool| {
+            let refused = paths.check(path, write, content).unwrap_err();
+            Invalid::from(refused).0
+        };
+        assert_eq!(named("../A.md", true), OutputRule::RecipePath);
+        assert_eq!(named("../A.md", false), OutputRule::RecipePath);
+        assert_eq!(named("A.md", false), OutputRule::RecipeNoContent);
+        assert_eq!(named("A.md", true), OutputRule::RecipePathTwice);
+    }
+
+    /// The budgets of a binary reply are read in the host's order: the part before the locator
+    /// of one segment, and the segments before the unsupported entries.
+    #[test]
+    fn a_binary_reply_that_breaks_two_budgets_names_the_first() {
+        let long = "x".repeat(1025);
+        let part_and_locator = BinarySegment::new(
+            long.clone(),
+            long.clone(),
+            Span::new(0, 0),
+            "t",
+            "prose",
+            "body",
+        );
+        let got = checked(vec![part_and_locator], Vec::new());
+        assert_eq!(got, json!({"budget": "part", "limit": 1024}));
+        let unsupported = BinaryUnsupported::new(long.clone());
+        let got = checked(vec![segment(&long)], vec![unsupported]);
+        assert_eq!(got, json!({"budget": "locator", "limit": 1024}));
     }
 }
