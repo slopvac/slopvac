@@ -45,3 +45,4 @@ evals/results/models/*.lock
 # The SDK native module that an editable build (uv, maturin develop) writes into the source tree.
 packages/slopvac-plugin/src/slopvac_plugin/_core*.so
 packages/slopvac-plugin/src/slopvac_plugin/_core*.pyd
+.complexipy_cache/
