@@ -1,20 +1,24 @@
 //! The labels `lint --explain-config` prints for the values of the path settings
 //! (docs/contract/config.md, section 1.4.1).
 //!
-//! The configured string is classified once, before any path work, into [`Configured`]. The
-//! label is then built from the allowed fields of that class only and never from the resolved
-//! path:
+//! The configured string is classified once, from the string as configured and the resolved
+//! path, into one of four disjoint classes:
 //!
-//! - a URL keeps only its scheme, host and non-default port, as the WHATWG parser of the `url`
-//!   crate spells them, then the fixed suffix [`PATH_SUFFIX`] when it has a path. No path
-//!   segment, user-info, query or fragment reaches the label;
-//! - a path shows relative to the config root, or as `<external>/<file name>` outside it, where
-//!   the file name is the last component of the configured path. The resolved physical path
-//!   decides only which of the two applies;
-//! - any other value, and a value whose labelling panics, shows as [`REDACTED`].
+//! - a recognized URL, with a scheme and a host and no ambiguity, prints its scheme and host as
+//!   the WHATWG parser of the `url` crate spells them, then the fixed suffix [`PATH_SUFFIX`]
+//!   when it has a path. No port, user-info, path segment, query or fragment reaches the label,
+//!   so a numeric password that a parser could read as a port never shows;
+//! - an ambiguous or rejected value prints [`REDACTED`]: a drive prefix with `://` anywhere
+//!   after it, `@`, `?`, `#`, `%` or a control character outside a recognized URL, and anything
+//!   that is neither a clean URL nor a clean path;
+//! - a clean path whose resolved physical path lies outside the project root prints
+//!   [`EXTERNAL`], with no file name;
+//! - a clean path confirmed inside the root prints its alias, the path relative to the root,
+//!   when every character is in [`alias_char`]. Any other alias prints [`REDACTED`].
 //!
-//! Every label passes [`DisplayLabel::checked`], which refuses text that holds a URL delimiter,
-//! so a future classifier bug cannot print user-info, a query or a nested URL.
+//! A value whose labelling panics also prints [`REDACTED`]. Every label passes
+//! [`DisplayLabel::checked`], which refuses a URL delimiter, a second `://` and control
+//! characters, so a future classifier bug cannot print user-info, a query or a nested URL.
 //!
 //! The renderers of both output forms take a [`ShownSettings`], which only this module builds.
 
@@ -28,13 +32,14 @@ use slopvac_fs::{EXTERNAL, display_under_root, lexical_normalize, resolve_physic
 
 use crate::redact;
 
-/// The label of a value that is neither clearly a path nor clearly a URL with a host.
+/// The label of an ambiguous or rejected value.
 pub(crate) const REDACTED: &str = "<redacted>";
 
 /// What a URL label shows in place of its path.
 const PATH_SUFFIX: &str = "/...";
 
-/// The characters no label may hold: user-info, query, fragment and percent-encoding.
+/// The characters no value may hold outside a recognized URL, and no label may hold:
+/// user-info, query, fragment and percent-encoding.
 const REFUSED: [char; 4] = ['@', '?', '#', '%'];
 
 /// The settings whose values are file paths (`schemas/v3/config.schema.json`).
@@ -43,45 +48,43 @@ const PATH_SETTINGS: [&str; 2] = ["terms.files", "terms.blocklists"];
 /// What a configured path-setting string is, decided on the string as configured.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Configured {
-    /// A URL with a host, as parsed. Only these fields reach a label.
+    /// A URL with a scheme and a host, written as `<scheme>://`, with no whitespace, control
+    /// character, backslash or bare `%`, and an authority with no `?` or `#` before its last
+    /// `@`. Only these fields reach a label.
     Url {
         scheme: String,
         host: String,
-        port: Option<u16>,
         has_path: bool,
     },
-    /// A file path: no scheme, or a Windows drive prefix with no `//` after its colon.
+    /// A path: a Windows drive path, or text that the URL parser reads as relative, with no
+    /// `://`, `@`, `?`, `#`, `%` or control character.
     Path,
-    /// A URL with no host, a malformed URL, a path that holds `://`, or a drive prefix that
-    /// also reads as a URL with an authority, such as `C://host/x` or `x://user@host/x`.
+    /// Anything else.
     Ambiguous,
 }
 
 impl Configured {
     fn of(raw: &str) -> Self {
-        let parsed = url::Url::parse(raw);
+        if raw.contains(char::is_control) {
+            return Self::Ambiguous;
+        }
+        // A drive prefix also parses as a one-letter scheme, so it is decided first, and any
+        // `://` after it rejects it before the path is accepted.
         if has_drive_prefix(raw) {
-            // The first two characters are ASCII, so index 2 is a character boundary.
-            let authority =
-                raw[2..].starts_with("//") || parsed.as_ref().is_ok_and(url::Url::has_authority);
-            return if authority {
-                Self::Ambiguous
-            } else {
+            return if clean_path(raw) {
                 Self::Path
+            } else {
+                Self::Ambiguous
             };
         }
-        match parsed {
-            Ok(url) => match url.host_str() {
-                Some(host) if !host.is_empty() => Self::Url {
-                    scheme: url.scheme().to_owned(),
-                    host: host.to_owned(),
-                    port: url.port(),
-                    has_path: !matches!(url.path(), "" | "/"),
-                },
-                _ => Self::Ambiguous,
+        match url::Url::parse(raw) {
+            Ok(url) if clean_url(raw, &url) => Self::Url {
+                scheme: url.scheme().to_owned(),
+                host: url.host_str().unwrap_or_default().to_owned(),
+                has_path: !matches!(url.path(), "" | "/"),
             },
-            Err(url::ParseError::RelativeUrlWithoutBase) if !raw.contains("://") => Self::Path,
-            Err(_) => Self::Ambiguous,
+            Err(url::ParseError::RelativeUrlWithoutBase) if clean_path(raw) => Self::Path,
+            _ => Self::Ambiguous,
         }
     }
 }
@@ -95,14 +98,88 @@ fn has_drive_prefix(raw: &str) -> bool {
     )
 }
 
-/// The printed form of one path-setting value, built from allowed fields only.
+/// Whether `raw`, read as a path, holds no `://`, URL delimiter or control character.
+fn clean_path(raw: &str) -> bool {
+    !raw.contains("://") && !raw.contains(REFUSED) && !raw.contains(char::is_control)
+}
+
+/// Whether `raw`, which parses as `url`, is a URL with no ambiguity: a host, written as
+/// `<scheme>://` (the parser also accepts `https:host` and `https:\\host`), no whitespace,
+/// control character or backslash (the parser drops or rewrites them), no `%` outside a
+/// percent-encoded byte, and no `?` or `#`
+/// before the last `@` of the written authority, where the user-info could hold them
+/// (`redact::redact_url_value`).
+fn clean_url(raw: &str, url: &url::Url) -> bool {
+    if !url.has_authority() || url.host_str().is_none_or(str::is_empty) {
+        return false;
+    }
+    if raw.contains(|c: char| c.is_whitespace() || c.is_control() || c == '\\')
+        || has_bare_percent(raw)
+    {
+        return false;
+    }
+    let lead = url.scheme().len() + 3;
+    let written = raw
+        .get(..lead)
+        .is_some_and(|head| head.eq_ignore_ascii_case(&format!("{}://", url.scheme())));
+    let Some(after) = raw.get(lead..).filter(|_| written) else {
+        return false;
+    };
+    let authority = &after[..after.find('/').unwrap_or(after.len())];
+    !authority
+        .rsplit_once('@')
+        .is_some_and(|(before, _)| before.contains(['?', '#']))
+}
+
+/// Whether `raw` holds a `%` that two hexadecimal digits do not follow, which the parser keeps
+/// as written.
+fn has_bare_percent(raw: &str) -> bool {
+    raw.match_indices('%').any(|(at, _)| {
+        raw.as_bytes()
+            .get(at + 1..at + 3)
+            .is_none_or(|hex| !hex.iter().all(u8::is_ascii_hexdigit))
+    })
+}
+
+/// Whether `c` may appear in an in-root alias; `/` and `\` separate its components.
+fn alias_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ' ' | '-' | '/' | '\\')
+}
+
+/// The printed form of one path-setting value: a fixed label, or an in-root alias.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DisplayLabel(String);
 
 impl DisplayLabel {
+    /// The label of a recognized URL: `<scheme>://<host>`, then [`PATH_SUFFIX`] with a path.
+    pub(crate) fn url(scheme: &str, host: &str, has_path: bool) -> Self {
+        let suffix = if has_path { PATH_SUFFIX } else { "" };
+        Self::checked(&format!("{scheme}://{host}{suffix}"))
+    }
+
+    /// The label of an ambiguous or rejected value.
+    pub(crate) fn redacted() -> Self {
+        Self(REDACTED.to_owned())
+    }
+
+    /// The label of a path that resolves outside the project root.
+    pub(crate) fn external() -> Self {
+        Self::checked(EXTERNAL)
+    }
+
+    /// The label of a path confirmed inside the project root: `alias`, when it is not empty
+    /// and every character is in [`alias_char`], or [`REDACTED`].
+    pub(crate) fn in_root(alias: &str) -> Self {
+        if !alias.is_empty() && alias.chars().all(alias_char) {
+            Self::checked(alias)
+        } else {
+            Self::redacted()
+        }
+    }
+
     /// The label of `raw`, a value configured in a file under `base`, for a project at `root`.
     /// A panic while labelling yields [`REDACTED`], and the panic hook prints nothing for it.
-    pub(crate) fn of(raw: &str, base: &Path, root: &Path) -> Self {
+    fn of(raw: &str, base: &Path, root: &Path) -> Self {
         let _guard = Guard::enter();
         catch_unwind(AssertUnwindSafe(|| Self::build(raw, base, root)))
             .unwrap_or_else(|_| Self::redacted())
@@ -115,35 +192,30 @@ impl DisplayLabel {
             Configured::Url {
                 scheme,
                 host,
-                port,
                 has_path,
-            } => {
-                let port = port.map(|p| format!(":{p}")).unwrap_or_default();
-                let suffix = if has_path { PATH_SUFFIX } else { "" };
-                Self::checked(format!("{scheme}://{host}{port}{suffix}"))
-            }
+            } => Self::url(&scheme, &host, has_path),
             Configured::Path => Self::path(raw, base, root),
             Configured::Ambiguous => Self::redacted(),
         }
     }
 
-    fn redacted() -> Self {
-        Self(REDACTED.to_owned())
-    }
-
-    /// The label `text`, or [`REDACTED`] when it holds `@`, `?`, `#`, `%` or more than one
-    /// `://`. A path label that holds one is refused too; for a URL label, which the
-    /// classifier builds without them, the check catches a classifier bug.
-    fn checked(text: String) -> Self {
-        if text.contains(REFUSED) || text.matches("://").nth(1).is_some() {
+    /// The label `text`, or [`REDACTED`] when it holds `@`, `?`, `#`, `%`, more than one `://`
+    /// or a control character. The class constructors never build such a label; the check
+    /// catches a bug.
+    fn checked(text: &str) -> Self {
+        if text.contains(REFUSED)
+            || text.matches("://").nth(1).is_some()
+            || text.contains(char::is_control)
+        {
             Self::redacted()
         } else {
-            Self(text)
+            Self(text.to_owned())
         }
     }
 
-    /// A path value: relative to `root` when it resolves inside it and is written under it,
-    /// `<external>/<file name>` when it resolves outside it or cannot be placed.
+    /// A path value: its alias when it resolves inside `root` and is written under it,
+    /// [`EXTERNAL`] when it resolves outside it or cannot be placed, and [`REDACTED`] when it
+    /// lies inside only through a link.
     fn path(raw: &str, base: &Path, root: &Path) -> Self {
         let cwd = std::env::current_dir().unwrap_or_default();
         let absolute = |p: &Path| -> PathBuf {
@@ -160,22 +232,14 @@ impl DisplayLabel {
             _ => false,
         };
         if !inside {
-            return Self::external(raw);
+            return Self::external();
         }
         let (lexical, lexical_root) = (lexical_normalize(&configured), lexical_normalize(&root));
         if is_under(&lexical, &lexical_root) {
-            Self::checked(display_under_root(&lexical, &lexical_root))
+            Self::in_root(&display_under_root(&lexical, &lexical_root))
         } else {
             // Inside only through a link: the relative form would come from the resolved path.
             Self::redacted()
-        }
-    }
-
-    /// `<external>/<file name of the configured path>`, or `<external>` with no file name.
-    fn external(raw: &str) -> Self {
-        match lexical_normalize(Path::new(raw)).file_name() {
-            Some(name) => Self::checked(format!("{EXTERNAL}/{}", name.to_string_lossy())),
-            None => Self(EXTERNAL.to_owned()),
         }
     }
 
@@ -320,6 +384,9 @@ mod tests {
         DisplayLabel::of(raw, root, root).as_str().to_owned()
     }
 
+    /// The label of each class, with the inputs of every security review round of
+    /// slopvac-8l4.23.209 and PR #1669 (r1 and r2 included) by name. The project root does not
+    /// exist, so every clean path is external.
     #[rstest::rstest]
     #[case::url(
         "https://user:REDACT_ME@example.test/list.toml",
@@ -333,10 +400,11 @@ mod tests {
         "https://example.test/a/b/list.toml#REDACT_ME",
         "https://example.test/..."
     )]
-    #[case::port("https://example.test:8443/list.toml", "https://example.test:8443/...")]
+    #[case::port_is_dropped("https://example.test:8443/list.toml", "https://example.test/...")]
     #[case::default_port("https://example.test:443/list.toml", "https://example.test/...")]
     #[case::no_path("https://user:REDACT_ME@example.test", "https://example.test")]
     #[case::root_path("https://example.test/?q=REDACT_ME", "https://example.test")]
+    #[case::numeric_password("https://user:43210@example.test:8443", "https://example.test")]
     #[case::nested_authority_last(
         "https://outer.test/https://user:REDACT_ME@inner.test",
         "https://outer.test/..."
@@ -346,7 +414,9 @@ mod tests {
         "https://outer.test/..."
     )]
     #[case::percent_in_path("https://example.test/list%20one.toml", "https://example.test/...")]
+    #[case::r2_numeric_password_before_query("https://user:43210?x@example.test", REDACTED)]
     #[case::port_holds_secret("https://user:REDACT_ME?x@example.test", REDACTED)]
+    #[case::fragment_before_at("https://example.test#REDACT_ME@x/list.toml", REDACTED)]
     #[case::mailto("mailto:reader@example.test?subject=REDACT_ME", REDACTED)]
     #[case::colon_name("link:?token=prefix/REDACT_ME", REDACTED)]
     #[case::text_before_url("aé https://demo:REDACT_ME@example.test/list.toml", REDACTED)]
@@ -355,28 +425,62 @@ mod tests {
     #[case::one_letter_scheme("x://user:REDACT_ME@example.test/list.toml", REDACTED)]
     #[case::drive_letter_authority("C://user:REDACT_ME@example.test/list.toml", REDACTED)]
     #[case::drive_double_slash("C://drafts/notes.toml", REDACTED)]
-    #[case::absolute_path("/etc/OUTSIDE-DIR/abs.toml", "<external>/abs.toml")]
+    #[case::r2_drive_path_then_url(
+        "C:/https://example.test/list.toml?token=prefix/REDACT_ME",
+        REDACTED
+    )]
+    #[case::drive_backslash_then_url("C:\\https://example.test/REDACT_ME", REDACTED)]
+    #[case::drive_path_with_fragment("C:\\drafts\\notes#draft.toml", REDACTED)]
+    #[case::scheme_without_slashes("https:example.test/REDACT_ME", REDACTED)]
+    #[case::backslash_authority("https:\\\\example.test\\REDACT_ME", REDACTED)]
+    #[case::tab_in_host("https://exa\tmple.test/list.toml", REDACTED)]
+    #[case::leading_space(" https://example.test/list.toml", REDACTED)]
+    #[case::empty_host("file:///etc/REDACT_ME/list.toml", REDACTED)]
+    #[case::query_in_path("my notes?draft.toml", REDACTED)]
     #[case::external_name_with_at("/etc/OUTSIDE-DIR/user:REDACT_ME@host", REDACTED)]
+    #[case::absolute_path("/etc/OUTSIDE-DIR/abs.toml", "<external>")]
+    #[case::drive_path_in_root("C:/drafts/REDACT_ME.toml", REDACTED)]
     #[case::climb_only("..", "<external>")]
     fn a_value_is_labelled_from_its_class(#[case] raw: &str, #[case] want: &str) {
         assert_eq!(label(raw), want);
     }
 
+    /// A numeric password that the WHATWG parser reads as a port, when a `?` ends the authority
+    /// before the `@`, and an ordinary port: no label shows a port or a digit of either.
     #[rstest::rstest]
-    #[case("C:\\drafts\\notes#draft.toml", Configured::Path)]
+    #[case::r2_numeric_password_before_query("https://user:43210?x@example.test")]
+    #[case::r2_numeric_password_before_query_with_a_port(
+        "https://user:43210?x@example.test:8443/list.toml"
+    )]
+    #[case::numeric_password("https://user:43210@example.test")]
+    #[case::numeric_password_and_port("https://user:43210@example.test:8443/list.toml")]
+    fn no_label_shows_a_port_or_a_numeric_password(#[case] raw: &str) {
+        let got = label(raw);
+        assert!(!got.contains(|c: char| c.is_ascii_digit()), "{got}");
+        assert!(!got.contains("example.test:"), "{got}");
+    }
+
+    #[rstest::rstest]
     #[case("C:\\dir\\f.toml", Configured::Path)]
     #[case("C:/dir/f.toml", Configured::Path)]
-    #[case("c:/x?y", Configured::Path)]
-    #[case("my notes?draft.toml", Configured::Path)]
-    #[case("C:notes", Configured::Ambiguous)]
     #[case("1:/x", Configured::Path)]
+    #[case("C:\\drafts\\notes#draft.toml", Configured::Ambiguous)]
+    #[case("c:/x?y", Configured::Ambiguous)]
+    #[case("C:notes", Configured::Ambiguous)]
     #[case("C://drafts/notes.toml", Configured::Ambiguous)]
-    #[case("x://user:REDACT_ME@example.test/list.toml", Configured::Ambiguous)]
     #[case("C:///drafts/notes.toml", Configured::Ambiguous)]
-    fn a_drive_prefix_is_a_path_unless_an_authority_follows(
-        #[case] raw: &str,
-        #[case] want: Configured,
-    ) {
+    #[case(
+        "C:/https://example.test/list.toml?token=prefix/REDACT_ME",
+        Configured::Ambiguous
+    )]
+    #[case("C:/dir/x://y", Configured::Ambiguous)]
+    #[case("x://user:REDACT_ME@example.test/list.toml", Configured::Ambiguous)]
+    #[case("https://user:43210?x@example.test", Configured::Ambiguous)]
+    #[case(
+        "HTTPS://user:43210@example.test:8443/list.toml",
+        Configured::Url { scheme: "https".to_owned(), host: "example.test".to_owned(), has_path: true }
+    )]
+    fn a_value_is_classified_before_any_path_work(#[case] raw: &str, #[case] want: Configured) {
         assert_eq!(Configured::of(raw), want);
     }
 
@@ -386,16 +490,48 @@ mod tests {
     #[case::fragment("my notes#v2.toml")]
     #[case::percent("lists/archive%/list.toml")]
     #[case::second_scheme("https://outer.test/https://inner.test")]
+    #[case::control("lists/in\u{1b}[2J.toml")]
     fn a_label_with_a_url_delimiter_is_refused(#[case] text: &str) {
-        assert_eq!(DisplayLabel::checked(text.to_owned()).as_str(), REDACTED);
+        assert_eq!(DisplayLabel::checked(text).as_str(), REDACTED);
     }
 
     #[rstest::rstest]
-    #[case::url("https://example.test:8443/...")]
+    #[case::url("https://example.test/...")]
+    #[case::external(EXTERNAL)]
     #[case::path("lists/in.toml")]
-    #[case::external("<external>/abs.toml")]
     fn a_label_with_no_url_delimiter_is_kept(#[case] text: &str) {
-        assert_eq!(DisplayLabel::checked(text.to_owned()).as_str(), text);
+        assert_eq!(DisplayLabel::checked(text).as_str(), text);
+    }
+
+    #[rstest::rstest]
+    #[case::slash("lists/in.toml", "lists/in.toml")]
+    #[case::backslash("lists\\in.toml", "lists\\in.toml")]
+    #[case::space_and_dash("my notes/a_b-c.toml", "my notes/a_b-c.toml")]
+    #[case::root(".", ".")]
+    #[case::colon("C:/drafts/notes.toml", REDACTED)]
+    #[case::plus("lists/a+b.toml", REDACTED)]
+    #[case::tilde("lists/~old.toml", REDACTED)]
+    #[case::non_ascii("lists/é.toml", REDACTED)]
+    #[case::empty("", REDACTED)]
+    fn an_in_root_alias_shows_only_with_allowed_characters(
+        #[case] alias: &str,
+        #[case] want: &str,
+    ) {
+        assert_eq!(DisplayLabel::in_root(alias).as_str(), want);
+    }
+
+    #[test]
+    fn the_class_labels_are_the_contract_text() {
+        assert_eq!(
+            DisplayLabel::url("https", "example.test", true).as_str(),
+            "https://example.test/..."
+        );
+        assert_eq!(
+            DisplayLabel::url("https", "example.test", false).as_str(),
+            "https://example.test"
+        );
+        assert_eq!(DisplayLabel::external().as_str(), "<external>");
+        assert_eq!(DisplayLabel::redacted().as_str(), "<redacted>");
     }
 
     /// The file-system setup of a labelled value, made under `outer`, which holds the project
@@ -441,9 +577,9 @@ mod tests {
         }
     }
 
-    /// The labels of path-setting values from the security reviews of slopvac-8l4.23.209 and
-    /// PR #1669, with the file system the value names in place. The label never depends on
-    /// what the URL-shaped text names on disk.
+    /// The labels of path-setting values from every security review round of
+    /// slopvac-8l4.23.209 and PR #1669, with the file system the value names in place. The
+    /// label of a URL or an ambiguous value never depends on what its text names on disk.
     #[cfg(unix)]
     #[rstest::rstest]
     #[case::url_over_an_existing_collapsed_path(
@@ -461,10 +597,30 @@ mod tests {
         Setup::LinkOut("https:"),
         "https://example.test"
     )]
+    #[case::url_with_a_numeric_password_under_an_outside_link(
+        "https://user:43210@example.test",
+        Setup::LinkOut("https:"),
+        "https://example.test"
+    )]
+    #[case::url_with_a_port_under_an_outside_link(
+        "https://example.test:8443/list.toml",
+        Setup::LinkOut("https:"),
+        "https://example.test/..."
+    )]
     #[case::nested_authority_over_an_existing_collapsed_path(
         "https://outer.test/https://user:REDACT_ME@inner.test",
         Setup::File("https:/outer.test/https:/user:REDACT_ME@inner.test"),
         "https://outer.test/..."
+    )]
+    #[case::r2_numeric_password_before_a_query_under_an_outside_link(
+        "https://user:43210?x@example.test",
+        Setup::LinkOut("https:"),
+        REDACTED
+    )]
+    #[case::r2_drive_path_then_url_under_an_outside_link(
+        "C:/https://example.test/list.toml?token=prefix/REDACT_ME",
+        Setup::LinkOut("C:"),
+        REDACTED
     )]
     #[case::one_letter_scheme_over_an_existing_collapsed_path(
         "x://user:REDACT_ME@example.test/list.toml",
@@ -476,15 +632,15 @@ mod tests {
         Setup::File("C:/drafts/notes.toml"),
         REDACTED
     )]
-    #[case::plain_drive_slash_path(
+    #[case::plain_drive_slash_path_inside(
         "C:/drafts/notes.toml",
         Setup::File("C:/drafts/notes.toml"),
-        "C:/drafts/notes.toml"
+        REDACTED
     )]
-    #[case::plain_drive_backslash_path(
-        "C:\\drafts\\notes.toml",
-        Setup::File("C:\\drafts\\notes.toml"),
-        "C:\\drafts\\notes.toml"
+    #[case::plain_drive_slash_path_under_an_outside_link(
+        "C:/drafts/REDACT_ME.toml",
+        Setup::LinkOut("C:"),
+        "<external>"
     )]
     #[case::query_before_the_at_sign(
         "https://user:REDACT_ME?x@example.test",
@@ -501,6 +657,11 @@ mod tests {
         Setup::LinkBackIn,
         REDACTED
     )]
+    #[case::climb_into_the_project_through_a_link_as_a_path(
+        "../back/list.toml",
+        Setup::LinkBackIn,
+        REDACTED
+    )]
     #[case::bare_percent_host_over_an_existing_path(
         "lists://archive%/list.toml",
         Setup::File("lists:/archive%/list.toml"),
@@ -514,12 +675,23 @@ mod tests {
     #[case::bare_percent_path_through_an_outside_link(
         "archive%/list.toml",
         Setup::LinkOut("archive%"),
-        "<external>/list.toml"
+        REDACTED
+    )]
+    #[case::path_through_an_outside_link(
+        "link/REDACT_ME/list.toml",
+        Setup::LinkOut("link"),
+        "<external>"
     )]
     #[case::space_and_query("my notes?draft.toml", Setup::File("my notes?draft.toml"), REDACTED)]
     #[case::space_and_fragment("my notes#v2.toml", Setup::File("my notes#v2.toml"), REDACTED)]
+    #[case::path_inside("lists/in.toml", Setup::File("lists/in.toml"), "lists/in.toml")]
+    #[case::path_inside_outside_the_allowlist(
+        "lists/a+REDACT_ME.toml",
+        Setup::File("lists/a+REDACT_ME.toml"),
+        REDACTED
+    )]
     #[case::link_into_the_project("alias", Setup::Alias("lists:archive?old/list.toml"), "alias")]
-    fn a_value_on_disk_is_labelled_from_its_text(
+    fn a_value_on_disk_is_labelled_from_its_class(
         #[case] raw: &str,
         #[case] setup: Setup,
         #[case] want: &str,
@@ -572,12 +744,12 @@ mod tests {
         let files = entry("terms.files")?;
         assert_eq!(
             files.value,
-            serde_json::json!(["<external>/t.toml", REDACTED, "https://example.test/..."])
+            serde_json::json!(["<external>", REDACTED, "https://example.test/..."])
         );
         let blocklists = entry("terms.blocklists")?;
         assert_eq!(blocklists.value, serde_json::json!(["in.toml"]));
         let replaced: Vec<_> = blocklists.overridden.iter().map(|r| &r.value).collect();
-        assert_eq!(replaced, [&serde_json::json!(["<external>/t.toml"])]);
+        assert_eq!(replaced, [&serde_json::json!(["<external>"])]);
         let values: Vec<_> = shown
             .as_slice()
             .iter()
@@ -605,33 +777,128 @@ mod tests {
         assert!(!panic_is_contained());
     }
 
-    /// The sensitive parts of a URL: user-info, query and fragment, with percent-encoded text.
+    /// User-info, query and fragment text, with percent-encoded bytes and digits, so a
+    /// password can be a number.
     fn sensitive() -> impl Strategy<Value = String> {
         proptest::string::string_regex("([A-Za-z0-9._~-]|%[0-9A-F]{2}){1,12}").expect("a regex")
     }
 
-    /// A non-empty URL path that can hold a nested URL with its own user-info.
+    /// A scheme: a special one, or any other of two or more characters, so it is never a
+    /// drive letter. `file` is left out: it allows no port or user-info.
+    fn scheme() -> impl Strategy<Value = String> {
+        prop_oneof![
+            Just("https".to_owned()),
+            Just("http".to_owned()),
+            Just("ftp".to_owned()),
+            Just("wss".to_owned()),
+            proptest::string::string_regex("[a-z][a-z0-9+.-]{1,8}").expect("a regex"),
+        ]
+        .prop_filter("not file", |s| s != "file")
+    }
+
+    /// A host name whose labels start with a letter and hold no hyphen, so none reads as an
+    /// IPv4 number or a punycode label.
+    fn host() -> impl Strategy<Value = String> {
+        proptest::string::string_regex("[a-z][a-z0-9]{0,10}(\\.[a-z][a-z0-9]{0,10}){0,3}")
+            .expect("a regex")
+    }
+
+    /// A URL path, empty, plain, or ending in a nested URL with its own user-info.
     fn url_path() -> impl Strategy<Value = String> {
-        proptest::string::string_regex(
-            "(/[A-Za-z0-9]([A-Za-z0-9._~:@!$&'()*+,;=-]|%[0-9A-F]{2}){0,12}){1,4}",
-        )
-        .expect("a regex")
+        let plain = || {
+            proptest::string::string_regex(
+                "(/[A-Za-z0-9]([A-Za-z0-9._~:@!$&'()*+,;=-]|%[0-9A-F]{2}){0,12}){0,4}",
+            )
+            .expect("a regex")
+        };
+        prop_oneof![
+            plain(),
+            (plain(), scheme(), sensitive(), host())
+                .prop_map(|(p, s, secret, h)| format!("{p}/{s}://user:{secret}@{h}/list.toml")),
+        ]
+    }
+
+    /// An absolute or climbing path below `outside/`: components with no separator, URL
+    /// delimiter or control character, and never `.` or `..`.
+    fn outside_components() -> impl Strategy<Value = Vec<String>> {
+        let component =
+            proptest::string::string_regex("[^/\\\\@?#%\\x00-\\x1f\\x7f\\x{80}-\\x{9f}]{1,12}")
+                .expect("a regex")
+                .prop_filter("not a dot component", |c| c != "." && c != "..");
+        proptest::collection::vec(component, 1..5)
+    }
+
+    /// A text that is not a URL and holds `@`, `?`, `#`, `%` or a control character.
+    fn ambiguous_text() -> impl Strategy<Value = String> {
+        let prefix =
+            proptest::string::string_regex("[A-Za-z0-9._ -]{0,8}(/[A-Za-z0-9._ -]{1,8}){0,3}")
+                .expect("a regex");
+        let delimiter = prop_oneof![
+            proptest::sample::select(vec!['@', '?', '#', '%']),
+            proptest::char::range('\u{0}', '\u{1f}'),
+            Just('\u{7f}'),
+        ];
+        (prefix, delimiter, any::<String>()).prop_map(|(p, d, s)| format!("{p}{d}{s}"))
     }
 
     proptest! {
         #[test]
-        fn the_label_of_a_url_ignores_user_info_path_query_and_fragment(
-            user in sensitive(),
+        fn any_recognized_url_is_labelled_with_its_scheme_and_host_only(
+            scheme in scheme(),
+            user in proptest::option::of(sensitive()),
             password in proptest::option::of(sensitive()),
+            host in host(),
+            port in proptest::option::of(any::<u16>()),
             path in url_path(),
             query in proptest::option::of(sensitive()),
             fragment in proptest::option::of(sensitive()),
         ) {
-            let password = password.map(|p| format!(":{p}")).unwrap_or_default();
+            let user_info = match (user, password) {
+                (Some(u), Some(p)) => format!("{u}:{p}@"),
+                (Some(u), None) => format!("{u}@"),
+                (None, _) => String::new(),
+            };
+            let port = port.map(|p| format!(":{p}")).unwrap_or_default();
             let query = query.map(|q| format!("?q={q}/x")).unwrap_or_default();
             let fragment = fragment.map(|f| format!("#{f}")).unwrap_or_default();
-            let raw = format!("https://{user}{password}@example.test{path}{query}{fragment}");
-            prop_assert_eq!(label(&raw), "https://example.test/...");
+            let raw = format!("{scheme}://{user_info}{host}{port}{path}{query}{fragment}");
+            let suffix = if path.is_empty() { "" } else { PATH_SUFFIX };
+            prop_assert_eq!(label(&raw), format!("{scheme}://{host}{suffix}"), "{}", raw);
+        }
+
+        #[test]
+        fn any_path_outside_the_root_is_labelled_external(
+            components in outside_components(),
+            climb in any::<bool>(),
+        ) {
+            let outer = tempfile::tempdir().expect("a temporary directory");
+            let outer = outer.path().canonicalize().expect("a canonical path");
+            let proj = outer.join("proj");
+            std::fs::create_dir(&proj).expect("the project directory");
+            let below = components.join("/");
+            let raw = if climb {
+                format!("../outside/{below}")
+            } else {
+                format!("{}/outside/{below}", outer.display())
+            };
+            let got = DisplayLabel::of(&raw, &proj, &proj);
+            prop_assert_eq!(got.as_str(), "<external>", "{}", raw);
+        }
+
+        #[test]
+        fn any_text_with_an_ambiguous_character_is_redacted(raw in ambiguous_text()) {
+            prop_assert_eq!(label(&raw), REDACTED, "{:?}", raw);
+        }
+
+        #[test]
+        fn any_drive_prefix_with_a_scheme_separator_after_it_is_redacted(
+            letter in proptest::char::range('A', 'Z'),
+            separator in proptest::sample::select(vec!['/', '\\']),
+            middle in any::<String>(),
+            rest in any::<String>(),
+        ) {
+            let raw = format!("{letter}:{separator}{middle}://{rest}");
+            prop_assert_eq!(label(&raw), REDACTED, "{:?}", raw);
         }
 
         #[test]

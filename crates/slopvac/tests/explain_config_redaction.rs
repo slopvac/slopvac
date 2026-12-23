@@ -82,12 +82,7 @@ fn a_path_setting_shows_relative_to_the_config_root_or_as_external_with_json() -
     let files = setting(&doc, "terms.files")?;
     assert_eq!(
         files["value"],
-        json!([
-            "<external>/abs.toml",
-            "<external>/up.toml",
-            "sub/t.toml",
-            "lists/in.toml"
-        ]),
+        json!(["<external>", "<external>", "sub/t.toml", "lists/in.toml"]),
         "{doc}"
     );
     assert_eq!(
@@ -97,7 +92,7 @@ fn a_path_setting_shows_relative_to_the_config_root_or_as_external_with_json() -
     );
     assert_eq!(
         setting(&doc, "terms.blocklists")?["value"],
-        json!(["<external>/block.toml"]),
+        json!(["<external>"]),
         "{doc}"
     );
     let text = doc.to_string();
@@ -113,13 +108,13 @@ fn a_path_setting_shows_relative_to_the_config_root_or_as_external_as_text() -> 
     let text = explain(dir.path(), &["a.md"]);
     assert!(
         text.contains(
-            "terms.files = [\"<external>/abs.toml\",\"<external>/up.toml\",\"sub/t.toml\",\"lists/in.toml\"]"
+            "terms.files = [\"<external>\",\"<external>\",\"sub/t.toml\",\"lists/in.toml\"]"
         ),
         "{text}"
     );
     assert!(text.contains("replaced [\"base/t.toml\"]"), "{text}");
     assert!(
-        text.contains("terms.blocklists = [\"<external>/block.toml\"]"),
+        text.contains("terms.blocklists = [\"<external>\"]"),
         "{text}"
     );
     for leak in ["OUTSIDE-DIR", "CLIMB-DIR", root.as_str()] {
@@ -269,14 +264,11 @@ fn a_path_setting_through_a_link_to_an_outside_directory_shows_as_external() -> 
     let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))?;
     assert_eq!(
         setting(&doc, "terms.files")?["value"],
-        json!(["<external>/list.toml"]),
+        json!(["<external>"]),
         "{doc}"
     );
     let text = explain(dir.path(), &["a.md"]);
-    assert!(
-        text.contains("terms.files = [\"<external>/list.toml\"]"),
-        "{text}"
-    );
+    assert!(text.contains("terms.files = [\"<external>\"]"), "{text}");
     Ok(())
 }
 
@@ -340,37 +332,68 @@ fn a_url_with_a_bare_percent_in_its_query_keeps_its_path() -> TestResult {
 /// The text that no output may hold for these values.
 const SECRET: &str = "REDACT_ME";
 
-/// A URL whose last path segment is a nested URL's authority, as the configured value of both
-/// path settings, in both forms, as the final value and as a replaced one, with a file at the
-/// path the text collapses to. The label holds only the outer scheme and host, the run exits 0,
-/// and neither stream holds the secret or a panic. The labels of the other value classes are
-/// pinned in-process (`explain_label.rs`).
+/// The configured values of both path settings, one or more per label class, with the label
+/// each shows. The r2 inputs of PR #1669 are among them.
+const LABELLED: [(&str, &str); 9] = [
+    (
+        "https://user:REDACT_ME@example.test:8443/list.toml",
+        "https://example.test/...",
+    ),
+    (
+        "https://outer.test/https://user:REDACT_ME@inner.test",
+        "https://outer.test/...",
+    ),
+    ("https://user:43210?x@example.test", "<redacted>"),
+    (
+        "C:/https://example.test/list.toml?token=prefix/REDACT_ME",
+        "<redacted>",
+    ),
+    ("mailto:reader@example.test?subject=REDACT_ME", "<redacted>"),
+    ("/etc/REDACT_ME-DIR/abs.toml", "<external>"),
+    ("link/REDACT_ME/list.toml", "<external>"),
+    ("lists/in.toml", "lists/in.toml"),
+    ("lists/a+REDACT_ME.toml", "<redacted>"),
+];
+
+/// Every label class as the value of both path settings, in both forms: as the final value of
+/// the project layer, as the final value of an `[[overrides]]` block, and as the value that
+/// block replaced. `C:` and `link` are links out of the project, and a file exists at the
+/// path the nested URL collapses to. The run exits 0, and neither stream holds a secret, the
+/// numeric password, a port or a panic.
+#[cfg(unix)]
 #[test]
-fn a_path_setting_value_shows_its_label() -> TestResult {
-    let value = "https://outer.test/https://user:REDACT_ME@inner.test";
-    let label = "https://outer.test/...";
+fn a_path_setting_value_shows_the_label_of_its_class() -> TestResult {
     let outer = tempfile::tempdir()?;
     let proj = outer.path().join("proj");
-    fs::create_dir_all(outer.path().join("outside"))?;
-    fs::create_dir(&proj)?;
-    // Both path settings hold the value. An override for `a.md` replaces it, so the record of
-    // `a.md` lists it as replaced and the record of `b.md` shows it as the final value.
+    let outside = outer.path().join("outside");
+    fs::create_dir_all(outside.join(SECRET))?;
+    fs::create_dir_all(proj.join("lists"))?;
+    std::os::unix::fs::symlink(&outside, proj.join("C:"))?;
+    std::os::unix::fs::symlink(&outside, proj.join("link"))?;
+    let collapsed = proj.join("https:/outer.test/https:/user:REDACT_ME@inner.test");
+    fs::create_dir_all(collapsed.parent().ok_or("a parent")?)?;
+    fs::write(collapsed, "")?;
+    let values: Vec<_> = LABELLED.iter().map(|(v, _)| *v).collect();
+    let labels: Vec<_> = LABELLED.iter().map(|(_, l)| *l).collect();
+    let list = format!("{values:?}");
+    let overridden = format!("{:?}", [values.as_slice(), &["plain.toml"]].concat());
+    // The override for `a.md` replaces the project value, so the record of `a.md` shows the
+    // override's labels and lists the project's as replaced; `b.md` shows the project's.
     fs::write(
         proj.join("slopvac.toml"),
         format!(
-            "schema_version = 3\n\n[terms]\nfiles = [{value:?}]\nblocklists = [{value:?}]\n\n[[overrides]]\nfiles = [\"a.md\"]\n\n[overrides.terms]\nfiles = [\"plain.toml\"]\nblocklists = [\"plain.toml\"]\n"
+            "schema_version = 3\n\n[terms]\nfiles = {list}\nblocklists = {list}\n\n[[overrides]]\nfiles = [\"a.md\"]\n\n[overrides.terms]\nfiles = {overridden}\nblocklists = {overridden}\n"
         ),
     )?;
     for input in ["a.md", "b.md"] {
         fs::write(proj.join(input), "# Title\n\nText.\n")?;
     }
-    let collapsed = proj.join("https:/outer.test/https:/user:REDACT_ME@inner.test");
-    fs::create_dir_all(collapsed.parent().ok_or("a parent")?)?;
-    fs::write(collapsed, "")?;
-    // Per input: the final value, and the value it replaced.
     let expected = [
-        (json!(["plain.toml"]), Some(json!([label]))),
-        (json!([label]), None),
+        (
+            json!([labels.as_slice(), &["plain.toml"]].concat()),
+            Some(json!(labels)),
+        ),
+        (json!(labels), None),
     ];
     let mut outputs = Vec::new();
     for format in ["json", "text"] {
@@ -436,7 +459,9 @@ fn a_path_setting_value_shows_its_label() -> TestResult {
         outputs.push(stderr);
     }
     for out in outputs {
-        assert!(!out.contains(SECRET), "{out}");
+        for secret in [SECRET, "43210", ":8443"] {
+            assert!(!out.contains(secret), "{secret} in {out}");
+        }
     }
     Ok(())
 }
