@@ -1076,7 +1076,10 @@ mod tests {
     fn a_run_may_take_the_whole_timeout_and_no_more() {
         let start = Instant::now();
         let timeout = Duration::from_secs(7);
-        assert_eq!(deadline_after(start, timeout).duration_since(start), timeout);
+        assert_eq!(
+            deadline_after(start, timeout).duration_since(start),
+            timeout
+        );
     }
 
     /// The deadline `Supervised::spawn` is handed is the one the watchdog and `finish` use.
