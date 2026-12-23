@@ -2086,3 +2086,15 @@ def test_the_wait_names_the_job_publish_pypi_really_has():
     assert pypi["jobs"]["stable-signatures"]["name"] == (
         "Attach the stable wheel signatures"
     )
+
+
+def test_the_zizmor_unpinned_images_waiver_names_the_generated_container_line():
+    """zizmor waives `unpinned-images` by line; a regenerated release.yml must keep that line."""
+    root = Path(__file__).resolve().parents[1]
+    config = yaml.safe_load((root / ".github/zizmor.yml").read_text(encoding="utf-8"))
+    waived = config["rules"]["unpinned-images"]["ignore"]
+    lines = (root / ".github/workflows/release.yml").read_text(encoding="utf-8").splitlines()
+    containers = [
+        f"release.yml:{n}" for n, line in enumerate(lines, 1) if line.lstrip().startswith("container:")
+    ]
+    assert containers == waived
