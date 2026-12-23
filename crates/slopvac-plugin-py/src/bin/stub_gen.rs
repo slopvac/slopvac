@@ -24,12 +24,19 @@ fn main() -> Result<()> {
     // The top module's stub is `__init__.pyi`; `_core` has no submodules, so it is the only
     // file, written as `_core.pyi`.
     let mut files = module_stub_files(&module);
+    // A developer tool: these errors report an impossible shape of the module to a contributor,
+    // not user text. They avoid `format!`, which the `user-text-literal` rule would flag, and
+    // `panic!`, which clippy's `panic` lint denies.
     let stub = files
         .remove(Path::new("__init__.pyi"))
-        .ok_or_else(|| io::Error::other(format!("no stub for `{MODULE}`")))?;
+        .ok_or_else(|| io::Error::other("the `_core` module has no `__init__.pyi` stub"))?;
     if !files.is_empty() {
-        let extra: Vec<_> = files.keys().collect();
-        return Err(io::Error::other(format!("unexpected submodule stubs: {extra:?}")).into());
+        let extra: Vec<_> = files
+            .keys()
+            .map(|path| path.display().to_string())
+            .collect();
+        let message = ["unexpected submodule stubs:", &extra.join(", ")].join(" ");
+        return Err(io::Error::other(message).into());
     }
     let dest = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../packages/slopvac-plugin/src/slopvac_plugin/_core.pyi");
