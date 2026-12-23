@@ -378,14 +378,8 @@ def coverage_problems(
     required = required_documents(manifest)
     found = results["documents"]
     skipped = results.get("skipped", {})
-    problems: list[str] = []
-    if "batches" not in results:
-        problems.append(
-            "results hold no batches record (a schema 1 file); run `evals run` again"
-        )
     batches = results.get("batches", [])
-    if "batches" in results and not batches:
-        problems.append("results hold an empty batches record, so nothing shows that the scan ran")
+    problems = _batch_record_problems(results)
     for doc_id in sorted(required):
         if doc_id not in found and doc_id not in skipped:
             problems.append(f"required document {doc_id} has no entry in the results")
@@ -397,49 +391,11 @@ def coverage_problems(
             )
     for doc_id in sorted(required):
         entry = found.get(doc_id)
-        if not entry or not entry.get("unchecked"):
-            continue
-        details = entry.get("unchecked_entries")
-        if not details:
-            problems.append(
-                f"required document {doc_id} has unchecked rules but the results "
-                "hold no unchecked_entries; run `evals run` again"
-            )
-            continue
-        for item in details:
-            rules = {canonical_rule(r) for r in item["rules"]}
-            covered = any(
-                rules <= {canonical_rule(r) for r in a["rules"]}
-                for a in _allowed(allow, "unchecked", "code", item["code"], doc_id)
-            )
-            if not covered:
-                problems.append(
-                    f"required document {doc_id} has an unchecked entry "
-                    f"{item['code']!r} for rules {sorted(rules)} that no allow-list entry covers"
-                )
+        if entry and entry.get("unchecked"):
+            problems += _unchecked_problems(doc_id, entry, allow)
     for batch in batches:
         for notice in batch.get("notices", []):
-            doc_id = notice.get("document")
-            if doc_id is None:
-                if not any(a["kind"] == "notice" and a["code"] == notice["code"] for a in allow):
-                    problems.append(
-                        f"a root notice {notice['code']!r} names no document and no "
-                        "allow-list entry covers its code"
-                    )
-                continue
-            flagged = notice["level"] == "warning" or notice["code"] == "extract-unsupported"
-            if doc_id not in required or not flagged:
-                continue
-            kind = notice.get("kind")
-            covered = any(
-                not a.get("kinds") or kind in a["kinds"]
-                for a in _allowed(allow, "notice", "code", notice["code"], doc_id)
-            )
-            if not covered:
-                problems.append(
-                    f"a notice {notice['code']!r} of level {notice['level']} (kind {kind!r}) "
-                    f"names required document {doc_id} and no allow-list entry covers it"
-                )
+            problems += _notice_problems(notice, required, allow)
     for index, batch in enumerate(batches):
         explained = any(found.get(d, {}).get("unchecked") for d in batch.get("documents", []))
         if batch.get("exit") == 2 and not explained:
@@ -448,6 +404,67 @@ def coverage_problems(
                 "documents carries an unchecked entry"
             )
     return list(dict.fromkeys(problems))
+
+
+def _batch_record_problems(results: Mapping[str, Any]) -> list[str]:
+    if "batches" not in results:
+        return ["results hold no batches record (a schema 1 file); run `evals run` again"]
+    if not results["batches"]:
+        return ["results hold an empty batches record, so nothing shows that the scan ran"]
+    return []
+
+
+def _unchecked_problems(
+    doc_id: str, entry: Mapping[str, Any], allow: Sequence[Mapping[str, Any]]
+) -> list[str]:
+    """Problems of one required document that has unchecked rules."""
+    details = entry.get("unchecked_entries")
+    if not details:
+        return [
+            f"required document {doc_id} has unchecked rules but the results "
+            "hold no unchecked_entries; run `evals run` again"
+        ]
+    problems: list[str] = []
+    for item in details:
+        rules = {canonical_rule(r) for r in item["rules"]}
+        covered = any(
+            rules <= {canonical_rule(r) for r in a["rules"]}
+            for a in _allowed(allow, "unchecked", "code", item["code"], doc_id)
+        )
+        if not covered:
+            problems.append(
+                f"required document {doc_id} has an unchecked entry "
+                f"{item['code']!r} for rules {sorted(rules)} that no allow-list entry covers"
+            )
+    return problems
+
+
+def _notice_problems(
+    notice: Mapping[str, Any], required: Collection[str], allow: Sequence[Mapping[str, Any]]
+) -> list[str]:
+    """Problems of one batch notice: a root notice, or one naming a required document."""
+    doc_id = notice.get("document")
+    if doc_id is None:
+        if any(a["kind"] == "notice" and a["code"] == notice["code"] for a in allow):
+            return []
+        return [
+            f"a root notice {notice['code']!r} names no document and no "
+            "allow-list entry covers its code"
+        ]
+    flagged = notice["level"] == "warning" or notice["code"] == "extract-unsupported"
+    if doc_id not in required or not flagged:
+        return []
+    kind = notice.get("kind")
+    covered = any(
+        not a.get("kinds") or kind in a["kinds"]
+        for a in _allowed(allow, "notice", "code", notice["code"], doc_id)
+    )
+    if covered:
+        return []
+    return [
+        f"a notice {notice['code']!r} of level {notice['level']} (kind {kind!r}) "
+        f"names required document {doc_id} and no allow-list entry covers it"
+    ]
 
 
 # --- threshold rules -------------------------------------------------------------
