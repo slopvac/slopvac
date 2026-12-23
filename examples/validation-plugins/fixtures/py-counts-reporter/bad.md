@@ -1,0 +1,1 @@
+They leverage the cache.

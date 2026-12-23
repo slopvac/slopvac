@@ -1,0 +1,74 @@
+{
+  "decorator": "recipe",
+  "cases": [
+    {
+      "id": "workflow",
+      "cards": [
+        "S7d.411",
+        "S7d.403"
+      ],
+      "packs": [
+        "{plugin}"
+      ],
+      "config": "[hooks]\nrecipes = [\"{plugin}:workflow\"]\n",
+      "steps": [
+        {
+          "run": [
+            "setup",
+            "{plugin}:github-actions",
+            "--format",
+            "json"
+          ],
+          "exit": 2,
+          "json": [
+            {
+              "pointer": "/mode",
+              "equals": "plan"
+            },
+            {
+              "pointer": "/exit",
+              "equals": 2
+            }
+          ],
+          "stderr_code": "recipe-path-needs-allow",
+          "absent": [
+            ".github"
+          ]
+        },
+        {
+          "run": [
+            "setup",
+            "{plugin}:github-actions",
+            "--format",
+            "json",
+            "--apply",
+            "--allow-path",
+            ".github/workflows/slopvac.yml"
+          ],
+          "exit": 0,
+          "json": [
+            {
+              "pointer": "/mode",
+              "equals": "apply"
+            },
+            {
+              "pointer": "/files",
+              "equals": [
+                {
+                  "action": "write",
+                  "path": ".github/workflows/slopvac.yml",
+                  "bytes": 307,
+                  "needs_allow_path": true,
+                  "state": "committed"
+                }
+              ]
+            }
+          ],
+          "files": {
+            ".github/workflows/slopvac.yml": "name: Prose lint\non: pull_request\npermissions:\n  contents: read\njobs:\n  slopvac:\n    runs-on: ubuntu-24.04\n    steps:\n      # Pin the action to a full commit SHA before you use the workflow.\n      - uses: actions/checkout@v6\n        with:\n          persist-credentials: false\n      - run: slopvac lint docs\n"
+          }
+        }
+      ]
+    }
+  ]
+}

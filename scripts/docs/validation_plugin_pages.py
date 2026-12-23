@@ -35,6 +35,8 @@ def rows(index: Path = INDEX) -> list[tuple[str, ...]]:
         refusal = e["refusal"]
         if "known_bug_code" in e:
             refusal += f"; expected to fail today: `{e['known_bug_code']}`"
+        if "managed_bug_code" in e:
+            refusal += f"; the managed install is expected to fail today: `{e['managed_bug_code']}`"
         out.append(
             (
                 f"`{e['id']}`",
@@ -62,8 +64,8 @@ def generate_validation_plugins(index: Path = INDEX) -> Pages:
         "# Validation plugins",
         "",
         "These packs, under `examples/validation-plugins` in the repository, cover every plugin "
-        "surface: the data-only `provides` slots and the eight hook kinds of the Rust and "
-        "TypeScript SDKs. Each has a valid sentinel and one refusal, and its fixture holds the "
+        "surface: the data-only `provides` slots and the eight hook kinds of the Rust, "
+        "TypeScript and Python SDKs. Each has a valid sentinel and one refusal, and its fixture holds the "
         "exact exit codes and JSON fields that the test suite checks against the built binary.",
         "",
         "| " + " | ".join(COLUMNS) + " |",

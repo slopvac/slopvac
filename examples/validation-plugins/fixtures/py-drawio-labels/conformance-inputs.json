@@ -1,0 +1,11 @@
+{
+  "binary-extractor": {
+    "unsupported_document": {
+      "id": "compressed",
+      "format": "drawio-png",
+      "byte_length": 284,
+      "bytes": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAAzXRFWHRteGZpbGUAPG14ZmlsZT48ZGlhZ3JhbSBuYW1lPSJQYWdlLTEiPjxteEdyYXBoTW9kZWw+PHJvb3Q+PG14Q2VsbCBpZD0iMiIgdmFsdWU9IlJlYWQgdGhlIGxvZy4iIHZlcnRleD0iMSIvPjwvcm9vdD48L214R3JhcGhNb2RlbD48L2RpYWdyYW0+PGRpYWdyYW0gbmFtZT0iUGFnZS0yIj5zOG10Y0M5S0xNand6VTlKemRHM0F3QT08L2RpYWdyYW0+PC9teGZpbGU+3vTZMQAAAApJREFUeJxj+A8AAQEBALE49hQAAAAASUVORK5CYII="
+    },
+    "unsupported_part": "tEXt:mxfile"
+  }
+}

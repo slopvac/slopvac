@@ -1,7 +1,8 @@
 # Validation plugins
 
 These packs exercise every plugin surface of slopvac 3.0: the data-only `provides` slots and
-the eight SDK hook kinds, each with one valid sentinel and one refusal. The GA walk-through
+the eight SDK hook kinds, each with one valid sentinel and one refusal. The Python set adds a
+second, realistic plugin per hook kind for the docs site. The GA walk-through
 copies them into its scratch projects, and the docs site lists them as SDK examples.
 
 `index.toml` lists every pack with its type, language, hook kind, sentinel, refusal and cards.
@@ -9,8 +10,8 @@ copies them into its scratch projects, and the docs site lists them as SDK examp
 fixture, `fixtures/<fixture>/cases.json`, with the exact expected result of each case. A case
 names the packs to install, the config and the input files. Each of its steps names the
 `slopvac` arguments, the exit code and the JSON fields of the output.
-`{plugin}` in a code fixture stands for the pack id, so the Rust and TypeScript packs of one hook
-kind share one fixture and prove the same behaviour.
+`{plugin}` in a code fixture stands for the pack id, so the Rust, TypeScript and Python packs of
+one hook kind share one fixture and prove the same behaviour.
 
 ## Layout
 
@@ -19,20 +20,27 @@ kind share one fixture and prove the same behaviour.
 | `data/<id>/` | A data pack: `slopvac-plugin.toml` and its files. |
 | `rust/rs-<kind>/` | A Rust SDK plugin: manifest, `src/main.rs`, and the files it provides. |
 | `ts/ts-<kind>/` | A TypeScript SDK plugin: manifest and `plugin.ts`. |
+| `python/py-<kind>/` | A Python SDK plugin on the shared fixture of its hook kind: manifest and `plugin.py`. |
+| `python/py-<name>/` | A realistic Python SDK plugin, with the fixture `fixtures/py-<name>/`. |
 | `fixtures/<fixture>/` | The input documents, `cases.json` and, for an SDK plugin, `conformance-inputs.json`. |
-
-Part B adds the Python SDK plugins as `python/py-<kind>/`, on the same fixtures.
 
 ## Stage a pack
 
 A code pack needs its executable at `bin/probe`. `scripts/validation-plugins/stage.sh` copies a
 pack to `target/validation-plugins/<id>` and builds the executable: `cargo build -p
 slopvac-plugin --example vp_rs_<kind>` for a Rust pack, `bun build --compile plugin.ts` for a
-TypeScript pack. A data pack is copied as it is.
+TypeScript pack. A data pack is copied as it is. A Python pack is staged twice on one SDK wheel,
+which `uv build --wheel packages/slopvac-plugin` builds:
+
+- `<out>/managed/<id>` is the pack as it ships, for the managed Python runtime: its manifest
+  with `runtime = "python"`, the wheel under `wheels/`, and a `pylock.toml` that pins the wheel
+  by its sha256.
+- `<out>/<id>` runs natively: its manifest's `command` is `bin/probe`, which runs the same
+  `plugin.py` with `python -I -B` in an SDK environment of the staging.
 
 ```sh
 scripts/validation-plugins/stage.sh rs-tagger         # one pack
-scripts/validation-plugins/stage.sh --lang data       # data, rust or ts
+scripts/validation-plugins/stage.sh --lang data       # data, rust, ts or python
 scripts/validation-plugins/stage.sh --all --out /tmp/vp
 ```
 
@@ -64,14 +72,24 @@ section 8).
 `slopvac`, and every SDK plugin through the conformance suite (`slopvac-plugin-conformance`,
 P1 to P24), which must give the statuses of the SDK examples of the same hook kind. Run it with
 `cargo nextest run -p slopvac --test validation_plugins`; the nextest setup scripts stage the
-packs first. `.github/workflows/validation-plugins.yml` runs the fast data and Rust cases on pull
-requests and every case nightly. The TypeScript cases run nightly only: a Bun-compiled plugin
+packs first. `.github/workflows/validation-plugins.yml` runs the fast data, Rust and Python cases
+on pull requests and every case nightly. The TypeScript cases run nightly only: a Bun-compiled plugin
 sometimes exits 0 where conformance cases P11 and P13 want 1, the SDK's own tagger example too.
 
 A fixture check reads only fields of the JSON output. Two commands print no JSON when they fail,
 `slopvac review` and `slopvac setup`; for those a step checks the code in the first
 `error[<code>]:` line of standard error. A `prime` step checks that the snippet's marker is in
 the output or absent from it.
+
+## The managed Python runtime
+
+`managed::<id>` installs each Python pack as it ships, with `plugins add` and `plugins sync`
+offline, then trusts it. The packs carry `managed_bug_code = "plugins-trust-inputs-failed"` in
+`index.toml` (bead slopvac-8l4.9.216.23): the CLI gives `plugins add`, `sync` and `trust` no
+managed Python environments, so `plugins trust` exits 2 with that code. The test expects that
+failure and fails once it no longer happens. With the marker removed, it runs the first case of
+the pack's fixture through the managed runtime. Until then the `host::` and `referee::` tests of a
+Python pack run its native copy.
 
 ## The raw wire fixture
 

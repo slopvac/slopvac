@@ -35,6 +35,19 @@ refusal = "none"
 cards = []
 pr = false
 known_bug_code = "plugin-too-large"
+
+[[plugin]]
+id = "py-tagger"
+type = "code"
+language = "python"
+decorator = "tagger"
+path = "python/py-tagger"
+fixture = "tagger"
+sentinel = "one tag"
+refusal = "span past the text"
+cards = ["S3"]
+pr = false
+managed_bug_code = "plugins-trust-inputs-failed"
 """
 
 
@@ -60,19 +73,29 @@ def test_each_entry_is_one_row_with_its_fields(tmp_path: Path) -> None:
             "none; expected to fail today: `plugin-too-large`",
             "",
         ),
+        (
+            "`py-tagger`",
+            "code",
+            "python",
+            "`tagger`",
+            "one tag",
+            "span past the text; the managed install is expected to fail today: "
+            "`plugins-trust-inputs-failed`",
+            "S3",
+        ),
     ]
     page = validation_plugin_pages.generate_validation_plugins(index)[
         "guides/validation-plugins.md"
     ]
     table = [line for line in page.splitlines() if line.startswith("| `")]
-    assert len(table) == 2
+    assert len(table) == 3
     assert "a \\| b" in table[0]
 
 
 def test_the_repository_index_gives_a_row_per_pack() -> None:
     packs = [
         d
-        for lang in ("data", "rust", "ts")
+        for lang in ("data", "rust", "ts", "python")
         for d in (ROOT / "examples" / "validation-plugins" / lang).iterdir()
         if (d / "slopvac-plugin.toml").is_file()
     ]

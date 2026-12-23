@@ -12,13 +12,14 @@
 //!   A step may also set `env` and check `stderr_contains`: the SDK refusals log a withheld
 //!   standard-error line under `SLOPVAC_LOG=debug`, whose length names the refusal.
 //! - `managed::<pack>` installs a Python pack as it ships, for the managed Python runtime, with
-//!   its `pylock.toml` and SDK wheel, syncs it offline and trusts it, then runs its sentinel
-//!   case. The `host::` and `referee::` tests of a Python pack run its native stage instead:
+//!   its `pylock.toml` and SDK wheel, syncs it offline and trusts it, then runs the first case
+//!   of its fixture. The `host::` and `referee::` tests of a Python pack run its native stage instead:
 //!   the same `plugin.py` started by a `bin/probe` launcher in an SDK environment of the
 //!   staging (`scripts/validation-plugins/stage.sh`).
 //! - `referee::<pack>` runs the pure-Python conformance suite (P1 to P24) against each code
 //!   plugin's staged executable with its own manifest, and expects the statuses of the SDK
-//!   examples of the same hook kind: the cases that apply pass, the others skip.
+//!   examples of the same hook kind: the cases that apply pass, the others skip. A pack's
+//!   `referee_skip` in the index adds the cases that cannot apply to it, each with its reason.
 //!
 //! The packs are staged by `scripts/validation-plugins/stage.sh` into
 //! `target/validation-plugins` (or `$VP_STAGED`). The nextest setup scripts
@@ -97,6 +98,9 @@ struct Entry {
     /// For a Python pack, the code of a product bug that stops its managed install
     /// (`managed_bug_code`), if any.
     managed_bug: Option<String>,
+    /// The conformance cases that skip for this pack on top of those of its hook kind
+    /// (`referee_skip`), each with its reason in the index.
+    referee_skip: Vec<String>,
 }
 
 #[expect(
@@ -133,6 +137,15 @@ fn index() -> Vec<Entry> {
                     .get("managed_bug_code")
                     .and_then(toml::Value::as_str)
                     .map(str::to_owned),
+                referee_skip: p
+                    .get("referee_skip")
+                    .and_then(toml::Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|c| c.as_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default(),
             }
         })
         .collect()
@@ -541,18 +554,21 @@ fn host(id: &str) {
 }
 
 /// The managed install of the Python pack `id`: the pack as it ships, with `pylock.toml` and the
-/// SDK wheel, added, synced offline and trusted, then the steps of its fixture's `sentinel`
-/// case. With a known product bug (`managed_bug_code`), `plugins trust` must still fail with
-/// that bug's code, and the test stops there; a fix makes it fail, so the marker comes out of
-/// the index.
+/// SDK wheel, added, synced offline and trusted, then the steps of its fixture's first case.
+/// With a known product bug (`managed_bug_code`, today bead slopvac-8l4.9.216.23: the CLI builds
+/// no managed environment), `plugins trust` must still exit 2 with that bug's code, and the test
+/// stops there; a fix makes it fail, so the marker comes out of the index.
 fn managed(id: &str) {
     let e = entry(id);
-    assert_eq!(e.language, "python", "{id}: only a Python pack has a managed install");
+    assert_eq!(
+        e.language, "python",
+        "{id}: only a Python pack has a managed install"
+    );
     let dir = examples().join("fixtures").join(&e.fixture);
     let case = cases(&e.fixture, &e.id)
         .into_iter()
-        .find(|c| c["id"] == "sentinel")
-        .unwrap_or_else(|| panic!("{}: no sentinel case", e.fixture));
+        .next()
+        .unwrap_or_else(|| panic!("{}: no case", e.fixture));
     let Some(mut world) = World::new(&case, &dir, &staged_dir().join("managed"), false) else {
         return;
     };
@@ -573,9 +589,12 @@ fn managed(id: &str) {
         eprintln!("{id} managed: expected to fail: known bug {code}");
         return;
     }
-    assert!(trust.status.success(), "{id}: `plugins trust` failed: {stderr}");
+    assert!(
+        trust.status.success(),
+        "{id}: `plugins trust` failed: {stderr}"
+    );
     for (n, step) in case["steps"].as_array().unwrap().iter().enumerate() {
-        world.step(step, &format!("{id} managed {}/sentinel step {}:", e.fixture, n + 1));
+        world.step(step, &format!("{id} managed {} step {}:", e.fixture, n + 1));
     }
 }
 
@@ -714,7 +733,9 @@ mod suite {
         let want: BTreeMap<String, String> = (1..=24)
             .map(|n| format!("P{n}"))
             .map(|case| {
-                let status = if skipped(&e.decorator).contains(&case.as_str()) {
+                let status = if skipped(&e.decorator).contains(&case.as_str())
+                    || e.referee_skip.contains(&case)
+                {
                     "skip"
                 } else {
                     "pass"
@@ -823,6 +844,14 @@ packs!(host:
     py_provider => "py-provider",
     py_recipe => "py-recipe",
     py_binary_extractor => "py-binary-extractor",
+    py_admonitions => "py-admonitions",
+    py_po_extractor => "py-po-extractor",
+    py_counts_reporter => "py-counts-reporter",
+    py_plain_words => "py-plain-words",
+    py_reading_ease => "py-reading-ease",
+    py_numbers_review => "py-numbers-review",
+    py_ci_recipe => "py-ci-recipe",
+    py_drawio_labels => "py-drawio-labels",
 );
 
 referees!(
@@ -850,6 +879,14 @@ referees!(
     py_provider => "py-provider",
     py_recipe => "py-recipe",
     py_binary_extractor => "py-binary-extractor",
+    py_admonitions => "py-admonitions",
+    py_po_extractor => "py-po-extractor",
+    py_counts_reporter => "py-counts-reporter",
+    py_plain_words => "py-plain-words",
+    py_reading_ease => "py-reading-ease",
+    py_numbers_review => "py-numbers-review",
+    py_ci_recipe => "py-ci-recipe",
+    py_drawio_labels => "py-drawio-labels",
 );
 
 managed!(
@@ -861,4 +898,12 @@ managed!(
     py_provider => "py-provider",
     py_recipe => "py-recipe",
     py_binary_extractor => "py-binary-extractor",
+    py_admonitions => "py-admonitions",
+    py_po_extractor => "py-po-extractor",
+    py_counts_reporter => "py-counts-reporter",
+    py_plain_words => "py-plain-words",
+    py_reading_ease => "py-reading-ease",
+    py_numbers_review => "py-numbers-review",
+    py_ci_recipe => "py-ci-recipe",
+    py_drawio_labels => "py-drawio-labels",
 );

@@ -1,0 +1,62 @@
+{
+  "decorator": "extractor",
+  "cases": [
+    {
+      "id": "msgstr",
+      "cards": [
+        "S7d.406"
+      ],
+      "packs": [
+        "{plugin}"
+      ],
+      "config": "[hooks.extractors]\n\".po\" = \"{plugin}:msgstr\"\n",
+      "files": {
+        "nl.po": "nl.po"
+      },
+      "steps": [
+        {
+          "run": [
+            "lint",
+            "--format",
+            "json",
+            "--min-score",
+            "0",
+            "nl.po"
+          ],
+          "exit": 1,
+          "json": [
+            {
+              "pointer": "/documents/0/findings",
+              "count": 1,
+              "where": {
+                "rule_id": "core:prose-inflation.slop-lexicon",
+                "severity": "error",
+                "span": {
+                  "start": 63,
+                  "end": 71
+                }
+              }
+            },
+            {
+              "pointer": "/documents/0/findings",
+              "count": 0,
+              "where": {
+                "rule_id": "core:orwell.unsupported-evaluative"
+              }
+            },
+            {
+              "pointer": "/documents/0/contexts_seen",
+              "equals": [
+                "prose"
+              ]
+            },
+            {
+              "pointer": "/documents/0/unchecked",
+              "equals": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

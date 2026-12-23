@@ -1,0 +1,21 @@
+# Validation plugin `py-counts-reporter` on the Python SDK, run by the managed Python runtime from
+# `pylock.toml` and the SDK wheel under `wheels/`. `scripts/validation-plugins/stage.sh py-counts-reporter`
+# builds the wheel, writes the lock and stages the pack.
+schema_version = 3
+id = "py-counts-reporter"
+version = "1.0.0"
+slopvac_api = 1
+kind = "code"
+description = "Renders a lint report as a JSON summary: the gate and the findings by rule."
+license = "Apache-2.0"
+
+[plugin]
+runtime = "python"
+python = "3.12"
+command = "plugin.py"
+args = []
+network = false
+hooks = [
+  { kind = "reporter", id = "counts" },
+]
+features = { required = [], optional = [] }

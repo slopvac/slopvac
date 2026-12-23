@@ -282,7 +282,7 @@ pr = false
 
 [[plugin]]
 id = "py-tagger"
-managed_bug = "plugins trust refuses the managed pack with plugins-trust-inputs-failed: the CLI never wires the managed Python environments into plugins sync, add or trust (crates/slopvac/src/run.rs never calls Runner::with_python), so no environment is built"
+managed_bug = "bead slopvac-8l4.9.216.23: plugins trust refuses the managed pack with plugins-trust-inputs-failed. The CLI never gives plugins add, sync and trust the managed Python environments (crates/slopvac/src/run.rs never calls Runner::with_python), so sync builds no environment"
 managed_bug_code = "plugins-trust-inputs-failed"
 type = "code"
 language = "python"
@@ -296,7 +296,7 @@ pr = true
 
 [[plugin]]
 id = "py-extractor"
-managed_bug = "plugins trust refuses the managed pack with plugins-trust-inputs-failed: the CLI never wires the managed Python environments into plugins sync, add or trust (crates/slopvac/src/run.rs never calls Runner::with_python), so no environment is built"
+managed_bug = "bead slopvac-8l4.9.216.23: plugins trust refuses the managed pack with plugins-trust-inputs-failed. The CLI never gives plugins add, sync and trust the managed Python environments (crates/slopvac/src/run.rs never calls Runner::with_python), so sync builds no environment"
 managed_bug_code = "plugins-trust-inputs-failed"
 type = "code"
 language = "python"
@@ -310,7 +310,7 @@ pr = false
 
 [[plugin]]
 id = "py-reporter"
-managed_bug = "plugins trust refuses the managed pack with plugins-trust-inputs-failed: the CLI never wires the managed Python environments into plugins sync, add or trust (crates/slopvac/src/run.rs never calls Runner::with_python), so no environment is built"
+managed_bug = "bead slopvac-8l4.9.216.23: plugins trust refuses the managed pack with plugins-trust-inputs-failed. The CLI never gives plugins add, sync and trust the managed Python environments (crates/slopvac/src/run.rs never calls Runner::with_python), so sync builds no environment"
 managed_bug_code = "plugins-trust-inputs-failed"
 type = "code"
 language = "python"
@@ -324,7 +324,7 @@ pr = false
 
 [[plugin]]
 id = "py-fixer"
-managed_bug = "plugins trust refuses the managed pack with plugins-trust-inputs-failed: the CLI never wires the managed Python environments into plugins sync, add or trust (crates/slopvac/src/run.rs never calls Runner::with_python), so no environment is built"
+managed_bug = "bead slopvac-8l4.9.216.23: plugins trust refuses the managed pack with plugins-trust-inputs-failed. The CLI never gives plugins add, sync and trust the managed Python environments (crates/slopvac/src/run.rs never calls Runner::with_python), so sync builds no environment"
 managed_bug_code = "plugins-trust-inputs-failed"
 type = "code"
 language = "python"
@@ -338,7 +338,7 @@ pr = false
 
 [[plugin]]
 id = "py-scorer"
-managed_bug = "plugins trust refuses the managed pack with plugins-trust-inputs-failed: the CLI never wires the managed Python environments into plugins sync, add or trust (crates/slopvac/src/run.rs never calls Runner::with_python), so no environment is built"
+managed_bug = "bead slopvac-8l4.9.216.23: plugins trust refuses the managed pack with plugins-trust-inputs-failed. The CLI never gives plugins add, sync and trust the managed Python environments (crates/slopvac/src/run.rs never calls Runner::with_python), so sync builds no environment"
 managed_bug_code = "plugins-trust-inputs-failed"
 type = "code"
 language = "python"
@@ -352,7 +352,7 @@ pr = false
 
 [[plugin]]
 id = "py-provider"
-managed_bug = "plugins trust refuses the managed pack with plugins-trust-inputs-failed: the CLI never wires the managed Python environments into plugins sync, add or trust (crates/slopvac/src/run.rs never calls Runner::with_python), so no environment is built"
+managed_bug = "bead slopvac-8l4.9.216.23: plugins trust refuses the managed pack with plugins-trust-inputs-failed. The CLI never gives plugins add, sync and trust the managed Python environments (crates/slopvac/src/run.rs never calls Runner::with_python), so sync builds no environment"
 managed_bug_code = "plugins-trust-inputs-failed"
 type = "code"
 language = "python"
@@ -366,7 +366,7 @@ pr = false
 
 [[plugin]]
 id = "py-recipe"
-managed_bug = "plugins trust refuses the managed pack with plugins-trust-inputs-failed: the CLI never wires the managed Python environments into plugins sync, add or trust (crates/slopvac/src/run.rs never calls Runner::with_python), so no environment is built"
+managed_bug = "bead slopvac-8l4.9.216.23: plugins trust refuses the managed pack with plugins-trust-inputs-failed. The CLI never gives plugins add, sync and trust the managed Python environments (crates/slopvac/src/run.rs never calls Runner::with_python), so sync builds no environment"
 managed_bug_code = "plugins-trust-inputs-failed"
 type = "code"
 language = "python"
@@ -380,7 +380,7 @@ pr = false
 
 [[plugin]]
 id = "py-binary-extractor"
-managed_bug = "plugins trust refuses the managed pack with plugins-trust-inputs-failed: the CLI never wires the managed Python environments into plugins sync, add or trust (crates/slopvac/src/run.rs never calls Runner::with_python), so no environment is built"
+managed_bug = "bead slopvac-8l4.9.216.23: plugins trust refuses the managed pack with plugins-trust-inputs-failed. The CLI never gives plugins add, sync and trust the managed Python environments (crates/slopvac/src/run.rs never calls Runner::with_python), so sync builds no environment"
 managed_bug_code = "plugins-trust-inputs-failed"
 type = "code"
 language = "python"
@@ -390,4 +390,119 @@ fixture = "binary-extractor"
 sentinel = "synthetic DOCX through the mapped hook: finding with locator `VP-part-1`, exit 1"
 refusal = "unmapped: `binary-format-ambiguous`, untrusted: `plugin-untrusted`; neither starts the plugin, exit 2"
 cards = ["S7c.71", "S7c.72", "S7d.412"]
+pr = false
+
+[[plugin]]
+id = "py-admonitions"
+managed_bug = "bead slopvac-8l4.9.216.23: plugins trust refuses the managed pack with plugins-trust-inputs-failed. The CLI never gives plugins add, sync and trust the managed Python environments (crates/slopvac/src/run.rs never calls Runner::with_python), so sync builds no environment"
+managed_bug_code = "plugins-trust-inputs-failed"
+type = "code"
+language = "python"
+decorator = "tagger"
+path = "python/py-admonitions"
+fixture = "py-admonitions"
+sentinel = "the GitHub alert `> [!NOTE]` is tagged `admonition`, so `<id>:admonition.filler` flags `Obviously` in it and not the same word outside: 1 finding, exit 0"
+refusal = "not listed in `[hooks] taggers`: no `admonition` finding"
+cards = ["S7d.405"]
+pr = false
+
+[[plugin]]
+id = "py-po-extractor"
+managed_bug = "bead slopvac-8l4.9.216.23: plugins trust refuses the managed pack with plugins-trust-inputs-failed. The CLI never gives plugins add, sync and trust the managed Python environments (crates/slopvac/src/run.rs never calls Runner::with_python), so sync builds no environment"
+managed_bug_code = "plugins-trust-inputs-failed"
+type = "code"
+language = "python"
+decorator = "extractor"
+path = "python/py-po-extractor"
+fixture = "py-po-extractor"
+sentinel = "the `msgstr` of a `.po` catalog is a `prose` segment: `leverage` in it is `core:prose-inflation.slop-lexicon`, `robust` in the `msgid` and the comment is not linted, exit 1"
+refusal = "none"
+cards = ["S7d.406"]
+pr = false
+
+[[plugin]]
+id = "py-counts-reporter"
+managed_bug = "bead slopvac-8l4.9.216.23: plugins trust refuses the managed pack with plugins-trust-inputs-failed. The CLI never gives plugins add, sync and trust the managed Python environments (crates/slopvac/src/run.rs never calls Runner::with_python), so sync builds no environment"
+managed_bug_code = "plugins-trust-inputs-failed"
+type = "code"
+language = "python"
+decorator = "reporter"
+path = "python/py-counts-reporter"
+fixture = "py-counts-reporter"
+sentinel = "`counts` renders `{\"passed\",\"documents\",\"findings\",\"by_rule\"}` as JSON, exit 1 with a finding and 0 without"
+refusal = "none"
+cards = ["S7d.407", "S7b.01"]
+pr = false
+
+[[plugin]]
+id = "py-plain-words"
+managed_bug = "bead slopvac-8l4.9.216.23: plugins trust refuses the managed pack with plugins-trust-inputs-failed. The CLI never gives plugins add, sync and trust the managed Python environments (crates/slopvac/src/run.rs never calls Runner::with_python), so sync builds no environment"
+managed_bug_code = "plugins-trust-inputs-failed"
+type = "code"
+language = "python"
+decorator = "fixer"
+path = "python/py-plain-words"
+fixture = "py-plain-words"
+sentinel = "`They leverage the cache.` becomes `They use the cache.`; `robust` has no plain word and stays, exit 1"
+refusal = "none"
+cards = ["S7d.409", "S7b.04"]
+pr = false
+
+[[plugin]]
+id = "py-reading-ease"
+managed_bug = "bead slopvac-8l4.9.216.23: plugins trust refuses the managed pack with plugins-trust-inputs-failed. The CLI never gives plugins add, sync and trust the managed Python environments (crates/slopvac/src/run.rs never calls Runner::with_python), so sync builds no environment"
+managed_bug_code = "plugins-trust-inputs-failed"
+type = "code"
+language = "python"
+decorator = "scorer"
+path = "python/py-reading-ease"
+fixture = "py-reading-ease"
+sentinel = "Flesch reading ease: `Read the log.` scores 119.2, above 100 and valid, exit 0"
+refusal = "a dense sentence would score below 0; the score stops at 0.0, `below-min` at min 60, exit 1"
+cards = ["S7d.408"]
+pr = false
+
+[[plugin]]
+id = "py-numbers-review"
+managed_bug = "bead slopvac-8l4.9.216.23: plugins trust refuses the managed pack with plugins-trust-inputs-failed. The CLI never gives plugins add, sync and trust the managed Python environments (crates/slopvac/src/run.rs never calls Runner::with_python), so sync builds no environment"
+managed_bug_code = "plugins-trust-inputs-failed"
+type = "code"
+language = "python"
+decorator = "provider"
+path = "python/py-numbers-review"
+fixture = "py-numbers-review"
+sentinel = "`review --type rewrite` lists the numbers of each item: `ten, 3.` against `12, 3.`, exit 0"
+refusal = "none"
+cards = ["S7d.410"]
+pr = false
+
+[[plugin]]
+id = "py-ci-recipe"
+managed_bug = "bead slopvac-8l4.9.216.23: plugins trust refuses the managed pack with plugins-trust-inputs-failed. The CLI never gives plugins add, sync and trust the managed Python environments (crates/slopvac/src/run.rs never calls Runner::with_python), so sync builds no environment"
+managed_bug_code = "plugins-trust-inputs-failed"
+type = "code"
+language = "python"
+decorator = "recipe"
+path = "python/py-ci-recipe"
+fixture = "py-ci-recipe"
+sentinel = "plans `.github/workflows/slopvac.yml`; `--apply --allow-path` writes it, exit 0"
+refusal = "without `--allow-path`: `recipe-path-needs-allow`, nothing written, exit 2"
+cards = ["S7d.411", "S7d.403"]
+pr = false
+
+[[plugin]]
+id = "py-drawio-labels"
+managed_bug = "bead slopvac-8l4.9.216.23: plugins trust refuses the managed pack with plugins-trust-inputs-failed. The CLI never gives plugins add, sync and trust the managed Python environments (crates/slopvac/src/run.rs never calls Runner::with_python), so sync builds no environment"
+managed_bug_code = "plugins-trust-inputs-failed"
+type = "code"
+language = "python"
+decorator = "binary-extractor"
+path = "python/py-drawio-labels"
+fixture = "py-drawio-labels"
+# P7 needs a corrupt file of a format the hook declares, and the suite ships none for
+# drawio-png, nor an input key to give one.
+referee_skip = ["P7"]
+sentinel = "a `.drawio.png` cell label is linted with the locator `drawio/label[1]`: 1 finding, exit 1; a compressed diagram is listed as unsupported: `extract-unsupported` notice, exit 0"
+refusal = "a `.drawio.png` without an `mxfile` chunk: `binary-no-source` in `unchecked`, exit 2"
+cards = ["S7d.412"]
 pr = false

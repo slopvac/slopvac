@@ -1,0 +1,24 @@
+{
+  "schema_version": 3,
+  "id": "admonition",
+  "title": "Admonitions",
+  "description": "Rules for the GitHub alerts that the py-admonitions tagger finds.",
+  "rules": [
+    {
+      "id": "filler",
+      "name": "Filler in an alert",
+      "message": "Cut {match} from the alert: a reader stops at an alert to act on it.",
+      "severity": "warning",
+      "match": {
+        "kind": "tokens",
+        "tokens": ["basically", "obviously", "simply"]
+      },
+      "contexts": {
+        "only": ["admonition"]
+      },
+      "citation": {
+        "source": "validation plugin py-admonitions"
+      }
+    }
+  ]
+}

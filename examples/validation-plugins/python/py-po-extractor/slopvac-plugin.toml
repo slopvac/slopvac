@@ -1,0 +1,21 @@
+# Validation plugin `py-po-extractor` on the Python SDK, run by the managed Python runtime from
+# `pylock.toml` and the SDK wheel under `wheels/`. `scripts/validation-plugins/stage.sh py-po-extractor`
+# builds the wheel, writes the lock and stages the pack.
+schema_version = 3
+id = "py-po-extractor"
+version = "1.0.0"
+slopvac_api = 1
+kind = "code"
+description = "Lints the msgstr translations of gettext .po catalogs as prose."
+license = "Apache-2.0"
+
+[plugin]
+runtime = "python"
+python = "3.12"
+command = "plugin.py"
+args = []
+network = false
+hooks = [
+  { kind = "extractor", id = "msgstr", suffixes = [".po"] },
+]
+features = { required = [], optional = [] }
