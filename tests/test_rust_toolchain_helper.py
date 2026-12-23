@@ -310,12 +310,6 @@ _NO_RUST_GROUPS = {
         ("oci-live.yml", "cleanup"),
     ],
     "runs only third-party actions or linters on files": [
-        ("lint.yml", "markdownlint"),
-        ("lint.yml", "pinact"),
-        ("test.yml", "secrets-tree"),
-        ("test.yml", "queue-dependency-review"),
-        ("lint.yml", "complexity"),
-        ("lint.yml", "shell-lint"),
         # Python and git only: it chooses benchmarks from Cargo.toml files.
         ("codspeed.yml", "plan"),
     ],
@@ -345,6 +339,23 @@ RUNTIME_SETUP = (
     "actions/setup-node@",
     "jdx/mise-action@",
 )
+# The security checks that must run before any code from the checkout: the tree secrets scan
+# and the merge-group dependency review of Quick checks (tests/test_merge_group_ci.py), and
+# the pin check of the lint job (tests/test_lint_suites.py). They run no cargo, so they may
+# sit between checkout and the helper.
+ISOLATED_SCAN_ACTIONS = (
+    "actions/dependency-review-action@",
+    "suzuki-shunsuke/pinact-action@",
+)
+ISOLATED_SCAN_COMMAND = "gitleaks dir . "
+
+
+def _is_isolated_scan(step: dict) -> bool:
+    return step.get("uses", "").startswith(ISOLATED_SCAN_ACTIONS) or step.get(
+        "run", ""
+    ).startswith(ISOLATED_SCAN_COMMAND)
+
+
 # The dist container bootstrap installs rustup, which the helper needs.
 BOOTSTRAP = "Install Rust non-interactively if not already installed"
 BOOTSTRAP_JOB = ("release.yml", "build-local-artifacts")
@@ -392,6 +403,7 @@ def _problem(file: str, name: str, job: dict) -> str | None:
     index = 0
     while index < len(rest) and (
         rest[index].get("uses", "").startswith(RUNTIME_SETUP)
+        or _is_isolated_scan(rest[index])
         or _is_bootstrap(file, name, rest[index])
     ):
         index += 1

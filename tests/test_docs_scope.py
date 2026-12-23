@@ -61,7 +61,7 @@ def test_the_prose_gate_covers_every_suffix_the_cli_walk_lints():
 
 def test_the_lint_workflow_asks_for_the_prose_suffixes():
     step = next(
-        s for s in _load("lint.yml")["jobs"]["prose"]["steps"] if s.get("name") == "Scope the prose gate"
+        s for s in _load("lint.yml")["jobs"]["lint-suites"]["steps"] if s.get("name") == "prose: scope the prose gate"
     )
     assert "--prose" in step["run"]
 
@@ -110,7 +110,7 @@ def test_only_the_trusted_main_job_writes_the_cargo_cache():
     assert writers == {"warm-cache": ["true"], "inventory-and-audit": ["false"]}
     assert audit["jobs"]["warm-cache"]["if"] == "${{ github.event_name == 'push' }}"
     assert audit["jobs"]["inventory-and-audit"]["if"] == "${{ github.event_name != 'push' }}"
-    prose = [s for s in _load("lint.yml")["jobs"]["prose"]["steps"] if str(s.get("uses", "")).startswith("Swatinem/")]
+    prose = [s for s in _load("lint.yml")["jobs"]["lint-suites"]["steps"] if str(s.get("uses", "")).startswith("Swatinem/")]
     assert [s["with"]["save-if"] for s in prose] == ["false"]
 
 
@@ -123,17 +123,17 @@ def test_the_audit_and_the_prose_gate_restore_the_key_that_the_writer_saves():
     saved = key(audit["warm-cache"], "actions/cache/save@")
     assert key(audit["warm-cache"], "actions/cache/restore@") == saved
     assert key(audit["inventory-and-audit"], "actions/cache/restore@") == saved
-    assert key(_load("lint.yml")["jobs"]["prose"], "actions/cache/restore@") == saved
+    assert key(_load("lint.yml")["jobs"]["lint-suites"], "actions/cache/restore@") == saved
 
 
 # Budget: the Bash, jq and Python tests below run the real step scripts, about 140 to 270 ms
 # in all. No cheaper static check shows which commands a step actually runs, so they stay.
-GATE = "Gate this repo's own docs"
+GATE = "prose: gate this repo's own docs"
 
 
 def _gate_calls(tmp_path: Path, scope: dict | None) -> list[list[str]]:
     """Run the prose gate step against a stub that logs its arguments; return the calls."""
-    steps = _load("lint.yml")["jobs"]["prose"]["steps"]
+    steps = _load("lint.yml")["jobs"]["lint-suites"]["steps"]
     (step,) = [s for s in steps if s.get("name") == GATE]
     stub = tmp_path / "target" / "debug" / "slopvac"
     stub.parent.mkdir(parents=True)

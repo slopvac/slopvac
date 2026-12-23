@@ -3,6 +3,11 @@ name: Wheels
 # Builds the slopvac binary wheels with maturin and smoke-tests each one with uv.
 # It never publishes. Release workflows call it with `workflow_call` and publish
 # the `wheels-*` artifacts themselves.
+#
+# A pull request builds the three Linux wheels only: macOS runners are slow to get and a
+# packaging change breaks Linux first. The call from a release or a release candidate, the
+# daily schedule and a manual dispatch build the full matrix, macOS included. The Intel
+# macOS wheel is built and uploaded but never tested.
 
 on:
   workflow_call:
@@ -12,6 +17,8 @@ on:
         type: string
         default: ""
   workflow_dispatch:
+  schedule:
+    - cron: "17 4 * * *"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     paths:
@@ -34,26 +41,19 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      # The macOS rows on every event but a pull request, then the Linux rows always. One
+      # row per line, so scripts/release_provenance.py reads every target of the full matrix
+      # (`wheel_targets`), and tests/test_release_smoke.py evaluates the list per event.
       matrix:
-        include:
-          - os: macos-15
-            target: aarch64-apple-darwin
-            smoke: true
-          - os: macos-15-intel
-            target: x86_64-apple-darwin
-            smoke: false
-          - os: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-            manylinux: auto
-            smoke: true
-          - os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-            manylinux: auto
-            smoke: true
-          - os: ubuntu-24.04
-            target: x86_64-unknown-linux-musl
-            manylinux: musllinux_1_2
-            smoke: false
+        include: >-
+          ${{ fromJSON(format('[{0}{1}]',
+          github.event_name != 'pull_request' && '
+          {"os":"macos-15","target":"aarch64-apple-darwin","smoke":true},
+          {"os":"macos-15-intel","target":"x86_64-apple-darwin","smoke":false},' || '',
+          '
+          {"os":"ubuntu-24.04","target":"x86_64-unknown-linux-gnu","manylinux":"auto","smoke":true},
+          {"os":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-gnu","manylinux":"auto","smoke":true},
+          {"os":"ubuntu-24.04","target":"x86_64-unknown-linux-musl","manylinux":"musllinux_1_2","smoke":false}')) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
