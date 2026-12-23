@@ -18,10 +18,10 @@ expands at build time:
   findings come from the JSON report of the first failing lint step, and the rewrite is
   the first later step that writes the file and exits 0 with no finding.
 - ``<!-- landing: catalog -->``: one list item with the rule count of the catalog.
-- ``<!-- landing: install -->``: the install command. A production build pins the
-  newest wheel published on PyPI, looked up when the site is built; when the lookup
-  fails, the command leaves out the pin. A preview build pins the checkout's version and
-  says so, because that version may not be published yet.
+- ``<!-- landing: install -->``: the install command, which names no version. It is
+  ``uv tool install slopvac`` when the newest wheel on PyPI is a stable release, looked up
+  when the site is built, and ``uv tool install --prerelease allow slopvac`` otherwise,
+  including when the lookup fails. Every build shows the same line.
 - ``<!-- landing: harnesses -->``: the agent harness item, from the registry in
   ``crates/slopvac-agents/src/harness.rs``. Steering, skills and reviewer agents are each
   listed only for the harnesses that have them.
@@ -71,7 +71,6 @@ _MARKER = re.compile(r"^<!-- landing: ([a-z-]+) -->$", re.MULTILINE)
 _ACTION = re.compile(r"^- \[([^\]]+)\]\((\S+)\)$")
 _ITEM = re.compile(r"^- \[([^\]]+)\]\(([^)\s]+)\): (.+)$")
 _HEADING = re.compile(r"^## (.+)$", re.MULTILINE)
-_VERSION = re.compile(r"(\d+\.\d+\.\d+)(?:-rc\.([1-9]\d*))?")
 _PEP440 = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:rc([1-9]\d*))?")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,}).*?^ {0,3}\1[ \t]*$", re.MULTILINE | re.DOTALL)
 _CODE_SPAN = re.compile(r"(`+)(?!`).*?(?<!`)\1(?!`)", re.DOTALL)
@@ -178,17 +177,9 @@ class Landing:
         return f"# {self.title}\n\n{self.tagline}\n\n{actions}\n\n{body}\n"
 
 
-def pypi_version(cargo_version: str) -> str:
-    """The PEP 440 form of a workspace version: ``3.0.0-rc.10`` becomes ``3.0.0rc10``."""
-    match = _VERSION.fullmatch(cargo_version)
-    if match is None:
-        raise LandingError(f"workspace version {cargo_version!r} is not X.Y.Z or X.Y.Z-rc.N")
-    return match[1] + (f"rc{match[2]}" if match[2] else "")
-
-
 def _pep440_key(version: str) -> tuple[int, int, int, int, int] | None:
     """A sort key for ``X.Y.Z`` and ``X.Y.ZrcN``, a release after its candidates; ``None``
-    for any other form, which the install line never pins."""
+    for any other form, which the install line never treats as the newest."""
     match = _PEP440.fullmatch(version)
     if match is None:
         return None
@@ -213,38 +204,25 @@ def _fetch_pypi() -> object:
         return json.load(response)
 
 
-def published_version(fetch: Callable[[], object] = _fetch_pypi) -> str | None:
-    """The newest wheel version on PyPI, or ``None`` when the lookup fails in any way.
+def newest_is_stable(fetch: Callable[[], object] = _fetch_pypi) -> bool:
+    """Whether the newest wheel on PyPI is a stable release.
 
-    The install line is then built without a pin. A lookup that fails closed cannot
-    advertise a wheel that is not there."""
+    ``False`` when only pre-releases exist and when the lookup fails in any way, so the
+    install line then allows pre-releases and cannot fail on a missing stable wheel."""
     try:
         data = fetch()
         releases = data["releases"] if isinstance(data, dict) else None
-        return newest_wheel(releases) if isinstance(releases, dict) else None
+        newest = newest_wheel(releases) if isinstance(releases, dict) else None
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return None
+        return False
+    return newest is not None and "rc" not in newest
 
 
-def render_install(version: str | None, preview: bool = False) -> str:
-    """The install command. ``version`` is in PEP 440 form: the published version, or for a
-    preview build the checkout's (``pypi_version`` converts it). ``None`` leaves out the pin."""
-    if version is None:
-        lines = ["uv tool install --prerelease allow slopvac"]
-        intro = "Install the newest binary wheel from PyPI with uv:"
-    else:
-        lines = [f"uv tool install 'slopvac=={version}'"]
-        intro = "Install the binary wheel from PyPI with uv:"
-    note = (
-        [
-            "",
-            "This is a preview build. It names the checkout's version, which may not be "
-            "published yet.",
-        ]
-        if preview
-        else []
-    )
-    return "\n".join([intro, "", "```sh", *lines, "```", *note])
+def render_install(stable: bool) -> str:
+    """The install command: plain when the newest release is stable, else it allows
+    pre-releases. It names no version."""
+    command = "uv tool install slopvac" if stable else "uv tool install --prerelease allow slopvac"
+    return "\n".join(["Install the binary wheel from PyPI with uv:", "", "```sh", command, "```"])
 
 
 def load_facts(path: Path = FACTS) -> dict:
@@ -446,15 +424,14 @@ def build(
     pages: Mapping[str, str],
     listing_rules: list[dict],
     listing_categories: list[dict],
-    install_version: str | None,
-    preview: bool,
+    stable: bool,
     facts: Mapping[str, list],
     binary: Path,
     rule_link: Callable[[dict], str | None],
     source: str | None = None,
 ) -> Landing:
     """The landing page from the neutral pages, the core catalog, the generated facts and
-    a real run. ``install_version`` and ``preview`` set the install line."""
+    a real run. ``stable`` sets the install line."""
     scenario = scenarios.load_all()[SCENARIO]
     results = scenarios.run_scenario(scenario, binary)
     problems = scenarios.check_scenario(scenario, results)
@@ -463,7 +440,7 @@ def build(
     sections: dict[str, str | Example] = {
         "example": render_example(scenario, results, rule_link),
         "catalog": render_catalog(listing_rules, listing_categories),
-        "install": render_install(install_version, preview),
+        "install": render_install(stable),
         "harnesses": render_harnesses(facts["harnesses"]),
         "plugins": render_plugins(facts["hook_kinds"]),
     }

@@ -154,31 +154,23 @@ def test_code_may_show_html_and_urls() -> None:
     _assemble(part='```html\n<img src="https://x.org/a.png">\n```\n\nRun `curl https://x.org/`.')
 
 
-def test_a_preview_pins_the_checkout_version_in_pep_440_form_and_says_so() -> None:
-    for cargo, pep in (("3.0.0-rc.10", "3.0.0rc10"), ("3.0.0", "3.0.0")):
-        text = landing.render_install(landing.pypi_version(cargo), preview=True)
-        assert f"uv tool install 'slopvac=={pep}'\n" in text
-        assert "preview build" in text and "may not be published" in text
-    with pytest.raises(landing.LandingError):
-        landing.pypi_version("3.0")
+def test_a_stable_release_installs_without_the_prerelease_flag() -> None:
+    text = landing.render_install(True)
+    assert "uv tool install slopvac\n" in text
+    assert "--prerelease" not in text and "==" not in text and "preview" not in text
 
 
-def test_a_published_install_pins_without_a_preview_label() -> None:
-    text = landing.render_install("3.0.0rc9")
-    assert "uv tool install 'slopvac==3.0.0rc9'\n" in text and "preview" not in text
-
-
-def test_an_install_without_a_version_leaves_out_the_pin() -> None:
-    text = landing.render_install(None)
-    assert "uv tool install --prerelease allow slopvac\n" in text and "==" not in text
+def test_only_prereleases_install_with_the_prerelease_flag() -> None:
+    text = landing.render_install(False)
+    assert "uv tool install --prerelease allow slopvac\n" in text
+    assert "==" not in text and "preview" not in text
 
 
 def _wheel(*, yanked: bool = False) -> list[dict]:
     return [{"packagetype": "sdist"}, {"packagetype": "bdist_wheel", "yanked": yanked}]
 
 
-def test_the_newest_published_wheel_is_the_install_version() -> None:
-    # The checkout is at rc10; PyPI holds rc9 as its newest wheel, so the page pins rc9.
+def test_the_newest_published_wheel_is_the_newest_release_with_a_wheel() -> None:
     releases = {
         "3.0.0rc2": _wheel(),
         "3.0.0rc9": _wheel(),
@@ -198,8 +190,9 @@ def test_a_release_ranks_above_its_candidates() -> None:
     assert landing.newest_wheel({"3.0.0rc10": _wheel(), "3.0.0": _wheel()}) == "3.0.0"
 
 
-def test_the_lookup_reads_the_published_version_from_the_pypi_document() -> None:
-    assert landing.published_version(lambda: {"releases": {"3.0.0rc9": _wheel()}}) == "3.0.0rc9"
+def test_the_lookup_reports_whether_the_newest_wheel_is_stable() -> None:
+    assert not landing.newest_is_stable(lambda: {"releases": {"3.0.0rc9": _wheel()}})
+    assert landing.newest_is_stable(lambda: {"releases": {"3.0.0rc9": _wheel(), "3.0.0": _wheel()}})
 
 
 def _raises(error: Exception):
@@ -222,8 +215,8 @@ def _raises(error: Exception):
     ],
     ids=["network", "json", "list", "list-releases", "bad-files", "no-releases", "no-wheel"],
 )
-def test_a_failed_lookup_leaves_out_the_pin(fetch) -> None:
-    assert landing.published_version(fetch) is None
+def test_a_failed_lookup_allows_prereleases(fetch) -> None:
+    assert landing.newest_is_stable(fetch) is False
 
 
 # --- the generated facts: harnesses and hook kinds -------------------------------------
@@ -446,7 +439,7 @@ class _EveryPage(dict):
 @pytest.fixture(scope="module")
 def real() -> tuple[dict, landing.Landing]:
     listing = build_site.rules_listing()
-    return listing, build_site.landing_page(_EveryPage(), listing)
+    return listing, build_site.landing_page(_EveryPage(), listing, stable=lambda: False)
 
 
 @pytest.mark.landing_real
@@ -485,21 +478,16 @@ def test_the_page_names_every_hook_kind_and_reviewer_agents_only_where_they_exis
 
 
 @pytest.mark.landing_real
-def test_a_production_page_pins_the_published_wheel_not_the_checkout_version() -> None:
-    checkout = landing.pypi_version(build_site.CORE_VERSION)
-    page = build_site.landing_page(_EveryPage(), install="published", published=lambda: "2.0.0rc1")
-    install = page.section("Install").body
-    assert "slopvac==2.0.0rc1" in install and checkout not in install
-    assert "preview" not in install
-    # A lookup that fails leaves out the pin, and so the checkout version too.
-    page = build_site.landing_page(_EveryPage(), install="published", published=lambda: None)
-    install = page.section("Install").body
-    assert "==" not in install and checkout not in install
+def test_the_install_line_follows_the_lookup_and_names_no_version() -> None:
+    stable = build_site.landing_page(_EveryPage(), stable=lambda: True).section("Install").body
+    assert "uv tool install slopvac\n" in stable and "--prerelease" not in stable
+    early = build_site.landing_page(_EveryPage(), stable=lambda: False).section("Install").body
+    assert "uv tool install --prerelease allow slopvac\n" in early
+    for body in (stable, early):
+        assert "==" not in body and "preview" not in body
 
 
 @pytest.mark.landing_real
-def test_a_preview_page_pins_the_checkout_version_and_says_so() -> None:
-    page = build_site.landing_page(_EveryPage())
-    install = page.section("Install").body
-    assert f"slopvac=={landing.pypi_version(build_site.CORE_VERSION)}" in install
-    assert "preview build" in install
+def test_the_install_section_points_agents_at_the_setup_guide() -> None:
+    body = build_site.landing_page(_EveryPage(), stable=lambda: True).section("Install").body
+    assert "(guides/agent-setup.md)" in body

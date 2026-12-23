@@ -38,6 +38,8 @@ slopvac reads Markdown and source comments, names the rule behind each weak phra
 
 <!-- landing: install -->
 
+Using an agent? Point it at [Set up an agent harness](guides/agent-setup.md) and it can install and configure slopvac for you.
+
 ## Read next
 
 - [Quick start](guides/quick-start.md): write the config, lint a note, fix it and lint again.
