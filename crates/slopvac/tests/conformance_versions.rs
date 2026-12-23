@@ -380,7 +380,9 @@ mod conformance {
         assert_eq!(report["summary"]["findings"], 0);
     }
 
-    /// Conformance: V7, the nested case.
+    /// Conformance: V7
+    ///
+    /// The nested case.
     ///
     /// Exception to the snapbox row of `docs/testing-rust.md`: this file's
     /// `slopvac()` helper is `assert_cmd` for every case, and the test reads stderr and the JSON
