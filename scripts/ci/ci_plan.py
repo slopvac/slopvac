@@ -87,14 +87,11 @@ FAST = frozenset(
 
 
 # A shard costs its setup, a workspace build from the warm cache and its tests.
-# A pull request runs six shards and the merge queue eight. The queue runs the full `ci`
-# profile, heavy tests included, and its critical path was the Rust shards, measured at
-# 323 to 444 s with six legs (run 51203593361). Eight shards should shorten each; that is a
-# forecast until a queue run measures it. A
-# pull request keeps six: it runs the lighter `ci-pr` profile, and eight runners at once
-# under the org cap of 20 made the shards wait for a slot when three runs overlapped.
+# A pull request and the merge queue both run six shards. Eight queue shards (#1653) were
+# slower under the org cap of 20 concurrent jobs: median wall time 1675 s against 875 s with
+# six, as the supervisor measured. A pull request runs the lighter `ci-pr` profile.
 PR_PARTS = 6
-QUEUE_PARTS = 8
+QUEUE_PARTS = 6
 # A pull request whose test selection is narrowed to at most this many crates (the changed
 # crates and their dependents) runs one leg: each extra leg restores the cache and builds
 # the same binaries again. A selection of every test always runs PR_PARTS.

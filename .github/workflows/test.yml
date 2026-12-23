@@ -1109,7 +1109,7 @@ jobs:
   # its hash partition. A pull request runs the `ci-pr` nextest profile, which leaves out the
   # heavy tests, narrowed to the tests its change can affect (scripts/ci/rust_test_filter.py):
   # one leg for a selection of three crates or fewer, six otherwise. The merge queue runs the
-  # full `ci` profile, the heavy tests included, in eight shards. The shard counts come from
+  # full `ci` profile, the heavy tests included, in six shards. The shard counts come from
   # JUnit timings (scripts/ci/ci_plan.py). Four test binaries need
   # the build machine (BUILD_TREE_TESTS: they build code in the run or read the cargo
   # registry), which the shards leave out; `rust-doctests` runs them with the doctests,

@@ -478,7 +478,7 @@ def test_the_rust_shards_take_their_count_and_profile_from_the_plan():
         ("pull_request", "-p a", ("filtered", "-p a -p b -p c -p d"), 6, "ci-pr"),
         # A selection of every test runs every leg, however few crates cargo-delta named.
         ("pull_request", "-p a", "all", 6, "ci-pr"),
-        ("merge_group", "--workspace", "all", 8, "ci"),
+        ("merge_group", "--workspace", "all", 6, "ci"),
         ("workflow_dispatch", "--workspace", "all", 6, "ci-pr"),
         ("schedule", "--workspace", "all", 6, "ci-pr"),
     ],
@@ -504,7 +504,7 @@ def test_every_event_tests_rust_on_linux_x64_in_the_planned_shards():
     assert strategy["fail-fast"] == "false"
     for context in (PULL_REQUEST, NIGHTLY, MANUAL):
         assert matrix_axis("rust", "part", context) == [1, 2, 3, 4, 5, 6]
-    assert matrix_axis("rust", "part", MERGE_GROUP) == [1, 2, 3, 4, 5, 6, 7, 8]
+    assert matrix_axis("rust", "part", MERGE_GROUP) == [1, 2, 3, 4, 5, 6]
 
 
 def rust_row(name, part=None):
