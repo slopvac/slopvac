@@ -158,6 +158,52 @@ def test_the_hooks_run_on_every_pull_request_and_merge_group(event):
     assert not evaluate_expr(prek["if"], setup, status="cancelled")
 
 
+def _hooks_mise_step() -> dict:
+    return job_step("fast-checks", "hooks: install the hook tools")
+
+
+def test_the_hook_tools_install_from_the_hook_worktree_and_its_setup_must_succeed():
+    step = _hooks_mise_step()
+    tree = "steps.hooks-tree.outputs.dir"
+    # The install reads the pins of the worktree prek runs in, and trusts that worktree.
+    assert step["with"]["working_directory"] == "${{ " + tree + " }}"
+    assert tree in step["env"]["MISE_TRUSTED_CONFIG_PATHS"]
+    context = {"steps.rust.outcome": "success", "steps.hooks-tree.outcome": "success"}
+    assert evaluate_expr(step["if"], context)
+    # Without the worktree the install skips, and the prek step skips with it.
+    context["steps.hooks-tree.outcome"] = "failure"
+    assert not evaluate_expr(step["if"], context)
+    (prek,) = [s for s in JOBS["fast-checks"]["steps"] if "prek run" in s.get("run", "")]
+    assert "steps.hooks-tree.outcome == 'success'" in prek["if"]
+    assert "steps.mise.outcome == 'success'" in prek["if"]
+
+
+@pytest.mark.skipif(shutil.which("mise") is None, reason="mise is not installed")
+def test_mise_resolves_the_pins_of_the_directory_the_install_runs_in(tmp_path):
+    # The merge checkout and the release head pin different versions: an install that runs
+    # in the working directory the step names reads the head's pin, not the checkout's.
+    merge, head = tmp_path / "merge", tmp_path / "hooks-tree"
+    for tree, version in ((merge, "0.10.0"), (head, "0.11.0")):
+        tree.mkdir()
+        (tree / "mise.toml").write_text(f'[tools]\nshellcheck = "{version}"\n')
+    (tmp_path / "global.toml").write_text("")
+    env = {
+        **os.environ,
+        "MISE_GLOBAL_CONFIG_FILE": str(tmp_path / "global.toml"),
+        "MISE_TRUSTED_CONFIG_PATHS": str(tmp_path),
+    }
+
+    def requested(directory: Path) -> str:
+        done = subprocess.run(
+            ["mise", "tool", "shellcheck", "--requested"],
+            cwd=directory, env=env, capture_output=True, text=True, check=True,
+        )  # fmt: skip
+        return done.stdout.strip()
+
+    assert requested(merge) == "0.10.0"
+    assert requested(head) == "0.11.0"
+
+
 @pytest.mark.parametrize("path", ["CLA.md", "tests/test_cla_text.py"])
 def test_code_class_runs_the_cla_text_test(path):
     # tests/test_cla_text.py hashes CLA.md, so a change to the agreement text must run the tests.
@@ -353,6 +399,7 @@ def evaluate(
     row: dict | None = None,
     mode: str | None = None,
     extra: dict | None = None,
+    status: str = "success",
 ) -> bool:
     """Evaluate a test.yml job or step `if` with the shared Actions evaluator.
 
@@ -388,7 +435,7 @@ def evaluate(
         if row is not None and key in row:
             context[f"matrix.{key}"] = row[key]
     context.update(extra or {})
-    return evaluate_expr(expr, context)
+    return evaluate_expr(expr, context, status=status)
 
 
 def steps_passed(job: str) -> dict:
@@ -478,14 +525,59 @@ def _routed(condition: str, true_outputs: set[str]) -> str:
     )
 
 
-@pytest.mark.parametrize("job", sorted({job for job, _ in PARTS}))
-def test_every_step_of_a_job_with_parts_after_its_first_setup_survives_a_failure(job):
-    # A merged job reports every failure: each step after the checkout and the first setup
-    # names a status function, so a failed part does not skip the steps of the next one.
-    steps = JOBS[job]["steps"]
-    first = 2 if job != "fast-checks" else 1
-    for step in steps[first:]:
-        assert STATUS_FUNCTION.search(step.get("if", "")), (job, step.get("name"))
+def steps_that_run(job: str, failing: str | None = None) -> set[str]:
+    """The named steps of `job` that run on a pull request that routes every class.
+
+    The steps are walked in order, as the runner does: a step runs when its `if` holds
+    for the job status so far (a bare step reads `success()`), and it leaves the outcome
+    `success`, `failure` (the step named `failing`) or `skipped` for the steps after it.
+    """
+    ran: set[str] = set()
+    outcomes: dict = {}
+    status = "success"
+    for step in JOBS[job]["steps"]:
+        name = step.get("name", step.get("uses", ""))
+        runs = evaluate(step.get("if", "success()"), {"force_all"}, extra=outcomes, status=status)
+        outcome = "skipped"
+        if runs:
+            ran.add(name)
+            outcome = "failure" if name == failing else "success"
+            if outcome == "failure":
+                status = "failure"
+        if "id" in step:
+            outcomes[f"steps.{step['id']}.outcome"] = outcome
+    return ran
+
+
+@pytest.mark.parametrize(("job", "failing"), sorted(PARTS), ids=lambda v: v)
+def test_a_failed_part_leaves_every_later_step_of_its_job_to_run(job, failing):
+    # A merged job reports every failure: the setup chain reaches each later part after
+    # an earlier part failed, so the job lists all the broken parts at once. The steps
+    # that depend on the failed step's own outcome are the only ones that may skip.
+    baseline = steps_that_run(job)
+    assert failing in baseline
+    after = steps_that_run(job, failing)
+    names = [s.get("name", s.get("uses", "")) for s in JOBS[job]["steps"]]
+    later = set(names[names.index(failing) + 1 :])
+    own_id = job_step(job, failing).get("id")
+    dependents = {
+        s.get("name", s.get("uses", ""))
+        for s in JOBS[job]["steps"]
+        if own_id and f"steps.{own_id}." in s.get("if", "")
+    }
+    assert (baseline & later) - after <= dependents
+
+
+def test_the_contracts_setup_chain_runs_after_the_sdk_lane_failed():
+    after = steps_that_run("pytest", "Run the sdk pytest lane")
+    for name in (
+        "Install cargo-nextest",
+        "Build the slopvac binary",
+        "Install Vale",
+        "Run the contracts pytest lane",
+        "Run the live diagram adapter test",
+    ):
+        assert name in after, name
 
 
 @pytest.mark.parametrize(

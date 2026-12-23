@@ -480,12 +480,18 @@ jobs:
       # reach the prek step alone and no other part runs with them.
       - name: "hooks: install the hook tools"
         id: mise
-        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        if: >-
+          ${{ !cancelled() && steps.rust.outcome == 'success' &&
+          steps.hooks-tree.outcome == 'success' }}
         uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
         env:
           # A tool without its mise.lock entry fails the install.
           MISE_LOCKED: "1"
+          # The worktree's mise.toml is the checkout's, outside the directory mise-action trusts.
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}:${{ steps.hooks-tree.outputs.dir }}
         with:
+          # The install reads the pins of the tree the hooks read, not of the merge checkout.
+          working_directory: ${{ steps.hooks-tree.outputs.dir }}
           version: 2026.11.9
           # The mise binary for the runner: SHA256SUMS of mise v2026.11.9, linux-arm64 and linux-x64.
           sha256: >-

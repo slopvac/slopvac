@@ -3,6 +3,9 @@
 rules:
   # self-repository flags every `uses: ./...`. These workflows call this repository's
   # own reusable workflows and the product action on purpose (action-test.yml tests it).
+  # markdown-audit.yml:120 calls the composite action of this repository. The `$/...` syntax
+  # that zizmor 1.33.1 suggests fails actionlint (it reads the path as a missing ref) and the
+  # hash-pin audit of the pinned zizmor, so the call keeps `./...`.
   self-repository:
     ignore:
       - action-test.yml
@@ -14,6 +17,7 @@ rules:
       - release.yml
       - test.yml
       - ts-sdk.yml
+      - markdown-audit.yml:120
   # cargo-dist generates this matrix `container:` expression; dist-workspace.toml sets no
   # container, so the matrix names no image.
   unpinned-images:

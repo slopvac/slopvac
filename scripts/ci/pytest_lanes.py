@@ -1,7 +1,8 @@
 """The pytest lanes of the CI `test-*` jobs: which roots and ignores each job passes to pytest.
 
-The pytest suite runs as three jobs in test.yml, so that each job installs only what its tests
-need and the three run side by side:
+The pytest suite splits into three lanes, so that each installs only what its tests need. The
+`sdk` and `contracts` lanes, with the live diagram adapter test, run one after another as steps
+of the `pytest` job in test.yml; `tools` runs as the separate `test-tools` job, beside it:
 
 * `sdk`: the plugin SDK package tests. Needs Python, uv and Node.
 * `tools`: the repository tooling tests under tests/. Needs the pinned toolchain, cargo-delta,
