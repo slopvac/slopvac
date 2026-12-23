@@ -1,0 +1,159 @@
+name: Publish the plugin crate
+
+# Publishes the slopvac-plugin Rust crate to crates.io (bead slopvac-8l4.9.216.5).
+# Of the workspace crates, only slopvac-plugin publishes through this workflow
+# (frontmatter-spans is also publishable and has its own pipeline). Nothing
+# publishes without the owner:
+#
+#   * The `publish` job runs in the `crates-io` GitHub environment, which needs
+#     required reviewers, so each publish waits for an approval.
+#   * It starts only from a manual dispatch with dry-run off, on a canonical release
+#     tag (`v3.0.0` or `rc/v3.0.0-rc.N`, as scripts/release_provenance.py parses it)
+#     whose version is exactly the crate version, on a commit that is on main.
+#     scripts/ci/crates_publish_gate.py makes that decision.
+#   * Pull requests and dispatch runs with dry-run on (the default) only run
+#     `cargo publish --dry-run`, which uploads nothing and sees no secret.
+#
+# The standing path is crates.io Trusted Publishing: the publish job, and only it,
+# holds `id-token: write` and exchanges its OIDC token for a short-lived crates.io
+# token. Trusted Publishing needs the crate to exist, so the first publish runs with
+# the `bootstrap-token` input and a short-lived, crate-scoped token held as the
+# environment secret CARGO_REGISTRY_TOKEN. That is a documented exception in
+# docs/engineering.md; the owner revokes the token after the first publish.
+# Setup steps for the owner: docs/release/maintainer-setup.md.
+
+on:
+  pull_request:
+    paths:
+      - "crates/slopvac-plugin/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "scripts/ci/install-rust-toolchain.sh"
+      - "scripts/ci/crates_publish_gate.py"
+      - "scripts/release_provenance.py"
+      - ".github/workflows/publish-crates.yml"
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: "Package and verify only; never publish"
+        required: true
+        type: boolean
+        default: true
+      bootstrap-token:
+        description: "First publish only: authenticate with the bootstrap token, not Trusted Publishing"
+        required: true
+        type: boolean
+        default: false
+
+# Every job declares its own permissions; the default grants none.
+permissions: {}
+
+concurrency:
+  group: publish-crates-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  dry-run:
+    name: Package and verify (dry run)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.mode.outputs.publish }}
+    steps:
+      # The event commit, never a tag name: a tag can move during the run.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Resolve the version
+        id: version
+        run: |
+          set -euo pipefail
+          version="$(cargo metadata --no-deps --locked --format-version 1 | python3 -c '
+          import json, sys
+          meta = json.load(sys.stdin)
+          (pkg,) = [p for p in meta["packages"] if p["name"] == "slopvac-plugin"]
+          assert pkg["publish"] is None, "slopvac-plugin must be publishable"
+          print(pkg["version"])
+          ')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # Only a manual run with dry-run off, started on a canonical release tag for this
+      # exact version, on a commit that is on main, may publish.
+      - name: Decide whether this run may publish
+        id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: python3 scripts/ci/crates_publish_gate.py
+
+      # Builds the packaged crate from its own tarball, exactly what crates.io would get.
+      - name: cargo publish --dry-run
+        run: cargo publish --dry-run --locked -p slopvac-plugin
+
+  publish:
+    name: Publish to crates.io
+    needs: dry-run
+    if: ${{ needs.dry-run.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment:
+      name: crates-io
+      url: https://crates.io/crates/slopvac-plugin/${{ needs.dry-run.outputs.version }}
+    permissions:
+      contents: read
+      # The OIDC token for Trusted Publishing. Only this job has it.
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      # The approval can take hours. A tag moved meanwhile must not publish under
+      # its name what the dry run checked from another commit.
+      - name: Require the tag to still point at the checked commit
+        env:
+          TAG: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          current="$(git ls-remote origin "refs/tags/$TAG^{}" "refs/tags/$TAG" |
+            awk '/\^\{\}$/ {p=$1} {l=$1} END {print p ? p : l}')"
+          if [[ "$current" != "$SHA" ]]; then
+            echo "$TAG moved to ${current:-nothing}; the dry run checked $SHA" >&2
+            exit 1
+          fi
+
+      - name: Get a short-lived crates.io token (Trusted Publishing)
+        id: auth
+        if: ${{ !inputs.bootstrap-token }}
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
+      - name: Publish with Trusted Publishing
+        if: ${{ !inputs.bootstrap-token }}
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --locked -p slopvac-plugin
+
+      # First publish only. Revoke the token at crates.io afterwards.
+      - name: Publish with the bootstrap token
+        if: ${{ inputs.bootstrap-token }}
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: cargo publish --locked -p slopvac-plugin

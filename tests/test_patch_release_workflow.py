@@ -920,6 +920,9 @@ def test_a_missing_dist_build_job_fails_the_toolchain_patch(raw):
 
 ALL_WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
 SECRET_REF = re.compile(r"secrets\.([A-Za-z0-9_]+)")
+# The one approved departure: the first-publish bootstrap token of publish-crates.yml
+# (docs/engineering.md, approved departures). The workflow test pins its single use.
+APPROVED_TOKEN_SECRETS = {("publish-crates.yml", "CARGO_REGISTRY_TOKEN")}
 APP_TOKEN = "actions/create-github-app-token@"
 
 
@@ -930,7 +933,7 @@ def test_no_workflow_reads_a_token_secret_other_than_the_workflow_token():
         for name in SECRET_REF.findall(path.read_text(encoding="utf-8"))
         if name != "GITHUB_TOKEN" and re.search(r"(TOKEN|PAT)$", name)
     }
-    assert found == set()
+    assert found - APPROVED_TOKEN_SECRETS == set()
 
 
 def _app_token_steps():

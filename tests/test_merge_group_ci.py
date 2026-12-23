@@ -599,6 +599,10 @@ NOT_DRAFT_IDS = ["ready", "queue", "main", "tag"]
 # well (no gate): its diff job skips a draft and it never runs in the queue. Each has its own
 # test below.
 REPORT_ONLY_WORKFLOWS = {"codspeed.yml", "mutation.yml"}
+# publish-crates.yml only dry-runs `cargo publish` on a pull request (path-filtered, no secret,
+# no gate, nothing needs it); the publish itself is a manual dispatch. Its types are the
+# default three, so it runs on a draft and never in the queue, like codspeed.yml.
+REPORT_ONLY_WORKFLOWS = REPORT_ONLY_WORKFLOWS | {"publish-crates.yml"}
 # pr-title.yml checks the title and nothing else, on a draft too, and passes at once in the
 # queue. It has its own test below.
 TITLE_WORKFLOWS = {"pr-title.yml"}

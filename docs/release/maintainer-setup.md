@@ -27,6 +27,22 @@ In Settings, Environments, `pypi`:
 - Under deployment branches and tags, allow the `rc/v*`, `v*` and `slopvac-plugin-v*` tag patterns.
 - Add no secrets. Trusted Publishing needs none.
 
+## The `crates-io` environment
+
+`publish-crates.yml` publishes the `slopvac-plugin` Rust crate, and no other crate, to crates.io. Nothing in a pull request performs these steps: the owner does them by hand, in this order, before the first publish. GitHub creates a missing environment without protection rules the first time a job names it, so finish steps 1 to 4 before any run reaches the `publish` job.
+
+1. Create the `crates-io` environment in Settings, Environments.
+2. Set required reviewers to the owner.
+3. Turn off "Allow administrators to bypass configured protection rules", and set the self-review option. The owner chose prevent self-review off: the configuration is required reviewer = owner, self-review allowed, admin bypass disabled, and deployments limited to release tags (step 4). Both options keep the owner as required reviewer and admin bypass off:
+   - Prevent self-review on: whoever starts a run cannot approve it, so another eligible account dispatches `publish-crates.yml` and the owner approves. Only choose this when a second account that can write to the repository exists, because otherwise nobody can approve the first publish.
+   - Prevent self-review off (the configured choice): the owner dispatches the run and approves it, with one click per publish on a release tag. The required reviewer is then a pause, not a second pair of eyes.
+4. Under deployment branches and tags, select the selected-refs option and allow only the `rc/v*` and `v*` tag patterns. Allow no branch.
+5. Register the trusted publisher for `slopvac-plugin` on crates.io (the crate's Settings, Trusted Publishing): owner `slopvac`, repository `slopvac`, workflow `publish-crates.yml`, environment `crates-io`. crates.io accepts this only for a crate that exists. If the page is not available yet, do step 6 and the first publish first, then come back to this step.
+6. Add the one-time bootstrap token: a crates.io token scoped to `publish-new` for the crate name `slopvac-plugin`, expiring within one day, stored as the environment secret `CARGO_REGISTRY_TOKEN` in `crates-io`, never as a repository secret. Create it yourself; no agent creates it. The exception is recorded in [engineering standards](../engineering.md#approved-departures).
+7. Revoke the token at crates.io after the first publish, and delete the environment secret.
+
+To publish, run `publish-crates.yml` on the release tag (`v3.0.0` or `rc/v3.0.0-rc.N`, matching the crate version exactly) with `dry-run` off, and approve the deployment. Who dispatches follows step 3: another eligible account when self-review is prevented, the owner otherwise. The first publish also sets `bootstrap-token` on. Every later publish leaves it off, and the job exchanges its OIDC token for a short-lived crates.io token with the pinned `rust-lang/crates-io-auth-action`. Pull requests that touch the crate run `cargo publish --dry-run` with no secret and no OIDC token.
+
 ## The `candidate-signing` environment
 
 The `sign` job of `publish-pypi.yml` runs in the `candidate-signing` environment and is the only candidate job that reads `MINISIGN_SECRET_KEY`. The job runs only for a publishing run: a push of an `rc/v*` tag, or a manual run on that tag with `dry-run` off. A dry run never signs. In Settings, Environments, `candidate-signing`:
