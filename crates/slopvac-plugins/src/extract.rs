@@ -1863,6 +1863,9 @@ enum Keep<'a> {
     Sized(&'a str, u64),
     /// Every file, up to this many bytes in all.
     All(u64),
+    /// Every file of at most this many bytes. A larger file is hashed as a stream and only its
+    /// name is kept. The tree budget bounds the total.
+    Each(u64),
 }
 
 /// The capture buffer could not be allocated. It is the inner error of the `io::Error` that a
@@ -2267,6 +2270,90 @@ pub fn tree_hash_capturing_files_in(
     hash_walk_in(dir, Some(opened), &Keep::All(cap), exec, &mut |_, _| {})
 }
 
+/// What [`tree_hash_keeping_small_as`] read: every file of at most the cap, by relative path, as
+/// the pass hashed it, and the names of the larger files, which the pass hashed as a stream and
+/// did not keep.
+#[derive(Debug, Default)]
+pub struct SmallFiles {
+    /// The bytes of each file at or under the cap.
+    pub files: std::collections::BTreeMap<String, Vec<u8>>,
+    /// The files over the cap.
+    pub over: std::collections::BTreeSet<String>,
+}
+
+/// [`tree_hash_as`], and every file of at most `per_file` bytes as the same pass hashed it. A
+/// larger file is hashed as a stream and never held in memory, so a code plugin whose program is
+/// one large executable loads without keeping it. The tree budget bounds what is kept.
+///
+/// # Errors
+/// As [`tree_hash_as`], and [`ExtractError::CaptureLimit`] for a file that grew past `per_file`
+/// while the pass read it.
+pub fn tree_hash_keeping_small_as(
+    dir: &Path,
+    per_file: u64,
+    exec: ExecSource,
+) -> Result<(TreeHash, SmallFiles), ExtractError> {
+    tree_hash_keeping_small(dir, None, per_file, exec, &mut |_, _| {})
+}
+
+/// [`tree_hash_keeping_small_as`] from the open directory `opened`, whose path is `dir`, as
+/// [`tree_hash_capturing_files_in`] walks it.
+///
+/// # Errors
+/// As [`tree_hash_keeping_small_as`].
+pub fn tree_hash_keeping_small_in(
+    opened: &cap_std::fs::Dir,
+    dir: &Path,
+    per_file: u64,
+    exec: ExecSource,
+) -> Result<(TreeHash, SmallFiles), ExtractError> {
+    tree_hash_keeping_small(dir, Some(opened), per_file, exec, &mut |_, _| {})
+}
+
+/// Test seam: [`tree_hash_keeping_small_as`], with `after_hash` called for each file right after
+/// the pass has read it.
+///
+/// # Errors
+/// As [`tree_hash_keeping_small_as`].
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub fn tree_hash_keeping_small_observed(
+    dir: &Path,
+    opened: Option<&cap_std::fs::Dir>,
+    per_file: u64,
+    exec: ExecSource,
+    after_hash: &mut dyn FnMut(&str, &Path),
+) -> Result<(TreeHash, SmallFiles), ExtractError> {
+    tree_hash_keeping_small(dir, opened, per_file, exec, after_hash)
+}
+
+fn tree_hash_keeping_small(
+    dir: &Path,
+    opened: Option<&cap_std::fs::Dir>,
+    per_file: u64,
+    exec: ExecSource,
+    after_hash: &mut dyn FnMut(&str, &Path),
+) -> Result<(TreeHash, SmallFiles), ExtractError> {
+    let walked = hash_walk_with(
+        dir,
+        &Keep::Each(per_file),
+        after_hash,
+        &mut Hooks::default(),
+        &Walk {
+            opened,
+            ..Walk::new(exec)
+        },
+        None,
+    )?;
+    Ok((
+        walked.hash,
+        SmallFiles {
+            files: walked.kept,
+            over: walked.unkept,
+        },
+    ))
+}
+
 /// What one pass over a tree gives a spawn: the hash, every file by relative path, and the files
 /// that have the execute bit in the hash. The executable files are metadata of the pass: no file
 /// stands in for them.
@@ -2443,6 +2530,8 @@ impl Level {
 struct Walked {
     hash: TreeHash,
     kept: std::collections::BTreeMap<String, Vec<u8>>,
+    /// The files that [`Keep::Each`] hashed without keeping them.
+    unkept: std::collections::BTreeSet<String>,
     executable: Vec<String>,
 }
 
@@ -2519,6 +2608,7 @@ fn hash_walk_with(
     let mut budget = tree_budget;
     let mut sidecar: Option<Vec<u8>> = None;
     let mut captured = std::collections::BTreeMap::new();
+    let mut unkept = std::collections::BTreeSet::new();
     let mut keep_left = match keep {
         Keep::All(total) => *total,
         _ => 0,
@@ -2572,12 +2662,16 @@ fn hash_walk_with(
                 Keep::Nothing => false,
                 Keep::File(name) | Keep::Sized(name, _) => *name == rel,
                 Keep::All(_) => true,
+                Keep::Each(cap) => meta.len() <= *cap,
             };
+            if !wanted && matches!(keep, Keep::Each(_)) {
+                unkept.insert(rel.clone());
+            }
             // The capture cap is checked first, before the tree budget, so a file over
             // both is a capture limit and never a tree size violation.
             let (capture_cap, reported_cap) = match keep {
                 Keep::All(total) => (keep_left, *total),
-                Keep::Sized(_, cap) => (*cap, *cap),
+                Keep::Sized(_, cap) | Keep::Each(cap) => (*cap, *cap),
                 _ => (MAX_CAPTURE_BYTES, MAX_CAPTURE_BYTES),
             };
             if wanted && meta.len() > capture_cap {
@@ -2717,6 +2811,7 @@ fn hash_walk_with(
     Ok(Walked {
         hash: tree_hash_of(files),
         kept: captured,
+        unkept,
         executable,
     })
 }
@@ -3526,6 +3621,29 @@ mod single_read_tests {
 
         assert_eq!(hash, expected);
         assert_eq!(kept.get("m.toml").map(Vec::as_slice), Some(&b"first\n"[..]));
+    }
+
+    /// A pass that keeps small files keeps each file at or under the cap, lists each larger one
+    /// by name without its bytes, and hashes the tree as a plain hash does.
+    #[test]
+    fn keeping_small_files_lists_the_larger_ones_and_hashes_the_whole_tree() {
+        let scratch = tempfile::tempdir().unwrap();
+        fs::write(scratch.path().join("m.toml"), b"1234").unwrap();
+        fs::create_dir_all(scratch.path().join("bin")).unwrap();
+        fs::write(scratch.path().join("bin/program"), b"12345").unwrap();
+
+        let (hash, kept) =
+            tree_hash_keeping_small_as(scratch.path(), 4, ExecSource::Listed).unwrap();
+
+        assert_eq!(
+            hash,
+            tree_hash_as(scratch.path(), ExecSource::Listed).unwrap()
+        );
+        assert_eq!(
+            kept.files.into_iter().collect::<Vec<_>>(),
+            [("m.toml".to_owned(), b"1234".to_vec())]
+        );
+        assert_eq!(kept.over.into_iter().collect::<Vec<_>>(), ["bin/program"]);
     }
 
     #[test]

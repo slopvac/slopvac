@@ -24,7 +24,11 @@ export interface NativeCall {
 /** The addon's exports. */
 export interface Addon {
   takeStdout(): void;
-  serve(config: string, dispatch: (call: NativeCall) => void): void;
+  serve(
+    config: string,
+    dispatch: (call: NativeCall) => void,
+    exit: (code: number) => void,
+  ): void;
 }
 
 function isMusl(): boolean {

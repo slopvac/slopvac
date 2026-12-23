@@ -292,6 +292,9 @@ impl DirSource {
 #[derive(Debug, Clone)]
 pub struct MemorySource {
     files: std::collections::BTreeMap<String, Vec<u8>>,
+    /// Files of the tree whose bytes the pass did not keep because each is over the largest
+    /// cap of any file a load reads. They are listed, and a read refuses them as too large.
+    over: std::collections::BTreeSet<String>,
 }
 
 impl MemorySource {
@@ -299,7 +302,19 @@ impl MemorySource {
     /// ([`MANIFEST_FILE`]) included.
     #[must_use]
     pub fn new(files: std::collections::BTreeMap<String, Vec<u8>>) -> Self {
-        Self { files }
+        Self::with_over(files, std::collections::BTreeSet::new())
+    }
+
+    /// A source over `files`, as [`MemorySource::new`], that also lists the files `over`, whose
+    /// bytes the pass hashed without keeping because each is over
+    /// [`slopvac_rules::MAX_RULE_FILE_BYTES`], the largest cap of a file the loader reads. A read
+    /// of one of them is refused as too large, as a read of its bytes would be.
+    #[must_use]
+    pub fn with_over(
+        files: std::collections::BTreeMap<String, Vec<u8>>,
+        over: std::collections::BTreeSet<String>,
+    ) -> Self {
+        Self { files, over }
     }
 
     /// The captured bytes of the file at `path`, when the source holds one.
@@ -315,6 +330,9 @@ impl MemorySource {
     }
 
     fn text(&self, path: &str, cap: u64) -> Result<String, SourceError> {
+        if self.over.contains(path) {
+            return Err(SourceError::TooLarge { cap });
+        }
         let bytes = self.files.get(path).ok_or_else(|| SourceError::Missing {
             path: path.to_owned(),
         })?;
@@ -348,12 +366,15 @@ impl PackSource for MemorySource {
     }
 
     fn files(&self) -> Result<Vec<String>, SourceError> {
-        Ok(self
+        let mut files: Vec<String> = self
             .files
             .keys()
+            .chain(&self.over)
             .filter(|p| p.as_str() != MANIFEST_FILE)
             .cloned()
-            .collect())
+            .collect();
+        files.sort_unstable();
+        Ok(files)
     }
 }
 

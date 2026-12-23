@@ -25,6 +25,10 @@ use crate::stdio;
 /// The JavaScript dispatcher: it takes a [`Call`] and settles it.
 pub type JsDispatch = ThreadsafeFunction<Call, (), Call, Status, false>;
 
+/// The JavaScript exit: it takes the exit status and calls `process.exit` with it, on the
+/// JavaScript thread.
+pub type JsExit = ThreadsafeFunction<i32, (), i32, Status, false>;
+
 /// One handler call, handed to the JavaScript dispatcher. It settles once, with
 /// [`Call::resolve`] or [`Call::reject`]; a call dropped unsettled answers `internal-error`.
 #[napi]
@@ -152,17 +156,23 @@ pub fn take_stdout() -> napi::Result<()> {
 }
 
 /// Serve the plugin `config` (JSON) on the process's standard streams, calling `dispatch`
-/// for each handler call. It returns at once: the driver runs on threads of its own and
-/// ends the process when the host is done, with status 0 after `shutdown` and 1 otherwise.
+/// for each handler call. It returns at once: the driver runs on threads of its own. When the
+/// host is done it calls `exit` with status 0 after `shutdown` and 1 otherwise, and `exit`
+/// ends the process from the JavaScript thread. No native thread ends the process.
 ///
 /// # Errors
 /// A config the driver refuses, or standard output that cannot be taken.
 #[napi]
-pub fn serve(config: String, dispatch: JsDispatch) -> napi::Result<()> {
+pub fn serve(config: String, dispatch: JsDispatch, exit: JsExit) -> napi::Result<()> {
     let config: Config =
         serde_json::from_str(&config).map_err(|e| Error::new(Status::InvalidArg, e.to_string()))?;
     let dispatch: Arc<dyn Dispatch> = Arc::new(NodeDispatch(dispatch));
     let plugin =
         plugin(&config, &dispatch).map_err(|e| Error::new(Status::InvalidArg, e.to_string()))?;
-    stdio::serve(plugin).map_err(|e| Error::new(Status::GenericFailure, e.to_string()))
+    stdio::serve(plugin, move |code| {
+        // A queued call runs on the JavaScript thread once it is free. A call that fails means
+        // the runtime is already ending the process, so there is nothing left to do.
+        let _ = exit.call(code, ThreadsafeFunctionCallMode::Blocking);
+    })
+    .map_err(|e| Error::new(Status::GenericFailure, e.to_string()))
 }

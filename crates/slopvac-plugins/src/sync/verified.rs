@@ -18,8 +18,9 @@ use super::cache::{Store, StoreLock};
 use super::error::{CacheCause, SyncError};
 use super::{Confined, Syncer, confined, payload_layer};
 use crate::extract::{
-    ExecSource, ExtractError, Limits, Scanned, TreeHash, scan_targz, tree_hash_capturing_as,
-    tree_hash_capturing_files_as, tree_hash_capturing_files_in, tree_hash_capturing_in,
+    ExecSource, ExtractError, Limits, Scanned, SmallFiles, TreeHash, scan_targz,
+    tree_hash_capturing_as, tree_hash_capturing_files_as, tree_hash_capturing_files_in,
+    tree_hash_capturing_in, tree_hash_keeping_small_as, tree_hash_keeping_small_in,
 };
 use crate::lock::{LockedPack, SourceKind};
 use crate::messages::sync as messages;
@@ -91,6 +92,24 @@ impl VerifiedTree {
         match &self.opened {
             Some(opened) => tree_hash_capturing_files_in(opened.dir(), &self.dir, cap, self.exec),
             None => tree_hash_capturing_files_as(&self.dir, cap, self.exec),
+        }
+    }
+
+    /// The tree hash, every file of at most `per_file` bytes and the names of the larger ones,
+    /// from one pass, as [`tree_hash_keeping_small_as`] reads them. The pass starts from
+    /// [`VerifiedTree::opened`] when it is set.
+    ///
+    /// # Errors
+    /// As [`tree_hash_keeping_small_as`].
+    pub fn hash_keeping_small(
+        &self,
+        per_file: u64,
+    ) -> Result<(TreeHash, SmallFiles), ExtractError> {
+        match &self.opened {
+            Some(opened) => {
+                tree_hash_keeping_small_in(opened.dir(), &self.dir, per_file, self.exec)
+            }
+            None => tree_hash_keeping_small_as(&self.dir, per_file, self.exec),
         }
     }
 }

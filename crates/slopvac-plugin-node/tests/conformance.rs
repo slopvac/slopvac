@@ -19,6 +19,10 @@
 //! The `ci` and `ci-pr` profiles leave this binary out, since their runners have no Bun; the
 //! `ts-referee` profile runs it nightly and in the release gate
 //! (`.github/workflows/ts-sdk-referee.yml`).
+//!
+//! One more test runs the compiled tagger fifty times to each ending, `shutdown` then `exit`
+//! and `exit` alone, and the referee's P11 and P13 fifty times, so an exit that races the
+//! runtime's teardown and aborts or loses the status fails it.
 #![cfg(unix)]
 
 use std::collections::BTreeMap;
@@ -151,10 +155,21 @@ mod referee {
     /// Run the suite against `example` and return each case's status, with whether the
     /// referee exited 0 (every applicable case passed).
     fn run(python: &[String], example: &str, exe: &Path) -> (bool, BTreeMap<String, String>) {
+        run_only(python, example, exe, None)
+    }
+
+    /// [`run`] for the cases `only` names, comma-separated, or every case for `None`.
+    pub(super) fn run_only(
+        python: &[String],
+        example: &str,
+        exe: &Path,
+        only: Option<&str>,
+    ) -> (bool, BTreeMap<String, String>) {
         let dir = Path::new(ROOT).join("crates/slopvac-plugin/tests/conformance");
         let out = Command::new(&python[0])
             .args(&python[1..])
             .args(["-m", "slopvac_plugin.conformance", "--format", "json"])
+            .args(only.map(|cases| ["--only", cases]).into_iter().flatten())
             .arg("--manifest")
             .arg(dir.join(format!("{example}.declaration.json")))
             .arg("--inputs")
@@ -247,4 +262,73 @@ fn every_other_typescript_example_passes_the_referee() {
     for (name, exe) in built {
         referee::check(&python, &name, &exe);
     }
+}
+
+/// One `Content-Length` frame of the JSON-RPC message `message`.
+#[cfg(test)]
+fn frame(message: &Value) -> Vec<u8> {
+    let body = message.to_string();
+    let mut out = format!("Content-Length: {}\r\n\r\n", body.len()).into_bytes();
+    out.extend_from_slice(body.as_bytes());
+    out
+}
+
+/// Run `exe` on `input` as its whole standard input and return how it ended.
+#[cfg(test)]
+fn exit_of(exe: &Path, input: &[u8]) -> std::process::ExitStatus {
+    use std::io::Write as _;
+    use std::process::Stdio;
+    let mut child = Command::new(exe)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    // A plugin that has already exited closes its end; the status says how it ended.
+    let _ = child.stdin.take().unwrap().write_all(input);
+    child.wait().unwrap()
+}
+
+/// The compiled plugin ends the process from the JavaScript thread, so it never aborts and
+/// never loses the status at exit (plugin-protocol.md, section 3, step 5). Fifty runs of each
+/// ending, and of the referee's P11 and P13, catch an exit that races the runtime's teardown.
+#[test]
+fn the_typescript_tagger_exits_with_the_protocol_status_on_every_run() {
+    use std::os::unix::process::ExitStatusExt as _;
+    let Some(python) = referee::python() else {
+        return;
+    };
+    let Some(built) = referee::examples(&["tagger"]) else {
+        return;
+    };
+    let exe = &built["tagger"];
+    let initialize = frame(&serde_json::json!({
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": {
+            "protocolVersion": 2, "minProtocolVersion": 1,
+            "hostInfo": {"name": "exit-loop", "version": "1"},
+            "capabilities": {"hooks": ["tagger"], "features": []},
+            "offline": true,
+            "limits": {"maxMessageBytes": 16_777_216, "maxBatchDocuments": 64},
+        },
+    }));
+    let shutdown = frame(&serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "shutdown"}));
+    let exit = frame(&serde_json::json!({"jsonrpc": "2.0", "method": "exit"}));
+    let clean = [initialize.clone(), shutdown, exit.clone()].concat();
+    let abrupt = [initialize, exit].concat();
+    let mut wrong = Vec::new();
+    for run in 0..50 {
+        for (input, want) in [(&clean, 0), (&abrupt, 1)] {
+            let status = exit_of(exe, input);
+            if status.code() != Some(want) {
+                wrong.push((run, want, status.code(), status.signal()));
+            }
+        }
+        let (passed, statuses) = referee::run_only(&python, "tagger", exe, Some("P11,P13"));
+        if !passed {
+            wrong.push((run, -1, None, None));
+            eprintln!("run {run}: {statuses:?}");
+        }
+    }
+    assert!(wrong.is_empty(), "(run, wanted, status, signal): {wrong:?}");
 }

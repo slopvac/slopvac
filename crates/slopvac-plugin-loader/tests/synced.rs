@@ -596,6 +596,48 @@ fn a_data_plugin_tree_over_32_mib_says_the_installed_tree_is_too_large() {
     );
 }
 
+/// A code plugin caps only its manifest (policies.md, section 1.9), so a program over the
+/// 32 MiB cap of a data plugin's tree is hashed as a stream, never kept, and the plugin loads.
+#[test]
+fn a_code_plugin_whose_program_is_over_32_mib_loads() {
+    let mut w = World::new();
+    let mut spec = code_plugin(&["a"]);
+    spec.raw_files
+        .push(("bin/program", vec![0_u8; (32 << 20) + 1]));
+    let tree = w.install(&spec);
+    let record = Recorded::trusting(
+        "acme",
+        &tree,
+        tree_hash_as(&tree, slopvac_plugins::extract::ExecSource::Modes).unwrap(),
+    );
+
+    let packs = w.load_trusting(&["acme"], &record).unwrap();
+
+    assert_eq!(loaded_ids(&packs), ["acme"]);
+}
+
+/// A file of a code plugin over the rule-file cap is not kept, and a `provides` entry that names
+/// it is refused as too large for its kind, as a read of its bytes would be.
+#[test]
+fn a_code_plugin_category_over_the_rule_file_cap_is_refused_as_too_large() {
+    let mut w = World::new();
+    let mut spec = code_plugin(&["a"]);
+    spec.provides = "categories = [\"categories/c.json\", \"categories/big.json\"]".into();
+    let cap = usize::try_from(slopvac_rules::MAX_RULE_FILE_BYTES).unwrap();
+    spec.raw_files
+        .push(("categories/big.json", vec![b' '; cap + 1]));
+    let tree = w.install(&spec);
+    let record = Recorded::trusting(
+        "acme",
+        &tree,
+        tree_hash_as(&tree, slopvac_plugins::extract::ExecSource::Modes).unwrap(),
+    );
+
+    let err = w.load_trusting(&["acme"], &record).unwrap_err();
+
+    assert_eq!(err.code(), Some("rules-file-too-large"), "{err}");
+}
+
 #[test]
 fn a_swapped_cached_archive_is_tampering_and_a_load_leaves_it_in_place() {
     let mut w = World::new();

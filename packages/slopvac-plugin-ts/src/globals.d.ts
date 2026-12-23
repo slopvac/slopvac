@@ -7,6 +7,7 @@ declare const process: {
   readonly platform: string;
   readonly arch: string;
   readonly stderr: { write(chunk: string): boolean };
+  exit(code: number): never;
   readonly report?: {
     getReport(): { readonly header?: { readonly glibcVersionRuntime?: string } };
   };

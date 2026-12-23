@@ -355,7 +355,10 @@ not test(/^perf_budget::/) & not (
     test(=regexes_with_different_limits_do_not_share_a_stale_context) |
     test(=a_limit_verb_ten_times_the_policy_leaves_the_applied_match_limit_at_the_policy)
   )) |
-  (binary_id(slopvac-plugin-loader::synced) & test(=dependencies_always_load_before_their_dependents)) |
+  (binary_id(slopvac-plugin-loader::synced) & (
+    test(=dependencies_always_load_before_their_dependents) |
+    test(=a_code_plugin_whose_program_is_over_32_mib_loads)
+  )) |
   (binary_id(slopvac-plugins) & (
     test(=extract::single_read_tests::an_executable_list_over_the_manifest_cap_still_hashes) |
     test(=binary::tests::the_final_gate_measures_the_vector_frames_as_serialized) |

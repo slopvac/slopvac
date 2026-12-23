@@ -11,8 +11,12 @@
 //! even a top-level `console.log` of the plugin module reaches standard error.
 //!
 //! The reader runs on a thread of its own, so the JavaScript thread stays free to run
-//! handlers. When the driver is done the process exits from that thread with
-//! `std::process::exit`, without waiting for a handler that still runs (P12).
+//! handlers. When the driver is done, the reader hands the exit status to the JavaScript
+//! thread, which ends the process with `process.exit` (P10 to P13). The reader never ends the
+//! process itself: a native thread that calls `exit` while the JavaScript runtime runs races
+//! the runtime's own teardown, which aborted the process or lost the status. A handler that
+//! awaits does not delay the exit; one that blocks the JavaScript thread delays it until it
+//! returns.
 
 use std::fs::File;
 use std::io;
@@ -49,9 +53,10 @@ pub(crate) fn take() -> io::Result<()> {
     Ok(())
 }
 
-/// Serve `plugin` on a reader thread that exits the process. It takes the streams first if
-/// [`take`] has not. A second serve fails: the frame descriptor is gone.
-pub(crate) fn serve(plugin: Plugin) -> io::Result<()> {
+/// Serve `plugin` on a reader thread, which passes the exit status to `exit` when the driver
+/// is done and then waits for the process to end. It takes the streams first if [`take`] has
+/// not. A second serve fails: the frame descriptor is gone.
+pub(crate) fn serve(plugin: Plugin, exit: impl FnOnce(i32) + Send + 'static) -> io::Result<()> {
     take()?;
     let frames = FRAMES
         .lock()
@@ -64,7 +69,11 @@ pub(crate) fn serve(plugin: Plugin) -> io::Result<()> {
         .name("slopvac-reader".to_owned())
         .spawn(move || {
             let code = plugin.serve(io::stdin().lock(), frames);
-            std::process::exit(code)
+            exit(code);
+            // The JavaScript thread ends the process; this thread only waits for it.
+            loop {
+                std::thread::park();
+            }
         })?;
     Ok(())
 }
