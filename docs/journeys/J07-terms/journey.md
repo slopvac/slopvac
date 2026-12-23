@@ -1,7 +1,7 @@
 ---
 id: J07
 title: Manage project terms
-version: 1
+version: 2
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
@@ -273,7 +273,7 @@ sv_run "malformed" rc.out "$SLOPVAC" terms check c.md --files bad.toml; grep -o 
 
 ### S13 — Lint reads the project terms file {#S13}
 
-- **Do:** in a project whose only terms are in `.slopvac/terms.toml`, lint a document that misspells a term that is not built in. Then name the same file in `terms.files` of `slopvac.toml` and lint again.
+- **Do:** in a project whose only terms are in `.slopvac/terms.toml`, lint a document that misspells a term that is not built in. Then name the same file in `terms.files` of `slopvac.toml` and lint again. Then name another file, and then an empty list.
 
 ```sh
 . "$JLIB"
@@ -285,11 +285,16 @@ sv_run "check" sv.out "$SLOPVAC" terms check z.md; cut -d: -f2,3 sv.out
 rc=0; "$SLOPVAC" lint z.md --category terms --format json > d.json 2> d.err || rc=$?; echo "default exit=$rc"; ids d.json
 printf 'schema_version = 3\n\n[terms]\nfiles = [".slopvac/terms.toml"]\n' > slopvac.toml
 rc=0; "$SLOPVAC" lint z.md --category terms --format json > n.json 2> n.err || rc=$?; echo "named exit=$rc"; ids n.json
+printf 'schema_version = 3\n[[terms]]\nterm = "Acme"\n' > other.toml
+printf 'schema_version = 3\n\n[terms]\nfiles = ["other.toml"]\n' > slopvac.toml
+rc=0; "$SLOPVAC" lint z.md --category terms --format json > o.json 2> o.err || rc=$?; echo "other exit=$rc"; ids o.json
+printf 'schema_version = 3\n\n[terms]\nfiles = []\n' > slopvac.toml
+rc=0; "$SLOPVAC" lint z.md --category terms --format json > e.json 2> e.err || rc=$?; echo "empty exit=$rc"; ids e.json
 ```
 
-- **Expect:** `check exit=1` with the position `1:22`. `default exit=0` and `[('core:terms.casing', 1, 22)]`: one warning keeps the run above the score gate, so the exit stays 0: the project file `.slopvac/terms.toml` merges with the terms of plugins and styles (`docs/contract/plugins.md` section 6, line 119), and `README.md:130` says that terms live there and set the spelling that the casing rule checks. `named exit=0` with the same list.
+- **Expect:** `check exit=1` with the position `1:22`. `default exit=0` and `[('core:terms.casing', 1, 22)]`: one warning keeps the run above the score gate, so the exit stays 0: the project file `.slopvac/terms.toml` merges with the terms of plugins and styles (`docs/contract/plugins.md` section 6, line 119), and `README.md:130` says that terms live there and set the spelling that the casing rule checks. `named exit=0` with the same list. `other exit=0` and `[]`: a `terms.files` list replaces the default file. `empty exit=0` and `[]`: `files = []` reads no terms file. <!-- 3.0: bead slopvac-8l4.9.214.15 (terms default), PR #1644 -->
 - **Expect (negative):** `lint` does not need a `terms.files` entry to read `.slopvac/terms.toml`, so the default run is not clean.
-- **Trace:** `docs/contract/plugins.md` section 6, `README.md` (terms), `crates/slopvac/src/lint_terms.rs:136-175` (`inputs` reads only the paths that `terms.files` names). Finding JV-0020.
+- **Trace:** `docs/contract/plugins.md` section 6, `README.md` (terms), PR #1644 (lint reads `.slopvac/terms.toml` when `terms.files` is not set; a list replaces it). Finding JV-0020.
 
 ### S14 — Write only the first file with remove, accept and import {#S14}
 
@@ -361,3 +366,6 @@ echo "lower single"; lex c.md
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+- **Δ2** 2026-12-23 · S13 · behavior-change
+  Lint reads `.slopvac/terms.toml` when `terms.files` is not set. A `terms.files` list replaces that default, and `files = []` reads no terms file.
+  Evidence: PR #1644, bead slopvac-8l4.9.214.15 · by: journey-scribe (intent-gated)

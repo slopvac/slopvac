@@ -58,3 +58,21 @@ def test_run_cannot_claim_a_newer_version(tmp_path: Path) -> None:
     done = lint(tmp_path, 3, "S1: pass")
     assert done.returncode == 1
     assert "journey_version 3 exceeds journey version 2" in done.stdout
+
+
+def test_run_with_a_repeated_front_matter_key_is_an_error(tmp_path: Path) -> None:
+    jdir = tmp_path / "J99-demo"
+    (jdir / "runs").mkdir(parents=True)
+    (jdir / "journey.md").write_text(JOURNEY, encoding="utf-8")
+    run = RUN.format(version=2, steps="S1: pass").replace(
+        "result: pass\n", "result: pass\nresult: fail\n"
+    )
+    (jdir / "runs" / "r.md").write_text(run, encoding="utf-8")
+    done = subprocess.run(
+        [sys.executable, str(JOURNEYS / "journeys.py"), "lint", str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 1
+    assert "duplicate key `result`" in done.stdout

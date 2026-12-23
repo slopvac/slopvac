@@ -162,6 +162,7 @@ frontmatter, human-readable evidence body.
 ---
 journey: J07
 journey_version: 3
+candidate: 3.0.0rc11      # the build under test; 3.0 records only
 commit: <git sha validated against>
 date: 2026-07-14T09:31Z
 mode: full                # full | changed-only(S3,S3a) | smoke
@@ -170,11 +171,20 @@ result: fail              # pass | fail | blocked
 steps: {S1: pass, S2: pass, S3: fail, S3a: skipped}
 findings: [JV-0042]       # reporter-assigned ids
 ---
-## S3 — FAIL
+## S3 -- FAIL
 Expected ... observed ... Evidence: <screenshots, command output, logs>.
 Triage: suspected-regression — no intent evidence in merges since v3.
 → Filed as JV-0042 (github: #712).
 ````
+
+A section heading is `## <step> -- <RESULT>` with `RESULT` one of `PASS`, `FAIL`,
+`BLOCKED` or `SKIPPED`, and it must name the result that `steps` gives that step. A `fail` or
+`blocked` step needs its section; a `pass` or `skipped` step may have one. A blocked section
+carries one `Reason: candidate|environment|prior-failure: <text>` line (`RUN-TEMPLATE.md`).
+`jreport.py run` enforces this, plus a repeated front-matter key and a missing `candidate`.
+`journeys.py lint` reads the same front matter, rejects a repeated key, and is the only check
+of records that predate the 3.0 template: those have no `candidate` and use `—` in headings,
+and stay valid history. `jreport.py run` also reads the `—` separator, but demands `candidate`.
 
 Step result values: `pass | fail | blocked | skipped`. `blocked` means the
 step could not be attempted (environment, missing fixture, prior failure);

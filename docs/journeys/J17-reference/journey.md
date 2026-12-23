@@ -310,7 +310,7 @@ echo "written beside the link target"
 test ! -e "$JROOT/work/r.md"
 echo "not beside the link"
 CS="$JROOT/work/j17-case"; rm -rf "$CS"; mkdir -p "$CS/Dir"; : > "$CS/Dir/f"
-if test -e "$CS/dir/f"; then echo "folding file system"; else echo "blocked: this file system distinguishes case"; fi
+if test -e "$CS/dir/f"; then echo "folding file system"; else echo "needs: this file system distinguishes case"; fi
 if test -e "$CS/dir/f"; then
   mkdir -p real2; ln -s real2 ldir2
   snap > "$C/k0.txt"
@@ -323,10 +323,10 @@ if test -e "$CS/dir/f"; then
 fi
 ```
 
-- **Expect:** `link then dotdot exit=0` prints, then `written beside the link target` and `not beside the link`: the path resolves one component at a time, so `..` after the link leaves the link's target. `folding file system` or `blocked: this file system distinguishes case` prints. On a folding file system, `other case exit=2` prints, then `error[output-failed]` and `other case changed nothing`.
+- **Expect:** `link then dotdot exit=0` prints, then `written beside the link target` and `not beside the link`: the path resolves one component at a time, so `..` after the link leaves the link's target. `folding file system` or `needs: this file system distinguishes case` prints. On a folding file system, `other case exit=2` prints, then `error[output-failed]` and `other case changed nothing`.
 - **Expect (negative):** the write puts no file beside the link, and on a folding file system the other spelling of the working directory does not turn a link below it into a link outside.
 - **Trace:** `docs/contract/policies.md` (a written path: slopvac decides whether a directory lies below the working directory by its identity, not by its spelling; the path resolves one component at a time, so `..` after a link leaves the link's target).
-- **Result in this campaign:** the case part is `blocked`, triage `environment`, on a Linux host whose file system distinguishes case. It needs macOS with APFS in its default setup.
+- **Needs:** for the case part, macOS with APFS in its default setup. On a file system that distinguishes case, the run records the reason kind `environment` for that part.
 
 ## Success criteria
 
@@ -340,7 +340,7 @@ fi
 ## Known gaps
 
 - G1: S5 compares the candidate with the page committed at the revision of the candidate's tag (`rc/v3.0.0-rc.N`), so a later change of the catalog on main cannot fail it. It does not check the page of the checkout under test. A maintainer has not confirmed this gap.
-- G2: The case part of S8 (the working directory spelled in another case) runs only on a file system that folds case, such as the default APFS of macOS. On a Linux host it prints `blocked: this file system distinguishes case`. A maintainer has not confirmed this gap.
+- G2: The case part of S8 (the working directory spelled in another case) runs only on a file system that folds case, such as the default APFS of macOS. On a Linux host it prints `needs: this file system distinguishes case`. A maintainer has not confirmed this gap.
 - G3: The messages of `--write` and `--check` (the file written, the first line that differs, `<external>/<file name>` for a path outside the working directory) are text, so no step asserts on them. The steps read the exit codes, the error codes and the files. A maintainer has not confirmed this gap.
 - G4: S7 records that `--color always` changes the layout of `lint --format pretty`, not only its escapes. `docs/reference/cli.md` and `docs/contract/policies.md` do not state that. A maintainer has not confirmed whether the layout change is intended.
 

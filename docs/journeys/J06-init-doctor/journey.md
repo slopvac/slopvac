@@ -262,7 +262,7 @@ sv_run "config" "$JROOT/sv.out" env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHEC
 ```
 
 - **Expect:** each run prints `<label> exit=0`. The report lines are `"enabled" null "unknown"` for `none`, `"disabled" "ci" "unknown"` for `ci`, `"disabled" "env" "unknown"` for `env` and `track`, and `"disabled" "config" "unknown"` for `config`. The state is `unknown` because no cached answer exists.
-- **Expect (negative):** no run reports `offline` as the reason, and no run reports a newer release. An exit of 125 means the sandbox failed, and the step is `blocked` with triage `environment`.
+- **Expect (negative):** no run reports `offline` as the reason, and no run reports a newer release. An exit of 125 means the sandbox failed: the run records the step with the reason kind `environment` (RUN-TEMPLATE.md).
 - **Trace:** `docs/contract/doctor.md` section 2.1 (order: `offline`, `ci`, `env`, `config`; `env` covers `NO_UPDATE_NOTIFIER`, `SLOPVAC_NO_UPDATE_CHECK` and `DO_NOT_TRACK`), `docs/contract/policies.md` section 1.3.
 
 ### S14 — Match init with the harness list of setup {#S14}

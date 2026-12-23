@@ -1,7 +1,7 @@
 ---
 id: J15
 title: Run slopvac in git hooks and CI
-version: 3
+version: 4
 status: draft
 last_reviewed: 2026-12-13
 actors: [ci-maintainer]
@@ -18,7 +18,7 @@ A maintainer runs slopvac on staged files from a git hook and on pull requests f
 
 - P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test. The steps use `$SLOPVAC`, `$VENV` and `$SLOPVAC_RC` from that recipe.
 - P2: The hook-manager steps (pre-commit, prek, lefthook, hk) inherit `PATH` and run a bare `slopvac`. The recipe proves that `command -v slopvac` is `"$SLOPVAC"` before any step runs, and S1 checks it again.
-- P3: The GitHub Action and the `integrations/` descriptors select their own slopvac. Each of their steps sets the candidate (the Action's `binary` input, or a replay of the descriptor command line with `"$SLOPVAC"`) and records the `slopvac --version` of the binary that runs. A step that cannot run the candidate is `blocked` with triage `environment`. S7 (the Action on a runner) and S9 (Trunk and MegaLinter) are such steps in this campaign. S11 (hk) runs when `hk` 2.12.0 and `pkl` 0.33.2 are on `PATH` and GitHub is reachable.
+- P3: The GitHub Action and the `integrations/` descriptors select their own slopvac. Each of their steps sets the candidate (the Action's `binary` input, or a replay of the descriptor command line with `"$SLOPVAC"`) and records the `slopvac --version` of the binary that runs. A run that cannot make a tool run the candidate records that step with the reason kind `environment`. S7 (the Action on a runner) and S9 (Trunk and MegaLinter) need such tools. S11 (hk) runs when `hk` 2.12.0 and `pkl` 0.33.2 are on `PATH` and GitHub is reachable.
 - P4: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh`, and `REPO` holds the absolute path of the checkout under test, whose `HEAD` holds `.pre-commit-hooks.yaml`. The block below builds four throwaway git repositories under `$JROOT/work/j15` and nothing else. `GIT_CONFIG_NOSYSTEM=1` keeps a machine-wide `core.hooksPath` out of them, because pre-commit refuses to install a hook while one is set. `PRE_COMMIT_HOME` and `PREK_HOME` point at scratch directories. `pc` and `pk` name this checkout as the hook repository at its `HEAD` commit (a local clone, no network), `lh` holds the lefthook config of `docs/hooks.md`, and `ac` holds two commits for the Action steps. No hook is installed into `REPO`. The hook managers print text, so the steps read what slopvac linted from a JSON report: `rcfg ID FILE` writes a second pre-commit config that runs hook `ID` with `args: [--json, --out, $RPT]` and `require_serial: true`, so one slopvac process writes the whole report, and `docs FILE` prints one line per document of the report (`D path pass|fail`, from `gate.passed`), one line per run-level notice (`M code`) and the document count from `summary.documents`. The commit steps use the documented config and read the result from the exit code and the commit count. `YPY` is the Python of a second scratch virtual environment that holds PyYAML and docutils from PyPI, so the steps parse YAML instead of searching it and S14 has an interpreter that reads reStructuredText (`SLOPVAC_RST_CONVERTER`). `SHIM` holds a `slopvac` that appends its arguments to `ARGV_LOG` and then runs the candidate, and `shimmed CMD...` runs `CMD` with `SHIM` first on `PATH`, so a step reads what a hook manager ran from the log and not from an exit code. `argv_is ARGS` fails unless the log holds exactly the one line `argv: ARGS`, and `argv_lines` prints the number of lines.
 
 ```sh
@@ -263,11 +263,59 @@ done
 
 ### S7 — Run the Action on a runner {#S7}
 
-- **Do:** in a workflow on a GitHub-hosted runner, run the `slopvac/slopvac` action, pinned to the full commit SHA of the candidate's tag, with `version: 3.0.0rcN` for the candidate and `paths: .`, on a pull request that adds a Markdown file with findings. Read the job log and the outputs.
-- **Expect:** the step `Check the slopvac version` passes and the log of the install shows `slopvac==3.0.0rcN`. The lint step ends with exit 1, the job fails, `passed` is `false`, and the outputs `findings` and `score` match the JSON report. The report files `slopvac.sarif`, `slopvac.rdjsonl` and the Code Climate artifact exist.
-- **Expect (negative):** the Action installs no other slopvac than `3.0.0rcN`.
-- **Trace:** `action.yml` (inputs `version`, `paths`, `fail-on-findings`; outputs `passed`, `findings`, `score`).
-- **Result in this campaign:** `blocked`, triage `environment`: the campaign runs no GitHub workflow. S8 runs the script that the composite Action calls, with the candidate as `binary`, and S15 runs every `run:` step of `action.yml` on this host. What stays blocked is each `uses:` step (setup-uv, reviewdog, the SARIF upload and the artifact upload) and the `permissions` of a real job.
+- **Do:** in a scratch GitHub repository that the run may push to, add a workflow that runs the `slopvac/slopvac` action, pinned to the full commit SHA of the candidate's tag, with `version: 3.0.0rcN`, `paths: .`, `sarif: 'true'`, `codeclimate: 'true'` and `reporter: none`, on a pull request that adds a Markdown file with findings. Wait for the run, then read the job, its log and its artifacts. Reset by deleting the branch after the run.
+
+```sh
+. "$JLIB"
+: "${J15_SCRATCH_REPO:?owner/name of a scratch repository}"; : "${J15_ACTION_SHA:?full SHA of the candidate tag}"
+printf '%s\n' "$J15_ACTION_SHA" | grep -Eq '^[0-9a-f]{40}$' || { echo "not a full 40-digit SHA"; exit 1; }
+S7="$JROOT/work/j15/s7"; rm -rf "$S7"; mkdir -p "$S7"; cd "$S7"
+CAND=$(gh api "repos/slopvac/slopvac/commits/$J15_ACTION_SHA" --jq .sha); test "$CAND" = "$J15_ACTION_SHA" || { echo "SHA does not resolve to itself"; exit 1; }
+printf '%s\n' "$CAND" > candidate.sha; echo "candidate commit $CAND"
+gh repo clone "$J15_SCRATCH_REPO" r -- -q; cd r
+ACTION_REF="slopvac""/slopvac@$J15_ACTION_SHA"
+BR="journey-s7-$(date -u +%Y%m%d%H%M%S)"; git checkout -q -b "$BR" "origin/$(git symbolic-ref --short refs/remotes/origin/HEAD | sed 's|^origin/||')"
+mkdir -p .github/workflows; printf 'schema_version = 3\n' > slopvac.toml
+cat > .github/workflows/slopvac.yml <<YML
+on: pull_request
+permissions: { contents: read, security-events: write }
+jobs:
+  prose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: slop
+        uses: $ACTION_REF
+        with: { version: "$SLOPVAC_RC", paths: ".", sarif: "true", codeclimate: "true", reporter: none }
+      - if: always()
+        run: |
+          echo "OUT passed=\${{ steps.slop.outputs.passed }} findings=\${{ steps.slop.outputs.findings }} score=\${{ steps.slop.outputs.score }}"
+          ls slopvac.sarif slopvac.rdjsonl
+YML
+printf '# Notes\n\nWe leverage a robust, seamless approach.\n' > bad.md
+git add -A; git -c user.name=journey -c user.email=journey@example.invalid commit -q -m "journey S7"; git push -q origin "$BR"
+PR=$(gh pr create --repo "$J15_SCRATCH_REPO" --head "$BR" --title "journey S7" --body "scratch" | sed 's|.*/||')
+sleep 20; RUN=$(gh run list --repo "$J15_SCRATCH_REPO" --branch "$BR" --limit 1 --json databaseId --jq '.[0].databaseId')
+rc=0; gh run watch "$RUN" --repo "$J15_SCRATCH_REPO" --exit-status > watch.txt 2> watch.err || rc=$?; echo "run exit=$rc"
+gh run view "$RUN" --repo "$J15_SCRATCH_REPO" --json conclusion,jobs > run.json
+gh run view "$RUN" --repo "$J15_SCRATCH_REPO" --log > run.log
+"$VENV/bin/python" - <<'PY'
+import json, re
+d = json.load(open("run.json"))
+steps = {s["name"]: s["conclusion"] for j in d["jobs"] for s in j["steps"]}
+log = open("run.log").read()
+print(d["conclusion"], steps.get("Check the slopvac version"), steps.get("Lint"))
+print(sorted(set(re.findall(r"slopvac==[0-9a-z.]+", log))))
+print(re.findall(r"OUT passed=(\w+) findings=(\d+) score=(\S+)", log)[-1][:2])
+PY
+gh api "repos/$J15_SCRATCH_REPO/actions/runs/$RUN/artifacts" --jq '[.artifacts[].name]'
+gh pr close "$PR" --repo "$J15_SCRATCH_REPO" --delete-branch > /dev/null; cd "$JROOT/work/j15"; rm -rf "$S7"
+```
+
+- **Expect:** `run exit=1`: `gh run watch --exit-status` fails because the job fails. The first line is `failure success failure`: the run's conclusion is failure, the step `Check the slopvac version` passed and the step `Lint` failed with exit 1. The second line is `['slopvac==3.0.0rcN']` for the candidate in the log of the install. The third line is `('false', ...)` with a findings count above 0 that equals the `findings` of the JSON report of the same file. The artifact list holds `slopvac-codeclimate`. The `ls` of `slopvac.sarif` and `slopvac.rdjsonl` succeeds in the last step.
+- **Expect (negative):** the Action installs no other slopvac than `3.0.0rcN`, and the step ends with the branch and the pull request closed, so a rerun starts from the default branch of the scratch repository.
+- **Trace:** `action.yml` (inputs `version`, `paths`, `sarif`, `codeclimate`, `reporter`, `fail-on-findings`; outputs `passed`, `findings`, `score`; artifact `slopvac-codeclimate`).
+- **Needs:** `gh` with push and pull-request rights on `J15_SCRATCH_REPO`, and the full SHA `J15_ACTION_SHA` of the candidate's tag. A run without them records the reason kind `environment`: S8 runs the script that the composite Action calls, with the candidate as `binary`, and S15 runs every `run:` step of `action.yml` on this host. What needs the workflow run is each `uses:` step (setup-uv, the SARIF upload and the artifact upload) and the `permissions` of a real job.
 
 ### S8 — Run the Action's scripts with the candidate {#S8}
 
@@ -338,11 +386,38 @@ echo "incomplete run is not a pass"
 
 ### S9 — Run the Trunk and MegaLinter descriptors {#S9}
 
-- **Do:** run `trunk check` with `integrations/trunk/linters/slopvac/plugin.yaml` as a plugin linter, and run MegaLinter with the plugin descriptor `integrations/megalinter/mega-linter-plugin-slopvac/slopvac.megalinter-descriptor.yml`, each on a Markdown file with findings. Read the version that each runs.
-- **Expect:** each tool runs the candidate and records its `slopvac --version` (`slopvac 3.0.0-rc.N`). Trunk reports the findings as SARIF, and MegaLinter fails the job on exit 1 or 2.
-- **Expect (negative):** neither tool runs a slopvac other than the candidate.
-- **Trace:** `docs/ci/megalinter-trunk.md`, `integrations/trunk/linters/slopvac/plugin.yaml` (`known_good_version: 3.0.0`), `integrations/megalinter/mega-linter-plugin-slopvac/slopvac.megalinter-descriptor.yml` (`slopvac==3.0.0` in the image).
-- **Result in this campaign:** `blocked`, triage `environment`: Trunk is not installed here, MegaLinter runs in an image that needs a container registry, and both descriptors pin `3.0.0`, not the candidate. S10 replays the command lines of both descriptors with the candidate. A run of the real tools also needs a way to point each descriptor at the candidate, and neither descriptor has one: Trunk takes `known_good_version` and MegaLinter installs `slopvac==3.0.0` in its image.
+- **Do:** copy both descriptors into a scratch directory and rewrite the pin of each copy to the candidate (`known_good_version` and `slopvac==`, in the PyPI spelling `$SLOPVAC_RC`). The shipped files pin `3.0.0`, and neither has an input for the candidate, so only a copy can run it. Run `trunk check` with the copied Trunk definition, and MegaLinter with the copied plugin descriptor loaded through `PLUGINS`, each on `bad.md` (findings) and `binary.md` (not UTF-8). Reset by deleting the scratch directory first and last.
+
+```sh
+. "$JLIB"
+command -v trunk > /dev/null; command -v docker > /dev/null
+S9="$JROOT/work/j15/s9"; rm -rf "$S9"; mkdir -p "$S9/trunk/linters/slopvac" "$S9/mega/mega-linter-plugin-slopvac" "$S9/w"; cd "$S9"
+sed "s/known_good_version: 3.0.0/known_good_version: $SLOPVAC_RC/" "$REPO/integrations/trunk/linters/slopvac/plugin.yaml" > trunk/linters/slopvac/plugin.yaml
+sed "s/slopvac==3.0.0/slopvac==$SLOPVAC_RC/" "$REPO/integrations/megalinter/mega-linter-plugin-slopvac/slopvac.megalinter-descriptor.yml" > mega/mega-linter-plugin-slopvac/slopvac.megalinter-descriptor.yml
+grep -c "$SLOPVAC_RC" trunk/linters/slopvac/plugin.yaml mega/mega-linter-plugin-slopvac/slopvac.megalinter-descriptor.yml
+cd w; git init -q; printf 'schema_version = 3\n' > slopvac.toml
+printf '# Notes\n\nWe leverage a robust, seamless approach.\n' > bad.md; printf '# Notes\n\n\377\376 not UTF-8\n' > binary.md
+mkdir -p .trunk; printf 'version: 0.1\ncli: { version: 1.22.0 }\nlint:\n  definitions:\n    - import: ../trunk/linters/slopvac/plugin.yaml\n' > .trunk/trunk.yaml
+rc=0; trunk check --no-fix --filter=slopvac --output=json bad.md > t-bad.json 2> t-bad.err || rc=$?; echo "trunk bad exit=$rc"
+rc=0; trunk check --no-fix --filter=slopvac --output=json binary.md > t-bin.json 2> t-bin.err || rc=$?; echo "trunk binary exit=$rc"
+for f in bad binary; do
+  rc=0; docker run --rm -v "$S9:/tmp/lint" -e DEFAULT_WORKSPACE=/tmp/lint/w -e PLUGINS=file:///tmp/lint/mega/mega-linter-plugin-slopvac/slopvac.megalinter-descriptor.yml -e ENABLE_LINTERS=PROSE_SLOPVAC -e SARIF_REPORTER=true -e FILTER_REGEX_INCLUDE="$f\\.md" oxsecurity/megalinter-ci_light:v8 > m-$f.log 2> m-$f.err || rc=$?; echo "mega $f exit=$rc"
+done
+"$VENV/bin/python" - <<'PY'
+import json, re
+t = json.load(open("t-bad.json"))
+print(sorted({i.get("code", "") for i in t.get("issues", [])})[:3], len(t.get("issues", [])) > 0)
+for f in ("bad", "binary"):
+    log = open(f"m-{f}.log").read()
+    print(f, re.findall(r"slopvac [0-9][0-9a-z.\-]*", log)[:1], "PROSE_SLOPVAC" in log)
+PY
+cd "$JROOT/work/j15"; rm -rf "$S9"
+```
+
+- **Expect:** each of the two `grep -c` lines ends with a count of 1 or more. `trunk bad exit=1` and a non-empty list of issues. `trunk binary` exits non-zero and lists no finding for the file: Trunk reports a tool failure, because exit 2 is outside `success_codes`. `mega bad` and `mega binary` each exit non-zero: MegaLinter fails the job on exit 1 or 2. The last lines show `slopvac 3.0.0-rc.N` in the log of each MegaLinter run and the linter name `PROSE_SLOPVAC`.
+- **Expect (negative):** neither tool runs a slopvac other than the candidate: the pins of both copies name `$SLOPVAC_RC`, and no log shows `3.0.0` without the `rc` suffix as the installed version.
+- **Trace:** `docs/ci/megalinter-trunk.md`, `integrations/trunk/linters/slopvac/plugin.yaml` (`known_good_version: 3.0.0`), `integrations/megalinter/mega-linter-plugin-slopvac/slopvac.megalinter-descriptor.yml` (`slopvac==3.0.0` in the image; the `PLUGINS` rules for the directory and file name). The `trunk` import form, the `oxsecurity/megalinter-ci_light:v8` image and the `file://` `PLUGINS` value are assumptions about those tools: a run that they refuse is recorded as `environment`, and S10 replays the command lines of both descriptors with the candidate.
+- **Needs:** Trunk, Docker with a registry, and the network for both tools to install the candidate wheel from PyPI. A run without them records the reason kind `environment`.
 
 ### S10 — Replay the descriptor command lines with the candidate {#S10}
 
@@ -455,7 +530,7 @@ git rev-list --count HEAD
 - **Expect:** `hk --version` and `pkl --version` print `hk 2.12.0` and a `Pkl 0.33.2` line. `hk bad exit=1` prints, then `argv: lint bad.md`: hk passes the staged prose file and not `code.py`. `hk code only exit=0` prints, then `calls: 0`: the glob keeps `code.py` out, so hk starts no `slopvac`. `hk clean exit=0` prints, then `argv: lint good.md`. `hk incomplete exit=2` prints, then `argv: lint bad-bytes.md`, then `notice: input-not-utf8`, then `1` for the one commit: hk gives the exit code 2 of slopvac.
 - **Expect (negative):** the exit code 0 of `hk code only` is not taken as a lint: the empty log is the proof. `hk check` makes no commit.
 - **Trace:** `docs/hooks.md` (hk), `docs/design/0003-release-validation.md#inventory`.
-- **Result in this campaign:** runs on a host that has `hk`, `pkl` and access to GitHub for the `amends` package. A host without them is `blocked`, triage `environment`.
+- **Needs:** `hk`, `pkl` and access to GitHub for the `amends` package. A run without them records the reason kind `environment`.
 
 ### S12 — Pass a pull request that changes no prose file {#S12}
 
@@ -658,7 +733,7 @@ export SLOPVAC_OFFLINE=1
 - **Expect:** `default exit=1` prints `0:r0 1:- 2:- 3:- 4:r0 5:r0 6:r1 7:U 8:r0 9:U 10:U 11:r1`, then `findings=4 passed=false`, then `slopvac.sarif slopvac.rdjsonl slopvac-codeclimate.json`: the removed-input guard, the target, the sync and the report step run, the install steps are skipped because `binary` is set, the failed lint step does not stop the later steps, and the last step marks the job failed. `good file exit=0` prints `... 6:r0 ... 11:-`, then `findings=0 passed=true`. `config exit=1` prints `findings=2 passed=false`: the config turned off the rule that gave 2 of the 4 findings. `reporter none` prints `7:- 8:-`. `reports off` prints `9:- 10:-` and a file list of `slopvac.rdjsonl` only. `file names` lists `slopvac-codeclimate.json custom.rdjsonl custom.sarif`: the two renamed reports have their new names, and the Code Climate report keeps its default. Each `removed <input>` prints `exit=1`, then `0:r2 1:af ... 6:af`, then `the input '<input>' was removed in 3.0`. The `argv` run prints the line `argv: --version` and four `argv: --offline lint --format <json|rdjsonl|sarif|codeclimate> --out <file> --config lenient.toml --min-score 90 --max-per-100-words 3 -- docs/bad.md` lines, so each input reaches every report call. `lockfile exit=0` prints `... 5:r0 6:r0 ...` and `1` for the line `ext 1.0.0: in place` that `plugins sync` printed, and `no lockfile exit=0` prints `no .slopvac/plugins.lock; skipping plugins sync`. `pull_request exit=1` prints `- docs/new.md` only, then `findings=4 passed=false`: the comparison uses the first parent of the merge commit as base, so `docs/base-only.md` is not a change of the pull request. `omitted version exit=1` prints `2:r1` and `slopvac 2.18.1 is older than 3.0`, or the number of the newest stable release at the time: an empty `version` pins the latest stable release, and the guard refuses it. `explicit version exit=0` prints `2:r0 3:r0` and `slopvac 3.0.0-rc.10`.
 - **Expect (negative):** no run starts reviewdog or an upload, because those steps have `uses:` and print `U`. The `no lockfile` run does not run `plugins sync`. `reports off` writes neither a SARIF file nor a Code Climate file. `file names` writes no `slopvac.sarif` and no `slopvac.rdjsonl`. The run with `reporter none` starts no reviewdog step.
 - **Trace:** `action.yml` (the inputs `paths`, `config`, `min-score`, `max-per-100-words`, `reporter`, `sarif`, `sarif-file`, `sarif-category`, `codeclimate`, `rdjsonl-file`, `version`, `binary` and the four removed inputs; the step conditions), `scripts/action_v3.py` (`install`, `sync`, `resolve-targets`, `lint`, `report`), `docs/ci/github-action.md`.
-- **Result in this campaign:** the steps of the table that need a runner are `blocked` (S7): the reviewdog post with a `github-token` (it exits 2 when `reporter` names a mode and `reviewdog` is not installed), the upload of SARIF and Code Climate, and the `permissions` of a real job. The omitted and the explicit `version` need PyPI.
+- **Needs:** the rows of the table that need a runner belong to S7: the reviewdog post with a `github-token` (it exits 2 when `reporter` names a mode and `reviewdog` is not installed), the upload of SARIF and Code Climate, and the `permissions` of a real job. The omitted and the explicit `version` need PyPI.
 
 ## Success criteria
 
@@ -673,7 +748,7 @@ export SLOPVAC_OFFLINE=1
 
 ## Known gaps
 
-- G1: S7 and S9 cannot run here and are `blocked` with triage `environment`: no workflow run, no Trunk, no container registry. Neither descriptor can be pointed at a candidate (`known_good_version: 3.0.0`, `slopvac==3.0.0`). A maintainer has not confirmed this gap.
+- G1: S7 and S9 need a workflow run, Trunk and a container registry, which the validation host lacks. Neither descriptor can be pointed at a candidate (`known_good_version: 3.0.0`, `slopvac==3.0.0`). A maintainer has not confirmed this gap.
 - G2: S15 does not run the `uses:` steps of `action.yml`: the reviewdog setup, the reviewdog post with a `github-token` (the `report` step exits 2 with an explicit `reporter` and no `reviewdog` binary), the SARIF upload and the Code Climate artifact upload, including the `permissions` (`security-events: write`, `pull-requests: write`) of an enabled upload. A maintainer has not confirmed this gap.
 - G3: S15 builds the merge ref of an ordinary `pull_request` locally, so the fetch of a merge commit that a head-only checkout lacks (`git fetch origin <sha>`) has no step. S13 and S15 never reach a remote. A maintainer has not confirmed this gap.
 - G4: S14 runs the `.rst` type with a docutils that the step names through `SLOPVAC_RST_CONVERTER`. It does not run a host whose `PATH` has an `rst2html` and no docutils for the Python of the `PATH`, which gives `rst-converter-missing` and exit 2. A maintainer has not confirmed this gap.
@@ -694,3 +769,6 @@ export SLOPVAC_OFFLINE=1
 - **Δ3** 2026-12-22 · S11, +S14, +S15, S13 · behavior-change
   S11 runs hk with its package. S14 adds the `.rst` type and the second config. S15 runs every shell step of the composite Action locally. S13 resolves the changed files from a base that diverges from the head.
   Evidence: `docs/hooks.md`, `action.yml`, `scripts/action_v3.py` (`_diff_range`) · by: journey-scribe (intent-gated)
+- **Δ4** 2026-12-24 · S7, S9 · behavior-change
+  S7 runs the Action in a scratch repository, and S9 runs copies of the Trunk and MegaLinter descriptors that pin the candidate. Each starts from a reset directory and asserts on the exit code and structured fields.
+  Evidence: review of PR #1650 · by: journey-scribe (intent-gated)

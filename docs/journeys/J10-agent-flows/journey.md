@@ -1,7 +1,7 @@
 ---
 id: J10
 title: Guide an agent through writing and review
-version: 2
+version: 3
 status: draft
 last_reviewed: 2026-12-13
 actors: [agent]
@@ -329,9 +329,32 @@ sv_run "same" o.txt "$SLOPVAC" review big-fact.md --original big-old.md --dry-ru
 
 ### S14 — Run a review against a live provider {#S14}
 
-- **Do:** this step does not run in a forecast run. `review` without `--dry-run` against a hosted model sends the document to a vendor and may cost money, and a validation run makes no live call. S19 runs the same command against a scripted local provider.
-- **Expect:** none. The step is `blocked` with triage `environment` and the reason "live model call, outside the forecast runs". A validator with an approved budget runs it once per release: it trusts a provider plugin that holds the credentials, sets `[review] provider` and `model`, and checks the exit code and the keys of the JSON, never the wording of the model's answer.
+- **Do:** with an approved budget of one model call, trust a provider plugin that holds the credentials, set it under `[review]` with a model, and review a revision once. The step starts from a new project, so no earlier config or lock decides the result. S19 runs the same command against a scripted local provider.
+
+```sh
+. "$JLIB"
+: "${J10_LIVE_PROVIDER:?a provider plugin directory with credentials}"; : "${J10_LIVE_MODEL:?the model name}"
+J="$JROOT/work/j10"; rm -rf "$J/s14"; mkdir -p "$J/s14"; cd "$J/s14"; git init -q; printf 'schema_version = 3\n' > slopvac.toml
+printf '# Cache\n\nThe cache holds 10 entries. It evicts the oldest entry first.\n' > old.md
+printf '# Cache\n\nThe cache holds 20 entries. It evicts the least recently used entry first.\n' > new.md
+cp -R "$J10_LIVE_PROVIDER" plug-live
+PID=$("$VENV/bin/python" -c 'import tomllib; print(tomllib.load(open("plug-live/slopvac-plugin.toml","rb"))["id"])')
+sv_run "add" o.txt "$DENY" "$SLOPVAC" plugins add "$PID" --source plug-live
+sv_run "trust" o.txt "$DENY" "$SLOPVAC" plugins trust "$PID"
+printf '\n[review]\nprovider = "%s"\nmodel = "%s"\n' "$PID" "$J10_LIVE_MODEL" >> slopvac.toml
+rc=0; env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK "$SLOPVAC" review new.md --original old.md > r.json 2> r.err || rc=$?; echo "review exit=$rc"
+"$VENV/bin/python" - "$J10_LIVE_MODEL" <<'PY'
+import json, sys
+d = json.load(open("r.json"))
+print(d["uses_provider"], d["reviewer_model"] == sys.argv[1], isinstance(d["report"], str) and d["report"] != "", sorted(d))
+PY
+cd "$J"; rm -rf s14
+```
+
+- **Expect:** `add exit=0`, `trust exit=0` and `review exit=0`. The Python line starts with `True True True`: the review used the provider, the reviewer model is the one that the run asked for, and the report holds text. The list of keys holds `author_model`, `notices`, `report`, `reviewer_model`, `reviewer_model_checked` and `uses_provider`. The step reads the exit code and the keys of the JSON, never the wording of the model's answer. The last command removes the project and its copy of the credentials.
+- **Expect (negative):** no earlier step or config decides the result: the project is new, and the last command removes it.
 - **Trace:** `slopvac prime review` (a model provider is a plugin that runs only after `slopvac plugins trust` and a `[review] provider` entry), `docs/contract/policies.md` lines 160-167.
+- **Needs:** an approved budget for one live model call per release, a provider plugin directory in `J10_LIVE_PROVIDER` and its model in `J10_LIVE_MODEL`. A run without them records the reason kind `environment`: a validation run makes no live call unless the budget is approved.
 
 ### S15 — List the claims that a revision changed {#S15}
 
@@ -550,7 +573,7 @@ sv_run "plugin topic" q.txt "$SLOPVAC" prime write; grep -c 'Plugin marker line'
 - SC3: S8 gives 6 of 6 harnesses whose files equal the `--list` row, and 2 of 2 `--agent` installs add the reviewer file.
 - SC4: S7, S9 and S10 leave the text of the user outside the managed block byte for byte as it was.
 - SC5: S12 gives 3 of 3 automatic review types for the three revisions and keeps each of the 3 explicit types it is given. S13 gives 4 of 4 refusals with exit 2, and its plan with the same model on both sides exits 0 with a notice.
-- SC6: No step calls a hosted model provider: S14 is the only step that would, and it is `blocked`. S19 gives 6 of 6 runs with the documented result against a scripted local provider, and 0 runs reach a model host.
+- SC6: Only S14 calls a hosted model provider, once per release with an approved budget. S19 gives 6 of 6 runs with the documented result against a scripted local provider, and 0 runs reach a model host.
 - SC7: S17 gives 7 of 7 setup documents whose `exit` equals the exit code and whose file states match the Expect, and S18 gives 5 of 5 refusals with exit 2 and no file written.
 - SC8: S20 plans 0 files, refuses the workflow file without `--allow-path` with 0 files written, writes both with it and removes both. S21 gives the same bytes for no `[guidance]` table, `level = "standard"` and `--level default`, and the notes follow the built-in text under their own heading.
 
@@ -574,3 +597,6 @@ sv_run "plugin topic" q.txt "$SLOPVAC" prime write; grep -c 'Plugin marker line'
 - **Δ2** 2026-12-22 · S6, S8, S11, +S17, +S18 · behavior-change
   `setup --format json` prints the `setup-output` document (mode, harnesses, and each file with its state), and `setup <plugin>:<harness>` runs a plugin recipe that `[hooks] recipes` lists, with `--apply`, `--allow-path` and `--diff`; those options are refused for a built-in harness, and an unknown harness name is `setup-usage`.
   Evidence: PR #1611 (setup safety for plugin recipes), #1618 (setup apply, `--format json`), `docs/contract/policies.md` line 435, `docs/contract/config.md` section 1.3.4 · by: coder agent (intent-gated)
+- **Δ3** 2026-12-24 · S14 · behavior-change
+  S14 runs a live-provider review from a new project when the run has the budget and a provider plugin. Each starts from a reset directory and asserts on the exit code and structured fields.
+  Evidence: review of PR #1650 · by: journey-scribe (intent-gated)

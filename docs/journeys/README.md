@@ -14,6 +14,7 @@ These journeys record the scenario validation of the slopvac 3.0 release candida
 - `FORMAT.md` is the format for every file in this directory.
 - `INDEX.md` is the routing table. `journeys.py` generates it. Do not edit it by hand. To regenerate it from this directory, run `python3 journeys.py index .`.
 - `TRACKER.md` holds the findings, because the reporter is `local`.
+- `RUN-TEMPLATE.md` is the template of a run record.
 - This file is the project configuration. The front matter holds the settings. The sections below give validators the commands and the sources for this repository.
 
 The fix loop is `report-only`. A validator records findings and does not change product code. The lead files each `suspected-regression` or `product-question` finding as a bead, and the fix goes into the next slice. The helper prunes runs to `runs_keep` only at a consolidation checkpoint.
@@ -21,6 +22,15 @@ The fix loop is `report-only`. A validator records findings and does not change 
 ## Interface profiles
 
 Every scenario runs against the published candidate wheel `slopvac==3.0.0rcN`, never against a local build. The candidate version is a parameter of the run. Set it once, for example `SLOPVAC_RC=3.0.0rc5`, and use the same value in every step.
+
+### Run parameters
+
+A journey states the behaviour of slopvac 3.0 as it ships: the contract in `docs/contract/`, the user docs and the 3.0 scope. A step that a candidate cannot pass yet keeps its 3.0 expectation, and a `<!-- 3.0: ... -->` comment after it names the bead or pull request that brings the behaviour. The journey never marks a step `blocked`: the run record does.
+
+- `SLOPVAC_RC` names the candidate, in its PyPI spelling such as `3.0.0rc11`, and the run record repeats it as `candidate`.
+- A step that the candidate lacks, or that the host cannot run, is `blocked` in the run record, with a `## S<n> -- BLOCKED` section and one `Reason:` line of the kind `candidate`, `environment` or `prior-failure`. A `candidate` reason cites the bead or pull request.
+- Each run record starts from `RUN-TEMPLATE.md`. `python3 lib/jreport.py run <record> <journey.md>` checks it and fails closed: it exits 1 and prints `invalid-run` when a key is missing, a step of the journey has no result, `result` disagrees with the step results, or a blocked step has no reason.
+- Journeys read further parameters with a default: `VP` and `SDK_PY` (J18), `J08_INDEX_PLUGIN` and `J08_OLD_VERSION` (J08), and `CONTAINER` (J19). Each journey's Preconditions say what they hold.
 
 ### `cli-rc-wheel`
 
@@ -120,7 +130,7 @@ shasum -a 256 "$SLOPVAC"
 
 - The validator sets `REPO` to the checkout under test before the recipe runs, and the recipe stops with `REPO: set REPO ...` when it is unset. The recipe derives `JLIB` (`docs/journeys/lib/sv.sh`), `JFIX` (`docs/journeys/lib/jfixtures.py`) and `JDIR` (`docs/journeys/J09-lsp`) from it as absolute paths, and stops when one of those files is missing. A journey's Preconditions name these variables and do not set them.
 - The loop unsets every `UV_` variable, and `--no-config` makes uv ignore `uv.toml` and `pyproject.toml` settings. Together they keep a configured mirror or extra index out of the install. `--default-index` names PyPI as the only index. `--only-binary :all:` refuses an sdist, so uv never builds slopvac from source. `--no-cache` downloads the wheel again for each run.
-- Direct steps call the binary as `"$SLOPVAC"`, the absolute path in the scratch virtual environment. The virtual environment is first on `PATH` only so that tools which run a bare `slopvac` find the candidate: pre-commit and prek with `language: system` (`.pre-commit-hooks.yaml`), lefthook and hk as configured in `docs/hooks.md`, and editor clients. `test "$(command -v slopvac)" = "$SLOPVAC"` proves that lookup before any step runs. `set -eu` and that check guarantee that none of those tools runs another slopvac from `PATH`. Tools that install or select their own slopvac are outside that guarantee: the GitHub Action (`action.yml`, `binary` and `version` inputs), the MegaLinter descriptor (it pins `slopvac==3.0.0` in its image) and the Trunk plugin (`known_good_version: 3.0.0`). A step for one of them makes the tool run the exact candidate in its own environment and records that environment's `slopvac --version` as evidence. For the Action that means `binary: "$SLOPVAC"` on a self-hosted run or `version: 3.0.0rcN`. When the tool cannot run the candidate, the step is `blocked` with triage `environment`, never `pass`. A failed install or a mismatch ends the run as `blocked` with triage `environment`.
+- Direct steps call the binary as `"$SLOPVAC"`, the absolute path in the scratch virtual environment. The virtual environment is first on `PATH` only so that tools which run a bare `slopvac` find the candidate: pre-commit and prek with `language: system` (`.pre-commit-hooks.yaml`), lefthook and hk as configured in `docs/hooks.md`, and editor clients. `test "$(command -v slopvac)" = "$SLOPVAC"` proves that lookup before any step runs. `set -eu` and that check guarantee that none of those tools runs another slopvac from `PATH`. Tools that install or select their own slopvac are outside that guarantee: the GitHub Action (`action.yml`, `binary` and `version` inputs), the MegaLinter descriptor (it pins `slopvac==3.0.0` in its image) and the Trunk plugin (`known_good_version: 3.0.0`). A step for one of them makes the tool run the exact candidate in its own environment and records that environment's `slopvac --version` as evidence. For the Action that means `binary: "$SLOPVAC"` on a self-hosted run or `version: 3.0.0rcN`. When the tool cannot run the candidate, the run records the step as `blocked` with the reason kind `environment`, never `pass`. A failed install or a mismatch ends the run as `blocked` with triage `environment`.
 - The run evidence records three outputs of the recipe. `"$SLOPVAC" --version` prints `slopvac 3.0.0-rc.N`. The wheel version `3.0.0rcN` is the PyPI spelling of the same version. The `WHEEL` metadata gives the `Tag` of the installed wheel, so its file name is `slopvac-3.0.0rcN-<Tag>.whl`. `shasum -a 256` gives the hash of the installed binary. If the version names another candidate, or the install fails, the run is `blocked` with triage `environment`.
 - slopvac finds its cache, configuration, plugin store and trust store through `XDG_CACHE_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME` (`crates/slopvac-fs/src/dirs.rs`). `SLOPVAC_CACHE_DIR` takes priority over `XDG_CACHE_HOME`, so the launch unsets it. The launch also unsets `SLOPVAC_TRUST`, the CI variable that names the code plugin hashes to trust.
 - `unset CI` keeps the run from inheriting the variable. A set `CI` makes a correct candidate skip the opener (`crates/slopvac/src/output.rs:176`), so a step that expects the opener call would fail for a reason that is not a candidate defect.
@@ -176,11 +186,12 @@ Reset: as in `cli-rc-wheel`.
 
 These scenarios need the network, so they run `unset SLOPVAC_OFFLINE`. The maintainer has not confirmed this list yet.
 
-- J08: `plugins add`, `search`, `sync`, `outdated`, `update` and `publish` against a remote source or plugin index.
+- J08: `plugins add`, `search`, `sync`, `outdated`, `update` and `publish` against a remote source or plugin index. S32 and S33 add, update and compare a first-party plugin of the signed default index, and S34 and S35 use the revocation list that S32 cached.
 - J10: `review` without `--dry-run` against a hosted model (S14), which calls a model provider and may cost money. Lane S3 decides whether the campaign runs it at all. S19 runs the same command against a scripted local provider.
 - J11: `report --gh --yes` with the real `gh` (S9), which files a live issue, and `report --open`, which opens the issue form in a browser. S4 and S5 also install PyYAML from PyPI into a scratch environment, to read the issue forms. S12 to S14 run a fixture `gh` that records its calls.
 - J15: pre-commit and prek, which fetch the hook repository at its `rev`, and the GitHub Action, which runs on GitHub.
 - J16: `uvx`, `uv tool install` and `pip install` from PyPI, the release archive downloads with their `.minisig` files, and `self update`.
+- J18: S22 builds a managed Python environment, and uv may download the interpreter. P3 installs the Python SDK from PyPI, and the staging of P6 builds the Rust and TypeScript packs.
 - J19: the fetches of the live site `https://slopvac.dev/`, its old address `https://slopvac.github.io/slopvac/`, and the README at GitHub, and the isolated browser of `site-http`. The candidate itself runs under `"$DENY"`.
 
 ## Surface map
