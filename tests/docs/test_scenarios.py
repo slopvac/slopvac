@@ -12,7 +12,6 @@ fail here before merge, and no cheaper check proves that a rendered command stil
 
 from __future__ import annotations
 
-import dataclasses
 import os
 import subprocess
 import sys
@@ -38,19 +37,7 @@ def test_there_are_scenarios() -> None:
     assert {"quick-start", "agent-setup", "agent-integration"} <= ALL.keys()
 
 
-# The quick start replays eight stateful commands; its whole-run replay moves to the nightly
-# tier (`-m full_replay`), and `test_the_quick_start_smoke_lints_the_padded_note` keeps one
-# invocation on pull requests.
-FULL_REPLAY = {"quick-start"}
-
-
-@pytest.mark.parametrize(
-    "name",
-    [
-        pytest.param(n, marks=pytest.mark.full_replay) if n in FULL_REPLAY else n
-        for n in sorted(ALL)
-    ],
-)
+@pytest.mark.parametrize("name", sorted(ALL))
 def test_scenario_runs_as_recorded(name: str, slopvac_binary: Path, tmp_path: Path) -> None:  # noqa: F811
     scenario = ALL[name]
     results = scenarios.run_scenario(scenario, slopvac_binary, tmp_path)
@@ -404,13 +391,3 @@ def test_the_quick_start_fix_step_pins_the_note_and_its_findings() -> None:
     step = next(s for s in ALL["quick-start"].steps if s.name == "Try the safe fixes")
     assert step.leaves_files is True
     assert step.same_findings_as == "Lint the note"
-
-
-def test_the_quick_start_smoke_lints_the_padded_note(slopvac_binary: Path, tmp_path: Path) -> None:  # noqa: F811
-    """One binary invocation on every PR; the full stateful replay runs in the nightly tier."""
-    full = ALL["quick-start"]
-    step = next(s for s in full.steps if s.name == "Lint the note")
-    smoke = dataclasses.replace(full, steps=(step,))
-    results = scenarios.run_scenario(smoke, slopvac_binary, tmp_path)
-    assert len(results) == 1
-    assert scenarios.check_scenario(smoke, results) == []

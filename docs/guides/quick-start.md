@@ -2,7 +2,7 @@
 
 On a new project, `slopvac init` creates a config and `slopvac lint` checks your documents. When a finding is unclear, `slopvac explain` describes its rule. The steps below run these commands on a one-sentence note, then fix the note and lint it again. The last step explains the exit codes that scripts and CI read.
 
-Every command and result on this page comes from a recorded run. A pull request runs the lint step of this page against the built binary. The nightly docs replay repeats every step. A change that breaks a command on this page therefore fails the tests, at the latest the night after it merges.
+Every command and result on this page comes from a recorded run. A pull request replays every step of this page against the built binary. A change that breaks a command on this page therefore fails the tests before it merges.
 
 ## Before you start
 
