@@ -1029,6 +1029,7 @@ jobs:
       - rust-static
       - generated
       - static-checks
+      - secrets-scan
     if: >-
       ${{ !cancelled() && !failure() &&
       needs.changes.outputs.heavy == 'true' }}
@@ -1605,8 +1606,10 @@ jobs:
       runs_on: '"ubuntu-latest"'
 
   # The shared static-checks block (sjors-agentic/ci-workflows docs/static-checks.md): the
-  # supply-chain, workflow-security and secrets-scan parts in one job, so a run pays for one
-  # runner and one checkout. It runs on every pull request, merge-group entry and manual
+  # supply-chain and workflow-security parts in one job, so a run pays for one runner and
+  # one checkout. Its secrets-scan part is off: the history scan runs as the `secrets-scan`
+  # job below, because inside this job it starts after both parts and a timeout in either
+  # would hide the secret-specific result. It runs on every pull request, merge-group entry and manual
   # dispatch; a push to main skips it, because the merge group scanned the same tree. The
   # nightly full scans, the SARIF uploads and CodeQL live in nightly.yml, so it skips on the
   # schedule. It stays on a hosted runner.
@@ -1621,7 +1624,6 @@ jobs:
   # unrelated change. The prek cargo-deny hook blocks on licenses, bans and sources, and
   # nightly.yml blocks on advisories.
   # security: actionlint with shellcheck and the SHA-pin check on every `uses:`.
-  # secrets-scan: gitleaks over the commits of the pull request or merge-group range.
   static-checks:
     name: Static checks
     needs: changes
@@ -1632,10 +1634,21 @@ jobs:
       contents: read
       actions: read
     with:
+      secrets-scan: false
       supply-chain-mode: ${{ github.event_name == 'pull_request' && 'auto' || 'full' }}
       supply-chain-severity: low
       supply-chain-report-only: cargo-deny
       security-scorecard: false
+
+  # gitleaks over the commits of the pull request or merge-group range, on its own runner so
+  # it waits for nothing but the plan.
+  secrets-scan:
+    name: Secrets scan
+    needs: changes
+    if: github.event_name != 'push' && github.event_name != 'schedule'
+    uses: sjors-agentic/ci-workflows/.github/workflows/secrets-scan.yml@e8f08c94d8e81f04adef68b00203fc6ef20312a6 # v3.5.0
+    permissions:
+      contents: read
 
   # A manual dispatch of CI runs CodeQL too, as the old security.yml did; nightly.yml runs
   # it on the schedule. The shared codeql.yml runs on dispatch and the schedule only.
@@ -1650,6 +1663,7 @@ jobs:
       - rust-static
       - generated
       - static-checks
+      - secrets-scan
     if: >-
       ${{ !cancelled() && !failure() &&
       github.event_name == 'workflow_dispatch' }}
@@ -1686,6 +1700,7 @@ jobs:
       - quick-lint
       - hooks
       - static-checks
+      - secrets-scan
       - codeql
       - test-sdk
       - test-tools

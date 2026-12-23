@@ -720,8 +720,9 @@ ALWAYS = {
     "quick-lint",
     "hooks",
     "static-checks",
+    "secrets-scan",
 }
-SCANS = {"static-checks"}
+SCANS = {"static-checks", "secrets-scan"}
 # Gated jobs that run on one event only, whatever the classification.
 EVENT_ONLY = {
     "codeql": "workflow_dispatch",
@@ -950,9 +951,20 @@ def test_the_scans_leave_the_schedule_to_nightly_yml(event, runs):
     # test.yml runs the three scans as one job; nightly.yml keeps them apart for their SARIF.
     assert JOBS["static-checks"]["uses"].startswith(SHARED)
     assert JOBS["static-checks"]["uses"].split("@")[0].endswith("/static-checks.yml")
-    assert not {"supply-chain", "workflow-security", "secrets-scan"} & set(JOBS)
+    assert not {"supply-chain", "workflow-security"} & set(JOBS)
     for job in ("supply-chain", "security", "secrets-scan", "codeql"):
         assert nightly["jobs"][job]["uses"].startswith(SHARED)
+
+
+def test_the_secret_history_scan_is_its_own_job_that_waits_for_nothing_but_the_plan():
+    # Inside static-checks the gitleaks part runs after supply-chain and security, so a
+    # timeout in either hides the secret-specific result. The history scan stays a job of
+    # its own, and the static-checks job leaves that part off.
+    job = JOBS["secrets-scan"]
+    assert job["uses"].split("@")[0] == SHARED + "secrets-scan.yml"
+    assert job["needs"] == "changes"
+    assert JOBS["static-checks"]["with"]["secrets-scan"] == "false"
+    assert "secrets-scan" in PLAN_KEYS and "secrets-scan" in JOBS["ci-gate"]["needs"]
 
 
 @pytest.mark.parametrize(("event", "mode"), [("pull_request", "auto"), ("merge_group", "full"), ("workflow_dispatch", "full")])
@@ -2612,6 +2624,7 @@ FAST_KEYS = frozenset(
         "rust-static",
         "generated",
         "static-checks",
+        "secrets-scan",
     }
 )
 SLOW_KEYS = frozenset(
