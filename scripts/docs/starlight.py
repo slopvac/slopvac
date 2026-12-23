@@ -10,6 +10,7 @@ under any base path.
 
 from __future__ import annotations
 
+import html
 import json
 import posixpath
 import re
@@ -17,7 +18,7 @@ import shutil
 from pathlib import Path
 
 import mdlinks
-from landing import Landing
+from landing import CARD_ICONS, READ_NEXT, Example, Item, Landing, Mark
 
 Pages = dict[str, str]
 
@@ -67,10 +68,87 @@ def _root_links(text: str, api_version: str) -> str:
     return text
 
 
-def home_page(landing: Landing, api_version: str) -> str:
-    """The landing page as a Starlight splash page, its hero in front matter.
+def _route_link(link: str, api_version: str) -> str:
+    """The route of one neutral link target, as the page at the site root reaches it."""
+    return _root_links(f"[x]({link})", api_version)[len("[x](") : -1]
 
-    Front matter values are JSON strings, which YAML reads as they are.
+
+def _attr(value: str) -> str:
+    """A JSX string attribute. The copy holds no quote or brace, so none is escaped."""
+    if re.search(r'["{}<>]', value):
+        raise ValueError(f"landing copy {value!r} holds a quote, brace or angle bracket")
+    return f'"{value}"'
+
+
+def _html(text: str) -> str:
+    """Text for an MDX HTML element: HTML specials and JSX braces escaped."""
+    return html.escape(text, quote=True).replace("{", "&#123;").replace("}", "&#125;")
+
+
+def _marked(sentence: str, marks: tuple[Mark, ...]) -> str:
+    """``sentence`` with each matched span in ``<mark>``. Overlapping spans merge, and
+    the whitespace at the edge of a span stays outside it."""
+    data = sentence.encode()
+    spans: list[list[int]] = []
+    for start, end in sorted(
+        (m.start, m.end) for m in marks if m.start is not None and m.end is not None
+    ):
+        while start < end and data[start:start + 1].isspace():
+            start += 1
+        while end > start and data[end - 1:end].isspace():
+            end -= 1
+        if start == end:
+            continue
+        if spans and start <= spans[-1][1]:
+            spans[-1][1] = max(spans[-1][1], end)
+        else:
+            spans.append([start, end])
+    out, at = [], 0
+    for start, end in spans:
+        out += [_html(data[at:start].decode()), f"<mark>{_html(data[start:end].decode())}</mark>"]
+        at = end
+    out.append(_html(data[at:].decode()))
+    return "".join(out)
+
+
+def _example_panel(example: Example, api_version: str) -> str:
+    """The styled before-and-after panel; ``site/src/styles/landing.css`` lays it out."""
+    rules = []
+    for rule, link, words in example.rules():
+        name = f"<code>{_html(rule)}</code>"
+        if link:
+            name = f'<a href="{_html(_route_link(link, api_version))}">{name}</a>'
+        said = ", ".join(_html(w) for w in words)
+        rules.append(f"<li>{name}{': ' + said if said else ''}</li>")
+    count = len(example.marks)
+    return "\n".join([
+        '<div class="sv-example not-content">',
+        f'<p class="sv-example-command"><code>{_html(example.command)}</code> on one sentence '
+        "and on its rewrite</p>",
+        '<div class="sv-example-side sv-example-before">',
+        f'<p class="sv-example-label">Before <span>exit {example.exit_before}, '
+        f"{count} finding{'' if count == 1 else 's'}</span></p>",
+        f'<p class="sv-example-text">{_marked(example.before, example.marks)}</p>',
+        f'<ul class="sv-example-rules">{"".join(rules)}</ul>',
+        "</div>",
+        '<div class="sv-example-side sv-example-after">',
+        f'<p class="sv-example-label">After <span>exit {example.exit_after}, no findings</span></p>',
+        f'<p class="sv-example-text">{_html(example.after)}</p>',
+        "</div>",
+        "</div>",
+    ])
+
+
+def _item_markdown(item: Item, api_version: str) -> str:
+    return _root_links(f"- [{item.label}]({item.link}): {item.text}", api_version)
+
+
+def home_page(landing: Landing, api_version: str) -> str:
+    """The landing page as a Starlight splash page in MDX, its hero in front matter.
+
+    Front matter values are JSON strings, which YAML reads as they are. The overview
+    sections become ``Card``s in one ``CardGrid``, the read-next items ``LinkCard``s,
+    and the example a styled panel; other sections stay Markdown.
     """
     lines = [
         "---",
@@ -83,23 +161,62 @@ def home_page(landing: Landing, api_version: str) -> str:
         "  actions:",
     ]
     for n, (label, link) in enumerate(landing.actions):
-        target = _root_links(f"[x]({link})", api_version)[len("[x](") : -1]
         lines += [
             f"    - text: {json.dumps(label)}",
-            f"      link: {json.dumps(target)}",
+            f"      link: {json.dumps(_route_link(link, api_version))}",
             f"      variant: {'primary' if n == 0 else 'minimal'}",
         ]
         if n == 0:
             lines.append("      icon: right-arrow")
-    lines += ["---", "", _root_links(landing.body, api_version)]
-    return "\n".join(lines)
+    lines += [
+        "---",
+        "",
+        "import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';",
+    ]
+    grid_open = False
+    for section in landing.sections:
+        if section.heading in CARD_ICONS:
+            if not grid_open:
+                lines += ["", '<div class="sv-overview">', "", "<CardGrid>"]
+                grid_open = True
+            lines += [
+                "",
+                f"<Card title={_attr(section.heading)} icon={_attr(CARD_ICONS[section.heading])}>",
+                "",
+                *(_item_markdown(i, api_version) for i in section.items),
+                "",
+                "</Card>",
+            ]
+            continue
+        if grid_open:
+            lines += ["", "</CardGrid>", "", "</div>"]
+            grid_open = False
+        lines += ["", f"## {section.heading}", ""]
+        if section.example is not None:
+            lines.append(_example_panel(section.example, api_version))
+        elif section.heading == READ_NEXT:
+            lines.append("<CardGrid>")
+            lines += [
+                f"<LinkCard title={_attr(i.label)} "
+                f"href={_attr(_route_link(i.link, api_version))} "
+                f"description={_attr(i.text[:1].upper() + i.text[1:])} />"
+                for i in section.items
+            ]
+            lines.append("</CardGrid>")
+        else:
+            lines.append(_root_links(section.body, api_version))
+    if grid_open:
+        lines += ["", "</CardGrid>", "", "</div>"]
+    return "\n".join(lines) + "\n"
 
 
 def write_home(landing: Landing, site_dir: Path, api_version: str) -> None:
-    """Write the landing page to the root of the Starlight content collection."""
-    target = site_dir / "src" / "content" / "docs" / "index.md"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(home_page(landing, api_version), encoding="utf-8")
+    """Write the landing page to the root of the Starlight content collection, and
+    remove an ``index.md`` an older build left, which would claim the same route."""
+    docs = site_dir / "src" / "content" / "docs"
+    docs.mkdir(parents=True, exist_ok=True)
+    (docs / "index.md").unlink(missing_ok=True)
+    (docs / "index.mdx").write_text(home_page(landing, api_version), encoding="utf-8")
 
 
 def write_site(

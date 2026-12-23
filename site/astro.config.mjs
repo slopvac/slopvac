@@ -13,6 +13,8 @@ export default defineConfig({
   integrations: [
     starlight({
       title: 'slopvac',
+      // The landing page's before-and-after panel; scripts/docs/starlight.py writes its markup.
+      customCss: ['./src/styles/landing.css'],
       // Static site: no framing, no plugins, no external fetches. Starlight and Pagefind
       // need inline scripts and styles, and Pagefind loads WebAssembly.
       head: [

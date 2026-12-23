@@ -5,7 +5,7 @@ example = true
 hooks = ["built-in core rules"]
 
 [files]
-"note.md" = "We delve into a rich tapestry of robust, seamless solutions.\n"
+"note.md" = "We leverage a robust, seamless parser that reads every file in the directory.\n"
 
 [[steps]]
 name = "Write the config"

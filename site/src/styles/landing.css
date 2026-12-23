@@ -1,0 +1,106 @@
+/* The landing page's before-and-after panel (scripts/docs/starlight.py writes its markup).
+   Only Starlight's own tokens are used, so the panel follows the light and dark themes. */
+
+.sv-example {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  margin-block: 1.5rem 0;
+}
+
+.sv-example-side {
+  border: 1px solid var(--sl-color-gray-5);
+  border-inline-start-width: 4px;
+  border-radius: 0.5rem;
+  background-color: var(--sl-color-gray-7);
+  padding: 1rem 1.25rem;
+}
+
+.sv-example-before {
+  border-inline-start-color: var(--sl-color-red);
+}
+
+.sv-example-after {
+  border-inline-start-color: var(--sl-color-green);
+}
+
+.sv-example-label {
+  margin: 0 0 0.5rem;
+  font-size: var(--sl-text-sm);
+  font-weight: 600;
+  color: var(--sl-color-white);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.sv-example-label span {
+  margin-inline-start: 0.5rem;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--sl-color-gray-3);
+}
+
+.sv-example-text {
+  margin: 0;
+  font-size: var(--sl-text-lg);
+  line-height: var(--sl-line-height);
+  color: var(--sl-color-white);
+}
+
+.sv-example-text mark {
+  background-color: var(--sl-color-red-low);
+  color: inherit;
+  text-decoration: underline wavy var(--sl-color-red);
+  text-underline-offset: 0.25em;
+  border-radius: 0.125rem;
+  padding-inline: 0.1em;
+}
+
+.sv-example-rules {
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--sl-text-sm);
+  color: var(--sl-color-gray-2);
+}
+
+.sv-example-rules li + li {
+  margin-top: 0.25rem;
+}
+
+.sv-example-rules code {
+  font-size: var(--sl-text-xs);
+}
+
+.sv-example-command {
+  grid-column: 1 / -1;
+  margin: 0 0 -0.25rem;
+  font-size: var(--sl-text-sm);
+  color: var(--sl-color-gray-3);
+}
+
+@media (max-width: 50rem) {
+  .sv-example {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* The three overview cards sit in one row once the page is wide enough for them. */
+@media (min-width: 72rem) {
+  .sv-overview .card-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .sv-overview .card {
+    padding: 1.5rem;
+  }
+}
+
+.sv-overview .card ul {
+  padding-inline-start: 1rem;
+}
+
+.sv-overview {
+  margin-top: 3rem;
+}

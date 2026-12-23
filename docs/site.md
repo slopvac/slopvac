@@ -18,12 +18,13 @@ The base path comes from `site_url`. `DOCS_BASE` overrides it for a preview buil
 
 ## Landing page
 
-The site root, `/`, is a Starlight splash page that `scripts/docs/landing.py` assembles during `--starlight site`. It writes `site/src/content/docs/index.md`, which git ignores. The hand-written copy is `docs/landing.md`. Its top-level heading is the headline, the only place that string is written. The paragraph under it is the tagline, and the first link list holds the hero buttons. Each `<!-- landing: NAME -->` marker becomes a generated section:
+The site root, `/`, is a Starlight splash page that `scripts/docs/landing.py` assembles during `--starlight site`. It writes `site/src/content/docs/index.mdx`, which git ignores. The hand-written copy is `docs/landing.md`. Its top-level heading is the headline, the only place that string is written. The paragraph under it is the tagline, and the first link list holds the hero buttons.
 
-- `finding`: The `quick-start` scenario, run against the checkout's binary. It shows the input file and the findings of the failing lint step, then the hand-written edit and its exit code. The build stops when the run differs from the fixture.
+Each `##` heading after that opens a section. The sections `Functionality`, `Tooling` and `Architecture` become cards in one card grid, and `Read next` becomes link cards. Each of them holds only list items of the form `- [label](page): text`, and the build stops when one of them is not there or holds anything else. `site/src/styles/landing.css` styles the example panel with Starlight's own colour and type tokens. Each `<!-- landing: NAME -->` marker becomes a generated part:
+
+- `example`: The `quick-start` scenario, run against the checkout's binary. The panel shows the scenario's sentence with each matched span marked, the rules that matched and the rewrite. The build stops when the rewrite has a finding or exits other than 0, or when the run differs from the fixture.
+- `catalog`: One list item with the counts of the core rules that have pages: rules, categories and judgment rules. A rule whose category is not in the catalog stops the build.
 - `install`: The workspace version in `Cargo.toml`, in PEP 440 form. It shows only the PyPI wheel through uv, because only the wheel has a release smoke test.
-- `families`: `slopvac rules --format json`, the same core rules as the rule pages, counted per family. The catalog has no family field, so a family is the categories whose ids share their first segment, such as `ai-residue` and `ai-tells-register`, and its name is the words their titles share. A rule whose category is not in the catalog stops the build.
-- `exits`: The exit code of each lint step of the same run, the meaning that `slopvac --help` gives that code, and what its report says.
 
 A link in `docs/landing.md` names a page of the neutral tree, such as `guides/ci.md`, and the build rewrites it to its route. The build stops on a link to a page that does not exist, an absolute URL, an image or raw HTML, so the copy cannot add an external resource. After `astro build`, the docs-site job runs `scripts/docs/landing.py` on `site/dist`, which stops on a link whose `#fragment` is no element id of the built page it reaches, so the check uses the ids Astro rendered. `scripts/docs/lint_guides.py` lints the assembled page with the repository's `slopvac.toml`, together with the guides, and the lychee check reads the built `index.html`.
 

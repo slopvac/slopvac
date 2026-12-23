@@ -1,43 +1,46 @@
-# Catch AI writing patterns in docs and comments
+# Lint prose for AI writing patterns
 
-slopvac also checks prose quality: padded wording, claims without evidence and inflated vocabulary. Each finding names its rule, its line and its column, in Markdown files and in source comments.
+slopvac reads Markdown and source comments, names the rule behind each weak phrase and fails CI when a file breaks the gate.
 
-- [Install slopvac](#install)
-- [See a finding](#see-a-finding)
+- [Quick start](guides/quick-start.md)
+- [Install](#install)
 
-## See a finding
+## One sentence, before and after
 
-The site build runs the quick start below with slopvac built from the same commit as this page.
+<!-- landing: example -->
 
-<!-- landing: finding -->
+## Functionality
+
+- [AI writing patterns](rules/index.md): chat residue, slogan formulae and the shapes of generated text.
+- [Prose quality](rules/prose-inflation/index.md): padded wording, inflated vocabulary and claims without evidence.
+- [Docs discipline](rules/docs-discipline/index.md): status claims, change narration and internal references in user docs.
+- [Simplified Technical English](styles/ste.md): controlled vocabulary and sentence rules, turned on as a style.
+- [Fixes](cli/lint.md): `slopvac lint --fix` applies built-in and plugin fixes.
+- [Scores](cli/lint.md): a score per category and per file, with `--min-score` as a gate.
+- [Judgment review](cli/review.md): judgment rules become a reviewer checklist, and `slopvac review` checks a revision's claims.
+
+## Tooling
+
+- [Command line](cli/index.md): one binary for lint, explain, setup and review.
+- [Language server](cli/lsp.md): `slopvac lsp` shows findings in any editor with an LSP client.
+- [GitHub Action and CI](guides/ci.md): a workflow step that fails the job on a gate.
+- [Agent harnesses](guides/agent-setup.md): steering, a skill and a reviewer agent for Claude, Codex, Kiro and others.
+- [Output formats](guides/output-formats.md): text, JSON, SARIF, JUnit, Checkstyle and more.
+
+## Architecture
+
+<!-- landing: catalog -->
+- [Engine](genres/index.md): parses each file into prose blocks, detects its genre and applies the rules for it.
+- [Plugins](plugins/protocol.md): data plugins add rules, and code plugins add taggers, extractors, fixers, scorers, reporters, model providers and harness recipes.
+- [SDKs](guides/writing-plugins.md): Rust, Python and TypeScript SDKs share one Rust driver for the plugin protocol.
 
 ## Install
 
 <!-- landing: install -->
 
-Then follow the [quick start](guides/quick-start.md).
+## Read next
 
-## What it checks
-
-<!-- landing: families -->
-
-## Exit codes
-
-<!-- landing: exits -->
-
-## Where it fits
-
-- [Lint in CI](guides/ci.md) with the GitHub Action.
-- [Set up an agent harness](guides/agent-setup.md), or [integrate with an agent](guides/agent-integration.md) yourself.
-- [Choose an output format](guides/output-formats.md): text, JSON, SARIF and more.
-- [Write a plugin](guides/writing-plugins.md) for your own rules.
-
-Offline mode stops every connection that slopvac makes itself, but it does not sandbox a trusted plugin. [Lint in CI](guides/ci.md#what-offline-lint-does-not-do) explains the limit.
-
-## Reference
-
-- [Reference index](index.md)
-- [Command line](cli/index.md)
-- [Rules](rules/index.md)
-- [Schemas](schemas/index.md)
-- [llms.txt](llms.txt)
+- [Quick start](guides/quick-start.md): write the config, lint a note, fix it and lint again.
+- [Guides](guides/index.md): CI, agents, output formats and plugins.
+- [Command line](cli/index.md): every command and flag.
+- [Rules](rules/index.md): one page per rule, grouped by category.
