@@ -35,6 +35,20 @@ pub enum EnvelopeError {
     ResultOrError,
 }
 
+impl EnvelopeError {
+    /// The JSON Pointer of the refused value in `msg`, the message that [`read_envelope`]
+    /// refused: the `jsonrpc` or `id` member when the message holds it, else `""`, the
+    /// message itself.
+    #[must_use]
+    pub fn pointer(self, msg: &Value) -> String {
+        match self {
+            Self::BadJsonrpc => field_place(msg, "jsonrpc"),
+            Self::BadId => "/id".to_owned(),
+            Self::NotObject | Self::NoMethodOrId | Self::ResultOrError => String::new(),
+        }
+    }
+}
+
 /// What a plugin's message is, once its envelope passed the checks.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
@@ -141,6 +155,57 @@ pub enum ReplyError {
     /// A reader reads a number that no finite `f64` holds.
     #[error("non-finite number")]
     NonFinite,
+    /// A refusal of the value at `pointer`, a JSON Pointer (RFC 6901) into the checked value.
+    #[error("{error}")]
+    At {
+        /// Where: the field of the wrong type, or the object that lacks a field, as a JSON
+        /// Schema validator reports the instance location.
+        pointer: String,
+        /// The refusal there.
+        error: Box<ReplyError>,
+    },
+}
+
+impl ReplyError {
+    /// The JSON Pointer of the refused value, relative to the value the check read; `""` for
+    /// that value itself.
+    #[must_use]
+    pub fn pointer(&self) -> &str {
+        match self {
+            Self::At { pointer, .. } => pointer,
+            _ => "",
+        }
+    }
+
+    /// The refusal without its place.
+    #[must_use]
+    pub fn unplaced(&self) -> &Self {
+        match self {
+            Self::At { error, .. } => error.unplaced(),
+            other => other,
+        }
+    }
+
+    fn at(self, pointer: impl Into<String>) -> Self {
+        let pointer = pointer.into();
+        if pointer.is_empty() {
+            return self;
+        }
+        Self::At {
+            pointer,
+            error: Box::new(self),
+        }
+    }
+}
+
+/// The place of a field that a check found missing or of the wrong type: the field itself when
+/// `v` holds it, else `v`, the object that lacks it.
+fn field_place(v: &Value, field: &str) -> String {
+    if v.get(field).is_some() {
+        format!("/{}", field.replace('~', "~0").replace('/', "~1"))
+    } else {
+        String::new()
+    }
 }
 
 /// A JSON-RPC error object as a plugin sent it, its shape checked.
@@ -166,16 +231,22 @@ pub fn parse_error_object(v: &Value) -> Result<WireError, ReplyError> {
     let code = v
         .get("code")
         .and_then(Value::as_i64)
-        .ok_or(ReplyError::ErrorCodeMissing)?;
+        .ok_or_else(|| ReplyError::ErrorCodeMissing.at(field_place(v, "code")))?;
     let message = v
         .get("message")
         .and_then(Value::as_str)
-        .ok_or(ReplyError::ErrorMessageMissing)?;
+        .ok_or_else(|| ReplyError::ErrorMessageMissing.at(field_place(v, "message")))?;
     let slopvac_code = v
         .pointer("/data/slopvac_code")
         .and_then(Value::as_str)
         .filter(|s| is_slopvac_code(s))
-        .ok_or(ReplyError::ErrorPluginCode)?;
+        .ok_or_else(|| {
+            let place = match v.get("data") {
+                Some(data) => format!("/data{}", field_place(data, "slopvac_code")),
+                None => String::new(),
+            };
+            ReplyError::ErrorPluginCode.at(place)
+        })?;
     Ok(WireError {
         code,
         message: message.to_owned(),
@@ -222,30 +293,31 @@ pub fn match_entries<'a>(
     let entries = result
         .get("results")
         .and_then(Value::as_array)
-        .ok_or(ReplyError::ResultsMissing)?;
+        .ok_or_else(|| ReplyError::ResultsMissing.at(field_place(result, "results")))?;
     let mut by_id: HashMap<&str, &Value> = HashMap::new();
-    for e in entries {
-        let id = e
-            .get(key)
-            .and_then(Value::as_str)
-            .ok_or_else(|| ReplyError::EntryKeyMissing {
+    for (i, e) in entries.iter().enumerate() {
+        let id = e.get(key).and_then(Value::as_str).ok_or_else(|| {
+            ReplyError::EntryKeyMissing {
                 key: key.to_owned(),
-            })?;
+            }
+            .at(format!("/results/{i}{}", field_place(e, key)))
+        })?;
+        let place = || format!("/results/{i}{}", field_place(e, key));
         if !sent.contains(&id) {
-            return Err(ReplyError::ResultNotRequested { id: id.to_owned() });
+            return Err(ReplyError::ResultNotRequested { id: id.to_owned() }.at(place()));
         }
         if by_id.insert(id, e).is_some() {
-            return Err(ReplyError::ResultDuplicate { id: id.to_owned() });
+            return Err(ReplyError::ResultDuplicate { id: id.to_owned() }.at(place()));
         }
     }
     sent.iter()
         .map(|id| {
-            by_id
-                .get(id)
-                .copied()
-                .ok_or_else(|| ReplyError::ResultMissing {
+            by_id.get(id).copied().ok_or_else(|| {
+                ReplyError::ResultMissing {
                     id: (*id).to_owned(),
-                })
+                }
+                .at("/results")
+            })
         })
         .collect()
 }
@@ -331,6 +403,16 @@ mod tests {
         assert_eq!(read_envelope(&msg, &Overflow::default()), Err(want));
     }
 
+    #[rstest::rstest]
+    #[case::no_jsonrpc(json!({"id": 1, "result": 1}), "")]
+    #[case::wrong_jsonrpc(json!({"jsonrpc": "1.0", "id": 1, "result": 1}), "/jsonrpc")]
+    #[case::bad_id(json!({"jsonrpc": "2.0", "id": 0, "result": 1}), "/id")]
+    #[case::both(json!({"jsonrpc": "2.0", "id": 1}), "")]
+    fn a_broken_envelope_names_its_place(#[case] msg: Value, #[case] pointer: &str) {
+        let err = read_envelope(&msg, &Overflow::default()).unwrap_err();
+        assert_eq!(err.pointer(&msg), pointer);
+    }
+
     #[test]
     fn a_reply_and_an_unsolicited_message_are_told_apart() {
         let reply = json!({"jsonrpc": "2.0", "id": 3, "result": {"a": 1}});
@@ -369,7 +451,11 @@ mod tests {
                 ReplyError::ErrorPluginCode,
             ),
         ] {
-            assert_eq!(parse_error_object(&v), Err(want), "{v}");
+            assert_eq!(
+                parse_error_object(&v).map_err(|e| e.unplaced().clone()),
+                Err(want),
+                "{v}"
+            );
         }
     }
 
@@ -380,12 +466,42 @@ mod tests {
         assert_eq!(got, [&json!({"document": "a"}), &json!({"document": "b"})]);
         let dup = json!({"results": [{"document": "a"}, {"document": "a"}]});
         assert_eq!(
-            match_entries(&dup, "document", &["a"]),
+            match_entries(&dup, "document", &["a"]).map_err(|e| e.unplaced().clone()),
             Err(ReplyError::ResultDuplicate { id: "a".into() })
         );
         assert_eq!(
-            match_entries(&json!({"results": []}), "document", &["a"]),
+            match_entries(&json!({"results": []}), "document", &["a"])
+                .map_err(|e| e.unplaced().clone()),
             Err(ReplyError::ResultMissing { id: "a".into() })
+        );
+    }
+
+    /// An error object's refusal names the field of the wrong type, or the object that lacks
+    /// it.
+    #[rstest::rstest]
+    #[case::code_missing(json!({"message": "m"}), "")]
+    #[case::code_string(json!({"code": "1", "message": "m"}), "/code")]
+    #[case::message_wrong(json!({"code": 1, "message": 2}), "/message")]
+    #[case::no_data(json!({"code": 1, "message": "m"}), "")]
+    #[case::no_code_in_data(json!({"code": 1, "message": "m", "data": {}}), "/data")]
+    #[case::bad_code(json!({"code": 1, "message": "m", "data": {"slopvac_code": "X"}}), "/data/slopvac_code")]
+    fn an_error_object_refusal_names_its_place(#[case] v: Value, #[case] pointer: &str) {
+        assert_eq!(parse_error_object(&v).unwrap_err().pointer(), pointer);
+    }
+
+    /// A batch refusal names the entry, or its id field when the entry holds one.
+    #[rstest::rstest]
+    #[case::no_results(json!({}), "")]
+    #[case::results_not_array(json!({"results": {}}), "/results")]
+    #[case::no_id(json!({"results": [{"document": "a"}, {}]}), "/results/1")]
+    #[case::id_not_string(json!({"results": [{"document": 1}]}), "/results/0/document")]
+    #[case::not_sent(json!({"results": [{"document": "a"}, {"document": "z"}]}), "/results/1/document")]
+    #[case::repeated(json!({"results": [{"document": "a"}, {"document": "a"}]}), "/results/1/document")]
+    #[case::missing(json!({"results": []}), "/results")]
+    fn a_batch_refusal_names_its_place(#[case] v: Value, #[case] pointer: &str) {
+        assert_eq!(
+            match_entries(&v, "document", &["a"]).unwrap_err().pointer(),
+            pointer
         );
     }
 

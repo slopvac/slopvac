@@ -31,6 +31,64 @@ impl RpcError {
     }
 }
 
+/// A value that the host refused, and where it sits.
+///
+/// `pointer` is a JSON Pointer (RFC 6901) to the offending value: relative to the result for a
+/// result that breaks its shape, and relative to the message for a message that breaks the
+/// protocol. It is empty for the whole value. A missing field points at the object that lacks
+/// it, as a JSON Schema validator reports the instance location of `required`. `reason` is
+/// text for people and not an interface; the pointer is the part a caller may compare.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    /// Why, in words. Not an interface.
+    pub reason: String,
+    /// Where: a JSON Pointer to the refused value, or empty for the whole value.
+    pub pointer: String,
+}
+
+impl Refusal {
+    /// A refusal of the whole value.
+    #[must_use]
+    pub fn new(reason: impl Into<String>) -> Self {
+        Self {
+            reason: reason.into(),
+            pointer: String::new(),
+        }
+    }
+
+    /// The same refusal, of the value at `pointer`.
+    #[must_use]
+    pub fn at(mut self, pointer: impl Into<String>) -> Self {
+        self.pointer = pointer.into();
+        self
+    }
+
+    /// The same refusal, seen from the value that holds the refused one at `prefix`.
+    #[must_use]
+    pub fn under(mut self, prefix: &str) -> Self {
+        self.pointer.insert_str(0, prefix);
+        self
+    }
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.reason)
+    }
+}
+
+impl From<String> for Refusal {
+    fn from(reason: String) -> Self {
+        Self::new(reason)
+    }
+}
+
+impl From<&str> for Refusal {
+    fn from(reason: &str) -> Self {
+        Self::new(reason)
+    }
+}
+
 /// Everything that can go wrong when a host talks to a plugin.
 ///
 /// Each variant maps to a `slopvac_code` from plugin-protocol.md section 10.
@@ -74,9 +132,10 @@ pub enum PluginError {
     /// A framing error, a limit breach or a duplicate key.
     #[error("{}", messages::protocol_violation(.0))]
     ProtocolViolation(String),
-    /// A result does not match its schema or breaks a rule such as span bounds.
-    #[error("{}", messages::output_invalid(.0))]
-    OutputInvalid(String),
+    /// A result does not match its schema or breaks a rule such as span bounds. The refusal
+    /// carries the JSON Pointer of the offending value.
+    #[error("{}", messages::output_invalid(&.0.reason))]
+    OutputInvalid(Refusal),
     /// The program did not start.
     #[error("{}", messages::spawn_failed(.0))]
     SpawnFailed(String),
@@ -150,6 +209,27 @@ impl From<&serde_json::Error> for EncodeCause {
 }
 
 impl PluginError {
+    /// The JSON Pointer of the value that an [`PluginError::OutputInvalid`] refused, relative to
+    /// the result; `None` for every other error.
+    #[must_use]
+    pub fn pointer(&self) -> Option<&str> {
+        match self {
+            Self::OutputInvalid(r) => Some(&r.pointer),
+            _ => None,
+        }
+    }
+
+    /// The same error, seen from the value that holds the refused one at `prefix`: an
+    /// [`PluginError::OutputInvalid`] gets `prefix` in front of its pointer, and every other
+    /// error is returned as it is.
+    #[must_use]
+    pub fn under(self, prefix: &str) -> Self {
+        match self {
+            Self::OutputInvalid(r) => Self::OutputInvalid(r.under(prefix)),
+            other => other,
+        }
+    }
+
     /// The stable code for diagnostics and reports.
     #[must_use]
     pub fn slopvac_code(&self) -> &'static str {

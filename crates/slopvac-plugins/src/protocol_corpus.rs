@@ -4,9 +4,10 @@
 //! parsers.
 //!
 //! Every `valid/` file must be accepted. Every `invalid/` file must be rejected, and the
-//! rejection must name the field that `invalid/cases.toml` gives as the instance location.
-//! Host errors carry no JSON Pointer, so the test checks that the diagnostic text contains the
-//! field name at the pointer (see [`needle`]).
+//! JSON Pointer of the host's refusal must equal the instance location that
+//! `invalid/cases.toml` gives, exactly. A file in [`BUDGET_REFUSED`] is refused through a budget
+//! failure instead, which names its budget and no place: the budget must be the last field of
+//! the pointer. No diagnostic text is compared.
 //!
 //! Two kinds of file, as in `docs/contract/README.md`:
 //! - `<Def>--<name>.json` is an instance of `#/$defs/<Def>`. [`DEFS`] maps each `<Def>` to the
@@ -37,15 +38,15 @@ use rstest::rstest;
 use serde_json::Value;
 use slopvac_extract::{Failure, Reply};
 
-use crate::PluginError;
 use crate::binary::{checked, decode_entry};
 use crate::hooks::{
-    Finding, Span, match_entries, parse_completions, parse_edits, parse_error_object, parse_recipe,
-    parse_rendered, parse_score, parse_segments, parse_tags,
+    Finding, Span, entry_place, match_entries, parse_completions, parse_edits, parse_error_object,
+    parse_recipe, parse_rendered, parse_score, parse_segments, parse_tags,
 };
 use crate::host::{Envelope, check_envelope};
-use crate::protocol::{InitializeResult, PluginDeclaration};
+use crate::protocol::{InitializeResult, PluginDeclaration, hook_place};
 use crate::strict;
+use crate::{PluginError, Refusal};
 
 fn corpus() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../schemas/v3/conformance/plugin-protocol")
@@ -300,11 +301,35 @@ fn per_document_entry(
 ) -> Result<(), PluginError> {
     match_entries(result, "document", ids)?
         .into_iter()
-        .try_for_each(each)
+        .try_for_each(|entry| each(entry).map_err(|e| e.under(&entry_place(result, entry))))
+}
+
+/// How the host refused a file.
+#[derive(Debug, PartialEq, Eq)]
+enum Rejection {
+    /// A refusal of the value at this JSON Pointer.
+    At(String),
+    /// A budget failure that the validator made of a successful binary reply, for this budget.
+    Budget(String),
+}
+
+impl From<PluginError> for Rejection {
+    fn from(e: PluginError) -> Self {
+        Self::At(
+            e.pointer()
+                .map_or_else(|| panic!("not a refusal of a value: {e:?}"), str::to_owned),
+        )
+    }
+}
+
+impl From<Refusal> for Rejection {
+    fn from(r: Refusal) -> Self {
+        Self::At(r.pointer)
+    }
 }
 
 /// The host's decode of one binary result entry for a file `length` bytes long.
-fn binary_entry(entry: &Value, length: u64, budget_field: Option<&str>) -> Result<(), PluginError> {
+fn binary_entry(entry: &Value, length: u64) -> Result<(), Rejection> {
     let reply = match decode_entry(entry) {
         // A per-document error outside the four of section 5.5.4 is a valid reply that never
         // reaches the validator.
@@ -314,47 +339,34 @@ fn binary_entry(entry: &Value, length: u64, budget_field: Option<&str>) -> Resul
     // Production calls `checked` for every decoded reply, so a failure the plugin sent is
     // validated too: a mismatched budget limit is refused.
     let sent = matches!(reply, Reply::Failed(_));
-    match checked(length, reply)? {
-        Reply::Failed(Failure::Budget { budget, limit }) if !sent => {
-            if budget_field == Some(budget.as_str()) {
-                // Corpus-test text that never reaches a user (this is a cfg(test) module).
-                // ast-grep-ignore: user-text-literal
-                Err(PluginError::OutputInvalid(format!(
-                    "extract-budget: the `{}` budget of {limit} is exceeded",
-                    budget.as_str()
-                )))
-            } else {
-                // No field name here: a stray budget failure must not match a `cases.toml`
-                // pointer by its text.
-                Err(PluginError::OutputInvalid(
-                    "the validator produced an extract-budget failure that the file does not \
-                     expect"
-                        .to_owned(),
-                ))
-            }
+    match checked(entry, length, reply)? {
+        Reply::Failed(Failure::Budget { budget, .. }) if !sent => {
+            Err(Rejection::Budget(budget.as_str().to_owned()))
         }
         _ => Ok(()),
     }
 }
 
-/// `budget_field` is the last field of the `cases.toml` pointer for a file in
-/// [`BUDGET_REFUSED`], and `None` for every other file. A successful binary reply that the
-/// validator turns into `extract-budget` for that field is the host's refusal of the document.
-/// Any other validator-produced budget failure is an error, so a valid fixture fails when a
-/// host cap regresses. A budget error that the plugin sent is checked like any reply: the
-/// validator keeps it only when its limit matches its budget.
-fn decode(decoder: Decoder, value: &Value, budget_field: Option<&str>) -> Result<(), String> {
+/// The host's decode of one instance of `decoder`. A successful binary reply that the validator
+/// turns into `extract-budget` is a [`Rejection::Budget`], so a valid fixture fails when a host
+/// cap regresses. A budget error that the plugin sent is checked like any reply: the validator
+/// keeps it only when its limit matches its budget.
+fn decode(decoder: Decoder, value: &Value) -> Result<(), Rejection> {
     let text = "x".repeat(usize::try_from(longest_span(value).min(1 << 16)).unwrap());
     let outcome: Result<(), PluginError> = match decoder {
         Decoder::HostBuilt => {
             panic!("{decoder:?} files are listed in a table and never decoded")
         }
-        Decoder::InitializeResult => crate::typed::from_value::<InitializeResult>(value)
-            .map(drop)
-            .map_err(|e| PluginError::OutputInvalid(e.to_string())),
-        Decoder::PluginDeclaration => crate::typed::from_value::<PluginDeclaration>(value)
-            .map(drop)
-            .map_err(|e| PluginError::OutputInvalid(e.to_string())),
+        Decoder::InitializeResult => {
+            return slopvac_plugin::from_value_at::<InitializeResult>(value)
+                .map(drop)
+                .map_err(|e| Rejection::At(hook_place(value, e.pointer)));
+        }
+        Decoder::PluginDeclaration => {
+            return PluginDeclaration::decode(value)
+                .map(drop)
+                .map_err(Rejection::from);
+        }
         Decoder::TagResult => per_document(value, &|e| parse_tags(e, &text).map(drop)),
         Decoder::ExtractResult => per_document(value, &|e| parse_segments(e, &text).map(drop)),
         Decoder::ScoreResult => per_document(value, &|e| parse_score(e).map(drop)),
@@ -390,9 +402,13 @@ fn decode(decoder: Decoder, value: &Value, budget_field: Option<&str>) -> Result
             // file is as long as its longest span.
             let length = longest_span(value);
             let ids = sent_ids(value, "document");
-            per_document_entry(value, &ids, &|entry| {
-                binary_entry(entry, length, budget_field)
-            })
+            let entries = match_entries(value, "document", &ids)?;
+            return entries.into_iter().try_for_each(|entry| {
+                binary_entry(entry, length).map_err(|r| match r {
+                    Rejection::At(p) => Rejection::At(format!("{}{p}", entry_place(value, entry))),
+                    budget @ Rejection::Budget(_) => budget,
+                })
+            });
         }
         Decoder::CompleteResult => {
             let ids = sent_ids(value, "item");
@@ -401,16 +417,16 @@ fn decode(decoder: Decoder, value: &Value, budget_field: Option<&str>) -> Result
         Decoder::RecipeResult => parse_recipe(value).map(drop),
         Decoder::RenderResult => parse_rendered(value).map(drop),
     };
-    outcome.map_err(|e| e.to_string())
+    outcome.map_err(Rejection::from)
 }
 
 /// The host's decode of one corpus file: the frame body through `strict::parse`, then the
 /// check for the file's kind. The caller has already left out the files in the two tables.
-fn host_decode(name: &str, bytes: &[u8], budget_field: Option<&str>) -> Result<(), String> {
+fn host_decode(name: &str, bytes: &[u8]) -> Result<(), Rejection> {
     let value = strict::parse(bytes)?;
     if let Some(def) = def_of(name) {
         let decoder = lookup(DEFS, def).unwrap_or_else(|| panic!("{name}: no DEFS row for {def}"));
-        return decode(decoder, &value, budget_field);
+        return decode(decoder, &value);
     }
     match check_envelope(&value)? {
         // A well-formed error object is a valid reply.
@@ -419,7 +435,7 @@ fn host_decode(name: &str, bytes: &[u8], budget_field: Option<&str>) -> Result<(
             reply: Err(PluginError::Rpc(_)),
             ..
         } => Ok(()),
-        Envelope::Reply { reply: Err(e), .. } => Err(e.to_string()),
+        Envelope::Reply { reply: Err(e), .. } => Err(e.into()),
         Envelope::Reply {
             reply: Ok(result), ..
         } => {
@@ -428,146 +444,14 @@ fn host_decode(name: &str, bytes: &[u8], budget_field: Option<&str>) -> Result<(
                 .find(|(n, _)| *n == name)
                 .unwrap_or_else(|| panic!("{name}: no RESPONSES row for this reply"))
                 .1;
-            decoder.map_or(Ok(()), |d| decode(d, &result.value, budget_field))
+            decoder.map_or(Ok(()), |d| {
+                decode(d, &result.value).map_err(|r| match r {
+                    Rejection::At(p) => Rejection::At(format!("/result{p}")),
+                    budget @ Rejection::Budget(_) => budget,
+                })
+            })
         }
     }
-}
-
-/// Files whose diagnostic cannot contain the last field of the `cases.toml` pointer, with the
-/// text that pins each one. The host's errors carry no JSON Pointer. Two shapes occur:
-/// - `cases.toml` points at the parent object of a missing field, and the host names the
-///   missing field.
-/// - The host names the offending value or variant, not the field.
-const PINNED: &[(&str, &str)] = &[
-    // Missing field: the pointer is the parent object.
-    ("CompleteResult--without-model.json", "`model`"),
-    (
-        "ExtractResult--segment-without-context.json",
-        "missing field `context`",
-    ),
-    ("FixResult--edit-without-text.json", "missing field `text`"),
-    (
-        "FixResult--edit-without-finding.json",
-        "missing field `finding`",
-    ),
-    (
-        "FixResult--whole-document-edit-without-finding.json",
-        "missing field `finding`",
-    ),
-    (
-        "InitializeResult--hook-without-id.json",
-        "missing field `id`",
-    ),
-    (
-        "InitializeResult--requires-network-missing.json",
-        "missing field `requiresNetwork`",
-    ),
-    (
-        "PluginDeclaration--hook-without-id.json",
-        "missing field `id`",
-    ),
-    ("RecipeResult--write-without-content.json", "has no content"),
-    (
-        "TagResult--result-without-document.json",
-        "no string `document`",
-    ),
-    ("TagResult--span-end-missing.json", "missing field `end`"),
-    // Binary extractor: the host rejects at the entry and says why, without naming the field.
-    (
-        "BinaryExtractResult--budget-as-outcome.json",
-        "unknown variant `budget`",
-    ),
-    (
-        "BinaryExtractResult--declined-without-reason.json",
-        "reason for declining",
-    ),
-    (
-        "BinaryExtractResult--error-with-segments.json",
-        "holds an error and a result",
-    ),
-    (
-        "BinaryExtractResult--error-with-unsupported.json",
-        "holds an error and a result",
-    ),
-    (
-        "BinaryExtractResult--outcome-and-error.json",
-        "holds an error and a result",
-    ),
-    (
-        "BinaryExtractResult--extracted-without-segments.json",
-        "has no segments",
-    ),
-    (
-        "BinaryExtractResult--media-type-too-long.json",
-        "media type is longer",
-    ),
-    (
-        "BinaryExtractResult--negative-span.json",
-        "integer `-1`, expected u64",
-    ),
-    (
-        "BinaryExtractResult--no-source-with-unsupported.json",
-        "lists skipped content",
-    ),
-    (
-        "BinaryExtractResult--segment-without-part.json",
-        "missing field `part`",
-    ),
-    (
-        "BinaryExtractResult--segment-without-role.json",
-        "missing field `role`",
-    ),
-    (
-        "BinaryExtractResult--unsupported-as-error.json",
-        "extract-unsupported notice",
-    ),
-    (
-        "BinaryExtractResult--unsupported-without-part.json",
-        "missing field `part`",
-    ),
-    (
-        "BinaryExtractResult--without-outcome.json",
-        "missing field `outcome`",
-    ),
-    (
-        "InitializeResult--binary-extractor-without-formats.json",
-        "must list its formats",
-    ),
-    (
-        "PluginDeclaration--binary-extractor-without-formats.json",
-        "must list its formats",
-    ),
-    // The text names the value or variant, not the field.
-    ("id-above-2-53.json", "integer 9007199254740992 outside"),
-    (
-        "error-code-below-range.json",
-        "integer -9007199254740992 outside",
-    ),
-    (
-        "FixResult--negative-finding.json",
-        "integer `-1`, expected u64",
-    ),
-    (
-        "RecipeResult--unknown-action.json",
-        "unknown variant `chmod`",
-    ),
-    (
-        "TagResult--negative-span.json",
-        "integer `-1`, expected u64",
-    ),
-];
-
-/// The text that the host's diagnostic must contain: a pinned text, else the last field name of
-/// the pointer. An empty pointer means the root or any location, with no requirement.
-fn needle(name: &str, pointer: &str) -> String {
-    if let Some((_, text)) = PINNED.iter().find(|(n, _)| *n == name) {
-        return (*text).to_owned();
-    }
-    pointer
-        .rsplit('/')
-        .find(|s| !s.is_empty() && s.parse::<u64>().is_err())
-        .unwrap_or_default()
-        .to_owned()
 }
 
 /// The last field of a `cases.toml` pointer, the one a budget failure must name.
@@ -575,19 +459,6 @@ fn field_of(pointer: &str) -> Option<&str> {
     pointer
         .rsplit('/')
         .find(|s| !s.is_empty() && s.parse::<u64>().is_err())
-}
-
-/// Whether `haystack` holds `needle` as a whole token: the characters around it are not letters,
-/// digits or underscores. This stops `id` from matching inside `outside`.
-fn contains_token(haystack: &str, needle: &str) -> bool {
-    let word = |c: char| c.is_alphanumeric() || c == '_';
-    haystack.match_indices(needle).any(|(at, _)| {
-        let before = haystack[..at].chars().next_back();
-        let after = haystack[at + needle.len()..].chars().next();
-        let left_ok = !(needle.chars().next().is_some_and(word) && before.is_some_and(word));
-        let right_ok = !(needle.chars().next_back().is_some_and(word) && after.is_some_and(word));
-        left_ok && right_ok
-    })
 }
 
 /// Messages that the host sends to a plugin (plugin-protocol.md sections 3 and 5.1). The last
@@ -638,8 +509,8 @@ fn valid_file_is_accepted(
         return;
     }
     let bytes = fs::read(&path).expect("read case");
-    if let Err(e) = host_decode(&name, &bytes, None) {
-        panic!("{name} should be accepted: {e}");
+    if let Err(e) = host_decode(&name, &bytes) {
+        panic!("{name} should be accepted: {e:?}");
     }
 }
 
@@ -659,17 +530,15 @@ fn invalid_file_is_rejected_at_its_location(
             || panic!("{name} is missing from cases.toml"),
             str::to_owned,
         );
-    let budget_field = listed(BUDGET_REFUSED, &dir_name(&path), &name)
-        .then(|| field_of(&pointer))
-        .flatten();
-    let Err(diagnostic) = host_decode(&name, &bytes, budget_field) else {
+    let want = if listed(BUDGET_REFUSED, &dir_name(&path), &name) {
+        Rejection::Budget(field_of(&pointer).unwrap_or_default().to_owned())
+    } else {
+        Rejection::At(pointer.clone())
+    };
+    let Err(got) = host_decode(&name, &bytes) else {
         panic!("{name} should be rejected at `{pointer}`, but the host accepted it");
     };
-    let field = needle(&name, &pointer);
-    assert!(
-        contains_token(&diagnostic, &field),
-        "{name}: cases.toml says `{pointer}`; the host rejected it without naming `{field}`: {diagnostic}"
-    );
+    assert_eq!(got, want, "{name}");
 }
 
 #[rstest]
@@ -800,12 +669,6 @@ fn a_reply_in_host_built_fails_the_check() {
 fn another_file_in_the_ignored_table_fails_the_check() {
     assert!(!eligible_ignored("response-initialize.json"));
     assert!(eligible_ignored("response-null-id-success.json"));
-}
-
-#[test]
-fn a_field_name_matches_only_as_a_whole_token() {
-    assert!(!contains_token("integer 9 outside range", "id"));
-    assert!(contains_token("missing field `id`", "id"));
 }
 
 #[test]

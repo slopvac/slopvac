@@ -12,11 +12,11 @@ use base64::engine::general_purpose::STANDARD;
 use serde::Deserialize;
 use serde_json::Value;
 use slopvac_extract::{
-    BinaryFormat, BudgetName, ByteSpan, DeclineReason, Extraction, Extractor, Failure,
+    BinaryFormat, BudgetName, ByteSpan, DeclineReason, Extraction, Extractor, Failure, FieldFault,
     InvalidReason, ReadOutcome, Reply, Segment, Unsupported, ValidationError, validate,
 };
 
-use crate::error::{PluginError, RpcError};
+use crate::error::{PluginError, Refusal, RpcError};
 use crate::error_codes::{
     BINARY_ENCRYPTED, BINARY_INPUT_DECLINED, EXTRACT_BUDGET, EXTRACT_MALFORMED, EXTRACT_UNSUPPORTED,
 };
@@ -187,6 +187,12 @@ impl From<WireRead> for Extraction {
 /// reason in the closed list, or a budget name and limit.
 fn failure_of(error: &RpcError) -> Option<Result<Failure, PluginError>> {
     let data = |key: &str| error.data.get(key);
+    // The place of a missing or mistyped `data` member: the member when `data` holds it, else
+    // `data`, the object that lacks it.
+    let place = |key: &str| match data(key) {
+        Some(_) => format!("/error/data/{key}"),
+        None => "/error/data".to_owned(),
+    };
     let failure = match error.code_name() {
         BINARY_INPUT_DECLINED => data("reason")
             .and_then(Value::as_str)
@@ -197,6 +203,7 @@ fn failure_of(error: &RpcError) -> Option<Result<Failure, PluginError>> {
                     Extractor::Plugin,
                     InvalidReason::DeclineReason,
                 ))
+                .under(&place("reason"))
             }),
         EXTRACT_MALFORMED => Ok(Failure::Malformed),
         BINARY_ENCRYPTED => Ok(Failure::Encrypted),
@@ -208,11 +215,19 @@ fn failure_of(error: &RpcError) -> Option<Result<Failure, PluginError>> {
                 limit,
             })
             .ok_or_else(|| {
+                let field = if data("budget").and_then(Value::as_str).is_none() {
+                    "budget"
+                } else {
+                    "limit"
+                };
                 PluginError::OutputInvalid(
-                    HostText::BinaryErrorData {
-                        code: EXTRACT_BUDGET.to_owned(),
-                    }
-                    .to_string(),
+                    Refusal::new(
+                        HostText::BinaryErrorData {
+                            code: EXTRACT_BUDGET.to_owned(),
+                        }
+                        .to_string(),
+                    )
+                    .at(place(field)),
                 )
             }),
         _ => return None,
@@ -221,7 +236,46 @@ fn failure_of(error: &RpcError) -> Option<Result<Failure, PluginError>> {
 }
 
 fn output_invalid(error: &ValidationError) -> PluginError {
-    PluginError::OutputInvalid(error.to_string())
+    PluginError::OutputInvalid(Refusal::new(error.to_string()))
+}
+
+/// The member of a segment or skipped-content entry that `fault` names.
+fn fault_field(fault: FieldFault) -> &'static str {
+    match fault {
+        FieldFault::PartEmpty | FieldFault::PartCharacter => "/part",
+        FieldFault::LocatorEmpty | FieldFault::LocatorCharacter => "/locator",
+        FieldFault::SpanReversed | FieldFault::SpanBeyondFile => "/span",
+        FieldFault::TextEmpty => "/text",
+        FieldFault::Context => "/context",
+        FieldFault::Role | FieldFault::RoleLength => "/role",
+        FieldFault::Kind => "/kind",
+        FieldFault::MediaTypeEmpty | FieldFault::MediaTypeLength => "/media_type",
+        _ => "",
+    }
+}
+
+/// The place in `entry`, the wire result entry, of the value that the validator refused for
+/// `reason`. An ordinal is 1-based; a list the entry lacks is the entry itself.
+fn invalid_place(entry: &Value, reason: &InvalidReason) -> String {
+    let item = |list: &str, ordinal: usize, field: &str| {
+        format!("/{list}/{}{field}", ordinal.saturating_sub(1))
+    };
+    match reason {
+        InvalidReason::NoSegments if entry.get("segments").is_none() => String::new(),
+        InvalidReason::NoSegments | InvalidReason::SegmentsNotAllowed(_) => "/segments".into(),
+        InvalidReason::UnsupportedNotAllowed => "/unsupported".into(),
+        InvalidReason::Segment { ordinal, fault } => {
+            item("segments", *ordinal, fault_field(*fault))
+        }
+        InvalidReason::Unsupported { ordinal, fault } => {
+            item("unsupported", *ordinal, fault_field(*fault))
+        }
+        InvalidReason::DuplicateSegment { ordinal, .. }
+        | InvalidReason::DuplicateLocator { ordinal, .. } => item("segments", *ordinal, "/locator"),
+        InvalidReason::BudgetLimit { .. } => "/error/data/limit".into(),
+        InvalidReason::DeclineReason => "/error/data/reason".into(),
+        _ => String::new(),
+    }
 }
 
 /// The reply that one result entry holds, before validation.
@@ -235,16 +289,16 @@ pub(crate) fn decode_entry(entry: &Value) -> Result<Reply, PluginError> {
         return from::<WireRead>(entry, "binary result").map(|r| Reply::Read(r.into()));
     };
     if READ_KEYS.iter().any(|k| entry.get(k).is_some()) {
-        return Err(PluginError::OutputInvalid(
-            HostPhrase::BinaryEntryMixed.as_static().to_owned(),
-        ));
+        return Err(PluginError::OutputInvalid(Refusal::new(
+            HostPhrase::BinaryEntryMixed.as_static(),
+        )));
     }
-    let error = parse_error_object(error)?;
+    let error = parse_error_object(error).map_err(|e| e.under("/error"))?;
     // Section 5.5.4: `extract-unsupported` is a host notice, never a per-document error. The
     // label is refused before the number is mapped, whatever the number is.
     if error.plugin_code == EXTRACT_UNSUPPORTED {
         return Err(PluginError::OutputInvalid(
-            HostPhrase::BinaryErrorNotice.as_static().to_owned(),
+            Refusal::new(HostPhrase::BinaryErrorNotice.as_static()).at("/error/data/slopvac_code"),
         ));
     }
     match failure_of(&error) {
@@ -253,16 +307,22 @@ pub(crate) fn decode_entry(entry: &Value) -> Result<Reply, PluginError> {
     }
 }
 
-/// Pass `reply` through the shared validator. A breached budget, the locator cap included,
-/// fails the document with `extract-budget` (section 5.5.5). Any other broken rule is
-/// `plugin-output-invalid`.
-pub(crate) fn checked(byte_length: u64, reply: Reply) -> Result<Reply, PluginError> {
+/// Pass `reply`, decoded from the result entry `entry`, through the shared validator. A
+/// breached budget, the locator cap included, fails the document with `extract-budget`
+/// (section 5.5.5). Any other broken rule is `plugin-output-invalid` at its place in `entry`.
+pub(crate) fn checked(entry: &Value, byte_length: u64, reply: Reply) -> Result<Reply, PluginError> {
     match validate(byte_length, reply.clone(), Extractor::Plugin) {
         Ok(_) => Ok(reply),
         Err(ValidationError::Budget { budget, limit }) => {
             Ok(Reply::Failed(Failure::Budget { budget, limit }))
         }
-        Err(e) => Err(output_invalid(&e)),
+        Err(e) => {
+            let place = match &e {
+                ValidationError::Invalid { reason, .. } => invalid_place(entry, reason),
+                _ => String::new(),
+            };
+            Err(output_invalid(&e).under(&place))
+        }
     }
 }
 
@@ -354,12 +414,14 @@ impl Plugin {
         let frame = Outgoing::held(body, held);
         let result = self.call_frame(kind, hook, id, frame, deadline)?;
         let entries = match_entries(&result.value, "document", &[DOCUMENT_ID])?;
-        let reply = entries.first().map_or_else(unreachable_entry, |entry| {
-            // One document, so its entry is the only one in `results`.
-            let overflow = result.overflow.under("/results/0");
-            hooks::checked(entry, &overflow, decode_entry)
-        })?;
-        checked(length, reply)
+        let Some(entry) = entries.first() else {
+            return unreachable_entry();
+        };
+        // One document, so its entry is the only one in `results`.
+        let overflow = result.overflow.under("/results/0");
+        hooks::checked(entry, &overflow, decode_entry)
+            .and_then(|reply| checked(entry, length, reply))
+            .map_err(|e| e.under("/results/0"))
     }
 
     /// Refuse a format that the offered hook does not list (section 5.5.1). A hook that was not
@@ -388,10 +450,13 @@ impl Plugin {
 /// `match_entries` returns one entry per sent id, so a request with one document has one.
 pub(crate) fn unreachable_entry() -> Result<Reply, PluginError> {
     Err(PluginError::OutputInvalid(
-        HostText::ResultMissing {
-            id: DOCUMENT_ID.to_owned(),
-        }
-        .to_string(),
+        Refusal::new(
+            HostText::ResultMissing {
+                id: DOCUMENT_ID.to_owned(),
+            }
+            .to_string(),
+        )
+        .at("/results"),
     ))
 }
 
@@ -648,7 +713,7 @@ mod tests {
         #[case] failure: Failure,
     ) {
         let reply = decode_entry(&error_entry(code, name, &data)).unwrap();
-        assert_eq!(checked(8, reply.clone()).unwrap(), reply);
+        assert_eq!(checked(&Value::Null, 8, reply.clone()).unwrap(), reply);
         assert_eq!(reply, Reply::Failed(failure.clone()));
         assert_eq!(failure.code(), name);
         assert_eq!(failure.rpc_code(), code);
@@ -683,7 +748,7 @@ mod tests {
             &json!({"budget": "part", "limit": 5}),
         );
         let reply = decode_entry(&entry).unwrap();
-        let error = checked(8, reply).unwrap_err();
+        let error = checked(&Value::Null, 8, reply).unwrap_err();
         assert_eq!(error.slopvac_code(), "plugin-output-invalid", "{error}");
     }
 
@@ -758,7 +823,7 @@ mod tests {
         let mut entry = body;
         entry["document"] = json!(DOCUMENT_ID);
         let reply = decode_entry(&entry).unwrap();
-        let error = checked(8, reply).unwrap_err();
+        let error = checked(&Value::Null, 8, reply).unwrap_err();
         assert_eq!(error.slopvac_code(), "plugin-output-invalid", "{error}");
     }
 
@@ -767,7 +832,7 @@ mod tests {
         let entry = json!({"document": DOCUMENT_ID, "outcome": "extracted", "x-extra": 1,
             "segments": [segment("a")],
             "unsupported": [{"part": "word/media/image1.emf", "media_type": "image/x-emf"}]});
-        let reply = checked(8, decode_entry(&entry).unwrap()).unwrap();
+        let reply = checked(&Value::Null, 8, decode_entry(&entry).unwrap()).unwrap();
         let Reply::Read(extraction) = reply else {
             panic!("a read");
         };
@@ -784,7 +849,9 @@ mod tests {
         let mut sent = segment("a");
         sent["kind"] = json!("element");
         let entry = json!({"document": DOCUMENT_ID, "outcome": "extracted", "segments": [sent]});
-        let Reply::Read(extraction) = checked(8, decode_entry(&entry).unwrap()).unwrap() else {
+        let Reply::Read(extraction) =
+            checked(&Value::Null, 8, decode_entry(&entry).unwrap()).unwrap()
+        else {
             panic!("a read");
         };
         assert_eq!(extraction.segments[0].kind.as_deref(), Some("element"));
@@ -814,7 +881,7 @@ mod tests {
             assert_eq!(sent, case["sent_chars"].as_u64().unwrap(), "{id}");
             let entry = json!({"document": DOCUMENT_ID, "outcome": "extracted",
                 "segments": [segment(&locator)]});
-            let reply = checked(8, decode_entry(&entry).unwrap()).unwrap();
+            let reply = checked(&Value::Null, 8, decode_entry(&entry).unwrap()).unwrap();
             let expected = &case["expected"];
             if expected == "accepted" {
                 assert!(matches!(reply, Reply::Read(_)), "{id}");
@@ -851,7 +918,7 @@ mod tests {
     fn a_locator_over_the_sent_limit_fails_the_document_with_its_limit() {
         let entry = json!({"document": DOCUMENT_ID, "outcome": "extracted",
             "segments": [segment(&"a".repeat(1025))]});
-        let reply = checked(8, decode_entry(&entry).unwrap()).unwrap();
+        let reply = checked(&Value::Null, 8, decode_entry(&entry).unwrap()).unwrap();
         let locator = Failure::Budget {
             budget: BudgetName::Locator,
             limit: 1024,
@@ -891,7 +958,7 @@ mod tests {
         for case in cases {
             let id = &case["id"];
             let reply = decode_entry(&case["result"])
-                .and_then(|reply| checked(ANY_LENGTH, reply))
+                .and_then(|reply| checked(&Value::Null, ANY_LENGTH, reply))
                 .unwrap_or_else(|e| panic!("{id}: {e}"));
             let error = case["result"].get("error");
             match (&reply, error) {
@@ -921,7 +988,7 @@ mod tests {
         assert_eq!(plugin.len(), 1);
         for case in plugin {
             let entry = json!({"document": DOCUMENT_ID, "outcome": "extracted"});
-            let error = checked(1, decode_entry(&entry).unwrap()).unwrap_err();
+            let error = checked(&Value::Null, 1, decode_entry(&entry).unwrap()).unwrap_err();
             assert!(matches!(error, PluginError::OutputInvalid(_)), "{error:?}");
             assert_eq!(json!(error.slopvac_code()), case["code"], "{}", case["id"]);
         }
@@ -936,7 +1003,7 @@ mod tests {
             let id = &entry["document"];
             let sent = documents.iter().find(|d| d["id"] == *id).unwrap();
             let length = sent["byte_length"].as_u64().unwrap();
-            let reply = checked(length, decode_entry(entry).unwrap()).unwrap();
+            let reply = checked(&Value::Null, length, decode_entry(entry).unwrap()).unwrap();
             if id == declined {
                 let failure = Failure::Declined(DeclineReason::UnknownFormat);
                 assert_eq!(

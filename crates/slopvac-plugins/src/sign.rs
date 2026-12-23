@@ -616,7 +616,7 @@ pub(crate) fn parse_canonical<T: serde::de::DeserializeOwned>(
     if bytes.len() > max {
         return Err(SignError::StatementTooLarge);
     }
-    let value = strict::parse(bytes).map_err(SignError::InvalidStatement)?;
+    let value = strict::parse(bytes).map_err(|r| SignError::InvalidStatement(r.reason))?;
     if canonical_json(&value) != bytes {
         return Err(SignError::NotCanonical(
             SignPhrase::Reencoding.as_static().into(),

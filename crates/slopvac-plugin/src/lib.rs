@@ -69,4 +69,4 @@ pub use strict::{
     MAX_DEPTH, MAX_SAFE_INTEGER, Overflow, StrictError, StrictRule, parse as parse_strict,
     parse_wire,
 };
-pub use typed::from_value;
+pub use typed::{DecodeError, from_value, from_value_at};

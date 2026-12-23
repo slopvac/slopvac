@@ -699,7 +699,7 @@ mod tests {
                 stderr: s(),
             },
             PluginError::ProtocolViolation(s()),
-            PluginError::OutputInvalid(s()),
+            PluginError::OutputInvalid(s().into()),
             PluginError::SpawnFailed(s()),
             PluginError::LauncherNotInstalled,
             PluginError::DeclarationMismatch(s()),

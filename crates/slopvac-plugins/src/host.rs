@@ -33,7 +33,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::budget::RunBudget;
-use crate::error::{PluginError, StartError};
+use crate::error::{PluginError, Refusal, StartError};
 use crate::frame::{FrameError, frame_header, read_frame_with};
 use crate::hooks::{checked, parse_error_object};
 use crate::in_flight::{InFlightBudget, Reservation};
@@ -720,7 +720,7 @@ impl Shared {
                 charged.map(|()| false)
             }
         };
-        let (id, reply) = match read_envelope(msg, overflow)? {
+        let (id, reply) = match read_envelope(msg, overflow).map_err(|r| r.reason)? {
             Envelope::Unsolicited => return unmatched(unsolicited),
             Envelope::Reply { id, reply } => (id, reply),
         };
@@ -780,15 +780,16 @@ pub(crate) enum Envelope {
 /// # Errors
 /// The reason the message breaks the protocol.
 #[cfg(any(test, feature = "fuzzing"))]
-pub(crate) fn check_envelope(msg: &Value) -> Result<Envelope, String> {
+pub(crate) fn check_envelope(msg: &Value) -> Result<Envelope, Refusal> {
     read_envelope(msg, &Overflow::default())
 }
 
 /// `check_envelope` for a message whose out-of-range numbers sit at `overflow`. One in the
 /// id breaks the envelope; one in the error object fails that reply; one in the result goes
 /// with it to the typed reader.
-fn read_envelope(msg: &Value, overflow: &Overflow) -> Result<Envelope, String> {
-    let envelope = slopvac_plugin::read_envelope(msg, overflow).map_err(envelope_text)?;
+fn read_envelope(msg: &Value, overflow: &Overflow) -> Result<Envelope, Refusal> {
+    let envelope = slopvac_plugin::read_envelope(msg, overflow)
+        .map_err(|e| Refusal::new(envelope_text(e)).at(e.pointer(msg)))?;
     let slopvac_plugin::Envelope::Reply { id, body } = envelope else {
         return Ok(Envelope::Unsolicited);
     };
@@ -796,14 +797,14 @@ fn read_envelope(msg: &Value, overflow: &Overflow) -> Result<Envelope, String> {
         slopvac_plugin::ReplyBody::Error(e) => Err(
             match checked(e, &overflow.under("/error"), parse_error_object) {
                 Ok(rpc) => PluginError::Rpc(rpc),
-                Err(e) => e,
+                Err(e) => e.under("/error"),
             },
         ),
         slopvac_plugin::ReplyBody::Result(r) => Ok(Wire {
             value: r.clone(),
             overflow: overflow.under("/result"),
         }),
-        _ => return Err(HostPhrase::ResultOrError.as_static().into()),
+        _ => return Err(Refusal::new(HostPhrase::ResultOrError.as_static())),
     };
     Ok(Envelope::Reply { id, reply })
 }
@@ -832,7 +833,7 @@ fn envelope_text(e: slopvac_plugin::EnvelopeError) -> String {
 #[doc(hidden)]
 #[cfg(feature = "fuzzing")]
 pub fn check_envelope_for_fuzzing(msg: &Value) -> Result<(), String> {
-    check_envelope(msg).map(drop)
+    check_envelope(msg).map(drop).map_err(|r| r.reason)
 }
 
 /// Counts every byte read from the stream, charges it to the whole-run
@@ -902,7 +903,7 @@ fn reader_loop(shared: &Shared, stdout: impl Read, limits_ready: &Receiver<()>) 
                 }
                 let (msg, overflow) = match strict::parse_wire(&body) {
                     Ok(v) => v,
-                    Err(m) => return shared.violation(m),
+                    Err(m) => return shared.violation(m.reason),
                 };
                 match shared.dispatch(&msg, &overflow, &mut unsolicited) {
                     Err(m) => return shared.violation(m),
@@ -1614,7 +1615,7 @@ fn check_reply(
         }
     }
     let hooks = offered_hooks(&caps.hooks, cfg, decl).map_err(mismatch)?;
-    let out = |m: String| PluginError::OutputInvalid(messages::named(&spec.name, &m));
+    let out = |m: String| PluginError::OutputInvalid(messages::named(&spec.name, &m).into());
     let l = reply.limits;
     let max_msg = usize::try_from(l.max_message_bytes)
         .ok()
@@ -1740,23 +1741,30 @@ impl Plugin {
             .overflow
             .is_read_by(&result.value, |v| InitializeResult::deserialize(v))
         {
-            return Err(PluginError::OutputInvalid(messages::named(
-                &spec.name,
-                &HostText::InitializeResult {
-                    error: StrictPhrase::NonFinite.as_static().to_owned(),
-                }
-                .to_string(),
-            )));
+            return Err(PluginError::OutputInvalid(
+                messages::named(
+                    &spec.name,
+                    &HostText::InitializeResult {
+                        error: StrictPhrase::NonFinite.as_static().to_owned(),
+                    }
+                    .to_string(),
+                )
+                .into(),
+            ));
         }
-        let reply: InitializeResult = crate::typed::from_value(&result.value).map_err(|e| {
-            PluginError::OutputInvalid(messages::named(
-                &spec.name,
-                &HostText::InitializeResult {
-                    error: e.to_string(),
-                }
-                .to_string(),
-            ))
-        })?;
+        let reply: InitializeResult =
+            slopvac_plugin::from_value_at(&result.value).map_err(|e| {
+                PluginError::OutputInvalid(
+                    Refusal::new(messages::named(
+                        &spec.name,
+                        &HostText::InitializeResult {
+                            error: e.error.to_string(),
+                        }
+                        .to_string(),
+                    ))
+                    .at(crate::protocol::hook_place(&result.value, e.pointer)),
+                )
+            })?;
         let negotiated = check_reply(spec, cfg, &reply)?;
         conn.shared
             .max_body

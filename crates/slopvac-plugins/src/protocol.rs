@@ -3,6 +3,7 @@
 //! Shapes follow `schemas/v3/plugin-protocol.schema.json`. Unknown fields are
 //! ignored in every message (plugin-protocol.md section 9).
 
+use crate::messages::host::HostPhrase;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -223,87 +224,111 @@ fn formats_have_shape(formats: &[String]) -> bool {
     !formats.is_empty() && formats.iter().all(|f| seen.insert(f.as_str()))
 }
 
+/// `formats` and the claim lists as found: a list of strings, or any other value, which only
+/// the hook kind that reads the field refuses.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Formats {
+    List(Vec<String>),
+    Other(serde::de::IgnoredAny),
+}
+
+/// A key that is present, `null` included, is `Some`: only an absent key is `None`, so an
+/// explicit `null` claim list is refused as the schema refuses it.
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Formats>, D::Error> {
+    Formats::deserialize(d).map(Some)
+}
+
+/// A hook declaration as found, before the rules that depend on its kind.
+#[derive(Deserialize)]
+struct HookWire {
+    kind: String,
+    id: String,
+    #[serde(default, deserialize_with = "present")]
+    formats: Option<Formats>,
+    #[serde(default, deserialize_with = "present")]
+    tags: Option<Formats>,
+    #[serde(default, deserialize_with = "present")]
+    suffixes: Option<Formats>,
+    #[serde(default, deserialize_with = "present")]
+    harnesses: Option<Formats>,
+}
+
+/// The first rule that a decoded hook declaration breaks: the place of the refused value below
+/// the hook, and the phrase that names the rule.
+fn hook_fault(w: &HookWire) -> Option<(&'static str, HostPhrase)> {
+    let bad_claim = |found: &Option<Formats>| match found {
+        None => false,
+        Some(Formats::List(list)) => !formats_have_shape(list),
+        Some(Formats::Other(_)) => true,
+    };
+    if !crate::hooks::is_kebab(&w.id) {
+        return Some(("/id", HostPhrase::HookIdShape));
+    }
+    let parsed = HookKind::parse(&w.kind);
+    for (kind, field, found) in [
+        (HookKind::Tagger, "/tags", &w.tags),
+        (HookKind::Extractor, "/suffixes", &w.suffixes),
+        (HookKind::Recipe, "/harnesses", &w.harnesses),
+    ] {
+        if parsed == Some(kind) && bad_claim(found) {
+            return Some((field, HostPhrase::HookClaimsShape));
+        }
+    }
+    if w.kind == HookKind::BinaryExtractor.as_str() {
+        match &w.formats {
+            Some(Formats::List(list)) if formats_have_shape(list) => {}
+            Some(_) => return Some(("/formats", HostPhrase::BinaryFormatsShape)),
+            None => return Some(("", HostPhrase::BinaryFormatsShape)),
+        }
+    }
+    None
+}
+
+/// The place, below the hook declaration `hook`, of the value whose rule the decode of
+/// [`HookDecl`] refused, or `""` when the hook breaks none of those rules.
+pub(crate) fn hook_fault_place(hook: &serde_json::Value) -> &'static str {
+    crate::typed::from_value::<HookWire>(hook)
+        .ok()
+        .and_then(|w| hook_fault(&w))
+        .map_or("", |(place, _)| place)
+}
+
 impl<'de> Deserialize<'de> for HookDecl {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        /// `formats` as found: a list of strings, or any other value, which only a
-        /// `binary-extractor` hook refuses.
-        #[derive(Deserialize)]
-        #[serde(untagged)]
-        enum Formats {
-            List(Vec<String>),
-            Other(serde::de::IgnoredAny),
-        }
-
-        /// A key that is present, `null` included, is `Some`: only an absent key is `None`, so
-        /// an explicit `null` claim list is refused as the schema refuses it.
-        fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Formats>, D::Error> {
-            Formats::deserialize(d).map(Some)
-        }
-
-        #[derive(Deserialize)]
-        struct Wire {
-            kind: String,
-            id: String,
-            #[serde(default, deserialize_with = "present")]
-            formats: Option<Formats>,
-            #[serde(default, deserialize_with = "present")]
-            tags: Option<Formats>,
-            #[serde(default, deserialize_with = "present")]
-            suffixes: Option<Formats>,
-            #[serde(default, deserialize_with = "present")]
-            harnesses: Option<Formats>,
-        }
-
         /// A claim list as found on its own kind: absent is empty, and a list keeps its values.
-        /// Any other value, an empty or repeating list included, is refused.
-        fn claim<E: serde::de::Error>(found: Option<Formats>) -> Result<Vec<String>, E> {
+        fn claim(found: Option<Formats>) -> Vec<String> {
             match found {
-                None => Ok(Vec::new()),
-                Some(Formats::List(list)) if formats_have_shape(&list) => Ok(list),
-                Some(_) => Err(E::custom(
-                    crate::messages::host::HostPhrase::HookClaimsShape.as_static(),
-                )),
+                Some(Formats::List(list)) => list,
+                _ => Vec::new(),
             }
         }
 
-        let Wire {
+        let wire = HookWire::deserialize(deserializer)?;
+        if let Some((_, phrase)) = hook_fault(&wire) {
+            return Err(serde::de::Error::custom(phrase.as_static()));
+        }
+        let HookWire {
             kind,
             id,
             formats,
             tags,
             suffixes,
             harnesses,
-        } = Wire::deserialize(deserializer)?;
-        if !crate::hooks::is_kebab(&id) {
-            return Err(serde::de::Error::custom(
-                crate::messages::host::HostPhrase::HookIdShape.as_static(),
-            ));
-        }
+        } = wire;
         let parsed = HookKind::parse(&kind);
-        let tags = if parsed == Some(HookKind::Tagger) {
-            claim(tags)?
-        } else {
-            Vec::new()
-        };
-        let suffixes = if parsed == Some(HookKind::Extractor) {
-            claim(suffixes)?
-        } else {
-            Vec::new()
-        };
-        let harnesses = if parsed == Some(HookKind::Recipe) {
-            claim(harnesses)?
-        } else {
-            Vec::new()
-        };
-        let formats = if kind == HookKind::BinaryExtractor.as_str() {
-            match formats {
-                Some(Formats::List(list)) if formats_have_shape(&list) => list,
-                _ => {
-                    return Err(serde::de::Error::custom(
-                        crate::messages::host::HostPhrase::BinaryFormatsShape.as_static(),
-                    ));
-                }
+        let own = |k: HookKind, found| {
+            if parsed == Some(k) {
+                claim(found)
+            } else {
+                Vec::new()
             }
+        };
+        let tags = own(HookKind::Tagger, tags);
+        let suffixes = own(HookKind::Extractor, suffixes);
+        let harnesses = own(HookKind::Recipe, harnesses);
+        let formats = if kind == HookKind::BinaryExtractor.as_str() {
+            claim(formats)
         } else {
             Vec::new()
         };
@@ -390,6 +415,56 @@ impl PluginDeclaration {
     pub fn from_json(v: &serde_json::Value) -> Result<Self, serde_json::Error> {
         crate::typed::from_value(v)
     }
+
+    /// [`PluginDeclaration::from_json`], with the place of a refusal: the JSON Pointer of the
+    /// refused value in `v`.
+    ///
+    /// # Errors
+    /// The reason and its place, when `v` is not a valid declaration.
+    pub fn decode(v: &serde_json::Value) -> Result<Self, crate::Refusal> {
+        slopvac_plugin::from_value_at(v).map_err(|e| {
+            crate::Refusal::new(e.error.to_string()).at(Self::refused_place(v, e.pointer))
+        })
+    }
+}
+
+/// The first format of `hooks` that the protocol does not define, as `(hook, format)` indexes.
+fn unlisted_format(hooks: &[HookDecl]) -> Option<(usize, usize)> {
+    hooks.iter().enumerate().find_map(|(i, h)| {
+        h.formats
+            .iter()
+            .position(|f| slopvac_extract::BinaryFormat::from_id(f).is_none())
+            .map(|j| (i, j))
+    })
+}
+
+impl PluginDeclaration {
+    /// The place of the value whose rule the decode of a declaration refused, refined from
+    /// `pointer`, the place the typed decode gave: a hook's own rule names its field, and an
+    /// undefined format names that format.
+    fn refused_place(decl: &serde_json::Value, pointer: String) -> String {
+        if pointer.is_empty() {
+            let hooks = decl
+                .get("hooks")
+                .and_then(|h| crate::typed::from_value::<Vec<HookDecl>>(h).ok());
+            if let Some((i, j)) = hooks.as_deref().and_then(unlisted_format) {
+                return format!("/hooks/{i}/formats/{j}");
+            }
+        }
+        hook_place(decl, pointer)
+    }
+}
+
+/// `pointer` refined for a hook's own rule: a refusal of the hook object at `.../hooks/<i>`
+/// names the field of the rule it breaks.
+pub(crate) fn hook_place(root: &serde_json::Value, pointer: String) -> String {
+    let is_hook = pointer
+        .rsplit_once('/')
+        .is_some_and(|(parent, i)| parent.ends_with("/hooks") && i.parse::<usize>().is_ok());
+    match root.pointer(&pointer) {
+        Some(hook) if is_hook => format!("{pointer}{}", hook_fault_place(hook)),
+        _ => pointer,
+    }
 }
 
 impl<'de> Deserialize<'de> for PluginDeclaration {
@@ -410,11 +485,7 @@ impl<'de> Deserialize<'de> for PluginDeclaration {
             hooks,
             features,
         } = Wire::deserialize(deserializer)?;
-        let unlisted = hooks
-            .iter()
-            .flat_map(|h| &h.formats)
-            .any(|f| slopvac_extract::BinaryFormat::from_id(f).is_none());
-        if unlisted {
+        if unlisted_format(&hooks).is_some() {
             return Err(serde::de::Error::custom(
                 crate::messages::host::HostPhrase::BinaryFormatsUnlisted.as_static(),
             ));
