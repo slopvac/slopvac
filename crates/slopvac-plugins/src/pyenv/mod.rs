@@ -165,7 +165,7 @@ pub enum PyEnvError {
     /// No `uv` was found to build with.
     UvNotFound,
     /// The directory of uv's managed interpreters is not one to run an interpreter from: it is
-    /// relative, inside the project or its checkout, or others can change it (Y6).
+    /// relative, inside the project, or others can change it (Y6).
     PythonDirUntrusted(slopvac_fs::DirRefusal),
     /// Offline, and no managed interpreter matches the request.
     OfflinePythonMissing(String),
@@ -333,23 +333,21 @@ impl PyEnvError {
     }
 }
 
-/// `NotAbsolute` for an installer path. A relative path that climbs out of the working
-/// directory shows as `<external>/<file name>` (policies section 1.7).
 /// The directory of uv's managed interpreters, canonical, when it is a place to run an
-/// interpreter from (threat model Y6): absolute, outside the project and the git checkout that
-/// holds it, and closed to other users up to the root, by the rule that the `uv` lookup applies
-/// ([`slopvac_fs::trusted_dir`]). Sync checks it before uv runs.
+/// interpreter from (threat model Y6): absolute, outside `project_root`, and closed to other
+/// users up to the root, by the rule that the `uv` lookup applies ([`slopvac_fs::trusted_dir`]).
+/// `project_root` is slopvac's resolved project root, the one the `uv` lookup excludes, never an
+/// enclosing git work tree: a user-owned `~/.local/share/uv/python` stays usable when `~` is a
+/// git checkout. Sync checks it before uv runs.
 ///
 /// # Errors
 /// [`PyEnvError::PythonDirUntrusted`] with the reason.
 pub fn trusted_python_dir(dir: &Path, project_root: &Path) -> Result<PathBuf, PyEnvError> {
-    let checkout = project_root
-        .ancestors()
-        .find(|step| fs::symlink_metadata(step.join(".git")).is_ok())
-        .unwrap_or(project_root);
-    slopvac_fs::trusted_dir(dir, &[project_root, checkout]).map_err(PyEnvError::PythonDirUntrusted)
+    slopvac_fs::trusted_dir(dir, &[project_root]).map_err(PyEnvError::PythonDirUntrusted)
 }
 
+/// `NotAbsolute` for an installer path. A relative path that climbs out of the working
+/// directory shows as `<external>/<file name>` (policies section 1.7).
 fn not_absolute(path: &Path) -> String {
     PyenvText::NotAbsolute {
         path: slopvac_fs::display_under_root(path, Path::new(".")),
@@ -865,6 +863,16 @@ impl EnvStore {
         }))
     }
 
+    /// The recorded environment for `tree` when it passes the quick check, the test for reuse:
+    /// sync keeps such an environment without uv or an interpreter directory.
+    #[must_use]
+    pub fn reusable(&self, tree: &TreeHash, python: &str) -> Option<ManagedEnv> {
+        self.load(tree, python)
+            .ok()
+            .flatten()
+            .filter(|env| env.check_quick().is_ok())
+    }
+
     /// The recorded environment if it passes the quick check, else a new build. The execute bits
     /// of the tree come from `exec`.
     ///
@@ -877,9 +885,7 @@ impl EnvStore {
         tree: &TreeHash,
         exec: ExecSource,
     ) -> Result<ManagedEnv, PyEnvError> {
-        if let Ok(Some(env)) = self.load(tree, &installer.python)
-            && env.check_quick().is_ok()
-        {
+        if let Some(env) = self.reusable(tree, &installer.python) {
             return Ok(env);
         }
         self.build_as(installer, plugin_root, tree, exec)

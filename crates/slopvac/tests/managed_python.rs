@@ -3,13 +3,15 @@
 //! `pylock.toml` and its wheels, offline, `plugins trust` verifies it, and `lint` runs the plugin
 //! with the environment's interpreter.
 //!
-//! The live tests build a pack around the Python SDK of `packages/slopvac-plugin` as installed in
-//! the repository's uv environment, with its native module, as a wheel the pack ships. They
-//! need uv and that environment, skip without them, and fail instead of skipping when
-//! `SLOPVAC_PYENV_LIVE` is set. Each builds an environment with uv, which takes over a second, so
-//! they run in the `ci` profile (nightly, merge queue and release candidates), not on pull
-//! requests (`.config/nextest.toml`). The pull-request case that the wiring exists needs no uv:
-//! a sync without one fails closed.
+//! The live test builds a pack around the Python SDK of `packages/slopvac-plugin` as installed in
+//! the repository's uv environment, with its native module, as a wheel the pack ships. It needs
+//! uv and that environment, skips without them, and fails instead of skipping when
+//! `SLOPVAC_PYENV_LIVE` is set. It builds an environment with uv, which takes over a second, so
+//! it runs in the `ci` profile (nightly, merge queue and release candidates), not on pull
+//! requests (`.config/nextest.toml`). The pull-request cases need no uv: a sync without one fails
+//! closed, and the interpreter directory is judged before uv is looked for. A wheel that does not
+//! match its lock is refused at the sync boundary, before the installer runs, in the `sync`
+//! tests of `slopvac-plugins` (`python::a_wheel_that_does_not_match_the_lock_is_refused_before_the_installer_runs`).
 #![cfg(unix)]
 #![allow(
     clippy::expect_used,
@@ -257,18 +259,8 @@ struct World {
     pythons: Option<PathBuf>,
 }
 
-/// How the pack's lock and wheels differ from a good pack.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Pack {
-    Good,
-    /// The lock pins another sha256 than the wheel's.
-    HashMismatch,
-    /// The lock names a wheel that the pack does not ship.
-    MissingWheel,
-}
-
 impl World {
-    fn new(wheel: &[u8], pack: Pack, path: String, pythons: Option<PathBuf>) -> Self {
+    fn new(wheel: &[u8], path: String, pythons: Option<PathBuf>) -> Self {
         let world = Self {
             dir: Scratch::new(),
             path,
@@ -290,14 +282,8 @@ impl World {
         .unwrap();
         fs::write(plugin.join("slopvac-plugin.toml"), MANIFEST).unwrap();
         fs::write(plugin.join("plugin.py"), PLUGIN).unwrap();
-        let sha = match pack {
-            Pack::HashMismatch => "0".repeat(64),
-            Pack::Good | Pack::MissingWheel => hex_sha256(wheel),
-        };
-        if pack != Pack::MissingWheel {
-            fs::write(plugin.join(WHEEL), wheel).unwrap();
-        }
-        fs::write(plugin.join("pylock.toml"), pylock(&sha)).unwrap();
+        fs::write(plugin.join(WHEEL), wheel).unwrap();
+        fs::write(plugin.join("pylock.toml"), pylock(&hex_sha256(wheel))).unwrap();
         world
     }
 
@@ -365,11 +351,6 @@ fn json(out: &Output) -> Value {
     })
 }
 
-/// The `error.code` of a failed JSON run, which exited 2.
-fn failed_with(out: &Output) -> String {
-    failure(out).0
-}
-
 /// The `error.code` and `error.message` of a failed JSON run, which exited 2.
 fn failure(out: &Output) -> (String, String) {
     assert_eq!(out.status.code(), Some(2), "{}", stderr(out));
@@ -380,12 +361,12 @@ fn failure(out: &Output) -> (String, String) {
 }
 
 /// The live world: the SDK's wheel in a pack, uv on `PATH`, and its managed interpreters.
-fn live(pack: Pack) -> Option<World> {
+fn live() -> Option<World> {
     let uv = live_uv()?;
     let sdk = installed_sdk(&uv)?;
     let pythons = managed_pythons(&uv);
     let path = std::env::var("PATH").unwrap();
-    Some(World::new(&sdk_wheel(&sdk), pack, path, Some(pythons)))
+    Some(World::new(&sdk_wheel(&sdk), path, Some(pythons)))
 }
 
 /// `add`, `sync`, `trust` and `lint`, offline: sync builds the environment from the lock and the
@@ -393,7 +374,7 @@ fn live(pack: Pack) -> Option<World> {
 /// environment's interpreter, in isolated mode.
 #[test]
 fn live_add_sync_trust_and_lint_run_the_sdk_plugin_in_its_managed_environment() {
-    let Some(world) = live(Pack::Good) else {
+    let Some(world) = live() else {
         return;
     };
 
@@ -424,28 +405,6 @@ fn live_add_sync_trust_and_lint_run_the_sdk_plugin_in_its_managed_environment() 
     );
 }
 
-/// A lock whose sha256 is not the shipped wheel's, and a lock that names a wheel the pack does
-/// not ship: sync builds nothing and fails, and the plugin can then be neither trusted nor run.
-#[rstest::rstest]
-#[case::hash_mismatch(Pack::HashMismatch)]
-#[case::missing_wheel(Pack::MissingWheel)]
-fn live_a_pack_whose_wheels_do_not_match_its_lock_fails_closed(#[case] pack: Pack) {
-    let Some(world) = live(pack) else {
-        return;
-    };
-
-    assert_eq!(failed_with(&world.add()), "sync-failed");
-    assert_eq!(
-        failed_with(&world.slopvac(&["plugins", "sync", "--json"])),
-        "sync-failed"
-    );
-    let trusted = world.slopvac(&["plugins", "trust", "acme"]);
-    assert_eq!(trusted.status.code(), Some(2), "{}", stderr(&trusted));
-    let linted = world.slopvac(&["lint", "--format", "plugin:acme:where", "notes.md"]);
-    assert_eq!(linted.status.code(), Some(2), "{}", stderr(&linted));
-    assert_eq!(linted.stdout, b"");
-}
-
 /// A wheel that installs one empty module, for the cases that need no SDK.
 fn small_wheel() -> Vec<u8> {
     let module = tempfile::tempdir().unwrap();
@@ -457,12 +416,7 @@ fn small_wheel() -> Vec<u8> {
 /// `UV_PYTHON_INSTALL_DIR`, made from the world's directory.
 fn without_uv(pythons: impl FnOnce(&Path) -> Option<PathBuf>) -> (World, tempfile::TempDir) {
     let empty = tempfile::tempdir().unwrap();
-    let mut world = World::new(
-        &small_wheel(),
-        Pack::Good,
-        empty.path().display().to_string(),
-        None,
-    );
+    let mut world = World::new(&small_wheel(), empty.path().display().to_string(), None);
     world.pythons = pythons(world.dir.path());
     (world, empty)
 }
@@ -503,15 +457,11 @@ fn sync_without_uv_fails_closed_for_a_python_pack() {
 }
 
 /// uv's interpreter directory is refused before anything runs when it resolves inside the
-/// project or its checkout, or when others can change it or a directory above it (threat model
+/// project, or when others can change it or a directory above it (threat model
 /// Y6). No uv is on `PATH`, so a directory that passed would fail with
 /// `plugins-pyenv-uv-not-found` instead.
 #[rstest::rstest]
 #[case::inside_the_project(|root: &Path| mkdir(&root.join("project/.pythons"), 0o700))]
-#[case::inside_the_checkout(|root: &Path| {
-    mkdir(&root.join(".git"), 0o700);
-    mkdir(&root.join("pythons"), 0o700)
-})]
 #[case::a_link_into_the_project(|root: &Path| {
     let target = mkdir(&root.join("project/.pythons"), 0o700);
     std::os::unix::fs::symlink(target, root.join("link")).unwrap();
@@ -538,6 +488,23 @@ fn an_unsafe_interpreter_directory_is_refused_before_anything_runs(
         assert!(message.contains("UV_PYTHON_INSTALL_DIR"), "{message}");
     }
     assert!(!has_trees(&world), "a tree was installed");
+}
+
+/// A user-owned interpreter directory outside the project passes although both sit in a git
+/// work tree that encloses the project, as uv's default does under a home directory kept in git:
+/// the project is the root that slopvac resolved, not the enclosing checkout. No uv is on
+/// `PATH`, so the run gets past the directory check and fails for the missing uv.
+#[test]
+fn an_interpreter_directory_outside_the_project_passes_under_a_tracked_home() {
+    let (world, _empty) = without_uv(|root| {
+        mkdir(&root.join(".git"), 0o700);
+        Some(mkdir(&root.join("home/data/uv/python"), 0o700))
+    });
+
+    for out in [world.add(), world.slopvac(&["plugins", "sync", "--json"])] {
+        let (code, message) = failure(&out);
+        assert_eq!(code, "plugins-pyenv-uv-not-found", "{message}");
+    }
 }
 
 /// `path` as a new directory with `mode`.

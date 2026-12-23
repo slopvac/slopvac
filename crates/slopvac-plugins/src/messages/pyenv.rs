@@ -71,10 +71,10 @@ pub(crate) enum PyenvText {
         "the directory of uv's managed interpreters is a relative path; set `UV_PYTHON_INSTALL_DIR` to an absolute directory that only you can write"
     )]
     PythonDirRelative,
-    /// uv's interpreter directory is inside the project or its checkout.
+    /// uv's interpreter directory is inside the project.
     #[code("plugins-pyenv-python-dir-inside")]
     #[text(
-        "the directory of uv's managed interpreters is inside the project or its checkout; set `UV_PYTHON_INSTALL_DIR` to a directory outside it that only you can write"
+        "the directory of uv's managed interpreters is inside the project; set `UV_PYTHON_INSTALL_DIR` to a directory outside it that only you can write"
     )]
     PythonDirInside,
     /// uv's interpreter directory, or a directory above it, is writable by others.

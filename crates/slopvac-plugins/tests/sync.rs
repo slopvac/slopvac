@@ -2481,7 +2481,9 @@ mod python {
             let dir = env.project.path().join("packs/py");
             fs::create_dir_all(&dir).unwrap();
             for (name, text) in files {
-                fs::write(dir.join(name), text).unwrap();
+                let path = dir.join(name);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(path, text).unwrap();
             }
             let hash = tree_hash_as(&dir, slopvac_plugins::extract::ExecSource::Modes).unwrap();
             let lock = lock_text(&[format!(
@@ -2526,6 +2528,24 @@ mod python {
                 syncer
             };
             syncer.sync(&self.lock)
+        }
+
+        /// A sync, offline, with `build`.
+        fn sync_with(
+            &self,
+            build: PythonBuild<'_>,
+        ) -> Result<slopvac_plugins::sync::SyncReport, SyncError> {
+            let (store, revs) = (self.env.store(), self.env.revocations(NOW));
+            let pol = KeyPolicy::default();
+            Syncer::new(
+                &store,
+                Network::Offline,
+                &pol,
+                self.env.project.path(),
+                &revs,
+            )
+            .with_python(build)
+            .sync(&self.lock)
         }
 
         fn uv_log(&self) -> String {
@@ -2872,6 +2892,81 @@ mod python {
         );
         assert_eq!(err.code(), "plugins-pyenv-python-dir-untrusted");
         assert_eq!(t.uv_log(), "", "uv ran");
+    }
+
+    /// A pack that sync built once keeps its environment when uv is gone and the interpreter
+    /// directory is no longer acceptable: a sound environment is reused before the build inputs
+    /// are required, and nothing runs.
+    #[test]
+    fn a_built_environment_is_reused_without_uv_or_an_interpreter_directory() {
+        let t = Setup::python(&PLUGIN_FILES);
+        t.sync(Network::Offline, true).unwrap();
+        let built = t.uv_log();
+        let inside = t.env.project.path().join(".pythons");
+        fs::create_dir(&inside).unwrap();
+
+        let report = t
+            .sync_with(PythonBuild {
+                uv: None,
+                python_install_dir: &inside,
+                ..t.build()
+            })
+            .unwrap();
+
+        assert_eq!(
+            report.packs[0].python_env,
+            Some(EnvStore::key(&t.hash, "3.12"))
+        );
+        assert_eq!(t.uv_log(), built, "uv ran again");
+    }
+
+    /// The locked wheel path of [`wheel_pylock`].
+    const LOCKED_WHEEL: &str = "wheels/demo-1.0-py3-none-any.whl";
+
+    /// A `pylock.toml` that locks [`LOCKED_WHEEL`] with the sha256 `sha`.
+    fn wheel_pylock(sha: &str) -> String {
+        format!(
+            "lock-version = \"1.0\"\ncreated-by = \"test\"\n\n[[packages]]\nname = \"demo\"\n\
+             version = \"1.0\"\n\n[[packages.wheels]]\npath = \"{LOCKED_WHEEL}\"\n\
+             hashes = {{ sha256 = \"{sha}\" }}\n"
+        )
+    }
+
+    /// A shipped wheel whose sha256 is not the locked one, and a locked wheel that the pack does
+    /// not ship, are each refused as a wheel fault at the sync boundary before the installer
+    /// runs: the fake uv records no call. The public code stays `sync-failed`.
+    #[rstest]
+    #[case::hash_mismatch(true)]
+    #[case::missing_wheel(false)]
+    fn a_wheel_that_does_not_match_the_lock_is_refused_before_the_installer_runs(
+        #[case] shipped: bool,
+    ) {
+        let pylock = wheel_pylock(&"0".repeat(64));
+        let mut files = vec![
+            ("slopvac-plugin.toml", PLUGIN_MANIFEST),
+            ("plugin.py", "print('plugin')\n"),
+            ("pylock.toml", pylock.as_str()),
+        ];
+        if shipped {
+            files.push((LOCKED_WHEEL, "not the locked wheel"));
+        }
+        let t = Setup::python(&files);
+
+        let err = t.sync(Network::Offline, true).unwrap_err();
+
+        assert!(
+            matches!(
+                &err,
+                SyncError::PythonEnv {
+                    source: PyEnvError::Wheel { package, .. },
+                    ..
+                } if package == "demo"
+            ),
+            "{err:?}"
+        );
+        assert_eq!(err.code(), "sync-failed");
+        assert_eq!(t.uv_log(), "", "the installer ran");
+        assert!(t.envs.load(&t.hash, "3.12").unwrap().is_none());
     }
 
     /// A store that rewrites the manifest of the in-place plugin right after the pass that

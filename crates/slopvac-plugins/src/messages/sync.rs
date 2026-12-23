@@ -74,8 +74,8 @@ pub(crate) enum SyncMessage {
     #[code("plugins-pyenv-uv-not-found")]
     #[message("{detail}")]
     PyenvUvNotFound { detail: String },
-    /// The directory of uv's managed interpreters is relative, inside the project or its
-    /// checkout, or open to other users.
+    /// The directory of uv's managed interpreters is relative, inside the project, or open to
+    /// other users.
     #[code("plugins-pyenv-python-dir-untrusted")]
     #[message("{detail}")]
     PyenvPythonDirUntrusted { detail: String },

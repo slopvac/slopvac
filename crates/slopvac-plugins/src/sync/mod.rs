@@ -1007,9 +1007,12 @@ impl<'a> Syncer<'a> {
         Ok(())
     }
 
-    /// Removes the tree that this sync published for `outcome` when its environment could not
-    /// be built, so a failed sync leaves no installed tree of a Python plugin without its
-    /// environment. A tree this sync did not publish (in place, or found intact) stays; a modified tree that it replaced was already moved aside.
+    /// Takes back the tree that this sync published for `outcome` when its environment could not
+    /// be built, so a failed sync leaves no tree that it installed without its environment. The
+    /// tree is deleted, or quarantined like any tree past the eviction bounds
+    /// ([`cache::evict_tree`]). A tree that this sync did not publish, one used in place or one
+    /// found intact, stays. A modified tree that the run replaced was already evicted the same
+    /// way before the install, so the plugin is left uninstalled.
     fn withdraw(&self, lock: &StoreLock, outcome: &PackOutcome) -> Result<(), SyncError> {
         if matches!(outcome.change, Change::Installed | Change::Reinstalled) {
             self.store.locked_trees(lock)?;
@@ -1042,8 +1045,14 @@ impl<'a> Syncer<'a> {
         else {
             return Ok(None);
         };
-        // Both are checked before anything runs: the interpreter directory by where it resolves
-        // and who can change it (Y6), and uv by its presence.
+        // An environment that passes the quick check is kept as `ensure_as` would keep it, so a
+        // pack that sync built once keeps working without uv. Only a build needs the build
+        // inputs, and both are checked before anything runs: the interpreter directory by where
+        // it resolves and who can change it (Y6), and uv by its presence.
+        let key = EnvStore::key(hash, &runtime.python);
+        if build.envs.reusable(hash, &runtime.python).is_some() {
+            return Ok(Some(key));
+        }
         let python_install_dir =
             crate::pyenv::trusted_python_dir(build.python_install_dir, self.project_root)
                 .map_err(fail)?;
@@ -1059,9 +1068,9 @@ impl<'a> Syncer<'a> {
         };
         build
             .envs
-            .ensure_as(&installer, tree, hash, exec)
+            .build_as(&installer, tree, hash, exec)
             .map_err(fail)?;
-        Ok(Some(EnvStore::key(hash, &installer.python)))
+        Ok(Some(key))
     }
 
     fn install(
