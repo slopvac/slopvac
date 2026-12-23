@@ -101,3 +101,17 @@ def test_the_release_gate_installs_the_ts_generator_as_test_yml_does_before_gene
     runs = [s.get("run", "") for s in steps]
     assert install["run"] in runs
     assert runs.index(install["run"]) < runs.index("python3 scripts/generated.py")
+
+
+def test_the_required_ts_sdk_check_has_a_name_no_other_job_shares():
+    # The ruleset matches a required check by its context, the job's `name`. A bare `verdict`
+    # would also be satisfied by a same-named job in another workflow.
+    name = load("ts-sdk.yml")["jobs"]["verdict"]["name"]
+    assert name == "TypeScript SDK verdict"
+    others = [
+        (wf.name, key)
+        for wf in sorted(WORKFLOWS.glob("*.yml"))
+        for key, job in (load(wf.name).get("jobs") or {}).items()
+        if wf.name != "ts-sdk.yml" and job.get("name", key) == name
+    ]
+    assert others == []

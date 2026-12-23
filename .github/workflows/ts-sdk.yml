@@ -17,7 +17,8 @@ name: TypeScript SDK
 #   one required check. A `paths:` filter on a pull request or the queue would leave the check
 #   unreported, and a required check that never reports blocks the merge. So the workflow has no
 #   such filter: the SDK jobs skip on `changes`, and `verdict` runs always and fails only when
-#   an SDK job failed or was cancelled. Add `TypeScript SDK / verdict` to the required checks.
+#   an SDK job failed or was cancelled. The required check is `TypeScript SDK verdict`, a name no
+#   other job uses, so no job of another workflow can satisfy it.
 
 on:
   pull_request:
@@ -85,7 +86,7 @@ jobs:
   # The one check to require: it reports on every pull request and queue entry, whether or not
   # `changes` found an SDK path. A skipped job counts as passed; a failed or cancelled one fails.
   verdict:
-    name: verdict
+    name: TypeScript SDK verdict
     if: ${{ always() }}
     needs: [changes, check, addon, referee]
     runs-on: ubuntu-24.04
