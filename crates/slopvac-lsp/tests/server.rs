@@ -2336,6 +2336,28 @@ fn a_config_error_column_is_counted_in_the_negotiated_unit(
     );
 }
 
+/// A failure with no position of its own (the TOML parser failed) is published on the file
+/// start: the protocol requires a range, and config.md anchors it at line 0, character 0.
+#[test]
+fn a_config_failure_with_no_position_is_published_at_the_file_start() {
+    let (linter, on_disk) = Reloadable::new(Vec::new());
+    let mut client = Client::start(Server::new(Arc::new(linter)), Some(&["utf-8"]));
+    *on_disk.lock().unwrap() = Config::Broken(ConfigFailure::new(
+        "config-parse",
+        "the parser failed on this input",
+        "/work/slopvac.toml",
+    ));
+    save(&client, CONFIG_URI);
+    let published = client.diagnostics();
+    client.finish().unwrap();
+    let diagnostic = &published["diagnostics"][0];
+    assert_eq!(diagnostic["code"], "config-parse");
+    assert_eq!(diagnostic["source"], "slopvac");
+    assert_eq!(diagnostic["severity"], 1);
+    assert_eq!(range_of(diagnostic), [0, 0, 0, 0]);
+    assert_eq!(published["diagnostics"].as_array().map(Vec::len), Some(1));
+}
+
 #[test]
 fn a_change_notice_for_an_encoded_path_of_a_watched_file_reloads() {
     let (mut client, on_disk) = reloadable_client();

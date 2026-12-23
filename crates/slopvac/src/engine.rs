@@ -770,31 +770,43 @@ fn redact_value(value: &mut serde_json::Value, path: Option<(&ConfigSource, &Loa
                     },
                 )
             });
-            // A path setting that names an entry on disk is a path, whatever it looks like:
-            // the URL cut below would stop a name such as `a:?b` at its `?` before the path
-            // resolved, and a link named so would show as inside the project. The text is
-            // resolved before any cut.
-            if let (Some(base), Some((_, config))) = (&base, path) {
-                let full = base.join(&*text);
-                if full.symlink_metadata().is_ok() {
-                    *text = redact::shown_path(&full, &config.root);
-                    return;
-                }
-            }
             // A value that starts with a scheme is one URL, whatever it holds after the scheme,
             // so its query and fragment always go. A value with whitespace is also a longer
             // value, so a URL inside it is shortened as well.
             let one_url = redact::leading_scheme_len(text).is_some();
+            let mut cut = text.clone();
             if one_url {
                 // A URL left in the path loses its user-info too.
-                *text = redact::strip_url_userinfo(&redact::redact_url_value(text));
+                cut = redact::strip_url_userinfo(&redact::redact_url_value(&cut));
             }
-            if !one_url || text.contains(char::is_whitespace) {
-                *text = redact::redact_embedded_urls(text);
+            if !one_url || cut.contains(char::is_whitespace) {
+                cut = redact::redact_embedded_urls(&cut);
             }
-            if let (Some(base), Some((_, config))) = (&base, path) {
-                *text = redact::shown_path(&base.join(&*text), &config.root);
+            let Some((base, config)) = base.as_ref().zip(path.map(|(_, config)| config)) else {
+                *text = cut;
+                return;
+            };
+            // The path is classified from the original text before any cut: the cut would stop
+            // a name such as `a:?b` at its `?`, and a child of a link named so would show as
+            // inside the project. Only the displayed label is cut; the cut text never names a
+            // file to look up when the original text names one.
+            let full = base.join(&*text);
+            let physical = redact::shown_path(&full, &config.root);
+            let mut label = if full.symlink_metadata().is_ok() {
+                physical.clone()
+            } else {
+                let lexical = redact::shown_path(&base.join(&cut), &config.root);
+                let outside = |shown: &str| shown.starts_with("<external>/");
+                if outside(&physical) && !outside(&lexical) {
+                    physical.clone()
+                } else {
+                    lexical
+                }
+            };
+            if one_url || text.contains(char::is_whitespace) || cut != *text {
+                label = redact::cut_shown_label(&label);
             }
+            *text = label;
         }
         serde_json::Value::Array(items) => items.iter_mut().for_each(|v| redact_value(v, path)),
         serde_json::Value::Object(map) => map.values_mut().for_each(|v| redact_value(v, path)),

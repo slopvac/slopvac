@@ -325,6 +325,54 @@ fn a_path_setting_naming_a_link_with_a_colon_query_in_its_name_shows_as_external
     Ok(())
 }
 
+/// An existing entry named like a URL is a path: it is found by its own spelling, and the label
+/// then loses the query a URL would lose (config.md, section 1.4.1).
+#[cfg(unix)]
+#[test]
+fn an_existing_url_shaped_path_setting_shows_no_query() -> TestResult {
+    let name = "mailto:reader@example.test?subject=REDACT_ME";
+    let dir = project_with(&format!(
+        "schema_version = 3\n[terms]\nfiles = [\"{name}\"]\n"
+    ))?;
+    fs::write(dir.path().join(name), "")?;
+    let json_out = explain(dir.path(), &["--format", "json", "a.md"]);
+    let doc: Value = serde_json::from_str(&json_out)?;
+    assert_eq!(
+        setting(&doc, "terms.files")?["value"],
+        json!(["mailto:reader@example.test"]),
+        "{doc}"
+    );
+    let text = explain(dir.path(), &["a.md"]);
+    assert!(
+        text.contains("terms.files = [\"mailto:reader@example.test\"]"),
+        "{text}"
+    );
+    assert!(!json_out.contains("REDACT_ME") && !text.contains("REDACT_ME"));
+    Ok(())
+}
+
+/// An unresolved child under a URL-shaped link to an outside directory shows as external: it is
+/// classified from the original text, before the cut at `?` can make it look in-project.
+#[cfg(unix)]
+#[test]
+fn an_unresolved_child_under_a_url_shaped_link_to_an_outside_directory_shows_as_external()
+-> TestResult {
+    let outside = tempfile::tempdir()?;
+    let dir = project_with(
+        "schema_version = 3\n[terms]\nfiles = [\"link:?token=REDACT_ME/child.toml\"]\n",
+    )?;
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("link:?token=REDACT_ME"))?;
+    let json_out = explain(dir.path(), &["--format", "json", "a.md"]);
+    let doc: Value = serde_json::from_str(&json_out)?;
+    assert_eq!(
+        setting(&doc, "terms.files")?["value"],
+        json!(["<external>/child.toml"]),
+        "{doc}"
+    );
+    assert!(!json_out.contains("REDACT_ME"), "{json_out}");
+    Ok(())
+}
+
 /// A whole-value URL whose query or path holds another URL keeps its own path, and the inner
 /// URL loses its user-info.
 #[test]

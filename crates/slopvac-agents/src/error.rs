@@ -536,3 +536,41 @@ mod tests {
         assert!(text.contains("1 passed"), "the child ran no test: {text}");
     }
 }
+
+#[cfg(test)]
+mod unplaced_tests {
+    #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+    use super::*;
+
+    /// A refused config whose first diagnostic is a failure of the parser: the diagnostic of
+    /// malformed TOML, marked as caused by no position.
+    fn unplaced() -> ConfigFailure {
+        let mut err = slopvac_config::check_text("slopvac.toml", "a = \n".to_owned())
+            .expect_err("malformed TOML is refused");
+        if let ConfigError::Rejected(rejected) = &mut err {
+            rejected.diagnostics[0].located = false;
+        }
+        ConfigFailure::new(err, None)
+    }
+
+    /// The library display names the file and no line or column.
+    #[test]
+    fn an_unplaced_diagnostic_displays_the_file_with_no_position() {
+        let shown = unplaced().to_string();
+        assert!(shown.contains("config-parse"), "{shown}");
+        assert!(shown.contains("at slopvac.toml"), "{shown}");
+        assert!(!shown.contains("slopvac.toml:"), "{shown}");
+    }
+
+    /// The renderer of the config crate, which the CLI agents path shows, names the file with
+    /// no line or column either.
+    #[test]
+    fn an_unplaced_diagnostic_renders_with_no_position_in_the_config_renderer() {
+        let rendered = unplaced().diagnostics();
+        let pointer = rendered
+            .lines()
+            .find(|l| l.contains("slopvac.toml"))
+            .expect("a pointer line");
+        assert!(!pointer.contains("slopvac.toml:"), "{rendered}");
+    }
+}

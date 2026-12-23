@@ -166,6 +166,22 @@ pub fn redact_url_value(text: &str) -> String {
     format!("{scheme}{hier}")
 }
 
+/// Cut URL parameters from a path label that [`shown_path`] produced for a URL-shaped value.
+///
+/// The label is already classified (in the project, or `<external>/<name>`), so this only
+/// shortens what is shown, never what is looked up. An external label keeps its prefix and loses
+/// the query and fragment of its name. Any other label is cut like a URL when it starts with a
+/// scheme, and at the first `?` or `#` otherwise.
+#[must_use]
+pub fn cut_shown_label(label: &str) -> String {
+    let cut_at = |text: &str| text.split(['?', '#']).next().unwrap_or_default().to_owned();
+    match label.strip_prefix("<external>/") {
+        Some(name) => format!("<external>/{}", cut_at(name)),
+        None if leading_scheme_len(label).is_some() => strip_url_userinfo(&redact_url_value(label)),
+        None => cut_at(label),
+    }
+}
+
 /// Shorten every `<scheme>://` URL in `text` to `<scheme>://<host>/...`, or
 /// `<scheme>://<host>:<port>/...` when it names a port: no user-info, path, query or fragment.
 ///

@@ -928,21 +928,19 @@ fn an_oversize_project_config_stops_a_command_with_config_too_large(#[case] args
 fn the_legacy_config_refusal_prints_its_migrate_help_once() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("slopvac.toml"), "schema_version = 2\n").unwrap();
-    let out = slopvac()
+    snapbox::cmd::Command::new(snapbox::cmd::cargo_bin!("slopvac"))
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .current_dir(dir.path())
         .args(["--version", "--json"])
         .assert()
         .code(2)
-        .stdout("")
-        .get_output()
-        .stderr
-        .clone();
-    let stderr = String::from_utf8(out).unwrap();
-    assert_eq!(
-        stderr.matches(&slopvac_config::help_migrate()).count(),
-        1,
-        "{stderr}"
-    );
+        .stdout_eq("")
+        .stderr_eq(snapbox::str![[r#"
+error[config-legacy-version]: `schema_version = 2` marks a 2.x config
+ --> slopvac.toml:1:18
+help: run `slopvac migrate` to convert it
+
+"#]]);
 }
 
 #[rstest::rstest]
