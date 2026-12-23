@@ -935,12 +935,12 @@ fn the_legacy_config_refusal_prints_its_migrate_help_once() {
         .assert()
         .code(2)
         .stdout_eq("")
-        .stderr_eq(snapbox::str![[r#"
+        .stderr_eq(snapbox::str![[r"
 error[config-legacy-version]: `schema_version = 2` marks a 2.x config
  --> slopvac.toml:1:18
 help: run `slopvac migrate` to convert it
 
-"#]]);
+"]]);
 }
 
 #[rstest::rstest]

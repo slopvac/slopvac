@@ -166,19 +166,54 @@ pub fn redact_url_value(text: &str) -> String {
     format!("{scheme}{hier}")
 }
 
-/// Cut URL parameters from a path label that [`shown_path`] produced for a URL-shaped value.
+/// The label of a path setting entry, from its configured text `original` and the redaction
+/// `redacted` decided on that text before any path work (config.md, section 1.4.1).
 ///
-/// The label is already classified (in the project, or `<external>/<name>`), so this only
-/// shortens what is shown, never what is looked up. An external label keeps its prefix and loses
-/// the query and fragment of its name. Any other label is cut like a URL when it starts with a
-/// scheme, and at the first `?` or `#` otherwise.
+/// `url` says whether a URL was recognized in `original`. The entry is placed from `original`,
+/// relative to `base`, so the label says external exactly when the physical file is outside
+/// `root`. An external label names the physical file, without the query and fragment of a URL
+/// when one was recognized. When that name is the authority after `//`, it comes from
+/// `redacted` instead, so it holds no user-info.
+/// An in-project label with no URL is the physical path; with
+/// a URL it is spelled from `redacted`, never from the physical path, whose `://` resolves to
+/// `:/` and so no longer reads as a URL that a later cut would recognize.
 #[must_use]
-pub fn cut_shown_label(label: &str) -> String {
-    let cut_at = |text: &str| text.split(['?', '#']).next().unwrap_or_default().to_owned();
-    match label.strip_prefix("<external>/") {
-        Some(name) => format!("<external>/{}", cut_at(name)),
-        None if leading_scheme_len(label).is_some() => strip_url_userinfo(&redact_url_value(label)),
-        None => cut_at(label),
+pub fn path_setting_label(
+    original: &str,
+    redacted: &str,
+    url: bool,
+    base: &Path,
+    root: &Path,
+) -> String {
+    let physical = shown_path(&base.join(original), root);
+    if let Some(name) = physical.strip_prefix("<external>/") {
+        if !url {
+            return physical;
+        }
+        // A name that is the authority after a `//` can hold user-info, so it is spelled from
+        // the redacted text, whose last component is what is left of that authority.
+        if original.contains(&format!("//{name}")) {
+            let left = Path::new(redacted)
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            return format!("<external>/{left}");
+        }
+        let name = name.split(['?', '#']).next().unwrap_or_default();
+        return format!("<external>/{name}");
+    }
+    if !url {
+        return physical;
+    }
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let path = cwd.join(base).join(redacted);
+    let root = cwd.join(root);
+    let lexical = display_under_root(&path, &root);
+    if !lexical.starts_with("<external>/") {
+        return lexical;
+    }
+    match resolve_physical(&root) {
+        Some(physical_root) => display_under_root(&path, &physical_root),
+        None => lexical,
     }
 }
 

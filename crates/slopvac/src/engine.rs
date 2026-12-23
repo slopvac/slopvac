@@ -786,27 +786,12 @@ fn redact_value(value: &mut serde_json::Value, path: Option<(&ConfigSource, &Loa
                 *text = cut;
                 return;
             };
-            // The path is classified from the original text before any cut: the cut would stop
-            // a name such as `a:?b` at its `?`, and a child of a link named so would show as
-            // inside the project. Only the displayed label is cut; the cut text never names a
-            // file to look up when the original text names one.
-            let full = base.join(&*text);
-            let physical = redact::shown_path(&full, &config.root);
-            let mut label = if full.symlink_metadata().is_ok() {
-                physical.clone()
-            } else {
-                let lexical = redact::shown_path(&base.join(&cut), &config.root);
-                let outside = |shown: &str| shown.starts_with("<external>/");
-                if outside(&physical) && !outside(&lexical) {
-                    physical.clone()
-                } else {
-                    lexical
-                }
-            };
-            if one_url || text.contains(char::is_whitespace) || cut != *text {
-                label = redact::cut_shown_label(&label);
-            }
-            *text = label;
+            // The redaction is decided once, on the configured text, before any path work: the
+            // label is spelled from it, never re-derived from a resolved path, where `://`
+            // collapses to `:/` and no longer reads as a URL. The path is placed from the
+            // configured text, and a label is cut only when a URL was recognized in it.
+            let url = one_url || cut != *text;
+            *text = redact::path_setting_label(text, &cut, url, base, &config.root);
         }
         serde_json::Value::Array(items) => items.iter_mut().for_each(|v| redact_value(v, path)),
         serde_json::Value::Object(map) => map.values_mut().for_each(|v| redact_value(v, path)),

@@ -351,6 +351,114 @@ fn an_existing_url_shaped_path_setting_shows_no_query() -> TestResult {
     Ok(())
 }
 
+/// A URL-shaped entry names an existing file whose physical path collapses `://` to `:/`. The
+/// label comes from the URL redacted before any path work, so the password never shows, in
+/// either form, for the value or for the value it replaces (config.md, section 1.4.1).
+#[cfg(unix)]
+#[test]
+fn an_existing_url_path_setting_with_user_info_never_shows_the_password() -> TestResult {
+    let url = "https://user:REDACT_ME@example.test/list.toml";
+    let dir = project_with(&format!(
+        "schema_version = 3\nextends = [\"base/base.toml\"]\n[terms]\nfiles = [\"{url}\"]\n"
+    ))?;
+    fs::create_dir(dir.path().join("base"))?;
+    fs::write(
+        dir.path().join("base/base.toml"),
+        format!("schema_version = 3\n[terms]\nfiles = [\"{url}\"]\n"),
+    )?;
+    for parent in ["", "base/"] {
+        let host = dir
+            .path()
+            .join(format!("{parent}https:/user:REDACT_ME@example.test"));
+        fs::create_dir_all(&host)?;
+        fs::write(host.join("list.toml"), "")?;
+    }
+    let json_out = explain(dir.path(), &["--format", "json", "a.md"]);
+    let doc: Value = serde_json::from_str(&json_out)?;
+    let files = setting(&doc, "terms.files")?;
+    assert_eq!(
+        files["value"],
+        json!(["https:/example.test/list.toml"]),
+        "{doc}"
+    );
+    assert_eq!(
+        files["replaced"][0]["value"],
+        json!(["base/https:/example.test/list.toml"]),
+        "{doc}"
+    );
+    let text = explain(dir.path(), &["a.md"]);
+    assert!(
+        text.contains("terms.files = [\"https:/example.test/list.toml\"]"),
+        "{text}"
+    );
+    assert!(
+        text.contains("replaced [\"base/https:/example.test/list.toml\"]"),
+        "{text}"
+    );
+    assert!(!json_out.contains("REDACT_ME"), "{json_out}");
+    assert!(!text.contains("REDACT_ME"), "{text}");
+    Ok(())
+}
+
+/// An ordinary file name with a space, `?` or `#` is no URL, so its label is not cut.
+#[cfg(unix)]
+#[rstest]
+#[case::space_and_query("my notes?draft.toml")]
+#[case::space_and_fragment("my notes#v2.toml")]
+#[case::query("notes?draft.toml")]
+#[case::fragment("notes#v2.toml")]
+fn an_existing_ordinary_file_name_shows_whole(#[case] name: &str) -> TestResult {
+    let dir = project_with(&format!(
+        "schema_version = 3\n[terms]\nfiles = [\"{name}\"]\n"
+    ))?;
+    fs::write(dir.path().join(name), "")?;
+    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))?;
+    assert_eq!(
+        setting(&doc, "terms.files")?["value"],
+        json!([name]),
+        "{doc}"
+    );
+    let text = explain(dir.path(), &["a.md"]);
+    assert!(
+        text.contains(&format!("terms.files = [\"{name}\"]")),
+        "{text}"
+    );
+    Ok(())
+}
+
+/// A URL entry whose scheme directory links outside the project shows as external by its host:
+/// the authority is its last component, and it loses its user-info in both forms.
+/// With a `?` before the `@`, the user-info may hold the `?`, so the host is not shown either.
+#[cfg(unix)]
+#[rstest]
+#[case::user_info("https://user:REDACT_ME@example.test", "<external>/example.test")]
+#[case::ambiguous_user_info("https://user:REDACT_ME?x@example.test", "<external>/https:")]
+fn an_external_url_path_setting_with_user_info_shows_only_the_host(
+    #[case] url: &str,
+    #[case] shown: &str,
+) -> TestResult {
+    let outside = tempfile::tempdir()?;
+    let dir = project_with(&format!(
+        "schema_version = 3\n[terms]\nfiles = [\"{url}\"]\n"
+    ))?;
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("https:"))?;
+    let json_out = explain(dir.path(), &["--format", "json", "a.md"]);
+    let doc: Value = serde_json::from_str(&json_out)?;
+    assert_eq!(
+        setting(&doc, "terms.files")?["value"],
+        json!([shown]),
+        "{doc}"
+    );
+    let text = explain(dir.path(), &["a.md"]);
+    assert!(
+        text.contains(&format!("terms.files = [\"{shown}\"]")),
+        "{text}"
+    );
+    assert!(!json_out.contains("REDACT_ME"), "{json_out}");
+    assert!(!text.contains("REDACT_ME"), "{text}");
+    Ok(())
+}
+
 /// An unresolved child under a URL-shaped link to an outside directory shows as external: it is
 /// classified from the original text, before the cut at `?` can make it look in-project.
 #[cfg(unix)]
