@@ -69,6 +69,8 @@ ENTRIES: tuple[Entry, ...] = (
             "docs/reference/plugin-protocol-codes.json",
             "docs/reference/error-codes.json",
             "docs/migrate-2-to-3.md",
+            # The TypeScript SDK's messages, from the catalog in slopvac-plugins.
+            "packages/slopvac-plugin-ts/src/messages.ts",
         ),
         # The schema crate compiles the Rust that the table generators rewrite, and the
         # sanitize table feeds the `source` pattern of the lock schema.

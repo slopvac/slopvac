@@ -3,6 +3,7 @@
 // call with the result's JSON or the thrown error's. It never throws back into the addon.
 
 import { Cancelled, encodeThrown, INTERNAL, INTERNAL_ERROR } from "./errors";
+import { message } from "./messages";
 import type { NativeCall } from "./native";
 import type {
   BinaryExtractorHandler,
@@ -21,14 +22,6 @@ import type {
   TaggerHandler,
   Task,
 } from "./types";
-
-/** The SDK's diagnostics, by code. Each is fixed text over the hook's declared kind and id,
- * which the driver checked at registration, and never over a value a handler or a document
- * supplies. */
-const DIAGNOSTICS = {
-  "hook-failed": (hook: Pick<Hook, "kind" | "id">): string =>
-    `@slopvac/plugin: the ${hook.kind} hook ${hook.id} failed; answered ${INTERNAL_ERROR.name}\n`,
-} as const;
 
 /** A registered hook: its manifest declaration and its handler. */
 export type Hook =
@@ -103,11 +96,18 @@ function run(hook: Hook, p: Payload, call: NativeCall, ctx: Context): HandlerRes
   }
 }
 
-/** One line on standard error for a stray throw. It reads nothing of the thrown value: its
- * `name` and `message` can quote document text, and a getter on either can throw. */
+/** One line on standard error for a stray throw, from the message catalog. It names the
+ * hook's declared kind and id, which the driver checked at registration, and reads nothing of
+ * the thrown value: its `name` and `message` can quote document text, and a getter on either
+ * can throw. */
 function logStray(hook: Hook): void {
   try {
-    process.stderr.write(DIAGNOSTICS["hook-failed"](hook));
+    const line = message("plugins-sdk-ts-hook-failed", {
+      kind: hook.kind,
+      id: hook.id,
+      code: INTERNAL_ERROR.name,
+    });
+    process.stderr.write(`${line}\n`);
   } catch {
     // The call is settled already, and standard error is the only place to report to.
   }

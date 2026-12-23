@@ -6,6 +6,8 @@
 // addon it finds in the executable, and a name it cannot resolve stays a runtime `require`
 // inside its `try`.
 
+import { message } from "./messages";
+
 /** One handler call, as the addon hands it to the dispatcher. */
 export interface NativeCall {
   readonly hook: number;
@@ -36,8 +38,10 @@ function isMusl(): boolean {
  * The addon of the platform package for this target. Each `require` sits in a `try` of its
  * own: Bun's bundler leaves an unresolvable `require` in a `try` to the runtime, so a build
  * embeds the platform package that is installed and fails on none that is not.
+ *
+ * @internal
  */
-function platformAddon(): Addon {
+export function platformAddon(): Addon {
   const target = `${process.platform}-${process.arch}${isMusl() ? "-musl" : ""}`;
   try {
     switch (target) {
@@ -55,7 +59,7 @@ function platformAddon(): Addon {
   } catch {
     // Not installed: the error below names the target.
   }
-  throw new Error(`@slopvac/plugin has no addon installed for ${target}`);
+  throw new Error(message("plugins-sdk-ts-addon-missing", { target }));
 }
 
 /** The addon: the checkout build if there is one, else the platform package. */

@@ -12,8 +12,10 @@
 //! `scripts/ci/build-ts-examples.sh`) builds the addon and the executables once per run,
 //! before the first test of this binary, and names their directory in `SLOPVAC_TS_EXAMPLES`.
 //! The tests only read them, and never build. In CI a test fails when that variable or an
-//! executable is missing. Outside CI it skips with a note when the setup script did not run
-//! (plain `cargo test`, or no `bun`, `node` or `npm`), or when no Python has `jsonschema`.
+//! executable is missing, and it runs the referee only in the repository's locked uv
+//! environment (`uv run --locked`), failing when that cannot import what the referee imports.
+//! Outside CI it skips with a note when the setup script did not run (plain `cargo test`, or
+//! no `bun`, `node` or `npm`), or when no Python imports the referee's dependencies.
 //! The `ci` and `ci-pr` profiles leave this binary out, since their runners have no Bun; the
 //! `ts-referee` profile runs it nightly and in the release gate
 //! (`.github/workflows/ts-sdk-referee.yml`).
@@ -84,15 +86,46 @@ mod referee {
         )
     }
 
-    /// The command prefix that runs a Python with `jsonschema`, or `None` when there is none.
+    /// What the referee imports from its optional dependencies (`slopvac_plugin/conformance/
+    /// schemas.py`). A Python counts only when it imports all of it: a `jsonschema` older than
+    /// 4.18, as Ubuntu's `python3-jsonschema`, has no `referencing`.
+    const PROBE: &str = "from jsonschema import Draft202012Validator, validators\n\
+                         from referencing import Registry, Resource";
+
+    /// The repository's locked uv environment (`uv.lock`), which installs
+    /// `slopvac-plugin[conformance]`.
+    fn locked() -> Vec<String> {
+        ["uv", "run", "-q", "--locked", "--project", ROOT, "python"]
+            .map(str::to_owned)
+            .to_vec()
+    }
+
+    /// Whether `python` imports what the referee imports, with the error when it does not.
+    fn probe(python: &[String]) -> Result<(), String> {
+        let out = Command::new(&python[0])
+            .args(&python[1..])
+            .args(["-c", PROBE])
+            .current_dir(ROOT)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&out.stderr).into_owned())
+        }
+    }
+
+    /// The command prefix that runs the referee's Python, or `None` when there is none. CI uses
+    /// only the locked environment and fails when it cannot import the referee's dependencies;
+    /// outside CI the test also tries `python3` and a throwaway uv environment.
     pub(super) fn python() -> Option<Vec<String>> {
-        let works = |args: &[&str]| {
-            Command::new(args[0])
-                .args(&args[1..])
-                .args(["-c", "import jsonschema"])
-                .output()
-                .is_ok_and(|o| o.status.success())
-        };
+        if in_ci() {
+            let python = locked();
+            if let Err(e) = probe(&python) {
+                panic!("CI must run the referee in the locked uv environment: {python:?}: {e}");
+            }
+            return Some(python);
+        }
         let uv = [
             "uv",
             "run",
@@ -103,17 +136,14 @@ mod referee {
             "--with",
             "jsonschema>=4.18",
             "python",
-        ];
-        let found = [vec!["python3"], uv.to_vec()]
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let found = [locked(), vec!["python3".to_owned()], uv]
             .into_iter()
-            .find(|args| works(args))
-            .map(|args| args.into_iter().map(str::to_owned).collect());
+            .find(|args| probe(args).is_ok());
         if found.is_none() {
-            assert!(
-                !in_ci(),
-                "CI must run the conformance suite: no Python with jsonschema"
-            );
-            eprintln!("skipped: no python3 with jsonschema and no uv");
+            eprintln!("skipped: no uv and no python3 with jsonschema 4.18 or later");
         }
         found
     }

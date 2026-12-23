@@ -41,7 +41,8 @@ cd "$work"
 rm -rf "$work/plugin"
 
 conformance="$root/crates/slopvac-plugin/tests/conformance"
-PYTHONPATH="$root/packages/slopvac-plugin/src" uv run -q --no-project --python '>=3.11' \
-  --with 'jsonschema>=4.18' python -m slopvac_plugin.conformance \
+# The referee runs in the repository's locked uv environment, as in ts-sdk-referee.yml.
+PYTHONPATH="$root/packages/slopvac-plugin/src" uv run -q --locked --project "$root" \
+  python -m slopvac_plugin.conformance \
   --manifest "$conformance/tagger.declaration.json" \
   --inputs "$conformance/tagger.inputs.json" -- "$work/tagger"

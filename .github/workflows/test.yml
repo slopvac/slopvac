@@ -56,8 +56,7 @@ env:
     binary_id(slopvac-messages::ui) |
     binary_id(slopvac-comments::scanners) |
     binary_id(slopvac-plugins::core_driver_edge) |
-    binary_id(slopvac-plugin::conformance) |
-    binary_id(slopvac-plugin-node::conformance)
+    binary_id(slopvac-plugin::conformance)
 
 # Pull requests key on their number, and a newer push cancels the older run. Every other
 # event (a push to main, a merge-queue entry, the nightly run or a dispatch) gets a group of
@@ -813,42 +812,6 @@ jobs:
           cache-python: true
           cache-suffix: rust-pyenv
           ignore-nothing-to-cache: true
-
-      # slopvac-plugin-node::conformance runs the TypeScript SDK's examples, compiled with
-      # `bun build --compile` (scripts/ci/build-ts-examples.sh). The ci-pr profile leaves the
-      # test out, so a pull request builds nothing here; a run that selects it builds them
-      # first. mise verifies the node and bun downloads against mise.lock.
-      - name: Install node and bun for the TypeScript SDK examples
-        if: >-
-          env.PROFILE != 'ci-pr' && (
-            contains(needs.changes.outputs.rust_affected, '--workspace') ||
-            contains(needs.changes.outputs.rust_affected, 'slopvac-plugin-node')
-          )
-        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
-        with:
-          version: 2026.11.9
-          # The mise binary for the runner: SHA256SUMS of mise v2026.11.9, linux-arm64 and linux-x64.
-          sha256: >-
-            ${{ runner.arch == 'ARM64'
-            && 'b8dd05af6447cee933928664982a8cb2fa646e6951cfc8539db23ce2554a7b04'
-            || 'f13f3e5ec88807e0161669b3aa07a91d84478cdf1e95b5b92b63f85a25d42395' }}
-          install_args: --locked node bun
-          cache: false
-          env: false
-          add_shims_to_path: false
-      - name: Build the TypeScript SDK examples
-        if: >-
-          env.PROFILE != 'ci-pr' && (
-            contains(needs.changes.outputs.rust_affected, '--workspace') ||
-            contains(needs.changes.outputs.rust_affected, 'slopvac-plugin-node')
-          )
-        run: |
-          set -eu
-          for tool in node bun; do
-            PATH="$(mise bin-paths "$tool"):$PATH"
-          done
-          export PATH
-          bash scripts/ci/build-ts-examples.sh
 
       # The profile's setup scripts build the examples before the first test of their binary.
       # The script passes the binaries as cargo target selectors, so cargo compiles no other

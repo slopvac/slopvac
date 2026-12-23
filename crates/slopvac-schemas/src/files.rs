@@ -31,7 +31,7 @@ pub struct Generated {
     pub dir: &'static str,
     /// File name inside that directory.
     pub file: &'static str,
-    /// The canonical JSON text.
+    /// The text of the file: canonical JSON for a schema or data file.
     pub text: String,
 }
 
@@ -46,8 +46,8 @@ pub struct Written {
 }
 
 /// Generate every artifact in [`ARTIFACTS`] in memory, then the data files under
-/// `docs/reference` (the code tables the docs site reads and the registry's code list) and
-/// the migration guide.
+/// `docs/reference` (the code tables the docs site reads and the registry's code list), the
+/// migration guide and the TypeScript SDK's message module.
 pub fn generate() -> Result<Vec<Generated>> {
     generate_after(slopvac_context::genre_schema)
 }
@@ -72,6 +72,11 @@ fn generate_after(
         dir: GUIDE_DIR,
         file: GUIDE_FILE,
         text: slopvac_migrate::guide_doc(),
+    });
+    files.push(Generated {
+        dir: slopvac_plugins::TS_SDK_MESSAGES_DIR,
+        file: slopvac_plugins::TS_SDK_MESSAGES_FILE,
+        text: slopvac_plugins::ts_sdk_messages_module(),
     });
     Ok(files)
 }

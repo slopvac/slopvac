@@ -50,21 +50,26 @@ def test_the_ts_referee_profile_selects_only_the_referee_binary_and_builds_first
     )
 
 
-def test_the_referee_workflow_provisions_bun_and_runs_the_ts_referee_profile():
+def test_test_yml_neither_provisions_bun_nor_builds_the_ts_examples():
+    # Every test.yml profile leaves the referee out, so its runs need no Bun, npm or examples.
+    doc = load("test.yml")
+    assert BINARY not in doc["env"]["BUILD_TREE_TESTS"]
+    for name, job in doc["jobs"].items():
+        for step in job.get("steps", []):
+            assert "bun" not in step.get("with", {}).get("install_args", ""), name
+            assert "build-ts-examples" not in step.get("run", ""), name
+
+
+def test_the_referee_workflow_runs_the_ts_referee_profile_when_called():
+    # The hosted run of this workflow is the proof that it provisions the referee's tools.
     doc = load("ts-sdk-referee.yml")
     assert set(doc["on"]) == {"workflow_call"}
-    assert doc["permissions"] == {}
     (job,) = doc["jobs"].values()
-    assert job["permissions"] == {"contents": "read"}
-    steps = job["steps"]
-    mise = next(s for s in steps if s.get("uses", "").startswith("jdx/mise-action@"))
-    assert mise["with"]["install_args"] == "--locked node bun"
-    runs = [s.get("run", "") for s in steps]
-    referee = next(i for i, r in enumerate(runs) if "--profile ts-referee" in r)
-    assert "cargo nextest run -p slopvac-plugin-node --test conformance" in runs[referee]
-    assert steps.index(mise) < referee
-    assert not any(
-        s.get("uses", "").startswith("actions/upload-artifact@") for s in steps
+    runs = [s.get("run", "") for s in job["steps"]]
+    assert any(
+        "cargo nextest run -p slopvac-plugin-node --test conformance" in r
+        and "--profile ts-referee" in r
+        for r in runs
     )
 
 

@@ -1970,6 +1970,8 @@ plugins-revoke-root-key-unusable text
 plugins-revoke-too-large text
 plugins-rotated text
 plugins-run-copy-cleanup-failed text
+plugins-sdk-ts-addon-missing text
+plugins-sdk-ts-hook-failed text
 plugins-search-cached-name text
 plugins-search-conflicting text
 plugins-search-listed-by text
