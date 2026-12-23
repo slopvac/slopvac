@@ -120,6 +120,9 @@ fn codes(notices: &[Notice]) -> Vec<(&str, NoticeLevel)> {
     notices.iter().map(|n| (n.code.as_str(), n.level)).collect()
 }
 
+/// A function that packs named entries into a ZIP.
+type ZipWriterFn = fn(&[(&str, &[u8])]) -> Vec<u8>;
+
 /// A ZIP package of stored entries.
 fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
     let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
@@ -1522,6 +1525,15 @@ const ODF_NS: &str = concat!(
 /// An OOXML package: `main` of content type `main_type`, related from the package root, and
 /// the other `parts`, each with its content type and XML.
 fn package(main: &str, main_type: &str, parts: &[(&str, &str, String)]) -> Vec<u8> {
+    package_with(main, main_type, parts, zip)
+}
+
+fn package_with(
+    main: &str,
+    main_type: &str,
+    parts: &[(&str, &str, String)],
+    write: ZipWriterFn,
+) -> Vec<u8> {
     let mut types = format!(
         r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/{main}" ContentType="{main_type}"/>"#
     );
@@ -1541,7 +1553,7 @@ fn package(main: &str, main_type: &str, parts: &[(&str, &str, String)]) -> Vec<u
         ("_rels/.rels", root.as_bytes()),
     ];
     entries.extend(parts.iter().map(|(n, _, xml)| (*n, xml.as_bytes())));
-    zip(&entries)
+    write(&entries)
 }
 
 fn relationships(kind: &str, target: &str) -> String {
@@ -1681,4 +1693,136 @@ fn the_builtin_office_extractor_lints_a_real_package_with_its_origin(
     assert_eq!((origin.range().start(), origin.range().end()), (3, 11));
     assert_eq!(finding.matched_text(), "leverage");
     assert!(finding.fix().is_none(), "{path}");
+}
+
+// --- Container offsets of Office entries ---
+
+const PARAGRAPHS: [&str; 2] = ["Café résumé — leverage it.", "Naïve 日本語 leverage too."];
+
+fn two_paragraph_docx(write: ZipWriterFn) -> Vec<u8> {
+    let mut body = String::new();
+    for t in PARAGRAPHS {
+        write!(body, "<w:p><w:r><w:t>{t}</w:t></w:r></w:p>").unwrap();
+    }
+    let document = format!("<w:document {WORD_NS}><w:body>{body}</w:body></w:document>");
+    package_with(
+        "word/document.xml",
+        DOCX_MAIN,
+        &[("word/document.xml", DOCX_MAIN, document)],
+        write,
+    )
+}
+
+/// Per finding: the segment text range, the matched text and the container span.
+type Offsets = ((usize, usize), String, (usize, usize));
+
+fn container_offsets(bytes: &[u8]) -> Vec<Offsets> {
+    let (doc, _) = engine(&[dull()])
+        .lint_binary(&BinaryInput::new("a.docx", bytes))
+        .unwrap();
+    doc.findings
+        .iter()
+        .map(|f| {
+            let range = f.origin().unwrap().range();
+            let span = f.extent().unwrap().span;
+            (
+                (range.start(), range.end()),
+                f.matched_text().to_owned(),
+                (span.start(), span.end()),
+            )
+        })
+        .collect()
+}
+
+fn find(haystack: &[u8], needle: &str) -> usize {
+    haystack
+        .windows(needle.len())
+        .position(|w| w == needle.as_bytes())
+        .unwrap()
+}
+
+#[test]
+fn a_stored_entry_reports_the_container_bytes_of_its_paragraph() {
+    let bytes = two_paragraph_docx(zip);
+    let found = container_offsets(&bytes);
+    assert_eq!(found.len(), 2);
+    for (text, (range, matched, span)) in PARAGRAPHS.iter().zip(found) {
+        let at = text.find("leverage").unwrap();
+        assert_eq!(range, (at, at + "leverage".len()), "{text}");
+        assert_eq!(matched, "leverage");
+        let start = find(&bytes, text);
+        assert_eq!(span, (start, start + text.len()), "{text}");
+    }
+}
+
+#[test]
+fn a_deflated_entry_reports_its_whole_compressed_data() {
+    let bytes = two_paragraph_docx(deflated_zip);
+    let found = container_offsets(&bytes);
+    assert_eq!(found.len(), 2);
+    assert_eq!(found[0].2, found[1].2, "both findings share the entry data");
+    let (start, end) = found[0].2;
+    assert!(start < end && end <= bytes.len());
+    // The span is the data of the `word/document.xml` entry: a stored deflate block of
+    // 5 header bytes and the whole part.
+    let part = &bytes[start + 5..end];
+    assert_eq!(bytes[start], 1);
+    assert!(part.starts_with(b"<w:document"), "{start}..{end}");
+    assert!(part.ends_with(b"</w:document>"), "{start}..{end}");
+    for (text, (range, ..)) in PARAGRAPHS.iter().zip(&found) {
+        let at = text.find("leverage").unwrap();
+        assert_eq!(*range, (at, at + "leverage".len()));
+    }
+}
+
+/// A ZIP package whose entries are deflated, written as one stored deflate block each, so
+/// the test needs no compressor.
+fn deflated_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    fn crc32(data: &[u8]) -> u32 {
+        let mut crc = !0_u32;
+        for byte in data {
+            crc ^= u32::from(*byte);
+            for _ in 0..8 {
+                crc = (crc >> 1) ^ (0xEDB8_8320 & 0_u32.wrapping_sub(crc & 1));
+            }
+        }
+        !crc
+    }
+    let le32 = |n: usize| u32::try_from(n).unwrap().to_le_bytes();
+    let le16 = |n: usize| u16::try_from(n).unwrap().to_le_bytes();
+    let mut out = Vec::new();
+    let mut central = Vec::new();
+    for (name, data) in entries {
+        let len = le16(data.len());
+        let mut block = vec![1, len[0], len[1], !len[0], !len[1]];
+        block.extend_from_slice(data);
+        let crc = crc32(data).to_le_bytes();
+        let local = out.len();
+        let fixed = |mut v: Vec<u8>| {
+            v.extend_from_slice(&crc);
+            v.extend_from_slice(&le32(block.len()));
+            v.extend_from_slice(&le32(data.len()));
+            v.extend_from_slice(&le16(name.len()));
+            v
+        };
+        let mut header = fixed(vec![b'P', b'K', 3, 4, 20, 0, 0, 0, 8, 0, 0, 0, 0, 0]);
+        header.extend_from_slice(&[0, 0]);
+        header.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(&header);
+        out.extend_from_slice(&block);
+        let mut entry = fixed(vec![b'P', b'K', 1, 2, 20, 0, 20, 0, 0, 0, 8, 0, 0, 0, 0, 0]);
+        entry.extend_from_slice(&[0; 12]);
+        entry.extend_from_slice(&le32(local));
+        entry.extend_from_slice(name.as_bytes());
+        central.extend_from_slice(&entry);
+    }
+    let directory = out.len();
+    out.extend_from_slice(&central);
+    out.extend_from_slice(&[b'P', b'K', 5, 6, 0, 0, 0, 0]);
+    out.extend_from_slice(&le16(entries.len()));
+    out.extend_from_slice(&le16(entries.len()));
+    out.extend_from_slice(&le32(central.len()));
+    out.extend_from_slice(&le32(directory));
+    out.extend_from_slice(&[0, 0]);
+    out
 }
