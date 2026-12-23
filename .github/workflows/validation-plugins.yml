@@ -105,6 +105,15 @@ jobs:
 
       # managed::<pack> installs each Python pack offline, and the offline installer accepts
       # only a uv-managed interpreter: the runner's system Python does not count.
+      # setup-uv installs uv under a group-writable directory, and the managed runtime trusts
+      # only an owner-only directory on PATH (slopvac_fs::trusted_dir), so managed::<pack> finds
+      # no uv. Copy it into the runner's own bin directory, as test.yml's build-tree job does.
+      - name: Put uv in a trusted directory
+        run: |
+          install -d -m 0755 "$HOME/.local/bin"
+          install -m 0755 "$(command -v uv)" "$HOME/.local/bin/uv"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
       - name: Install a uv-managed Python for the managed packs
         run: uv python install 3.14
 

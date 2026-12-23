@@ -3297,3 +3297,13 @@ def test_the_validation_plugins_job_installs_a_uv_managed_python_before_the_mana
     install = next(i for i, run in enumerate(runs) if run.startswith("uv python install "))
     nextest = next(i for i, run in enumerate(runs) if "--test validation_plugins" in run)
     assert install < nextest
+
+
+def test_the_validation_plugins_job_puts_uv_in_a_trusted_directory_before_the_managed_packs():
+    # The managed runtime trusts only an owner-only directory on PATH; setup-uv's is not one.
+    steps = load("validation-plugins.yml")["jobs"]["validation-plugins"]["steps"]
+    runs = [str(s.get("run", "")) for s in steps]
+    trusted = next(i for i, run in enumerate(runs) if '"$HOME/.local/bin/uv"' in run)
+    nextest = next(i for i, run in enumerate(runs) if "--test validation_plugins" in run)
+    assert trusted < nextest
+    assert '"$HOME/.local/bin" >> "$GITHUB_PATH"' in runs[trusted]
