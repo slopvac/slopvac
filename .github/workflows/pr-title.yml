@@ -10,7 +10,7 @@ name: pr-title
 # yet, so a failed title blocks nothing until it does.
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened, ready_for_review]
+    types: [opened, edited, synchronize, reopened]
   merge_group:
     types: [checks_requested]
 
@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   pr-title:
-    uses: sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@e8f08c94d8e81f04adef68b00203fc6ef20312a6 # v3.5.0
     permissions: {}
     with:
       # The history uses comma-separated scopes, such as `fix(lsp,config)`: any scope without

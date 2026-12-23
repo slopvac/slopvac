@@ -1018,7 +1018,8 @@ jobs:
   # queue included, and ci-gate counts that skip as a pass. It still waits for the fast jobs
   # (the plan keys scripts/ci/ci_plan.py marks fast) and runs only when none of them failed:
   # it is slow, and no pull request waits for it. A fast job that its class skipped does not
-  # hold it back. The job id is `heavy`, so its gate is `heavy / heavy-gate`.
+  # hold it back. The job id is `heavy`; ci-gate's `heavy-gate` step judges it, while the other
+  # callers keep `heavy / heavy-gate`.
   heavy:
     needs:
       - changes
@@ -1027,8 +1028,7 @@ jobs:
       - lint
       - rust-static
       - generated
-      - supply-chain
-      - workflow-security
+      - static-checks
       - secrets-scan
     if: >-
       ${{ !cancelled() && !failure() &&
@@ -1036,6 +1036,9 @@ jobs:
     uses: ./.github/workflows/heavy.yml
     permissions:
       contents: read
+    with:
+      # ci-gate judges the heavy tier in its own `heavy-gate` step, so this call skips heavy.yml's gate job.
+      gate: false
 
   # The declared rust-version is a promise; build with exactly that toolchain.
   rust-msrv:
@@ -1146,7 +1149,7 @@ jobs:
     name: Hooks
     needs: changes
     if: github.event_name != 'push'
-    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@e8f08c94d8e81f04adef68b00203fc6ef20312a6 # v3.5.0
     permissions:
       contents: read
     with:
@@ -1602,10 +1605,14 @@ jobs:
     with:
       runs_on: '"ubuntu-latest"'
 
-  # Shared security blocks (sjors-agentic/ci-workflows). They run on every pull request,
-  # merge-group entry and manual dispatch; a push to main skips them, because the merge
-  # group scanned the same tree. The nightly full scans, the SARIF uploads and CodeQL live
-  # in nightly.yml, so these skip on the schedule. They stay on hosted runners.
+  # The shared static-checks block (sjors-agentic/ci-workflows docs/static-checks.md): the
+  # supply-chain and workflow-security parts in one job, so a run pays for one runner and
+  # one checkout. Its secrets-scan part is off: the history scan runs as the `secrets-scan`
+  # job below, because inside this job it starts after both parts and a timeout in either
+  # would hide the secret-specific result. It runs on every pull request, merge-group entry and manual
+  # dispatch; a push to main skips it, because the merge group scanned the same tree. The
+  # nightly full scans, the SARIF uploads and CodeQL live in nightly.yml, so it skips on the
+  # schedule. It stays on a hosted runner.
   # supply-chain: osv-scanner on every lockfile, dependency-review on pull requests,
   # cargo-deny (deny.toml: advisories, licenses, bans, sources), pip-audit and zizmor
   # (.github/zizmor.yml). osv-scanner reads every lockfile on every run, so a lockfile
@@ -1616,37 +1623,30 @@ jobs:
   # cargo-deny only reports here: an advisory published overnight must not block an
   # unrelated change. The prek cargo-deny hook blocks on licenses, bans and sources, and
   # nightly.yml blocks on advisories.
-  supply-chain:
-    name: Supply chain
+  # security: actionlint with shellcheck and the SHA-pin check on every `uses:`.
+  static-checks:
+    name: Static checks
     needs: changes
     if: github.event_name != 'push' && github.event_name != 'schedule'
-    uses: sjors-agentic/ci-workflows/.github/workflows/supply-chain.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
-    permissions:
-      contents: read
-    with:
-      mode: ${{ github.event_name == 'pull_request' && 'auto' || 'full' }}
-      severity: low
-      report-only: cargo-deny
-
-  # workflow-security: actionlint with shellcheck and the SHA-pin check on every `uses:`.
-  workflow-security:
-    name: Workflow security
-    needs: changes
-    if: github.event_name != 'push' && github.event_name != 'schedule'
-    uses: sjors-agentic/ci-workflows/.github/workflows/security.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
-    # The shared scan job asks for actions: read; a call must grant it.
+    uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@e8f08c94d8e81f04adef68b00203fc6ef20312a6 # v3.5.0
+    # The shared job asks for actions: read (the security part's Scorecard); a call must grant it.
     permissions:
       contents: read
       actions: read
     with:
-      scorecard: false
+      secrets-scan: false
+      supply-chain-mode: ${{ github.event_name == 'pull_request' && 'auto' || 'full' }}
+      supply-chain-severity: low
+      supply-chain-report-only: cargo-deny
+      security-scorecard: false
 
-  # secrets-scan: gitleaks over the commits of the pull request or merge-group range.
+  # gitleaks over the commits of the pull request or merge-group range, on its own runner so
+  # it waits for nothing but the plan.
   secrets-scan:
     name: Secrets scan
     needs: changes
     if: github.event_name != 'push' && github.event_name != 'schedule'
-    uses: sjors-agentic/ci-workflows/.github/workflows/secrets-scan.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/secrets-scan.yml@e8f08c94d8e81f04adef68b00203fc6ef20312a6 # v3.5.0
     permissions:
       contents: read
 
@@ -1662,13 +1662,12 @@ jobs:
       - lint
       - rust-static
       - generated
-      - supply-chain
-      - workflow-security
+      - static-checks
       - secrets-scan
     if: >-
       ${{ !cancelled() && !failure() &&
       github.event_name == 'workflow_dispatch' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@e8f08c94d8e81f04adef68b00203fc6ef20312a6 # v3.5.0
     permissions:
       contents: read
       security-events: write
@@ -1700,8 +1699,7 @@ jobs:
       - changes
       - quick-lint
       - hooks
-      - supply-chain
-      - workflow-security
+      - static-checks
       - secrets-scan
       - codeql
       - test-sdk
@@ -1723,10 +1721,15 @@ jobs:
       - markdown-audit
       - docs-site
     if: ${{ always() && github.event_name != 'push' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@e8f08c94d8e81f04adef68b00203fc6ef20312a6 # v3.5.0
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}
       plan: ${{ needs.changes.outputs.plan }}
       planner: changes
       stages: ${{ needs.changes.outputs.stages }}
+      # The heavy tier verdict runs inside the verdict job, so a run starts no heavy-gate job.
+      # No `bot-login`: no PR counts as a release PR here, because the heavy tier runs on a
+      # dispatch only and a release PR skips it. The PR title check stays in pr-title.yml: it
+      # must rerun on a retitle (`edited`), and test.yml must not.
+      heavy-gate: true

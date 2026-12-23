@@ -642,6 +642,14 @@ def test_every_pull_request_workflow_runs_when_a_draft_is_marked_ready():
         ], name
 
 
+def test_test_yml_never_runs_on_a_retitle():
+    # A title or body edit would rerun the whole CI. pr-title.yml alone listens for `edited`.
+    for name, workflow in pull_request_workflows().items():
+        assert "edited" not in workflow["on"]["pull_request"]["types"], name
+    assert "edited" not in load("test.yml")["on"]["pull_request"]["types"]
+    assert "edited" in load("pr-title.yml")["on"]["pull_request"]["types"]
+
+
 def test_the_codspeed_workflow_reports_on_a_draft_and_never_runs_in_the_queue():
     workflow = load("codspeed.yml")
     assert "merge_group" not in workflow["on"]
@@ -673,9 +681,7 @@ def test_the_codspeed_workflow_reports_on_a_draft_and_never_runs_in_the_queue():
 def test_the_title_check_reruns_on_a_retitle_and_reports_in_the_queue():
     workflow = load("pr-title.yml")
     assert workflow["on"] == {
-        "pull_request": {
-            "types": ["opened", "edited", "synchronize", "reopened", "ready_for_review"]
-        },
+        "pull_request": {"types": ["opened", "edited", "synchronize", "reopened"]},
         "merge_group": {"types": ["checks_requested"]},
     }
     assert workflow["permissions"] == {}
@@ -692,6 +698,48 @@ def test_the_title_check_reruns_on_a_retitle_and_reports_in_the_queue():
     cancels = workflow["concurrency"]["cancel-in-progress"]
     assert evaluate(cancels, ctx(PULL_REQUEST)) == "true"
     assert evaluate(cancels, ctx(MERGE_GROUP)) == "false"
+
+
+def test_ci_gate_leaves_the_title_check_to_pr_title_yml():
+    gate = load("test.yml")["jobs"]["ci-gate"]["with"]
+    assert not [key for key in gate if key.startswith("pr-title")]
+
+
+def test_the_heavy_verdict_is_folded_into_ci_gate():
+    jobs = load("test.yml")["jobs"]
+    gate = jobs["ci-gate"]
+    # BaseLoader keeps every scalar a string.
+    assert gate["with"]["heavy-gate"] == "true"
+    # No bot-login: a release PR skips the dispatch-only heavy tier, and must not fail for it.
+    assert "bot-login" not in gate["with"]
+    # ci-gate's `heavy-gate` step reads the job named by `heavy-job` (default `heavy`) out of
+    # `needs` and fails the verdict unless its result is success; the step is skipped when
+    # the job was. So heavy must be that job and be in `needs`, and heavy.yml's own gate job
+    # must be off, or a second gate would judge the tier.
+    assert gate["with"].get("heavy-job", "heavy") == "heavy"
+    assert "heavy" in gate["needs"]
+    assert jobs["heavy"]["uses"] == "./.github/workflows/heavy.yml"
+    assert jobs["heavy"]["with"] == {"gate": "false"}
+    called = load("heavy.yml")
+    assert called["on"]["workflow_call"]["inputs"]["gate"]["default"] == "true"
+    assert called["jobs"]["heavy-gate"]["if"] == "${{ always() && inputs.gate }}"
+
+
+@pytest.mark.parametrize(
+    ("context", "status", "runs"),
+    [
+        (MANUAL, "success", True),
+        # An upstream failure skips the heavy tier; ci-gate then fails it, because the plan
+        # selects heavy on a dispatch and a selected job that skipped is a failure.
+        (MANUAL, "failure", False),
+        (PULL_REQUEST, "success", False),
+    ],
+    ids=["dispatch", "dispatch-after-failure", "pull-request"],
+)
+def test_the_heavy_job_runs_on_a_dispatch_only(context, status, runs):
+    heavy = load("test.yml")["jobs"]["heavy"]
+    flags = {"needs.changes.outputs.heavy": "true" if context is MANUAL else "false"}
+    assert evaluate_expr(heavy["if"], {**flat(context), **flags}, status=status) is runs
 
 
 # Every other job needs one of these, so a draft that skips them skips it too
@@ -727,7 +775,7 @@ def test_root_jobs_run_for_everything_but_a_draft(workflow, job, context):
     assert runs(load(workflow)["jobs"][job]["if"], context) is True
 
 
-# The shared ci-gate (ci-workflows v3.1.0, ci-gate.yml) reads a draft from this expression.
+# The shared ci-gate (ci-workflows v3.5.0, ci-gate.yml) reads a draft from this expression.
 GATE_DRAFT = "${{ github.event.pull_request.draft == true }}"
 
 
@@ -987,12 +1035,13 @@ def test_the_dependency_review_runs_in_the_queue_and_fails_closed(context, revie
     assert condition(TEST_JOBS["quick-lint"]["if"], ctx(MERGE_GROUP))
 
 
-@pytest.mark.parametrize(("workflow", "job"), [("test.yml", "supply-chain"), ("nightly.yml", "supply-chain")])
+@pytest.mark.parametrize(("workflow", "job"), [("test.yml", "static-checks"), ("nightly.yml", "supply-chain")])
 def test_the_supply_chain_audit_reads_the_release_workflow(workflow, job):
     # release.yml pins actions that dependency-review must attribute; an exclude that
     # matches it would drop their advisories. ci-workflows matches a pattern against the
     # path and, as a directory, against everything below it (scripts/ciwf/languages.py).
-    excluded = load(workflow)["jobs"][job].get("with", {}).get("exclude-paths", "")
+    with_ = load(workflow)["jobs"][job].get("with", {})
+    excluded = with_.get("exclude-paths", "") or with_.get("supply-chain-exclude-paths", "")
     patterns = [line.strip() for line in excluded.splitlines() if line.strip()]
     path = ".github/workflows/release.yml"
     assert not any(

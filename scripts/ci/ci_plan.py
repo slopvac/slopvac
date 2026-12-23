@@ -66,7 +66,7 @@ FLAGS = (
     "plugins",
 )
 
-# The fast stage: lint, static checks and the quick supply-chain and secrets scans. Every
+# The fast stage: lint, the static-checks job (the supply-chain and workflow-security scans) and the secrets scan. Every
 # other plan key is slow: it runs more than about 2 minutes, or starts late in the queue.
 # `quick-lint` also holds the fuzz-lock check, the tree secrets scan, the merge-group
 # dependency review and the plugin checks as steps, so they take no runner of their own.
@@ -77,8 +77,7 @@ FAST = frozenset(
         "lint",
         "rust-static",
         "generated",
-        "supply-chain",
-        "workflow-security",
+        "static-checks",
         "secrets-scan",
     }
 )
@@ -134,8 +133,7 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         "heavy": heavy,
         "quick-lint": True,
         "hooks": True,
-        "supply-chain": scans,
-        "workflow-security": scans,
+        "static-checks": scans,
         "secrets-scan": scans,
         "codeql": event == "workflow_dispatch",
         **lanes,
