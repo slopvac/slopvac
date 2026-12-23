@@ -138,8 +138,10 @@ jobs:
           echo "$RUNNER_TEMP/rst-venv/bin" >> "$GITHUB_PATH"
           echo "SLOPVAC_RST_LIVE=1" >> "$GITHUB_ENV"
 
-      - name: Install uv for the managed-Python tests
-        if: matrix.name == 'linux-x64'
+      # Every leg installs uv: the nextest setup script build-plugin-py-env builds the repository's
+      # uv environment with the Python SDK, which the SDK tests of every unix leg run on. The
+      # managed-Python tests stay required on linux-x64 only (SLOPVAC_PYENV_LIVE below).
+      - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: "0.13.4"
@@ -155,14 +157,21 @@ jobs:
       - name: Test
         env:
           PARTITION: ${{ matrix.parts && format('--partition hash:{0}/{1}', matrix.part, matrix.parts) || '' }}
+          # The Python binding is a cdylib, which the musl targets cannot produce; the
+          # musllinux wheel job of wheels.yml builds and tests it for musl.
+          EXCLUDE: ${{ matrix.musl && '--exclude slopvac-plugin-py' || '' }}
         run: |
           # shellcheck disable=SC2086
-          cargo nextest run --workspace --locked --profile ci --no-tests=pass $PARTITION
+          cargo nextest run --workspace $EXCLUDE --locked --profile ci --no-tests=pass $PARTITION
 
       # Doctests are not partitioned; the first partition of a split leg runs them.
       - name: Doctests
         if: ${{ !matrix.parts || matrix.part == '1' }}
-        run: cargo test --workspace --doc --locked
+        env:
+          EXCLUDE: ${{ matrix.musl && '--exclude slopvac-plugin-py' || '' }}
+        run: |
+          # shellcheck disable=SC2086
+          cargo test --workspace $EXCLUDE --doc --locked
 
       # The nightly snapshot tier. The `ci` run above already runs the stacklok and corpus
       # snapshots that the `ci-pr` profile leaves out. This step adds the one check that only a

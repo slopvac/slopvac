@@ -149,7 +149,10 @@ impl Builder {
             "provider" => plugin.provider(id, hook),
             _ => {
                 *slot = Some(plugin);
-                return Err(PyValueError::new_err(format!("unknown hook kind: {kind}")));
+                let kind = kind.to_owned();
+                return Err(setup_error(&slopvac_plugin::SetupError::UnknownHookKind {
+                    kind,
+                }));
             }
         };
         match registered {
@@ -252,7 +255,12 @@ impl Write for PyWrite {
 /// it, or a failure of the call or the conversion.
 enum Failure {
     Invalid(String),
-    Plugin(i64, String, String),
+    Plugin(
+        i64,
+        String,
+        String,
+        serde_json::Map<String, serde_json::Value>,
+    ),
     Cancelled,
     Failed,
     Declined,
@@ -271,7 +279,9 @@ impl From<Failure> for HookError {
     fn from(f: Failure) -> Self {
         match f {
             Failure::Invalid(message) => Self::document_invalid(message),
-            Failure::Plugin(code, slug, message) => Self::plugin(code, slug, message),
+            Failure::Plugin(code, slug, message, data) => {
+                Self::plugin_with_data(code, slug, message, data)
+            }
             Failure::Cancelled => Self::Cancelled,
             // The driver answers a code outside the plugin range with `internal-error`.
             _ => Self::plugin(
@@ -314,8 +324,12 @@ fn answer<'py>(reply: PyResult<Bound<'py, PyAny>>) -> Result<Bound<'py, PyAny>, 
         "ok" => return Ok(payload),
         "invalid" => Failure::Invalid(payload.extract()?),
         "plugin" => {
-            let (code, slug, message) = payload.extract()?;
-            Failure::Plugin(code, slug, message)
+            // The bridge sends `RpcError.data` as JSON text; anything but an object fails.
+            let (code, slug, message, data): (i64, String, String, String) = payload.extract()?;
+            match serde_json::from_str(&data) {
+                Ok(data) => Failure::Plugin(code, slug, message, data),
+                Err(_) => Failure::Failed,
+            }
         }
         "cancelled" => Failure::Cancelled,
         "declined" => Failure::Declined,

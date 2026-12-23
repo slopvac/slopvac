@@ -5,7 +5,9 @@
 #
 #   scripts/ci/plugin-sdk-smoke.sh DIR    # DIR holds exactly one slopvac_plugin wheel
 #
-# Each example must pass every case that applies to it; the suite exits non-zero otherwise.
+# Each example must give exactly the statuses examples/conformance-expected.json lists for it,
+# which crates/slopvac-plugin-py/tests/conformance.rs checks too: the cases that apply pass and
+# the others skip. A status the file does not list, a missing case or an extra one fails.
 set -euo pipefail
 
 dir="${1:?usage: plugin-sdk-smoke.sh DIR}"
@@ -24,10 +26,34 @@ uv venv --quiet "$smoke/venv"
 VIRTUAL_ENV="$smoke/venv" uv pip install --quiet "${wheel}[conformance]"
 for example in fence-tagger binary-extractor; do
   cp -R "$repo/packages/slopvac-plugin/examples/$example" "$smoke/$example"
+  # The suite exits non-zero on a failed case; the report is checked either way, so a run
+  # that exits zero with an unexpected skip fails too.
+  status=0
   (
     cd "$smoke/$example"
-    "$smoke/venv/bin/slopvac-plugin-conformance" \
+    "$smoke/venv/bin/slopvac-plugin-conformance" --format json \
       --manifest slopvac-plugin.toml --inputs conformance-inputs.json \
       -- "$smoke/venv/bin/python" plugin.py
-  )
+  ) >"$smoke/$example.json" || status=$?
+  "$smoke/venv/bin/python" - "$smoke/$example.json" \
+    "$repo/packages/slopvac-plugin/examples/conformance-expected.json" "$example" <<'PY'
+import json
+import sys
+
+report_path, expected_path, example = sys.argv[1:]
+with open(report_path, encoding="utf-8") as f:
+    report = json.load(f)
+with open(expected_path, encoding="utf-8") as f:
+    want = json.load(f)[example]
+got = {r["id"]: r["status"] for r in report["results"]}
+if got != want:
+    diff = {k: (got.get(k), want.get(k)) for k in sorted(got.keys() | want.keys())
+            if got.get(k) != want.get(k)}
+    sys.exit(f"{example}: statuses differ from the expected matrix (got, want): {diff}")
+print(f"{example}: {len(got)} cases as expected")
+PY
+  if [ "$status" -ne 0 ]; then
+    echo "$example: the suite exited $status" >&2
+    exit 1
+  fi
 done

@@ -56,3 +56,11 @@ cache-keys = [
   { file = "../../crates/slopvac-plugin-py/Cargo.toml" },
   { file = "../../crates/slopvac-plugin-py/src/**/*.rs" },
 ]
+
+# Pyright from this directory: the repository's uv environment, and the sources as a stub path
+# so that the stub `_core.pyi` stands for the native module before maturin has built it. Every
+# use of `_core` is still checked against the stub. The root pyproject.toml says the same.
+[tool.pyright]
+venvPath = "../.."
+venv = ".venv"
+stubPath = "src"

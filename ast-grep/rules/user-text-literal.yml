@@ -34,6 +34,10 @@ ignores:
   - crates/slopvac/src/messages.rs
   # Text that only contributors see: the output of the schema generator.
   - crates/slopvac-schemas/src/main.rs
+  # The PyO3 boundary of the Python plugin SDK (docs/engineering.md, the message registry): it
+  # raises Python exceptions that carry the `Display` text of the core's typed `SetupError`, or
+  # a fixed refusal; a Python author reads them as Python exceptions, not as slopvac output.
+  - crates/slopvac-plugin-py/src/lib.rs
   # Generated reference prose: the code that writes the genre pages is exempt with them.
   - crates/slopvac-context/src/reference.rs
   # TEMPORARY: slopvac-8l4.21.37. The file builds the `evidence` of context tags, so the whole

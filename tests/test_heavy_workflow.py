@@ -85,10 +85,35 @@ def test_every_leg_tests_the_whole_workspace():
     words = [w for w in steps["Test"]["run"].split() if not w.startswith("#")]
     cargo = words[words.index("cargo") :]
     # The whole workspace in the `ci` selection runs here, not the PR tier's `ci-pr`.
-    assert cargo[:6] == ["cargo", "nextest", "run", "--workspace", "--locked", "--profile"]
-    assert cargo[6] == "ci"
-    assert steps["Doctests"]["run"] == "cargo test --workspace --doc --locked"
+    assert cargo[:7] == [
+        "cargo",
+        "nextest",
+        "run",
+        "--workspace",
+        "$EXCLUDE",
+        "--locked",
+        "--profile",
+    ]
+    assert cargo[7] == "ci"
+    doctests = [w for w in steps["Doctests"]["run"].split() if not w.startswith("#")]
+    assert doctests[doctests.index("cargo") :] == [
+        "cargo",
+        "test",
+        "--workspace",
+        "$EXCLUDE",
+        "--doc",
+        "--locked",
+    ]
     assert "RUST_AFFECTED" not in json.dumps(RUST)
+
+
+@pytest.mark.parametrize("row", ROWS, ids=lambda r: f"{r['name']}-{r.get('part', '')}")
+def test_only_the_musl_legs_leave_out_the_python_binding(row):
+    """The binding is a cdylib, which a musl target cannot build; wheels.yml covers musl."""
+    context = {f"matrix.{key}": item for key, item in row.items()}
+    want = "--exclude slopvac-plugin-py" if row.get("musl") else ""
+    for name in ("Test", "Doctests"):
+        assert expression_value(step_named(name)["env"]["EXCLUDE"], context) == want
 
 
 def step_named(name: str) -> dict:

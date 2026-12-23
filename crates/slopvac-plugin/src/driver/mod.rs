@@ -129,6 +129,12 @@ pub enum SetupError {
         /// The limit's wire name.
         limit: &'static str,
     },
+    /// A language binding asked for a hook kind the protocol does not define.
+    #[error("unknown hook kind `{kind}`")]
+    UnknownHookKind {
+        /// The refused kind.
+        kind: String,
+    },
 }
 
 /// A plugin: its identity, its limits and its hooks. Build it, then call [`Plugin::run`].

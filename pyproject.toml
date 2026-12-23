@@ -67,6 +67,11 @@ profile = [
 venvPath = "."
 venv = ".venv"
 extraPaths = ["scripts/docs", "scripts", "scripts/ci"]
+# The SDK's native module `slopvac_plugin._core` exists only once maturin has built it; its
+# stub `_core.pyi` sits beside the sources. Naming the sources as a stub path lets the stub
+# stand for the module in a clean checkout, and pyright still checks every use against it.
+# packages/slopvac-plugin/pyproject.toml says the same for a run from that package.
+stubPath = "packages/slopvac-plugin/src"
 
 # Ruff for the repo-root Python: tests/, scripts/ and evals/. packages/slopvac-lint has
 # its own [tool.ruff] and ruff uses the nearest config, so that package is unaffected.

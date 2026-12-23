@@ -50,7 +50,9 @@ env:
   # the cargo registry, and one runs `cargo tree` to check the host's resolved features of the
   # plugin core. `rust-doctests` runs them, with the build cache, and the shards of `rust` leave
   # them out. The Python SDK's conformance test runs its examples on the repository's uv
-  # environment, which a setup script builds with the SDK's native module.
+  # environment, which a setup script builds with the SDK's native module; the two host tests
+  # that copy that installed SDK into a plugin tree (sdk_hooks and the trust-gate case of trust)
+  # use the same environment.
   BUILD_TREE_TESTS: >-
     binary_id(slopvac-engine::diagram_eval_example) |
     binary_id(slopvac-terms::reference_example) |
@@ -58,7 +60,10 @@ env:
     binary_id(slopvac-comments::scanners) |
     binary_id(slopvac-plugins::core_driver_edge) |
     binary_id(slopvac-plugin::conformance) |
-    binary_id(slopvac-plugin-py::conformance)
+    binary_id(slopvac-plugin-py::conformance) |
+    binary_id(slopvac-plugins::sdk_hooks) |
+    (binary_id(slopvac-plugins::trust) &
+    test(=unix_only::the_python_sdk_example_tags_through_the_host_behind_the_trust_gate))
 
 # Pull requests key on their number, and a newer push cancels the older run. Every other
 # event (a push to main, a merge-queue entry, the nightly run or a dispatch) gets a group of
@@ -1020,9 +1025,24 @@ jobs:
 
       - name: Build
         # RUST_AFFECTED is `--workspace` or a checked list of `-p NAME` pairs; see rust-static.
+        # The Python binding is a cdylib, which the musl target cannot produce; the musllinux
+        # wheel job of wheels.yml builds it for musl instead. --exclude needs --workspace, so a
+        # scoped list drops the pair, and a list of the binding alone builds nothing.
         run: |
-          # shellcheck disable=SC2086
-          cargo build $RUST_AFFECTED --locked --target x86_64-unknown-linux-musl
+          read -r -a affected <<<"$RUST_AFFECTED"
+          if [ "${affected[*]}" = --workspace ]; then
+            args=(--workspace --exclude slopvac-plugin-py)
+          else
+            args=()
+            for ((i = 0; i < ${#affected[@]}; i += 2)); do
+              [ "${affected[i + 1]}" = slopvac-plugin-py ] || args+=("${affected[i]}" "${affected[i + 1]}")
+            done
+          fi
+          if [ "${#args[@]}" -eq 0 ]; then
+            echo "Only the Python binding is affected; nothing builds for musl."
+            exit 0
+          fi
+          cargo build "${args[@]}" --locked --target x86_64-unknown-linux-musl
         env:
           RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
 

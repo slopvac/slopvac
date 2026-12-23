@@ -561,15 +561,28 @@ fn capabilities(plugin: Plugin) -> Value {
 /// The manifest lists a hook's tags, suffixes and harnesses (section 4), so a hook may leave
 /// them out of the reply, as the Python SDK's decorators do.
 #[test]
-fn a_tagger_registered_without_tags_leaves_them_out_of_the_reply() {
+fn a_hook_registered_without_tags_suffixes_or_harnesses_leaves_them_out_of_the_reply() {
     let tag = |_: &Document, _: &Context| -> Result<Vec<Tag>, HookError> { Ok(Vec::new()) };
+    let extract = |_: &Document, _: &Context| -> Result<Vec<Segment>, HookError> { Ok(Vec::new()) };
+    let plan = |_: &str,
+                _: &serde_json::Map<String, Value>,
+                _: &Context|
+     -> Result<Vec<slopvac_plugin::RecipeFile>, HookError> { Ok(Vec::new()) };
     let plugin = Plugin::new("test", "1")
         .unwrap()
         .tagger("t", &[], tag)
+        .unwrap()
+        .extractor("e", &[], extract)
+        .unwrap()
+        .recipe("r", &[], plan)
         .unwrap();
     assert_eq!(
         capabilities(plugin)["hooks"],
-        json!([{"kind": "tagger", "id": "t"}])
+        json!([
+            {"kind": "tagger", "id": "t"},
+            {"kind": "extractor", "id": "e"},
+            {"kind": "recipe", "id": "r"}
+        ])
     );
 }
 
@@ -609,5 +622,44 @@ fn a_failed_binary_document_gets_internal_error_and_the_others_stand() {
     );
     let reply = host.recv();
     assert_eq!(entry(&reply, "bad")["error"]["code"], -32603);
+    assert_eq!(
+        entry(&reply, "bad")["error"]["data"]["slopvac_code"],
+        "internal-error"
+    );
     assert_eq!(entry(&reply, "good")["outcome"], "no-source");
+}
+
+/// A plugin error goes out whole: its code, its message and every member of its data, under
+/// its own `slopvac_code`, which a `slopvac_code` member of the data does not replace.
+#[test]
+fn a_plugin_error_keeps_its_data_and_the_others_stand() {
+    let tag = |doc: &Document, _: &Context| -> Result<Vec<Tag>, HookError> {
+        if doc.id == "good" {
+            return Ok(Vec::new());
+        }
+        let data = json!({"retry_after": 3, "detail": {"at": [1, 2]}, "slopvac_code": "x"});
+        let data = data.as_object().unwrap().clone();
+        Err(HookError::plugin_with_data(
+            -32050,
+            "quota-exceeded",
+            "quota exceeded",
+            data,
+        ))
+    };
+    let plugin = Plugin::new("test", "1")
+        .unwrap()
+        .tagger("t", &[], tag)
+        .unwrap();
+    let mut host = Host::start(plugin);
+    host.initialize(1 << 24);
+    host.send(&json!({"jsonrpc": "2.0", "id": 2, "method": "tagger/tag",
+        "params": {"tagger": "t", "documents": [
+            {"id": "bad", "text": "abc"}, {"id": "good", "text": "abc"}]}}));
+    let reply = host.recv();
+    assert_eq!(
+        entry(&reply, "bad")["error"],
+        json!({"code": -32050, "message": "quota exceeded", "data": {
+            "retry_after": 3, "detail": {"at": [1, 2]}, "slopvac_code": "quota-exceeded"}})
+    );
+    assert_eq!(entry(&reply, "good")["tags"], json!([]));
 }

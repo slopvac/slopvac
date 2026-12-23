@@ -86,25 +86,19 @@ mod referee {
             .collect()
     }
 
-    /// Check every case of `example`: the ones that apply pass, and the cases in `skipped`
-    /// skip because they do not apply to its hook kind.
-    pub(super) fn check(example: &str, skipped: &[&str]) {
+    /// Check every case of `example` against its row of `examples/conformance-expected.json`,
+    /// the matrix the wheel smoke test (`scripts/ci/plugin-sdk-smoke.sh`) checks too: the
+    /// cases that apply pass, and the others skip because they do not apply to its hook kind.
+    pub(super) fn check(example: &str) {
         let Some(python) = python() else {
             return;
         };
         let statuses = run(&python, example);
-        let want: BTreeMap<String, String> = (1..=24)
-            .map(|n| format!("P{n}"))
-            .map(|id| {
-                let status = if skipped.contains(&id.as_str()) {
-                    "skip"
-                } else {
-                    "pass"
-                };
-                (id, status.to_owned())
-            })
-            .collect();
-        assert_eq!(statuses, want, "{example}");
+        let path =
+            Path::new(ROOT).join("packages/slopvac-plugin/examples/conformance-expected.json");
+        let matrix: BTreeMap<String, BTreeMap<String, String>> =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(statuses, matrix[example], "{example}");
     }
 }
 
@@ -113,14 +107,11 @@ mod referee {
 /// on pull requests the wheel smoke test of `wheels.yml` runs both examples under the referee.
 #[test]
 fn the_python_binary_extractor_example_passes_the_referee() {
-    referee::check("binary-extractor", &["P16", "P17", "P18"]);
+    referee::check("binary-extractor");
 }
 
 /// The tagger. The SDK's pytest suite runs it on pull requests too.
 #[test]
 fn the_python_fence_tagger_example_passes_the_referee() {
-    referee::check(
-        "fence-tagger",
-        &["P16", "P17", "P18", "P20", "P21", "P22", "P23", "P24"],
-    );
+    referee::check("fence-tagger");
 }

@@ -66,7 +66,12 @@ def _answer(produce: Callable[[], Any]) -> Answer:
     except DocumentInvalid as exc:
         return ("invalid", exc.message)
     except RpcError as exc:
-        return ("plugin", (exc.code, exc.slopvac_code, exc.message))
+        try:
+            data = json.dumps(exc.data, allow_nan=False)
+        except (TypeError, ValueError) as err:
+            log.error("refusing to send error data that is not JSON: %s", err)
+            return ("failed", None)
+        return ("plugin", (exc.code, exc.slopvac_code, exc.message, data))
     except Declined:
         return ("declined", None)
     except Encrypted:

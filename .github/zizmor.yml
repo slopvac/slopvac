@@ -8,6 +8,7 @@ rules:
       - action-test.yml
       - docs-deploy.yml
       - nightly.yml
+      - publish-plugin-sdk.yml
       - publish-pypi.yml
       - release-gate.yml
       - release.yml
