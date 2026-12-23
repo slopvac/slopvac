@@ -57,7 +57,7 @@ When a leg runs:
 | Nightly | Always, the OS surface | Always, the OS surface |
 | Release candidate | Always, the whole suite | Always, the whole suite |
 
-`Rust macOS cross-check` and `Rust musl build` still build every crate for those targets on each Rust change, because a change to any crate can break code that only builds there. The macOS leg also runs clippy over the targets it tests.
+`Rust macOS cross-check` and `Rust musl build` still build the affected crates for those targets on each Rust change (`RUST_AFFECTED`: the whole workspace when the scope is all, as in the merge queue), because a change to a crate can break code that only builds there. The macOS leg also runs clippy over the targets it tests.
 
 ## Conformance tests
 

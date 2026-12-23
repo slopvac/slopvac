@@ -1178,6 +1178,41 @@ def test_the_plan_agrees_with_every_gated_job_condition(flags, event, os_legs):
         assert evaluate(JOBS[job]["if"], outputs, event) is runs, job
 
 
+def plan_outputs_file(env: dict[str, str]) -> dict[str, str]:
+    """The `key=value` lines ci_plan.py writes to GITHUB_OUTPUT for `env`."""
+    with tempfile.TemporaryDirectory() as where:
+        out = Path(where) / "github-output"
+        out.write_text("")
+        env = {**env, "GITHUB_OUTPUT": str(out)}
+        env["RUST_TESTS_MODE"] = unnarrowed_mode(env)
+        subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "ci" / "ci_plan.py")],
+            env={**os.environ, **env},
+            capture_output=True,
+            check=True,
+        )
+        lines = out.read_text().splitlines()
+    return dict(line.split("=", 1) for line in lines if "=" in line)
+
+
+# The expected values are written out, not derived from the plan: a planner that always
+# answered false would let ci-gate accept skipped OS jobs.
+@pytest.mark.parametrize("event", ["pull_request", "merge_group"])
+@pytest.mark.parametrize(
+    ("os_legs", "runs"),
+    [("[]", False), ("", False), ('[{"name":"linux-arm64"}]', True)],
+    ids=["empty-matrix", "no-matrix", "one-leg"],
+)
+def test_rust_os_runs_exactly_when_the_os_matrix_has_a_leg(event, os_legs, runs):
+    env = plan_env(set(), event) | {"OS_LEGS": os_legs}
+    plan, printed = run_plan(env)
+    assert plan is not None, printed
+    assert plan["rust-os"] is runs
+    # The output the `rust-os` job condition reads (`needs.changes.outputs['rust-os']`).
+    assert plan_outputs_file(env)["rust-os"] == ("true" if runs else "false")
+    assert "needs.changes.outputs['rust-os'] == 'true'" in JOBS["rust-os"]["if"]
+
+
 # --- the heavy tier ----------------------------------------------------------
 
 

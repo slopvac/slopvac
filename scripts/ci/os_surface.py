@@ -173,6 +173,9 @@ INPUTS = {
     # core_rules reads both (crates/slopvac-rules/tests/core_rules.rs).
     "docs/contract/compat/removed-rules.toml": ("slopvac-rules",),
     "packages/slopvac-lint/src/slopvac/rules": ("slopvac-rules",),
+    # The SDK tests of slopvac-plugins run the Python setup step (.config/nextest.toml), which
+    # builds this crate (packages/slopvac-plugin/pyproject.toml).
+    "crates/slopvac-plugin-py/": ("slopvac-plugins",),
 }
 
 # Workspace crates that no leg tests and whose changes need no leg: the Linux suite covers
