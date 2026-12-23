@@ -3318,3 +3318,40 @@ def test_the_validation_plugins_job_installs_a_uv_managed_python_before_the_mana
     install = next(i for i, run in enumerate(runs) if run.startswith("uv python install "))
     nextest = next(i for i, run in enumerate(runs) if "--test validation_plugins" in run)
     assert install < nextest
+
+
+def test_the_validation_plugins_job_puts_uv_in_a_trusted_directory_before_the_managed_packs():
+    # The managed runtime trusts only an owner-only directory on PATH; setup-uv's is not one.
+    steps = load("validation-plugins.yml")["jobs"]["validation-plugins"]["steps"]
+    uses = [str(s.get("uses", "")) for s in steps]
+    names = [s.get("name") for s in steps]
+    runs = [str(s.get("run", "")) for s in steps]
+    active = [
+        [line.strip() for line in run.splitlines() if line.strip() and not line.strip().startswith("#")]
+        for run in runs
+    ]
+    setup = [i for i, u in enumerate(uses) if u.startswith("astral-sh/setup-uv@")]
+    copy = [i for i, n in enumerate(names) if n == "Put uv in a trusted directory"]
+    nextest = [i for i, run in enumerate(runs) if "--test validation_plugins" in run]
+    assert len(setup) == len(copy) == len(nextest) == 1
+    assert setup[0] < copy[0] < nextest[0]
+    assert active[copy[0]] == [
+        'install -d -m 0755 "$HOME/.local/bin"',
+        'install -m 0755 "$(command -v uv)" "$HOME/.local/bin/uv"',
+        'echo "$HOME/.local/bin" >> "$GITHUB_PATH"',
+    ]
+
+
+def test_the_managed_python_is_the_one_every_python_pack_requests():
+    # Offline, `uv python find` accepts only a managed interpreter that matches the pack's own
+    # request, so installing another version leaves managed::<pack> with sync-failed.
+    packs = (ROOT / "examples/validation-plugins/python").glob("*/slopvac-plugin.toml")
+    wanted = {tomllib.loads(p.read_text())["plugin"]["python"] for p in packs}
+    steps = load("validation-plugins.yml")["jobs"]["validation-plugins"]["steps"]
+    installed = [
+        shlex.split(str(s["run"]))[3:]
+        for s in steps
+        if str(s.get("run", "")).startswith("uv python install ")
+    ]
+    assert len(wanted) == 1
+    assert installed == [sorted(wanted)]
