@@ -631,8 +631,9 @@ def test_real_format_table_has_every_clap_format(site: dict[str, str]) -> None:
 
 
 def test_prime_fragments_ignore_project_and_user_notes(
-    tmp_path: Path, slopvac_binary: Path
-) -> None:  # noqa: F811
+    tmp_path: Path,
+    slopvac_binary: Path,  # noqa: F811
+) -> None:
     """The synthetic note appears in a project run, and never in the generated fragment."""
     marker = "SYNTHETIC-NOTE-7f3a"
     (tmp_path / ".slopvac").mkdir()
@@ -646,8 +647,8 @@ def test_prime_fragments_ignore_project_and_user_notes(
 
 
 def test_prime_fragments_are_built_in_guidance_for_both_topics(
-    slopvac_binary: Path,
-) -> None:  # noqa: F811
+    slopvac_binary: Path,  # noqa: F811
+) -> None:
     generated = fragments.cli_fragments(slopvac_binary)
     assert {
         "prime/write",
