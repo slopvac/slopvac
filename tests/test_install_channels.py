@@ -386,7 +386,7 @@ def test_candidate_runs_skip_the_stable_signature_jobs():
 # `uv tool install --help`. A uv bump in action.yml fails the proof until its row is
 # added, so the stand-in below never accepts an option the pinned uv rejects.
 UV_TOOL_INSTALL_OPTIONS = {
-    "0.13.4": {
+    "0.14.0": {
         "value": (
             "-w --with --with-requirements --with-editable --with-executables-from "
             "-c --constraints --overrides --excludes -b --build-constraints "
@@ -395,7 +395,7 @@ UV_TOOL_INSTALL_OPTIONS = {
             "-P --upgrade-package --upgrade-group --resolution --prerelease "
             "--prerelease-package --fork-strategy --exclude-newer "
             "--exclude-newer-package --no-sources-package --reinstall-package "
-            "--link-mode -C --config-setting --config-settings-package "
+            "--link-mode -C --config-setting --config-settings-package --tls-ca-store "
             "--no-build-isolation-package --no-build-package --no-binary-package "
             "--cache-dir --refresh-package -p --python --color --allow-insecure-host "
             "--directory --project --config-file"
@@ -568,7 +568,7 @@ def test_the_action_installs_only_an_exact_hash_checked_slopvac(tmp_path, versio
     """K19: an explicit version is one exact pin, and a wheel that does not match its hash is refused.
 
     This is a structural check: the fake `uv` enforces the `--hash` values it reads from
-    a requirements file, and pinned uv (0.13.4, `resolve_names`) drops that metadata
+    a requirements file, and uv 0.13.4 (`resolve_names`) drops that metadata
     for `--with-requirements` entries. So the test shows what the Action requests, not
     that the pinned uv rejects the wrong wheel. The enforcement proof against the pinned
     verifier belongs to slopvac-8l4.13.135.

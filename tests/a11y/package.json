@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "description": "Runs axe-core on the rendered HTML report in the light and the dark scheme.",
-  "engines": { "node": ">=24.22.3" },
+  "engines": { "node": ">=24.24.0" },
   "scripts": {
     "check": "node check-report.mjs",
     "self-test": "node check-report.mjs fixtures/missing-alt.html"

@@ -410,7 +410,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          version: "0.13.4"
+          version: "0.14.0"
           enable-cache: true
 
       - name: Set up Python
@@ -1116,7 +1116,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          version: "0.13.4"
+          version: "0.14.0"
           enable-cache: true
 
       # The no-hand-json allow list is closed and can only shrink. Every event runs the file
@@ -1308,7 +1308,7 @@ jobs:
       - name: Install uv for the managed-Python tests
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          version: "0.13.4"
+          version: "0.14.0"
           enable-cache: true
           cache-python: true
           cache-suffix: rust-pyenv
@@ -1430,7 +1430,7 @@ jobs:
       - name: Install uv for the plugin conformance suite
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          version: "0.13.4"
+          version: "0.14.0"
           enable-cache: true
           cache-python: true
           cache-suffix: rust-pyenv
@@ -1635,7 +1635,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          version: "0.13.4"
+          version: "0.14.0"
           enable-cache: true
           cache-python: true
           cache-suffix: rust-pyenv
@@ -1719,7 +1719,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          version: "0.13.4"
+          version: "0.14.0"
           enable-cache: true
           cache-python: true
           cache-suffix: rust-pyenv
@@ -1809,7 +1809,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          version: "0.13.4"
+          version: "0.14.0"
           enable-cache: true
 
       - name: Set up Python
@@ -1826,7 +1826,7 @@ jobs:
         if: ${{ !cancelled() && github.event_name != 'push' }}
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "24.22.3"
+          node-version: "24.24.0"
 
       # The permission-refusal tests (tests/test_prime_prose_gate.py, tests/test_tree_snapshot.py)
       # skip under root, and a skip passes. Fail here instead, so that a runner image that runs
@@ -2008,7 +2008,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          version: "0.13.4"
+          version: "0.14.0"
           enable-cache: true
 
       - name: Install cargo-nextest
@@ -2057,7 +2057,7 @@ jobs:
         if: github.event_name != 'push'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "24.22.3"
+          node-version: "24.24.0"
 
       - name: Install cargo-delta
         run: bash scripts/install_cargo_delta.sh

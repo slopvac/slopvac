@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PYTHON = "3.14.8"  # keep in step with mise.toml
+PYTHON = "3.14.11"  # keep in step with mise.toml
 # Plain Python, then the project environment with its dev extra (`slopvac`, the SDK
 # generator, pytest).
 UV_PY = ["uv", "run", "--no-project", "--python", PYTHON, "python"]

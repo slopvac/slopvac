@@ -35,13 +35,13 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          version: "0.13.4"
+          version: "0.14.0"
           enable-cache: true
       # Keep the version in step with mise.toml.
       - name: Install Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "24.22.3"
+          node-version: "24.24.0"
           cache: npm
           cache-dependency-path: site/package-lock.json
       - name: Cache cargo

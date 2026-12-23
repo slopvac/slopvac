@@ -83,7 +83,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          version: "0.13.4"
+          version: "0.14.0"
 
       - name: Set the candidate version
         if: ${{ inputs.version != '' }}
@@ -147,7 +147,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          version: "0.13.4"
+          version: "0.14.0"
           enable-cache: false
 
       - name: Build wheel
@@ -169,7 +169,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          setup="apk add --no-cache bash >/dev/null && pip install --quiet uv==0.13.4"
+          setup="apk add --no-cache bash >/dev/null && pip install --quiet uv==0.14.0"
           docker run --rm -v "$PWD:/work:ro" -w /work python:3.13-alpine \
             sh -c "$setup && bash scripts/ci/plugin-sdk-smoke.sh wheelhouse"
 
@@ -200,7 +200,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          version: "0.13.4"
+          version: "0.14.0"
           enable-cache: false
 
       - name: Build the sdist
