@@ -23,11 +23,16 @@ fn page() -> String {
     pages[0].1.clone()
 }
 
-/// The cargo profile this test binary was built with, from its path:
-/// `target/<dir>/deps/<test>`, where `debug` is the `dev` profile.
+/// The cargo profile this test binary was built with, from its path: `target/<dir>/deps/<test>`
+/// in cargo's older layout, `target/<dir>/build/<package>/<hash>/out/<test>` in the newer one,
+/// where `debug` is the `dev` profile.
 fn profile() -> String {
     let exe = std::env::current_exe().unwrap();
-    let dir = exe.parent().unwrap().parent().unwrap().file_name().unwrap();
+    let layer = exe
+        .ancestors()
+        .find(|a| a.file_name().is_some_and(|n| n == "deps" || n == "build"))
+        .expect("the test binary sits under a `deps` or `build` directory");
+    let dir = layer.parent().unwrap().file_name().unwrap();
     match dir.to_str().unwrap() {
         "debug" => "dev".to_owned(),
         other => other.to_owned(),

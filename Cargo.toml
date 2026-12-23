@@ -15,7 +15,6 @@ edition = "2024"
 rust-version = "1.100"
 license = "Apache-2.0"
 repository = "https://github.com/slopvac/slopvac"
-homepage = "https://github.com/slopvac/slopvac"
 publish = false
 
 [workspace.dependencies]
