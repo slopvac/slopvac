@@ -54,10 +54,6 @@ fn staged_dir() -> PathBuf {
 }
 
 /// The staged pack `id`, or `None` with a note when it is not staged outside CI.
-#[expect(
-    clippy::print_stderr,
-    reason = "a skipped or expected-to-fail case leaves a note in the test output"
-)]
 fn staged(id: &str) -> Option<PathBuf> {
     staged_in(&staged_dir(), id, true)
 }
@@ -65,6 +61,10 @@ fn staged(id: &str) -> Option<PathBuf> {
 /// The pack `id` staged under `root`: [`staged_dir`] for the native stage, its `managed`
 /// directory for a Python pack as it ships. A native code pack is complete only with its
 /// executable (`native`): the manifest alone is a partial stage. A managed pack has none.
+#[expect(
+    clippy::print_stderr,
+    reason = "a skipped or expected-to-fail case leaves a note in the test output"
+)]
 fn staged_in(root: &Path, id: &str, native: bool) -> Option<PathBuf> {
     let dir = root.join(id);
     let complete = dir.join("slopvac-plugin.toml").is_file()
@@ -558,6 +558,12 @@ fn host(id: &str) {
 /// With a known product bug (`managed_bug_code`, today bead slopvac-8l4.9.216.23: the CLI builds
 /// no managed environment), `plugins trust` must still exit 2 with that bug's code, and the test
 /// stops there; a fix makes it fail, so the marker comes out of the index.
+#[expect(
+    clippy::print_stderr,
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "a test helper: a panic is a failed test, and a known-bug case leaves a note"
+)]
 fn managed(id: &str) {
     let e = entry(id);
     assert_eq!(
