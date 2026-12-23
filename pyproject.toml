@@ -12,6 +12,8 @@ dependencies = ["slopvac", "jsonschema>=4.18", "pydantic>=2.5,<3"]
 [project.optional-dependencies]
 dev = [
   # scripts/gen_sdk_models.py pins the same version; the SDK models test checks that.
+  # tests/test_typecheck.py in the SDK runs it: pyright as a wheel that bundles its own Node.
+  "basedpyright==1.40.3",
   "datamodel-code-generator==0.106.0",
   "docutils==0.23.2",
   # tests/contract/test_rule_conversion.py compiles every converted pattern with it.

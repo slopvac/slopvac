@@ -64,3 +64,6 @@ cache-keys = [
 venvPath = "../.."
 venv = ".venv"
 stubPath = "src"
+# The invalid-call fixture holds intended errors, so a package-wide run skips it.
+# tests/test_typecheck.py checks it through tests/typecheck/pyrightconfig.json.
+exclude = ["tests/typecheck/invalid_core_calls.py"]
