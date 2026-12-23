@@ -1,7 +1,7 @@
 //! Every Node-API item of the addon. The `#[napi]` macros and the thread-safe function emit
 //! `unsafe`, so this module alone allows it (docs/engineering.md, approved departures). The
 //! module writes no `unsafe` block: everything here goes through napi-rs's safe API, and its one
-//! hand-written `unsafe` is the declaration of `_exit`, the exit fallback of [`stdio`].
+//! hand-written `unsafe` is the declaration of `_exit`, the process exit of [`stdio`].
 #![allow(
     unsafe_code,
     reason = "the napi-rs macros expand to unsafe Node-API calls, and `_exit` is a C declaration"
@@ -26,8 +26,8 @@ use crate::stdio;
 /// The JavaScript dispatcher: it takes a [`Call`] and settles it.
 pub type JsDispatch = ThreadsafeFunction<Call, (), Call, Status, false>;
 
-/// The JavaScript exit: it takes the exit status and calls `process.exit` with it, on the
-/// JavaScript thread.
+/// The JavaScript wake-up for the exit: it takes the driver's exit status, for information, and
+/// calls [`exit_process`] on the JavaScript thread. The status it ends with is the driver's.
 pub type JsExit = ThreadsafeFunction<i32, (), i32, Status, false>;
 
 /// One handler call, handed to the JavaScript dispatcher. It settles once, with
@@ -158,10 +158,10 @@ pub fn take_stdout() -> napi::Result<()> {
 
 /// Serve the plugin `config` (JSON) on the process's standard streams, calling `dispatch`
 /// for each handler call. It returns at once: the driver runs on threads of its own. When the
-/// host is done it calls `exit` with status 0 after `shutdown` and 1 otherwise, and `exit`
-/// ends the process from the JavaScript thread. When that thread has not ended the process
-/// within [`stdio::EXIT_GRACE`], because a handler blocks it, a native thread ends it with
-/// the same status through `_exit`.
+/// host is done it records status 0 after `shutdown` and 1 otherwise and calls `exit` on the
+/// JavaScript thread, which must call [`exit_process`]. When that thread has not claimed the
+/// exit within [`stdio::EXIT_GRACE`], because a handler blocks it, a native thread ends the
+/// process with the same status through `_exit`.
 ///
 /// # Errors
 /// A config the driver refuses, or standard output that cannot be taken.
@@ -184,6 +184,15 @@ pub fn serve(config: String, dispatch: JsDispatch, exit: JsExit) -> napi::Result
     .map_err(|e| Error::new(Status::GenericFailure, e.to_string()))
 }
 
+/// End the process at once with the driver's exit status, through `_exit`: no
+/// `process.on("exit")` listener, exit handler or destructor runs, so nothing can change the
+/// status. It does nothing before the driver is done, or when the driver's deadline thread has
+/// already claimed the exit and is ending the process.
+#[napi]
+pub fn exit_process() {
+    stdio::exit(hard_exit);
+}
+
 // SAFETY: `_exit` is the POSIX call of the C library that every supported target links (the
 // addon ships for macOS and Linux only). Its signature matches: it takes any `int` status,
 // reads no memory of the caller and does not return, so a call from safe code is sound.
@@ -192,8 +201,8 @@ unsafe extern "C" {
     safe fn _exit(status: std::ffi::c_int) -> !;
 }
 
-/// The exit fallback of [`stdio::serve`]: end the process with `code` from a native thread
-/// without racing the JavaScript runtime's teardown for the status.
+/// The exit of both paths of [`stdio::serve`]: end the process with `code` at once, running no
+/// JavaScript and no teardown, so the status is the one given.
 fn hard_exit(code: i32) -> ! {
     _exit(code)
 }

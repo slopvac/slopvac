@@ -857,10 +857,11 @@ fn hash_and_keep(
         // Only a hash that was computed and differs is tampering.
         Ok(_) => Err(SyncedError::Tampered { id }),
         // A code plugin keeps its manifest under its own cap and lists any other file over its
-        // cap, so only its manifest stops the pass. A data plugin's cap is its whole tree.
+        // cap, so only its manifest stops the pass. A data plugin's cap is its whole tree, so
+        // whichever file crosses it, the manifest included, the tree is over.
         Err(ExtractError::CaptureLimit { path, cap }) => Err(SyncedError::TooLarge {
             id,
-            part: too_large_part(&path),
+            part: too_large_part(locked.kind == LockKind::Code, &path),
             cap,
         }),
         // A failed read, a link or another file that is not regular: the walk did not finish,
@@ -875,10 +876,13 @@ fn hash_and_keep(
     }
 }
 
-/// The part of a plugin that a capture limit on the file `path` names: the manifest when it is
-/// that file, and otherwise the tree, whose cap a data plugin's capture counts against.
-fn too_large_part(path: &str) -> crate::messages::TooLargePart {
-    if path == crate::MANIFEST_FILE {
+/// The part of a plugin that a capture limit on the file `path` names. A pass that caps the
+/// manifest on its own (`manifest_capped`: the archive pass, and the tree pass of a code plugin)
+/// names the manifest when it crossed that cap. A data plugin's tree pass counts every file
+/// against one tree budget, so a limit there is the tree's even when the manifest is the file
+/// that crossed it.
+fn too_large_part(manifest_capped: bool, path: &str) -> crate::messages::TooLargePart {
+    if manifest_capped && path == crate::MANIFEST_FILE {
         crate::messages::TooLargePart::Manifest
     } else {
         crate::messages::TooLargePart::Tree
@@ -938,7 +942,7 @@ fn load_inner(
             }) => {
                 return Err(SyncedError::TooLarge {
                     id,
-                    part: too_large_part(&path),
+                    part: too_large_part(true, &path),
                     cap,
                 });
             }

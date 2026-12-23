@@ -29,6 +29,8 @@ export interface Addon {
     dispatch: (call: NativeCall) => void,
     exit: (code: number) => void,
   ): void;
+  /** End the process at once with the driver's status; no `process.on("exit")` listener runs. */
+  exitProcess(): void;
 }
 
 function isMusl(): boolean {

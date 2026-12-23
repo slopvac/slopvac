@@ -126,16 +126,19 @@ export class Plugin {
 
   /**
    * Serve on the process's standard streams. It returns at once. When the host is done, the
-   * process exits on this thread with status 0 after `shutdown`, 1 otherwise, without waiting
-   * for a handler that awaits. A handler that blocks the thread delays the exit until it
-   * returns.
+   * process exits on this thread with the driver's status, 0 after `shutdown` and 1 otherwise,
+   * without waiting for a handler that awaits. The exit is immediate: `process.on("exit")`
+   * listeners do not run, so none can change the status. A handler that blocks the thread
+   * holds the exit for at most half a second; the driver then ends the process itself with the
+   * same status.
    *
    * @throws Error when the driver refuses the plugin's name, an id, a value or a limit.
    */
   run(): void {
-    this.#addon().serve(this.config(), dispatcher([...this.#hooks]), (code) =>
-      process.exit(code),
-    );
+    const addon = this.#addon();
+    // The status argument is the driver's, for information: the native exit takes no status,
+    // so no code here can change it.
+    addon.serve(this.config(), dispatcher([...this.#hooks]), () => addon.exitProcess());
   }
 }
 

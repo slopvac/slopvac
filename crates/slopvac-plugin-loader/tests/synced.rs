@@ -596,7 +596,50 @@ fn a_data_plugin_tree_over_32_mib_says_the_installed_tree_is_too_large() {
     );
 }
 
-/// A code plugin caps only its manifest (policies.md, section 1.9), so a program over the
+/// A data plugin's manifest counts against the tree budget like any other file, so when a
+/// payload of exactly 32 MiB is visited first and a small manifest then crosses the budget, the
+/// tree is over, never the manifest (policies.md, section 1.9).
+#[test]
+fn a_data_plugin_manifest_that_crosses_the_tree_budget_says_the_tree_is_too_large() {
+    let mut w = World::new();
+    let tree = w.install(&Spec::new("acme"));
+    write_before_the_manifest(&tree, &vec![0_u8; 32 << 20]);
+
+    let err = w.load(&["acme"]).unwrap_err();
+
+    assert_eq!(err.code(), Some("plugin-too-large"));
+    assert_eq!(
+        err.to_string(),
+        "the installed tree of plugin `acme` is over the 33554432 byte limit for a load"
+    );
+}
+
+/// Write `bytes` to a new file of `tree` that the walk visits before the manifest, the tree's
+/// only other file. The walk takes the directory's own order, so this tries a few names, and
+/// writes the manifest again for a directory that lists newer entries last.
+fn write_before_the_manifest(tree: &Path, bytes: &[u8]) {
+    let manifest = tree.join("slopvac-plugin.toml");
+    let text = fs::read(&manifest).unwrap();
+    let order = || -> Vec<String> {
+        fs::read_dir(tree)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect()
+    };
+    for i in 0..64 {
+        let name = format!("payload-{i}.bin");
+        fs::write(tree.join(&name), bytes).unwrap();
+        for _ in 0..2 {
+            if order() == [name.as_str(), "slopvac-plugin.toml"] {
+                return;
+            }
+            fs::remove_file(&manifest).unwrap();
+            fs::write(&manifest, &text).unwrap();
+        }
+        fs::remove_file(tree.join(&name)).unwrap();
+    }
+    panic!("no payload name the directory lists before the manifest");
+}
 /// 32 MiB cap of a data plugin's tree is hashed as a stream, never kept, and the plugin loads.
 #[test]
 fn a_code_plugin_whose_program_is_over_32_mib_loads() {
