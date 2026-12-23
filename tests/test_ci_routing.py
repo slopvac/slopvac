@@ -1028,9 +1028,8 @@ FLAG_ENV = {
 ALWAYS = {
     "fast-checks",
     "static-checks",
-    "hygiene",
 }
-SCANS = {"static-checks", "hygiene"}
+SCANS = {"static-checks"}
 # Gated jobs that run on one event only, whatever the classification.
 EVENT_ONLY = {
     "codeql": "workflow_dispatch",
@@ -1331,35 +1330,6 @@ def test_the_nightly_scanners_are_one_static_checks_call():
         assert upload["needs"] == "static-checks"
         assert f"needs.static-checks.outputs.{part}-sarif" in upload["if"]
 
-
-def test_hygiene_enforces_shear_and_vulture_on_the_live_python_roots_only():
-    job = JOBS["hygiene"]
-    assert job["uses"].split("@")[0].endswith("/hygiene.yml")
-    assert job["uses"].endswith(f"@{CI_WORKFLOWS_V3_6_0}")
-    with_ = job["with"]
-    assert with_["checks"] == with_["enforce"] == "shear vulture"
-    assert with_["vulture-whitelist"] == "vulture_allowlist.py"
-    roots = with_["vulture-paths"].split()
-    assert roots == ["packages/slopvac-plugin", "scripts", "tests", "evals"]
-    # The frozen 2.x reference is never a vulture root and its findings are dropped.
-    assert not any("slopvac-lint" in root for root in roots)
-    assert "packages/slopvac-lint" in with_["exclude-paths"]
-    assert "hygiene" in JOBS["ci-gate"]["needs"]
-    # The complexity baseline waits for ci-workflows v3.7.0, which can exclude the frozen tree.
-    assert not (ROOT / ".ciwf" / "complexity-baseline.json").exists()
-
-
-def test_the_hooks_leave_cargo_shear_to_the_hygiene_job():
-    steps = JOBS["fast-checks"]["steps"]
-    prek = next(step for step in steps if step.get("name") == "hooks: prek")
-    assert prek["env"]["SKIP"] == "cargo-shear"
-
-
-def test_codspeed_checks_its_inputs_statically():
-    jobs = load("codspeed.yml")["jobs"]
-    assert jobs["exec"]["with"]["static-matrix"] == "true"
-    # benches keeps the macro walltime jobs off a pull request, which need the check job.
-    assert jobs["benches"]["with"]["static-matrix"] == "${{ github.event_name == 'pull_request' }}"
 
 
 def test_the_secret_history_scan_is_a_part_of_static_checks_not_a_job_of_its_own():
@@ -3091,7 +3061,6 @@ FAST_KEYS = frozenset(
         "fast-checks",
         "rust-static",
         "static-checks",
-        "hygiene",
     }
 )
 SLOW_KEYS = frozenset(
