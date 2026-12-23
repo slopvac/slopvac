@@ -17,7 +17,8 @@ use serde_json::{Map, Value};
 use crate::binary::{
     BudgetName, ExtractionError, ReadOutcome, SegmentFields, UnsupportedFields, check_extraction,
 };
-use crate::hooks::{self, EditShape};
+use crate::hooks;
+use crate::limits::{MAX_EDITS_PER_DOCUMENT, MAX_INSERTED_BYTES};
 use crate::output_rule::OutputRule;
 use crate::reply::{ReplyError, Span};
 use crate::strict::Overflow;
@@ -239,11 +240,16 @@ fn invalid_error(rule: OutputRule) -> ErrorObject {
 /// Write the line that names the broken rule to standard error, once per invalid output. The
 /// line carries the rule's registry id only, never document data (policies section 1.7).
 fn report(rule: OutputRule) {
-    // A machine-readable code line, not a message: the code names the registry entry.
-    // ast-grep-ignore: user-text-literal
-    let line = format!("slopvac-plugin: output-invalid[{}]\n", rule.code());
+    let line = report_line(rule);
     // Standard error is the plugin's log; losing a line must not fail the request.
     let _ = std::io::stderr().lock().write_all(line.as_bytes());
+}
+
+/// The standard-error line of `rule`: its registry id only.
+fn report_line(rule: OutputRule) -> String {
+    // A machine-readable code line, not a message: the code names the registry entry.
+    // ast-grep-ignore: user-text-literal
+    format!("slopvac-plugin: output-invalid[{}]\n", rule.code())
 }
 
 /// Output that breaks a rule of the contract.
@@ -354,7 +360,12 @@ struct Tags {
 }
 
 fn check_tags(doc: &Document, tags: Vec<Tag>) -> Result<Tags, Invalid> {
+    // The SDK names the span before the kind, where the host checks the kind first, so a tag
+    // that breaks both keeps the code the SDK always logged.
     for t in &tags {
+        if !t.span.fits(&doc.text) {
+            return Err(Invalid(OutputRule::TagSpan));
+        }
         hooks::check_tag(&doc.text, &t.kind, t.span, t.confidence)?;
     }
     Ok(Tags { tags })
@@ -366,10 +377,19 @@ struct Segments {
 }
 
 fn check_segments(doc: &Document, segments: Vec<super::api::Segment>) -> Result<Segments, Invalid> {
+    // Each segment is checked in full before the next, span first, then context, then order;
+    // an overlap logs `plugin-output-invalid`, as it always did.
+    let mut end = 0;
     for seg in &segments {
+        if !seg.span.fits(&doc.text) {
+            return Err(Invalid(OutputRule::SegmentSpan));
+        }
         hooks::check_segment(&doc.text, seg.span, &seg.context)?;
+        if seg.span.start < end {
+            return Err(Invalid(OutputRule::Other));
+        }
+        end = seg.span.end;
     }
-    hooks::check_segment_order(segments.iter().map(|s| s.span))?;
     Ok(Segments { segments })
 }
 
@@ -378,21 +398,48 @@ struct Edits {
     edits: Vec<Edit>,
 }
 
-/// The fixer rules of section 5.2 and the per-document budget of the threat model (TM-14),
-/// as the host checks them ([`hooks::check_edits`]).
+/// The fixer rules of section 5.2 and the per-document budget of the threat model (TM-14):
+/// each edit names a selected finding and lies inside its span, no two edits overlap, and the
+/// inserted bytes stay within the lesser of 1 MiB and four times the selected spans plus 4 KiB.
+///
+/// The SDK reports a fault in its own order: per edit the span, the finding and its range, then
+/// the inserted bytes, then overlap. The host checks the finding before the span and overlap
+/// before the inserted bytes ([`hooks::check_edits`]), so an output that breaks several rules
+/// logs a different code there.
 fn check_edits(doc: &Document, findings: &[Finding], edits: Vec<Edit>) -> Result<Edits, Invalid> {
-    let spans: Vec<Span> = findings.iter().map(|f| f.span).collect();
-    let shapes: Vec<EditShape> = edits
+    if edits.len() > MAX_EDITS_PER_DOCUMENT {
+        return Err(Invalid(OutputRule::EditsExceed));
+    }
+    let mut inserted: u64 = 0;
+    for e in &edits {
+        if !e.span.fits(&doc.text) {
+            return Err(Invalid(OutputRule::EditSpan));
+        }
+        let Some(finding) = findings.get(e.finding) else {
+            return Err(Invalid(OutputRule::EditMissingFinding));
+        };
+        if !finding.span.contains(&e.span) {
+            return Err(Invalid(OutputRule::EditOutsideFinding));
+        }
+        inserted = inserted.saturating_add(e.text.len() as u64);
+    }
+    let spanned: u64 = findings
         .iter()
-        .map(|e| {
-            EditShape::new(
-                u64::try_from(e.finding).unwrap_or(u64::MAX),
-                e.span,
-                e.text.len(),
-            )
-        })
-        .collect();
-    hooks::check_edits(&doc.text, &spans, &shapes)?;
+        .map(|f| f.span.end.saturating_sub(f.span.start))
+        .sum();
+    let limit = (MAX_INSERTED_BYTES as u64).min(spanned.saturating_mul(4).saturating_add(4096));
+    if inserted > limit {
+        return Err(Invalid(OutputRule::InsertedExceed));
+    }
+    let mut spans: Vec<Span> = edits.iter().map(|e| e.span).collect();
+    spans.sort_by_key(|s| (s.start, s.end));
+    let mut reach = 0;
+    for s in spans {
+        if s.start < reach {
+            return Err(Invalid(OutputRule::EditsOverlap));
+        }
+        reach = reach.max(s.end);
+    }
     Ok(Edits { edits })
 }
 
@@ -490,12 +537,12 @@ fn provider(
         let mut item = Item::new(w.id, w.text);
         item.instruction = w.instruction;
         let body = match h.complete(&item, p.task, &p.model, ctx) {
-            Ok(c) => match hooks::check_model(&c.model) {
+            Ok(c) => match check_model(&c.model) {
                 Ok(()) => EntryBody::Ok(Completed {
                     text: c.text,
                     model: c.model,
                 }),
-                Err(refused) => return Err(output_invalid(refused.rule())),
+                Err(Invalid(rule)) => return Err(output_invalid(rule)),
             },
             Err(e) => EntryBody::Err {
                 error: ErrorObject::of_hook(&e).ok_or(Outcome::Cancelled)?,
@@ -507,6 +554,16 @@ fn provider(
         });
     }
     Ok(Results { results })
+}
+
+/// The model a provider names in its reply. An empty one logs `plugin-output-invalid`, as it
+/// always did, where the host's own check ([`hooks::check_model`]) names the entry.
+fn check_model(model: &str) -> Result<(), Invalid> {
+    if model.is_empty() {
+        return Err(Invalid(OutputRule::Other));
+    }
+    hooks::check_model(model)?;
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -816,5 +873,162 @@ mod tests {
                 None => assert_eq!(got["outcome"], "extracted"),
             }
         }
+    }
+
+    // ---- the rule an output that breaks several rules names
+    //
+    // The error the plugin returns is one umbrella (`hook produced invalid output`) whatever
+    // the rule, and standard error names the rule. The two are pinned apart: the rule and the
+    // line it logs, and separately the error object, which must not vary with the rule.
+
+    use super::{
+        Document, Edit, Finding, Invalid, OutputRule, Tag, check_edits, check_model, check_score,
+        check_segments, check_tags, invalid_error, report_line,
+    };
+    use crate::driver::api::Segment;
+    use crate::driver::wire::{ErrorObject, OUTPUT_INVALID};
+    use crate::limits::MAX_EDITS_PER_DOCUMENT;
+
+    const TEXT: &str = "0123456789";
+
+    fn doc() -> Document {
+        Document::new("d", TEXT)
+    }
+
+    fn rule<T>(got: Result<T, Invalid>) -> OutputRule {
+        got.err()
+            .map_or_else(|| panic!("the output was accepted"), |Invalid(rule)| rule)
+    }
+
+    fn tag(kind: &str, start: u64, end: u64, confidence: f64) -> Tag {
+        Tag::new(kind, Span::new(start, end), confidence, "")
+    }
+
+    #[rstest::rstest]
+    #[case::span_and_kind(tag("Bad Kind", 0, 99, 0.5), OutputRule::TagSpan)]
+    #[case::span_and_confidence(tag("ok", 0, 99, 7.0), OutputRule::TagSpan)]
+    #[case::kind_and_confidence(tag("Bad Kind", 0, 1, 7.0), OutputRule::TagKind)]
+    #[case::all_three(tag("Bad Kind", 5, 1, f64::NAN), OutputRule::TagSpan)]
+    #[case::kind(tag("Bad Kind", 0, 1, 0.5), OutputRule::TagKind)]
+    #[case::confidence(tag("ok", 0, 1, f64::NAN), OutputRule::TagConfidence)]
+    fn a_tag_that_breaks_several_rules_names_the_span_first(
+        #[case] bad: Tag,
+        #[case] want: OutputRule,
+    ) {
+        assert_eq!(rule(check_tags(&doc(), vec![bad.clone()])), want);
+        // A good tag ahead of it changes nothing.
+        assert_eq!(
+            rule(check_tags(&doc(), vec![tag("ok", 0, 1, 0.5), bad])),
+            want
+        );
+    }
+
+    fn segment_at(start: u64, end: u64, context: &str) -> Segment {
+        Segment::new(Span::new(start, end), context)
+    }
+
+    #[rstest::rstest]
+    #[case::span_and_context(vec![segment_at(0, 99, "Bad Context")], OutputRule::SegmentSpan)]
+    #[case::context(vec![segment_at(0, 1, "Bad Context")], OutputRule::SegmentContext)]
+    #[case::overlap(
+        vec![segment_at(0, 5, "prose"), segment_at(4, 6, "prose")],
+        OutputRule::Other
+    )]
+    #[case::overlap_is_checked_after_the_context_of_the_same_segment(
+        vec![segment_at(0, 5, "prose"), segment_at(4, 6, "Bad Context")],
+        OutputRule::SegmentContext
+    )]
+    #[case::overlap_is_checked_after_the_span_of_the_same_segment(
+        vec![segment_at(0, 5, "prose"), segment_at(4, 99, "prose")],
+        OutputRule::SegmentSpan
+    )]
+    #[case::the_first_broken_segment_wins_over_a_later_one(
+        vec![segment_at(0, 5, "prose"), segment_at(4, 6, "prose"), segment_at(0, 99, "prose")],
+        OutputRule::Other
+    )]
+    #[case::a_later_segment_that_breaks_two_rules(
+        vec![segment_at(0, 5, "prose"), segment_at(5, 99, "Bad Context")],
+        OutputRule::SegmentSpan
+    )]
+    fn a_segment_names_the_first_rule_it_breaks_in_the_sdk_order(
+        #[case] segments: Vec<Segment>,
+        #[case] want: OutputRule,
+    ) {
+        assert_eq!(rule(check_segments(&doc(), segments)), want);
+    }
+
+    fn edit_at(finding: usize, start: u64, end: u64, text: &str) -> Edit {
+        Edit::new(finding, Span::new(start, end), text)
+    }
+
+    fn finding_at(start: u64, end: u64) -> Finding {
+        Finding::new("r", "warning", Span::new(start, end), "m")
+    }
+
+    #[rstest::rstest]
+    #[case::span_before_finding(vec![edit_at(9, 0, 99, "")], OutputRule::EditSpan)]
+    #[case::missing_finding(vec![edit_at(9, 0, 1, "")], OutputRule::EditMissingFinding)]
+    #[case::outside_finding(vec![edit_at(0, 3, 7, "")], OutputRule::EditOutsideFinding)]
+    #[case::inserted_before_overlap(
+        vec![edit_at(0, 0, 2, &"x".repeat(3000)), edit_at(0, 1, 3, &"x".repeat(3000))],
+        OutputRule::InsertedExceed
+    )]
+    #[case::overlap(
+        vec![edit_at(0, 0, 2, "x"), edit_at(0, 1, 3, "x")],
+        OutputRule::EditsOverlap
+    )]
+    #[case::a_later_edit_breaks_two_rules(
+        vec![edit_at(0, 0, 1, "x"), edit_at(9, 0, 99, "x")],
+        OutputRule::EditSpan
+    )]
+    fn an_edit_names_the_first_rule_it_breaks_in_the_sdk_order(
+        #[case] edits: Vec<Edit>,
+        #[case] want: OutputRule,
+    ) {
+        assert_eq!(rule(check_edits(&doc(), &[finding_at(0, 4)], edits)), want);
+    }
+
+    #[test]
+    fn too_many_edits_come_before_any_edit_is_read() {
+        let edits = (0..=MAX_EDITS_PER_DOCUMENT)
+            .map(|_| edit_at(9, 0, 99, ""))
+            .collect();
+        assert_eq!(
+            rule(check_edits(&doc(), &[finding_at(0, 4)], edits)),
+            OutputRule::EditsExceed
+        );
+    }
+
+    #[test]
+    fn a_score_and_a_provider_model_keep_their_codes() {
+        assert_eq!(rule(check_score(f64::NAN)), OutputRule::ScoreNotNumber);
+        assert_eq!(rule(check_score(-1.0)), OutputRule::ScoreNegative);
+        // The host's own check names the entry; the SDK logs the umbrella code.
+        assert_eq!(rule(check_model("")), OutputRule::Other);
+        assert!(check_model("m").is_ok());
+    }
+
+    #[rstest::rstest]
+    #[case(OutputRule::TagSpan, "plugins-hooks-tag-span")]
+    #[case(OutputRule::TagKind, "plugins-hooks-tag-kind")]
+    #[case(OutputRule::SegmentSpan, "plugins-hooks-segment-span")]
+    #[case(OutputRule::EditSpan, "plugins-hooks-edit-span")]
+    #[case(OutputRule::EditsOverlap, "plugins-hooks-edits-overlap")]
+    #[case(OutputRule::InsertedExceed, "plugins-hooks-inserted-exceed")]
+    #[case(OutputRule::Other, "plugin-output-invalid")]
+    fn the_standard_error_line_names_only_the_rule(#[case] r: OutputRule, #[case] code: &str) {
+        assert_eq!(
+            report_line(r),
+            format!("slopvac-plugin: output-invalid[{code}]\n")
+        );
+    }
+
+    #[test]
+    fn the_error_object_is_the_same_whichever_rule_was_broken() {
+        let umbrella = serde_json::to_value(ErrorObject::internal(OUTPUT_INVALID)).unwrap();
+        for r in OutputRule::ALL.iter().copied() {
+            assert_eq!(serde_json::to_value(invalid_error(r)).unwrap(), umbrella);
+        }
+        assert_eq!(umbrella["message"], OUTPUT_INVALID);
     }
 }

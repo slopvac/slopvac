@@ -122,7 +122,8 @@
     ],
     "slopvac-extract": [
       "slopvac-messages",
-      "slopvac-model"
+      "slopvac-model",
+      "slopvac-plugin"
     ],
     "slopvac-fs": [],
     "slopvac-lsp": [

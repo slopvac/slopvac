@@ -338,6 +338,8 @@ pub fn resolve(name: &str, evidence: &Evidence) -> Detection {
                 Evidence::Png(_) => Detection::Format(format),
                 _ => Detection::Mismatch,
             },
+            // A family added later has no reader here yet: its evidence cannot match.
+            _ => Detection::Mismatch,
         },
         NameClass::Png => match evidence {
             Evidence::Png(probe) => probe
@@ -355,6 +357,8 @@ pub fn resolve(name: &str, evidence: &Evidence) -> Detection {
             Evidence::Pdf => Detection::Unsupported(UnsupportedFormat::Pdf),
             _ => Detection::Mismatch,
         },
+        // An unsupported format added later has no probe here yet.
+        NameClass::Unsupported(_) => Detection::Mismatch,
     }
 }
 

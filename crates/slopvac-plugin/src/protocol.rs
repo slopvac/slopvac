@@ -177,7 +177,10 @@ fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Claims>, D::
 }
 
 /// One `HookDecl` as the wire carries it, before [`HookFields::check`].
-#[derive(Debug, Clone, Deserialize)]
+///
+/// Decoded through a private `Wire` visitor: a hook that is not an object renders
+/// `expected struct Wire`, the text the host printed before the type moved into the core.
+#[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct HookFields {
     /// Hook kind name.
@@ -185,17 +188,48 @@ pub struct HookFields {
     /// Plugin-local hook id.
     pub id: String,
     /// The formats of a `binary-extractor` hook.
-    #[serde(default, deserialize_with = "present")]
     pub formats: Option<Claims>,
     /// The context kinds of a `tagger` hook.
-    #[serde(default, deserialize_with = "present")]
     pub tags: Option<Claims>,
     /// The suffixes of an `extractor` hook.
-    #[serde(default, deserialize_with = "present")]
     pub suffixes: Option<Claims>,
     /// The harnesses of a `recipe` hook.
-    #[serde(default, deserialize_with = "present")]
     pub harnesses: Option<Claims>,
+}
+
+impl<'de> Deserialize<'de> for HookFields {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Wire {
+            kind: String,
+            id: String,
+            #[serde(default, deserialize_with = "present")]
+            formats: Option<Claims>,
+            #[serde(default, deserialize_with = "present")]
+            tags: Option<Claims>,
+            #[serde(default, deserialize_with = "present")]
+            suffixes: Option<Claims>,
+            #[serde(default, deserialize_with = "present")]
+            harnesses: Option<Claims>,
+        }
+
+        let Wire {
+            kind,
+            id,
+            formats,
+            tags,
+            suffixes,
+            harnesses,
+        } = Wire::deserialize(deserializer)?;
+        Ok(Self {
+            kind,
+            id,
+            formats,
+            tags,
+            suffixes,
+            harnesses,
+        })
+    }
 }
 
 /// A hook that passed [`HookFields::check`]: each claim list kept only on the kind that

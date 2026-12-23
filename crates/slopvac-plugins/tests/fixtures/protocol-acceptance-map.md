@@ -153,7 +153,7 @@ These cases test the body limit a caller hands to the frame reader. They do not 
 | The reply fixes the protocol version, the hooks, the features and the limits. | `initialize-result-all-hook-kinds`, `initialize-result-features`, `initialize-result-minimal` |
 | Optional capability name. | `initialize-result-feature-name-uppercase`, `initialize-result-feature-names-duplicate` |
 | For other kinds formats is an unknown field and a reader ignores it. | `initialize-result-hook-formats-null-on-other`, `initialize-result-other-hook-formats-duplicate-is-ignored`, `initialize-result-other-hook-formats-empty-is-ignored`, `initialize-result-other-hook-formats-missing-is-ignored`, `initialize-result-other-hook-formats-null-is-ignored`, `initialize-result-other-hook-formats-number-is-ignored` |
-| Plugin-local hook identifier. | `initialize-result-hook-id-empty`, `initialize-result-hook-id-uppercase` |
+| Plugin-local hook identifier. | `initialize-result-hook-id-empty`, `initialize-result-hook-id-uppercase`, `initialize-result-hook-not-an-object` |
 | A field the schema types as an integer must parse as an integer | `initialize-result-limit-float`, `initialize-result-version-float` |
 | The floor is 64 KiB (65536). | `initialize-result-limit-max-message-bytes-below-floor` |
 | `schemas/v3/plugin-protocol.schema.json` types `limits.maxBatchDocuments` and `limits.maxInFlight` with `minimum: 1`. | `initialize-result-limit-max-batch-documents-zero`, `initialize-result-limit-max-in-flight-zero` |
@@ -373,6 +373,7 @@ These 26 cases once recorded a disagreement between the host and the contract. E
 | `initialize-result-feature-names-duplicate` | refuse plugin-output-invalid | Host: checks uniqueItems on decode. |
 | `initialize-result-hook-id-empty` | refuse plugin-output-invalid | Host: checks the HookId pattern on decode. |
 | `initialize-result-hook-id-uppercase` | refuse plugin-output-invalid | Host: checks the HookId pattern on decode. |
+| `initialize-result-hook-not-an-object` | refuse plugin-output-invalid | Host: object-only typed decode; the text names `struct Wire`. |
 | `initialize-result-plugin-info-as-positional-array` | refuse plugin-output-invalid | Host: object-only typed decode. |
 | `initialize-result-plugin-name-empty` | refuse plugin-output-invalid | Host: checks minLength on decode. |
 | `initialize-result-protocol-version-zero` | refuse plugin-output-invalid | Host: checks minimum 1 on decode, before the version range. |

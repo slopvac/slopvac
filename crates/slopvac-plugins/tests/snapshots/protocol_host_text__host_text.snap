@@ -324,6 +324,7 @@ shapes/initialize-result-hook-id-empty	Refuse("plugin-output-invalid")	["plugin 
 shapes/initialize-result-hook-id-uppercase	Refuse("plugin-output-invalid")	["plugin output invalid: replay: initialize result: a hook id must be kebab-case: a lowercase letter, then lowercase letters, digits and hyphens"]
 shapes/initialize-result-hook-missing-id	Refuse("plugin-output-invalid")	["plugin output invalid: replay: initialize result: missing field `id`"]
 shapes/initialize-result-hook-missing-kind	Refuse("plugin-output-invalid")	["plugin output invalid: replay: initialize result: missing field `kind`"]
+shapes/initialize-result-hook-not-an-object	Refuse("plugin-output-invalid")	["plugin output invalid: replay: initialize result: invalid type: integer `1`, expected struct Wire"]
 shapes/initialize-result-hooks-not-array	Refuse("plugin-output-invalid")	["plugin output invalid: replay: initialize result: invalid type: map, expected a sequence"]
 shapes/initialize-result-limit-float	Refuse("plugin-output-invalid")	["plugin output invalid: replay: initialize result: invalid type: floating point `65536.0`, expected u64"]
 shapes/initialize-result-limit-max-batch-documents-zero	Refuse("plugin-output-invalid")	["plugin output invalid: replay: maxBatchDocuments 0 is outside the allowed range"]

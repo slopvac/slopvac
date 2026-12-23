@@ -184,17 +184,24 @@ const fn breach(budget: BudgetName, limit: u64) -> ExtractionError {
     ExtractionError::Budget { budget, limit }
 }
 
-fn check_budgets<S: SegmentFields, U: UnsupportedFields>(
-    segments: &[S],
-    unsupported: &[U],
-) -> Result<(), ExtractionError> {
-    let count = u64::try_from(segments.len())
+/// The segment budget, which counts segments and unsupported entries together (section 5.5.5).
+/// Counts rather than slices, so a test can reach the cap without a million entries.
+fn check_count(segments: usize, unsupported: usize) -> Result<(), ExtractionError> {
+    let count = u64::try_from(segments)
         .ok()
-        .zip(u64::try_from(unsupported.len()).ok())
+        .zip(u64::try_from(unsupported).ok())
         .and_then(|(a, b)| a.checked_add(b));
     if count.is_none_or(|n| n > MAX_SEGMENTS) {
         return Err(breach(BudgetName::Segments, MAX_SEGMENTS));
     }
+    Ok(())
+}
+
+fn check_budgets<S: SegmentFields, U: UnsupportedFields>(
+    segments: &[S],
+    unsupported: &[U],
+) -> Result<(), ExtractionError> {
+    check_count(segments.len(), unsupported.len())?;
     let mut text: u64 = 0;
     for segment in segments {
         check_names(segment.part(), Some(segment.locator()))?;
@@ -348,4 +355,40 @@ fn check_fields<S: SegmentFields, U: UnsupportedFields>(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BudgetName, ExtractionError, MAX_SEGMENTS, check_count};
+
+    /// The cap as a count, spelled out so a change of `MAX_SEGMENTS` fails the test below.
+    const CAP: usize = 1_000_000;
+
+    #[test]
+    fn the_count_cap_is_a_million() {
+        assert_eq!(MAX_SEGMENTS, CAP as u64);
+    }
+
+    /// Unsupported entries count toward the segment budget (section 5.5.5). The count is
+    /// pinned on the numbers, since a million entries would take this test past a second.
+    #[rstest::rstest]
+    #[case::one_under_the_cap(1, CAP - 1, false)]
+    #[case::exactly_the_cap(1, CAP, true)]
+    #[case::the_cap_in_segments(CAP, 0, false)]
+    #[case::cap_plus_one_in_segments(CAP + 1, 0, true)]
+    #[case::cap_plus_one_in_unsupported(0, CAP + 1, true)]
+    #[case::overflow(usize::MAX, 1, true)]
+    fn segments_and_unsupported_entries_share_the_count(
+        #[case] segments: usize,
+        #[case] skipped: usize,
+        #[case] breach: bool,
+    ) {
+        let want = breach.then_some((BudgetName::Segments, MAX_SEGMENTS));
+        let got = match check_count(segments, skipped) {
+            Ok(()) => None,
+            Err(ExtractionError::Budget { budget, limit }) => Some((budget, limit)),
+            Err(other) => panic!("{other:?}"),
+        };
+        assert_eq!(got, want);
+    }
 }

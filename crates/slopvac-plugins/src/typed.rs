@@ -13,7 +13,8 @@
 //! `HookDecl` (the core's `protocol.rs`), holds a list of strings or an ignored value, and the one flattened
 //! field, `FindingsDocument::document` (the core's `hooks.rs`), is on a type the host only serializes. The
 //! test `the_decoded_modules_add_no_untagged_enum_or_flattened_field` fails when another one
-//! appears in `protocol.rs`, `hooks.rs`, `binary.rs` or the core's `hooks.rs` or `protocol.rs`.
+//! appears in `protocol.rs`, `hooks.rs`, `binary.rs` or the core's `hooks.rs`, `protocol.rs`,
+//! `binary/wire.rs` or `binary/check.rs`.
 
 pub(crate) use slopvac_plugin::from_value;
 
@@ -37,6 +38,15 @@ mod tests {
             (
                 "core protocol.rs",
                 include_str!("../../slopvac-plugin/src/protocol.rs"),
+            ),
+            // The binary decoders moved with the extraction checks.
+            (
+                "core binary/wire.rs",
+                include_str!("../../slopvac-plugin/src/binary/wire.rs"),
+            ),
+            (
+                "core binary/check.rs",
+                include_str!("../../slopvac-plugin/src/binary/check.rs"),
             ),
         ];
         let mut found = Vec::new();

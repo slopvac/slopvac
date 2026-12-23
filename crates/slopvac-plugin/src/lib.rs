@@ -20,9 +20,9 @@
 //! and no async runtime. The `examples` directory holds one small plugin per hook kind; build
 //! one with `cargo build -p slopvac-plugin --example tagger`.
 //!
-//! The host depends on this crate with `default-features = false`, and
-//! `slopvac-plugins/tests/core_driver_edge.rs` checks that the features Cargo resolves for this
-//! crate in the `slopvac` binary's normal and build graph are empty.
+//! The host depends on this crate with `default-features = false` and the `schema` feature, and
+//! `slopvac-plugins/tests/core_driver_edge.rs` checks that `schema` is the only feature Cargo
+//! resolves for this crate in the `slopvac` binary's normal and build graph.
 
 pub mod binary;
 mod codes;

@@ -1,0 +1,8 @@
+{
+  "area": "shapes",
+  "kind": "reply:initialize",
+  "expect": "refuse",
+  "contract": "Plugin-local hook identifier.",
+  "code": "plugin-output-invalid",
+  "note": "A hook that is not an object: the host text names the wire visitor, `struct Wire`."
+}
