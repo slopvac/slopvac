@@ -29,6 +29,7 @@ Everything below the API major lives under `/v3/`, so a future major version get
 | `/v3/plugins/protocol/` | Plugin protocol v1 reference. |
 | `/v3/plugins/bundled/` | Reference pages for the bundled plugins. |
 | `/schemas/v3/<name>.schema.json` | Published JSON Schema files. |
+| `/v3/sdk/<language>/` | One section per SDK language, and `/v3/sdk/` lists them. A section exists only while its language is set to `true` under `[sdk]` in `docs/site.toml`. |
 | `/api/` | Rustdoc for the workspace crates. |
 | `/api/python/` | The Python plugin SDK reference, which pdoc renders from the `slopvac_plugin` docstrings and stubs (`scripts/docs/python_api.sh`). |
 
@@ -55,6 +56,8 @@ GitHub Pages publishes the site from `.github/workflows/docs-deploy.yml` on push
 Guides link to other guides and docs with plain relative Markdown paths. The build refuses an angle-bracket destination such as `[text](<file.md>)` and names the guide. A root-relative link is kept as written, so it must include the site base, for example `/v3/cli/`.
 
 The repository publishes with the GitHub Actions source. Changing the source in the repository settings stops deployment.
+
+The SDK sections come from the code that ships: the Rust section links the rustdoc of `slopvac_plugin` and shows a compiled example of the crate, the Python section links the pdoc reference and shows the committed `_core.pyi` stub, and the TypeScript section shows the declaration files in `packages/slopvac-plugin-ts/api/`, which `python3 scripts/generated.py` writes with the package's `tsc`. The `[sdk]` table is the per-language publication gate: a language that is not `true` has no section, no entry in `llms.txt`, and its guard in `scripts/docs/llms.py` still refuses a guide that names its SDK. The build fails when a section and its flag disagree.
 
 The generator takes each reference from the data that ships:
 

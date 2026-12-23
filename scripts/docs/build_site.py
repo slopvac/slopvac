@@ -52,6 +52,7 @@ import mdlinks
 import pack_inventory
 import plugin_pages
 import scenarios
+import sdk_pages
 import starlight
 import validation_plugin_pages
 from mdtext import cell as _cell
@@ -120,6 +121,8 @@ class Site:
     # The base path of ``legacy_url``, where the site was served before it moved,
     # such as ``/slopvac/``; None when no redirect window is open.
     legacy_base: str | None = None
+    # The SDK languages that passed the publication gate (``[sdk]`` in docs/site.toml).
+    sdk_published: frozenset[str] = frozenset()
 
     def versioned_url(self, path: str) -> str:
         return f"{self.url}{self.api_version}/{path}"
@@ -159,11 +162,19 @@ def load_site(path: Path = SITE_CONFIG) -> Site:
             raise SystemExit(
                 f"{path}: legacy_url must not have an empty, . or .. path segment"
             )
+    table = data.get("sdk", {})
+    if not isinstance(table, dict) or any(
+        key not in guide_pages.SDK_LANGUAGES or not isinstance(flag, bool) for key, flag in table.items()
+    ):
+        raise SystemExit(
+            f"{path}: [sdk] takes only {', '.join(guide_pages.SDK_LANGUAGES)}, each true or false"
+        )
     return Site(
         url=url,
         api_version=api_version,
         schema_base=schema_base,
         legacy_base=legacy_base,
+        sdk_published=frozenset(lang for lang, flag in table.items() if flag),
     )
 
 
@@ -721,6 +732,8 @@ def index_page(pages: Collection[str] | bool = True) -> str:
             placed.update(shown)
     if have("guides/index.md"):
         lines += ["- [Guides](guides/index.md)", ""]
+    if have("sdk/index.md"):
+        lines += ["- [SDKs](sdk/index.md)", ""]
     lines += ["## Reference", ""]
     lines += [f"- [{title}]({path})" for title, path in SECTIONS]
     return "\n".join(lines) + "\n"
@@ -823,9 +836,17 @@ def build(
         if path in pages:
             raise SystemExit(f"two generators wrote {path}")
         pages[path] = text
+    for path, text in sdk_pages.generate_sdk(site.sdk_published).items():
+        if path in pages:
+            raise SystemExit(f"two generators wrote {path}")
+        pages[path] = text
+    gate = guide_pages.sdk_gate_problems(pages, site.sdk_published)
+    if gate:
+        raise SystemExit("SDK publication gate:\n" + "\n".join(gate))
     pages["index.md"] = index_page(set(pages))
     pages.update(llms.generate_llms(
-            pages, site.url, site.api_version, docs_base=os.environ.get("DOCS_BASE")
+            pages, site.url, site.api_version, docs_base=os.environ.get("DOCS_BASE"),
+            published=site.sdk_published,
         ))
     return pages
 

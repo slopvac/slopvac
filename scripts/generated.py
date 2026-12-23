@@ -105,6 +105,20 @@ ENTRIES: tuple[Entry, ...] = (
         outputs=("packages/slopvac-plugin-ts/src/protocol.ts",),
         needs=("schemas",),
     ),
+    # The TypeScript SDK's declaration files, which the docs site shows. The compiler is the
+    # package's pinned TypeScript, so `npm ci` in packages/slopvac-plugin-ts comes first.
+    Entry(
+        "ts-sdk-dts",
+        ("node", "packages/slopvac-plugin-ts/node_modules/typescript/bin/tsc", "-p", "packages/slopvac-plugin-ts/tsconfig.dts.json"),
+        inputs=(
+            "packages/slopvac-plugin-ts/src",
+            "packages/slopvac-plugin-ts/tsconfig.json",
+            "packages/slopvac-plugin-ts/tsconfig.dts.json",
+            "packages/slopvac-plugin-ts/package-lock.json",
+        ),
+        outputs=("packages/slopvac-plugin-ts/api",),
+        needs=("schemas", "ts-sdk-types"),
+    ),
     Entry(
         "text-unicode-tables",
         (*UV_PY, "crates/slopvac-text/tools/generate_unicode.py"),

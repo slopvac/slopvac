@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import posixpath
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from urllib.parse import urlsplit
 
 import capabilities
@@ -22,18 +22,37 @@ import mdlinks
 
 Pages = dict[str, str]
 
-# Phrases of features that are not shipped. A guide or llms page that holds one fails the build.
-FORBIDDEN = (
-    re.compile(r"slopvac\s+recipe", re.I),
-    re.compile(r"\bPyO3\b"),
-    re.compile(r"\bnapi-rs\b", re.I),
-    re.compile(r"\bcrates/slopvac-plugin\b"),
+# Phrases of features that are not shipped, each with the SDK languages whose publication
+# lifts it (None: never). A guide or llms page that holds one fails the build.
+_GATED: tuple[tuple[re.Pattern[str], tuple[str, ...] | None], ...] = (
+    (re.compile(r"slopvac\s+recipe", re.I), None),
+    (re.compile(r"\bPyO3\b"), ("python",)),
+    (re.compile(r"\bnapi-rs\b", re.I), ("typescript",)),
+    (re.compile(r"\bcrates/slopvac-plugin\b"), ("rust",)),
     # The plugin SDK guidance waits for its own release slice.
-    re.compile(r"\bpackages/slopvac-plugin\b"),
-    re.compile(r"\bslopvac-plugin-conformance\b"),
-    re.compile(r"\bpip install\b[^\n]*\bslopvac-plugin\b"),
-    re.compile(r"\bPython SDK\b|\bplugin SDK\b", re.I),
+    (re.compile(r"\bpackages/slopvac-plugin\b"), ("python", "typescript")),
+    (re.compile(r"\bslopvac-plugin-conformance\b"), ("python",)),
+    (re.compile(r"\bpip install\b[^\n]*\bslopvac-plugin\b"), ("python",)),
+    (re.compile(r"\bPython SDK\b|\bplugin SDK\b", re.I), ("python",)),
 )
+FORBIDDEN = tuple(rx for rx, _ in _GATED)
+SDK_SECTIONS = (
+    ("Rust SDK", "sdk/rust.md"),
+    ("Python SDK", "sdk/python.md"),
+    ("TypeScript SDK", "sdk/typescript.md"),
+)
+# An SDK page links the generated API reference beside the site pages.
+_API_LINK = re.compile(r"\]\((?:\.\./)+api/")
+
+
+def forbidden_patterns(published: Collection[str] = ()) -> tuple[re.Pattern[str], ...]:
+    """The unshipped-feature patterns that stay in force once ``published`` languages pass the gate."""
+    return tuple(
+        rx for rx, lifted_by in _GATED
+        if lifted_by is None or not set(lifted_by) & set(published)
+    )
+
+
 REFERENCE_PAGES = (
     ("Command line", "cli/index.md"),
     ("Error codes", "reference/error-codes.md"),
@@ -87,7 +106,10 @@ def effective_site_url(site_url: str, docs_base: str | None) -> str:
 
 
 def forbidden_problems(
-    pages: Pages, names: Sequence[str], patterns: Sequence[re.Pattern[str]] | None = None
+    pages: Pages,
+    names: Sequence[str],
+    patterns: Sequence[re.Pattern[str]] | None = None,
+    published: Collection[str] = (),
 ) -> list[str]:
     """Pages that name something this release does not ship.
 
@@ -95,7 +117,7 @@ def forbidden_problems(
     (``capabilities.unwired_kind_patterns``).
     """
     if patterns is None:
-        patterns = (*FORBIDDEN, *capabilities.unwired_kind_patterns())
+        patterns = (*forbidden_patterns(published), *capabilities.unwired_kind_patterns())
     return [
         f"{name}: names an unshipped feature ({rx.pattern})"
         for name in names for rx in patterns if rx.search(pages[name])
@@ -109,19 +131,26 @@ def generate_llms(
     *,
     docs_base: str | None = None,
     patterns: Sequence[re.Pattern[str]] | None = None,
+    published: Collection[str] = (),
 ) -> Pages:
     """``llms.txt`` and ``llms-full.txt`` keyed by their path at the site base.
 
     ``docs_base`` is the ``DOCS_BASE`` value that the Astro build runs with, so links
-    follow the routes the site really serves.
+    follow the routes the site really serves. ``published`` names the SDK languages that
+    passed the publication gate: each adds its ``sdk/<lang>.md`` section to both files and
+    lifts the unshipped-feature patterns that only its publication makes true.
     """
     site_url = effective_site_url(site_url, docs_base)
     guides = _guide_pages(pages)
-    covered = [*guides, *(p for _, p in REFERENCE_PAGES)]
+    sdk = [page for lang, (_, page) in zip(guide_pages.SDK_LANGUAGES, SDK_SECTIONS) if lang in published]
+    for page in sdk:
+        if page not in pages:
+            raise SystemExit(f"llms files: {page} is published but missing")
+    covered = [*guides, *(p for _, p in REFERENCE_PAGES), *sdk]
     # Only hand-written guides can teach what this release does not ship. The reference pages
     # are generated from the binary and its registries, so they state what the code holds,
     # such as the error codes that refuse an unwired hook kind.
-    problems = forbidden_problems(pages, guides, patterns)
+    problems = forbidden_problems(pages, guides, patterns, published)
     if problems:
         raise SystemExit("llms files: " + "; ".join(problems))
     index = ["# slopvac", "", "> Lint prose and source comments for AI writing patterns and general prose quality.", ""]
@@ -130,9 +159,13 @@ def generate_llms(
     index += ["", "## Reference", ""]
     for label, page in (*REFERENCE_PAGES, *INDEX_ONLY):
         index.append(f"- [{label}]({_url(site_url, api_version, page)})")
+    if sdk:
+        index += ["", "## SDKs", ""]
+        index += [f"- [{label}]({_url(site_url, api_version, page)})" for label, page in SDK_SECTIONS if page in sdk]
     full = ["# slopvac", "", "> Lint prose and source comments for AI writing patterns and general prose quality.", ""]
     for page in covered:
         body = _absolute_links(pages[page].rstrip("\n"), page, pages, site_url, api_version)
+        body = _API_LINK.sub(f"]({site_url}api/", body)
         full += [f"Source: {_url(site_url, api_version, page)}", "", body, ""]
     return {
         "llms.txt": "\n".join(index) + "\n",

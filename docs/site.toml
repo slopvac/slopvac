@@ -20,3 +20,11 @@ schema_base = "https://slopvac.dev/schemas/v3/"
 # base path (`/slopvac/`). Old links and pinned `$id` URLs keep resolving. Remove
 # the key to end the redirect window.
 legacy_url = "https://slopvac.github.io/slopvac/"
+
+# The per-language publication gate for the SDK sections (`/v3/sdk/`). A language set to true
+# gets its generated section and its place in `llms.txt`; the build refuses a guide that names
+# an SDK before its language passes. Set a language to true in the commit that publishes it.
+[sdk]
+rust = false
+python = false
+typescript = false
