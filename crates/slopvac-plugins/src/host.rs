@@ -33,7 +33,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::budget::RunBudget;
-use crate::error::{PluginError, StartError};
+use crate::error::{PluginError, Refusal, StartError};
 use crate::frame::{FrameError, frame_header, read_frame_with};
 use crate::hooks::{checked, parse_error_object};
 use crate::in_flight::{InFlightBudget, Reservation};
@@ -694,10 +694,15 @@ impl Shared {
     }
 
     fn violation(&self, msg: impl Into<String>) {
-        self.fail(PluginError::ProtocolViolation(messages::named(
-            &self.name,
-            &msg.into(),
-        )));
+        self.violation_at(Refusal::new(msg));
+    }
+
+    /// `violation` for a refusal that keeps the pointer to the refused value.
+    fn violation_at(&self, refusal: Refusal) {
+        self.fail(PluginError::ProtocolViolation(Refusal {
+            reason: messages::named(&self.name, &refusal.reason),
+            pointer: refusal.pointer,
+        }));
     }
 
     /// Route one message. `Ok(true)` means a pending request got its reply.
@@ -706,7 +711,7 @@ impl Shared {
         msg: &Value,
         overflow: &Overflow,
         unsolicited: &mut u32,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, Refusal> {
         let unmatched = |n: &mut u32| {
             *n += 1;
             // Counts even when the message also crosses the plugin's own cap.
@@ -719,6 +724,7 @@ impl Shared {
             } else {
                 charged.map(|()| false)
             }
+            .map_err(Refusal::new)
         };
         let (id, reply) = match read_envelope(msg, overflow)? {
             Envelope::Unsolicited => return unmatched(unsolicited),
@@ -780,15 +786,16 @@ pub(crate) enum Envelope {
 /// # Errors
 /// The reason the message breaks the protocol.
 #[cfg(any(test, feature = "fuzzing"))]
-pub(crate) fn check_envelope(msg: &Value) -> Result<Envelope, String> {
+pub(crate) fn check_envelope(msg: &Value) -> Result<Envelope, Refusal> {
     read_envelope(msg, &Overflow::default())
 }
 
 /// `check_envelope` for a message whose out-of-range numbers sit at `overflow`. One in the
 /// id breaks the envelope; one in the error object fails that reply; one in the result goes
 /// with it to the typed reader.
-fn read_envelope(msg: &Value, overflow: &Overflow) -> Result<Envelope, String> {
-    let envelope = slopvac_plugin::read_envelope(msg, overflow).map_err(envelope_text)?;
+fn read_envelope(msg: &Value, overflow: &Overflow) -> Result<Envelope, Refusal> {
+    let envelope = slopvac_plugin::read_envelope(msg, overflow)
+        .map_err(|e| Refusal::new(envelope_text(e)).at(e.pointer(msg)))?;
     let slopvac_plugin::Envelope::Reply { id, body } = envelope else {
         return Ok(Envelope::Unsolicited);
     };
@@ -796,14 +803,14 @@ fn read_envelope(msg: &Value, overflow: &Overflow) -> Result<Envelope, String> {
         slopvac_plugin::ReplyBody::Error(e) => Err(
             match checked(e, &overflow.under("/error"), parse_error_object) {
                 Ok(rpc) => PluginError::Rpc(rpc),
-                Err(e) => e,
+                Err(e) => e.under("/error"),
             },
         ),
         slopvac_plugin::ReplyBody::Result(r) => Ok(Wire {
             value: r.clone(),
             overflow: overflow.under("/result"),
         }),
-        _ => return Err(HostPhrase::ResultOrError.as_static().into()),
+        _ => return Err(Refusal::new(HostPhrase::ResultOrError.as_static())),
     };
     Ok(Envelope::Reply { id, reply })
 }
@@ -832,7 +839,7 @@ fn envelope_text(e: slopvac_plugin::EnvelopeError) -> String {
 #[doc(hidden)]
 #[cfg(feature = "fuzzing")]
 pub fn check_envelope_for_fuzzing(msg: &Value) -> Result<(), String> {
-    check_envelope(msg).map(drop)
+    check_envelope(msg).map(drop).map_err(|r| r.reason)
 }
 
 /// Counts every byte read from the stream, charges it to the whole-run
@@ -902,10 +909,10 @@ fn reader_loop(shared: &Shared, stdout: impl Read, limits_ready: &Receiver<()>) 
                 }
                 let (msg, overflow) = match strict::parse_wire(&body) {
                     Ok(v) => v,
-                    Err(m) => return shared.violation(m),
+                    Err(m) => return shared.violation_at(m),
                 };
                 match shared.dispatch(&msg, &overflow, &mut unsolicited) {
-                    Err(m) => return shared.violation(m),
+                    Err(m) => return shared.violation_at(m),
                     Ok(true) if !negotiated => {
                         if limits_ready.recv().is_err() {
                             return;
@@ -1614,37 +1621,49 @@ fn check_reply(
         }
     }
     let hooks = offered_hooks(&caps.hooks, cfg, decl).map_err(mismatch)?;
-    let out = |m: String| PluginError::OutputInvalid(messages::named(&spec.name, &m));
+    // A limit out of range names the member in the `initialize` result.
+    let out = |m: String, at: &str| {
+        PluginError::OutputInvalid(Refusal::new(messages::named(&spec.name, &m)).at(at))
+    };
     let l = reply.limits;
     let max_msg = usize::try_from(l.max_message_bytes)
         .ok()
         .filter(|&m| m as u64 >= MIN_MESSAGE_BYTES && m <= cfg.max_message_bytes)
         .ok_or_else(|| {
-            out(HostText::LimitOutOfRange {
-                field: "maxMessageBytes".to_owned(),
-                value: l.max_message_bytes,
-            }
-            .to_string())
+            out(
+                HostText::LimitOutOfRange {
+                    field: "maxMessageBytes".to_owned(),
+                    value: l.max_message_bytes,
+                }
+                .to_string(),
+                "/limits/maxMessageBytes",
+            )
         })?;
     let max_batch = usize::try_from(l.max_batch_documents)
         .ok()
         .filter(|&m| (1..=cfg.max_batch_documents).contains(&m))
         .ok_or_else(|| {
-            out(HostText::LimitOutOfRange {
-                field: "maxBatchDocuments".to_owned(),
-                value: l.max_batch_documents,
-            }
-            .to_string())
+            out(
+                HostText::LimitOutOfRange {
+                    field: "maxBatchDocuments".to_owned(),
+                    value: l.max_batch_documents,
+                }
+                .to_string(),
+                "/limits/maxBatchDocuments",
+            )
         })?;
     let max_flight = usize::try_from(l.max_in_flight)
         .ok()
         .filter(|&m| (1..=cfg.max_in_flight).contains(&m))
         .ok_or_else(|| {
-            out(HostText::LimitOutOfRange {
-                field: "maxInFlight".to_owned(),
-                value: l.max_in_flight,
-            }
-            .to_string())
+            out(
+                HostText::LimitOutOfRange {
+                    field: "maxInFlight".to_owned(),
+                    value: l.max_in_flight,
+                }
+                .to_string(),
+                "/limits/maxInFlight",
+            )
         })?;
     let wants_path = |s: &[String]| s.iter().any(|f| f == FEATURE_DOCUMENT_PATH);
     let document_path = cfg.features.iter().any(|f| f == FEATURE_DOCUMENT_PATH)
@@ -1673,7 +1692,7 @@ impl Plugin {
     ) -> Result<Self, StartError> {
         if let Some(m) = cfg.budget.breach() {
             return Err(StartError {
-                error: PluginError::ProtocolViolation(messages::named(&spec.name, &m)),
+                error: PluginError::ProtocolViolation(messages::named(&spec.name, &m).into()),
                 teardown: Teardown::default(),
             });
         }
@@ -1687,7 +1706,7 @@ impl Plugin {
             .budget
             .admit(|| spawn(spec, launch, cfg))
             .map_err(|m| StartError {
-                error: PluginError::ProtocolViolation(messages::named(&spec.name, &m)),
+                error: PluginError::ProtocolViolation(messages::named(&spec.name, &m).into()),
                 teardown: Teardown::default(),
             })??;
         let group = Arc::clone(&conn.shared.group);
@@ -1736,27 +1755,34 @@ impl Plugin {
             }
             Err(e) => return Err(e),
         };
-        if result
+        if let Some(place) = result
             .overflow
-            .is_read_by(&result.value, |v| InitializeResult::deserialize(v))
+            .first_read_by(&result.value, |v| InitializeResult::deserialize(v))
         {
-            return Err(PluginError::OutputInvalid(messages::named(
-                &spec.name,
-                &HostText::InitializeResult {
-                    error: StrictPhrase::NonFinite.as_static().to_owned(),
-                }
-                .to_string(),
-            )));
+            return Err(PluginError::OutputInvalid(
+                Refusal::new(messages::named(
+                    &spec.name,
+                    &HostText::InitializeResult {
+                        error: StrictPhrase::NonFinite.as_static().to_owned(),
+                    }
+                    .to_string(),
+                ))
+                .at(place),
+            ));
         }
-        let reply: InitializeResult = crate::typed::from_value(&result.value).map_err(|e| {
-            PluginError::OutputInvalid(messages::named(
-                &spec.name,
-                &HostText::InitializeResult {
-                    error: e.to_string(),
-                }
-                .to_string(),
-            ))
-        })?;
+        let reply: InitializeResult =
+            slopvac_plugin::from_value_at(&result.value).map_err(|e| {
+                PluginError::OutputInvalid(
+                    Refusal::new(messages::named(
+                        &spec.name,
+                        &HostText::InitializeResult {
+                            error: e.error.to_string(),
+                        }
+                        .to_string(),
+                    ))
+                    .at(crate::protocol::hook_place(&result.value, e.pointer)),
+                )
+            })?;
         let negotiated = check_reply(spec, cfg, &reply)?;
         conn.shared
             .max_body
@@ -1967,7 +1993,7 @@ impl Plugin {
                 Ok(w) if w.is_null() => acknowledged = true,
                 Ok(_) => {
                     refused = Some(PluginError::ProtocolViolation(
-                        HostPhrase::ShutdownNotNull.as_static().to_owned(),
+                        HostPhrase::ShutdownNotNull.as_static().into(),
                     ));
                 }
                 // While shutting down, an end of the stream or of the process fails the
@@ -2003,7 +2029,7 @@ impl Plugin {
         let stdout_drained =
             shared.reader_done.recv_timeout(DRAIN_WAIT) != Err(RecvTimeoutError::Timeout);
         let violation = match lock(&shared.dead).as_ref() {
-            Some(PluginError::ProtocolViolation(m)) => Some(m.clone()),
+            Some(PluginError::ProtocolViolation(r)) => Some(r.reason.clone()),
             _ => None,
         };
         if left_unanswered {

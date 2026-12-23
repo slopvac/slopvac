@@ -626,6 +626,17 @@ while True:
             result(id_, tags_for(msg["params"]))
         elif mode == "top-array":
             send([])
+        elif mode == "dup-key":
+            # A reply whose result holds one key twice, which the strict reader refuses.
+            raw = b'{"jsonrpc":"2.0","id":%d,"result":{"a":1,"a":2}}' % id_
+            out.write(b"Content-Length: %d\r\n\r\n" % len(raw) + raw)
+            out.flush()
+        elif mode == "bad-envelope":
+            # A reply that breaks the envelope: the version is not "2.0".
+            send({"jsonrpc": "1.0", "id": id_, "result": {}})
+        elif mode == "bad-error-object":
+            # A top-level error reply whose code is not a number: there is no result.
+            send({"jsonrpc": "2.0", "id": id_, "error": {"code": "bad", "message": "m"}})
         elif mode == "ids-cancel" and tag_requests == 1:
             pending_tag = id_
         elif mode == "exit-mid":
@@ -757,6 +768,10 @@ while True:
             entry = {"document": doc["id"]}
             if doc["text"].startswith("overflow"):
                 entry["score"] = OVERFLOW
+            elif doc["text"].startswith("mixed"):
+                # An out-of-range number in an ignored field beside a score that is not a number.
+                entry["x-extra"] = OVERFLOW
+                entry["score"] = "bad"
             elif doc["findings"]:
                 entry["score"] = 1.5 * len(doc["findings"])
             res.append(entry)

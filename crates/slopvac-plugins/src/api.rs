@@ -8,7 +8,7 @@ use serde_json::Value;
 use crate::error::{CompleteError, PluginError, RpcError};
 use crate::hooks::{
     CompleteRequest, Completion, Document, FindingsDocument, FixEdit, RecipeFile, Rendered,
-    Segment, Tag, check_completions, checked, match_entries, non_finite, parse_edits,
+    Segment, Tag, check_completions, checked, entry_place, match_entries, non_finite, parse_edits,
     parse_error_object, parse_recipe, parse_rendered, parse_score, parse_segments, parse_tags,
     tag_count,
 };
@@ -31,6 +31,22 @@ fn entry_overflow(wire: &Wire, entry: &Value) -> Overflow {
         .map_or_else(Overflow::default, |i| {
             wire.overflow.under(&format!("/results/{i}"))
         })
+}
+
+/// The outcome of one matched entry of `result`: the plugin's per-entry error, or the entry as
+/// `parse` reads it. A refusal names its place in `result`, at the entry's index in `results`.
+fn read_entry<T>(
+    result: &Wire,
+    entry: &Value,
+    parse: impl Fn(&Value) -> Result<T, PluginError>,
+) -> Result<T, PluginError> {
+    let overflow = entry_overflow(result, entry);
+    let place = entry_place(&result.value, entry);
+    match entry.get("error") {
+        Some(e) => Err(checked(e, &overflow.under("/error"), parse_error_object)
+            .map_or_else(|e| e.under(&format!("{place}/error")), PluginError::Rpc)),
+        None => checked(entry, &overflow, parse).map_err(|e| e.under(&place)),
+    }
 }
 
 /// The outcome for one document of a batch.
@@ -168,12 +184,7 @@ impl Plugin {
             let ids: Vec<&str> = batch.iter().map(|d| d.document().id.as_str()).collect();
             let entries = match_entries(&result.value, "document", &ids)?;
             for ((slot, entry), doc) in out[range].iter_mut().zip(entries).zip(batch) {
-                let overflow = entry_overflow(&result, entry);
-                let outcome = match entry.get("error") {
-                    Some(e) => Err(checked(e, &overflow.under("/error"), parse_error_object)
-                        .map_or_else(|e| e, PluginError::Rpc)),
-                    None => checked(entry, &overflow, |e| parse(e, doc)),
-                };
+                let outcome = read_entry(&result, entry, |e| parse(e, doc));
                 *slot = Some(DocOutcome {
                     id: doc.document().id.clone(),
                     outcome,
@@ -396,8 +407,8 @@ impl Plugin {
             .map_err(CompleteError::Host)?;
         let ids: Vec<&str> = request.items.iter().map(|i| i.id.as_str()).collect();
         let read = |v: &Value| check_completions(v, &ids);
-        if result.overflow.is_read_by(&result.value, read) {
-            return Err(CompleteError::Refused(non_finite()));
+        if let Some(place) = result.overflow.first_read_by(&result.value, read) {
+            return Err(CompleteError::Refused(non_finite(place)));
         }
         read(&result.value)
     }
@@ -425,6 +436,35 @@ impl Plugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An entry's refusal names its index in `results` as the plugin sent it, not its place in
+    /// the order of the request.
+    #[test]
+    fn a_refused_entry_names_its_wire_index() {
+        let value = serde_json::json!({"results": [
+            {"document": "b", "score": -1},
+            {"document": "a", "error": {"code": 1, "message": "m"}},
+        ]});
+        let result = Wire {
+            value,
+            overflow: Overflow::default(),
+        };
+        let entries = match_entries(&result.value, "document", &["a", "b"]).unwrap();
+
+        let pointers: Vec<Option<String>> = entries
+            .iter()
+            .map(|e| read_entry(&result, e, parse_score).unwrap_err())
+            .map(|e| e.pointer().map(str::to_owned))
+            .collect();
+
+        assert_eq!(
+            pointers,
+            [
+                Some("/results/1/error".to_owned()),
+                Some("/results/0/score".to_owned())
+            ]
+        );
+    }
 
     #[test]
     fn small_items_split_by_count() {

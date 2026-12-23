@@ -39,9 +39,12 @@ fn cases() -> Vec<(&'static str, String)> {
         ),
         (
             "ProtocolViolation",
-            PluginError::ProtocolViolation(h()).to_string(),
+            PluginError::ProtocolViolation(h().into()).to_string(),
         ),
-        ("OutputInvalid", PluginError::OutputInvalid(h()).to_string()),
+        (
+            "OutputInvalid",
+            PluginError::OutputInvalid(h().into()).to_string(),
+        ),
         ("SpawnFailed", PluginError::SpawnFailed(h()).to_string()),
         (
             "Rpc",

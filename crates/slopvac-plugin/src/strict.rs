@@ -66,6 +66,15 @@ pub enum StrictError {
     /// A v1 rule, found outside the parser.
     #[error(transparent)]
     Rule(#[from] StrictRule),
+    /// A v1 rule broken by the value at `pointer`, a JSON Pointer (RFC 6901) into the body.
+    #[error("{error}")]
+    At {
+        /// Where: the number out of range, the object that repeats a key, or the container
+        /// one level too deep.
+        pointer: String,
+        /// The refusal there.
+        error: Box<StrictError>,
+    },
 }
 
 impl StrictError {
@@ -75,7 +84,34 @@ impl StrictError {
         match self {
             Self::Json { rule, .. } => rule.as_ref(),
             Self::Rule(rule) => Some(rule),
+            Self::At { error, .. } => error.rule(),
             Self::Utf8(_) => None,
+        }
+    }
+
+    /// The JSON Pointer of the value that breaks a v1 rule, or `""` for the whole body: a
+    /// grammar or encoding error, or a rule found outside one value.
+    #[must_use]
+    pub fn pointer(&self) -> &str {
+        match self {
+            Self::At { pointer, .. } => pointer,
+            _ => "",
+        }
+    }
+
+    /// The refusal without its place.
+    #[must_use]
+    pub fn unplaced(&self) -> &Self {
+        match self {
+            Self::At { error, .. } => error.unplaced(),
+            other => other,
+        }
+    }
+
+    fn at(self, pointer: &str) -> Self {
+        Self::At {
+            pointer: pointer.to_owned(),
+            error: Box::new(self),
         }
     }
 }
@@ -123,19 +159,29 @@ impl Overflow {
         )
     }
 
-    /// Whether `read` reads one of these places in `value`.
+    /// The first of these places that `read` reads in `value`, relative to it: where a
+    /// non-finite number sits that the reader would take.
     ///
-    /// A typed reader takes either a number or a string at each place it reads, never both,
-    /// and a reader of anything else takes neither. So a place where `read` refuses `0` or
-    /// `"x"` is one it reads; a place where it takes both is one it ignores.
-    pub fn is_read_by<T, E>(&self, value: &Value, read: impl Fn(&Value) -> Result<T, E>) -> bool {
-        self.0.iter().any(|p| {
+    /// A place counts as read only when changing its value changes what `read` returns. The
+    /// place holds `null` in `value`; a typed reader takes either a number or a string at each
+    /// place it reads, never both, so a place where `0` or `"x"` gives a result other than the
+    /// `null` one is a place `read` reads. A place where all three give the same result,
+    /// accepted or refused, is one it ignores: a refusal caused elsewhere in `value` stays the
+    /// ordinary typed error and does not name this place.
+    pub fn first_read_by<T, E: std::fmt::Debug>(
+        &self,
+        value: &Value,
+        read: impl Fn(&Value) -> Result<T, E>,
+    ) -> Option<&str> {
+        let outcome = |v: &Value| read(v).map(drop).map_err(|e| format!("{e:?}"));
+        let baseline = outcome(value);
+        self.0.iter().map(String::as_str).find(|p| {
             [Value::from(0), Value::from("x")].into_iter().any(|probe| {
                 let mut v = value.clone();
                 if let Some(slot) = v.pointer_mut(p) {
                     *slot = probe;
                 }
-                read(&v).is_err()
+                outcome(&v) != baseline
             })
         })
     }
@@ -199,9 +245,9 @@ fn value(
     let len = at.len();
     match text.as_bytes().first() {
         Some(b'{') => {
-            let depth = enter(depth)?;
+            let depth = enter(depth).map_err(|e| StrictError::from(e).at(at))?;
             let seen = std::cell::RefCell::new(None);
-            let Entries(entries) = Entries::read(text, &seen)?;
+            let Entries(entries) = Entries::read(text, &seen).map_err(|e| e.at(at))?;
             let mut out = Map::new();
             for (key, item) in entries {
                 at.push('/');
@@ -213,7 +259,7 @@ fn value(
             Ok(Value::Object(out))
         }
         Some(b'[') => {
-            let depth = enter(depth)?;
+            let depth = enter(depth).map_err(|e| StrictError::from(e).at(at))?;
             let items: Vec<&RawValue> = serde_json::from_str(text)?;
             let mut out = Vec::with_capacity(items.len());
             for (i, item) in items.into_iter().enumerate() {
@@ -224,10 +270,12 @@ fn value(
             }
             Ok(Value::Array(out))
         }
-        Some(b'-' | b'0'..=b'9') => Ok(number(text)?.unwrap_or_else(|| {
-            overflow.push(at.clone());
-            Value::Null
-        })),
+        Some(b'-' | b'0'..=b'9') => Ok(number(text)
+            .map_err(|e| StrictError::from(e).at(at))?
+            .unwrap_or_else(|| {
+                overflow.push(at.clone());
+                Value::Null
+            })),
         _ => Ok(serde_json::from_str(text)?),
     }
 }
@@ -438,10 +486,33 @@ mod tests {
     #[test]
     fn a_duplicate_key_keeps_its_position() {
         let err = parse(br#"{"a":1,"a":2}"#).unwrap_err();
-        let StrictError::Json { source, .. } = err else {
+        let StrictError::Json { source, .. } = err.unplaced() else {
             panic!("{err:?}");
         };
         assert_eq!((source.line(), source.column()), (1, 10));
+    }
+
+    /// A broken rule names the value that breaks it: the number, the object that repeats a
+    /// key, the container one level too deep. A key is escaped as RFC 6901 says.
+    #[rstest::rstest]
+    #[case::integer(r#"{"error":{"code":-9007199254740992}}"#, "/error/code")]
+    #[case::element(r#"{"a":[1,9007199254740992]}"#, "/a/1")]
+    #[case::escaped_key(r#"{"a/b~":{"c":9007199254740992}}"#, "/a~1b~0/c")]
+    #[case::duplicate(r#"{"x":{"a":1,"a":2}}"#, "/x")]
+    #[case::root_duplicate(r#"{"a":1,"a":2}"#, "")]
+    #[case::root_integer("9007199254740992", "")]
+    fn a_broken_rule_names_its_place(#[case] text: &str, #[case] pointer: &str) {
+        let err = parse(text.as_bytes()).unwrap_err();
+
+        assert_eq!(err.pointer(), pointer, "{err}");
+    }
+
+    #[test]
+    fn depth_65_names_the_container_past_the_limit() {
+        let bad = format!("{}{}", "[".repeat(65), "]".repeat(65));
+        let err = parse(bad.as_bytes()).unwrap_err();
+
+        assert_eq!(err.pointer(), "/0".repeat(64));
     }
 
     #[test]

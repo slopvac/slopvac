@@ -9,6 +9,7 @@
 use serde_json::Value;
 use slopvac_plugin::{StrictError, StrictRule};
 
+use crate::Refusal;
 use crate::messages::trust::{self as messages, StrictPhrase};
 
 pub use slopvac_plugin::{MAX_DEPTH, MAX_SAFE_INTEGER, Overflow};
@@ -17,7 +18,7 @@ pub use slopvac_plugin::{MAX_DEPTH, MAX_SAFE_INTEGER, Overflow};
 /// registry's text with the parser's position after it, as `serde_json` itself would print a
 /// custom error; a grammar or encoding error keeps the parser's own text.
 pub(crate) fn reason(e: &StrictError) -> String {
-    match e {
+    match e.unplaced() {
         StrictError::Rule(rule) => rule_text(rule),
         StrictError::Json {
             rule: Some(rule),
@@ -46,20 +47,26 @@ fn rule_text(rule: &StrictRule) -> String {
     }
 }
 
+/// The host's refusal of a body: the reason and the JSON Pointer of the value that breaks a v1
+/// rule, or an empty pointer for the whole body.
+fn refusal(e: &StrictError) -> Refusal {
+    Refusal::new(reason(e)).at(e.pointer())
+}
+
 /// Parse `bytes` as one strict JSON value, refusing a number that no finite `f64` holds.
 ///
 /// # Errors
-/// Returns the reason as text when the body is not valid JSON or breaks a v1 rule.
-pub fn parse(bytes: &[u8]) -> Result<Value, String> {
-    slopvac_plugin::parse_strict(bytes).map_err(|e| reason(&e))
+/// The reason and its place when the body is not valid JSON or breaks a v1 rule.
+pub fn parse(bytes: &[u8]) -> Result<Value, Refusal> {
+    slopvac_plugin::parse_strict(bytes).map_err(|e| refusal(&e))
 }
 
 /// Parse `bytes` as one strict plugin message, with the places of its out-of-range floats.
 ///
 /// # Errors
-/// Returns the reason as text when the body is not valid JSON or breaks a v1 rule.
-pub fn parse_wire(bytes: &[u8]) -> Result<(Value, Overflow), String> {
-    slopvac_plugin::parse_wire(bytes).map_err(|e| reason(&e))
+/// The reason and its place when the body is not valid JSON or breaks a v1 rule.
+pub fn parse_wire(bytes: &[u8]) -> Result<(Value, Overflow), Refusal> {
+    slopvac_plugin::parse_wire(bytes).map_err(|e| refusal(&e))
 }
 
 #[cfg(test)]
@@ -80,11 +87,13 @@ mod tests {
         assert!(
             parse(br#"{"a":1,"a":2}"#)
                 .unwrap_err()
+                .reason
                 .contains("duplicate")
         );
         assert!(
             parse(br#"{"x":{"a":1,"a":1}}"#)
                 .unwrap_err()
+                .reason
                 .contains("duplicate")
         );
     }
@@ -94,7 +103,12 @@ mod tests {
         let ok = format!("{}{}", "[".repeat(64), "]".repeat(64));
         let bad = format!("{}{}", "[".repeat(65), "]".repeat(65));
         assert!(parse(ok.as_bytes()).is_ok());
-        assert!(parse(bad.as_bytes()).unwrap_err().contains("nesting"));
+        assert!(
+            parse(bad.as_bytes())
+                .unwrap_err()
+                .reason
+                .contains("nesting")
+        );
     }
 
     #[test]
@@ -115,7 +129,7 @@ mod tests {
             r#"{"score":[1,-100000000000000000000000]}"#,
         ] {
             let err = parse(text.as_bytes()).unwrap_err();
-            assert!(err.contains("outside"), "{text}: {err}");
+            assert!(err.reason.contains("outside"), "{text}: {err}");
         }
     }
 
@@ -165,12 +179,12 @@ mod tests {
             (r#"{"x":{"deep":[1e999]}}"#, false),
         ] {
             let (v, overflow) = parse_wire(text.as_bytes()).unwrap();
-            assert_eq!(overflow.is_read_by(&v, read), typed, "{text}");
+            assert_eq!(overflow.first_read_by(&v, read).is_some(), typed, "{text}");
         }
         // A struct of optional fields cannot take the null placeholder for itself.
         let (v, overflow) = parse_wire(br#"{"x":1e999}"#).unwrap();
         let x = overflow.under("/x");
-        assert!(x.is_read_by(&v["x"], read));
+        assert_eq!(x.first_read_by(&v["x"], read), Some(""));
     }
 
     #[test]
@@ -178,6 +192,7 @@ mod tests {
         assert!(
             parse_wire(br#"{"a":1e999,"a":2}"#)
                 .unwrap_err()
+                .reason
                 .contains("duplicate")
         );
         assert!(parse_wire(b"[1e999,9007199254740992]").is_err());

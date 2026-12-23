@@ -713,7 +713,7 @@ fn only<T>(
     let mut outcomes = sent.map_err(|e| e.slopvac_code())?;
     match outcomes.pop() {
         Some(one) => one.outcome.map_err(|e| e.slopvac_code()),
-        None => Err(PluginError::OutputInvalid(String::new()).slopvac_code()),
+        None => Err(PluginError::OutputInvalid(String::new().into()).slopvac_code()),
     }
 }
 

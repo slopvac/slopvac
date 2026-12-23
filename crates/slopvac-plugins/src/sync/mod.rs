@@ -855,11 +855,13 @@ impl<'a> Syncer<'a> {
         self
     }
 
-    /// Test seam: a lower memory limit for `git`.
-    #[doc(hidden)]
+    /// Test seam: a lower memory limit for `git`. A value above the current limit is ignored, so
+    /// a test can never run git with more memory than production allows. Compiled only for
+    /// this crate's tests and with the `test-support` feature.
+    #[cfg(any(test, feature = "test-support"))]
     #[must_use]
     pub fn with_git_memory_for_tests(mut self, bytes: u64) -> Self {
-        self.git.memory = bytes;
+        self.git.memory = self.git.memory.min(bytes);
         self
     }
 
@@ -2038,5 +2040,42 @@ fn not_a_directory() -> io::Error {
     #[cfg(not(unix))]
     {
         io::Error::from(io::ErrorKind::NotADirectory)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The test seam can lower the git memory cap but never raise it, from the default or
+    /// from a cap that a test already lowered. It goes through the real setter.
+    #[rstest::rstest]
+    #[case::lower_than_default(None, 1 << 20, 1 << 20)]
+    #[case::above_default(None, u64::MAX, git::GIT_MEMORY_BYTES)]
+    #[case::above_a_lowered_cap(Some(1 << 20), 2 << 20, 1 << 20)]
+    #[case::below_a_lowered_cap(Some(2 << 20), 1 << 20, 1 << 20)]
+    fn the_test_memory_seam_only_lowers_the_cap(
+        #[case] lowered: Option<u64>,
+        #[case] asked: u64,
+        #[case] want: u64,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().join("store"));
+        let policy = KeyPolicy::default();
+        let revocations = Revocations::new(
+            dir.path().join("state"),
+            Vec::new(),
+            crate::oci::Reference::parse("ghcr.io/slopvac/test:1").unwrap(),
+            "2026-01-01T00:00:00Z",
+        )
+        .unwrap();
+        let mut syncer = Syncer::new(&store, Network::Offline, &policy, dir.path(), &revocations);
+        if let Some(bytes) = lowered {
+            syncer = syncer.with_git_memory_for_tests(bytes);
+        }
+
+        let syncer = syncer.with_git_memory_for_tests(asked);
+
+        assert_eq!(syncer.git.memory, want);
     }
 }

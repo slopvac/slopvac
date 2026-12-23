@@ -805,15 +805,28 @@ fn h27_a_fixer_edit_outside_its_finding_rejects_that_document() {
 #[test]
 fn h30_limits_above_the_host_ceilings_are_rejected_not_clamped() {
     let cases = [
-        json!({"limits": {"maxInFlight": 17}}),
-        json!({"limits": {"maxMessageBytes": 1u64 << 40}}),
-        json!({"limits": {"maxMessageBytes": 100}}),
-        json!({"limits": {"maxBatchDocuments": 65}}),
-        json!({"limits": {"maxInFlight": 0}}),
+        (
+            json!({"limits": {"maxInFlight": 17}}),
+            "/limits/maxInFlight",
+        ),
+        (
+            json!({"limits": {"maxMessageBytes": 1u64 << 40}}),
+            "/limits/maxMessageBytes",
+        ),
+        (
+            json!({"limits": {"maxMessageBytes": 100}}),
+            "/limits/maxMessageBytes",
+        ),
+        (
+            json!({"limits": {"maxBatchDocuments": 65}}),
+            "/limits/maxBatchDocuments",
+        ),
+        (json!({"limits": {"maxInFlight": 0}}), "/limits/maxInFlight"),
     ];
-    for o in cases {
+    for (o, pointer) in cases {
         let r = Plugin::start(&spec_with("ok", &o, None, decl()), &cfg(), &Allow);
         assert_eq!(code(&r), "plugin-output-invalid", "{o}");
+        assert_eq!(r.unwrap_err().error.pointer(), Some(pointer), "{o}");
     }
 }
 
@@ -874,9 +887,10 @@ fn tm1_an_oversized_header_kills_the_plugin_and_the_next_call_reuses_nothing() {
 
     assert_eq!(code(&first), "plugin-protocol-violation");
     // The length check refused it before any parse or read of what followed.
-    let Err(PluginError::ProtocolViolation(why)) = &first else {
+    let Err(PluginError::ProtocolViolation(refusal)) = &first else {
         panic!("{first:?}");
     };
+    let why = &refusal.reason;
     assert!(
         why.contains("body of 4294967296 bytes exceeds the limit of 16777216"),
         "{why}"
@@ -1661,7 +1675,26 @@ fn an_out_of_range_number_fails_only_its_entry_and_its_digits_in_a_string_are_te
         .collect();
     let scored = p.score("main", &input).unwrap();
     assert_eq!(invalid(&scored[0].outcome), Some("plugin-output-invalid"));
+    assert_eq!(
+        scored[0].outcome.as_ref().unwrap_err().pointer(),
+        Some("/results/0/score")
+    );
     assert_eq!(scored[1].outcome, Ok(Some(1.5)));
+
+    // An out-of-range number in an ignored field does not take the place of the real fault:
+    // the score that is not a number keeps the ordinary typed refusal.
+    let mut d = docs(1);
+    d[0].text = "mixed".into();
+    let input = [FindingsDocument {
+        document: d[0].clone(),
+        findings: vec![finding(0, 1)],
+    }];
+    let scored = p.score("main", &input).unwrap();
+    assert_eq!(invalid(&scored[0].outcome), Some("plugin-output-invalid"));
+    assert_eq!(
+        scored[0].outcome.as_ref().unwrap_err().pointer(),
+        Some("/results/0/score")
+    );
 
     let mut d = docs(3);
     d[0].text = "overflow-string rest".into();
@@ -1672,6 +1705,10 @@ fn an_out_of_range_number_fails_only_its_entry_and_its_digits_in_a_string_are_te
     assert_eq!(
         invalid(&extracted[1].outcome),
         Some("plugin-output-invalid")
+    );
+    assert_eq!(
+        extracted[1].outcome.as_ref().unwrap_err().pointer(),
+        Some("/results/1/segments/0/text")
     );
     assert_eq!(text(2).as_deref(), Some("TEXT"));
 
@@ -1719,6 +1756,7 @@ fn initialize_ignores_an_out_of_range_number_in_an_extension_but_not_in_a_limit(
     }}))
     .unwrap_err();
     assert_eq!(err.error.slopvac_code(), "plugin-output-invalid");
+    assert_eq!(err.error.pointer(), Some("/limits/maxInFlight"));
 }
 
 #[test]
@@ -2181,4 +2219,39 @@ mod conformance {
         assert_eq!(p.negotiated().hooks.len(), 1);
         assert!(p.tag("main", &docs(1)).is_ok());
     }
+}
+
+/// A message that the strict reader refuses fails the plugin, and the error that a caller
+/// gets from the running host names the container that holds the duplicate.
+#[test]
+fn a_strict_refusal_from_a_running_host_names_its_place() {
+    let p = start("dup-key");
+    let err = p.tag("main", &docs(1)).unwrap_err();
+    assert_eq!(
+        code(&Err::<(), _>(err.clone())),
+        "plugin-protocol-violation"
+    );
+    assert_eq!(err.pointer(), Some("/result"), "{err:?}");
+}
+
+/// An envelope refusal reaches the caller with the place the envelope check found.
+#[test]
+fn an_envelope_refusal_from_a_running_host_names_its_place() {
+    let p = start("bad-envelope");
+    let err = p.tag("main", &docs(1)).unwrap_err();
+    assert_eq!(
+        code(&Err::<(), _>(err.clone())),
+        "plugin-protocol-violation"
+    );
+    assert_eq!(err.pointer(), Some("/jsonrpc"), "{err:?}");
+}
+
+/// An error reply has no result, so a refusal of its error object is relative to the message,
+/// not to a result: the pointer starts at `/error`.
+#[test]
+fn a_broken_error_object_from_a_running_host_is_named_relative_to_the_message() {
+    let p = start("bad-error-object");
+    let err = p.tag("main", &docs(1)).unwrap_err();
+    assert_eq!(code(&Err::<(), _>(err.clone())), "plugin-output-invalid");
+    assert_eq!(err.pointer(), Some("/error/code"), "{err:?}");
 }

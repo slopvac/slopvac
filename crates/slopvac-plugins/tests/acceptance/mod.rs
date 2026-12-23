@@ -248,7 +248,10 @@ pub fn describe_body(body: &[u8]) -> String {
 }
 
 pub fn read_message(bytes: &[u8]) -> Outcome {
-    match strict::parse(bytes).map(|v| check_envelope_for_fuzzing(&v)) {
+    match strict::parse(bytes)
+        .map_err(|r| r.reason)
+        .map(|v| check_envelope_for_fuzzing(&v))
+    {
         Ok(Ok(())) => Outcome::Accept(None),
         Ok(Err(e)) | Err(e) => {
             note(e);
@@ -258,7 +261,7 @@ pub fn read_message(bytes: &[u8]) -> Outcome {
 }
 
 pub fn read_error_object(bytes: &[u8]) -> Outcome {
-    let v = match strict::parse(bytes) {
+    let v = match strict::parse(bytes).map_err(|r| r.reason) {
         Ok(v) => v,
         Err(e) => {
             note(e);
@@ -275,7 +278,7 @@ pub fn read_error_object(bytes: &[u8]) -> Outcome {
 }
 
 pub fn declaration(bytes: &[u8]) -> Outcome {
-    let v = match strict::parse(bytes) {
+    let v = match strict::parse(bytes).map_err(|r| r.reason) {
         Ok(v) => v,
         Err(e) => {
             note(e);

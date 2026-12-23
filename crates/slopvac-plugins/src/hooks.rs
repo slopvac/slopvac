@@ -10,7 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::error::{CompleteError, PluginError, RpcError};
+use crate::error::{CompleteError, PluginError, Refusal, RpcError};
 use crate::extract::collision_keys;
 use crate::messages::host::{HostPhrase, HostText};
 use crate::protocol::schema::{bare_entry, bare_fields};
@@ -276,7 +276,32 @@ pub struct CompleteItem {
 }
 
 fn invalid(msg: impl Into<String>) -> PluginError {
-    PluginError::OutputInvalid(msg.into())
+    PluginError::OutputInvalid(Refusal::new(msg))
+}
+
+/// [`invalid`] for the value at `pointer`, relative to the value being parsed.
+fn invalid_at(pointer: impl Into<String>, msg: impl Into<String>) -> PluginError {
+    PluginError::OutputInvalid(Refusal::new(msg).at(pointer))
+}
+
+/// The place of `field` in `v` when `v` holds it, else `""`: the object that lacks it, as a
+/// JSON Schema validator reports a missing field.
+fn field_place(v: &Value, field: &str) -> String {
+    if v.get(field).is_some() {
+        format!("/{field}")
+    } else {
+        String::new()
+    }
+}
+
+/// The index of `entry` in the `results` list of `result`, the place a per-entry error sits
+/// below. `entry` is one of the values that [`match_entries`] returned for `result`.
+pub(crate) fn entry_place(result: &Value, entry: &Value) -> String {
+    result
+        .get("results")
+        .and_then(Value::as_array)
+        .and_then(|all| all.iter().position(|e| std::ptr::eq(e, entry)))
+        .map_or_else(String::new, |i| format!("/results/{i}"))
 }
 
 /// Parse a JSON-RPC error object (also used for per-entry errors).
@@ -340,7 +365,7 @@ fn reply_text(e: &ReplyError) -> String {
 
 impl From<ReplyError> for PluginError {
     fn from(e: ReplyError) -> Self {
-        invalid(reply_text(&e))
+        invalid_at(e.pointer(), reply_text(e.unplaced()))
     }
 }
 
@@ -348,7 +373,8 @@ fn array_of<'a>(entry: &'a Value, field: &str) -> Result<&'a [Value], PluginErro
     match entry.get(field) {
         None => Ok(&[]),
         Some(Value::Array(a)) => Ok(a),
-        Some(_) => Err(invalid(
+        Some(_) => Err(invalid_at(
+            format!("/{field}"),
             HostText::FieldNotArray {
                 field: field.to_owned(),
             }
@@ -372,19 +398,20 @@ pub(crate) fn checked<T>(
     slopvac_plugin::checked(v, overflow, read)
 }
 
-/// The error for a number that no finite `f64` holds, where a typed reader reads it.
-pub(crate) fn non_finite() -> PluginError {
-    invalid(crate::messages::trust::StrictPhrase::NonFinite.as_static())
+/// The error for a number that no finite `f64` holds, where a typed reader reads it, at `place`.
+pub(crate) fn non_finite(place: &str) -> PluginError {
+    invalid(crate::messages::trust::StrictPhrase::NonFinite.as_static()).under(place)
 }
 
 /// Decode `v` as `T` through [`crate::typed::from_value`], so a struct given as an array is
 /// refused wherever the typed decoder reaches it (the `typed` module lists the shapes).
 pub(crate) fn from<T: for<'de> Deserialize<'de>>(v: &Value, what: &str) -> Result<T, PluginError> {
-    crate::typed::from_value::<T>(v).map_err(|e| {
-        invalid(
+    slopvac_plugin::from_value_at::<T>(v).map_err(|e| {
+        invalid_at(
+            e.pointer,
             HostText::ParseFailed {
                 what: what.to_owned(),
-                error: e.to_string(),
+                error: e.error.to_string(),
             }
             .to_string(),
         )
@@ -404,12 +431,14 @@ pub fn tag_count(entry: &Value) -> Result<usize, PluginError> {
 /// # Errors
 /// [`PluginError::OutputInvalid`] for a bad span, confidence or tag name.
 pub fn parse_tags(entry: &Value, text: &str) -> Result<Vec<Tag>, PluginError> {
-    array_of(entry, "tags")?
-        .iter()
-        .map(|v| {
-            let tag: Tag = from(v, "tag")?;
+    (0..)
+        .zip(array_of(entry, "tags")?)
+        .map(|(i, v)| {
+            let at = |field: &str| format!("/tags/{i}{field}");
+            let tag: Tag = from(v, "tag").map_err(|e| e.under(&at("")))?;
             if !is_kebab(&tag.kind) {
-                return Err(invalid(
+                return Err(invalid_at(
+                    at("/kind"),
                     HostText::TagKind {
                         kind: tag.kind.clone(),
                     }
@@ -417,10 +446,13 @@ pub fn parse_tags(entry: &Value, text: &str) -> Result<Vec<Tag>, PluginError> {
                 ));
             }
             if !tag.span.fits(text) {
-                return Err(invalid(HostPhrase::TagSpan.as_static()));
+                return Err(invalid_at(at("/span"), HostPhrase::TagSpan.as_static()));
             }
             if !(0.0..=1.0).contains(&tag.confidence) {
-                return Err(invalid(HostPhrase::TagConfidence.as_static()));
+                return Err(invalid_at(
+                    at("/confidence"),
+                    HostPhrase::TagConfidence.as_static(),
+                ));
             }
             Ok(tag)
         })
@@ -433,22 +465,32 @@ pub fn parse_tags(entry: &Value, text: &str) -> Result<Vec<Tag>, PluginError> {
 /// [`PluginError::OutputInvalid`] for a bad context, a span outside the text, or segments that
 /// are out of source order or overlap.
 pub fn parse_segments(entry: &Value, text: &str) -> Result<Vec<Segment>, PluginError> {
-    let segments: Vec<Segment> = array_of(entry, "segments")?
-        .iter()
-        .map(|v| {
-            let seg: Segment = from(v, "segment")?;
+    let segments: Vec<Segment> = (0..)
+        .zip(array_of(entry, "segments")?)
+        .map(|(i, v)| {
+            let at = |field: &str| format!("/segments/{i}{field}");
+            let seg: Segment = from(v, "segment").map_err(|e| e.under(&at("")))?;
             if !is_kebab(&seg.context) {
-                return Err(invalid(HostPhrase::SegmentContext.as_static()));
+                return Err(invalid_at(
+                    at("/context"),
+                    HostPhrase::SegmentContext.as_static(),
+                ));
             }
             if !seg.span.fits(text) {
-                return Err(invalid(HostPhrase::SegmentSpan.as_static()));
+                return Err(invalid_at(at("/span"), HostPhrase::SegmentSpan.as_static()));
             }
             Ok(seg)
         })
         .collect::<Result<_, _>>()?;
     // In source order and non-overlapping: a segment may start where the one before it ends.
-    if segments.windows(2).any(|w| w[1].span.start < w[0].span.end) {
-        return Err(invalid(HostPhrase::SegmentSpan.as_static()));
+    if let Some(i) = segments
+        .windows(2)
+        .position(|w| w[1].span.start < w[0].span.end)
+    {
+        return Err(invalid_at(
+            format!("/segments/{}/span", i + 1),
+            HostPhrase::SegmentSpan.as_static(),
+        ));
     }
     Ok(segments)
 }
@@ -463,11 +505,11 @@ pub fn parse_score(entry: &Value) -> Result<Option<f64>, PluginError> {
         Some(v) => {
             let s = v
                 .as_f64()
-                .ok_or_else(|| invalid(HostPhrase::ScoreNotNumber.as_static()))?;
+                .ok_or_else(|| invalid_at("/score", HostPhrase::ScoreNotNumber.as_static()))?;
             if s.is_finite() && s >= 0.0 {
                 Ok(Some(s))
             } else {
-                Err(invalid(HostPhrase::ScoreNegative.as_static()))
+                Err(invalid_at("/score", HostPhrase::ScoreNegative.as_static()))
             }
         }
     }
@@ -489,7 +531,8 @@ pub fn parse_edits(
 ) -> Result<Vec<FixEdit>, PluginError> {
     let raw = array_of(entry, "edits")?;
     if raw.len() > MAX_EDITS_PER_DOCUMENT {
-        return Err(invalid(
+        return Err(invalid_at(
+            "/edits",
             HostText::EditsExceed {
                 count: raw.len(),
                 max: MAX_EDITS_PER_DOCUMENT,
@@ -497,24 +540,27 @@ pub fn parse_edits(
             .to_string(),
         ));
     }
-    let edits: Vec<FixEdit> = raw
-        .iter()
-        .map(|v| from(v, "edit"))
+    let edits: Vec<FixEdit> = (0..)
+        .zip(raw)
+        .map(|(i, v)| from(v, "edit").map_err(|e| e.under(&format!("/edits/{i}"))))
         .collect::<Result<_, _>>()?;
-    for e in &edits {
+    for (i, e) in edits.iter().enumerate() {
+        let at = |field: &str| format!("/edits/{i}{field}");
         let idx = usize::try_from(e.finding)
             .ok()
             .filter(|&i| i < findings.len());
         let Some(idx) = idx else {
-            return Err(invalid(
+            return Err(invalid_at(
+                at("/finding"),
                 HostText::EditMissingFinding { finding: e.finding }.to_string(),
             ));
         };
         if !e.span.fits(text) {
-            return Err(invalid(HostPhrase::EditSpan.as_static()));
+            return Err(invalid_at(at("/span"), HostPhrase::EditSpan.as_static()));
         }
         if !findings[idx].span.contains(&e.span) {
-            return Err(invalid(
+            return Err(invalid_at(
+                at("/span"),
                 HostText::EditOutsideFinding { index: idx }.to_string(),
             ));
         }
@@ -524,7 +570,7 @@ pub fn parse_edits(
     for pair in order.windows(2) {
         let (a, b) = (pair[0].span, pair[1].span);
         if a.end > b.start {
-            return Err(invalid(HostPhrase::EditsOverlap.as_static()));
+            return Err(invalid_at("/edits", HostPhrase::EditsOverlap.as_static()));
         }
     }
     let span_bytes: u64 = findings
@@ -538,7 +584,8 @@ pub fn parse_edits(
         .min(MAX_INSERTED_BYTES);
     let inserted: usize = edits.iter().map(|e| e.text.len()).sum();
     if inserted > cap {
-        return Err(invalid(
+        return Err(invalid_at(
+            "/edits",
             HostText::InsertedExceed { inserted, cap }.to_string(),
         ));
     }
@@ -581,8 +628,11 @@ pub fn check_completions(
     entries
         .into_iter()
         .map(|e| {
+            let place = entry_place(result, e);
             if let Some(err) = e.get("error") {
-                return Ok(Err(parse_error_object(err).map_err(CompleteError::Host)?));
+                return Ok(Err(parse_error_object(err).map_err(|x| {
+                    CompleteError::Host(x.under(&format!("{place}/error")))
+                })?));
             }
             let text = e.get("text").and_then(Value::as_str);
             let model = e
@@ -590,7 +640,8 @@ pub fn check_completions(
                 .and_then(Value::as_str)
                 .filter(|m| !m.is_empty());
             let (Some(text), Some(model)) = (text, model) else {
-                return Err(CompleteError::Refused(invalid(
+                return Err(CompleteError::Refused(invalid_at(
+                    place,
                     HostPhrase::ProviderEntry.as_static(),
                 )));
             };
@@ -699,14 +750,21 @@ pub fn parse_recipe(result: &Value) -> Result<Vec<RecipeFile>, PluginError> {
     let files = result
         .get("files")
         .and_then(Value::as_array)
-        .ok_or_else(|| invalid(HostPhrase::FilesMissing.as_static()))?;
+        .ok_or_else(|| {
+            invalid_at(
+                field_place(result, "files"),
+                HostPhrase::FilesMissing.as_static(),
+            )
+        })?;
     let mut seen = HashSet::new();
-    files
-        .iter()
-        .map(|v| {
-            let f: RecipeFile = from(v, "recipe file")?;
+    (0..)
+        .zip(files)
+        .map(|(i, v)| {
+            let at = |field: &str| format!("/files/{i}{field}");
+            let f: RecipeFile = from(v, "recipe file").map_err(|e| e.under(&at("")))?;
             check_relative_path(&f.path).map_err(|e| {
-                invalid(
+                invalid_at(
+                    at("/path"),
                     HostText::RecipePath {
                         path: f.path.clone(),
                         reason: e,
@@ -716,7 +774,8 @@ pub fn parse_recipe(result: &Value) -> Result<Vec<RecipeFile>, PluginError> {
             })?;
             if matches!(f.action, RecipeAction::Write | RecipeAction::Merge) && f.content.is_none()
             {
-                return Err(invalid(
+                return Err(invalid_at(
+                    at(""),
                     HostText::RecipeNoContent {
                         path: f.path.clone(),
                     }
@@ -729,7 +788,8 @@ pub fn parse_recipe(result: &Value) -> Result<Vec<RecipeFile>, PluginError> {
             // the resolved targets.
             let keys = collision_keys(&f.path);
             if keys.iter().any(|k| seen.contains(k)) {
-                return Err(invalid(
+                return Err(invalid_at(
+                    at("/path"),
                     HostText::RecipePathTwice {
                         path: f.path.clone(),
                     }
@@ -1195,7 +1255,7 @@ mod tests {
         let err = parse_recipe(&plan).unwrap_err();
         let want = HostText::RecipePathTwice { path: b.into() }.to_string();
         assert!(
-            matches!(&err, PluginError::OutputInvalid(m) if *m == want),
+            matches!(&err, PluginError::OutputInvalid(m) if m.reason == want && m.pointer == "/files/1/path"),
             "{a:?} vs {b:?}: {err}"
         );
     }
