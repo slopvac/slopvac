@@ -97,6 +97,10 @@ fn a_single_long_sentence_in_a_cell_still_fires() {
     let source = format!("# Title\n\n|H|\n|-|\n|{sentence}|\n");
     let found = findings(&source);
     assert_eq!(rule_ids(&found), [SENTENCE_LENGTH], "{found:?}");
+    assert_eq!(
+        found[0]["message"],
+        "sentence of 40 words > 34 -- split it, or convert the enumeration to a list"
+    );
 }
 
 /// Rows of the repository's own docs, each with its table header. Before cells were split,

@@ -660,6 +660,43 @@ fn a_sentence_rule_matches_the_second_sentence_of_a_table_cell_at_its_exact_posi
     assert_eq!(f.matched_text(), &source[start..end]);
 }
 
+#[rstest]
+#[case::mdx("a.mdx", "|H|\n|-|\n|Stop it. Then wait.|\n", 3)]
+#[case::standalone_html(
+    "a.html",
+    "<table>\n<tr>\n<td>Stop it. Then wait.</td>\n</tr>\n</table>\n",
+    3
+)]
+#[case::standalone_html_two_paragraphs(
+    "a.html",
+    "<table><tr><td><p>Stop it.</p><p>Then wait.</p></td></tr></table>\n",
+    1
+)]
+fn a_sentence_rule_matches_a_later_sentence_of_an_mdx_or_html_cell_at_its_exact_position(
+    #[case] path: &str,
+    #[case] source: &str,
+    #[case] line: usize,
+) {
+    let e = engine(&[rule(
+        "second",
+        &json!({"kind": "pattern", "pattern": r"^Then wait"}),
+        &json!({"scope": "sentence"}),
+    )]);
+    let input = if path == "a.mdx" {
+        Input::mdx(path, source)
+    } else {
+        Input::html(path, source)
+    };
+    let doc = e.lint(&input).unwrap();
+    assert_eq!(doc.findings.len(), 1, "{:?}", doc.findings);
+    let f = &doc.findings[0];
+    let at = source.find("Then wait").unwrap();
+    let span = f.extent().unwrap().span;
+    assert_eq!((span.start(), span.end()), (at, at + "Then wait".len()));
+    assert_eq!(f.start().line(), line);
+    assert_eq!(f.matched_text(), "Then wait");
+}
+
 #[test]
 fn a_raw_html_block_with_several_elements_is_one_paragraph() {
     let e = engine(&[tokens("dull", "leverage", &json!({}))]);

@@ -666,6 +666,31 @@ pub(crate) fn cell_budget(source_len: usize) -> usize {
     (source_len / BYTES_PER_CELL).saturating_add(CELL_HEADROOM)
 }
 
+/// Whether `block` is a later fragment of a table cell whose earlier fragment was charged. An
+/// HTML cell with block children, `<td><p>a</p><p>b</p></td>`, is one block for each child.
+fn continues_cell(doc: &Document, block: &slopvac_parse::Block) -> bool {
+    doc.cell_continuations
+        .binary_search_by_key(&block.span.start(), Span::start)
+        .is_ok()
+}
+
+/// Charge the table cell of a block against `cells_left`, once for each cell. Returns the
+/// sentences of the block that the cell budget pays for: one for the first block of a cell and
+/// none for a later fragment of it, which draws on the sentence budget like prose.
+fn charge_cell(
+    cells_left: &mut usize,
+    cell_limit: usize,
+    continues: bool,
+) -> Result<usize, EngineError> {
+    if continues {
+        return Ok(0);
+    }
+    *cells_left = cells_left
+        .checked_sub(1)
+        .ok_or(EngineError::CellBudget { limit: cell_limit })?;
+    Ok(1)
+}
+
 /// The sentences a document may still hold, shared by every phase that keeps a split: the
 /// prose blocks, the composite text a document rule reads, and the code blocks a tagger reads.
 pub(crate) struct SentenceBalance {
@@ -775,10 +800,7 @@ impl<'a> Prepared<'a> {
             // A table cell is split as prose, but its first sentence is charged to the cell
             // budget, before any record is built, and only the rest to the sentence budget.
             let free = if matches!(block.kind, BlockKind::TableCell { .. }) {
-                cells_left = cells_left
-                    .checked_sub(1)
-                    .ok_or(EngineError::CellBudget { limit: cell_limit })?;
-                1
+                charge_cell(&mut cells_left, cell_limit, continues_cell(doc, block))?
             } else {
                 0
             };
@@ -821,6 +843,7 @@ impl<'a> Prepared<'a> {
             .iter()
             .filter(|b| matches!(b.kind, BlockKind::TableCell { .. }))
             .filter(|b| b.projection.as_ref().is_some_and(|p| !p.text().is_empty()))
+            .filter(|b| !continues_cell(doc, b))
             .count();
         if cells > cell_limit {
             return Err(EngineError::CellBudget { limit: cell_limit });
@@ -1061,6 +1084,53 @@ mod tests {
         projection
     }
 
+    /// The sentences the document has left after `Prepared::new` split it.
+    fn left_after(source: &str) -> (usize, usize) {
+        let doc = slopvac_parse::parse_html(source, sp(0, source.len())).unwrap();
+        let prepared = Prepared::new(source, &doc).unwrap();
+        let spent = prepared.balance().limit() - prepared.balance().left();
+        (spent, prepared.blocks().len())
+    }
+
+    #[test]
+    fn a_two_paragraph_html_cell_draws_one_sentence_on_the_sentence_budget() {
+        // "One." is the cell's free first sentence; "Two." is charged like prose.
+        let (spent, blocks) = left_after("<table><tr><td><p>One.</p><p>Two.</p></td></tr></table>");
+        assert_eq!((blocks, spent), (2, 1));
+        // A cell of one paragraph is free, and two cells are free in each.
+        let (spent, _) =
+            left_after("<table><tr><td><p>One.</p></td><td><p>Two.</p></td></tr></table>");
+        assert_eq!(spent, 0);
+    }
+
+    #[test]
+    fn a_cell_is_charged_once_however_many_blocks_it_holds() {
+        let mut left = 1;
+        // The first fragment takes the only cell charge and its free sentence.
+        assert_eq!(charge_cell(&mut left, 1, false).unwrap(), 1);
+        // Later fragments of the cell charge nothing, even with the budget spent.
+        assert_eq!(charge_cell(&mut left, 1, true).unwrap(), 0);
+        assert_eq!(charge_cell(&mut left, 1, true).unwrap(), 0);
+        assert_eq!(left, 0);
+        // The next cell finds the budget exhausted.
+        assert!(matches!(
+            charge_cell(&mut left, 1, false),
+            Err(EngineError::CellBudget { limit: 1 })
+        ));
+    }
+
+    #[test]
+    fn the_cells_of_an_html_document_are_counted_not_the_blocks() {
+        let source = "<table><tr><td><p>a</p><p>b</p><p>c</p></td></tr></table>";
+        let doc = slopvac_parse::parse_html(source, sp(0, source.len())).unwrap();
+        let continued = doc
+            .blocks
+            .iter()
+            .filter(|b| continues_cell(&doc, b))
+            .count();
+        assert_eq!((doc.blocks.len(), continued), (3, 2));
+    }
+
     #[test]
     fn a_plain_paragraph_is_one_run() {
         let source = "Some **bold** text\n";
@@ -1162,6 +1232,7 @@ mod tests {
             code_spans: Vec::new(),
             html_blocks: Vec::new(),
             unindexed_code: Vec::new(),
+            cell_continuations: Vec::new(),
         }
     }
 

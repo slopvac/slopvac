@@ -247,13 +247,13 @@
         "budget": 0.5,
         "category": "ste-practices",
         "errors": 0,
-        "findings": 2,
-        "gating_per_100_words": 0.028,
+        "findings": 5,
+        "gating_per_100_words": 0.071,
         "over_budget": false,
-        "per_100_words": 0.057,
-        "score": 98.3,
+        "per_100_words": 0.142,
+        "score": 95.7,
         "suggestions": 0,
-        "warnings": 2
+        "warnings": 5
       },
       {
         "budget": 0.4,
@@ -941,6 +941,23 @@
       },
       {
         "ai_signal": "none",
+        "category": "ste-practices",
+        "column": 61,
+        "end_column": 70,
+        "end_line": 311,
+        "line": 311,
+        "matched_text": "shows the",
+        "message": "Add \"that\" after \"shows the\".",
+        "replacement": null,
+        "rule_id": "core:ste-practices.omitted-conjunction-that",
+        "severity": "warning",
+        "span": {
+          "end": 15175,
+          "start": 15166
+        }
+      },
+      {
+        "ai_signal": "none",
         "category": "ste-sentences",
         "column": 1,
         "end_column": 1,
@@ -988,6 +1005,23 @@
         "span": {
           "end": 15784,
           "start": 15775
+        }
+      },
+      {
+        "ai_signal": "none",
+        "category": "ste-practices",
+        "column": 39,
+        "end_column": 48,
+        "end_line": 329,
+        "line": 329,
+        "matched_text": "shows the",
+        "message": "Add \"that\" after \"shows the\".",
+        "replacement": null,
+        "rule_id": "core:ste-practices.omitted-conjunction-that",
+        "severity": "warning",
+        "span": {
+          "end": 15888,
+          "start": 15879
         }
       },
       {
@@ -1445,6 +1479,23 @@
       },
       {
         "ai_signal": "none",
+        "category": "ste-practices",
+        "column": 29,
+        "end_column": 38,
+        "end_line": 527,
+        "line": 527,
+        "matched_text": "shows the",
+        "message": "Add \"that\" after \"shows the\".",
+        "replacement": null,
+        "rule_id": "core:ste-practices.omitted-conjunction-that",
+        "severity": "warning",
+        "span": {
+          "end": 24185,
+          "start": 24176
+        }
+      },
+      {
+        "ai_signal": "none",
         "category": "ste-sentences",
         "column": 1,
         "end_column": 1,
@@ -1499,26 +1550,26 @@
       "passed": false,
       "reasons": [
         "43 error(s), limit 0",
-        "1.59 severity-weighted findings per 100 words, budget 1.5",
-        "score 68.6, minimum 85.0"
+        "1.63 severity-weighted findings per 100 words, budget 1.5",
+        "score 67.9, minimum 85.0"
       ]
     },
     "paragraphs": 85,
     "path": "stacklok-after.md",
-    "per_100_words": 1.961,
+    "per_100_words": 2.047,
     "profile": "strict",
     "prose": {
       "errors": 43,
-      "findings": 65,
-      "per_100_words": 1.848,
-      "warnings": 22
+      "findings": 68,
+      "per_100_words": 1.933,
+      "warnings": 25
     },
-    "score": 68.6,
+    "score": 67.9,
     "sentences": 342,
     "suggestions": 0,
-    "total_findings": 69,
+    "total_findings": 72,
     "unchecked": [],
-    "warnings": 26,
+    "warnings": 29,
     "words": 3518
   },
   "exit_code": 1

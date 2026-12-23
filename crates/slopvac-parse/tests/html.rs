@@ -739,3 +739,35 @@ fn a_code_block_carries_its_containers() {
         [("<pre>code</pre>".to_owned(), vec![Container::BlockQuote])]
     );
 }
+
+/// The source text of each block that continues the cell of an earlier block.
+fn continuations(html: &str) -> Vec<String> {
+    let doc = parse(html);
+    doc.cell_continuations
+        .iter()
+        .map(|s| html[s.start()..s.end()].to_owned())
+        .collect()
+}
+
+#[test]
+fn the_later_blocks_of_a_cell_continue_it_and_a_new_cell_or_table_does_not() {
+    assert_eq!(
+        continuations("<table><tr><td><p>a</p><p>b</p><p>c</p></td></tr></table>"),
+        ["b", "c"]
+    );
+    // Two cells, and two tables whose first cells share a row and column, are not continuations.
+    let none = Vec::<String>::new();
+    assert_eq!(
+        continuations("<table><tr><td>a</td><td>b</td></tr></table>"),
+        none
+    );
+    assert_eq!(
+        continuations("<table><tr><td>a</td></tr></table><table><tr><td>b</td></tr></table>"),
+        none
+    );
+    // An inner table has its own cell, and the outer cell goes on after it.
+    assert_eq!(
+        continuations("<table><tr><td>x<table><tr><td>in</td></tr></table>y</td></tr></table>"),
+        ["y"]
+    );
+}

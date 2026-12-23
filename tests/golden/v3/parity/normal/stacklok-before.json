@@ -247,12 +247,12 @@
         "budget": 1.5,
         "category": "ste-practices",
         "errors": 0,
-        "findings": 1,
+        "findings": 3,
         "gating_per_100_words": 0.0,
         "over_budget": false,
-        "per_100_words": 0.028,
-        "score": 99.9,
-        "suggestions": 1,
+        "per_100_words": 0.083,
+        "score": 99.8,
+        "suggestions": 3,
         "warnings": 0
       },
       {
@@ -1391,6 +1391,23 @@
       },
       {
         "ai_signal": "none",
+        "category": "ste-practices",
+        "column": 24,
+        "end_column": 33,
+        "end_line": 254,
+        "line": 254,
+        "matched_text": "shows the",
+        "message": "Add \"that\" after \"shows the\".",
+        "replacement": null,
+        "rule_id": "core:ste-practices.omitted-conjunction-that",
+        "severity": "suggestion",
+        "span": {
+          "end": 12527,
+          "start": 12518
+        }
+      },
+      {
+        "ai_signal": "none",
         "category": "docs-discipline",
         "column": 53,
         "end_column": 63,
@@ -1690,6 +1707,23 @@
         "span": {
           "end": 15883,
           "start": 15874
+        }
+      },
+      {
+        "ai_signal": "none",
+        "category": "ste-practices",
+        "column": 39,
+        "end_column": 48,
+        "end_line": 314,
+        "line": 314,
+        "matched_text": "shows the",
+        "message": "Add \"that\" after \"shows the\".",
+        "replacement": null,
+        "rule_id": "core:ste-practices.omitted-conjunction-that",
+        "severity": "suggestion",
+        "span": {
+          "end": 15987,
+          "start": 15978
         }
       },
       {
@@ -2577,18 +2611,18 @@
     },
     "paragraphs": 68,
     "path": "stacklok-before.md",
-    "per_100_words": 3.673,
+    "per_100_words": 3.728,
     "profile": "normal",
     "prose": {
       "errors": 0,
-      "findings": 125,
-      "per_100_words": 3.452,
+      "findings": 127,
+      "per_100_words": 3.507,
       "warnings": 50
     },
-    "score": 87.0,
+    "score": 86.8,
     "sentences": 302,
-    "suggestions": 77,
-    "total_findings": 133,
+    "suggestions": 79,
+    "total_findings": 135,
     "unchecked": [],
     "warnings": 56,
     "words": 3621
