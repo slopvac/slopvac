@@ -313,6 +313,8 @@ _NO_RUST_GROUPS = {
     "runs only third-party actions or linters on files": [
         # Python and git only: it chooses benchmarks from Cargo.toml files.
         ("codspeed.yml", "plan"),
+        # Python and git only: it classifies the changed files for the TypeScript SDK jobs.
+        ("ts-sdk.yml", "changes"),
     ],
     "handles released artifacts, git or the API only; builds nothing": [
         ("publish-pypi.yml", "sign"),
