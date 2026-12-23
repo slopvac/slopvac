@@ -48,8 +48,8 @@ FETCH = _step("git fetch --no-tags --unshallow origin")
 TITLE = _step("check_plugin_title.py")
 SELECT = _step("plugins_check.py select")
 METADATA = _step("plugins_check.py metadata")
-# The job's one cargo cache, which the plugin build shares with the other parts.
-CACHE = _step("Swatinem/rust-cache")
+# The plugin checks' own cargo cache; the generated part has another (key `generated`).
+CACHE = _step("Swatinem/rust-cache", "'key': 'plugins'")
 BUILD = _step("cargo build --release --locked -p slopvac")
 HEAD_LEG = _step("plugins_check.py run", "--label HEAD")
 MINISIGN = _step("install_minisign.sh")
@@ -1098,12 +1098,13 @@ def test_the_steps_route_on_their_class_and_the_job_skips_drafts_and_pushes():
             assert evaluate_expr(step["if"], context, status="failure") is runs
 
 
-def test_the_cargo_cache_restores_for_a_plugin_change_and_never_saves():
-    context = {**SETUP_OK, "needs.changes.outputs.force_all": "false"}
-    for plugins, runs in [("true", True), ("false", False)]:
-        context["needs.changes.outputs.plugins"] = plugins
+def test_the_cargo_cache_follows_the_selection_and_saves_only_on_main():
+    for changed, runs in [("true", True), ("false", False)]:
+        context = {"steps.select.outputs.changed": changed}
         assert evaluate_expr(CACHE["if"], context) is runs
-    assert CACHE["with"]["save-if"] == "false"
+    # nightly.yml (plugins-check) saves the same key on main; tests/test_nightly_cache_writers.py
+    # checks that both sides agree.
+    assert CACHE["with"]["save-if"] == "${{ github.ref == 'refs/heads/main' }}"
     order = JOB["steps"]
     assert order.index(CACHE) < order.index(BUILD)
 

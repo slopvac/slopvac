@@ -77,7 +77,11 @@ def test_the_nightly_plugin_steps_are_the_pr_steps():
         "Plugins: Download and verify the latest v3 release",
         "Plugins: Validate, test and double-build with the release binary",
     ):
-        assert named(nightly, name) == named(tested, name), name
+        # The merged job gates each step on its own setup (`if`) and names some (`id`).
+        def body(step: dict) -> dict:
+            return {k: v for k, v in step.items() if k not in ("if", "id")}
+
+        assert body(named(nightly, name)) == body(named(tested, name)), name
 
 
 def test_the_nightly_plugin_job_checks_head_and_the_latest_release():

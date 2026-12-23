@@ -1013,9 +1013,6 @@ def test_the_changes_job_fetches_history_for_the_diff_base():
 # --- the security checks of Fast checks ------------------------------------------
 
 QUICK_STEPS = TEST_JOBS["fast-checks"]["steps"]
-# The setup the scans read: the gitleaks install and the checkout passed. The steps run
-# unless the run was cancelled, so a failed earlier step does not skip a scan.
-SCAN_SETUP = {"steps.gitleaks.outcome": "success", "steps.checkout.outcome": "success"}
 TREE_SCAN = [
     "gitleaks", "dir", ".", "--redact", "--no-banner", "--exit-code", "1",
     "--config", ".gitleaks.toml",

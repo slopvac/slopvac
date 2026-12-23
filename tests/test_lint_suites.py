@@ -57,7 +57,12 @@ COMPLEXITY = find("uvx lizard")
 SHELLCHECK = find("shellcheck --severity")
 PROSE_SCOPE = find("docs_scope.py")
 PROSE_RESTORE = find("actions/cache/restore@")
-PROSE_CACHE = find("Swatinem/rust-cache@")
+# The job's other cargo cache, "Plugins: Cache cargo artifacts", belongs to the plugin checks.
+(PROSE_CACHE,) = [
+    i
+    for i, step in enumerate(STEPS)
+    if step.get("name") == "Cache cargo artifacts" and "rust-cache@" in step.get("uses", "")
+]
 PROSE_BUILD = find("cargo build --locked -p slopvac")
 PROSE_GATE = find("target/debug/slopvac lint")
 
