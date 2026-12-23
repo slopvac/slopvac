@@ -30,6 +30,7 @@ on:
       - "crates/slopvac-plugin-node/**"
       - "crates/slopvac-plugin-loader/**"
       - "crates/slopvac-plugins/**"
+      - "crates/slopvac/src/run.rs"
       - "packages/slopvac-plugin/**"
       - "crates/slopvac-plugin-py/**"
       - "packages/slopvac-plugin-ts/**"

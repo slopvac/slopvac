@@ -12,8 +12,11 @@
 //!   A step may also set `env` and check `stderr_contains`: the SDK refusals log a withheld
 //!   standard-error line under `SLOPVAC_LOG=debug`, whose length names the refusal.
 //! - `managed::<pack>` installs a Python pack as it ships, for the managed Python runtime, with
-//!   its `pylock.toml` and SDK wheel, syncs it offline and trusts it, then runs the first case
-//!   of its fixture. The `host::` and `referee::` tests of a Python pack run its native stage instead:
+//!   its `pylock.toml` and SDK wheel, through the offline installer of the host (the lock and the
+//!   wheel hashes are checked there), then adds, syncs and trusts it through the CLI and runs the
+//!   first case of its fixture. While the CLI builds no managed environment, only
+//!   `managed::py_tagger_wiring_gap` runs the CLI part, and it expects that one cause;
+//!   `managed::py_tagger_rejects_a_corrupt_lock_or_wheel` proves the installer check can fail. The `host::` and `referee::` tests of a Python pack run its native stage instead:
 //!   the same `plugin.py` started by a `bin/probe` launcher in an SDK environment of the
 //!   staging (`scripts/validation-plugins/stage.sh`).
 //! - `referee::<pack>` runs the pure-Python conformance suite (P1 to P24) against each code
@@ -58,18 +61,47 @@ fn staged(id: &str) -> Option<PathBuf> {
     staged_in(&staged_dir(), id, true)
 }
 
-/// The pack `id` staged under `root`: [`staged_dir`] for the native stage, its `managed`
-/// directory for a Python pack as it ships. A native code pack is complete only with its
-/// executable (`native`): the manifest alone is a partial stage. A managed pack has none.
+/// Whether the pack `id` under `root` is completely staged: [`staged_dir`] for the native
+/// stage, its `managed` directory for a Python pack as it ships. A native code pack is complete
+/// only with its executable (`native`): the manifest alone is a partial stage. A managed copy
+/// has no executable; it is complete only with `plugin.py`, its `pylock.toml` and every wheel
+/// the lock names, which stage.sh publishes together.
+fn staged_complete(root: &Path, id: &str, native: bool) -> bool {
+    let dir = root.join(id);
+    if !dir.join("slopvac-plugin.toml").is_file() {
+        return false;
+    }
+    if native {
+        return entry(id).kind != "code" || dir.join("bin/probe").is_file();
+    }
+    dir.join("plugin.py").is_file()
+        && locked_wheels(&dir)
+            .is_some_and(|w| !w.is_empty() && w.iter().all(|wheel| dir.join(wheel).is_file()))
+}
+
+/// The wheel paths that the `pylock.toml` of the managed copy `dir` names, or `None` when it
+/// is missing or not a lock.
+fn locked_wheels(dir: &Path) -> Option<Vec<String>> {
+    let lock: toml::Table =
+        toml::from_str(&fs::read_to_string(dir.join("pylock.toml")).ok()?).ok()?;
+    let mut wheels = Vec::new();
+    for package in lock.get("packages")?.as_array()? {
+        for wheel in package.get("wheels")?.as_array()? {
+            wheels.push(wheel.get("path")?.as_str()?.to_owned());
+        }
+    }
+    Some(wheels)
+}
+
+/// The pack `id` staged under `root` (see [`staged_complete`]), or `None` with a note when it
+/// is not staged outside CI.
 #[expect(
     clippy::print_stderr,
     reason = "a skipped or expected-to-fail case leaves a note in the test output"
 )]
 fn staged_in(root: &Path, id: &str, native: bool) -> Option<PathBuf> {
     let dir = root.join(id);
-    let complete = dir.join("slopvac-plugin.toml").is_file()
-        && (!native || entry(id).kind != "code" || dir.join("bin/probe").is_file());
-    if complete {
+    if staged_complete(root, id, native) {
         return Some(dir);
     }
     assert!(
@@ -553,16 +585,95 @@ fn host(id: &str) {
     run_fixture(&e.fixture, &e.id, e.known_bug.as_deref());
 }
 
-/// The managed install of the Python pack `id`: the pack as it ships, with `pylock.toml` and the
-/// SDK wheel, added, synced offline and trusted, then the steps of its fixture's first case.
-/// With a known product bug (`managed_bug_code`, today bead slopvac-8l4.9.216.23: the CLI builds
-/// no managed environment), `plugins trust` must still exit 2 with that bug's code, and the test
-/// stops there; a fix makes it fail, so the marker comes out of the index.
+/// The files of `dir` as `(relative path, bytes)`, in path order.
+#[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
+fn tree_files(dir: &Path, prefix: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
+    let mut items: Vec<_> = fs::read_dir(dir).unwrap().map(|i| i.unwrap()).collect();
+    items.sort_by_key(fs::DirEntry::file_name);
+    for item in items {
+        let path = prefix.join(item.file_name());
+        if item.file_type().unwrap().is_dir() {
+            tree_files(&item.path(), &path, out);
+        } else {
+            out.push((path, fs::read(item.path()).unwrap()));
+        }
+    }
+}
+
+/// The managed copy `pack` as the offline installer of the host reads it: the tree is archived
+/// and extracted into a private store, and the same `uv`-driven build that `plugins sync` runs
+/// for a managed Python pack (`EnvStore::build_as`, offline) installs its locked wheels. The
+/// lock and each wheel hash are checked there, independent of the CLI wiring. The error is the
+/// installer's refusal.
 #[expect(
-    clippy::print_stderr,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test helper: a panic is a failed test"
+)]
+fn install_offline(pack: &Path, scratch: &Path) -> Result<(), String> {
+    use slopvac_plugins::extract::{ExecSource, Limits, extract_targz};
+    use slopvac_plugins::pyenv::{EnvStore, InstallNetwork, Installer};
+
+    let mut files = Vec::new();
+    tree_files(pack, Path::new(""), &mut files);
+    let mut tar = tar::Builder::new(Vec::new());
+    for (path, bytes) in &files {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(bytes.len() as u64);
+        header.set_mode(0o644);
+        header.set_cksum();
+        tar.append_data(&mut header, path, bytes.as_slice())
+            .unwrap();
+    }
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    std::io::Write::write_all(&mut gz, &tar.into_inner().unwrap()).unwrap();
+    let archive = gz.finish().unwrap();
+    let extracted = extract_targz(
+        archive.as_slice(),
+        &scratch.join("cache"),
+        Limits::default(),
+    )
+    .map_err(|e| e.to_string())?;
+    let uv = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .map(|d| d.join("uv"))
+        .find(|p| p.is_file())
+        .unwrap_or_else(|| panic!("no uv on PATH"));
+    let dir = Command::new(&uv).args(["python", "dir"]).output().unwrap();
+    let installer = Installer {
+        uv,
+        python_install_dir: PathBuf::from(String::from_utf8(dir.stdout).unwrap().trim()),
+        python: ">=3.11".into(),
+        network: InstallNetwork::Offline,
+    };
+    fs::create_dir_all(scratch.join("project")).unwrap();
+    EnvStore::open(scratch.join("envs"), scratch.join("project"))
+        .build_as(
+            &installer,
+            &extracted.root,
+            &extracted.hash,
+            ExecSource::Listed,
+        )
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// The sentence of the refusal that `plugins trust` gives when the CLI has no managed Python
+/// environments (`CliText::WhyNoEnvs`): the one cause the known bug covers.
+const NO_ENVS: &str = "the managed Python environments are not available";
+
+/// The managed install of the Python pack `id`: the pack as it ships, with `pylock.toml` and the
+/// SDK wheel.
+///
+/// 1. The staged copy is installed through the offline installer (`install_offline`), which
+///    checks the lock and every wheel hash. This holds whatever the CLI wiring.
+/// 2. The pack is added, synced offline and trusted through the CLI, then the steps of its
+///    fixture's first case run. While the CLI builds no managed environment (`managed_bug_code`,
+///    bead slopvac-8l4.9.216.23), only `managed_wiring_gap` runs this step, for one pack, and it
+///    expects exactly that cause; a fix makes it fail, so the marker comes out of the index.
+#[expect(
     clippy::unwrap_used,
     clippy::panic,
-    reason = "a test helper: a panic is a failed test, and a known-bug case leaves a note"
+    reason = "a test helper: a panic is a failed test"
 )]
 fn managed(id: &str) {
     let e = entry(id);
@@ -570,6 +681,27 @@ fn managed(id: &str) {
         e.language, "python",
         "{id}: only a Python pack has a managed install"
     );
+    let Some(pack) = staged_in(&staged_dir().join("managed"), id, false) else {
+        return;
+    };
+    let scratch = tempfile::tempdir().unwrap();
+    if let Err(why) = install_offline(&pack, scratch.path()) {
+        panic!("{id}: the offline installer refuses the managed copy: {why}");
+    }
+    if e.managed_bug.is_none() {
+        managed_via_cli(&e);
+    }
+}
+
+/// Add, sync and trust the managed pack of `e` through the CLI, then run the steps of its
+/// fixture's first case.
+#[expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "a test helper: a panic is a failed test"
+)]
+fn managed_via_cli(e: &Entry) {
+    let id = e.id.as_str();
     let dir = examples().join("fixtures").join(&e.fixture);
     let case = cases(&e.fixture, &e.id)
         .into_iter()
@@ -584,24 +716,101 @@ fn managed(id: &str) {
         .args(["--offline", "plugins", "trust", id])
         .output()
         .unwrap();
-    let stderr = String::from_utf8_lossy(&trust.stderr);
-    if let Some(code) = e.managed_bug.as_deref() {
-        assert_eq!(
-            (trust.status.code(), diagnostic_code(&stderr)),
-            (Some(2), Some(code)),
-            "{id}: `plugins trust` of the managed pack no longer shows the known bug {code}; \
-             remove managed_bug from index.toml: {stderr}"
-        );
-        eprintln!("{id} managed: expected to fail: known bug {code}");
-        return;
-    }
     assert!(
         trust.status.success(),
-        "{id}: `plugins trust` failed: {stderr}"
+        "{id}: `plugins trust` failed: {}",
+        String::from_utf8_lossy(&trust.stderr)
     );
     for (n, step) in case["steps"].as_array().unwrap().iter().enumerate() {
         world.step(step, &format!("{id} managed {} step {}:", e.fixture, n + 1));
     }
+}
+
+/// Negative controls of the artifact check: the pristine managed copy installs, and a copy with
+/// a corrupted `pylock.toml`, or a wheel whose bytes no longer match the hash in the lock, is
+/// refused by the same offline installer. Without them a green `managed::<pack>` could mean
+/// that nothing was checked.
+#[expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "a test helper: a panic is a failed test"
+)]
+fn managed_rejects_corrupt_inputs() {
+    let Some(pack) = staged_in(&staged_dir().join("managed"), "py-tagger", false) else {
+        return;
+    };
+    let scratch = tempfile::tempdir().unwrap();
+    let copy = |name: &str| {
+        let to = scratch.path().join(name).join("py-tagger");
+        copy_tree(&pack, &to);
+        to
+    };
+    let run =
+        |name: &str, to: &Path| install_offline(to, &scratch.path().join(format!("run-{name}")));
+    let good = copy("good");
+    if let Err(why) = run("good", &good) {
+        panic!("the pristine managed copy does not install: {why}");
+    }
+    let bad_lock = copy("lock");
+    let lock = fs::read_to_string(bad_lock.join("pylock.toml")).unwrap();
+    fs::write(
+        bad_lock.join("pylock.toml"),
+        lock.replace("lock-version = \"1.0\"", "lock-version = ["),
+    )
+    .unwrap();
+    let Err(refused) = run("lock", &bad_lock) else {
+        panic!("a corrupted pylock.toml installed");
+    };
+    assert!(refused.contains("the Python lock is refused"), "{refused}");
+    let bad_wheel = copy("wheel");
+    let wheel = locked_wheels(&bad_wheel).unwrap().remove(0);
+    let mut bytes = fs::read(bad_wheel.join(&wheel)).unwrap();
+    bytes.extend_from_slice(b"tampered");
+    fs::write(bad_wheel.join(&wheel), bytes).unwrap();
+    let Err(refused) = run("wheel", &bad_wheel) else {
+        panic!("a wheel with another hash installed");
+    };
+    assert!(refused.contains("the lock pins"), "{refused}");
+}
+
+/// The one guard for the known CLI wiring bug (slopvac-8l4.9.216.23): with the managed pack of
+/// `py-tagger` added and synced, `plugins trust` must exit 2 with `managed_bug_code` and the
+/// sentence `NO_ENVS`, and nothing else. A loader, cache or lock failure carries the same code
+/// with another sentence, so it fails here. A fix of the bug makes the test fail, so the marker
+/// comes out of the index.
+#[expect(
+    clippy::print_stderr,
+    clippy::unwrap_used,
+    reason = "a known-bug case leaves a note in the test output"
+)]
+fn managed_wiring_gap() {
+    let e = entry("py-tagger");
+    let Some(code) = e.managed_bug.as_deref() else {
+        return;
+    };
+    let dir = examples().join("fixtures").join(&e.fixture);
+    let case = cases(&e.fixture, &e.id).into_iter().next().unwrap();
+    let Some(world) = World::new(&case, &dir, &staged_dir().join("managed"), false) else {
+        return;
+    };
+    world.must(&["--offline", "plugins", "sync"]);
+    let trust = world
+        .slopvac()
+        .args(["--offline", "plugins", "trust", &e.id])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&trust.stderr);
+    assert_eq!(
+        (trust.status.code(), diagnostic_code(&stderr)),
+        (Some(2), Some(code)),
+        "`plugins trust` of the managed pack no longer shows the known bug {code}; remove \
+         managed_bug from index.toml: {stderr}"
+    );
+    assert!(
+        stderr.contains(NO_ENVS),
+        "the refusal is not the missing managed environments ({NO_ENVS}): {stderr}"
+    );
+    eprintln!("py-tagger managed: expected to fail: known bug {code}: {NO_ENVS}");
 }
 
 /// The pure-Python conformance suite, as `slopvac-plugin-node::conformance` runs it.
@@ -794,6 +1003,45 @@ fn the_index_lists_every_pack_with_its_fixture() {
     }
 }
 
+/// A managed copy that stage.sh was interrupted on holds a manifest and no more: it is not
+/// staged. It is complete only with `plugin.py`, its lock and every wheel the lock names.
+#[test]
+fn a_managed_copy_is_staged_only_with_its_plugin_lock_and_wheel() {
+    let scratch = tempfile::tempdir().unwrap();
+    let pack = scratch.path().join("py-tagger");
+    let write = |name: &str, text: &str| {
+        let path = pack.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    let lock = "lock-version = \"1.0\"\n[[packages]]\nname = \"x\"\nversion = \"1\"\n\
+                wheels = [{ path = \"wheels/x-1-py3-none-any.whl\", hashes = { sha256 = \"00\" } }]\n";
+    write("slopvac-plugin.toml", "name = \"py-tagger\"\n");
+    assert!(
+        !staged_complete(scratch.path(), "py-tagger", false),
+        "manifest only"
+    );
+    write("plugin.py", "");
+    write("pylock.toml", lock);
+    assert!(
+        !staged_complete(scratch.path(), "py-tagger", false),
+        "no wheel"
+    );
+    write("wheels/x-1-py3-none-any.whl", "wheel");
+    assert!(staged_complete(scratch.path(), "py-tagger", false));
+    fs::remove_file(pack.join("plugin.py")).unwrap();
+    assert!(
+        !staged_complete(scratch.path(), "py-tagger", false),
+        "no plugin.py"
+    );
+    write("plugin.py", "");
+    write("pylock.toml", "this is not a lock");
+    assert!(
+        !staged_complete(scratch.path(), "py-tagger", false),
+        "unreadable lock"
+    );
+}
+
 /// One host test and, for an SDK plugin, one conformance test per pack. The data packs that
 /// share a fixture run under the first of them.
 macro_rules! packs {
@@ -808,6 +1056,9 @@ macro_rules! managed {
     ($($name:ident => $id:literal),* $(,)?) => {
         mod managed {
             $(#[test] fn $name() { super::managed($id); })*
+            // Named `py_` so the nextest setup script stages the Python packs for it.
+            #[test] fn py_tagger_wiring_gap() { super::managed_wiring_gap(); }
+            #[test] fn py_tagger_rejects_a_corrupt_lock_or_wheel() { super::managed_rejects_corrupt_inputs(); }
         }
     };
 }

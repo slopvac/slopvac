@@ -65,8 +65,9 @@ def generate_validation_plugins(index: Path = INDEX) -> Pages:
         "",
         "These packs, under `examples/validation-plugins` in the repository, cover every plugin "
         "surface: the data-only `provides` slots and the eight hook kinds of the Rust, "
-        "TypeScript and Python SDKs. Each has a valid sentinel and one refusal, and its fixture holds the "
-        "exact exit codes and JSON fields that the test suite checks against the built binary.",
+        "TypeScript and Python SDKs. Each has a valid sentinel. Each also has one refusal, except the packs whose refusal column "
+        "says `none`, which have a sentinel only. The fixture of a pack holds the exact exit codes and JSON fields "
+        "that the test suite checks against the built binary.",
         "",
         "| " + " | ".join(COLUMNS) + " |",
         "|" + "---|" * len(COLUMNS),

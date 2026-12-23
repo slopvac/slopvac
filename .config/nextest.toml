@@ -171,12 +171,14 @@ default-filter = "binary_id(slopvac-plugin-node::conformance)"
 # trust` and two runs). It is the one pull-request case that installs a data pack from its
 # directory and lints with it, the packaging contract of the validation packs; a PR that
 # changes a pack or the install path must catch a break before the walk-through uses it.
-# PR-justified: managed::py_tagger takes 0.9 to 1.1 s (an offline `plugins add`, `plugins sync`
-# and `plugins trust` of the pack as it ships). It is the one pull-request case that installs a
-# Python pack from its pylock.toml and SDK wheel, and it holds the expected failure of bead
-# slopvac-8l4.9.216.23; a PR that changes the SDK, a pack or the managed runtime must catch a
-# broken lock, a hash mismatch or the fix of that bug before merge. The other Python cases
-# (2 to 11 s each) run nightly.
+# PR-justified: managed::py_tagger takes 0.9 to 1.1 s. It installs the Python pack as it ships, from
+# its pylock.toml and SDK wheel, through the offline installer of the host (uv, no network), so a
+# broken lock or a hash mismatch fails it; managed::py_tagger_rejects_a_corrupt_lock_or_wheel
+# (about 1.3 s) proves that with a corrupted lock and a tampered wheel. managed::py_tagger_wiring_gap
+# (0.5 s) holds the one expected failure of bead slopvac-8l4.9.216.23, the CLI building no managed
+# environment, and matches its specific refusal, so another failure of `plugins trust` fails it. A
+# PR that changes the SDK, a pack, the managed runtime or the CLI dispatch (crates/slopvac/src/run.rs)
+# must catch these before merge. The other Python cases (2 to 11 s each) run nightly.
 [profile.vp]
 inherits = "ci"
 default-filter = "binary_id(slopvac::validation_plugins)"
@@ -189,7 +191,9 @@ binary_id(slopvac::validation_plugins) & (
   test(=host::data_blocklist) |
   test(=host::rs_provider_wire) |
   test(=referee::rs_tagger) |
-  test(=managed::py_tagger)
+  test(=managed::py_tagger) |
+  test(=managed::py_tagger_wiring_gap) |
+  test(=managed::py_tagger_rejects_a_corrupt_lock_or_wheel)
 )
 '''
 

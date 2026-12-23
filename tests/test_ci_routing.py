@@ -320,6 +320,13 @@ def test_the_egress_deny_steps_hide_no_firewall_failure():
     assert steps["Remove the egress deny"]["if"].startswith("always()")
 
 
+def test_the_validation_plugins_smoke_runs_on_a_cli_dispatch_change():
+    # The managed Python wiring lives in the CLI's dispatch, not in a pack or a plugins crate.
+    paths = load("validation-plugins.yml")["on"]["pull_request"]["paths"]
+    assert "crates/slopvac/src/run.rs" in paths
+    assert "scripts/validation-plugins/**" in paths
+
+
 @pytest.mark.parametrize(
     "path",
     [

@@ -171,9 +171,10 @@ for id in "${ids[@]}"; do
       ;;
     py-*)
       [ "$py_ready" = true ] || python_ready
-      managed="$out/managed/$id"
-      rm -rf "$managed"
-      mkdir -p "$out/managed"
+      # The managed copy is assembled in the temporary build tree and published only when
+      # complete, so an interrupted stage leaves no manifest-only copy.
+      managed="$work/managed/$id"
+      mkdir -p "$work/managed"
       cp -R "$src" "$managed"
       mkdir -p "$managed/wheels"
       cp "$py_dir/wheels/$wheel" "$managed/wheels/$wheel"
@@ -194,7 +195,15 @@ LOCK
       # shellcheck disable=SC2016 # the launcher expands $0 and $@ when it runs
       printf '#!/bin/sh\nexec %s -I -B "$(dirname "$0")/../plugin.py" "$@"\n' "'$py_dir/venv/bin/python'" > "$build/bin/probe"
       chmod +x "$build/bin/probe"
-      echo "$managed"
+      for need in plugin.py pylock.toml "wheels/$wheel"; do
+        [ -f "$managed/$need" ] || { echo "stage.sh: $id: the managed copy has no $need" >&2; exit 1; }
+      done
+      grep -q "path = \"wheels/$wheel\"" "$managed/pylock.toml" \
+        || { echo "stage.sh: $id: pylock.toml does not name wheels/$wheel" >&2; exit 1; }
+      mkdir -p "$out/managed"
+      rm -rf "$out/managed/$id"
+      mv "$managed" "$out/managed/$id"
+      echo "$out/managed/$id"
       ;;
   esac
   rm -rf "$dest"
