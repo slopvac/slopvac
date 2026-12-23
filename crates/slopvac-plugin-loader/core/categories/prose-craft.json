@@ -478,7 +478,7 @@
       "scope": "raw",
       "match": {
         "kind": "pattern",
-        "pattern": "\\[[^\\]]*\\b(?:here|this|this link|this page|this document|click here|read more|learn more|find out more|see (?:here|more)|more|link|page|the docs?|documentation|website|site)\\b[^\\]]*\\]\\(",
+        "pattern": "\\[[^\\]\\w]*(?:(?:see|click|read|learn|find out|go to|visit|check|the|this|our|more|here|link|page|docs?|documentation|website|site|about|on|for|out|to|document)\\b[^\\]\\w]*)+\\]\\(",
         "ignore_case": true
       },
       "examples": [
@@ -608,7 +608,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "(?<![\\w-])please\\b|\\bthank(?:s| you)\\b|\\bkindly\\s+(?=\\w)|\\b(?:sorry|we(?:'re| are) sorry|apologies)\\b|\\bunfortunately\\b|\\bfeel free to\\b",
+        "pattern": "(?<![\\w-])please\\b|(?<!that\\s)(?<!which\\s)\\bthank(?:s| you)\\b(?!\\s+(?:to|the)\\b)|\\bkindly\\s+(?=\\w)|\\b(?:sorry|we(?:'re| are) sorry|apologies)\\b|\\bunfortunately\\b|\\bfeel free to\\b",
         "ignore_case": true
       },
       "examples": [
@@ -794,19 +794,18 @@
       "match": {
         "kind": "substitution",
         "substitutions": {
-          "(?:and|or) higher": "and later",
           "(?:and|or) newer": "and later",
-          "(?:and|or) lower": "and earlier",
           "(?:and|or) older": "and earlier",
-          "(?:higher|newer) versions?": "later version",
-          "(?:lower|older) versions?": "earlier version"
+          "newer versions?": "later version",
+          "older versions?": "earlier version"
         },
         "ignore_case": true
       },
       "examples": [
         {
-          "bad": "Python 3.2 and higher",
-          "good": "Python 3.2 and later"
+          "bad": "Python 3.2 and newer",
+          "good": "Python 3.2 and later",
+          "note": "\"higher\" and \"lower\" compare two numbers (\"a lower version replaces nothing\"), so the rule leaves them alone."
         }
       ],
       "fix": "Use \"and later\" or \"and earlier\".",
@@ -905,7 +904,6 @@
           "under the provisions of": "under",
           "until such time as": "until",
           "various different": "different",
-          "whether or not": "whether",
           "with regard to": "about",
           "with respect to": "about",
           "with the exception of": "except for",
@@ -938,7 +936,8 @@
           "transpire(?:s|d)?": "happen",
           "utilizations?": "use",
           "utiliz(?:e|es|ed)": "use",
-          "utilizing": "using"
+          "utilizing": "using",
+          "(?<=decide |decides |decided |check |checks |checked |know |knows |ask |asks |asked |determine |determines |determined |wonder |wonders |wondered )whether or not": "whether"
         },
         "ignore_case": true
       },

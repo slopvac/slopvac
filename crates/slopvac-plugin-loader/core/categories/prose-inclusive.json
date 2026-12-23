@@ -80,12 +80,12 @@
           "\\bclick(?:ing|ed)? (?:on |the |this )": "select, choose",
           "\\btap(?:ping|ped)? (?:on |the |this )": "select, choose",
           "\\bswipe (?:the |this )": "select, navigate to",
-          "\\bhover over\\b": "point to, focus",
           "\\bdouble[- ]click (?:on |the )": "select, open",
           "\\bright[- ]click (?:on |the )": "open the context menu for",
           "\\blong[- ]press\\b": "select and hold",
           "\\bdrag and drop\\b": "move (name a keyboard path too)",
-          "\\bsee the\\b(?= (?:icon|button|badge|indicator))": "find the"
+          "\\bsee the\\b(?= (?:icon|button|badge|indicator))": "find the",
+          "\\bhover over\\b(?!\\s+(?:an?\\s+|the\\s+|each\\s+)?(?:finding|diagnostic|word|token|range|position|span|character|line|offset|match|`))": "point to, focus"
         },
         "ignore_case": true
       },

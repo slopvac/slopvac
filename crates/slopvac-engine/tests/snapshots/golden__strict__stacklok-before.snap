@@ -1002,20 +1002,6 @@ expression: project(&doc)
       "span": null
     },
     {
-      "column": 73,
-      "end_column": 7,
-      "end_line": 310,
-      "fix": null,
-      "line": 309,
-      "matched_text": "and higher",
-      "rule_id": "core:prose-craft.versions",
-      "severity": "warning",
-      "span": {
-        "end": 15717,
-        "start": 15707
-      }
-    },
-    {
       "column": 21,
       "end_column": 22,
       "end_line": 311,
@@ -1749,10 +1735,10 @@ expression: project(&doc)
     "reason_count": 4
   },
   "paragraphs": 68,
-  "score": 50.6,
+  "score": 50.8,
   "sentences": 311,
   "suggestions": 3,
-  "total_findings": 127,
-  "warnings": 50,
+  "total_findings": 126,
+  "warnings": 49,
   "words": 3621
 }

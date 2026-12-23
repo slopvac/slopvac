@@ -495,6 +495,20 @@ expression: project(&doc)
       }
     },
     {
+      "column": 61,
+      "end_column": 70,
+      "end_line": 311,
+      "fix": null,
+      "line": 311,
+      "matched_text": "shows the",
+      "rule_id": "core:ste-practices.omitted-conjunction-that",
+      "severity": "warning",
+      "span": {
+        "end": 15175,
+        "start": 15166
+      }
+    },
+    {
       "column": 1,
       "end_column": null,
       "end_line": null,
@@ -517,20 +531,6 @@ expression: project(&doc)
       "span": null
     },
     {
-      "column": 73,
-      "end_column": 7,
-      "end_line": 325,
-      "fix": null,
-      "line": 324,
-      "matched_text": "and higher",
-      "rule_id": "core:prose-craft.versions",
-      "severity": "warning",
-      "span": {
-        "end": 15626,
-        "start": 15616
-      }
-    },
-    {
       "column": 13,
       "end_column": 22,
       "end_line": 328,
@@ -542,6 +542,20 @@ expression: project(&doc)
       "span": {
         "end": 15784,
         "start": 15775
+      }
+    },
+    {
+      "column": 39,
+      "end_column": 48,
+      "end_line": 329,
+      "fix": null,
+      "line": 329,
+      "matched_text": "shows the",
+      "rule_id": "core:ste-practices.omitted-conjunction-that",
+      "severity": "warning",
+      "span": {
+        "end": 15888,
+        "start": 15879
       }
     },
     {
@@ -917,6 +931,20 @@ expression: project(&doc)
       }
     },
     {
+      "column": 29,
+      "end_column": 38,
+      "end_line": 527,
+      "fix": null,
+      "line": 527,
+      "matched_text": "shows the",
+      "rule_id": "core:ste-practices.omitted-conjunction-that",
+      "severity": "warning",
+      "span": {
+        "end": 24185,
+        "start": 24176
+      }
+    },
+    {
       "column": 1,
       "end_column": null,
       "end_line": null,
@@ -944,10 +972,10 @@ expression: project(&doc)
     "reason_count": 3
   },
   "paragraphs": 83,
-  "score": 69.0,
-  "sentences": 351,
+  "score": 68.5,
+  "sentences": 349,
   "suggestions": 0,
-  "total_findings": 69,
-  "warnings": 28,
+  "total_findings": 71,
+  "warnings": 30,
   "words": 3514
 }
