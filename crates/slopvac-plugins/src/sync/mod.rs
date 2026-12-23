@@ -1009,7 +1009,7 @@ impl<'a> Syncer<'a> {
 
     /// Removes the tree that this sync published for `outcome` when its environment could not
     /// be built, so a failed sync leaves no installed tree of a Python plugin without its
-    /// environment. A tree this sync did not publish (in place, or installed before) stays.
+    /// environment. A tree this sync did not publish (in place, or found intact) stays; a modified tree that it replaced was already moved aside.
     fn withdraw(&self, lock: &StoreLock, outcome: &PackOutcome) -> Result<(), SyncError> {
         if matches!(outcome.change, Change::Installed | Change::Reinstalled) {
             self.store.locked_trees(lock)?;
