@@ -201,17 +201,11 @@ tasks:
       CI `hygiene` job runs, so a local run and CI agree. The excludes below must equal the
       `exclude-paths` of the `hygiene` job in `.github/workflows/test.yml`
       (`tests/test_ci_routing.py` keeps them equal). `task complexity -- --enforce none` only warns.
-      Shrink the baseline with `task complexity:baseline`; `-- --grow "<reason>"` adds entries
-      and a reviewer must accept the reason.
+      Shrink the baseline with the steps in docs/engineering.md; no task wraps the writer,
+      which truncates the tracked file in place.
     cmds:
       - task: complexity-run
         vars: {ARGS: 'local --mode full --checks complexity --enforce complexity'}
-
-  complexity:baseline:
-    desc: Write or ratchet `.ciwf/complexity-baseline.json`; only `-- --grow "<reason>"` adds or raises entries.
-    cmds:
-      - task: complexity-run
-        vars: {ARGS: 'baseline'}
 
   complexity-run:
     internal: true

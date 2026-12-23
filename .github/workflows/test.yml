@@ -323,7 +323,7 @@ jobs:
       # left out.
       HOOK_TOOLS: >-
         python uv rust actionlint shellcheck typos taplo ast-grep
-        aqua:EmbarkStudios/cargo-deny github:Boshen/cargo-shear cargo:cargo-sort
+        aqua:EmbarkStudios/cargo-deny cargo:cargo-sort
     steps:
       # Installed before the checkout, so no file in the checkout reaches the install.
       - name: Install gitleaks
@@ -548,6 +548,9 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          # The `hygiene` job runs cargo-shear against the base; the unratcheted hook stays for
+          # a local commit and is not installed here.
+          SKIP: cargo-shear
           # The worktree's mise.toml is the checkout's, outside the directory mise-action trusts.
           MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}:${{ steps.hooks-tree.outputs.dir }}
           # The TypeScript SDK's type check needs node_modules, which this worktree lacks. The
@@ -2167,16 +2170,18 @@ jobs:
       security-scorecard: false
 
   # The shared hygiene block (sjors-agentic/ci-workflows docs/hygiene.md): cargo-shear for unused
-  # Rust dependencies and vulture at confidence 100 for dead Python, both enforced, and the
-  # cognitive-complexity check, which only reports until the baseline has shown a clean run.
-  # It runs where static-checks does. A pull request fails only on a finding that its base lacks
-  # (`policy: ratchet`), and shear then runs only when the diff touches Rust. A merge-group entry
-  # and a dispatch run `mode: full`, so the queue judges every finding even when the entry
-  # changes no Rust; a push to main skips the job, because the merge group judged the same tree.
-  # `exclude-paths` drops the frozen 2.x reference and the data trees no analyzer should read.
-  # `vulture-paths` lists the live Python roots, never `.`, so an excluded tree is not a target.
-  # vulture_allowlist.py names the fixtures that look unused. The prek `cargo-shear` hook does not
-  # run in `fast-checks`: this job runs it.
+  # Rust dependencies, vulture at confidence 100 for dead Python and the cognitive-complexity
+  # ratchet, all enforced. It runs where static-checks does. A pull request fails only on a
+  # finding that its base lacks (`policy: ratchet`), and shear then runs only when the diff
+  # touches Rust. A merge-group entry and a dispatch run `mode: full`, so the queue judges every
+  # finding even when the entry changes no Rust; a push to main skips the job, because the merge
+  # group judged the same tree. The prek `cargo-shear` hook is skipped in `fast-checks` (`SKIP`),
+  # so shear runs once.
+  # `vulture-paths` lists the live Python roots, never `.`, and the RST driver that the Rust
+  # engine embeds and runs. Vulture still scans an excluded file inside a root and the helper
+  # drops its findings afterwards, so `exclude-paths` suppresses findings and does not narrow
+  # the scan. `exclude-paths` names the frozen 2.x reference, the generated files and the
+  # fixtures, for every check. vulture_allowlist.py names the fixtures that look unused.
   hygiene:
     name: Hygiene
     needs: changes
@@ -2188,8 +2193,10 @@ jobs:
       policy: ratchet
       mode: ${{ github.event_name == 'pull_request' && 'auto' || 'full' }}
       checks: shear vulture complexity
-      enforce: shear vulture
-      vulture-paths: packages/slopvac-plugin scripts tests evals examples/validation-plugins/python
+      enforce: shear vulture complexity
+      vulture-paths: >-
+        packages/slopvac-plugin scripts tests evals examples/validation-plugins/python
+        crates/slopvac-engine/src/rst/driver.py
       vulture-whitelist: vulture_allowlist.py
       exclude-paths: |
         packages/slopvac-lint/**
