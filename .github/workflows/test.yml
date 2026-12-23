@@ -12,10 +12,10 @@ name: CI
 # scans of main and CodeQL run in nightly.yml.
 # The heavy test tier, the whole Rust suite on linux-x64 and on every other platform leg, lives in
 # heavy.yml. This workflow calls it on a manual dispatch only; nightly.yml calls it every
-# night main moved, and publish-pypi.yml on every release candidate. The scanners, the hooks and the required gate
+# night main moved, and publish-pypi.yml on every release candidate. The scanners and the required gate
 # are shared workflows from sjors-agentic/ci-workflows; the other jobs stay local because
 # they run this repository's own steps (see each job).
-# Every job defined in this file and in lint.yml runs on ubuntu-latest (x64), so a fold of short
+# Every job defined in this file runs on ubuntu-latest (x64), so a fold of short
 # jobs into one never mixes runner architectures. rust-cache keys include the runner
 # architecture. Each cache is saved on
 # push by the same job that restores it, so the save and the restore always run on the
@@ -253,29 +253,49 @@ jobs:
           PLUGINS: ${{ steps.filter.outputs.plugins }}
         run: python3 scripts/ci/ci_plan.py
 
-  # Deliberately small and always on. This catches basic Python regressions and
-  # malformed hook manifests even for docs/config-only changes. The fuzz-lock check, the
-  # tree secrets scan, the merge-group dependency review and the first-party plugin checks
-  # each take a runner for seconds, so they run here as steps with the conditions their
-  # jobs had, and cost no runner slot of their own.
+  # The short checks of every pull request and queue entry, as the parts of one job, so a run
+  # pays for one runner and one setup instead of five jobs:
   #
-  # The daily run skips both gitleaks steps, as the old tree-scan job did. The two security
-  # checks run first: gitleaks installs before the checkout, and the tree
-  # scan and the dependency review follow the checkout directly, before any step that runs
-  # code from it. A script from the checkout could change the files and the environment the
-  # scans read (tests/test_merge_group_ci.py checks the order).
-  quick-lint:
-    name: Quick checks
+  # - quick: ruff, the hook manifests, the Rust pins, the fuzz locks, the gitleaks tree scan,
+  #   the merge-group dependency review and the first-party plugin checks;
+  # - hooks: the repository's prek hooks (.pre-commit-config.yaml);
+  # - lint suites: the agnix steering gate, lychee, markdownlint, the complexity budget,
+  #   shellcheck, pinact's version-comment check and this repository's own prose gate;
+  # - markdown audit: every tracked Markdown document (.github/actions/markdown-audit);
+  # - generated: every committed generated file, regenerated and compared.
+  #
+  # Each part keeps the routing of the job it replaced: a step whose part the change did not
+  # select skips, and the job still passes. The quick and hooks parts have no class, so the job
+  # runs on every pull request, merge-group entry and dispatch, and ci-gate always
+  # expects it to pass. Every step runs unless the run was cancelled, so a failed part does not
+  # hide the result of a later one. A step that needs a setup step names it in its condition
+  # through that step's outcome. The daily run skips both gitleaks steps, as the old tree-scan
+  # job did.
+  #
+  # Order. The security checks run first: gitleaks installs before the checkout, and the tree
+  # scan, the dependency review and pinact (which reads the checked-out revision) follow the
+  # checkout directly, before any step that runs code from it. A script from the checkout could
+  # change the files and the environment the scans read (tests/test_merge_group_ci.py checks
+  # the order). The hooks read a worktree of their own, so no other part can change what they
+  # see. The generated part rewrites files in place, so it runs after the other read-only parts
+  # and the checkout is put back after it. The plugin checks come last.
+  fast-checks:
+    name: Fast checks
     needs: changes
     if: >-
       ${{ github.event_name != 'push' &&
       github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       GITLEAKS_VERSION: 8.30.1
       GITLEAKS_SHA256_X64: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
       GITLEAKS_SHA256_ARM64: e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
+      # The tools the prek hooks run, from mise.toml and mise.lock. The test and docs tools are
+      # left out.
+      HOOK_TOOLS: >-
+        python uv rust actionlint shellcheck typos taplo ast-grep
+        aqua:EmbarkStudios/cargo-deny github:Boshen/cargo-shear cargo:cargo-sort
     steps:
       # Installed before the checkout, so no file in the checkout reaches the install.
       - name: Install gitleaks
@@ -297,16 +317,20 @@ jobs:
           : > "$dir/ignore"
           echo "$dir" >> "$GITHUB_PATH"
 
+      # Every later step reads this checkout, so a failed checkout fails them too.
       - name: Checkout
+        id: checkout
+        if: ${{ !cancelled() }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      # The range scan (secrets-scan) reads each commit's patch, which leaves out what a
-      # merge commit resolves. This step scans the checked-out tree itself (on a pull request,
-      # its merge result) with the same .gitleaks.toml policy. The shared secrets-scan has no
-      # tree mode, so it stays local. Its ignore list is an empty file on the runner, so a
-      # .gitleaksignore in the change cannot hide a finding from it.
+      # The range scan (the secrets part of static-checks) reads each commit's patch, which
+      # leaves out what a merge commit resolves. This step scans the checked-out tree itself (on
+      # a pull request, its merge result) with the same .gitleaks.toml policy. The shared
+      # secrets scan has no tree mode, so it stays local. Its ignore list is an empty file on the
+      # runner, so a .gitleaksignore in the change cannot hide a finding from it. It scans the
+      # one-commit checkout, before the history is fetched.
       - name: Scan the tree
         run: |
           gitleaks dir . --redact --no-banner --exit-code 1 \
@@ -318,30 +342,76 @@ jobs:
       # group brings in still blocks it. That includes the pinned actions, which no lockfile
       # scan reads. A failed review fails the job, and with it the gate.
       - name: Review dependency changes
-        if: github.event_name == 'merge_group'
+        if: ${{ !cancelled() && github.event_name == 'merge_group' }}
         uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
         with:
           base-ref: ${{ github.event.merge_group.base_sha }}
           head-ref: ${{ github.event.merge_group.head_sha }}
 
-      # rust-toolchain.toml pins the toolchain; the fuzz-lock check runs cargo metadata.
+      # pinact reads the checked-out revision, so it runs before any script from the checkout.
+      # It also requires a version comment on every SHA pin, which the shared pin check does
+      # not.
+      - name: "pinact: verify the action pins"
+        if: >-
+          ${{ !cancelled() && steps.checkout.outcome == 'success' &&
+          (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.lint == 'true') &&
+          (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.ci == 'true' ||
+          needs.changes.outputs.action == 'true') }}
+        uses: suzuki-shunsuke/pinact-action@b1a1f46bb10f2908950d95f626ca8cc109e2cf7d # v3.1.0
+        with:
+          fix: "false"
+          skip_push: "true"
+
+      # Setup steps run whatever an unrelated one did. A part names the setup it needs in its
+      # own condition, through the step outcomes. rust-toolchain.toml pins the toolchain.
       - name: Install the pinned toolchain
+        id: rust
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: bash scripts/ci/install-rust-toolchain.sh
 
-      - name: Install the pinned toolchain
-        if: github.event_name != 'push'
-        run: bash scripts/ci/install-rust-toolchain.sh
+      # The hooks diff against the pull request's base, the agnix gate reads the full history,
+      # the prose gate and the audit read `HEAD^1` (a pull request's base), and the plugin diff
+      # reads the base commit. Unshallowing fetches the whole ancestry of the merge commit.
+      - name: Fetch the history
+        id: history
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: git fetch --no-tags --unshallow origin || git fetch --no-tags origin
 
       - name: Install uv
+        id: uv
+        if: ${{ !cancelled() }}
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: "0.13.4"
           enable-cache: true
 
+      - name: Set up Python
+        id: python
+        if: ${{ !cancelled() }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      # The agnix gate and lychee install through it.
+      - name: Install cargo-binstall
+        id: binstall
+        if: >-
+          ${{ !cancelled() && steps.rust.outcome == 'success' &&
+          (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.lint == 'true') &&
+          (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.ci == 'true' ||
+          needs.changes.outputs.docs == 'true') }}
+        run: bash scripts/install_cargo_binstall.sh
+        env:
+          BINSTALL_DISABLE_TELEMETRY: "true"
+
+      # --- quick ---------------------------------------------------------------------------
+
       - name: Ruff
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.uv.outcome == 'success' }}
         run: uvx ruff@0.16.3 check packages/slopvac-lint tests scripts evals
 
       - name: Validate hook JSON
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: |
           set -euo pipefail
           files="$(git ls-files '*hooks.json' | sort -u)"
@@ -352,6 +422,7 @@ jobs:
           done
 
       - name: Rust pins agree
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: python3 scripts/ci/check_rust_pins.py
 
       # The fuzz crates sit outside the workspace and keep locks of their own. A lock that
@@ -361,8 +432,9 @@ jobs:
       # left stale. It has a path class of its own, so a seed-only change runs no Rust job.
       - name: Fuzz locks match the workspace lock
         if: >-
+          ${{ !cancelled() && steps.rust.outcome == 'success' && (
           needs.changes.outputs.force_all == 'true' ||
-          needs.changes.outputs['fuzz-locks'] == 'true'
+          needs.changes.outputs['fuzz-locks'] == 'true') }}
         run: |
           set -euo pipefail
           python3 scripts/ci/check_fuzz_locks.py
@@ -370,22 +442,403 @@ jobs:
             cargo metadata --locked --format-version 1 --manifest-path "$manifest/Cargo.toml" > /dev/null
           done
 
+      # --- hooks ---------------------------------------------------------------------------
+      # The prek hooks (.pre-commit-config.yaml): ruff, yamllint, actionlint, zizmor, cargo fmt,
+      # cargo-sort, cargo-shear, cargo-deny (licenses, bans, sources), typos, taplo, the
+      # ast-grep message-registry checks and the fast generators. A pull request runs the hooks
+      # on its changed files, every other event on all files, as the shared lint block did
+      # (ci-workflows lint.yml, part prek). Every hook is `language: system`, so prek builds no
+      # hook environment; the setup is the mise install of the hook tools, whose cache key holds
+      # the pinned mise version, so the nightly run on main saves an entry that pull requests
+      # restore.
+      #
+      # The hooks read a worktree of their own: the checkout's commit, or, on a release-please
+      # pull request from this repository, the pull request's head, so the evidence names the
+      # commit rc-gate certifies (ci-workflows docs/rc-gate.md#exact-head-checkouts).
+      - name: "hooks: check out the commit the hooks read"
+        id: hooks-tree
+        if: ${{ !cancelled() && steps.history.outcome == 'success' }}
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          ref=HEAD
+          if [ "$EVENT_NAME" = pull_request ] && [[ "$HEAD_REF" == release-please--* ]] &&
+            [ "$HEAD_REPO" = "$REPO" ]; then
+            ref="$HEAD_SHA"
+            echo "::notice::hooks: the release pull request's head $ref, not the merge commit"
+          fi
+          dir="$RUNNER_TEMP/hooks-tree"
+          git worktree add --detach "$dir" "$ref"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+
+      # Only mise's own directory joins PATH here (`env: false`, no shims), so the hook tools
+      # reach the prek step alone and no other part runs with them.
+      - name: "hooks: install the hook tools"
+        id: mise
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        env:
+          # A tool without its mise.lock entry fails the install.
+          MISE_LOCKED: "1"
+        with:
+          version: 2026.11.9
+          # The mise binary for the runner: SHA256SUMS of mise v2026.11.9, linux-arm64 and linux-x64.
+          sha256: >-
+            ${{ runner.arch == 'ARM64'
+            && 'b8dd05af6447cee933928664982a8cb2fa646e6951cfc8539db23ce2554a7b04'
+            || 'f13f3e5ec88807e0161669b3aa07a91d84478cdf1e95b5b92b63f85a25d42395' }}
+          install_args: ${{ env.HOOK_TOOLS }}
+          cache: true
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          env: false
+          add_shims_to_path: false
+
+      - name: "hooks: install prek"
+        id: prek
+        if: ${{ !cancelled() }}
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: prek@0.6.1
+          fallback: none
+
+      - name: "hooks: prek"
+        if: >-
+          ${{ !cancelled() && steps.hooks-tree.outcome == 'success' &&
+          steps.mise.outcome == 'success' && steps.prek.outcome == 'success' }}
+        working-directory: ${{ steps.hooks-tree.outputs.dir }}
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          # The worktree's mise.toml is the checkout's, outside the directory mise-action trusts.
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}:${{ steps.hooks-tree.outputs.dir }}
+        run: |
+          set -euo pipefail
+          # HOOK_TOOLS is a list of mise tool names, so the word splitting is intended.
+          # shellcheck disable=SC2086
+          bins="$(mise bin-paths $HOOK_TOOLS | paste -sd: -)"
+          export PATH="$bins:$PATH"
+          if [ "$EVENT_NAME" = pull_request ] && [ -n "$BASE_SHA" ]; then
+            prek run --show-diff-on-failure --from-ref "$BASE_SHA" --to-ref HEAD
+          else
+            prek run --show-diff-on-failure --all-files
+          fi
+
+      - name: "hooks: remove the worktree"
+        if: ${{ always() && steps.hooks-tree.outputs.dir != '' }}
+        env:
+          DIR: ${{ steps.hooks-tree.outputs.dir }}
+        run: git worktree remove --force "$DIR"
+
+      # --- lint suites ---------------------------------------------------------------------
+      # Repository-specific lint suites that no shared block covers. The `lint` class selects
+      # the part, and each suite has a class of its own: `ci`, `docs`, `complexity`, `shell`,
+      # and `ci` or `action` for pinact (above).
+
+      - name: "workflow-lint: install agnix"
+        id: agnix
+        if: >-
+          ${{ !cancelled() && steps.binstall.outcome == 'success' &&
+          (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.lint == 'true') &&
+          (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.ci == 'true') }}
+        run: cargo binstall agnix-cli@0.52.2 --no-confirm
+      - name: "workflow-lint: test the staged agnix gate"
+        if: ${{ !cancelled() && steps.python.outcome == 'success' && steps.agnix.outcome == 'success' }}
+        run: python3 scripts/test-agnix-hook.py
+      - name: "workflow-lint: check the PR agnix inputs"
+        if: >-
+          ${{ !cancelled() && steps.python.outcome == 'success' && steps.agnix.outcome == 'success' &&
+          steps.history.outcome == 'success' }}
+        env:
+          BASE_SHA: >-
+            ${{ github.event.pull_request.base.sha ||
+            github.event.merge_group.base_sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          base="$BASE_SHA"
+          if [[ -z "$base" || "$base" == 0000000000000000000000000000000000000000 ]]; then
+            base="$(git rev-parse "${HEAD_SHA}^")"
+          fi
+          index="$(mktemp)"
+          rm -f "$index"
+          trap 'rm -f "$index"' EXIT
+          export GIT_INDEX_FILE="$index"
+          git read-tree "$HEAD_SHA"
+          export AGNIX_DIFF_BASE="$base"
+          python3 scripts/check-agnix-staged.py
+
+      - name: "lychee: install lychee"
+        id: lychee
+        if: >-
+          ${{ !cancelled() && steps.binstall.outcome == 'success' &&
+          (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.lint == 'true') &&
+          (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.docs == 'true') }}
+        run: cargo binstall lychee@0.24.2 --no-confirm
+      - name: "lychee: check the links"
+        if: ${{ !cancelled() && steps.lychee.outcome == 'success' }}
+        run: >-
+          lychee --config .lychee.toml --no-progress README.md
+          packages/slopvac-lint/README.md packages/slopvac-lint/docs/
+
+      - name: "markdownlint"
+        if: >-
+          ${{ !cancelled() && steps.checkout.outcome == 'success' &&
+          (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.lint == 'true') &&
+          (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.docs == 'true') }}
+        run: npx --yes markdownlint-cli2@0.18.1
+
+      - name: "complexity: measure the target complexity"
+        if: >-
+          ${{ !cancelled() && steps.uv.outcome == 'success' && steps.checkout.outcome == 'success' &&
+          (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.lint == 'true') &&
+          (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.complexity == 'true') }}
+        run: |
+          set -euo pipefail
+          set +e
+          uvx lizard==1.24.0 packages/slopvac-lint/src/slopvac/cli.py \
+            packages/slopvac-lint/src/slopvac/score.py -C 15 \
+            > "$RUNNER_TEMP/lizard.txt"
+          status=$?
+          set -e
+          if (( status > 1 )); then
+            exit "$status"
+          fi
+          cat "$RUNNER_TEMP/lizard.txt"
+          LIZARD_REPORT="$RUNNER_TEMP/lizard.txt" python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          report = Path(os.environ["LIZARD_REPORT"]).read_text()
+          warnings = report.split("!!!! Warnings", 1)[1] if "!!!! Warnings" in report else ""
+          targets = (" lint@", " score_document@")
+          failed = [line for line in warnings.splitlines() if any(t in line for t in targets)]
+          if failed:
+              raise SystemExit("target complexity exceeded 15:\n" + "\n".join(failed))
+          PY
+
+      - name: "shell-lint: shellcheck"
+        if: >-
+          ${{ !cancelled() && steps.checkout.outcome == 'success' &&
+          (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.lint == 'true') &&
+          (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.shell == 'true') }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
+          find . -name '*.sh' -not -path './.git/*' -exec shellcheck --severity=warning {} +
+
+      # The prose gate and the Markdown audit both run the 3.x binary built from this checkout.
+      # No release exists to pin before 3.0.0, so the checkout is the version, and neither needs
+      # Vale. The binary comes from the cache that the `warm-cache` job of markdown-audit.yml
+      # writes on main; a change to Rust, a schema or a contract file misses it and builds. The
+      # audit runs on the `docs` class and the prose gate on `lint` and `docs`, so the `docs`
+      # class restores the binary for both.
+      - name: "docs: restore the trusted-main debug binary"
+        id: binary
+        if: >-
+          ${{ !cancelled() && steps.checkout.outcome == 'success' && (
+          needs.changes.outputs.force_all == 'true' || needs.changes.outputs.docs == 'true') }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/debug/slopvac
+          key: >-
+            slopvac-debug-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/**',
+            'scripts/ci/install-rust-toolchain.sh', 'crates/**', 'schemas/**', 'keys/**',
+            'docs/contract/**', 'docs/reference/error-codes.*', 'docs/site.toml',
+            'packages/slopvac-lint/examples/**') }}
+
+      # The cache of the generated part and of the debug binary on a miss. The plugin checks
+      # below keep their own cache. The key stands alone, with no job id, so nightly.yml
+      # (cache-generated) saves the same cache on main; this job skips pushes. Only a run on
+      # main saves it. tests/test_nightly_cache_writers.py checks that both sides agree.
+      - name: Cache cargo artifacts
+        if: >-
+          ${{ !cancelled() && steps.rust.outcome == 'success' && (
+          needs.changes.outputs.force_all == 'true' || needs.changes.outputs.generated == 'true' ||
+          (steps.binary.outcome == 'success' && steps.binary.outputs.cache-hit != 'true')) }}
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: generated
+          add-job-id-key: "false"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: "docs: build the slopvac binary"
+        id: build
+        if: >-
+          ${{ !cancelled() && steps.binary.outcome == 'success' &&
+          steps.binary.outputs.cache-hit != 'true' && steps.rust.outcome == 'success' }}
+        run: cargo build --locked -p slopvac
+
+      # A pull request lints the documents it changed. The queue, a dispatch and a change to
+      # routing or lint config lint the whole tree (scripts/ci/docs_scope.py).
+      - name: "prose: scope the prose gate"
+        id: scope
+        if: >-
+          ${{ !cancelled() && steps.history.outcome == 'success' &&
+          (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.lint == 'true') &&
+          (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.docs == 'true') }}
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REV: HEAD^1
+        run: |
+          python3 scripts/ci/docs_scope.py --out "$RUNNER_TEMP/prose-scope.json" --prose \
+            --under README.md --under packages/slopvac-lint/README.md \
+            --under docs/ --under packages/slopvac-lint/docs/
+      # Off a pull request, or when routing or lint config changed, `docs` and
+      # `packages/slopvac-lint/docs` are passed as directories, not as lists of files, and
+      # the whole tree is linted. The gate covers the supported files under both directories,
+      # subject to the `slopvac.toml` exclusions, so a new doc is gated the moment it is added
+      # instead of being silently unchecked. On a pull request the changed Markdown documents
+      # of those paths are passed by name, with the same exclusions.
+      #
+      # The step fails on exit 1 (a gate failed) and on exit 2 (the run was incomplete or
+      # the invocation was invalid, for example a config that is not on schema 3). Exit 2
+      # is never a pass. The step prints the real exit code and re-raises it.
+      - name: "prose: gate this repo's own docs"
+        if: >-
+          ${{ !cancelled() && steps.scope.outcome == 'success' &&
+          steps.binary.outcome == 'success' &&
+          (steps.binary.outputs.cache-hit == 'true' || steps.build.outcome == 'success') }}
+        env:
+          SLOPVAC_NO_UPDATE_CHECK: "1"
+          SLOPVAC_OFFLINE: "1"
+          PROSE_SCOPE_FILE: ${{ runner.temp }}/prose-scope.json
+        run: |
+          set -uo pipefail
+          targets=(README.md packages/slopvac-lint/README.md docs packages/slopvac-lint/docs)
+          template=true
+          if [ -n "${PROSE_SCOPE_FILE:-}" ] && [ -f "$PROSE_SCOPE_FILE" ]; then
+            if [ "$(jq -r .mode "$PROSE_SCOPE_FILE")" = changed ]; then
+              template="$(jq -r .template "$PROSE_SCOPE_FILE")"
+              mapfile -t targets < <(jq -r '.files[]' "$PROSE_SCOPE_FILE")
+            fi
+          fi
+          status=0
+          if [ "${#targets[@]}" -gt 0 ]; then
+            target/debug/slopvac lint "${targets[@]}" || status=$?
+          fi
+          # The starter config is gated in code-comments mode. A mode applies to a whole
+          # run, so it is a second invocation. The step keeps the higher exit code.
+          docs_status=$status
+          status=0
+          if [ "$template" = true ]; then
+            target/debug/slopvac lint --mode code-comments \
+              crates/slopvac/templates/slopvac.toml || status=$?
+          fi
+          if [ "$docs_status" -gt "$status" ]; then
+            status=$docs_status
+          fi
+          echo "slopvac exited $status"
+          exit "$status"
+
+      # --- markdown audit ------------------------------------------------------------------
+      - name: "markdown audit: audit tracked Markdown"
+        if: >-
+          ${{ !cancelled() && (
+          needs.changes.outputs.force_all == 'true' || needs.changes.outputs.docs == 'true') &&
+          steps.history.outcome == 'success' && steps.uv.outcome == 'success' &&
+          steps.binary.outcome == 'success' &&
+          (steps.binary.outputs.cache-hit == 'true' || steps.build.outcome == 'success') }}
+        uses: ./.github/actions/markdown-audit
+        with:
+          slopvac-bin: ${{ github.workspace }}/target/debug/slopvac
+
+      # --- generated -----------------------------------------------------------------------
+      # Every committed generated file has one check: regenerate it in place, then fail on a git
+      # difference (scripts/generated.py lists the generators). It replaces the schema, fixture
+      # and table drift tests, the release-please `--check` step and the RST `--check` runs. The
+      # pre-push hook runs the same script. The 2.x and Vale checks are not in it: they run by
+      # hand once before 3.0 (`--group pre-release-once`).
+
+      # The TypeScript SDK's type generator (ts-sdk-types), pinned in its lock file.
+      - name: "generated: install the TypeScript SDK's generator"
+        id: ts-generator
+        if: >-
+          ${{ !cancelled() && steps.checkout.outcome == 'success' && (
+          needs.changes.outputs.force_all == 'true' || needs.changes.outputs.generated == 'true') }}
+        run: npm ci --prefix packages/slopvac-plugin-ts --ignore-scripts --no-audit --no-fund
+
+      - name: "generated: regenerate and compare"
+        id: regenerate
+        if: >-
+          ${{ !cancelled() && (
+          needs.changes.outputs.force_all == 'true' || needs.changes.outputs.generated == 'true') &&
+          steps.rust.outcome == 'success' && steps.uv.outcome == 'success' &&
+          steps.ts-generator.outcome == 'success' }}
+        run: python3 scripts/generated.py
+
+      # The stale-declaration test plants an obsolete file, which a regenerate-and-compare on a
+      # clean checkout cannot see. It runs here, after the install above, and fails (never
+      # skips) when node or the pinned tsc is missing.
+      - name: "generated: check that the declaration emit removes a stale file"
+        if: >-
+          ${{ !cancelled() && (
+          needs.changes.outputs.force_all == 'true' || needs.changes.outputs.generated == 'true') &&
+          steps.uv.outcome == 'success' && steps.ts-generator.outcome == 'success' }}
+        env:
+          SLOPVAC_REQUIRE_TSC: "1"
+        run: uv run --locked --extra dev python -m pytest -q tests/test_ts_sdk_dts.py
+
+      # The supported floor. The Rust job and the fixtures use docutils 0.23.2, but the
+      # adapter still accepts the 0.21 series, which numbers doctest blocks differently. An
+      # isolated venv with the hashed 0.21.2 pin runs the driver over every fixture source and
+      # compares it with the committed JSON. It takes seconds, and a pull request runs it
+      # only when the driver or the fixtures changed; the merge queue and a manual
+      # dispatch always do. A push to main never reaches this job.
+      - name: "generated: classify the RST driver files"
+        id: rst-driver
+        if: >-
+          ${{ !cancelled() && github.event_name == 'pull_request' && (
+          needs.changes.outputs.force_all == 'true' || needs.changes.outputs.generated == 'true') }}
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            rst:
+              - 'crates/slopvac-engine/src/rst/driver.py'
+              - 'crates/slopvac-engine/tests/fixtures/rst/**'
+
+      - name: "generated: check the RST driver under docutils 0.21.2"
+        if: >-
+          ${{ !cancelled() && steps.checkout.outcome == 'success' && (
+          needs.changes.outputs.force_all == 'true' || needs.changes.outputs.generated == 'true') &&
+          (github.event_name != 'pull_request' || steps.rst-driver.outputs.rst == 'true') }}
+        run: |
+          fixtures=crates/slopvac-engine/tests/fixtures/rst
+          python3 -m venv "$RUNNER_TEMP/rst-floor"
+          "$RUNNER_TEMP/rst-floor/bin/python" -m pip install --quiet --require-hashes \
+            -r "$fixtures/requirements-docutils-floor.pip"
+          "$RUNNER_TEMP/rst-floor/bin/python" "$fixtures/generate.py" --compat
+
+      # A drift leaves the regenerated files in the checkout. The plugin checks below build
+      # the binary from the checkout, so it goes back to the commit under test first.
+      - name: "generated: put the checkout back"
+        if: ${{ !cancelled() && steps.regenerate.outcome != 'skipped' }}
+        run: |
+          set -euo pipefail
+          git reset --quiet --hard HEAD
+          git clean -fdq
+
+      # --- plugins -------------------------------------------------------------------------
       # First-party plugins under plugins/<name>/. scripts/ci/plugins_check.py picks the
       # plugins that the change touches (every plugin on a dispatched run) and
       # does the checks; these steps only wire it. Without a changed plugin they build
       # nothing. Each plugin is validated and tested with the binary built from this checkout
       # and with the latest signed v3 release. Event text reaches the helper only through env
-      # vars. The plugin diff reads the base commit, so the history is fetched in full first.
-      - name: "Plugins: Fetch the history the plugin diff reads"
-        if: needs.changes.outputs.force_all == 'true' || needs.changes.outputs.plugins == 'true'
-        run: git fetch --no-tags --unshallow origin || git fetch --no-tags origin
+      # vars. The history fetch above gives the plugin diff its base commit.
 
       # A releasing PR that adds or removes a plugin directory would bump the binary
       # (docs/release/distribution.md). The title is untrusted, so it only enters through env.
       # On a PR the script reads the current title through gh, so a re-run after a retitle
       # sees it. In the merge queue it reads the squash commit's subject, the title that lands.
       - name: "Plugins: Refuse a releasing title on a plugin directory change"
-        if: needs.changes.outputs.force_all == 'true' || needs.changes.outputs.plugins == 'true'
+        if: >-
+          ${{ !cancelled() && steps.history.outcome == 'success' && (
+          needs.changes.outputs.force_all == 'true' || needs.changes.outputs.plugins == 'true') }}
         env:
           EVENT_NAME: ${{ github.event_name }}
           PR_TITLE: ${{ github.event.pull_request.title }}
@@ -395,8 +848,11 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python3 scripts/ci/check_plugin_title.py
 
+      # The plugin diff reads the base commit, so it runs after the history fetch.
       - name: "Plugins: Select the changed plugins"
-        if: needs.changes.outputs.force_all == 'true' || needs.changes.outputs.plugins == 'true'
+        if: >-
+          ${{ !cancelled() && steps.history.outcome == 'success' && (
+          needs.changes.outputs.force_all == 'true' || needs.changes.outputs.plugins == 'true') }}
         id: select
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -407,7 +863,7 @@ jobs:
       # The helper reads the PR title through the read-only token, so a re-run sees the
       # current title.
       - name: "Plugins: Check versions and the slopvac_api rule"
-        if: steps.select.outputs.changed == 'true'
+        if: ${{ !cancelled() && steps.select.outputs.changed == 'true' }}
         env:
           EVENT_NAME: ${{ github.event_name }}
           DIRS: ${{ steps.select.outputs.dirs }}
@@ -430,11 +886,12 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: "Plugins: Build the slopvac binary"
-        if: steps.select.outputs.changed == 'true'
+        id: plugins-build
+        if: ${{ !cancelled() && steps.select.outputs.changed == 'true' && steps.rust.outcome == 'success' }}
         run: cargo build --release --locked -p slopvac
 
       - name: "Plugins: Validate, test and double-build with the HEAD binary"
-        if: steps.select.outputs.changed == 'true'
+        if: ${{ !cancelled() && steps.select.outputs.changed == 'true' && steps.plugins-build.outcome == 'success' }}
         env:
           DIRS: ${{ steps.select.outputs.dirs }}
         run: >-
@@ -442,20 +899,21 @@ jobs:
           --slopvac "$GITHUB_WORKSPACE/target/release/slopvac" --label HEAD
 
       - name: "Plugins: Install minisign"
-        if: steps.select.outputs.changed == 'true'
+        id: minisign
+        if: ${{ !cancelled() && steps.select.outputs.changed == 'true' }}
         run: bash scripts/install_minisign.sh
 
       # With no published v3 release the helper prints a notice and the next step skips.
       - name: "Plugins: Download and verify the latest v3 release"
         id: release
-        if: steps.select.outputs.changed == 'true'
+        if: ${{ !cancelled() && steps.select.outputs.changed == 'true' && steps.minisign.outcome == 'success' }}
         env:
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/ci/plugins_check.py release --dest "$RUNNER_TEMP/slopvac-release"
 
       - name: "Plugins: Validate, test and double-build with the release binary"
-        if: steps.release.outputs.found == 'true'
+        if: ${{ !cancelled() && steps.release.outputs.found == 'true' }}
         env:
           DIRS: ${{ steps.select.outputs.dirs }}
           RELEASE_BIN: ${{ steps.release.outputs.bin }}
@@ -640,88 +1098,6 @@ jobs:
         if: github.event_name != 'push'
         run: cargo check --manifest-path crates/slopvac-comments/fuzz/Cargo.toml --locked
 
-  # Every committed generated file has one check: regenerate it in place, then fail on a git
-  # difference (scripts/generated.py lists the generators). It replaces the schema, fixture and
-  # table drift tests, the release-please `--check` step and the RST `--check` runs. The
-  # pre-push hook runs the same script. The 2.x and Vale checks are not in it: they run by
-  # hand once before 3.0 (`--group pre-release-once`).
-  generated:
-    name: Generated files
-    needs: changes
-    if: >-
-      github.event_name != 'push' &&
-      (
-        needs.changes.outputs.force_all == 'true' ||
-        needs.changes.outputs.generated == 'true'
-      )
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # rust-toolchain.toml pins the toolchain, with rustfmt for the Unicode table generator.
-      - name: Install the pinned toolchain
-        run: bash scripts/ci/install-rust-toolchain.sh
-
-      # The key stands alone, with no job id, so nightly.yml (cache-generated) saves the same
-      # cache on main; this job skips pushes. Only a run on main saves it.
-      # tests/test_nightly_cache_writers.py checks that both sides agree.
-      - name: Cache cargo artifacts
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: generated
-          add-job-id-key: "false"
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: "0.13.4"
-          enable-cache: true
-
-      # The TypeScript SDK's type generator (ts-sdk-types), pinned in its lock file.
-      - name: Install the TypeScript SDK's generator
-        run: npm ci --prefix packages/slopvac-plugin-ts --ignore-scripts --no-audit --no-fund
-
-      - name: Regenerate and compare
-        run: python3 scripts/generated.py
-
-      # The stale-declaration test plants an obsolete file, which a regenerate-and-compare on a
-      # clean checkout cannot see. It runs here, after the install above, and fails (never
-      # skips) when node or the pinned tsc is missing.
-      - name: Check that the declaration emit removes a stale file
-        env:
-          SLOPVAC_REQUIRE_TSC: "1"
-        run: uv run --locked --extra dev python -m pytest -q tests/test_ts_sdk_dts.py
-
-      # The supported floor. The Rust job and the fixtures use docutils 0.23.2, but the
-      # adapter still accepts the 0.21 series, which numbers doctest blocks differently. An
-      # isolated venv with the hashed 0.21.2 pin runs the driver over every fixture source and
-      # compares it with the committed JSON. It takes seconds, and a pull request runs it
-      # only when the driver or the fixtures changed; the merge queue and a manual
-      # dispatch always do. A push to main never reaches this job.
-      - name: Classify the RST driver files
-        id: rst-driver
-        if: github.event_name == 'pull_request'
-        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        with:
-          filters: |
-            rst:
-              - 'crates/slopvac-engine/src/rst/driver.py'
-              - 'crates/slopvac-engine/tests/fixtures/rst/**'
-
-      - name: Check the RST driver under docutils 0.21.2
-        if: github.event_name != 'pull_request' || steps.rst-driver.outputs.rst == 'true'
-        run: |
-          fixtures=crates/slopvac-engine/tests/fixtures/rst
-          python3 -m venv "$RUNNER_TEMP/rst-floor"
-          "$RUNNER_TEMP/rst-floor/bin/python" -m pip install --quiet --require-hashes \
-            -r "$fixtures/requirements-docutils-floor.pip"
-          "$RUNNER_TEMP/rst-floor/bin/python" "$fixtures/generate.py" --compat
-
   # The Rust suite on linux-x64, on every event. Each `rust` shard restores the warm
   # rust-cache, builds the test binaries it runs (only the workspace crates compile) and runs
   # its hash partition. A pull request runs the `ci-pr` nextest profile, which leaves out the
@@ -733,8 +1109,8 @@ jobs:
   # registry), which the shards leave out; `rust-doctests` runs them with the doctests,
   # unsharded. The other platform legs (linux-arm64, the musl targets and macOS)
   # are the heavy tier in heavy.yml: they run on a dispatch, in nightly.yml and on every
-  # release candidate. rust-musl-build and the macOS cross-check stay here as the cheap
-  # stand-ins that catch a musl or macOS build break on each change. ci-gate sees the whole
+  # release candidate. The musl build and the macOS cross-check of rust-build-checks stay here as
+  # the cheap stand-ins that catch a musl or macOS build break on each change. ci-gate sees the whole
   # shard matrix and the doctests as two gated jobs.
   #
   # rust-cache-warm is the one job that saves the cache, on a push to main. The shards,
@@ -837,7 +1213,7 @@ jobs:
           tool: nextest@0.9.152
 
       # The RST adapter runs docutils. With SLOPVAC_RST_LIVE set, its live tests fail
-      # instead of skipping when docutils is missing. The `generated` job checks that the
+      # instead of skipping when docutils is missing. The generated part of fast-checks checks that the
       # recorded driver output in the fixtures equals what the pinned docutils writes.
       - name: Install the pinned docutils for the RST tests
         run: |
@@ -1008,13 +1384,27 @@ jobs:
           path: target/nextest/${{ env.PROFILE }}/junit.xml
           if-no-files-found: ignore
 
-  # A static musl build on every event the other Rust checks run on. The musl test legs are
-  # in heavy.yml, so this job is what catches a musl link or static-build break on a pull
-  # request and in the merge queue. It builds the libraries and binaries for
-  # x86_64-unknown-linux-musl, which links each binary statically, and runs no test: `cargo
-  # check` would not link. A push to main builds too, to save the cache.
-  rust-musl-build:
-    name: Rust musl build
+  # The Rust build checks that no test leg covers on a pull request, as the serial parts of one
+  # job, so they pay for one runner, one checkout and one cargo cache:
+  #
+  # - MSRV: the declared rust-version is a promise; check with exactly that toolchain.
+  # - musl: a static musl build on every event the other Rust checks run on. The musl test
+  #   legs are in heavy.yml, so this part is what catches a musl link or static-build break on
+  #   a pull request and in the merge queue. It builds the libraries and binaries for
+  #   x86_64-unknown-linux-musl, which links each binary statically, and runs no test: `cargo
+  #   check` would not link.
+  # - macOS: pull requests test linux-x64 only, so code that compiles on Linux but not on
+  #   macOS reached the merge queue: on #838 rustix's RawMode is u16 on macOS and u32 on
+  #   Linux. This part type-checks the macOS target from Linux. `cargo check` links nothing,
+  #   and zig compiles the C in the build scripts, so no Apple SDK is needed. The queue runs no
+  #   macOS test leg (nightly.yml and a dispatch run heavy.yml).
+  #
+  # Each check runs unless the run was cancelled, so a failed part does not hide the others;
+  # it needs only its own setup steps. Only the MSRV check names the MSRV toolchain (`+MSRV`);
+  # the musl and macOS parts build with the pinned toolchain of rust-toolchain.toml. A push to
+  # main runs the job too, to save its cache.
+  rust-build-checks:
+    name: Rust build checks
     needs: changes
     if: >-
       !cancelled() && (
@@ -1022,9 +1412,12 @@ jobs:
         needs.changes.outputs.rust == 'true'
       )
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
+    env:
+      # `--workspace` or a checked list of `-p NAME` pairs; see rust-static.
+      RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1032,25 +1425,72 @@ jobs:
           persist-credentials: false
 
       - name: Install the pinned toolchain
+        id: rust
         run: bash scripts/ci/install-rust-toolchain.sh
 
-      - name: Add the musl target
+      - name: "MSRV: read the declared MSRV"
+        id: msrv
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          v="$(sed -n 's/^rust-version *= *"\(.*\)"/\1/p' Cargo.toml | head -n1)"
+          test -n "$v"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: "MSRV: install the MSRV toolchain"
+        id: msrv-toolchain
+        if: ${{ !cancelled() && steps.msrv.outcome == 'success' }}
+        run: rustup toolchain install "$MSRV" --profile minimal
+        env:
+          MSRV: ${{ steps.msrv.outputs.version }}
+
+      - name: "musl: add the musl target"
+        id: musl
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends musl-tools
           rustup target add x86_64-unknown-linux-musl
 
+      - name: "macOS: add the macOS targets"
+        id: macos
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        run: rustup target add aarch64-apple-darwin
+
+      # install_zig.sh verifies the zig tarball's signature with this pinned minisign.
+      - name: "macOS: install minisign"
+        id: minisign
+        if: ${{ !cancelled() }}
+        run: bash scripts/install_minisign.sh
+
+      # It sets the C compiler and archiver of the two macOS targets only.
+      - name: "macOS: install zig as the macOS C compiler"
+        id: zig
+        if: ${{ !cancelled() && steps.minisign.outcome == 'success' }}
+        run: bash scripts/install_zig.sh
+
+      # One cache for the three parts: each writes its own target directory (the MSRV host
+      # build, x86_64-unknown-linux-musl and the two Apple targets).
       - name: Cache cargo artifacts
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: musl-build
+          key: build-checks
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Build
-        # RUST_AFFECTED is `--workspace` or a checked list of `-p NAME` pairs; see rust-static.
-        # The Python binding is a cdylib, which the musl target cannot produce; the musllinux
-        # wheel job of wheels.yml builds it for musl instead. --exclude needs --workspace, so a
-        # scoped list drops the pair, and a list of the binding alone builds nothing.
+      - name: "MSRV: check"
+        if: ${{ !cancelled() && steps.msrv-toolchain.outcome == 'success' }}
+        run: |
+          # shellcheck disable=SC2086
+          cargo "+$MSRV" check $RUST_AFFECTED --all-targets --locked
+        env:
+          MSRV: ${{ steps.msrv.outputs.version }}
+
+      # The Python binding is a cdylib, which the musl target cannot produce; the musllinux
+      # wheel job of wheels.yml builds it for musl instead. --exclude needs --workspace, so a
+      # scoped list drops the pair, and a list of the binding alone builds nothing.
+      - name: "musl: build"
+        if: ${{ !cancelled() && steps.musl.outcome == 'success' }}
         run: |
           read -r -a affected <<<"$RUST_AFFECTED"
           if [ "${affected[*]}" = --workspace ]; then
@@ -1066,8 +1506,13 @@ jobs:
             exit 0
           fi
           cargo build "${args[@]}" --locked --target x86_64-unknown-linux-musl
-        env:
-          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
+
+      - name: "macOS: check"
+        if: ${{ !cancelled() && steps.macos.outcome == 'success' && steps.zig.outcome == 'success' }}
+        run: |
+          # shellcheck disable=SC2086
+          cargo check $RUST_AFFECTED --all-targets --locked \
+            --target aarch64-apple-darwin
 
   # The heavy test tier (heavy.yml) on a manual dispatch. Every other run skips it, the merge
   # queue included, and ci-gate counts that skip as a pass. It still waits for the fast jobs
@@ -1078,11 +1523,8 @@ jobs:
   heavy:
     needs:
       - changes
-      - quick-lint
-      - hooks
-      - lint
+      - fast-checks
       - rust-static
-      - generated
       - static-checks
     if: >-
       ${{ !cancelled() && !failure() &&
@@ -1094,166 +1536,60 @@ jobs:
       # ci-gate judges the heavy tier in its own `heavy-gate` step, so this call skips heavy.yml's gate job.
       gate: false
 
-  # The declared rust-version is a promise; build with exactly that toolchain.
-  rust-msrv:
-    name: Rust MSRV
+  # The pytest suite, in three lanes (scripts/ci/pytest_lanes.py). Each lane installs only the
+  # tools its tests use, and a change runs only the lanes its paths reach (.github/ci-paths.yml,
+  # scripts/ci/ci_plan.py). The merge queue and a dispatch select all three,
+  # so the full roots run there. The hosted runner is non-root, so the permission-refusal tests
+  # run instead of skipping. The tooling lane is a job of its own (`test-tools`): its setup
+  # differs, and it is the longest.
+  #
+  # The contracts and SDK lanes and the live diagram adapter, as the parts of one job. Each part
+  # keeps the routing of the job it replaced and runs unless the run was cancelled, so a
+  # failed part does not hide the others. Each lane syncs its own locked environment exactly
+  # before it runs, so it sees the packages it saw as a job of its own: the SDK lane leaves the
+  # 2.x `slopvac` package out and builds the SDK's native module (`--all-packages`); the
+  # contracts lane and the adapter keep the 2.x package, because tests/contract/
+  # test_compat_matrix.py, test_golden_v3.py and test_rules_fixtures.py import it. The SDK
+  # lane runs before the contracts part builds the binary, so a test that needs the binary
+  # still fails there instead of finding it. A push to main runs only the contracts build and
+  # the Vale download, to save the `pytest` and Vale caches for pull requests to restore; the
+  # merge-group run already ran the suites on this tree.
+  pytest:
+    name: Pytest contracts, SDK and diagram adapter
     needs: changes
     if: >-
       !cancelled() && (
         needs.changes.outputs.force_all == 'true' ||
-        needs.changes.outputs.rust == 'true'
+        needs.changes.outputs['test-contracts'] == 'true' ||
+        needs.changes.outputs['test-sdk'] == 'true' ||
+        needs.changes.outputs['diagram-adapter'] == 'true'
       )
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install the pinned toolchain
-        run: bash scripts/ci/install-rust-toolchain.sh
-
-      - name: Read the declared MSRV
-        id: msrv
-        run: |
-          set -euo pipefail
-          v="$(sed -n 's/^rust-version *= *"\(.*\)"/\1/p' Cargo.toml | head -n1)"
-          test -n "$v"
-          echo "version=$v" >> "$GITHUB_OUTPUT"
-
-      - name: Install the MSRV toolchain
-        run: rustup toolchain install "$MSRV" --profile minimal
-        env:
-          MSRV: ${{ steps.msrv.outputs.version }}
-
-      - name: Cache cargo artifacts
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: msrv
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Check
-        # RUST_AFFECTED is `--workspace` or a checked list of `-p NAME` pairs; see rust-static.
-        run: |
-          # shellcheck disable=SC2086
-          cargo "+$MSRV" check $RUST_AFFECTED --all-targets --locked
-        env:
-          MSRV: ${{ steps.msrv.outputs.version }}
-          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
-
-  # Pull requests test linux-x64 only, so code that compiles on Linux but not on macOS
-  # reached the merge queue: on #838 rustix's RawMode is u16 on macOS and u32 on Linux.
-  # This job type-checks the macOS target from Linux. `cargo check` links nothing, and
-  # zig compiles the C in the build scripts, so no Apple SDK is needed. It also runs in
-  # the queue, which runs no macOS test leg (nightly.yml and a dispatch run heavy.yml), and on main to save its cache.
-  rust-macos-check:
-    name: Rust macOS cross-check
-    needs: changes
-    if: >-
-      !cancelled() && (
-        needs.changes.outputs.force_all == 'true' ||
-        needs.changes.outputs.rust == 'true'
-      )
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install the pinned toolchain
-        run: bash scripts/ci/install-rust-toolchain.sh
-
-      - name: Add the macOS targets
-        run: rustup target add aarch64-apple-darwin
-
-      # install_zig.sh verifies the zig tarball's signature with this pinned minisign.
-      - name: Install minisign
-        run: bash scripts/install_minisign.sh
-
-      - name: Install zig as the macOS C compiler
-        run: bash scripts/install_zig.sh
-
-      - name: Cache cargo artifacts
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: macos-cross
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Check
-        # RUST_AFFECTED is `--workspace` or a checked list of `-p NAME` pairs; see rust-static.
-        run: |
-          # shellcheck disable=SC2086
-          cargo check $RUST_AFFECTED --all-targets --locked \
-            --target aarch64-apple-darwin
-        env:
-          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
-
-  # The repository's prek hooks (.pre-commit-config.yaml) through the shared lint block:
-  # ruff, yamllint, actionlint, zizmor, cargo fmt, cargo-sort, cargo-shear, cargo-deny
-  # (licenses, bans, sources), typos, taplo and the ast-grep message-registry checks. A pull
-  # request runs the hooks on its changed files, every other event on all files. mise
-  # installs the hook tools from mise.toml and mise.lock; install-args leaves out the test
-  # and docs tools..
-  hooks:
-    name: Hooks
-    needs: changes
-    if: github.event_name != 'push'
-    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@788846eab4f001dc2728fefd84ce406f16c8dcc2 # v3.5.1
-    permissions:
-      contents: read
-    with:
-      parts: '["prek"]'
-      toolchain: mise
-      install-args: >-
-        python uv rust actionlint shellcheck typos taplo ast-grep
-        aqua:EmbarkStudios/cargo-deny github:Boshen/cargo-shear cargo:cargo-sort
-
-  # The pytest suite, in three lanes that run side by side after `changes`
-  # (scripts/ci/pytest_lanes.py). Each lane installs only the tools its tests use, and a
-  # change runs only the lanes its paths reach (.github/ci-paths.yml, scripts/ci/ci_plan.py).
-  # The merge queue and a dispatch select all three, so the full roots run
-  # there. The hosted runner is non-root, so the permission-refusal tests
-  # (tests/test_prime_prose_gate.py, tests/test_tree_snapshot.py) run instead of skipping.
-  # The locked environment leaves out the 2.x `slopvac` package where no test in the lane
-  # imports it.
-
-  # The plugin SDK: Python, uv and Node, and the Rust toolchain that builds the SDK's native
-  # module. No slopvac binary.
-  test-sdk:
-    name: Pytest SDK
-    needs: changes
-    if: >-
-      !cancelled() && github.event_name != 'push' && (
-        needs.changes.outputs.force_all == 'true' ||
-        needs.changes.outputs['test-sdk'] == 'true'
-      )
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     env:
       UV_PYTHON: "3.14"
-      SLOPVAC_REQUIRE_UV: "1"
-      SLOPVAC_REQUIRE_NODE: "1"
-      # No binary is built here, so a test that needs one fails instead of skipping.
-      SLOPVAC_REQUIRE_BIN: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      # The contracts build, the SDK's native module and the live adapter compile Rust.
+      - name: Install the pinned toolchain
+        id: rust
+        run: bash scripts/ci/install-rust-toolchain.sh
+
       - name: Install uv
+        id: uv
+        if: ${{ !cancelled() }}
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: "0.13.4"
           enable-cache: true
 
       - name: Set up Python
-        if: github.event_name != 'push'
+        id: python
+        if: ${{ !cancelled() && github.event_name != 'push' }}
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
@@ -1261,41 +1597,145 @@ jobs:
       # Keep the version in step with mise.toml; tests/contract/test_pattern_unicode_mode.py
       # checks that it is.
       - name: Install Node
-        if: github.event_name != 'push'
+        id: node
+        if: ${{ !cancelled() && github.event_name != 'push' }}
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24.22.3"
 
-      # The permission-refusal tests skip under root, and a skip passes. Fail here instead, so
-      # that a runner image that runs as root again cannot hide them.
+      # The permission-refusal tests (tests/test_prime_prose_gate.py, tests/test_tree_snapshot.py)
+      # skip under root, and a skip passes. Fail here instead, so that a runner image that runs
+      # as root again cannot hide them. The lanes run only after it passed.
       - name: Check that the job does not run as root
-        if: github.event_name != 'push'
+        id: not-root
+        if: ${{ !cancelled() && github.event_name != 'push' }}
         run: |
           echo "uid=$(id -u) user=$(id -un)"
           test "$(id -u)" -ne 0
 
-      # Four workers, one per CPU of a hosted runner. `loadfile` keeps all tests of one file on
-      # one worker. The options go on this command, not in PYTEST_ADDOPTS, so the pytest runs
-      # that tests start keep their serial output. The roots come from scripts/ci/pytest_lanes.py,
-      # which tests/test_ci_pytest_lanes.py checks against the tree, so a new test file cannot sit
-      # outside every lane. The locked environment is uv.lock with hashes.
+      # Four workers on a hosted runner (`-n auto`, one per CPU). `loadfile` keeps all tests of
+      # one file on one worker. The options go on the command, not in PYTEST_ADDOPTS, so the
+      # pytest runs that tests start keep their serial output. The roots come from
+      # scripts/ci/pytest_lanes.py, which tests/test_ci_pytest_lanes.py checks against the
+      # tree, so a new test file cannot sit outside every lane. The locked environment is
+      # uv.lock with hashes.
+
+      # --- SDK lane: Python, uv, Node and the Rust toolchain that builds the native module ---
       - name: Run the sdk pytest lane
-        if: github.event_name != 'push'
+        if: >-
+          ${{ !cancelled() && github.event_name != 'push' && (
+          needs.changes.outputs.force_all == 'true' || needs.changes.outputs['test-sdk'] == 'true') &&
+          steps.uv.outcome == 'success' && steps.python.outcome == 'success' &&
+          steps.node.outcome == 'success' && steps.not-root.outcome == 'success' }}
+        env:
+          SLOPVAC_REQUIRE_UV: "1"
+          SLOPVAC_REQUIRE_NODE: "1"
+          # No binary is built before this lane, so a test that needs one fails instead of skipping.
+          SLOPVAC_REQUIRE_BIN: "1"
         run: |
           set -euo pipefail
           mapfile -t roots < <(python3 scripts/ci/pytest_lanes.py sdk)
           # --all-packages installs the SDK itself, so maturin builds its native module.
           uv sync --locked --extra dev --all-packages --no-install-package slopvac
-          uv run --no-sync python -m pytest -n 4 --dist loadfile --durations=50 \
-            "${roots[@]}" --junitxml="$RUNNER_TEMP/pytest-junit.xml"
+          uv run --no-sync python -m pytest -n auto --dist loadfile --durations=50 \
+            "${roots[@]}" --junitxml="$RUNNER_TEMP/pytest-junit-sdk.xml"
 
-      - name: Upload the pytest JUnit report
-        if: always() && github.event_name != 'push'
+      - name: Upload the sdk JUnit report
+        if: ${{ always() && github.event_name != 'push' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: junit-pytest-sdk
-          path: ${{ runner.temp }}/pytest-junit.xml
+          path: ${{ runner.temp }}/pytest-junit-sdk.xml
           if-no-files-found: ignore
+
+      # --- contracts lane: the built binary, nextest, Node and the pinned Vale ---------------
+      - name: Install cargo-nextest
+        id: nextest
+        if: >-
+          ${{ !cancelled() && github.event_name != 'push' && (
+          needs.changes.outputs.force_all == 'true' || needs.changes.outputs['test-contracts'] == 'true') }}
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with:
+          tool: nextest@0.9.152
+
+      - name: Cache cargo artifacts
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: pytest
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Build the slopvac binary
+        id: build
+        if: >-
+          ${{ !cancelled() && steps.rust.outcome == 'success' && (
+          needs.changes.outputs.force_all == 'true' || needs.changes.outputs['test-contracts'] == 'true') }}
+        run: cargo build --locked -p slopvac
+
+      # A push to main still downloads Vale: this job runs on x64, so the push saves the
+      # vale-Linux-X64 cache that this job restores.
+      - name: Cache Vale download
+        if: >-
+          ${{ !cancelled() && (
+          needs.changes.outputs.force_all == 'true' || needs.changes.outputs['test-contracts'] == 'true') }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vale-cache
+          key: vale-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install_vale.py') }}
+      - name: Install Vale
+        id: vale
+        if: >-
+          ${{ !cancelled() && (
+          needs.changes.outputs.force_all == 'true' || needs.changes.outputs['test-contracts'] == 'true') }}
+        run: python3 scripts/install_vale.py --prefix "$HOME/.local/bin" --cache-dir "$RUNNER_TEMP/vale-cache"
+
+      # Vale joins PATH for the contracts lane alone (its step env), so the lanes before keep
+      # the PATH they had.
+      - name: Run the contracts pytest lane
+        if: >-
+          ${{ !cancelled() && github.event_name != 'push' && (
+          needs.changes.outputs.force_all == 'true' || needs.changes.outputs['test-contracts'] == 'true') &&
+          steps.build.outcome == 'success' && steps.vale.outcome == 'success' && steps.nextest.outcome == 'success' &&
+          steps.uv.outcome == 'success' && steps.python.outcome == 'success' &&
+          steps.node.outcome == 'success' && steps.not-root.outcome == 'success' }}
+        env:
+          # The Action and fork-review tests run this binary. They fail in CI when it is missing.
+          SLOPVAC_BIN: ${{ github.workspace }}/target/debug/slopvac
+          SLOPVAC_REQUIRE_BIN: "1"
+          # tests/contract/test_release_gate_refuses_a_failing_row.py runs the gate's nextest command.
+          SLOPVAC_REQUIRE_NEXTEST: "1"
+          # tests/contract/test_pattern_unicode_mode.py compiles every published schema pattern in
+          # Node. It fails here instead of skipping when node is missing.
+          SLOPVAC_REQUIRE_NODE: "1"
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.local/bin:$PATH"
+          mapfile -t roots < <(python3 scripts/ci/pytest_lanes.py contracts)
+          uv sync --locked --extra dev
+          uv run --no-sync python -m pytest -n auto --dist loadfile --durations=50 \
+            "${roots[@]}" --junitxml="$RUNNER_TEMP/pytest-junit-contracts.xml"
+
+      - name: Upload the contracts JUnit report
+        if: ${{ always() && github.event_name != 'push' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-pytest-contracts
+          path: ${{ runner.temp }}/pytest-junit-contracts.xml
+          if-no-files-found: ignore
+
+      # --- live diagram adapter --------------------------------------------------------------
+      - name: Run the live diagram adapter test
+        if: >-
+          ${{ !cancelled() && github.event_name != 'push' && (
+          needs.changes.outputs.force_all == 'true' || needs.changes.outputs['diagram-adapter'] == 'true') &&
+          steps.rust.outcome == 'success' && steps.uv.outcome == 'success' }}
+        env:
+          SLOPVAC_EVALS_LIVE_ENGINE: "1"
+        run: |
+          set -euo pipefail
+          uv sync --locked --extra dev
+          uv run --no-sync pytest -q tests/test_evals_diagrams.py \
+            -k test_live_adapter_reproduces_the_recorded_output
 
   # The repository tooling: workflows, scripts, manifests and release helpers. It needs the
   # pinned toolchain, cargo-delta, nextest and minisign, and builds no binary.
@@ -1443,153 +1883,6 @@ jobs:
           git cat-file -e "$base^{commit}"
           uv run --no-sync python scripts/contract/schema_compat.py --base "$base"
 
-  # The binary-backed contracts: tests/contract and the tests that run the built binary or the
-  # pinned Vale. The one lane that builds Rust. Its locked environment keeps the 2.x `slopvac`
-  # package, because tests/contract/test_compat_matrix.py, test_golden_v3.py and
-  # test_rules_fixtures.py import it.
-  test-contracts:
-    name: Pytest contracts
-    needs: changes
-    if: >-
-      !cancelled() && (
-        needs.changes.outputs.force_all == 'true' ||
-        needs.changes.outputs['test-contracts'] == 'true'
-      )
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      UV_PYTHON: "3.14"
-      # The Action and fork-review tests run this binary. They fail in CI when it is missing.
-      SLOPVAC_BIN: ${{ github.workspace }}/target/debug/slopvac
-      SLOPVAC_REQUIRE_BIN: "1"
-      # tests/contract/test_release_gate_refuses_a_failing_row.py runs the gate's nextest command.
-      SLOPVAC_REQUIRE_NEXTEST: "1"
-      # tests/contract/test_pattern_unicode_mode.py compiles every published schema pattern in
-      # Node. It fails here instead of skipping when node is missing.
-      SLOPVAC_REQUIRE_NODE: "1"
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install the pinned toolchain
-        run: bash scripts/ci/install-rust-toolchain.sh
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: "0.13.4"
-          enable-cache: true
-
-      - name: Install cargo-nextest
-        if: github.event_name != 'push'
-        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
-        with:
-          tool: nextest@0.9.152
-
-      - name: Cache cargo artifacts
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: pytest
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      # A push to main only saves the `pytest` and Vale caches for pull requests to restore.
-      # The merge-group run already ran the suite on this tree, so the other steps skip.
-      - name: Build the slopvac binary
-        run: cargo build --locked -p slopvac
-
-      - name: Set up Python
-        if: github.event_name != 'push'
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
-
-      # Keep the version in step with mise.toml; tests/contract/test_pattern_unicode_mode.py
-      # checks that it is.
-      - name: Install Node
-        if: github.event_name != 'push'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "24.22.3"
-
-      # A push to main still downloads Vale: this job runs on x64, so the push saves the
-      # vale-Linux-X64 cache that this job restores.
-      - name: Cache Vale download
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/vale-cache
-          key: vale-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install_vale.py') }}
-      - name: Install Vale
-        run: python3 scripts/install_vale.py --prefix "$HOME/.local/bin" --cache-dir "$RUNNER_TEMP/vale-cache"
-      - name: Add Vale to PATH
-        if: github.event_name != 'push'
-        run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      # The permission-refusal tests skip under root, and a skip passes. Fail here instead, so
-      # that a runner image that runs as root again cannot hide them.
-      - name: Check that the job does not run as root
-        if: github.event_name != 'push'
-        run: |
-          echo "uid=$(id -u) user=$(id -un)"
-          test "$(id -u)" -ne 0
-
-      # Four workers, one per CPU of a hosted runner. `loadfile` keeps all tests of one file on
-      # one worker. The options go on this command, not in PYTEST_ADDOPTS, so the pytest runs
-      # that tests start keep their serial output. The roots come from scripts/ci/pytest_lanes.py,
-      # which tests/test_ci_pytest_lanes.py checks against the tree, so a new test file cannot sit
-      # outside every lane. The locked environment is uv.lock with hashes.
-      - name: Run the contracts pytest lane
-        if: github.event_name != 'push'
-        run: |
-          set -euo pipefail
-          mapfile -t roots < <(python3 scripts/ci/pytest_lanes.py contracts)
-          uv run --locked --extra dev python -m pytest -n 4 --dist loadfile --durations=50 \
-            "${roots[@]}" --junitxml="$RUNNER_TEMP/pytest-junit.xml"
-
-      - name: Upload the pytest JUnit report
-        if: always() && github.event_name != 'push'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: junit-pytest-contracts
-          path: ${{ runner.temp }}/pytest-junit.xml
-          if-no-files-found: ignore
-
-
-  diagram-adapter:
-    name: Live diagram adapter
-    needs: changes
-    if: >-
-      !cancelled() &&
-      github.event_name != 'push' &&
-      (
-        needs.changes.outputs.force_all == 'true' ||
-        needs.changes.outputs['diagram-adapter'] == 'true'
-      )
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install the pinned toolchain
-        run: bash scripts/ci/install-rust-toolchain.sh
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: "0.13.4"
-          enable-cache: true
-
-      - name: Run the live diagram adapter test
-        run: >-
-          uv run --locked --extra dev pytest -q tests/test_evals_diagrams.py
-          -k test_live_adapter_reproduces_the_recorded_output
-        env:
-          SLOPVAC_EVALS_LIVE_ENGINE: "1"
-
   # axe-core on the HTML report (policies.md section 4, row H1). The steps live in a11y.yml,
   # which release-gate.yml calls too, so a tag run enforces the same check.
   a11y:
@@ -1618,47 +1911,6 @@ jobs:
     uses: ./.github/workflows/action-test.yml
     permissions:
       contents: read
-
-  # Repository-specific lint suites that no shared block covers: the agnix steering gate,
-  # markdownlint, lychee, pinact's version-comment check, the complexity budget,
-  # shellcheck on every script and this repository's own prose gate. The shared blocks
-  # cover the hooks, actionlint, zizmor and the SHA-pin check.
-  lint:
-    name: Relevant lint suites
-    needs: changes
-    if: >-
-      !cancelled() &&
-      github.event_name != 'push' &&
-      (
-        needs.changes.outputs.force_all == 'true' ||
-        needs.changes.outputs.lint == 'true'
-      )
-    uses: ./.github/workflows/lint.yml
-    permissions:
-      contents: read
-    with:
-      runs_on: '"ubuntu-latest"'
-      docs: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.docs == 'true' }}
-      ci: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.ci == 'true' }}
-      shell: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.shell == 'true' }}
-      complexity: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.complexity == 'true' }}
-      action: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.action == 'true' }}
-
-  markdown-audit:
-    name: Markdown audit
-    needs: changes
-    if: >-
-      !cancelled() &&
-      github.event_name != 'push' &&
-      (
-        needs.changes.outputs.force_all == 'true' ||
-        needs.changes.outputs.docs == 'true'
-      )
-    uses: ./.github/workflows/markdown-audit.yml
-    permissions:
-      contents: read
-    with:
-      runs_on: '"ubuntu-latest"'
 
   # The shared static-checks block (sjors-agentic/ci-workflows docs/static-checks.md): the
   # supply-chain and workflow-security parts in one job, so a run pays for one runner and
@@ -1701,11 +1953,8 @@ jobs:
     name: CodeQL
     needs:
       - changes
-      - quick-lint
-      - hooks
-      - lint
+      - fast-checks
       - rust-static
-      - generated
       - static-checks
     if: >-
       ${{ !cancelled() && !failure() &&
@@ -1740,27 +1989,19 @@ jobs:
   ci-gate:
     needs:
       - changes
-      - quick-lint
-      - hooks
+      - fast-checks
       - static-checks
       - codeql
-      - test-sdk
+      - pytest
       - test-tools
-      - test-contracts
-      - diagram-adapter
       - a11y
       - rust-static
-      - generated
       - rust-cache-warm
       - rust
       - rust-doctests
-      - rust-musl-build
+      - rust-build-checks
       - heavy
-      - rust-msrv
-      - rust-macos-check
       - action-contract
-      - lint
-      - markdown-audit
       - docs-site
     if: ${{ always() && github.event_name != 'push' }}
     uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@788846eab4f001dc2728fefd84ce406f16c8dcc2 # v3.5.1

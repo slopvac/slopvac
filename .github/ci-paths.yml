@@ -407,6 +407,7 @@ action:
 # slopvac.contract.LINTABLE so repository prose cannot bypass its own gate.
 docs:
   - '.github/workflows/**'
+  - '.github/actions/**'
   - '.lychee.toml'
   - '.markdownlint-cli2.yaml'
   - '**/*.md'
@@ -422,6 +423,7 @@ docs:
 # Inputs to workflow/action/hook contract checks.
 ci:
   - '.github/workflows/**'
+  - '.github/actions/**'
   - '.github/actionlint.yaml'
   - '.agnix.toml'
   - '_typos.toml'
@@ -446,6 +448,7 @@ complexity:
 # specific classifications above.
 lint:
   - '.github/workflows/**'
+  - '.github/actions/**'
   - '.github/actionlint.yaml'
   - '.github/action-fixtures/**'
   - '.agnix.toml'

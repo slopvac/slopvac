@@ -116,15 +116,15 @@ def test_a_change_runs_the_lanes_that_read_its_inputs(paths, lanes):
 
 def test_a_code_change_that_no_lane_claims_runs_every_lane():
     # The plan sees `code` and no lane class: an unknown change.
-    from tests.test_ci_routing import selected
+    from tests.test_ci_routing import selected_lanes
 
-    assert selected({"code"}) & LANES == LANES
+    assert selected_lanes({"code"}) == LANES
 
 
 def test_a_claimed_code_change_does_not_widen():
-    from tests.test_ci_routing import selected
+    from tests.test_ci_routing import selected_lanes
 
-    assert selected({"code", "py-sdk"}) & LANES == {"test-sdk"}
+    assert selected_lanes({"code", "py-sdk"}) == {"test-sdk"}
 
 
 @pytest.mark.parametrize("event", ["merge_group", "workflow_dispatch", "schedule"])
@@ -132,9 +132,9 @@ def test_the_queue_the_dispatch_and_the_schedule_run_every_lane(event):
     assert (
         lanes_for([], event) == set()
     )  # no diff alone selects nothing on a pull request
-    from tests.test_ci_routing import selected
+    from tests.test_ci_routing import selected_lanes
 
-    assert selected({"force_all"}, event) & LANES == LANES
+    assert selected_lanes({"force_all"}, event) == LANES
 
 
 def test_the_workflow_roots_of_the_full_run_are_the_union_of_the_lanes():
@@ -160,8 +160,14 @@ NEEDS_2X = {"test-contracts"}
 
 
 def _lane_script(job):
-    steps = WORKFLOW["jobs"][job]["steps"]
-    runs = [s["run"] for s in steps if "pytest_lanes.py" in s.get("run", "")]
+    """The one step of test.yml that runs the lane: `test-tools` is a job, the others parts of `pytest`."""
+    lane = LANE_OF_JOB[job]
+    runs = [
+        s["run"]
+        for body in WORKFLOW["jobs"].values()
+        for s in body.get("steps", [])
+        if f"pytest_lanes.py {lane})" in s.get("run", "")
+    ]
     assert len(runs) == 1, job
     return runs[0].replace("\\\n", " ")  # join the continued lines of each command
 
@@ -170,7 +176,8 @@ def _lane_script(job):
 def test_the_contracts_lane_keeps_the_2x_package(job):
     script = _lane_script(job)
     assert "--no-install-package slopvac" not in script, script
-    assert "uv run --locked" in script, script
+    # It shares its job with the SDK lane, so it syncs the default environment exactly first.
+    assert "uv sync --locked --extra dev\n" in script + "\n", script
 
 
 @pytest.mark.parametrize("job", sorted(set(LANE_OF_JOB) - NEEDS_2X))

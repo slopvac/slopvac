@@ -1,6 +1,6 @@
-"""The repository's prose gate: the exit handling of its step in the `lint-suites` job.
+"""The repository's prose gate: the exit handling of its step in the `fast-checks` job.
 
-`lint.yml` runs the 3.x binary on the repository's own docs. One property keeps that
+test.yml runs the 3.x binary on the repository's own docs. One property keeps that
 gate honest:
 
 * The gate step ends with the binary's own exit code, so exit 1 (a gate failed) and exit 2
@@ -22,7 +22,7 @@ import pytest
 import yaml
 from real_binary import ROOT
 
-LINT = ROOT / ".github" / "workflows" / "lint.yml"
+WORKFLOW = ROOT / ".github" / "workflows" / "test.yml"
 GATE = "prose: gate this repo's own docs"
 FILE_SET = (
     "README.md",
@@ -33,7 +33,7 @@ FILE_SET = (
 
 
 def _prose_job() -> dict:
-    return yaml.safe_load(LINT.read_text(encoding="utf-8"))["jobs"]["lint-suites"]
+    return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["fast-checks"]
 
 
 def _step(job: dict, name: str) -> dict:

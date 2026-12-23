@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the gate verdict of every document in a 3.x JSON report, for the Markdown audit.
 
-The audit in `.github/workflows/markdown-audit.yml` reads `documents[].gate.passed` to
+The audit in `.github/actions/markdown-audit/action.yml` reads `documents[].gate.passed` to
 tell a passing document from a failing one. A report whose document lacks that key, or
 holds anything but a boolean, says nothing about the document, so it is a failure of the
 audit and never a pass.

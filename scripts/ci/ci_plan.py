@@ -13,9 +13,17 @@ The `heavy` entry is the heavy test tier (heavy.yml): a manual dispatch only. Pu
 requests, the merge queue and the schedule never run it here; nightly.yml and
 publish-pypi.yml call heavy.yml themselves.
 
-The pytest suite is three plan keys, `test-sdk`, `test-tools` and `test-contracts`
+The pytest suite is three lanes, `test-sdk`, `test-tools` and `test-contracts`
 (scripts/ci/pytest_lanes.py). Each has a path class. A change that matches `code` but no
-lane class is unknown and selects all three lanes.
+lane class is unknown and selects all three lanes. `test-tools` is a job and a plan key of its
+own; the `pytest` job holds the other two lanes and the live diagram adapter as its parts, so
+its key is true when any of the three is selected. Each lane is also an output of its own, which
+the `pytest` job's steps read.
+
+Two more jobs hold parts: `fast-checks` (the quick checks, the prek hooks, the lint suites, the
+Markdown audit and the generated files) runs on every gated event, and `rust-build-checks`
+(the MSRV check, the musl build and the macOS cross-check) runs on the `rust` class. A part the
+change did not select skips inside its job, which still passes.
 
 The Rust shards are sized here too: `rust_parts` (a JSON list for the matrix) and
 `rust_profile`. Each shard restores the warm rust-cache, builds the test binaries it runs
@@ -66,17 +74,13 @@ FLAGS = (
     "plugins",
 )
 
-# The fast stage: lint, the static-checks job (the secrets, supply-chain and workflow-security scans). Every
-# other plan key is slow: it runs more than about 2 minutes, or starts late in the queue.
-# `quick-lint` also holds the fuzz-lock check, the tree secrets scan, the merge-group
-# dependency review and the plugin checks as steps, so they take no runner of their own.
+# The fast stage: the lint and generated-file checks (`fast-checks`), the Rust static checks and
+# the static-checks job (the secrets, supply-chain and workflow-security scans). Every other plan
+# key is slow: it runs more than about 2 minutes, or starts late in the queue.
 FAST = frozenset(
     {
-        "quick-lint",
-        "hooks",
-        "lint",
+        "fast-checks",
         "rust-static",
-        "generated",
         "static-checks",
     }
 )
@@ -111,6 +115,15 @@ def flag(environ: dict[str, str], name: str) -> bool:
     return environ.get(env_name(name), "") == "true"
 
 
+def lane_plan(environ: dict[str, str]) -> dict[str, bool]:
+    """One boolean per pytest lane: the lane's class, or any `code` change no lane claims."""
+    force_all = environ.get("FORCE_ALL", "") == "true"
+    unknown = flag(environ, "code") and not any(flag(environ, c) for c in LANE_KEYS.values())
+    return {
+        key: force_all or flag(environ, klass) or unknown for key, klass in LANE_KEYS.items()
+    }
+
+
 def plan(environ: dict[str, str]) -> dict[str, bool]:
     """One boolean per gated job: true when the job must run and succeed."""
     force_all = environ.get("FORCE_ALL", "") == "true"
@@ -123,34 +136,26 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         return force_all or any(flag(environ, n) for n in names)
 
     heavy = event == "workflow_dispatch"
-    # Any `code` change that no lane class claims is unknown: run every lane.
-    unknown = flag(environ, "code") and not any(flag(environ, c) for c in LANE_KEYS.values())
-    lanes = {key: on(klass) or unknown for key, klass in LANE_KEYS.items()}
+    lanes = lane_plan(environ)
     # The test build and the shards follow the one Rust test selection
     # (scripts/ci/rust_test_filter.py), as their own `if:` conditions do.
     rust_tests = environ.get("RUST_TESTS_MODE", "") in ("all", "filtered")
 
     return {
         "heavy": heavy,
-        "quick-lint": True,
-        "hooks": True,
+        "fast-checks": True,
         "static-checks": scans,
         "codeql": event == "workflow_dispatch",
-        **lanes,
-        "diagram-adapter": on("diagram-adapter"),
+        "test-tools": lanes["test-tools"],
+        "pytest": lanes["test-sdk"] or lanes["test-contracts"] or on("diagram-adapter"),
         "a11y": on("a11y"),
         "rust-static": on("rust"),
-        "generated": on("generated"),
         # Only a push to main warms the cache; the gate skips on a push and never waits on it.
         "rust-cache-warm": event == "push" and on("rust"),
         "rust": rust_tests,
         "rust-doctests": on("rust"),
-        "rust-musl-build": on("rust"),
-        "rust-msrv": on("rust"),
-        "rust-macos-check": on("rust"),
+        "rust-build-checks": on("rust"),
         "action-contract": on("action"),
-        "lint": on("lint"),
-        "markdown-audit": on("docs"),
         "docs-site": on("docs-site"),
     }
 
@@ -242,8 +247,8 @@ def main() -> int:
             out.write(f"plan={text}\n")
             out.write(f"stages={stage_text}\n")
             out.write(f"heavy={'true' if result['heavy'] else 'false'}\n")
-            for key in LANE_KEYS:
-                out.write(f"{key}={'true' if result[key] else 'false'}\n")
+            for key, runs in lane_plan(environ).items():
+                out.write(f"{key}={'true' if runs else 'false'}\n")
             out.write(f"rust_parts={json.dumps(parts)}\n")
             out.write(f"rust_parts_total={len(parts)}\n")
             out.write(f"rust_profile={profile}\n")

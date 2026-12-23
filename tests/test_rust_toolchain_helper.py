@@ -302,8 +302,6 @@ _NO_RUST_GROUPS = {
         ("release-smoke.yml", "installer-signature"),
         ("docs-deploy.yml", "probe"),
         ("release-smoke.yml", "resolve"),
-        # The SDK tests build a wheel with uv and call no cargo or rustfmt.
-        ("test.yml", "test-sdk"),
         # Node and Chromium only: axe-core runs on the committed report snapshots.
         ("a11y.yml", "a11y"),
         ("release.yml", "route"),
@@ -342,9 +340,9 @@ RUNTIME_SETUP = (
     "actions/setup-node@",
     "jdx/mise-action@",
 )
-# The security checks that must run before any code from the checkout: the tree secrets scan
-# and the merge-group dependency review of Quick checks (tests/test_merge_group_ci.py), and
-# the pin check of the lint job (tests/test_lint_suites.py). They run no cargo, so they may
+# The security checks that must run before any code from the checkout: the tree secrets scan,
+# the merge-group dependency review (tests/test_merge_group_ci.py) and the pin check
+# (tests/test_lint_suites.py) of the fast-checks job. They run no cargo, so they may
 # sit between checkout and the helper.
 ISOLATED_SCAN_ACTIONS = (
     "actions/dependency-review-action@",

@@ -55,7 +55,7 @@ tasks:
   lint:
     desc: Run the repository prose gate with the 3.x binary built from this checkout.
     summary: |
-      Runs on the files after `--`, or without them on the set the `prose` job in lint.yml
+      Runs on the files after `--`, or without them on the set the prose gate in test.yml
       gates. Exit 2 is incomplete, not clean; run `task -x lint` to keep it.
     cmds:
       - bash scripts/task/lint.sh {{.CLI_ARGS}}

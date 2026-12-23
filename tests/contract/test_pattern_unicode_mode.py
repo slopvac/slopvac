@@ -120,18 +120,29 @@ def test_the_walk_finds_the_lock_source_pattern() -> None:
     assert sources == ["/$defs/Locked/properties/source"]
 
 
-_PYTEST_LANES = ("test-sdk", "test-tools", "test-contracts")
+# The pytest lanes: the job that runs each one and the lane name its run step passes to
+# scripts/ci/pytest_lanes.py.
+_PYTEST_LANES = {"sdk": "pytest", "tools": "test-tools", "contracts": "pytest"}
 
 
 def _ci_test_job(lane: str) -> dict:
     workflow = (_ROOT / ".github/workflows/test.yml").read_text(encoding="utf-8")
-    return yaml.safe_load(workflow)["jobs"][lane]
+    return yaml.safe_load(workflow)["jobs"][_PYTEST_LANES[lane]]
+
+
+def _lane_env(lane: str) -> dict:
+    """The environment of the step that runs the lane: its job's, then its own."""
+    job = _ci_test_job(lane)
+    (step,) = [
+        s for s in job["steps"] if f"scripts/ci/pytest_lanes.py {lane})" in s.get("run", "")
+    ]
+    return {**job.get("env", {}), **step.get("env", {})}
 
 
 @pytest.mark.parametrize("lane", _PYTEST_LANES)
 def test_every_pytest_lane_requires_node(lane: str) -> None:
     # Without this the compile check could skip in CI and nothing would notice.
-    assert _ci_test_job(lane)["env"]["SLOPVAC_REQUIRE_NODE"] == "1"
+    assert _lane_env(lane)["SLOPVAC_REQUIRE_NODE"] == "1"
 
 
 @pytest.mark.parametrize("lane", _PYTEST_LANES)

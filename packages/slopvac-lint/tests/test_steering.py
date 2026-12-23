@@ -255,7 +255,6 @@ def test_removed_agent_packaging_has_no_live_paths_or_install_commands():
         root / "AGENTS.md",
         root / "release-please-config.json",
         root / ".github/workflows/test.yml",
-        root / ".github/workflows/lint.yml",
     )
     obsolete = (
         "omp plugin marketplace add srobroek/slopvac",

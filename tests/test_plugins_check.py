@@ -28,13 +28,13 @@ ROOT = Path(__file__).resolve().parents[1]
 TEST = yaml.safe_load((ROOT / ".github" / "workflows" / "test.yml").read_text())
 CLASSES = yaml.safe_load((ROOT / ".github" / "ci-paths.yml").read_text())
 JOBS = TEST["jobs"]
-# The plugin checks are steps of quick-lint (Quick checks), found by what they run, so
+# The plugin checks are steps of fast-checks (Fast checks), found by what they run, so
 # relabelling a step cannot drop it from the assertions below.
-JOB = JOBS["quick-lint"]
+JOB = JOBS["fast-checks"]
 
 
 def _step(*fragments: str) -> dict:
-    """The one quick-lint step whose command or action holds every fragment."""
+    """The one fast-checks step whose command or action holds every fragment."""
     found = [
         s
         for s in JOB["steps"]
@@ -48,15 +48,21 @@ FETCH = _step("git fetch --no-tags --unshallow origin")
 TITLE = _step("check_plugin_title.py")
 SELECT = _step("plugins_check.py select")
 METADATA = _step("plugins_check.py metadata")
-CACHE = _step("Swatinem/rust-cache", "'key': 'plugins'")
+# The job's one cargo cache, which the plugin build shares with the other parts.
+CACHE = _step("Swatinem/rust-cache")
 BUILD = _step("cargo build --release --locked -p slopvac")
 HEAD_LEG = _step("plugins_check.py run", "--label HEAD")
 MINISIGN = _step("install_minisign.sh")
 DOWNLOAD = _step("plugins_check.py release")
 RELEASE_LEG = _step("plugins_check.py run", "--release")
-ROUTED = [FETCH, TITLE, SELECT]
-CHANGED = [METADATA, CACHE, BUILD, HEAD_LEG, MINISIGN, DOWNLOAD]
+ROUTED = [TITLE, SELECT]
+CHANGED = [METADATA, BUILD, HEAD_LEG, MINISIGN, DOWNLOAD]
 STEPS = [*ROUTED, *CHANGED, RELEASE_LEG]
+# The setup steps of the job that the plugin steps read, all passed. Each part's steps run
+# unless the run was cancelled, so a failed earlier part does not stop them.
+SETUP_OK = {
+    f"steps.{name}.outcome": "success" for name in ("history", "rust", "plugins-build", "minisign")
+}
 
 MANIFEST = """schema_version = 3
 id = "{name}"
@@ -1083,26 +1089,39 @@ def test_the_steps_route_on_their_class_and_the_job_skips_drafts_and_pushes():
             ("false", "true", True),
         ]:
             context = {
+                **SETUP_OK,
                 "needs.changes.outputs.force_all": force_all,
                 "needs.changes.outputs.plugins": plugins,
             }
             assert evaluate_expr(step["if"], context) is runs, (step["run"], context)
+            # A failed earlier step of another part does not stop them.
+            assert evaluate_expr(step["if"], context, status="failure") is runs
+
+
+def test_the_cargo_cache_restores_for_a_plugin_change_and_never_saves():
+    context = {**SETUP_OK, "needs.changes.outputs.force_all": "false"}
+    for plugins, runs in [("true", True), ("false", False)]:
+        context["needs.changes.outputs.plugins"] = plugins
+        assert evaluate_expr(CACHE["if"], context) is runs
+    assert CACHE["with"]["save-if"] == "false"
+    order = JOB["steps"]
+    assert order.index(CACHE) < order.index(BUILD)
 
 
 def test_the_gate_needs_the_job_that_holds_the_checks():
-    assert "quick-lint" in JOBS["ci-gate"]["needs"]
+    assert "fast-checks" in JOBS["ci-gate"]["needs"]
     assert "plugins" not in JOBS
     plan_step = next(s for s in JOBS["changes"]["steps"] if s.get("id") == "plan")
     assert plan_step["env"]["PLUGINS"] == "${{ steps.filter.outputs.plugins }}"
     from tests.test_ci_routing import selected
 
-    assert "quick-lint" in selected({"plugins"})
-    assert "quick-lint" in selected({"docs"})
-    assert "quick-lint" in selected({"force_all"}, "merge_group")
+    assert "fast-checks" in selected({"plugins"})
+    assert "fast-checks" in selected({"docs"})
+    assert "fast-checks" in selected({"force_all"}, "merge_group")
 
 
 def test_the_job_holds_read_only_permissions_and_no_other_secret():
-    # quick-lint sets no permissions of its own, so it holds the workflow's read-only grant.
+    # fast-checks sets no permissions of its own, so it holds the workflow's read-only grant.
     assert "permissions" not in JOB
     assert TEST["permissions"] == {"contents": "read", "pull-requests": "read"}
     text = yaml.safe_dump(JOB)
@@ -1116,7 +1135,7 @@ def test_the_job_name_is_no_required_context():
 
 
 def test_the_steps_pin_actions_drop_credentials_and_fetch_the_history():
-    uses = [step["uses"] for step in STEPS if "uses" in step]
+    uses = [step["uses"] for step in [*STEPS, CACHE] if "uses" in step]
     assert uses and all(re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", u) for u in uses)
     checkout = next(s for s in JOB["steps"] if s.get("uses", "").startswith("actions/checkout@"))
     assert checkout["with"]["persist-credentials"] is False
@@ -1146,10 +1165,10 @@ def test_the_metadata_step_passes_the_pr_number_and_no_title():
 def test_the_build_and_release_steps_run_only_for_a_changed_plugin():
     for step in CHANGED:
         for changed, runs in [("true", True), ("false", False), ("", False)]:
-            context = {"steps.select.outputs.changed": changed}
+            context = {**SETUP_OK, "steps.select.outputs.changed": changed}
             assert evaluate_expr(step["if"], context) is runs, (step, changed)
     for found, runs in [("true", True), ("false", False), ("", False)]:
-        context = {"steps.release.outputs.found": found}
+        context = {**SETUP_OK, "steps.release.outputs.found": found}
         assert evaluate_expr(RELEASE_LEG["if"], context) is runs
     # The step ids that the conditions read are the ones the steps carry.
     assert SELECT["id"] == "select"

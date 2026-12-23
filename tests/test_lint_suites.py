@@ -1,9 +1,11 @@
-"""The `lint-suites` job of lint.yml: each suite runs on its own inputs and its own setup.
+"""The lint suites of test.yml's `fast-checks` job: each suite runs on its own class and setup.
 
-The job folds several lint suites into one runner. A run is simulated step by step with the
-conditions as written: a step that fails is reported to the later conditions through
-`failure()` and its own `steps.<id>.outcome`, so a failed setup must stop only the suites
-that need it. Steps are found by the command or action they run, never by label.
+The job folds the lint suites, with the other fast checks, into one runner. A run is
+simulated step by step with the conditions as written: a step that fails is reported to the
+later conditions through `failure()` and its own `steps.<id>.outcome`, so a failed setup must
+stop only the suites that need it. The `lint` class selects the part and each suite has a
+class of its own (`changes` outputs). Steps are found by the command or action they run,
+never by label.
 """
 
 from __future__ import annotations
@@ -16,9 +18,11 @@ import yaml
 
 from tests.workflow_expr import evaluate
 
-LINT = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "lint.yml"
-STEPS = yaml.safe_load(LINT.read_text(encoding="utf-8"))["jobs"]["lint-suites"]["steps"]
+TEST = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "test.yml"
+STEPS = yaml.safe_load(TEST.read_text(encoding="utf-8"))["jobs"]["fast-checks"]["steps"]
 INPUTS = ("docs", "ci", "shell", "complexity", "action")
+# The `changes` outputs that the other parts of the job read; the suites must not depend on them.
+OTHER_CLASSES = ("generated", "plugins", "fuzz-locks")
 
 
 def find(*fragments: str) -> int:
@@ -33,6 +37,9 @@ def find(*fragments: str) -> int:
 
 
 CHECKOUT = find("actions/checkout@")
+TREE_SCAN = find("gitleaks dir .")
+DEPENDENCY_REVIEW = find("actions/dependency-review-action@")
+HISTORY = find("git fetch --no-tags --unshallow origin")
 # Setup steps.
 RUST = find("install-rust-toolchain.sh")
 PYTHON = find("actions/setup-python@")
@@ -55,21 +62,23 @@ PROSE_BUILD = find("cargo build --locked -p slopvac")
 PROSE_GATE = find("target/debug/slopvac lint")
 
 # What each step needs: the inputs that select it and the earlier steps that must succeed.
-NEEDS: dict[int, tuple[set[str], set[int]]] = {
-    RUST: ({"ci", "docs"}, set()),
-    PYTHON: ({"ci"}, set()),
+# The setup steps serve every part of the job, so they run whatever the classes; None marks it.
+NEEDS: dict[int, tuple[set[str] | None, set[int]]] = {
+    HISTORY: (None, set()),
+    RUST: (None, set()),
+    PYTHON: (None, set()),
+    UV: (None, set()),
     BINSTALL: ({"ci", "docs"}, {RUST}),
-    UV: ({"complexity"}, set()),
     AGNIX_INSTALL: ({"ci"}, {RUST, BINSTALL}),
     AGNIX_HOOK: ({"ci"}, {PYTHON, AGNIX_INSTALL}),
-    AGNIX_INPUTS: ({"ci"}, {PYTHON, AGNIX_INSTALL}),
+    AGNIX_INPUTS: ({"ci"}, {PYTHON, AGNIX_INSTALL, HISTORY}),
     LYCHEE_INSTALL: ({"docs"}, {RUST, BINSTALL}),
     LYCHEE: ({"docs"}, {LYCHEE_INSTALL}),
     MARKDOWNLINT: ({"docs"}, set()),
     PINACT: ({"ci", "action"}, set()),
     COMPLEXITY: ({"complexity"}, {UV}),
     SHELLCHECK: ({"shell"}, set()),
-    PROSE_SCOPE: ({"docs"}, set()),
+    PROSE_SCOPE: ({"docs"}, {HISTORY}),
     PROSE_RESTORE: ({"docs"}, set()),
     PROSE_GATE: ({"docs"}, {PROSE_SCOPE, PROSE_RESTORE}),
 }
@@ -78,12 +87,15 @@ MISS_ONLY: dict[int, tuple[set[str], set[int]]] = {
     PROSE_CACHE: ({"docs"}, {RUST, PROSE_RESTORE}),
     PROSE_BUILD: ({"docs"}, {RUST, PROSE_RESTORE}),
 }
+TRACKED = {*NEEDS, *MISS_ONLY}
 
 
 def runs(condition: str, context: dict[str, object], broken: bool) -> bool:
     """Whether a step runs. A condition with no status function gets Actions' `success()`."""
     if not re.search(r"\b(?:always|cancelled|success|failure)\(\)", condition) and broken:
         return False
+    # `outputs['fuzz-locks']` reads the same output as `outputs.fuzz-locks`.
+    condition = re.sub(r"\['([\w-]+)'\]", r".\1", condition)
     return evaluate(condition, context, status="failure" if broken else "success")
 
 
@@ -91,9 +103,14 @@ def simulate(
     inputs: set[str],
     failing: frozenset[int] = frozenset(),
     cache_hit: bool = False,
+    lint: bool = True,
 ) -> set[int]:
-    """The steps that run, with these inputs on and these steps failing."""
-    context: dict[str, object] = {f"inputs.{name}": name in inputs for name in INPUTS}
+    """The tracked steps that run, with these classes on and these steps failing."""
+    outputs = {"lint": lint, **{name: name in inputs for name in (*INPUTS, *OTHER_CLASSES)}}
+    context: dict[str, object] = {
+        f"needs.changes.outputs.{name}": "true" if on else "false" for name, on in outputs.items()
+    }
+    context["needs.changes.outputs.force_all"] = "false"
     context["github.event_name"] = "pull_request"
     ran: set[int] = set()
     broken = False
@@ -110,7 +127,7 @@ def simulate(
             context[f"steps.{step['id']}.outcome"] = outcome
             context[f"steps.{step['id']}.conclusion"] = outcome
             context[f"steps.{step['id']}.outputs.cache-hit"] = "true" if cache_hit else ""
-    return ran
+    return ran & TRACKED
 
 
 def expected(
@@ -123,9 +140,12 @@ def expected(
         selected, needs = table[i]
         if i == PROSE_GATE and not cache_hit:
             needs = needs | {PROSE_BUILD}
-        if selected & inputs and needs <= (ran - failing):
+        if (selected is None or selected & inputs) and needs <= (ran - failing):
             ran.add(i)
     return ran
+
+
+SETUP = {i for i, (selected, _) in NEEDS.items() if selected is None}
 
 
 FULL: set[str] = set(INPUTS)
@@ -139,7 +159,12 @@ def test_every_suite_runs_when_nothing_fails():
 @pytest.mark.parametrize("name", INPUTS)
 def test_each_input_selects_exactly_its_own_steps(name):
     assert simulate({name}) == expected({name}, frozenset())
-    assert simulate(set()) == set()
+    assert simulate(set()) == SETUP
+
+
+def test_no_suite_runs_when_the_lint_class_is_off():
+    # The binary steps serve the Markdown audit too, which reads the `docs` class alone.
+    assert simulate(FULL, lint=False) - SETUP == {PROSE_RESTORE, PROSE_CACHE, PROSE_BUILD}
 
 
 @pytest.mark.parametrize("failed", sorted({*NEEDS, *MISS_ONLY}), ids=lambda i: STEPS[i].get("id") or str(i))
@@ -162,6 +187,7 @@ def test_the_prose_gate_never_runs_without_a_binary():
 
 def test_pinact_follows_the_checkout_before_any_script_from_it():
     # A script from the checkout can rewrite the worktree pinact reads, so it inspects the
-    # checked-out revision first. The run is gated by status like every other first step.
-    assert PINACT == CHECKOUT + 1
+    # checked-out revision first: only the tree scan and the dependency review, which run no
+    # code from the checkout, come between them.
+    assert [CHECKOUT, TREE_SCAN, DEPENDENCY_REVIEW, PINACT] == list(range(CHECKOUT, CHECKOUT + 4))
     assert STEPS[PINACT]["with"]["fix"] == "false"
