@@ -1422,9 +1422,9 @@ jobs:
           uv run --no-sync python scripts/contract/schema_compat.py --base "$base"
 
   # The binary-backed contracts: tests/contract and the tests that run the built binary or the
-  # pinned Vale. The one lane that builds Rust. Its locked environment leaves out the 2.x
-  # `slopvac` package: every test of the lane that imports it is marked pre30_2x, which the
-  # recurring runs deselect (pyproject.toml).
+  # pinned Vale. The one lane that builds Rust. Its locked environment keeps the 2.x `slopvac`
+  # package, because tests/contract/test_compat_matrix.py, test_golden_v3.py and
+  # test_rules_fixtures.py import it.
   test-contracts:
     name: Pytest contracts
     needs: changes
@@ -1522,8 +1522,7 @@ jobs:
         run: |
           set -euo pipefail
           mapfile -t roots < <(python3 scripts/ci/pytest_lanes.py contracts)
-          uv sync --locked --extra dev --no-install-package slopvac
-          uv run --no-sync python -m pytest -n 4 --dist loadfile --durations=50 \
+          uv run --locked --extra dev python -m pytest -n 4 --dist loadfile --durations=50 \
             "${roots[@]}" --junitxml="$RUNNER_TEMP/pytest-junit.xml"
 
       - name: Upload the pytest JUnit report

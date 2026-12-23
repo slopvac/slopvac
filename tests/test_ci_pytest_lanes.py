@@ -154,18 +154,34 @@ def test_the_file_list_sees_root_level_and_sdk_tests():
 WORKFLOW = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text("utf-8"))
 
 
-@pytest.mark.parametrize("job", sorted(LANE_OF_JOB))
-def test_a_pytest_lane_leaves_the_2x_package_out_of_its_environment(job):
-    """No recurring lane imports the 2.x `slopvac` package, so none may install it.
+# The contracts lane imports the 2.x `slopvac` package: the compatibility matrix, the golden
+# pin and the rule fixtures read it. Every other lane leaves it out.
+NEEDS_2X = {"test-contracts"}
 
-    Every test that imports it carries `pre30_2x`, which the recurring runs deselect. A lane
-    that runs `uv run --locked` instead of `uv sync ... --no-install-package slopvac` builds
-    the 2.x package on each run for nothing.
-    """
+
+def _lane_script(job):
     steps = WORKFLOW["jobs"][job]["steps"]
     runs = [s["run"] for s in steps if "pytest_lanes.py" in s.get("run", "")]
     assert len(runs) == 1, job
-    script = runs[0].replace("\\\n", " ")  # join the continued lines of each command
+    return runs[0].replace("\\\n", " ")  # join the continued lines of each command
+
+
+@pytest.mark.parametrize("job", sorted(NEEDS_2X))
+def test_the_contracts_lane_keeps_the_2x_package(job):
+    script = _lane_script(job)
+    assert "--no-install-package slopvac" not in script, script
+    assert "uv run --locked" in script, script
+
+
+@pytest.mark.parametrize("job", sorted(set(LANE_OF_JOB) - NEEDS_2X))
+def test_a_pytest_lane_leaves_the_2x_package_out_of_its_environment(job):
+    """No other recurring lane imports the 2.x `slopvac` package, so none may install it.
+
+    Every test of those lanes that imports it carries `pre30_2x`, which the recurring runs
+    deselect. A lane that runs `uv run --locked` instead of `uv sync ... --no-install-package slopvac` builds
+    the 2.x package on each run for nothing.
+    """
+    script = _lane_script(job)
     assert "--no-install-package slopvac" in script, script
     # `uv run` syncs again unless told not to, and would put the 2.x package back.
     pytest = [c for c in script.splitlines() if "-m pytest" in c]

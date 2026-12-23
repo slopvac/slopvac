@@ -71,6 +71,10 @@ artifacts = ["src/slopvac/rules/*.yml"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+# pathspec 1.x deprecates the `gitwildmatch` factory that every 2.x config was written
+# against; the 2.x source is the frozen, hash-pinned reference, so the notice is silenced
+# here rather than in the source.
+filterwarnings = ["ignore:.*gitwildmatch.*:DeprecationWarning"]
 
 [tool.ruff]
 line-length = 90
