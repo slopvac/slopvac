@@ -16,14 +16,17 @@ on:
 
 permissions: {}
 
-# A retitle or a push starts a run in the pull request's group, and the older run finishes: a
-# cancelled run would leave a cancelled `pr-title` check on the head. Any other event gets its own group.
+# A retitle or a push replaces the pull request's older run. Any other event gets its own group.
+# Not `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`: GitHub orders waiting runs by when they start waiting, so a
+# stale edit could reach the group after a newer one and publish its old title verdict on the
+# head, which is worse than a cancelled check that we rerun. The real fix is a ci-gate input
+# (bead slopvac-8l4.23.177.20).
 concurrency:
   group: >-
     ${{ github.event_name == 'pull_request' &&
     format('title-pr-{0}', github.event.pull_request.number) ||
     format('title-{0}-{1}', github.sha, github.run_id) }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   pr-title:

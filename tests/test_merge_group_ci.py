@@ -698,8 +698,10 @@ def test_the_title_check_reruns_on_a_retitle_and_reports_in_the_queue():
     entry = {**MERGE_GROUP, "sha": "c" * 40, "run_id": 11}
     assert render(group, flat(entry)) == "title-" + "c" * 40 + "-11"
     cancels = workflow["concurrency"]["cancel-in-progress"]
-    # A superseded title run finishes instead of leaving a cancelled `pr-title / check` on the head.
-    assert cancels == "false"
+    # `false` would serialize runs but admit a stale edit after a newer one, and its old verdict
+    # would land on the head; a cancelled check is rerun instead (bead slopvac-8l4.23.177.20).
+    assert evaluate(cancels, ctx(PULL_REQUEST)) == "true"
+    assert evaluate(cancels, ctx(MERGE_GROUP)) == "false"
 
 
 def test_ci_gate_leaves_the_title_check_to_pr_title_yml():
