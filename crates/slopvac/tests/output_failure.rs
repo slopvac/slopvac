@@ -82,9 +82,14 @@ fn lint_report_write_and_flush_failures_exit_2_with_a_code() {
     let dir = tempfile::tempdir().expect("tempdir");
     let doc = dir.path().join("doc.md");
     std::fs::write(&doc, "one two\n").expect("write");
+    // An explicit config keeps the run off the repository's own `slopvac.toml`, which the
+    // working directory would otherwise select, and off its plugins.
+    let config = dir.path().join("slopvac.toml");
+    std::fs::write(&config, "schema_version = 3\n").expect("config");
+    let config = config.to_str().expect("utf-8 path");
     let doc = doc.to_str().expect("utf-8 path");
     for format in ["text", "json"] {
-        let args = ["lint", doc, "--format", format];
+        let args = ["lint", doc, "--config", config, "--format", format];
         let (code, stderr) = run(&args, &mut FailingWriter);
         assert_eq!(code, ExitCode::from(2), "write {format}");
         assert!(stderr.starts_with("error[output-failed]: "), "{stderr}");

@@ -473,7 +473,10 @@ fn a_migrated_project_loads_its_blocklist() {
         fs::read_to_string(dir.path().join("words.toml")).expect("blocklist"),
         "schema_version = 3\n\n[[entries]]\nword = \"synergize\"\npos = \"verb\"\nreason = \"Business jargon.\"\n"
     );
+    // The project is the working directory, so the run reads its config and not the
+    // repository's own `slopvac.toml`.
     slopvac()
+        .current_dir(dir.path())
         .env("NO_COLOR", "1")
         .args(["lint", "--format", "json"])
         .arg(&doc)
