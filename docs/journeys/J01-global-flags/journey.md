@@ -35,7 +35,7 @@ printf 'profile = "normal"\n' > legacy.toml
 
 ## Steps
 
-### S1 — Turn offline mode on with a flag {#S1}
+### S1 -- Turn offline mode on with a flag {#S1}
 
 - **Do:** ask `doctor` for its JSON report with `--offline`, with `SLOPVAC_OFFLINE` unset. Then lint the clean file with the flag after the subcommand name. Both calls keep two guards: the flag and `SLOPVAC_NO_UPDATE_CHECK=1`.
 
@@ -51,7 +51,7 @@ rc=0; env -u SLOPVAC_OFFLINE "$SLOPVAC" lint --offline clean.md --json > l.json 
 - **Expect (negative):** the sources list holds no `env` and no `config`.
 - **Trace:** `docs/contract/policies.md` section 1.3, `docs/contract/doctor.md` section 2.2.
 
-### S2 — Turn offline mode on with SLOPVAC_OFFLINE {#S2}
+### S2 -- Turn offline mode on with SLOPVAC_OFFLINE {#S2}
 
 - **Do:** ask `doctor` for its JSON report with `SLOPVAC_OFFLINE=1` and no flag, and read the offline and update sections.
 
@@ -65,7 +65,7 @@ rc=0; env SLOPVAC_OFFLINE=1 "$SLOPVAC" doctor --json > d.json || rc=$?; echo "ex
 - **Expect (negative):** the sources list holds no `flag`, because the run passed no flag.
 - **Trace:** `docs/contract/policies.md` section 1.3, `docs/contract/doctor.md` sections 2.1 and 2.2.
 
-### S3 — Keep offline mode sticky {#S3}
+### S3 -- Keep offline mode sticky {#S3}
 
 - **Do:** turn offline mode on in a config with `[network] offline = true`. Then try to turn it off with `SLOPVAC_OFFLINE=0`. Then look for a flag that turns it off.
 
@@ -83,7 +83,7 @@ sv_run "online" rc.out "$SLOPVAC" --online doctor; "$VENV/bin/python" "$JREP" co
 - **Expect (negative):** no report gives `false` for `offline.effective` when the config sets offline mode.
 - **Trace:** `docs/contract/policies.md` section 1.3 ("Offline is sticky"), `docs/contract/config.md` section 1.2.
 
-### S5 — Choose color with --color on a pipe {#S5}
+### S5 -- Choose color with --color on a pipe {#S5}
 
 - **Do:** run a failing lint with `--format pretty` and each `--color` value, counting the output lines that hold an escape byte. Then run it with `--color always` and no format, and compare it with `--format text`. Then give an unknown value.
 
@@ -102,7 +102,7 @@ sv_run "sometimes" rc.out "$SLOPVAC" lint slop.md --color sometimes; "$VENV/bin/
 - **Expect (negative):** `--color always` does not switch the default format from `text` to `pretty` on a pipe.
 - **Trace:** `docs/contract/policies.md` section 2.1 and section 2.2 (format choice).
 
-### S6 — Color on a terminal by default {#S6}
+### S6 -- Color on a terminal by default {#S6}
 
 - **Do:** run the failing lint under a pseudo-terminal, with `TERM` set, with and without `--color never`, and with `TERM=dumb`.
 
@@ -120,7 +120,7 @@ sv_run "terminal TERM=dumb:" sv.out env TERM=dumb sh "$SV_PTY" "$SLOPVAC" lint s
 - **Expect (negative):** `--color never` leaves no escape byte even on a terminal.
 - **Trace:** `docs/contract/policies.md` section 2.1, rule 4 (stdout is a terminal and `TERM` is not `dumb`).
 
-### S7 — Turn color off with --no-color {#S7}
+### S7 -- Turn color off with --no-color {#S7}
 
 - **Do:** compare `--no-color` with `--color never`, on a pipe and on a terminal. Then give both flags.
 
@@ -139,7 +139,7 @@ sv_run "both flags:" sv.out "$SLOPVAC" lint slop.md --format pretty --color alwa
 - **Expect (negative):** `--no-color` does not change the findings, the score or the exit code.
 - **Trace:** `docs/contract/policies.md` section 2.1 (`--no-color` stays as an alias for `--color never`), `docs/reference/cli.md`.
 
-### S8 — Honor NO_COLOR {#S8}
+### S8 -- Honor NO_COLOR {#S8}
 
 - **Do:** set `NO_COLOR` on a terminal, set it to an empty value, and set it together with `--color always`.
 
@@ -156,7 +156,7 @@ sv_run "NO_COLOR=1 with --color always:" sv.out env NO_COLOR=1 "$SLOPVAC" lint s
 - **Expect (negative):** `NO_COLOR=1` does not remove the findings or change the exit code.
 - **Trace:** `docs/contract/policies.md` section 2.1, rules 1 and 2.
 
-### S9 — Force color with CLICOLOR_FORCE and FORCE_COLOR {#S9}
+### S9 -- Force color with CLICOLOR_FORCE and FORCE_COLOR {#S9}
 
 - **Do:** force color on a pipe with each variable. Then set `NO_COLOR` beside `FORCE_COLOR`, and `--color never` beside `CLICOLOR_FORCE`.
 
@@ -174,7 +174,7 @@ sv_run "CLICOLOR_FORCE=1 --color never:" sv.out env CLICOLOR_FORCE=1 "$SLOPVAC" 
 - **Expect (negative):** forcing color on a pipe does not change the default format.
 - **Trace:** `docs/contract/policies.md` section 2.1, rules 1 to 3.
 
-### S10 — Keep machine formats free of escape bytes {#S10}
+### S10 -- Keep machine formats free of escape bytes {#S10}
 
 - **Do:** write the report in every built-in format except `pretty` and `full`, with `--color always` and `CLICOLOR_FORCE=1`, and count the escape bytes.
 
@@ -188,7 +188,7 @@ for f in text json github sarif rdjsonl codeclimate junit checkstyle markdown ht
 - **Expect (negative):** no format other than `pretty` and `full` carries a terminal escape sequence, whatever the color setting.
 - **Trace:** `docs/contract/policies.md` section 2.1 ("Color styles only the `pretty` and `full` formats").
 
-### S11 — Exit 0 on a pass {#S11}
+### S11 -- Exit 0 on a pass {#S11}
 
 - **Do:** lint the clean file as JSON, print the help and print the version. Compare the version with the one that `doctor` reports.
 
@@ -206,7 +206,7 @@ v=$("$VENV/bin/python" "$JREP" get d.json slopvac.version | tr -d '"'); [ "$(cat
 - **Expect (negative):** the passing run writes nothing to standard error that carries an `error[` code.
 - **Trace:** `slopvac --help` ("Exit codes: 0 pass"), `docs/contract/lint-report.md` ("summary.passed ... exactly when `lint` exits 0"), `docs/contract/doctor.md` section 2.
 
-### S12 — Exit 1 when a gate fails {#S12}
+### S12 -- Exit 1 when a gate fails {#S12}
 
 - **Do:** lint the file with the vendor-speak and the unsupported claim, as JSON.
 
@@ -221,7 +221,7 @@ rc=0; "$SLOPVAC" lint slop.md --json > l.json 2> l.err || rc=$?; echo "exit=$rc"
 - **Expect (negative):** the run prints no `error[` code, because a failed gate is not an incomplete run.
 - **Trace:** `slopvac --help` ("1 a gate failed"), `docs/contract/lint-report.md`.
 
-### S13 — Exit 2 for an incomplete run or an invalid call {#S13}
+### S13 -- Exit 2 for an incomplete run or an invalid call {#S13}
 
 - **Do:** lint a file that does not exist, pass an unknown flag, pass two format shorthands, and lint with a config that has no `schema_version`.
 
@@ -238,7 +238,7 @@ sv_run "legacy config" rc.out "$SLOPVAC" lint clean.md --config legacy.toml; "$V
 - **Expect (negative):** none of the four runs exits 1.
 - **Trace:** `slopvac --help` ("2 the run was incomplete or the invocation was invalid"), `docs/contract/config.md` section 5, `docs/contract/policies.md` section 2.2 (a second shorthand is a usage error).
 
-### S14 — Let an incomplete run outrank a pass {#S14}
+### S14 -- Let an incomplete run outrank a pass {#S14}
 
 - **Do:** lint the clean file together with a file that does not exist, as JSON.
 
@@ -252,7 +252,7 @@ rc=0; "$SLOPVAC" lint clean.md missing.md --json > l.json 2> l.err || rc=$?; ech
 - **Expect (negative):** the run does not exit 0, and `summary.passed` is not `true`, although the one file it read passed.
 - **Trace:** `docs/contract/lint-report.md` ("summary.passed ... true only when the run is complete"), `docs/contract/policies.md` section 3.5.
 
-### S15 — Refuse a plugin search offline, with egress denied {#S15}
+### S15 -- Refuse a plugin search offline, with egress denied {#S15}
 
 - **Do:** run `plugins search` under `"$DENY"`, once with `--offline` and once with `SLOPVAC_OFFLINE=1`, with the other source of offline mode unset. The wrapper takes the network down, so a regressed offline guard cannot reach the live plugin registry.
 
@@ -267,7 +267,7 @@ sv_run "env" sv.out "$DENY" env SLOPVAC_OFFLINE=1 "$SLOPVAC" plugins search term
 - **Expect (negative):** neither run exits 0 or prints a search result. Without the offline guard, the same command under `"$DENY"` ends with another code, so the step fails when the guard regresses.
 - **Trace:** `docs/contract/policies.md` section 1.3 (a command that needs the network exits 2 with `offline-network-needed`, and `plugins search` opens no connection), `docs/contract/plugin-index.md` section 9.
 
-### S16 — Run doctor online, with egress denied {#S16}
+### S16 -- Run doctor online, with egress denied {#S16}
 
 - **Do:** ask `doctor` for its JSON report with every offline source and the update guard removed, under `"$DENY"`. This is the online baseline: offline mode is off and the update check is enabled, and no run can reach live release metadata.
 
@@ -281,7 +281,7 @@ rc=0; env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK "$DENY" "$SLOPVAC" docto
 - **Expect (negative):** the run reports no source of offline mode and does not set `ok` to false because the network is down.
 - **Trace:** `docs/contract/policies.md` section 1.3, `docs/contract/doctor.md` sections 2.1 and 2.2.
 
-### S17 — Accept the global flags on every command {#S17}
+### S17 -- Accept the global flags on every command {#S17}
 
 - **Do:** test each global flag in each position on its own, with a control for each. Part 1 reads `offline.sources` from `doctor` with `SLOPVAC_OFFLINE` unset, so an inherited offline mode cannot hide a dropped `--offline`. Part 2 counts the escape bytes of a failing lint with `CLICOLOR_FORCE=1`, which forces color unless a flag turns it off. Part 3 runs each local command that this journey does not lint with, once per flag and position. Every run is under `"$DENY"`.
 
@@ -314,7 +314,7 @@ done
 - **Expect (negative):** the control of part 1 does not report `flag`, so a source that no flag set cannot satisfy the position checks. The control of part 2 has escape bytes, so a count of 0 proves that the flag removed them. No run exits 2 with the code `usage`, so no command refuses a global flag in either position.
 - **Trace:** `slopvac --help` (`--offline`, `--color` and `--no-color` are global options), `docs/contract/policies.md` sections 1.3 and 2.1, `docs/reference/cli.md`.
 
-### S18 — Combine the flag, the variable and the config, with egress denied {#S18}
+### S18 -- Combine the flag, the variable and the config, with egress denied {#S18}
 
 - **Do:** under `"$DENY"`, read the offline state from `doctor --json` in a project that sets `[network] offline = true`, and in a project that does not, with each of the three sources alone and with all three together. Run `plugins search` with each source alone.
 
@@ -340,7 +340,7 @@ done
 - **Expect (negative):** no run reaches the network, because `"$DENY"` closes it, and no source turns offline mode off (S3).
 - **Trace:** `docs/contract/policies.md` section 1.3 (the flag, `SLOPVAC_OFFLINE` and `[network] offline` each turn offline mode on; nothing turns it off), `docs/contract/doctor.md` section 2.2 (the sources list).
 
-### S19 — Compare colored and uncolored output of a refusal {#S19}
+### S19 -- Compare colored and uncolored output of a refusal {#S19}
 
 - **Do:** run a refusal with `--color always`, `--color never` and `--no-color`, and compare standard error byte for byte. Then run `lint --format pretty` with `--color always` and `--color never` and compare standard output.
 

@@ -35,7 +35,7 @@ printf '# R and D\n\nThe seamless step is "robust" & <fast>.\n' > 'r&d.md'
 
 ## Steps
 
-### S1 — Print findings as text {#S1}
+### S1 -- Print findings as text {#S1}
 
 - **Do:** lint the three files with `--format text`. Count the finding lines, and compare the count with the JSON summary.
 
@@ -53,7 +53,7 @@ grep -cE '^b\.md:[0-9]+:[0-9]+ ' t.txt || true
 - **Expect (negative):** `t.txt` holds no escape byte and no padding between the fields.
 - **Trace:** `docs/contract/lint-report.md` ("Human formats", `text`).
 
-### S2 — Print findings as pretty {#S2}
+### S2 -- Print findings as pretty {#S2}
 
 - **Do:** lint with `--format pretty` on a pipe.
 
@@ -69,7 +69,7 @@ grep -cE '^ *[0-9]+:[0-9]+ +(error|warning|suggestion) ' p.txt || true
 - **Expect (negative):** `p.txt` holds no escape byte, because standard output is a pipe.
 - **Trace:** `docs/contract/policies.md` section 2.2 (`pretty`), `docs/contract/lint-report.md`.
 
-### S3 — Print findings as full {#S3}
+### S3 -- Print findings as full {#S3}
 
 - **Do:** lint with `--format full` and read the quoted source.
 
@@ -85,7 +85,7 @@ grep -cE '^ *\| *\^+' f.txt || true
 - **Expect (negative):** the output has no escape byte on a pipe.
 - **Trace:** `docs/contract/policies.md` section 2.2 (`full`), `docs/contract/lint-report.md`.
 
-### S4 — Write JSON {#S4}
+### S4 -- Write JSON {#S4}
 
 - **Do:** write JSON with `--format json` and with `--json`, and compare the bytes. Parse the report.
 
@@ -110,7 +110,7 @@ EOF
 - **Expect (negative):** the output holds no text before or after the JSON document, so it parses as one value.
 - **Trace:** `docs/contract/lint-report.md` ("Read a report"), `docs/reference/cli.md` (`--json`).
 
-### S5 — Write GitHub annotations {#S5}
+### S5 -- Write GitHub annotations {#S5}
 
 - **Do:** write annotations with `--format github` and `--github`, and compare the bytes.
 
@@ -129,7 +129,7 @@ grep -c '^::' g1.txt || true
 - **Expect (negative):** no annotation names `b.md`, which is clean.
 - **Trace:** `docs/contract/lint-report.md` ("Root notices in other formats").
 
-### S6 — Write SARIF {#S6}
+### S6 -- Write SARIF {#S6}
 
 - **Do:** write SARIF with `--format sarif` and `--sarif`, compare the bytes, and parse the log.
 
@@ -154,7 +154,7 @@ EOF
 - **Expect (negative):** no result names `b.md`.
 - **Trace:** `docs/contract/lint-report.md` ("SARIF"), `docs/reference/cli.md` (`--sarif`).
 
-### S7 — Write reviewdog diagnostics {#S7}
+### S7 -- Write reviewdog diagnostics {#S7}
 
 - **Do:** write `rdjsonl` with `--format rdjsonl` and `--rdjsonl`, compare the bytes, and parse each line.
 
@@ -176,7 +176,7 @@ EOF
 - **Expect (negative):** no line is blank or holds more than one JSON value, and no row names `b.md`.
 - **Trace:** `docs/contract/lint-report.md` ("Root notices in other formats", `rdjsonl` row), `docs/reference/cli.md` (`--rdjsonl`).
 
-### S8 — Write Code Climate issues {#S8}
+### S8 -- Write Code Climate issues {#S8}
 
 - **Do:** write `codeclimate` with `--format codeclimate` and `--codeclimate`, compare the bytes, and parse the array.
 
@@ -198,7 +198,7 @@ EOF
 - **Expect (negative):** the file holds one JSON array and no other text, and no issue names `b.md`.
 - **Trace:** `docs/contract/lint-report.md` ("Root notices in other formats", `codeclimate` row, "Fingerprints").
 
-### S9 — Write JUnit XML {#S9}
+### S9 -- Write JUnit XML {#S9}
 
 - **Do:** write `junit` for the three files with `--format junit` and `--junit`, compare the bytes, and parse the XML.
 
@@ -221,7 +221,7 @@ grep -c 'r&amp;d.md' u1.xml || true
 - **Expect (negative):** the file holds no raw `&` before a name character, because the path is escaped.
 - **Trace:** `docs/contract/lint-report.md` ("Root notices in other formats", `junit` row), `docs/reference/cli.md` (`--junit`).
 
-### S10 — Write Checkstyle XML {#S10}
+### S10 -- Write Checkstyle XML {#S10}
 
 - **Do:** write `checkstyle` for the three files with `--format checkstyle` and `--checkstyle`, compare the bytes, and parse the XML.
 
@@ -244,7 +244,7 @@ EOF
 - **Expect (negative):** the `b.md` element holds no `error`, and the parse does not fail on the `&` in `r&d.md`.
 - **Trace:** `docs/contract/lint-report.md` ("Root notices in other formats", `checkstyle` row), `docs/reference/cli.md` (`--checkstyle`).
 
-### S11 — Write Markdown {#S11}
+### S11 -- Write Markdown {#S11}
 
 - **Do:** write `markdown` with `--format markdown` and `--markdown`, compare the bytes, and count the table rows.
 
@@ -263,7 +263,7 @@ sv_run "" sv.out "$SLOPVAC" lint a.md b.md --format json; cat sv.out | "$VENV/bi
 - **Expect (negative):** the document has no escape byte and no HTML tag from the findings.
 - **Trace:** `docs/contract/lint-report.md` ("Root notices in other formats", `markdown, html` row), `docs/reference/cli.md` (`--markdown`).
 
-### S12 — Write HTML {#S12}
+### S12 -- Write HTML {#S12}
 
 - **Do:** write `html` with `--format html` and `--html`, compare the bytes, and check the structure that policies section 2.3 requires.
 
@@ -287,7 +287,7 @@ grep -c 'r&amp;d.md' h1.html || true
 - **Expect (negative):** the page has no JavaScript and no remote font, script or image.
 - **Trace:** `docs/contract/policies.md` section 2.3, `docs/reference/cli.md` (`--html`).
 
-### S13 — Follow the default format rule {#S13}
+### S13 -- Follow the default format rule {#S13}
 
 - **Do:** run `lint` with no format on a pipe, with `--out`, with `--open`, and on a terminal. Then give a shorthand beside `--format`, two shorthands, and `--open` with a shorthand other than `--html`.
 
@@ -317,7 +317,7 @@ sv_run "--full" rc.out "$SLOPVAC" lint a.md --full; "$VENV/bin/python" "$JREP" c
 - **Expect (negative):** the run with `--out` and no format writes no `text` lines to the file, and the terminal run does not print the `text` form. Step S5 of J01 covers `--color always` on a pipe.
 - **Trace:** `slopvac lint --help` (`--format`), `docs/contract/policies.md` section 2.2 (format order), `docs/contract/lint-report.md` ("Human formats").
 
-### S14 — Write an empty report for a clean file {#S14}
+### S14 -- Write an empty report for a clean file {#S14}
 
 - **Do:** lint only the clean file in every machine format, and check the exit code and the empty result.
 
@@ -338,7 +338,7 @@ grep -c . e.github e.rdjsonl || true
 - **Expect (negative):** no format prints a `FAIL` verdict or a finding row for the clean file.
 - **Trace:** `docs/contract/lint-report.md` ("summary.passed ... exactly when `lint` exits 0").
 
-### S15 — Select a plugin reporter only through [hooks] {#S15}
+### S15 -- Select a plugin reporter only through [hooks] {#S15}
 
 - **Do:** ask for the reporter format `plugin:<plugin>:<hook>` with no `[hooks]` table, give a selector with no hook name, and then list a reporter in `[hooks] reporters` that no installed plugin declares and select it and another hook.
 

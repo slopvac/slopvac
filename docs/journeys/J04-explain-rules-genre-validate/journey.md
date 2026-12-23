@@ -45,7 +45,7 @@ printf 'schema_version = 3\nbogus_key = 1\n' > bad.toml
 
 ## Steps
 
-### S1 — Explain a rule as text {#S1}
+### S1 -- Explain a rule as text {#S1}
 
 - **Do:** explain a rule by its qualified ID as text, and check that the text carries the fields of the JSON explanation.
 
@@ -64,7 +64,7 @@ LC_ALL=C grep -c "$(printf '\033')" e.txt || true
 - **Expect (negative):** the output holds no lint finding and no escape byte.
 - **Trace:** `docs/reference/rules.md` (entry of `core:prose-inflation.slop-lexicon`: kind, ships as, scope, fix, suppressible with), `docs/reference/cli.md`.
 
-### S2 — Explain a rule as JSON and Markdown {#S2}
+### S2 -- Explain a rule as JSON and Markdown {#S2}
 
 - **Do:** write the explanation with `--format json`, `--json`, `--format md` and `--md`. Compare the bytes of each pair and parse the JSON.
 
@@ -88,7 +88,7 @@ grep -cE '^- (Kind|Severity|Scope|Fix):' x1.md || true
 - **Expect (negative):** the JSON file holds one document and no other text.
 - **Trace:** `docs/reference/rules.md`, `docs/contract/policies.md` section 3.2 (`schema_version`), `docs/reference/cli.md` (`--json`, `--md`).
 
-### S3 — Explain a rule under a config {#S3}
+### S3 -- Explain a rule under a config {#S3}
 
 - **Do:** explain the same rule in a directory that has a config that lowers it, with the nearest config and with `--config`.
 
@@ -105,7 +105,7 @@ for f in x3a x3b x3c x3d; do echo "$f $("$VENV/bin/python" "$JREP" get $f.json s
 - **Expect (negative):** no run fails, and the explanation runs write no file of their own.
 - **Trace:** `docs/contract/config.md` section 2 (nearest config, `--config`), `docs/reference/cli.md` (`--config`).
 
-### S4 — Refuse an unknown rule {#S4}
+### S4 -- Refuse an unknown rule {#S4}
 
 - **Do:** explain a rule that does not exist, a 2.x ID without a plugin prefix, a call with no rule and an unknown format.
 
@@ -122,7 +122,7 @@ sv_run "format" rc.out "$SLOPVAC" explain core:prose-inflation.slop-lexicon --fo
 - **Expect (negative):** no run prints an explanation or exits 0 or 1.
 - **Trace:** `docs/contract/config.md` section 4 (qualified IDs), `docs/migrate-2-to-3.md`.
 
-### S5 — List all rules {#S5}
+### S5 -- List all rules {#S5}
 
 - **Do:** list every rule as text and as JSON, then count the rows, the rules and the categories.
 
@@ -139,7 +139,7 @@ awk '$1 ~ /^core:/ && NF < 5' r.txt | wc -l | tr -d ' '
 - **Expect (negative):** the list holds no rule of a plugin other than `core`, because the project loads none.
 - **Trace:** `docs/reference/rules.md` (opening paragraph), `docs/reference/cli.md`. The category `spelling` became its own core category in #1229, which makes 29.
 
-### S6 — Filter rules by category {#S6}
+### S6 -- Filter rules by category {#S6}
 
 - **Do:** list one category, then two categories, then a category and a kind, as JSON.
 
@@ -155,7 +155,7 @@ c() { "$VENV/bin/python" -c 'import json,sys; r=json.load(sys.stdin)["rules"]; p
 - **Expect (negative):** the first list holds no rule of another category.
 - **Trace:** `docs/reference/cli.md` (`--category`: only this category, repeatable; `--kind`), `docs/reference/rules.md`.
 
-### S7 — Filter rules by match kind {#S7}
+### S7 -- Filter rules by match kind {#S7}
 
 - **Do:** list each match kind as JSON, add the counts and compare them with the total. Then name an unknown kind.
 
@@ -171,7 +171,7 @@ sv_run "nosuch" rc.out "$SLOPVAC" rules --kind nosuch; "$VENV/bin/python" "$JREP
 - **Expect (negative):** no rule is counted under two kinds, which the sum shows.
 - **Trace:** `docs/reference/rules.md` (72 judgement rules), `docs/reference/cli.md` (`--kind`).
 
-### S8 — Filter rules by genre {#S8}
+### S8 -- Filter rules by genre {#S8}
 
 - **Do:** list the rules for three genres that extend no other genre, and compare the categories of each list with the categories whose `recommended_for` names that genre. Then add `--include-excluded`.
 
@@ -188,7 +188,7 @@ done
 - **Expect (negative):** a category whose `recommended_for` does not name the genre never appears in the list for that genre, and `--include-excluded` never drops a rule.
 - **Trace:** `docs/contract/rules.md` ("`recommended_for` is only a filter of `slopvac rules --genre`", `applies_to.genres`), `docs/reference/cli.md`.
 
-### S9 — List rules for every shipped genre {#S9}
+### S9 -- List rules for every shipped genre {#S9}
 
 - **Do:** list the rules for each of the 12 shipped genres. `security` has no detection signals, so `genre` never scores it, but it is a valid `--genre` value.
 
@@ -201,7 +201,7 @@ for g in consumer reference change-comms internal informal ui-copy agent-instruc
 - **Expect (negative):** no genre exits 2.
 - **Trace:** `docs/reference/cli.md` (`--genre`: only rules in categories recommended for this genre or a genre it extends), `docs/contract/rules.md` (a genre inherits the recommendations of the genres it extends).
 
-### S10 — Write the rule list as JSON and Markdown {#S10}
+### S10 -- Write the rule list as JSON and Markdown {#S10}
 
 - **Do:** write the list with `--format json`, `--json`, `--format md` and `--md`, compare each pair, and parse the JSON. Then lower one rule in a config and list it again.
 
@@ -222,7 +222,7 @@ for c in "" "--config warn/slopvac.toml"; do "$SLOPVAC" rules --category prose-i
 - **Expect (negative):** the list runs write no file of their own.
 - **Trace:** `docs/reference/cli.md` (`--json`, `--md`, `--config`), `docs/contract/config.md` section 2 (`--config`).
 
-### S11 — Print the genre of files {#S11}
+### S11 -- Print the genre of files {#S11}
 
 - **Do:** print the genre of four files: a release-notes file, a plain file, a file with a front matter genre, and a file named by a `[[genres]]` block. Compare each with the JSON lint report. Then name a missing file, and give no file.
 
@@ -245,7 +245,7 @@ sv_run "no file" rc.out "$SLOPVAC" genre; "$VENV/bin/python" "$JREP" codes rc.ou
 - **Expect (negative):** the `genre` command prints no lint finding, and its genre never differs from the one that `lint` applies.
 - **Trace:** `docs/contract/config.md` section 3 (front matter `genre`), section 4 (`[[genres]]`), `docs/contract/lint-report.md` (genre `source`: `explicit`, `detected`, `default`), `docs/reference/cli.md`.
 
-### S12 — Assign a genre from the command line {#S12}
+### S12 -- Assign a genre from the command line {#S12}
 
 - **Do:** assign a genre to a glob, assign an unknown genre, and give a malformed assignment. Check that no file changes.
 
@@ -263,7 +263,7 @@ sv_run "malformed" rc.out "$SLOPVAC" genre docs/plain.md --assign x; "$VENV/bin/
 - **Expect (negative):** `--assign` writes no `[[genres]]` block and writes nothing else to disk.
 - **Trace:** `docs/reference/cli.md` (`--assign`: assign a genre to files that match a glob, as a `[[genres]]` block would).
 
-### S13 — Validate documents {#S13}
+### S13 -- Validate documents {#S13}
 
 - **Do:** validate three good documents, and then each file with a known problem on its own.
 
@@ -278,7 +278,7 @@ for f in fm-denied fm-unknown dir-bad fm-badgenre; do sv_run "$f:" rc.out "$SLOP
 - **Expect (negative):** `validate` does not lint: no run exits 1 because of a finding, and the good run passes although none of its files is checked for prose.
 - **Trace:** `slopvac validate --help` (check config, front matter and inline directives without linting), `docs/contract/config.md` sections 3 and 4.
 
-### S14 — Validate the config alone {#S14}
+### S14 -- Validate the config alone {#S14}
 
 - **Do:** run `validate` with no path in a directory with a valid config, without a config and with an invalid config.
 
@@ -296,7 +296,7 @@ sv_run "invalid" "$JROOT/work/j04/rc.out" "$SLOPVAC" validate; "$VENV/bin/python
 - **Expect (negative):** no run lints a document, because no path was given.
 - **Trace:** `slopvac validate --help` (none checks the config alone), `docs/contract/config.md` section 4 (unknown keys are errors with file, line and column).
 
-### S15 — Validate with a chosen config {#S15}
+### S15 -- Validate with a chosen config {#S15}
 
 - **Do:** validate a document whose front matter sets a genre. Use the nearest config that forbids it, then `--config` with a config that allows it.
 
@@ -311,7 +311,7 @@ sv_run "--config" rc.out "$SLOPVAC" validate --config ../good/slopvac.toml doc.m
 - **Expect (negative):** the second run does not read `strict/slopvac.toml`.
 - **Trace:** `docs/reference/cli.md` (`--config`: use this config for every file and skip discovery), `docs/contract/config.md` section 3.
 
-### S16 — Print the JSON Schemas {#S16}
+### S16 -- Print the JSON Schemas {#S16}
 
 - **Do:** print the config schema and the front matter schema, and name an unknown schema.
 
@@ -327,7 +327,7 @@ sv_run "unknown" rc.out "$SLOPVAC" validate --schema nope; "$VENV/bin/python" "$
 - **Expect (negative):** `--schema` checks no file.
 - **Trace:** `docs/reference/cli.md` (`--schema`: print a JSON Schema for editors and exit).
 
-### S17 — Validate quietly {#S17}
+### S17 -- Validate quietly {#S17}
 
 - **Do:** validate a good file and a bad file with `--quiet`.
 
@@ -343,7 +343,7 @@ cat q1.txt q1.err | "$VENV/bin/python" "$JREP" codes -
 - **Expect (negative):** `--quiet` does not hide a problem.
 - **Trace:** `docs/reference/cli.md` (`--quiet`: print problems only).
 
-### S18 — Find the 3.0 schema ids and rule pages {#S18}
+### S18 -- Find the 3.0 schema ids and rule pages {#S18}
 
 - **Do:** read the `$id` of both schemas, look for the `[hooks]` table in the config schema, and read the page URL of a rule from `explain --json` and `rules --json`.
 

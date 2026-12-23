@@ -52,7 +52,7 @@ One paragraph: what the user is trying to accomplish and what "done" means.
 - P1: ... (each precondition gets a stable P-id)
 
 ## Steps
-### S1 — Imperative step title {#S1}
+### S1 -- Imperative step title {#S1}
 - **Do:** what the user does, interface-agnostic.
 - **Expect:** observable outcome(s). Every Expect is an assertion.
 - **Expect (negative):** what must NOT happen, when trust depends on it.

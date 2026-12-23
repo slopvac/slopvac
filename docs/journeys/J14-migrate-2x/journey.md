@@ -66,7 +66,7 @@ printf 'The parser reads one file.\n' > rm/a.md
 
 ## Steps
 
-### S1 — Find the 2.x surfaces {#S1}
+### S1 -- Find the 2.x surfaces {#S1}
 
 - **Do:** look in `p1` and `p2` for the surfaces that the guide names: a `.slopvac.toml`, a `[tool.slopvac]` table, a `slopvac-allow` directive with an unqualified rule id and the steering markers. Then lint a file in `p1` and one in `p2` before any migration, each with a JSON report.
 
@@ -92,7 +92,7 @@ docs "$REPORT"
 - **Expect (negative):** neither run lints a file: no `D` line prints, and each report counts 0 documents.
 - **Trace:** `docs/migrate-2-to-3.md` (1. Find the 2.x surfaces; a 2.x config makes every command that reads config exit 2 with `config-legacy-version`), `docs/contract/config.md` (section 5: discovery treats `.slopvac.toml` and `[tool.slopvac]` as 2.x configs).
 
-### S2 — Preview the migration {#S2}
+### S2 -- Preview the migration {#S2}
 
 - **Do:** run `slopvac migrate` in `p1`, with no option, and keep its standard output apart from its standard error. Take a snapshot of the project before and after. Then apply the preview as a patch to a copy of `p1`, run `migrate --write` in another copy, and compare the two copies.
 
@@ -126,7 +126,7 @@ echo "the preview is the write"
 - **Expect (negative):** the preview changes no file by path or content and creates no `.slopvac` directory. A preview whose hunk text differs from what the write stores fails the last comparison, whatever its headers say.
 - **Trace:** `docs/migrate-2-to-3.md` (2. Preview: it prints a diff and the finding count of each rule that changed, exits 0 and writes nothing).
 
-### S3 — Resolve the blockers {#S3}
+### S3 -- Resolve the blockers {#S3}
 
 - **Do:** run `slopvac migrate` in `p3`, whose config holds an unknown key `bogus` on line 2, `vale.enabled = true` on line 5, `vale.binary` on line 6 and an unknown rule on line 9. Then replace the config with one that holds only a known rule and preview again. Then run `migrate` in `p4`, which holds a removed category and a removed rule, and in `p5`, which holds two config files.
 
@@ -169,7 +169,7 @@ grep -o 'error\[migrate-config-conflict\]' "$OUT"
 - **Expect (negative):** the blocker run lists all four settings in one run, and writes nothing. The `p4` run and the `p3` run after the fix exit 0, not 2.
 - **Trace:** `docs/migrate-2-to-3.md` (3. Resolve blockers; a 2.x category with no rules or a removed rule is dropped with `migrate-category-removed` or `migrate-rule-removed` and exit 0; `migrate-config-conflict`: one directory holds more than one config source), `docs/contract/config.md` (section 5).
 
-### S4 — Apply the migration {#S4}
+### S4 -- Apply the migration {#S4}
 
 - **Do:** run `slopvac migrate --write` in `p1`, and read the new config, the directive, the steering block and the backup. Lint a file. Then run `migrate --write` in `p2`.
 
@@ -203,7 +203,7 @@ tq slopvac.toml
 - **Expect (negative):** the migrated steering file differs from its 2.x text. The `pyproject.toml` of `p2` keeps the table `[tool.other]` and its value, and the directive is not rewritten to any other rule.
 - **Trace:** `docs/migrate-2-to-3.md` (4. Apply: it copies each replaced file to `.slopvac/migrate-backup/<UTC time>/`, keeps comments and key order, moves `.slopvac.toml` and `[tool.slopvac]` into `slopvac.toml` and adds `schema_version = 3`, renames categories and rules, moves `locale.default` to `locale` and `locale.allow` to `terms.allow`, deletes a `[vale]` table with `enabled = false`, qualifies the rule id, replaces the steering block), `docs/contract/config.md` (section 5.2).
 
-### S5 — Keep the 2.x gates with `--preserve-behavior` {#S5}
+### S5 -- Keep the 2.x gates with `--preserve-behavior` {#S5}
 
 - **Do:** run `migrate --preserve-behavior` in `p6`, which sets the `strict` profile and an override with the `relaxed` profile for `docs/api/**`. Apply it, read the config and lint the two documents. Then run it in `p6b`, whose override has two patterns.
 
@@ -229,7 +229,7 @@ echo "overlap wrote no slopvac.toml"
 - **Expect (negative):** neither the preview nor the refused `p6b` run writes a `slopvac.toml`.
 - **Trace:** `docs/migrate-2-to-3.md` (4. Apply: `--preserve-behavior` keeps the 2.x gates with the `core:legacy-<profile>` style; each override needs one pattern, and others fail with `migrate-override-overlap`), `docs/hooks.md` (the strict gate is `profile = "strict"` with `styles = ["core:legacy-strict"]`).
 
-### S6 — Verify and undo {#S6}
+### S6 -- Verify and undo {#S6}
 
 - **Do:** in `p1`, run `migrate` again. Add a second steering file and run `migrate --write`. Run `migrate --restore` and compare the project with its snapshot from S2. Write again, change a migrated file, and run `--restore` and then `--restore --force`. In `p7`, which has a `.slopvac/` directory of its own, write and restore.
 
@@ -283,7 +283,7 @@ ls .slopvac
 - **Expect (negative):** the stopped second write leaves `CLAUDE.md` with its old steering text (the count of `old` lines is `1`). The stopped restore changes no file, no byte of the edited `docs/a.md` and no directory, and the restore deletes the backup directory and keeps `.slopvac/keep.txt`.
 - **Trace:** `docs/migrate-2-to-3.md` (5. Verify and undo: `--restore` uses the backup of the last write, restores backed-up files, removes created files and deletes the backup; it keeps a `.slopvac/` directory you had before; without `--force` a changed file stops it with `migrate-file-changed`; a write that still has changes stops until you restore or remove that backup; a second `slopvac migrate` finds nothing to change; `migrate-unsafe-path`: a backup is in the way).
 
-### S7 — Fail on the removed surfaces {#S7}
+### S7 -- Fail on the removed surfaces {#S7}
 
 - **Do:** run each removed option of the guide's last table, and then each removed command with its options. Flags that 2.x had on `lint`, `rules`, `explain`, `init`, `prime`, `reference` and `doctor` come first.
 
@@ -317,7 +317,7 @@ test "$bad" -eq 0
 - **Expect (negative):** no run writes a file: the path and SHA-256 snapshot of the directory after each of the 17 runs equals the snapshot before the first, and no run lints `a.md`.
 - **Trace:** `docs/migrate-2-to-3.md` (6. Removed in 3.0), `docs/contract/policies.md` (`removed-option`: a 2.x option that 3.0 removed, with a message that points to what replaces it).
 
-### S8 — Migrate a 3.0 project by path, and refuse a restore without a backup {#S8}
+### S8 -- Migrate a 3.0 project by path, and refuse a restore without a backup {#S8}
 
 - **Do:** from the journey directory, run `migrate p8` on a project whose config already has `schema_version = 3`. Then run `migrate --restore p8`, which has no backup, `migrate --force p8` without `--restore`, and `migrate --write --restore p8`. Take a snapshot of `p8` before and after.
 
@@ -344,7 +344,7 @@ ls -A p8
 - **Expect (negative):** no run writes a file in `p8`: the snapshot after the four runs equals the one before, and no `.slopvac` directory appears.
 - **Trace:** `docs/migrate-2-to-3.md` (a config with `schema_version = 3` alone has nothing to migrate; `migrate-unsafe-path`), `docs/reference/cli.md` (`slopvac migrate [path]`: the project root; `--force` works with `--restore`), `docs/contract/policies.md` (`usage`: slopvac refuses a combination of options).
 
-### S9 — Migrate and restore a project by a relative path {#S9}
+### S9 -- Migrate and restore a project by a relative path {#S9}
 
 - **Do:** from the directory above a project, run `migrate --write proj` and then `migrate --restore proj`, with the relative path. The project holds a `.slopvac.toml` and one document.
 
@@ -372,7 +372,7 @@ echo "restored"
 - **Expect (negative):** the migration writes nothing outside `proj`, and the restore leaves no `slopvac.toml` and the same files and directories as before the write.
 - **Trace:** `docs/reference/cli.md` (`slopvac migrate`: `<PATH>`, `--write`, `--restore`).
 
-### S10 — Carry the settings of the config tables over {#S10}
+### S10 -- Carry the settings of the config tables over {#S10}
 
 - **Do:** write a 2.x config with a negated `exclude` pattern, a category with `minimum_severity`, `max_per_100_words` and `weight`, the four `thresholds`, the four `guidance` keys and a disabled `vale` table that still holds `config` and `styles`. Migrate it with `--write` and read the values of the new `slopvac.toml`. Then migrate a config with `vocabulary.path` and a `locale` table.
 
@@ -397,7 +397,7 @@ tq m2/terms.toml
 - **Expect (negative):** the negated pattern keeps its `!` and its place. The migration writes no `guidance.level`, which is the new setting.
 - **Trace:** `docs/contract/config.md` (5.1 Dispositions: `exclude`, `categories.<name>.*`, `thresholds.*`, `guidance.*`, `vocabulary.path`, `locale.*`, `vale.enabled = false`).
 
-### S11 — Refuse the settings that have no 3.0 form {#S11}
+### S11 -- Refuse the settings that have no 3.0 form {#S11}
 
 - **Do:** migrate four configs one by one: a `locale.default` of `fr-FR`; a `vale.config` with no `enabled = false`; a blocklist `pos` that 2.x rejects; and an override that holds a `guidance` table. Then migrate an override that sets `categories`, `rules`, `thresholds`, `locale` and `vale`, and one that sets only `vocabulary`. Snapshot each project around the refusals.
 
@@ -434,7 +434,7 @@ grep -c '^+++ b/slopvac.toml$' "$OUT"
 - **Expect (negative):** each refusal leaves every file and directory as it was, byte for byte. The `override` run writes no `vale` key. The migrated override holds no `guidance` table.
 - **Trace:** `docs/contract/config.md` (5.1 Dispositions: `locale.default`, `vale.config`, `overrides[].*`, a `guidance` table in an override).
 
-### S12 — Refuse unsafe, unreadable and oversized inputs without a change {#S12}
+### S12 -- Refuse unsafe, unreadable and oversized inputs without a change {#S12}
 
 - **Do:** migrate a project whose blocklist lies outside it, a project whose blocklist is missing, one whose blocklist is JSON, one whose blocklist holds a `pos` that 2.x rejects, one whose config is not UTF-8, one whose config is over 1 MiB and one whose blocklist is over 1 MiB. Snapshot every file and directory before and after each run.
 
@@ -466,7 +466,7 @@ echo "refused with no change"
 - **Expect (negative):** no run writes a file, a backup directory or a `slopvac.toml`: each pair of snapshots is equal in every path, hash and directory, and `cmp` prints nothing.
 - **Trace:** `docs/migrate-2-to-3.md` (it stops, naming the file and line, for a blocklist that is outside the project, missing, 2.x JSON or YAML, or has a `pos` 2.x rejected; the limits), `docs/contract/config.md` (section 5).
 
-### S13 — Stop a restore that would lose an edit {#S13}
+### S13 -- Stop a restore that would lose an edit {#S13}
 
 - **Do:** migrate a project with `--write`, edit the migrated `slopvac.toml`, and run `migrate --restore` with no `--force`. Snapshot the project around the refusal. Then run `migrate --restore --force`.
 

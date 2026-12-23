@@ -43,7 +43,7 @@ git add -A; git -c user.email=a@b.c -c user.name=journey commit -qm base
 
 ## Steps
 
-### S1 — Lint files and directories {#S1}
+### S1 -- Lint files and directories {#S1}
 
 - **Do:** lint one file, two files and a directory, as JSON.
 
@@ -56,7 +56,7 @@ for t in "docs/a.md" "docs/a.md docs/b.md" "docs"; do rc=0; "$SLOPVAC" lint $t -
 - **Expect (negative):** each run prints `report=0` first, and the count line `findings in clean documents: 0`. The count counts every `F` line of `docs/b.md` and `docs/c.txt`, whatever the rule, so a finding that does not fail the gate still turns the count above 0. The helper exits 1 on a missing or malformed report, so an unreadable report prints `report=1` and never a clean count.
 - **Trace:** `docs/reference/cli.md` (`<TARGETS>`: files or directories to lint).
 
-### S2 — Lint bare paths {#S2}
+### S2 -- Lint bare paths {#S2}
 
 - **Do:** run `slopvac PATH` and `slopvac lint PATH` on the same file and compare the bytes and the exit codes.
 
@@ -72,7 +72,7 @@ cmp bare.txt sub.txt && echo "same bytes"
 - **Expect (negative):** the bare form does not print the help text, which the byte comparison shows.
 - **Trace:** `slopvac --help` ("`slopvac PATH...` lints, as does `slopvac lint PATH...`").
 
-### S3 — Lint standard input {#S3}
+### S3 -- Lint standard input {#S3}
 
 - **Do:** pipe prose into `--stdin`. Then pipe a Python file with `--language python` and `--mode code-comments`. Then name a language that the prose mode does not accept.
 
@@ -89,7 +89,7 @@ sv_run "python in prose mode" rc.out "$SLOPVAC" lint --stdin --language python <
 - **Expect (negative):** the Python run reports no finding on line 1 or line 3.
 - **Trace:** `docs/reference/cli.md` (`--stdin`: lint one document from standard input; `--language`: name the parser for standard input).
 
-### S4 — Choose the prose mode {#S4}
+### S4 -- Choose the prose mode {#S4}
 
 - **Do:** lint a Markdown file with `--mode prose` and without it, and lint the Python file with `--mode prose`.
 
@@ -106,7 +106,7 @@ sv_run "python" rc.out "$SLOPVAC" lint src/m.py --mode prose; "$VENV/bin/python"
 - **Expect (negative):** the Python file is not read as prose, so the run reports no finding for it.
 - **Trace:** `docs/reference/cli.md` (`--mode`: input surface), `docs/contract/config.md` (the `mode` key).
 
-### S5 — Lint source comments {#S5}
+### S5 -- Lint source comments {#S5}
 
 - **Do:** lint the Python file with `--mode code-comments`, as JSON.
 
@@ -120,7 +120,7 @@ rc=0; "$SLOPVAC" lint src/m.py --mode code-comments --json > r.json || rc=$?; ec
 - **Expect (negative):** no `F` line names line 1 or line 3, which hold code and no comment.
 - **Trace:** `docs/reference/cli.md` (`--mode`), `docs/contract/lint-report.md` (unchecked entries).
 
-### S6 — Select categories and rules {#S6}
+### S6 -- Select categories and rules {#S6}
 
 - **Do:** run with one category, with one rule, and with two categories.
 
@@ -133,7 +133,7 @@ for sel in "--category prose-inflation" "--category core:orwell.unsupported-eval
 - **Expect (negative):** no list holds `core:prose-craft.first-person-plural`, because it is not selected.
 - **Trace:** `docs/reference/cli.md` (`--category`: run only these categories or rules, repeatable).
 
-### S7 — Disable categories and rules {#S7}
+### S7 -- Disable categories and rules {#S7}
 
 - **Do:** disable one category and one rule, and read the report and the exit code.
 
@@ -147,7 +147,7 @@ rc=0; "$SLOPVAC" lint docs/a.md --disable prose-inflation --disable core:orwell.
 - **Expect (negative):** the disabled rules give no `F` line and add nothing to the summary counts: the summary reads `findings=1 errors=0 warnings=1`.
 - **Trace:** `docs/reference/cli.md` (`--disable`), `docs/contract/config.md` section 4.
 
-### S8 — Fail below a minimum score {#S8}
+### S8 -- Fail below a minimum score {#S8}
 
 - **Do:** lint with `prose-inflation` and `orwell` disabled, which leaves a score of 90.0, and two minimum scores on either side of it.
 
@@ -161,7 +161,7 @@ for m in 95 85; do rc=0; "$SLOPVAC" lint docs/a.md $D --min-score $m --json > r.
 - **Expect (negative):** the second run has no gate reason.
 - **Trace:** `docs/reference/cli.md` (`--min-score`: fail below this 0-100 score).
 
-### S9 — Fail above a density limit {#S9}
+### S9 -- Fail above a density limit {#S9}
 
 - **Do:** lint two files that carry the same warning (`We think`). `w.md` has 60 words, the density floor. `w59.md` has 59 words, one under it. Set the score gate to 0 so that only the density gate can fail. Run `w.md` with a low limit and with a high one, and run `w59.md` with the low limit.
 
@@ -174,7 +174,7 @@ for c in "w.md 1" "w.md 1000" "w59.md 1"; do set -- $c; rc=0; "$SLOPVAC" lint "$
 - **Expect (negative):** the second and third runs do not fail the gate.
 - **Trace:** `docs/reference/cli.md` (`--max-per-100-words`: fail above this severity-weighted density), `docs/contract/config.md` section 1.2 (`max_total_per_100_words`), `docs/contract/profiles.md` section 2, `docs/contract/lint-report.md` (documents under 60 words have no density).
 
-### S10 — Pick the spelling locale {#S10}
+### S10 -- Pick the spelling locale {#S10}
 
 - **Do:** with `spell.toml`, lint the file with US spellings and the file with a British spelling under each locale, and count the spelling findings per file. Then name an unknown locale.
 
@@ -189,7 +189,7 @@ sv_run "xx" rc.out "$SLOPVAC" lint us.md --locale xx; "$VENV/bin/python" "$JREP"
 - **Expect (negative):** the `und` run reports no spelling finding at all.
 - **Trace:** `docs/reference/cli.md` (`--locale`: en-US, en-GB, or und to disable), `docs/contract/config.md` section 1.2.
 
-### S11 — Scope findings to lines added since a revision {#S11}
+### S11 -- Scope findings to lines added since a revision {#S11}
 
 - **Do:** commit a new line with a finding, then lint the directory with `--diff-base HEAD~1`.
 
@@ -205,7 +205,7 @@ rc=0; "$SLOPVAC" lint docs --diff-base HEAD~1 --json > r.json || rc=$?; echo "ex
 - **Expect (negative):** no finding names line 3 of `docs/a.md`, which the base commit already held, and no finding names `docs/b.md`.
 - **Trace:** `docs/reference/cli.md` (`--diff-base`: scope findings to lines added in REV...HEAD), `docs/contract/compat/dispositions.toml` (`behavior:diff-base-changed-lines`, disposition preserve).
 
-### S12 — Scope findings to the working tree {#S12}
+### S12 -- Scope findings to the working tree {#S12}
 
 - **Do:** make an unstaged edit, a staged edit and an untracked file, then lint with `--diff-working-tree`.
 
@@ -222,7 +222,7 @@ rc=0; "$SLOPVAC" lint docs --diff-working-tree --json > r.json || rc=$?; echo "e
 - **Expect (negative):** no finding names a line of `docs/a.md` that is not in the diff, such as line 3, which holds `leverage`.
 - **Trace:** `docs/reference/cli.md` (`--diff-working-tree`: staged, unstaged and untracked changes), `docs/contract/compat/dispositions.toml` (`behavior:diff-working-tree-staged`, `-unstaged` and `-untracked`).
 
-### S13 — Apply safe replacements {#S13}
+### S13 -- Apply safe replacements {#S13}
 
 - **Do:** copy the file with the British spelling and the em dash, run `--fix` on the copy with `spell.toml`, and compare the copy with the original. Then run `--fix` on a clean file.
 
@@ -241,7 +241,7 @@ rc=0; "$SLOPVAC" lint clean-fix.md --fix > /dev/null || rc=$?; echo "clean fix e
 - **Expect (negative):** the fix keeps the other words of the file and writes no backup file next to it.
 - **Trace:** `docs/reference/cli.md` (`--fix`: apply safe replacements).
 
-### S14 — Show categories with no findings {#S14}
+### S14 -- Show categories with no findings {#S14}
 
 - **Do:** write a new clean file that no earlier step touches, lint it with and without `--verbose` in `text` and in `pretty`, record the four exit codes, and look for a category that has no finding.
 
@@ -262,7 +262,7 @@ grep -c 'ai-residue' v0.txt vp0.txt v1.txt vp1.txt || true
 - **Expect (negative):** the verbose runs keep the exit code of the runs without the flag.
 - **Trace:** `docs/reference/cli.md` (`--verbose`: show categories with no findings).
 
-### S15 — Explain the resolved config {#S15}
+### S15 -- Explain the resolved config {#S15}
 
 - **Do:** print the resolved settings as text and as JSON, then combine the flag with an option and a format that it does not support.
 
@@ -281,7 +281,7 @@ sv_run "format" rc.out "$SLOPVAC" lint docs/a.md --explain-config --format sarif
 - **Expect (negative):** `--explain-config` lints nothing, so the runs exit 0 although `docs/a.md` fails its gate.
 - **Trace:** `docs/contract/config.md` section 1.4.1.
 
-### S16 — Write the report to a file {#S16}
+### S16 -- Write the report to a file {#S16}
 
 - **Do:** write the report with `--out`, with no format, and then with `--json`.
 
@@ -298,7 +298,7 @@ wc -l < o1.txt | tr -d ' '; wc -l < o2.txt | tr -d ' '
 - **Expect (negative):** standard output holds no finding lines, because the report went to the file.
 - **Trace:** `docs/reference/cli.md` (`--out`, `--format`), `docs/contract/policies.md` section 2.2 (`html` when `--out` names no format, so `--json --out r.json` writes JSON).
 
-### S17 — Open the HTML report {#S17}
+### S17 -- Open the HTML report {#S17}
 
 - **Do:** run `--open`. The recipe puts a stub opener first on `PATH` and in `BROWSER`, so that no browser starts, and the stub appends the report path to `$JROOT/open.record`. Then combine `--open` with `--json`.
 
@@ -318,7 +318,7 @@ wc -l < "$JROOT/open.record" | tr -d ' '
 - **Expect (negative):** the second run opens nothing: the record gains no line.
 - **Trace:** `docs/reference/cli.md` (`--open`), `docs/contract/policies.md` section 2.2 (`--open` takes `--html` and refuses every other shorthand).
 
-### S18 — Preview a fix with --dry-run {#S18}
+### S18 -- Preview a fix with --dry-run {#S18}
 
 - **Do:** copy the file with the British spelling, run `--fix --dry-run` on the copy with `spell.toml`, and check that the file did not change.
 
@@ -335,7 +335,7 @@ grep -c '^+The cafe has a color' dry.out || true
 - **Expect (negative):** `--dry-run` writes nothing: the copy keeps every byte, and no file appears next to it.
 - **Trace:** `docs/reference/cli.md` (`--dry-run`: with `--fix`, print the diff of each fix and write nothing), `docs/contract/config.md` section 1.3.4.
 
-### S19 — Refuse --dry-run without a text report {#S19}
+### S19 -- Refuse --dry-run without a text report {#S19}
 
 - **Do:** give `--dry-run` without `--fix`, with `--out`, and with `--json`.
 

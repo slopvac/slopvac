@@ -89,8 +89,8 @@ title: A journey
 version: 2
 ---
 
-### S1 — First {#S1}
-### S2 — Second {#S2}
+### S1 -- First {#S1}
+### S2 -- Second {#S2}
 """
 
 

@@ -53,7 +53,7 @@ F() { "$VENV/bin/python" "$J/fetch.py" "$@"; }
 
 ## Steps
 
-### S1 — Land on the home page {#S1}
+### S1 -- Land on the home page {#S1}
 
 - **Do:** fetch `https://slopvac.dev/`. Read its top-level heading and the ids of its second-level headings, and check that each fragment link of the main content names an element of the page and that the main content loads no image and no external resource.
 
@@ -78,7 +78,7 @@ EOF
 - **Expect:** `200 https://slopvac.dev/ text/html`. Then `True`: the page heading is the headline of `docs/landing.md`. Then `['see-a-finding', 'install', 'what-it-checks', 'exit-codes', 'where-it-fits', 'reference']`, then `[]`: every fragment link, such as the hero buttons `#install` and `#see-a-finding`, reaches an element of the page. Then `True` and `0 0`: the page links the quick start and loads no image and no resource from another host. <!-- 3.0: PR #1635 (landing page, bead slopvac-8l4.24.29) -->
 - **Trace:** `docs/site.md` (Hosting: `site_url` is `https://slopvac.dev/`; Landing page), `docs/landing.md`.
 
-### S2 — Find the install command {#S2}
+### S2 -- Find the install command {#S2}
 
 - **Do:** fetch the quick start and take the README link it gives. Read the release from that link, fetch the README, and read its first install command, pinned or not.
 
@@ -108,7 +108,7 @@ echo "under test: $SLOPVAC_RC"
 - **Expect (negative):** the README that the site links does not pin a release other than the one it belongs to.
 - **Trace:** `docs/guides/quick-start.md` ("The README covers installation"), `README.md` (Install: "From 3.0.0, drop the pin"), `scripts/docs/build_site.py` (`release_ref`).
 
-### S3 — Follow the quick start {#S3}
+### S3 -- Follow the quick start {#S3}
 
 - **Do:** load the checked-in quick-start scenario of the checkout. Check that each command, input file and exit code that the page publishes equals the one that `scripts/docs/scenarios.py` renders from it. Then run the candidate with the argv of each step, under `"$DENY"`, and check its facts with the scenario's own `check_step`. After the first `init`, append a sentinel line to `slopvac.toml` and compare its bytes after the second `init`. Nothing from the page runs.
 
@@ -153,7 +153,7 @@ PY
 - **Expect (negative):** a command, input or exit code that the page publishes and the scenario does not hold stops the step before any run, and the step fails. The second `init` rewrites no byte of the first `slopvac.toml`.
 - **Trace:** `docs/guides/quick-start.md` (the `scenario/quick-start` embed), `scripts/docs/scenarios.py` ("Markdown is never executed"), `crates/slopvac/src/init/mod.rs` (`publish` keeps an existing file without `--force`), `docs/contract/cli.md` (exit codes).
 
-### S4 — Read the page of a reported rule {#S4}
+### S4 -- Read the page of a reported rule {#S4}
 
 - **Do:** ask the candidate for the page of `core:prose-inflation.slop-lexicon`, which S3 reported, and fetch that page.
 
@@ -177,7 +177,7 @@ PY
 - **Expect:** `explain exit=0` and the URL `https://slopvac.dev/v3/rules/prose-inflation/slop-lexicon/`, then `Replace a marketing adjective with a measurable claim | error | pattern`. The fetch gives `200` with the same URL as the final URL. The title is `Replace a marketing adjective with a measurable claim | slopvac`, the canonical check prints `True`, and the last line is `True True True`: the page names the rule id, the severity and the kind that `explain` gives.
 - **Trace:** `docs/site.md` (URL layout: `/v3/rules/<category>/<rule>/`; rule links in output use `site_url`).
 
-### S5 — Run the deploy probe {#S5}
+### S5 -- Run the deploy probe {#S5}
 
 - **Do:** run the deploy probe of the checkout once against the live site.
 
@@ -191,7 +191,7 @@ ls "$REPO"/schemas/v3/*.schema.json | wc -l
 - **Expect:** `probe exit=0` and `docs probe: M checks passed`, where `M` is 4 plus twice the schema count on the last line. The probe covers the home page, a rule page and `llms.txt`. For every schema it checks the `$id` from `schema_base`, and at the old address it checks that the bytes of each schema equal the new copy. It also checks that an old rule page reaches the same page at the new address, by its meta refresh or, without one, by HTTP redirects.
 - **Trace:** `docs/site.md` (Hosting: the probe after each deploy), `scripts/docs/probe_site.py`.
 
-### S6 — Fetch `llms.txt`, its links and each site section {#S6}
+### S6 -- Fetch `llms.txt`, its links and each site section {#S6}
 
 - **Do:** fetch each section of the URL layout of `docs/site.md` and `llms-full.txt`, then every link of `llms.txt`, and the `llms.txt` copy under `/slopvac/`.
 
@@ -229,7 +229,7 @@ PY
 - **Expect (negative):** no link of `llms.txt` leaves `/v3/`, before or after a redirect.
 - **Trace:** `docs/site.md` (URL layout; the `llms` files; the `/slopvac/` copies).
 
-### S7 — Search and follow old deep links in a browser {#S7}
+### S7 -- Search and follow old deep links in a browser {#S7}
 
 - **Do:** in the isolated browser of the `site-http` profile, open the quick start, search for `slop lexicon` in the search dialog, and read the result links. Then open the quick start with the fragment `#exit-codes` at its `/slopvac/` address and at its old address, and read where each one ends.
 
@@ -271,7 +271,7 @@ echo "browser exit=$?"
 - **Expect (negative):** neither old address ends on a 404, on another page or without its fragment. After an `isolation FAILED` line, or exit 125, the script stops before it opens a page, and the run records the reason kind `environment`.
 - **Trace:** `docs/site.md` (Hosting: the inline script of the redirect page keeps the fragment; the site generator is Starlight, which builds the Pagefind search).
 
-### S8 — Match the landing page to the release and its catalog {#S8}
+### S8 -- Match the landing page to the release and its catalog {#S8}
 
 - **Do:** read the two install commands of the landing page and the version they pin. Check that PyPI has that version as a wheel. When it is the candidate under test, compare the family list and the rule total of `What it checks` with `slopvac rules --format json` of the candidate.
 
@@ -302,7 +302,7 @@ F "https://pypi.org/pypi/slopvac/$V/json" pypi.json
 - **Expect (negative):** the install section names no archive, installer, Homebrew formula or `cargo install`.
 - **Trace:** `docs/site.md` (Landing page), `scripts/docs/landing.py` (`render_install`, `render_families`).
 
-### S9 — Find the plugin guides and the SDK reference {#S9}
+### S9 -- Find the plugin guides and the SDK reference {#S9}
 
 - **Do:** fetch the plugin guides, the validation plugin page and the API reference of each SDK, and read the links of the validation plugin page.
 

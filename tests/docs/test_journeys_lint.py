@@ -16,7 +16,7 @@ status: draft
 last_reviewed: 2026-12-22
 ---
 
-### S1 — First {#S1}
+### S1 -- First {#S1}
 """
 
 RUN = """---
