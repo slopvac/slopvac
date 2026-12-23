@@ -2089,8 +2089,10 @@ where
         let (r, done) = (Arc::clone(r), Arc::clone(&done));
         std::thread::spawn(move || {
             let result = rotate(&r, &revocations);
-            done.store(true, Ordering::SeqCst);
+            // Queue the result before the flag: a reader that sees `done` then finds it in
+            // the channel, so "already finished" never races the send.
             let _ = tx.send(result);
+            done.store(true, Ordering::SeqCst);
         });
     }
     let state = r.state.path();

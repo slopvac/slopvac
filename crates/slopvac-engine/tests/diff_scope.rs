@@ -854,7 +854,6 @@ fn output_over_the_cap_is_an_incomplete_error() {
 #[cfg(unix)]
 mod runaway {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
     use std::time::Duration;
 
@@ -879,8 +878,16 @@ mod runaway {
             pid.display(),
             pid.display(),
         );
-        fs::write(&program, script).unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        // A separate process writes the file. If this one held the write descriptor, a fork
+        // on another test thread would copy it, and running the stand-in before that child
+        // reaches `exec` would fail with `ETXTBSY` ("Text file busy").
+        let written = Command::new("sh")
+            .args(["-c", r#"printf '%s' "$1" > "$2" && chmod 755 "$2""#, "sh"])
+            .arg(&script)
+            .arg(&program)
+            .status()
+            .unwrap();
+        assert!(written.success(), "writing the stand-in git");
         Shim {
             _dir: dir,
             program,
