@@ -25,37 +25,64 @@ use crate::schema::Kind;
 text_newtype!(
     /// Rule id inside its category: a lower-case letter, then lower-case letters, digits and
     /// hyphens.
-    LocalRuleId, false,
+    LocalRuleId,
+    false,
     "Rule id inside its category. The qualified RuleId is <plugin>:<category>.<id>, built from \
      the plugin manifest, the category id and this id.",
-    "rule id", |s| is_slug(s, '-'), SLUG
+    "rule id",
+    |s| is_slug(s, '-'),
+    SLUG
 );
 text_newtype!(
     /// A name the engine resolves: a structure or vocabulary check, an exception or a
     /// detector. A lower-case letter, then lower-case letters, digits and hyphens.
-    Slug, true, "", "name", |s| is_slug(s, '-'), SLUG
+    Slug,
+    true,
+    "",
+    "name",
+    |s| is_slug(s, '-'),
+    SLUG
 );
 text_newtype!(
     /// A profile name, the key of a density budget. A lower-case letter, then lower-case
     /// letters, digits and hyphens.
-    ProfileName, true, "", "profile name", |s| is_slug(s, '-'), SLUG
+    ProfileName,
+    true,
+    "",
+    "profile name",
+    |s| is_slug(s, '-'),
+    SLUG
 );
 text_newtype!(
     /// A metric name: a lower-case letter, then lower-case letters, digits and underscores.
-    MetricName, true, "", "metric name", |s| is_slug(s, '_'), r"^[a-z][a-z0-9_]*(?![\s\S])"
+    MetricName,
+    true,
+    "",
+    "metric name",
+    |s| is_slug(s, '_'),
+    r"^[a-z][a-z0-9_]*(?![\s\S])"
 );
 text_newtype!(
     /// A placeholder in a pattern: an upper-case letter, then upper-case letters, digits and
     /// underscores.
-    PlaceholderName, true, "", "placeholder name", |s| {
+    PlaceholderName,
+    true,
+    "",
+    "placeholder name",
+    |s| {
         let mut chars = s.chars();
         chars.next().is_some_and(|c| c.is_ascii_uppercase())
             && chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
-    }, r"^[A-Z][A-Z0-9_]*(?![\s\S])"
+    },
+    r"^[A-Z][A-Z0-9_]*(?![\s\S])"
 );
 text_newtype!(
     /// An issue-qualified STE rule number such as `9:1.2` or `9:GR-2`.
-    SteRef, true, "", "STE reference", is_ste_ref,
+    SteRef,
+    true,
+    "",
+    "STE reference",
+    is_ste_ref,
     r"^(?:[0-9]+:[0-9]+\.[0-9]+|[0-9]+:GR-[0-9]+)(?![\s\S])"
 );
 

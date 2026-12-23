@@ -802,7 +802,8 @@ pub(crate) fn with_plugin_runner<T>(
     };
     // CI runs `sync` from the lock only (policies.md, 1.4).
     let ci = env.var("CI").is_some();
-    let loader = crate::plugin_loader::InstalledPlugins::new(&root, &store_dir, &policy);
+    let loader = crate::plugin_loader::InstalledPlugins::new(&root, &store_dir, &policy)
+        .with_live_pins(&dirs_state);
     // Only `plugins search` and `plugins add` without `--source` read the index cache. The
     // runner resolves no cache directory, so no other command fails on one; `plugins_in` adds
     // the cache for `add`, and `plugin_search` builds no runner.

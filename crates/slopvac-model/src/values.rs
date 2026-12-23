@@ -275,20 +275,44 @@ macro_rules! id_newtype {
 
 id_newtype!(
     /// Category identifier: a lower-case letter, then lower-case letters, digits and hyphens.
-    CategoryId, "CategoryId", false, "", crate::messages::ModelPhrase::CategoryId.as_static(), is_slug, schema::SLUG
+    CategoryId,
+    "CategoryId",
+    false,
+    "",
+    crate::messages::ModelPhrase::CategoryId.as_static(),
+    is_slug,
+    schema::SLUG
 );
 id_newtype!(
     /// Genre identifier: a lower-case letter, then lower-case letters, digits and hyphens.
-    GenreId, "Genre", false, crate::messages::ModelPhrase::GenreDescription.as_static(), crate::messages::ModelPhrase::GenreId.as_static(), is_slug, schema::SLUG
+    GenreId,
+    "Genre",
+    false,
+    crate::messages::ModelPhrase::GenreDescription.as_static(),
+    crate::messages::ModelPhrase::GenreId.as_static(),
+    is_slug,
+    schema::SLUG
 );
 id_newtype!(
     /// The genre a document takes, as a report names it: the bare id of a core genre, such as
     /// `reference`, or `<plugin>:<genre>` for a genre that a plugin supplies.
-    GenreRef, "GenreRef", true, "", crate::messages::ModelPhrase::GenreRef.as_static(), is_genre_ref, schema::GENRE_REF
+    GenreRef,
+    "GenreRef",
+    true,
+    "",
+    crate::messages::ModelPhrase::GenreRef.as_static(),
+    is_genre_ref,
+    schema::GENRE_REF
 );
 id_newtype!(
     /// Stable kebab-case name, such as a notice code or genre signal.
-    KebabName, "KebabName", true, "", crate::messages::ModelPhrase::KebabName.as_static(), is_kebab, schema::KEBAB
+    KebabName,
+    "KebabName",
+    true,
+    "",
+    crate::messages::ModelPhrase::KebabName.as_static(),
+    is_kebab,
+    schema::KEBAB
 );
 
 /// Read an optional member that is either absent or a real value, never `null`.

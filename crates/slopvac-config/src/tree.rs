@@ -140,6 +140,9 @@ pub struct ParseError {
     pub message: String,
     /// Where the parser stopped, when it says.
     pub span: Option<Range<usize>>,
+    /// Whether a third-party parser panicked on the input, as opposed to the input being
+    /// malformed. Such an error has no span, and no position in the text is the cause.
+    pub parser_failure: bool,
 }
 
 /// Parse a TOML document.
@@ -152,6 +155,7 @@ pub fn parse_toml(text: &str) -> Result<Node, ParseError> {
         let doc = toml_edit::Document::parse(text).map_err(|e| ParseError {
             message: e.message().to_owned(),
             span: e.span(),
+            parser_failure: false,
         })?;
         Ok(Node {
             span: 0..text.len(),
@@ -246,6 +250,7 @@ pub fn parse_yaml(text: &str) -> Result<Node, ParseError> {
         ParseError {
             message: e.info().to_owned(),
             span: Some(at..at),
+            parser_failure: false,
         }
     })?;
     let Some(first) = docs.first() else {

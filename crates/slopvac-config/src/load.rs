@@ -247,6 +247,21 @@ fn load_text_in(
     load_from(&abs, text, presets, read).map(|(config, _)| config)
 }
 
+/// The `config-parse` diagnostic of a TOML document that did not parse. A parser failure has no
+/// span, so the diagnostic points at the start of the text.
+pub(crate) fn parse_diagnostic(e: crate::tree::ParseError) -> Diagnostic {
+    Diagnostic {
+        code: Code::Parse,
+        message: ConfigText::NotValidToml { detail: e.message }.to_string(),
+        label: ConfigPhrase::LabelParserStopped.text(),
+        span: e.span.unwrap_or(0..0),
+        help: None,
+        path: Vec::new(),
+        excerpt: true,
+        data: None,
+    }
+}
+
 /// Check `text` against the config schema on its own: its TOML, its `schema_version`, its keys,
 /// their types and values, and its `exclude` patterns. Nothing it names is resolved: no config
 /// it extends and no style it lists is read. A plugin checks the configs it ships with this,
@@ -275,16 +290,7 @@ pub fn check_text(label: &str, text: String) -> Result<(), ConfigError> {
                 diagnostics
             }
         }
-        Err(e) => vec![Diagnostic {
-            code: Code::Parse,
-            message: ConfigText::NotValidToml { detail: e.message }.to_string(),
-            label: ConfigPhrase::LabelParserStopped.text(),
-            span: e.span.unwrap_or(0..0),
-            help: None,
-            path: Vec::new(),
-            excerpt: true,
-            data: None,
-        }],
+        Err(e) => vec![parse_diagnostic(e)],
     };
     if diagnostics.is_empty() {
         return Ok(());
@@ -528,20 +534,7 @@ impl Loader<'_, '_> {
         };
         let tree = match parse_toml(&text) {
             Ok(t) => t,
-            Err(e) => {
-                let span = e.span.unwrap_or(0..0);
-                let d = Diagnostic {
-                    code: Code::Parse,
-                    message: ConfigText::NotValidToml { detail: e.message }.to_string(),
-                    label: ConfigPhrase::LabelParserStopped.text(),
-                    span,
-                    help: None,
-                    path: Vec::new(),
-                    excerpt: true,
-                    data: None,
-                };
-                return Err(reject(text, vec![d]));
-            }
+            Err(e) => return Err(reject(text, vec![parse_diagnostic(e)])),
         };
         if let Err(d) = check_version(&tree, &text) {
             return Err(reject(text, vec![d]));

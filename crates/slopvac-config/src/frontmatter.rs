@@ -128,11 +128,13 @@ impl Failed {
 }
 
 fn failed(e: frontmatter_spans::ParseError) -> Failed {
+    let parser_failure = e.is_parser_failure();
     Failed {
-        parser_failure: e.is_parser_failure(),
+        parser_failure,
         error: crate::tree::ParseError {
             message: e.message,
             span: e.span.map(|s| s.range),
+            parser_failure,
         },
     }
 }
@@ -179,6 +181,7 @@ fn parse_block_checked(doc: &str, block: &Block) -> Result<Node, Failed> {
             }
             .to_string(),
             span: Some(entry.key_span.clone()),
+            parser_failure: false,
         })),
         None => Ok(node),
     }

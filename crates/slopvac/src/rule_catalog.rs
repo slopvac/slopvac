@@ -25,6 +25,8 @@ pub(crate) mod messages;
 mod not_applied;
 mod synced;
 #[cfg(test)]
+pub(crate) use synced::rotate_pin;
+#[cfg(test)]
 pub(crate) use synced::test_trust;
 
 pub(crate) use formats::ConfigRoutes;

@@ -72,6 +72,7 @@ pub(crate) fn contain<T>(f: impl FnOnce() -> Result<T, ParseError>) -> Result<T,
         Err(ParseError {
             message: FAILED.to_owned(),
             span: None,
+            parser_failure: true,
         })
     })
 }
@@ -113,6 +114,7 @@ mod tests {
         let err = ParseError {
             message: "m".to_owned(),
             span: Some(1..2),
+            parser_failure: false,
         };
         assert_eq!(contain::<()>(|| Err(err.clone())), Err(err));
         assert!(!panic_is_contained());
@@ -136,6 +138,17 @@ mod tests {
         fn parse_toml_contains_a_panic() {
             inject_panic();
             assert_contained(parse_toml("a = 1\n"));
+        }
+
+        /// A contained failure is told from malformed TOML by type, not by its message.
+        #[test]
+        fn a_contained_failure_differs_by_type_from_malformed_toml() {
+            inject_panic();
+            let contained = parse_toml("a = 1\n").unwrap_err();
+            let malformed = parse_toml("a = \n").unwrap_err();
+            assert!(contained.parser_failure);
+            assert!(!malformed.parser_failure);
+            assert!(malformed.span.is_some());
         }
 
         #[test]

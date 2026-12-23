@@ -14,15 +14,15 @@ use std::path::{Path, PathBuf};
 
 use slopvac_messages::Catalog as _;
 use slopvac_plugin_loader::{
-    CodePluginContext, CodePluginError, SourceCause, SyncedError, TooLargePart, Trust, TrustQuery,
-    TrustQueryError, TrustSubject, load_code_plugin,
+    CodePluginContext, CodePluginError, LivePins, SourceCause, SyncedError, TooLargePart, Trust,
+    TrustQuery, TrustQueryError, TrustSubject, checked_signer, load_code_plugin,
 };
 use slopvac_plugins::extract::{ExtractError, Limits};
 use slopvac_plugins::host::PluginSpec;
 use slopvac_plugins::lock::{LockedPack, SourceKind};
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PublicKey};
-use slopvac_plugins::sync::{InPlace, Store, SyncError, VerifiedTree, verified_signer};
+use slopvac_plugins::sync::{InPlace, Store, SyncError, VerifiedTree};
 use slopvac_plugins::trust::{
     TrustEnv, TrustError, TrustGate, TrustState, TrustStore, VerifiedPlugin,
 };
@@ -132,6 +132,9 @@ pub(crate) struct InstalledPlugins<'a> {
     project_root: PathBuf,
     store: Store,
     policy: &'a KeyPolicy,
+    /// The trust store whose pins the pin check of each signed OCI entry reads again, or none to
+    /// use the pins of `policy` as they stand.
+    live_pins: Option<TrustStore>,
 }
 
 impl<'a> InstalledPlugins<'a> {
@@ -141,7 +144,18 @@ impl<'a> InstalledPlugins<'a> {
             project_root: project_root.to_path_buf(),
             store: Store::new(store_dir),
             policy,
+            live_pins: None,
         }
+    }
+
+    /// Check each signed OCI entry against the pins of the trust store in `state_dir` as they
+    /// are at its pin check, and not against the pins of the policy snapshot. A rotation that
+    /// another process commits before that check then refuses the entry that the old key
+    /// signed ([`slopvac_plugin_loader::checked_signer`]).
+    #[must_use]
+    pub(crate) fn with_live_pins(mut self, state_dir: &Path) -> Self {
+        self.live_pins = Some(TrustStore::open(state_dir));
+        self
     }
 
     /// The fingerprint of the key that signed `locked`: the key that sync's verification
@@ -150,29 +164,13 @@ impl<'a> InstalledPlugins<'a> {
     /// A signed entry whose source does not parse is refused as not installed: sync parses the
     /// same source before it fetches or verifies anything, so it installed no tree for it.
     fn fingerprint(&self, locked: &LockedPack) -> Result<Option<String>, LoadRefusal> {
-        let id = locked.id.to_string();
-        match verified_signer(locked, &self.store, self.policy) {
-            Ok(key) => Ok(key.map(PublicKey::fingerprint)),
-            Err(SyncError::Fetch { source, .. }) => Err(LoadRefusal::SourceUnparsed {
-                id,
-                cause: SourceCause::of(&source),
-            }),
-            // A cached manifest that is absent: sync installed nothing.
-            Err(SyncError::OfflinePackMissing { .. }) => {
-                Err(SyncedError::NotInstalled { id }.into())
+        let live = self.live_pins.as_ref().map(|s| s as &dyn LivePins);
+        match checked_signer(locked, &self.store, self.policy, live) {
+            Ok(key) => Ok(key.as_ref().map(PublicKey::fingerprint)),
+            Err(SyncedError::SourceUnparsed { id, cause }) => {
+                Err(LoadRefusal::SourceUnparsed { id, cause })
             }
-            Err(
-                e @ (SyncError::Unsigned { .. }
-                | SyncError::Sign { .. }
-                | SyncError::SignatureDiffersFromLock { .. }),
-            ) => Err(SyncedError::Signature(Box::new(e)).into()),
-            // A cached file that hashes to something other than its name.
-            Err(SyncError::DigestMismatch { .. }) => Err(SyncedError::Tampered { id }.into()),
-            Err(source) => Err(SyncedError::StoreUnreadable {
-                id,
-                source: Box::new(source),
-            }
-            .into()),
+            Err(e) => Err(e.into()),
         }
     }
 
@@ -267,6 +265,8 @@ impl<'a> InstalledPlugins<'a> {
 /// `plugins status` reads, built from what the load verified, so the tree is not read again.
 pub(crate) struct RecordedTrust {
     trust_dir: PathBuf,
+    /// The same trust store, whose pins the pin check of each signed OCI entry reads again.
+    pins: TrustStore,
     revocations: Revocations,
     trusted_env: TrustEnv,
 }
@@ -277,6 +277,7 @@ impl RecordedTrust {
     pub(crate) fn new(state_dir: &Path, revocations: Revocations, trusted_env: TrustEnv) -> Self {
         Self {
             trust_dir: state_dir.to_path_buf(),
+            pins: TrustStore::open(state_dir),
             revocations,
             trusted_env,
         }
@@ -284,6 +285,13 @@ impl RecordedTrust {
 }
 
 impl TrustQuery for RecordedTrust {
+    /// The pins of the trust store that the run's policy was read from, read again at the pin
+    /// check of each signed OCI entry, so `lint`, the language server and every other checked
+    /// load decide a signed entry on the pins as they are then.
+    fn live_pins(&self) -> Option<&dyn LivePins> {
+        Some(&self.pins)
+    }
+
     fn trust(&self, subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
         // `SLOPVAC_TRUST` is checked here, at the first trust answer that a load asks, after
         // the install's integrity pass. A bad entry gives no answer, and the lint run reports
@@ -413,6 +421,14 @@ impl PluginLoader for InstalledPlugins<'_> {
                     LoadError::manifest_mismatch(&locked.id, field)
                 }
                 LoadRefusal::Synced(SyncedError::Signature(e)) => LoadError::key_refused(&e),
+                // The pins could not be read for the signature check: a trust store failure,
+                // under its own code, whose text names no path.
+                LoadRefusal::Synced(
+                    e @ SyncedError::TrustUnchecked {
+                        source: TrustQueryError::PinsUnreadable,
+                        ..
+                    },
+                ) => LoadError::trust_store(e.to_string()),
                 _ => LoadError::from(refusal.to_string()),
             }
         })
@@ -422,7 +438,7 @@ impl PluginLoader for InstalledPlugins<'_> {
 /// The fixed test keys and the artifacts they sign, shared with the plugins test suites.
 #[cfg(test)]
 #[path = "../../slopvac-plugins/tests/signed_fixture/mod.rs"]
-mod signed_fixture;
+pub(crate) mod signed_fixture;
 
 /// The cases every trust answer gives alike, shared with the packs test suite.
 #[cfg(test)]
@@ -1178,6 +1194,106 @@ mod tests {
                 old.public().key_id()
             )
         );
+    }
+
+    /// A run takes its policy before it loads. A rotation that commits between the snapshot
+    /// and the load makes the load refuse an entry that the old key signed. The same loader
+    /// loads the entry before the rotation.
+    #[test]
+    fn a_rotation_committed_after_the_policy_snapshot_refuses_the_old_keys_entry() {
+        let mut world = World::new();
+        let (old, new) = (
+            super::signed_fixture::Key::primary(),
+            super::signed_fixture::Key::secondary(),
+        );
+        // The snapshot pins the old key, as does the store the rotation then replaces.
+        pin(&mut world, &old);
+        let state = world.dir.path().join("state");
+        let scope = PinScope::new("registry.example", "acme");
+        let store = slopvac_plugins::trust::TrustStore::open(&state);
+        store
+            .pin_key(&scope, &old.public(), "2026-11-01T00:00:00Z")
+            .unwrap();
+        cache_published_fmt(&world, &old, &signature_table(&old.public().key_id()));
+        let loader = world.loader().with_live_pins(&state);
+        assert!(
+            loader.try_load(&world.fmt()).is_ok(),
+            "loads before the rotation"
+        );
+
+        crate::rule_catalog::rotate_pin(&state, &scope, &old, &new);
+
+        let result = loader.try_load(&world.fmt());
+
+        assert_eq!(
+            result.as_ref().map(|(p, _)| p.name.clone()).ok(),
+            None,
+            "the old key's entry loads after the rotation"
+        );
+        let Err(refusal) = result else { return };
+        assert_eq!(refusal.code(), "signature-invalid");
+    }
+
+    /// A trust store whose pins cannot be read at the load refuses a signed entry as a trust
+    /// store failure, under `plugins-store-failed`, and not as an unreadable plugin cache.
+    #[test]
+    fn a_trust_store_unreadable_at_the_load_is_a_trust_store_failure() {
+        let mut world = World::new();
+        let old = super::signed_fixture::Key::primary();
+        pin(&mut world, &old);
+        cache_published_fmt(&world, &old, &signature_table(&old.public().key_id()));
+        let state = damaged_trust_store(&world);
+
+        let result = world.loader().with_live_pins(&state).load(&world.fmt());
+
+        let Err(error) = result else {
+            panic!("the plugin loads with a damaged trust store");
+        };
+        assert!(
+            matches!(error, LoadError::TrustStore { .. }),
+            "not a trust store failure: {error:?}"
+        );
+        assert_eq!(error.code(), Some("plugins-store-failed"));
+        assert_eq!(
+            error.to_string(),
+            "plugin `fmt` cannot be checked against the trust store, so nothing from it loads"
+        );
+    }
+
+    /// Only a signed OCI entry reads the pins again: a path plugin and an OCI entry with no
+    /// signature are decided without the trust store, so a damaged one changes neither.
+    #[test]
+    fn only_a_signed_oci_entry_reads_the_trust_store_at_the_load() {
+        let world = World::new();
+        world.path_plugin();
+        let state = damaged_trust_store(&world);
+        assert!(
+            world
+                .loader()
+                .with_live_pins(&state)
+                .try_load(&world.fmt())
+                .is_ok(),
+            "a path plugin reads the trust store"
+        );
+
+        let mut world = World::new();
+        let old = super::signed_fixture::Key::primary();
+        pin(&mut world, &old);
+        cache_published_fmt(&world, &old, "");
+        let state = damaged_trust_store(&world);
+        let result = world.loader().with_live_pins(&state).try_load(&world.fmt());
+        let Err(refusal) = result else {
+            panic!("an unsigned entry loads in a pinned namespace");
+        };
+        assert_eq!(refusal.code(), "sync-unsigned");
+    }
+
+    /// A state directory whose trust store does not parse.
+    fn damaged_trust_store(world: &World) -> PathBuf {
+        let state = world.dir.path().join("state");
+        fs::create_dir_all(&state).unwrap();
+        fs::write(state.join("trust.json"), "not json").unwrap();
+        state
     }
 
     /// A statement and signature that the pinned key made for another artifact of `fmt`, at the
