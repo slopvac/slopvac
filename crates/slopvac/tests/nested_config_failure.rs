@@ -6,6 +6,7 @@
 use std::fs;
 use std::path::Path;
 
+use rstest::rstest;
 use serde_json::Value;
 use snapbox::cmd::{Command, cargo_bin};
 
@@ -120,36 +121,119 @@ fn a_nested_config_error_names_its_file_in_the_notice_and_the_message() {
     );
 }
 
-#[test]
-fn a_nested_config_under_an_excluded_subtree_is_not_reported() {
-    let guard = tree("exclude = [\"bad/**\"]\n");
-    // A clean sibling, so exit 0 shows no failure rather than a gate on its finding.
-    fs::write(guard.path().join("good/a.md"), CLEAN).unwrap();
-    for target in [".", "bad/", "bad/a.md"] {
-        let run = lint(guard.path(), &[target]);
-        assert_eq!(run.code, Some(0), "{target}: stderr: {}", run.stderr);
-        assert_eq!(
-            notices(&run.report, "config-unknown-key").len(),
-            0,
-            "{target}"
-        );
-    }
-    let run = lint(guard.path(), &["."]);
-    assert_eq!(documents(&run.report), ["good/a.md", "ok.md"]);
+/// How the config under `bad/` fails to load: the file it is in, and its text.
+#[derive(Clone, Copy, Debug)]
+enum Failure {
+    Unknown,
+    Dotfile,
+    Pyproject,
 }
 
-#[test]
-fn a_nested_config_without_the_exclusion_is_reported_for_every_target() {
-    let guard = tree("");
-    for target in [".", "bad/", "bad/a.md"] {
-        let run = lint(guard.path(), &[target]);
-        assert_eq!(run.code, Some(2), "{target}: stderr: {}", run.stderr);
-        assert_eq!(
-            notices(&run.report, "config-unknown-key").len(),
-            1,
-            "{target}"
-        );
+impl Failure {
+    /// The notice code of the failure.
+    const fn code(self) -> &'static str {
+        match self {
+            Self::Unknown => "config-unknown-key",
+            Self::Dotfile | Self::Pyproject => "config-legacy-version",
+        }
     }
+
+    /// Replace the config of `bad/` in `tree` with this failure.
+    fn apply(self, root: &Path) {
+        let bad = root.join("bad");
+        match self {
+            Self::Unknown => {}
+            Self::Dotfile => {
+                fs::remove_file(bad.join("slopvac.toml")).unwrap();
+                fs::write(bad.join(".slopvac.toml"), "[rules]\n").unwrap();
+            }
+            Self::Pyproject => {
+                fs::remove_file(bad.join("slopvac.toml")).unwrap();
+                fs::write(bad.join("pyproject.toml"), "[tool.slopvac]\nx = 1\n").unwrap();
+            }
+        }
+    }
+}
+
+#[rstest]
+#[case::root(".", &["good/a.md", "ok.md"])]
+#[case::directory("bad/", &[])]
+#[case::file("bad/a.md", &[])]
+fn a_nested_config_under_an_excluded_subtree_is_not_reported(
+    #[case] target: &str,
+    #[case] expected: &[&str],
+    #[values(Failure::Unknown, Failure::Dotfile, Failure::Pyproject)] failure: Failure,
+) {
+    let guard = tree("exclude = [\"bad/**\"]\n");
+    failure.apply(guard.path());
+    // A clean sibling, so exit 0 shows no failure rather than a gate on its finding.
+    fs::write(guard.path().join("good/a.md"), CLEAN).unwrap();
+    let run = lint(guard.path(), &[target]);
+    assert_eq!(
+        run.code,
+        Some(0),
+        "{failure:?} {target}: stderr: {}",
+        run.stderr
+    );
+    assert_eq!(notices(&run.report, failure.code()).len(), 0, "{failure:?}");
+    assert!(run.stderr.is_empty(), "{failure:?}: {}", run.stderr);
+    assert_eq!(documents(&run.report), expected, "{failure:?} {target}");
+}
+
+#[rstest]
+#[case::root(&["."])]
+#[case::directory(&["bad/"])]
+#[case::file(&["bad/a.md"])]
+#[case::two_files(&["bad/a.md", "bad/b.md"])]
+fn a_nested_config_without_the_exclusion_is_reported_once_for_every_target(
+    #[case] targets: &[&str],
+    #[values(Failure::Unknown, Failure::Dotfile, Failure::Pyproject)] failure: Failure,
+) {
+    let guard = tree("");
+    failure.apply(guard.path());
+    let run = lint(guard.path(), targets);
+    assert_eq!(
+        run.code,
+        Some(2),
+        "{failure:?} {targets:?}: stderr: {}",
+        run.stderr
+    );
+    assert_eq!(
+        notices(&run.report, failure.code()).len(),
+        1,
+        "{failure:?} {targets:?}"
+    );
+}
+
+/// Two nested configs extend two different files that share a base name; both are refused with
+/// one code. The same file extended twice is one failure, a second file is another.
+#[test]
+fn distinct_external_files_with_one_name_are_reported_apart() {
+    let guard = tempfile::tempdir().unwrap();
+    let root = guard.path().join("work");
+    for (dir, base) in [("one", "ext1"), ("two", "ext2"), ("three", "ext1")] {
+        fs::create_dir_all(root.join(dir)).unwrap();
+        fs::create_dir_all(guard.path().join(base)).unwrap();
+        fs::write(guard.path().join(base).join("base.toml"), BROKEN).unwrap();
+        fs::write(
+            root.join(dir).join("slopvac.toml"),
+            format!("schema_version = 3\nextends = [\"../../{base}/base.toml\"]\n"),
+        )
+        .unwrap();
+        fs::write(root.join(dir).join("a.md"), CLEAN).unwrap();
+    }
+    fs::write(root.join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    let run = lint(&root, &["."]);
+    assert_eq!(run.code, Some(2), "stderr: {}", run.stderr);
+    assert_eq!(documents(&run.report), Vec::<String>::new());
+    // `three` repeats the file of `one`: two failures, not three, and not one.
+    assert_eq!(
+        notices(&run.report, "config-unknown-key").len(),
+        2,
+        "{}",
+        run.report["notices"]
+    );
+    assert_eq!(run.stderr.matches("error[config-unknown-key]").count(), 2);
 }
 
 #[test]

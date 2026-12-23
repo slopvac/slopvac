@@ -380,7 +380,11 @@ mod conformance {
         assert_eq!(report["summary"]["findings"], 0);
     }
 
-    /// Conformance: V7, the nested case
+    /// Conformance: V7, the nested case.
+    ///
+    /// Exception to the snapbox row of `docs/testing-rust.md`: this file's
+    /// `slopvac()` helper is `assert_cmd` for every case, and the test reads stderr and the JSON
+    /// report apart, so it keeps the helper rather than mix two command builders in one file.
     #[test]
     fn a_nested_2x_config_leaves_out_only_the_inputs_under_it() {
         let dir = project("schema_version = 3\n");

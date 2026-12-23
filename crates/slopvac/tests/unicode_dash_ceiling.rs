@@ -99,21 +99,22 @@ fn the_text_format_exits_1_for_a_dash_over_the_ceiling() {
     assert_eq!(out.status.code(), Some(1));
 }
 
-/// The exit code of `lint --diff-working-tree --format json a.md` in `repo`.
-fn diff_exit(repo: &Repo) -> Option<i32> {
-    repo.slopvac()
+/// The exit code and the gate of the one document of `lint --diff-working-tree --format json
+/// a.md` in `repo`.
+fn diff_gate(repo: &Repo) -> (Option<i32>, Value) {
+    let out = repo
+        .slopvac()
         .args(["lint", "--diff-working-tree", "--format", "json", "a.md"])
         .output()
-        .unwrap()
-        .status
-        .code()
+        .unwrap();
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    (out.status.code(), report["documents"][0]["gate"].clone())
 }
 
 #[test]
 fn a_diff_scope_counts_only_the_dashes_on_changed_lines() {
-    let Some(repo) = Repo::new() else {
-        return;
-    };
+    // A missing git is a failure, not a skip: this is the only test of the scope boundary.
+    let repo = Repo::new().expect("the diff-scope fixture needs git on PATH");
     repo.write("slopvac.toml", RULES_OFF);
     repo.write("a.md", "# Title\n\nOld \u{2014} dash.\n\nPlain line.\n");
     repo.commit("base");
@@ -122,19 +123,21 @@ fn a_diff_scope_counts_only_the_dashes_on_changed_lines() {
         "a.md",
         "# Title\n\nOld \u{2014} dash.\n\nPlain line edited.\n",
     );
-    assert_eq!(
-        diff_exit(&repo),
-        Some(0),
-        "an unchanged dash must not fail the gate"
-    );
+    let (code, gate) = diff_gate(&repo);
+    assert_eq!(code, Some(0), "an unchanged dash must not fail the gate");
+    assert_eq!(gate["passed"], true, "{gate}");
     // A dash on the edited line fails for the ceiling.
     repo.write(
         "a.md",
         "# Title\n\nOld \u{2014} dash.\n\nPlain \u{2013} line.\n",
     );
-    assert_eq!(
-        diff_exit(&repo),
-        Some(1),
-        "a changed dash must fail the gate"
+    let (code, gate) = diff_gate(&repo);
+    assert_eq!(code, Some(1), "a changed dash must fail the gate");
+    assert_eq!(gate["passed"], false, "{gate}");
+    let reasons = gate["reasons"].as_array().unwrap();
+    assert_eq!(reasons.len(), 1, "{gate}");
+    assert!(
+        reasons[0].as_str().unwrap().contains("1 Unicode dash"),
+        "only the changed line counts: {gate}"
     );
 }

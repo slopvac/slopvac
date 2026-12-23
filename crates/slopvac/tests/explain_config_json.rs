@@ -443,15 +443,32 @@ fn an_unreadable_nested_config_leaves_out_only_the_inputs_under_it_in_both_comma
         "schema_version = 3\nlocale = \n",
     )
     .expect("write nested config");
-    let lint = outcome(dir.path(), &["lint", "--format", "json", "docs/a.md"]);
+    // `a.md` is a healthy sibling under the root config: both commands keep it.
+    let lint = outcome(
+        dir.path(),
+        &["lint", "--format", "json", "docs/a.md", "a.md"],
+    );
     let explain = outcome(
         dir.path(),
-        &["lint", "--explain-config", "--format", "json", "docs/a.md"],
+        &[
+            "lint",
+            "--explain-config",
+            "--format",
+            "json",
+            "docs/a.md",
+            "a.md",
+        ],
     );
     assert_eq!(lint.0, Some(2), "{lint:?}");
     assert_eq!(explain.0, Some(2), "{explain:?}");
     let report: Value = serde_json::from_str(&lint.1).expect("lint prints its report");
-    assert_eq!(report["documents"], json!([]), "{lint:?}");
+    let paths: Vec<&Value> = report["documents"]
+        .as_array()
+        .expect("documents")
+        .iter()
+        .map(|d| &d["path"])
+        .collect();
+    assert_eq!(paths, [&json!("a.md")], "{lint:?}");
     assert_eq!(
         report["notices"][0]["code"],
         json!("config-parse"),
@@ -459,7 +476,9 @@ fn an_unreadable_nested_config_leaves_out_only_the_inputs_under_it_in_both_comma
     );
     assert_eq!(report["notices"][0]["path"], json!("docs/slopvac.toml"));
     let doc: Value = serde_json::from_str(&explain.1).expect("explain prints its document");
-    assert_eq!(doc["inputs"], json!([]), "{explain:?}");
+    let survivor = only_input(&doc);
+    assert_eq!(survivor["path"], json!("a.md"), "{explain:?}");
+    assert_eq!(setting(survivor, "locale")["value"], json!("en-GB"));
     assert_eq!(explain.2, lint.2, "both commands report the same error");
 }
 

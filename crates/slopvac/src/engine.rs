@@ -229,9 +229,10 @@ impl Fingerprint {
 struct Run {
     /// The diffs of a dry run.
     diff: String,
-    /// The config files whose failure the run has reported, so one broken config is reported
-    /// once however many documents sit under it.
-    failed_configs: HashSet<String>,
+    /// The config files whose failure the run has reported, by code and physical file, so one
+    /// broken config is reported once however many documents sit under it, and two files that
+    /// share a shown name are reported apart.
+    failed_configs: HashSet<(&'static str, PathBuf)>,
     incomplete: Vec<CliError>,
     notices: Vec<Notice>,
     /// What stops a lint run before it writes a fix or a report.
@@ -241,13 +242,15 @@ struct Run {
 impl Run {
     /// Record a config that did not load: an exit-2 error and a report notice that names the
     /// config file. The documents under it are not linted. A config is reported once.
-    fn config_failed(&mut self, error: CliError, root: &Path) {
-        let key = format!(
-            "{}\0{}",
-            error.code,
-            error.path.as_deref().unwrap_or_default()
+    fn config_failed(&mut self, err: &ConfigError, root: &Path) {
+        let error = config_error(err, root);
+        // The identity is the file before redaction: the shown path hides the directory of a
+        // file outside the root, so two such files can show one name.
+        let file = err.source_file().map_or_else(
+            || PathBuf::from(error.path.as_deref().unwrap_or_default()),
+            |file| std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf()),
         );
-        if self.failed_configs.insert(key) {
+        if self.failed_configs.insert((error.code, file)) {
             self.notices.push(failure_notice(&error, root));
             self.incomplete.push(error);
         }
@@ -986,7 +989,7 @@ fn validate_configs(
             Ok(found) => found,
             Err(err) => {
                 if named {
-                    run.config_failed(config_error(&err, &request.root), &request.root);
+                    run.config_failed(&err, &request.root);
                 }
                 continue;
             }
@@ -1472,7 +1475,7 @@ fn config_or_skip(
         Ok(config) => Ok(config),
         Err(err) => {
             if !excluded_by_enclosing(configs, &request.root, file) {
-                run.config_failed(config_error(&err, &request.root), &request.root);
+                run.config_failed(&err, &request.root);
             }
             Err(())
         }
@@ -1509,8 +1512,14 @@ fn excluded_by_enclosing(configs: &Configs<'_>, root: &Path, file: &Path) -> boo
     } else {
         root.join(file)
     };
-    let Ok(Some(nearest)) = configs.discovery.nearest_path(&config_dir(root, file)) else {
-        return false;
+    // A 2.x config met on the way is the nearest one: the refusal names its file.
+    let nearest = match configs.discovery.nearest_path(&config_dir(root, file)) {
+        Ok(Some(nearest)) => nearest,
+        Err(err) => match err.source_file() {
+            Some(file) => file.to_path_buf(),
+            None => return false,
+        },
+        Ok(None) => return false,
     };
     let Some(outer) = nearest.parent().and_then(Path::parent) else {
         return false;

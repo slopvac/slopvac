@@ -24,6 +24,9 @@ pub struct Discovery<'p> {
     /// The loads that failed, by config path, so a rejected config and its `extends` chain are
     /// read once per run however many documents sit under it.
     failed: Mutex<HashMap<PathBuf, ConfigError>>,
+    /// The directories whose walk met a 2.x config, with the refusal, so every document below
+    /// one is refused without reading the 2.x file again.
+    legacy: Mutex<HashMap<PathBuf, ConfigError>>,
     upgrade: UpgradeHelp,
 }
 
@@ -36,6 +39,7 @@ impl<'p> Discovery<'p> {
             found: Mutex::default(),
             loaded: Mutex::default(),
             failed: Mutex::default(),
+            legacy: Mutex::default(),
             upgrade: UpgradeHelp::default(),
         }
     }
@@ -117,13 +121,22 @@ impl<'p> Discovery<'p> {
                 result.clone_from(hit);
                 break;
             }
+            if let Some(error) = lock(&self.legacy).get(dir) {
+                return Err(duplicate(error));
+            }
             visited.push(dir.to_path_buf());
             let candidate = dir.join(FILE_NAME);
             if candidate.is_file() {
                 result = Some(candidate);
                 break;
             }
-            reject_legacy(dir)?;
+            if let Err(error) = reject_legacy(dir) {
+                let mut legacy = lock(&self.legacy);
+                for v in visited {
+                    legacy.insert(v, duplicate(&error));
+                }
+                return Err(error);
+            }
             if dir.join(".git").exists() {
                 break;
             }
