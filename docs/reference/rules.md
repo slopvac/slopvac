@@ -371,6 +371,7 @@ Use sentence case in headings
 - **Ships as.** warning
 - **Scope.** heading
 - **Fix.** Lower-case every word but the first and any proper noun.
+- **Suppressible with.** `declared-term`. Any other reason is reported, not honoured.
 - **AI register signal.** `weak` (catalog)
 
 ### AI tells -- the chat-assistant register (`core:ai-tells-register`)

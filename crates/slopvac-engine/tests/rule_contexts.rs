@@ -8,6 +8,8 @@
 //! - `<!-- synthetic: {json} -->` (optional): the rule is a test-only rule. The object holds
 //!   a `match` and any other rule keys (`contexts`, `scope`, ...). It becomes the rule `<rule>`
 //!   in an engine of its own. Without it, the rule comes from the shipped core rules.
+//! - `<!-- terms: A, B -->` (optional): declared project terms, each spelled as written. The
+//!   engine reads them as it does a project terms file.
 //! - `<!-- fires: <name> -->` or `<!-- silent: <name> -->`: starts a case. The lines up to
 //!   the next case directive are the document. The rule must report at least one finding
 //!   on a `fires` document and none on a `silent` document.
@@ -40,6 +42,7 @@ struct Fixture {
     file: String,
     rule: String,
     synthetic: Option<Value>,
+    terms: Vec<String>,
     cases: Vec<Case>,
 }
 
@@ -54,11 +57,15 @@ fn parse(file: &str, text: &str) -> Fixture {
         file: file.to_owned(),
         rule: String::new(),
         synthetic: None,
+        terms: Vec::new(),
         cases: Vec::new(),
     };
     for line in text.lines() {
         match directive(line) {
             Some(("rule", id)) => id.clone_into(&mut fixture.rule),
+            Some(("terms", list)) => {
+                fixture.terms = list.split(", ").map(str::to_owned).collect();
+            }
             Some(("synthetic", json)) => {
                 fixture.synthetic =
                     Some(serde_json::from_str(json).unwrap_or_else(|e| panic!("{file}: {e}")));
@@ -116,6 +123,26 @@ fn core_engine() -> Engine {
 
 /// The engine for a fixture: its own for a synthetic rule, the core rules otherwise.
 fn engine_for(fixture: &Fixture) -> Engine {
+    let engine = base_engine_for(fixture);
+    if fixture.terms.is_empty() {
+        return engine;
+    }
+    engine.with_term_entries(
+        fixture
+            .terms
+            .iter()
+            .map(|term| slopvac_terms::TermEntry {
+                term: term.clone(),
+                variants: Vec::new(),
+                kind: None,
+                ignore_case: false,
+                case_sensitive: false,
+            })
+            .collect(),
+    )
+}
+
+fn base_engine_for(fixture: &Fixture) -> Engine {
     let Some(synthetic) = &fixture.synthetic else {
         return core_engine();
     };
