@@ -870,26 +870,19 @@ def build(
 
 def landing_page(
     pages: Mapping[str, str],
-    listing: dict | None = None,
+    site: Site,
     stable: Callable[[], bool] = landing.newest_is_stable,
 ) -> landing.Landing:
-    """The site's landing page, from ``docs/landing.md``, the rule listing and a real run.
+    """The site's landing page, from ``docs/landing.md``, the core plugin and a real run.
 
     ``pages`` maps each neutral page path to its text, so the landing page's links can be
-    checked against the pages they name. ``stable`` says whether the newest wheel on
-    PyPI is a stable release, which picks the install line; a test passes a stub.
+    checked against the pages they name. ``site`` gives the published address of the
+    agent-setup guide. ``stable`` says whether the newest wheel on PyPI is a stable
+    release, which picks the install line; a test passes a stub.
     """
-    listing = listing if listing is not None else rules_listing()
-
-    def rule_link(finding: dict) -> str | None:
-        plugin, _, local = finding["rule_id"].partition(":")
-        path = rule_page_path(finding["category"], local)
-        return path if plugin == "core" and path in pages else None
-
-    categories = [c for c in listing["categories"] if c["plugin"] == "core"]
     return landing.build(
-        pages, page_rules(listing), categories, stable(), landing.load_facts(),
-        slopvac_binary(), rule_link,
+        pages, stable(), landing.load_facts(), slopvac_binary(),
+        site.versioned_url("guides/agent-setup/"),
     )
 
 
@@ -1036,7 +1029,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             if not args.no_landing:
                 try:
                     starlight.write_home(
-                        landing_page(pages), args.starlight, site.api_version
+                        landing_page(pages, site), args.starlight, site.api_version
                     )
                 except landing.LandingError as err:
                     problems.append(f"landing page: {err}")

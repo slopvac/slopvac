@@ -7,6 +7,8 @@
 # often enough (`caf391e` -> `calf`) that the file is noise-only.
 extend-exclude = [
   "CHANGELOG.md",
+  # The bundled fonts' unicode-range values are hex code points (`U+02BA`).
+  "site/src/styles/fonts.css",
   # Third-party text kept verbatim as eval data, plus manifests of hashes.
   "evals/corpus/",
   "evals/manifest.json",

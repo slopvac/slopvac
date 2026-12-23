@@ -138,14 +138,14 @@ run = [
   "--enforce",
 ]
 
-# The landing page's real-binary tests: the page built from the rule listing and a real
-# quick-start run. The default pull request pytest suite leaves them out (pyproject.toml
+# The landing page's real-binary tests: the page built from the core plugin, the generated
+# facts and a real run of the landing scenario. The default pull request pytest suite leaves them out (pyproject.toml
 # addopts); a pull request that triggers the release-gate workflow still runs them. The
 # site build on a pull request also generates the page and stops when the run and
 # fixture differ.
 [[command]]
 id = "landing-real"
-title = "Landing page from the rule listing and a real quick-start run"
+title = "Landing page from the core plugin and a real landing-scenario run"
 run = [
   "python3",
   "-m",

@@ -84,10 +84,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--binary", type=Path, default=None)
     args = parser.parse_args(argv)
     binary = (args.binary or build_site.slopvac_binary()).resolve()
-    pages = build_site.build(build_site.load_site())
+    site = build_site.load_site()
+    pages = build_site.build(site)
     with tempfile.TemporaryDirectory(prefix="docs-guides-") as tmp:
         staged = stage(pages, Path(tmp))
-        staged.append(stage_landing(build_site.landing_page(pages, stable=lambda: False).markdown(), Path(tmp)))
+        landing = build_site.landing_page(pages, site, stable=lambda: False)
+        staged.append(stage_landing(landing.markdown(), Path(tmp)))
         return lint(binary, staged, inventory_count(pages) + 1)
 
 

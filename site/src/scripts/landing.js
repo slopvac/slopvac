@@ -1,0 +1,50 @@
+// The landing page's behaviour: the before-and-after switch, the finding notes and the copy
+// buttons. scripts/docs/starlight.py writes the markup; without this script the page shows
+// the "before" sheet with its first note.
+const views = document.querySelectorAll('.seg button[data-view]');
+for (const button of views) {
+  button.addEventListener('click', () => {
+    for (const other of views) {
+      other.setAttribute('aria-pressed', String(other === button));
+    }
+    for (const panel of document.querySelectorAll('[data-panel]')) {
+      panel.hidden = panel.dataset.panel !== button.dataset.view;
+    }
+  });
+}
+
+const hits = document.querySelectorAll('.sentence button[data-hit]');
+for (const hit of hits) {
+  hit.addEventListener('click', () => {
+    for (const other of hits) {
+      other.setAttribute('aria-expanded', String(other === hit));
+    }
+    for (const note of document.querySelectorAll('[data-note]')) {
+      note.hidden = note.dataset.note !== hit.dataset.hit;
+    }
+  });
+}
+
+for (const button of document.querySelectorAll('button[data-copy]')) {
+  const label = button.querySelector('span');
+  const idle = label.textContent;
+  button.addEventListener('click', () => {
+    const text = document.getElementById(button.dataset.copy).textContent.trim();
+    const done = (state, message) => {
+      button.dataset.state = state;
+      label.textContent = message;
+      setTimeout(() => {
+        delete button.dataset.state;
+        label.textContent = idle;
+      }, 2000);
+    };
+    if (!navigator.clipboard) {
+      done('fail', 'Copy unavailable');
+      return;
+    }
+    navigator.clipboard.writeText(text).then(
+      () => done('done', 'Copied'),
+      () => done('fail', 'Copy unavailable'),
+    );
+  });
+}

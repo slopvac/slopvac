@@ -57,7 +57,7 @@ Full mode stays the promotion check. Before a candidate is promoted to stable, t
 | Migration end-to-end | `migration-e2e` |
 | Performance budgets (Rust) | `perf-budgets` |
 | Installed binary budgets | `perf-installed-binary` |
-| Landing page from the rule listing and a real quick-start run | `landing-real` |
+| Landing page from the core plugin and a real landing-scenario run | `landing-real` |
 | Every mandatory suite is configured | `release-gate.toml` lists all twelve commands, each equal to its trusted argv (see [Pinned runners](#pinned-runners)). |
 | Recorded approvals | One passing record for each approval in the evidence file (see below). |
 

@@ -45,7 +45,7 @@ markers = [
   "compat(*row_ids): proves the named preserve rows of docs/contract/compat/matrix.md (the Python tag; Rust tests use `/// Compat:`)",
   "conformance(*row_ids): proves the named row of docs/contract/policies.md section 4 (the Python tag; Rust tests use `/// Conformance:`). The release gate runs these tests and fails on a skip",
   "pre30_2x: compares against the 2.x reference; runs once before 3.0 GA, not in recurring CI",
-  "landing_real: builds the landing page with cargo and a real quick-start run; the release gate runs it, pull requests do not",
+  "landing_real: builds the landing page with cargo and a real run of the landing scenario; the release gate runs it, pull requests do not",
 ]
 pythonpath = [".", "packages/slopvac-plugin/src"]
 

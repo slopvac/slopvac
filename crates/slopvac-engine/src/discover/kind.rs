@@ -103,6 +103,11 @@ impl FileKind {
         Self::prose(name).or_else(|| Self::comment(name))
     }
 
+    /// The extensionless file names read for comments, lower-cased, such as `gemfile`.
+    pub fn source_file_names() -> impl Iterator<Item = &'static str> {
+        SOURCE_FILENAMES.iter().map(|&(name, _)| name)
+    }
+
     pub(super) fn prose(name: &str) -> Option<Self> {
         slopvac_fs::ProseKind::from_file_name(name).map(|kind| match kind {
             slopvac_fs::ProseKind::Markdown => Self::Markdown,

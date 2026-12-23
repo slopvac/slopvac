@@ -1,44 +1,39 @@
-"""Assemble the site's landing page from ``docs/landing.md`` and generated sections.
+"""Assemble the site's landing page from ``docs/landing.md``, the catalog, the code and a run.
 
-    uv run python scripts/docs/build_site.py --starlight site   # writes site/src/content/docs/index.mdx
+    uv run python scripts/docs/build_site.py --starlight site   # writes site/src/pages/index.astro
 
-``docs/landing.md`` holds the hand-written copy. Its ``# `` line is the headline, the
-paragraph under it is the tagline, and the first list of links holds the hero actions.
-Each ``## `` heading after that opens a section. A section whose heading is a key of
-``CARD_ICONS`` and the section ``READ_NEXT`` must hold only a list of items, one line
-each, in the form ``- [label](page): text``: the site shows the first kind as cards in
-one grid and the second as link cards. The build stops when one of them is missing or
-holds anything else, so the copy and the layout cannot drift apart.
+``docs/landing.md`` holds the hand-written copy. Its ``# `` line is the headline. Under it
+come the lede, a list of two hero links, the agent's prompt as a block quote and the caption
+of the rewrite. Each ``## `` heading after that opens a section whose first line names its
+layout, ``<!-- landing: <layout> -->``, and the sections must come in the order of
+``LAYOUTS``. A ``<!-- landing: footer -->`` line opens the footer. Each layout reads a fixed
+shape of blocks (paragraphs, one-line list items, ``### `` headings, block quotes and fences)
+and the build stops when a block is missing or left over, so the copy and the layout cannot
+drift apart. ``starlight.home_page`` renders the result.
 
-Every number, finding and command on the page comes from a marker that this module
-expands at build time:
+No number, finding or format list on the page is typed by hand:
 
-- ``<!-- landing: example -->``: one sentence and its rewrite, from the quick-start
-  scenario run against the checkout's binary. The sentence is the scenario's file, its
-  findings come from the JSON report of the first failing lint step, and the rewrite is
-  the first later step that writes the file and exits 0 with no finding.
-- ``<!-- landing: catalog -->``: one list item with the rule count of the catalog.
-- ``<!-- landing: install -->``: the install command, which names no version. It is
-  ``uv tool install slopvac`` when the newest wheel on PyPI is a stable release, looked up
-  when the site is built, and ``uv tool install --prerelease allow slopvac`` otherwise,
-  including when the lookup fails. Every build shows the same line.
-- ``<!-- landing: harnesses -->``: the agent harness item, from the registry in
-  ``crates/slopvac-agents/src/harness.rs``. Steering, skills and reviewer agents are each
-  listed only for the harnesses that have them.
-- ``<!-- landing: plugins -->``: the plugin item, with the hook kinds of ``HookKind::ALL``
-  by wire name, binary extractors included.
+- ``{{name}}`` placeholders in the copy expand to counts and lists: the comment languages,
+  the harnesses, the reviewer harnesses, the rules and categories of the ``core`` data plugin, the report
+  formats, the code-plugin hook kinds, the agent-setup URL and the licence. An unknown or
+  unused placeholder stops the build.
+- The sentence, its findings, score and exit codes, the house-style files and findings and
+  the plugin transcript come from the ``landing`` scenario, run against the checkout's
+  binary when the site is built.
+- The format columns, the harness names and the hook kinds come from
+  ``scripts/docs/landing-facts.json``, which ``scripts/generated.py`` writes from the Rust
+  registries. The tables below give each registry id its words on the page; an id without
+  words, or words for an id the registry lacks, stops the build.
+- The install line names no version. It is ``uv tool install slopvac`` when the newest
+  wheel on PyPI is a stable release, looked up when the site is built, and
+  ``uv tool install --prerelease allow slopvac`` otherwise, including when the lookup fails.
 
-Both lists come from ``scripts/docs/landing-facts.json``, which ``scripts/generated.py``
-writes from the Rust data, so the drift check fails when the code moves and the file does
-not.
-
-A link in the copy names a page of the neutral tree (``guides/ci.md``), and the build
-fails when no such page exists. The build refuses images, raw HTML and absolute URLs,
-so the copy cannot add an external resource. After ``astro build``, ``check_headings``
+A link in the copy names a page of the neutral tree (``guides/ci.md``), an API reference
+the site build adds (``API_ROUTES``) or one of the ``EXTERNAL`` addresses; the build fails
+on any other link, an image or raw HTML. After ``astro build``, ``check_headings``
 (``python scripts/docs/landing.py SITE_DIST``) reads the built ``index.html`` and stops
-unless its ``h2`` headings are the sections of the copy, in order: Starlight renders a
-card title as a paragraph, so the page needs real headings. Lychee checks the fragments
-of the built links (``scripts/ci/check_site_links.sh``).
+unless it holds one ``h1`` and its ``h2`` headings are the sections of the copy, in order.
+Lychee checks the built links (``scripts/ci/check_site_links.sh``).
 """
 
 from __future__ import annotations
@@ -47,6 +42,7 @@ import argparse
 import json
 import re
 import sys
+import tomllib
 import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -60,121 +56,420 @@ from mdtext import code
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "docs" / "landing.md"
 FACTS = ROOT / "scripts" / "docs" / "landing-facts.json"
-SCENARIO = "quick-start"
+CARGO = ROOT / "Cargo.toml"
+CORE_CATEGORIES = ROOT / "crates" / "slopvac-plugin-loader" / "core" / "categories"
+SCENARIO = "landing"
 PYPI_JSON = "https://pypi.org/pypi/slopvac/json"
 
-# The overview sections, shown as cards in this order, with their Starlight icons.
-CARD_ICONS = {"Functionality": "magnifier", "Tooling": "laptop", "Architecture": "puzzle"}
-READ_NEXT = "Read next"
+# The sections in page order, by the layout their first line names.
+LAYOUTS = ("inputs", "agents", "runs", "tune", "plugins", "next")
 
-_MARKER = re.compile(r"^<!-- landing: ([a-z-]+) -->$", re.MULTILINE)
-_ACTION = re.compile(r"^- \[([^\]]+)\]\((\S+)\)$")
-_ITEM = re.compile(r"^- \[([^\]]+)\]\(([^)\s]+)\): (.+)$")
+# The steps of the `landing` scenario that the page shows.
+STEP_BEFORE = "Lint the note"
+STEP_AFTER = "Fix the note and lint again"
+STEP_HOUSE = "Lint with the house style"
+STEPS_PLUGIN = ("Scaffold a data plugin", "Validate the plugin", "Test the plugin")
+# The house-style files in the order the page shows them.
+HOUSE_FILES = ("slopvac.toml", ".slopvac/terms.toml", ".slopvac/banned.toml")
+# The house-style findings the page shows: the blocklist and the terms file. The copy says
+# the list is trimmed to them.
+HOUSE_RULES = ("core:ste-words.word-outside-controlled-vocabulary", "core:terms.casing")
+
+# Link targets the copy may use that are not pages of the neutral tree.
+API_ROUTES = frozenset({"api/slopvac_plugin/", "api/python/"})
+EXTERNAL = frozenset({
+    "https://github.com/slopvac/slopvac",
+    "https://github.com/slopvac/slopvac/tree/main/packages/slopvac-plugin-ts",
+})
+
+# The header links of the landing page: label and neutral link target.
+NAV = (
+    ("Docs", "guides/index.md"),
+    ("Rules", "rules/index.md"),
+    ("Commands", "cli/index.md"),
+    ("Source", "https://github.com/slopvac/slopvac"),
+)
+
+# The words for each registry id. Each table must cover its registry exactly.
+DOCUMENTS = (
+    ("Markdown and MDX", "", (".md", ".markdown", ".mdx")),
+    ("HTML", "", (".html",)),
+    ("reStructuredText", "", (".rst",)),
+    ("Plain text and standard input", "", (".txt",)),
+)
+# Formats a plugin adds: shown when the registry has the hook kind.
+EXTRACTED = ("AsciiDoc and more", "through an extractor plugin", "extractor")
+OFFICE = (
+    ("Word", ("docx", "docm", "dotx", "dotm")),
+    ("PowerPoint and Excel", (
+        "pptx", "pptm", "ppsx", "ppsm", "potx", "potm", "xlsx", "xlsm", "xltx", "xltm",
+    )),
+    ("OpenDocument text, slides and sheets", ("odt", "odp", "ods")),
+    ("draw.io, Excalidraw and PlantUML diagrams", ("drawio-png", "excalidraw-png", "plantuml-png")),
+)
+# The languages the page names, by discovery name; the rest are counted, not named.
+NAMED_LANGUAGES = {
+    "python": "Python", "typescript": "TypeScript", "rust": "Rust", "go": "Go", "java": "Java",
+    "c": "C", "cpp": "C++", "csharp": "C#", "ruby": "Ruby", "php": "PHP", "swift": "Swift",
+    "kotlin": "Kotlin", "shell": "shell",
+}
+TOML_LANGUAGE = "toml"
+FILE_NAMES = {"gemfile": "Gemfile", "rakefile": "Rakefile", "brewfile": "Brewfile",
+              "sconstruct": "SConstruct"}
+# The harnesses by registry name. `agents` is the generic one: any agent that reads AGENTS.md.
+HARNESS_NAMES = {"claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode",
+                 "kiro": "Kiro", "omp": "omp"}
+GENERIC_HARNESS = "agents"
+# The code-plugin hook kinds by wire name; `None` marks a kind the page names elsewhere
+# (binary extractors are extractors, recipes have their own line).
+HOOK_WORDS = {
+    "extractor": "extractors for new formats", "reporter": "reporters", "fixer": "fixers",
+    "scorer": "scorers", "tagger": "taggers", "provider": "the review model provider",
+    "binary-extractor": None, "recipe": None,
+}
+
+_MARKER = re.compile(r"^<!-- landing: ([a-z-]+) -->$")
+_PLACEHOLDER = re.compile(r"\{\{([a-z_]+)\}\}")
 _HEADING = re.compile(r"^## (.+)$", re.MULTILINE)
+_FOOTER = "<!-- landing: footer -->"
+_FENCE_OPEN = re.compile(r"^(`{3,})([a-z]*)$")
+_ORDERED = re.compile(r"^\d+\. (.+)$")
+_LINK_ITEM = re.compile(r"^\[([^\]]+)\]\(([^)\s]+)\)$")
+_LABELLED = re.compile(r"^(.+?): (.+)$")
 _PEP440 = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:rc([1-9]\d*))?")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,}).*?^ {0,3}\1[ \t]*$", re.MULTILINE | re.DOTALL)
 _CODE_SPAN = re.compile(r"(`+)(?!`).*?(?<!`)\1(?!`)", re.DOTALL)
-_ABSOLUTE_LINK = re.compile(r"\]\((?:[a-z][a-z0-9+.-]*:|/)", re.IGNORECASE)
+_ABSOLUTE_LINK = re.compile(r"\]\(((?:[a-z][a-z0-9+.-]*:|/)[^)\s]*)\)", re.IGNORECASE)
 
 
 class LandingError(Exception):
     """The landing page cannot be built from its source and data."""
 
 
-@dataclass(frozen=True)
-class Item:
-    """One line of an overview or read-next list: a linked label and its text."""
-
-    label: str
-    link: str
-    text: str
+# --- copy ------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
-class Mark:
-    """One finding of the example run: its rule, its rule page and the text it matched.
+class Block:
+    """One block of copy: ``p``, ``ul``, ``ol``, ``quote``, ``code`` or ``h3``. ``text`` is
+    the inline Markdown of a paragraph, quote or heading, or the body of a fence."""
 
-    ``start`` and ``end`` are byte offsets into the sentence, or ``None`` for a finding
-    without a span, such as one about the whole sentence.
-    """
+    kind: str
+    text: str = ""
+    items: tuple[str, ...] = ()
+    lang: str = ""
 
+
+def parse_blocks(body: str) -> list[Block]:
+    """The blocks of ``body``. A list item and a quote line each hold one line."""
+    lines, blocks, i = body.split("\n"), [], 0
+    while i < len(lines):
+        line = lines[i]
+        if not line.strip():
+            i += 1
+            continue
+        if fence := _FENCE_OPEN.match(line):
+            end = next((j for j in range(i + 1, len(lines)) if lines[j] == fence[1]), None)
+            if end is None:
+                raise LandingError(f"a fence opened by {line!r} is not closed")
+            blocks.append(Block("code", "\n".join(lines[i + 1:end]), lang=fence[2]))
+            i = end + 1
+            continue
+        if line.startswith("### "):
+            blocks.append(Block("h3", line[4:].strip()))
+            i += 1
+            continue
+        group = []
+        while i < len(lines) and lines[i].strip() and not _FENCE_OPEN.match(lines[i]):
+            group.append(lines[i])
+            i += 1
+        ordered = [m for g in group if (m := _ORDERED.match(g))]
+        if all(g.startswith("- ") for g in group):
+            blocks.append(Block("ul", items=tuple(g[2:] for g in group)))
+        elif len(ordered) == len(group):
+            blocks.append(Block("ol", items=tuple(m[1] for m in ordered)))
+        elif all(g.startswith("> ") for g in group):
+            blocks.append(Block("quote", " ".join(g[2:] for g in group)))
+        elif ordered or any(g.startswith(("- ", "> ", "### ")) for g in group):
+            raise LandingError(f"a block mixes lists, quotes and text: {group!r}")
+        else:
+            blocks.append(Block("p", " ".join(g.strip() for g in group)))
+    return blocks
+
+
+class Shape:
+    """Takes the blocks of one section in order; a missing or extra block stops the build."""
+
+    def __init__(self, where: str, blocks: list[Block]) -> None:
+        self.where, self.blocks = where, list(blocks)
+
+    def take(self, kind: str, text: str | None = None) -> Block:
+        if not self.blocks or self.blocks[0].kind != kind:
+            got = self.blocks[0].kind if self.blocks else "nothing"
+            raise LandingError(f"{self.where}: expected a {kind} block, found {got}")
+        if text is not None and self.blocks[0].text != text:
+            raise LandingError(f"{self.where}: expected the heading {text!r}")
+        return self.blocks.pop(0)
+
+    def done(self) -> None:
+        if self.blocks:
+            raise LandingError(f"{self.where}: unexpected {self.blocks[0].kind} block")
+
+
+def labelled(where: str, items: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
+    """``label: text`` list items as pairs."""
+    out = []
+    for item in items:
+        match = _LABELLED.fullmatch(item)
+        if not match:
+            raise LandingError(f"{where}: {item!r} is not a 'label: text' item")
+        out.append((match[1], match[2]))
+    return tuple(out)
+
+
+def link_items(where: str, items: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
+    """``[label](target)`` list items as pairs."""
+    out = []
+    for item in items:
+        match = _LINK_ITEM.fullmatch(item)
+        if not match:
+            raise LandingError(f"{where}: {item!r} is not a link item")
+        out.append((match[1], match[2]))
+    return tuple(out)
+
+
+# --- runs ------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Finding:
+    """One finding of a run: its severity, rule, message and the byte span it matched.
+
+    ``start`` and ``end`` are byte offsets into the text, or ``None`` for a finding
+    without a span."""
+
+    severity: str
     rule_id: str
-    link: str | None
-    text: str
+    message: str
     start: int | None
     end: int | None
 
+    def hint(self) -> str:
+        """The message as ``label: advice`` when the rule gives advice after ``--``."""
+        head, sep, advice = self.message.partition(" -- ")
+        return f"{head.partition(': ')[0]}: {advice}" if sep else self.message
+
 
 @dataclass(frozen=True)
-class Example:
-    """A sentence, the findings of one lint run on it, and its rewrite that lints clean."""
+class Run:
+    """One JSON lint run of one file: the command, the text, its exit and its findings."""
 
     command: str
-    before: str
-    after: str
-    marks: tuple[Mark, ...]
-    exit_before: int
-    exit_after: int
+    file: str
+    text: str
+    exit: int
+    findings: tuple[Finding, ...]
+    score: float
+    passed: bool
 
-    def rules(self) -> list[tuple[str, str | None, list[str]]]:
-        """Each rule once, in report order, with its page and the words it matched."""
-        found: dict[str, tuple[str | None, list[str]]] = {}
-        for mark in self.marks:
-            link, words = found.setdefault(mark.rule_id, (mark.link, []))
-            word = mark.text.strip()
-            if word and word not in words:
-                words.append(word)
-        return [(rule, link, words) for rule, (link, words) in found.items()]
-
-    def markdown(self) -> str:
-        """The example as plain Markdown: the sentences stay in code, so the prose lint
-        does not read the patterns as the page's own."""
-        rules = []
-        for rule, link, words in self.rules():
-            name = f"[{code(rule)}]({link})" if link else code(rule)
-            rules.append(f"- {name}: {', '.join(code(w) for w in words)}" if words else f"- {name}")
-        return "\n".join([
-            f"Before: {code(self.command)} exits {self.exit_before} with "
-            f"{len(self.marks)} findings.",
-            "",
-            *scenarios._fence(self.before, "text"),
-            "",
-            *rules,
-            "",
-            f"After: the same command exits {self.exit_after} with no findings.",
-            "",
-            *scenarios._fence(self.after, "text"),
-        ])
+    def status(self) -> str:
+        count = len(self.findings)
+        return (f"exit {self.exit} · {count} finding{'' if count == 1 else 's'} · "
+                f"score {self.score:.1f}")
 
 
 @dataclass(frozen=True)
-class Section:
-    """One ``## `` section: its heading, its Markdown body, and its list items when the
-    layout shows it as cards. ``example`` is set for the section of the example marker."""
+class Transcript:
+    """Commands and their standard output, in order."""
+
+    steps: tuple[tuple[str, str], ...]
+
+
+def _run(step: scenarios.Step, result: scenarios.StepResult, file: str, text: str) -> Run:
+    report = result.parsed
+    docs = [d for d in report["documents"] if d["path"] == file]
+    if len(docs) != 1:
+        raise LandingError(f"step {step.name!r} reports no document {file}")
+    findings = tuple(
+        Finding(f["severity"], f["rule_id"], f["message"],
+                f["span"]["start"] if f.get("span") else None,
+                f["span"]["end"] if f.get("span") else None)
+        for f in docs[0]["findings"]
+    )
+    return Run(
+        command=scenarios._argv(step).removesuffix(" --format json"), file=file,
+        text=text.rstrip("\n"), exit=result.exit, findings=findings,
+        score=float(report["summary"]["score"]), passed=bool(report["summary"]["passed"]),
+    )
+
+
+@dataclass(frozen=True)
+class Runs:
+    """What the page shows of the ``landing`` scenario."""
+
+    before: Run
+    after: Run
+    house: Run
+    house_files: tuple[tuple[str, str], ...]
+    plugin: Transcript
+
+
+def _file_at(scenario: scenarios.Scenario, upto: int, name: str) -> str:
+    """The text of ``name`` as the steps before ``upto`` and ``upto`` itself leave it."""
+    text = scenario.files.get(name)
+    for step in scenario.steps[:upto + 1]:
+        text = step.write.get(name, text)
+    if text is None:
+        raise LandingError(f"the scenario never writes {name}")
+    return text
+
+
+def read_runs(scenario: scenarios.Scenario, results: list[scenarios.StepResult]) -> Runs:
+    """The page's runs from the scenario's results, found by step name."""
+    index = {s.name: n for n, s in enumerate(scenario.steps)}
+    missing = [n for n in (STEP_BEFORE, STEP_AFTER, STEP_HOUSE, *STEPS_PLUGIN) if n not in index]
+    if missing:
+        raise LandingError(f"scenario {scenario.id} has no step {missing}")
+    if len(scenario.files) != 1:
+        raise LandingError(f"scenario {scenario.id} must start from one file")
+    file = next(iter(scenario.files))
+
+    def run(name: str) -> Run:
+        n = index[name]
+        return _run(scenario.steps[n], results[n], file, _file_at(scenario, n, file))
+
+    before, after, house = run(STEP_BEFORE), run(STEP_AFTER), run(STEP_HOUSE)
+    if before.exit != 1 or not before.findings or before.passed:
+        raise LandingError("the sentence before the rewrite must fail with findings")
+    if any(f.start is None for f in before.findings):
+        raise LandingError("every finding on the sentence needs a span to mark")
+    if after.exit != 0 or after.findings or not after.passed:
+        raise LandingError("the rewrite must pass with no finding")
+    shown = tuple(f for f in house.findings if f.rule_id in HOUSE_RULES)
+    if sorted({f.rule_id for f in shown}) != sorted(HOUSE_RULES):
+        raise LandingError(f"the house-style run lacks a finding of {HOUSE_RULES}")
+    house = Run(house.command, house.file, house.text, house.exit, shown, house.score,
+                house.passed)
+    n = index[STEP_HOUSE]
+    files = tuple((name, _file_at(scenario, n, name).strip()) for name in HOUSE_FILES)
+    plugin = Transcript(tuple(
+        (scenarios._argv(scenario.steps[index[name]]),
+         results[index[name]].stdout.rstrip("\n"))
+        for name in STEPS_PLUGIN
+    ))
+    return Runs(before, after, house, files, plugin)
+
+
+# --- facts -----------------------------------------------------------------------------
+
+
+def load_facts(path: Path = FACTS) -> dict:
+    """The generated facts file: the registries the page lists."""
+    keys = ("hook_kinds", "harnesses", "comment_languages", "source_file_names",
+            "prose_suffixes", "binary_formats", "report_formats")
+    try:
+        facts = json.loads(path.read_text(encoding="utf-8"))
+        if not all(facts[k] for k in keys):
+            raise KeyError("empty")
+    except (OSError, ValueError, KeyError) as err:
+        raise LandingError(f"{path.name} is missing or malformed ({err}); run scripts/generated.py") from err
+    return facts
+
+
+def _join(words: list[str], last: str = "and") -> str:
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + f" {last} " + words[-1]
+
+
+def _covers(what: str, table: list[str], registry: list[str]) -> None:
+    """Every registry id has words on the page once, and no words name a missing id."""
+    if sorted(table) != sorted(set(table)):
+        raise LandingError(f"the {what} table names an id twice")
+    extra, missing = set(table) - set(registry), set(registry) - set(table)
+    if extra or missing:
+        raise LandingError(
+            f"the {what} on the landing page differ from the registry: "
+            f"not in the code {sorted(extra)}, not on the page {sorted(missing)}"
+        )
+
+
+@dataclass(frozen=True)
+class Column:
+    """One column of the formats section: a heading and ``(label, detail)`` items."""
 
     heading: str
-    body: str
-    items: tuple[Item, ...] = ()
-    example: Example | None = None
+    items: tuple[tuple[str, str], ...]
 
 
-@dataclass(frozen=True)
-class Landing:
-    """The assembled page: hero fields and sections in neutral Markdown."""
+def input_columns(facts: Mapping[str, list]) -> tuple[Column, ...]:
+    """The three columns of the formats section, each item checked against a registry."""
+    _covers("prose suffixes", [s for *_, ids in DOCUMENTS for s in ids], facts["prose_suffixes"])
+    _covers("binary formats", [f for _, ids in OFFICE for f in ids], facts["binary_formats"])
+    _covers("extensionless names", list(FILE_NAMES), facts["source_file_names"])
+    languages = facts["comment_languages"]
+    named = [n for n in NAMED_LANGUAGES if n not in languages]
+    if named or TOML_LANGUAGE not in languages:
+        raise LandingError(f"the landing page names languages the code lacks: {named}")
+    documents = [(label, detail) for label, detail, _ in DOCUMENTS]
+    if EXTRACTED[2] in facts["hook_kinds"]:
+        documents.append(EXTRACTED[:2])
+    source = (
+        (f"{len(languages)} languages", ", ".join(NAMED_LANGUAGES.values()) + " and more"),
+        ("TOML comments", ""),
+        ("Extensionless files", ", ".join(FILE_NAMES.values())),
+    )
+    return (
+        Column("Documents", tuple(documents)),
+        Column("Source comments", source),
+        Column("Office and diagrams", tuple((label, "") for label, _ in OFFICE)),
+    )
 
-    title: str
-    tagline: str
-    actions: tuple[tuple[str, str], ...]
-    sections: tuple[Section, ...]
 
-    def section(self, heading: str) -> Section:
-        return next(s for s in self.sections if s.heading == heading)
+def harness_words(harnesses: list[dict]) -> tuple[str, str]:
+    """The named harnesses and the ones with a reviewer agent, in the words of the page.
 
-    def markdown(self) -> str:
-        """The page as plain Markdown, the form the prose lint reads."""
-        actions = "\n".join(f"- [{label}]({link})" for label, link in self.actions)
-        body = "\n\n".join(f"## {s.heading}\n\n{s.body}" for s in self.sections)
-        return f"# {self.title}\n\n{self.tagline}\n\n{actions}\n\n{body}\n"
+    The copy says every harness gets steering and the skill, so a harness without either
+    stops the build, as does a harness without a name on the page."""
+    names = [h["name"] for h in harnesses]
+    _covers("harnesses", [*HARNESS_NAMES, GENERIC_HARNESS], names)
+    if not all(h["steering"] and h["skills"] for h in harnesses):
+        raise LandingError("a harness lacks steering or the skill the landing page claims")
+    reviewers = [HARNESS_NAMES[h["name"]] for h in harnesses if h["agents"]]
+    if not reviewers:
+        raise LandingError("no harness has a reviewer agent; the landing page claims one")
+    ordered = [HARNESS_NAMES[n] for n in HARNESS_NAMES]
+    reviewers = [n for n in ordered if n in reviewers]
+    return ", ".join(ordered), _join(reviewers, "or")
+
+
+def hook_words(hook_kinds: list[str]) -> str:
+    """The code-plugin hook kinds, in the words of the page."""
+    unknown = [k for k in hook_kinds if k not in HOOK_WORDS]
+    if unknown:
+        raise LandingError(f"hook kinds {unknown} have no words on the landing page")
+    return _join([w for k, w in HOOK_WORDS.items() if w and k in hook_kinds])
+
+
+def catalog_counts(directory: Path = CORE_CATEGORIES) -> tuple[int, int]:
+    """The rule and category counts of the ``core`` data plugin, from its category files.
+
+    The binary lists more ``core:`` rules than these: the engine's own diagram, terms and
+    spelling rules, which the copy does not say the data plugin ships."""
+    files = sorted(directory.glob("*.json"))
+    if not files:
+        raise LandingError(f"{directory} holds no category file")
+    try:
+        rules = sum(len(json.loads(f.read_text(encoding="utf-8"))["rules"]) for f in files)
+    except (OSError, ValueError, KeyError) as err:
+        raise LandingError(f"a core category file is malformed ({err})") from err
+    return rules, len(files)
+
+
+def licence(cargo: Path = CARGO) -> str:
+    """The workspace licence, from ``Cargo.toml``."""
+    return tomllib.loads(cargo.read_text(encoding="utf-8"))["workspace"]["package"]["license"]
+
+
+# --- install ---------------------------------------------------------------------------
 
 
 def _pep440_key(version: str) -> tuple[int, int, int, int, int] | None:
@@ -218,114 +513,99 @@ def newest_is_stable(fetch: Callable[[], object] = _fetch_pypi) -> bool:
     return newest is not None and "rc" not in newest
 
 
-def render_install(stable: bool) -> str:
+def install_command(stable: bool) -> str:
     """The install command: plain when the newest release is stable, else it allows
     pre-releases. It names no version."""
-    command = "uv tool install slopvac" if stable else "uv tool install --prerelease allow slopvac"
-    return "\n".join(["Install the binary wheel from PyPI with uv:", "", "```sh", command, "```"])
+    return "uv tool install slopvac" if stable else "uv tool install --prerelease allow slopvac"
 
 
-def load_facts(path: Path = FACTS) -> dict:
-    """The generated facts file: hook kinds by wire name and the agent harnesses."""
-    try:
-        facts = json.loads(path.read_text(encoding="utf-8"))
-        if not (facts["hook_kinds"] and facts["harnesses"]):
-            raise KeyError("empty")
-    except (OSError, ValueError, KeyError) as err:
-        raise LandingError(f"{path.name} is missing or malformed ({err}); run scripts/generated.py") from err
-    return facts
+# --- assembly --------------------------------------------------------------------------
 
 
-def _join(words: list[str]) -> str:
-    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+@dataclass(frozen=True)
+class Section:
+    """One ``## `` section: its heading in inline Markdown, its layout and its blocks."""
+
+    heading: str
+    layout: str
+    blocks: tuple[Block, ...]
+
+    @property
+    def plain_heading(self) -> str:
+        """The heading as the built page shows it, without emphasis marks."""
+        return self.heading.replace("*", "")
 
 
-def render_harnesses(harnesses: list[dict]) -> str:
-    """The agent harness item: each support the registry has, with the harnesses that have
-    it. Supports held by the same harnesses share one clause."""
-    clauses: list[tuple[list[str], list[str]]] = []
-    for label, key in (("steering", "steering"), ("skills", "skills"), ("reviewer agents", "agents")):
-        names = [code(h["name"]) for h in harnesses if h[key]]
-        if not names:
-            continue
-        if clauses and clauses[-1][1] == names:
-            clauses[-1][0].append(label)
-        else:
-            clauses.append(([label], names))
-    text = "; ".join(f"{_join(labels)} for {_join(names)}" for labels, names in clauses)
-    return f"- [Agent harnesses](guides/agent-setup.md): {text}."
+@dataclass(frozen=True)
+class Hero:
+    title: str
+    lede: str
+    actions: tuple[tuple[str, str], ...]
+    ask: str
+    after_note: str
 
 
-def render_plugins(hook_kinds: list[str]) -> str:
-    """The plugin item, with every hook kind by its wire name."""
-    kinds = _join([code(k) for k in hook_kinds])
-    return (
-        "- [Plugins](plugins/protocol.md): data plugins add rules, and code plugins add "
-        f"hooks of these kinds: {kinds}."
-    )
+@dataclass(frozen=True)
+class Landing:
+    """The assembled page: the hero, the sections and the generated parts."""
+
+    hero: Hero
+    install: str
+    sections: tuple[Section, ...]
+    footer: str
+    columns: tuple[Column, ...]
+    runs: Runs
+    copy: str
+
+    def section(self, layout: str) -> Section:
+        return next(s for s in self.sections if s.layout == layout)
+
+    def markdown(self) -> str:
+        """The page as plain Markdown, the form the prose lint reads: the copy with the
+        generated parts in place. Linted sentences stay in code, so the prose lint does not
+        read their patterns as the page's own."""
+        runs = self.runs
+        generated = {
+            "hero": "\n".join([
+                *scenarios._fence(self.install, "sh"), "",
+                f"Before: {code(runs.before.command)}: {runs.before.status()}.", "",
+                *scenarios._fence(runs.before.text, "text"), "",
+                *(f"- {f.severity} {code(f.rule_id)}" for f in runs.before.findings), "",
+                f"After: {runs.after.status()}.", "",
+                *scenarios._fence(runs.after.text, "text"),
+            ]),
+            "inputs": "\n\n".join(
+                f"### {c.heading}\n\n" + "\n".join(
+                    f"- {label}" + (f": {detail}" if detail else "") for label, detail in c.items
+                ) for c in self.columns
+            ),
+            "tune": "\n\n".join([
+                *("\n".join([code(name), "", *scenarios._fence(text, "toml")])
+                  for name, text in runs.house_files),
+                code(runs.house.command), *scenarios._fence(runs.house.text, "text"),
+                "\n".join(f"- {f.severity} {code(f.message)}" for f in runs.house.findings),
+            ]),
+            "plugins": "\n".join(scenarios._fence(
+                "\n".join(f"$ {cmd}\n{out}" for cmd, out in runs.plugin.steps), "text")),
+        }
+
+        def fill(m: re.Match[str]) -> str:
+            return generated.get(m[1], "")
+
+        text = self.copy.replace(_FOOTER + "\n", "")
+        text = re.sub(r"^<!-- landing: ([a-z-]+) -->$", fill, text, flags=re.MULTILINE)
+        head, _, rest = text.partition("\n## ")
+        return f"{head.rstrip()}\n\n{generated['hero']}\n\n## {rest}"
 
 
-def render_catalog(rules: list[dict], categories: list[dict]) -> str:
-    """The catalog line of the architecture list: counts over the core rules that have
-    pages. A rule whose category is not in ``categories`` stops the build."""
-    known = {c["id"] for c in categories}
-    for rule in rules:
-        if rule["category"] not in known:
-            raise LandingError(f"category {rule['category']!r} is not in the rule catalog")
-    used = {r["category"] for r in rules}
-    judgement = sum(1 for r in rules if r["kind"] == "judgement")
-    return (
-        f"- [Rule catalog](rules/index.md): {len(rules)} rules in {len(used)} categories, "
-        f"shipped as data plugins; {judgement} are judgment rules for a reviewer."
-    )
-
-
-def _failing_and_fixed(
-    scenario: scenarios.Scenario, results: list[scenarios.StepResult]
-) -> tuple[int, int]:
-    """The first JSON lint step that exits 1 with findings, and the first later step that
-    writes a file and exits 0 with no finding."""
-    for i, step in enumerate(scenario.steps):
-        report = results[i].parsed
-        if step.argv[:1] != ("lint",) or step.parse != "json" or results[i].exit != 1:
-            continue
-        if not any(d["findings"] for d in report["documents"]):
-            continue
-        for j in range(i + 1, len(scenario.steps)):
-            later = scenario.steps[j]
-            if later.write and later.parse == "json" and results[j].exit == 0:
-                if any(d["findings"] for d in results[j].parsed["documents"]):
-                    raise LandingError(f"the rewrite in step {later.name!r} has findings")
-                return i, j
-    raise LandingError(f"scenario {scenario.id} has no failing lint step and later fix")
-
-
-def render_example(
-    scenario: scenarios.Scenario,
-    results: list[scenarios.StepResult],
-    rule_link: Callable[[dict], str | None],
-) -> Example:
-    failing, fixed = _failing_and_fixed(scenario, results)
-    report, write = results[failing].parsed, scenario.steps[fixed].write
-    if len(scenario.files) != 1 or list(write) != list(scenario.files):
-        raise LandingError("the example needs one file that the fix step rewrites")
-    before, after = next(iter(scenario.files.values())), next(iter(write.values()))
-    marks = []
-    for doc in report["documents"]:
-        for f in doc["findings"]:
-            span = f.get("span")
-            marks.append(Mark(
-                f["rule_id"], rule_link(f), f.get("matched_text") or "",
-                span["start"] if span else None, span["end"] if span else None,
-            ))
-    return Example(
-        command=scenarios._argv(scenario.steps[failing]).removesuffix(" --format json"),
-        before=before.strip(),
-        after=after.strip(),
-        marks=tuple(marks),
-        exit_before=results[failing].exit,
-        exit_after=results[fixed].exit,
-    )
+def expand(source: str, values: Mapping[str, str]) -> str:
+    """``source`` with each ``{{name}}`` replaced. An unknown or unused name stops the build."""
+    used = set(_PLACEHOLDER.findall(source))
+    if unknown := sorted(used - set(values)):
+        raise LandingError(f"docs/landing.md names unknown placeholders {unknown}")
+    if unused := sorted(set(values) - used):
+        raise LandingError(f"docs/landing.md does not use the placeholders {unused}")
+    return _PLACEHOLDER.sub(lambda m: values[m[1]], source)
 
 
 def _prose(text: str) -> str:
@@ -339,113 +619,150 @@ def _check_inert(text: str) -> None:
         raise LandingError("the landing page holds an image; it must fetch nothing")
     if re.search(r"<[A-Za-z!/?]", prose):
         raise LandingError("the landing page holds raw HTML; it must fetch nothing")
-    if _ABSOLUTE_LINK.search(prose):
-        raise LandingError("the landing page links by absolute URL; link a neutral page")
+    for link in _ABSOLUTE_LINK.findall(prose):
+        if link not in EXTERNAL:
+            raise LandingError(f"the landing page links {link}; link a neutral page")
 
 
 def _check_links(text: str, pages: Mapping[str, str]) -> None:
-    """Every link names a page of the neutral tree. Fragments are checked against the
-    built HTML by lychee, because only Astro knows the heading ids it renders."""
+    """Every link names a page of the neutral tree, an API route or an external address.
+    Fragments are checked against the built HTML by lychee."""
     for link in mdlinks.find_links(text, any_target=True):
-        if link.target not in pages:
-            raise LandingError(f"the landing page links {link.target}, which is no page")
+        target = link.target
+        if target and target not in pages and target not in API_ROUTES | EXTERNAL:
+            raise LandingError(f"the landing page links {target}, which is no page")
 
 
-def _items(heading: str, body: str) -> tuple[Item, ...]:
-    items = []
-    for line in body.splitlines():
-        item = _ITEM.fullmatch(line)
-        if not item:
-            raise LandingError(f"section {heading!r} holds a line that is no list item: {line!r}")
-        items.append(Item(*item.groups()))
-    if not items:
-        raise LandingError(f"section {heading!r} has no items")
-    return tuple(items)
+def _hero(block_text: str) -> Hero:
+    match = re.match(r"\A# (.+)\n", block_text)
+    if not match:
+        raise LandingError("docs/landing.md must open with a # headline")
+    shape = Shape("the hero", parse_blocks(block_text[match.end():]))
+    lede = shape.take("p").text
+    actions = link_items("the hero", shape.take("ul").items)
+    ask = shape.take("quote").text
+    after_note = shape.take("p").text
+    shape.done()
+    return Hero(match[1].strip(), lede, actions, ask, after_note)
+
+
+def _check_section(section: Section) -> None:
+    """The layout's shape: the blocks it reads, in order, and nothing else."""
+    where = f"section {section.plain_heading!r}"
+    shape = Shape(where, list(section.blocks))
+    match section.layout:
+        case "inputs":
+            shape.take("p")
+        case "agents":
+            shape.take("p")
+            for item in shape.take("ol").items:
+                if not re.fullmatch(r"`[^`]+`: .+", item):
+                    raise LandingError(f"{where}: step {item!r} is not '`command`: text'")
+            shape.take("h3")
+            shape.take("quote")
+            link_items(where, (shape.take("p").text,))
+        case "runs":
+            labelled(where, shape.take("ul").items)
+        case "tune":
+            shape.take("p")
+            labelled(where, shape.take("ul").items)
+            shape.take("p")
+        case "plugins":
+            shape.take("p")
+            for _ in range(3):
+                shape.take("h3")
+                labelled(where, shape.take("ul").items)
+            shape.take("h3")
+            shape.take("p")
+            shape.take("code")
+        case "next":
+            shape.take("code")
+            link_items(where, shape.take("ul").items)
+    shape.done()
 
 
 def assemble(
-    source: str, sections: Mapping[str, str | Example], pages: Mapping[str, str]
+    source: str,
+    values: Mapping[str, str],
+    pages: Mapping[str, str],
+    *,
+    install: str,
+    columns: tuple[Column, ...],
+    runs: Runs,
 ) -> Landing:
-    """Split ``source`` into hero fields and sections and expand its markers.
-
-    Every marker must have a section and every section must be used once; a marker
-    whose value is an ``Example`` must be the whole body of its section. ``pages`` maps
-    each neutral page path to its text, for the link check.
-    """
-    match = re.match(r"\A# (.+)\n\n(.+?)\n\n((?:- .+\n)+)\n", source)
-    if not match:
-        raise LandingError("docs/landing.md must open with a headline, a tagline and a link list")
-    title, tagline = match[1].strip(), " ".join(match[2].split())
-    actions = []
-    for line in match[3].splitlines():
-        action = _ACTION.fullmatch(line)
-        if not action:
-            raise LandingError(f"hero action is not a link: {line!r}")
-        actions.append((action[1], action[2]))
-    rest = source[match.end():]
-    used = _MARKER.findall(rest)
-    if sorted(used) != sorted(sections):
-        raise LandingError(f"markers {sorted(used)} differ from sections {sorted(sections)}")
-    if rest.strip() and not rest.startswith("## "):
-        raise LandingError("the copy after the hero actions must start with a ## heading")
-    parts = _HEADING.split(rest)[1:]
-    built = []
-    for heading, raw in zip(parts[::2], parts[1::2]):
-        raw = raw.strip()
-        example = None
-        marker = _MARKER.fullmatch(raw)
-        value = sections[marker[1]] if marker else None
-        if isinstance(value, Example):
-            example = value
-            body = value.markdown()
-        else:
-            def expand(m: re.Match[str]) -> str:
-                value = sections[m[1]]
-                if isinstance(value, Example):
-                    raise LandingError(f"marker {m[1]!r} must be the whole body of its section")
-                return value
-            body = _MARKER.sub(expand, raw)
-        cards = heading in CARD_ICONS or heading == READ_NEXT
-        built.append(Section(heading, body, _items(heading, body) if cards else (), example))
-    headings = [s.heading for s in built]
-    missing = [h for h in (*CARD_ICONS, READ_NEXT) if h not in headings]
-    if missing:
-        raise LandingError(f"docs/landing.md has no section {missing}")
-    if len(set(headings)) != len(headings):
-        raise LandingError(f"docs/landing.md repeats a heading: {headings}")
-    page = Landing(title, tagline, tuple(actions), tuple(built))
+    """Split ``source`` into the hero, the sections and the footer, expand its
+    placeholders and check every section against its layout."""
+    copy = expand(source, values)
+    body, sep, footer = copy.partition("\n" + _FOOTER + "\n")
+    if not sep:
+        raise LandingError(f"docs/landing.md has no {_FOOTER} line")
+    footer_blocks = parse_blocks(footer)
+    if [b.kind for b in footer_blocks] != ["p"]:
+        raise LandingError("the footer must be one paragraph")
+    parts = _HEADING.split(body)
+    hero = _hero(parts[0])
+    sections = []
+    for heading, raw in zip(parts[1::2], parts[2::2]):
+        blocks = raw.strip().split("\n", 1)
+        marker = _MARKER.fullmatch(blocks[0])
+        if not marker:
+            raise LandingError(f"section {heading!r} must open with <!-- landing: <layout> -->")
+        section = Section(heading.strip(), marker[1],
+                          tuple(parse_blocks(blocks[1] if len(blocks) > 1 else "")))
+        _check_section(section)
+        sections.append(section)
+    layouts = tuple(s.layout for s in sections)
+    if layouts != LAYOUTS:
+        raise LandingError(f"the sections' layouts are {layouts}, expected {LAYOUTS}")
+    if runs.before.file not in hero.ask:
+        raise LandingError(f"the agent's prompt must name {runs.before.file}")
+    page = Landing(hero, install, tuple(sections), footer_blocks[0].text, columns, runs, copy)
     whole = page.markdown()
     _check_inert(whole)
-    _check_links(whole, pages)
+    _check_links(whole + "\n" + "\n".join(f"[{label}]({t})" for label, t in NAV), pages)
     return page
 
 
 def build(
     pages: Mapping[str, str],
-    listing_rules: list[dict],
-    listing_categories: list[dict],
     stable: bool,
     facts: Mapping[str, list],
     binary: Path,
-    rule_link: Callable[[dict], str | None],
+    agent_setup_url: str,
     source: str | None = None,
 ) -> Landing:
-    """The landing page from the neutral pages, the core catalog, the generated facts and
-    a real run. ``stable`` sets the install line."""
+    """The landing page from the neutral pages, the core plugin, the generated facts and
+    a real run of the ``landing`` scenario. ``stable`` sets the install line."""
     scenario = scenarios.load_all()[SCENARIO]
     results = scenarios.run_scenario(scenario, binary)
     problems = scenarios.check_scenario(scenario, results)
     if problems:
-        raise LandingError("the quick-start run differs from its fixture: " + "; ".join(problems))
-    sections: dict[str, str | Example] = {
-        "example": render_example(scenario, results, rule_link),
-        "catalog": render_catalog(listing_rules, listing_categories),
-        "install": render_install(stable),
-        "harnesses": render_harnesses(facts["harnesses"]),
-        "plugins": render_plugins(facts["hook_kinds"]),
+        raise LandingError("the landing run differs from its fixture: " + "; ".join(problems))
+    rules, categories = catalog_counts()
+    harnesses, reviewers = harness_words(facts["harnesses"])
+    values = {
+        "languages": str(len(facts["comment_languages"])),
+        "harnesses": harnesses,
+        "reviewers": reviewers,
+        "rules": str(rules),
+        "categories": str(categories),
+        "report_formats": str(len(facts["report_formats"])),
+        "hook_kinds": hook_words(facts["hook_kinds"]),
+        "agent_setup_url": agent_setup_url,
+        "license": licence(),
     }
     text = source if source is not None else SOURCE.read_text(encoding="utf-8")
-    return assemble(text, sections, pages)
+    page = assemble(
+        text, values, pages, install=install_command(stable), columns=input_columns(facts),
+        runs=read_runs(scenario, results),
+    )
+    named = set(re.findall(r"`([a-z]+)`", page.section("runs").blocks[0].items[-1]))
+    if missing := sorted(named - set(facts["report_formats"])):
+        raise LandingError(f"the reports line names formats the code lacks: {missing}")
+    return page
+
+
+# --- the built page ----------------------------------------------------------------------
 
 
 class _Headings(HTMLParser):
@@ -464,11 +781,13 @@ class _Headings(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if tag == self._open:
             self._open = None
+            tag, text = self.found[-1]
+            self.found[-1] = (tag, " ".join(text.split()))
 
     def handle_data(self, data: str) -> None:
-        if self._open and data.strip():
+        if self._open:
             tag, text = self.found[-1]
-            self.found[-1] = (tag, (text + " " + data.strip()).strip())
+            self.found[-1] = (tag, text + data)
 
 
 def check_headings(dist: Path, source: str | None = None) -> list[str]:
@@ -478,7 +797,7 @@ def check_headings(dist: Path, source: str | None = None) -> list[str]:
     if not index.is_file():
         return [f"{index} is not built"]
     text = source if source is not None else SOURCE.read_text(encoding="utf-8")
-    expected = [h.strip() for h in _HEADING.findall(text)]
+    expected = [h.strip().replace("*", "") for h in _HEADING.findall(text)]
     parser = _Headings()
     parser.feed(index.read_text(encoding="utf-8"))
     found = parser.found

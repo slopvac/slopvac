@@ -1,0 +1,99 @@
+id = "landing"
+title = "The runs the landing page shows"
+summary = "One sentence fails and its rewrite passes; a house-style config turns on a blocklist and a terms file; a data plugin is scaffolded, validated and tested. scripts/docs/landing.py shows these results."
+hooks = ["built-in core rules"]
+
+[files]
+"note.md" = "In today's fast-paced world, it's worth noting that our parser seamlessly handles every file.\n"
+
+[[steps]]
+name = "Lint the note"
+argv = ["lint", "note.md", "--format", "json"]
+exit = 1
+parse = "json"
+rule_ids = [
+  "core:ai-tells-register.corporate-analytic-filler-core",
+  "core:ai-tells-register.urgency-inflation-core",
+  "core:prose-craft.first-person-plural",
+  "core:prose-craft.relative-date",
+  "core:prose-inflation.slop-lexicon",
+]
+[steps.expect]
+"summary.passed" = false
+
+[[steps]]
+name = "Fix the note and lint again"
+argv = ["lint", "note.md", "--format", "json"]
+exit = 0
+parse = "json"
+rule_ids = []
+[steps.write]
+"note.md" = "The parser reads every file.\n"
+[steps.expect]
+"summary.passed" = true
+
+[[steps]]
+name = "Lint with the house style"
+argv = ["lint", "note.md", "--format", "json"]
+exit = 1
+parse = "json"
+rule_ids = [
+  "core:prose-craft.future-tense",
+  "core:prose-craft.wordiness",
+  "core:ste-words.word-outside-controlled-vocabulary",
+  "core:terms.casing",
+]
+[steps.write]
+"note.md" = "Our team will utilize acme cloud to sync the queue.\n"
+"slopvac.toml" = """
+schema_version = 3
+styles = ["core:google"]
+
+[thresholds]
+min_score = 85                        # fail any file below 85
+
+[categories."core:prose-promotion"]
+weight = 2.0                          # promotional tone costs more
+
+[categories."core:prose-craft"]
+weight = 0.5                          # craft findings cost less
+
+[rules]
+"core:prose-craft.first-person-plural" = "off"
+"core:ste-words.word-outside-controlled-vocabulary" = "error"
+
+[terms]
+files = [".slopvac/terms.toml"]
+blocklists = [".slopvac/banned.toml"]
+"""
+".slopvac/terms.toml" = """
+schema_version = 3
+[[terms]]
+term = "Acme Cloud"
+kind = "product"
+"""
+".slopvac/banned.toml" = """
+schema_version = 3
+[[entries]]
+word = "utilize"
+pos = "verb"
+reason = "House style: say use."
+replacement = "use"
+"""
+[steps.expect]
+"summary.passed" = false
+
+[[steps]]
+name = "Scaffold a data plugin"
+argv = ["plugins", "new", "acme-house"]
+exit = 0
+
+[[steps]]
+name = "Validate the plugin"
+argv = ["plugins", "validate", "acme-house"]
+exit = 0
+
+[[steps]]
+name = "Test the plugin"
+argv = ["plugins", "test", "acme-house"]
+exit = 0
