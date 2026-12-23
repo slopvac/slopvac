@@ -3703,3 +3703,10 @@ def test_hygiene_runs_the_mode_each_event_needs(event):
     assert evaluate_expr(job["if"], context) is runs
     if runs:
         assert expression_value(job["with"]["mode"], context) == mode
+
+
+def test_a_go_tables_generator_change_runs_its_complexity_step():
+    # The Go lizard step needs both the lint and the complexity class.
+    outputs = classes_of(["crates/slopvac-pos/tools/unicode_tables.go"])
+    assert "lint" in outputs
+    assert "complexity" in outputs

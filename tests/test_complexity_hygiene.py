@@ -69,7 +69,8 @@ def gate(task: str, root: Path, *args: str) -> subprocess.CompletedProcess[str]:
 def test_a_clean_twin_with_functions_at_the_limit_passes(
     task_bin: str, tmp_path: Path
 ) -> None:
-    result = gate(task_bin, make_twin(tmp_path))
+    # Strict mode, as CI runs it: a function exactly at the limit must not be rejected.
+    result = gate(task_bin, make_twin(tmp_path), "ENFORCE=complexity")
     assert result.returncode == 0, result.stdout + result.stderr
 
 
@@ -108,7 +109,8 @@ def test_a_listed_function_at_its_recorded_score_passes(
 ) -> None:
     root = make_twin(tmp_path, {"packages/mod.py::listed": 21})
     (root / "packages" / "mod.py").write_text(nested_ifs_py("listed", 6), "utf-8")
-    result = gate(task_bin, root)
+    # Strict mode, as CI runs it: a listed function at its recorded score must pass.
+    result = gate(task_bin, root, "ENFORCE=complexity")
     assert result.returncode == 0, result.stdout + result.stderr
 
 

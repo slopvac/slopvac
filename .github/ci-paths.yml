@@ -504,3 +504,4 @@ lint:
   - '**/*.html'
   - '**/*.toml'
   - '**/*.sh'
+  - 'crates/slopvac-pos/tools/unicode_tables.go'
