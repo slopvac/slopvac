@@ -10,7 +10,8 @@
 )]
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt;
+#[path = "../../../test-support/child_writer.rs"]
+mod child_writer;
 
 use assert_cmd::Command;
 use slopvac_cli::report::messages::ReportError;
@@ -98,8 +99,7 @@ fn bug(extra: &[&str]) -> Vec<String> {
 
 fn fake_gh(dir: &std::path::Path, script: &str) {
     let gh = dir.join("gh");
-    std::fs::write(&gh, format!("#!/bin/sh\n{script}\n")).unwrap();
-    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    child_writer::write_executable(&gh, &format!("#!/bin/sh\n{script}\n"));
 }
 
 fn run_bug(code: &str, extra: &[&str], path: &std::path::Path) {

@@ -10,11 +10,13 @@
 )]
 #![cfg(unix)]
 
+#[path = "../../../test-support/child_writer.rs"]
+mod child_writer;
+
 use assert_cmd::Command;
 use predicates::prelude::*;
 use snapbox::cmd::{Command as SnapCommand, cargo_bin};
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 const TEXT: &str = "one two three\n";
@@ -36,15 +38,13 @@ impl FakeOpener {
     fn new(status: i32) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let script = dir.path().join(opener_name());
-        fs::write(
+        child_writer::write_executable(
             &script,
-            format!(
+            &format!(
                 "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\" >> \"{}/calls\"; done\nexit {status}\n",
                 dir.path().display()
             ),
-        )
-        .unwrap();
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        );
         Self { dir }
     }
 

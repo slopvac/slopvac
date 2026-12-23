@@ -538,6 +538,12 @@ def test_the_generated_codes_file_routes_to_rust_and_the_docs_site():
     assert in_class("docs-site", path)
 
 
+def test_a_shared_test_fixture_outside_crates_routes_to_rust():
+    # test-support/child_writer.rs is included by integration targets and by a unit test of
+    # slopvac. A change to only that file must run the Rust checks that build the fixtures.
+    assert in_class("rust", "test-support/child_writer.rs")
+
+
 @pytest.mark.parametrize(
     "path",
     [

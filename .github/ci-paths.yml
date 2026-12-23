@@ -169,6 +169,8 @@ rust:
   - 'Cargo.toml'
   - 'Cargo.lock'
   - 'crates/**'
+  # Fixtures that integration targets include by path (test-support/child_writer.rs).
+  - 'test-support/**'
   # Rust tests read the v3 schemas and their conformance corpus.
   - 'schemas/**'
   # The CodSpeed benches (crates/slopvac-engine/benches, crates/slopvac/benches) read these fixtures.

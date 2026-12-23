@@ -495,8 +495,14 @@ impl Gh for SystemGh {
     }
 }
 
+#[cfg(all(test, unix))]
+#[path = "../../../../test-support/child_writer.rs"]
+mod child_writer;
+
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use super::child_writer;
     use super::*;
 
     #[test]
@@ -535,13 +541,11 @@ mod tests {
         assert_eq!(args.last().unwrap().as_bytes(), b"/tmp/b\xffody.md");
     }
 
-    /// A stand-in `gh` with this script body.
+    /// A stand-in `gh` with this script body, written by a child process.
     #[cfg(unix)]
     fn script(dir: &Path, body: &str) -> std::path::PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         let path = dir.join("gh");
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        child_writer::write_executable(&path, &format!("#!/bin/sh\n{body}\n"));
         path
     }
 

@@ -9,7 +9,8 @@
 
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
+#[path = "../../../test-support/child_writer.rs"]
+mod child_writer;
 
 use rstest::rstest;
 use slopvac_plugins::extract::{ExecSource, tree_hash_as};
@@ -29,8 +30,7 @@ fn start_code(numeric: i64, label: &str) -> String {
     let state = base.path().join("state");
     std::fs::create_dir_all(&root).unwrap();
     let script = root.join("plugin.py");
-    std::fs::write(&script, "#!/bin/sh\nexec \"$@\"\n").unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    child_writer::write_executable(&script, "#!/bin/sh\nexec \"$@\"\n");
     let manifest = common::manifest_of(&root);
     let vp = VerifiedPlugin {
         exec: ExecSource::Modes,

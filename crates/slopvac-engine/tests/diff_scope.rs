@@ -15,6 +15,10 @@
 // Lists of exactly one range are the common case under test.
 #![allow(clippy::single_range_in_vec_init)]
 
+#[cfg(unix)]
+#[path = "../../../test-support/child_writer.rs"]
+mod child_writer;
+
 use std::ffi::OsStr;
 use std::fs;
 use std::ops::RangeInclusive;
@@ -519,22 +523,19 @@ mod symlinks {
 #[cfg(unix)]
 mod hardening {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
 
     /// A script that records that it ran and, when used as a diff driver, prints nothing.
     fn plant(repo: &Repo) -> (PathBuf, PathBuf) {
         let marker = repo.root.parent().unwrap().join("ran");
         let script = repo.root.parent().unwrap().join("evil.sh");
-        fs::write(
+        child_writer::write_executable(
             &script,
-            format!(
+            &format!(
                 "#!/bin/sh\ntouch '{}'\ncat \"$1\" 2>/dev/null\n",
                 marker.display()
             ),
-        )
-        .unwrap();
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        );
         (script, marker)
     }
 
@@ -854,7 +855,6 @@ fn output_over_the_cap_is_an_incomplete_error() {
 #[cfg(unix)]
 mod runaway {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
     use std::time::Duration;
 
@@ -879,8 +879,7 @@ mod runaway {
             pid.display(),
             pid.display(),
         );
-        fs::write(&program, script).unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        child_writer::write_executable(&program, &script);
         Shim {
             _dir: dir,
             program,

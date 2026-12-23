@@ -15,6 +15,8 @@
 )]
 #![cfg(unix)]
 
+#[path = "../../../test-support/child_writer.rs"]
+mod child_writer;
 mod gh_layout;
 
 use std::cell::{Cell, RefCell};
@@ -612,15 +614,13 @@ fn a_non_utf8_cache_home_names_the_variable_and_files_nothing() {
 
 /// A `gh` on disk that logs its calls and answers a search with `printf` arguments `reply`.
 fn script_gh(dir: &Path, reply: &str) -> (PathBuf, PathBuf) {
-    use std::os::unix::fs::PermissionsExt;
     let log = dir.join("calls.log");
     let script = dir.join("gh");
     let text = format!(
         "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nif [ \"$1\" = auth ]; then exit 0; fi\nif [ \"$2\" = list ]; then {reply}; exit 0; fi\necho {ISSUE_URL}\n",
         log.display()
     );
-    std::fs::write(&script, text).unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    child_writer::write_executable(&script, &text);
     (script, log)
 }
 

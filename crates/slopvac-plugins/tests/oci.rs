@@ -5,6 +5,9 @@
     reason = "test code: a panic is a failed test"
 )]
 
+#[cfg(unix)]
+#[path = "../../../test-support/child_writer.rs"]
+mod child_writer;
 mod log_capture;
 mod oci_server;
 #[cfg(unix)]
@@ -1522,8 +1525,7 @@ mod helpers {
         .unwrap();
         if let Some(body) = script {
             let p = bin.join(format!("docker-credential-{store}"));
-            std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            child_writer::write_executable(&p, &format!("#!/bin/sh\n{body}\n"));
         }
         let creds = DefaultCredentials {
             docker_config_dir: Some(dir.clone()),
@@ -1549,7 +1551,6 @@ mod helpers {
         script: Option<&str>,
         timeout: Duration,
     ) -> Result<Option<slopvac_plugins::oci::Credential>, OciError> {
-        use slopvac_plugins::oci::CredentialSource;
         let (dir, creds) = setup(name, store, script, timeout);
         let r = creds.credential("ghcr.io");
         let _ = Path::new(&dir);
@@ -1559,7 +1560,6 @@ mod helpers {
 
     #[test]
     fn a_helper_linked_under_another_name_is_started_under_its_own_name() {
-        use slopvac_plugins::oci::CredentialSource;
         let guard = tempfile::tempdir().unwrap();
         let (dir, creds) = setup_in(guard.path().to_path_buf(), "good", None, HANG_GUARD);
         let bin = dir.join("bin");
@@ -1641,13 +1641,11 @@ mod helpers {
         script: &str,
         first: Duration,
     ) -> (Result<(), OciError>, u32) {
-        use slopvac_plugins::oci::CredentialSource;
         let (dir, mut creds) = setup(name, "tree", None, first);
         let marker = dir.join("descendant.pid");
         let bin = dir.join("bin").join("docker-credential-tree");
         let body = script.replace("$MARKER", marker.to_str().unwrap());
-        std::fs::write(&bin, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        child_writer::write_executable(&bin, &format!("#!/bin/sh\n{body}\n"));
         let mut timeout = first;
         for _ in 0..4 {
             creds.helper_timeout = Some(timeout);
@@ -1765,8 +1763,7 @@ mod helpers {
     fn plant(dir: &Path, store: &str, marker: &Path, mode: u32) {
         std::fs::create_dir_all(dir).unwrap();
         let file = dir.join(format!("docker-credential-{store}"));
-        std::fs::write(&file, marking_script(marker)).unwrap();
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        child_writer::write_executable(&file, &marking_script(marker));
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).unwrap();
     }
 
@@ -1795,7 +1792,6 @@ mod helpers {
 
     /// The lookup is refused with the typed error and the helper never ran.
     fn refused(creds: &DefaultCredentials, marker: &Path) -> OciError {
-        use slopvac_plugins::oci::CredentialSource;
         let err = creds.credential("ghcr.io").unwrap_err();
         assert!(matches!(err, OciError::HelperUntrusted { .. }), "{err:?}");
         assert!(!marker.exists(), "the planted helper ran");
@@ -1826,8 +1822,7 @@ mod helpers {
         let store = format!("planted{}", std::process::id());
         let cwd = std::env::current_dir().unwrap();
         let file = cwd.join(format!("docker-credential-{store}"));
-        std::fs::write(&file, marking_script(&marker)).unwrap();
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        child_writer::write_executable(&file, &marking_script(&marker));
         let creds = creds_for(&base, &store, "", &base.join("project"));
         let result = std::panic::catch_unwind(|| refused(&creds, &marker));
         std::fs::remove_file(&file).unwrap();
@@ -1873,7 +1868,6 @@ mod helpers {
 
     #[test]
     fn tm38_an_auth_file_login_wins_over_a_configured_helper_and_no_helper_starts() {
-        use slopvac_plugins::oci::CredentialSource;
         let (_guard, base) = scratch();
         let marker = base.join("ran");
         plant(&base.join("trusted"), "planted", &marker, 0o755);
@@ -1898,7 +1892,6 @@ mod helpers {
 
     #[test]
     fn tm38_without_a_project_root_no_helper_runs() {
-        use slopvac_plugins::oci::CredentialSource;
         // A trusted directory, so only the unknown project stops the helper.
         let (_guard, base) = scratch();
         let marker = base.join("ran");
@@ -1943,7 +1936,6 @@ mod helpers {
 
     #[test]
     fn tm38_an_untrusted_entry_does_not_hide_the_helper_in_a_trusted_one() {
-        use slopvac_plugins::oci::CredentialSource;
         let (_guard, base) = scratch();
         let (bad_marker, good_marker) = (base.join("bad"), base.join("good"));
         let project = base.join("project");
@@ -1959,7 +1951,6 @@ mod helpers {
 
     #[test]
     fn a_path_link_to_a_directory_with_a_colon_in_its_name_finds_that_directory_only() {
-        use slopvac_plugins::oci::CredentialSource;
         let (_guard, base) = scratch();
         let (prefix_marker, real_marker) = (base.join("prefix"), base.join("real"));
         let project = base.join("project");
@@ -1983,7 +1974,6 @@ mod helpers {
 
     #[test]
     fn a_helper_that_is_rejected_first_does_not_hide_a_valid_one_later_on_the_path() {
-        use slopvac_plugins::oci::CredentialSource;
         let (_guard, base) = scratch();
         let (bad_marker, good_marker) = (base.join("bad"), base.join("good"));
         let project = base.join("project");
@@ -2440,7 +2430,6 @@ mod config_key_case {
     #[cfg(unix)]
     #[test]
     fn a_cred_helpers_key_matches_the_host_case_insensitively_and_beats_creds_store() {
-        use std::os::unix::fs::PermissionsExt;
         let (dir, mut creds) = creds_with(&json!({
             "credHelpers": {"Registry.Example:5000": "mine"},
             "credsStore": "fallback",
@@ -2452,12 +2441,12 @@ mod config_key_case {
             ("fallback", "from-creds-store"),
         ] {
             let p = bin.join(format!("docker-credential-{name}"));
-            std::fs::write(
+            child_writer::write_executable(
                 &p,
-                format!("#!/bin/sh\ncat >/dev/null; echo '{{\"Username\":\"{user}\",\"Secret\":\"s\"}}'\n"),
-            )
-            .unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+                &format!(
+                    "#!/bin/sh\ncat >/dev/null; echo '{{\"Username\":\"{user}\",\"Secret\":\"s\"}}'\n"
+                ),
+            );
         }
         creds.helper_search_path = Some(bin.into_os_string());
         creds.project_root = Some(dir.path().join("project"));
