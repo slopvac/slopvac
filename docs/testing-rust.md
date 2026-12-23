@@ -51,7 +51,7 @@ Read and dropped: `cfg(unix)` code that calls the same POSIX interface on Linux 
 When a leg runs:
 
 | Event | linux-arm64, linux-x64-musl | macos-arm64, linux-arm64-musl |
-|---|---|---|---|
+|---|---|---|
 | Pull request | When a changed file is in its units, a known input of its tests, a root config file, a lockfile, a workflow or an unclassified path | Never |
 | Merge queue | The same rule | The same rule |
 | Nightly | Always, the OS surface | Always, the OS surface |
