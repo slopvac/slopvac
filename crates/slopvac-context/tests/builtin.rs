@@ -438,6 +438,24 @@ fn enforced_invariant_reads_the_cleaned_sentence(#[case] sentence: &str, #[case]
     "enforced-invariant",
     true
 )]
+#[case::next_sentence_demonstrative_names_a_new_noun(
+    "# T\n\nThe agent never edits the lockfile. This validator rejects malformed themes.\n",
+    "The agent never edits the lockfile.",
+    "enforced-invariant",
+    false
+)]
+#[case::next_sentence_demonstrative_pronoun(
+    "# T\n\nThe agent never edits the lockfile. This is rejected by a hook.\n",
+    "The agent never edits the lockfile.",
+    "enforced-invariant",
+    true
+)]
+#[case::next_sentence_demonstrative_pronoun_before_the_verb(
+    "# T\n\nThe agent never edits the lockfile. That fails the build.\n",
+    "The agent never edits the lockfile.",
+    "enforced-invariant",
+    true
+)]
 #[case::heading_unrelated_enforcement(
     "# T\n\n## The agent never edits the lockfile\n\nThe UI validates theme names.\n",
     "The agent never edits the lockfile",

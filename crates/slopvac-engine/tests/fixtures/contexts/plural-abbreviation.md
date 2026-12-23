@@ -25,3 +25,6 @@ The SDK's native module ships today.
 
 <!-- silent: fp, a possessive before a code span that the projection masks (docs/engineering.md:166) -->
 The job installs no uv. CI's `hooks` job gets uv from mise.
+
+<!-- silent: fp, "all" quantifies the plural noun after the possessive, not the initialism -->
+All NASA's missions use UTC.

@@ -37,3 +37,11 @@ If the client times out, it retries several requests.
 <!-- fires: tp, a longer quantifier with no conditional clause -->
 <!-- matches: a number of -->
 The client retries a number of requests.
+
+<!-- fires: tp, the conditional clause ends at "and", so the coordinated predicate is vague -->
+<!-- matches: numerous -->
+The tool logs when requested and raises numerous warnings.
+
+<!-- fires: known fp, "and" also ends the conditional clause when it joins two subjects -->
+<!-- matches: several -->
+Stop when the client and several workers fail.

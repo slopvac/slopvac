@@ -15,7 +15,8 @@
 //!   on a `fires` document and none on a `silent` document.
 //! - `<!-- matches: a | b -->` (optional, inside a case): the matched texts of the rule's
 //!   findings, in order, are exactly these. It pins the span of a `fires` case and counts
-//!   its findings; `matches: ` with nothing after it expects none.
+//!   its findings; `matches: ` with nothing after it expects none. A case holds at most one
+//!   `matches` directive, and every element between the `|` separators is non-empty.
 //!
 //! The harness checks the rule's own findings only; other rules may fire on the document.
 #![allow(
@@ -85,12 +86,25 @@ fn parse(file: &str, text: &str) -> Fixture {
                     .cases
                     .last_mut()
                     .unwrap_or_else(|| panic!("{file}: `matches` before a case"));
-                case.matches = Some(
-                    list.split(" | ")
-                        .filter(|m| !m.is_empty())
-                        .map(str::to_owned)
-                        .collect(),
+                assert!(
+                    case.matches.is_none(),
+                    "{file} / {}: a second `matches` directive",
+                    case.name
                 );
+                case.matches = Some(if list.is_empty() {
+                    Vec::new()
+                } else {
+                    list.split(" | ")
+                        .map(|m| {
+                            assert!(
+                                !m.trim().is_empty(),
+                                "{file} / {}: an empty element in `matches: {list}`",
+                                case.name
+                            );
+                            m.to_owned()
+                        })
+                        .collect()
+                });
             }
             _ => {
                 if let Some(case) = fixture.cases.last_mut() {
@@ -213,4 +227,34 @@ fn every_context_fixture_case_holds() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+#[should_panic(expected = "a second `matches` directive")]
+fn a_second_matches_directive_is_rejected() {
+    parse(
+        "t.md",
+        "<!-- rule: core:x.y -->\n<!-- fires: a -->\n<!-- matches: one -->\n<!-- matches: two -->\nText.\n",
+    );
+}
+
+#[rstest::rstest]
+#[case::leading("<!-- matches:  | two -->")]
+#[case::middle("<!-- matches: one |  | two -->")]
+#[case::trailing("<!-- matches: one |  -->")]
+#[should_panic(expected = "an empty element")]
+fn an_empty_matches_element_is_rejected(#[case] directive: &str) {
+    parse(
+        "t.md",
+        &format!("<!-- rule: core:x.y -->\n<!-- fires: a -->\n{directive}\nText.\n"),
+    );
+}
+
+#[test]
+fn an_empty_matches_directive_expects_no_finding() {
+    let fixture = parse(
+        "t.md",
+        "<!-- rule: core:x.y -->\n<!-- silent: a -->\n<!-- matches:  -->\nText.\n",
+    );
+    assert_eq!(fixture.cases[0].matches, Some(Vec::new()));
 }

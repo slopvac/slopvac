@@ -4,6 +4,8 @@
 //! tagger and lost no observed true positive. The paragraph-level invariant form was too
 //! loose, so only the sentence-level form exists here.
 
+use std::collections::HashSet;
+
 use crate::{
     BlockKind, BlockView, DocumentView, Error, Pattern, SentenceView, Tag, TagSink, Tagger,
 };
@@ -20,18 +22,18 @@ const MECHANISM: &str = r"\b(?:because|since)\b|,\s*so\s|;\s*so\s|\bso that\b";
 const EXPECT_LABEL: &str = r"^\W*Expect(?:\s*\([^)]*\))?\s*:";
 
 /// Whether the evidence sentence (the second argument) is about the guarantee (the first).
-type Addresses = fn(&str, &str) -> bool;
+type Addresses<'a> = &'a dyn Fn(&str, &str) -> Result<bool, Error>;
 
 /// How [`sentence_tags`] reads beyond a single sentence.
 #[derive(Clone, Copy, Default)]
 struct Reach<'a> {
     /// A sentence also tags when the next sentence of its block would and is about it.
-    next_sentence: Option<Addresses>,
+    next_sentence: Option<Addresses<'a>>,
     /// A block that opens with this label gets the second tag kind on every sentence.
     label: Option<(&'a Pattern, &'a str)>,
     /// A heading tags when a sentence of the first paragraph of its section would and is about
     /// the heading.
-    headings: Option<Addresses>,
+    headings: Option<Addresses<'a>>,
 }
 
 /// The sentences of one block with what the test found in each.
@@ -68,7 +70,7 @@ fn sentence_tags(
             if b.kind == BlockKind::Heading
                 && let Some(addresses) = reach.headings
                 && let Some(evidence) =
-                    section_evidence(b.text, addresses, &blocks[i + 1..], &read[i + 1..])
+                    section_evidence(b.text, addresses, &blocks[i + 1..], &read[i + 1..])?
             {
                 sink.push_with(|| Tag {
                     kind: kind.to_string(),
@@ -94,12 +96,14 @@ fn sentence_tags(
             }
             let evidence = if let Some(own) = &this.found[n] {
                 Some(own.clone())
-            } else if let Some(addresses) = reach.next_sentence {
-                this.sentences
+            } else if let Some(addresses) = reach.next_sentence
+                && let Some((next, found)) = this
+                    .sentences
                     .get(n + 1)
                     .zip(this.found.get(n + 1).and_then(Option::as_ref))
-                    .filter(|(next, _)| addresses(s.text, next.text))
-                    .map(|(_, next)| format!("{next} (next sentence)"))
+                && addresses(s.text, next.text)?
+            {
+                Some(format!("{found} (next sentence)"))
             } else {
                 None
             };
@@ -121,26 +125,30 @@ fn sentence_tags(
 /// section ends at the next heading.
 fn section_evidence(
     heading: &str,
-    addresses: Addresses,
+    addresses: Addresses<'_>,
     blocks: &[BlockView<'_>],
     read: &[Option<Read<'_>>],
-) -> Option<String> {
+) -> Result<Option<String>, Error> {
     for (b, r) in blocks.iter().zip(read) {
         match b.kind {
             BlockKind::Heading => break,
             BlockKind::Paragraph => {
-                let r = r.as_ref()?;
-                return r
-                    .sentences
-                    .iter()
-                    .zip(&r.found)
-                    .find_map(|(s, found)| found.as_ref().filter(|_| addresses(heading, s.text)))
-                    .cloned();
+                let Some(r) = r.as_ref() else {
+                    return Ok(None);
+                };
+                for (s, found) in r.sentences.iter().zip(&r.found) {
+                    if let Some(found) = found
+                        && addresses(heading, s.text)?
+                    {
+                        return Ok(Some(found.clone()));
+                    }
+                }
+                return Ok(None);
             }
             _ => {}
         }
     }
-    None
+    Ok(None)
 }
 
 /// Words that a guarantee and its enforcement share without being about the same thing.
@@ -178,28 +186,21 @@ fn content_stems(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// Whether `evidence` is about what `guarantee` promises: it names the same subject or object
-/// (a content word they share), or it refers back to the guarantee with a pronoun (`It
-/// rejects the edit`, `A hook checks it`). Enforcement of something else does not count.
-fn addresses_guarantee(guarantee: &str, evidence: &str) -> bool {
-    let cleaned = clean(evidence);
-    let mut words = cleaned
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty());
-    let leads_with_pronoun = words.next().is_some_and(|w| {
-        ["it", "this", "that", "these", "those", "they"]
-            .iter()
-            .any(|p| w.eq_ignore_ascii_case(p))
-    });
-    if leads_with_pronoun
-        || cleaned
-            .split(|c: char| !c.is_alphanumeric())
-            .any(|w| w.eq_ignore_ascii_case("it") || w.eq_ignore_ascii_case("them"))
-    {
-        return true;
-    }
-    let own = content_stems(guarantee);
-    content_stems(evidence).iter().any(|w| own.contains(w))
+/// Words after a leading demonstrative that make it a pronoun (`This is checked`, `That
+/// always fails`) rather than the determiner of a new noun (`This validator rejects`).
+const PRONOUN_FOLLOWERS: [&str; 8] = ["is", "are", "was", "were", "will", "can", "also", "always"];
+
+/// Whether `content_stems(evidence)` shares a stem with `content_stems(guarantee)`. The
+/// guarantee's stems are indexed once, so the check is linear in the two sentences. Each
+/// stem stored or looked up is charged to the membership work counter (test instrumentation,
+/// a no-op without the `work-counters` feature).
+fn shares_content_word(guarantee: &str, evidence: &str) -> bool {
+    let own: HashSet<String> = content_stems(guarantee).into_iter().collect();
+    crate::work::membership(own.len());
+    content_stems(evidence).iter().any(|w| {
+        crate::work::membership(1);
+        own.contains(w)
+    })
 }
 
 /// Tags sentences that state a requirement.
@@ -270,6 +271,7 @@ impl Tagger for RequirementTagger {
 /// Tags sentences that say how a guarantee is enforced.
 pub struct EnforcedInvariantTagger {
     enforcement: Pattern,
+    enforcement_word: Pattern,
     mechanism: Pattern,
     noun_forms: Pattern,
     verb_cues: Pattern,
@@ -280,10 +282,43 @@ impl EnforcedInvariantTagger {
     pub fn new() -> Result<Self, Error> {
         Ok(Self {
             enforcement: Pattern::new_caseless(ENFORCEMENT)?,
+            enforcement_word: Pattern::new_caseless(&format!(r"\A(?:{ENFORCEMENT})\z"))?,
             mechanism: Pattern::new_caseless(MECHANISM)?,
             noun_forms: Pattern::new_caseless(NOUN_FORMS)?,
             verb_cues: Pattern::new_caseless(VERB_CUES)?,
         })
+    }
+
+    /// Whether `evidence` is about what `guarantee` promises: it names the same subject or
+    /// object (a content word they share), or it refers back to the guarantee with a pronoun
+    /// (`It rejects the edit`, `A hook checks it`, `They fail`, `This is rejected`). A leading
+    /// `this`, `that`, `these` or `those` refers back only when no new noun follows it: the
+    /// next word is an enforcement verb other than a [`NOUN_FORMS`] spelling, or one of the
+    /// [`PRONOUN_FOLLOWERS`]. `This validator rejects themes` is about the validator.
+    /// Enforcement of something else does not count.
+    fn addresses_guarantee(&self, guarantee: &str, evidence: &str) -> Result<bool, Error> {
+        let cleaned = clean(evidence);
+        let mut words = cleaned
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty());
+        let is = |w: &str, set: &[&str]| set.iter().any(|p| w.eq_ignore_ascii_case(p));
+        let refers_back = match (words.next(), words.next()) {
+            (Some(first), _) if is(first, &["it", "they"]) => true,
+            (Some(first), None) => is(first, &["this", "that", "these", "those"]),
+            (Some(first), Some(next)) if is(first, &["this", "that", "these", "those"]) => {
+                is(next, &PRONOUN_FOLLOWERS)
+                    || (self.enforcement_word.is_match(next)? && !self.noun_forms.is_match(next)?)
+            }
+            _ => false,
+        };
+        if refers_back
+            || cleaned
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|w| w.eq_ignore_ascii_case("it") || w.eq_ignore_ascii_case("them"))
+        {
+            return Ok(true);
+        }
+        Ok(shares_content_word(guarantee, evidence))
     }
 
     /// An enforcement verb that is not itself negated ("never rejects", "does not block").
@@ -441,13 +476,15 @@ impl Tagger for EnforcedInvariantTagger {
     }
 
     fn tag_into(&self, doc: &dyn DocumentView, sink: &mut TagSink) -> Result<(), Error> {
+        let addresses =
+            |guarantee: &str, evidence: &str| self.addresses_guarantee(guarantee, evidence);
         sentence_tags(
             doc,
             "enforced-invariant",
             0.7,
             Reach {
-                next_sentence: Some(addresses_guarantee),
-                headings: Some(addresses_guarantee),
+                next_sentence: Some(&addresses),
+                headings: Some(&addresses),
                 ..Reach::default()
             },
             |s| {

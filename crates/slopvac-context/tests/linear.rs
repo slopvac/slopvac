@@ -9,8 +9,8 @@ use rstest::rstest;
 
 use slopvac_context::{
     BlockView, DocumentView, EnforcedInvariantTagger, PlainDocument, RequirementTagger, Tagger,
-    TaggerSpec, take_admonition_steps, take_heading_steps, take_negation_steps, take_section_steps,
-    take_text_steps,
+    TaggerSpec, take_admonition_steps, take_heading_steps, take_membership_steps,
+    take_negation_steps, take_section_steps, take_text_steps,
 };
 
 fn doc(src: &str) -> PlainDocument {
@@ -292,4 +292,41 @@ fn a_long_admonition_title_is_matched_once_for_all_its_blocks() {
         assert_eq!(tagger.tag(&doc).unwrap().len(), 0);
         (doc.title.len(), take_admonition_steps())
     });
+}
+
+/// Two sentences of `tokens` words each, with no word in common; the second names an
+/// enforcement verb. Words are a letter run and a number, so no two share a stem.
+fn disjoint_pair(tokens: usize) -> String {
+    let first: Vec<String> = (0..tokens).map(|n| format!("alpha{n}x")).collect();
+    let second: Vec<String> = (0..tokens).map(|n| format!("omega{n}x")).collect();
+    format!(
+        "# T\n\nThe agent never edits {}. A hook rejects {}.\n",
+        first.join(" "),
+        second.join(" ")
+    )
+}
+
+/// Whether the next sentence is about the guarantee is a set lookup per word, so doubling
+/// the words of both sentences doubles the stems stored and compared; it does not quadruple
+/// them. Disjoint words leave the guarantee untagged.
+#[test]
+fn next_sentence_membership_work_grows_linearly() {
+    let tagger = EnforcedInvariantTagger::new().unwrap();
+    let work = |tokens: usize| {
+        let doc = doc(&disjoint_pair(tokens));
+        let _ = take_membership_steps();
+        let tags = tagger.tag(&doc).unwrap();
+        let used = take_membership_steps();
+        assert!(
+            !tags.iter().any(|t| t.evidence.contains("(next sentence)")),
+            "disjoint sentences propagated a tag at {tokens} tokens"
+        );
+        used
+    };
+    let (small, large) = (work(4_096), work(8_192));
+    assert!(small > 0, "the membership counter saw no work");
+    assert!(
+        large <= 2 * small + 64,
+        "membership work {small} at 4096 tokens grew to {large} at 8192 tokens"
+    );
 }

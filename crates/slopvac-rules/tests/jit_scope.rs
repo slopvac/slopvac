@@ -129,7 +129,7 @@ const INTERPRETED: &[(&str, &str)] = &[
     ),
     (
         "core:prose-inflation.vague-quantifier",
-        "its conditional-clause lookbehind follows a `(?=(?:several|various|numerous|...)\\b)` guard on the quantifier words, so the interpreter rejects every other word boundary at once",
+        "its conditional-clause lookbehind follows a guard on the counting words and phrases (`several`, `a number`, `plenty of`, ...), so only those starts run the lookbehind; `vague_quantifier_guard_admits_only_the_counting_phrases` pins it",
     ),
     (
         "core:ste-procedural.condition-after-command",
@@ -477,4 +477,63 @@ fn the_guards_keep_the_interpreter_within_a_small_match_budget(#[case] id: &str)
         .find_all(&subject)
         .unwrap_or_else(|e| panic!("{id} needs more than {BUDGET} match calls: {e}"));
     assert!(spans.is_empty(), "{id} matches the probe text: {spans:?}");
+}
+
+/// The lead guard of `vague-quantifier`: the pattern up to its conditional-clause lookbehind.
+fn vague_quantifier_guard() -> String {
+    let (_, text) = core_sources()
+        .into_iter()
+        .find(|(p, _)| p.as_os_str() == "prose-inflation.json")
+        .expect("prose-inflation.json");
+    let json: serde_json::Value = serde_json::from_str(&text).expect("valid JSON");
+    let rules = json["rules"].as_array().expect("a rules array");
+    let rule = rules
+        .iter()
+        .find(|r| r["id"] == "vague-quantifier")
+        .expect("vague-quantifier");
+    let pattern = rule["match"]["pattern"].as_str().expect("a pattern");
+    let end = pattern
+        .find("(?<!")
+        .expect("the conditional-clause lookbehind");
+    pattern[..end].to_owned()
+}
+
+/// The interpreter runs the 120-character conditional-clause lookbehind of `vague-quantifier`
+/// only where its lead guard passes. The guard admits the counting words and phrases and no
+/// ordinary article, so prose full of `a` costs one failed guard check per word boundary.
+#[test]
+fn vague_quantifier_guard_admits_only_the_counting_phrases() {
+    let guard = Pattern::new(&format!("{}\\w+", vague_quantifier_guard()), true)
+        .expect("the guard compiles");
+    let ordinary = "A file in a test of a run reads a line and a word, as a rule.";
+    let admitted = guard.find_all(ordinary).expect("the guard runs");
+    assert!(
+        admitted.is_empty(),
+        "ordinary articles pass the guard: {admitted:?}"
+    );
+    for phrase in [
+        "several",
+        "various",
+        "numerous",
+        "myriad",
+        "countless",
+        "innumerable",
+        "plenty of",
+        "lots of",
+        "a lot of",
+        "a number of",
+        "a variety of",
+        "a handful of",
+        "a large number of",
+        "a small amount of",
+        "a good number of",
+        "a fair amount of",
+    ] {
+        let text = format!("It ran {phrase} checks.");
+        assert_eq!(
+            guard.find_all(&text).expect("the guard runs").len(),
+            1,
+            "the guard misses `{phrase}`"
+        );
+    }
 }

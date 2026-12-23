@@ -1,6 +1,6 @@
 <!-- rule: core:prose-discipline.hedged-hedge -->
 
-<!-- silent: fp, "may" states what is permitted (docs/testing-rust.md:68) -->
+<!-- fires: known fp, "may" states what is permitted, but a thing as the subject cannot tell it from a guess (docs/testing-rust.md:68) -->
 One fixture may serve several rows of the table.
 
 <!-- silent: fp, "at most" is a bound (docs/guides/writing-plugins.md:49) -->
@@ -19,7 +19,7 @@ The retry fires in some cases.
 <!-- matches: may cause several failures -->
 The patch may cause several failures.
 
-<!-- silent: fp, "may use" states what is permitted -->
+<!-- fires: known fp, "may use" states what is permitted, but a thing as the subject cannot tell it from a guess -->
 A test may use several fixtures.
 
 <!-- silent: fp, "may have as many" states a limit that the reader sets (React rendering-elements) -->
@@ -28,3 +28,10 @@ If you are integrating React into an existing app, you may have as many isolated
 <!-- fires: tp, "may have several" is a guess about effects -->
 <!-- matches: may have several effects -->
 The patch may have several effects.
+
+<!-- fires: tp, "may contain" with a thing as its subject is a guess, not a permission -->
+<!-- matches: may contain several invalid -->
+The archive may contain several invalid entries.
+
+<!-- silent: fp, "may" after a person states what is permitted -->
+You may use several fixtures in one test.

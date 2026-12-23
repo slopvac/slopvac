@@ -29,3 +29,11 @@ Swallow the error, but don't do that unless you have a fallback.
 <!-- fires: tp, "(please don't" is an instruction (rust-by-example) -->
 You can `unwrap` them as well (please don't
 do that unless it's a test or quick prototype).
+
+<!-- fires: tp, a determiner after "and" starts a coordinated object, not a new clause -->
+<!-- matches: cannot deploy the API and the worker without -->
+You cannot deploy the API and the worker without a token.
+
+<!-- fires: tp, a plural noun after "and the" is still a coordinated object -->
+<!-- matches: cannot deploy the API and the workers without -->
+You cannot deploy the API and the workers without a token.
