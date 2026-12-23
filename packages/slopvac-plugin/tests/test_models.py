@@ -457,7 +457,7 @@ def test_the_core_sdk_imports_without_pydantic(tmp_path: Path) -> None:
 
 
 def test_a_subclass_keeps_its_own_non_null_default_in_the_schema() -> None:
-    class Placeholder(models().Segment):
+    class Placeholder(models().Segment):  # pyright: ignore[reportGeneralTypeIssues]  the module loads at run time
         text: str | None = "placeholder"
 
     member = Placeholder.model_json_schema()["properties"]["text"]
@@ -486,4 +486,6 @@ def test_the_part_and_locator_patterns_match_the_shared_character_list() -> None
             with pytest.raises(Exception, match=field):
                 loaded.BinarySegment.model_validate({**fields, field: f"a{char}b"})
     for char in _shared_characters("allowed"):
-        loaded.BinarySegment.model_validate({**fields, "part": f"a{char}b", "locator": f"a{char}b"})
+        loaded.BinarySegment.model_validate(
+            {**fields, "part": f"a{char}b", "locator": f"a{char}b"}
+        )

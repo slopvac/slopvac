@@ -6,7 +6,9 @@ import subprocess
 import sys
 import time
 import tomllib
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 from conftest import EXAMPLE, FIXTURES, SDK_ENV, bounded, script
@@ -347,7 +349,7 @@ def test_suite_accepts_a_thousand_edits_and_refuses_more_before_reading_any():
     doc = fixer_doc(100_000)
     check_edits(doc, [edit(i, i) for i in range(1000)])
     with pytest.raises(CaseFailure, match="1000"):
-        check_edits(doc, OnlyCounted())
+        check_edits(doc, cast(Sequence[dict[str, Any]], OnlyCounted()))
 
 
 @pytest.mark.parametrize(
@@ -389,6 +391,7 @@ def _load_example():
     spec = importlib.util.spec_from_file_location(
         "fence_tagger_example", EXAMPLE / "plugin.py"
     )
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -448,15 +451,15 @@ def test_example_stops_when_the_request_is_cancelled():
 
     example = _load_example()
     with pytest.raises(RequestCancelled):
-        example.tag_fences(
-            Document("d", "```\nx\n```\n" * 10), _context(cancelled=True)
-        )
+        example.tag_fences(Document("d", "```\nx\n```\n" * 10), _context(cancelled=True))
 
 
 def run_within(seconds, fn):
     """Result of ``fn()``; fails the test as hung when it is still running after ``seconds``."""
     box = []
-    assert bounded(lambda: box.append(fn()), seconds), f"hung: still running after {seconds} s"
+    assert bounded(lambda: box.append(fn()), seconds), (
+        f"hung: still running after {seconds} s"
+    )
     return box[0]
 
 

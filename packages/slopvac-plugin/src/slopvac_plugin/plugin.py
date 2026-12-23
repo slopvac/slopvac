@@ -43,8 +43,9 @@ class Plugin:
         max_batch_documents: int = DEFAULT_MAX_BATCH_DOCUMENTS,
     ) -> None:
         for limit in (max_in_flight, max_message_bytes, max_batch_documents):
-            if type(limit) is not int or limit < 1:
-                raise ValueError("limits must be integers of at least 1")
+            # The driver checks each range and names the limit that is out of range.
+            if type(limit) is not int:
+                raise ValueError("limits must be integers")
         self.name, self.version, self.network = name, version, network
         self.required_features = tuple(required_features)
         self.optional_features = tuple(optional_features)

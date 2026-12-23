@@ -13,12 +13,10 @@ from pydantic import (
     Field,
     RootModel,
     StrictBool,
+    StrictInt,
     StrictStr,
-    confloat,
-    conint,
     SerializerFunctionWrapHandler,
     ValidationInfo,
-    constr,
     field_validator,
     model_serializer,
 )
@@ -51,11 +49,13 @@ class Data(BaseModel):
     model_config = ConfigDict(
         regex_engine="python-re",
     )
-    slopvac_code: constr(pattern=r'^[a-z][a-z0-9]*(-[a-z0-9]+)*(?![\s\S])', strict=True)
+    slopvac_code: StrictStr = Field(
+        ..., pattern='^[a-z][a-z0-9]*(-[a-z0-9]+)*(?![\\s\\S])'
+    )
 
 
 class Error(BaseModel):
-    code: conint(ge=-9007199254740991, le=9007199254740991, strict=True)
+    code: StrictInt = Field(..., ge=-9007199254740991, le=9007199254740991)
     data: Data
     message: StrictStr
 
@@ -100,26 +100,31 @@ class Kind(Enum):
     element = 'element'
 
 
-class ContextTag(RootModel[str]):
+class ContextTag(RootModel[StrictStr]):
     model_config = ConfigDict(
         regex_engine="python-re",
     )
-    root: constr(pattern=r'^[a-z][a-z0-9-]*(?![\s\S])', strict=True) = Field(
-        ..., description='Text-context label such as prose or code.'
+    root: StrictStr = Field(
+        ...,
+        description='Text-context label such as prose or code.',
+        pattern='^[a-z][a-z0-9-]*(?![\\s\\S])',
     )
 
 
-class ApiVersion(RootModel[conint(ge=1, le=4294967295, strict=True)]):
-    root: conint(ge=1, le=4294967295, strict=True) = Field(
-        ..., description='Plugin API version, separate from `schema_version`.'
+class ApiVersion(RootModel[StrictInt]):
+    root: StrictInt = Field(
+        ...,
+        description='Plugin API version, separate from `schema_version`.',
+        ge=1,
+        le=4294967295,
     )
 
 
-class CategoryId(RootModel[str]):
+class CategoryId(RootModel[StrictStr]):
     model_config = ConfigDict(
         regex_engine="python-re",
     )
-    root: constr(pattern=r'^[a-z][a-z0-9-]*(?![\s\S])', strict=True)
+    root: StrictStr = Field(..., pattern='^[a-z][a-z0-9-]*(?![\\s\\S])')
 
 
 class Layer(Enum):
@@ -139,9 +144,7 @@ class ConfigSource(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
-    column: conint(ge=1, strict=True) | None = Field(
-        None, description='One-based column.'
-    )
+    column: StrictInt | None = Field(None, description='One-based column.', ge=1)
     file: StrictStr | None = Field(
         None,
         description='Path relative to the project root, or `plugin:<id>/<path>` for a plugin file. Absent where no file holds the value: core, cli and env.',
@@ -150,18 +153,17 @@ class ConfigSource(BaseModel):
         ...,
         description='Layer name, lowest priority first: core, style, genre, extends, project, override, front-matter, directive, cli. env marks the sticky environment switches.',
     )
-    line: conint(ge=1, strict=True) | None = Field(None, description='One-based line.')
+    line: StrictInt | None = Field(None, description='One-based line.', ge=1)
 
 
-class ExternalPluginId(RootModel[str]):
+class ExternalPluginId(RootModel[StrictStr]):
     model_config = ConfigDict(
         regex_engine="python-re",
     )
-    root: constr(
-        pattern=r'^(?!core(?![\s\S]))[a-z][a-z0-9-]*(?![\s\S])', strict=True
-    ) = Field(
+    root: StrictStr = Field(
         ...,
         description='Identifier of a plugin that is not built in, or of the namespace a publisher signs for. Same character set as `PluginId`. `core` is reserved for the built-in plugin that is compiled into the binary, so no manifest, lock entry, index entry or config entry may use it as an id or a namespace. Semantics: docs/contract/plugins.md, section 9.',
+        pattern='^(?!core(?![\\s\\S]))[a-z][a-z0-9-]*(?![\\s\\S])',
     )
 
 
@@ -169,29 +171,29 @@ class LineCol(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
-    column: conint(ge=1, strict=True)
-    line: conint(ge=1, strict=True)
+    column: StrictInt = Field(..., ge=1)
+    line: StrictInt = Field(..., ge=1)
 
 
-class PluginId(RootModel[str]):
+class PluginId(RootModel[StrictStr]):
     model_config = ConfigDict(
         regex_engine="python-re",
     )
-    root: constr(pattern=r'^[a-z][a-z0-9-]*(?![\s\S])', strict=True) = Field(
+    root: StrictStr = Field(
         ...,
         description='Identifier of a plugin: the namespace of its rules. `core` names the built-in plugin that is compiled into the binary. An installed or published plugin has an `ExternalPluginId`.',
+        pattern='^[a-z][a-z0-9-]*(?![\\s\\S])',
     )
 
 
-class RuleId(RootModel[str]):
+class RuleId(RootModel[StrictStr]):
     model_config = ConfigDict(
         regex_engine="python-re",
     )
-    root: constr(
-        pattern=r'^[a-z][a-z0-9-]*:[A-Za-z0-9][A-Za-z0-9._-]*(?![\s\S])', strict=True
-    ) = Field(
+    root: StrictStr = Field(
         ...,
         description='Qualified rule identifier `<plugin>:<id>`. A rule from a category file has the id `<category>.<rule>`, for example `core:prose-craft.acronym-periods`; a rule a plugin reports may use a bare id such as `core:passive-voice`. Short names resolve in configuration only where they are unambiguous; every output carries the qualified form.',
+        pattern='^[a-z][a-z0-9-]*:[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])',
     )
 
 
@@ -208,16 +210,14 @@ class SchemaVersion(RootModel[Literal[3]]):
     root: Literal[3] = Field(..., description='Root artifact schema version.')
 
 
-class Semver(RootModel[str]):
+class Semver(RootModel[StrictStr]):
     model_config = ConfigDict(
         regex_engine="python-re",
     )
-    root: constr(
-        pattern=r'^(0|[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|1844674407370955[0][0-9]{3}|18446744073709551[0-5][0-9]{2}|184467440737095516[0][0-9]|1844674407370955161[0-4]|18446744073709551615)\.(0|[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|1844674407370955[0][0-9]{3}|18446744073709551[0-5][0-9]{2}|184467440737095516[0][0-9]|1844674407370955161[0-4]|18446744073709551615)\.(0|[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|1844674407370955[0][0-9]{3}|18446744073709551[0-5][0-9]{2}|184467440737095516[0][0-9]|1844674407370955161[0-4]|18446744073709551615)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?![\s\S])',
-        strict=True,
-    ) = Field(
+    root: StrictStr = Field(
         ...,
         description='Semantic version 2.0.0 without build metadata. Numeric prerelease identifiers have no leading zeros. Major, minor and patch run from 0 to 18446744073709551615, the bound that the `semver` parser enforces.',
+        pattern='^(0|[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|1844674407370955[0][0-9]{3}|18446744073709551[0-5][0-9]{2}|184467440737095516[0][0-9]|1844674407370955161[0-4]|18446744073709551615)\\.(0|[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|1844674407370955[0][0-9]{3}|18446744073709551[0-5][0-9]{2}|184467440737095516[0][0-9]|1844674407370955161[0-4]|18446744073709551615)\\.(0|[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|1844674407370955[0][0-9]{3}|18446744073709551[0-5][0-9]{2}|184467440737095516[0][0-9]|1844674407370955161[0-4]|18446744073709551615)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?![\\s\\S])',
     )
 
 
@@ -228,38 +228,35 @@ class Severity(Enum):
 
 
 class WireSpan(BaseModel):
-    end: conint(ge=0, strict=True)
-    start: conint(ge=0, strict=True)
+    end: StrictInt = Field(..., ge=0)
+    start: StrictInt = Field(..., ge=0)
 
 
 class Span(WireSpan):
     model_config = ConfigDict(
         extra='forbid',
     )
-    end: conint(ge=0, strict=True)
-    start: conint(ge=0, strict=True)
+    end: StrictInt = Field(..., ge=0)
+    start: StrictInt = Field(..., ge=0)
 
 
 class BinarySpan(BaseModel):
-    end: conint(ge=0, le=9007199254740991, strict=True)
-    start: conint(ge=0, le=9007199254740991, strict=True)
+    end: StrictInt = Field(..., ge=0, le=9007199254740991)
+    start: StrictInt = Field(..., ge=0, le=9007199254740991)
 
 
 class BinaryUnsupported(BaseModel):
     model_config = ConfigDict(
         regex_engine="python-re",
     )
-    locator: (
-        constr(
-            pattern=r'^[^\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]{1,1024}(?![\s\S])',
-            strict=True,
-        )
-        | None
-    ) = None
-    media_type: constr(min_length=1, max_length=1024, strict=True) | None = None
-    part: constr(
-        pattern=r'^[^\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]{1,1024}(?![\s\S])',
-        strict=True,
+    locator: StrictStr | None = Field(
+        None,
+        pattern='^[^\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]{1,1024}(?![\\s\\S])',
+    )
+    media_type: StrictStr | None = Field(None, max_length=1024, min_length=1)
+    part: StrictStr = Field(
+        ...,
+        pattern='^[^\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]{1,1024}(?![\\s\\S])',
     )
 
     @field_validator('locator', 'media_type', mode='before')
@@ -300,11 +297,11 @@ class BinaryUnsupported(BaseModel):
 
 
 class Call(BaseModel):
-    method: constr(min_length=1, strict=True)
+    method: StrictStr = Field(..., min_length=1)
 
 
 class Item(BaseModel):
-    id: constr(min_length=1, strict=True)
+    id: StrictStr = Field(..., min_length=1)
     instruction: StrictStr | None = None
     text: StrictStr
 
@@ -319,44 +316,47 @@ class Data3(BaseModel):
     model_config = ConfigDict(
         regex_engine="python-re",
     )
-    slopvac_code: constr(pattern=r'^[a-z][a-z0-9]*(-[a-z0-9]+)*(?![\s\S])', strict=True)
+    slopvac_code: StrictStr = Field(
+        ..., pattern='^[a-z][a-z0-9]*(-[a-z0-9]+)*(?![\\s\\S])'
+    )
 
 
 class ErrorObject(BaseModel):
-    code: conint(ge=-9007199254740991, le=9007199254740991, strict=True)
+    code: StrictInt = Field(..., ge=-9007199254740991, le=9007199254740991)
     data: Data3
     message: StrictStr
 
 
-class FeatureName(RootModel[str]):
+class FeatureName(RootModel[StrictStr]):
     model_config = ConfigDict(
         regex_engine="python-re",
     )
-    root: constr(
-        pattern=r'^[a-z][a-z0-9-]*(?![\s\S])|^x-[a-z0-9-]+(?![\s\S])', strict=True
-    ) = Field(
+    root: StrictStr = Field(
         ...,
         description='Optional capability name. The v1 registry holds one name, document-path. A name with the prefix x- is a private extension and a reader ignores it unless it understands it.',
+        pattern='^[a-z][a-z0-9-]*(?![\\s\\S])|^x-[a-z0-9-]+(?![\\s\\S])',
     )
 
 
-class HookId(RootModel[str]):
+class HookId(RootModel[StrictStr]):
     model_config = ConfigDict(
         regex_engine="python-re",
     )
-    root: constr(pattern=r'^[a-z][a-z0-9-]*(?![\s\S])', strict=True) = Field(
+    root: StrictStr = Field(
         ...,
         description='Plugin-local hook identifier. The host qualifies it with the plugin name. Each hook kind has its own id space.',
+        pattern='^[a-z][a-z0-9-]*(?![\\s\\S])',
     )
 
 
-class HookKind(RootModel[str]):
+class HookKind(RootModel[StrictStr]):
     model_config = ConfigDict(
         regex_engine="python-re",
     )
-    root: constr(pattern=r'^[a-z][a-z0-9-]*(?![\s\S])', strict=True) = Field(
+    root: StrictStr = Field(
         ...,
         description='Hook point name. The v1 kinds are tagger, extractor, binary-extractor, reporter, fixer, scorer, provider and recipe. A reader ignores a kind it does not know, so the schema fixes only the form.',
+        pattern='^[a-z][a-z0-9-]*(?![\\s\\S])',
     )
 
 
@@ -366,8 +366,8 @@ class Capabilities(BaseModel):
 
 
 class Limits(BaseModel):
-    maxBatchDocuments: conint(ge=1, strict=True)
-    maxMessageBytes: conint(ge=65536, strict=True)
+    maxBatchDocuments: StrictInt = Field(..., ge=1)
+    maxMessageBytes: StrictInt = Field(..., ge=65536)
 
 
 class Features(BaseModel):
@@ -376,29 +376,26 @@ class Features(BaseModel):
 
 
 class Limits1(BaseModel):
-    maxBatchDocuments: conint(ge=1, strict=True)
-    maxInFlight: conint(ge=1, strict=True)
-    maxMessageBytes: conint(ge=65536, strict=True)
+    maxBatchDocuments: StrictInt = Field(..., ge=1)
+    maxInFlight: StrictInt = Field(..., ge=1)
+    maxMessageBytes: StrictInt = Field(..., ge=65536)
 
 
 class Name(BaseModel):
-    name: constr(min_length=1, strict=True)
-    version: constr(min_length=1, strict=True)
+    name: StrictStr = Field(..., min_length=1)
+    version: StrictStr = Field(..., min_length=1)
 
 
 class PluginDocument(BaseModel):
     model_config = ConfigDict(
         regex_engine="python-re",
     )
-    id: constr(min_length=1, strict=True)
+    id: StrictStr = Field(..., min_length=1)
     media_type: StrictStr | None = None
-    path: (
-        constr(
-            pattern=r'^(?!/)(?![A-Za-z]:)(?!.*\\)(?!(.*/)?\.\.(/|(?![\s\S]))).+(?![\s\S])',
-            strict=True,
-        )
-        | None
-    ) = None
+    path: StrictStr | None = Field(
+        None,
+        pattern='^(?!/)(?![A-Za-z]:)(?!.*\\\\)(?!(.*/)?\\.\\.(/|(?![\\s\\S]))).+(?![\\s\\S])',
+    )
     text: StrictStr
 
     @field_validator('media_type', 'path', mode='before')
@@ -438,10 +435,11 @@ class PluginDocument(BaseModel):
         return json_schema
 
 
-class ProtocolVersion(RootModel[conint(ge=1, strict=True)]):
-    root: conint(ge=1, strict=True) = Field(
+class ProtocolVersion(RootModel[StrictInt]):
+    root: StrictInt = Field(
         ...,
         description='Protocol version. An integer of 1 or more, with no upper bound.',
+        ge=1,
     )
 
 
@@ -457,9 +455,9 @@ class RecipeFile(BaseModel):
     )
     action: Action
     content: StrictStr | None = None
-    path: constr(
-        pattern=r'^(?!/)(?![A-Za-z]:)(?!.*\\)(?!(.*/)?\.\.(/|(?![\s\S]))).+(?![\s\S])',
-        strict=True,
+    path: StrictStr = Field(
+        ...,
+        pattern='^(?!/)(?![A-Za-z]:)(?!.*\\\\)(?!(.*/)?\\.\\.(/|(?![\\s\\S]))).+(?![\\s\\S])',
     )
 
     @field_validator('content', mode='before')
@@ -500,7 +498,7 @@ class RecipeFile(BaseModel):
 
 
 class RecipeParams(BaseModel):
-    harness: constr(min_length=1, strict=True)
+    harness: StrictStr = Field(..., min_length=1)
     options: dict[str, Any] | None = None
     recipe: HookId
 
@@ -596,10 +594,12 @@ class RenderResult(BaseModel):
     output: StrictStr
 
 
-class RequestId(RootModel[conint(ge=1, le=9007199254740991, strict=True)]):
-    root: conint(ge=1, le=9007199254740991, strict=True) = Field(
+class RequestId(RootModel[StrictInt]):
+    root: StrictInt = Field(
         ...,
         description='Request id. Integers from 1 to 2^53-1, unique among the requests of one connection and never reused after completion or cancellation. Strings, null, fractions and larger values are invalid in v1.',
+        ge=1,
+        le=9007199254740991,
     )
 
 
@@ -617,21 +617,18 @@ class BinaryDocument(BaseModel):
     model_config = ConfigDict(
         regex_engine="python-re",
     )
-    byte_length: conint(ge=0, le=9007199254740991, strict=True)
-    bytes: constr(
-        pattern=r'^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?(?![\s\S])',
-        strict=True,
+    byte_length: StrictInt = Field(..., ge=0, le=9007199254740991)
+    bytes: StrictStr = Field(
+        ...,
+        pattern='^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?(?![\\s\\S])',
     )
     format: BinaryFormat
-    id: constr(min_length=1, strict=True)
-    media_type: constr(max_length=1024, strict=True) | None = None
-    path: (
-        constr(
-            pattern=r'^(?!/)(?![A-Za-z]:)(?!.*\\)(?!(.*/)?\.\.(/|(?![\s\S]))).+(?![\s\S])',
-            strict=True,
-        )
-        | None
-    ) = None
+    id: StrictStr = Field(..., min_length=1)
+    media_type: StrictStr | None = Field(None, max_length=1024)
+    path: StrictStr | None = Field(
+        None,
+        pattern='^(?!/)(?![A-Za-z]:)(?!.*\\\\)(?!(.*/)?\\.\\.(/|(?![\\s\\S]))).+(?![\\s\\S])',
+    )
 
     @field_validator('media_type', 'path', mode='before')
     @classmethod
@@ -681,17 +678,17 @@ class BinarySegment(BaseModel):
     )
     context: ContextTag
     kind: Kind | None = None
-    locator: constr(
-        pattern=r'^[^\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]{1,1024}(?![\s\S])',
-        strict=True,
+    locator: StrictStr = Field(
+        ...,
+        pattern='^[^\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]{1,1024}(?![\\s\\S])',
     )
-    part: constr(
-        pattern=r'^[^\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]{1,1024}(?![\s\S])',
-        strict=True,
+    part: StrictStr = Field(
+        ...,
+        pattern='^[^\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]{1,1024}(?![\\s\\S])',
     )
-    role: constr(pattern=r'^[a-z][a-z0-9-]*(?![\s\S])', max_length=64, strict=True)
+    role: StrictStr = Field(..., max_length=64, pattern='^[a-z][a-z0-9-]*(?![\\s\\S])')
     span: BinarySpan
-    text: constr(min_length=1, strict=True)
+    text: StrictStr = Field(..., min_length=1)
 
     @field_validator('kind', mode='before')
     @classmethod
@@ -747,15 +744,15 @@ class CancelParams(BaseModel):
 
 class CompleteParams(BaseModel):
     items: list[Item] = Field(..., min_length=1)
-    model: constr(min_length=1, strict=True)
+    model: StrictStr = Field(..., min_length=1)
     provider: HookId
     task: Task
 
 
 class Result6(BaseModel):
     error: ErrorObject | None = None
-    item: constr(min_length=1, strict=True)
-    model: constr(min_length=1, strict=True) | None = None
+    item: StrictStr = Field(..., min_length=1)
+    model: StrictStr | None = Field(None, min_length=1)
     text: StrictStr | None = None
 
 
@@ -764,7 +761,7 @@ class CompleteResult(BaseModel):
 
 
 class DocumentResult(BaseModel):
-    document: constr(min_length=1, strict=True)
+    document: StrictStr = Field(..., min_length=1)
     error: ErrorObject | None = None
 
     @field_validator('error', mode='before')
@@ -824,7 +821,7 @@ class ExtractParams(BaseModel):
 
 
 class FixEdit(BaseModel):
-    finding: conint(ge=0, strict=True)
+    finding: StrictInt = Field(..., ge=0)
     span: WireSpan
     text: StrictStr
 
@@ -926,7 +923,7 @@ class ScoreParams(BaseModel):
 
 
 class Result9(DocumentResult):
-    score: confloat(ge=0.0) | None = None
+    score: float | None = Field(None, ge=0.0)
 
 
 class ScoreResult(BaseModel):
@@ -976,7 +973,7 @@ class Segment(BaseModel):
 
 
 class Tag(BaseModel):
-    confidence: confloat(ge=0.0, le=1.0)
+    confidence: float = Field(..., ge=0.0, le=1.0)
     evidence: StrictStr
     kind: ContextTag
     span: WireSpan
@@ -1013,17 +1010,17 @@ class Result3(DocumentResult):
     outcome: Outcome | None = None
     segments: list[BinarySegment] | None = None
     unsupported: list[BinaryUnsupported] | None = Field(None, min_length=1)
-    error: Error | None = Field(
+    error: Error | None = Field(  # pyright: ignore[reportIncompatibleVariableOverride]  an allOf member narrows an inherited field; pydantic merges the fields at runtime
         None,
         description='JSON-RPC error. code follows docs/contract/plugin-protocol.md, section Error codes. data.slopvac_code is the stable kebab-case string code that policies.md section 3.5 requires. A code from -32099 to -32000 is slopvac-defined.',
     )
 
 
-class Result4(Result1, Result3):
+class Result4(Result1, Result3):  # pyright: ignore[reportIncompatibleVariableOverride]  an allOf member narrows an inherited field; pydantic merges the fields at runtime
     pass
 
 
-class Result5(Result2, Result3):
+class Result5(Result2, Result3):  # pyright: ignore[reportIncompatibleVariableOverride]  an allOf member narrows an inherited field; pydantic merges the fields at runtime
     pass
 
 

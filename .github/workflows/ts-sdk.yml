@@ -34,6 +34,7 @@ on:
       - "crates/slopvac-plugin/**"
       - "crates/slopvac-plugin-node/**"
       - "packages/slopvac-plugin-ts/**"
+      - "tests/conformance/**"
       - "Cargo.lock"
   schedule:
     - cron: "17 4 * * *"

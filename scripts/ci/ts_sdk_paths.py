@@ -26,6 +26,7 @@ PREFIXES = (
     "crates/slopvac-plugin-node/",
     "packages/slopvac-plugin-ts/",
     "scripts/ci/",
+    "tests/conformance/",
 )
 EXACT = ("schemas/v3/plugin-protocol.schema.json",)
 

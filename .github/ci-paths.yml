@@ -72,6 +72,8 @@ py-sdk:
   # The SDK's native module: the binding and the driver it wraps.
   - 'crates/slopvac-plugin/**'
   - 'crates/slopvac-plugin-py/**'
+  # The cross-SDK conformance table the Python SDK's tests read.
+  - 'tests/conformance/**'
   - 'Cargo.lock'
   - 'scripts/gen_sdk_models.py'
   - 'pyproject.toml'
@@ -191,6 +193,8 @@ rust:
   # slopvac-plugin-node::conformance compiles the TypeScript SDK's examples with this script.
   - 'scripts/ci/build-ts-examples.sh'
   - 'packages/slopvac-plugin-ts/**'
+  # The cross-SDK conformance table that slopvac-plugin's tests read.
+  - 'tests/conformance/**'
   - 'scripts/ci/build-plugin-py-env.sh'
   # slopvac-plugin builds the Rust validation plugins as examples, and
   # slopvac::validation_plugins stages every pack with the script and reads the fixtures.
@@ -306,6 +310,7 @@ generated:
   - 'packages/slopvac-plugin-ts/package.json'
   - 'packages/slopvac-plugin-ts/tsconfig.json'
   - 'packages/slopvac-plugin-ts/tsconfig.dts.json'
+  - 'packages/slopvac-plugin-ts/tsconfig.api.json'
   # Every TypeScript source feeds the declaration files, and the declaration folder is their output.
   - 'packages/slopvac-plugin-ts/src/**'
   - 'packages/slopvac-plugin-ts/api/**'

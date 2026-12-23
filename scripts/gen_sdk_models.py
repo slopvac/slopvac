@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -60,6 +61,9 @@ FLAGS = [
     "--formatters",
     "builtin",
     "--disable-timestamp",
+    # `Annotated`-style `Field(pattern=...)` constraints, not `constr(...)` calls, which are
+    # not valid type expressions for a type checker.
+    "--field-constraints",
     # JSON carries each value with its own type, so the models do not coerce: "1" is not an
     # integer id, and 1 is not the string "1". Numbers stay lax, so 1 still meets a number.
     "--strict-types",
@@ -163,15 +167,44 @@ def refuse_null(text: str, schema: dict) -> str:
             "\n        return json_schema"
         )
         text = text[:end] + validator + text[end:]
-    imports = "    constr,\n)\n"
+    imports = "    StrictStr,\n)\n"
     if imports not in text:
         raise RuntimeError("the pydantic import block has changed shape")
     return text.replace(
         imports,
-        "    SerializerFunctionWrapHandler,\n    ValidationInfo,\n    constr,\n    field_validator,\n"
+        "    StrictStr,\n    SerializerFunctionWrapHandler,\n    ValidationInfo,\n    field_validator,\n"
         "    model_serializer,\n)\n",
         1,
     )
+
+
+OVERRIDE_RULE = "reportIncompatibleVariableOverride"
+OVERRIDE_REASON = (
+    "# pyright: ignore[reportIncompatibleVariableOverride]  "
+    "an allOf member narrows an inherited field; pydantic merges the fields at runtime"
+)
+
+
+def mark_allof_overrides(text: str) -> str:
+    """The models with a targeted pyright ignore where an `allOf` narrows an inherited field.
+
+    The `result` schema of a binary extract joins `DocumentResult` with two branches, and the
+    generator turns that into one class that narrows `error` and two that join branches. A type
+    checker calls both an incompatible override. Pydantic merges the fields at runtime and the
+    committed tests cover the result, so each site carries a rule-specific ignore, not a
+    file-wide one.
+    """
+    lines = text.split("\n")
+    marked = 0
+    for i, line in enumerate(lines):
+        multiple = re.fullmatch(r"class \w+\(\w+, \w+\):", line)
+        narrowed = line == "    error: Error | None = Field("
+        if multiple or narrowed:
+            lines[i] = f"{line}  {OVERRIDE_REASON}"
+            marked += 1
+    if marked != 3:
+        raise RuntimeError(f"expected 3 allOf override sites, found {marked}")
+    return "\n".join(lines)
 
 
 class GeneratorMissing(RuntimeError):
@@ -240,8 +273,10 @@ def generate() -> str:
         if done.returncode != 0:
             raise RuntimeError(f"datamodel-codegen failed:\n{done.stderr}")
         text = out.read_text(encoding="utf-8")
-    return span_is_a_wire_span(
-        refuse_null(text, json.loads(SCHEMA.read_text(encoding="utf-8")))
+    return mark_allof_overrides(
+        span_is_a_wire_span(
+            refuse_null(text, json.loads(SCHEMA.read_text(encoding="utf-8")))
+        )
     )
 
 
