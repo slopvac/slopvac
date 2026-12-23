@@ -35,7 +35,9 @@
       "steps": [
         {
           "run": ["lint", "--format", "json", "--min-score", "0", "a.md"],
+          "env": { "SLOPVAC_LOG": "debug" },
           "exit": 2,
+          "stderr_contains": ["plugin=\"{plugin}\" bytes=54 "],
           "json": [
             { "pointer": "/documents/0/unchecked", "count": 1, "where": { "code": "internal-error", "level": "warning" } },
             { "pointer": "/documents/0/findings", "count": 0, "where": { "rule_id": "{plugin}:vp.gated" } }

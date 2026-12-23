@@ -18,7 +18,8 @@
           "run": ["lint", "--format", "json", "--min-score", "0", "b.md"],
           "exit": 2,
           "json": [
-            { "pointer": "/notices", "equals": [{ "code": "plugin-content-not-applied", "level": "warning", "message": "plugin `data-blocklist` provides blocklist that this run does not apply, so their checks did not run", "data": { "kinds": ["blocklist"], "plugin": "data-blocklist" } }] },
+            { "pointer": "/notices", "count": 1, "where": { "code": "plugin-content-not-applied", "level": "warning", "data": { "kinds": ["blocklist"], "plugin": "data-blocklist" } } },
+            { "pointer": "/notices", "count": 1, "where": {} },
             { "pointer": "/documents/0/findings", "equals": [] }
           ],
           "files": { "b.md": "qqq here.\n" }

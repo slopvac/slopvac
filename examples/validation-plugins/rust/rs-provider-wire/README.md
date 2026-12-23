@@ -3,9 +3,9 @@
 A raw wire fixture for the `provider` hook, written without the SDK driver.
 
 - Sentinel: none: a raw wire fixture, not an SDK plugin.
-- Refusal: result entry for an item the host never sent: `review-provider-reply-invalid`, exit 2.
+- Refusal: the same reply with the last of its two item ids changed: `review-provider-reply-invalid`, exit 2. The case `matched` replies with every id as sent and succeeds.
 - Walk-through cards: S7c.73.
-- Fixture: [`fixtures/provider-wire`](../../fixtures/provider-wire/cases.json), cases `refusal`. Each case lists its exact exit codes and JSON fields.
+- Fixture: [`fixtures/provider-wire`](../../fixtures/provider-wire/cases.json), cases `matched`, `refusal`. Each case lists its exact exit codes and JSON fields.
 
 ## Build, install and reset
 

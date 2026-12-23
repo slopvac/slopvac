@@ -15,7 +15,5 @@ categories = ["categories/vp.json"]
 command = "bin/probe"
 args = []
 network = false
-hooks = [
-  { kind = "extractor", id = "probe", suffixes = [".vp"] },
-]
+hooks = [{ kind = "extractor", id = "probe", suffixes = [".vp"] }]
 features = { required = [], optional = [] }

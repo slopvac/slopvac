@@ -3,7 +3,7 @@
   "cases": [
     {
       "id": "sentinel",
-      "cards": ["S7d.411", "S7d.403", "S7d.414", "S7c.71"],
+      "cards": ["S7d.411", "S7d.403", "S7c.71"],
       "packs": ["{plugin}"],
       "config": "[hooks]\nrecipes = [\"{plugin}:probe\"]\n",
       "steps": [

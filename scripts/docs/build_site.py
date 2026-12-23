@@ -803,7 +803,11 @@ def build(
     # Guides come last: they need the inventory, the examples and every fragment.
     examples = {
         **example_pages.generate_examples(scenarios.load_all()),
-        **validation_plugin_pages.generate_validation_plugins(),
+        **(
+            validation_plugin_pages.generate_validation_plugins()
+            if validation_plugin_pages.publishable()
+            else {}
+        ),
     }
     guides = guide_pages.generate_guides(
         guides_dir,

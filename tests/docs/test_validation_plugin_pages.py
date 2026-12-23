@@ -77,3 +77,11 @@ def test_the_repository_index_gives_a_row_per_pack() -> None:
         if (d / "slopvac-plugin.toml").is_file()
     ]
     assert len(validation_plugin_pages.rows()) == len(packs)
+
+
+def test_the_gate_opens_only_when_every_sdk_language_is_published(tmp_path: Path) -> None:
+    index = tmp_path / "index.toml"
+    index.write_text(INDEX)
+    assert not validation_plugin_pages.publishable(index)
+    assert not validation_plugin_pages.publishable(index, {"rust": False})
+    assert validation_plugin_pages.publishable(index, {"rust": True})

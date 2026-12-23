@@ -15,7 +15,5 @@ categories = ["categories/vp.json"]
 command = "bin/probe"
 args = []
 network = false
-hooks = [
-  { kind = "tagger", id = "probe", tags = ["vp-tag"] },
-]
+hooks = [{ kind = "tagger", id = "probe", tags = ["vp-tag"] }]
 features = { required = [], optional = [] }

@@ -12,7 +12,5 @@ license = "Apache-2.0"
 command = "bin/probe"
 args = []
 network = false
-hooks = [
-  { kind = "recipe", id = "probe", harnesses = ["zed", "vim"] },
-]
+hooks = [{ kind = "recipe", id = "probe", harnesses = ["zed", "vim"] }]
 features = { required = [], optional = [] }

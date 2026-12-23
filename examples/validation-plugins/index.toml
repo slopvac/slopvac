@@ -108,7 +108,7 @@ decorator = "reporter"
 path = "rust/rs-reporter"
 fixture = "reporter"
 sentinel = "`probe` renders `{\"passed\":<bool>,\"producer\":\"VP\"}`, exit 0 or 1"
-refusal = "`bytes` renders ESC and a line-start `::`: escaped on stdout, raw with `--out`"
+refusal = "`probe` on a path holding `vp-refuse` fails with `document-invalid`: exit 2, empty stdout, no `--out` file; `bytes` covers the escaping: ESC and a line-start `::` escaped on stdout, raw with `--out`"
 cards = ["S7b.01", "S7b.02", "S7c.71", "S7c.73", "S7d.402", "S7d.407"]
 pr = false
 
@@ -121,7 +121,7 @@ path = "rust/rs-fixer"
 fixture = "fixer"
 sentinel = "`robust` becomes `vpfixed` inside its finding, exit 0"
 refusal = "edit at bytes 0 to 1, outside the finding: root notice `internal-error`, file unchanged, exit 2"
-cards = ["S7b.04", "S7b.09", "S7c.71", "S7c.73", "S7d.409"]
+cards = ["S7b.09", "S7c.71", "S7c.73", "S7d.409"]
 pr = false
 
 [[plugin]]
@@ -157,7 +157,7 @@ path = "rust/rs-recipe"
 fixture = "recipe"
 sentinel = "plans `docs/VP.md` = `VP-body\\n` for `zed`: plan, diff, apply, check, remove"
 refusal = "harness `vim` plans `../outside.md`: `internal-error`, nothing written, exit 2"
-cards = ["S7c.71", "S7c.73", "S7d.403", "S7d.411", "S7d.414"]
+cards = ["S7c.71", "S7c.73", "S7d.403", "S7d.411"]
 pr = false
 
 [[plugin]]
@@ -222,7 +222,7 @@ decorator = "reporter"
 path = "ts/ts-reporter"
 fixture = "reporter"
 sentinel = "`probe` renders `{\"passed\":<bool>,\"producer\":\"VP\"}`, exit 0 or 1"
-refusal = "`bytes` renders ESC and a line-start `::`: escaped on stdout, raw with `--out`"
+refusal = "`refuse` fails with `document-invalid`: exit 2, empty stdout, no `--out` file; `bytes` covers the escaping: ESC and a line-start `::` escaped on stdout, raw with `--out`"
 cards = ["S7b.01", "S7b.02", "S7c.71", "S7c.73", "S7d.402", "S7d.407"]
 pr = false
 
@@ -237,7 +237,7 @@ path = "ts/ts-fixer"
 fixture = "fixer"
 sentinel = "`robust` becomes `vpfixed` inside its finding, exit 0"
 refusal = "edit at bytes 0 to 1, outside the finding: root notice `internal-error`, file unchanged, exit 2"
-cards = ["S7b.04", "S7b.09", "S7c.71", "S7c.73", "S7d.409"]
+cards = ["S7b.09", "S7c.71", "S7c.73", "S7d.409"]
 pr = false
 
 [[plugin]]
@@ -275,7 +275,7 @@ path = "ts/ts-recipe"
 fixture = "recipe"
 sentinel = "plans `docs/VP.md` = `VP-body\\n` for `zed`: plan, diff, apply, check, remove"
 refusal = "harness `vim` plans `../outside.md`: `internal-error`, nothing written, exit 2"
-cards = ["S7c.71", "S7c.73", "S7d.403", "S7d.411", "S7d.414"]
+cards = ["S7c.71", "S7c.73", "S7d.403", "S7d.411"]
 pr = false
 
 [[plugin]]

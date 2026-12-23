@@ -3,7 +3,7 @@
   "cases": [
     {
       "id": "sentinel",
-      "cards": ["S7d.409", "S7b.04", "S7c.71"],
+      "cards": ["S7d.409", "S7c.71"],
       "packs": ["{plugin}"],
       "config": "[[hooks.fixers]]\nhook = \"{plugin}:probe\"\nrules = [\"core:orwell.unsupported-evaluative\"]\n",
       "files": { "a.md": "sentinel.md" },
@@ -11,6 +11,7 @@
         {
           "run": ["lint", "--fix", "--dry-run", "--min-score", "0", "a.md"],
           "exit": 1,
+          "stdout_contains": ["-It is robust.\n", "+It is vpfixed.\n"],
           "files": { "a.md": "It is robust.\n" }
         },
         {

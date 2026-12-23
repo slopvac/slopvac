@@ -3,14 +3,40 @@
 //! The SDK echoes every item id itself, so no SDK plugin can send a wrong one. This plugin
 //! speaks the protocol by hand with the frame codec of `slopvac-plugin` and no driver. It
 //! completes the handshake like an SDK plugin, then answers each `provider/complete` request
-//! with one entry for the item `vp-wrong-item`, an id the host never sent. The host refuses
-//! the whole result (plugin-protocol.md section 5.3), and `slopvac review` reports it as
-//! `review-provider-reply-invalid`.
+//! with one entry per request item, each under the id the host sent. When the text of an item
+//! holds `vp-change-id`, it changes exactly one id, the last, to `vp-wrong-item`, which the
+//! host never sent. The host refuses the whole result (plugin-protocol.md section 5.3), and
+//! `slopvac review` reports it as `review-provider-reply-invalid`. The same reply without the
+//! marker succeeds, which shows that the one changed id is the whole fault.
 
 use std::io::{self, BufReader, Write};
 
 use serde_json::{Value, json};
 use slopvac_plugin::{DEFAULT_MAX_MESSAGE_BYTES, read_frame, write_frame};
+
+/// One entry per request item. The marker `vp-change-id` in any item text changes the id of the
+/// last entry and nothing else.
+fn complete(params: &Value) -> Vec<Value> {
+    let items = params["items"].as_array().map_or(&[][..], Vec::as_slice);
+    let marked = items.iter().any(|i| {
+        i["text"]
+            .as_str()
+            .is_some_and(|t| t.contains("vp-change-id"))
+    });
+    let last = items.len().saturating_sub(1);
+    items
+        .iter()
+        .enumerate()
+        .map(|(n, i)| {
+            let id = if marked && n == last {
+                "vp-wrong-item"
+            } else {
+                i["id"].as_str().unwrap_or_default()
+            };
+            json!({"item": id, "text": "VP-REVIEW", "model": params["model"]})
+        })
+        .collect()
+}
 
 /// The JSON-RPC result for one request, or `None` for a notification.
 fn answer(method: &str, params: &Value) -> Option<Value> {
@@ -29,13 +55,7 @@ fn answer(method: &str, params: &Value) -> Option<Value> {
                 "maxInFlight": 1,
             },
         })),
-        "provider/complete" => Some(json!({
-            "results": [{
-                "item": "vp-wrong-item",
-                "text": "VP-REVIEW",
-                "model": params["model"],
-            }],
-        })),
+        "provider/complete" => Some(json!({"results": complete(params)})),
         "shutdown" => Some(Value::Null),
         _ => None,
     }

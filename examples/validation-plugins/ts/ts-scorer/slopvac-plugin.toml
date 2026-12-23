@@ -12,7 +12,5 @@ license = "Apache-2.0"
 command = "bin/probe"
 args = []
 network = false
-hooks = [
-  { kind = "scorer", id = "probe" },
-]
+hooks = [{ kind = "scorer", id = "probe" }]
 features = { required = [], optional = [] }

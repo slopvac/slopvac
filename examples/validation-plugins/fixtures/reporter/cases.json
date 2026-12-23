@@ -26,8 +26,8 @@
       ]
     },
     {
-      "id": "refusal",
-      "cards": ["S7b.02", "S7c.73"],
+      "id": "escaping",
+      "cards": ["S7b.02"],
       "packs": ["{plugin}"],
       "config": "[hooks]\nreporters = [\"{plugin}:probe\", \"{plugin}:bytes\"]\n",
       "files": { "clean.md": "clean.md" },
@@ -40,7 +40,24 @@
         {
           "run": ["lint", "--format", "plugin:{plugin}:bytes", "--out", "raw.txt", "clean.md"],
           "exit": 0,
+          "stdout": "report: raw.txt\n",
           "files": { "raw.txt": "vp\u001b\n::x\n" }
+        }
+      ]
+    },
+    {
+      "id": "refusal",
+      "cards": ["S7c.73"],
+      "packs": ["{plugin}"],
+      "config": "[hooks]\nreporters = [\"{plugin}:probe\"]\n",
+      "files": { "vp-refuse.md": "clean.md" },
+      "steps": [
+        {
+          "run": ["lint", "--format", "plugin:{plugin}:probe", "--out", "never.txt", "vp-refuse.md"],
+          "exit": 2,
+          "stdout": "",
+          "stderr_code": "document-invalid",
+          "absent": ["never.txt"]
         }
       ]
     }

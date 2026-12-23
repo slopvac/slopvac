@@ -9,6 +9,8 @@
 //!   `slopvac --offline plugins add <id> --source ./<id>` and `plugins trust`, as a user does,
 //!   then runs every step and checks it. Each case starts from a new project and new per-user
 //!   directories, which is the reset the READMEs describe.
+//!   A step may also set `env` and check `stderr_contains`: the SDK refusals log a withheld
+//!   standard-error line under `SLOPVAC_LOG=debug`, whose length names the refusal.
 //! - `referee::<pack>` runs the pure-Python conformance suite (P1 to P24) against each code
 //!   plugin's staged executable with its own manifest, and expects the statuses of the SDK
 //!   examples of the same hook kind: the cases that apply pass, the others skip.
@@ -59,7 +61,10 @@ fn staged_dir() -> PathBuf {
 /// The staged pack `id`, or `None` with a note when it is not staged outside CI.
 fn staged(id: &str) -> Option<PathBuf> {
     let dir = staged_dir().join(id);
-    if dir.join("slopvac-plugin.toml").is_file() {
+    // A code pack is complete only with its executable: the manifest alone is a partial stage.
+    let complete = dir.join("slopvac-plugin.toml").is_file()
+        && (entry(id).kind != "code" || dir.join("bin/probe").is_file());
+    if complete {
         return Some(dir);
     }
     assert!(
@@ -131,7 +136,22 @@ fn cases(fixture: &str, plugin: &str) -> Vec<Value> {
         .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
         .replace("{plugin}", plugin);
     let doc: Value = serde_json::from_str(&text).unwrap();
-    doc["cases"].as_array().unwrap().clone()
+    let cases = doc["cases"].as_array().unwrap().clone();
+    assert!(
+        !cases.is_empty(),
+        "{}: no cases, so nothing would run",
+        path.display()
+    );
+    for case in &cases {
+        let steps = case["steps"].as_array();
+        assert!(
+            steps.is_some_and(|s| !s.is_empty()),
+            "{}: case {} has no steps, so it would pass without a check",
+            path.display(),
+            case["id"]
+        );
+    }
+    cases
 }
 
 /// A project with per-user directories of its own, for one case.
@@ -271,7 +291,13 @@ impl World {
         }
         self.write_config();
         let args = strings(&step["run"]);
-        let out = self.slopvac().args(&args).output().unwrap();
+        let mut cmd = self.slopvac();
+        if let Some(env) = step["env"].as_object() {
+            for (key, value) in env {
+                cmd.env(key, value.as_str().unwrap());
+            }
+        }
+        let out = cmd.args(&args).output().unwrap();
         (args, out)
     }
 
@@ -300,6 +326,12 @@ impl World {
             assert!(
                 !stdout.contains(&want),
                 "want no {want:?} in the stdout of {context}"
+            );
+        }
+        for want in strings(&step["stderr_contains"]) {
+            assert!(
+                stderr.contains(&want),
+                "want {want:?} in the stderr of {context}"
             );
         }
         if let Some(code) = step["stderr_code"].as_str() {
@@ -416,6 +448,7 @@ fn copy_tree(from: &Path, to: &Path) {
 /// Run every case of `fixture` for `plugin`. With a known product bug, each case's first
 /// `lint` step must still fail with that bug's code, and the case stops there; the steps
 /// before it run as written. A fix makes the test fail, so the marker comes out of the index.
+/// A case that never reaches a `lint` step fails too: the marker must be consumed.
 fn run_fixture(fixture: &str, plugin: &str, known_bug: Option<&str>) {
     let dir = examples().join("fixtures").join(fixture);
     for case in cases(fixture, plugin) {
@@ -423,6 +456,7 @@ fn run_fixture(fixture: &str, plugin: &str, known_bug: Option<&str>) {
         let Some(mut world) = World::new(&case, &dir) else {
             return;
         };
+        let mut reached = false;
         for (n, step) in case["steps"].as_array().unwrap().iter().enumerate() {
             let at = format!("{plugin} {fixture}/{id} step {}:", n + 1);
             match known_bug {
@@ -437,11 +471,16 @@ fn run_fixture(fixture: &str, plugin: &str, known_bug: Option<&str>) {
                         args.join(" ")
                     );
                     eprintln!("{at} expected to fail: known bug {code}");
+                    reached = true;
                     break;
                 }
                 _ => world.step(step, &at),
             }
         }
+        assert!(
+            known_bug.is_none() || reached,
+            "{plugin} {fixture}/{id}: no `lint` step reaches the known bug {known_bug:?}"
+        );
     }
 }
 
@@ -615,6 +654,8 @@ fn the_index_lists_every_pack_with_its_fixture() {
             .join(&e.fixture)
             .join("cases.json");
         assert!(fixture.is_file(), "{e:?}: no {}", fixture.display());
+        // Loads the cases: it fails on no cases and on a case with no steps.
+        cases(&e.fixture, &e.id);
         assert!(
             ["data", "rust", "typescript"].contains(&e.language.as_str()),
             "{e:?}"

@@ -16,6 +16,10 @@ INDEX = (
     Path(__file__).resolve().parents[2] / "examples" / "validation-plugins" / "index.toml"
 )
 
+# The per-language SDK publication gate. The page teaches the SDKs, so it joins the public site
+# only when every SDK language of the index is open here; flip a language when its SDK ships.
+SDK_PUBLISHED = {"rust": False, "typescript": False, "python": False}
+
 COLUMNS = ("Plugin", "Type", "Language", "Hook kind", "Sentinel", "Refusal", "Cards")
 
 
@@ -43,6 +47,14 @@ def rows(index: Path = INDEX) -> list[tuple[str, ...]]:
             )
         )
     return out
+
+
+def publishable(index: Path = INDEX, gate: dict[str, bool] | None = None) -> bool:
+    """Whether every SDK language that the index uses has published its SDK."""
+    gate = SDK_PUBLISHED if gate is None else gate
+    entries = tomllib.loads(index.read_text(encoding="utf-8"))["plugin"]
+    languages = {e["language"] for e in entries} - {"data"}
+    return all(gate.get(language, False) for language in languages)
 
 
 def generate_validation_plugins(index: Path = INDEX) -> Pages:
