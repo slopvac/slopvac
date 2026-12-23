@@ -13,21 +13,19 @@ name: TypeScript SDK
 #   the `ts-addon-<target>` artifact for the platform packages under `npm/`. A pull request
 #   builds the x86_64 glibc target only; a push to main, the schedule and a dispatch build
 #   all four.
+# - `changes` classifies the diff of a pull request or a queue entry, and `verdict` reports the
+#   one required check. A `paths:` filter on a pull request or the queue would leave the check
+#   unreported, and a required check that never reports blocks the merge. So the workflow has no
+#   such filter: the SDK jobs skip on `changes`, and `verdict` runs always and fails only when
+#   an SDK job failed or was cancelled. Add `TypeScript SDK / verdict` to the required checks.
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
-    paths:
-      - ".github/workflows/ts-sdk.yml"
-      - "crates/slopvac-plugin/**"
-      - "crates/slopvac-plugin-node/**"
-      - "packages/slopvac-plugin-ts/**"
-      - "scripts/ci/ts-sdk-consumer-smoke.sh"
-      - "schemas/v3/plugin-protocol.schema.json"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "mise.toml"
-      - "mise.lock"
+  # The merge queue builds each entry on gh-readonly-queue/main/pr-N-<sha>; the diff base is
+  # github.event.merge_group.base_sha, which dorny/paths-filter reads natively.
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
     paths:
@@ -48,9 +46,65 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: Changes
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      # A pull request or a queue entry runs the SDK jobs only when the diff touches a path
+      # below. Any other event (push, schedule, dispatch) has no diff to classify and runs them.
+      run: >-
+        ${{ steps.filter.outputs.sdk == 'true'
+        || (github.event_name != 'pull_request' && github.event_name != 'merge_group') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Classify changed files
+        id: filter
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            sdk:
+              - '*'
+              - '.cargo/**'
+              - '.github/workflows/**'
+              - '.github/actions/**'
+              - 'crates/slopvac-plugin/**'
+              - 'crates/slopvac-plugin-node/**'
+              - 'packages/slopvac-plugin-ts/**'
+              - 'scripts/ci/**'
+              - 'schemas/v3/plugin-protocol.schema.json'
+
+  # The one check to require: it reports on every pull request and queue entry, whether or not
+  # `changes` found an SDK path. A skipped job counts as passed; a failed or cancelled one fails.
+  verdict:
+    name: verdict
+    if: ${{ always() }}
+    needs: [changes, check, addon, referee]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail when any SDK job failed or was cancelled
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          case " $RESULTS " in
+            *" failure "* | *" cancelled "*) exit 1 ;;
+          esac
+
   check:
     name: Check
-    if: github.event.pull_request.draft != true
+    needs: changes
+    if: ${{ github.event.pull_request.draft != true && needs.changes.outputs.run == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -132,7 +186,8 @@ jobs:
 
   addon:
     name: Addon ${{ matrix.target }}
-    if: github.event.pull_request.draft != true
+    needs: changes
+    if: ${{ github.event.pull_request.draft != true && needs.changes.outputs.run == 'true' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:

@@ -59,9 +59,23 @@ _TRIGGER = ("      - '**[0-9]+.[0-9]+.[0-9]+*'\n", "      - 'v[0-9]+.[0-9]+.[0-9
 # Marking a draft ready must start a run, and so must converting a PR back to a
 # draft, so the draft run replaces a ready run in flight. The route job skips drafts.
 _PR_TYPES = "[opened, synchronize, reopened, ready_for_review, converted_to_draft]"
+# The dry run of `dist plan` and the provenance checks start only when a file they read
+# changes. `dist plan` reads the whole Cargo workspace, so every manifest and the lock file count.
+_PR_PATHS = (
+    ".github/workflows/release.yml",
+    ".github/workflows/release-provenance.yml",
+    "dist-workspace.toml",
+    "Cargo.toml",
+    "Cargo.lock",
+    "crates/*/Cargo.toml",
+    "scripts/install_cargo_dist.sh",
+    "scripts/release_provenance.py",
+    "scripts/release_ruleset.py",
+)
+_PR_PATHS_BLOCK = "".join(f'      - "{path}"\n' for path in _PR_PATHS)
 _PR_TRIGGER = (
     "on:\n  pull_request:\n  push:\n",
-    f"on:\n  pull_request:\n    types: {_PR_TYPES}\n  push:\n",
+    f"on:\n  pull_request:\n    types: {_PR_TYPES}\n    paths:\n{_PR_PATHS_BLOCK}  push:\n",
 )
 
 _VALIDATE = """\

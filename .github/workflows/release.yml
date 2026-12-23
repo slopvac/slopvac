@@ -41,14 +41,13 @@ permissions:
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
-    # The dry run of `dist plan` and the provenance checks: only the files they read. The release
-    # gate is skipped on a pull request, and release-gate.yml runs on its own paths.
     paths:
       - ".github/workflows/release.yml"
       - ".github/workflows/release-provenance.yml"
       - "dist-workspace.toml"
       - "Cargo.toml"
-      - "crates/slopvac/Cargo.toml"
+      - "Cargo.lock"
+      - "crates/*/Cargo.toml"
       - "scripts/install_cargo_dist.sh"
       - "scripts/release_provenance.py"
       - "scripts/release_ruleset.py"
