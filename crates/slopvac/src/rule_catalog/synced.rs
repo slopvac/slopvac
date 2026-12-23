@@ -199,12 +199,24 @@ impl RunPlugins {
     fn checked(&self, reserved: &[String], load_for: LoadFor<'_>) -> Result<Packs, Refused> {
         let lock = read_project_lock(&self.root, false)
             .map_err(|e| CliError::escaping(e.code(), &e.to_string()))?;
-        let dirs = crate::run::plugin_dirs(&crate::env::SystemEnv, self.root.clone())?;
-        // One policy, with the user's pins, decides both the pin check of each entry and the
-        // key a trust answer binds. The load and the trust answer read the same revocation
-        // cache, and neither fetches.
+        #[cfg(not(test))]
+        let env: &dyn crate::env::Env = &crate::env::SystemEnv;
+        #[cfg(test)]
+        let seam_env = test_seam::env();
+        #[cfg(test)]
+        let env: &dyn crate::env::Env = seam_env
+            .as_ref()
+            .map_or(&crate::env::SystemEnv, |e| e as &dyn crate::env::Env);
+        let dirs = crate::run::plugin_dirs(env, self.root.clone())?;
+        // One policy, with the user's pins, decides the key a trust answer binds, and the pin
+        // check of each entry that no trust store pin decides. The pin check of a signed OCI
+        // entry reads the pins again ([`RecordedTrust`]), so a rotation committed after this
+        // snapshot decides it. The load and the trust answer read the same revocation cache,
+        // and neither fetches.
         let (policy, revocations, trusted_env) =
-            crate::run::trust_inputs(&crate::env::SystemEnv, &dirs.state_dir, &self.root)?;
+            crate::run::trust_inputs(env, &dirs.state_dir, &self.root)?;
+        #[cfg(test)]
+        test_seam::after_snapshot();
         #[cfg(test)]
         let trusted_env = test_trust::get().unwrap_or(trusted_env);
         // The variable is checked where the load asks a trust answer, after the install's
@@ -345,6 +357,54 @@ fn refusal(error: SyncedError, trusted_env: &TrustEnv, root: &Path) -> CliError 
     }
 }
 
+/// The per-user directories of the loads of one thread of a unit test, in place of the process
+/// environment, and a step that runs once after a load took its policy snapshot, so a test can
+/// commit a change to the trust store between the snapshot and the pin checks as another
+/// process would. The load itself is the production one.
+#[cfg(test)]
+pub(crate) mod test_seam {
+    use std::cell::RefCell;
+
+    use crate::env::MapEnv;
+
+    type Step = Box<dyn FnOnce()>;
+
+    thread_local! {
+        static ENV: RefCell<Option<MapEnv>> = const { RefCell::new(None) };
+        static AFTER_SNAPSHOT: RefCell<Option<Step>> = const { RefCell::new(None) };
+    }
+
+    /// Clears both overrides when the test's closure returns or unwinds.
+    struct Reset;
+
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            ENV.with_borrow_mut(|v| *v = None);
+            AFTER_SNAPSHOT.with_borrow_mut(|v| *v = None);
+        }
+    }
+
+    /// Run `f` with `env` as the environment the loads of this thread read their directories
+    /// and their policy from, and `after_snapshot`, when given, run once after the first load
+    /// took its snapshot.
+    pub(crate) fn with<T>(env: MapEnv, after_snapshot: Option<Step>, f: impl FnOnce() -> T) -> T {
+        let _reset = Reset;
+        ENV.with_borrow_mut(|v| *v = Some(env));
+        AFTER_SNAPSHOT.with_borrow_mut(|v| *v = after_snapshot);
+        f()
+    }
+
+    pub(super) fn env() -> Option<MapEnv> {
+        ENV.with_borrow(Clone::clone)
+    }
+
+    pub(super) fn after_snapshot() {
+        if let Some(step) = AFTER_SNAPSHOT.with_borrow_mut(Option::take) {
+            step();
+        }
+    }
+}
+
 /// `SLOPVAC_TRUST` for the loads of one thread of a unit test, in place of the process
 /// environment, so a test trusts the plugin it installs as a user would, without the user's own
 /// trust store or an environment change.
@@ -370,3 +430,9 @@ pub(crate) mod test_trust {
         VALUE.with_borrow(|v| v.as_deref().map(|s| TrustEnv::from_os(s.as_ref())))
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+mod tests;
+#[cfg(test)]
+pub(crate) use tests::rotate_pin;

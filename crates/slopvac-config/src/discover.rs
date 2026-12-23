@@ -223,6 +223,25 @@ fn legacy(
 #[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 mod tests {
     use super::*;
+    use crate::presets::PackFile;
+    use crate::source::Setting;
+
+    /// No packs behind the discovery.
+    struct NoPresets;
+
+    impl Presets for NoPresets {
+        fn style(&self, _name: &str) -> Option<Vec<Setting>> {
+            None
+        }
+
+        fn genre_chain(&self, _name: &str) -> Vec<Vec<Setting>> {
+            Vec::new()
+        }
+
+        fn pack_config(&self, _name: &str) -> Option<PackFile> {
+            None
+        }
+    }
 
     fn pyproject(text: &str) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
@@ -231,22 +250,32 @@ mod tests {
     }
 
     /// A parser that fails on `pyproject.toml` cannot say whether it holds a 2.x config, so
-    /// the probe refuses with `config-parse` and does not go on.
+    /// discovery refuses with `config-parse` naming that file and does not go on.
     #[test]
     fn a_contained_parser_failure_on_pyproject_is_config_parse() {
         let dir = pyproject("[project]\nname = \"x\"\n");
         crate::contain::inject_panic();
 
-        let error = reject_legacy(dir.path()).unwrap_err();
+        let error = Discovery::new(&NoPresets).nearest(dir.path()).unwrap_err();
 
         assert_eq!(error.code(), Code::Parse);
+        let ConfigError::Rejected(rejected) = &error else {
+            panic!("not a rejection: {error:?}");
+        };
+        assert_eq!(rejected.file, "pyproject.toml");
     }
 
-    /// Malformed TOML is not a 2.x config and is ignored, as before.
+    /// Malformed TOML is not a 2.x config and is ignored, so a parent config still resolves.
     #[test]
     fn a_malformed_pyproject_is_ignored() {
-        let dir = pyproject("[project\nname = \n");
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(FILE_NAME), "schema_version = 3\n").unwrap();
+        let child = dir.path().join("child");
+        fs::create_dir(&child).unwrap();
+        fs::write(child.join("pyproject.toml"), "[project\nname = \n").unwrap();
 
-        assert!(reject_legacy(dir.path()).is_ok());
+        let found = Discovery::new(&NoPresets).nearest(&child).unwrap();
+
+        assert!(found.is_some(), "the parent config did not resolve");
     }
 }

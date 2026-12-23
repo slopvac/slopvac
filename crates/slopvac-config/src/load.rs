@@ -247,11 +247,6 @@ fn load_text_in(
     load_from(&abs, text, presets, read).map(|(config, _)| config)
 }
 
-/// Check `text` against the config schema on its own: its TOML, its `schema_version`, its keys,
-/// their types and values, and its `exclude` patterns. Nothing it names is resolved: no config
-/// it extends and no style it lists is read. A plugin checks the configs it ships with this,
-/// because what they name depends on the project that extends them.
-///
 /// The `config-parse` diagnostic of a TOML document that did not parse. A parser failure has no
 /// span, so the diagnostic points at the start of the text.
 pub(crate) fn parse_diagnostic(e: crate::tree::ParseError) -> Diagnostic {
@@ -267,6 +262,11 @@ pub(crate) fn parse_diagnostic(e: crate::tree::ParseError) -> Diagnostic {
     }
 }
 
+/// Check `text` against the config schema on its own: its TOML, its `schema_version`, its keys,
+/// their types and values, and its `exclude` patterns. Nothing it names is resolved: no config
+/// it extends and no style it lists is read. A plugin checks the configs it ships with this,
+/// because what they name depends on the project that extends them.
+///
 /// # Errors
 /// A `config-too-large` error when `text` is over [`crate::MAX_CONFIG_BYTES`], and a rejection
 /// that carries the diagnostics when the text breaks the schema. `label` names the file in both.

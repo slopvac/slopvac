@@ -11,7 +11,7 @@
 //! the run. So does a plugin that the cached revocation list names, and a cached list that
 //! cannot be used.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
 use semver::Version;
@@ -22,7 +22,7 @@ use slopvac_plugins::extract::{ExecSource, ExtractError, Limits as ExtractLimits
 use slopvac_plugins::lock::{LockedPack, Lockfile, PackId as LockPackId, PackKind as LockKind};
 use slopvac_plugins::provenance::{ProvenanceError, ProvenanceStore};
 use slopvac_plugins::revoke::Revocations;
-use slopvac_plugins::sign::{KeyPolicy, PublicKey, RESERVED_ID};
+use slopvac_plugins::sign::{KeyPolicy, PinScope, PublicKey, RESERVED_ID};
 #[cfg(feature = "test-support")]
 use slopvac_plugins::sync::OpenedDir;
 use slopvac_plugins::sync::{Store, SyncError};
@@ -155,7 +155,8 @@ pub enum SyncedError {
         /// The plugin id.
         id: String,
     },
-    /// The trust store could not answer for a code plugin, so none of its files load. A store
+    /// The trust store could not answer for a code plugin, or could not give the pins that the
+    /// signature check of a signed entry reads at the load, so none of its files load. A store
     /// failure is not a missing approval. The run exits 2.
     #[error("{}", PackMessage::TrustUnchecked { id: String::from(.id) })]
     TrustUnchecked {
@@ -213,6 +214,11 @@ pub enum TrustQueryError {
     /// The trust store could not be read.
     #[error("{}", PackMessage::TrustStoreUnreadable)]
     StoreUnreadable,
+    /// The pins of the trust store could not be read again at the load, so no signature check
+    /// of a signed entry could run. It is a trust store failure like [`Self::StoreUnreadable`],
+    /// kept apart so that no other cause, such as a bad `SLOPVAC_TRUST`, is reported for it.
+    #[error("{}", PackMessage::TrustStoreUnreadable)]
+    PinsUnreadable,
     /// The cached revocation list stopped verifying, or became unreadable, after the load's own
     /// check. The load refuses the plugin under the code of that failure.
     #[error(transparent)]
@@ -287,6 +293,29 @@ pub trait TrustQuery {
     /// # Errors
     /// [`TrustQueryError`] when the store cannot answer. The load then refuses the plugin.
     fn trust(&self, subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError>;
+
+    /// The trust store whose pins the load reads again for each signed OCI entry, at the
+    /// entry's pin check, so a rotation committed before that check decides it. `None` keeps the
+    /// pins of the load's policy, for a caller that has no trust store.
+    fn live_pins(&self) -> Option<&dyn LivePins> {
+        None
+    }
+}
+
+/// The pins of a trust store as they stand when a load asks.
+pub trait LivePins {
+    /// The keys pinned now, by pair of registry host and namespace.
+    ///
+    /// # Errors
+    /// [`TrustQueryError::PinsUnreadable`] when the pins cannot be read.
+    fn pinned(&self) -> Result<BTreeMap<PinScope, Vec<PublicKey>>, TrustQueryError>;
+}
+
+impl LivePins for slopvac_plugins::trust::TrustStore {
+    fn pinned(&self) -> Result<BTreeMap<PinScope, Vec<PublicKey>>, TrustQueryError> {
+        self.pinned_map()
+            .map_err(|_| TrustQueryError::PinsUnreadable)
+    }
 }
 
 impl SyncedError {
@@ -720,14 +749,44 @@ fn meets_floor(
 
 /// The key that the pin check of `locked` verified, or the refusal that says why the entry has
 /// no verified signer. The check reads the lock and the store only, no file of the plugin.
-fn pinned_signer<'p>(
+///
+/// For a signed OCI entry the pins come from `live`, read at this check, when the caller has a
+/// trust store: the read is the decision point, so a rotation committed before it refuses the
+/// entry that the old key signed. Every other entry is decided by `policy` and reads no store.
+/// Each load of a synced plugin, for `lint`, the language server and the `plugins` commands,
+/// checks its entries here.
+///
+/// # Errors
+/// [`SyncedError::TrustUnchecked`] with [`TrustQueryError::PinsUnreadable`] when `live` cannot
+/// read the pins, and the refusals of the signature check: [`SyncedError::SourceUnparsed`],
+/// [`SyncedError::NotInstalled`], [`SyncedError::Signature`], [`SyncedError::Tampered`] and
+/// [`SyncedError::StoreUnreadable`].
+pub fn checked_signer(
     locked: &LockedPack,
     store: &Store,
-    policy: &'p KeyPolicy,
-) -> Result<Option<&'p PublicKey>, SyncedError> {
+    policy: &KeyPolicy,
+    live: Option<&dyn LivePins>,
+) -> Result<Option<PublicKey>, SyncedError> {
     let id = locked.id.to_string();
+    let signed_oci = matches!(
+        locked.source.kind(),
+        slopvac_plugins::lock::SourceKind::Oci(_)
+    ) && locked.signature.is_some();
+    let refreshed = match live {
+        Some(live) if signed_oci => Some(KeyPolicy {
+            pinned: live
+                .pinned()
+                .map_err(|source| SyncedError::TrustUnchecked {
+                    id: id.clone(),
+                    source,
+                })?,
+            ..policy.clone()
+        }),
+        _ => None,
+    };
+    let policy = refreshed.as_ref().unwrap_or(policy);
     match slopvac_plugins::sync::verified_signer(locked, store, policy) {
-        Ok(signer) => Ok(signer),
+        Ok(signer) => Ok(signer.cloned()),
         // Sync parses the source before it fetches anything, so it installed nothing.
         Err(SyncError::Fetch { source, .. }) => Err(SyncedError::SourceUnparsed {
             id,
@@ -839,7 +898,7 @@ fn load_inner(
         }
         // The pin of the signing key decides whether the entry loads. The check runs before the
         // load reads a file.
-        let signer = pinned_signer(&locked, store, policy)?;
+        let signer = checked_signer(&locked, store, policy, trust.live_pins())?;
         // The hash comes from the lock and the cached archive, or from the lock alone for a
         // directory that sync used in place, never from a store record, and the tree must hash
         // to it before any file is read (threat model E8).
@@ -914,8 +973,15 @@ fn load_inner(
         let pack = LoadedPack::load_checked(&source, origin, budget, pack_for, |m| {
             check_manifest(&locked, m)?;
             check_trust(
-                &TrustSubject::new(&locked, &tree.dir, &tree.hash, manifest_bytes, m, signer)
-                    .with_exec(tree.exec),
+                &TrustSubject::new(
+                    &locked,
+                    &tree.dir,
+                    &tree.hash,
+                    manifest_bytes,
+                    m,
+                    signer.as_ref(),
+                )
+                .with_exec(tree.exec),
                 trust,
                 load_for,
             )

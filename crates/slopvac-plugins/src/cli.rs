@@ -208,6 +208,14 @@ pub enum LoadError {
         /// The code and the text that `plugins trust` reports.
         refusal: Reported,
     },
+    /// The trust store could not give the pins that the signature check of a signed entry reads
+    /// at the load, so no check ran. The refusal is a trust store failure with the code
+    /// `plugins-store-failed`, and its text names no path.
+    #[error("{refusal}")]
+    TrustStore {
+        /// The code and the text that the command reports.
+        refusal: Reported,
+    },
     /// Any other refusal. Its detail can name a path, so it is not kept.
     #[error("{}", withheld(TRUST_INPUTS))]
     Refused,
@@ -243,13 +251,23 @@ impl LoadError {
         }
     }
 
+    /// A load whose signature check could not read the trust store's pins: a trust store
+    /// failure under the code of [`RunError::store_failed`]. `text` is the loader's sentence,
+    /// which names the plugin and no path.
+    #[must_use]
+    pub fn trust_store(text: String) -> Self {
+        Self::TrustStore {
+            refusal: Reported::new(RunError::store_failed(String::new()).code(), text),
+        }
+    }
+
     /// The stable code of the refusal, when it has one of its own.
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::StoreUnreadable { .. } => Some("plugin-store-unreadable"),
             Self::ManifestMismatch { .. } => Some("plugin-manifest-mismatch"),
-            Self::KeyRefused { refusal } => Some(refusal.code()),
+            Self::KeyRefused { refusal } | Self::TrustStore { refusal } => Some(refusal.code()),
             Self::Refused => None,
         }
     }
@@ -3006,6 +3024,10 @@ fn run_trust(
 }
 
 /// `plugins trust` for the code plugin `id` of `lock`.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one sequence: load, verify, gate, record, report; each step maps its own refusal"
+)]
 fn run_trust_code(
     runner: &Runner<'_>,
     lock: &Lockfile,
@@ -3080,6 +3102,7 @@ fn run_trust_code(
                 render(&CliText::LoadStoreUnreadable { id: line(id) }),
             ),
         },
+        LoadError::TrustStore { refusal } => RunError::Failed { source: refusal },
         LoadError::ManifestMismatch { field, .. } => RunError::Failed {
             source: Reported::new(
                 "plugin-manifest-mismatch",

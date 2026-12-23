@@ -171,6 +171,7 @@ The JSON form is the document of `explain-config.schema.json`:
 8. A config pattern in `exclude`, `files` or a negated form matches the path relative to the directory of the nearest config. A file outside that directory matches no override. The 2.x fallback to the bare file name is removed.
 9. Path values for files (`terms.files`, `terms.blocklists`, a local `plugins` source, `extends`) are relative to the file that holds the value.
 10. The walk finds only `slopvac.toml`. A `.slopvac.toml` file or a `[tool.slopvac]` table that the walk meets is a 2.x config and is rejected (section 5).
+11. A `pyproject.toml` that the walk meets is parsed to look for `[tool.slopvac]`. When the TOML parser itself fails on it, whatever the file holds, the walk stops with a `config-parse` error: slopvac cannot tell whether the file holds a 2.x config. This is a parser failure, not a syntax error in the file. A `pyproject.toml` that is malformed TOML is still ignored and the walk goes on, so a parent `slopvac.toml` still applies.
 
 Resolution is cached per directory, so a run over many files reads each config once.
 
