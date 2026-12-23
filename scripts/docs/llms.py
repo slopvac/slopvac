@@ -30,7 +30,10 @@ _GATED: tuple[tuple[re.Pattern[str], tuple[str, ...] | None], ...] = (
     (re.compile(r"\bnapi-rs\b", re.I), ("typescript",)),
     (re.compile(r"\bcrates/slopvac-plugin\b"), ("rust",)),
     # The plugin SDK guidance waits for its own release slice.
-    (re.compile(r"\bpackages/slopvac-plugin\b"), ("python", "typescript")),
+    # Each package path lifts with its own language: `packages/slopvac-plugin` is the Python
+    # package, `packages/slopvac-plugin-ts` the TypeScript one, and neither matches the other.
+    (re.compile(r"\bpackages/slopvac-plugin(?![\w-])"), ("python",)),
+    (re.compile(r"\bpackages/slopvac-plugin-ts(?![\w-])"), ("typescript",)),
     (re.compile(r"\bslopvac-plugin-conformance\b"), ("python",)),
     (re.compile(r"\bpip install\b[^\n]*\bslopvac-plugin\b"), ("python",)),
     (re.compile(r"\bPython SDK\b|\bplugin SDK\b", re.I), ("python",)),

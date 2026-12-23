@@ -6,6 +6,7 @@ generated page inventory. They compare sets and parsed fields, never prose.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 import subprocess
@@ -24,6 +25,7 @@ import fragments
 import guide_pages
 import lint_guides
 import llms
+import sdk_pages
 import starlight
 import yaml
 
@@ -335,9 +337,26 @@ def test_starlight_writes_txt_files_to_public(tmp_path: Path) -> None:
 # --- the real build ----------------------------------------------------------------
 
 
+# The guides and llms files of a release that publishes no SDK section. The committed flags
+# in docs/site.toml are not read here, so setting one to true cannot break these tests; the
+# agreement test below holds the configured flags to the real inventory.
+NO_SDK = frozenset()
+
+
 @pytest.fixture(scope="module")
 def site() -> dict[str, str]:
-    return build_site.build(build_site.load_site())
+    return build_site.build(dataclasses.replace(build_site.load_site(), sdk_published=NO_SDK))
+
+
+def test_the_configured_sdk_flags_agree_with_the_real_inventory(site: dict[str, str]) -> None:
+    configured = build_site.load_site()
+    pages = site if configured.sdk_published == NO_SDK else build_site.build(configured)
+    inventory = {lang for lang in sdk_pages.LANGUAGES if f"sdk/{lang}.md" in pages}
+    assert inventory == set(configured.sdk_published)
+    assert ("sdk/index.md" in pages) == bool(configured.sdk_published)
+    assert ("## SDKs" in pages["llms.txt"]) == bool(configured.sdk_published)
+    assert all((f"/sdk/{lang}/" in pages["llms.txt"]) == (lang in inventory) for lang in sdk_pages.LANGUAGES)
+    assert build_site.broken_links(pages) == []
 
 
 def test_real_build_publishes_one_llms_pair_and_no_main_links(site: dict[str, str]) -> None:
@@ -355,7 +374,7 @@ def test_the_real_build_links_llms_files_under_the_docs_base(
 ) -> None:
     """DOCS_BASE changes the Astro routes, so both llms files follow it."""
     monkeypatch.setenv("DOCS_BASE", "/preview/")
-    site = build_site.load_site()
+    site = dataclasses.replace(build_site.load_site(), sdk_published=NO_SDK)
     pages = build_site.build(site)
     host = site.url.removesuffix(urlsplit(site.url).path)
     for name in ("llms.txt", "llms-full.txt"):

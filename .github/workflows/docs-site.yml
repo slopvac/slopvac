@@ -188,6 +188,14 @@ jobs:
           ASTRO_TELEMETRY_DISABLED: "1"
           DOCS_BASE: /slopvac/
         run: npm run build -- --outDir "$RUNNER_TEMP/dist-subpath"
+      # The SDK sections link /api/ (rustdoc) and /api/python/ (pdoc) by relative path, so the
+      # preview tree needs the same artifacts as the root-base tree, or an enabled SDK section
+      # fails the check below. They are copied from the root-base tree, not rebuilt.
+      - name: Add the API references to the subpath base
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/dist-subpath/api"
+          cp -R site/dist/api "$RUNNER_TEMP/dist-subpath/api"
       - name: Prepare the link-check root for the subpath base
         run: |
           set -euo pipefail

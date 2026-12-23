@@ -23,8 +23,9 @@ LANGUAGES = ("rust", "python", "typescript")
 RUST_EXAMPLE = "crates/slopvac-plugin/examples/scorer.rs"
 PYTHON_STUB = "packages/slopvac-plugin/src/slopvac_plugin/_core.pyi"
 TS_DECLARATIONS = "packages/slopvac-plugin-ts/api"
-# The public declaration files, in reading order. The others are internal to the package.
-TS_PUBLIC = ("index", "plugin", "errors", "types")
+# The public declaration files, in reading order. `protocol` is the `wire` namespace that
+# `types` exports and builds `Document` from. The others are internal to the package.
+TS_PUBLIC = ("index", "plugin", "errors", "types", "protocol")
 # A page `sdk/<lang>/index.md`-less layout: `sdk/<lang>.md` is at route `v3/sdk/<lang>/`,
 # so the site root is three levels up.
 API_ROOT = "../../../api/"

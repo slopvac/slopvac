@@ -105,13 +105,16 @@ ENTRIES: tuple[Entry, ...] = (
         outputs=("packages/slopvac-plugin-ts/src/protocol.ts",),
         needs=("schemas",),
     ),
-    # The TypeScript SDK's declaration files, which the docs site shows. The compiler is the
-    # package's pinned TypeScript, so `npm ci` in packages/slopvac-plugin-ts comes first.
+    # The TypeScript SDK's declaration files, which the docs site shows. The script emits with
+    # the package's pinned TypeScript into a clean directory and replaces api/, so a declaration
+    # whose source is gone is deleted. `npm ci` in packages/slopvac-plugin-ts comes first.
     Entry(
         "ts-sdk-dts",
-        ("node", "packages/slopvac-plugin-ts/node_modules/typescript/bin/tsc", "-p", "packages/slopvac-plugin-ts/tsconfig.dts.json"),
+        ("node", "packages/slopvac-plugin-ts/scripts/gen-dts.mjs"),
         inputs=(
+            "packages/slopvac-plugin-ts/scripts/gen-dts.mjs",
             "packages/slopvac-plugin-ts/src",
+            "packages/slopvac-plugin-ts/package.json",
             "packages/slopvac-plugin-ts/tsconfig.json",
             "packages/slopvac-plugin-ts/tsconfig.dts.json",
             "packages/slopvac-plugin-ts/package-lock.json",
