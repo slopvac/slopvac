@@ -20,7 +20,7 @@ from tests.workflow_expr import value as expression_value
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
-V3_1_0 = "9f86604649a5cad272cb04a3dac973af9d42e1a5"
+V3_5_0 = "e8f08c94d8e81f04adef68b00203fc6ef20312a6"
 
 
 def load(name: str) -> dict:
@@ -39,19 +39,27 @@ ROWS = RUST["strategy"]["matrix"]["include"]
 CALLERS = ("test.yml", "nightly.yml", "publish-pypi.yml")
 
 
-def test_heavy_yml_is_only_called_and_takes_no_inputs():
+def test_heavy_yml_is_only_called_and_takes_the_gate_input():
     assert set(HEAVY["on"]) == {"workflow_call"}
-    assert not (HEAVY["on"]["workflow_call"] or {}).get("inputs")
+    # `gate: false` skips the gate job; test.yml's ci-gate judges the tier in its own step.
+    inputs = HEAVY["on"]["workflow_call"]["inputs"]
+    assert set(inputs) == {"gate"}
+    assert inputs["gate"]["type"] == "boolean"
+    assert inputs["gate"]["default"] == "true"
     assert set(JOBS) == {"rust", "heavy-gate"}
     assert HEAVY["permissions"] == {}
 
 
 @pytest.mark.parametrize("workflow", CALLERS)
-def test_every_caller_names_its_job_heavy_and_passes_no_inputs(workflow):
+def test_every_caller_names_its_job_heavy_and_passes_only_the_gate_input(workflow):
     body = load(workflow)["jobs"]["heavy"]
     assert body["uses"] == "./.github/workflows/heavy.yml"
     assert body["permissions"] == {"contents": "read"}
-    assert "with" not in body
+    # test.yml folds the gate into ci-gate; the other callers keep `heavy / heavy-gate`.
+    if workflow == "test.yml":
+        assert body["with"] == {"gate": "false"}
+    else:
+        assert "with" not in body
     assert "!cancelled()" in body["if"]
 
 
@@ -123,7 +131,7 @@ def test_a_pull_request_tests_its_head_commit():
 
 def test_the_gate_needs_every_leg():
     gate = JOBS["heavy-gate"]
-    assert gate["if"] == "${{ always() }}"
+    assert gate["if"] == "${{ always() && inputs.gate }}"
     assert gate["needs"] == ["rust"]
     assert gate["runs-on"] == "ubuntu-latest"
     assert gate["permissions"] == {}
@@ -158,7 +166,7 @@ NIGHTLY = load("nightly.yml")["jobs"]
 def test_the_nightly_run_reads_the_last_green_nightly_first():
     since = NIGHTLY["since"]
     assert since["uses"] == (
-        "sjors-agentic/ci-workflows/.github/workflows/nightly-since.yml@" + V3_1_0
+        "sjors-agentic/ci-workflows/.github/workflows/nightly-since.yml@" + V3_5_0
     )
     assert since["permissions"] == {"contents": "read", "actions": "read"}
     # An unchanged main skips the heavy tier, whatever the age of the last nightly run.

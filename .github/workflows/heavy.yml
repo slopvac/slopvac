@@ -19,7 +19,7 @@ name: heavy
 #   passed candidate, so the stable provenance gate (scripts/release_provenance.py)
 #   refuses to promote its tree. A stable tag runs no heavy tier: its candidate did.
 #
-# This workflow takes no inputs: callers pass nothing in, and every leg runs on the hosted
+# Its one input, `gate` (default true), turns the `heavy-gate` job off for test.yml. Every leg runs on the hosted
 # image its matrix row names.
 # Every leg tests the whole workspace: the heavy tier takes no path filter. A pull
 # request that edits this file runs it only with the `ci:heavy` label or a dispatch of
@@ -29,6 +29,11 @@ name: heavy
 
 on:
   workflow_call:
+    inputs:
+      # false skips the `heavy-gate` job: test.yml's ci-gate judges the tier in its own step.
+      gate:
+        type: boolean
+        default: true
 
 permissions: {}
 
@@ -188,7 +193,7 @@ jobs:
   # name stays `heavy / heavy-gate` in each caller. It fails unless every leg succeeded, so
   # a skipped or cancelled leg fails it too.
   heavy-gate:
-    if: ${{ always() }}
+    if: ${{ always() && inputs.gate }}
     needs: [rust]
     runs-on: ubuntu-latest
     timeout-minutes: 5

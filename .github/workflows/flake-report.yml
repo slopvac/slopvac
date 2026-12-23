@@ -1,0 +1,23 @@
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
+name: flake-report
+
+# A daily report of the tests that failed and passed on the same commit, read from the JUnit
+# artifacts of test.yml and nightly.yml (sjors-agentic/ci-workflows docs/flake-report.md). Both
+# upload `junit-*` artifacts: test.yml from the Rust shards and the pytest lanes, nightly.yml
+# from the heavy tier's legs. It reports only; `fail-on-flaky` stays off.
+on:
+  schedule:
+    - cron: "41 4 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  flake-report:
+    uses: sjors-agentic/ci-workflows/.github/workflows/flake-report.yml@e8f08c94d8e81f04adef68b00203fc6ef20312a6 # v3.5.0
+    permissions:
+      actions: read
+      contents: read
+    with:
+      workflows: test.yml nightly.yml
+      artifact-glob: junit-*

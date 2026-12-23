@@ -719,11 +719,9 @@ FLAG_ENV = {
 ALWAYS = {
     "quick-lint",
     "hooks",
-    "supply-chain",
-    "workflow-security",
-    "secrets-scan",
+    "static-checks",
 }
-SCANS = {"supply-chain", "workflow-security", "secrets-scan"}
+SCANS = {"static-checks"}
 # Gated jobs that run on one event only, whatever the classification.
 EVENT_ONLY = {
     "codeql": "workflow_dispatch",
@@ -802,6 +800,10 @@ def test_ci_gate_reads_the_plan_of_the_changes_job():
         "plan": "${{ needs.changes.outputs.plan }}",
         "planner": "changes",
         "stages": "${{ needs.changes.outputs.stages }}",
+        # The verdict job folds the PR title check and the heavy tier's verdict (BaseLoader: strings).
+        "pr-title": "true",
+        "pr-title-scope-pattern": r"[^()\s]+",
+        "heavy-gate": "true",
     }
     assert GATE["permissions"] == {}
 
@@ -947,6 +949,10 @@ def test_the_scans_leave_the_schedule_to_nightly_yml(event, runs):
     nightly = load("nightly.yml")
     assert set(nightly["on"]) == {"schedule", "workflow_dispatch"}
     assert nightly["jobs"]["supply-chain"]["with"]["mode"] == "full"
+    # test.yml runs the three scans as one job; nightly.yml keeps them apart for their SARIF.
+    assert JOBS["static-checks"]["uses"].startswith(SHARED)
+    assert JOBS["static-checks"]["uses"].split("@")[0].endswith("/static-checks.yml")
+    assert not {"supply-chain", "workflow-security", "secrets-scan"} & set(JOBS)
     for job in ("supply-chain", "security", "secrets-scan", "codeql"):
         assert nightly["jobs"][job]["uses"].startswith(SHARED)
 
@@ -955,7 +961,7 @@ def test_the_scans_leave_the_schedule_to_nightly_yml(event, runs):
 def test_the_queue_and_a_dispatch_audit_the_whole_tree(event, mode):
     # A pull request audits what its diff touches; the queue and a dispatch audit every
     # lockfile and manifest, whatever the group changed.
-    expression = JOBS["supply-chain"]["with"]["mode"]
+    expression = JOBS["static-checks"]["with"]["supply-chain-mode"]
     assert expression_value(expression, {"github.event_name": event}) == mode
 
 
@@ -2607,9 +2613,7 @@ FAST_KEYS = frozenset(
         "lint",
         "rust-static",
         "generated",
-        "supply-chain",
-        "workflow-security",
-        "secrets-scan",
+        "static-checks",
     }
 )
 SLOW_KEYS = frozenset(
@@ -2630,7 +2634,7 @@ SLOW_KEYS = frozenset(
         "heavy",
     }
 )
-CI_WORKFLOWS_V3_1_0 = "9f86604649a5cad272cb04a3dac973af9d42e1a5"
+CI_WORKFLOWS_V3_5_0 = "e8f08c94d8e81f04adef68b00203fc6ef20312a6"
 STAGE_EVENTS = ["pull_request", "merge_group", "workflow_dispatch", "schedule", "push"]
 
 
@@ -2734,19 +2738,19 @@ def test_ci_gate_needs_every_plan_key_and_the_planner():
     assert set(GATE_NEEDS) == set(plan) | {"changes"}
 
 
-def test_ci_gate_is_the_shared_workflow_at_the_v3_1_0_pin_and_reads_the_stages():
-    assert GATE["uses"] == SHARED + "ci-gate.yml@" + CI_WORKFLOWS_V3_1_0
+def test_ci_gate_is_the_shared_workflow_at_the_v3_5_0_pin_and_reads_the_stages():
+    assert GATE["uses"] == SHARED + "ci-gate.yml@" + CI_WORKFLOWS_V3_5_0
     assert GATE["with"]["stages"] == "${{ needs.changes.outputs.stages }}"
     assert "stage" not in GATE["with"]
     assert "stage-gate" not in GATE["with"]
 
 
-def test_every_ci_workflows_call_in_test_yml_uses_the_v3_1_0_pin():
+def test_every_ci_workflows_call_in_test_yml_uses_the_v3_5_0_pin():
     calls = {
         n: j["uses"] for n, j in JOBS.items() if j.get("uses", "").startswith(SHARED)
     }
     assert calls
-    assert {uses.split("@")[1] for uses in calls.values()} == {CI_WORKFLOWS_V3_1_0}
+    assert {uses.split("@")[1] for uses in calls.values()} == {CI_WORKFLOWS_V3_5_0}
 
 
 @pytest.mark.parametrize("job", sorted(FAST_KEYS))
