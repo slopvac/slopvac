@@ -273,6 +273,7 @@ S7="$JROOT/work/j15/s7"; rm -rf "$S7"; mkdir -p "$S7"; cd "$S7"
 CAND=$(gh api "repos/slopvac/slopvac/commits/$J15_ACTION_SHA" --jq .sha); test "$CAND" = "$J15_ACTION_SHA" || { echo "SHA does not resolve to itself"; exit 1; }
 printf '%s\n' "$CAND" > candidate.sha; echo "candidate commit $CAND"
 gh repo clone "$J15_SCRATCH_REPO" r -- -q; cd r
+ACTION_REF="slopvac""/slopvac@$J15_ACTION_SHA"
 BR="journey-s7-$(date -u +%Y%m%d%H%M%S)"; git checkout -q -b "$BR" "origin/$(git symbolic-ref --short refs/remotes/origin/HEAD | sed 's|^origin/||')"
 mkdir -p .github/workflows; printf 'schema_version = 3\n' > slopvac.toml
 cat > .github/workflows/slopvac.yml <<YML
@@ -284,7 +285,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: slop
-        uses: slopvac/slopvac@$J15_ACTION_SHA
+        uses: $ACTION_REF
         with: { version: "$SLOPVAC_RC", paths: ".", sarif: "true", codeclimate: "true", reporter: none }
       - if: always()
         run: |

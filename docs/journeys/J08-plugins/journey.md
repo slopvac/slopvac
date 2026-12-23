@@ -37,6 +37,7 @@ J08_INDEX_PLUGIN=${J08_INDEX_PLUGIN:-terms}
 J08_OLD_VERSION=${J08_OLD_VERSION:-}
 command -v minisign > /dev/null
 ```
+
 - P8: S38 needs a signed fixture, `J08_REVOKED_FIXTURE`: a directory with `plugin/` (a data plugin of id `revoked-demo`, with a manifest and one category file) and `revocations.json`, the cache document (`schema_version`, `fetched_at`, `statement`, `minisig`) of a revocation list that the slopvac release root signed and whose `digests` name the `sha256` digest of that plugin's tree. The root secret key stays with the release workflow (`tests/test_revocation_list.py` builds the lists), so a run takes the fixture from release engineering and a run without it records S38 as `blocked` with an `environment` reason. No journey step signs a list, and none sets a release key: the candidate only trusts the key compiled into it.
 
 ## Steps
