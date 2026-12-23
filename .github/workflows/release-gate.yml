@@ -138,13 +138,23 @@ jobs:
           jq -e '.summary.documents == 2 and .summary.passed == false' out.json
           "$BIN" lint --format json good.md > /dev/null
 
+      # The Python SDK runs on a PyO3 module that maturin builds, so the gate's pytest items
+      # (`-m conformance`, `-m compat`, tests/contract) import nothing until it exists, and only
+      # `--all-packages` installs it. The sdk pytest lane of test.yml and the nextest setup script
+      # build-plugin-py-env use this sync too, but leave out the `slopvac` package with
+      # `--no-install-package`. The gate keeps it: tests/test_reporting_contract.py and
+      # tests/test_style_presets.py import it, and the gate fails a marked test that skips.
+      - name: Build the Python SDK
+        run: uv sync --locked --extra dev --all-packages
+
       # `uv run` puts the dev environment first on PATH, so the gate's `python3 -m pytest`
-      # item finds the dev dependencies. A release call passes its tag; the pull request
-      # run has none, so the expansion adds no `--tag` there.
+      # item finds the dev dependencies. `--no-sync` keeps the SDK install of the step above:
+      # a sync without `--all-packages` would drop it. A release call passes its tag; the pull
+      # request run has none, so the expansion adds no `--tag` there.
       - name: Run the release gate (command items)
         env:
           GATE_TAG: ${{ inputs.tag }}
-        run: uv run --locked --extra dev python scripts/release_gate.py --commands-only ${GATE_TAG:+--tag "$GATE_TAG"}
+        run: uv run --no-sync python scripts/release_gate.py --commands-only ${GATE_TAG:+--tag "$GATE_TAG"}
 
   # Row H1 of policies.md section 4 needs axe-core, which no command item runs. The same
   # reusable workflow as test.yml's `a11y` job, so a failed axe run fails this workflow and
