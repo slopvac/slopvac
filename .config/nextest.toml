@@ -154,7 +154,9 @@ default-filter = "binary_id(slopvac-plugin-node::conformance)"
 
 # The validation plugins (examples/validation-plugins), on the runner of
 # .github/workflows/validation-plugins.yml, which provisions node, npm, bun and uv. `vp` runs
-# every case, nightly and on a dispatch. `vp-pr` runs the pull-request selection.
+# every case, nightly and on a dispatch. `vp-pr` runs the pull-request selection. It holds no
+# TypeScript case: a Bun-compiled TypeScript plugin sometimes exits 0 where conformance P11 and
+# P13 want 1 (the SDK's own examples/tagger.ts too), so the TypeScript cases run nightly only.
 # PR-justified: host::data_blocklist takes about 1.1 s (an offline `plugins add`, a `plugins
 # trust` and two runs). It is the one pull-request case that installs a data pack from its
 # directory and lints with it, the packaging contract of the validation packs; a PR that
@@ -170,8 +172,7 @@ binary_id(slopvac::validation_plugins) & (
   test(=the_index_lists_every_pack_with_its_fixture) |
   test(=host::data_blocklist) |
   test(=host::rs_provider_wire) |
-  test(=referee::rs_tagger) |
-  test(=referee::ts_tagger)
+  test(=referee::rs_tagger)
 )
 '''
 

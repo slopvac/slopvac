@@ -8,7 +8,8 @@ name: Validation plugins
 # plugin through the pure-Python conformance suite, P1 to P24.
 #
 # - A pull request that touches a pack, its fixtures, the SDKs or this test runs the `vp-pr`
-#   profile: the index check and one fast case per language.
+#   profile: the index check and the fast data and Rust cases. The TypeScript cases run
+#   nightly only, until the SDK's intermittent exit status (conformance P11 and P13) is fixed.
 # - The nightly schedule and a dispatch run the `vp` profile: every case.
 #
 # The `ci` and `ci-pr` profiles of test.yml leave the binary out, because their runners install

@@ -5,7 +5,7 @@
 #   stage.sh [--out DIR] [--skip-build] ID...
 #   stage.sh [--out DIR] [--skip-build] --all | --lang data|rust|ts
 #
-# Each pack is copied to DIR/<id> (default target/validation-plugins), replacing an earlier
+# Each pack is copied to DIR/<id> (default $VP_STAGED, else target/validation-plugins), replacing an earlier
 # copy. A code pack also gets its executable at bin/probe:
 # - a Rust pack (rust/rs-*): `cargo build --locked -p slopvac-plugin --example vp_rs_<name>`
 #   in the profile $VP_PROFILE (default dev), then the example is copied;
@@ -18,7 +18,7 @@ set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 vp="$root/examples/validation-plugins"
-out="$root/target/validation-plugins"
+out=${VP_STAGED:-$root/target/validation-plugins}
 profile=${VP_PROFILE:-dev}
 skip_build=false
 ids=()

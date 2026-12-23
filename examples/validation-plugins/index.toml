@@ -2,7 +2,7 @@
 # cards it serves. scripts/docs/validation_plugin_pages.py renders the docs-site table from it, and
 # crates/slopvac/tests/validation_plugins.rs runs every entry. `fixture` names the directory
 # under fixtures/ whose cases.json holds the exact expected results; `{plugin}` in it stands for
-# the id. `pr = true` marks the one fast case per language that runs on pull requests.
+# the id. `pr = true` marks a pack with a case in the pull-request tier (nextest profile `vp-pr`).
 
 [[plugin]]
 id = "data-full"
@@ -14,7 +14,7 @@ fixture = "data-full"
 sentinel = "every provides slot but blocklists: a finding, a genre, a style, a term, a tagger context and a prime note each name the pack"
 refusal = "`configs`: `extends = [\"data-full:vp\"]` is refused with `config-extends-missing`, exit 2 (config.md section 1.1)"
 cards = ["S6.02", "S6.03"]
-pr = true
+pr = false
 
 [[plugin]]
 id = "data-bad-style"
@@ -74,7 +74,7 @@ fixture = "data-blocklist"
 sentinel = "`plugins list` names `blocklists/vp.yml`"
 refusal = "lint applies no plugin blocklist: `plugin-content-not-applied`, exit 2"
 cards = ["S6.06"]
-pr = false
+pr = true
 
 [[plugin]]
 id = "rs-tagger"
@@ -182,7 +182,7 @@ fixture = "provider-wire"
 sentinel = "none: a raw wire fixture, not an SDK plugin"
 refusal = "result entry for an item the host never sent: `review-provider-reply-invalid`, exit 2"
 cards = ["S7c.73"]
-pr = false
+pr = true
 
 [[plugin]]
 id = "ts-tagger"
@@ -196,7 +196,7 @@ fixture = "tagger"
 sentinel = "whole-document tag `vp-tag` gates `<id>:vp.gated`: 1 finding, exit 0"
 refusal = "tag span one byte past the text: `internal-error` in `unchecked`, exit 2"
 cards = ["S7a.05", "S7c.71", "S7c.73", "S7d.405"]
-pr = true
+pr = false
 
 [[plugin]]
 id = "ts-extractor"

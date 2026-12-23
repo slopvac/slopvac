@@ -64,8 +64,9 @@ section 8).
 `slopvac`, and every SDK plugin through the conformance suite (`slopvac-plugin-conformance`,
 P1 to P24), which must give the statuses of the SDK examples of the same hook kind. Run it with
 `cargo nextest run -p slopvac --test validation_plugins`; the nextest setup scripts stage the
-packs first. `.github/workflows/validation-plugins.yml` runs one fast case per language on pull
-requests and every case nightly.
+packs first. `.github/workflows/validation-plugins.yml` runs the fast data and Rust cases on pull
+requests and every case nightly. The TypeScript cases run nightly only: a Bun-compiled plugin
+sometimes exits 0 where conformance cases P11 and P13 want 1, the SDK's own tagger example too.
 
 A fixture check reads only fields of the JSON output. Two commands print no JSON when they fail,
 `slopvac review` and `slopvac setup`; for those a step checks the code in the first
