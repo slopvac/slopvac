@@ -9,7 +9,7 @@
 
 Slopvac 3.0 is a rewrite. On 2026-12-04, `bd list --label release:3.0.0` returned 1,344 beads. One freeze for that scope would hold every change until all of it passes the release gate.
 
-The candidate workflow (`.github/workflows/publish-pypi.yml`) builds one candidate from an `rc/vX.Y.Z-rc.N` tag. On 2026-12-01 the maintainer asked for the open 3.0 beads to be sorted into slices `rc.2` to `rc.10`, one theme for each slice. Later changes extended the slices to `rc.14`. The sort had no written decision, and no check read the labels. The ledger audit of 2026-12-04 found these defects:
+The candidate workflow (`.github/workflows/publish-pypi.yml`) builds one candidate from an `rc/vX.Y.Z-rc.N` tag. On 2026-12-01 the maintainer asked for the open 3.0 beads to be sorted into slices `rc.2` to `rc.10`, one theme for each slice. Later changes extended the slices to `rc.14`. The sort had no written decision. No check read the labels. The ledger audit of 2026-12-04 found these defects:
 
 - The labels and the cut beads' `blocks` edges disagreed in both directions.
 - 26 open beads carried two slices. Each pair matches the label of the bead's epic, which is consistent with `bd create --parent` copying the epic's labels to the child.
@@ -35,7 +35,7 @@ Each release splits into slices. Each slice ships as a real prerelease. A candid
 
 ## Alternatives
 
-- One freeze for 3.0.0. Rejected: the freeze would hold all 1,300 beads at once, and no candidate would ship before the last of them passed.
+- One freeze for 3.0.0. Rejected: the freeze would hold all 1,300 beads at once. No candidate would ship before the last of them passed.
 - Labels as the only scope, with no cut beads. Rejected: nothing would block a cut on open work.
 - Cut bead edges as the only scope, with no labels. Rejected: the labels are what people and agents query.
 

@@ -1,6 +1,6 @@
 # Write a plugin
 
-A plugin adds rules, styles, genres, terms or taggers to slopvac. This guide takes you from an empty directory to a tested plugin. [Publishing a plugin](publishing-plugins.md) covers the release. The contract is [plugins.md](../contract/plugins.md), and the wire protocol is [plugin-protocol.md](../contract/plugin-protocol.md).
+A plugin adds rules, styles, genres, terms or taggers to slopvac. This guide takes you from an empty directory to a tested plugin. [Publishing a plugin](publishing-plugins.md) covers the release. The contract is [plugins.md](../contract/plugins.md). The wire protocol is [plugin-protocol.md](../contract/plugin-protocol.md).
 
 ## Pick a kind
 
@@ -44,15 +44,15 @@ A fixer proposes edits for findings that have no built-in fix. `slopvac lint --f
 
 <!-- embed: file/fixer-config -->
 
-The `rules` list holds rule ids as the report writes them and `<plugin>:*` patterns. A finding goes to the first fixer that lists its rule, and a finding with a built-in fix never goes to a fixer. Each edit names the finding it fixes and lies inside that finding's span.
+The `rules` list holds rule ids as the report writes them and `<plugin>:*` patterns. A finding goes to the first fixer that lists its rule. A finding with a built-in fix never goes to a fixer. Each edit names the finding it fixes and lies inside that finding's span.
 
-Slopvac treats the edits as untrusted. It checks each fix the way it checks a built-in fix, and it skips a fix whole when one edit touches a protected region, overlaps an accepted edit, or, under `--diff`, touches a line that did not change. Two insertions at one offset overlap. When they belong to different fixes, the fix tried first applies and the later fix is skipped whole. When one fix holds both, that fix is skipped whole and neither applies. The built-in fixes come first, and the plugin fixes follow in the order of the config.
+Slopvac treats the edits as untrusted. It checks each fix the way it checks a built-in fix. It skips a fix whole when one edit touches a protected region, overlaps an accepted edit, or, under `--diff`, touches a line that did not change. Slopvac tries the built-in fixes first, then the plugin fixes in the order of the config. Two insertions at one offset overlap. When they belong to different fixes, the fix tried first applies and the later fix is skipped whole. When one fix holds both, that fix is skipped whole and neither applies.
 
-One result may hold at most 1,000 edits and 1 MiB of inserted text, and so may the fixers of one document together. A single result over a limit is invalid (`plugin-output-invalid`), and the run reports that hook as failed. A result that fits alone but would push the document's total over a limit is dropped whole, and the run reports the `fix-plugin-budget` notice. The limit on one result is also at most four times the finding spans plus 4,096 bytes, so a short finding allows less than 1 MiB.
+One result may hold at most 1,000 edits and 1 MiB of inserted text, and so may the fixers of one document together. A single result over a limit is invalid (`plugin-output-invalid`), and the run reports that hook as failed. A result that fits alone but would push the document's total over a limit is dropped whole. The run reports the `fix-plugin-budget` notice. The limit on one result is also at most four times the finding spans plus 4,096 bytes, so a short finding allows less than 1 MiB.
 
 A fixer never edits a protected file: `.git`, `.slopvac`, `.env` files, the CI and editor settings, the config file and the files it extends. The run reports `fix-plugin-protected` for such a file. Source files, standalone HTML files, binary hosts and files read through an extractor get no plugin fix.
 
-Add `--dry-run` to see the unified diff without writing a file. It works with the `text`, `pretty` and `full` formats only, and the exit code follows the report of the file as it is.
+Add `--dry-run` to see the unified diff without writing a file. It works with the `text`, `pretty` and `full` formats only. The exit code follows the report of the file as it is.
 
 ### Make the command packable
 

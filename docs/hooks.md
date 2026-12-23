@@ -1,6 +1,6 @@
 # Git hooks
 
-Slopvac ships hooks for pre-commit and prek, and the same command works in lefthook and hk. All of them run the `slopvac` binary on staged prose files. The hooks use `language: system`, so they need no Python environment and no build step.
+Slopvac ships hooks for pre-commit and prek. The same command works in lefthook and hk. All of them run the `slopvac` binary on staged prose files. The hooks use `language: system`, so they need no Python environment and no build step.
 
 ## Install the binary
 
