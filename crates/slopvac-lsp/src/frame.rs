@@ -7,7 +7,7 @@
 //!
 //! The caps: a header line is at most [`MAX_HEADER_LINE`] bytes with its `\r\n`, a frame
 //! has at most [`MAX_HEADERS`] header lines, and the body is at most [`MAX_FRAME_BYTES`],
-//! which is the 64 MiB document cap of `docs/design/0003-release-validation.md`. The body
+//! which is the 64 MiB document cap of `docs/design/0003-release-validation.md` and room for the envelope. The body
 //! buffer grows with the bytes that arrive, never with the bytes the header claims.
 //!
 //! The body is also bounded by what it decodes to. `serde_json` builds a `Value` for each
@@ -36,8 +36,14 @@ pub const BODY_CHUNK: usize = 64 * 1024;
 /// The most header lines in one frame.
 pub const MAX_HEADERS: usize = 32;
 
-/// The largest body a frame may claim: the document cap, [`slopvac_fs::MAX_DOCUMENT_BYTES`].
-pub const MAX_FRAME_BYTES: u64 = slopvac_fs::MAX_DOCUMENT_BYTES;
+/// The room that a frame keeps for its JSON envelope (method, uri, version) around a document.
+pub const ENVELOPE_BYTES: u64 = 1024 * 1024;
+
+/// The largest body a frame may claim: the document cap, [`slopvac_fs::MAX_DOCUMENT_BYTES`],
+/// and the envelope that wraps it. A `didOpen` that holds a document of the cap does not fit a
+/// frame of the cap alone, and a frame that is refused ends the session, so the server reads a
+/// document of one byte over the cap and answers it with `document-too-large`.
+pub const MAX_FRAME_BYTES: u64 = slopvac_fs::MAX_DOCUMENT_BYTES + ENVELOPE_BYTES;
 
 /// The most separators (`,`) and container openings (`[`, `{`) a body may hold outside
 /// strings. Each stands for at most two decoded values, so this bounds the number of values

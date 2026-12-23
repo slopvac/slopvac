@@ -184,6 +184,7 @@ not test(/^perf_budget::/) & not (
     )) |
   (binary_id(slopvac-engine::accuracy) & test(=accuracy::no_rule_regressed_against_the_baseline)) |
   binary_id(slopvac-engine::budget_messages) |
+  binary_id(slopvac::lsp_document_cap) |
   (binary_id(slopvac-plugin::conformance) & test(=every_other_example_passes_the_referee)) |
   binary_id(slopvac-plugin-node::conformance) |
   (binary_id(slopvac-engine::golden) & test(/^golden::(stacklok_pages|corpus_documents)::/)) |

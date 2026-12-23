@@ -403,6 +403,28 @@ fn saving_a_document_lints_it_again_with_the_current_rules() {
     client.finish().unwrap();
 }
 
+/// The fast case of the stdio test `lsp_document_cap`: a document over the cap gets the
+/// `document-too-large` diagnostic and no finding, and the session lints the next one.
+#[test]
+fn a_document_over_the_cap_gets_the_notice_and_the_session_goes_on() {
+    let mut client = Client::engine(None);
+    let cap = usize::try_from(slopvac_fs::MAX_DOCUMENT_BYTES).unwrap();
+    let refused = client.open(&"a".repeat(cap + 1));
+    let codes: Vec<&Value> = refused["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| &d["code"])
+        .collect();
+    assert_eq!(codes, [&json!("document-too-large")], "{refused}");
+    assert_eq!(message_of(&client.open("We utilize it.\n")).len(), 1);
+    client.finish().unwrap();
+}
+
+fn message_of(published: &Value) -> Vec<Value> {
+    published["diagnostics"].as_array().unwrap().clone()
+}
+
 #[test]
 fn closing_a_document_clears_its_diagnostics() {
     let mut client = Client::engine(None);

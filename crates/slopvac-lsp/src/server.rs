@@ -34,7 +34,7 @@ use lsp_types::{
 use slopvac_engine::checked_allow_directive;
 use slopvac_model::{Notice, PositionEncoding, Severity, SourceIndex};
 
-use slopvac_messages::render;
+use slopvac_messages::{Catalog, render};
 
 use crate::analysis::{Analysis, Item, analyze, unreadable_path};
 use crate::convert::{item_range, span_range, touches};
@@ -711,6 +711,15 @@ fn handle_notification(
                 if shared.is_config(&uri) {
                     return;
                 }
+                if refuse_oversize(
+                    shared,
+                    out,
+                    &uri,
+                    p.text_document.version,
+                    &p.text_document.text,
+                ) {
+                    return;
+                }
                 shared.set(&uri, p.text_document.version, p.text_document.text);
                 let _ = jobs.send(uri);
             }
@@ -721,6 +730,9 @@ fn handle_notification(
                 if let Some(change) = p.content_changes.into_iter().next_back() {
                     let uri = p.text_document.uri.as_str().to_owned();
                     if shared.is_config(&uri) {
+                        return;
+                    }
+                    if refuse_oversize(shared, out, &uri, p.text_document.version, &change.text) {
                         return;
                     }
                     shared.set(&uri, p.text_document.version, change.text);
@@ -758,6 +770,38 @@ fn handle_notification(
         }
         _ => {}
     }
+}
+
+/// Refuse a document over the document cap: drop it, and publish the `document-too-large`
+/// notice in place of findings. The session goes on. `true` when the text was refused.
+fn refuse_oversize(
+    shared: &Shared,
+    out: &Sender<Message>,
+    uri: &str,
+    version: i32,
+    text: &str,
+) -> bool {
+    let cap = slopvac_fs::MAX_DOCUMENT_BYTES;
+    if text.len() as u64 <= cap {
+        return false;
+    }
+    shared.docs().remove(uri);
+    let name = uri.rsplit('/').next().unwrap_or_default();
+    let refusal = slopvac_config::document_size_message(slopvac_sanitize::line(name), cap);
+    publish(
+        out,
+        uri,
+        Some(version),
+        vec![Diagnostic {
+            range: Range::new(Position::new(0, 0), Position::new(0, 0)),
+            severity: Some(DiagnosticSeverity::ERROR),
+            code: Some(NumberOrString::String(refusal.code().to_owned())),
+            source: Some("slopvac".to_owned()),
+            message: refusal.to_string(),
+            ..Diagnostic::default()
+        }],
+    );
+    true
 }
 
 fn handle_request(shared: &Shared, req: Request) -> Response {

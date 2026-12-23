@@ -133,6 +133,9 @@ pub fn casing_rule_set() -> Result<RuleSet, CliError> {
         .map_err(|e| engine_unavailable(e.to_string()))
 }
 
+/// The project terms file that is read when `terms.files` is not set.
+const DEFAULT_TERMS_FILE: &str = ".slopvac/terms.toml";
+
 fn paths_at(resolved: &Resolved, key: &str, root: &Path) -> Vec<PathBuf> {
     let path = ["terms", key];
     let Some(list) = resolved.get(&path).and_then(Json::as_array) else {
@@ -164,8 +167,17 @@ fn paths_at(resolved: &Resolved, key: &str, root: &Path) -> Vec<PathBuf> {
 /// a run adds the terms of its listed plugins after it loads them.
 #[must_use]
 pub fn inputs(resolved: &Resolved, root: &Path) -> TermInputs {
+    let mut files = paths_at(resolved, "files", root);
+    // Without a `terms.files` setting, lint reads the project file `.slopvac/terms.toml` when
+    // it exists (plugins.md, README). Any `terms.files` list replaces that default.
+    if resolved.get(&["terms", "files"]).is_none() {
+        let default = root.join(DEFAULT_TERMS_FILE);
+        if default.is_file() {
+            files.push(default);
+        }
+    }
     TermInputs {
-        files: paths_at(resolved, "files", root),
+        files,
         blocklists: paths_at(resolved, "blocklists", root),
         plugins: PluginTerms::default(),
         upgrade: UpgradeHelp::default(),

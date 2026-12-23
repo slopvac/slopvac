@@ -332,6 +332,11 @@ fn a_route_the_manifest_does_not_claim_stops_lint_before_any_spawn() {
                  [hooks.options.\"provider:sentinel\"]\nx = 1\n",
                 "config-hook-options-invalid",
             ),
+            (
+                "options_without_any_route",
+                "[hooks.options.\"provider:sentinel\"]\nx = 1\n",
+                "config-hook-options-invalid",
+            ),
         ],
     );
 }

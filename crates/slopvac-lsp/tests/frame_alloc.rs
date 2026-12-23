@@ -193,7 +193,7 @@ fn hostile(claim: &str) {
 fn a_claim_just_over_the_cap_allocates_next_to_nothing() {
     isolated(
         "a_claim_just_over_the_cap_allocates_next_to_nothing",
-        || hostile("67108865"),
+        || hostile("68157441"),
     );
 }
 
