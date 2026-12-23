@@ -248,13 +248,16 @@ FULL_WHEEL_TARGETS = {
 
 
 @pytest.mark.parametrize("job", WHEEL_JOBS)
-def test_a_pull_request_builds_only_the_linux_wheels(job):
-    # macOS runners are slow to get; a pull request builds no macOS wheel.
+def test_a_pull_request_builds_one_glibc_wheel_per_package(job):
+    # A pull request builds the x86_64 glibc wheel only: no macOS, no arm64, no musl.
     rows = wheel_rows("pull_request", job)
-    assert {row["target"] for row in rows} == {
-        t for t in FULL_WHEEL_TARGETS if t.endswith(("-linux-gnu", "-linux-musl"))
-    }
-    assert not [row for row in rows if not row["os"].startswith("ubuntu-")]
+    assert [row["target"] for row in rows] == ["x86_64-unknown-linux-gnu"]
+    assert [row["os"] for row in rows] == ["ubuntu-24.04"]
+
+
+def test_a_pull_request_skips_the_sdk_sdist():
+    condition = _load("wheels.yml")["jobs"]["plugin-sdk-sdist"]["if"]
+    assert "github.event_name != 'pull_request'" in condition
 
 
 @pytest.mark.parametrize("job", WHEEL_JOBS)

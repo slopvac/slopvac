@@ -5,9 +5,11 @@ name: Wheels
 # `workflow_call` and publish the artifacts themselves: publish-pypi.yml the CLI's
 # `wheels-*`, publish-plugin-sdk.yml the SDK's `plugin-sdk-*`.
 #
-# A pull request builds the three Linux wheels of each package only: macOS runners are slow
-# to get and a packaging change breaks Linux first. The call from a release or a release
-# candidate, the daily schedule and a manual dispatch build the full matrix, macOS included.
+# A pull request that changes a packaging file builds one wheel of each package, for
+# x86_64-unknown-linux-gnu, and skips the SDK sdist: a packaging change breaks the glibc build
+# first, and every extra runner costs minutes on each push. The call from a release or a
+# release candidate, the daily schedule and a manual dispatch build the full matrix, macOS
+# included, and the sdist.
 #
 # The SDK is one abi3 wheel per target (CPython 3.11 and later) with the native driver
 # from crates/slopvac-plugin-py, plus an sdist. Each SDK wheel's smoke test installs it in a
@@ -62,13 +64,14 @@ jobs:
       # (`wheel_targets`), and tests/test_release_smoke.py evaluates the list per event.
       matrix:
         include: >-
-          ${{ fromJSON(format('[{0}{1}]',
+          ${{ fromJSON(format('[{0}{1}{2}]',
           github.event_name != 'pull_request' && '
           {"os":"macos-15","target":"aarch64-apple-darwin","smoke":true},' || '',
           '
-          {"os":"ubuntu-24.04","target":"x86_64-unknown-linux-gnu","manylinux":"auto","smoke":true},
+          {"os":"ubuntu-24.04","target":"x86_64-unknown-linux-gnu","manylinux":"auto","smoke":true}',
+          github.event_name != 'pull_request' && ',
           {"os":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-gnu","manylinux":"auto","smoke":true},
-          {"os":"ubuntu-24.04","target":"x86_64-unknown-linux-musl","manylinux":"musllinux_1_2","smoke":false}')) }}
+          {"os":"ubuntu-24.04","target":"x86_64-unknown-linux-musl","manylinux":"musllinux_1_2","smoke":false}' || '')) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -123,13 +126,14 @@ jobs:
       # smoke test runs: on the runner or in Alpine.
       matrix:
         include: >-
-          ${{ fromJSON(format('[{0}{1}]',
+          ${{ fromJSON(format('[{0}{1}{2}]',
           github.event_name != 'pull_request' && '
           {"os":"macos-15","target":"aarch64-apple-darwin","manylinux":"off","smoke":"native"},' || '',
           '
-          {"os":"ubuntu-24.04","target":"x86_64-unknown-linux-gnu","manylinux":"auto","smoke":"native"},
+          {"os":"ubuntu-24.04","target":"x86_64-unknown-linux-gnu","manylinux":"auto","smoke":"native"}',
+          github.event_name != 'pull_request' && ',
           {"os":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-gnu","manylinux":"auto","smoke":"native"},
-          {"os":"ubuntu-24.04","target":"x86_64-unknown-linux-musl","manylinux":"musllinux_1_2","smoke":"alpine"}')) }}
+          {"os":"ubuntu-24.04","target":"x86_64-unknown-linux-musl","manylinux":"musllinux_1_2","smoke":"alpine"}' || '')) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -180,7 +184,7 @@ jobs:
   # vendored schemas.
   plugin-sdk-sdist:
     name: SDK sdist
-    if: github.event.pull_request.draft != true && inputs.package != 'cli'
+    if: github.event_name != 'pull_request' && inputs.package != 'cli'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

@@ -23,6 +23,7 @@ import yaml
 from tests.ci_plan_runner import run_plan_outputs
 from tests.workflow_expr import evaluate as evaluate_expr
 from tests.workflow_expr import render
+from tests.workflow_expr import value as expression_value
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 
@@ -759,15 +760,17 @@ ROOT_JOBS = [
     ("release.yml", "route"),
     ("test.yml", "changes"),
     ("ts-sdk.yml", "check"),
-    ("ts-sdk.yml", "plan"),
+    ("ts-sdk.yml", "addon"),
     ("validation-plugins.yml", "validation-plugins"),
     ("wheels.yml", "build"),
     ("wheels.yml", "plugin-sdk"),
-    ("wheels.yml", "plugin-sdk-sdist"),
 ]
 
-# Root jobs that run on the schedule and a dispatch only, so no pull request runs them.
+# Root jobs that run off a pull request only (the schedule, a dispatch, a release), so no pull request runs them.
 SCHEDULED_ROOT_JOBS = [("ts-sdk.yml", "referee")]
+
+# Root jobs that run on a push, a tag and a dispatch but never on a pull request.
+OFF_PULL_REQUEST_ROOT_JOBS = [("wheels.yml", "plugin-sdk-sdist")]
 
 
 def test_every_job_that_needs_nothing_is_listed_as_a_root():
@@ -777,7 +780,7 @@ def test_every_job_that_needs_nothing_is_listed_as_a_root():
         for job, spec in workflow["jobs"].items()
         if "needs" not in spec
     ]
-    assert sorted(roots) == sorted(ROOT_JOBS + SCHEDULED_ROOT_JOBS)
+    assert sorted(roots) == sorted(ROOT_JOBS + SCHEDULED_ROOT_JOBS + OFF_PULL_REQUEST_ROOT_JOBS)
 
 
 @pytest.mark.parametrize(
@@ -786,6 +789,20 @@ def test_every_job_that_needs_nothing_is_listed_as_a_root():
 @pytest.mark.parametrize(("workflow", "job"), SCHEDULED_ROOT_JOBS)
 def test_scheduled_root_jobs_skip_every_pull_request_and_queue_run(workflow, job, context):
     assert not runs(load(workflow)["jobs"][job]["if"], context)
+
+
+@pytest.mark.parametrize(
+    "context", [DRAFT_PR, CONVERTED, READY_PR], ids=["draft", "converted", "ready"]
+)
+@pytest.mark.parametrize(("workflow", "job"), OFF_PULL_REQUEST_ROOT_JOBS)
+def test_off_pull_request_root_jobs_skip_every_pull_request(workflow, job, context):
+    assert not runs(load(workflow)["jobs"][job]["if"], context)
+
+
+@pytest.mark.parametrize("context", [MERGE_GROUP, PUSH_MAIN, TAG_PUSH], ids=["queue", "main", "tag"])
+@pytest.mark.parametrize(("workflow", "job"), OFF_PULL_REQUEST_ROOT_JOBS)
+def test_off_pull_request_root_jobs_run_elsewhere(workflow, job, context):
+    assert runs(load(workflow)["jobs"][job]["if"], context) is True
 
 
 @pytest.mark.parametrize("context", [DRAFT_PR, CONVERTED], ids=["draft", "converted"])
@@ -1101,3 +1118,25 @@ def test_the_mutation_workflow_is_report_only_and_never_runs_in_the_queue():
     assert runs(diff["if"], PULL_REQUEST)
     # No job sets the shared workflow's gate, so a low score reports and never fails.
     assert all("gate" not in job.get("with", {}) for job in workflow["jobs"].values())
+
+
+# The side workflows trimmed on a pull request (slopvac-8l4.23.177.26).
+def test_ts_sdk_addon_builds_one_target_on_a_pull_request_and_five_otherwise():
+    include = load("ts-sdk.yml")["jobs"]["addon"]["strategy"]["matrix"]["include"]
+    pr = expression_value(include, {"github.event_name": "pull_request"})
+    assert [row["target"] for row in pr] == ["x86_64-unknown-linux-gnu"]
+    for event in ("push", "schedule", "workflow_dispatch"):
+        assert len(expression_value(include, {"github.event_name": event})) == 5
+
+
+def test_codspeed_checks_its_inputs_in_the_simulation_job_on_a_pull_request():
+    jobs = load("codspeed.yml")["jobs"]
+    assert str(jobs["exec"]["with"]["static-matrix"]).lower() == "true"
+    assert jobs["benches"]["with"]["static-matrix"] == (
+        "${{ github.event_name == 'pull_request' }}"
+    )
+
+
+def test_the_release_dry_run_and_mutation_testing_are_path_filtered():
+    for name in ("release.yml", "mutation.yml", "validation-plugins.yml", "wheels.yml"):
+        assert load(name)["on"]["pull_request"]["paths"], name
