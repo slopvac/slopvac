@@ -12,11 +12,11 @@ Subcommands:
               array of ci-workflows' actions/changed-files) and BASE_SHA, whose diff to HEAD
               adds the deleted paths that list leaves out, and writes `os_legs`, the matrix
               rows of the `rust-os` job, to GITHUB_OUTPUT. A pull request runs the Linux legs
-              whose surface it touches; macOS never runs on a pull request. A merge group runs
+              whose surface it touches, except linux-arm64-musl; macOS never runs on one. A merge group runs
               every leg whose surface it touches. Any other event runs none here: nightly.yml
               and publish-pypi.yml run every leg through heavy.yml. A root config file, a
-              lockfile, a workflow, a shared CI input, an unknown path or an unreadable file
-              list runs every leg the event allows.
+              lockfile, a workflow, a shared CI input, an unclassified path or an unreadable
+              file list runs every leg the event allows.
   args LEG    Print the cargo nextest arguments of the leg's test set, one per line.
   run LEG -- ARGS
               Run `cargo nextest run` on the leg's test set, with ARGS after the selection.
@@ -63,11 +63,9 @@ class Leg:
     runner: str
     units: tuple[Unit, ...]
     target: str = ""
-    # Whether a pull request may run the leg. macOS never does (owner rule).
+    # Whether a pull request may run the leg. macOS never does (owner rule), and
+    # linux-arm64-musl, the union of two other legs, runs in the merge queue only.
     on_pull_request: bool = True
-    # Whether test.yml's `rust-os` job runs it. linux-arm64-musl runs in heavy.yml only:
-    # its code is the union of linux-arm64 and linux-x64-musl, which the queue tests.
-    in_queue: bool = True
 
     @property
     def musl(self) -> bool:
@@ -88,6 +86,13 @@ MACOS = (
     Unit("slopvac-update"),
     # The vendored C library and its JIT, which maps memory differently on Apple silicon.
     Unit("slopvac-pcre2"),
+    # macOS has its own path limit and resolves symlinks differently: a deep project with a
+    # short root (setup_safety.rs, DEEP_TEST), which the Linux run cannot prove.
+    Unit(
+        "slopvac-agents",
+        ("setup_safety",),
+        "test(a_deep_project_with_a_short_root_still_removes_with_an_outside_peer)",
+    ),
     # A case-insensitive file system: an extends spelled in another case.
     Unit("slopvac-migrate", ("extends_bounds",)),
     # The CLI: the opener (`open` or `xdg-open`) and the umask probe of `plugins new`.
@@ -132,7 +137,7 @@ LEGS = {
             "ubuntu-24.04-arm",
             (*ARM64, *MUSL),
             target="aarch64-unknown-linux-musl",
-            in_queue=False,
+            on_pull_request=False,
         ),
         Leg("macos-arm64", "macos-latest", MACOS, on_pull_request=False),
     )
@@ -162,30 +167,60 @@ EVERY_LEG = (
     "packages/slopvac-plugin/",
 )
 
-# Paths that are not OS surface: Markdown anywhere, other crates, and trees whose files no
-# OS leg reads. A path in none of these, in no leg's units and not at the root is unknown
-# and runs every leg.
+# Known inputs of the selected tests that live outside their crates: a path prefix and the
+# packages whose tests read it. Only a leg that tests one of those packages runs.
+INPUTS = {
+    # core_rules reads both (crates/slopvac-rules/tests/core_rules.rs).
+    "docs/contract/compat/removed-rules.toml": ("slopvac-rules",),
+    "packages/slopvac-lint/src/slopvac/rules": ("slopvac-rules",),
+}
+
+# Workspace crates that no leg tests and whose changes need no leg: the Linux suite covers
+# them. tests/test_ci_os_surface.py fails when a workspace crate is in neither a leg nor here,
+# and a crate directory that is in neither runs every leg.
+OTHER_CRATES = (
+    "frontmatter-spans",
+    "slopvac-config",
+    "slopvac-context",
+    "slopvac-diagrams",
+    "slopvac-extract",
+    "slopvac-lsp",
+    "slopvac-messages",
+    "slopvac-messages-derive",
+    "slopvac-model",
+    "slopvac-office",
+    "slopvac-parse",
+    "slopvac-plugin",
+    "slopvac-plugin-loader",
+    "slopvac-plugin-node",
+    "slopvac-plugin-py",
+    "slopvac-pos",
+    "slopvac-report",
+    "slopvac-sanitize",
+    "slopvac-schemas",
+    "slopvac-styles",
+    "slopvac-terms",
+    "slopvac-text",
+)
+
+# Other paths that are not OS surface: Markdown anywhere, the other crates, and trees no
+# test reads. A path in none of these, in no input, in no leg's units and not at the root is
+# unclassified and runs every leg the event allows.
 NOT_SURFACE = (
-    "crates/",
+    *(f"crates/{name}/" for name in OTHER_CRATES),
     ".agents/",
     ".beads/",
     ".codex/",
-    ".github/",
     ".pi/",
-    "assets/",
-    "ast-grep/",
-    "docs/",
-    "evals/",
-    "examples/",
     "fuzz/",
     "integrations/",
-    "keys/",
-    "packages/",
-    "plugins/",
-    "schemas/",
-    "scripts/",
     "site/",
-    "tests/",
+    "tests/test_",
+)
+
+
+TESTED_CRATES = tuple(
+    dict.fromkeys(unit.package for leg in LEGS.values() for unit in leg.units)
 )
 
 
@@ -208,7 +243,14 @@ def touches(leg: Leg, path: str) -> bool:
         return True
     if path.startswith(tuple(surface_dirs(leg))):
         return True
-    return not (path.lower().endswith(".md") or path.startswith(NOT_SURFACE))
+    for prefix, owners in INPUTS.items():
+        if path.startswith(prefix):
+            return bool(set(owners) & set(packages(leg)))
+    # A crate another leg tests, or a classified exclusion, is not this leg's surface.
+    other_legs = tuple(f"crates/{n}/" for n in TESTED_CRATES)
+    return not (
+        path.lower().endswith(".md") or path.startswith((*NOT_SURFACE, *other_legs))
+    )
 
 
 def legs_for(event: str, files: Sequence[str] | None) -> list[Leg]:
@@ -216,9 +258,7 @@ def legs_for(event: str, files: Sequence[str] | None) -> list[Leg]:
     if event not in ("pull_request", "merge_group"):
         return []
     allowed = [
-        leg
-        for leg in LEGS.values()
-        if leg.in_queue and (event == "merge_group" or leg.on_pull_request)
+        leg for leg in LEGS.values() if event == "merge_group" or leg.on_pull_request
     ]
     if files is None:
         return allowed

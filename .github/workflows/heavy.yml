@@ -174,7 +174,7 @@ jobs:
         if: matrix.surface && inputs.scope != 'full'
         env:
           LEG: ${{ matrix.name }}
-        run: python3 scripts/ci/os_surface.py run "$LEG" -- --locked --profile ci --no-tests=pass
+        run: python3 scripts/ci/os_surface.py run "$LEG" -- --locked --profile ci --no-tests=fail
 
       - name: Test
         if: ${{ !matrix.surface || inputs.scope == 'full' }}

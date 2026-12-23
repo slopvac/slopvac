@@ -34,6 +34,7 @@ linux-x64 runs the whole suite. Each other platform leg runs only the tests of t
 | macos-arm64 | `slopvac-engine` | unit tests, `fix_file`, `diagram_eval_example`, `private_dir` | The commit's ACL checks branch on `target_os`. `fix_file` holds macOS-only cases; the FIFO refusal of `diagram_eval_example` failed on macOS only. |
 | macos-arm64 | `slopvac-update` | all | The update lock reads `/proc/locks` on Linux only; the release target depends on the platform. |
 | macos-arm64 | `slopvac-pcre2` | all | The vendored C library and its JIT, which maps memory differently on Apple silicon. |
+| macos-arm64 | `slopvac-agents` | `setup_safety`, only `a_deep_project_with_a_short_root_still_removes_with_an_outside_peer` | macOS has its own path limit and resolves symlinks differently, which a Linux run cannot prove. |
 | macos-arm64 | `slopvac-migrate` | `extends_bounds` | The file system ignores case, so an `extends` spelled in another case resolves. |
 | macos-arm64 | `slopvac` | unit tests, `open`, `format_shorthands`, `plugins_author` | The opener (`open` or `xdg-open`) and the umask probe of `plugins new`. |
 | linux-arm64 | `slopvac-pcre2` | all | PCRE2's JIT has its own aarch64 code generator. |
@@ -45,16 +46,16 @@ linux-x64 runs the whole suite. Each other platform leg runs only the tests of t
 
 linux-arm64-musl runs the units of linux-arm64 and linux-x64-musl together.
 
-Read and dropped: `cfg(unix)` code that calls the same POSIX interface on Linux and macOS (`slopvac-agents`, `slopvac-styles`, `slopvac-plugin`, `slopvac-plugin-loader`, `slopvac-migrate`'s symlinks), `slopvac-lsp` (one Linux-only test of non-UTF-8 names), Windows-only code (`slopvac-config`, `slopvac-update`'s Windows paths; 3.0 has no Windows leg), and tests that a `target_os` condition only turns off. The cdylibs `slopvac-plugin-py` and `slopvac-plugin-node` build per platform in wheels.yml and the SDK workflows. `tests/test_ci_os_surface.py` fails when a crate whose sources name a target OS, libc or architecture is in no leg and not listed in `NOT_OS_SURFACE`.
+Read and dropped: `cfg(unix)` code that calls the same POSIX interface on Linux and macOS (`slopvac-agents` apart from that test, `slopvac-styles`, `slopvac-plugin`, `slopvac-plugin-loader`, `slopvac-migrate`'s symlinks), `slopvac-lsp` (one Linux-only test of non-UTF-8 names), Windows-only code (`slopvac-config`, `slopvac-update`'s Windows paths; 3.0 has no Windows leg), and tests that a `target_os` condition only turns off. The cdylibs `slopvac-plugin-py` and `slopvac-plugin-node` build per platform in wheels.yml and the SDK workflows. `tests/test_ci_os_surface.py` fails when a crate whose sources name a target OS, libc or architecture is in no leg and not listed in `NOT_OS_SURFACE`.
 
 When a leg runs:
 
-| Event | linux-arm64, linux-x64-musl | macos-arm64 | linux-arm64-musl |
+| Event | linux-arm64, linux-x64-musl | macos-arm64, linux-arm64-musl |
 |---|---|---|---|
-| Pull request | When a changed file is in its units, a root config file, a lockfile, a workflow or an unknown path | Never | Never |
-| Merge queue | The same rule | The same rule | Never |
-| Nightly | Always, the OS surface | Always, the OS surface | Always, the OS surface |
-| Release candidate | Always, the whole suite | Always, the whole suite | Always, the whole suite |
+| Pull request | When a changed file is in its units, a known input of its tests, a root config file, a lockfile, a workflow or an unclassified path | Never |
+| Merge queue | The same rule | The same rule |
+| Nightly | Always, the OS surface | Always, the OS surface |
+| Release candidate | Always, the whole suite | Always, the whole suite |
 
 `Rust macOS cross-check` and `Rust musl build` still build every crate for those targets on each Rust change, because a change to any crate can break code that only builds there. The macOS leg also runs clippy over the targets it tests.
 

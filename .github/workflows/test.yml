@@ -1558,7 +1558,7 @@ jobs:
   # The OS surface: each platform leg other than linux-x64 runs only the tests of the code
   # that behaves differently there (scripts/ci/os_surface.py, docs/testing-rust.md#os-surface).
   # A pull request runs linux-arm64 and linux-x64-musl when it touches their surface; the
-  # merge queue runs those and macos-arm64 the same way. The nightly run and every release
+  # merge queue runs those, linux-arm64-musl and macos-arm64 the same way. The nightly run and every release
   # candidate run every leg in heavy.yml. A leg builds only the targets it tests; the macOS
   # leg also runs clippy on them, because no other job lints macOS-only code natively.
   rust-os:
@@ -1568,8 +1568,11 @@ jobs:
       !cancelled() && github.event_name != 'push' && needs.changes.result == 'success' &&
       needs.changes.outputs['rust-os'] == 'true'
     runs-on: ${{ matrix.os }}
-    # Hosted macOS arm64 runners are sometimes never assigned (bead slopvac-8l4.14.36); the
-    # limit ends a stuck build or runner. nextest's ci profile ends a hung test on its own.
+    # The limit bounds execution only; it does not bound runner acquisition, so time spent
+    # waiting for a runner does not count. Hosted macOS arm64 runners are sometimes never
+    # assigned (bead slopvac-8l4.14.36), which this limit cannot end; that risk stays in the
+    # bead. The limit ends a stuck build or test run, and nextest's ci profile ends a hung
+    # test on its own.
     timeout-minutes: 25
     permissions:
       contents: read
@@ -1628,7 +1631,7 @@ jobs:
       - name: Test the OS surface
         env:
           LEG: ${{ matrix.name }}
-        run: python3 scripts/ci/os_surface.py run "$LEG" -- --locked --profile ci --no-tests=pass
+        run: python3 scripts/ci/os_surface.py run "$LEG" -- --locked --profile ci --no-tests=fail
 
       - name: Upload JUnit report
         if: always()

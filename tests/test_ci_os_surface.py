@@ -15,7 +15,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import tomllib
 from pathlib import Path
 
 import pytest
@@ -58,7 +57,8 @@ def planned(event: str, files: list[str] | str) -> list[str]:
 
 
 LINUX = ["linux-arm64", "linux-x64-musl"]
-QUEUE = [*LINUX, "macos-arm64"]
+QUEUE = [*LINUX, "linux-arm64-musl", "macos-arm64"]
+MUSL_ARM = ["linux-arm64-musl"]
 
 
 @pytest.mark.parametrize(
@@ -69,11 +69,18 @@ QUEUE = [*LINUX, "macos-arm64"]
         (["crates/slopvac-plugins/src/launch.rs"], ["linux-x64-musl"]),
         (["crates/slopvac-comments/src/lib.rs"], ["linux-arm64"]),
         (["crates/slopvac-pcre2/src/lib.rs"], LINUX),
+        # linux-arm64-musl runs in the merge queue only.
         # macOS-only units run nothing on a pull request.
         (["crates/slopvac-fs/src/acl.rs"], []),
         (["Cargo.lock"], LINUX),
         (["rust-toolchain.toml"], LINUX),
         ([".github/workflows/heavy.yml"], LINUX),
+        # A path no unit or exclusion classifies widens to every leg the event allows.
+        (["crates/new-crate/src/lib.rs"], LINUX),
+        # Known inputs of the selected tests, classified explicitly.
+        (["docs/contract/compat/removed-rules.toml"], LINUX),
+        (["packages/slopvac-lint/src/slopvac/rules/x.py"], LINUX),
+        (["crates/slopvac-agents/src/lib.rs"], []),
         (["scripts/ci/os_surface.py"], LINUX),
         (["newtree/file.txt"], LINUX),
     ],
@@ -87,7 +94,16 @@ def test_a_pull_request_runs_the_linux_legs_whose_surface_it_touches(files, legs
     [
         (["docs/testing-rust.md"], []),
         (["crates/slopvac-fs/src/acl.rs"], ["macos-arm64"]),
-        (["crates/slopvac-plugins/src/launch.rs"], ["linux-x64-musl", "macos-arm64"]),
+        (
+            ["crates/slopvac-plugins/src/launch.rs"],
+            ["linux-x64-musl", "linux-arm64-musl", "macos-arm64"],
+        ),
+        (["crates/slopvac-agents/src/setup.rs"], ["macos-arm64"]),
+        (["crates/slopvac-comments/src/lib.rs"], ["linux-arm64", "linux-arm64-musl"]),
+        (["crates/slopvac-pcre2/src/lib.rs"], QUEUE),
+        (["docs/contract/compat/removed-rules.toml"], [*LINUX, *MUSL_ARM]),
+        (["packages/slopvac-lint/src/slopvac/rules/x.py"], [*LINUX, *MUSL_ARM]),
+        (["crates/new-crate/src/lib.rs"], QUEUE),
         (["Cargo.lock"], QUEUE),
         (["newtree/file.txt"], QUEUE),
     ],
@@ -135,35 +151,67 @@ def test_every_surface_leg_of_heavy_yml_is_a_leg_with_its_runner_and_target():
     assert [r for r in rows if r["name"] == "linux-x64" and "surface" not in r]
 
 
-def test_a_release_candidate_runs_the_whole_suite_on_every_leg():
-    heavy = workflow("publish-pypi.yml")["jobs"]["heavy"]
-    assert heavy["with"]["scope"] == "full"
-    assert "with" not in workflow("nightly.yml")["jobs"]["heavy"]
+# The native target of each heavy.yml row that names none.
+NATIVE_TARGETS = {
+    "linux-x64": "x86_64-unknown-linux-gnu",
+    "linux-arm64": "aarch64-unknown-linux-gnu",
+    "macos-arm64": "aarch64-apple-darwin",
+}
 
 
-def test_the_macos_leg_never_runs_on_a_pull_request_and_its_job_has_a_limit():
-    assert not SURFACE.LEGS["macos-arm64"].on_pull_request
-    assert workflow("test.yml")["jobs"]["rust-os"]["timeout-minutes"] == 25
+def heavy_targets() -> set[str]:
+    rows = workflow("heavy.yml")["jobs"]["rust"]["strategy"]["matrix"]["include"]
+    return {r.get("target") or NATIVE_TARGETS[r["name"]] for r in rows}
 
 
-def manifests() -> dict[str, tuple[Path, dict]]:
-    found = {}
-    for path in sorted((ROOT / "crates").glob("*/Cargo.toml")):
-        data = tomllib.loads(path.read_text())
-        if "package" in data:
-            found[data["package"]["name"]] = (path.parent, data)
+def published_targets() -> set[str]:
+    """Every target publish-pypi.yml archives or wheels.yml builds, from their matrices."""
+    found = set()
+    archive = workflow("publish-pypi.yml")["jobs"]["archives"]
+    found |= {row["target"] for row in archive["strategy"]["matrix"]["include"]}
+    text = (WORKFLOWS / "wheels.yml").read_text()
+    found |= set(re.findall(r'"target":"([a-z0-9_-]+)"', text))
     return found
 
 
-MANIFESTS = manifests()
+def test_a_release_candidate_runs_the_whole_suite_on_every_published_target():
+    heavy = workflow("publish-pypi.yml")["jobs"]["heavy"]
+    assert heavy["with"]["scope"] == "full"
+    assert "with" not in workflow("nightly.yml")["jobs"]["heavy"]
+    published = published_targets()
+    assert published, "no publication matrix found"
+    assert published - heavy_targets() == set()
 
 
-def targets_of(directory: Path, data: dict) -> set[str]:
-    names = {t["name"] for t in data.get("test", [])}
-    tests = directory / "tests"
-    names |= {p.stem for p in tests.glob("*.rs")}
-    names |= {p.parent.name for p in tests.glob("*/main.rs")}
-    return names
+def test_the_macos_leg_never_runs_on_a_pull_request():
+    assert not SURFACE.LEGS["macos-arm64"].on_pull_request
+    assert not SURFACE.LEGS["linux-arm64-musl"].on_pull_request
+
+
+def test_the_rust_os_job_limit_is_stated_as_an_execution_limit_only():
+    job = workflow("test.yml")["jobs"]["rust-os"]
+    assert job["timeout-minutes"] == 25
+    text = (WORKFLOWS / "test.yml").read_text()
+    comment = text[text.index("  rust-os:") - 0 : text.index("timeout-minutes: 25")]
+    assert "does not bound" in comment or "not count" in comment
+    assert "14.36" in comment
+
+
+METADATA = json.loads(
+    subprocess.run(
+        ["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+)
+PACKAGES = {pkg["name"]: pkg for pkg in METADATA["packages"]}
+CRATE_DIRS = {
+    name: Path(pkg["manifest_path"]).parent
+    for name, pkg in PACKAGES.items()
+    if Path(pkg["manifest_path"]).parent.parent == ROOT / "crates"
+}
 
 
 UNITS = sorted(
@@ -178,18 +226,20 @@ UNITS = sorted(
 
 @pytest.mark.parametrize(("package", "target"), UNITS)
 def test_every_named_target_exists_in_its_package(package, target):
-    directory, data = MANIFESTS[package]
+    kinds = {
+        k for t in PACKAGES[package]["targets"] if t["name"] == target for k in t["kind"]
+    }
     if target == "lib":
-        assert (directory / "src" / "lib.rs").is_file() or "lib" in data
+        kinds = {k for t in PACKAGES[package]["targets"] for k in t["kind"]}
+        assert kinds & {"lib", "rlib", "cdylib"}
     else:
-        assert target in targets_of(directory, data)
+        assert "test" in kinds
 
 
 def test_every_unit_is_a_workspace_crate_in_its_own_directory():
     for leg in SURFACE.LEGS.values():
         for name in SURFACE.packages(leg):
-            directory, _ = MANIFESTS[name]
-            assert f"crates/{directory.name}/" in SURFACE.surface_dirs(leg)
+            assert f"crates/{CRATE_DIRS[name].name}/" in SURFACE.surface_dirs(leg)
 
 
 TARGET_CFG = re.compile(r"target_(?:os|env|arch|vendor)\s*=")
@@ -199,7 +249,7 @@ def test_every_crate_with_target_specific_code_is_in_a_leg_or_listed_as_not_surf
     tested = {name for leg in SURFACE.LEGS.values() for name in SURFACE.packages(leg)}
     specific = {
         name
-        for name, (directory, _) in MANIFESTS.items()
+        for name, directory in CRATE_DIRS.items()
         if any(
             TARGET_CFG.search(p.read_text()) for p in (directory / "src").rglob("*.rs")
         )
@@ -207,17 +257,107 @@ def test_every_crate_with_target_specific_code_is_in_a_leg_or_listed_as_not_surf
     assert specific - tested == set(SURFACE.NOT_OS_SURFACE)
 
 
-def test_a_leg_selects_exactly_its_units_tests():
+def test_every_workspace_crate_is_tested_by_a_leg_or_classified_as_other():
+    tested = {name for leg in SURFACE.LEGS.values() for name in SURFACE.packages(leg)}
+    assert set(CRATE_DIRS) - tested == set(SURFACE.OTHER_CRATES)
+
+
+# What each leg tests, independently of the others: dropping one unit of one leg fails here
+# even when another leg keeps the package.
+EXPECTED_PACKAGES = {
+    "linux-arm64": [
+        "slopvac-pcre2",
+        "slopvac-comments",
+        "slopvac-engine",
+        "slopvac-rules",
+        "slopvac",
+    ],
+    "linux-x64-musl": [
+        "slopvac-plugins",
+        "slopvac-pcre2",
+        "slopvac-engine",
+        "slopvac-rules",
+        "slopvac",
+        "slopvac-update",
+    ],
+    "linux-arm64-musl": [
+        "slopvac-pcre2",
+        "slopvac-comments",
+        "slopvac-engine",
+        "slopvac-rules",
+        "slopvac",
+        "slopvac-plugins",
+        "slopvac-update",
+    ],
+    "macos-arm64": [
+        "slopvac-plugins",
+        "slopvac-fs",
+        "slopvac-engine",
+        "slopvac-update",
+        "slopvac-pcre2",
+        "slopvac-migrate",
+        "slopvac",
+        "slopvac-agents",
+    ],
+}
+
+
+@pytest.mark.parametrize("name", sorted(EXPECTED_PACKAGES))
+def test_each_leg_tests_exactly_its_expected_packages(name):
+    assert sorted(SURFACE.packages(SURFACE.LEGS[name])) == sorted(EXPECTED_PACKAGES[name])
+
+
+def test_the_macos_surface_has_the_deep_project_setup_safety_test():
+    # Asserted on MACOS itself, not through LEGS: macOS has its own path limit and symlink
+    # resolution (crates/slopvac-agents/tests/setup_safety.rs, DEEP_TEST).
+    deep = "a_deep_project_with_a_short_root_still_removes_with_an_outside_peer"
+    units = [u for u in SURFACE.MACOS if u.package == "slopvac-agents"]
+    assert [u.targets for u in units] == [("setup_safety",)]
+    assert deep in units[0].tests
+    source = (ROOT / "crates/slopvac-agents/tests/setup_safety.rs").read_text()
+    assert f"fn {deep}(" in source
+
+
+def parse_selection(args: list[str]) -> tuple[list[str], list[str], str]:
+    """The `-p` packages, the build targets (`--lib`/`--test NAME`) and the filterset."""
+    packages = [args[i + 1] for i, a in enumerate(args) if a == "-p"]
+    built = [
+        "lib" if a == "--lib" else args[i + 1]
+        for i, a in enumerate(args)
+        if a in ("--lib", "--test")
+    ]
+    assert args[-2] == "-E"
+    return packages, built, args[-1]
+
+
+def test_a_leg_builds_exactly_its_units_targets_and_filters_to_their_tests():
     leg = SURFACE.LEGS["linux-arm64"]
     tests_of = {"slopvac-pcre2": ["jit"], "slopvac-comments": ["scanners"]}
-    args = SURFACE.selection(leg, tests_of)
-    flags = [args[i + 1] for i, a in enumerate(args) if a == "--test"]
-    assert set(flags) == {"jit", "scanners", "golden", "core_rules"}
-    assert "--lib" in args
-    filterset = args[args.index("-E") + 1]
-    assert "package(slopvac-pcre2)" in filterset
-    assert "binary_id(slopvac-engine::golden)" in filterset
-    assert "(binary_id(slopvac)) & test(/^engine::jit_parity_tests::/)" in filterset
+    packages, built, filterset = parse_selection(SURFACE.selection(leg, tests_of))
+    assert packages == SURFACE.packages(leg)
+    assert sorted(built) == sorted(["lib", "jit", "scanners", "golden", "core_rules"])
+    terms = filterset.split(" | ")
+    assert terms == [
+        "(package(slopvac-pcre2))",
+        "(package(slopvac-comments))",
+        "(binary_id(slopvac-engine::golden))",
+        "(binary_id(slopvac-rules::core_rules))",
+        "((binary_id(slopvac)) & test(/^engine::jit_parity_tests::/))",
+    ]
+
+
+def test_the_agents_unit_selects_only_the_deep_project_test_of_its_binary():
+    _, built, filterset = parse_selection(
+        SURFACE.selection(
+            SURFACE.LEGS["macos-arm64"],
+            {n: ["x"] for n in EXPECTED_PACKAGES["macos-arm64"]},
+        )
+    )
+    assert "setup_safety" in built
+    assert (
+        "((binary_id(slopvac-agents::setup_safety)) & test(a_deep_project_with_a_short_root_still_removes_with_an_outside_peer))"
+        in filterset.split(" | ")
+    )
 
 
 def git(repo: Path, *args: str) -> str:

@@ -369,6 +369,11 @@ def test_the_fast_checks_caches_use_the_keys_that_nightly_writes():
     assert generated["add-job-id-key"] == plugins["add-job-id-key"] == "false"
 
 
+def test_the_os_surface_job_only_restores_the_cache_heavy_yml_saves():
+    step = RUST_CACHE_STEPS[("test.yml", "rust-os")]
+    assert str(step["with"]["save-if"]).lower() == "false"
+
+
 def test_the_shards_and_doctests_restore_the_cache_the_warm_up_job_saves():
     # The shards and rust-doctests never save; they read the cache rust-cache-warm saves on
     # main under the same shared key, so six shards never race to save it.

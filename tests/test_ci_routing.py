@@ -1167,8 +1167,9 @@ FLAG_SETS = [set(), {"force_all"}, *({flag} for flag in FLAG_ENV.values() if fla
 # the gate runs on (a push runs no gate).
 @pytest.mark.parametrize("event", ["pull_request", "merge_group", "workflow_dispatch"])
 @pytest.mark.parametrize("flags", FLAG_SETS, ids=lambda f: ",".join(sorted(f)) or "none")
-def test_the_plan_agrees_with_every_gated_job_condition(flags, event):
-    written, printed = run_plan_outputs(plan_env(flags, event))
+@pytest.mark.parametrize("os_legs", ["[]", '[{"name":"linux-arm64"}]'], ids=["no-os-legs", "os-legs"])
+def test_the_plan_agrees_with_every_gated_job_condition(flags, event, os_legs):
+    written, printed = run_plan_outputs(plan_env(flags, event) | {"OS_LEGS": os_legs})
     assert written is not None, printed
     plan = json.loads(written["plan"])
     # The `heavy` job and the pytest lanes read the plan's own outputs.
