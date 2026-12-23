@@ -1770,16 +1770,10 @@ impl Engine {
                 words,
                 sentences: prepared.sentence_count(),
                 paragraphs: prepared.paragraph_count(),
-                // The characters the `no-unicode-dash` rule matches, counted over the whole
-                // source as that raw-scope rule scans it, so the ceiling holds when the rule
-                // is off.
-                unicode_dashes: Some(
-                    input
-                        .source
-                        .chars()
-                        .filter(|c| matches!(c, '\u{2014}' | '\u{2013}'))
-                        .count(),
-                ),
+                // The characters the `no-unicode-dash` rule matches, counted over the source
+                // as that raw-scope rule scans it, so the ceiling holds when the rule is off.
+                // A changed-line scope counts only the characters on those lines.
+                unicode_dashes: Some(count_unicode_dashes(input.source, input.changed_lines)),
             },
             findings,
             unchecked,
@@ -3587,4 +3581,19 @@ impl Preparsed {
         let span = Span::new(0, block.body_start).expect("0 <= body start");
         (!span.is_empty()).then_some(span)
     }
+}
+
+/// The Unicode em and en dashes in `source`, limited to the lines in `ranges` (one-based,
+/// inclusive) when a changed-line scope is active.
+fn count_unicode_dashes(source: &str, ranges: Option<&[RangeInclusive<u32>]>) -> usize {
+    let is_dash = |c: char| matches!(c, '\u{2014}' | '\u{2013}');
+    let Some(ranges) = ranges else {
+        return source.chars().filter(|c| is_dash(*c)).count();
+    };
+    source
+        .split('\n')
+        .zip(1u32..)
+        .filter(|(_, n)| ranges.iter().any(|r| r.contains(n)))
+        .map(|(line, _)| line.chars().filter(|c| is_dash(*c)).count())
+        .sum()
 }

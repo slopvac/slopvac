@@ -73,3 +73,97 @@ fn explain_config_uses_the_labels_of_the_lint_report() {
     let explain = json(&work, &["--explain-config"]);
     assert_eq!(files(&explain["inputs"][0]["config_sources"]), WANT);
 }
+
+/// The plain-text `--explain-config` output of `a.md` in `dir`.
+fn text(dir: &Path) -> String {
+    let out = Command::new(cargo_bin!("slopvac"))
+        .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .current_dir(dir)
+        .args(["lint", "--explain-config", "a.md"])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+#[test]
+fn the_text_explanation_labels_headers_origins_and_replaced_origins() {
+    let (guard, work) = fixture();
+    for dir in ["x", "y"] {
+        fs::write(
+            guard.path().join(dir).join("base.toml"),
+            format!("schema_version = 3\nexclude = [\"{dir}\"]\n"),
+        )
+        .unwrap();
+    }
+    fs::write(
+        work.join("slopvac.toml"),
+        "schema_version = 3\nextends = [\"../x/base.toml\", \"../y/base.toml\"]\nexclude = [\"z\"]\n",
+    )
+    .unwrap();
+    let out = text(&work);
+    assert!(!out.contains(".."), "{out}");
+    // The header lines, the winning origin and both replaced origins.
+    assert!(out.contains("<external>/base.toml"), "{out}");
+    assert!(out.contains("<external>/2/base.toml"), "{out}");
+    let lines: Vec<&str> = out.lines().collect();
+    let at = lines
+        .iter()
+        .position(|l| l.starts_with("exclude = "))
+        .unwrap();
+    assert!(lines[at].contains("project slopvac.toml:"), "{out}");
+    let replaced: Vec<&&str> = lines[at + 1..]
+        .iter()
+        .take_while(|l| l.starts_with(' '))
+        .filter(|l| l.contains("[extends"))
+        .collect();
+    assert_eq!(replaced.len(), 2, "{out}");
+    assert!(replaced[0].contains("<external>/2/base.toml:"), "{out}");
+    assert!(replaced[1].contains("<external>/base.toml:"), "{out}");
+}
+
+#[test]
+fn a_base_applied_twice_keeps_one_label() {
+    let guard = tempfile::tempdir().unwrap();
+    let work = guard.path().join("work");
+    fs::create_dir_all(&work).unwrap();
+    fs::create_dir(guard.path().join("x")).unwrap();
+    fs::write(guard.path().join("x/base.toml"), "schema_version = 3\n").unwrap();
+    for name in ["left", "right"] {
+        fs::write(
+            work.join(format!("{name}.toml")),
+            "schema_version = 3\nextends = [\"../x/base.toml\"]\n",
+        )
+        .unwrap();
+    }
+    fs::write(
+        work.join("slopvac.toml"),
+        "schema_version = 3\nextends = [\"left.toml\", \"right.toml\"]\n",
+    )
+    .unwrap();
+    fs::write(work.join("a.md"), "# Title\n\nThe cat sat on the mat.\n").unwrap();
+    let report = json(&work, &[]);
+    let got = files(&report["documents"][0]["config_sources"]);
+    assert!(!got.contains(&"<external>/2/base.toml"), "{got:?}");
+    assert!(got.iter().all(|f| !f.contains('#')), "{got:?}");
+    // Both applications of the base show the one label.
+    assert_eq!(
+        got.iter().filter(|f| **f == "<external>/base.toml").count(),
+        2,
+        "{got:?}"
+    );
+}
+
+#[test]
+fn an_in_root_link_to_an_external_config_is_external() {
+    let (guard, work) = fixture();
+    std::os::unix::fs::symlink(guard.path().join("x/base.toml"), work.join("link.toml")).unwrap();
+    fs::write(
+        work.join("slopvac.toml"),
+        "schema_version = 3\nextends = [\"link.toml\"]\n",
+    )
+    .unwrap();
+    let report = json(&work, &[]);
+    let got = files(&report["documents"][0]["config_sources"]);
+    assert_eq!(got, ["<external>/link.toml", "slopvac.toml"]);
+}

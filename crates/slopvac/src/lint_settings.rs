@@ -344,17 +344,17 @@ pub(crate) fn redacted(source: &ConfigSource, root: &Path) -> ConfigSource {
 /// and `--explain-config` name each config file alike. A file that is not one of the config's
 /// files, such as a document, is shown as [`redacted`] shows it.
 pub(crate) fn redacted_in(source: &ConfigSource, config: &LoadedConfig) -> ConfigSource {
-    let label = source
-        .file
-        .as_deref()
-        .and_then(|file| config.label_of(file));
-    match label {
-        Some(label) => ConfigSource {
-            file: Some(label),
-            ..source.clone()
-        },
-        None => redacted(source, &config.root),
-    }
+    config.labeled_source(source)
+}
+
+/// The label of each config file (see [`LoadedConfig::file_labels`]) and whether it was pulled in by `extends`.
+pub(crate) fn config_files(config: &LoadedConfig) -> Vec<(String, bool)> {
+    config
+        .files
+        .iter()
+        .zip(config.file_labels())
+        .map(|(f, label)| (label, f.layer == slopvac_model::ConfigLayer::Extends))
+        .collect()
 }
 
 /// Check a config against the catalogue.

@@ -1870,3 +1870,22 @@ fn an_absent_extends_target_is_extends_missing_without_os_text(#[case] target: &
         diagnostic.message
     );
 }
+
+#[test]
+fn a_failed_load_is_read_once_for_every_document_under_the_config() {
+    let fx = Fixture::new();
+    fx.write("base.toml", "schema_version = 3\nbogus = 1\n");
+    fx.write(
+        "slopvac.toml",
+        "schema_version = 3\nextends = [\"base.toml\"]\n",
+    );
+    fx.write("a/one.md", "x\n");
+    fx.write("b/two.md", "x\n");
+    let d = Discovery::new(&NoPresets);
+    assert!(d.nearest(&fx.root().join("a")).is_err());
+    // The extended file is now valid. A second read would load the config, so a cached
+    // failure is the only way the next document sees the same error.
+    fx.write("base.toml", "schema_version = 3\n");
+    let again = d.nearest(&fx.root().join("b"));
+    assert!(again.is_err(), "the failed load was read again");
+}

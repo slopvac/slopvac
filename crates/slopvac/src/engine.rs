@@ -602,10 +602,12 @@ fn budget_data(err: &ConfigError) -> Option<NoticeData> {
 /// The refusal of a `--config` file that does not exist, with the path as given, relative to
 /// `root` when it is absolute.
 pub(crate) fn config_not_found(given: &Path, root: &Path) -> CliError {
+    let shown = redact::shown_path(given, root);
     let refusal = SeverityMessage::ConfigNotFound {
-        shown: redact::shown_path(given, root),
+        shown: shown.clone(),
     };
-    CliError::escaping(refusal.code(), &slopvac_messages::render(&refusal))
+    // The message and the notice `path` carry the same label.
+    CliError::escaping(refusal.code(), &slopvac_messages::render(&refusal)).with_path(shown)
 }
 
 /// The outcome of a run that could not start because of `error`: no documents, and a notice
@@ -722,7 +724,7 @@ impl Linter for EngineLinter {
                 &catalog,
                 &resolved,
                 layers.detected_genre(),
-                lint_settings::config_sources(&config_files(config)),
+                lint_settings::config_sources(&lint_settings::config_files(config)),
                 &Overrides::default(),
             ) {
                 Ok((settings, origins)) => inputs.push(
@@ -964,10 +966,13 @@ fn validate_configs(
                 add(config_dir(&request.root, &resolved.path), false);
             }
         }
+        // A target that reached files leaves its failures to those files, so an enclosing
+        // exclusion drops them whether the target names the directory, the file or `.`.
+        let discovered = found.as_ref().is_ok_and(|f| !f.files.is_empty());
         if path.is_dir() {
-            add(path, true);
+            add(path, !discovered);
         } else if let Some(parent) = path.parent().filter(|p| p.is_dir()) {
-            add(parent.to_path_buf(), true);
+            add(parent.to_path_buf(), !discovered);
         }
     }
     if dirs.is_empty() {
@@ -1698,7 +1703,7 @@ fn settings_of(
     overrides: &Overrides,
     layers: &DocumentLayers,
 ) -> Result<(slopvac_engine::Settings, slopvac_config::Resolved), CliError> {
-    let files = config_files(config);
+    let files = lint_settings::config_files(config);
     let (mut settings, _) = lint_settings::build_with_origins(
         rules,
         &resolved,
@@ -1729,7 +1734,7 @@ pub(crate) fn probe_settings(
     overrides: &Overrides,
 ) -> Result<slopvac_engine::Settings, CliError> {
     let resolved = lint_settings::resolve(config, rel, &DocumentLayers::default(), rules.presets());
-    let files = config_files(config);
+    let files = lint_settings::config_files(config);
     let mut settings = lint_settings::build_probe(
         rules,
         &resolved,
@@ -2601,16 +2606,6 @@ fn unsupported_entry(item: &Item, err: &EngineError, format: InputFormat) -> Opt
         message,
         NoticeData::input_unsupported(format),
     ))
-}
-
-/// The label of each config file (see [`LoadedConfig::file_labels`]) and whether it was pulled in by `extends`.
-pub(crate) fn config_files(config: &LoadedConfig) -> Vec<(String, bool)> {
-    config
-        .files
-        .iter()
-        .zip(config.file_labels())
-        .map(|(f, label)| (label, f.layer == slopvac_model::ConfigLayer::Extends))
-        .collect()
 }
 
 /// A test seam: code that runs after discovery lists and resolves the files and validation
