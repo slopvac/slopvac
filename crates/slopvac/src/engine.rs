@@ -758,8 +758,19 @@ const PATH_SETTINGS: [&str; 2] = ["terms.files", "terms.blocklists"];
 fn redact_value(value: &mut serde_json::Value, path: Option<(&ConfigSource, &LoadedConfig)>) {
     match value {
         serde_json::Value::String(text) => {
-            let base = path.map(|(source, config)| {
-                source.file.as_deref().map_or_else(
+            // A value that starts with a scheme is one URL, whatever it holds after the scheme,
+            // so its query and fragment always go. A value with whitespace is also a longer
+            // value, so a URL inside it is shortened as well.
+            let one_url = redact::leading_scheme_len(text).is_some();
+            if one_url {
+                // A URL left in the path loses its user-info too.
+                *text = redact::strip_url_userinfo(&redact::redact_url_value(text));
+            }
+            if !one_url || text.contains(char::is_whitespace) {
+                *text = redact::redact_embedded_urls(text);
+            }
+            if let Some((source, config)) = path {
+                let base = source.file.as_deref().map_or_else(
                     || config.root.clone(),
                     |file| {
                         config
@@ -768,30 +779,9 @@ fn redact_value(value: &mut serde_json::Value, path: Option<(&ConfigSource, &Loa
                             .parent()
                             .map_or_else(|| config.root.clone(), Path::to_path_buf)
                     },
-                )
-            });
-            // A value that starts with a scheme is one URL, whatever it holds after the scheme,
-            // so its query and fragment always go. A value with whitespace is also a longer
-            // value, so a URL inside it is shortened as well.
-            let one_url = redact::leading_scheme_len(text).is_some();
-            let mut cut = text.clone();
-            if one_url {
-                // A URL left in the path loses its user-info too.
-                cut = redact::strip_url_userinfo(&redact::redact_url_value(&cut));
+                );
+                *text = redact::shown_path(&base.join(&*text), &config.root);
             }
-            if !one_url || cut.contains(char::is_whitespace) {
-                cut = redact::redact_embedded_urls(&cut);
-            }
-            let Some((base, config)) = base.as_ref().zip(path.map(|(_, config)| config)) else {
-                *text = cut;
-                return;
-            };
-            // The redaction is decided once, on the configured text, before any path work: the
-            // label is spelled from it, never re-derived from a resolved path, where `://`
-            // collapses to `:/` and no longer reads as a URL. The path is placed from the
-            // configured text, and a label is cut only when a URL was recognized in it.
-            let url = one_url || cut != *text;
-            *text = redact::path_setting_label(text, &cut, url, base, &config.root);
         }
         serde_json::Value::Array(items) => items.iter_mut().for_each(|v| redact_value(v, path)),
         serde_json::Value::Object(map) => map.values_mut().for_each(|v| redact_value(v, path)),
