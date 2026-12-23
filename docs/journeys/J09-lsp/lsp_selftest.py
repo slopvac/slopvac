@@ -138,6 +138,23 @@ def main() -> int:
         )
         print(f"bad-result exit={code} stderr={err.strip()}")
         assert code == 5 and "null or a list" in err, (code, err)
+        # `await` returns when the server exits on a header alone, standard input still open.
+        code, took, err = run_client(
+            fake(directory, "#!/bin/sh\nIFS= read -r line\nexit 2\n"),
+            {},
+            ["raw=Content-Length: 9\\r\\n\\r\\n", "await"],
+        )
+        print(f"await-exits exit={code} took={took:.2f}s")
+        assert code == 0 and took < DEADLINE, (code, took, err)
+
+        # A server that waits for a body or for end of input is a timeout, exit 3.
+        code, took, err = run_client(
+            fake(directory, "#!/bin/sh\nsleep 60\n"),
+            {},
+            ["raw=Content-Length: 9\\r\\n\\r\\n", "await"],
+        )
+        print(f"await-waits exit={code}")
+        assert code == 3, (code, err)
     created = pycaches() - before
     print(f"pycache created={sorted(created)}")
     assert not created, f"bytecode written: {sorted(created)}"

@@ -268,8 +268,10 @@ done
 ```sh
 . "$JLIB"
 : "${J15_SCRATCH_REPO:?owner/name of a scratch repository}"; : "${J15_ACTION_SHA:?full SHA of the candidate tag}"
-case "$J15_ACTION_SHA" in [0-9a-f]????????????????????????????????????????) ;; *) echo "not a full SHA"; exit 1 ;; esac
+printf '%s\n' "$J15_ACTION_SHA" | grep -Eq '^[0-9a-f]{40}$' || { echo "not a full 40-digit SHA"; exit 1; }
 S7="$JROOT/work/j15/s7"; rm -rf "$S7"; mkdir -p "$S7"; cd "$S7"
+CAND=$(gh api "repos/slopvac/slopvac/commits/$J15_ACTION_SHA" --jq .sha); test "$CAND" = "$J15_ACTION_SHA" || { echo "SHA does not resolve to itself"; exit 1; }
+printf '%s\n' "$CAND" > candidate.sha; echo "candidate commit $CAND"
 gh repo clone "$J15_SCRATCH_REPO" r -- -q; cd r
 BR="journey-s7-$(date -u +%Y%m%d%H%M%S)"; git checkout -q -b "$BR" "origin/$(git symbolic-ref --short refs/remotes/origin/HEAD | sed 's|^origin/||')"
 mkdir -p .github/workflows; printf 'schema_version = 3\n' > slopvac.toml

@@ -398,18 +398,20 @@ grep -E '^(diagnostics|server-exit|error)' o.out | cut -c1-120
 
 ### S20 — Refuse an encoded frame over the cap before reading its body {#S20}
 
-- **Do:** this boundary is separate from the decoded-text cap of S16. Send only the header of a frame whose `Content-Length` is 65 MiB plus one byte (68157441), and no body byte, once before `initialize` and once after the handshake. Each session ends at the header.
+- **Do:** this boundary is separate from the decoded-text cap of S16, and it has two sides. First send a frame between the old 64 MiB ceiling and the new 65 MiB one: a `didOpen` whose text is 64 MiB plus one byte, so the whole frame is a few hundred bytes over 64 MiB and well under 65 MiB. The frame passes the wire check and reaches the decoded-document check. Then send only the header of a frame whose `Content-Length` is 65 MiB plus one byte (68157441), and no body byte, once before `initialize` and once after the handshake, and keep standard input open: the client waits for the server to exit (`await`) and never sends `eof`.
 
 ```sh
 . "$JLIB"
-cd "$JROOT/work/j09/p"
+cd "$JROOT/work/j09"; rm -rf frame; mkdir frame; cd frame; git init -q; printf 'schema_version = 3\n' > slopvac.toml
+"$VENV/bin/python" -c 'open("big.md", "w").write("a" * (64 * 1024 * 1024 + 1) + "\n")'; printf 'We utilize the cache.\n' > small.md
+sv_run "between the ceilings" o.out LSP init initialized open=big.md wait=3 open=small.md wait=3 shutdown exit; grep -E '^(diagnostics|server-exit|error)' o.out | cut -c1-120
 CL=$(( 65 * 1024 * 1024 + 1 )); echo "content-length=$CL"
-sv_run "before initialize" o.out LSP "raw=Content-Length: $CL\r\n\r\n" eof; grep -E '^(server-exit|diagnostics)|^error' o.out
-sv_run "after initialized" o.out LSP init initialized "raw=Content-Length: $CL\r\n\r\n" eof; grep -E '^(server-exit|diagnostics)|^error' o.out
+sv_run "before initialize" o.out LSP "raw=Content-Length: $CL\r\n\r\n" await; grep -E '^(server-exit|diagnostics)|^error' o.out
+sv_run "after initialized" o.out LSP init initialized "raw=Content-Length: $CL\r\n\r\n" await; grep -E '^(server-exit|diagnostics)|^error' o.out
 ```
 
-- **Expect:** `content-length=68157441`. Both runs print `exit=0` (the client reports the server's exit). The first session prints `server-exit=2` and `error[lsp-protocol-error]`, because the frame came before `initialized`. The second prints `server-exit=2` and `error[lsp-io-failed]`. Neither prints a `diagnostics` line. The client sent no body byte, so only the header can have caused the refusal.
-- **Expect (negative):** no run ends with `server-exit=0`, and no handler sees a message. A document of 64 MiB or less whose JSON escaping makes the frame larger than 65 MiB ends the session the same way, and S16 does not cover it.
+- **Expect:** the first run prints `between the ceilings exit=0`, then `diagnostics big.md count=1 codes=document-too-large`, `diagnostics small.md count=4` and `server-exit=0`: a frame of 64 MiB plus one byte of text, under the 65 MiB frame cap, is read and then refused by the decoded-document check, and the session goes on. Under the old 64 MiB ceiling the same frame ends the session with `server-exit=2` and no `document-too-large`, so this run tells the two ceilings apart. Then `content-length=68157441`. Both header-only runs print `exit=0` (the client reports the server's exit). The first prints `server-exit=2` and `error[lsp-protocol-error]`, because the frame came before `initialized`. The second prints `server-exit=2` and `error[lsp-io-failed]`. Neither prints a `diagnostics` line. The client sent no body byte and never closed standard input, so the server exited on the header alone, without waiting for a body or for end of input; a server that waits ends the run with exit 3 after the client timeout.
+- **Expect (negative):** no run ends with `server-exit=0` above the 65 MiB ceiling, and no handler sees a message. A document of 64 MiB or less whose JSON escaping makes the frame larger than 65 MiB ends the session the same way, and S16 does not cover it. A 65 MiB plus one header rejected for another reason does not count: both ceilings return the same phase-specific codes for it, so only the first run proves the new ceiling.
 - **Trace:** `docs/contract/policies.md` section 1.9 (decoded text 64 MiB per document; encoded frame 65 MiB per message, refused from the header with `lsp-io-failed`, or `lsp-protocol-error` before `initialized`), PR #1644. <!-- 3.0: bead slopvac-8l4.23.198, PR #1644 (open): until it merges, the frame cap is 1,048,576 bytes of body in `docs/contract/policies.md:221` and this step is `blocked` with a `candidate` reason -->
 
 ## Success criteria
@@ -422,7 +424,7 @@ sv_run "after initialized" o.out LSP init initialized "raw=Content-Length: $CL\r
 - SC6: Step S11 gives the same session as S2 with egress denied, and exits 0.
 - SC7: In S12 an untrusted data plugin gives 0 plugin findings and 1 `lsp-lint-incomplete` diagnostic, and the trusted plugin gives its rule; in S13 a `[hooks]` route gives exactly 1 `window/showMessage` of level 2 that names `[hooks]`, and no other `window/showMessage`.
 - SC8: In S14 a client that offers dynamic registration gets 1 `client/registerCapability` request with 3 globs, and a client that does not gets 0. In S15 and S18 the document shows 1 `lsp-lint-incomplete` while a terms file or the lock does not load, and its findings again after the fix. In S17 the unsupported diagrams are 2 diagnostics of severity 3. S16 gives the `document-too-large` notice for the 64 MiB document and keeps the server running.
-- SC10: In S20 an encoded frame header of 65 MiB plus one byte ends 2 of 2 sessions with `server-exit=2`, `lsp-protocol-error` before `initialized` and `lsp-io-failed` after it, and no body is read.
+- SC10: In S20 an encoded frame header of 65 MiB plus one byte ends 2 of 2 sessions with `server-exit=2`, `lsp-protocol-error` before `initialized` and `lsp-io-failed` after it, with standard input still open and no body read, and a frame of a 64 MiB plus one byte document, between the old and the new ceiling, gets `document-too-large` and `server-exit=0`.
 - SC9: In S16 and S19, each of the 2 oversized documents and the 1 ranged change gets a diagnostic with its code and no finding, the session goes on, the next full text under the cap gets 4 findings again, and the server exits 0.
 
 ## Known gaps

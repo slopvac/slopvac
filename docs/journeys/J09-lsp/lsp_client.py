@@ -18,6 +18,8 @@ The environment variable SLOPVAC names the binary. Each ACTION is a word or
   raw=TEXT             write TEXT to the server as bytes (\\r and \\n escapes)
   shutdown, exit       the shutdown handshake; `exit` prints the exit code
   eof                  close standard input; print the exit code and stderr
+  await                wait for the server to exit with standard input still open; print
+                       the exit code and stderr (exit 3 when it does not exit in time)
 
 The run kills and reaps the server, prints a message and ends with exit 3
 (exit 4 for a failed shutdown) when any of these holds:
@@ -419,10 +421,10 @@ def step(session: Session, root: Path, versions: dict[str, int], action: str) ->
         session.outbox.put(value.encode().decode("unicode_escape").encode())
     elif name == "shutdown":
         shutdown(session)
-    elif name in ("exit", "eof"):
+    elif name in ("exit", "eof", "await"):
         if name == "exit":
             session.notify("exit", None)
-        else:
+        elif name == "eof":
             session.outbox.put(None)
         print(f"server-exit={session.exit_code()}")
         print("stderr " + session.stderr_first_line())

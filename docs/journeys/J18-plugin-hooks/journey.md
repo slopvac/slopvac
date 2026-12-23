@@ -406,20 +406,36 @@ while read -r id fixture skip; do
   rc=0; "$DENY" "$VENV/bin/slopvac-plugin-conformance" --manifest "$M" --inputs "$FX/$fixture/conformance-inputs.json" --format json -- $cmd > "$J/c-$id.json" 2> "$J/c-$id.err" || rc=$?
   echo "$rc" > "$J/c-$id.rc"
 done < packs.txt
-"$VENV/bin/python" - <<'PY'
-import collections, json, pathlib
+VP="$VP" "$VENV/bin/python" - <<'PY'
+import collections, json, os, pathlib, tomllib
+# Cases that do not apply to a hook kind (docs/contract/plugin-protocol.md section 12.2;
+# the same table as `skipped` in crates/slopvac-plugin/tests/conformance.rs).
+GENERIC = {"P16", "P17", "P18", "P20", "P21", "P22", "P23", "P24"}
+NOT_APPLICABLE = {
+    "tagger": GENERIC, "extractor": GENERIC, "scorer": GENERIC,
+    "fixer": GENERIC - {"P18"},
+    "reporter": GENERIC | {"P7"},
+    "provider": {"P7", "P8", "P17", "P18", "P20", "P21", "P22", "P23", "P24"},
+    "recipe": (GENERIC | {"P7"}) - {"P17"},
+    "binary-extractor": {"P16", "P17", "P18"},
+}
+ALL = {f"P{n}" for n in range(1, 25)}
 packs = [line.split() for line in pathlib.Path("packs.txt").read_text().splitlines()]
 langs = collections.Counter(p[0].split("-")[0] for p in packs)
 harness = collections.Counter(pathlib.Path(f"c-{p[0]}.rc").read_text().strip() for p in packs)
 bad, skipped = [], {}
 for id_, _fixture, skip in packs:
+    manifest = tomllib.load(open(f"{os.environ['VP']}/{id_}/slopvac-plugin.toml", "rb"))
+    kinds = {h["kind"] for h in manifest["plugin"]["hooks"]}
+    # A case skips only when it applies to none of the declared hook kinds.
+    want = set.intersection(*(NOT_APPLICABLE[k] for k in kinds))
+    want |= set(skip.split(",")) if skip != "-" else set()
     report = json.load(open(f"c-{id_}.json"))
     status = {r["id"]: r["status"] for r in report["results"]}
-    gone = sorted(c for c, s in status.items() if s == "skip")
-    want = skip.split(",") if skip != "-" else []
-    if want:
-        skipped[id_] = gone
-    if not report["ok"] or status.get("P11") != "pass" or status.get("P13") != "pass" or gone != want:
+    expected = {c: "skip" if c in want else "pass" for c in sorted(ALL)}
+    if skip != "-":
+        skipped[id_] = sorted(skip.split(","))
+    if not report["ok"] or status != expected or status.get("P11") != "pass" or status.get("P13") != "pass":
         bad.append(id_)
 print(len(packs), sorted(langs.items()))
 print(sorted(harness.items()))
@@ -427,7 +443,7 @@ print(skipped, bad)
 PY
 ```
 
-- **Expect:** `32 [('py', 16), ('rs', 8), ('ts', 8)]`, `[('0', 32)]` and `{'py-drawio-labels': ['P7']} []`. The index lists 32 code packs: the 8 hook kinds in each of Rust and TypeScript, and 16 Python packs, which are the 8 `py-<kind>` packs and 8 more (`py-admonitions`, `py-po-extractor`, `py-counts-reporter`, `py-plain-words`, `py-reading-ease`, `py-numbers-review`, `py-ci-recipe`, `py-drawio-labels`). The data packs and the wire fixture `rs-provider-wire` are not SDK plugins and have no suite run. The harness exits 0 for each of the 32: P1 to P24 run and every applicable case passes, and the suite skips P7 for `py-drawio-labels` alone, as `referee_skip` in the index says. The `bad` list is empty. The suite runs under `"$DENY"`, so no plugin opens a connection. <!-- 3.0: PR #1646 (Rust and TypeScript packs), PR #1647 (the 16 Python packs, bead slopvac-8l4.23.169), PR #1648 (a TypeScript plugin loads and exits cleanly), PR #1641 and #1642 (the SDKs over one driver) -->
+- **Expect:** `32 [('py', 16), ('rs', 8), ('ts', 8)]`, `[('0', 32)]` and `{'py-drawio-labels': ['P7']} []`. The index lists 32 code packs: the 8 hook kinds in each of Rust and TypeScript, and 16 Python packs, which are the 8 `py-<kind>` packs and 8 more (`py-admonitions`, `py-po-extractor`, `py-counts-reporter`, `py-plain-words`, `py-reading-ease`, `py-numbers-review`, `py-ci-recipe`, `py-drawio-labels`). The data packs and the wire fixture `rs-provider-wire` are not SDK plugins and have no suite run. The harness exits 0 for each of the 32: P1 to P24 run. The step computes the expected status of all 24 case IDs for each pack from the hook kinds in its manifest, with the applicability table of `docs/contract/plugin-protocol.md` section 12.2 (`skipped` in `crates/slopvac-plugin/tests/conformance.rs:183-208`: a tagger, extractor or scorer pack skips P16 to P18 and P20 to P24, and the other kinds skip their own sets), plus the `referee_skip` of the index, which only `py-drawio-labels` sets (P7). Every applicable case must pass and every other case must skip. The `bad` list is empty. The suite runs under `"$DENY"`, so no plugin opens a connection. <!-- 3.0: PR #1646 (Rust and TypeScript packs), PR #1647 (the 16 Python packs, bead slopvac-8l4.23.169), PR #1648 (a TypeScript plugin loads and exits cleanly), PR #1641 and #1642 (the SDKs over one driver) -->
 - **Expect (negative):** the child exit 1 of P11 (exit without `shutdown`) and P13 (a body over `maxMessageBytes`) is not a failure: `docs/contract/plugin-protocol.md:707-709` requires exit status 1 from the plugin in P11 and P13 (P12's exit is at once). The suite starts the plugin, observes that exit and reports `pass` for P11 and P13, so the harness exit stays 0. A pack that exits 0 there fails the case and the harness exits 1. The step therefore reads the harness status apart from the P11 and P13 results, and it counts a nonzero harness status for any pack as the failure, not the child's exit 1.
 - **Trace:** `packages/slopvac-plugin/README.md` (Run the conformance suite: exit 0 means every applicable case passed, and `--format json` gives `results` and `ok`), `docs/contract/plugin-protocol.md` section 12.2 (P1 to P24; P11 and P13 at lines 707 to 709), `examples/validation-plugins/index.toml` (`type`, `fixture`, `referee_skip`), `examples/validation-plugins/README.md`.
 
