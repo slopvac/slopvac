@@ -23,7 +23,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   # The merge queue builds each entry on gh-readonly-queue/main/pr-N-<sha>; the diff base is
-  # github.event.merge_group.base_sha, which dorny/paths-filter reads natively.
+  # github.event.merge_group.base_sha, which the `changes` job passes to git for deleted files.
   merge_group:
     types: [checks_requested]
   push:
@@ -66,22 +66,21 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      - name: List the changed files
+        id: changed
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        uses: sjors-agentic/ci-workflows/actions/changed-files@eb63735ff426eb8373feadb52f2de828c5398242 # v3.5.2
+
+      # An SDK path is a root file, a workflow, an action, a script or a crate, package or
+      # schema of the SDK (scripts/ci/ts_sdk_paths.py). An unreadable list runs the SDK jobs.
       - name: Classify changed files
         id: filter
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        with:
-          filters: |
-            sdk:
-              - '*'
-              - '.cargo/**'
-              - '.github/workflows/**'
-              - '.github/actions/**'
-              - 'crates/slopvac-plugin/**'
-              - 'crates/slopvac-plugin-node/**'
-              - 'packages/slopvac-plugin-ts/**'
-              - 'scripts/ci/**'
-              - 'schemas/v3/plugin-protocol.schema.json'
+        env:
+          CHANGED_FILES: ${{ steps.changed.outputs.files }}
+          # The deleted files come from git: changed-files lists none.
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: python3 scripts/ci/ts_sdk_paths.py
 
   # The one check to require: it reports on every pull request and queue entry, whether or not
   # `changes` found an SDK path. A skipped job counts as passed; a failed or cancelled one fails.

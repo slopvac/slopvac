@@ -1191,7 +1191,9 @@ def test_the_other_path_filtered_workflows_list_paths():
 
 # --- the TypeScript SDK workflow reports one required check ---------------------
 
-PATHS_FILTER = "dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d"
+CHANGED_FILES = (
+    "sjors-agentic/ci-workflows/actions/changed-files@eb63735ff426eb8373feadb52f2de828c5398242"
+)
 
 
 def _ts_sdk() -> dict:
@@ -1218,8 +1220,20 @@ def test_ts_sdk_pull_request_types_exclude_edited():
 
 def test_ts_sdk_classifies_the_diff_in_a_pinned_changes_job():
     steps = _ts_sdk()["jobs"]["changes"]["steps"]
-    filters = [step for step in steps if step.get("uses", "").startswith("dorny/paths-filter@")]
-    assert [step["uses"] for step in filters] == [PATHS_FILTER]
+    uses = [step.get("uses", "") for step in steps]
+    assert [u for u in uses if u.startswith("sjors-agentic/ci-workflows/actions/changed-files@")] == [
+        CHANGED_FILES
+    ]
+    # One change-detection mechanism: dorny/paths-filter stays inside the planner (test.yml).
+    assert not [u for u in uses if u.startswith("dorny/paths-filter@")]
+
+
+def test_ts_sdk_changes_job_feeds_the_listed_files_and_base_to_the_classifier():
+    steps = _ts_sdk()["jobs"]["changes"]["steps"]
+    (step,) = [s for s in steps if s.get("id") == "filter"]
+    assert step["run"] == "python3 scripts/ci/ts_sdk_paths.py"
+    assert step["env"]["CHANGED_FILES"] == "${{ steps.changed.outputs.files }}"
+    assert "merge_group.base_sha" in step["env"]["BASE_SHA"]
 
 
 @pytest.mark.parametrize("job", ["check", "addon"])
