@@ -211,6 +211,29 @@ def _expand(text: str, source: str, embeds: Mapping[str, str]) -> str:
     return _EMBED.sub(replace, text)
 
 
+SDK_LANGUAGES = ("rust", "python", "typescript")
+
+
+def sdk_gate_problems(pages: Collection[str], published: Collection[str]) -> list[str]:
+    """The per-language publication gate: ``sdk/<lang>.md`` exists exactly when ``lang`` is published.
+
+    ``sdk/index.md`` exists exactly when some language is published.
+    """
+    problems = [
+        f"sdk: {lang!r} is not a known SDK language"
+        for lang in sorted(set(published) - set(SDK_LANGUAGES))
+    ]
+    for lang in SDK_LANGUAGES:
+        have, want = f"sdk/{lang}.md" in pages, lang in published
+        if have and not want:
+            problems.append(f"sdk/{lang}.md: the {lang} SDK is not published; remove its section")
+        if want and not have:
+            problems.append(f"sdk/{lang}.md: the {lang} SDK is published but has no section")
+    if ("sdk/index.md" in pages) != bool(published):
+        problems.append("sdk/index.md: it must exist exactly when an SDK is published")
+    return problems
+
+
 def _order(slug: str) -> tuple[int, str]:
     return (GUIDE_ORDER.index(slug), slug) if slug in GUIDE_ORDER else (len(GUIDE_ORDER), slug)
 

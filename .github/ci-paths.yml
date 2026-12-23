@@ -299,8 +299,14 @@ generated:
   - 'scripts/gen_sdk_models.py'
   - 'packages/slopvac-plugin/**'
   - 'packages/slopvac-plugin-ts/scripts/gen-types.mjs'
+  - 'packages/slopvac-plugin-ts/scripts/gen-dts.mjs'
   - 'packages/slopvac-plugin-ts/package-lock.json'
-  - 'packages/slopvac-plugin-ts/src/protocol.ts'
+  - 'packages/slopvac-plugin-ts/package.json'
+  - 'packages/slopvac-plugin-ts/tsconfig.json'
+  - 'packages/slopvac-plugin-ts/tsconfig.dts.json'
+  # Every TypeScript source feeds the declaration files, and the declaration folder is their output.
+  - 'packages/slopvac-plugin-ts/src/**'
+  - 'packages/slopvac-plugin-ts/api/**'
   - 'pyproject.toml'
   - 'uv.lock'
   - 'scripts/sync_release_please_crates.py'
@@ -357,6 +363,11 @@ docs-site:
   - 'examples/validation-plugins/index.toml'
   - 'evals/diagrams-llm/**'
   - 'packages/slopvac-plugin/examples/**'
+  # The SDK pages embed the TypeScript sources and declarations and the Python stub; the
+  # rustdoc inputs are under crates/**.
+  - 'packages/slopvac-plugin-ts/src/**'
+  - 'packages/slopvac-plugin-ts/api/**'
+  - 'packages/slopvac-plugin/src/slopvac_plugin/_core.pyi'
   # The pack pages read the first-party plugins' manifests and files.
   - 'plugins/**'
   - 'crates/**'

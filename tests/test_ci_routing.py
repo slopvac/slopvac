@@ -233,6 +233,12 @@ def test_the_docs_site_checks_links_at_the_root_base_and_the_subpath_base():
     subpath_build = next(s for s in steps if s.get("name") == "Build the site at the subpath base")
     assert subpath_build["env"]["DOCS_BASE"] == "/slopvac/"
     assert steps.index(checks[0]) < steps.index(subpath_build) < steps.index(checks[1])
+    # The SDK sections link the rustdoc and pdoc output by relative path, so the subpath tree
+    # holds both before its link check: it copies the root tree's `api/`, pdoc output included.
+    stage = steps[names.index("Add the API references to the subpath base")]
+    assert 'cp -R site/dist/api "$RUNNER_TEMP/dist-subpath/api"' in stage["run"]
+    assert names.index("Add the Python SDK reference to the site") < steps.index(stage)
+    assert steps.index(subpath_build) < steps.index(stage) < steps.index(checks[1])
     upload = steps[names.index("Upload the Pages artifact")]
     assert upload["with"]["path"] == "site/dist"
     assert steps.index(finish) < steps.index(upload)
@@ -249,6 +255,27 @@ def test_the_docs_site_lints_the_assembled_guides_after_building_the_binary():
     assert "scripts/docs/lint_guides.py" in lint["run"]
     assert names.index("Build the slopvac binary") < names.index("Lint the assembled guides")
     assert "continue-on-error" not in lint
+
+
+SDK_PAGE_INPUTS = [
+    "packages/slopvac-plugin-ts/src/plugin.ts",
+    "packages/slopvac-plugin-ts/api/plugin.d.ts",
+    "packages/slopvac-plugin-ts/api/protocol.d.ts",
+    "packages/slopvac-plugin/src/slopvac_plugin/_core.pyi",
+    "crates/slopvac-plugin/examples/scorer.rs",
+]
+
+
+@pytest.mark.parametrize("path", SDK_PAGE_INPUTS)
+def test_every_sdk_page_input_routes_to_the_docs_site_build(path):
+    assert in_class("docs-site", path)
+    assert in_class("docs-site", path, "removed")
+
+
+@pytest.mark.parametrize("path", SDK_PAGE_INPUTS)
+def test_every_sdk_page_input_triggers_the_pages_deploy(path):
+    patterns = [glob_to_regex(g) for g in load("docs-deploy.yml")["on"]["push"]["paths"]]
+    assert any(rx.fullmatch(path) for rx in patterns)
 
 
 def test_the_pages_deploy_runs_on_a_push_under_plugins():
@@ -559,6 +586,25 @@ def test_a_starter_config_only_change_reaches_the_prose_gate():
 def test_any_markdown_change_routes_to_the_docs_class(path):
     # The prose job lints the whole `docs` tree, so a new doc must reach it.
     assert in_class("docs", path)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "packages/slopvac-plugin-ts/src/plugin.ts",
+        "packages/slopvac-plugin-ts/src/errors.ts",
+        "packages/slopvac-plugin-ts/src/protocol.ts",
+        "packages/slopvac-plugin-ts/tsconfig.json",
+        "packages/slopvac-plugin-ts/tsconfig.dts.json",
+        "packages/slopvac-plugin-ts/package.json",
+        "packages/slopvac-plugin-ts/scripts/gen-dts.mjs",
+        "packages/slopvac-plugin-ts/api/plugin.d.ts",
+        "packages/slopvac-plugin-ts/api/protocol.d.ts",
+    ],
+)
+def test_every_input_and_output_of_the_typescript_declarations_routes_to_the_drift_job(path):
+    assert in_class("generated", path)
+    assert in_class("generated", path, "removed")
 
 
 def test_the_generated_error_codes_file_routes_to_rust():
