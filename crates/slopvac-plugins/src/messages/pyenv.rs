@@ -59,6 +59,30 @@ pub(crate) enum PyenvText {
     #[code("plugins-pyenv-installer-refused")]
     #[text("the Python installer is refused: {detail}")]
     InstallerRefused { detail: String },
+    /// No uv to build an environment with.
+    #[code("plugins-pyenv-no-uv")]
+    #[text(
+        "no `uv` was found in a trusted `PATH` directory; install uv to build the plugin's Python environment"
+    )]
+    UvNotFound,
+    /// uv's interpreter directory is a relative path.
+    #[code("plugins-pyenv-python-dir-relative")]
+    #[text(
+        "the directory of uv's managed interpreters is a relative path; set `UV_PYTHON_INSTALL_DIR` to an absolute directory that only you can write"
+    )]
+    PythonDirRelative,
+    /// uv's interpreter directory is inside the project.
+    #[code("plugins-pyenv-python-dir-inside")]
+    #[text(
+        "the directory of uv's managed interpreters is inside the project; set `UV_PYTHON_INSTALL_DIR` to a directory outside it that only you can write"
+    )]
+    PythonDirInside,
+    /// uv's interpreter directory, or a directory above it, is writable by others.
+    #[code("plugins-pyenv-python-dir-open")]
+    #[text(
+        "the directory of uv's managed interpreters, or a directory above it, can be changed by another user; set `UV_PYTHON_INSTALL_DIR` to a directory that only you can write"
+    )]
+    PythonDirOpen,
     /// Offline, and no managed interpreter matches the request.
     #[code("plugins-pyenv-offline-python-missing")]
     #[text(

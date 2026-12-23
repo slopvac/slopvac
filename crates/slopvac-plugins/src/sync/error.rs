@@ -390,6 +390,14 @@ impl SyncError {
             Self::Revocation(e) => e.code(),
             Self::Fetch { source, .. } => source.code().unwrap_or("sync-fetch"),
             Self::Launcher { .. } => "launcher-not-installed",
+            Self::PythonEnv {
+                source: PyEnvError::UvNotFound,
+                ..
+            } => "plugins-pyenv-uv-not-found",
+            Self::PythonEnv {
+                source: PyEnvError::PythonDirUntrusted(_),
+                ..
+            } => "plugins-pyenv-python-dir-untrusted",
             _ => "sync-failed",
         }
     }

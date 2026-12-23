@@ -90,7 +90,7 @@ use crate::oci::{
     Target,
 };
 use crate::pyenv::{
-    EnvStore, InstallNetwork, Installer, MANIFEST_FILE, ManifestReader, PythonRuntime,
+    EnvStore, InstallNetwork, Installer, MANIFEST_FILE, ManifestReader, PyEnvError, PythonRuntime,
 };
 use crate::revoke::{RevocationList, RevocationNotice, Revocations};
 use crate::sign::{
@@ -773,8 +773,10 @@ enum Acquired {
 pub struct PythonBuild<'a> {
     /// The store the environments go into.
     pub envs: &'a EnvStore,
-    /// Absolute path of the `uv` binary.
-    pub uv: &'a Path,
+    /// Absolute path of the `uv` binary, or `None` when the caller found none. A pack whose
+    /// manifest selects `runtime = "python"` then fails the sync: it never installs without its
+    /// environment.
+    pub uv: Option<&'a Path>,
     /// Where uv keeps managed interpreters (`UV_PYTHON_INSTALL_DIR`).
     pub python_install_dir: &'a Path,
     /// Selects each plugin's runtime from the manifest bytes that the pass that accepted its
@@ -964,7 +966,13 @@ impl<'a> Syncer<'a> {
             // change what the environment build verifies.
             let exec = exec_source_of(pack.source.kind(), matches!(how, Acquired::InPlace(..)));
             let (mut outcome, accepted) = self.install(&store_lock, pack, how, &before)?;
-            outcome.python_env = self.python_env(pack, &outcome.tree, &accepted, exec)?;
+            outcome.python_env = match self.python_env(pack, &outcome.tree, &accepted, exec) {
+                Ok(key) => key,
+                Err(e) => {
+                    self.withdraw(&store_lock, &outcome)?;
+                    return Err(e);
+                }
+            };
             outcome.repaired = self.store.take_repaired(&pack.id);
             // A modified tree too large to delete was moved aside; keep reporting it.
             outcome.quarantined = outcome.quarantined.or(aside);
@@ -1001,6 +1009,20 @@ impl<'a> Syncer<'a> {
         Ok(())
     }
 
+    /// Takes back the tree that this sync published for `outcome` when its environment could not
+    /// be built, so a failed sync leaves no tree that it installed without its environment. The
+    /// tree is deleted, or quarantined like any tree past the eviction bounds
+    /// ([`cache::evict_tree`]). A tree that this sync did not publish, one used in place or one
+    /// found intact, stays. A modified tree that the run replaced was already evicted the same
+    /// way before the install, so the plugin is left uninstalled.
+    fn withdraw(&self, lock: &StoreLock, outcome: &PackOutcome) -> Result<(), SyncError> {
+        if matches!(outcome.change, Change::Installed | Change::Reinstalled) {
+            self.store.locked_trees(lock)?;
+            cache::evict_tree(&outcome.tree)?;
+        }
+        Ok(())
+    }
+
     fn python_env(
         &self,
         pack: &LockedPack,
@@ -1025,9 +1047,21 @@ impl<'a> Syncer<'a> {
         else {
             return Ok(None);
         };
+        // An environment that passes the quick check is kept as `ensure_as` would keep it, so a
+        // pack that sync built once keeps working without uv. Only a build needs the build
+        // inputs, and both are checked before anything runs: the interpreter directory by where
+        // it resolves and who can change it (Y6), and uv by its presence.
+        let key = EnvStore::key(hash, &runtime.python);
+        if build.envs.reusable(hash, &runtime.python).is_some() {
+            return Ok(Some(key));
+        }
+        let python_install_dir =
+            crate::pyenv::trusted_python_dir(build.python_install_dir, self.project_root)
+                .map_err(fail)?;
+        let uv = build.uv.ok_or_else(|| fail(PyEnvError::UvNotFound))?;
         let installer = Installer {
-            uv: build.uv.to_path_buf(),
-            python_install_dir: build.python_install_dir.to_path_buf(),
+            uv: uv.to_path_buf(),
+            python_install_dir,
             python: runtime.python,
             network: match self.network {
                 Network::Offline => InstallNetwork::Offline,
@@ -1036,9 +1070,9 @@ impl<'a> Syncer<'a> {
         };
         build
             .envs
-            .ensure_as(&installer, tree, hash, exec)
+            .build_as(&installer, tree, hash, exec)
             .map_err(fail)?;
-        Ok(Some(EnvStore::key(hash, &installer.python)))
+        Ok(Some(key))
     }
 
     fn install(

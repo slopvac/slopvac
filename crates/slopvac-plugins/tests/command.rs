@@ -2200,7 +2200,7 @@ mod python_env {
         fn build(&self) -> PythonBuild<'_> {
             PythonBuild {
                 envs: &self.envs,
-                uv: &self.uv,
+                uv: Some(&self.uv),
                 python_install_dir: Path::new("/nonexistent/uv-python"),
                 manifests: &crate::common::FixtureManifests,
             }

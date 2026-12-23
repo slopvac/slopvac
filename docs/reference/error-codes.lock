@@ -1864,6 +1864,7 @@ plugins-pyenv-names-another-tree text
 plugins-pyenv-no-exact-version text
 plugins-pyenv-no-modification-time text
 plugins-pyenv-no-sha256 text
+plugins-pyenv-no-uv text
 plugins-pyenv-no-wheels text
 plugins-pyenv-not-a-request text
 plugins-pyenv-not-a-wheel text
@@ -1882,6 +1883,10 @@ plugins-pyenv-packages-not-array text
 plugins-pyenv-path-problem text
 plugins-pyenv-pre-release text
 plugins-pyenv-protecting text
+plugins-pyenv-python-dir-inside text
+plugins-pyenv-python-dir-open text
+plugins-pyenv-python-dir-relative text
+plugins-pyenv-python-dir-untrusted error
 plugins-pyenv-python-not-a-request text
 plugins-pyenv-python-without-runtime text
 plugins-pyenv-reading text
@@ -1921,6 +1926,7 @@ plugins-pyenv-too-many-packages text
 plugins-pyenv-unknown-runtime text
 plugins-pyenv-unreadable-output text
 plugins-pyenv-unsupported-platform text
+plugins-pyenv-uv-not-found error
 plugins-pyenv-version-not-exact text
 plugins-pyenv-was-replaced text
 plugins-pyenv-was-rewritten text

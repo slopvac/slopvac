@@ -269,6 +269,9 @@ pub(crate) struct RecordedTrust {
     pins: TrustStore,
     revocations: Revocations,
     trusted_env: TrustEnv,
+    /// The managed Python environments, so the answer for a Python plugin hashes the launch that
+    /// `plugins trust` recorded: the environment's interpreter, its identity and its listing.
+    python_envs: Option<slopvac_plugins::pyenv::EnvStore>,
 }
 
 impl RecordedTrust {
@@ -280,7 +283,15 @@ impl RecordedTrust {
             pins: TrustStore::open(state_dir),
             revocations,
             trusted_env,
+            python_envs: None,
         }
+    }
+
+    /// Answer for a managed Python plugin with the launch of its environment in `envs`, as
+    /// `plugins trust` records it.
+    pub(crate) fn with_python_envs(mut self, envs: slopvac_plugins::pyenv::EnvStore) -> Self {
+        self.python_envs = Some(envs);
+        self
     }
 }
 
@@ -310,7 +321,7 @@ impl TrustQuery for RecordedTrust {
         }
         // A plugin whose files break the code plugin contract has no launch to hash, so
         // `plugins trust` cannot record it and no approval clears it.
-        let Ok((plugin, spec)) = load_code_plugin(
+        let Ok((plugin, mut spec)) = load_code_plugin(
             subject.locked,
             subject.root,
             Some(subject.manifest_bytes),
@@ -335,6 +346,23 @@ impl TrustQuery for RecordedTrust {
             vec![plugin.clone()],
         )
         .with_revocation_cache(self.revocations.clone());
+        // A managed Python plugin is trusted for the launch of its environment, so the answer
+        // hashes that launch. A request with no Python form selects no managed launch, and the
+        // answer reads the recorded hash of the plain one (plugins.md, K4a). A plugin whose
+        // environment is not built has no launch that trust covers.
+        let gate = match (&self.python_envs, &plugin.runtime) {
+            (Some(envs), Ok(Some(_))) => {
+                let Ok(gate) = gate.with_python_plugins(envs) else {
+                    return Ok(Trust::NoTrustableLaunch);
+                };
+                if let Some((program, args)) = gate.python_launch(&plugin.name) {
+                    spec.program = program;
+                    spec.args = args;
+                }
+                gate
+            }
+            _ => gate,
+        };
         match gate.state(&plugin, &spec) {
             Ok((_, TrustState::Trusted | TrustState::TrustedByEnv)) => Ok(Trust::Trusted),
             // The list names the plugin, so its records are inert. The load refuses it as

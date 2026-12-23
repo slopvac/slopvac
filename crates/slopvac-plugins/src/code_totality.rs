@@ -440,6 +440,26 @@ fn the_variants_that_hold_library_errors_report_their_own_code() {
         }),
         "sync-failed"
     );
+    assert_eq!(
+        sync(SyncError::PythonEnv {
+            id: id(),
+            source: PyEnvError::UvNotFound,
+        }),
+        "plugins-pyenv-uv-not-found"
+    );
+    for why in [
+        slopvac_fs::DirRefusal::NotAbsolute,
+        slopvac_fs::DirRefusal::Inside,
+        slopvac_fs::DirRefusal::Untrusted,
+    ] {
+        assert_eq!(
+            sync(SyncError::PythonEnv {
+                id: id(),
+                source: PyEnvError::PythonDirUntrusted(why),
+            }),
+            "plugins-pyenv-python-dir-untrusted"
+        );
+    }
     let downgrade = UpdateError::Provenance(ProvenanceError::Downgrade {
         id: id(),
         origin: "o".into(),

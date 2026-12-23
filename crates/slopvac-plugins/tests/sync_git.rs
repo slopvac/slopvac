@@ -529,7 +529,7 @@ fn a_manifest_that_names_no_kind_is_refused_before_the_tree_is_published(
     let envs = EnvStore::open(env.data.path().join("envs"), env.project.path());
     let build = PythonBuild {
         envs: &envs,
-        uv: &uv,
+        uv: Some(&uv),
         python_install_dir: Path::new("/nonexistent/uv-python"),
         manifests: &crate::common::FixtureManifests,
     };
@@ -606,7 +606,7 @@ fn a_stored_git_tree_is_synced_from_the_manifest_that_was_checked() {
     let envs = EnvStore::open(env.data.path().join("envs"), env.project.path());
     let build = || PythonBuild {
         envs: &envs,
-        uv: &uv,
+        uv: Some(&uv),
         python_install_dir: Path::new("/nonexistent/uv-python"),
         manifests: &crate::common::FixtureManifests,
     };

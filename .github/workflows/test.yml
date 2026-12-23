@@ -50,7 +50,8 @@ env:
   # them out. The Python SDK's conformance test runs its examples on the repository's uv
   # environment, which a setup script builds with the SDK's native module; the two host tests
   # that copy that installed SDK into a plugin tree (sdk_hooks and the trust-gate case of trust)
-  # use the same environment.
+  # use the same environment. So do the live_ tests of slopvac::managed_python, which ship the
+  # SDK as a wheel.
   BUILD_TREE_TESTS: >-
     binary_id(slopvac-engine::diagram_eval_example) |
     binary_id(slopvac-terms::reference_example) |
@@ -60,6 +61,7 @@ env:
     binary_id(slopvac-plugin::conformance) |
     binary_id(slopvac-plugin-py::conformance) |
     binary_id(slopvac-plugins::sdk_hooks) |
+    (binary_id(slopvac::managed_python) & test(/^live_/)) |
     (binary_id(slopvac-plugins::trust) &
     test(=unix_only::the_python_sdk_example_tags_through_the_host_behind_the_trust_gate))
 
@@ -979,6 +981,16 @@ jobs:
           cache-python: true
           cache-suffix: rust-pyenv
           ignore-nothing-to-cache: true
+
+      # slopvac only runs a uv from a PATH directory that no other user can write, up to the
+      # root (slopvac_fs::trusted_dir). setup-uv leaves uv in the runner tool cache, whose
+      # parent is group-writable, so the managed_python live tests find no trusted uv. Copy
+      # uv into the runner's own bin directory and put that first on PATH.
+      - name: Put uv in a trusted directory
+        run: |
+          install -d -m 0755 "$HOME/.local/bin"
+          install -m 0755 "$(command -v uv)" "$HOME/.local/bin/uv"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       # The profile's setup scripts build the examples before the first test of their binary.
       # The script passes the binaries as cargo target selectors, so cargo compiles no other

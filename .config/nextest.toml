@@ -116,7 +116,8 @@ slow-timeout = { period = "120s", terminate-after = 3 }
 # The repository's uv environment, with the Python SDK as an editable install, so maturin builds
 # its native module from crates/slopvac-plugin-py. The tests that run the SDK as installed use
 # it: the Python conformance referee, and the host tests that copy the installed SDK into a
-# plugin tree (sdk_hooks, and the trust-gate case of trust). Those tests import the module with
+# plugin tree (sdk_hooks, and the trust-gate case of trust), and the live managed-Python CLI
+# tests that ship it as a wheel (managed_python::live_*). Those tests import the module with
 # the host Python, so the script builds for the host even on a musl leg.
 [scripts.setup.build-plugin-py-env]
 command = "bash scripts/ci/build-plugin-py-env.sh"
@@ -139,7 +140,7 @@ filter = "binary_id(slopvac-terms::reference_example)"
 setup = "build-terms-reference-example"
 
 [[profile.ci.scripts]]
-filter = "binary_id(slopvac-plugin-py::conformance) | binary_id(slopvac-plugins::sdk_hooks) | (binary_id(slopvac-plugins::trust) & test(=unix_only::the_python_sdk_example_tags_through_the_host_behind_the_trust_gate))"
+filter = "binary_id(slopvac-plugin-py::conformance) | binary_id(slopvac-plugins::sdk_hooks) | (binary_id(slopvac::managed_python) & test(/^live_/)) | (binary_id(slopvac-plugins::trust) & test(=unix_only::the_python_sdk_example_tags_through_the_host_behind_the_trust_gate))"
 setup = "build-plugin-py-env"
 
 [profile.ci.junit]
@@ -486,6 +487,7 @@ not test(/^perf_budget::/) & not (
     test(=conformance::colour_off_removes_every_escape_from_both_streams_with_logging_on::case_2_color_never)
   )) |
   (binary_id(slopvac::conformance_versions) & test(=conformance::each_removed_2x_option_fails_with_an_error_and_exit_2)) |
+  (binary_id(slopvac::managed_python) & test(/^live_/)) |
   (binary_id(slopvac::hooks_s3_reporter) & not (
     test(=a_listed_reporter_selected_by_format_renders_the_run_with_its_options) |
     test(=an_unlisted_reporter_pick_stops_before_any_spawn) |
