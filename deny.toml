@@ -46,7 +46,17 @@ allow = [
 #
 # libfuzzer-sys (fuzz/ only, never shipped) bundles LLVM's libFuzzer under the permissive
 # NCSA licence; rust-fuzz.yml checks fuzz/Cargo.lock against this file.
+#
+# pyo3-stub-gen (slopvac-plugin-py, the stub generator) brings in rustpython-parser for its
+# proc macro. Two of that parser's crates run only at build time, inside the proc macro and a
+# build script, and never reach a shipped binary or wheel. Each exception is scoped to its crate.
 exceptions = [
+  { crate = "tiny-keccak", allow = [
+    "CC0-1.0",
+  ] },
+  { crate = "unicode_names2", allow = [
+    "Unicode-DFS-2016",
+  ] },
   { crate = "slopvac-pos-model", allow = [
     "CC-BY-SA-4.0",
   ] },

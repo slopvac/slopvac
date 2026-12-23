@@ -11,10 +11,14 @@ const MODULE: &str = "slopvac_plugin._core";
 
 fn main() -> pyo3_stub_gen::Result<()> {
     let info = _core::stub_info()?;
-    let module = info.modules.get(MODULE).ok_or_else(|| {
-        io::Error::other(format!("the generator found no items in `{MODULE}`"))
-    })?;
+    let module = info
+        .modules
+        .get(MODULE)
+        .ok_or_else(|| io::Error::other(format!("the generator found no items in `{MODULE}`")))?;
     let dest = info.python_root.join("slopvac_plugin/_core.pyi");
-    fs::write(dest, module.format_with_config(info.config.use_type_statement))?;
+    fs::write(
+        dest,
+        module.format_with_config(info.config.use_type_statement),
+    )?;
     Ok(())
 }

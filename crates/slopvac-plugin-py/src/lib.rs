@@ -197,10 +197,12 @@ impl Builder {
     fn serve(
         &self,
         py: Python<'_>,
-        #[gen_stub(override_type(type_repr = "typing.BinaryIO", imports = ("typing",)))]
-        stdin: Py<PyAny>,
-        #[gen_stub(override_type(type_repr = "typing.BinaryIO", imports = ("typing",)))]
-        stdout: Py<PyAny>,
+        #[gen_stub(override_type(type_repr = "typing.BinaryIO", imports = ("typing",)))] stdin: Py<
+            PyAny,
+        >,
+        #[gen_stub(override_type(type_repr = "typing.BinaryIO", imports = ("typing",)))] stdout: Py<
+            PyAny,
+        >,
     ) -> PyResult<i32> {
         let plugin = self.take()?;
         Ok(py.detach(move || plugin.serve(BufReader::new(PyRead(stdin)), PyWrite(stdout))))
