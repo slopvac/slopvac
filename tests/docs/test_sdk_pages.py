@@ -114,6 +114,11 @@ def _refused(text: str, published: Collection[str]) -> bool:
         ("See packages/slopvac-plugin for the package.", frozenset({"python"})),
         ("See packages/slopvac-plugin-ts for the package.", frozenset({"typescript"})),
         ("The crate is crates/slopvac-plugin.", frozenset({"rust"})),
+        ("Install the Rust SDK.", frozenset({"rust"})),
+        ("Install the TypeScript SDK.", frozenset({"typescript"})),
+        ("Run npm install @slopvac/plugin.", frozenset({"typescript"})),
+        ("Run pip install slopvac-plugin.", frozenset({"python"})),
+        ("Run cargo add slopvac-plugin.", frozenset({"rust"})),
     ],
 )
 def test_the_unreleased_sdk_guard_lifts_only_for_the_named_language(text: str, lifted_by: frozenset[str]) -> None:
@@ -124,6 +129,15 @@ def test_the_unreleased_sdk_guard_lifts_only_for_the_named_language(text: str, l
     assert not _refused(text, lifted_by | {"rust"})
     for other in others:
         assert _refused(text, {other}), other
+
+
+@pytest.mark.parametrize("published", [{"rust"}, {"python"}, {"typescript"}, {"rust", "python"}])
+def test_a_generic_plugin_sdk_phrase_is_not_gated_to_one_language(published: set[str]) -> None:
+    assert not _refused("Use the Rust plugin SDK, or any plugin SDK.", published)
+
+
+def test_a_generic_plugin_sdk_phrase_is_refused_when_no_language_is_published() -> None:
+    assert _refused("Use the plugin SDK.", set())
 
 
 @pytest.mark.parametrize("body", ["go = true", 'rust = "yes"', "python = 1", "typescript = []"])

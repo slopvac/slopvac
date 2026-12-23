@@ -684,6 +684,14 @@ jobs:
       - name: Regenerate and compare
         run: python3 scripts/generated.py
 
+      # The stale-declaration test plants an obsolete file, which a regenerate-and-compare on a
+      # clean checkout cannot see. It runs here, after the install above, and fails (never
+      # skips) when node or the pinned tsc is missing.
+      - name: Check that the declaration emit removes a stale file
+        env:
+          SLOPVAC_REQUIRE_TSC: "1"
+        run: uv run --locked --extra dev python -m pytest -q tests/test_ts_sdk_dts.py
+
       # The supported floor. The Rust job and the fixtures use docutils 0.23.2, but the
       # adapter still accepts the 0.21 series, which numbers doctest blocks differently. An
       # isolated venv with the hashed 0.21.2 pin runs the driver over every fixture source and

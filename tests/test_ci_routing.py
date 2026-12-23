@@ -256,6 +256,27 @@ def test_the_docs_site_lints_the_assembled_guides_after_building_the_binary():
     assert "continue-on-error" not in lint
 
 
+SDK_PAGE_INPUTS = [
+    "packages/slopvac-plugin-ts/src/plugin.ts",
+    "packages/slopvac-plugin-ts/api/plugin.d.ts",
+    "packages/slopvac-plugin-ts/api/protocol.d.ts",
+    "packages/slopvac-plugin/src/slopvac_plugin/_core.pyi",
+    "crates/slopvac-plugin/examples/scorer.rs",
+]
+
+
+@pytest.mark.parametrize("path", SDK_PAGE_INPUTS)
+def test_every_sdk_page_input_routes_to_the_docs_site_build(path):
+    assert in_class("docs-site", path)
+    assert in_class("docs-site", path, "removed")
+
+
+@pytest.mark.parametrize("path", SDK_PAGE_INPUTS)
+def test_every_sdk_page_input_triggers_the_pages_deploy(path):
+    patterns = [glob_to_regex(g) for g in load("docs-deploy.yml")["on"]["push"]["paths"]]
+    assert any(rx.fullmatch(path) for rx in patterns)
+
+
 def test_the_pages_deploy_runs_on_a_push_under_plugins():
     workflow = load("docs-deploy.yml")
     assert "plugins/**" in workflow["on"]["push"]["paths"]

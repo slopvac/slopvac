@@ -361,6 +361,11 @@ docs-site:
   - 'examples/validation-plugins/index.toml'
   - 'evals/diagrams-llm/**'
   - 'packages/slopvac-plugin/examples/**'
+  # The SDK pages embed the TypeScript sources and declarations and the Python stub; the
+  # rustdoc inputs are under crates/**.
+  - 'packages/slopvac-plugin-ts/src/**'
+  - 'packages/slopvac-plugin-ts/api/**'
+  - 'packages/slopvac-plugin/src/slopvac_plugin/_core.pyi'
   # The pack pages read the first-party plugins' manifests and files.
   - 'plugins/**'
   - 'crates/**'

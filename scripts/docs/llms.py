@@ -35,8 +35,15 @@ _GATED: tuple[tuple[re.Pattern[str], tuple[str, ...] | None], ...] = (
     (re.compile(r"\bpackages/slopvac-plugin(?![\w-])"), ("python",)),
     (re.compile(r"\bpackages/slopvac-plugin-ts(?![\w-])"), ("typescript",)),
     (re.compile(r"\bslopvac-plugin-conformance\b"), ("python",)),
-    (re.compile(r"\bpip install\b[^\n]*\bslopvac-plugin\b"), ("python",)),
-    (re.compile(r"\bPython SDK\b|\bplugin SDK\b", re.I), ("python",)),
+    (re.compile(r"\bpip install\b[^\n]*\bslopvac-plugin(?![\w-])"), ("python",)),
+    (re.compile(r"\bcargo add\b[^\n]*\bslopvac-plugin(?![\w-])"), ("rust",)),
+    (re.compile(r"@slopvac/plugin\b"), ("typescript",)),
+    # An SDK named by its language lifts with that language.
+    (re.compile(r"\bRust SDK\b", re.I), ("rust",)),
+    (re.compile(r"\bPython SDK\b", re.I), ("python",)),
+    (re.compile(r"\bTypeScript SDK\b", re.I), ("typescript",)),
+    # A generic "plugin SDK" lifts once any SDK language is published.
+    (re.compile(r"\bplugin SDK\b", re.I), ("rust", "python", "typescript")),
 )
 FORBIDDEN = tuple(rx for rx, _ in _GATED)
 SDK_SECTIONS = (

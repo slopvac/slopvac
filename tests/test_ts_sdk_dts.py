@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import filecmp
 import importlib.util
+import os
 import shutil
 import subprocess
 import sys
@@ -35,8 +36,14 @@ def test_the_entry_runs_the_clean_emit_and_reads_every_typescript_input() -> Non
         assert f"packages/slopvac-plugin-ts/{name}" in entry.inputs
 
 
-@pytest.mark.skipif(not TSC.exists() or shutil.which("node") is None, reason="npm ci has not run")
 def test_a_declaration_without_a_source_is_removed_by_the_emit(tmp_path: Path) -> None:
+    ready = TSC.exists() and shutil.which("node") is not None
+    if not ready:
+        # The generated job installs the pinned compiler first and sets the variable, so a
+        # missing compiler there fails the check instead of hiding the regression.
+        if os.environ.get("SLOPVAC_REQUIRE_TSC"):
+            pytest.fail("SLOPVAC_REQUIRE_TSC is set, but node or the pinned tsc is missing: npm ci did not run")
+        pytest.skip("npm ci has not run")
     package = tmp_path / "pkg"
     package.mkdir()
     for name in ("src", "scripts", "tsconfig.json", "tsconfig.dts.json", "package.json"):
