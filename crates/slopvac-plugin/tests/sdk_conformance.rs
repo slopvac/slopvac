@@ -14,6 +14,7 @@
 
 #[cfg(test)]
 mod table {
+    use std::collections::HashMap;
     use std::io::{BufReader, PipeReader, PipeWriter, Write};
     use std::sync::mpsc::{Receiver, channel};
 
@@ -279,32 +280,70 @@ mod table {
         }
     }
 
+    /// How long a handler holds a request that the host cancels. The host sends the cancel
+    /// right behind the request, so the driver has answered by the time the handler returns.
+    const HOLD: std::time::Duration = std::time::Duration::from_millis(500);
+
+    /// A case's handler: the default act, the act of each document the case names, and
+    /// whether the handler holds its request.
+    #[derive(Clone)]
+    struct Acts {
+        default: Act,
+        by_id: HashMap<String, Act>,
+        hold: bool,
+    }
+
+    impl Acts {
+        fn of(case: &Value) -> Self {
+            let by_id = case.get("by_document").and_then(Value::as_object);
+            Self {
+                default: Act::of(case),
+                by_id: by_id.map_or_else(HashMap::new, |m| {
+                    m.iter()
+                        .map(|(id, act)| (id.clone(), Act::of(act)))
+                        .collect()
+                }),
+                hold: case.get("cancel").is_some(),
+            }
+        }
+
+        fn pick(&self, id: &str) -> &Act {
+            if self.hold {
+                std::thread::sleep(HOLD);
+            }
+            self.by_id.get(id).unwrap_or(&self.default)
+        }
+    }
+
     /// The plugin of every case: one hook per case, named by the case id.
     fn plugin_of(cases: &[Value]) -> Plugin {
         let mut plugin = Plugin::new("conformance", "1").unwrap();
         for case in cases {
             let id = case["id"].as_str().unwrap();
             let hook = case["hook"].as_str().unwrap();
-            let act = Act::of(case);
+            let acts = Acts::of(case);
             plugin = match hook {
-                "tagger" => plugin.tagger(id, &[], move |_: &Document, _: &Context| {
-                    act.reply()
+                "tagger" => plugin.tagger(id, &[], move |d: &Document, _: &Context| {
+                    acts.pick(&d.id)
+                        .reply()
                         .and_then(|v| attempt(|| list(v).iter().map(tag).collect()))
                 }),
-                "extractor" => plugin.extractor(id, &[], move |_: &Document, _: &Context| {
-                    act.reply()
+                "extractor" => plugin.extractor(id, &[], move |d: &Document, _: &Context| {
+                    acts.pick(&d.id)
+                        .reply()
                         .and_then(|v| attempt(|| list(v).iter().map(segment).collect()))
                 }),
-                "fixer" => plugin.fixer(id, move |_: &Document, _: &[Finding], _: &Context| {
-                    act.reply()
+                "fixer" => plugin.fixer(id, move |d: &Document, _: &[Finding], _: &Context| {
+                    acts.pick(&d.id)
+                        .reply()
                         .and_then(|v| attempt(|| list(v).iter().map(edit).collect()))
                 }),
-                "scorer" => plugin.scorer(id, move |_: &Document, _: &[Finding], _: &Context| {
-                    act.reply().and_then(|v| attempt(|| num(v)))
+                "scorer" => plugin.scorer(id, move |d: &Document, _: &[Finding], _: &Context| {
+                    acts.pick(&d.id).reply().and_then(|v| attempt(|| num(v)))
                 }),
                 "reporter" => {
                     plugin.reporter(id, move |_: &Value, _: &Map<String, Value>, _: &Context| {
-                        act.reply().and_then(|v| {
+                        acts.pick("").reply().and_then(|v| {
                             attempt(|| {
                                 let m = obj(v, &["output", "media_type"]);
                                 let rendered = Rendered::new(string(req(m, "output")));
@@ -319,8 +358,8 @@ mod table {
                     })
                 }
                 "provider" => {
-                    plugin.provider(id, move |_: &Item, _: Task, _: &str, _: &Context| {
-                        act.reply().and_then(|v| {
+                    plugin.provider(id, move |i: &Item, _: Task, _: &str, _: &Context| {
+                        acts.pick(&i.id).reply().and_then(|v| {
                             attempt(|| {
                                 let m = obj(v, &["text", "model"]);
                                 slopvac_plugin::Completion::new(
@@ -335,15 +374,16 @@ mod table {
                     id,
                     &[],
                     move |_: &str, _: &Map<String, Value>, _: &Context| {
-                        act.reply()
+                        acts.pick("")
+                            .reply()
                             .and_then(|v| attempt(|| list(v).iter().map(recipe_file).collect()))
                     },
                 ),
                 "binary-extractor" => plugin.binary_extractor(
                     id,
                     &["docx"],
-                    move |_: &BinaryDocument, _: &Context| {
-                        act.binary_reply().and_then(|v| {
+                    move |d: &BinaryDocument, _: &Context| {
+                        acts.pick(&d.id).binary_reply().and_then(|v| {
                             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                                 binary_outcome(v)
                             }))
@@ -392,7 +432,7 @@ mod table {
         }
 
         /// `initialize` with the table's limits; the reply, then `initialized`.
-        fn initialize(&mut self, limits: &Value) -> Value {
+        fn initialize(&mut self, limits: &Value, offline: bool) -> Value {
             self.send(
                 &json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
                 "protocolVersion": 1, "hostInfo": {"name": "t", "version": "1"},
@@ -400,7 +440,7 @@ mod table {
                     "hooks": ["tagger", "extractor", "fixer", "scorer", "reporter", "provider",
                                "recipe", "binary-extractor"],
                     "features": ["document-path", "x-extra"]},
-                "offline": false,
+                "offline": offline,
                 "limits": limits}}),
             );
             let reply = self.next().expect("an initialize reply");
@@ -449,7 +489,8 @@ mod table {
                "slopvac_code": error["data"]["slopvac_code"]})
     }
 
-    /// What one response says, as the table spells an expectation.
+    /// The entries of a batch reply with their ids, or the one outcome of a reply that has no
+    /// entries or of a request that failed, as the table spells an expectation.
     fn observe(kind: &str, response: &Value) -> Value {
         if let Some(error) = response.get("error") {
             return error_outcome("request", error);
@@ -458,24 +499,63 @@ mod table {
         if matches!(kind, "reporter" | "recipe") {
             return json!({"verdict": "ok", "value": normal(result)});
         }
-        let mut entry = result["results"][0].clone();
-        if let Some(error) = entry.get("error") {
-            return error_outcome("document", error);
-        }
-        let members = entry.as_object_mut().unwrap();
-        members.remove("document");
-        members.remove("item");
-        json!({"verdict": "ok", "value": normal(&entry)})
+        let entries = result["results"].as_array().expect("a results array");
+        Value::Array(entries.iter().map(entry_outcome).collect())
     }
 
-    #[test]
-    fn the_rust_sdk_gives_every_table_case_its_outcome() {
-        let table = table();
-        let cases = table["cases"].as_array().unwrap();
-        let mut host = Host::start(plugin_of(cases));
-        host.initialize(&table["limits"]);
-        let mut wrong = Vec::new();
-        for (n, case) in (2_u64..).zip(cases) {
+    fn entry_outcome(entry: &Value) -> Value {
+        let id = entry.get("document").or_else(|| entry.get("item")).cloned();
+        let mut outcome = if let Some(error) = entry.get("error") {
+            error_outcome("document", error)
+        } else {
+            let mut members = entry.as_object().unwrap().clone();
+            members.remove("document");
+            members.remove("item");
+            json!({"verdict": "ok", "value": normal(&Value::Object(members))})
+        };
+        outcome["id"] = id.unwrap_or(Value::Null);
+        outcome
+    }
+
+    /// What a case expects of the whole reply: its `expect` for a request-level outcome or a
+    /// single-value hook, otherwise one outcome per request entry, each with its id, in order.
+    fn expected(case: &Value) -> Value {
+        let expect = expand(&case["expect"]);
+        let kind = case["hook"].as_str().unwrap();
+        if matches!(kind, "reporter" | "recipe") || expect["level"] == "request" {
+            return expect;
+        }
+        let params = &case["params"];
+        let ids: Vec<&Value> = params["documents"]
+            .as_array()
+            .or_else(|| params["items"].as_array())
+            .expect("a batch case lists documents or items")
+            .iter()
+            .map(|d| &d["id"])
+            .collect();
+        let outcomes = match expect {
+            Value::Array(outcomes) => outcomes,
+            one => vec![one; ids.len()],
+        };
+        assert_eq!(outcomes.len(), ids.len(), "{}", case["id"]);
+        Value::Array(
+            ids.into_iter()
+                .zip(outcomes)
+                .map(|(id, mut outcome)| {
+                    outcome["id"] = id.clone();
+                    outcome
+                })
+                .collect(),
+        )
+    }
+
+    /// Serve every case in `cases` that is, or is not, offline, on one session.
+    fn serve_cases(table: &Value, offline: bool, wrong: &mut Vec<String>) {
+        let all = table["cases"].as_array().unwrap();
+        let mut host = Host::start(plugin_of(all));
+        host.initialize(&table["limits"], offline);
+        let mine = all.iter().filter(|c| c.get("offline").is_some() == offline);
+        for (n, case) in (2_u64..).zip(mine) {
             let id = case["id"].as_str().unwrap();
             let kind = case["hook"].as_str().unwrap();
             let (method, key) = method_of(kind);
@@ -483,18 +563,67 @@ mod table {
             let hook_id = case.get("hook_id").and_then(Value::as_str).unwrap_or(id);
             params[key] = json!(hook_id);
             host.send(&json!({"jsonrpc": "2.0", "id": n, "method": method, "params": params}));
+            if case.get("cancel").is_some() {
+                host.send(&json!({"jsonrpc": "2.0", "method": "$/cancelRequest",
+                                  "params": {"id": n}}));
+            }
             let response = host.next().expect("a response");
             assert_eq!(response["id"], json!(n), "{id}");
-            let observed = observe(kind, &response);
-            if normal(&observed) != normal(&expand(&case["expect"])) {
-                wrong.push(format!(
-                    "{id}: expected {} observed {observed}",
-                    expand(&case["expect"])
-                ));
+            let (observed, wanted) = (observe(kind, &response), expected(case));
+            if normal(&observed) != normal(&wanted) {
+                wrong.push(format!("{id}: expected {wanted} observed {observed}"));
             }
         }
         host.finish();
+    }
+
+    #[test]
+    fn the_rust_sdk_gives_every_table_case_its_outcome() {
+        let table = table();
+        let mut wrong = Vec::new();
+        serve_cases(&table, false, &mut wrong);
+        serve_cases(&table, true, &mut wrong);
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// The table's error codes and its `lifecycle_codes` are every code of the contract.
+    #[test]
+    fn the_table_accounts_for_every_error_code_of_the_contract() {
+        let table = table();
+        let docs = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../docs/contract/plugin-protocol.md"
+        ))
+        .unwrap();
+        let mut in_contract = std::collections::BTreeSet::new();
+        for line in docs.lines() {
+            let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+            if let [_, code, name, ..] = cells.as_slice()
+                && code.starts_with("-32")
+            {
+                in_contract.insert(format!("{code} {}", name.trim_matches('`')));
+            }
+        }
+        let mut in_table: std::collections::BTreeSet<String> = table["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|c| match &c["expect"] {
+                Value::Array(all) => all.clone(),
+                one => vec![one.clone()],
+            })
+            .filter(|e| e["verdict"] == "error")
+            .map(|e| format!("{} {}", e["code"], e["slopvac_code"].as_str().unwrap()))
+            .collect();
+        for (code, name) in table["lifecycle_codes"].as_object().unwrap() {
+            in_table.insert(format!("{code} {}", name.as_str().unwrap()));
+        }
+        // A plugin's own code, such as `my-error`, is not a contract code.
+        let missing: Vec<_> = in_contract.difference(&in_table).collect();
+        assert!(
+            missing.is_empty(),
+            "no case or lifecycle entry for {missing:?}"
+        );
     }
 
     // --- manifests ------------------------------------------------------------------------------
@@ -570,7 +699,7 @@ mod table {
                 Err(e) => json!({"verdict": "refused", "message": e.to_string()}),
                 Ok(plugin) => {
                     let mut host = Host::start(plugin);
-                    let reply = host.initialize(&table["limits"]);
+                    let reply = host.initialize(&table["limits"], false);
                     host.finish();
                     json!({"verdict": "ok", "initialize": normal(&reply["result"])})
                 }

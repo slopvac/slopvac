@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, BinaryIO, cast
@@ -149,8 +150,12 @@ def raised(r: dict[str, JSON]) -> BaseException:
     raise AssertionError(r)
 
 
-def handler(case: dict[str, JSON]) -> Callable[..., JSON]:
-    """The case's handler: it raises the case's error or returns its value, built per kind."""
+HOLD_SECONDS = 0.5
+
+
+def act(case: dict[str, JSON]) -> Callable[..., JSON]:
+    """The act of a case or of one of its documents: raise the error or return the value,
+    built per kind."""
     reply = expand(case["reply"]) if "reply" in case else None
     if "raise" in case:
         error = raised(case["raise"])
@@ -175,6 +180,24 @@ def handler(case: dict[str, JSON]) -> Callable[..., JSON]:
         return build(reply)
 
     return answers
+
+
+def handler(case: dict[str, JSON]) -> Callable[..., JSON]:
+    """The case's handler: the act of the document it is called for, else the case's own. A
+    cancelled case holds its request until the host's cancel has been answered."""
+    default = act(case)
+    by_document = {
+        doc_id: act({"hook": case["hook"], **spec})
+        for doc_id, spec in case.get("by_document", {}).items()
+    }
+
+    def serves(first: JSON = None, *rest: JSON) -> JSON:
+        if "cancel" in case:
+            time.sleep(HOLD_SECONDS)
+        chosen = by_document.get(getattr(first, "id", None), default)
+        return chosen(first, *rest)
+
+    return serves
 
 
 def plugin_of(cases: list[dict[str, JSON]]) -> Plugin:
@@ -221,7 +244,7 @@ class Host:
         body = read_frame(cast(BinaryIO, self._read), lambda: 1 << 24)
         return None if body is None else json.loads(body)
 
-    def initialize(self, limits: JSON) -> JSON:
+    def initialize(self, limits: JSON, offline: bool = False) -> JSON:
         self.send(
             {
                 "jsonrpc": "2.0",
@@ -234,7 +257,7 @@ class Host:
                         "hooks": list(METHODS),
                         "features": ["document-path", "x-extra"],
                     },
-                    "offline": False,
+                    "offline": offline,
                     "limits": limits,
                 },
             }
@@ -266,18 +289,38 @@ def error_outcome(level: str, error: JSON) -> JSON:
     }
 
 
+def entry_outcome(entry: JSON) -> JSON:
+    entry = dict(entry)
+    entry_id = entry.pop("document", None) or entry.pop("item", None)
+    if "error" in entry:
+        return {**error_outcome("document", entry["error"]), "id": entry_id}
+    entry.pop("item", None)
+    return {"verdict": "ok", "value": entry, "id": entry_id}
+
+
 def observe(kind: str, response: JSON) -> JSON:
+    """The one outcome of a failed request or a single-value hook, else every entry of the
+    reply with its id, in order."""
     if "error" in response:
         return error_outcome("request", response["error"])
     result = response["result"]
     if kind in ("reporter", "recipe"):
         return {"verdict": "ok", "value": result}
-    entry = dict(result["results"][0])
-    if "error" in entry:
-        return error_outcome("document", entry["error"])
-    entry.pop("document", None)
-    entry.pop("item", None)
-    return {"verdict": "ok", "value": entry}
+    return [entry_outcome(entry) for entry in result["results"]]
+
+
+def expected(case: dict[str, JSON]) -> JSON:
+    """What the case expects of the whole reply, one outcome with its id per request entry."""
+    expect = expand(case["expect"])
+    if case["hook"] in ("reporter", "recipe") or (
+        isinstance(expect, dict) and expect.get("level") == "request"
+    ):
+        return expect
+    params = case["params"]
+    ids = [d["id"] for d in params.get("documents", params.get("items"))]
+    outcomes = expect if isinstance(expect, list) else [expect] * len(ids)
+    assert len(outcomes) == len(ids), case["id"]
+    return [{**outcome, "id": i} for i, outcome in zip(ids, outcomes, strict=True)]
 
 
 def within(seconds: float, fn: Callable[[], None]) -> None:
@@ -303,24 +346,32 @@ def table() -> dict[str, JSON]:
     return json.loads(TABLE.read_text(encoding="utf-8"))
 
 
-def test_the_python_sdk_gives_every_table_case_its_outcome(table: dict[str, JSON]) -> None:
+def serve_cases(table: dict[str, JSON], offline: bool, wrong: list[str]) -> None:
+    """Serve the table's cases that are, or are not, offline on one session."""
     cases = table["cases"]
+    host = Host(plugin_of(cases))
+    host.initialize(table["limits"], offline)
+    mine = [c for c in cases if ("offline" in c) == offline]
+    for n, case in enumerate(mine, start=2):
+        method, key = METHODS[case["hook"]]
+        params = {**case.get("params", {}), key: case.get("hook_id", case["id"])}
+        host.send({"jsonrpc": "2.0", "id": n, "method": method, "params": params})
+        if "cancel" in case:
+            host.send({"jsonrpc": "2.0", "method": "$/cancelRequest", "params": {"id": n}})
+        response = host.next()
+        assert response["id"] == n, case["id"]
+        observed, wanted = observe(case["hook"], response), expected(case)
+        if observed != wanted:
+            wrong.append(f"{case['id']}: expected {wanted} observed {observed}")
+    host.finish()
+
+
+def test_the_python_sdk_gives_every_table_case_its_outcome(table: dict[str, JSON]) -> None:
     wrong: list[str] = []
 
     def run() -> None:
-        host = Host(plugin_of(cases))
-        host.initialize(table["limits"])
-        for n, case in enumerate(cases, start=2):
-            method, key = METHODS[case["hook"]]
-            params = {**case.get("params", {}), key: case.get("hook_id", case["id"])}
-            host.send({"jsonrpc": "2.0", "id": n, "method": method, "params": params})
-            response = host.next()
-            assert response["id"] == n, case["id"]
-            observed = observe(case["hook"], response)
-            expected = expand(case["expect"])
-            if observed != expected:
-                wrong.append(f"{case['id']}: expected {expected} observed {observed}")
-        host.finish()
+        serve_cases(table, False, wrong)
+        serve_cases(table, True, wrong)
 
     within(30, run)
     assert not wrong, "\n".join(wrong)
@@ -357,15 +408,21 @@ def test_the_python_sdk_gives_every_table_manifest_its_outcome(table: dict[str, 
             try:
                 plugin = manifest_plugin(manifest["plugin"])
             except ValueError as exc:
-                observed = {"verdict": "refused", "message": str(exc)}
+                # The refusal's type is the contract. Only a limit's refusal has to name the
+                # limit; the rest of the wording may change.
+                observed = {"verdict": "refused"}
+                if manifest.get("names", str(exc)) not in str(exc):
+                    wrong.append(f"{manifest['id']}: {exc} does not name {manifest['names']}")
             else:
                 host = Host(plugin)
                 reply = host.initialize(table["limits"])
                 host.finish()
                 observed = {"verdict": "ok", "initialize": reply["result"]}
-            if observed != manifest["expect"]:
+            expect = manifest["expect"]
+            wanted = {"verdict": "refused"} if expect["verdict"] == "refused" else expect
+            if observed != wanted:
                 wrong.append(
-                    f"{manifest['id']}: expected {manifest['expect']} observed {observed}"
+                    f"{manifest['id']}: expected {wanted} observed {observed}"
                 )
 
     within(30, run)

@@ -9,9 +9,23 @@ wire with the case's `expect`:
 
 - `cases`: a hook kind, the request `params`, and either the `reply` the handler returns or the
   error it `raise`s. An error expectation names the `level` (`request`, or `document` for the
-  one entry of a batch), the numeric `code` and the `slopvac_code`. A success names the `value`.
+  entry of a batch), the numeric `code` and the `slopvac_code`. A success names the `value`.
+  A batch hook's `expect` is one outcome for every document, or a list with one outcome per
+  document. Each SDK compares the whole ordered list of entries, ids included, so a dropped,
+  reordered or misattributed entry fails. `by_document` gives a document of the batch its own
+  `reply` or `raise`, which is how a case has one document fail beside one that succeeds.
+- `offline: true` runs the case on a session that the host initialized offline. `cancel: true`
+  has the host send `$/cancelRequest` right behind the request, and the handler holds the
+  request for half a second, so the driver answers `request-cancelled` first.
 - `manifests`: a plugin's name, version, limits, features and hooks. A valid one expects the
-  `initialize` reply. A refused one expects the driver's refusal message.
+  `initialize` reply. A refused one expects a refusal. The Rust SDK compares the driver's
+  message. The Python and TypeScript SDKs compare only that the construction is refused, plus
+  `names`, a limit's name that its refusal must contain, so a rewording of other refusals
+  does not fail them.
+- `lifecycle_codes`: the error codes of `docs/contract/plugin-protocol.md` that no hook handler
+  can return, because the driver sends them for framing, the handshake or method dispatch. Every
+  other code of the contract appears in a case, and the Rust test
+  `the_table_accounts_for_every_error_code_of_the_contract` fails when one has neither.
 - A `reply` or an `expect` may hold `{"$repeat": n, "of": x}` (an array element repeated),
   `{"$str": s, "$repeat": n}` (a long string) and `{"$float": "nan" | "inf"}`.
 - `skip` names an SDK and the reason a case cannot run there. TypeScript positions are UTF-16

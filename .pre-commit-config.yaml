@@ -110,6 +110,15 @@ repos:
         language: system
         pass_filenames: false
         files: ^(scripts/sync_release_please_crates\.py|release-please-config\.json|\.release-please-manifest\.json|plugins/.*|Cargo\.toml|crates/[^/]+/Cargo\.toml|(fuzz|crates/[^/]+/fuzz)/Cargo\.lock)$
+      # The TypeScript SDK's strict type check, the one CI runs in the generated job. About one
+      # second, so it runs at commit time.
+      - id: ts-sdk-typecheck
+        name: TypeScript SDK type check
+        entry: scripts/ts-sdk-typecheck.sh
+        language: system
+        pass_filenames: false
+        files: >-
+          ^packages/slopvac-plugin-ts/(src/.*\.ts|api/.*\.d\.ts|tsconfig[^/]*\.json|package(-lock)?\.json)$
       - id: generated
         name: generated files
         entry: python3 scripts/generated.py --changed

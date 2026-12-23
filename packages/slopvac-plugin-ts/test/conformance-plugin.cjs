@@ -87,9 +87,9 @@ function inUnits(reply, text) {
   );
 }
 
-/** The case's handler: it throws the case's error or returns its value, with the spans of a
- * text hook in the document's own units. */
-function handlerOf(c) {
+/** The act of a case or of one of its documents: throw its error or return its value, with
+ * the spans of a text hook in the document's own units. */
+function actOf(c) {
   if (c.raise !== undefined) {
     const error = raised(c.raise);
     return () => {
@@ -98,6 +98,24 @@ function handlerOf(c) {
   }
   const reply = expand(c.reply ?? null);
   return (doc) => (doc !== null && typeof doc === "object" && typeof doc.text === "string" ? inUnits(reply, doc.text) : reply);
+}
+
+/** How long a handler holds a request that the host cancels. The host sends the cancel right
+ * behind the request, so the driver has answered by the time the handler returns. */
+const HOLD_MS = 500;
+
+/** The case's handler: the act of the document it is called for, else the case's own. */
+function handlerOf(c) {
+  const byDocument = new Map(
+    Object.entries(c.by_document ?? {}).map(([id, spec]) => [id, actOf(spec)]),
+  );
+  const fallback = actOf(c);
+  const act = (doc) => (byDocument.get(doc?.id) ?? fallback)(doc);
+  if (c.cancel === undefined) return act;
+  return async (doc) => {
+    await new Promise((resolve) => setTimeout(resolve, HOLD_MS));
+    return act(doc);
+  };
 }
 
 /** Register `hook` on `plugin` with `handler`. */
@@ -148,7 +166,7 @@ if (mode === "cases") {
     try {
       manifestPlugin(id).run();
     } catch (e) {
-      line = { id, message: e.message };
+      line = { id, message: e.message, type: e.constructor.name };
     }
     process.stderr.write(`${JSON.stringify(line)}\n`);
   }
