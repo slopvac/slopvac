@@ -8,7 +8,7 @@ Worked examples of each tool live in [`crates/slopvac/tests/testing_toolkit.rs`]
 
 | Need | Tool | Where |
 |---|---|---|
-| Run tests | `cargo nextest run` | Everywhere. Pull requests run `--profile ci-pr`, narrowed to the tests their change can affect, in one leg for a selection of three crates or fewer and six shards otherwise, which leaves out the heavy tests in `.config/nextest.toml`; the merge queue runs `--profile ci` in six shards, heavy tests included. Each shard builds its tests from the warm rust-cache that `Rust cache warm-up` saves on `main`; nightly and every release candidate run `--profile ci`, the whole suite on every platform leg. Neither profile runs `slopvac-plugin-node::conformance`, the TypeScript SDK referee, because those runners install no Bun: the `ts-referee` profile runs it in `.github/workflows/ts-sdk-referee.yml`, nightly and in the release gate. Neither profile runs `slopvac::validation_plugins`, the validation plugins of `examples/validation-plugins`, either. `.github/workflows/validation-plugins.yml` runs the `vp-pr` profile on a pull request and the `vp` profile nightly. |
+| Run tests | `cargo nextest run` | Everywhere. Pull requests run `--profile ci-pr`, narrowed to the tests their change can affect, in one leg for a selection of three crates or fewer and six shards otherwise, which leaves out the heavy tests in `.config/nextest.toml`; the merge queue runs `--profile ci` in six shards, heavy tests included. Each shard builds its tests from the warm rust-cache that `Rust cache warm-up` saves on `main`; nightly and every release candidate run `--profile ci`: the whole suite on linux-x64, and on the other platform legs the [OS surface](#os-surface) nightly and the whole suite on a release candidate. Neither profile runs `slopvac-plugin-node::conformance`, the TypeScript SDK referee, because those runners install no Bun: the `ts-referee` profile runs it in `.github/workflows/ts-sdk-referee.yml`, nightly and in the release gate. Neither profile runs `slopvac::validation_plugins`, the validation plugins of `examples/validation-plugins`, either. `.github/workflows/validation-plugins.yml` runs the `vp-pr` profile on a pull request and the `vp` profile nightly. |
 | Doctests | `cargo test --doc` | nextest does not run them. |
 | Command-line behaviour | snapbox | `crates/<crate>/tests/*.rs`, driving the built binary. |
 | Large or structured output | insta | Beside the test, in `snapshots/`. |
@@ -22,6 +22,42 @@ Worked examples of each tool live in [`crates/slopvac/tests/testing_toolkit.rs`]
 - Use the lowest level that catches the fault. Unit tests sit next to the code; the binary is tested from `tests/`.
 - Never edit a snapshot or an expected value just to pass. Read the diff, decide which side is wrong, then change that side.
 - Do not snapshot text that changes with every edit, such as timestamps or absolute paths. Redact it first.
+
+## OS surface
+
+linux-x64 runs the whole suite. Each other platform leg runs only the tests of the code that behaves differently there, plus a build of those targets for its platform. [`scripts/ci/os_surface.py`](../scripts/ci/os_surface.py) holds the units; test.yml's `rust-os` job and heavy.yml read it. Print a leg's selection with `python3 scripts/ci/os_surface.py args macos-arm64`.
+
+| Leg | Unit | Tests | Why it differs there |
+|---|---|---|---|
+| macos-arm64 | `slopvac-plugins` | all | Process control (pidfd, `/proc`, subreaper, rlimits), the run copy and extraction branch on `target_os`. Most macOS-only CI failures were here: `extract::single_read_tests`, `runner_start`, `sync`. |
+| macos-arm64 | `slopvac-fs` | all | ACLs: the extended ACL on macOS, the POSIX ACL attributes on Linux. |
+| macos-arm64 | `slopvac-engine` | unit tests, `fix_file`, `diagram_eval_example`, `private_dir` | The commit's ACL checks branch on `target_os`. `fix_file` holds macOS-only cases; the FIFO refusal of `diagram_eval_example` failed on macOS only. |
+| macos-arm64 | `slopvac-update` | all | The update lock reads `/proc/locks` on Linux only; the release target depends on the platform. |
+| macos-arm64 | `slopvac-pcre2` | all | The vendored C library and its JIT, which maps memory differently on Apple silicon. |
+| macos-arm64 | `slopvac-agents` | `setup_safety`, only `a_deep_project_with_a_short_root_still_removes_with_an_outside_peer` | macOS has its own path limit and resolves symlinks differently, which a Linux run cannot prove. |
+| macos-arm64 | `slopvac-migrate` | `extends_bounds` | The file system ignores case, so an `extends` spelled in another case resolves. |
+| macos-arm64 | `slopvac` | unit tests, `open`, `format_shorthands`, `plugins_author` | The opener (`open` or `xdg-open`) and the umask probe of `plugins new`. |
+| linux-arm64 | `slopvac-pcre2` | all | PCRE2's JIT has its own aarch64 code generator. |
+| linux-arm64 | `slopvac-comments` | all | The tree-sitter grammars are C, where `char` is unsigned on aarch64 Linux. |
+| linux-arm64, linux-x64-musl | `slopvac-engine`, `slopvac-rules`, `slopvac` | `golden`, `core_rules`, `engine::jit_parity_tests` | The rules end to end on the platform's regex engine: the aarch64 JIT, or the interpreter on musl. |
+| linux-x64-musl | `slopvac-plugins` | all | Process spawning and descriptor limits go through musl's libc; `launcher` and `binary_extract` failed on musl only. |
+| linux-x64-musl | `slopvac-pcre2` | all | PCRE2 builds without its JIT on musl. |
+| linux-x64-musl | `slopvac-update` | all | A static build picks the musl release archive. |
+
+linux-arm64-musl runs the units of linux-arm64 and linux-x64-musl together.
+
+Read and dropped: `cfg(unix)` code that calls the same POSIX interface on Linux and macOS (`slopvac-agents` apart from that test, `slopvac-styles`, `slopvac-plugin`, `slopvac-plugin-loader`, `slopvac-migrate`'s symlinks), `slopvac-lsp` (one Linux-only test of non-UTF-8 names), Windows-only code (`slopvac-config`, `slopvac-update`'s Windows paths; 3.0 has no Windows leg), and tests that a `target_os` condition only turns off. The cdylibs `slopvac-plugin-py` and `slopvac-plugin-node` build per platform in wheels.yml and the SDK workflows. `tests/test_ci_os_surface.py` fails when a crate whose sources name a target OS, libc or architecture is in no leg and not listed in `NOT_OS_SURFACE`.
+
+When a leg runs:
+
+| Event | linux-arm64, linux-x64-musl | macos-arm64, linux-arm64-musl |
+|---|---|---|
+| Pull request | When a changed file is in its units, a known input of its tests, a root config file, a lockfile, a workflow or an unclassified path | Never |
+| Merge queue | The same rule | The same rule |
+| Nightly | Always, the OS surface | Always, the OS surface |
+| Release candidate | Always, the whole suite | Always, the whole suite |
+
+`Rust macOS cross-check` and `Rust musl build` still build the affected crates for those targets on each Rust change (`RUST_AFFECTED`: the whole workspace when the scope is all, as in the merge queue), because a change to a crate can break code that only builds there. The macOS leg also runs clippy over the targets it tests.
 
 ## Conformance tests
 

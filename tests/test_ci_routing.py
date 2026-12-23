@@ -64,6 +64,8 @@ def test_every_path_class_is_a_changes_output_and_vice_versa():
         "plan",
         "stages",
         "heavy",
+        "os_legs",
+        "rust-os",
     }
     assert set(JOBS["changes"]["outputs"]) - scope_outputs == set(CLASSES)
 
@@ -1006,11 +1008,14 @@ EVENT_ONLY = {
     "heavy": "workflow_dispatch",
     "rust-cache-warm": "push",
 }
+# Gated jobs that the changed files route on every event, forced or not: the OS-surface legs
+# (scripts/ci/os_surface.py; tests/test_ci_os_surface.py checks their routing).
+DIFF_ROUTED = {"rust-os"}
 
 
 def every_suite(event: str) -> set[str]:
     """The gated jobs a forced run selects on `event`."""
-    jobs = set(PLAN_KEYS)
+    jobs = set(PLAN_KEYS) - DIFF_ROUTED
     jobs -= {job for job, only in EVENT_ONLY.items() if only != event}
     return jobs
 
@@ -1058,8 +1063,10 @@ def test_the_plan_step_passes_every_flag_and_the_scope():
         "RUST_TESTS_MODE",
         "RUST_TESTS_FILTER",
         "RUST_TESTS_PACKAGES",
+        "OS_LEGS",
     }
     assert set(PLAN_STEP["env"]) == declared
+    assert PLAN_STEP["env"]["OS_LEGS"] == "${{ steps.os.outputs.os_legs }}"
     for output in ("mode", "filter", "packages"):
         assert PLAN_STEP["env"][f"RUST_TESTS_{output.upper()}"] == (
             "${{ steps.tests.outputs.rust_tests_" + output + " }}"
@@ -1072,7 +1079,14 @@ def test_the_plan_step_passes_every_flag_and_the_scope():
     assert JOBS["changes"]["outputs"]["plan"] == "${{ steps.plan.outputs.plan }}"
     assert JOBS["changes"]["outputs"]["heavy"] == "${{ steps.plan.outputs.heavy }}"
     assert JOBS["changes"]["outputs"]["stages"] == "${{ steps.plan.outputs.stages }}"
-    for output in ("test-sdk", "test-tools", "test-contracts", "rust_parts", "rust_profile"):
+    for output in (
+        "test-sdk",
+        "test-tools",
+        "test-contracts",
+        "rust_parts",
+        "rust_profile",
+        "rust-os",
+    ):
         assert JOBS["changes"]["outputs"][output] == "${{ steps.plan.outputs." + output + " }}"
 
 
@@ -1099,9 +1113,9 @@ def test_the_plan_names_every_gated_job():
 
 LANES = {"test-sdk", "test-tools", "test-contracts"}
 # Plan outputs that a job or step condition reads as its own `changes` output: the heavy
-# tier and the pytest lanes (`test-tools` is also a plan key; the other two are parts of
-# the `pytest` job).
-PLAN_OUTPUTS = {"heavy", *LANES}
+# tier, the OS-surface legs and the pytest lanes (`test-tools` is also a plan key; the other
+# two are parts of the `pytest` job).
+PLAN_OUTPUTS = {"heavy", "rust-os", *LANES}
 RUST_JOBS = {
     "rust-static",
     "rust",
@@ -1153,14 +1167,50 @@ FLAG_SETS = [set(), {"force_all"}, *({flag} for flag in FLAG_ENV.values() if fla
 # the gate runs on (a push runs no gate).
 @pytest.mark.parametrize("event", ["pull_request", "merge_group", "workflow_dispatch"])
 @pytest.mark.parametrize("flags", FLAG_SETS, ids=lambda f: ",".join(sorted(f)) or "none")
-def test_the_plan_agrees_with_every_gated_job_condition(flags, event):
-    written, printed = run_plan_outputs(plan_env(flags, event))
+@pytest.mark.parametrize("os_legs", ["[]", '[{"name":"linux-arm64"}]'], ids=["no-os-legs", "os-legs"])
+def test_the_plan_agrees_with_every_gated_job_condition(flags, event, os_legs):
+    written, printed = run_plan_outputs(plan_env(flags, event) | {"OS_LEGS": os_legs})
     assert written is not None, printed
     plan = json.loads(written["plan"])
     # The `heavy` job and the pytest lanes read the plan's own outputs.
     outputs = flags | {key for key in PLAN_OUTPUTS if written[key] == "true"}
     for job, runs in plan.items():
         assert evaluate(JOBS[job]["if"], outputs, event) is runs, job
+
+
+def plan_outputs_file(env: dict[str, str]) -> dict[str, str]:
+    """The `key=value` lines ci_plan.py writes to GITHUB_OUTPUT for `env`."""
+    with tempfile.TemporaryDirectory() as where:
+        out = Path(where) / "github-output"
+        out.write_text("")
+        env = {**env, "GITHUB_OUTPUT": str(out)}
+        env["RUST_TESTS_MODE"] = unnarrowed_mode(env)
+        subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "ci" / "ci_plan.py")],
+            env={**os.environ, **env},
+            capture_output=True,
+            check=True,
+        )
+        lines = out.read_text().splitlines()
+    return dict(line.split("=", 1) for line in lines if "=" in line)
+
+
+# The expected values are written out, not derived from the plan: a planner that always
+# answered false would let ci-gate accept skipped OS jobs.
+@pytest.mark.parametrize("event", ["pull_request", "merge_group"])
+@pytest.mark.parametrize(
+    ("os_legs", "runs"),
+    [("[]", False), ("", False), ('[{"name":"linux-arm64"}]', True)],
+    ids=["empty-matrix", "no-matrix", "one-leg"],
+)
+def test_rust_os_runs_exactly_when_the_os_matrix_has_a_leg(event, os_legs, runs):
+    env = plan_env(set(), event) | {"OS_LEGS": os_legs}
+    plan, printed = run_plan(env)
+    assert plan is not None, printed
+    assert plan["rust-os"] is runs
+    # The output the `rust-os` job condition reads (`needs.changes.outputs['rust-os']`).
+    assert plan_outputs_file(env)["rust-os"] == ("true" if runs else "false")
+    assert "needs.changes.outputs['rust-os'] == 'true'" in JOBS["rust-os"]["if"]
 
 
 # --- the heavy tier ----------------------------------------------------------
@@ -1368,7 +1418,9 @@ def test_no_gate_runs_on_a_push(job):
 
 FORCE_STEP = next(s for s in JOBS["changes"]["steps"] if s.get("id") == "force")
 # `heavy` is no diff-routed suite: it runs on a dispatch and the `ci:heavy` label only.
-ROUTED_JOBS = sorted(PLAN_KEYS - ALWAYS - {"codeql", "heavy", "rust-cache-warm"})
+ROUTED_JOBS = sorted(
+    PLAN_KEYS - ALWAYS - DIFF_ROUTED - {"codeql", "heavy", "rust-cache-warm"}
+)
 
 
 def force_all_for(event: str, routing_changed: bool, tmp_path: Path) -> str:
@@ -2983,6 +3035,7 @@ SLOW_KEYS = frozenset(
         "a11y",
         "action-contract",
         "codeql",
+        "rust-os",
         "heavy",
     }
 )
@@ -3051,6 +3104,7 @@ def test_the_plan_and_stages_are_written_side_by_side():
         "plan",
         "stages",
         "heavy",
+        "rust-os",
         *LANES,
         "rust_parts",
         "rust_parts_total",
@@ -3158,6 +3212,7 @@ def graph(
         **ALL_CLASSES,
         "heavy": "true" if heavy else "false",
         **dict.fromkeys(LANES, "true"),
+        "rust-os": "true",
         "rust_tests_mode": "all",
     }
     outputs = {"changes": changes}

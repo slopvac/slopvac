@@ -161,8 +161,9 @@ jobs:
       - name: Migration end-to-end
         run: cargo nextest run --workspace --no-tests=fail -E 'test(/^migration_e2e::/)'
 
-  # The heavy test tier: the Rust suite on linux-arm64, the musl targets and macOS, which
-  # pull requests and the merge queue do not run (test.yml tests linux-x64). Candidates
+  # The heavy test tier: the whole Rust suite on linux-x64, linux-arm64, the musl targets and
+  # macOS (`scope: full`). Pull requests and the merge queue run only the OS surface of the
+  # legs other than linux-x64 (test.yml `rust-os`). Candidates
   # only, dry runs included: a stable tag ships the tree of a candidate whose run passed
   # it. A failed leg fails this run, so the candidate does not pass, and the PyPI upload
   # waits for it. The job id is `heavy`, so its gate is `heavy / heavy-gate`.
@@ -174,6 +175,9 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/heavy.yml
+    # Every shipped target runs the whole suite on a candidate, not only its OS surface.
+    with:
+      scope: full
 
   wheels:
     name: Wheels

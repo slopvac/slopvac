@@ -2,12 +2,14 @@
 name: heavy
 
 # The heavy test tier (T3 in sjors-agentic/ci-workflows docs/test-tiers.md): the whole Rust
-# suite on every platform leg. Pull requests and the merge queue test linux-x64 in test.yml
-# only: pull requests run the `ci-pr` nextest profile, which leaves out the heavy tests
+# suite on linux-x64, and on every other platform leg its OS surface, or the whole suite with
+# `scope: full`. Pull requests and the merge queue run the whole suite on linux-x64 in
+# test.yml, and the OS surface of the other legs that a change touches (test.yml `rust-os`):
+# pull requests run the `ci-pr` nextest profile, which leaves out the heavy tests
 # (.config/nextest.toml), and the queue runs the `ci` profile in six shards. The linux-x64
 # legs here run the `ci` profile, so they run those
 # heavy tests too, as does the merge queue: here they run nightly and on every release candidate. The other
-# legs ran in the merge queue before and made up most of its wall time. Three workflows
+# legs ran their whole suite in the merge queue before and made up most of its wall time. Three workflows
 # call this one, each from a job with the id `heavy`, so the gate job below is `heavy / heavy-gate` in every run:
 #
 # - test.yml, on a manual dispatch only (scripts/ci/ci_plan.py). Its
@@ -19,9 +21,13 @@ name: heavy
 #   passed candidate, so the stable provenance gate (scripts/release_provenance.py)
 #   refuses to promote its tree. A stable tag runs no heavy tier: its candidate did.
 #
-# Its one input, `gate` (default true), turns the `heavy-gate` job off for test.yml. Every leg runs on the hosted
+# Its input `gate` (default true) turns the `heavy-gate` job off for test.yml. Every leg runs on the hosted
 # image its matrix row names.
-# Every leg tests the whole workspace: the heavy tier takes no path filter. A pull
+# The linux-x64 legs test the whole workspace. The other legs test their OS surface
+# (scripts/ci/os_surface.py, docs/testing-rust.md#os-surface): the code that behaves
+# differently on that platform. The input `scope` is `surface` by default; publish-pypi.yml
+# passes `full`, so every release candidate runs the whole suite on every shipped target.
+# The heavy tier takes no path filter. A pull
 # request that edits this file runs it only with the `ci:heavy` label or a dispatch of
 # test.yml on its branch.
 # There is no native Windows leg: Windows CI returns with 3.x epic slopvac-8l4.18.8
@@ -34,6 +40,11 @@ on:
       gate:
         type: boolean
         default: true
+      # `surface`: the legs other than linux-x64 run their OS surface. `full`: every leg
+      # runs the whole workspace.
+      scope:
+        type: string
+        default: surface
 
 permissions: {}
 
@@ -59,9 +70,9 @@ jobs:
       # Report each platform on its own: one failing leg does not cancel the others.
       fail-fast: false
       matrix:
-        # linux-x64 and linux-x64-musl are split across two
-        # runners with nextest's hash partitions (`part` of `parts`). Each partition builds
-        # the test binaries itself. Legs without `part` run the whole suite.
+        # linux-x64 is split across two runners with nextest's hash partitions (`part` of
+        # `parts`). Each partition builds the test binaries itself. A row with `surface`
+        # runs that leg's OS surface unless `scope` is `full`, and then the whole suite.
         include:
           - name: linux-x64
             os: ubuntu-latest
@@ -73,24 +84,20 @@ jobs:
             parts: "2"
           - name: linux-arm64
             os: ubuntu-24.04-arm
+            surface: true
           - name: linux-x64-musl
             os: ubuntu-latest
             target: x86_64-unknown-linux-musl
             musl: true
-            part: "1"
-            parts: "2"
-          - name: linux-x64-musl
-            os: ubuntu-latest
-            target: x86_64-unknown-linux-musl
-            musl: true
-            part: "2"
-            parts: "2"
+            surface: true
           - name: linux-arm64-musl
             os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
             musl: true
+            surface: true
           - name: macos-arm64
             os: macos-latest
+            surface: true
             timeout: 90
     steps:
       - name: Checkout
@@ -114,11 +121,13 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
 
-      # Only a run on main saves, and only from the first partition of a split leg.
+      # Only a run on main saves, and only from the first partition of a split leg. A surface
+      # leg shares its cache with the same leg of test.yml's `rust-os` job, which restores it.
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: ${{ matrix.name }}
+          key: ${{ !matrix.surface && matrix.name || '' }}
+          shared-key: ${{ matrix.surface && format('os-{0}', matrix.name) || '' }}
           save-if: ${{ github.ref == 'refs/heads/main' && (!matrix.parts || matrix.part == '1') }}
 
       - name: Install cargo-nextest
@@ -154,7 +163,21 @@ jobs:
         if: matrix.name == 'linux-x64'
         run: echo "SLOPVAC_PYENV_LIVE=1" >> "$GITHUB_ENV"
 
+      # As in test.yml's `rust-os`: no other job lints macOS-only code natively.
+      - name: Clippy for macOS
+        if: matrix.surface && inputs.scope != 'full' && runner.os == 'macOS'
+        env:
+          LEG: ${{ matrix.name }}
+        run: python3 scripts/ci/os_surface.py clippy "$LEG" -- --locked -- -D warnings
+
+      - name: Test the OS surface
+        if: matrix.surface && inputs.scope != 'full'
+        env:
+          LEG: ${{ matrix.name }}
+        run: python3 scripts/ci/os_surface.py run "$LEG" -- --locked --profile ci --no-tests=fail
+
       - name: Test
+        if: ${{ !matrix.surface || inputs.scope == 'full' }}
         env:
           PARTITION: ${{ matrix.parts && format('--partition hash:{0}/{1}', matrix.part, matrix.parts) || '' }}
           # The Python binding is a cdylib, which the musl targets cannot produce; the
@@ -164,9 +187,10 @@ jobs:
           # shellcheck disable=SC2086
           cargo nextest run --workspace $EXCLUDE --locked --profile ci --no-tests=pass $PARTITION
 
-      # Doctests are not partitioned; the first partition of a split leg runs them.
+      # Doctests are not partitioned; the first partition of a split leg runs them. A surface
+      # run leaves them to linux-x64; a `full` run runs them on every leg.
       - name: Doctests
-        if: ${{ !matrix.parts || matrix.part == '1' }}
+        if: ${{ (!matrix.parts || matrix.part == '1') && (!matrix.surface || inputs.scope == 'full') }}
         env:
           EXCLUDE: ${{ matrix.musl && '--exclude slopvac-plugin-py' || '' }}
         run: |
