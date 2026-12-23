@@ -184,15 +184,12 @@ Detail and tool choice: [`testing-rust.md`](testing-rust.md).
 
 ## Complexity ratchet
 
-Cognitive complexity is capped at 15 per function. `task complexity` runs two tools. Run it before you push a change to code.
+Cognitive complexity is capped at 15 per function. The shared ci-workflows hygiene check (`complexity`, v3.7.0) measures every language with one tool each: complexipy for Python, `lizard -Ecognitive` for Rust and the rest. Run `task complexity` before you push a change to code.
 
-- Scan roots. complexipy 9.0.0 scans `packages`, `tests`, `scripts` and `evals` (`[tool.complexipy]` in `pyproject.toml`). lizard 1.26.2 scans `crates`, `packages/slopvac-plugin-ts`, `examples` and `tests/golden` for Rust, TypeScript, JavaScript and Go, and skips `fixtures`, `target`, `node_modules` and `.build` directories.
-- Frozen package. `packages/slopvac-lint` (the 2.x reference) is excluded from complexipy. The golden contract pins its source by hash (`python_src_sha256`), so a refactor would break the contract and the package never changes.
-- Baselines. `complexipy-snapshot.json` lists the Python functions above 15 with their scores. `whitelizard.txt` lists the lizard functions above 15 as `file:function`. Both hold the state at adoption.
-- Update a baseline only to shrink it. When you simplify a listed function, run `uvx complexipy==9.0.0 --snapshot-create` to rewrite the snapshot, check in `git diff` that no score rose and no entry appeared, and delete the function's entry from `whitelizard.txt`. Never add an entry, and never raise a score.
-- What the gate enforces. A function above 15 that no baseline lists fails the task, naming the function (and, for Python, its score). The tests in `tests/test_complexity_ratchet.py` run the real task against a temporary tree to prove it, and they run in the pytest lane.
-- What CI enforces. The only complexity step in CI, the `complexity` suite of the `fast-checks` job in `test.yml`, still measures two frozen-package files (`cli.py` and `score.py`). CI does not run `task complexity` yet. The `ci-workflows` v3.6.0 migration in the next item wires the gate into CI.
-- What CI does not enforce yet. lizard hides a listed function's score, so a rise in a listed Rust or TypeScript function passes. The baselines come from the proposed tree, so a pull request can add an entry next to a new violation; reviewers reject that. Both gaps close when the shared `ci-workflows` v3.6.0 score-aware baseline (`.ciwf/complexity-baseline.json`) replaces `whitelizard.txt`, tracked in `slopvac-8l4.23.177.31`.
+- Baseline. `.ciwf/complexity-baseline.json` maps `<file>::<function>` to the score a function above 15 may keep. A function over the limit that is new, or that scores higher than its entry, fails `task complexity`. The file replaced `complexipy-snapshot.json` and `whitelizard.txt`; it holds every function they listed, at the same Python scores, and adds the functions the wider scan reads (`docs`, `fuzz`, `examples`, `crates/**/tools`).
+- Excluded paths. The `exclude-paths` of the `hygiene` job in `.github/workflows/test.yml` and the `complexity-run` task in `Taskfile.yml` name the same trees: `packages/slopvac-lint` (the 2.x reference; the golden contract pins its source by hash in `python_src_sha256`, so a refactor would break the contract), `tests/golden`, every `fixtures` directory, and the three generated files of `slopvac_plugin`. `tests/test_ci_routing.py` keeps the two lists equal.
+- Update the baseline only to shrink it. When you simplify a listed function, run `task complexity:baseline`, check in `git diff` that no score rose and no entry appeared, and commit the file. Add an entry only with `-- --grow "<reason>"` and a reviewer's agreement.
+- What CI enforces. The `hygiene` job reports complexity and does not fail on it yet (`enforce: shear vulture`), as the rollout order requires; turning it on is one word in `enforce`. On a pull request it fails on nothing but findings new to the base. The old lizard step in `.github/workflows/test.yml` (lint suite `complexity`) still measures two frozen-package files (`cli.py` and `score.py`).
 
 ## Approved departures
 

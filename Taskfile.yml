@@ -195,19 +195,36 @@ tasks:
           scripts/perf/perf.py check --idle-checked
 
   complexity:
-    desc: Cognitive-complexity ratchet; fails for a new function above 15 or a higher score.
+    desc: Complexity ratchet (ci-workflows hygiene); fails on a function over 15 that is new or worse than the baseline.
     summary: |
-      Python uses the complexipy snapshot (`complexipy-snapshot.json`, config in
-      pyproject.toml). Rust, TypeScript, JavaScript and Go use lizard with `whitelizard.txt`.
-      A whitelist entry hides a function's score, so a rise in a listed function is not caught.
-      Shrink either file when you simplify a listed function; never add to it.
+      Runs the shared `ciwf-hygiene` helper at the pinned ci-workflows release, the code the
+      CI `hygiene` job runs, so a local run and CI agree. The excludes below must equal the
+      `exclude-paths` of the `hygiene` job in `.github/workflows/test.yml`
+      (`tests/test_ci_routing.py` keeps them equal). `task complexity -- --enforce none` only warns.
+      Shrink the baseline with `task complexity:baseline`; `-- --grow "<reason>"` adds entries
+      and a reviewer must accept the reason.
     cmds:
-      - uvx complexipy==9.0.0
+      - task: complexity-run
+        vars: {ARGS: 'local --mode full --checks complexity --enforce complexity'}
+
+  complexity:baseline:
+    desc: Write or ratchet `.ciwf/complexity-baseline.json`; only `-- --grow "<reason>"` adds or raises entries.
+    cmds:
+      - task: complexity-run
+        vars: {ARGS: 'baseline'}
+
+  complexity-run:
+    internal: true
+    cmds:
       - >-
-        uvx lizard==1.26.2 -l rust -l typescript -l javascript -l go -Ecognitive -C 1000
-        -L 100000 -T cognitive_complexity=15 -w -x '*/fixtures/*' -x '*/target/*'
-        -x '*/node_modules/*' -x '*/.build/*'
-        crates packages/slopvac-plugin-ts examples tests/golden
+        uvx --python 3.12 --exclude-newer 2026-12-21T00:00:00Z
+        --from git+https://github.com/sjors-agentic/ci-workflows@544f376abd2b5c105f52408287f6cd5b649e809c
+        ciwf-hygiene {{.ARGS}} --limit 15
+        --exclude 'packages/slopvac-lint/**' --exclude 'tests/golden/**' --exclude '**/fixtures/**'
+        --exclude 'packages/slopvac-plugin/src/slopvac_plugin/_models.py'
+        --exclude 'packages/slopvac-plugin/src/slopvac_plugin/_values.py'
+        --exclude 'packages/slopvac-plugin/src/slopvac_plugin/conformance/_unsafe_ranges.py'
+        {{.CLI_ARGS}}
 
   contract:
     desc: Validate the v3 contract schemas and conformance corpus offline.

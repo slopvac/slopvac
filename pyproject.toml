@@ -107,12 +107,3 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # These tests put the repo's scripts directory on sys.path before importing from it.
 "tests/docs/*" = ["E402"]
-
-# Cognitive-complexity ratchet (standard complexipy snapshot; see docs/engineering.md).
-# `complexipy-snapshot.json` lists the functions above the limit; a new one or a higher
-# score fails, and the snapshot shrinks as functions improve.
-[tool.complexipy]
-paths = ["packages", "tests", "scripts", "evals"]
-max-complexity-allowed = 15
-# frozen 2.x reference; source hash-pinned by the golden contract (python_src_sha256)
-exclude = ["**/slopvac-lint/**"]

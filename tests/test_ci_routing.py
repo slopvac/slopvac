@@ -1075,8 +1075,9 @@ FLAG_ENV = {
 ALWAYS = {
     "fast-checks",
     "static-checks",
+    "hygiene",
 }
-SCANS = {"static-checks"}
+SCANS = {"static-checks", "hygiene"}
 # Gated jobs that run on one event only, whatever the classification.
 EVENT_ONLY = {
     "codeql": "workflow_dispatch",
@@ -1380,7 +1381,7 @@ def test_the_nightly_scanners_are_one_static_checks_call():
 
 
 def test_the_secret_history_scan_is_a_part_of_static_checks_not_a_job_of_its_own():
-    # ci-workflows v3.6.0 runs the secrets scan first in static-checks, so a timeout in the
+    # ci-workflows v3.7.0 runs the secrets scan first in static-checks, so a timeout in the
     # supply-chain or security part no longer hides it. The separate job is gone.
     assert "secrets-scan" not in JOBS
     assert JOBS["static-checks"]["with"]["secrets-scan"] == "true"
@@ -3108,6 +3109,7 @@ FAST_KEYS = frozenset(
         "fast-checks",
         "rust-static",
         "static-checks",
+        "hygiene",
     }
 )
 SLOW_KEYS = frozenset(
@@ -3126,7 +3128,7 @@ SLOW_KEYS = frozenset(
         "heavy",
     }
 )
-CI_WORKFLOWS_V3_6_0 = "16834d4a6a9f9ac5842d8d380c5cdaac929750f2"
+CI_WORKFLOWS_V3_7_0 = "544f376abd2b5c105f52408287f6cd5b649e809c"
 STAGE_EVENTS = ["pull_request", "merge_group", "workflow_dispatch", "schedule", "push"]
 
 
@@ -3232,7 +3234,7 @@ def test_ci_gate_needs_every_plan_key_and_the_planner():
 
 
 def test_ci_gate_is_the_shared_workflow_at_the_v3_5_1_pin_and_reads_the_stages():
-    assert GATE["uses"] == SHARED + "ci-gate.yml@" + CI_WORKFLOWS_V3_6_0
+    assert GATE["uses"] == SHARED + "ci-gate.yml@" + CI_WORKFLOWS_V3_7_0
     assert GATE["with"]["stages"] == "${{ needs.changes.outputs.stages }}"
     assert "stage" not in GATE["with"]
     assert "stage-gate" not in GATE["with"]
@@ -3243,7 +3245,7 @@ def test_every_ci_workflows_call_in_test_yml_uses_the_v3_5_1_pin():
         n: j["uses"] for n, j in JOBS.items() if j.get("uses", "").startswith(SHARED)
     }
     assert calls
-    assert {uses.split("@")[1] for uses in calls.values()} == {CI_WORKFLOWS_V3_6_0}
+    assert {uses.split("@")[1] for uses in calls.values()} == {CI_WORKFLOWS_V3_7_0}
 
 
 @pytest.mark.parametrize("job", sorted(FAST_KEYS))
@@ -3454,3 +3456,60 @@ def test_the_prose_gate_gets_its_pin_from_the_one_reader_and_not_from_the_workfl
 def test_a_root_config_change_runs_the_contracts_lane():
     # The contract tests read slopvac.toml for the audit routing and the trust pin.
     assert "py-contracts" in classes_of(["slopvac.toml"])
+
+
+HYGIENE_EXCLUDES = [
+    "packages/slopvac-lint/**",
+    "tests/golden/**",
+    "**/fixtures/**",
+    "packages/slopvac-plugin/src/slopvac_plugin/_models.py",
+    "packages/slopvac-plugin/src/slopvac_plugin/_values.py",
+    "packages/slopvac-plugin/src/slopvac_plugin/conformance/_unsafe_ranges.py",
+]
+
+
+def test_hygiene_is_the_shared_job_with_shear_and_vulture_enforced_and_complexity_reported():
+    job = JOBS["hygiene"]
+    assert job["uses"] == SHARED + "hygiene.yml@" + CI_WORKFLOWS_V3_7_0
+    with_ = job["with"]
+    assert with_["policy"] == "ratchet"
+    assert with_["checks"].split() == ["shear", "vulture", "complexity"]
+    # Complexity reports only until the baseline has run clean (owner rollout order).
+    assert with_["enforce"].split() == ["shear", "vulture"]
+    assert with_["vulture-whitelist"] == "vulture_allowlist.py"
+    roots = with_["vulture-paths"].split()
+    assert "examples/validation-plugins/python" in roots
+    assert not any("slopvac-lint" in root or root == "." for root in roots)
+
+
+def test_hygiene_judges_every_finding_in_the_queue_and_on_dispatch():
+    # A pull request is ratcheted against its base and skips shear without a Rust diff; the
+    # queue must not, so every other event runs `mode: full`.
+    mode = JOBS["hygiene"]["with"]["mode"]
+    assert mode == "${{ github.event_name == 'pull_request' && 'auto' || 'full' }}"
+    assert JOBS["hygiene"]["if"] == "github.event_name != 'push'"
+
+
+def test_hygiene_excludes_the_frozen_and_generated_trees():
+    excludes = JOBS["hygiene"]["with"]["exclude-paths"].split()
+    assert excludes == HYGIENE_EXCLUDES
+    # The local task passes the same list, so `task complexity` and CI see the same functions.
+    task = (ROOT / "Taskfile.yml").read_text()
+    for glob in HYGIENE_EXCLUDES:
+        assert f"--exclude '{glob}'" in task
+
+
+def test_hygiene_is_a_ci_gate_need_and_the_required_check_is_unchanged():
+    assert "hygiene" in JOBS["ci-gate"]["needs"]
+    assert "hygiene" in JOBS["heavy"]["needs"]
+    assert "hygiene" in JOBS["codeql"]["needs"]
+    assert GATE_NEEDS and "ci-gate" in JOBS
+
+
+def test_the_complexity_baseline_replaces_the_two_old_snapshots():
+    assert (ROOT / ".ciwf" / "complexity-baseline.json").is_file()
+    assert not (ROOT / "whitelizard.txt").exists()
+    assert not (ROOT / "complexipy-snapshot.json").exists()
+    baseline = json.loads((ROOT / ".ciwf" / "complexity-baseline.json").read_text())
+    # The frozen 2.x tree and the fixtures are excluded, never baselined.
+    assert not [k for k in baseline["functions"] if "slopvac-lint" in k or "/fixtures/" in k]
