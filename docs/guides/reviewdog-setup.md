@@ -20,9 +20,9 @@ These examples need the stable 3.0 release. An empty `version` installs a 2.x pa
 
 The gate lints the files that the pull request changed, because `changed-files-only: true` overrides `paths`. Pin the action to a full commit SHA.
 
-The token step runs only for pull requests from the same repository that Dependabot did not open. The action's `github-token` defaults to `github.token`, so pass the App token when it exists. A workflow token with `pull-requests: write` would break the [engineering.md](../engineering.md) rule that `GITHUB_TOKEN` only reads. Create the App as described under "Two workflows for forks".
+The token step runs only for a pull request from the same repository that Dependabot did not open. A same-repository Renovate pull request therefore gets the App token too. For a fork or Dependabot pull request, the workflow passes the read-only `github.token`. The action's `github-token` defaults to `github.token`, so pass the App token when it exists. A workflow token with `pull-requests: write` would break the [engineering.md](../engineering.md) rule that `GITHUB_TOKEN` only reads. Create the App as described under "Two workflows for forks".
 
-With `reporter: auto`, a pull request from the same repository that Dependabot or Renovate did not open gets a review with suggestions. Any other pull request falls back to the read-only `github.token` and gets annotations. If posting the review fails, the action warns and falls back to annotations.
+The action picks the reporter from the pull request. The token it receives does not change that choice. With `reporter: auto`, a pull request from the same repository that Dependabot or Renovate did not open gets a review with suggestions. Any other pull request gets annotations, so a Renovate pull request gets annotations even with the App token. If posting the review fails, for example with a read-only token, the action warns and falls back to annotations.
 
 ## Two workflows for forks
 

@@ -168,7 +168,9 @@ PNG extraction reads the chunks that known tools write:
 - Excalidraw: a `tEXt` chunk with keyword `application/vnd.excalidraw+json`. The value is JSON with an `encoded` Latin-1 string, zlib-deflated when `compressed` is true.
 - PlantUML: an `iTXt` chunk with keyword `plantuml`. Before about October 2018 PlantUML used `zTXt`, so both are read. Samples from PlantUML 1.2026.10 (`iTXt`) and 1.2018.8 (`zTXt`) show raw source, not PlantUML-encoded text. A trailer that names the version follows the source.
 
-The walker checks CRCs and returns a fallible result with the five outcomes of the validator. The draw.io reader (`crates/slopvac-diagrams/src/drawio.rs`) refuses a DTD and reports a payload that does not decode as malformed, so the run is incomplete.
+The walker checks CRCs and returns a fallible result with the five outcomes of the validator.
+
+The draw.io reader (`crates/slopvac-diagrams/src/drawio.rs`) parses XML with the DTD off. Before the parse, it blanks the first DOCTYPE in the prolog when that DOCTYPE is well formed and has no internal subset. It reports any other DOCTYPE as malformed XML. A compressed page that is not valid Base64, raw deflate or URL encoding is malformed. When the compressed pages of one file inflate past the 32 MiB `inflated-bytes` cap, the budget is spent, which is a separate outcome from malformed input. In both cases the document is incomplete.
 
 ## Routing
 

@@ -31,10 +31,8 @@ A 2.x setting with no 3.0 equivalent stops the command with exit 2 and one `conf
 Causes:
 
 - `[vale]` with `enabled = true`, or with `binary`, `config` or `styles` and no `enabled = false`. Delete the table or set `enabled = false`.
-- A rule or category name that is not in the rename table.
+- A rule or category name that is not in the rename table. A `slopvac-allow` comment that ends on a later line does not stop the command, whatever id it names: 2.x rejected it, so migrate leaves it as written and warns `invalid 2.x directive, left as is` (`migrate-directive-invalid`).
 - An unknown key, or a `guidance` table inside an override.
-
-A `slopvac-allow` comment that ends on a later line does not stop the command, whatever id it names. 2.x rejected such a comment, so migrate leaves it as written and warns `invalid 2.x directive, left as is` (`migrate-directive-invalid`).
 
 Edit and preview again.
 
@@ -54,7 +52,7 @@ These also exit 2 and write nothing, except as `migrate-io-failed` notes:
 - `terms-file-too-large`: a blocklist file is over 1 MiB. Shorten it.
 - `migrate-io-failed`: a filesystem operation failed. A write or a restore can fail after it changed some files, or after it finished and only its summary could not be printed. Before you run either again, fix the file or permission named and check the checkout and the backup directory. A finished restore removes its backup, so running it again fails.
 
-`config-already-migrated` is the library's name for a config that has a `schema_version` of 3 or later. The command skips such a config and does not print the code.
+`config-already-migrated` is the library's name for a config that has `schema_version = 3` or higher. The command skips such a config and does not print the code.
 
 ## 4. Apply
 <!-- prime: link -->
@@ -79,11 +77,11 @@ It stops, naming the file and line, for a blocklist that is outside the project,
 
 `--preserve-behavior` keeps the 2.x gates with the `core:legacy-<profile>` style. Each override then needs one pattern, such as `docs/api` or `docs/**`. Others fail with `migrate-override-overlap`. An override that sets a profile takes that profile's levels in its own block.
 
-Before it writes, the command loads each new config as 3.0 does. A config that 3.0 refuses stops it with exit 2 and `migrate-output-invalid`, and nothing is written. It also stops that way when an override sets a profile and a category applies above it. Such a category is set in that override, or in another override whose files meet its files. A category that 3.0 removed does not count there. Any category named at the top level counts as well, even an empty entry or a category that 3.0 removed. The migrated config could not keep the 2.x levels there.
+Before it writes, the command loads each new config as 3.0 does. A config that 3.0 refuses stops it with exit 2 and `migrate-output-invalid`, and nothing is written. It also stops that way when an override sets a profile and a category applies above it. Such a category is set in that override, or in another override whose files meet its files, and a category that 3.0 removed does not count there. Any category named at the top level counts as well, even an empty entry or a category that 3.0 removed. The migrated config could not keep the 2.x levels there.
 
-It also stops that way for some rule entries that 2.x ignored for some files. For those files, the command adds a guard override that turns the rule off. A guard with a `files` list of its own is added at the end. A guard that repeats the `files` of an existing override must merge into it, and the command stops when it cannot. The merge fails when an earlier override turns the rule's category off for the files of one document, and a later override that contains those files sets the rule. 3.0 refuses two overrides with the same `files`, with `config-duplicate-scope`. Move the rule into an override that covers only the files where it applies.
+It stops the same way when an override has a rule entry that 2.x ignored for some files, and the guard that turns the rule off for them repeats the `files` of an existing override but cannot merge into it. A guard with a `files` list of its own is added at the end instead. The refusal happens when an earlier override turns the rule's category off for the files of one document, and a later override that contains those files sets the rule. The guard would repeat the `files` of the earlier override, and 3.0 refuses two overrides with the same `files`, with `config-duplicate-scope`. Move the rule into an override that covers only the files where it applies.
 
-When the 2.x config sets `vocabulary.path`, `--preserve-behavior` also lists the companion style `core:legacy-<profile>-vocabulary`, so the word blocklist keeps reporting at the 2.x level. Two layouts stop with `migrate-output-invalid`, exit 2 and nothing written: a `vocabulary.path` that only an override sets, and a blocklist together with any profile switch in an override.
+When the 2.x config sets `vocabulary.path`, `--preserve-behavior` also lists the companion style `core:legacy-<profile>-vocabulary`, so the word blocklist keeps reporting at the 2.x level. Two layouts stop with `migrate-output-invalid`, exit 2 and nothing written: a `vocabulary.path` that only an override sets, and a blocklist together with any profile switch in an override. A follow-up will support these layouts.
 
 A data plugin now needs trust, as a code plugin does, because its data changes lint results. After `slopvac plugins sync`, run `slopvac plugins trust <id>` once for each data plugin that the config lists or that a listed plugin requires. Until then `slopvac lint` stops with `plugin-untrusted` and exit 2. `slopvac plugins status` shows that the plugin is not trusted. In CI, name each content hash that `plugins trust` prints in `SLOPVAC_TRUST`. A changed data plugin has a new content hash and needs trust again.
 
@@ -133,6 +131,6 @@ During the redirect window the old URLs still answer. Each old schema URL serves
 If you pinned a validator to the old IDs, update it:
 
 - Fetch each schema from its new URL, or copy it from `schemas/v3/` of the release you run.
-- Register each schema under the `$id` that its file carries, instead of a URL you wrote down. A registry keyed by the old URLs cannot resolve a `$ref`, because the relative `$ref` now names the new base.
+- Register each schema under the `$id` that its file carries, not under a URL you wrote down. A registry keyed by the old URLs cannot resolve a `$ref`, because the relative `$ref` now names the new base.
 - Replace the old base in any `$schema` value, `$ref` or allow list of schema URLs in your own files with `https://slopvac.dev/schemas/v3/`.
 - Search your configuration for `slopvac.github.io/slopvac/schemas/`. After these steps the search finds nothing.

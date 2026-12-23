@@ -73,6 +73,8 @@ The lint steps always run with `--offline`. The flag is a launch policy: slopvac
 
 Set `fail-on-findings: false` to report without failing the job. That softens only exit 1. An incomplete check (exit 2), any other exit status and a crash from a signal always fail the job.
 
+<a id="pull-requests-from-forks-1"></a>
+
 ## Review comments on fork pull requests
 
 On a fork pull request the token is read-only, so the action falls back to annotations. To get review comments on forks, split the job in two. The first workflow lints with no write access and uploads the findings. The second runs from the default branch with write access, and never checks out the pull request.
