@@ -25,7 +25,7 @@ the `pytest` job's steps read.
 
 Two more jobs hold parts: `fast-checks` (the quick checks, the prek hooks, the lint suites, the
 Markdown audit and the generated files) runs on every gated event, and `rust-build-checks`
-(the MSRV check, the musl build and the macOS cross-check) runs on the `rust` class. A part the
+(the musl build and the macOS cross-check) runs on the `rust` class. A part the
 change did not select skips inside its job, which still passes.
 
 The Rust shards are sized here too: `rust_parts` (a JSON list for the matrix) and

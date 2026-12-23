@@ -476,7 +476,6 @@ PARTS = {
     ("fast-checks", "markdownlint"): ("lint", "docs"),
     ("fast-checks", "markdown audit: audit tracked Markdown"): ("docs",),
     ("fast-checks", "generated: regenerate and compare"): ("generated",),
-    ("rust-build-checks", "MSRV: check"): ("rust",),
     ("rust-build-checks", "musl: build"): ("rust",),
     ("rust-build-checks", "macOS: check"): ("rust",),
     ("pytest", "Run the sdk pytest lane"): ("test-sdk",),
@@ -505,6 +504,39 @@ PARTS = {
 def test_folded_job_runs_exactly_when_routed(job, klass, true_outputs, runs):
     outputs = {klass if o == "__class__" else o for o in true_outputs}
     assert evaluate(JOBS[job]["if"], outputs) is runs
+
+
+# The one toolchain a workflow may install beyond the pinned channel: the dated nightly of the
+# fuzz schedule, which the sanitizers need. No check builds with the declared rust-version.
+EXTRA_TOOLCHAINS = {("rust-fuzz.yml", '"$NIGHTLY"')}
+
+
+def _workflow_steps():
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        for job in (load(path.name).get("jobs") or {}).values():
+            for step in job.get("steps") or []:
+                yield path.name, step
+
+
+def test_no_workflow_installs_a_toolchain_other_than_the_pinned_channel():
+    install = re.compile(r"rustup\s+toolchain\s+install\s+(\S+)")
+    plus = re.compile(r"\bcargo\s+\"?\+(\S+)")
+    found = []
+    for name, step in _workflow_steps():
+        run = step.get("run") or ""
+        found += [
+            (name, m.group(1))
+            for m in install.finditer(run)
+            if (name, m.group(1)) not in EXTRA_TOOLCHAINS
+        ]
+        found += [
+            (name, m.group(0))
+            for m in plus.finditer(run)
+            if "NIGHTLY" not in m.group(1)
+        ]
+        if "msrv" in step.get("name", "").lower():
+            found.append((name, step["name"]))
+    assert found == []
 
 
 @pytest.mark.parametrize(("job", "name"), sorted(PARTS), ids=lambda v: v)
