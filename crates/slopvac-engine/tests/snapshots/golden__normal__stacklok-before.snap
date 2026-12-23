@@ -837,20 +837,6 @@ expression: project(&doc)
       }
     },
     {
-      "column": 24,
-      "end_column": 33,
-      "end_line": 254,
-      "fix": null,
-      "line": 254,
-      "matched_text": "shows the",
-      "rule_id": "core:ste-practices.omitted-conjunction-that",
-      "severity": "suggestion",
-      "span": {
-        "end": 12527,
-        "start": 12518
-      }
-    },
-    {
       "column": 1,
       "end_column": null,
       "end_line": null,
@@ -1041,20 +1027,6 @@ expression: project(&doc)
       "span": {
         "end": 15883,
         "start": 15874
-      }
-    },
-    {
-      "column": 39,
-      "end_column": 48,
-      "end_line": 314,
-      "fix": null,
-      "line": 314,
-      "matched_text": "shows the",
-      "rule_id": "core:ste-practices.omitted-conjunction-that",
-      "severity": "suggestion",
-      "span": {
-        "end": 15987,
-        "start": 15978
       }
     },
     {
@@ -1763,10 +1735,10 @@ expression: project(&doc)
     "reason_count": 0
   },
   "paragraphs": 68,
-  "score": 87.8,
+  "score": 87.9,
   "sentences": 311,
-  "suggestions": 79,
-  "total_findings": 128,
+  "suggestions": 77,
+  "total_findings": 126,
   "warnings": 49,
   "words": 3621
 }

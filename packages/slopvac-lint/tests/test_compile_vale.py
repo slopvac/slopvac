@@ -643,16 +643,32 @@ def test_word_count_rule_is_silent_on_a_short_sentence(compiled, tmp_path):
         ("Check the process exits with code 0.", True),
         ("Check the pod restarts on failure.", True),
         ("Check the page loads\nin under two seconds.", True),
+        # A noun object, then words that are not a finite verb.
+        ("A terminal shows the escape instead of its effect.", False),
+        ("The server shows the refusal as a diagnostic and keeps running.", False),
+        ("A PNG signature means a PNG format.", False),
+        ("Exit 1 means a breaking finding.", False),
+        ("The command shows the cache and exits 2.", False),
+        ("The loader checks the size before it parses the file.", False),
+        ("It checks the layer stack against the embedded core plugin.", False),
+        ("Check the cached signature files again.", False),
+        ("Check the sample files under the docs folder.", False),
+        ("Check the error messages about the timeout.", False),
+        ("Verify the error messages in logs.", False),
+        # "Mean" with a clause.
+        ("An exit of 125 means the sandbox failed.", True),
+        ("Exit 1 means a gate failed.", True),
+        ("Exit 2 means the result cannot establish a pass.", True),
+        ("Exit 1 means a case or example failed.", True),
+        ("The test shows the transport needs no async runtime.", True),
         # Accepted trade-offs, documented in the rule's provenance note: a listed
-        # verb used as a plural noun, an unlisted verb before a preposition, a
-        # later plural noun inside the prepositional phrase, a preposition outside
-        # the twelve, and a plural at the end of a sentence after "verify".
+        # verb used as a plural noun, an unlisted verb before a preposition, an
+        # unlisted base verb after a plural noun, and a plural at the end of a
+        # sentence after "verify".
         ("Check the workflow runs in CI.", True),
         ("Check the URL redirects to the login page.", False),
-        ("Check the sample files under the docs folder.", True),
-        ("Check the error messages about the timeout.", True),
+        ("It means the credentials lack write access.", False),
         ("Verify the release notes.", True),
-        ("Verify the error messages in logs.", True),
     ],
 )
 def test_omitted_that_needs_a_clause_not_a_direct_object(

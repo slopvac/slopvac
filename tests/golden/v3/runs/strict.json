@@ -1028,11 +1028,11 @@
         {
           "category": "ste-practices",
           "errors": 0,
-          "findings": 41,
-          "per_100_words": 0.264,
-          "score": 94.9,
+          "findings": 36,
+          "per_100_words": 0.232,
+          "score": 95.0,
           "suggestions": 14,
-          "warnings": 27
+          "warnings": 22
         },
         {
           "category": "ste-procedural",
@@ -1091,18 +1091,18 @@
       ],
       "documents": 47,
       "errors": 575,
-      "findings": 983,
+      "findings": 978,
       "passed": false,
-      "per_100_words": 6.335,
+      "per_100_words": 6.303,
       "prose": {
         "errors": 516,
-        "findings": 840,
-        "per_100_words": 5.414,
-        "warnings": 270
+        "findings": 835,
+        "per_100_words": 5.382,
+        "warnings": 265
       },
-      "score": 35.3,
+      "score": 35.5,
       "suggestions": 74,
-      "warnings": 334,
+      "warnings": 329,
       "words": 15516
     }
   },
