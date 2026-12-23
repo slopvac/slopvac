@@ -121,4 +121,3 @@ parse = "json"
 note = "The fixer removed the slop-lexicon error. The built-in findings stay."
 [steps.expect]
 "summary.errors" = 1
-

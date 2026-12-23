@@ -110,4 +110,3 @@ note = "The title and the comment are not prose segments, so only the body line 
 "documents.0.findings.0.matched_text" = "delves"
 "documents.0.findings.0.line" = 4
 "documents.0.findings.0.column" = 10
-

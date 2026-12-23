@@ -95,4 +95,3 @@ note = "The exit code still follows the lint gate."
 [steps.expect]
 "documents" = 1
 "findings" = 4
-

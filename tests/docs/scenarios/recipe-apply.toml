@@ -74,7 +74,13 @@ recipes = ["acme:kit"]
 name = "Lock the plugin"
 argv = ["plugins", "add", "acme", "--source", "plugins/acme"]
 exit = 0
-files_after = ["plugins/acme/bin/plan", "plugins/acme/slopvac-plugin.toml", "slopvac.toml", ".slopvac/plugins.lock", ".slopvac/plugins.lock.guard"]
+files_after = [
+  "plugins/acme/bin/plan",
+  "plugins/acme/slopvac-plugin.toml",
+  "slopvac.toml",
+  ".slopvac/plugins.lock",
+  ".slopvac/plugins.lock.guard",
+]
 note = "A code plugin loads only after you trust it."
 
 [[steps]]
@@ -87,7 +93,14 @@ name = "Apply the plan"
 argv = ["setup", "acme:zed", "--apply", "--format", "json"]
 exit = 0
 parse = "json"
-files_after = ["plugins/acme/bin/plan", "plugins/acme/slopvac-plugin.toml", "slopvac.toml", ".slopvac/plugins.lock", ".slopvac/plugins.lock.guard", ".zed/slopvac.md"]
+files_after = [
+  "plugins/acme/bin/plan",
+  "plugins/acme/slopvac-plugin.toml",
+  "slopvac.toml",
+  ".slopvac/plugins.lock",
+  ".slopvac/plugins.lock.guard",
+  ".zed/slopvac.md",
+]
 [steps.expect]
 mode = "apply"
 "files.0.path" = ".zed/slopvac.md"
@@ -107,6 +120,12 @@ name = "Remove what the recipe wrote"
 argv = ["setup", "acme:zed", "--remove", "--format", "json"]
 exit = 0
 parse = "json"
-files_after = ["plugins/acme/bin/plan", "plugins/acme/slopvac-plugin.toml", "slopvac.toml", ".slopvac/plugins.lock", ".slopvac/plugins.lock.guard"]
+files_after = [
+  "plugins/acme/bin/plan",
+  "plugins/acme/slopvac-plugin.toml",
+  "slopvac.toml",
+  ".slopvac/plugins.lock",
+  ".slopvac/plugins.lock.guard",
+]
 [steps.expect]
 mode = "remove"

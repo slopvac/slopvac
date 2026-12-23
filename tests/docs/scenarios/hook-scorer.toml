@@ -99,4 +99,3 @@ note = "The document scores below the `min`, so the gate fails and the exit code
 "documents.0.plugin_scores.0.hook" = "acme:quality"
 "documents.0.plugin_scores.0.status" = "below-min"
 "documents.0.plugin_scores.0.min" = 80.0
-
