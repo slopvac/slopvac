@@ -1,0 +1,121 @@
+id = "hook-binary-extractor"
+title = "Read a binary file with a binary extractor hook"
+summary = "A binary extractor gets the whole file as base64 and returns prose segments with their place in the container. The rules run on the segments."
+example = true
+hooks = ["binary-extractor"]
+executable = ["plugins/acme/bin/plugin"]
+
+[binary_files]
+"notes.docx" = "synthetic.docx"
+
+[files]
+"plugins/acme/bin/plugin" = '''
+#!/usr/bin/python3
+import base64, io, json, re, sys, zipfile
+
+HOOKS = [{"kind": "binary-extractor", "id": "docx-reader", "formats": ["docx"]}]
+
+
+def read():
+    length = 0
+    while line := sys.stdin.buffer.readline().strip():
+        name, _, value = line.partition(b":")
+        if name.lower() == b"content-length":
+            length = int(value)
+    return json.loads(sys.stdin.buffer.read(length)) if length else None
+
+
+def send(id_, result):
+    body = json.dumps({"jsonrpc": "2.0", "id": id_, "result": result}).encode()
+    sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+    sys.stdout.buffer.flush()
+
+
+def handle(params):
+    results = []
+    for doc in params["documents"]:
+        package = zipfile.ZipFile(io.BytesIO(base64.b64decode(doc["bytes"])))
+        part = package.getinfo("word/document.xml")
+        xml = package.read(part).decode()
+        segments = []
+        for number, para in enumerate(re.findall(r"<w:p>(.*?)</w:p>", xml), 1):
+            text = "".join(re.findall(r"<w:t>(.*?)</w:t>", para))
+            span = {"start": part.header_offset, "end": part.header_offset + part.compress_size}
+            segments.append({
+                "part": part.filename, "locator": f"w:p[{number}]", "span": span,
+                "text": text, "context": "prose", "role": "body", "kind": "element",
+            })
+        results.append({"document": doc["id"], "outcome": "extracted", "segments": segments})
+    return {"results": results}
+
+while (msg := read()) is not None:
+    method = msg.get("method")
+    if method == "initialize":
+        send(msg["id"], {
+            "protocolVersion": 1,
+            "pluginInfo": {"name": "acme", "version": "1.0.0"},
+            "capabilities": {"hooks": HOOKS, "requiresNetwork": False,
+                             "features": {"required": [], "optional": []}},
+            "limits": {"maxMessageBytes": 1048576, "maxBatchDocuments": 64, "maxInFlight": 4},
+        })
+    elif method == "binary-extractor/extract":
+        send(msg["id"], handle(msg["params"]))
+    elif method == "shutdown":
+        send(msg["id"], None)
+    elif method == "exit":
+        break
+'''
+"plugins/acme/slopvac-plugin.toml" = '''
+schema_version = 3
+id = "acme"
+version = "1.0.0"
+slopvac_api = 1
+kind = "code"
+
+[provides]
+
+[plugin]
+command = "bin/plugin"
+network = false
+hooks = [{ kind = "binary-extractor", id = "docx-reader", formats = ["docx"] }]
+features = { required = [], optional = [] }
+'''
+"slopvac.toml" = '''
+schema_version = 3
+
+[formats]
+docx = "acme:docx-reader"
+'''
+
+[[steps]]
+name = "Lock the plugin"
+argv = ["plugins", "add", "acme", "--source", "plugins/acme"]
+exit = 0
+note = "A code plugin loads only after you trust it."
+
+[[steps]]
+name = "Trust the plugin"
+argv = ["plugins", "trust", "acme"]
+exit = 0
+
+[[steps]]
+name = "Lint the Word file"
+argv = ["lint", "notes.docx", "--format", "json"]
+exit = 1
+parse = "json"
+rule_ids = ["core:prose-inflation.slop-lexicon"]
+note = "One finding, in the second paragraph. The origin names the container place, `origin.range` counts UTF-8 bytes of the segment text, and `span` is the place in the container that the extractor reported for the segment."
+
+# The finding's `span` is the container place as the engine reports it today: the extractor's
+# span of the whole stored `word/document.xml` entry, [816,1102), not the second paragraph's
+# text at [1072,1109). Bead slopvac-8l4.10.45 tracks the offset mapping; when it lands, this
+# fixture moves to the paragraph's range and adds non-ASCII text.
+[steps.expect]
+"summary.findings" = 1
+"documents.0.findings.0.matched_text" = "delves"
+"documents.0.findings.0.origin.locator" = "w:p[2]"
+"documents.0.findings.0.origin.kind" = "element"
+"documents.0.findings.0.origin.range.start" = 9
+"documents.0.findings.0.origin.range.end" = 15
+"documents.0.findings.0.span.start" = 816
+"documents.0.findings.0.span.end" = 1102

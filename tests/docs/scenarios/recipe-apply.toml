@@ -1,0 +1,131 @@
+id = "recipe-apply"
+title = "Apply, check and remove a plugin recipe"
+summary = "`--apply` writes the plan. `--check` then exits 0, and `--remove` takes out what the recipe wrote."
+example = false
+hooks = ["recipe"]
+gate = "recipe-apply"
+executable = ["plugins/acme/bin/plan"]
+
+[files]
+"plugins/acme/bin/plan" = '''
+#!/usr/bin/python3
+import json, sys
+
+HOOKS = [{"kind": "recipe", "id": "kit", "harnesses": ["zed"]}]
+PLAN = [{"path": ".zed/slopvac.md", "action": "write",
+         "content": "Run slopvac lint before you finish.\n"}]
+
+
+def read():
+    length = 0
+    while line := sys.stdin.buffer.readline().strip():
+        name, _, value = line.partition(b":")
+        if name.lower() == b"content-length":
+            length = int(value)
+    return json.loads(sys.stdin.buffer.read(length)) if length else None
+
+
+def send(id_, result):
+    body = json.dumps({"jsonrpc": "2.0", "id": id_, "result": result}).encode()
+    sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+    sys.stdout.buffer.flush()
+
+
+while (msg := read()) is not None:
+    method = msg.get("method")
+    if method == "initialize":
+        send(msg["id"], {
+            "protocolVersion": 1,
+            "pluginInfo": {"name": "acme", "version": "1.0.0"},
+            "capabilities": {"hooks": HOOKS, "requiresNetwork": False,
+                             "features": {"required": [], "optional": []}},
+            "limits": {"maxMessageBytes": 1048576, "maxBatchDocuments": 64, "maxInFlight": 4},
+        })
+    elif method == "recipe/plan":
+        send(msg["id"], {"files": PLAN})
+    elif method == "shutdown":
+        send(msg["id"], None)
+    elif method == "exit":
+        break
+'''
+"plugins/acme/slopvac-plugin.toml" = '''
+schema_version = 3
+id = "acme"
+version = "1.0.0"
+slopvac_api = 1
+kind = "code"
+
+[provides]
+
+[plugin]
+command = "bin/plan"
+network = false
+hooks = [{ kind = "recipe", id = "kit", harnesses = ["zed"] }]
+features = { required = [], optional = [] }
+'''
+"slopvac.toml" = '''
+schema_version = 3
+
+[hooks]
+recipes = ["acme:kit"]
+'''
+
+[[steps]]
+name = "Lock the plugin"
+argv = ["plugins", "add", "acme", "--source", "plugins/acme"]
+exit = 0
+files_after = [
+  "plugins/acme/bin/plan",
+  "plugins/acme/slopvac-plugin.toml",
+  "slopvac.toml",
+  ".slopvac/plugins.lock",
+  ".slopvac/plugins.lock.guard",
+]
+note = "A code plugin loads only after you trust it."
+
+[[steps]]
+name = "Trust the plugin"
+argv = ["plugins", "trust", "acme"]
+exit = 0
+
+[[steps]]
+name = "Apply the plan"
+argv = ["setup", "acme:zed", "--apply", "--format", "json"]
+exit = 0
+parse = "json"
+files_after = [
+  "plugins/acme/bin/plan",
+  "plugins/acme/slopvac-plugin.toml",
+  "slopvac.toml",
+  ".slopvac/plugins.lock",
+  ".slopvac/plugins.lock.guard",
+  ".zed/slopvac.md",
+]
+[steps.expect]
+mode = "apply"
+"files.0.path" = ".zed/slopvac.md"
+"files.0.state" = "committed"
+
+[[steps]]
+name = "Check after applying"
+argv = ["setup", "acme:zed", "--check", "--format", "json"]
+exit = 0
+parse = "json"
+note = "Exit 0 means the tree matches the plan."
+[steps.expect]
+mode = "check"
+
+[[steps]]
+name = "Remove what the recipe wrote"
+argv = ["setup", "acme:zed", "--remove", "--format", "json"]
+exit = 0
+parse = "json"
+files_after = [
+  "plugins/acme/bin/plan",
+  "plugins/acme/slopvac-plugin.toml",
+  "slopvac.toml",
+  ".slopvac/plugins.lock",
+  ".slopvac/plugins.lock.guard",
+]
+[steps.expect]
+mode = "remove"

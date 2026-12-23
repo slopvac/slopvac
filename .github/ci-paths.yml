@@ -324,6 +324,8 @@ docs-site:
   - 'site/**'
   - 'docs/site.toml'
   - 'docs/site-lint.toml'
+  # The gates of the recipe guide: the host tests that open each section.
+  - 'docs/host-gates.toml'
   # The link checks read it.
   - '.lychee.toml'
   - 'scripts/docs/**'

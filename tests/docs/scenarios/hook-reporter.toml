@@ -1,0 +1,97 @@
+id = "hook-reporter"
+title = "Render a report with a reporter hook"
+summary = "A reporter turns the lint report into text. Select it with `--format plugin:<plugin>:<hook>`. This one returns JSON, so the run can check the fields."
+example = true
+hooks = ["reporter"]
+executable = ["plugins/acme/bin/plugin"]
+
+[files]
+"plugins/acme/bin/plugin" = '''
+#!/usr/bin/python3
+import json, sys
+
+HOOKS = [{"kind": "reporter", "id": "brief"}]
+
+
+def read():
+    length = 0
+    while line := sys.stdin.buffer.readline().strip():
+        name, _, value = line.partition(b":")
+        if name.lower() == b"content-length":
+            length = int(value)
+    return json.loads(sys.stdin.buffer.read(length)) if length else None
+
+
+def send(id_, result):
+    body = json.dumps({"jsonrpc": "2.0", "id": id_, "result": result}).encode()
+    sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+    sys.stdout.buffer.flush()
+
+
+def handle(params):
+    docs = params["report"]["documents"]
+    summary = {"documents": len(docs), "findings": sum(len(d["findings"]) for d in docs)}
+    return {"output": json.dumps(summary) + "\n", "media_type": "application/json"}
+
+while (msg := read()) is not None:
+    method = msg.get("method")
+    if method == "initialize":
+        send(msg["id"], {
+            "protocolVersion": 1,
+            "pluginInfo": {"name": "acme", "version": "1.0.0"},
+            "capabilities": {"hooks": HOOKS, "requiresNetwork": False,
+                             "features": {"required": [], "optional": []}},
+            "limits": {"maxMessageBytes": 1048576, "maxBatchDocuments": 64, "maxInFlight": 4},
+        })
+    elif method == "reporter/render":
+        send(msg["id"], handle(msg["params"]))
+    elif method == "shutdown":
+        send(msg["id"], None)
+    elif method == "exit":
+        break
+'''
+"plugins/acme/slopvac-plugin.toml" = '''
+schema_version = 3
+id = "acme"
+version = "1.0.0"
+slopvac_api = 1
+kind = "code"
+
+[provides]
+
+[plugin]
+command = "bin/plugin"
+network = false
+hooks = [{ kind = "reporter", id = "brief" }]
+features = { required = [], optional = [] }
+'''
+"slopvac.toml" = '''
+schema_version = 3
+
+[hooks]
+reporters = ["acme:brief"]
+'''
+"doc.md" = '''
+It is worth noting that we delve into a rich tapestry.
+'''
+
+[[steps]]
+name = "Lock the plugin"
+argv = ["plugins", "add", "acme", "--source", "plugins/acme"]
+exit = 0
+note = "A code plugin loads only after you trust it."
+
+[[steps]]
+name = "Trust the plugin"
+argv = ["plugins", "trust", "acme"]
+exit = 0
+
+[[steps]]
+name = "Lint with the reporter"
+argv = ["lint", "doc.md", "--format", "plugin:acme:brief"]
+exit = 1
+parse = "json"
+note = "The exit code still follows the lint gate."
+[steps.expect]
+"documents" = 1
+"findings" = 4

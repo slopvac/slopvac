@@ -8,8 +8,14 @@ the step. The guides render the same fixture that the tests run, so a rendered
 command cannot differ from a run one. Markdown is never executed.
 
 Each run gets a fresh working directory and home, an allowlisted environment, the
-binary pinned through ``SLOPVAC_BIN``, ``--offline``, and, where the kernel allows it,
-an empty network namespace (``unshare -rn``).
+binary pinned through ``SLOPVAC_BIN``, ``--offline``, and a network denial. A text-only
+scenario runs in an empty network namespace (``unshare -rn``). A scenario that runs a code
+plugin cannot: the host refuses a plugin whose directories have an owner that a user
+namespace cannot map (bead slopvac-8l4.23.201). It runs only after the runner finds the
+egress deny for this user in both iptables and ip6tables (``egress.verify``: the tagged,
+UID-scoped rules at the head of OUTPUT, loopback allowed). A TCP and DNS probe then has to
+fail as corroboration. No environment flag authorizes a launch; without the rules the runner
+refuses to start the scenario.
 """
 
 from __future__ import annotations
@@ -24,13 +30,19 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import egress
+
 SCENARIOS_DIR = Path(__file__).resolve().parents[2] / "tests" / "docs" / "scenarios"
+FIXTURES_DIR = SCENARIOS_DIR / "fixtures"
 STEP_TIMEOUT = 60  # seconds one step may run
 _STEP_KEYS = {
     "name", "argv", "exit", "write", "stdin", "parse", "expect", "rule_ids",
     "notice_codes", "files_after", "note",
 }
-_TOP_KEYS = {"id", "title", "summary", "example", "hooks", "files", "steps"}
+_TOP_KEYS = {
+    "id", "title", "summary", "example", "hooks", "files", "binary_files", "executable", "gate",
+    "steps",
+}
 
 
 @dataclass(frozen=True)
@@ -57,6 +69,12 @@ class Scenario:
     hooks: tuple[str, ...]
     files: dict[str, str]
     steps: tuple[Step, ...]
+    # Paths of ``files`` that get the execute bit, such as the script of a code plugin.
+    executable: tuple[str, ...] = ()
+    # The id of the host-test gate (docs/host-gates.toml) that a page of this scenario waits for.
+    gate: str = ""
+    # Checked-in binary inputs: working-directory path -> file under ``tests/docs/scenarios/fixtures``.
+    binary_files: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -105,10 +123,24 @@ def load_scenario(path: Path) -> Scenario:
     steps = tuple(_step(f"{where}: step {n}", s) for n, s in enumerate(raw.get("steps", []), 1))
     if not steps:
         raise SystemExit(f"{where}: a scenario needs at least one step")
+    files = dict(raw.get("files", {}))
+    executable = tuple(raw.get("executable", []))
+    if missing := sorted(set(executable) - files.keys()):
+        raise SystemExit(f"{where}: executable names no input file: {', '.join(missing)}")
+    binary_files = dict(raw.get("binary_files", {}))
+    for name, fixture in binary_files.items():
+        if name in files:
+            raise SystemExit(f"{where}: {name} is both a text and a binary input")
+        source = (FIXTURES_DIR / fixture).resolve()
+        if not source.is_relative_to(FIXTURES_DIR.resolve()) or not source.is_file():
+            raise SystemExit(f"{where}: binary fixture {fixture!r} is not a file under fixtures/")
+    if raw.get("gate") and raw.get("example"):
+        raise SystemExit(f"{where}: a gated scenario is not an example; its page waits for the gate")
     return Scenario(
         id=raw["id"], title=raw["title"], summary=raw.get("summary", ""),
         example=bool(raw.get("example", False)), hooks=tuple(raw.get("hooks", [])),
-        files=dict(raw.get("files", {})), steps=steps,
+        files=files, steps=steps, executable=executable, gate=raw.get("gate", ""),
+        binary_files=binary_files,
     )
 
 
@@ -148,6 +180,29 @@ def network_prefix(allow_network: bool | None = None) -> list[str]:
             "For local development only, set SLOPVAC_DOCS_ALLOW_NETWORK=1."
         )
     return list(_NETNS)
+
+
+def require_egress_deny() -> list[str]:
+    """The empty prefix of a scenario that runs a plugin, after proof that egress is denied.
+
+    Fails closed. The proof is the policy itself: ``egress.verify`` checks with ``iptables -C``
+    and ``ip6tables -C`` that the tagged rules for this UID exist and head OUTPUT. The probes
+    corroborate it and never replace it. ``SLOPVAC_DOCS_ALLOW_NETWORK`` does not lift this.
+    """
+    try:
+        egress.verify(os.getuid())
+    except egress.EgressError as err:
+        raise SystemExit(
+            "a scenario that runs a code plugin cannot use a network namespace (bead "
+            f"slopvac-8l4.23.201) and needs an egress deny for this user; {err}. "
+            "Install it with scripts/docs/egress.py install (docs-site.yml does)."
+        ) from None
+    if opened := egress.external_open():
+        raise SystemExit(
+            "the egress deny rules are in place, but a probe got through "
+            f"({', '.join(opened)}): the deny is not active, so no plugin scenario runs."
+        )
+    return []
 
 
 def scenario_env(home: Path, binary: Path) -> dict[str, str]:
@@ -192,8 +247,16 @@ def run_scenario(scenario: Scenario, binary: Path, root: Path | None = None) -> 
         # A `.git` entry ends the upward config walk (docs/contract/config.md, section 2,
         # rule 3), so no ancestor `slopvac.toml` of the temporary root can reach a step.
         (work / ".git").mkdir()
-        prefix = network_prefix()
+        prefix = require_egress_deny() if scenario.executable else network_prefix()
         _put(work, scenario.files)
+        for name, fixture in scenario.binary_files.items():
+            target = work / name
+            if not target.resolve().is_relative_to(work.resolve()):
+                raise SystemExit(f"{name}: a scenario file stays inside its working directory")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(FIXTURES_DIR / fixture, target)
+        for name in scenario.executable:
+            (work / name).chmod(0o755)
         env = scenario_env(home, binary)
         results = []
         for step in scenario.steps:
@@ -259,6 +322,15 @@ def _fence(text: str, lang: str = "") -> list[str]:
     return [f"{ticks}{lang}", text.rstrip("\n"), ticks]
 
 
+_LANGS = {".py": "python", ".toml": "toml", ".json": "json", ".sh": "sh"}
+
+
+def _lang(name: str, text: str = "") -> str:
+    if text.startswith("#!") and "python" in text.splitlines()[0]:
+        return "python"
+    return _LANGS.get(Path(name).suffix, "markdown")
+
+
 def _argv(step: Step) -> str:
     quoted = [a if a and all(c.isalnum() or c in "-_./=:@," for c in a) else json.dumps(a) for a in step.argv]
     return " ".join(["slopvac", *quoted])
@@ -267,7 +339,7 @@ def _argv(step: Step) -> str:
 def render_step(step: Step) -> list[str]:
     lines = [f"### {step.name}", ""]
     for name, text in step.write.items():
-        lines += [f"Write `{name}`:", "", *_fence(text, "markdown"), ""]
+        lines += [f"Write `{name}`:", "", *_fence(text, _lang(name, text)), ""]
     lines += ["Run:", "", *_fence(_argv(step), "sh"), ""]
     lines.append(f"Exit code: {step.exit}.")
     facts = []
@@ -294,8 +366,12 @@ def render_scenario(scenario: Scenario, level: int = 2) -> str:
         lines += [scenario.summary, ""]
     if scenario.hooks:
         lines += ["Hooks that ran: " + ", ".join(scenario.hooks) + ".", ""]
+    for name, fixture in scenario.binary_files.items():
+        size = (FIXTURES_DIR / fixture).stat().st_size
+        lines += [f"Input file `{name}` (binary, {size} bytes, checked in as `{fixture}`).", ""]
     for name, text in scenario.files.items():
-        lines += [f"Input file `{name}`:", "", *_fence(text, "markdown"), ""]
+        mark = " (executable)" if name in scenario.executable else ""
+        lines += [f"Input file `{name}`{mark}:", "", *_fence(text, _lang(name, text)), ""]
     for step in scenario.steps:
         lines += [("#" * (level + 1)) + line[3:] if line.startswith("###") else line
                   for line in render_step(step)]
