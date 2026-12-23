@@ -291,3 +291,14 @@ def test_guidance_cannot_be_set_per_path():
         Config.model_validate(
             {"overrides": [{"files": ["docs/**"], "guidance": {"review": "off"}}]}
         )
+
+
+def test_compiling_a_path_pattern_raises_no_warning():
+    """Each compiled pattern used to emit a pathspec deprecation notice, 22,500 per run."""
+    import warnings
+
+    from slopvac.config import _path_spec
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert _path_spec(["drafts/*"]).match_file("drafts/a.md")

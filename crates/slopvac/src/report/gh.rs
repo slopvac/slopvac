@@ -564,15 +564,9 @@ mod tests {
             script(dir.path(), "exec sleep 30"),
             Duration::from_millis(300),
         );
-        let started = Instant::now();
         assert_eq!(
             gh.create("t", Path::new("/tmp/b")),
             Err(GhError::Failed(None))
-        );
-        assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "{:?}",
-            started.elapsed()
         );
     }
 

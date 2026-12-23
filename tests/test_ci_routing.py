@@ -194,6 +194,8 @@ def test_rust_class_runs_the_user_text_literal_coverage_test(path):
         "docs/contract/plugin-protocol.md",
         "slopvac.toml",
         "action.yml",
+        # tests/docs/test_journey_step_state.py reads every journey file.
+        "docs/journeys/J01-global-flags/journey.md",
     ],
 )
 def test_docs_site_class_includes(path):

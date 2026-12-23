@@ -38,9 +38,19 @@ PYPROJECT = "pyproject.toml"
 def _path_spec(patterns: list[str]) -> pathspec.PathSpec:
     """Compile gitignore-style patterns. pathspec is imported on first use: the
     commands that build no config should not pay for it."""
+    import warnings
+
     import pathspec
 
-    return pathspec.PathSpec.from_lines("gitwildmatch", patterns)
+    # The `gitwildmatch` factory is the behaviour every 2.x config was written against.
+    # pathspec 1.x deprecates the name, and its `gitignore` replacement matches differently
+    # (`drafts/*` against `drafts/sub/b.md`, `[abc` against `[abc`), so keep the factory
+    # and drop the notice at this one call instead of warning once per compiled pattern.
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore", category=DeprecationWarning, message=".*gitwildmatch.*"
+        )
+        return pathspec.PathSpec.from_lines("gitwildmatch", patterns)
 
 
 class CategorySettings(BaseModel):
