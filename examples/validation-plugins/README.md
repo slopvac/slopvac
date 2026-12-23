@@ -84,20 +84,18 @@ the output or absent from it.
 ## The managed Python runtime
 
 `managed::<id>` checks each Python pack as it ships, with `pylock.toml` and the SDK wheel. It
-makes two separate checks:
+makes two checks:
 
-1. **Artifact check (runs today).** The offline installer (`install_offline`) installs the staged
-   copy and verifies the lock and every wheel hash. This proves the shipped artifact, not the CLI.
-2. **CLI check (skipped today).** `plugins add`, `plugins sync` offline and `plugins trust`, then
-   the steps of the first case of the pack's fixture through the managed runtime. This is the
-   intended end-to-end behaviour of `docs/contract/plugins.md`.
+1. **Artifact check.** The offline installer (`install_offline`) installs the staged copy and
+   verifies the lock and every wheel hash. This proves the shipped artifact.
+2. **CLI check.** `plugins add`, `plugins sync` offline and `plugins trust`, then the steps of the
+   first case of the pack's fixture through the managed runtime: `lint` runs the plugin in its
+   managed environment, and each step checks the exit code and the fields of the JSON report. This
+   is the end-to-end behaviour of `docs/contract/plugins.md`, wired into every CLI path by #1649.
 
-The packs carry `managed_bug_code = "plugins-trust-inputs-failed"` in `index.toml` (bead
-slopvac-8l4.9.216.23): the CLI builds no managed Python environments, so `plugins trust` exits 2
-with that code. While the marker is present, `managed::<id>` runs only the artifact check and
-skips the CLI check. Only the tagger wiring guard (`managed_wiring_gap`, one pack) runs the CLI
-path, and it expects that refusal; it fails once the refusal stops, so the marker then comes out
-of the index (#1649) and every `managed::<id>` runs the CLI check. Until then the `host::` and
+The test points uv at the interpreters of the host (`UV_PYTHON_INSTALL_DIR`, else `uv python dir`),
+because its sandboxed home holds none and an offline uv cannot fetch one. On pull requests only
+`managed::py_tagger` runs; the other packs run nightly. The `host::` and
 `referee::` tests of a Python pack run its native copy.
 
 ## The raw wire fixture

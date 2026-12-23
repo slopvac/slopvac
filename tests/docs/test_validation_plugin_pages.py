@@ -47,7 +47,6 @@ sentinel = "one tag"
 refusal = "span past the text"
 cards = ["S3"]
 pr = false
-managed_bug_code = "plugins-trust-inputs-failed"
 """
 
 
@@ -79,8 +78,7 @@ def test_each_entry_is_one_row_with_its_fields(tmp_path: Path) -> None:
             "python",
             "`tagger`",
             "one tag",
-            "span past the text; the managed install is expected to fail today: "
-            "`plugins-trust-inputs-failed`",
+            "span past the text",
             "S3",
         ),
     ]

@@ -14,8 +14,8 @@
 //! - `managed::<pack>` installs a Python pack as it ships, for the managed Python runtime, with
 //!   its `pylock.toml` and SDK wheel, through the offline installer of the host (the lock and the
 //!   wheel hashes are checked there), then adds, syncs and trusts it through the CLI and runs the
-//!   first case of its fixture. While the CLI builds no managed environment, only
-//!   `managed::py_tagger_wiring_gap` runs the CLI part, and it expects that one cause;
+//!   first case of its fixture, whose JSON report each step checks field by field. On a pull
+//!   request only `managed::py_tagger` runs; the other packs run nightly.
 //!   `managed::py_tagger_rejects_a_corrupt_lock_or_wheel` proves the installer check can fail. The `host::` and `referee::` tests of a Python pack run its native stage instead:
 //!   the same `plugin.py` started by a `bin/probe` launcher in an SDK environment of the
 //!   staging (`scripts/validation-plugins/stage.sh`).
@@ -127,9 +127,6 @@ struct Entry {
     fixture: String,
     /// The code of a product bug that stops the pack's cases (`known_bug_code`), if any.
     known_bug: Option<String>,
-    /// For a Python pack, the code of a product bug that stops its managed install
-    /// (`managed_bug_code`), if any.
-    managed_bug: Option<String>,
     /// The conformance cases that skip for this pack on top of those of its hook kind
     /// (`referee_skip`), each with its reason in the index.
     referee_skip: Vec<String>,
@@ -165,19 +162,14 @@ fn index() -> Vec<Entry> {
                     .get("known_bug_code")
                     .and_then(toml::Value::as_str)
                     .map(str::to_owned),
-                managed_bug: p
-                    .get("managed_bug_code")
-                    .and_then(toml::Value::as_str)
-                    .map(str::to_owned),
                 referee_skip: p
                     .get("referee_skip")
                     .and_then(toml::Value::as_array)
-                    .map(|a| {
+                    .map_or_else(Vec::new, |a| {
                         a.iter()
                             .filter_map(|c| c.as_str().map(str::to_owned))
                             .collect()
-                    })
-                    .unwrap_or_default(),
+                    }),
             }
         })
         .collect()
@@ -248,7 +240,10 @@ impl World {
             .env("XDG_CONFIG_HOME", home.join("config"))
             .env("XDG_DATA_HOME", home.join("data"))
             .env("XDG_STATE_HOME", home.join("state"))
-            .env("NO_COLOR", "1");
+            .env("NO_COLOR", "1")
+            // The sandboxed HOME holds no interpreter, and offline uv cannot fetch one: the
+            // managed environments use the interpreters the host already has.
+            .env("UV_PYTHON_INSTALL_DIR", uv_python_dir());
         for var in [
             "SLOPVAC_OFFLINE",
             "SLOPVAC_LOG",
@@ -605,11 +600,7 @@ fn tree_files(dir: &Path, prefix: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
 /// for a managed Python pack (`EnvStore::build_as`, offline) installs its locked wheels. The
 /// lock and each wheel hash are checked there, independent of the CLI wiring. The error is the
 /// installer's refusal.
-#[expect(
-    clippy::panic,
-    clippy::unwrap_used,
-    reason = "test helper: a panic is a failed test"
-)]
+#[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
 fn install_offline(pack: &Path, scratch: &Path) -> Result<(), String> {
     use slopvac_plugins::extract::{ExecSource, Limits, extract_targz};
     use slopvac_plugins::pyenv::{EnvStore, InstallNetwork, Installer};
@@ -634,14 +625,10 @@ fn install_offline(pack: &Path, scratch: &Path) -> Result<(), String> {
         Limits::default(),
     )
     .map_err(|e| e.to_string())?;
-    let uv = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-        .map(|d| d.join("uv"))
-        .find(|p| p.is_file())
-        .unwrap_or_else(|| panic!("no uv on PATH"));
-    let dir = Command::new(&uv).args(["python", "dir"]).output().unwrap();
+    let uv = find_uv();
     let installer = Installer {
         uv,
-        python_install_dir: PathBuf::from(String::from_utf8(dir.stdout).unwrap().trim()),
+        python_install_dir: uv_python_dir().to_path_buf(),
         python: ">=3.11".into(),
         network: InstallNetwork::Offline,
     };
@@ -657,9 +644,34 @@ fn install_offline(pack: &Path, scratch: &Path) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// The sentence of the refusal that `plugins trust` gives when the CLI has no managed Python
-/// environments (`CliText::WhyNoEnvs`): the one cause the known bug covers.
-const NO_ENVS: &str = "the managed Python environments are not available";
+/// The uv on `PATH`.
+#[expect(clippy::panic, reason = "a test helper: a panic is a failed test")]
+fn find_uv() -> PathBuf {
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .map(|d| d.join("uv"))
+        .find(|p| p.is_file())
+        .unwrap_or_else(|| panic!("no uv on PATH"))
+}
+
+/// Where the host's uv keeps its managed interpreters: `UV_PYTHON_INSTALL_DIR` if it is set,
+/// else `uv python dir`.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper: a panic is a failed test"
+)]
+fn uv_python_dir() -> &'static Path {
+    static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        if let Some(dir) = std::env::var_os("UV_PYTHON_INSTALL_DIR") {
+            return PathBuf::from(dir);
+        }
+        let out = Command::new(find_uv())
+            .args(["python", "dir"])
+            .output()
+            .unwrap();
+        PathBuf::from(String::from_utf8(out.stdout).unwrap().trim())
+    })
+}
 
 /// The managed install of the Python pack `id`: the pack as it ships, with `pylock.toml` and the
 /// SDK wheel.
@@ -667,9 +679,8 @@ const NO_ENVS: &str = "the managed Python environments are not available";
 /// 1. The staged copy is installed through the offline installer (`install_offline`), which
 ///    checks the lock and every wheel hash. This holds whatever the CLI wiring.
 /// 2. The pack is added, synced offline and trusted through the CLI, then the steps of its
-///    fixture's first case run. While the CLI builds no managed environment (`managed_bug_code`,
-///    bead slopvac-8l4.9.216.23), only `managed_wiring_gap` runs this step, for one pack, and it
-///    expects exactly that cause; a fix makes it fail, so the marker comes out of the index.
+///    fixture's first case run; each step checks the exit code and the fields of the JSON report,
+///    so a finding that does not reach the report fails the test.
 #[expect(
     clippy::unwrap_used,
     clippy::panic,
@@ -688,9 +699,7 @@ fn managed(id: &str) {
     if let Err(why) = install_offline(&pack, scratch.path()) {
         panic!("{id}: the offline installer refuses the managed copy: {why}");
     }
-    if e.managed_bug.is_none() {
-        managed_via_cli(&e);
-    }
+    managed_via_cli(&e);
 }
 
 /// Add, sync and trust the managed pack of `e` through the CLI, then run the steps of its
@@ -771,46 +780,6 @@ fn managed_rejects_corrupt_inputs() {
         panic!("a wheel with another hash installed");
     };
     assert!(refused.contains("the lock pins"), "{refused}");
-}
-
-/// The one guard for the known CLI wiring bug (slopvac-8l4.9.216.23): with the managed pack of
-/// `py-tagger` added and synced, `plugins trust` must exit 2 with `managed_bug_code` and the
-/// sentence `NO_ENVS`, and nothing else. A loader, cache or lock failure carries the same code
-/// with another sentence, so it fails here. A fix of the bug makes the test fail, so the marker
-/// comes out of the index.
-#[expect(
-    clippy::print_stderr,
-    clippy::unwrap_used,
-    reason = "a known-bug case leaves a note in the test output"
-)]
-fn managed_wiring_gap() {
-    let e = entry("py-tagger");
-    let Some(code) = e.managed_bug.as_deref() else {
-        return;
-    };
-    let dir = examples().join("fixtures").join(&e.fixture);
-    let case = cases(&e.fixture, &e.id).into_iter().next().unwrap();
-    let Some(world) = World::new(&case, &dir, &staged_dir().join("managed"), false) else {
-        return;
-    };
-    world.must(&["--offline", "plugins", "sync"]);
-    let trust = world
-        .slopvac()
-        .args(["--offline", "plugins", "trust", &e.id])
-        .output()
-        .unwrap();
-    let stderr = String::from_utf8_lossy(&trust.stderr);
-    assert_eq!(
-        (trust.status.code(), diagnostic_code(&stderr)),
-        (Some(2), Some(code)),
-        "`plugins trust` of the managed pack no longer shows the known bug {code}; remove \
-         managed_bug from index.toml: {stderr}"
-    );
-    assert!(
-        stderr.contains(NO_ENVS),
-        "the refusal is not the missing managed environments ({NO_ENVS}): {stderr}"
-    );
-    eprintln!("py-tagger managed: expected to fail: known bug {code}: {NO_ENVS}");
 }
 
 /// The pure-Python conformance suite, as `slopvac-plugin-node::conformance` runs it.
@@ -993,10 +962,6 @@ fn the_index_lists_every_pack_with_its_fixture() {
         // Loads the cases: it fails on no cases and on a case with no steps.
         cases(&e.fixture, &e.id);
         assert!(
-            e.managed_bug.is_none() || e.language == "python",
-            "{e:?}: only a Python pack has a managed install"
-        );
-        assert!(
             ["data", "rust", "typescript", "python"].contains(&e.language.as_str()),
             "{e:?}"
         );
@@ -1057,7 +1022,6 @@ macro_rules! managed {
         mod managed {
             $(#[test] fn $name() { super::managed($id); })*
             // Named `py_` so the nextest setup script stages the Python packs for it.
-            #[test] fn py_tagger_wiring_gap() { super::managed_wiring_gap(); }
             #[test] fn py_tagger_rejects_a_corrupt_lock_or_wheel() { super::managed_rejects_corrupt_inputs(); }
         }
     };

@@ -35,8 +35,6 @@ def rows(index: Path = INDEX) -> list[tuple[str, ...]]:
         refusal = e["refusal"]
         if "known_bug_code" in e:
             refusal += f"; expected to fail today: `{e['known_bug_code']}`"
-        if "managed_bug_code" in e:
-            refusal += f"; the managed install is expected to fail today: `{e['managed_bug_code']}`"
         out.append(
             (
                 f"`{e['id']}`",
