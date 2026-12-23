@@ -165,7 +165,7 @@
           "good": "The following defaults are recommended for production."
         }
       ],
-      "fix": "Name the recommender, or drop the frame and give the instruction.",
+      "fix": "Name the recommender, or drop the frame and say what to do.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {

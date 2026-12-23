@@ -390,6 +390,6 @@ fn the_hidden_cli_reference_command_keeps_its_help() {
 \n\
 Usage: slopvac cli-reference [OPTIONS]\n\
 \n\
-Options:\n      --offline       Slopvac opens no network connection. A plugin that declares network use does not start, and a plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off.\n      --color <WHEN>  Colour output. NO_COLOR is honoured. [possible values: auto, always, never]\n      --no-color      Alias for --color never.\n  -h, --help          Print help\n";
+Options:\n      --offline       Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off.\n      --color <WHEN>  Colour output. NO_COLOR is honoured. [possible values: auto, always, never]\n      --no-color      Alias for --color never.\n  -h, --help          Print help\n";
     assert_eq!(got, (Some(0), help.to_owned(), String::new()));
 }

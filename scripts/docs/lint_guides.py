@@ -21,6 +21,20 @@ from pathlib import Path
 
 import build_site
 import scenarios
+import yaml
+
+PROSE_GATE_STEP = "prose: gate this repo's own docs"
+
+
+def pinned_trust() -> str:
+    """The ``SLOPVAC_TRUST`` hash of the prose gate in test.yml, the one place that pins it.
+
+    The root ``slopvac.toml`` lists the ``terms`` plugin, and the isolated home of this run
+    records no trust, so the run needs the same hash the prose gate uses.
+    """
+    workflow = yaml.safe_load((build_site.ROOT / ".github" / "workflows" / "test.yml").read_text())
+    steps = workflow["jobs"]["fast-checks"]["steps"]
+    return next(s for s in steps if s.get("name") == PROSE_GATE_STEP)["env"]["SLOPVAC_TRUST"]
 
 
 def stage(pages: dict[str, str], directory: Path) -> list[Path]:
@@ -58,7 +72,7 @@ def lint(binary: Path, staged: list[Path], expected: int) -> int:
     config = build_site.ROOT / "slopvac.toml"
     cwd = Path(os.path.commonpath([p.parent for p in staged]))
     with tempfile.TemporaryDirectory() as home:
-        env = scenarios.scenario_env(Path(home), binary)
+        env = scenarios.scenario_env(Path(home), binary) | {"SLOPVAC_TRUST": pinned_trust()}
         done = subprocess.run(
             [str(binary), "--offline", "lint", "--format", "json", "--config", str(config),
              *map(str, staged)],

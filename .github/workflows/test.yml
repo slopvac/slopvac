@@ -741,6 +741,12 @@ jobs:
         env:
           SLOPVAC_NO_UPDATE_CHECK: "1"
           SLOPVAC_OFFLINE: "1"
+          # The trust hash of plugins/terms (policies.md section 1.6). Update it whenever
+          # anything under plugins/terms changes: a changed plugin has a new hash, so the
+          # gate then fails with plugin-untrusted. `slopvac plugins trust terms` records the
+          # new hash on a developer machine; the hash is the "terms" entry of
+          # trust.json in the slopvac state directory.
+          SLOPVAC_TRUST: sha256:e7bf241c3e371f1382864e52f8e912c423deab0e05e58932f3a613ff07f6d7eb
           PROSE_SCOPE_FILE: ${{ runner.temp }}/prose-scope.json
         run: |
           set -uo pipefail

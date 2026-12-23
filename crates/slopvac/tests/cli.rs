@@ -305,7 +305,7 @@ fn offline_help_names_the_trusted_code_plugin_caveat() {
         .join(" ");
     assert!(
         help.contains(
-            "A plugin that declares network use does not start, and a plugin that does start is not network-sandboxed."
+            "A plugin that declares network use does not start. A plugin that does start is not network-sandboxed."
         ),
         "help: {help}"
     );
@@ -331,7 +331,7 @@ fn validate_help_says_excluded_files_are_skipped_even_when_named() {
         .collect::<Vec<_>>()
         .join(" ");
     assert!(
-        help.contains("Any file that config excludes is skipped, even when named here"),
+        help.contains("A file that the config excludes is skipped, even when named here"),
         "help: {help}"
     );
     assert!(

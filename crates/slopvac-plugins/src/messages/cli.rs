@@ -98,7 +98,7 @@ pub(crate) enum CliText {
     HelpStatus,
     /// Help for `plugins outdated`.
     #[code("plugins-help-outdated")]
-    #[text("List newer versions from the pinned sources.")]
+    #[text("List later versions from the pinned sources.")]
     HelpOutdated,
     /// Help for `plugins update`.
     #[code("plugins-help-update")]
@@ -167,7 +167,7 @@ pub(crate) enum CliText {
     /// Help for the `--allow-provenance-downgrade` flag of `sync`, `trust` and `update`.
     #[code("plugins-help-arg-allow-provenance-downgrade")]
     #[text(
-        "Skip the provenance floor check, so a lock entry with another source kind, registry or namespace than the one locked with a verified signature is accepted. `update` also accepts an entry that records no signature. `sync` and `trust` still refuse an unsigned OCI entry and verify its signature."
+        "Skip the provenance floor check. A lock entry is then accepted when its source kind, registry or namespace differs from the one locked with a verified signature. `update` also accepts an entry that records no signature. `sync` and `trust` still refuse an unsigned OCI entry and verify its signature."
     )]
     ArgAllowProvenanceDowngrade,
     /// Help for a namespace argument.
@@ -236,7 +236,7 @@ pub(crate) enum CliText {
     ArgTo,
     /// Help for the `--key-id` option of `build`.
     #[code("plugins-help-arg-key-id")]
-    #[text("The minisign key id that will sign the statement: 16 hex digits.")]
+    #[text("The minisign key id that signs the statement: 16 hex digits.")]
     ArgKeyId,
     /// Help for the `--signature` option of `publish`.
     #[code("plugins-help-arg-signature")]

@@ -537,7 +537,7 @@ pub(crate) enum CliPhrase {
     /// Help for `lint --format`.
     #[code("cli-help-lint-format")]
     #[text(
-        "Report format. Without --format or a shorthand such as --json, --out and --open write html, a terminal gets pretty, and other output gets text. full is pretty with the source line quoted under a caret. json, codeclimate and rdjsonl spell C1 controls and bidirectional characters as \\uXXXX escapes (docs/contract/lint-report.md). plugin:<PLUGIN>:<HOOK> renders with a reporter hook that [hooks] reporters lists."
+        "Report format. Without --format or a shorthand such as --json, the output decides. --out and --open write `html`, a terminal gets `pretty`, and other output gets `text`. `full` is `pretty` with the source line quoted under a caret. `json`, `codeclimate` and `rdjsonl` spell C1 controls and bidirectional characters as `\\uXXXX` escapes (docs/contract/lint-report.md). `plugin:<PLUGIN>:<HOOK>` renders with a reporter hook that `[hooks] reporters` lists."
     )]
     HelpLintFormat,
     /// Help for `lint --language`.
@@ -599,7 +599,7 @@ pub(crate) enum CliPhrase {
     /// Help for `--offline`.
     #[code("cli-help-offline")]
     #[text(
-        "Slopvac opens no network connection. A plugin that declares network use does not start, and a plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off."
+        "Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off."
     )]
     HelpOffline,
     /// Command help for `onboard`.

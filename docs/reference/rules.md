@@ -895,7 +895,7 @@ Name who recommends it
 - **Kind.** pattern (a regular expression)
 - **Ships as.** error
 - **Scope.** prose
-- **Fix.** Name the recommender, or drop the frame and give the instruction.
+- **Fix.** Name the recommender, or drop the frame and say what to do.
 - **AI register signal.** `none` (unmeasured)
 
 ### Prose craft (`core:prose-craft`)

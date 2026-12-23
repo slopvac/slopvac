@@ -32,6 +32,8 @@ from tests.workflow_expr import evaluate as evaluate_expr
 from tests.workflow_expr import run_jobs
 from tests.workflow_expr import value as expression_value
 
+pytest_plugins = ["real_binary"]  # the real-binary fixtures
+
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 # BaseLoader keeps every scalar a string, so `on` stays a key and not a boolean.
@@ -3412,3 +3414,47 @@ def test_the_managed_python_is_the_one_every_python_pack_requests():
     ]
     assert len(wanted) == 1
     assert installed == [sorted(wanted)]
+
+
+def _prose_gate_env() -> dict:
+    steps = JOBS["fast-checks"]["steps"]
+    step = next(s for s in steps if s.get("name") == "prose: gate this repo's own docs")
+    return step["env"]
+
+
+def _lint_in_empty_state(binary: Path, tmp_path: Path, trust: str | None) -> tuple[int, set]:
+    """Lint one document of this repository with no recorded trust; return exit and codes."""
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": str(tmp_path),
+        "XDG_DATA_HOME": str(tmp_path / "data"),
+        "XDG_STATE_HOME": str(tmp_path / "state"),
+        "XDG_CONFIG_HOME": str(tmp_path / "config"),
+        "XDG_CACHE_HOME": str(tmp_path / "cache"),
+        "SLOPVAC_NO_UPDATE_CHECK": "1",
+        "SLOPVAC_OFFLINE": "1",
+    }
+    if trust is not None:
+        env["SLOPVAC_TRUST"] = trust
+    done = subprocess.run(
+        [str(binary), "lint", "SUPPORT.md", "--format", "json"],
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=60, check=False,
+    )
+    report = json.loads(done.stdout)
+    return done.returncode, {n.get("code") for n in report.get("notices", [])}
+
+
+def test_the_prose_gate_trusts_the_terms_plugin_by_its_pinned_hash(slopvac_binary, tmp_path):
+    pinned = _prose_gate_env().get("SLOPVAC_TRUST")
+    assert pinned
+    code, notices = _lint_in_empty_state(slopvac_binary, tmp_path / "with", pinned)
+    assert "plugin-untrusted" not in notices
+    assert code == 0
+
+
+def test_the_prose_gate_fails_with_plugin_untrusted_without_the_pinned_hash(
+    slopvac_binary, tmp_path
+):
+    code, notices = _lint_in_empty_state(slopvac_binary, tmp_path / "without", None)
+    assert code == 2
+    assert "plugin-untrusted" in notices
