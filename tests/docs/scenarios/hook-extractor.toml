@@ -4,7 +4,6 @@ summary = "An extractor maps a suffix to prose segments. The rules run on the se
 example = true
 hooks = ["extractor"]
 executable = ["plugins/acme/bin/plugin"]
-host_network = true
 
 [files]
 "plugins/acme/bin/plugin" = '''
@@ -105,4 +104,10 @@ exit = 1
 parse = "json"
 rule_ids = ["core:prose-inflation.slop-lexicon"]
 note = "The title and the comment are not prose segments, so only the body line gives a finding."
+
+[steps.expect]
+"summary.findings" = 1
+"documents.0.findings.0.matched_text" = "delves"
+"documents.0.findings.0.line" = 4
+"documents.0.findings.0.column" = 10
 

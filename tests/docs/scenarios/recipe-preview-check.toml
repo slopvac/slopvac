@@ -4,7 +4,6 @@ summary = "A recipe plans files and writes nothing. Without `--apply`, setup pri
 example = false
 hooks = ["recipe"]
 gate = "recipe-preview-check"
-host_network = true
 executable = ["plugins/acme/bin/plan"]
 
 [files]

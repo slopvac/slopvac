@@ -8,8 +8,13 @@ the step. The guides render the same fixture that the tests run, so a rendered
 command cannot differ from a run one. Markdown is never executed.
 
 Each run gets a fresh working directory and home, an allowlisted environment, the
-binary pinned through ``SLOPVAC_BIN``, ``--offline``, and, where the kernel allows it,
-an empty network namespace (``unshare -rn``).
+binary pinned through ``SLOPVAC_BIN``, ``--offline``, and a network denial. A text-only
+scenario runs in an empty network namespace (``unshare -rn``). A scenario that runs a code
+plugin cannot: the host refuses a plugin whose directories have an owner that a user
+namespace cannot map (bead slopvac-8l4.23.201). It runs only when an egress deny for the
+runner user is active (``SLOPVAC_DOCS_EGRESS_DENIED=1``, set by ``docs-site.yml`` after an
+iptables owner rule is in place), and the runner then probes that an external connect fails.
+Without the deny it refuses to start the scenario.
 """
 
 from __future__ import annotations
@@ -17,6 +22,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import socket
 import subprocess
 import tempfile
 import tomllib
@@ -25,13 +31,15 @@ from pathlib import Path
 from typing import Any
 
 SCENARIOS_DIR = Path(__file__).resolve().parents[2] / "tests" / "docs" / "scenarios"
+FIXTURES_DIR = SCENARIOS_DIR / "fixtures"
 STEP_TIMEOUT = 60  # seconds one step may run
 _STEP_KEYS = {
     "name", "argv", "exit", "write", "stdin", "parse", "expect", "rule_ids",
     "notice_codes", "files_after", "note",
 }
 _TOP_KEYS = {
-    "id", "title", "summary", "example", "hooks", "files", "executable", "gate", "host_network", "steps",
+    "id", "title", "summary", "example", "hooks", "files", "binary_files", "executable", "gate",
+    "steps",
 }
 
 
@@ -63,11 +71,8 @@ class Scenario:
     executable: tuple[str, ...] = ()
     # The id of the host-test gate (docs/host-gates.toml) that a page of this scenario waits for.
     gate: str = ""
-    # Run without the network namespace. Only a scenario that runs a code plugin may ask: the
-    # host refuses to start a plugin whose directories have an owner that a user namespace
-    # cannot map, so under ``unshare -rn`` no plugin starts. The plugin is a fixture file of the
-    # scenario with ``network = false``, and the run keeps ``--offline``.
-    host_network: bool = False
+    # Checked-in binary inputs: working-directory path -> file under ``tests/docs/scenarios/fixtures``.
+    binary_files: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -120,15 +125,20 @@ def load_scenario(path: Path) -> Scenario:
     executable = tuple(raw.get("executable", []))
     if missing := sorted(set(executable) - files.keys()):
         raise SystemExit(f"{where}: executable names no input file: {', '.join(missing)}")
-    if raw.get("host_network") and not executable:
-        raise SystemExit(f"{where}: host_network is for a scenario that runs a code plugin")
+    binary_files = dict(raw.get("binary_files", {}))
+    for name, fixture in binary_files.items():
+        if name in files:
+            raise SystemExit(f"{where}: {name} is both a text and a binary input")
+        source = (FIXTURES_DIR / fixture).resolve()
+        if not source.is_relative_to(FIXTURES_DIR.resolve()) or not source.is_file():
+            raise SystemExit(f"{where}: binary fixture {fixture!r} is not a file under fixtures/")
     if raw.get("gate") and raw.get("example"):
         raise SystemExit(f"{where}: a gated scenario is not an example; its page waits for the gate")
     return Scenario(
         id=raw["id"], title=raw["title"], summary=raw.get("summary", ""),
         example=bool(raw.get("example", False)), hooks=tuple(raw.get("hooks", [])),
         files=files, steps=steps, executable=executable, gate=raw.get("gate", ""),
-        host_network=bool(raw.get("host_network", False)),
+        binary_files=binary_files,
     )
 
 
@@ -168,6 +178,39 @@ def network_prefix(allow_network: bool | None = None) -> list[str]:
             "For local development only, set SLOPVAC_DOCS_ALLOW_NETWORK=1."
         )
     return list(_NETNS)
+
+
+EGRESS_ENV = "SLOPVAC_DOCS_EGRESS_DENIED"
+_PROBE_ADDRESS = ("1.1.1.1", 443)
+
+
+def _external_connect_succeeds() -> bool:
+    try:
+        socket.create_connection(_PROBE_ADDRESS, timeout=3).close()
+    except OSError:
+        return False
+    return True
+
+
+def require_egress_deny() -> list[str]:
+    """The empty prefix of a scenario that runs a plugin, after proof that egress is denied.
+
+    Fails closed: the runner needs ``SLOPVAC_DOCS_EGRESS_DENIED=1`` (the claim that an egress
+    deny for this user is in place) and a failed TCP connect to an external address (the
+    probe). ``SLOPVAC_DOCS_ALLOW_NETWORK`` does not lift this: it never applies to a plugin.
+    """
+    if os.environ.get(EGRESS_ENV) != "1":
+        raise SystemExit(
+            "a scenario that runs a code plugin cannot use a network namespace (bead "
+            f"slopvac-8l4.23.201) and needs an egress deny for this user: set {EGRESS_ENV}=1 "
+            "once one is active (docs-site.yml adds an iptables owner rule)."
+        )
+    if _external_connect_succeeds():
+        raise SystemExit(
+            f"{EGRESS_ENV}=1 is set, but a connection to {_PROBE_ADDRESS[0]} succeeded: "
+            "the egress deny is not active, so no plugin scenario runs."
+        )
+    return []
 
 
 def scenario_env(home: Path, binary: Path) -> dict[str, str]:
@@ -212,8 +255,14 @@ def run_scenario(scenario: Scenario, binary: Path, root: Path | None = None) -> 
         # A `.git` entry ends the upward config walk (docs/contract/config.md, section 2,
         # rule 3), so no ancestor `slopvac.toml` of the temporary root can reach a step.
         (work / ".git").mkdir()
-        prefix = [] if scenario.host_network else network_prefix()
+        prefix = require_egress_deny() if scenario.executable else network_prefix()
         _put(work, scenario.files)
+        for name, fixture in scenario.binary_files.items():
+            target = work / name
+            if not target.resolve().is_relative_to(work.resolve()):
+                raise SystemExit(f"{name}: a scenario file stays inside its working directory")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(FIXTURES_DIR / fixture, target)
         for name in scenario.executable:
             (work / name).chmod(0o755)
         env = scenario_env(home, binary)
@@ -325,6 +374,9 @@ def render_scenario(scenario: Scenario, level: int = 2) -> str:
         lines += [scenario.summary, ""]
     if scenario.hooks:
         lines += ["Hooks that ran: " + ", ".join(scenario.hooks) + ".", ""]
+    for name, fixture in scenario.binary_files.items():
+        size = (FIXTURES_DIR / fixture).stat().st_size
+        lines += [f"Input file `{name}` (binary, {size} bytes, checked in as `{fixture}`).", ""]
     for name, text in scenario.files.items():
         mark = " (executable)" if name in scenario.executable else ""
         lines += [f"Input file `{name}`{mark}:", "", *_fence(text, _lang(name, text)), ""]

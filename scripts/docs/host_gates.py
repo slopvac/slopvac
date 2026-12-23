@@ -35,18 +35,31 @@ def load_gates(path: Path = GATES_FILE) -> dict[str, tuple[str, ...]]:
     return gates
 
 
-def passed_tests(report: Path) -> frozenset[str]:
-    """The ``<binary id>::<name>`` of every test case that passed in a JUnit report."""
-    root = ET.parse(report).getroot()
-    passed: set[str] = set()
+_NOT_PASS = ("failure", "error", "skipped", "flakyFailure", "flakyError", "rerunFailure")
+
+
+def test_results(report: Path) -> dict[str, bool]:
+    """``<binary id>::<name>`` -> whether that test case passed, from a JUnit report.
+
+    A report that cannot be read or parsed, or that holds one identity twice, aborts the
+    build: a gate never opens on a report that two records of one test can contradict.
+    """
+    try:
+        root = ET.parse(report).getroot()
+    except (OSError, ET.ParseError) as err:
+        raise SystemExit(f"host-test report {report}: {err}") from err
+    results: dict[str, bool] = {}
     for case in root.iter("testcase"):
-        if any(
-            case.find(tag) is not None
-            for tag in ("failure", "error", "skipped", "flakyFailure")
-        ):
-            continue
-        passed.add(f"{case.get('classname')}::{case.get('name')}")
-    return frozenset(passed)
+        identity = f"{case.get('classname')}::{case.get('name')}"
+        if identity in results:
+            raise SystemExit(f"host-test report {report}: {identity} appears more than once")
+        results[identity] = not any(case.find(tag) is not None for tag in _NOT_PASS)
+    return results
+
+
+def passed_tests(report: Path) -> frozenset[str]:
+    """The identity of every test case that passed in a JUnit report."""
+    return frozenset(t for t, ok in test_results(report).items() if ok)
 
 
 def report_from_env(env: Mapping[str, str] | None = None) -> Path | None:
@@ -62,3 +75,21 @@ def open_gates(
         return frozenset()
     passed = passed_tests(report)
     return frozenset(g for g, tests in gates.items() if all(t in passed for t in tests))
+
+
+def nextest_filter(gates: Mapping[str, tuple[str, ...]]) -> str:
+    """A nextest filter expression that selects exactly the tests that the gates name."""
+    terms = []
+    for tests in gates.values():
+        for test in tests:
+            binary, _, name = test.rpartition("::")
+            terms.append(f"(binary_id({binary}) & test(={name}))")
+    return " | ".join(sorted(set(terms)))
+
+
+if __name__ == "__main__":
+    import sys
+
+    if sys.argv[1:] != ["nextest-filter"]:
+        raise SystemExit("usage: host_gates.py nextest-filter")
+    print(nextest_filter(load_gates()))

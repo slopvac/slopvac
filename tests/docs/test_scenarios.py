@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -56,12 +57,16 @@ class _Launches:
 
     def __init__(self) -> None:
         self.probe_ok = True
+        self.egress_open = False  # whether an external connect would succeed
         self.steps: list[dict] = []
+        self.on_step: Callable[[str], None] | None = None
 
     def __call__(self, argv, **kwargs):
         if list(argv)[-1] == "true":
             return subprocess.CompletedProcess(argv, 0 if self.probe_ok else 1, "", "")
         self.steps.append({"argv": list(argv), **kwargs})
+        if self.on_step is not None:
+            self.on_step(kwargs["cwd"])
         return subprocess.CompletedProcess(argv, 0, "", "")
 
 
@@ -69,8 +74,10 @@ class _Launches:
 def launches(monkeypatch: pytest.MonkeyPatch) -> _Launches:
     monkeypatch.setattr(scenarios, "_NETWORK_DENIED", None, raising=False)
     monkeypatch.delenv("SLOPVAC_DOCS_ALLOW_NETWORK", raising=False)
+    monkeypatch.delenv(scenarios.EGRESS_ENV, raising=False)
     fake = _Launches()
     monkeypatch.setattr(scenarios.subprocess, "run", fake)
+    monkeypatch.setattr(scenarios, "_external_connect_succeeds", lambda: fake.egress_open)
     return fake
 
 
@@ -111,6 +118,78 @@ def test_the_development_opt_out_runs_on_the_host_network(
     monkeypatch.setenv("SLOPVAC_DOCS_ALLOW_NETWORK", "1")
     scenarios.run_scenario(_one_step(), Path("/bin/slopvac"), tmp_path)
     assert launches.steps[0]["argv"][0] == "/bin/slopvac"
+
+
+def _plugin_scenario() -> scenarios.Scenario:
+    step = scenarios.Step(name="s", argv=("lint",), exit=0)
+    return scenarios.Scenario(
+        "x", "t", "", False, (), {"plugin": "#!/usr/bin/python3\n"}, (step,), ("plugin",)
+    )
+
+
+def test_a_plugin_scenario_without_an_egress_deny_is_refused_and_launches_nothing(
+    launches: _Launches, tmp_path: Path
+) -> None:
+    with pytest.raises(SystemExit, match="egress deny"):
+        scenarios.run_scenario(_plugin_scenario(), Path("/bin/slopvac"), tmp_path)
+    assert launches.steps == []
+
+
+def test_the_development_opt_out_does_not_lift_the_egress_deny_of_a_plugin_scenario(
+    launches: _Launches, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SLOPVAC_DOCS_ALLOW_NETWORK", "1")
+    with pytest.raises(SystemExit, match="egress deny"):
+        scenarios.run_scenario(_plugin_scenario(), Path("/bin/slopvac"), tmp_path)
+    assert launches.steps == []
+
+
+def test_a_claimed_egress_deny_that_the_probe_disproves_launches_nothing(
+    launches: _Launches, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(scenarios.EGRESS_ENV, "1")
+    launches.egress_open = True
+    with pytest.raises(SystemExit, match="not active"):
+        scenarios.run_scenario(_plugin_scenario(), Path("/bin/slopvac"), tmp_path)
+    assert launches.steps == []
+
+
+def test_a_plugin_scenario_runs_offline_without_a_namespace_once_egress_is_denied(
+    launches: _Launches, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A user namespace breaks the UID mapping of a plugin, so the deny is outside the step."""
+    monkeypatch.setenv(scenarios.EGRESS_ENV, "1")
+    launches.probe_ok = False  # `unshare` is unusable here; a plugin scenario never asks for it
+    scenarios.run_scenario(_plugin_scenario(), Path("/bin/slopvac"), tmp_path)
+    (launch,) = launches.steps
+    assert launch["argv"] == ["/bin/slopvac", "--offline", "lint"]
+
+
+def test_a_binary_fixture_is_copied_byte_for_byte(launches: _Launches, tmp_path: Path) -> None:
+    seen: dict[str, bytes] = {}
+    launches.on_step = lambda cwd: seen.update(bytes=(Path(cwd) / "sub" / "n.docx").read_bytes())
+    step = scenarios.Step(name="s", argv=("lint",), exit=0)
+    scenario = scenarios.Scenario(
+        "x", "t", "", False, (), {}, (step,), binary_files={"sub/n.docx": "synthetic.docx"}
+    )
+    scenarios.run_scenario(scenario, Path("/bin/slopvac"), tmp_path)
+    assert seen["bytes"] == (scenarios.FIXTURES_DIR / "synthetic.docx").read_bytes()
+    assert seen["bytes"][:2] == b"PK"
+
+
+@pytest.mark.parametrize(
+    "fixture", ["missing.docx", "../scenarios/../test_scenarios.py", "/etc/hostname"]
+)
+def test_a_binary_fixture_outside_the_fixtures_directory_is_refused(
+    fixture: str, tmp_path: Path
+) -> None:
+    path = tmp_path / "x.toml"
+    path.write_text(
+        f'id = "x"\ntitle = "t"\n[binary_files]\n"a.bin" = "{fixture}"\n'
+        '[[steps]]\nname = "n"\nargv = []\nexit = 0\n'
+    )
+    with pytest.raises(SystemExit, match="binary fixture"):
+        scenarios.load_scenario(path)
 
 
 def test_an_ancestor_config_does_not_reach_a_scenario(

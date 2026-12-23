@@ -7,7 +7,10 @@ the real site (module scope, as in ``test_site_pipeline``) and reads the llms fi
 
 from __future__ import annotations
 
-import re
+import json
+import os
+import shutil
+import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -23,8 +26,11 @@ import host_gates
 import recipe_pages
 import scenarios
 
+from tests.real_binary import slopvac_binary  # noqa: F401  (fixture)
+
 GATES = host_gates.load_gates()
 ALL = scenarios.load_all()
+NEXTEST_REPORT = ROOT / "tests" / "docs" / "fixtures" / "nextest-junit.xml"
 
 
 def _junit(
@@ -79,6 +85,51 @@ def test_a_gate_stays_shut_unless_every_host_test_passed(
     assert host_gates.open_gates(GATES, report) == frozenset(GATES) - {"recipe-apply"}
 
 
+def test_a_genuine_nextest_report_opens_every_gate() -> None:
+    """The fixture is the ci-profile JUnit of the six gate tests, as nextest wrote it."""
+    assert host_gates.open_gates(GATES, NEXTEST_REPORT) == frozenset(GATES)
+
+
+def test_a_genuine_nextest_failure_shuts_its_gate(tmp_path: Path) -> None:
+    text = NEXTEST_REPORT.read_text()
+    broken = text.replace(
+        'name="check_writes_nothing" classname="slopvac::hooks_s5_write" time="0"/>',
+        'name="check_writes_nothing" classname="slopvac::hooks_s5_write" time="0">'
+        '<failure message="boom"/></testcase>',
+    )
+    assert broken != text
+    report = tmp_path / "junit.xml"
+    report.write_text(broken)
+    assert host_gates.open_gates(GATES, report) == frozenset(GATES) - {"recipe-preview-check"}
+
+
+@pytest.mark.parametrize("first", ["pass", "fail", "skip"])
+@pytest.mark.parametrize("second", ["pass", "fail", "skip"])
+def test_one_test_reported_twice_aborts_the_build_whatever_the_records(
+    tmp_path: Path, first: str, second: str
+) -> None:
+    child = {"pass": "", "fail": "<failure/>", "skip": "<skipped/>"}
+    cases = "".join(
+        f'<testcase classname="slopvac::hooks_s5_write" name="check_writes_nothing">{child[k]}</testcase>'
+        for k in (first, second)
+    )
+    report = tmp_path / "r.xml"
+    report.write_text(f"<testsuites><testsuite>{cases}</testsuite></testsuites>")
+    with pytest.raises(SystemExit, match="more than once"):
+        host_gates.open_gates(GATES, report)
+
+
+@pytest.mark.parametrize("content", [None, "", "<testsuites><testsuite>"])
+def test_an_unreadable_or_malformed_report_aborts_instead_of_opening_nothing(
+    tmp_path: Path, content: str | None
+) -> None:
+    report = tmp_path / "r.xml"
+    if content is not None:
+        report.write_text(content)
+    with pytest.raises(SystemExit, match="host-test report"):
+        host_gates.open_gates(GATES, report)
+
+
 def test_the_report_comes_from_the_environment() -> None:
     assert host_gates.report_from_env({}) is None
     assert host_gates.report_from_env({host_gates.ENV_REPORT: "/x/r.xml"}) == Path(
@@ -86,27 +137,49 @@ def test_the_report_comes_from_the_environment() -> None:
     )
 
 
-def test_each_gate_names_host_tests_that_exist() -> None:
-    """A gate that names a test no longer in the tree would never open."""
+def test_the_ci_filter_selects_exactly_the_gate_tests() -> None:
+    expression = host_gates.nextest_filter(GATES)
+    assert expression.count("test(=") == len(_all_tests())
+    for test in _all_tests():
+        binary, _, name = test.rpartition("::")
+        assert f"(binary_id({binary}) & test(={name}))" in expression
+
+
+def _nextest_list(tests: set[str]) -> dict[str, set[str]]:
+    binaries = sorted({t.rpartition("::")[0].removeprefix("slopvac::") for t in tests})
+    argv = ["cargo", "nextest", "list", "-p", "slopvac", "--message-format", "json"]
+    for binary in binaries:
+        argv += ["--test", binary]
+    done = subprocess.run(
+        argv, cwd=ROOT, capture_output=True, text=True, check=True, timeout=900
+    )
+    listing = json.loads(done.stdout)["rust-suites"]
+    return {
+        f"{binary_id}": set(suite["testcases"]) for binary_id, suite in listing.items()
+    }
+
+
+@pytest.mark.skipif(
+    shutil.which("cargo-nextest") is None and os.environ.get("SLOPVAC_REQUIRE_NEXTEST") != "1",
+    reason="cargo-nextest is not installed (CI sets SLOPVAC_REQUIRE_NEXTEST=1)",
+)
+def test_each_gate_names_host_tests_that_nextest_lists() -> None:
+    """A gate that names a test nextest does not list would never open."""
+    listed = _nextest_list({t for tests in GATES.values() for t in tests})
     for gate, tests in GATES.items():
         for test in tests:
             binary, _, name = test.rpartition("::")
-            source = (
-                ROOT
-                / "crates"
-                / "slopvac"
-                / "tests"
-                / f"{binary.removeprefix('slopvac::')}.rs"
-            )
-            assert re.search(rf"\bfn {re.escape(name)}\b", source.read_text()), (
-                gate,
-                test,
-            )
+            assert name in listed.get(binary, set()), (gate, test)
 
 
-def test_each_gate_belongs_to_a_scenario_of_the_recipe_page() -> None:
-    gated = {s.gate for s in ALL.values() if s.gate}
-    assert gated == set(GATES) == {ALL[sid].gate for sid in recipe_pages.SECTIONS}
+@pytest.mark.parametrize("sid", recipe_pages.SECTIONS)
+def test_each_recipe_section_is_gated_by_the_gate_of_its_own_name(sid: str) -> None:
+    assert ALL[sid].gate == sid
+    assert sid in GATES
+
+
+def test_every_gate_has_a_section_and_no_other_scenario_is_gated() -> None:
+    assert {s.id for s in ALL.values() if s.gate} == set(recipe_pages.SECTIONS) == set(GATES)
 
 
 # --- the page ---------------------------------------------------------------------
@@ -138,35 +211,43 @@ def _load(tmp_path: Path, extra: str) -> scenarios.Scenario:
     return scenarios.load_scenario(path)
 
 
-def test_scenario_keys_are_checked(tmp_path: Path) -> None:
-    assert (
-        _load(tmp_path, 'executable = ["a.py"]\nhost_network = true\ngate = "g"').gate
-        == "g"
-    )
-    for extra in (
-        'executable = ["missing.py"]',
-        "host_network = true",
-        'gate = "g"\nexample = true',
-    ):
-        with pytest.raises(SystemExit):
-            _load(tmp_path, extra)
+@pytest.mark.parametrize(
+    ("extra", "reason"),
+    [
+        ('executable = ["missing.py"]', "names no input file"),
+        ('gate = "g"\nexample = true', "not an example"),
+        ("host_network = true", "unknown key"),
+    ],
+)
+def test_a_bad_scenario_key_is_refused_for_its_reason(
+    tmp_path: Path, extra: str, reason: str
+) -> None:
+    with pytest.raises(SystemExit, match=reason):
+        _load(tmp_path, extra)
 
 
-def test_an_executable_file_gets_the_execute_bit(
+def test_the_gate_and_executable_keys_load(tmp_path: Path) -> None:
+    loaded = _load(tmp_path, 'executable = ["a.py"]\ngate = "g"')
+    assert (loaded.gate, loaded.executable) == ("g", ("a.py",))
+
+
+def test_an_executable_file_gets_the_execute_bit_and_runs_offline_with_no_namespace(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seen: dict[str, int] = {}
+    seen: dict[str, object] = {}
 
     def fake_run(argv, cwd, **_):
-        import subprocess
-
         seen["mode"] = (Path(cwd) / "a.py").stat().st_mode & 0o111
+        seen["argv"] = list(argv)
         return subprocess.CompletedProcess(argv, 0, "", "")
 
     monkeypatch.setattr(scenarios.subprocess, "run", fake_run)
-    scenario = _load(tmp_path, 'executable = ["a.py"]\nhost_network = true')
+    monkeypatch.setenv(scenarios.EGRESS_ENV, "1")
+    monkeypatch.setattr(scenarios, "_external_connect_succeeds", lambda: False)
+    scenario = _load(tmp_path, 'executable = ["a.py"]')
     scenarios.run_scenario(scenario, Path("/bin/true"), tmp_path)
     assert seen["mode"] == 0o111
+    assert seen["argv"] == ["/bin/true", "--offline", "lint"]
 
 
 # --- the site and the llms files --------------------------------------------------
@@ -191,20 +272,64 @@ def _mentions(pages: dict[str, str], sid: str) -> dict[str, bool]:
     }
 
 
+def test_the_environment_report_reaches_the_real_build(
+    site_obj, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(host_gates.ENV_REPORT, str(NEXTEST_REPORT))
+    pages = build_site.build(site_obj)
+    assert recipe_pages.PAGE in pages
+    for sid in recipe_pages.SECTIONS:
+        assert f"## {ALL[sid].title}\n" in pages[recipe_pages.PAGE]
+
+
+def test_the_option_names_the_report_that_main_passes_to_the_build(
+    site_obj, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[str, Path | None] = {}
+
+    def fake_build(site, *args, host_tests_junit=None, **kwargs):
+        seen["report"] = host_tests_junit
+        return {}
+
+    monkeypatch.setattr(build_site, "build", fake_build)
+    out = tmp_path / "out"
+    assert build_site.main(["--out", str(out), "--host-tests-junit", str(NEXTEST_REPORT)]) == 0
+    assert seen["report"] == NEXTEST_REPORT
+    build_site.main(["--out", str(out), "--plugins-dir", str(tmp_path), "--host-tests-junit", "r.xml"])
+    assert seen["report"] == Path("r.xml")
+    build_site.main(["--out", str(out)])
+    assert seen["report"] is None
+
+
+def test_a_guide_cannot_embed_a_gated_scenario_on_the_default_build_path(
+    site_obj, tmp_path: Path
+) -> None:
+    """Without this, a guide would publish a gated section with no report."""
+    guides = tmp_path / "guides"
+    guides.mkdir()
+    (guides / "sneak.md").write_text(
+        "# Sneak\n\nA guide.\n\n<!-- embed: scenario/recipe-apply -->\n"
+    )
+    with pytest.raises(SystemExit, match="unknown embed 'scenario/recipe-apply'"):
+        build_site.build(site_obj, guides_dir=guides)
+
+
+def test_the_default_embeds_hold_the_ungated_scenarios_only(slopvac_binary: Path) -> None:  # noqa: F811
+    embeds = build_site.guide_embeds(slopvac_binary)
+    for sid, s in ALL.items():
+        assert (f"scenario/{sid}" in embeds) == (not s.gate), sid
+
+
 def test_llms_files_omit_a_recipe_section_whose_host_test_has_not_passed(
     site_obj, tmp_path: Path
 ) -> None:
     preview, apply_ = ALL["recipe-preview-check"], ALL["recipe-apply"]
     only_preview = _junit(tmp_path / "p.xml", passed=list(GATES[preview.gate]))
-    everything = _junit(tmp_path / "a.xml", passed=_all_tests())
 
     none = _build(site_obj, None)
     part = _build(site_obj, only_preview)
-    full = _build(site_obj, everything)
 
     assert not any(_mentions(none, "recipe-preview-check").values())
     assert _mentions(part, "recipe-preview-check")["llms-full"]
     assert not _mentions(part, "recipe-apply")["llms-full"]
     assert f"## {apply_.title}\n" not in part[recipe_pages.PAGE]
-    assert all(_mentions(full, "recipe-apply").values())
-    assert all(_mentions(full, "recipe-preview-check").values())

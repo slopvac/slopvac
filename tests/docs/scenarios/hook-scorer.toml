@@ -4,7 +4,6 @@ summary = "A scorer returns a number for each document. A `[[hooks.scorers]]` en
 example = true
 hooks = ["scorer"]
 executable = ["plugins/acme/bin/plugin"]
-host_network = true
 
 [files]
 "plugins/acme/bin/plugin" = '''

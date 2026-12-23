@@ -756,6 +756,9 @@ def guide_embeds(binary: Path | None) -> dict[str, str]:
     for key, (path, lang) in FILE_EMBEDS.items():
         out[key] = fragments.fence((ROOT / path).read_text(encoding="utf-8"), lang)
     for sid, scenario in scenarios.load_all().items():
+        # A gated scenario is published only through its own page, when its gate is open.
+        if scenario.gate:
+            continue
         out[f"scenario/{sid}"] = scenarios.render_scenario(scenario, 3)
     return out
 
@@ -928,6 +931,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--reference-dir", type=Path, default=REFERENCE_DIR)
     parser.add_argument("--guides-dir", type=Path, default=GUIDES_DIR)
     parser.add_argument(
+        "--host-tests-junit",
+        type=Path,
+        metavar="REPORT",
+        default=None,
+        help="nextest JUnit report that opens the host-test gates (default: $SLOPVAC_HOST_TESTS_JUNIT)",
+    )
+    parser.add_argument(
         "--check",
         action="store_true",
         help="compare --out with a fresh build and change nothing; exit 1 on a difference",
@@ -942,10 +952,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     site = load_site(args.config)
     # --plugins-dir selects the whole pack set, so it leaves out the core pack of this checkout.
     if args.plugins_dir:
-        pages = build(site, None, args.schemas_dir, args.plugins_dir, args.reference_dir, core=None, guides_dir=args.guides_dir)
+        pages = build(site, None, args.schemas_dir, args.plugins_dir, args.reference_dir, core=None, guides_dir=args.guides_dir, host_tests_junit=args.host_tests_junit)
     else:
         pages = build(
-            site, None, args.schemas_dir, PACKS_DIRS, args.reference_dir, guides_dir=args.guides_dir
+            site, None, args.schemas_dir, PACKS_DIRS, args.reference_dir, guides_dir=args.guides_dir,
+            host_tests_junit=args.host_tests_junit,
         )
     problems = broken_links(pages) + schema_id_problems(pages, site)
     if args.check:

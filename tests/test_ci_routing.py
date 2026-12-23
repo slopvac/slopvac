@@ -1240,6 +1240,8 @@ REQUIRED_SUITES = {
     ("test.yml", "rust-static", "No-hand-json checker tests"),
     ("test.yml", "rust-static", "User-text-literal coverage tests"),
     ("docs-site.yml", "build", "Test the generator"),
+    ("docs-site.yml", "build", "Run the host tests that gate the recipe guide"),
+    ("docs-site.yml", "build", "Run the docs scenarios"),
 }
 
 

@@ -4,7 +4,6 @@ summary = "A tagger marks spans with a context tag. A plugin rule that lists the
 example = true
 hooks = ["tagger"]
 executable = ["plugins/acme/bin/plugin"]
-host_network = true
 
 [files]
 "plugins/acme/bin/plugin" = '''

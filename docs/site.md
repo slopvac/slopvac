@@ -43,8 +43,8 @@ Run `task docs-site` to build the Starlight site in `site/dist` and copy the rus
 GitHub Pages publishes the site from `.github/workflows/docs-deploy.yml` on pushes to `main`. It calls `.github/workflows/docs-site.yml`, which also runs from `test.yml` on pull requests when the `docs-site` path class matches. A pull request builds everything and deploys nothing. The build steps are:
 
 1. Build the `slopvac` binary, which the generator runs for the rule listing.
-2. Run the generator tests. A push skips this step, because the merge-group run already ran the tests on the same tree.
-3. Generate the pages into a temporary directory.
+2. Run the host tests that gate the recipe guide (`docs/host-gates.toml`) with nextest's `ci` profile, and run the generator tests. A push skips the generator tests, because the merge-group run already ran them on the same tree. The scenarios that run a code plugin cannot use a user namespace (bead slopvac-8l4.23.201), so the job runs them as the runner user behind an iptables rule that rejects every new connection of that user except on loopback. A probe step proves that an external connect fails first, and the runner refuses to start a plugin scenario unless `SLOPVAC_DOCS_EGRESS_DENIED=1` is set and its own probe fails too.
+3. Generate the pages into a temporary directory. A recipe section of the guides appears only when the report named by `--host-tests-junit REPORT` (or the `SLOPVAC_HOST_TESTS_JUNIT` variable) shows its host tests passing. A missing report leaves the section out. A report that cannot be parsed, or that lists one test twice, stops the build.
 4. Lint the generated Markdown with slopvac. `docs/site-lint.toml` holds the gate settings.
 5. Build the Starlight site.
 6. Build rustdoc with warnings denied and copy it to `dist/api`.

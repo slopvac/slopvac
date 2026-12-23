@@ -4,7 +4,6 @@ summary = "`--apply` writes the plan. `--check` then exits 0, and `--remove` tak
 example = false
 hooks = ["recipe"]
 gate = "recipe-apply"
-host_network = true
 executable = ["plugins/acme/bin/plan"]
 
 [files]

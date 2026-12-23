@@ -51,8 +51,8 @@ jobs:
       # The generator reads the rule listing from this binary, and the lint step runs it.
       - name: Build the slopvac binary
         run: cargo build --locked -p slopvac
-      # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor. The docs
-      # scenarios run with the network denied in a user namespace (`unshare -rn`), which
+      # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor. The text-only
+      # docs scenarios run with the network denied in a user namespace (`unshare -rn`), which
       # needs one. Lift the restriction and prove that the namespace can be made, so a
       # missing sandbox fails the job instead of letting scenarios reach the network.
       - name: Allow unprivileged user namespaces for the docs scenarios
@@ -92,6 +92,25 @@ jobs:
           failIfEmpty: false
           jobSummary: false
           output: lychee/install.md
+      - name: Install cargo-nextest
+        if: github.event_name != 'push'
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with:
+          tool: nextest@0.9.152
+      # A recipe section of the guides is published only when the host tests that prove it
+      # passed (docs/host-gates.toml). Run exactly those tests with the `ci` profile from this
+      # checkout, and hand this run's JUnit report to both builds of the site below. The report
+      # is removed first, so only a fresh one can open a gate.
+      # A push to main runs no suite (the merge-group run tested the tree), so it has no report
+      # and the recipe guide stays out of that build.
+      - name: Run the host tests that gate the recipe guide
+        if: github.event_name != 'push'
+        run: |
+          set -euo pipefail
+          rm -f target/nextest/ci/junit.xml
+          cargo nextest run --locked --profile ci -p slopvac --no-tests=fail \
+            -E "$(python3 scripts/docs/host_gates.py nextest-filter)"
+          echo "SLOPVAC_HOST_TESTS_JUNIT=$PWD/target/nextest/ci/junit.xml" >> "$GITHUB_ENV"
       # The caller's event applies here: a push to main skips the test, because the
       # merge-group run already ran it on this tree, and still builds the site.
       - name: Test the generator
@@ -99,13 +118,65 @@ jobs:
         env:
           SLOPVAC_REQUIRE_LYCHEE: "1"
           SLOPVAC_REQUIRE_NODE: "1"
-        run: uv run --extra dev pytest tests/docs
+          SLOPVAC_REQUIRE_NEXTEST: "1"
+        run: uv run --extra dev pytest tests/docs --ignore=tests/docs/test_scenarios.py
+      # The scenarios that run a code plugin cannot use `unshare -rn`: the host refuses a
+      # plugin whose directories have an owner that the namespace cannot map (bead
+      # slopvac-8l4.23.201). They run as the runner user instead, behind an egress deny: an
+      # iptables OUTPUT rule that rejects every packet this user starts, except on loopback.
+      # Replies on connections that already exist stay open, so the runner keeps its link to
+      # GitHub. The test environment is installed first, because the deny blocks downloads.
+      - name: Install the test environment before the egress deny
+        if: github.event_name != 'push'
+        run: uv sync --extra dev
+      - name: Deny egress for the runner user
+        if: github.event_name != 'push'
+        run: |
+          set -euo pipefail
+          uid="$(id -u)"
+          for tool in iptables ip6tables; do
+            command -v "$tool" >/dev/null || continue
+            sudo "$tool" -I OUTPUT 1 -m owner --uid-owner "$uid" ! -o lo -j REJECT
+            sudo "$tool" -I OUTPUT 1 -m conntrack --ctstate ESTABLISHED,RELATED \
+              -m owner --uid-owner "$uid" -j ACCEPT
+          done
+      # A TCP connect to an external address must fail before any scenario runs.
+      - name: Prove that the egress deny holds
+        if: github.event_name != 'push'
+        run: |
+          python3 - <<'PY'
+          import socket, sys
+          try:
+              socket.create_connection(("1.1.1.1", 443), timeout=5).close()
+          except OSError as err:
+              print("egress denied:", err)
+              sys.exit(0)
+          print("::error::an external connect succeeded: the egress deny is not active")
+          sys.exit(1)
+          PY
+      - name: Run the docs scenarios
+        if: github.event_name != 'push'
+        env:
+          SLOPVAC_DOCS_EGRESS_DENIED: "1"
+        run: uv run --extra dev pytest tests/docs/test_scenarios.py
+      - name: Remove the egress deny
+        if: always() && github.event_name != 'push'
+        run: |
+          set -euo pipefail
+          uid="$(id -u)"
+          for tool in iptables ip6tables; do
+            command -v "$tool" >/dev/null || continue
+            sudo "$tool" -D OUTPUT -m owner --uid-owner "$uid" ! -o lo -j REJECT || true
+            sudo "$tool" -D OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED \
+              -m owner --uid-owner "$uid" -j ACCEPT || true
+          done
       # The pages go outside the checkout. The linter skips ignored paths, and
       # build/ is ignored.
       - name: Generate the pages
         run: >-
           uv run python scripts/docs/build_site.py
           --out "$RUNNER_TEMP/site-src" --starlight site
+          ${SLOPVAC_HOST_TESTS_JUNIT:+--host-tests-junit "$SLOPVAC_HOST_TESTS_JUNIT"}
       # The step fails on exit 1 (a gate failed) and on exit 2 (the run was incomplete or
       # the invocation was invalid). Exit 2 is never a pass. The step prints the real exit
       # code and re-raises it. The pages sit outside the checkout; the binary lints them

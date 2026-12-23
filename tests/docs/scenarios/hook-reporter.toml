@@ -4,7 +4,6 @@ summary = "A reporter turns the lint report into text. Select it with `--format 
 example = true
 hooks = ["reporter"]
 executable = ["plugins/acme/bin/plugin"]
-host_network = true
 
 [files]
 "plugins/acme/bin/plugin" = '''

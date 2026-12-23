@@ -4,7 +4,6 @@ summary = "A fixer proposes edits for the findings that the `rules` list names. 
 example = true
 hooks = ["fixer"]
 executable = ["plugins/acme/bin/plugin"]
-host_network = true
 
 [files]
 "plugins/acme/bin/plugin" = '''
