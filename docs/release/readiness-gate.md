@@ -84,7 +84,7 @@ Each item runs one trusted command. The `run` array of its entry in `scripts/rel
 
 `compat_matrix.py` writes each preserve row's Test cell from both tags. A row with neither reads `pending`. `docs/contract/compat/pending.toml` lists the pending rows, each with its owner bead. A repository test keeps the list equal to the matrix.
 
-The nextest items pass `--no-tests=fail`, so a suite with no tests fails instead of passing with zero tests. Run the script where `python3` has the dev dependencies, for example `uv run --extra dev python scripts/release_gate.py --candidate rc/vX.Y.Z-rc.N`.
+The nextest items pass `--no-tests=fail`, so a suite with no tests fails instead of passing with zero tests. Run the script where `python3` has the dev dependencies, for example `uv sync --locked --extra dev --all-packages` followed by `uv run --no-sync python scripts/release_gate.py --candidate rc/vX.Y.Z-rc.N`. The `--all-packages` sync builds the Python SDK's native module, which the Python pytest items import, and `--no-sync` keeps that install.
 
 ## The tag of a run
 
