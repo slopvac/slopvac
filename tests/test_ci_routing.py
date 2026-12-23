@@ -946,7 +946,7 @@ def test_a_label_starts_no_run():
 
 
 def test_the_scans_leave_the_schedule_to_nightly_yml():
-    # test.yml has no schedule: its pushes, queue entries and dispatches run the scans,
+    # test.yml has no schedule: its queue entries and dispatches run the scans (a push does not),
     # and the nightly scans live in nightly.yml alone.
     assert "schedule" not in TEST["on"]
     assert selected({"force_all"}, "workflow_dispatch") & SCANS == SCANS

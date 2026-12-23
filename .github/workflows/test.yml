@@ -416,13 +416,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/ci/plugins_check.py metadata
 
-      # The cache key includes the job, so this job keeps its own cache. Only a run on main
-      # (a dispatch, as this job skips pushes) saves it.
+      # The key stands alone, with no job id, so nightly.yml (plugins-check) saves the same
+      # cache on main; this job skips pushes. Only a run on main saves it.
+      # tests/test_nightly_cache_writers.py checks that both sides agree.
       - name: "Plugins: Cache cargo artifacts"
         if: steps.select.outputs.changed == 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: plugins
+          add-job-id-key: "false"
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: "Plugins: Build the slopvac binary"
@@ -662,9 +664,14 @@ jobs:
       - name: Install the pinned toolchain
         run: bash scripts/ci/install-rust-toolchain.sh
 
+      # The key stands alone, with no job id, so nightly.yml (cache-generated) saves the same
+      # cache on main; this job skips pushes. Only a run on main saves it.
+      # tests/test_nightly_cache_writers.py checks that both sides agree.
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          key: generated
+          add-job-id-key: "false"
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install uv
