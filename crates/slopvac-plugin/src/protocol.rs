@@ -179,7 +179,21 @@ fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Claims>, D::
 /// One `HookDecl` as the wire carries it, before [`HookFields::check`].
 ///
 /// Decoded through a private `Wire` visitor: a hook that is not an object renders
-/// `expected struct Wire`, the text the host printed before the type moved into the core.
+/// `expected struct Wire`; the host relabels that to its own `HookWire`.
+///
+/// The struct is `#[non_exhaustive]`: a caller outside the crate cannot build it with a
+/// literal, so a field can be added without breaking one.
+///
+/// ```compile_fail,E0639
+/// let _ = slopvac_plugin::protocol::HookFields {
+///     kind: String::new(),
+///     id: String::new(),
+///     formats: None,
+///     tags: None,
+///     suffixes: None,
+///     harnesses: None,
+/// };
+/// ```
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct HookFields {
@@ -234,6 +248,20 @@ impl<'de> Deserialize<'de> for HookFields {
 
 /// A hook that passed [`HookFields::check`]: each claim list kept only on the kind that
 /// defines it, and empty elsewhere.
+///
+/// The struct is `#[non_exhaustive]`: a caller outside the crate cannot build it with a
+/// literal.
+///
+/// ```compile_fail,E0639
+/// let _ = slopvac_plugin::protocol::CheckedHook {
+///     kind: String::new(),
+///     id: String::new(),
+///     formats: vec![],
+///     tags: vec![],
+///     suffixes: vec![],
+///     harnesses: vec![],
+/// };
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct CheckedHook {

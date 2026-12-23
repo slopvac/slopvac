@@ -8,7 +8,6 @@
 //! Output that breaks a rule of a reporter, provider or recipe fails the request.
 
 use std::collections::HashSet;
-use std::io::Write as _;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -240,16 +239,16 @@ fn invalid_error(rule: OutputRule) -> ErrorObject {
 /// Write the line that names the broken rule to standard error, once per invalid output. The
 /// line carries the rule's registry id only, never document data (policies section 1.7).
 fn report(rule: OutputRule) {
-    let line = report_line(rule);
     // Standard error is the plugin's log; losing a line must not fail the request.
-    let _ = std::io::stderr().lock().write_all(line.as_bytes());
+    let _ = write_report(&mut std::io::stderr().lock(), rule);
 }
 
-/// The standard-error line of `rule`: its registry id only.
-fn report_line(rule: OutputRule) -> String {
+/// Write the standard-error line of `rule` to `out`: its registry id only.
+fn write_report(out: &mut impl std::io::Write, rule: OutputRule) -> std::io::Result<()> {
     // A machine-readable code line, not a message: the code names the registry entry.
     // ast-grep-ignore: user-text-literal
-    format!("slopvac-plugin: output-invalid[{}]\n", rule.code())
+    let line = format!("slopvac-plugin: output-invalid[{}]\n", rule.code());
+    out.write_all(line.as_bytes())
 }
 
 /// Output that breaks a rule of the contract.
@@ -883,7 +882,7 @@ mod tests {
 
     use super::{
         Document, Edit, Finding, Invalid, OutputRule, Tag, check_edits, check_model, check_score,
-        check_segments, check_tags, invalid_error, report_line,
+        check_segments, check_tags, invalid_error, write_report,
     };
     use crate::driver::api::Segment;
     use crate::driver::wire::{ErrorObject, OUTPUT_INVALID};
@@ -1017,8 +1016,10 @@ mod tests {
     #[case(OutputRule::InsertedExceed, "plugins-hooks-inserted-exceed")]
     #[case(OutputRule::Other, "plugin-output-invalid")]
     fn the_standard_error_line_names_only_the_rule(#[case] r: OutputRule, #[case] code: &str) {
+        let mut out = Vec::new();
+        write_report(&mut out, r).unwrap();
         assert_eq!(
-            report_line(r),
+            String::from_utf8(out).unwrap(),
             format!("slopvac-plugin: output-invalid[{code}]\n")
         );
     }

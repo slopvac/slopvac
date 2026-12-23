@@ -160,9 +160,20 @@ pub(crate) fn hook_fault_place(hook: &serde_json::Value) -> &'static str {
     }
 }
 
+/// The host's name for the shape the core calls `Wire`: a hook that is not an object reads
+/// `expected struct HookWire`, the text the host printed before the type moved into the core.
+fn relabel_hook_wire<E: serde::de::Error>(e: E) -> E {
+    let text = e.to_string();
+    match text.strip_suffix("expected struct Wire") {
+        Some(head) => E::custom(format_args!("{head}expected struct HookWire")),
+        None => e,
+    }
+}
+
 impl<'de> Deserialize<'de> for HookDecl {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let hook = HookFields::deserialize(deserializer)?
+        let hook = HookFields::deserialize(deserializer)
+            .map_err(relabel_hook_wire)?
             .check()
             .map_err(|e| decl_error(&e))?;
         Ok(Self {
