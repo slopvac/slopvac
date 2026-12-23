@@ -7,6 +7,8 @@ executable = ["plugins/acme/bin/plugin"]
 
 [binary_files]
 "notes.docx" = "synthetic.docx"
+"packed.docx" = "synthetic-deflated.docx"
+"blank.docx" = "synthetic-blank.docx"
 
 [files]
 "plugins/acme/bin/plugin" = '''
@@ -43,15 +45,21 @@ def handle(params):
         segments = []
         for number, para in enumerate(re.finditer(rb"<w:p>(.*?)</w:p>", raw), 1):
             runs = list(re.finditer(rb"<w:t>(.*?)</w:t>", para.group(1)))
+            if not runs:
+                continue
             text = b"".join(r.group(1) for r in runs).decode()
             first = para.start(1) + runs[0].start(1)
             last = para.start(1) + runs[-1].end(1)
-            span = {"start": data + first, "end": data + last}
+            if part.compress_type == zipfile.ZIP_STORED:
+                span = {"start": data + first, "end": data + last}
+            else:
+                span = {"start": data, "end": data + part.compress_size}
             segments.append({
                 "part": part.filename, "locator": f"w:p[{number}]", "span": span,
                 "text": text, "context": "prose", "role": "body", "kind": "element",
             })
-        results.append({"document": doc["id"], "outcome": "extracted", "segments": segments})
+        outcome = "extracted" if segments else "empty"
+        results.append({"document": doc["id"], "outcome": outcome, "segments": segments})
     return {"results": results}
 
 while (msg := read()) is not None:
@@ -124,3 +132,31 @@ note = "One finding, in the second paragraph. The origin names the container pla
 "documents.0.findings.0.origin.range.end" = 26
 "documents.0.findings.0.span.start" = 1079
 "documents.0.findings.0.span.end" = 1127
+
+[[steps]]
+name = "Lint a compressed Word file"
+argv = ["lint", "packed.docx", "--format", "json"]
+exit = 1
+parse = "json"
+rule_ids = ["core:prose-inflation.slop-lexicon"]
+note = "This file stores `word/document.xml` compressed, so offsets in the decompressed XML name no bytes of the container. The extractor reports the whole compressed data of the entry for every paragraph. The empty paragraph gets no segment, and the finding keeps the locator `w:p[3]`."
+
+# The compressed entry is [542,757); the span of the finding is that whole range.
+[steps.expect]
+"summary.findings" = 1
+"documents.0.findings.0.matched_text" = "delves"
+"documents.0.findings.0.origin.locator" = "w:p[3]"
+"documents.0.findings.0.origin.range.start" = 20
+"documents.0.findings.0.origin.range.end" = 26
+"documents.0.findings.0.span.start" = 542
+"documents.0.findings.0.span.end" = 757
+
+[[steps]]
+name = "Lint a Word file with no text"
+argv = ["lint", "blank.docx", "--format", "json"]
+exit = 0
+parse = "json"
+note = "A paragraph without text yields no segment. When no prose remains, the extractor answers `empty`, and the run reports no findings."
+
+[steps.expect]
+"summary.findings" = 0

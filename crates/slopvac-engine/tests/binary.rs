@@ -1755,74 +1755,27 @@ fn a_stored_entry_reports_the_container_bytes_of_its_paragraph() {
     }
 }
 
+/// A checked-in package whose `word/document.xml` is deflated and holds [`PARAGRAPHS`].
+const DEFLATED_DOCX: &[u8] = include_bytes!("fixtures/deflated-paragraphs.docx");
+
 #[test]
 fn a_deflated_entry_reports_its_whole_compressed_data() {
-    let bytes = two_paragraph_docx(deflated_zip);
-    let found = container_offsets(&bytes);
-    assert_eq!(found.len(), 2);
-    assert_eq!(found[0].2, found[1].2, "both findings share the entry data");
-    let (start, end) = found[0].2;
-    assert!(start < end && end <= bytes.len());
-    // The span is the data of the `word/document.xml` entry: a stored deflate block of
-    // 5 header bytes and the whole part.
-    let part = &bytes[start + 5..end];
-    assert_eq!(bytes[start], 1);
-    assert!(part.starts_with(b"<w:document"), "{start}..{end}");
-    assert!(part.ends_with(b"</w:document>"), "{start}..{end}");
-    for (text, (range, ..)) in PARAGRAPHS.iter().zip(&found) {
-        let at = text.find("leverage").unwrap();
-        assert_eq!(*range, (at, at + "leverage".len()));
-    }
-}
+    let mut archive = zip::ZipArchive::new(Cursor::new(DEFLATED_DOCX)).unwrap();
+    let entry = archive.by_name_raw(b"word/document.xml").unwrap();
+    assert_ne!(entry.compression(), CompressionMethod::Stored);
+    let data = usize::try_from(entry.data_start().unwrap()).unwrap();
+    let whole = (
+        data,
+        data + usize::try_from(entry.compressed_size()).unwrap(),
+    );
+    drop(entry);
 
-/// A ZIP package whose entries are deflated, written as one stored deflate block each, so
-/// the test needs no compressor.
-fn deflated_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
-    fn crc32(data: &[u8]) -> u32 {
-        let mut crc = !0_u32;
-        for byte in data {
-            crc ^= u32::from(*byte);
-            for _ in 0..8 {
-                crc = (crc >> 1) ^ (0xEDB8_8320 & 0_u32.wrapping_sub(crc & 1));
-            }
-        }
-        !crc
+    let found = container_offsets(DEFLATED_DOCX);
+    assert_eq!(found.len(), 2);
+    for (text, (range, matched, span)) in PARAGRAPHS.iter().zip(found) {
+        let at = text.find("leverage").unwrap();
+        assert_eq!(range, (at, at + "leverage".len()), "{text}");
+        assert_eq!(matched, "leverage");
+        assert_eq!(span, whole, "{text}: every paragraph shares the entry data");
     }
-    let le32 = |n: usize| u32::try_from(n).unwrap().to_le_bytes();
-    let le16 = |n: usize| u16::try_from(n).unwrap().to_le_bytes();
-    let mut out = Vec::new();
-    let mut central = Vec::new();
-    for (name, data) in entries {
-        let len = le16(data.len());
-        let mut block = vec![1, len[0], len[1], !len[0], !len[1]];
-        block.extend_from_slice(data);
-        let crc = crc32(data).to_le_bytes();
-        let local = out.len();
-        let fixed = |mut v: Vec<u8>| {
-            v.extend_from_slice(&crc);
-            v.extend_from_slice(&le32(block.len()));
-            v.extend_from_slice(&le32(data.len()));
-            v.extend_from_slice(&le16(name.len()));
-            v
-        };
-        let mut header = fixed(vec![b'P', b'K', 3, 4, 20, 0, 0, 0, 8, 0, 0, 0, 0, 0]);
-        header.extend_from_slice(&[0, 0]);
-        header.extend_from_slice(name.as_bytes());
-        out.extend_from_slice(&header);
-        out.extend_from_slice(&block);
-        let mut entry = fixed(vec![b'P', b'K', 1, 2, 20, 0, 20, 0, 0, 0, 8, 0, 0, 0, 0, 0]);
-        entry.extend_from_slice(&[0; 12]);
-        entry.extend_from_slice(&le32(local));
-        entry.extend_from_slice(name.as_bytes());
-        central.extend_from_slice(&entry);
-    }
-    let directory = out.len();
-    out.extend_from_slice(&central);
-    out.extend_from_slice(&[b'P', b'K', 5, 6, 0, 0, 0, 0]);
-    out.extend_from_slice(&le16(entries.len()));
-    out.extend_from_slice(&le16(entries.len()));
-    out.extend_from_slice(&le32(central.len()));
-    out.extend_from_slice(&le32(directory));
-    out.extend_from_slice(&[0, 0]);
-    out
 }
