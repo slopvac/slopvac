@@ -20,6 +20,11 @@ path = "src/lib.rs"
 name = "slopvac"
 path = "src/main.rs"
 
+# codspeed-divan-compat is optional on purpose: the `codspeed` feature gates the benchmark,
+# so moving it to dev-dependencies would drop the feature.
+[package.metadata.cargo-shear]
+ignored = ["codspeed-divan-compat"]
+
 [features]
 # Builds the plugin-host benchmark on CodSpeed's divan compat crate; see the feature of
 # slopvac-engine.

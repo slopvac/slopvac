@@ -8,6 +8,11 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+# codspeed-divan-compat is optional on purpose: the `codspeed` feature gates the benchmark,
+# so moving it to dev-dependencies would drop the feature.
+[package.metadata.cargo-shear]
+ignored = ["codspeed-divan-compat"]
+
 [features]
 # Counts the block visits that find the prose near each diagram, for tests that check the
 # lookup is linear. Off in ordinary builds, which then carry no shared atomic.
