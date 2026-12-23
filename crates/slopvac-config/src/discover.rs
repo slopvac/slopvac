@@ -152,16 +152,30 @@ fn reject_legacy(dir: &Path) -> Result<(), ConfigError> {
     let pyproject = dir.join("pyproject.toml");
     if pyproject.is_file() {
         let text = read(&pyproject)?;
-        if let Ok(root) = parse_toml(&text)
-            && let Some(span) = tool_slopvac_span(&root)
-        {
-            return Err(legacy(
-                pyproject.clone(),
-                "pyproject.toml",
-                text,
-                span,
-                ConfigPhrase::LegacyPyproject,
-            ));
+        match parse_toml(&text) {
+            Ok(root) => {
+                if let Some(span) = tool_slopvac_span(&root) {
+                    return Err(legacy(
+                        pyproject.clone(),
+                        "pyproject.toml",
+                        text,
+                        span,
+                        ConfigPhrase::LegacyPyproject,
+                    ));
+                }
+            }
+            // A parser that failed cannot say whether the file holds a 2.x config, so the
+            // refusal is `config-parse`. Malformed TOML is not ours and is ignored.
+            Err(e) if e.parser_failure => {
+                return Err(ConfigError::Rejected(Box::new(Rejected {
+                    file: "pyproject.toml".to_owned(),
+                    reads: vec![pyproject.clone()],
+                    path: Some(pyproject),
+                    text,
+                    diagnostics: vec![crate::load::parse_diagnostic(e)],
+                })));
+            }
+            Err(_) => {}
         }
     }
     Ok(())
@@ -203,4 +217,36 @@ fn legacy(
             data: None,
         }],
     }))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+mod tests {
+    use super::*;
+
+    fn pyproject(text: &str) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("pyproject.toml"), text).unwrap();
+        dir
+    }
+
+    /// A parser that fails on `pyproject.toml` cannot say whether it holds a 2.x config, so
+    /// the probe refuses with `config-parse` and does not go on.
+    #[test]
+    fn a_contained_parser_failure_on_pyproject_is_config_parse() {
+        let dir = pyproject("[project]\nname = \"x\"\n");
+        crate::contain::inject_panic();
+
+        let error = reject_legacy(dir.path()).unwrap_err();
+
+        assert_eq!(error.code(), Code::Parse);
+    }
+
+    /// Malformed TOML is not a 2.x config and is ignored, as before.
+    #[test]
+    fn a_malformed_pyproject_is_ignored() {
+        let dir = pyproject("[project\nname = \n");
+
+        assert!(reject_legacy(dir.path()).is_ok());
+    }
 }

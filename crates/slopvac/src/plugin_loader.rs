@@ -132,6 +132,9 @@ pub(crate) struct InstalledPlugins<'a> {
     project_root: PathBuf,
     store: Store,
     policy: &'a KeyPolicy,
+    /// The state directory whose trust store the load re-reads, or none to use the pins of
+    /// `policy` as they stand.
+    trust_dir: Option<PathBuf>,
 }
 
 impl<'a> InstalledPlugins<'a> {
@@ -141,7 +144,33 @@ impl<'a> InstalledPlugins<'a> {
             project_root: project_root.to_path_buf(),
             store: Store::new(store_dir),
             policy,
+            trust_dir: None,
         }
+    }
+
+    /// Check each signed entry against the pins of the trust store in `state_dir` as they are
+    /// at the load, and not against the pins of the policy snapshot. A rotation that another
+    /// process commits after the run took its snapshot then refuses the entry that the old key
+    /// signed. The store is replaced atomically under its lock, so the read needs none.
+    #[must_use]
+    pub(crate) fn with_live_pins(mut self, state_dir: &Path) -> Self {
+        self.trust_dir = Some(state_dir.to_path_buf());
+        self
+    }
+
+    /// The policy of this load: the snapshot, with the pins read again when the loader has
+    /// a trust store. A store that cannot be read refuses the load.
+    fn current_policy(&self) -> Result<std::borrow::Cow<'a, KeyPolicy>, SyncError> {
+        let Some(dir) = &self.trust_dir else {
+            return Ok(std::borrow::Cow::Borrowed(self.policy));
+        };
+        let pinned = slopvac_plugins::trust::TrustStore::open(dir)
+            .pinned_map()
+            .map_err(|e| SyncError::Store(e.to_string()))?;
+        Ok(std::borrow::Cow::Owned(KeyPolicy {
+            pinned,
+            ..self.policy.clone()
+        }))
     }
 
     /// The fingerprint of the key that signed `locked`: the key that sync's verification
@@ -151,8 +180,11 @@ impl<'a> InstalledPlugins<'a> {
     /// same source before it fetches or verifies anything, so it installed no tree for it.
     fn fingerprint(&self, locked: &LockedPack) -> Result<Option<String>, LoadRefusal> {
         let id = locked.id.to_string();
-        match verified_signer(locked, &self.store, self.policy) {
-            Ok(key) => Ok(key.map(PublicKey::fingerprint)),
+        let verified = self.current_policy().and_then(|policy| {
+            verified_signer(locked, &self.store, &policy).map(|key| key.map(PublicKey::fingerprint))
+        });
+        match verified {
+            Ok(fingerprint) => Ok(fingerprint),
             Err(SyncError::Fetch { source, .. }) => Err(LoadRefusal::SourceUnparsed {
                 id,
                 cause: SourceCause::of(&source),
@@ -1178,6 +1210,67 @@ mod tests {
                 old.public().key_id()
             )
         );
+    }
+
+    /// A run takes its policy before it loads. A rotation that commits between the snapshot
+    /// and the load makes the load refuse an entry that the old key signed. The same loader
+    /// loads the entry before the rotation.
+    #[test]
+    fn a_rotation_committed_after_the_policy_snapshot_refuses_the_old_keys_entry() {
+        let mut world = World::new();
+        let (old, new) = (
+            super::signed_fixture::Key::primary(),
+            super::signed_fixture::Key::secondary(),
+        );
+        // The snapshot pins the old key, as does the store the rotation then replaces.
+        pin(&mut world, &old);
+        let state = world.dir.path().join("state");
+        let scope = PinScope::new("registry.example", "acme");
+        let store = slopvac_plugins::trust::TrustStore::open(&state);
+        store
+            .pin_key(&scope, &old.public(), "2026-11-01T00:00:00Z")
+            .unwrap();
+        cache_published_fmt(&world, &old, &signature_table(&old.public().key_id()));
+        let loader = world.loader().with_live_pins(&state);
+        assert!(
+            loader.try_load(&world.fmt()).is_ok(),
+            "loads before the rotation"
+        );
+
+        let statement = format!(
+            "{{\"namespace\":\"acme\",\"newKey\":\"{}\",\"newKeyId\":\"{}\",\"notBefore\":\"2026-11-10T00:00:00Z\",\"oldKeyId\":\"{}\",\"schema_version\":1,\"type\":\"rotation\"}}",
+            new.public().to_base64(),
+            new.public().key_id(),
+            old.public().key_id()
+        );
+        let (old_sig, new_sig) = (
+            old.sign(statement.as_bytes()),
+            new.sign(statement.as_bytes()),
+        );
+        let new_public = new.public();
+        store
+            .rotate_key(
+                &scope,
+                &slopvac_plugins::sign::RotationProof {
+                    statement: statement.as_bytes(),
+                    old_signature: &old_sig,
+                    new_signature: &new_sig,
+                    new_key: &new_public,
+                },
+                &slopvac_plugins::revoke::RevocationList::default(),
+                "2026-11-14T00:00:00Z",
+            )
+            .unwrap();
+
+        let result = loader.try_load(&world.fmt());
+
+        assert_eq!(
+            result.as_ref().map(|(p, _)| p.name.clone()).ok(),
+            None,
+            "the old key's entry loads after the rotation"
+        );
+        let Err(refusal) = result else { return };
+        assert_eq!(refusal.code(), "signature-invalid");
     }
 
     /// A statement and signature that the pinned key made for another artifact of `fmt`, at the
