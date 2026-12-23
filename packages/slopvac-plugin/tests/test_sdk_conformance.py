@@ -150,7 +150,9 @@ def raised(r: dict[str, JSON]) -> BaseException:
     raise AssertionError(r)
 
 
-HOLD_SECONDS = 0.5
+# The longest a cancelled case's handler waits for the driver to see the host's cancel. The wait
+# ends when the cancel arrives; the bound only stops a missing cancel from hanging the suite.
+HOLD_LIMIT_SECONDS = 10.0
 
 
 def act(case: dict[str, JSON]) -> Callable[..., JSON]:
@@ -184,7 +186,7 @@ def act(case: dict[str, JSON]) -> Callable[..., JSON]:
 
 def handler(case: dict[str, JSON]) -> Callable[..., JSON]:
     """The case's handler: the act of the document it is called for, else the case's own. A
-    cancelled case holds its request until the host's cancel has been answered."""
+    cancelled case holds its request until the driver has seen the host's cancel."""
     default = act(case)
     by_document = {
         doc_id: act({"hook": case["hook"], **spec})
@@ -193,7 +195,10 @@ def handler(case: dict[str, JSON]) -> Callable[..., JSON]:
 
     def serves(first: JSON = None, *rest: JSON) -> JSON:
         if "cancel" in case:
-            time.sleep(HOLD_SECONDS)
+            context = rest[0]
+            deadline = time.monotonic() + HOLD_LIMIT_SECONDS
+            while not context.cancelled and time.monotonic() < deadline:
+                time.sleep(0.002)
         chosen = by_document.get(getattr(first, "id", None), default)
         return chosen(first, *rest)
 
@@ -289,12 +294,17 @@ def error_outcome(level: str, error: JSON) -> JSON:
     }
 
 
-def entry_outcome(entry: JSON) -> JSON:
+def id_key(kind: str) -> str:
+    """The member that names an entry of a batch result: `item` for a provider, `document` for
+    every other hook (docs/contract/plugin-protocol.md, section 5.3)."""
+    return "item" if kind == "provider" else "document"
+
+
+def entry_outcome(kind: str, entry: JSON) -> JSON:
     entry = dict(entry)
-    entry_id = entry.pop("document", None) or entry.pop("item", None)
+    entry_id = entry.pop(id_key(kind), None)
     if "error" in entry:
         return {**error_outcome("document", entry["error"]), "id": entry_id}
-    entry.pop("item", None)
     return {"verdict": "ok", "value": entry, "id": entry_id}
 
 
@@ -306,7 +316,7 @@ def observe(kind: str, response: JSON) -> JSON:
     result = response["result"]
     if kind in ("reporter", "recipe"):
         return {"verdict": "ok", "value": result}
-    return [entry_outcome(entry) for entry in result["results"]]
+    return [entry_outcome(kind, entry) for entry in result["results"]]
 
 
 def expected(case: dict[str, JSON]) -> JSON:

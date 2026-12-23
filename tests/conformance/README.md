@@ -16,7 +16,8 @@ wire with the case's `expect`:
   `reply` or `raise`, which is how a case has one document fail beside one that succeeds.
 - `offline: true` runs the case on a session that the host initialized offline. `cancel: true`
   has the host send `$/cancelRequest` right behind the request, and the handler holds the
-  request for half a second, so the driver answers `request-cancelled` first.
+  request until its context reports the cancel (bounded at 10 s), so the driver answers
+  `request-cancelled` first however the reader is scheduled.
 - `manifests`: a plugin's name, version, limits, features and hooks. A valid one expects the
   `initialize` reply. A refused one expects a refusal. The Rust SDK compares the driver's
   message. The Python and TypeScript SDKs compare only that the construction is refused, plus

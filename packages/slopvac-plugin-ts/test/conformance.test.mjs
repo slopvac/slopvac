@@ -132,9 +132,14 @@ function errorOutcome(level, error) {
   return { verdict: "error", level, code: error.code, slopvac_code: error.data.slopvac_code };
 }
 
-function entryOutcome(entry) {
-  const { document, item, ...rest } = entry;
-  const id = document ?? item;
+/** The member that names an entry of a batch result: `item` for a provider, `document` for
+ * every other hook (docs/contract/plugin-protocol.md, section 5.3). */
+function idKey(kind) {
+  return kind === "provider" ? "item" : "document";
+}
+
+function entryOutcome(kind, entry) {
+  const { [idKey(kind)]: id, ...rest } = entry;
   if (rest.error) return { ...errorOutcome("document", rest.error), id };
   return { verdict: "ok", value: rest, id };
 }
@@ -144,7 +149,7 @@ function entryOutcome(entry) {
 function observe(kind, response) {
   if (response.error) return errorOutcome("request", response.error);
   if (kind === "reporter" || kind === "recipe") return { verdict: "ok", value: response.result };
-  return response.result.results.map(entryOutcome);
+  return response.result.results.map((entry) => entryOutcome(kind, entry));
 }
 
 /** What the case expects of the whole reply: one outcome with its id per request entry. */
@@ -204,11 +209,13 @@ test("the TypeScript SDK gives every table manifest its outcome", async () => {
       .map((line) => [line.id, line]),
   );
   for (const m of refused) {
-    // The refusal is the contract; only a limit's refusal has to name the limit.
+    // The refusal is the contract: the driver's manifest refusal (napi code InvalidArg), not a
+    // config-decoding error (ObjectExpected), a stdio error (GenericFailure) or an exception of
+    // any other origin. Only a limit's refusal has to name the limit.
     const observed = outcomes.get(m.id);
-    if (observed === undefined || observed.accepted || typeof observed.message !== "string") {
+    if (observed === undefined || observed.accepted || observed.code !== "InvalidArg") {
       wrong.push(`${m.id}: expected a refusal, observed ${JSON.stringify(observed)}`);
-    } else if (m.names !== undefined && !observed.message.includes(m.names)) {
+    } else if (m.names !== undefined && !String(observed.message).includes(m.names)) {
       wrong.push(`${m.id}: ${JSON.stringify(observed.message)} does not name ${m.names}`);
     }
   }

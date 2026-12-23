@@ -550,6 +550,9 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           # The worktree's mise.toml is the checkout's, outside the directory mise-action trusts.
           MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}:${{ steps.hooks-tree.outputs.dir }}
+          # The TypeScript SDK's type check needs node_modules, which this worktree lacks. The
+          # required TypeScript SDK workflow (ts-sdk.yml) runs the same two checks.
+          SKIP: ts-sdk-typecheck
         run: |
           set -euo pipefail
           # HOOK_TOOLS is a list of mise tool names, so the word splitting is intended.

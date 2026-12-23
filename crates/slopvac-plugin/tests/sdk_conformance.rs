@@ -280,9 +280,9 @@ mod table {
         }
     }
 
-    /// How long a handler holds a request that the host cancels. The host sends the cancel
-    /// right behind the request, so the driver has answered by the time the handler returns.
-    const HOLD: std::time::Duration = std::time::Duration::from_millis(500);
+    /// The longest a handler waits for the driver to see the host's cancel. The wait ends when
+    /// the cancel arrives; the bound only stops a missing cancel from hanging the run.
+    const HOLD_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
 
     /// A case's handler: the default act, the act of each document the case names, and
     /// whether the handler holds its request.
@@ -307,10 +307,17 @@ mod table {
             }
         }
 
-        fn pick(&self, id: &str) -> &Act {
+        /// Hold a cancelled case's request until the driver has seen the host's cancel.
+        fn hold_until_cancelled(&self, ctx: &Context) {
             if self.hold {
-                std::thread::sleep(HOLD);
+                let deadline = std::time::Instant::now() + HOLD_LIMIT;
+                while !ctx.is_cancelled() && std::time::Instant::now() < deadline {
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                }
             }
+        }
+
+        fn pick(&self, id: &str) -> &Act {
             self.by_id.get(id).unwrap_or(&self.default)
         }
     }
@@ -322,8 +329,13 @@ mod table {
             let id = case["id"].as_str().unwrap();
             let hook = case["hook"].as_str().unwrap();
             let acts = Acts::of(case);
+            assert!(
+                !acts.hold || hook == "tagger",
+                "{id}: only a tagger holds for a cancel"
+            );
             plugin = match hook {
-                "tagger" => plugin.tagger(id, &[], move |d: &Document, _: &Context| {
+                "tagger" => plugin.tagger(id, &[], move |d: &Document, ctx: &Context| {
+                    acts.hold_until_cancelled(ctx);
                     acts.pick(&d.id)
                         .reply()
                         .and_then(|v| attempt(|| list(v).iter().map(tag).collect()))
@@ -500,17 +512,26 @@ mod table {
             return json!({"verdict": "ok", "value": normal(result)});
         }
         let entries = result["results"].as_array().expect("a results array");
-        Value::Array(entries.iter().map(entry_outcome).collect())
+        Value::Array(entries.iter().map(|e| entry_outcome(kind, e)).collect())
     }
 
-    fn entry_outcome(entry: &Value) -> Value {
-        let id = entry.get("document").or_else(|| entry.get("item")).cloned();
+    /// The member that names an entry of a batch result: `item` for a provider, `document` for
+    /// every other hook (docs/contract/plugin-protocol.md, section 5.3).
+    fn id_key(kind: &str) -> &'static str {
+        if kind == "provider" {
+            "item"
+        } else {
+            "document"
+        }
+    }
+
+    fn entry_outcome(kind: &str, entry: &Value) -> Value {
+        let id = entry.get(id_key(kind)).cloned();
         let mut outcome = if let Some(error) = entry.get("error") {
             error_outcome("document", error)
         } else {
             let mut members = entry.as_object().unwrap().clone();
-            members.remove("document");
-            members.remove("item");
+            members.remove(id_key(kind));
             json!({"verdict": "ok", "value": normal(&Value::Object(members))})
         };
         outcome["id"] = id.unwrap_or(Value::Null);

@@ -164,11 +164,13 @@ pub fn take_stdout() -> napi::Result<()> {
 /// process with the same status through `_exit`.
 ///
 /// # Errors
-/// A config the driver refuses, or standard output that cannot be taken.
+/// The error's `code` tells the three apart without its message: `InvalidArg` for a plugin the
+/// driver refuses (a name, an id, a value or a limit), `ObjectExpected` for a config that does
+/// not decode, and `GenericFailure` for standard output that cannot be taken.
 #[napi]
 pub fn serve(config: String, dispatch: JsDispatch, exit: JsExit) -> napi::Result<()> {
-    let config: Config =
-        serde_json::from_str(&config).map_err(|e| Error::new(Status::InvalidArg, e.to_string()))?;
+    let config: Config = serde_json::from_str(&config)
+        .map_err(|e| Error::new(Status::ObjectExpected, e.to_string()))?;
     let dispatch: Arc<dyn Dispatch> = Arc::new(NodeDispatch(dispatch));
     let plugin =
         plugin(&config, &dispatch).map_err(|e| Error::new(Status::InvalidArg, e.to_string()))?;

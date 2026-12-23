@@ -110,8 +110,10 @@ repos:
         language: system
         pass_filenames: false
         files: ^(scripts/sync_release_please_crates\.py|release-please-config\.json|\.release-please-manifest\.json|plugins/.*|Cargo\.toml|crates/[^/]+/Cargo\.toml|(fuzz|crates/[^/]+/fuzz)/Cargo\.lock)$
-      # The TypeScript SDK's strict type check, the one CI runs in the generated job. About one
-      # second, so it runs at commit time.
+      # The TypeScript SDK's strict type check, the one the required TypeScript SDK workflow
+      # (ts-sdk.yml) runs. About one second, so it runs at commit time. It needs `npm ci` in
+      # packages/slopvac-plugin-ts, which CI's hook worktree lacks: Fast checks skip it
+      # (SKIP=ts-sdk-typecheck) and ts-sdk.yml owns the check there.
       - id: ts-sdk-typecheck
         name: TypeScript SDK type check
         entry: scripts/ts-sdk-typecheck.sh

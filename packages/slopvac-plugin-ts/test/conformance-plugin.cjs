@@ -100,9 +100,9 @@ function actOf(c) {
   return (doc) => (doc !== null && typeof doc === "object" && typeof doc.text === "string" ? inUnits(reply, doc.text) : reply);
 }
 
-/** How long a handler holds a request that the host cancels. The host sends the cancel right
- * behind the request, so the driver has answered by the time the handler returns. */
-const HOLD_MS = 500;
+/** The longest a handler waits for the driver to see the host's cancel. The wait ends when the
+ * cancel arrives; the bound only stops a missing cancel from hanging the run. */
+const HOLD_LIMIT_MS = 10_000;
 
 /** The case's handler: the act of the document it is called for, else the case's own. */
 function handlerOf(c) {
@@ -112,8 +112,11 @@ function handlerOf(c) {
   const fallback = actOf(c);
   const act = (doc) => (byDocument.get(doc?.id) ?? fallback)(doc);
   if (c.cancel === undefined) return act;
-  return async (doc) => {
-    await new Promise((resolve) => setTimeout(resolve, HOLD_MS));
+  return async (doc, ctx) => {
+    const deadline = Date.now() + HOLD_LIMIT_MS;
+    while (!ctx.cancelled && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
     return act(doc);
   };
 }
@@ -166,7 +169,7 @@ if (mode === "cases") {
     try {
       manifestPlugin(id).run();
     } catch (e) {
-      line = { id, message: e.message, type: e.constructor.name };
+      line = { id, message: e.message, code: e.code };
     }
     process.stderr.write(`${JSON.stringify(line)}\n`);
   }
