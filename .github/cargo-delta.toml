@@ -33,6 +33,9 @@ trip_wire_patterns = [
   "assets/**",
   "docs/**",
   "evals/**",
+  # The validation plugins: slopvac-plugin builds their Rust sources as examples, and
+  # slopvac::validation_plugins reads their fixtures.
+  "examples/**",
   "fuzz/**",
   "integrations/**",
   "keys/**",
