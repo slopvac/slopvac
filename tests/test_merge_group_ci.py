@@ -466,7 +466,7 @@ def test_the_rust_shards_take_their_count_and_profile_from_the_plan():
         ("pull_request", "-p a", ("filtered", "-p a -p b -p c -p d"), 6, "ci-pr"),
         # A selection of every test runs every leg, however few crates cargo-delta named.
         ("pull_request", "-p a", "all", 6, "ci-pr"),
-        ("merge_group", "--workspace", "all", 6, "ci"),
+        ("merge_group", "--workspace", "all", 8, "ci"),
         ("workflow_dispatch", "--workspace", "all", 6, "ci-pr"),
         ("schedule", "--workspace", "all", 6, "ci-pr"),
     ],
@@ -492,7 +492,7 @@ def test_every_event_tests_rust_on_linux_x64_in_the_planned_shards():
     assert strategy["fail-fast"] == "false"
     for context in (PULL_REQUEST, NIGHTLY, MANUAL):
         assert matrix_axis("rust", "part", context) == [1, 2, 3, 4, 5, 6]
-    assert matrix_axis("rust", "part", MERGE_GROUP) == [1, 2, 3, 4, 5, 6]
+    assert matrix_axis("rust", "part", MERGE_GROUP) == [1, 2, 3, 4, 5, 6, 7, 8]
 
 
 def rust_row(name, part=None):
@@ -698,6 +698,8 @@ def test_the_title_check_reruns_on_a_retitle_and_reports_in_the_queue():
     entry = {**MERGE_GROUP, "sha": "c" * 40, "run_id": 11}
     assert render(group, flat(entry)) == "title-" + "c" * 40 + "-11"
     cancels = workflow["concurrency"]["cancel-in-progress"]
+    # `false` would serialize runs but admit a stale edit after a newer one, and its old verdict
+    # would land on the head; a cancelled check is rerun instead (bead slopvac-8l4.23.177.20).
     assert evaluate(cancels, ctx(PULL_REQUEST)) == "true"
     assert evaluate(cancels, ctx(MERGE_GROUP)) == "false"
 
@@ -794,7 +796,7 @@ def test_root_jobs_run_for_everything_but_a_draft(workflow, job, context):
     assert runs(load(workflow)["jobs"][job]["if"], context) is True
 
 
-# The shared ci-gate (ci-workflows v3.5.0, ci-gate.yml) reads a draft from this expression.
+# The shared ci-gate (ci-workflows v3.5.1, ci-gate.yml) reads a draft from this expression.
 GATE_DRAFT = "${{ github.event.pull_request.draft == true }}"
 
 

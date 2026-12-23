@@ -17,6 +17,10 @@ on:
 permissions: {}
 
 # A retitle or a push replaces the pull request's older run. Any other event gets its own group.
+# Not `cancel-in-progress: false`: GitHub orders waiting runs by when they start waiting, so a
+# stale edit could reach the group after a newer one and publish its old title verdict on the
+# head, which is worse than a cancelled check that we rerun. The real fix is a ci-gate input
+# (bead slopvac-8l4.23.177.20).
 concurrency:
   group: >-
     ${{ github.event_name == 'pull_request' &&
@@ -26,7 +30,7 @@ concurrency:
 
 jobs:
   pr-title:
-    uses: sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@e8f08c94d8e81f04adef68b00203fc6ef20312a6 # v3.5.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@788846eab4f001dc2728fefd84ce406f16c8dcc2 # v3.5.1
     permissions: {}
     with:
       # The history uses comma-separated scopes, such as `fix(lsp,config)`: any scope without
