@@ -8,11 +8,15 @@
 //! (`crates/slopvac-plugin/tests/conformance/`), and expects the same statuses: each case
 //! that applies to the hook kind passes, and the others skip.
 //!
-//! In CI the `rust-doctests` job of `.github/workflows/test.yml` builds the addon and the
-//! executables first (`scripts/ci/build-ts-examples.sh`), and the test fails when one is
-//! missing. Outside CI the test runs that script itself, and skips with a note when `bun`,
-//! `node` or a Python with `jsonschema` is missing. Both cases run nightly: each takes more
-//! than a second (`.config/nextest.toml`, profile `ci-pr`).
+//! The nextest setup script `build-ts-examples` (`.config/nextest.toml`,
+//! `scripts/ci/build-ts-examples.sh`) builds the addon and the executables once per run,
+//! before the first test of this binary, and names their directory in `SLOPVAC_TS_EXAMPLES`.
+//! The tests only read them, and never build. In CI a test fails when that variable or an
+//! executable is missing. Outside CI it skips with a note when the setup script did not run
+//! (plain `cargo test`, or no `bun`, `node` or `npm`), or when no Python has `jsonschema`.
+//! The `ci` and `ci-pr` profiles leave this binary out, since their runners have no Bun; the
+//! `ts-referee` profile runs it nightly and in the release gate
+//! (`.github/workflows/ts-sdk-referee.yml`).
 #![cfg(unix)]
 
 use std::collections::BTreeMap;
@@ -42,39 +46,28 @@ mod referee {
         std::env::var_os("CI").is_some()
     }
 
-    fn has(program: &str) -> bool {
-        Command::new(program)
-            .arg("--version")
-            .output()
-            .is_ok_and(|o| o.status.success())
-    }
-
-    /// The directory the build script writes the executables to.
-    fn examples_dir() -> PathBuf {
-        Path::new(ROOT).join("target/slopvac-plugin-ts/examples")
-    }
-
-    /// The executables of `examples`, by name, or `None` with a note when they cannot be built
-    /// outside CI.
-    pub(super) fn examples(examples: &[&str]) -> Option<BTreeMap<String, PathBuf>> {
-        if !in_ci() {
-            if !(has("bun") && has("node") && has("npm")) {
-                eprintln!("skipped: the TypeScript examples need bun, node and npm");
-                return None;
-            }
-            let built = Command::new("bash")
-                .arg(Path::new(ROOT).join("scripts/ci/build-ts-examples.sh"))
-                .args(examples)
-                .current_dir(ROOT)
-                .output()
-                .unwrap();
+    /// The directory the setup script built the executables in, or `None` with a note when it
+    /// did not run outside CI.
+    fn examples_dir() -> Option<PathBuf> {
+        let dir = std::env::var_os("SLOPVAC_TS_EXAMPLES").map(PathBuf::from);
+        if dir.is_none() {
             assert!(
-                built.status.success(),
-                "{}",
-                String::from_utf8_lossy(&built.stderr)
+                !in_ci(),
+                "CI must build the TypeScript examples: no SLOPVAC_TS_EXAMPLES, so the nextest \
+                 setup script build-ts-examples did not run"
+            );
+            eprintln!(
+                "skipped: the TypeScript examples are built by the nextest setup script \
+                 build-ts-examples, which did not run or found no bun, node or npm"
             );
         }
-        let dir = examples_dir();
+        dir
+    }
+
+    /// The executables of `examples`, by name, or `None` with a note when they were not built
+    /// outside CI.
+    pub(super) fn examples(examples: &[&str]) -> Option<BTreeMap<String, PathBuf>> {
+        let dir = examples_dir()?;
         Some(
             examples
                 .iter()
@@ -125,8 +118,9 @@ mod referee {
         found
     }
 
-    /// Run the suite against `example` and return each case's status.
-    fn run(python: &[String], example: &str, exe: &Path) -> BTreeMap<String, String> {
+    /// Run the suite against `example` and return each case's status, with whether the
+    /// referee exited 0 (every applicable case passed).
+    fn run(python: &[String], example: &str, exe: &Path) -> (bool, BTreeMap<String, String>) {
         let dir = Path::new(ROOT).join("crates/slopvac-plugin/tests/conformance");
         let out = Command::new(&python[0])
             .args(&python[1..])
@@ -149,7 +143,7 @@ mod referee {
                 String::from_utf8_lossy(&out.stderr)
             )
         });
-        report["results"]
+        let statuses = report["results"]
             .as_array()
             .unwrap()
             .iter()
@@ -159,7 +153,8 @@ mod referee {
                     r["status"].as_str().unwrap().to_owned(),
                 )
             })
-            .collect()
+            .collect();
+        (out.status.success(), statuses)
     }
 
     /// The cases that skip for each example because they do not apply to its hook kind, as for
@@ -180,7 +175,7 @@ mod referee {
 
     /// Check every case of `example`: the ones that apply pass, and the others skip.
     pub(super) fn check(python: &[String], example: &str, exe: &Path) {
-        let statuses = run(python, example, exe);
+        let (passed, statuses) = run(python, example, exe);
         let want: BTreeMap<String, String> = (1..=24)
             .map(|n| format!("P{n}"))
             .map(|id| {
@@ -193,6 +188,7 @@ mod referee {
             })
             .collect();
         assert_eq!(statuses, want, "{example}");
+        assert!(passed, "{example}: the referee exited non-zero");
     }
 }
 

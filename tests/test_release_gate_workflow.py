@@ -313,6 +313,7 @@ GATE_PATHS = [
     "tests/test_release_gate.py",
     "tests/test_release_gate_workflow.py",
     ".github/workflows/a11y.yml",
+    ".github/workflows/ts-sdk-referee.yml",
     "tests/a11y/**",
     "crates/slopvac-report/**",
 ]

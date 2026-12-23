@@ -8,7 +8,7 @@
 // the addon first (`npm run addon`). It prints each executable's path.
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readdirSync } from "node:fs";
+import { mkdirSync, readdirSync, renameSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -31,10 +31,14 @@ for (const name of chosen) {
     throw new Error(`no example ${name}; the examples are ${all.join(", ")}`);
   }
   const outfile = join(outdir, name);
+  // Compile beside the executable, then rename over it: an executable is never written in
+  // place, so a test that runs the old one keeps a whole file.
+  const staged = `${outfile}.${process.pid}.tmp`;
   execFileSync(
     process.env.BUN ?? "bun",
-    ["build", "--compile", join(pkg, "examples", `${name}.ts`), "--outfile", outfile],
+    ["build", "--compile", join(pkg, "examples", `${name}.ts`), "--outfile", staged],
     { stdio: ["ignore", "ignore", "inherit"] },
   );
+  renameSync(staged, outfile);
   process.stdout.write(`${outfile}\n`);
 }

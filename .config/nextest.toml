@@ -25,9 +25,22 @@ threads-required = "num-cpus"
 [test-groups]
 perf-serial = { max-threads = 1 }
 
+# The TypeScript SDK's examples, compiled with `bun build --compile`, once per run before the
+# first test of slopvac-plugin-node::conformance, which only reads them. The rule sits in the
+# default profile, so a local run builds them too, and every profile inherits it. The `ci`
+# profile leaves the binary out (its runners have no Bun), so there the script never runs;
+# the `ts-referee` profile below runs it.
+[scripts.setup.build-ts-examples]
+command = "bash scripts/ci/build-ts-examples.sh"
+slow-timeout = { period = "300s", terminate-after = 2 }
+
+[[profile.default.scripts]]
+filter = "binary_id(slopvac-plugin-node::conformance)"
+setup = "build-ts-examples"
+
 [profile.ci]
 default-filter = '''
-not test(/^perf_budget::/) & not (
+not test(/^perf_budget::/) & not binary_id(slopvac-plugin-node::conformance) & not (
   (binary_id(slopvac-comments::parity) & (
       test(=everything_2x_kept_is_still_extracted) |
       test(=the_only_additions_over_2x_are_the_listed_ones)
@@ -95,6 +108,13 @@ setup = "build-terms-reference-example"
 
 [profile.ci.junit]
 path = "junit.xml"
+
+# The TypeScript SDK's referee: both slopvac-plugin-node::conformance cases, which need node,
+# npm and bun on the runner. `.github/workflows/ts-sdk-referee.yml` runs this profile; the
+# nightly run of ts-sdk.yml and the release gate of every candidate and release call it.
+[profile.ts-referee]
+inherits = "ci"
+default-filter = "binary_id(slopvac-plugin-node::conformance)"
 
 # The pull-request selection: the `ci` profile without the heavy tests. The merge queue runs
 # the `ci` profile, heavy tests included. The heavy tests

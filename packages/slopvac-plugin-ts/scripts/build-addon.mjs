@@ -9,7 +9,7 @@
 // Plain cargo, no @napi-rs/cli: a cdylib is the addon once it has the `.node` name.
 
 import { execFileSync } from "node:child_process";
-import { copyFileSync } from "node:fs";
+import { copyFileSync, renameSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -52,5 +52,9 @@ if (built === undefined) {
 const dest = npm
   ? join(pkg, "npm", PLATFORMS[target], "slopvac-plugin.node")
   : join(pkg, "slopvac-plugin.node");
-copyFileSync(built, dest);
+// Copy beside the destination, then rename over it: a process that loaded the old addon, or a
+// `bun build` that is reading it, keeps a whole file, and nothing writes into a loaded one.
+const staged = `${dest}.${process.pid}.tmp`;
+copyFileSync(built, staged);
+renameSync(staged, dest);
 process.stdout.write(`${dest}\n`);
