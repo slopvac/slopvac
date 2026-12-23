@@ -27,6 +27,16 @@ In Settings, Environments, `pypi`:
 - Under deployment branches and tags, allow the `rc/v*`, `v*` and `slopvac-plugin-v*` tag patterns.
 - Add no secrets. Trusted Publishing needs none.
 
+## The `crates-io` environment
+
+`publish-crates.yml` publishes the `slopvac-plugin` Rust crate, and no other crate, to crates.io. Nothing publishes until you approve it. In Settings, Environments, `crates-io`:
+
+- Add required reviewers (at least one maintainer who did not start the run).
+- Under deployment branches and tags, allow the `rc/v*` and `v*` tag patterns.
+- Add one secret, `CARGO_REGISTRY_TOKEN`, a crates.io token scoped to publish-new and publish-update for `slopvac-plugin`. Create it yourself; no agent creates it.
+
+To publish, run the workflow on the release tag with `dry-run` off. Pull requests that touch the crate run `cargo publish --dry-run` with no secret.
+
 ## The `candidate-signing` environment
 
 The `sign` job of `publish-pypi.yml` runs in the `candidate-signing` environment and is the only candidate job that reads `MINISIGN_SECRET_KEY`. The job runs only for a publishing run: a push of an `rc/v*` tag, or a manual run on that tag with `dry-run` off. A dry run never signs. In Settings, Environments, `candidate-signing`:

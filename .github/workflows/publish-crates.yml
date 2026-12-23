@@ -1,0 +1,147 @@
+name: Publish the plugin crate
+
+# Publishes the slopvac-plugin Rust crate to crates.io (bead slopvac-8l4.9.216.5).
+# It is the only crate with `publish = true`. Nothing publishes without the owner:
+#
+#   * The `publish` job runs in the `crates-io` GitHub environment, which must have
+#     required reviewers, so each publish waits for an approval.
+#   * It starts only from a manual dispatch with dry-run off, on a tag whose name
+#     is the workspace version (`v3.0.0` or `rc/v3.0.0-rc.N`), on a commit that is
+#     on main.
+#   * Pull requests and dispatch runs with dry-run on (the default) only run
+#     `cargo publish --dry-run`, which uploads nothing and sees no secret.
+#
+# One-time setup by a maintainer (docs/release/maintainer-setup.md): create the
+# `crates-io` environment with required reviewers and a deployment rule for the
+# release tags, then store the crates.io API token as the environment secret
+# CARGO_REGISTRY_TOKEN. The token is scoped to publish-new and publish-update for
+# slopvac-plugin. Only the environment holds it; no repository-level secret exists.
+
+on:
+  pull_request:
+    paths:
+      - "crates/slopvac-plugin/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "scripts/release_provenance.py"
+      - ".github/workflows/publish-crates.yml"
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: "Package and verify only; never publish"
+        required: true
+        type: boolean
+        default: true
+
+# Every job declares its own permissions; the default grants none.
+permissions: {}
+
+concurrency:
+  group: publish-crates-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  dry-run:
+    name: Package and verify (dry run)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.mode.outputs.publish }}
+    steps:
+      # The event commit, never a tag name: a tag can move during the run.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Resolve the version
+        id: version
+        run: |
+          set -euo pipefail
+          version="$(cargo metadata --no-deps --locked --format-version 1 | python3 -c '
+          import json, sys
+          meta = json.load(sys.stdin)
+          (pkg,) = [p for p in meta["packages"] if p["name"] == "slopvac-plugin"]
+          assert pkg["publish"] is None, "slopvac-plugin must be publishable"
+          print(pkg["version"])
+          ')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # Only a manual run with dry-run off, started on the release tag itself, may publish.
+      - name: Decide whether this run may publish
+        id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          publish=false
+          if [[ "$EVENT" == "workflow_dispatch" && "$DRY_RUN" == "false" ]]; then
+            if [[ "$REF_TYPE" != "tag" ]]; then
+              echo "dry-run is off: run this workflow on a release tag, not on $REF_NAME" >&2
+              exit 1
+            fi
+            if [[ "$REF_NAME" != "v$VERSION" && "$REF_NAME" != "rc/v$VERSION" ]]; then
+              echo "tag $REF_NAME does not name the workspace version $VERSION" >&2
+              exit 1
+            fi
+            if ! git branch -r --contains HEAD | grep -Eq '^\s*origin/main\s*$'; then
+              echo "the tagged commit is not on main" >&2
+              exit 1
+            fi
+            publish=true
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+      # Builds the packaged crate from its own tarball, exactly what crates.io would get.
+      - name: cargo publish --dry-run
+        run: cargo publish --dry-run --locked -p slopvac-plugin
+
+  publish:
+    name: Publish to crates.io
+    needs: dry-run
+    if: ${{ needs.dry-run.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment:
+      name: crates-io
+      url: https://crates.io/crates/slopvac-plugin/${{ needs.dry-run.outputs.version }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      # The approval can take hours. A tag moved meanwhile must not publish under
+      # its name what the dry run checked from another commit.
+      - name: Require the tag to still point at the checked commit
+        env:
+          TAG: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          current="$(git ls-remote origin "refs/tags/$TAG^{}" "refs/tags/$TAG" | awk '/\^\{\}$/ {p=$1} {l=$1} END {print p ? p : l}')"
+          if [[ "$current" != "$SHA" ]]; then
+            echo "$TAG moved to ${current:-nothing}; the dry run checked $SHA" >&2
+            exit 1
+          fi
+
+      - name: Publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: cargo publish --locked -p slopvac-plugin
