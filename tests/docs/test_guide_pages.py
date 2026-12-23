@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "scripts" / "docs"))
 import build_site
 import guide_pages
 import starlight
+import validation_plugin_pages
 
 REPO = "https://github.com/example/repo"
 TAG = "v9.9.9"
@@ -102,6 +103,19 @@ def test_empty_guides_dir_builds_a_page_set_without_broken_links(
         "guides/examples.md",
         "guides/index.md",
     }
+    assert build_site.broken_links(pages) == []
+
+
+def test_the_validation_plugins_page_joins_once_every_sdk_is_published(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        validation_plugin_pages,
+        "SDK_PUBLISHED",
+        {"rust": True, "typescript": True, "python": True},
+    )
+    pages = build_site.build(build_site.load_site(), guides_dir=_guides(tmp_path))
+    assert "guides/validation-plugins.md" in pages
     assert build_site.broken_links(pages) == []
 
 

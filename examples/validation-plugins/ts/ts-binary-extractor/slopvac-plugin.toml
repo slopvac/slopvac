@@ -1,0 +1,16 @@
+# Validation plugin `ts-binary-extractor` on the TypeScript SDK. `bin/probe` is compiled from `plugin.ts` with `bun build --compile`;
+# `scripts/validation-plugins/stage.sh ts-binary-extractor` builds it and stages the pack.
+schema_version = 3
+id = "ts-binary-extractor"
+version = "1.0.0"
+slopvac_api = 1
+kind = "code"
+description = "Validation plugin: the binary-extractor sentinel and refusal on the TypeScript SDK."
+license = "Apache-2.0"
+
+[plugin]
+command = "bin/probe"
+args = []
+network = false
+hooks = [{ kind = "binary-extractor", id = "probe", formats = ["docx"] }]
+features = { required = [], optional = [] }

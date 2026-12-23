@@ -62,6 +62,54 @@ required-features = ["driver"]
 name = "tagger"
 required-features = ["driver"]
 
+# The Rust validation plugins of examples/validation-plugins/rust, one per hook kind plus the raw
+# provider wire fixture. scripts/validation-plugins/stage.sh builds and stages them.
+
+[[example]]
+name = "vp_rs_binary_extractor"
+path = "../../examples/validation-plugins/rust/rs-binary-extractor/src/main.rs"
+required-features = ["driver"]
+
+[[example]]
+name = "vp_rs_extractor"
+path = "../../examples/validation-plugins/rust/rs-extractor/src/main.rs"
+required-features = ["driver"]
+
+[[example]]
+name = "vp_rs_fixer"
+path = "../../examples/validation-plugins/rust/rs-fixer/src/main.rs"
+required-features = ["driver"]
+
+[[example]]
+name = "vp_rs_provider"
+path = "../../examples/validation-plugins/rust/rs-provider/src/main.rs"
+required-features = ["driver"]
+
+[[example]]
+name = "vp_rs_provider_wire"
+path = "../../examples/validation-plugins/rust/rs-provider-wire/src/main.rs"
+required-features = ["driver"]
+
+[[example]]
+name = "vp_rs_recipe"
+path = "../../examples/validation-plugins/rust/rs-recipe/src/main.rs"
+required-features = ["driver"]
+
+[[example]]
+name = "vp_rs_reporter"
+path = "../../examples/validation-plugins/rust/rs-reporter/src/main.rs"
+required-features = ["driver"]
+
+[[example]]
+name = "vp_rs_scorer"
+path = "../../examples/validation-plugins/rust/rs-scorer/src/main.rs"
+required-features = ["driver"]
+
+[[example]]
+name = "vp_rs_tagger"
+path = "../../examples/validation-plugins/rust/rs-tagger/src/main.rs"
+required-features = ["driver"]
+
 [[test]]
 name = "conformance"
 required-features = ["driver"]

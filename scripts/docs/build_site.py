@@ -53,6 +53,7 @@ import pack_inventory
 import plugin_pages
 import scenarios
 import starlight
+import validation_plugin_pages
 from mdtext import cell as _cell
 from mdtext import code, untrusted, untrusted_cell
 from mdtext import one_line as _one_line
@@ -699,7 +700,7 @@ SECTIONS = (
 INDEX_GROUPS = (
     ("Start", ("guides/quick-start.md", "guides/examples.md")),
     ("Integrate", ("guides/ci.md", "guides/agent-integration.md", "guides/agent-setup.md", "guides/output-formats.md", "guides/reviewdog-setup.md")),
-    ("Extend", ("guides/writing-plugins.md", "guides/publishing-plugins.md", "guides/binary-inputs.md")),
+    ("Extend", ("guides/writing-plugins.md", "guides/publishing-plugins.md", "guides/binary-inputs.md", "guides/validation-plugins.md")),
 )
 
 
@@ -741,6 +742,7 @@ TITLES = {
     "writing-plugins": "Write a plugin",
     "publishing-plugins": "Publish a plugin",
     "binary-inputs": "Lint binary inputs",
+    "validation-plugins": "Validation plugins",
 }
 
 
@@ -799,7 +801,14 @@ def build(
                 raise SystemExit(f"two generators wrote {path}")
             pages[path] = text
     # Guides come last: they need the inventory, the examples and every fragment.
-    examples = example_pages.generate_examples(scenarios.load_all())
+    examples = {
+        **example_pages.generate_examples(scenarios.load_all()),
+        **(
+            validation_plugin_pages.generate_validation_plugins()
+            if validation_plugin_pages.publishable()
+            else {}
+        ),
+    }
     guides = guide_pages.generate_guides(
         guides_dir,
         REPO_URL,

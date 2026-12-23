@@ -1,0 +1,19 @@
+# The full data pack: one identifiable artifact per `provides` slot that `slopvac lint` and
+# `slopvac prime` apply. The blocklist slot has its own pack (`data-blocklist`), because a
+# listed plugin that provides a blocklist makes every lint run incomplete.
+schema_version = 3
+id = "data-full"
+version = "1.0.0"
+slopvac_api = 1
+kind = "data"
+description = "Validation pack: one artifact per provides slot."
+license = "Apache-2.0"
+
+[provides]
+categories = ["categories/vp.json"]
+styles = ["styles/vp-strict.toml"]
+genres = ["genres/vp-genre.yaml"]
+taggers = ["taggers/vp-tagger.yaml"]
+terms = ["terms/vp.toml"]
+configs = ["configs/vp.toml"]
+prime = ["prime/vp.md"]

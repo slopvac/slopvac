@@ -1,0 +1,16 @@
+# Validation plugin `rs-binary-extractor` on the Rust SDK. `bin/probe` is built from `src/main.rs`;
+# `scripts/validation-plugins/stage.sh rs-binary-extractor` builds it and stages the pack.
+schema_version = 3
+id = "rs-binary-extractor"
+version = "1.0.0"
+slopvac_api = 1
+kind = "code"
+description = "Validation plugin: the binary-extractor sentinel and refusal on the Rust SDK."
+license = "Apache-2.0"
+
+[plugin]
+command = "bin/probe"
+args = []
+network = false
+hooks = [{ kind = "binary-extractor", id = "probe", formats = ["docx"] }]
+features = { required = [], optional = [] }

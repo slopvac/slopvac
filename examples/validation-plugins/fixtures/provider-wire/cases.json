@@ -1,0 +1,33 @@
+{
+  "decorator": "provider",
+  "cases": [
+    {
+      "id": "matched",
+      "cards": ["S7c.73"],
+      "packs": ["{plugin}"],
+      "config": "[review]\nprovider = \"{plugin}\"\nmodel = \"fixture\"\n",
+      "files": { "a.md": "revised.md", "old.md": "original.md" },
+      "steps": [
+        {
+          "run": ["review", "a.md", "--original", "old.md", "--type", "rewrite"],
+          "exit": 0
+        }
+      ]
+    },
+    {
+      "id": "refusal",
+      "cards": ["S7c.73"],
+      "packs": ["{plugin}"],
+      "config": "[review]\nprovider = \"{plugin}\"\nmodel = \"fixture\"\n",
+      "files": { "a.md": "revised-wrong-id.md", "old.md": "original.md" },
+      "steps": [
+        {
+          "run": ["review", "a.md", "--original", "old.md", "--type", "rewrite"],
+          "exit": 2,
+          "stdout": "",
+          "stderr_code": "review-provider-reply-invalid"
+        }
+      ]
+    }
+  ]
+}

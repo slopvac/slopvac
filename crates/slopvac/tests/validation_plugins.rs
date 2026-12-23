@@ -1,0 +1,767 @@
+//! The validation plugins of `examples/validation-plugins` (bead slopvac-8l4.23.169).
+//!
+//! `index.toml` lists every pack. Each pack has a `fixtures/<fixture>/cases.json` that holds
+//! the exact expected result of each walk-through case: the packs to install, the config, the
+//! input files, and per step the `slopvac` arguments, the exit code and the structured fields
+//! of the output. These tests run each case through the installed binary, the real host:
+//!
+//! - `host::<pack>` installs the staged packs into a fresh project with
+//!   `slopvac --offline plugins add <id> --source ./<id>` and `plugins trust`, as a user does,
+//!   then runs every step and checks it. Each case starts from a new project and new per-user
+//!   directories, which is the reset the READMEs describe.
+//!   A step may also set `env` and check `stderr_contains`: the SDK refusals log a withheld
+//!   standard-error line under `SLOPVAC_LOG=debug`, whose length names the refusal.
+//! - `referee::<pack>` runs the pure-Python conformance suite (P1 to P24) against each code
+//!   plugin's staged executable with its own manifest, and expects the statuses of the SDK
+//!   examples of the same hook kind: the cases that apply pass, the others skip.
+//!
+//! The packs are staged by `scripts/validation-plugins/stage.sh` into
+//! `target/validation-plugins` (or `$VP_STAGED`). The nextest setup scripts
+//! `stage-validation-plugins` and `stage-validation-plugins-ts` (`.config/nextest.toml`) stage
+//! them before the first test of this binary. In CI a missing pack fails the test; elsewhere,
+//! such as under plain `cargo test`, the test skips with a note.
+#![cfg(unix)]
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde_json::Value;
+
+const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+
+fn in_ci() -> bool {
+    std::env::var_os("CI").is_some()
+}
+
+fn examples() -> PathBuf {
+    Path::new(ROOT).join("examples/validation-plugins")
+}
+
+/// The directory the packs are staged in.
+fn staged_dir() -> PathBuf {
+    std::env::var_os("VP_STAGED").map_or_else(
+        || Path::new(ROOT).join("target/validation-plugins"),
+        PathBuf::from,
+    )
+}
+
+/// The staged pack `id`, or `None` with a note when it is not staged outside CI.
+#[expect(
+    clippy::print_stderr,
+    reason = "a skipped or expected-to-fail case leaves a note in the test output"
+)]
+fn staged(id: &str) -> Option<PathBuf> {
+    let dir = staged_dir().join(id);
+    // A code pack is complete only with its executable: the manifest alone is a partial stage.
+    let complete = dir.join("slopvac-plugin.toml").is_file()
+        && (entry(id).kind != "code" || dir.join("bin/probe").is_file());
+    if complete {
+        return Some(dir);
+    }
+    assert!(
+        !in_ci(),
+        "CI must stage the validation plugins: no {} (scripts/validation-plugins/stage.sh)",
+        dir.display()
+    );
+    eprintln!(
+        "skipped: {id} is not staged; run scripts/validation-plugins/stage.sh {id}, or the \
+         nextest setup script does"
+    );
+    None
+}
+
+/// One `[[plugin]]` entry of `index.toml`.
+#[derive(Debug, Clone)]
+struct Entry {
+    id: String,
+    kind: String,
+    language: String,
+    decorator: String,
+    path: String,
+    fixture: String,
+    /// The code of a product bug that stops the pack's cases (`known_bug_code`), if any.
+    known_bug: Option<String>,
+}
+
+#[expect(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test helper: a panic is a failed test"
+)]
+fn index() -> Vec<Entry> {
+    let text = fs::read_to_string(examples().join("index.toml")).unwrap();
+    let doc: toml::Table = toml::from_str(&text).unwrap();
+    doc["plugin"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            let s = |key: &str| {
+                p.get(key)
+                    .and_then(toml::Value::as_str)
+                    .unwrap_or_else(|| panic!("index.toml: an entry has no {key}: {p}"))
+                    .to_owned()
+            };
+            Entry {
+                id: s("id"),
+                kind: s("type"),
+                language: s("language"),
+                decorator: s("decorator"),
+                path: s("path"),
+                fixture: s("fixture"),
+                known_bug: p
+                    .get("known_bug_code")
+                    .and_then(toml::Value::as_str)
+                    .map(str::to_owned),
+            }
+        })
+        .collect()
+}
+
+#[expect(clippy::panic, reason = "test helper: a panic is a failed test")]
+fn entry(id: &str) -> Entry {
+    index()
+        .into_iter()
+        .find(|e| e.id == id)
+        .unwrap_or_else(|| panic!("index.toml lists no {id}"))
+}
+
+/// The cases of `fixture`, with `{plugin}` replaced by `plugin`.
+#[expect(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test helper: a panic is a failed test"
+)]
+fn cases(fixture: &str, plugin: &str) -> Vec<Value> {
+    let path = examples().join("fixtures").join(fixture).join("cases.json");
+    let text = fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+        .replace("{plugin}", plugin);
+    let doc: Value = serde_json::from_str(&text).unwrap();
+    let cases = doc["cases"].as_array().unwrap().clone();
+    assert!(
+        !cases.is_empty(),
+        "{}: no cases, so nothing would run",
+        path.display()
+    );
+    for case in &cases {
+        let steps = case["steps"].as_array();
+        assert!(
+            steps.is_some_and(|s| !s.is_empty()),
+            "{}: case {} has no steps, so it would pass without a check",
+            path.display(),
+            case["id"]
+        );
+    }
+    cases
+}
+
+/// A project with per-user directories of its own, for one case.
+struct World {
+    dir: tempfile::TempDir,
+    head: String,
+    lists: Vec<String>,
+    config: String,
+}
+
+impl World {
+    fn project(&self) -> PathBuf {
+        self.dir.path().join("project")
+    }
+
+    fn spawn_log(&self) -> PathBuf {
+        self.dir.path().join("spawns")
+    }
+
+    fn slopvac(&self) -> Command {
+        let home = self.dir.path().join("home");
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_slopvac"));
+        cmd.current_dir(self.project())
+            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+            .env("HOME", &home)
+            .env("XDG_CACHE_HOME", home.join("cache"))
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("XDG_DATA_HOME", home.join("data"))
+            .env("XDG_STATE_HOME", home.join("state"))
+            .env("NO_COLOR", "1");
+        for var in [
+            "SLOPVAC_OFFLINE",
+            "SLOPVAC_LOG",
+            "SLOPVAC_CACHE_DIR",
+            "SLOPVAC_TRUST",
+            "CI",
+            "GITHUB_ACTIONS",
+            "FORCE_COLOR",
+            "CLICOLOR_FORCE",
+        ] {
+            cmd.env_remove(var);
+        }
+        cmd
+    }
+
+    /// Write the project config: the top-level keys, the listed packs, then the tables.
+    #[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
+    fn write_config(&self) {
+        let mut text = format!("schema_version = 3\n{}\n", self.head);
+        for id in &self.lists {
+            writeln!(
+                text,
+                "[[plugins]]\nid = \"{id}\"\nsource = \"./{id}\"\nversion = \"^1.0.0\"\n"
+            )
+            .unwrap();
+        }
+        text.push_str(&self.config);
+        fs::write(self.project().join("slopvac.toml"), text).unwrap();
+    }
+
+    /// Run one setup command and require exit 0.
+    #[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
+    fn must(&self, args: &[&str]) {
+        let out = self.slopvac().args(args).output().unwrap();
+        assert!(
+            out.status.success(),
+            "`slopvac {}` failed: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    /// A project with `packs` added and trusted, the case's config and input files.
+    #[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
+    fn new(case: &Value, fixture: &Path) -> Option<Self> {
+        let world = Self {
+            dir: tempfile::tempdir().unwrap(),
+            head: str_of(&case["head"]),
+            lists: Vec::new(),
+            config: str_of(&case["config"]),
+        };
+        fs::create_dir_all(world.project()).unwrap();
+        fs::write(world.project().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+        let packs = strings(&case["packs"]);
+        for id in &packs {
+            let dest = world.project().join(id);
+            copy_tree(&staged(id)?, &dest);
+            if case["spawn_log"] == true {
+                let manifest = dest.join("slopvac-plugin.toml");
+                let text = fs::read_to_string(&manifest).unwrap();
+                let arg = format!("args = [{:?}]", world.spawn_log().display().to_string());
+                assert!(
+                    text.contains("args = []"),
+                    "{id}: no `args = []` to replace"
+                );
+                fs::write(&manifest, text.replacen("args = []", &arg, 1)).unwrap();
+            }
+            world.must(&[
+                "--offline",
+                "plugins",
+                "add",
+                id,
+                "--source",
+                &format!("./{id}"),
+            ]);
+        }
+        for id in &packs {
+            world.must(&["--offline", "plugins", "trust", id]);
+        }
+        let lists = strings(&case["lists"]);
+        let world = Self {
+            lists: if lists.is_empty() { packs } else { lists },
+            ..world
+        };
+        world.write_config();
+        if let Some(files) = case["files"].as_object() {
+            for (rel, from) in files {
+                let dest = world.project().join(rel);
+                fs::create_dir_all(dest.parent().unwrap()).unwrap();
+                fs::copy(fixture.join(from.as_str().unwrap()), dest).unwrap();
+            }
+        }
+        Some(world)
+    }
+
+    fn spawns(&self) -> usize {
+        fs::read_to_string(self.spawn_log()).map_or(0, |s| s.lines().count())
+    }
+
+    /// Apply the config changes of `step` and run its command.
+    #[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
+    fn run_step(&mut self, step: &Value) -> (Vec<String>, std::process::Output) {
+        if let Some(head) = step["head"].as_str() {
+            head.clone_into(&mut self.head);
+        }
+        if let Some(config) = step["config"].as_str() {
+            self.config.push_str(config);
+        }
+        if step["lists"].is_array() {
+            self.lists = strings(&step["lists"]);
+        }
+        self.write_config();
+        let args = strings(&step["run"]);
+        let mut cmd = self.slopvac();
+        if let Some(env) = step["env"].as_object() {
+            for (key, value) in env {
+                cmd.env(key, value.as_str().unwrap());
+            }
+        }
+        let out = cmd.args(&args).output().unwrap();
+        (args, out)
+    }
+
+    /// Run one step and check every expectation it lists.
+    #[expect(
+        clippy::panic,
+        clippy::unwrap_used,
+        reason = "test helper: a panic is a failed test"
+    )]
+    fn step(&mut self, step: &Value, at: &str) {
+        let (args, out) = self.run_step(step);
+        let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        let at = format!("{at} `slopvac {}`", args.join(" "));
+        let context = format!("{at}\nstdout: {stdout}\nstderr: {stderr}");
+        assert_eq!(
+            out.status.code(),
+            step["exit"].as_i64().map(|c| i32::try_from(c).unwrap()),
+            "exit code of {context}"
+        );
+        if let Some(want) = step["stdout"].as_str() {
+            assert_eq!(stdout, want, "stdout of {context}");
+        }
+        for want in strings(&step["stdout_contains"]) {
+            assert!(
+                stdout.contains(&want),
+                "want {want:?} in the stdout of {context}"
+            );
+        }
+        for want in strings(&step["stdout_lacks"]) {
+            assert!(
+                !stdout.contains(&want),
+                "want no {want:?} in the stdout of {context}"
+            );
+        }
+        for want in strings(&step["stderr_contains"]) {
+            assert!(
+                stderr.contains(&want),
+                "want {want:?} in the stderr of {context}"
+            );
+        }
+        if let Some(code) = step["stderr_code"].as_str() {
+            assert_eq!(
+                diagnostic_code(&stderr),
+                Some(code),
+                "error code of {context}"
+            );
+        }
+        if let Some(checks) = step["json"].as_array() {
+            let doc: Value = serde_json::from_str(&stdout)
+                .unwrap_or_else(|e| panic!("no JSON on stdout ({e}) of {context}"));
+            for check in checks {
+                check_json(&doc, check, &context);
+            }
+        }
+        if let Some(files) = step["files"].as_object() {
+            for (rel, want) in files {
+                let got = fs::read_to_string(self.project().join(rel))
+                    .unwrap_or_else(|e| panic!("{rel}: {e} after {context}"));
+                assert_eq!(Some(got.as_str()), want.as_str(), "{rel} after {context}");
+            }
+        }
+        for rel in strings(&step["absent"]) {
+            assert!(
+                !self.project().join(&rel).exists(),
+                "{rel} exists after {context}"
+            );
+        }
+        if let Some(n) = step["spawns"].as_u64() {
+            assert_eq!(self.spawns() as u64, n, "plugin starts after {context}");
+        }
+    }
+}
+
+fn str_of(v: &Value) -> String {
+    v.as_str().unwrap_or_default().to_owned()
+}
+
+#[expect(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test helper: a panic is a failed test"
+)]
+fn strings(v: &Value) -> Vec<String> {
+    match v {
+        Value::Null => Vec::new(),
+        Value::Array(a) => a.iter().map(|s| s.as_str().unwrap().to_owned()).collect(),
+        other => panic!("an assertion list must be an array of strings, not {other}"),
+    }
+}
+
+/// The code of the first `error[<code>]:` diagnostic. Only a command that prints no JSON on a
+/// failure (`review`, `setup`) is checked this way: the code is the stable part of the line.
+fn diagnostic_code(stderr: &str) -> Option<&str> {
+    stderr.lines().find_map(|l| {
+        l.strip_prefix("error[")?
+            .split_once("]:")
+            .map(|(code, _)| code)
+    })
+}
+
+/// Whether `actual` holds every field of `want`, recursively for objects. Any other value
+/// compares equal.
+fn matches(actual: &Value, want: &Value) -> bool {
+    match want {
+        Value::Object(fields) => fields
+            .iter()
+            .all(|(key, w)| actual.get(key).is_some_and(|a| matches(a, w))),
+        other => actual == other,
+    }
+}
+
+/// One check of `cases.json`: `equals`, `contains` (an array element that matches, or a
+/// substring), or `count` of the array elements that match `where`.
+#[expect(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test helper: a panic is a failed test"
+)]
+fn check_json(doc: &Value, check: &Value, context: &str) {
+    let pointer = check["pointer"].as_str().unwrap();
+    let actual = doc
+        .pointer(pointer)
+        .unwrap_or_else(|| panic!("no {pointer} in the output of {context}"));
+    if let Some(want) = check.get("equals") {
+        assert_eq!(actual, want, "{pointer} of {context}");
+    }
+    if let Some(want) = check.get("contains") {
+        let found = match (actual, want) {
+            (Value::Array(items), w) => items.iter().any(|a| matches(a, w)),
+            (Value::String(s), Value::String(w)) => s.contains(w.as_str()),
+            _ => false,
+        };
+        assert!(found, "{pointer} holds no {want} in {context}");
+    }
+    if let Some(n) = check["count"].as_u64() {
+        let items = actual
+            .as_array()
+            .unwrap_or_else(|| panic!("{pointer} is no array in {context}"));
+        let want = &check["where"];
+        let got = items.iter().filter(|a| matches(a, want)).count();
+        assert_eq!(
+            got as u64, n,
+            "{pointer} entries matching {want} in {context}"
+        );
+    }
+}
+
+#[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
+fn copy_tree(from: &Path, to: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::create_dir_all(to).unwrap();
+    for item in fs::read_dir(from).unwrap() {
+        let item = item.unwrap();
+        let dest = to.join(item.file_name());
+        if item.file_type().unwrap().is_dir() {
+            copy_tree(&item.path(), &dest);
+        } else {
+            fs::copy(item.path(), &dest).unwrap();
+            let mode = item.metadata().unwrap().permissions().mode();
+            fs::set_permissions(&dest, fs::Permissions::from_mode(mode)).unwrap();
+        }
+    }
+}
+
+/// Run every case of `fixture` for `plugin`. With a known product bug, each case's first
+/// `lint` step must still fail with that bug's code, and the case stops there; the steps
+/// before it run as written. A fix makes the test fail, so the marker comes out of the index.
+/// A case that never reaches a `lint` step fails too: the marker must be consumed.
+#[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
+#[expect(
+    clippy::print_stderr,
+    reason = "a skipped or expected-to-fail case leaves a note in the test output"
+)]
+fn run_fixture(fixture: &str, plugin: &str, known_bug: Option<&str>) {
+    let dir = examples().join("fixtures").join(fixture);
+    for case in cases(fixture, plugin) {
+        let id = case["id"].as_str().unwrap().to_owned();
+        let Some(mut world) = World::new(&case, &dir) else {
+            return;
+        };
+        let mut reached = false;
+        for (n, step) in case["steps"].as_array().unwrap().iter().enumerate() {
+            let at = format!("{plugin} {fixture}/{id} step {}:", n + 1);
+            match known_bug {
+                Some(code) if step["run"][0] == "lint" => {
+                    let (args, out) = world.run_step(step);
+                    let stderr = String::from_utf8_lossy(&out.stderr);
+                    assert_eq!(
+                        (out.status.code(), diagnostic_code(&stderr)),
+                        (Some(2), Some(code)),
+                        "{at} `slopvac {}` no longer shows the known bug {code}; remove \
+                         known_bug from index.toml: {stderr}",
+                        args.join(" ")
+                    );
+                    eprintln!("{at} expected to fail: known bug {code}");
+                    reached = true;
+                    break;
+                }
+                _ => world.step(step, &at),
+            }
+        }
+        assert!(
+            known_bug.is_none() || reached,
+            "{plugin} {fixture}/{id}: no `lint` step reaches the known bug {known_bug:?}"
+        );
+    }
+}
+
+/// The host cases of the pack `id`.
+fn host(id: &str) {
+    let e = entry(id);
+    run_fixture(&e.fixture, &e.id, e.known_bug.as_deref());
+}
+
+/// The pure-Python conformance suite, as `slopvac-plugin-node::conformance` runs it.
+mod suite {
+    use super::*;
+
+    /// What the suite imports from its optional dependencies.
+    const PROBE: &str = "from jsonschema import Draft202012Validator, validators\n\
+                         from referencing import Registry, Resource";
+
+    fn locked() -> Vec<String> {
+        ["uv", "run", "-q", "--locked", "--project", ROOT, "python"]
+            .map(str::to_owned)
+            .to_vec()
+    }
+
+    fn probe(python: &[String]) -> Result<(), String> {
+        let out = Command::new(&python[0])
+            .args(&python[1..])
+            .args(["-c", PROBE])
+            .current_dir(ROOT)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&out.stderr).into_owned())
+        }
+    }
+
+    /// The locked uv environment in CI; outside CI also `python3` and a throwaway uv
+    /// environment, or `None` with a note.
+    #[expect(clippy::panic, reason = "test helper: a panic is a failed test")]
+    #[expect(
+        clippy::print_stderr,
+        reason = "a skipped or expected-to-fail case leaves a note in the test output"
+    )]
+    pub(super) fn python() -> Option<Vec<String>> {
+        if in_ci() {
+            let python = locked();
+            if let Err(e) = probe(&python) {
+                panic!("CI must run the suite in the locked uv environment: {python:?}: {e}");
+            }
+            return Some(python);
+        }
+        let uv = [
+            "uv",
+            "run",
+            "-q",
+            "--no-project",
+            "--python",
+            ">=3.11",
+            "--with",
+            "jsonschema>=4.18",
+            "python",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let found = [locked(), vec!["python3".to_owned()], uv]
+            .into_iter()
+            .find(|args| probe(args).is_ok());
+        if found.is_none() {
+            eprintln!("skipped: no uv and no python3 with jsonschema 4.18 or later");
+        }
+        found
+    }
+
+    /// The cases that skip for a hook kind, as for the SDK examples of that kind.
+    #[expect(clippy::panic, reason = "test helper: a panic is a failed test")]
+    fn skipped(decorator: &str) -> &'static [&'static str] {
+        match decorator {
+            "tagger" | "extractor" | "scorer" => {
+                &["P16", "P17", "P18", "P20", "P21", "P22", "P23", "P24"]
+            }
+            "fixer" => &["P16", "P17", "P20", "P21", "P22", "P23", "P24"],
+            "reporter" => &["P7", "P16", "P17", "P18", "P20", "P21", "P22", "P23", "P24"],
+            "provider" => &["P7", "P8", "P17", "P18", "P20", "P21", "P22", "P23", "P24"],
+            "recipe" => &["P7", "P16", "P18", "P20", "P21", "P22", "P23", "P24"],
+            "binary-extractor" => &["P16", "P17", "P18"],
+            other => panic!("no expected statuses for the hook kind {other}"),
+        }
+    }
+
+    /// Run the suite against the staged pack `id` and check every case.
+    #[expect(
+        clippy::panic,
+        clippy::unwrap_used,
+        reason = "test helper: a panic is a failed test"
+    )]
+    pub(super) fn check(id: &str) {
+        let e = entry(id);
+        assert_eq!(e.kind, "code", "{id}: only SDK plugins face the suite");
+        let Some(python) = python() else {
+            return;
+        };
+        let Some(pack) = staged(id) else {
+            return;
+        };
+        let inputs = examples()
+            .join("fixtures")
+            .join(&e.fixture)
+            .join("conformance-inputs.json");
+        let out = Command::new(&python[0])
+            .args(&python[1..])
+            .args(["-m", "slopvac_plugin.conformance", "--format", "json"])
+            .arg("--manifest")
+            .arg(pack.join("slopvac-plugin.toml"))
+            .arg("--inputs")
+            .arg(inputs)
+            .arg("--")
+            .arg(pack.join("bin/probe"))
+            .env(
+                "PYTHONPATH",
+                Path::new(ROOT).join("packages/slopvac-plugin/src"),
+            )
+            .output()
+            .unwrap();
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|err| {
+            panic!(
+                "{id}: no report ({err}): {}",
+                String::from_utf8_lossy(&out.stderr)
+            )
+        });
+        let got: BTreeMap<String, String> = report["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                (
+                    r["id"].as_str().unwrap().to_owned(),
+                    r["status"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect();
+        let want: BTreeMap<String, String> = (1..=24)
+            .map(|n| format!("P{n}"))
+            .map(|case| {
+                let status = if skipped(&e.decorator).contains(&case.as_str()) {
+                    "skip"
+                } else {
+                    "pass"
+                };
+                (case, status.to_owned())
+            })
+            .collect();
+        assert_eq!(got, want, "{id}: {report}");
+        assert!(out.status.success(), "{id}: the suite exited non-zero");
+    }
+}
+
+/// `index.toml` names every pack directory once, with an existing fixture, and each language
+/// directory holds only listed packs. The docs table and these tests read it, so a pack it
+/// leaves out would have neither.
+#[test]
+fn the_index_lists_every_pack_with_its_fixture() {
+    let entries = index();
+    let mut listed: Vec<String> = entries.iter().map(|e| e.path.clone()).collect();
+    listed.sort();
+    let mut found = Vec::new();
+    for lang in ["data", "rust", "ts"] {
+        for item in fs::read_dir(examples().join(lang)).unwrap() {
+            let path = item.unwrap().path();
+            if path.join("slopvac-plugin.toml").is_file() {
+                let name = path.file_name().unwrap().to_str().unwrap();
+                found.push(format!("{lang}/{name}"));
+            }
+        }
+    }
+    found.sort();
+    assert_eq!(listed, found);
+    for e in &entries {
+        assert!(e.path.ends_with(&format!("/{}", e.id)), "{e:?}");
+        let fixture = examples()
+            .join("fixtures")
+            .join(&e.fixture)
+            .join("cases.json");
+        assert!(fixture.is_file(), "{e:?}: no {}", fixture.display());
+        // Loads the cases: it fails on no cases and on a case with no steps.
+        cases(&e.fixture, &e.id);
+        assert!(
+            ["data", "rust", "typescript"].contains(&e.language.as_str()),
+            "{e:?}"
+        );
+    }
+}
+
+/// One host test and, for an SDK plugin, one conformance test per pack. The data packs that
+/// share a fixture run under the first of them.
+macro_rules! packs {
+    (host: $($name:ident => $id:literal),* $(,)?) => {
+        mod host {
+            $(#[test] fn $name() { super::host($id); })*
+        }
+    };
+}
+
+macro_rules! referees {
+    ($($name:ident => $id:literal),* $(,)?) => {
+        mod referee {
+            $(#[test] fn $name() { super::suite::check($id); })*
+        }
+    };
+}
+
+packs!(host:
+    data_full => "data-full",
+    data_controls => "data-bad-style",
+    data_dep => "data-dep",
+    data_blocklist => "data-blocklist",
+    rs_tagger => "rs-tagger",
+    rs_extractor => "rs-extractor",
+    rs_reporter => "rs-reporter",
+    rs_fixer => "rs-fixer",
+    rs_scorer => "rs-scorer",
+    rs_provider => "rs-provider",
+    rs_provider_wire => "rs-provider-wire",
+    rs_recipe => "rs-recipe",
+    rs_binary_extractor => "rs-binary-extractor",
+    ts_tagger => "ts-tagger",
+    ts_extractor => "ts-extractor",
+    ts_reporter => "ts-reporter",
+    ts_fixer => "ts-fixer",
+    ts_scorer => "ts-scorer",
+    ts_provider => "ts-provider",
+    ts_recipe => "ts-recipe",
+    ts_binary_extractor => "ts-binary-extractor",
+);
+
+referees!(
+    rs_tagger => "rs-tagger",
+    rs_extractor => "rs-extractor",
+    rs_reporter => "rs-reporter",
+    rs_fixer => "rs-fixer",
+    rs_scorer => "rs-scorer",
+    rs_provider => "rs-provider",
+    rs_recipe => "rs-recipe",
+    rs_binary_extractor => "rs-binary-extractor",
+    ts_tagger => "ts-tagger",
+    ts_extractor => "ts-extractor",
+    ts_reporter => "ts-reporter",
+    ts_fixer => "ts-fixer",
+    ts_scorer => "ts-scorer",
+    ts_provider => "ts-provider",
+    ts_recipe => "ts-recipe",
+    ts_binary_extractor => "ts-binary-extractor",
+);

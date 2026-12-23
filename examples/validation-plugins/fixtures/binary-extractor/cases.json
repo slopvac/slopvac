@@ -1,0 +1,66 @@
+{
+  "decorator": "binary-extractor",
+  "cases": [
+    {
+      "id": "sentinel",
+      "cards": ["S7d.412", "S7c.71"],
+      "packs": ["{plugin}"],
+      "spawn_log": true,
+      "config": "[rules]\n\"core:prose-inflation.slop-lexicon\" = \"error\"\n\n[formats]\ndocx = \"{plugin}:probe\"\n",
+      "files": { "a.docx": "sample.docx" },
+      "steps": [
+        {
+          "run": ["lint", "--format", "json", "--min-score", "0", "a.docx"],
+          "exit": 1,
+          "json": [
+            { "pointer": "/documents/0/findings", "count": 1, "where": { "rule_id": "core:prose-inflation.slop-lexicon", "severity": "error", "origin": { "locator": "VP-part-1", "segment": "s1" } } },
+            { "pointer": "/documents/0/unchecked", "equals": [] }
+          ],
+          "spawns": 1
+        }
+      ]
+    },
+    {
+      "id": "unmapped",
+      "cards": ["S7d.412", "S7c.72"],
+      "packs": ["{plugin}"],
+      "spawn_log": true,
+      "config": "[rules]\n\"core:prose-inflation.slop-lexicon\" = \"error\"\n",
+      "files": { "a.docx": "sample.docx" },
+      "steps": [
+        {
+          "run": ["lint", "--format", "json", "--min-score", "0", "a.docx"],
+          "exit": 2,
+          "json": [
+            { "pointer": "/documents/0/unchecked", "count": 1, "where": { "code": "binary-format-ambiguous", "level": "warning" } },
+            { "pointer": "/documents/0/findings", "equals": [] }
+          ],
+          "spawns": 0
+        }
+      ]
+    },
+    {
+      "id": "untrusted",
+      "cards": ["S7d.412", "S7c.72"],
+      "packs": ["{plugin}"],
+      "spawn_log": true,
+      "config": "[rules]\n\"core:prose-inflation.slop-lexicon\" = \"error\"\n\n[formats]\ndocx = \"{plugin}:probe\"\n",
+      "files": { "a.docx": "sample.docx" },
+      "steps": [
+        {
+          "run": ["plugins", "untrust", "{plugin}"],
+          "exit": 0
+        },
+        {
+          "run": ["lint", "--format", "json", "--min-score", "0", "a.docx"],
+          "exit": 2,
+          "json": [
+            { "pointer": "/documents", "equals": [] },
+            { "pointer": "/notices", "count": 1, "where": { "code": "plugin-untrusted" } }
+          ],
+          "spawns": 0
+        }
+      ]
+    }
+  ]
+}

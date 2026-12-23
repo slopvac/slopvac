@@ -1,0 +1,12 @@
+# A listed plugin that provides a blocklist: lint applies no blocklist a plugin provides, so
+# every run reports `plugin-content-not-applied` and exits 2.
+schema_version = 3
+id = "data-blocklist"
+version = "1.0.0"
+slopvac_api = 1
+kind = "data"
+description = "Validation pack: a blocklist, which lint does not apply."
+license = "Apache-2.0"
+
+[provides]
+blocklists = ["blocklists/vp.yml"]

@@ -1,0 +1,37 @@
+{
+  "decorator": "data",
+  "cases": [
+    {
+      "id": "malformed-style",
+      "cards": ["S6.02"],
+      "packs": ["data-bad-style"],
+      "files": { "a.md": "a.md" },
+      "steps": [
+        {
+          "run": ["lint", "--format", "json", "--min-score", "0", "a.md"],
+          "exit": 2,
+          "json": [
+            { "pointer": "/notices", "count": 1, "where": { "code": "config-unknown-key", "level": "warning" } },
+            { "pointer": "/documents", "equals": [] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "collision",
+      "cards": ["S6.02"],
+      "packs": ["data-collision"],
+      "files": { "a.md": "a.md" },
+      "steps": [
+        {
+          "run": ["lint", "--format", "json", "--min-score", "0", "a.md"],
+          "exit": 2,
+          "json": [
+            { "pointer": "/notices", "count": 1, "where": { "code": "plugin-rule-id-collision", "level": "warning" } },
+            { "pointer": "/documents", "equals": [] }
+          ]
+        }
+      ]
+    }
+  ]
+}

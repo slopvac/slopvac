@@ -1,0 +1,11 @@
+# Control: a category whose rule takes the local id of a built-in rule.
+schema_version = 3
+id = "data-collision"
+version = "1.0.0"
+slopvac_api = 1
+kind = "data"
+description = "Validation control: a rule id that collides with a built-in rule."
+license = "Apache-2.0"
+
+[provides]
+categories = ["categories/orwell.json"]

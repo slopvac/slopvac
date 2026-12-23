@@ -1,0 +1,58 @@
+{
+  "decorator": "scorer",
+  "cases": [
+    {
+      "id": "sentinel",
+      "cards": ["S7d.408", "S7c.71"],
+      "packs": ["{plugin}"],
+      "config": "[[hooks.scorers]]\nhook = \"{plugin}:probe\"\nmin = 143\n",
+      "files": { "a.md": "sentinel.md" },
+      "steps": [
+        {
+          "run": ["lint", "--format", "json", "--min-score", "0", "a.md"],
+          "exit": 1,
+          "json": [
+            { "pointer": "/documents/0/plugin_scores", "equals": [{ "hook": "{plugin}:probe", "score": 142.5, "min": 143.0, "status": "below-min" }] },
+            { "pointer": "/documents/0/gate/passed", "equals": false },
+            { "pointer": "/summary/passed", "equals": false }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "above-100",
+      "cards": ["S7d.408"],
+      "packs": ["{plugin}"],
+      "config": "[[hooks.scorers]]\nhook = \"{plugin}:probe\"\nmin = 100\n",
+      "files": { "a.md": "sentinel.md" },
+      "steps": [
+        {
+          "run": ["lint", "--format", "json", "--min-score", "0", "a.md"],
+          "exit": 0,
+          "json": [
+            { "pointer": "/documents/0/plugin_scores", "count": 1, "where": { "hook": "{plugin}:probe", "score": 142.5, "min": 100.0 } },
+            { "pointer": "/documents/0/unchecked", "equals": [] },
+            { "pointer": "/summary/passed", "equals": true }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "refusal",
+      "cards": ["S7a.05", "S7c.73"],
+      "packs": ["{plugin}"],
+      "config": "[[hooks.scorers]]\nhook = \"{plugin}:probe\"\nmin = 143\n",
+      "files": { "a.md": "refusal.md" },
+      "steps": [
+        {
+          "run": ["lint", "--format", "json", "--min-score", "0", "a.md"],
+          "exit": 2,
+          "json": [
+            { "pointer": "/documents/0/plugin_scores", "equals": [{ "hook": "{plugin}:probe", "min": 143.0, "status": "failed" }] },
+            { "pointer": "/documents/0/unchecked", "count": 1, "where": { "code": "internal-error", "level": "warning" } }
+          ]
+        }
+      ]
+    }
+  ]
+}

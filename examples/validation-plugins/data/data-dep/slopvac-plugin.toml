@@ -1,0 +1,14 @@
+# The dependency-only pack: `data-dep-host` requires it. Its prime snippet shows in the base
+# `slopvac prime` of a project that lists only the host; its terms apply only when the
+# project lists this pack itself.
+schema_version = 3
+id = "data-dep"
+version = "1.0.0"
+slopvac_api = 1
+kind = "data"
+description = "Validation pack: content that a required plugin brings."
+license = "Apache-2.0"
+
+[provides]
+prime = ["prime/dep.md"]
+terms = ["terms/dep.toml"]

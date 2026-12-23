@@ -221,6 +221,7 @@ jobs:
                   path.startswith(".github/action-fixtures/")
                   or path.startswith("tests/golden/v3/inputs/")
                   or "/tests/fixtures/" in path
+                  or path.startswith("examples/validation-plugins/fixtures/")
               ):
                   return "fixture"
               if path.endswith("CHANGELOG.md") or path == "CODE_OF_CONDUCT.md":

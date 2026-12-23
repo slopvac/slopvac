@@ -1,0 +1,5 @@
+# A project extends it as `extends = ["data-full:vp"]`. It turns the category-hit rule off.
+schema_version = 3
+
+[rules]
+"data-full:vp.category-hit" = "off"

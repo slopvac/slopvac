@@ -1,0 +1,9 @@
+schema_version: 3
+id: vp-genre
+description: Files named *.vpg.md.
+detect:
+  min_score: 3
+  signals:
+    - kind: path
+      glob: '**/*.vpg.md'
+      weight: 3

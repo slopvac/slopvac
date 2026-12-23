@@ -1,0 +1,65 @@
+{
+  "decorator": "reporter",
+  "cases": [
+    {
+      "id": "sentinel",
+      "cards": ["S7d.407", "S7d.402", "S7b.01", "S7c.71"],
+      "packs": ["{plugin}"],
+      "config": "[hooks]\nreporters = [\"{plugin}:probe\", \"{plugin}:bytes\"]\n",
+      "files": { "clean.md": "clean.md", "bad.md": "bad.md" },
+      "steps": [
+        {
+          "run": ["lint", "--format", "plugin:{plugin}:probe", "clean.md"],
+          "exit": 0,
+          "stdout": "{\"passed\":true,\"producer\":\"VP\"}"
+        },
+        {
+          "run": ["lint", "--format", "plugin:{plugin}:probe", "bad.md"],
+          "exit": 1,
+          "stdout": "{\"passed\":false,\"producer\":\"VP\"}"
+        },
+        {
+          "run": ["lint", "--format", "plugin:{plugin}:probe", "--out", "gate.json", "bad.md"],
+          "exit": 1,
+          "files": { "gate.json": "{\"passed\":false,\"producer\":\"VP\"}" }
+        }
+      ]
+    },
+    {
+      "id": "escaping",
+      "cards": ["S7b.02"],
+      "packs": ["{plugin}"],
+      "config": "[hooks]\nreporters = [\"{plugin}:probe\", \"{plugin}:bytes\"]\n",
+      "files": { "clean.md": "clean.md" },
+      "steps": [
+        {
+          "run": ["lint", "--format", "plugin:{plugin}:bytes", "clean.md"],
+          "exit": 0,
+          "stdout": "vp\\u{1b}\n\\u{3a}:x\n"
+        },
+        {
+          "run": ["lint", "--format", "plugin:{plugin}:bytes", "--out", "raw.txt", "clean.md"],
+          "exit": 0,
+          "stdout": "report: raw.txt\n",
+          "files": { "raw.txt": "vp\u001b\n::x\n" }
+        }
+      ]
+    },
+    {
+      "id": "refusal",
+      "cards": ["S7c.73"],
+      "packs": ["{plugin}"],
+      "config": "[hooks]\nreporters = [\"{plugin}:probe\"]\n",
+      "files": { "vp-refuse.md": "clean.md" },
+      "steps": [
+        {
+          "run": ["lint", "--format", "plugin:{plugin}:probe", "--out", "never.txt", "vp-refuse.md"],
+          "exit": 2,
+          "stdout": "",
+          "stderr_code": "document-invalid",
+          "absent": ["never.txt"]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+# Validation plugin `rs-reporter` on the Rust SDK. `bin/probe` is built from `src/main.rs`;
+# `scripts/validation-plugins/stage.sh rs-reporter` builds it and stages the pack.
+schema_version = 3
+id = "rs-reporter"
+version = "1.0.0"
+slopvac_api = 1
+kind = "code"
+description = "Validation plugin: the reporter sentinel and refusal on the Rust SDK."
+license = "Apache-2.0"
+
+[plugin]
+command = "bin/probe"
+args = []
+network = false
+hooks = [
+  { kind = "reporter", id = "probe" },
+  { kind = "reporter", id = "bytes" },
+]
+features = { required = [], optional = [] }

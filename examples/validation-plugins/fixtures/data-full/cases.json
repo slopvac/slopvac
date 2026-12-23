@@ -1,0 +1,80 @@
+{
+  "decorator": "data",
+  "cases": [
+    {
+      "id": "every-slot",
+      "cards": ["S6.02", "S6.03"],
+      "packs": ["data-full"],
+      "files": { "a.md": "a.md", "b.vpg.md": "b.vpg.md" },
+      "steps": [
+        {
+          "run": ["lint", "--format", "json", "--min-score", "0", "a.md", "b.vpg.md"],
+          "exit": 0,
+          "json": [
+            { "pointer": "/documents/0/path", "equals": "a.md" },
+            { "pointer": "/documents/0/findings", "count": 1, "where": { "rule_id": "data-full:vp.category-hit", "severity": "warning" } },
+            { "pointer": "/documents/0/findings", "count": 1, "where": { "rule_id": "data-full:vp.tagger-hit", "severity": "warning" } },
+            { "pointer": "/documents/0/findings", "count": 1, "where": { "rule_id": "core:terms.casing", "matched_text": "vptermhit" } },
+            { "pointer": "/documents/1/genre/id", "equals": "data-full:vp-genre" },
+            { "pointer": "/documents/1/genre/source", "equals": "detected" },
+            { "pointer": "/notices", "equals": [] }
+          ]
+        },
+        {
+          "head": "styles = [\"data-full:vp-strict\"]\n",
+          "run": ["lint", "--format", "json", "--min-score", "0", "a.md"],
+          "exit": 1,
+          "json": [
+            { "pointer": "/documents/0/findings", "count": 1, "where": { "rule_id": "data-full:vp.category-hit", "severity": "error" } }
+          ]
+        },
+        {
+          "run": ["prime"],
+          "exit": 0,
+          "stdout_contains": ["VP-FULL-NOTE"]
+        },
+        {
+          "run": ["prime", "write"],
+          "exit": 0,
+          "stdout_lacks": ["VP-FULL-NOTE"]
+        },
+        {
+          "run": ["plugins", "list", "--format", "json"],
+          "exit": 0,
+          "json": [
+            {
+              "pointer": "/result/plugins/0/provides",
+              "equals": {
+                "categories": ["categories/vp.json"],
+                "styles": ["styles/vp-strict.toml"],
+                "genres": ["genres/vp-genre.yaml"],
+                "terms": ["terms/vp.toml"],
+                "taggers": ["taggers/vp-tagger.yaml"],
+                "configs": ["configs/vp.toml"],
+                "blocklists": [],
+                "prime": ["prime/vp.md"]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "config-extends",
+      "cards": ["S6.02"],
+      "packs": ["data-full"],
+      "head": "extends = [\"data-full:vp\"]\n",
+      "files": { "a.md": "a.md" },
+      "steps": [
+        {
+          "run": ["lint", "--format", "json", "--min-score", "0", "a.md"],
+          "exit": 2,
+          "json": [
+            { "pointer": "/notices", "count": 1, "where": { "code": "config-extends-missing", "level": "warning" } },
+            { "pointer": "/documents", "equals": [] }
+          ]
+        }
+      ]
+    }
+  ]
+}

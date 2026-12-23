@@ -1,0 +1,80 @@
+{
+  "decorator": "recipe",
+  "cases": [
+    {
+      "id": "sentinel",
+      "cards": ["S7d.411", "S7d.403", "S7c.71"],
+      "packs": ["{plugin}"],
+      "config": "[hooks]\nrecipes = [\"{plugin}:probe\"]\n",
+      "steps": [
+        {
+          "run": ["setup", "{plugin}:zed", "--format", "json"],
+          "exit": 0,
+          "json": [
+            { "pointer": "/mode", "equals": "plan" },
+            { "pointer": "/exit", "equals": 0 },
+            { "pointer": "/files", "equals": [{ "action": "write", "path": "docs/VP.md", "bytes": 8, "needs_allow_path": false, "state": "planned" }] }
+          ],
+          "absent": ["docs/VP.md"]
+        },
+        {
+          "run": ["setup", "{plugin}:zed", "--format", "json", "--diff"],
+          "exit": 0,
+          "json": [
+            { "pointer": "/files/0/diff", "equals": "VP-body\n" }
+          ],
+          "absent": ["docs/VP.md"]
+        },
+        {
+          "run": ["setup", "{plugin}:zed", "--format", "json", "--apply"],
+          "exit": 0,
+          "json": [
+            { "pointer": "/mode", "equals": "apply" },
+            { "pointer": "/files/0/state", "equals": "committed" }
+          ],
+          "files": { "docs/VP.md": "VP-body\n" }
+        },
+        {
+          "run": ["setup", "{plugin}:zed", "--format", "json", "--check"],
+          "exit": 0,
+          "json": [
+            { "pointer": "/mode", "equals": "check" },
+            { "pointer": "/files/0/state", "equals": "current" }
+          ],
+          "files": { "docs/VP.md": "VP-body\n" }
+        },
+        {
+          "run": ["setup", "{plugin}:zed", "--format", "json", "--remove"],
+          "exit": 0,
+          "json": [
+            { "pointer": "/mode", "equals": "remove" },
+            { "pointer": "/files/0/state", "equals": "removed" }
+          ],
+          "absent": ["docs/VP.md"]
+        }
+      ]
+    },
+    {
+      "id": "refusal",
+      "cards": ["S7c.73"],
+      "packs": ["{plugin}"],
+      "config": "[hooks]\nrecipes = [\"{plugin}:probe\"]\n",
+      "steps": [
+        {
+          "run": ["setup", "{plugin}:vim", "--format", "json"],
+          "exit": 2,
+          "stdout": "",
+          "stderr_code": "internal-error",
+          "absent": ["docs", "../outside.md"]
+        },
+        {
+          "run": ["setup", "{plugin}:vim", "--format", "json", "--apply"],
+          "exit": 2,
+          "stdout": "",
+          "stderr_code": "internal-error",
+          "absent": ["docs", "../outside.md"]
+        }
+      ]
+    }
+  ]
+}

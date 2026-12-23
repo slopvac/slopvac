@@ -190,6 +190,10 @@ rust:
   - 'scripts/ci/build-ts-examples.sh'
   - 'packages/slopvac-plugin-ts/**'
   - 'scripts/ci/build-plugin-py-env.sh'
+  # slopvac-plugin builds the Rust validation plugins as examples, and
+  # slopvac::validation_plugins stages every pack with the script and reads the fixtures.
+  - 'examples/validation-plugins/**'
+  - 'scripts/validation-plugins/**'
   - 'scripts/ci/build-tree-tests.sh'
   - 'scripts/install_cargo_delta.sh'
   - 'scripts/install_release_archive.sh'
@@ -343,6 +347,8 @@ docs-site:
   - 'docs/contract/compat/profiles/**'
   # A rule page cites evals/corpus and evals/diagrams-llm, and a test checks that they exist.
   - 'evals/corpus/**'
+  # The validation-plugins page is rendered from the index.
+  - 'examples/validation-plugins/index.toml'
   - 'evals/diagrams-llm/**'
   - 'packages/slopvac-plugin/examples/**'
   # The pack pages read the first-party plugins' manifests and files.

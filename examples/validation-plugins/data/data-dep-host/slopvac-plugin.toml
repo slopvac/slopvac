@@ -1,0 +1,12 @@
+# The host of the dependency-only pack: it provides nothing and requires `data-dep`.
+schema_version = 3
+id = "data-dep-host"
+version = "1.0.0"
+slopvac_api = 1
+kind = "data"
+description = "Validation pack: requires data-dep and provides nothing."
+license = "Apache-2.0"
+
+[[requires]]
+id = "data-dep"
+version = "^1.0.0"

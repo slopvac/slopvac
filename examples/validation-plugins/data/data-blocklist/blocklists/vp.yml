@@ -1,0 +1,5 @@
+schema_version: 3
+entries:
+  - word: qqq
+    pos: noun
+    reason: Validation fixture.

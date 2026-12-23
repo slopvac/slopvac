@@ -1,0 +1,42 @@
+{
+  "decorator": "extractor",
+  "cases": [
+    {
+      "id": "sentinel",
+      "cards": ["S7d.406", "S7a.04", "S7c.71"],
+      "packs": ["{plugin}"],
+      "config": "[hooks.extractors]\n\".vp\" = \"{plugin}:probe\"\n",
+      "files": { "a.vp": "sentinel.vp" },
+      "steps": [
+        {
+          "run": ["lint", "--format", "json", "--min-score", "0", "a.vp"],
+          "exit": 0,
+          "json": [
+            { "pointer": "/documents/0/findings", "count": 1, "where": { "rule_id": "{plugin}:vp.gated", "severity": "warning" } },
+            { "pointer": "/documents/0/contexts_seen", "contains": "vp-segment" },
+            { "pointer": "/documents/0/unchecked", "equals": [] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "refusal",
+      "cards": ["S7a.05", "S7c.73"],
+      "packs": ["{plugin}"],
+      "config": "[hooks.extractors]\n\".vp\" = \"{plugin}:probe\"\n",
+      "files": { "a.vp": "refusal.vp" },
+      "steps": [
+        {
+          "run": ["lint", "--format", "json", "--min-score", "0", "a.vp"],
+          "env": { "SLOPVAC_LOG": "debug" },
+          "exit": 2,
+          "stderr_contains": ["plugin=\"{plugin}\" bytes=58 "],
+          "json": [
+            { "pointer": "/documents/0/unchecked", "count": 1, "where": { "code": "internal-error", "level": "warning", "path": "a.vp" } },
+            { "pointer": "/documents/0/findings", "equals": [] }
+          ]
+        }
+      ]
+    }
+  ]
+}
