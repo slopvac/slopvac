@@ -431,6 +431,17 @@ def test_live_diagram_adapter_pytest_step_requires_the_real_engine():
     assert step.get("env", {}).get("SLOPVAC_EVALS_LIVE_ENGINE") == "1"
 
 
+def test_the_build_tree_job_puts_uv_in_a_trusted_directory_before_nextest():
+    steps = JOBS["rust-doctests"]["steps"]
+    names = [step.get("name", "") for step in steps]
+    trusted = names.index("Put uv in a trusted directory")
+    run = steps[trusted]["run"]
+    assert '"$HOME/.local/bin/uv"' in run
+    assert '"$HOME/.local/bin" >> "$GITHUB_PATH"' in run
+    assert names.index("Install uv for the plugin conformance suite") < trusted
+    assert trusted < names.index("Test the binaries that need the build tree")
+
+
 @pytest.mark.parametrize(
     ("condition", "outputs", "expected"),
     [
