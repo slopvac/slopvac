@@ -392,7 +392,6 @@
       "include-component-in-tag": true,
       "changelog-path": "CHANGELOG.md",
       "draft": true,
-      "prerelease": true,
       "force-tag-creation": true,
       "pull-request-title-pattern": "chore: release${component} ${version}",
       "extra-files": [

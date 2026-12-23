@@ -29,13 +29,17 @@ In Settings, Environments, `pypi`:
 
 ## The `crates-io` environment
 
-`publish-crates.yml` publishes the `slopvac-plugin` Rust crate, and no other crate, to crates.io. Nothing publishes until you approve it. In Settings, Environments, `crates-io`:
+`publish-crates.yml` publishes the `slopvac-plugin` Rust crate, and no other crate, to crates.io. Nothing in a pull request performs these steps: the owner does them by hand, in this order, before the first publish. GitHub creates a missing environment without protection rules the first time a job names it, so finish steps 1 to 4 before any run reaches the `publish` job.
 
-- Add required reviewers (at least one maintainer who did not start the run).
-- Under deployment branches and tags, allow the `rc/v*` and `v*` tag patterns.
-- Add one secret, `CARGO_REGISTRY_TOKEN`, a crates.io token scoped to publish-new and publish-update for `slopvac-plugin`. Create it yourself; no agent creates it.
+1. Create the `crates-io` environment in Settings, Environments.
+2. Set required reviewers to the owner.
+3. Turn on prevent self-review, and turn off "Allow administrators to bypass configured protection rules". Prevent self-review means the owner cannot approve a run the owner started, so another account starts the run and the owner approves it.
+4. Under deployment branches and tags, select the selected-refs option and allow only the `rc/v*` and `v*` tag patterns. Allow no branch.
+5. Register the trusted publisher for `slopvac-plugin` on crates.io (the crate's Settings, Trusted Publishing): owner `slopvac`, repository `slopvac`, workflow `publish-crates.yml`, environment `crates-io`. crates.io accepts this only for a crate that exists. If the page is not available yet, do step 6 and the first publish first, then come back to this step.
+6. Add the one-time bootstrap token: a crates.io token scoped to `publish-new` for the crate name `slopvac-plugin`, expiring within one day, stored as the environment secret `CARGO_REGISTRY_TOKEN` in `crates-io`, never as a repository secret. Create it yourself; no agent creates it. The exception is recorded in [engineering standards](../engineering.md#approved-departures).
+7. Revoke the token at crates.io after the first publish, and delete the environment secret.
 
-To publish, run the workflow on the release tag with `dry-run` off. Pull requests that touch the crate run `cargo publish --dry-run` with no secret.
+To publish, run `publish-crates.yml` on the release tag (`v3.0.0` or `rc/v3.0.0-rc.N`, matching the crate version exactly) with `dry-run` off, and approve the deployment. The first publish also sets `bootstrap-token` on. Every later publish leaves it off, and the job exchanges its OIDC token for a short-lived crates.io token with the pinned `rust-lang/crates-io-auth-action`. Pull requests that touch the crate run `cargo publish --dry-run` with no secret and no OIDC token.
 
 ## The `candidate-signing` environment
 
