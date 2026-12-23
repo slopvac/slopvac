@@ -867,9 +867,9 @@ mod tests {
                 (Some(u), None) => format!("{u}@"),
                 (None, _) => String::new(),
             };
-            let port = port.map(|p| format!(":{p}")).unwrap_or_default();
-            let query = query.map(|q| format!("?q={q}/x")).unwrap_or_default();
-            let fragment = fragment.map(|f| format!("#{f}")).unwrap_or_default();
+            let port = port.map_or_default(|p| format!(":{p}"));
+            let query = query.map_or_default(|q| format!("?q={q}/x"));
+            let fragment = fragment.map_or_default(|f| format!("#{f}"));
             let raw = format!("{scheme}://{user_info}{host}{port}{path}{query}{fragment}");
             let suffix = if path.is_empty() { "" } else { PATH_SUFFIX };
             prop_assert_eq!(label(&raw), format!("{scheme}://{host}{suffix}"), "{}", raw);
