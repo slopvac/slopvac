@@ -246,18 +246,6 @@ download_binary_and_run_installer() {
             _updater_name=""
             _updater_bin=""
             ;;
-        "slopvac-x86_64-apple-darwin.tar.gz")
-            _arch="x86_64-apple-darwin"
-            _zip_ext=".tar.gz"
-            _bins="slopvac"
-            _bins_js_array='"slopvac"'
-            _libs=""
-            _libs_js_array=""
-            _staticlibs=""
-            _staticlibs_js_array=""
-            _updater_name=""
-            _updater_bin=""
-            ;;
         "slopvac-x86_64-unknown-linux-gnu.tar.gz")
             _arch="x86_64-unknown-linux-gnu"
             _zip_ext=".tar.gz"
@@ -412,9 +400,6 @@ json_binary_aliases() {
     "aarch64-unknown-linux-gnu")
         echo '{}'
         ;;
-    "x86_64-apple-darwin")
-        echo '{}'
-        ;;
     "x86_64-unknown-linux-gnu")
         echo '{}'
         ;;
@@ -443,13 +428,6 @@ aliases_for_binary() {
         esac
         ;;
     "aarch64-unknown-linux-gnu")
-        case "$_bin" in
-        *)
-            echo ""
-            ;;
-        esac
-        ;;
-    "x86_64-apple-darwin")
         case "$_bin" in
         *)
             echo ""
@@ -496,24 +474,12 @@ select_archive_for_arch() {
                 echo "$_archive"
                 return 0
             fi
-            _archive="slopvac-x86_64-apple-darwin.tar.gz"
-            if [ -n "$_archive" ]; then
-                echo "$_archive"
-                return 0
-            fi
             ;;
         "aarch64-unknown-linux-gnu")
             _archive="slopvac-aarch64-unknown-linux-gnu.tar.gz"
             if ! check_glibc "2" "31"; then
                 _archive=""
             fi
-            if [ -n "$_archive" ]; then
-                echo "$_archive"
-                return 0
-            fi
-            ;;
-        "x86_64-apple-darwin")
-            _archive="slopvac-x86_64-apple-darwin.tar.gz"
             if [ -n "$_archive" ]; then
                 echo "$_archive"
                 return 0

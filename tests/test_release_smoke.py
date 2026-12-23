@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -268,21 +270,18 @@ def test_a_release_the_schedule_and_a_dispatch_build_every_wheel(event, job):
 
 def test_no_workflow_or_script_names_the_intel_macos_target():
     # Intel macOS is dropped from every build, test and release target (owner, 2026-12-23).
-    roots = [ROOT / ".github", ROOT / "scripts", ROOT / "dist-workspace.toml"]
-    files = [
-        f
-        for root in roots
-        for f in ([root] if root.is_file() else root.rglob("*"))
-        if f.is_file()
-    ]
+    tracked = subprocess.run(
+        ["git", "ls-files", ".github", "scripts", "dist-workspace.toml"],
+        cwd=ROOT, capture_output=True, text=True, check=True,
+    ).stdout.split()  # fmt: skip
+    files = [ROOT / name for name in tracked if (ROOT / name).is_file()]
     assert files
+    # Intel runner labels (macos-13, macos-<n>-intel, macos-<n>-large) and the Rust triple.
+    intel = re.compile(r"x86_64-apple-darwin|macos-13\b|macos-\d+-(?:intel|large)\b")
     named = [
         str(f.relative_to(ROOT))
         for f in files
-        if any(
-            name in f.read_text(encoding="utf-8", errors="replace")
-            for name in ("x86_64-apple-darwin", "macos-15-intel", "macos-13")
-        )
+        if intel.search(f.read_text(encoding="utf-8", errors="replace"))
     ]
     assert not named
 

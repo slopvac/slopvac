@@ -36,7 +36,7 @@ The reusable workflow `.github/workflows/release-gate.yml` runs this mode in the
 Full mode stays the promotion check. Before a candidate is promoted to stable, the maintainer checks out the candidate tag and runs `python3 scripts/release_gate.py --candidate rc/vX.Y.Z-rc.N`, which adds two groups of items to the command items:
 
 - the tracker items `release-beads`, `no-stubs` and `soft-blocked`, which need `bd`;
-- every recorded approval in `release-evidence.toml`: the security review, the five signed-artifact triples, the action contract, the hook contract, the policies doc, the accessibility pass and the release validation (see [Recorded approvals](#recorded-approvals)).
+- every recorded approval in `release-evidence.toml`: the security review, the four signed-artifact triples, the action contract, the hook contract, the policies doc, the accessibility pass and the release validation (see [Recorded approvals](#recorded-approvals)).
 
 ## Items
 
