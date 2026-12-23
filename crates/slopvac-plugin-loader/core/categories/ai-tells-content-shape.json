@@ -2,7 +2,7 @@
   "schema_version": 3,
   "id": "ai-tells-content-shape",
   "title": "AI tells -- content shape",
-  "description": "Defects in what the prose contains rather than how it is arranged: fabricated citations, fake specificity, vaporware description, dilution, and rationale the reader did not request.",
+  "description": "Defects in what the prose contains rather than how it is arranged: fabricated citations, fake specificity, vaporware description, dilution, and rationale nobody asked for.",
   "weight": 1.5,
   "recommended_for": [
     "consumer",
