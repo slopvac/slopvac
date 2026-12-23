@@ -1,42 +1,60 @@
-"""The native driver of the SDK, built from ``crates/slopvac-plugin-py``.
+"""
+The native driver of the SDK, built from `crates/slopvac-plugin-py`.
 
-Authors use ``slopvac_plugin.Plugin``; this module is its engine.
+Authors use `slopvac_plugin.Plugin`; this module is its engine.
 """
 
 from collections.abc import Callable
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, SupportsIndex, final
 
-class Request:
-    """The view of one request that ``Context`` reads."""
+__all__ = ["Builder", "Request"]
 
-    @property
-    def request_id(self) -> int: ...
-    @property
-    def offline(self) -> bool: ...
-    @property
-    def features(self) -> list[str]: ...
-    def is_set(self) -> bool:
-        """Whether the host cancelled the request."""
-
+@final
 class Builder:
-    """The driver's plugin builder. Each refusal raises ``ValueError``."""
+    """
+    A plugin under construction: the driver's `Plugin` builder, which the Python `Plugin`
+    fills as its decorators run, until `run` or `serve` takes it. A setup the driver refuses (a bad name, version,
+    limit or hook) raises `ValueError`. A builder that `run` or `serve` has already taken, or
+    that a failed `hook` call consumed, raises `RuntimeError`.
+    """
+    def __new__(cls, /, name: str, version: str, network: bool, required: list[str], optional: list[str], max_in_flight: SupportsIndex, max_message_bytes: SupportsIndex, max_batch_documents: SupportsIndex) -> Builder: ...
+    def hook(self, /, kind: str, id: str, values: list[str], call: Callable[..., Any]) -> None:
+        """
+        Register `call`, a bridge function, as the hook `kind`/`id`. `values` are the tags,
+        suffixes, harnesses or formats its declaration lists.
+        """
+    def run(self, /) -> None:
+        """
+        Serve on the process's standard streams and exit the process with the protocol's
+        status. It returns only when standard output cannot be taken.
+        """
+    def serve(self, /, stdin: BinaryIO, stdout: BinaryIO) -> int:
+        """
+        Serve on two Python binary file objects and return the exit status.
+        """
 
-    def __init__(
-        self,
-        name: str,
-        version: str,
-        network: bool,
-        required: list[str],
-        optional: list[str],
-        max_in_flight: int,
-        max_message_bytes: int,
-        max_batch_documents: int,
-    ) -> None: ...
-    def hook(
-        self, kind: str, id: str, values: list[str], call: Callable[..., Any]
-    ) -> None:
-        """Register a bridge function as the hook ``kind``/``id``."""
-    def run(self) -> None:
-        """Serve on the process streams and exit; returns only when stdout cannot be taken."""
-    def serve(self, stdin: BinaryIO, stdout: BinaryIO) -> int:
-        """Serve on two binary file objects and return the exit status."""
+@final
+class Request:
+    """
+    The view of one request that a Python `Context` reads: its id, the session's offline mode
+    and features, and the cancel flag (`is_set`, as on `threading.Event`).
+    """
+    @property
+    def features(self, /) -> list[str]:
+        """
+        The features the host granted.
+        """
+    def is_set(self, /) -> bool:
+        """
+        Whether the host cancelled the request.
+        """
+    @property
+    def offline(self, /) -> bool:
+        """
+        Whether the host runs in offline mode.
+        """
+    @property
+    def request_id(self, /) -> int:
+        """
+        The request id.
+        """

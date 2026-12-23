@@ -17,11 +17,27 @@ crate-type = ["cdylib"]
 test = false
 doctest = false
 
+[[bin]]
+name = "stub_gen"
+path = "src/bin/stub_gen.rs"
+required-features = ["stub-gen"]
+
+[features]
+# Builds the `stub_gen` binary that writes the `_core` stub (scripts/generated.py, entry
+# `py-sdk-stub`). It turns on pyo3's `experimental-inspect`, which embeds the module's
+# description in the cdylib, and pulls in pyo3-introspection, which reads it back. Only that
+# entry turns it on; the maturin wheel build leaves it off.
+stub-gen = ["pyo3/experimental-inspect", "dep:pyo3-introspection"]
+
 [dependencies]
 pyo3.workspace = true
+pyo3-introspection = { workspace = true, optional = true }
 serde_json.workspace = true
 # The binding wraps the driver, so it turns on the feature the host leaves off.
 slopvac-plugin = { workspace = true, features = ["driver"] }
+
+[build-dependencies]
+pyo3-build-config.workspace = true
 
 [lints]
 workspace = true

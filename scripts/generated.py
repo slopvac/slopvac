@@ -122,6 +122,31 @@ ENTRIES: tuple[Entry, ...] = (
         outputs=("packages/slopvac-plugin-ts/api",),
         needs=("schemas", "ts-sdk-types"),
     ),
+    # The Python SDK's stub for the native module. `stub_gen` builds the binding's cdylib with
+    # the `stub-gen` feature (pyo3's `experimental-inspect`), and pyo3-introspection writes the
+    # stub from the description embedded in it. Only this entry turns that feature on.
+    Entry(
+        "py-sdk-stub",
+        (
+            "cargo",
+            "run",
+            "--quiet",
+            "--locked",
+            "-p",
+            "slopvac-plugin-py",
+            "--features",
+            "stub-gen",
+            "--bin",
+            "stub_gen",
+        ),
+        inputs=(
+            "crates/slopvac-plugin-py",
+            "Cargo.toml",
+            "Cargo.lock",
+            "rust-toolchain.toml",
+        ),
+        outputs=("packages/slopvac-plugin/src/slopvac_plugin/_core.pyi",),
+    ),
     Entry(
         "text-unicode-tables",
         (*UV_PY, "crates/slopvac-text/tools/generate_unicode.py"),

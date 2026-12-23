@@ -37,8 +37,52 @@ use slopvac_plugin::{
     Segment, SegmentKind, Span, Tag, Tagger, Task,
 };
 
-/// A plugin under construction: the driver's [`Plugin`] builder, which the Python `Plugin`
-/// fills as its decorators run, until `run` or `serve` takes it.
+/// A `list[str]` argument. `PyO3` refuses a bare `str` for a `Vec<String>`, so the stub says
+/// `list[str]`, which `Vec`'s own `SupportsGetItem[int, str]` would not.
+struct StrList(Vec<String>);
+
+/// A bridge function the author's handler hides behind.
+struct Callback(Py<PyAny>);
+
+/// A Python binary file object.
+struct BinaryIo(Py<PyAny>);
+
+// Each wrapper extracts exactly as its inner type does, with the inner type's error, so the
+// exceptions a bad argument raises are those of the plain parameter. The wrappers exist for
+// `INPUT_TYPE`, the stub's type, which pyo3 compiles only with `experimental-inspect` (the
+// `stub-gen` feature turns it on).
+macro_rules! delegate_extract {
+    ($wrapper:ident($inner:ty) => $hint:expr) => {
+        impl<'a, 'py> FromPyObject<'a, 'py> for $wrapper {
+            type Error = <$inner as FromPyObject<'a, 'py>>::Error;
+
+            #[cfg(feature = "stub-gen")]
+            const INPUT_TYPE: pyo3::inspect::PyStaticExpr = $hint;
+
+            fn extract(obj: Borrowed<'a, 'py, PyAny>) -> Result<Self, Self::Error> {
+                <$inner as FromPyObject<'a, 'py>>::extract(obj).map(Self)
+            }
+        }
+    };
+}
+
+delegate_extract!(StrList(Vec<String>) => pyo3::type_hint_subscript!(
+    pyo3::type_hint_identifier!("builtins", "list"),
+    pyo3::type_hint_identifier!("builtins", "str")
+));
+delegate_extract!(Callback(Py<PyAny>) => pyo3::type_hint_subscript!(
+    pyo3::type_hint_identifier!("collections.abc", "Callable"),
+    pyo3::inspect::PyStaticExpr::Constant {
+        value: pyo3::inspect::PyStaticConstant::Ellipsis
+    },
+    pyo3::type_hint_identifier!("typing", "Any")
+));
+delegate_extract!(BinaryIo(Py<PyAny>) => pyo3::type_hint_identifier!("typing", "BinaryIO"));
+
+/// A plugin under construction: the driver's `Plugin` builder, which the Python `Plugin`
+/// fills as its decorators run, until `run` or `serve` takes it. A setup the driver refuses (a bad name, version,
+/// limit or hook) raises `ValueError`. A builder that `run` or `serve` has already taken, or
+/// that a failed `hook` call consumed, raises `RuntimeError`.
 #[pyclass(frozen, module = "slopvac_plugin._core")]
 struct Builder {
     plugin: Mutex<Option<Plugin>>,
@@ -98,12 +142,13 @@ impl Builder {
         name: String,
         version: String,
         network: bool,
-        required: Vec<String>,
-        optional: Vec<String>,
+        required: StrList,
+        optional: StrList,
         max_in_flight: usize,
         max_message_bytes: u64,
         max_batch_documents: usize,
     ) -> PyResult<Self> {
+        let (required, optional) = (required.0, optional.0);
         let mut plugin = Plugin::new(name, version)
             .map_err(|e| setup_error(&e))?
             .network(network);
@@ -126,11 +171,8 @@ impl Builder {
 
     /// Register `call`, a bridge function, as the hook `kind`/`id`. `values` are the tags,
     /// suffixes, harnesses or formats its declaration lists.
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "PyO3 extracts a Python list argument into an owned Vec"
-    )]
-    fn hook(&self, kind: &str, id: &str, values: Vec<String>, call: Py<PyAny>) -> PyResult<()> {
+    fn hook(&self, kind: &str, id: &str, values: StrList, call: Callback) -> PyResult<()> {
+        let (values, call) = (values.0, call.0);
         let mut slot = self.plugin.lock().unwrap_or_else(PoisonError::into_inner);
         let plugin = slot.take().ok_or_else(served)?;
         let hook = PyHook {
@@ -179,7 +221,8 @@ impl Builder {
     }
 
     /// Serve on two Python binary file objects and return the exit status.
-    fn serve(&self, py: Python<'_>, stdin: Py<PyAny>, stdout: Py<PyAny>) -> PyResult<i32> {
+    fn serve(&self, py: Python<'_>, stdin: BinaryIo, stdout: BinaryIo) -> PyResult<i32> {
+        let (stdin, stdout) = (stdin.0, stdout.0);
         let plugin = self.take()?;
         Ok(py.detach(move || plugin.serve(BufReader::new(PyRead(stdin)), PyWrite(stdout))))
     }
@@ -647,11 +690,13 @@ fn binary_segment(
     })
 }
 
-/// The `slopvac_plugin._core` module.
+/// The native driver of the SDK, built from `crates/slopvac-plugin-py`.
+///
+/// Authors use `slopvac_plugin.Plugin`; this module is its engine.
 #[pymodule]
 #[pyo3(name = "_core")]
-fn core(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_class::<Builder>()?;
-    m.add_class::<Request>()?;
-    Ok(())
+mod core {
+    // The declarative form, which pyo3's introspection (and so the stub) can see.
+    #[pymodule_export]
+    use super::{Builder, Request};
 }
