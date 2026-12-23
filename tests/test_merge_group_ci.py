@@ -996,16 +996,9 @@ def _checkout_index(steps: list[dict]) -> int:
     return checkout
 
 
-def assert_scans_everywhere_but_the_schedule(step: dict) -> None:
-    # The old tree-scan job skipped the daily run, so a download failure cannot block it.
-    # Eligibility is a condition on the event; the order check is separate.
-    for context, runs in [
-        (PULL_REQUEST, True),
-        (MERGE_GROUP, True),
-        (MANUAL, True),
-        (NIGHTLY, False),
-    ]:
-        assert condition(step["if"], ctx(context)) is runs, (step["name"], context)
+def assert_scans_on_every_event(step: dict) -> None:
+    # test.yml has no schedule, so the tree scan and its install have no event condition.
+    assert "if" not in step, step["name"]
 
 
 def test_dependency_review_compares_the_group_base_with_the_group_head():
@@ -1025,14 +1018,14 @@ def test_the_security_checks_run_before_any_code_from_the_checkout():
     (install,) = QUICK_STEPS[:checkout]
     assert install["name"] == "Install gitleaks"
     assert "uses" not in install
-    assert_scans_everywhere_but_the_schedule(install)
+    assert_scans_on_every_event(install)
     # The install reads nothing from the workspace: no checkout exists yet, and it writes
     # only below RUNNER_TEMP.
     assert "scripts/" not in install["run"]
     assert "GITHUB_WORKSPACE" not in install["run"]
     scan, review = QUICK_STEPS[checkout + 1 : checkout + 3]
     assert "uses" not in scan
-    assert_scans_everywhere_but_the_schedule(scan)
+    assert_scans_on_every_event(scan)
     lines = scan["run"].replace("\\\n", " ").splitlines()
     assert [shlex.split(line) for line in lines if line.strip()] == [TREE_SCAN]
     assert "run" not in review

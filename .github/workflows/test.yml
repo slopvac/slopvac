@@ -8,7 +8,7 @@ name: CI
 # queue restore: rust-cache and the docs-site build save on main only. Each of
 # those jobs builds and skips its checks, because the commit already passed the
 # full suite in its merge-group run. Every other job and the gates skip on push.
-# A nightly schedule, and a manual dispatch, run every suite on main. The full security
+# A manual dispatch runs every suite on main. The full security
 # scans of main and CodeQL run in nightly.yml.
 # The heavy test tier, the whole Rust suite on linux-x64 and on every other platform leg, lives in
 # heavy.yml. This workflow calls it on a manual dispatch only; nightly.yml calls it every
@@ -25,7 +25,7 @@ on:
   # so no required check turns green. Marking the PR ready starts the real run.
   # Converting a PR to a draft starts a draft run, which cancels the ready run in
   # the same concurrency group. A label starts no run: the `ci:heavy` label is gone, because
-  # the heavy tier runs on a dispatch, nightly and every release candidate only.
+  # the heavy tier runs on a dispatch, in nightly.yml and on every release candidate only.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   push:
@@ -35,8 +35,6 @@ on:
   # github.event.merge_group.base_sha, which dorny/paths-filter reads natively.
   merge_group:
     types: [checks_requested]
-  schedule:
-    - cron: "23 2 * * *"
   workflow_dispatch:
 
 permissions:
@@ -66,7 +64,7 @@ env:
     test(=unix_only::the_python_sdk_example_tags_through_the_host_behind_the_trust_gate))
 
 # Pull requests key on their number, and a newer push cancels the older run. Every other
-# event (a push to main, a merge-queue entry, the nightly run or a dispatch) gets a group of
+# event (a push to main, a merge-queue entry or a dispatch) gets a group of
 # its own run, so it is never cancelled and never drops a pending run of the same kind. This
 # is the shape of sjors-agentic/ci-workflows docs/test-tiers.md#triggers-and-concurrency.
 concurrency:
@@ -139,11 +137,11 @@ jobs:
 
       # This routing guard is intentionally outside .github/ci-paths.yml. A broken
       # edit to the central map therefore cannot make its own validation disappear.
-      # A scheduled or dispatched run has no diff to classify, so both filters skip
+      # A dispatched run has no diff to classify, so both filters skip
       # and the step below forces every suite.
       - name: Protect CI routing changes
         id: bootstrap
-        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+        if: github.event_name != 'workflow_dispatch'
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: |
@@ -154,7 +152,7 @@ jobs:
               - 'scripts/ci/rust_test_filter.py'
 
       # Every event but a pull request is an authoritative backstop: the merge queue,
-      # pushes to main, and the nightly or manual full run select every suite whatever
+      # pushes to main and a manual full run select every suite whatever
       # the diff touched. Only pull requests route by diff.
       - name: Run every suite on the queue and main
         id: force
@@ -171,7 +169,7 @@ jobs:
 
       - name: Classify changed files
         id: filter
-        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+        if: github.event_name != 'workflow_dispatch'
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: .github/ci-paths.yml
@@ -279,7 +277,6 @@ jobs:
     steps:
       # Installed before the checkout, so no file in the checkout reaches the install.
       - name: Install gitleaks
-        if: github.event_name != 'schedule'
         run: |
           set -euo pipefail
           case "$(uname -m)" in
@@ -309,7 +306,6 @@ jobs:
       # tree mode, so it stays local. Its ignore list is an empty file on the runner, so a
       # .gitleaksignore in the change cannot hide a finding from it.
       - name: Scan the tree
-        if: github.event_name != 'schedule'
         run: |
           gitleaks dir . --redact --no-banner --exit-code 1 \
             --config .gitleaks.toml \
@@ -373,7 +369,7 @@ jobs:
           done
 
       # First-party plugins under plugins/<name>/. scripts/ci/plugins_check.py picks the
-      # plugins that the change touches (every plugin on a scheduled or dispatched run) and
+      # plugins that the change touches (every plugin on a dispatched run) and
       # does the checks; these steps only wire it. Without a changed plugin they build
       # nothing. Each plugin is validated and tested with the binary built from this checkout
       # and with the latest signed v3 release. Event text reaches the helper only through env
@@ -421,7 +417,7 @@ jobs:
         run: python3 scripts/ci/plugins_check.py metadata
 
       # The cache key includes the job, so this job keeps its own cache. Only a run on main
-      # (the nightly one, as this job skips pushes) saves it.
+      # (a dispatch, as this job skips pushes) saves it.
       - name: "Plugins: Cache cargo artifacts"
         if: steps.select.outputs.changed == 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -688,7 +684,7 @@ jobs:
       # adapter still accepts the 0.21 series, which numbers doctest blocks differently. An
       # isolated venv with the hashed 0.21.2 pin runs the driver over every fixture source and
       # compares it with the committed JSON. It takes seconds, and a pull request runs it
-      # only when the driver or the fixtures changed; the merge queue, the nightly run and a manual
+      # only when the driver or the fixtures changed; the merge queue and a manual
       # dispatch always do. A push to main never reaches this job.
       - name: Classify the RST driver files
         id: rst-driver
@@ -719,7 +715,7 @@ jobs:
   # the build machine (BUILD_TREE_TESTS: they build code in the run or read the cargo
   # registry), which the shards leave out; `rust-doctests` runs them with the doctests,
   # unsharded. The other platform legs (linux-arm64, the musl targets and macOS)
-  # are the heavy tier in heavy.yml: they run on a dispatch, the nightly run and every
+  # are the heavy tier in heavy.yml: they run on a dispatch, in nightly.yml and on every
   # release candidate. rust-musl-build and the macOS cross-check stay here as the cheap
   # stand-ins that catch a musl or macOS build break on each change. ci-gate sees the whole
   # shard matrix and the doctests as two gated jobs.
@@ -1123,7 +1119,7 @@ jobs:
   # reached the merge queue: on #838 rustix's RawMode is u16 on macOS and u32 on Linux.
   # This job type-checks both macOS targets from Linux. `cargo check` links nothing, and
   # zig compiles the C in the build scripts, so no Apple SDK is needed. It also runs in
-  # the queue, which runs no macOS test leg (heavy.yml runs nightly and on dispatch), and on main to save its cache.
+  # the queue, which runs no macOS test leg (nightly.yml and a dispatch run heavy.yml), and on main to save its cache.
   rust-macos-check:
     name: Rust macOS cross-check
     needs: changes
@@ -1193,7 +1189,7 @@ jobs:
   # The pytest suite, in three lanes that run side by side after `changes`
   # (scripts/ci/pytest_lanes.py). Each lane installs only the tools its tests use, and a
   # change runs only the lanes its paths reach (.github/ci-paths.yml, scripts/ci/ci_plan.py).
-  # The merge queue, the nightly run and a dispatch select all three, so the full roots run
+  # The merge queue and a dispatch select all three, so the full roots run
   # there. The hosted runner is non-root, so the permission-refusal tests
   # (tests/test_prime_prose_gate.py, tests/test_tree_snapshot.py) run instead of skipping.
   # The locked environment leaves out the 2.x `slopvac` package where no test in the lane
@@ -1643,8 +1639,7 @@ jobs:
   # scan first after the shared setup, then the supply-chain and security parts, so a
   # timeout in either cannot hide the secret-specific result. It runs on every pull request, merge-group entry and manual
   # dispatch; a push to main skips it, because the merge group scanned the same tree. The
-  # nightly full scans, the SARIF uploads and CodeQL live in nightly.yml, so it skips on the
-  # schedule. It stays on a hosted runner.
+  # nightly full scans, the SARIF uploads and CodeQL live in nightly.yml. It stays on a hosted runner.
   # supply-chain: osv-scanner on every lockfile, dependency-review on pull requests,
   # cargo-deny (deny.toml: advisories, licenses, bans, sources), pip-audit and zizmor
   # (.github/zizmor.yml). osv-scanner reads every lockfile on every run, so a lockfile
@@ -1659,7 +1654,7 @@ jobs:
   static-checks:
     name: Static checks
     needs: changes
-    if: github.event_name != 'push' && github.event_name != 'schedule'
+    if: github.event_name != 'push'
     uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@788846eab4f001dc2728fefd84ce406f16c8dcc2 # v3.5.1
     # The shared job asks for actions: read (the security part's Scorecard); a call must grant it.
     permissions:
@@ -1673,7 +1668,7 @@ jobs:
       security-scorecard: false
 
   # A manual dispatch of CI runs CodeQL too, as the old security.yml did; nightly.yml runs
-  # it on the schedule. The shared codeql.yml runs on dispatch and the schedule only.
+  # it on its schedule. The shared codeql.yml runs on dispatch and the schedule only.
   # Like `heavy`, it waits for the fast jobs and runs only when none of them failed.
   codeql:
     name: CodeQL
