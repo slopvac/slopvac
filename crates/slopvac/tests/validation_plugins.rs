@@ -11,6 +11,11 @@
 //!   directories, which is the reset the READMEs describe.
 //!   A step may also set `env` and check `stderr_contains`: the SDK refusals log a withheld
 //!   standard-error line under `SLOPVAC_LOG=debug`, whose length names the refusal.
+//! - `managed::<pack>` installs a Python pack as it ships, for the managed Python runtime, with
+//!   its `pylock.toml` and SDK wheel, syncs it offline and trusts it, then runs its sentinel
+//!   case. The `host::` and `referee::` tests of a Python pack run its native stage instead:
+//!   the same `plugin.py` started by a `bin/probe` launcher in an SDK environment of the
+//!   staging (`scripts/validation-plugins/stage.sh`).
 //! - `referee::<pack>` runs the pure-Python conformance suite (P1 to P24) against each code
 //!   plugin's staged executable with its own manifest, and expects the statuses of the SDK
 //!   examples of the same hook kind: the cases that apply pass, the others skip.
@@ -53,10 +58,16 @@ fn staged_dir() -> PathBuf {
     reason = "a skipped or expected-to-fail case leaves a note in the test output"
 )]
 fn staged(id: &str) -> Option<PathBuf> {
-    let dir = staged_dir().join(id);
-    // A code pack is complete only with its executable: the manifest alone is a partial stage.
+    staged_in(&staged_dir(), id, true)
+}
+
+/// The pack `id` staged under `root`: [`staged_dir`] for the native stage, its `managed`
+/// directory for a Python pack as it ships. A native code pack is complete only with its
+/// executable (`native`): the manifest alone is a partial stage. A managed pack has none.
+fn staged_in(root: &Path, id: &str, native: bool) -> Option<PathBuf> {
+    let dir = root.join(id);
     let complete = dir.join("slopvac-plugin.toml").is_file()
-        && (entry(id).kind != "code" || dir.join("bin/probe").is_file());
+        && (!native || entry(id).kind != "code" || dir.join("bin/probe").is_file());
     if complete {
         return Some(dir);
     }
@@ -83,6 +94,9 @@ struct Entry {
     fixture: String,
     /// The code of a product bug that stops the pack's cases (`known_bug_code`), if any.
     known_bug: Option<String>,
+    /// For a Python pack, the code of a product bug that stops its managed install
+    /// (`managed_bug_code`), if any.
+    managed_bug: Option<String>,
 }
 
 #[expect(
@@ -113,6 +127,10 @@ fn index() -> Vec<Entry> {
                 fixture: s("fixture"),
                 known_bug: p
                     .get("known_bug_code")
+                    .and_then(toml::Value::as_str)
+                    .map(str::to_owned),
+                managed_bug: p
+                    .get("managed_bug_code")
                     .and_then(toml::Value::as_str)
                     .map(str::to_owned),
             }
@@ -228,9 +246,10 @@ impl World {
         );
     }
 
-    /// A project with `packs` added and trusted, the case's config and input files.
+    /// A project with `packs` staged under `from` added and, with `trust`, trusted, and the
+    /// case's config and input files.
     #[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
-    fn new(case: &Value, fixture: &Path) -> Option<Self> {
+    fn new(case: &Value, fixture: &Path, from: &Path, trust: bool) -> Option<Self> {
         let world = Self {
             dir: tempfile::tempdir().unwrap(),
             head: str_of(&case["head"]),
@@ -242,7 +261,7 @@ impl World {
         let packs = strings(&case["packs"]);
         for id in &packs {
             let dest = world.project().join(id);
-            copy_tree(&staged(id)?, &dest);
+            copy_tree(&staged_in(from, id, !from.ends_with("managed"))?, &dest);
             if case["spawn_log"] == true {
                 let manifest = dest.join("slopvac-plugin.toml");
                 let text = fs::read_to_string(&manifest).unwrap();
@@ -262,7 +281,7 @@ impl World {
                 &format!("./{id}"),
             ]);
         }
-        for id in &packs {
+        for id in packs.iter().filter(|_| trust) {
             world.must(&["--offline", "plugins", "trust", id]);
         }
         let lists = strings(&case["lists"]);
@@ -484,7 +503,7 @@ fn run_fixture(fixture: &str, plugin: &str, known_bug: Option<&str>) {
     let dir = examples().join("fixtures").join(fixture);
     for case in cases(fixture, plugin) {
         let id = case["id"].as_str().unwrap().to_owned();
-        let Some(mut world) = World::new(&case, &dir) else {
+        let Some(mut world) = World::new(&case, &dir, &staged_dir(), true) else {
             return;
         };
         let mut reached = false;
@@ -519,6 +538,45 @@ fn run_fixture(fixture: &str, plugin: &str, known_bug: Option<&str>) {
 fn host(id: &str) {
     let e = entry(id);
     run_fixture(&e.fixture, &e.id, e.known_bug.as_deref());
+}
+
+/// The managed install of the Python pack `id`: the pack as it ships, with `pylock.toml` and the
+/// SDK wheel, added, synced offline and trusted, then the steps of its fixture's `sentinel`
+/// case. With a known product bug (`managed_bug_code`), `plugins trust` must still fail with
+/// that bug's code, and the test stops there; a fix makes it fail, so the marker comes out of
+/// the index.
+fn managed(id: &str) {
+    let e = entry(id);
+    assert_eq!(e.language, "python", "{id}: only a Python pack has a managed install");
+    let dir = examples().join("fixtures").join(&e.fixture);
+    let case = cases(&e.fixture, &e.id)
+        .into_iter()
+        .find(|c| c["id"] == "sentinel")
+        .unwrap_or_else(|| panic!("{}: no sentinel case", e.fixture));
+    let Some(mut world) = World::new(&case, &dir, &staged_dir().join("managed"), false) else {
+        return;
+    };
+    world.must(&["--offline", "plugins", "sync"]);
+    let trust = world
+        .slopvac()
+        .args(["--offline", "plugins", "trust", id])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&trust.stderr);
+    if let Some(code) = e.managed_bug.as_deref() {
+        assert_eq!(
+            (trust.status.code(), diagnostic_code(&stderr)),
+            (Some(2), Some(code)),
+            "{id}: `plugins trust` of the managed pack no longer shows the known bug {code}; \
+             remove managed_bug from index.toml: {stderr}"
+        );
+        eprintln!("{id} managed: expected to fail: known bug {code}");
+        return;
+    }
+    assert!(trust.status.success(), "{id}: `plugins trust` failed: {stderr}");
+    for (n, step) in case["steps"].as_array().unwrap().iter().enumerate() {
+        world.step(step, &format!("{id} managed {}/sentinel step {}:", e.fixture, n + 1));
+    }
 }
 
 /// The pure-Python conformance suite, as `slopvac-plugin-node::conformance` runs it.
@@ -678,7 +736,7 @@ fn the_index_lists_every_pack_with_its_fixture() {
     let mut listed: Vec<String> = entries.iter().map(|e| e.path.clone()).collect();
     listed.sort();
     let mut found = Vec::new();
-    for lang in ["data", "rust", "ts"] {
+    for lang in ["data", "rust", "ts", "python"] {
         for item in fs::read_dir(examples().join(lang)).unwrap() {
             let path = item.unwrap().path();
             if path.join("slopvac-plugin.toml").is_file() {
@@ -699,7 +757,11 @@ fn the_index_lists_every_pack_with_its_fixture() {
         // Loads the cases: it fails on no cases and on a case with no steps.
         cases(&e.fixture, &e.id);
         assert!(
-            ["data", "rust", "typescript"].contains(&e.language.as_str()),
+            e.managed_bug.is_none() || e.language == "python",
+            "{e:?}: only a Python pack has a managed install"
+        );
+        assert!(
+            ["data", "rust", "typescript", "python"].contains(&e.language.as_str()),
             "{e:?}"
         );
     }
@@ -711,6 +773,14 @@ macro_rules! packs {
     (host: $($name:ident => $id:literal),* $(,)?) => {
         mod host {
             $(#[test] fn $name() { super::host($id); })*
+        }
+    };
+}
+
+macro_rules! managed {
+    ($($name:ident => $id:literal),* $(,)?) => {
+        mod managed {
+            $(#[test] fn $name() { super::managed($id); })*
         }
     };
 }
@@ -745,6 +815,14 @@ packs!(host:
     ts_provider => "ts-provider",
     ts_recipe => "ts-recipe",
     ts_binary_extractor => "ts-binary-extractor",
+    py_tagger => "py-tagger",
+    py_extractor => "py-extractor",
+    py_reporter => "py-reporter",
+    py_fixer => "py-fixer",
+    py_scorer => "py-scorer",
+    py_provider => "py-provider",
+    py_recipe => "py-recipe",
+    py_binary_extractor => "py-binary-extractor",
 );
 
 referees!(
@@ -764,4 +842,23 @@ referees!(
     ts_provider => "ts-provider",
     ts_recipe => "ts-recipe",
     ts_binary_extractor => "ts-binary-extractor",
+    py_tagger => "py-tagger",
+    py_extractor => "py-extractor",
+    py_reporter => "py-reporter",
+    py_fixer => "py-fixer",
+    py_scorer => "py-scorer",
+    py_provider => "py-provider",
+    py_recipe => "py-recipe",
+    py_binary_extractor => "py-binary-extractor",
+);
+
+managed!(
+    py_tagger => "py-tagger",
+    py_extractor => "py-extractor",
+    py_reporter => "py-reporter",
+    py_fixer => "py-fixer",
+    py_scorer => "py-scorer",
+    py_provider => "py-provider",
+    py_recipe => "py-recipe",
+    py_binary_extractor => "py-binary-extractor",
 );

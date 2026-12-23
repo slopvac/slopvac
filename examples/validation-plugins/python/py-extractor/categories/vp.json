@@ -1,0 +1,28 @@
+{
+  "schema_version": 3,
+  "id": "vp",
+  "title": "Validation pack",
+  "description": "A rule that fires only in the vp-segment context.",
+  "rules": [
+    {
+      "id": "gated",
+      "name": "Gated",
+      "message": "Found {match} inside the vp-segment context.",
+      "severity": "warning",
+      "match": {
+        "kind": "tokens",
+        "tokens": [
+          "zorbleflux"
+        ]
+      },
+      "contexts": {
+        "only": [
+          "vp-segment"
+        ]
+      },
+      "citation": {
+        "source": "validation fixture"
+      }
+    }
+  ]
+}
