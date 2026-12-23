@@ -123,50 +123,93 @@ enum Step<T> {
 ///
 /// This is the whole redirect policy: at most [`MAX_REDIRECTS`] hops, and every target must pass
 /// [`redirect_host_allowed`] before `request` is called on it. The first URL is the caller's.
-fn follow<T>(
+fn follow<T, E: From<FetchError>>(
     start: &str,
-    mut request: impl FnMut(&str) -> Result<Step<T>, FetchError>,
-) -> Result<T, FetchError> {
+    mut request: impl FnMut(&str) -> Result<Step<T>, E>,
+) -> Result<T, E> {
     let mut url = start.to_owned();
     for _ in 0..=MAX_REDIRECTS {
         match request(&url)? {
             Step::Done(response) => return Ok(response),
             Step::Redirect(location) => {
                 if !redirect_host_allowed(&location) {
-                    return Err(network(UpdatePhrase::FetchRedirectHost));
+                    return Err(network(UpdatePhrase::FetchRedirectHost).into());
                 }
                 url = location;
             }
         }
     }
-    Err(network(UpdatePhrase::FetchTooManyRedirects))
+    Err(network(UpdatePhrase::FetchTooManyRedirects).into())
+}
+
+/// Why one exchange ended early. It keeps the deadline apart from every other failure, so the
+/// tests can tell a request that ran out of time from one the server cut short. [`Fetcher::get`]
+/// turns both into a [`FetchError`].
+#[derive(Debug)]
+enum Stop {
+    /// The deadline passed. Carries the text of the timeout, as the caller has always seen it.
+    Deadline(String),
+    Failed(FetchError),
+}
+
+impl From<FetchError> for Stop {
+    fn from(e: FetchError) -> Self {
+        Self::Failed(e)
+    }
+}
+
+impl From<Stop> for FetchError {
+    fn from(stop: Stop) -> Self {
+        match stop {
+            Stop::Deadline(text) => Self::Network(text),
+            Stop::Failed(e) => e,
+        }
+    }
+}
+
+/// What is left of `timeout` after `elapsed`. The one place the deadline of an exchange is
+/// computed, so a request that follows a redirect gets the remainder and not a fresh budget.
+fn remaining(timeout: Duration, elapsed: Duration) -> Duration {
+    timeout.saturating_sub(elapsed)
 }
 
 impl Fetcher for UreqFetcher {
     fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>, FetchError> {
+        self.exchange(url, limit).map_err(FetchError::from)
+    }
+}
+
+impl UreqFetcher {
+    /// The client configuration for a request made `elapsed` into the exchange. The one place
+    /// the configured timeout reaches ureq, so a test can read it back.
+    fn agent_config(&self, elapsed: Duration) -> ureq::config::Config {
+        ureq::Agent::config_builder()
+            .timeout_global(Some(remaining(self.timeout, elapsed)))
+            .https_only(!self.allow_loopback_http)
+            .max_redirects(0)
+            .max_redirects_will_error(false)
+            .user_agent(concat!("slopvac/", env!("CARGO_PKG_VERSION")))
+            .build()
+    }
+
+    fn exchange(&self, url: &str, limit: u64) -> Result<Vec<u8>, Stop> {
         if !self.scheme_allowed(url) {
-            return Err(FetchError::NotHttps);
+            return Err(FetchError::NotHttps.into());
         }
         // The deadline covers the whole exchange, redirects included.
         let started = std::time::Instant::now();
-        let mut resp = follow(url, |url| {
-            let agent: ureq::Agent = ureq::Agent::config_builder()
-                .timeout_global(Some(self.timeout.saturating_sub(started.elapsed())))
-                .https_only(!self.allow_loopback_http)
-                .max_redirects(0)
-                .max_redirects_will_error(false)
-                .user_agent(concat!("slopvac/", env!("CARGO_PKG_VERSION")))
-                .build()
-                .into();
+        let mut resp = follow::<_, Stop>(url, |url| {
+            let agent: ureq::Agent = self.agent_config(started.elapsed()).into();
             let resp = agent.get(url).call().map_err(|e| match e {
-                ureq::Error::RequireHttpsOnly(_) => FetchError::NotHttps,
-                other => FetchError::Network(other.to_string()),
+                ureq::Error::RequireHttpsOnly(_) => FetchError::NotHttps.into(),
+                ureq::Error::Timeout(_) => Stop::Deadline(e.to_string()),
+                other => FetchError::Network(other.to_string()).into(),
             })?;
             if !resp.status().is_redirection() {
                 return Ok(Step::Done(resp));
             }
             if self.allow_loopback_http {
-                return Err(network(UpdatePhrase::FetchRedirectsRefused));
+                return Err(network(UpdatePhrase::FetchRedirectsRefused).into());
             }
             let location = resp
                 .headers()
@@ -181,18 +224,17 @@ impl Fetcher for UreqFetcher {
             &mut buf,
         )
         .map_err(|e| {
-            let over = e
+            match e
                 .get_ref()
                 .and_then(|inner| inner.downcast_ref::<ureq::Error>())
-                .is_some_and(|inner| matches!(inner, ureq::Error::BodyExceedsLimit(_)));
-            if over {
-                FetchError::TooLarge(limit)
-            } else {
-                FetchError::Network(e.to_string())
+            {
+                Some(ureq::Error::BodyExceedsLimit(_)) => FetchError::TooLarge(limit).into(),
+                Some(ureq::Error::Timeout(_)) => Stop::Deadline(e.to_string()),
+                _ => FetchError::Network(e.to_string()).into(),
             }
         })?;
         if n as u64 > limit {
-            return Err(FetchError::TooLarge(limit));
+            return Err(FetchError::TooLarge(limit).into());
         }
         Ok(buf)
     }
@@ -204,7 +246,6 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::sync::mpsc;
-    use std::time::Instant;
 
     /// A one-connection server. It reads the request head, writes `reply`, then keeps the socket
     /// open until the returned sender is dropped (`hold`) or closes it at once.
@@ -231,8 +272,9 @@ mod tests {
             let _ = sock.write_all(&reply);
             let _ = sock.flush();
             if hold {
-                // Keep the connection open until the test ends.
-                let _ = rx.recv_timeout(Duration::from_secs(10));
+                // Keep the connection open until the test ends and drops the sender: no timer here ends
+                // it, so only the client's own deadline can end the exchange.
+                let _ = rx.recv();
             }
         });
         Server {
@@ -476,30 +518,68 @@ mod tests {
             b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npartial".to_vec(),
             true,
         );
-        let started = Instant::now();
         let err = UreqFetcher::allowing_loopback_http(Duration::from_millis(300))
-            .get(&server.url, 1000)
+            .exchange(&server.url, 1000)
             .unwrap_err();
-        assert!(matches!(err, FetchError::Network(_)), "{err}");
-        assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "{:?}",
-            started.elapsed()
-        );
+        assert!(matches!(err, Stop::Deadline(_)), "{err:?}");
     }
 
     #[test]
     fn a_server_that_never_answers_ends_at_the_deadline() {
         let server = serve(Vec::new(), true);
-        let started = Instant::now();
         let err = UreqFetcher::allowing_loopback_http(Duration::from_millis(300))
-            .get(&server.url, 1000)
+            .exchange(&server.url, 1000)
             .unwrap_err();
-        assert!(matches!(err, FetchError::Network(_)), "{err}");
+        assert!(matches!(err, Stop::Deadline(_)), "{err:?}");
+    }
+
+    #[test]
+    fn the_caller_sees_the_deadline_as_a_network_failure() {
+        let err = FetchError::from(Stop::Deadline("timeout: global".into()));
         assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "{:?}",
-            started.elapsed()
+            matches!(&err, FetchError::Network(t) if t == "timeout: global"),
+            "{err}"
         );
+    }
+
+    #[test]
+    fn ureq_is_handed_the_timeout_the_fetcher_was_built_with() {
+        let fetcher = UreqFetcher::new(Duration::from_secs(60));
+        assert_eq!(
+            fetcher.agent_config(Duration::ZERO).timeouts().global,
+            Some(Duration::from_secs(60))
+        );
+        assert_eq!(
+            fetcher
+                .agent_config(Duration::from_secs(20))
+                .timeouts()
+                .global,
+            Some(Duration::from_secs(40))
+        );
+    }
+
+    #[test]
+    fn a_closed_socket_is_not_the_deadline() {
+        // The server hangs up at once: a failure, and not one the deadline caused.
+        let server = serve(Vec::new(), false);
+        let err = UreqFetcher::allowing_loopback_http(Duration::from_secs(60))
+            .exchange(&server.url, 1000)
+            .unwrap_err();
+        assert!(
+            matches!(err, Stop::Failed(FetchError::Network(_))),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn an_exchange_gets_what_is_left_of_its_deadline() {
+        let total = Duration::from_secs(5);
+        assert_eq!(remaining(total, Duration::ZERO), total);
+        assert_eq!(
+            remaining(total, Duration::from_secs(2)),
+            Duration::from_secs(3)
+        );
+        assert_eq!(remaining(total, total), Duration::ZERO);
+        assert_eq!(remaining(total, Duration::from_secs(9)), Duration::ZERO);
     }
 }

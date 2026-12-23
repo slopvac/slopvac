@@ -268,7 +268,7 @@ impl<'a> Git<'a> {
             request,
             repo: work.join("repo"),
             work,
-            deadline: Instant::now() + request.timeout,
+            deadline: deadline_after(Instant::now(), request.timeout),
         };
         let mut init = git.command();
         init.args(["init", "--quiet", "--bare"]);
@@ -604,6 +604,17 @@ fn dir_size(dir: &Path) -> u64 {
     total
 }
 
+/// Whether `now` is at or past `deadline`. Every deadline check goes through here, so one
+/// test pins the boundary for all of them.
+fn expired(now: Instant, deadline: Instant) -> bool {
+    now >= deadline
+}
+
+/// The deadline of a run that starts at `start` and may take `timeout`.
+fn deadline_after(start: Instant, timeout: Duration) -> Instant {
+    start + timeout
+}
+
 const KILLED_TIME: u8 = 1;
 const KILLED_SIZE: u8 = 2;
 
@@ -617,6 +628,9 @@ struct Supervised {
     done: Arc<AtomicBool>,
     killed: Arc<AtomicU8>,
     deadline: Instant,
+    /// The deadline the watchdog was armed with, kept so a test can compare it.
+    #[cfg(test)]
+    armed: Instant,
     /// The size limit of the watched directory, for the error text.
     watched_max: u64,
 }
@@ -634,13 +648,14 @@ impl Supervised {
         let done = Arc::new(AtomicBool::new(false));
         let killed = Arc::new(AtomicU8::new(0));
         let (flag, why) = (Arc::clone(&done), Arc::clone(&killed));
+        let watchdog_deadline = deadline;
         let watchdog = thread::spawn(move || {
             let mut tick = 0u32;
             loop {
                 if flag.load(Ordering::SeqCst) {
                     return Some(child);
                 }
-                let reason = if Instant::now() >= deadline {
+                let reason = if expired(Instant::now(), watchdog_deadline) {
                     KILLED_TIME
                 } else if tick.is_multiple_of(4)
                     && watch.as_ref().is_some_and(|w| dir_size(&w.dir) > w.max)
@@ -675,6 +690,8 @@ impl Supervised {
             done,
             killed,
             deadline,
+            #[cfg(test)]
+            armed: watchdog_deadline,
             watched_max,
         })
     }
@@ -706,7 +723,7 @@ impl Supervised {
                         .reap()
                         .map_err(|e| failed(messages::git_waiting(what, &e)))?;
                 }
-                Ok(false) if Instant::now() < self.deadline => thread::sleep(POLL),
+                Ok(false) if !expired(Instant::now(), self.deadline) => thread::sleep(POLL),
                 Ok(false) => {
                     child.kill_tree();
                     return Err(failed(messages::git_timed_out(what)));
@@ -1033,17 +1050,78 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_command_past_its_deadline_is_killed() {
+        // Never exits on its own, and the deadline has passed when it starts: only the watchdog
+        // honouring the deadline ends it. Without that the test waits for nextest's slow-timeout.
         let mut cmd = Command::new("/bin/sleep");
-        cmd.arg("30");
-        let started = Instant::now();
-        let mut job =
-            Supervised::spawn(cmd, Instant::now() + Duration::from_millis(200), None).unwrap();
+        cmd.arg("3600");
+        let mut job = Supervised::spawn(cmd, Instant::now(), None).unwrap();
         drop(job.stdin.take());
         let err = job.finish("sleep").unwrap_err();
         assert!(
-            matches!(&err, GitError::Failed(m) if m.contains("timed out")),
+            matches!(&err, GitError::Failed(m) if *m == messages::git_timed_out("sleep")),
             "{err:?}"
         );
-        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_deadline_expires_exactly_at_its_instant() {
+        let start = Instant::now();
+        let at = start + Duration::from_secs(60);
+        assert!(!expired(start + Duration::new(59, 999_999_999), at));
+        assert!(expired(at, at));
+        assert!(expired(at + Duration::from_nanos(1), at));
+    }
+
+    #[test]
+    fn a_run_may_take_the_whole_timeout_and_no_more() {
+        let start = Instant::now();
+        let timeout = Duration::from_secs(7);
+        assert_eq!(
+            deadline_after(start, timeout).duration_since(start),
+            timeout
+        );
+    }
+
+    /// The deadline `Supervised::spawn` is handed is the one the watchdog and `finish` use.
+    #[cfg(unix)]
+    #[test]
+    fn the_supervisor_keeps_the_deadline_it_was_given() {
+        let at = Instant::now() + Duration::from_secs(3600);
+        let mut cmd = Command::new("/bin/sleep");
+        cmd.arg("3600");
+        let job = Supervised::spawn(cmd, at, None).unwrap();
+        assert_eq!(job.deadline, at);
+        assert_eq!(job.armed, at);
+    }
+
+    /// `Git::prepare` arms the deadline of every command from the request's own timeout.
+    #[cfg(unix)]
+    #[test]
+    fn the_deadline_comes_from_the_timeout_of_the_request() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("git");
+        std::fs::write(&script, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let timeout = Duration::from_secs(7);
+        let request = Request {
+            git: &script,
+            url: "https://git.test/repo",
+            commit: &"a".repeat(40),
+            allow_local: false,
+            timeout,
+            limits: Limits::default(),
+            confinement: None,
+        };
+        let scratch = dir.path().join("scratch");
+        std::fs::create_dir(&scratch).unwrap();
+        let before = Instant::now();
+        let git = Git::prepare(&request, &scratch).unwrap();
+        let after = Instant::now();
+        let armed = git.deadline.duration_since(before);
+        assert!(
+            armed >= timeout && armed <= timeout + after.duration_since(before),
+            "armed for {armed:?}, not the {timeout:?} of the request"
+        );
     }
 }

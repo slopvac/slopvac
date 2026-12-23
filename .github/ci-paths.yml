@@ -329,6 +329,8 @@ docs-site:
   - 'scripts/docs/**'
   - 'scripts/ci/check_site_links.sh'
   - 'tests/docs/**'
+  # tests/docs/test_journey_step_state.py reads every journey file.
+  - 'docs/journeys/J*/journey.md'
   # The generator tests run in this job and use the locked dev environment.
   - 'pyproject.toml'
   - 'uv.lock'
