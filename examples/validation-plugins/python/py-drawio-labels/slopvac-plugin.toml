@@ -15,7 +15,5 @@ python = "3.12"
 command = "plugin.py"
 args = []
 network = false
-hooks = [
-  { kind = "binary-extractor", id = "labels", formats = ["drawio-png"] },
-]
+hooks = [{ kind = "binary-extractor", id = "labels", formats = ["drawio-png"] }]
 features = { required = [], optional = [] }

@@ -15,7 +15,5 @@ python = "3.12"
 command = "plugin.py"
 args = []
 network = false
-hooks = [
-  { kind = "scorer", id = "flesch" },
-]
+hooks = [{ kind = "scorer", id = "flesch" }]
 features = { required = [], optional = [] }

@@ -18,7 +18,5 @@ python = "3.12"
 command = "plugin.py"
 args = []
 network = false
-hooks = [
-  { kind = "extractor", id = "probe", suffixes = [".vp"] },
-]
+hooks = [{ kind = "extractor", id = "probe", suffixes = [".vp"] }]
 features = { required = [], optional = [] }

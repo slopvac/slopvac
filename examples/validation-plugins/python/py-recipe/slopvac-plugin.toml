@@ -15,7 +15,5 @@ python = "3.12"
 command = "plugin.py"
 args = []
 network = false
-hooks = [
-  { kind = "recipe", id = "probe", harnesses = ["zed", "vim"] },
-]
+hooks = [{ kind = "recipe", id = "probe", harnesses = ["zed", "vim"] }]
 features = { required = [], optional = [] }

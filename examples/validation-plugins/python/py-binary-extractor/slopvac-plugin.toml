@@ -15,7 +15,5 @@ python = "3.12"
 command = "plugin.py"
 args = []
 network = false
-hooks = [
-  { kind = "binary-extractor", id = "probe", formats = ["docx"] },
-]
+hooks = [{ kind = "binary-extractor", id = "probe", formats = ["docx"] }]
 features = { required = [], optional = [] }
