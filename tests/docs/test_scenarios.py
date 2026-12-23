@@ -4,7 +4,7 @@ The scenarios are argv fixtures under ``tests/docs/scenarios``. Each runs in a f
 directory with an isolated home and an allowlisted environment. The tests assert exit
 codes, parsed report fields and file inventories, never CLI text.
 
-Runtime: each scenario takes about 0.5 to 1.5 s with the debug binary, because every step
+Runtime: each scenario takes about 0.5 to 2.5 s with the debug binary, because every step
 starts a real process under an empty network namespace. PR-justified: the guides render
 these same fixtures, so a PR that touches a rendered command or the docs pipeline must
 fail here before merge, and no cheaper check proves that a rendered command still runs.
@@ -227,6 +227,25 @@ def test_a_binary_fixture_outside_the_fixtures_directory_is_refused(
     )
     with pytest.raises(SystemExit, match="binary fixture"):
         scenarios.load_scenario(path)
+
+
+def test_two_steps_with_one_embed_name_are_refused(tmp_path: Path) -> None:
+    path = tmp_path / "x.toml"
+    path.write_text(
+        'id = "x"\ntitle = "t"\n'
+        '[[steps]]\nname = "Lint it"\nargv = []\nexit = 0\n'
+        '[[steps]]\nname = "Lint, it!"\nargv = []\nexit = 0\n'
+    )
+    with pytest.raises(SystemExit, match="embed name lint-it"):
+        scenarios.load_scenario(path)
+
+
+def test_a_step_embed_holds_that_step_without_its_heading() -> None:
+    step = scenarios.Step(name="Lint the note", argv=("lint", "note.md"), exit=1)
+    assert scenarios.step_slug(step) == "lint-the-note"
+    lines = scenarios.render_one_step(step).splitlines()
+    assert not any(line.startswith("#") for line in lines)
+    assert "slopvac lint note.md" in lines
 
 
 def test_an_ancestor_config_does_not_reach_a_scenario(

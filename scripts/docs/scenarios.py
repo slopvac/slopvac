@@ -123,6 +123,9 @@ def load_scenario(path: Path) -> Scenario:
     steps = tuple(_step(f"{where}: step {n}", s) for n, s in enumerate(raw.get("steps", []), 1))
     if not steps:
         raise SystemExit(f"{where}: a scenario needs at least one step")
+    slugs = [step_slug(s) for s in steps]
+    if repeated := sorted({s for s in slugs if slugs.count(s) > 1}):
+        raise SystemExit(f"{where}: two steps share the embed name {', '.join(repeated)}")
     files = dict(raw.get("files", {}))
     executable = tuple(raw.get("executable", []))
     if missing := sorted(set(executable) - files.keys()):
@@ -336,8 +339,9 @@ def _argv(step: Step) -> str:
     return " ".join(["slopvac", *quoted])
 
 
-def render_step(step: Step) -> list[str]:
-    lines = [f"### {step.name}", ""]
+def render_step(step: Step, heading: bool = True) -> list[str]:
+    """One step as Markdown lines; without ``heading`` the page that embeds it names the step."""
+    lines = [f"### {step.name}", ""] if heading else []
     for name, text in step.write.items():
         lines += [f"Write `{name}`:", "", *_fence(text, _lang(name, text)), ""]
     lines += ["Run:", "", *_fence(_argv(step), "sh"), ""]
@@ -358,6 +362,36 @@ def render_step(step: Step) -> list[str]:
     return lines + [""]
 
 
+def _input_lines(scenario: Scenario) -> list[str]:
+    lines = []
+    for name, fixture in scenario.binary_files.items():
+        size = (FIXTURES_DIR / fixture).stat().st_size
+        lines += [f"Input file `{name}` (binary, {size} bytes, checked in as `{fixture}`).", ""]
+    for name, text in scenario.files.items():
+        mark = " (executable)" if name in scenario.executable else ""
+        lines += [f"Input file `{name}`{mark}:", "", *_fence(text, _lang(name, text)), ""]
+    return lines
+
+
+def _joined(lines: list[str]) -> str:
+    return "\n".join(lines).rstrip("\n") + "\n"
+
+
+def render_inputs(scenario: Scenario) -> str:
+    """The scenario's input files alone, for a page that walks through it step by step."""
+    return _joined(_input_lines(scenario))
+
+
+def step_slug(step: Step) -> str:
+    """The step name in lower case with hyphens: the last part of its embed id."""
+    return "-".join("".join(c if c.isalnum() else " " for c in step.name.lower()).split())
+
+
+def render_one_step(step: Step) -> str:
+    """One step without its heading, for a page that walks through the scenario."""
+    return _joined(render_step(step, heading=False))
+
+
 def render_scenario(scenario: Scenario, level: int = 2) -> str:
     """The scenario as Markdown: the input files, then each step with its checked facts."""
     head = "#" * level
@@ -366,13 +400,8 @@ def render_scenario(scenario: Scenario, level: int = 2) -> str:
         lines += [scenario.summary, ""]
     if scenario.hooks:
         lines += ["Hooks that ran: " + ", ".join(scenario.hooks) + ".", ""]
-    for name, fixture in scenario.binary_files.items():
-        size = (FIXTURES_DIR / fixture).stat().st_size
-        lines += [f"Input file `{name}` (binary, {size} bytes, checked in as `{fixture}`).", ""]
-    for name, text in scenario.files.items():
-        mark = " (executable)" if name in scenario.executable else ""
-        lines += [f"Input file `{name}`{mark}:", "", *_fence(text, _lang(name, text)), ""]
+    lines += _input_lines(scenario)
     for step in scenario.steps:
         lines += [("#" * (level + 1)) + line[3:] if line.startswith("###") else line
                   for line in render_step(step)]
-    return "\n".join(lines).rstrip("\n") + "\n"
+    return _joined(lines)

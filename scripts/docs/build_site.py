@@ -777,6 +777,10 @@ def guide_embeds(binary: Path | None) -> dict[str, str]:
         if scenario.gate:
             continue
         out[f"scenario/{sid}"] = scenarios.render_scenario(scenario, 3)
+        # A page that walks through the scenario embeds its parts one at a time, by step name.
+        out[f"scenario/{sid}/inputs"] = scenarios.render_inputs(scenario)
+        for step in scenario.steps:
+            out[f"scenario/{sid}/{scenarios.step_slug(step)}"] = scenarios.render_one_step(step)
     return out
 
 
