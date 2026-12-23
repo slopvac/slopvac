@@ -10,6 +10,7 @@
 //! protocol schema is generated from them.
 
 use std::collections::HashSet;
+use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -711,6 +712,106 @@ pub fn check_model(model: &str) -> Result<(), ReplyError> {
         return Err(ReplyError::ProviderEntry);
     }
     Ok(())
+}
+
+/// Why [`resolve_in_root`] refuses a path.
+#[derive(Debug, Error)]
+#[non_exhaustive]
+pub enum ResolveError {
+    /// The path breaks a rule of [`check_relative_path`].
+    #[error(transparent)]
+    Path(PathError),
+    /// The project root cannot be made canonical.
+    #[error("project root: {0}")]
+    ProjectRoot(std::io::Error),
+    /// A symlink on the way cannot be resolved.
+    #[error("symlink {path}: {error}")]
+    Symlink {
+        /// The symlink.
+        path: PathBuf,
+        /// The OS error.
+        error: std::io::Error,
+    },
+    /// A symlink on the way resolves outside the root.
+    #[error("{path} leaves the project root")]
+    LeavesRoot {
+        /// The relative path as given.
+        path: String,
+    },
+    /// A component on the way cannot be checked.
+    #[error("{path}: {error}")]
+    Io {
+        /// The component.
+        path: PathBuf,
+        /// The OS error.
+        error: std::io::Error,
+    },
+}
+
+/// Resolve a relative path under `root`, refusing any route that leaves it.
+///
+/// Every existing component is checked: a symlink must resolve inside the canonical root. This
+/// is a check at one moment. Applying a plan needs the no-follow writes of the threat model
+/// (O6).
+///
+/// # Errors
+/// The [`ResolveError`] that refuses the path.
+pub fn resolve_in_root(root: &Path, rel: &str) -> Result<PathBuf, ResolveError> {
+    check_relative_path(rel).map_err(ResolveError::Path)?;
+    let root = root.canonicalize().map_err(ResolveError::ProjectRoot)?;
+    let mut cur = root.clone();
+    let mut rest = rel.split('/');
+    for seg in rest.by_ref() {
+        cur.push(seg);
+        match std::fs::symlink_metadata(&cur) {
+            Ok(m) if m.file_type().is_symlink() => {
+                let resolved = cur.canonicalize().map_err(|error| ResolveError::Symlink {
+                    path: cur.clone(),
+                    error,
+                })?;
+                if !resolved.starts_with(&root) {
+                    return Err(ResolveError::LeavesRoot {
+                        path: rel.to_owned(),
+                    });
+                }
+                cur = resolved;
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                cur.extend(rest);
+                break;
+            }
+            Err(error) => return Err(ResolveError::Io { path: cur, error }),
+        }
+    }
+    Ok(cur)
+}
+
+/// The path a plugin sees for a document (section 8.1).
+///
+/// `None` is standard input and gives `<stdin>`. A path under `root` becomes root-relative with
+/// `/` separators. Any other path becomes `<external>/<file name>`.
+#[must_use]
+pub fn plugin_path(root: &Path, path: Option<&Path>) -> String {
+    let Some(path) = path else {
+        return "<stdin>".to_owned();
+    };
+    if let Ok(rel) = path.strip_prefix(root) {
+        let parts: Vec<String> = rel
+            .components()
+            .filter_map(|c| match c {
+                Component::Normal(s) => Some(s.to_string_lossy().into_owned()),
+                _ => None,
+            })
+            .collect();
+        if !parts.is_empty() && !rel.components().any(|c| matches!(c, Component::ParentDir)) {
+            return parts.join("/");
+        }
+    }
+    let name = path
+        .file_name()
+        .map_or_else(|| "file".to_owned(), |n| n.to_string_lossy().into_owned());
+    format!("<external>/{name}")
 }
 
 // ---- the readers of each result, which run the checks above

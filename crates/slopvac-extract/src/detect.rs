@@ -7,8 +7,8 @@
 //! `[Content_Types].xml` of a ZIP, and the text-chunk keywords of a PNG.
 
 use crate::codes;
-use crate::format::{BinaryFormat, Family, UnsupportedFormat};
 use crate::outcome::Disposition;
+use slopvac_plugin::binary::{BinaryFormat, Family, UnsupportedFormat};
 
 /// What the first bytes of a file say about its container.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

@@ -30,37 +30,30 @@
 //! U+2028 and U+2029 as spaces, cut to 256 code points. It is for display only and never
 //! identifies a segment.
 
-mod budget;
 mod codes;
 mod deadline;
 mod detect;
-mod format;
-mod locator;
 mod messages;
 mod outcome;
 mod segment;
 mod validate;
 
-pub use budget::{
-    BudgetName, MAX_BUDGET_LIMIT, MAX_ESCAPED_LOCATOR_CHARS, MAX_IN_FLIGHT_BYTES,
-    MAX_LOCATOR_CHARS, MAX_MEDIA_TYPE_CHARS, MAX_PART_CHARS, MAX_ROLE_CHARS, MAX_SEGMENTS,
-    MAX_TEXT_BYTES, OtherBudget,
-};
 pub use deadline::{Clock, DEADLINE_BUDGET, Deadline, EXTRACT_DEADLINE, SystemClock};
 pub use detect::{
     Detection, Evidence, MainContentType, NameClass, PngProbe, Signature, ZipProbe, classify_name,
     is_binary_name, name_promises_source, resolve,
 };
-pub use format::{BinaryFormat, Family, UnsupportedFormat};
-pub use locator::{escape_locator, escaped_len};
 pub use messages::{message_entries, phrase_entries};
 pub use outcome::Disposition;
-pub use segment::{
-    ByteSpan, DeclineReason, Extraction, Extractor, Failure, ReadOutcome, Reply, Segment,
-    Unsupported,
-};
+pub use segment::{ByteSpan, Extraction, Extractor, Failure, Reply, Segment, Unsupported};
 /// The kind an extractor names on a segment, re-exported so extractors need no model edge.
 pub use slopvac_model::OriginKind;
+pub use slopvac_plugin::binary::{
+    BinaryFormat, BudgetName, DeclineReason, Family, MAX_BUDGET_LIMIT, MAX_ESCAPED_LOCATOR_CHARS,
+    MAX_IN_FLIGHT_BYTES, MAX_LOCATOR_CHARS, MAX_MEDIA_TYPE_CHARS, MAX_PART_CHARS, MAX_ROLE_CHARS,
+    MAX_SEGMENTS, MAX_TEXT_BYTES, OtherBudget, ReadOutcome, UnsupportedFormat, escape_locator,
+    escaped_len,
+};
 pub use validate::{
     FieldFault, InvalidReason, KNOWN_ROLES, Outcome, Result, ValidSegment, Validated,
     ValidationError, validate,

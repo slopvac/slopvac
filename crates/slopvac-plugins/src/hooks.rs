@@ -6,12 +6,11 @@
 //! this module renders the core's typed [`ReplyError`] through the host's message registry, so
 //! a diagnostic reads as it did before the core held the rules.
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
 use serde_json::Value;
 use slopvac_plugin::ReplyError;
-use slopvac_plugin::hooks::{self as core, CompletionsError, PathError};
+use slopvac_plugin::hooks::{self as core, CompletionsError, PathError, ResolveError};
 
 use crate::error::{CompleteError, PluginError, Refusal, RpcError};
 use crate::messages::host::{HostPhrase, HostText};
@@ -200,12 +199,6 @@ pub(crate) fn non_finite(place: &str) -> PluginError {
     invalid(crate::messages::trust::StrictPhrase::NonFinite.as_static()).under(place)
 }
 
-/// Decode `v` as `T` through [`crate::typed::from_value`], so a struct given as an array is
-/// refused wherever the typed decoder reaches it (the `typed` module lists the shapes).
-pub(crate) fn from<T: for<'de> Deserialize<'de>>(v: &Value, what: &str) -> Result<T, PluginError> {
-    Ok(core::from(v, what)?)
-}
-
 /// How many tags one document entry holds, read before any of them is parsed.
 ///
 /// # Errors
@@ -321,78 +314,28 @@ pub fn parse_recipe(result: &Value) -> Result<Vec<RecipeFile>, PluginError> {
 /// # Errors
 /// The reason the target is refused.
 pub fn resolve_in_root(root: &Path, rel: &str) -> Result<PathBuf, String> {
-    check_relative_path(rel)?;
-    let root = root.canonicalize().map_err(|e| {
-        HostText::ProjectRoot {
-            error: e.to_string(),
+    core::resolve_in_root(root, rel).map_err(|e| match e {
+        ResolveError::Path(e) => path_text(&e),
+        ResolveError::ProjectRoot(error) => HostText::ProjectRoot {
+            error: error.to_string(),
         }
-        .to_string()
-    })?;
-    let mut cur = root.clone();
-    let mut rest = rel.split('/');
-    for seg in rest.by_ref() {
-        cur.push(seg);
-        match std::fs::symlink_metadata(&cur) {
-            Ok(m) if m.file_type().is_symlink() => {
-                let resolved = cur.canonicalize().map_err(|e| {
-                    HostText::Symlink {
-                        path: cur.display().to_string(),
-                        error: e.to_string(),
-                    }
-                    .to_string()
-                })?;
-                if !resolved.starts_with(&root) {
-                    return Err(HostText::LeavesRoot {
-                        path: rel.to_owned(),
-                    }
-                    .to_string());
-                }
-                cur = resolved;
-            }
-            Ok(_) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                cur.extend(rest);
-                break;
-            }
-            Err(e) => {
-                return Err(HostText::PathError {
-                    path: cur.display().to_string(),
-                    error: e.to_string(),
-                }
-                .to_string());
-            }
+        .to_string(),
+        ResolveError::Symlink { path, error } => HostText::Symlink {
+            path: path.display().to_string(),
+            error: error.to_string(),
         }
-    }
-    Ok(cur)
+        .to_string(),
+        ResolveError::LeavesRoot { path } => HostText::LeavesRoot { path }.to_string(),
+        ResolveError::Io { path, error } => HostText::PathError {
+            path: path.display().to_string(),
+            error: error.to_string(),
+        }
+        .to_string(),
+        other => other.to_string(),
+    })
 }
 
-/// The path a plugin sees for a document (section 8.1).
-///
-/// `None` is standard input and gives `<stdin>`. A path under `root` becomes
-/// root-relative with `/` separators. Any other path becomes
-/// `<external>/<file name>`.
-#[must_use]
-pub fn plugin_path(root: &Path, path: Option<&Path>) -> String {
-    let Some(path) = path else {
-        return "<stdin>".to_owned();
-    };
-    if let Ok(rel) = path.strip_prefix(root) {
-        let parts: Vec<String> = rel
-            .components()
-            .filter_map(|c| match c {
-                Component::Normal(s) => Some(s.to_string_lossy().into_owned()),
-                _ => None,
-            })
-            .collect();
-        if !parts.is_empty() && !rel.components().any(|c| matches!(c, Component::ParentDir)) {
-            return parts.join("/");
-        }
-    }
-    let name = path
-        .file_name()
-        .map_or_else(|| "file".to_owned(), |n| n.to_string_lossy().into_owned());
-    format!("<external>/{name}")
-}
+pub use slopvac_plugin::hooks::plugin_path;
 
 #[cfg(test)]
 mod tests {

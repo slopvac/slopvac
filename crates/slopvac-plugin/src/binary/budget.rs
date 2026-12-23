@@ -70,7 +70,7 @@ impl BudgetName {
     /// Read a `data.budget` value, keeping a name outside the list.
     ///
     /// ```
-    /// use slopvac_extract::BudgetName;
+    /// use slopvac_plugin::binary::BudgetName;
     /// assert_eq!(BudgetName::parse("text"), BudgetName::Text);
     /// assert_eq!(BudgetName::parse("zip-entries").as_str(), "zip-entries");
     /// ```
@@ -115,7 +115,7 @@ impl BudgetName {
     /// [`BudgetName::limits`].
     ///
     /// ```
-    /// use slopvac_extract::{BudgetName, MAX_BUDGET_LIMIT};
+    /// use slopvac_plugin::binary::{BudgetName, MAX_BUDGET_LIMIT};
     /// assert!(BudgetName::Text.accepts(33_554_432));
     /// assert!(!BudgetName::Text.accepts(5));
     /// assert!(BudgetName::parse("zip-entries").accepts(MAX_BUDGET_LIMIT));

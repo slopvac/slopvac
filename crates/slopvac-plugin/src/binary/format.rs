@@ -5,7 +5,6 @@ use std::fmt;
 
 /// The family of a format: the container that holds it and the marker detection reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum Family {
     /// A ZIP package with a `[Content_Types].xml` entry.
     OfficeOpenXml,
@@ -235,7 +234,6 @@ impl fmt::Display for BinaryFormat {
 /// file of it that the user names with `input-unsupported`, and `data.format` holds
 /// [`UnsupportedFormat::as_str`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum UnsupportedFormat {
     /// EPUB, a ZIP package whose `mimetype` is `application/epub+zip`.
     Epub,

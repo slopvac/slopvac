@@ -9,11 +9,11 @@
 //! a list element, an `Option` and an externally tagged enum variant. It does not cover a struct
 //! inside an `#[serde(untagged)]` enum or behind `#[serde(flatten)]`: serde buffers that value
 //! and decodes it with its own deserializer, which reads the positional form. No type the host
-//! decodes through here holds a struct on either path. The one untagged enum, `Formats` in
-//! `HookDecl` (`protocol.rs`), holds a list of strings or an ignored value, and the one flattened
-//! field, `FindingsDocument::document` (`hooks.rs`), is on a type the host only serializes. The
+//! decodes through here holds a struct on either path. The one untagged enum, `Claims` of
+//! `HookDecl` (the core's `protocol.rs`), holds a list of strings or an ignored value, and the one flattened
+//! field, `FindingsDocument::document` (the core's `hooks.rs`), is on a type the host only serializes. The
 //! test `the_decoded_modules_add_no_untagged_enum_or_flattened_field` fails when another one
-//! appears in `protocol.rs`, `binary.rs` or the core's `hooks.rs`.
+//! appears in `protocol.rs`, `hooks.rs`, `binary.rs` or the core's `hooks.rs` or `protocol.rs`.
 
 pub(crate) use slopvac_plugin::from_value;
 
@@ -27,8 +27,17 @@ mod tests {
     fn the_decoded_modules_add_no_untagged_enum_or_flattened_field() {
         let sources = [
             ("protocol.rs", include_str!("protocol.rs")),
-            ("hooks.rs", include_str!("../../slopvac-plugin/src/hooks.rs")),
+            ("hooks.rs", include_str!("hooks.rs")),
             ("binary.rs", include_str!("binary.rs")),
+            // The hook wire types the host decodes live in the protocol core.
+            (
+                "core hooks.rs",
+                include_str!("../../slopvac-plugin/src/hooks.rs"),
+            ),
+            (
+                "core protocol.rs",
+                include_str!("../../slopvac-plugin/src/protocol.rs"),
+            ),
         ];
         let mut found = Vec::new();
         for (file, text) in sources {
@@ -46,8 +55,8 @@ mod tests {
         assert_eq!(
             found,
             [
-                ("protocol.rs", "untagged", "enum Formats {"),
-                ("hooks.rs", "flatten", "pub document: Document,"),
+                ("core hooks.rs", "flatten", "pub document: Document,"),
+                ("core protocol.rs", "untagged", "pub enum Claims {"),
             ]
         );
     }

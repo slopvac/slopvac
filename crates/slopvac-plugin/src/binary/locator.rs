@@ -25,8 +25,8 @@ const fn needs_escape(c: char) -> bool {
 /// without building the string.
 ///
 /// ```
-/// assert_eq!(slopvac_extract::escaped_len("a%b"), 5);
-/// assert_eq!(slopvac_extract::escaped_len("\u{2028}"), 9);
+/// assert_eq!(slopvac_plugin::binary::escaped_len("a%b"), 5);
+/// assert_eq!(slopvac_plugin::binary::escaped_len("\u{2028}"), 9);
 /// ```
 #[must_use]
 pub fn escaped_len(locator: &str) -> usize {
@@ -40,9 +40,9 @@ pub fn escaped_len(locator: &str) -> usize {
 /// of its UTF-8 bytes, in uppercase hex, and every other character stays as it is.
 ///
 /// ```
-/// assert_eq!(slopvac_extract::escape_locator("Sheet1!B4"), "Sheet1!B4");
-/// assert_eq!(slopvac_extract::escape_locator("50%"), "50%25");
-/// assert_eq!(slopvac_extract::escape_locator("a\u{2028}b"), "a%E2%80%A8b");
+/// assert_eq!(slopvac_plugin::binary::escape_locator("Sheet1!B4"), "Sheet1!B4");
+/// assert_eq!(slopvac_plugin::binary::escape_locator("50%"), "50%25");
+/// assert_eq!(slopvac_plugin::binary::escape_locator("a\u{2028}b"), "a%E2%80%A8b");
 /// ```
 #[must_use]
 pub fn escape_locator(locator: &str) -> String {

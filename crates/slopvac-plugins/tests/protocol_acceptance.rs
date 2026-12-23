@@ -32,8 +32,8 @@
 //! outcome and text for every host-read case against one snapshot recorded from the merge-base
 //! host. The host reader and the corpus loader live in `acceptance/mod.rs`, which both tests
 //! share. `SHARED_KINDS` go through both readers, `CORE_ONLY_KINDS` through the core, and
-//! `HOST_ONLY_KINDS` through the host until bead `slopvac-8l4.9.216.19` moves their validators
-//! to the core. A kind in none of the lists fails
+//! `HOST_ONLY_KINDS` through the host: the `initialize` reply, which the host checks against
+//! its own configuration and the manifest. A kind in none of the lists fails
 //! `the_corpus_is_well_formed`, so no case drops out of either run.
 #![cfg(unix)]
 
@@ -51,6 +51,7 @@ use std::io::BufReader;
 use std::path::Path;
 
 use serde_json::Value;
+use slopvac_plugin::hooks;
 
 mod acceptance;
 
@@ -60,8 +61,12 @@ use acceptance::{
 };
 
 /// The `slopvac-plugin` core alone: its codec, strict reader, envelope check, error object,
-/// code table and in-flight table, with no host type in the way.
-struct CoreReader;
+/// code table, in-flight table, per-hook validators and path rules, with no host type in the
+/// way.
+#[derive(Default)]
+struct CoreReader {
+    root: Option<(tempfile::TempDir, std::path::PathBuf)>,
+}
 
 impl ProtocolReader for CoreReader {
     #[expect(clippy::panic, reason = "test code: a panic is a failed test")]
@@ -86,8 +91,241 @@ impl ProtocolReader for CoreReader {
                 }
             }
             "requests" => core_requests(case),
-            other => panic!("the core reads no {other} case"),
+            "declaration" => match slopvac_plugin::parse_strict(&case.bytes) {
+                Ok(v) => match slopvac_plugin::protocol::check_declaration(&v) {
+                    Ok(()) => Outcome::Accept(None),
+                    Err(_) => Outcome::Refuse(OUTPUT_INVALID.into()),
+                },
+                Err(_) => Outcome::Refuse(VIOLATION.into()),
+            },
+            "path:document" => core_document_path(case),
+            "path:resolve" => self.resolve(case),
+            other => match other.strip_prefix("reply:") {
+                Some(hook) => core_hook_reply(hook, case),
+                None => panic!("the core reads no {other} case"),
+            },
         }
+    }
+}
+
+impl CoreReader {
+    /// A project root with one symlink that stays inside it and one that leaves it, as the
+    /// host reader builds it.
+    #[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
+    fn resolve(&mut self, case: &Case) -> Outcome {
+        let (_, root) = self.root.get_or_insert_with(|| {
+            let dir = tempfile::tempdir().expect("root");
+            let base = dir.path().canonicalize().expect("canonical");
+            let root = base.join("project");
+            fs::create_dir_all(root.join("inside")).expect("dirs");
+            fs::create_dir_all(base.join("outside")).expect("dirs");
+            std::os::unix::fs::symlink(base.join("outside"), root.join("out")).expect("link");
+            std::os::unix::fs::symlink(root.join("inside"), root.join("in-link")).expect("link");
+            (dir, root)
+        });
+        let rel = String::from_utf8(case.bytes.clone()).expect("utf-8 path");
+        match hooks::resolve_in_root(root, &rel) {
+            Ok(_) => Outcome::Accept(None),
+            Err(_) => Outcome::Refuse(OUTPUT_INVALID.into()),
+        }
+    }
+}
+
+#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
+fn core_document_path(case: &Case) -> Outcome {
+    let req = case.request();
+    let root = Path::new(req["root"].as_str().unwrap_or("/project"));
+    let path = String::from_utf8(case.bytes.clone()).expect("utf-8 path");
+    let given = (!req["stdin"].as_bool().unwrap_or(false)).then(|| std::path::PathBuf::from(&path));
+    Outcome::Accept(Some(hooks::plugin_path(root, given.as_deref())))
+}
+
+/// The ids a case's request sends under `key`, or the one default id.
+fn sent(case: &Case, key: &str, default: &str) -> Vec<String> {
+    case.request()[key].as_array().map_or_else(
+        || vec![default.to_owned()],
+        |a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        },
+    )
+}
+
+/// The findings a fixer or scorer case sends, the same for every document.
+#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
+fn sent_findings(case: &Case) -> Vec<hooks::Finding> {
+    case.request()["findings"]
+        .as_array()
+        .map(|spans| {
+            spans
+                .iter()
+                .map(|s| hooks::Finding {
+                    message: "m".into(),
+                    rule: "p.r".into(),
+                    severity: "warning".into(),
+                    span: slopvac_plugin::Span::new(
+                        s[0].as_u64().expect("start"),
+                        s[1].as_u64().expect("end"),
+                    ),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// One row per sent id: `ok`, or the code that failed it. The host's summary form.
+fn rows(rows: &[(String, Result<(), String>)]) -> Outcome {
+    match rows {
+        [(_, Ok(()))] => Outcome::Accept(None),
+        [(_, Err(code))] => Outcome::Refuse(code.clone()),
+        many => Outcome::Accept(Some(
+            many.iter()
+                .map(|(id, r)| {
+                    format!(
+                        "{id}={}",
+                        r.as_ref().map_or_else(Clone::clone, |()| "ok".to_owned())
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(","),
+        )),
+    }
+}
+
+/// The code of a per-entry error object: its numeric code's name, or invalid output for a
+/// malformed object.
+fn entry_error(e: &Value, overflow: &slopvac_plugin::Overflow) -> String {
+    slopvac_plugin::checked(e, overflow, slopvac_plugin::parse_error_object).map_or_else(
+        |_| OUTPUT_INVALID.to_owned(),
+        |e| slopvac_plugin::rpc_code_name(e.code).to_owned(),
+    )
+}
+
+/// A hook's `result`, read through the core's validators the way the host reads it: the
+/// entries matched to the sent ids, each entry's error object or its typed reader.
+#[expect(clippy::panic, reason = "test code: a panic is a failed test")]
+fn core_hook_reply(hook: &str, case: &Case) -> Outcome {
+    let Ok((result, overflow)) = slopvac_plugin::parse_wire(&case.bytes) else {
+        return Outcome::Refuse(VIOLATION.into());
+    };
+    let invalid = || Outcome::Refuse(OUTPUT_INVALID.into());
+    let read_whole = |ok: bool| if ok { Outcome::Accept(None) } else { invalid() };
+    let text = case.request()["text"]
+        .as_str()
+        .unwrap_or("hello")
+        .to_owned();
+    let findings = sent_findings(case);
+    let per_entry: &dyn Fn(&Value) -> Result<(), slopvac_plugin::ReplyError> = match hook {
+        "tagger" => &|e| hooks::parse_tags(e, &text).map(drop),
+        "extractor" => &|e| hooks::parse_segments(e, &text).map(drop),
+        "fixer" => &|e| hooks::parse_edits(e, &text, &findings).map(drop),
+        "scorer" => &|e| hooks::parse_score(e).map(drop),
+        "reporter" => {
+            return read_whole(
+                slopvac_plugin::checked(&result, &overflow, hooks::parse_rendered).is_ok(),
+            );
+        }
+        "recipe" => {
+            return read_whole(
+                slopvac_plugin::checked(&result, &overflow, hooks::parse_recipe).is_ok(),
+            );
+        }
+        "provider" => return core_completions(case, &result, &overflow),
+        "binary-extractor" => return core_binary(case, &result, &overflow),
+        other => panic!("unknown hook kind {other}"),
+    };
+    let ids = sent(case, "documents", "d1");
+    let id_refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let Ok(entries) = slopvac_plugin::match_entries(&result, "document", &id_refs) else {
+        return invalid();
+    };
+    let all = result["results"].as_array().map_or(&[][..], Vec::as_slice);
+    rows(
+        &ids.iter()
+            .zip(entries)
+            .map(|(id, entry)| {
+                let at = all
+                    .iter()
+                    .position(|e| std::ptr::eq(e, entry))
+                    .unwrap_or_default();
+                let overflow = overflow.under(&format!("/results/{at}"));
+                let outcome = match entry.get("error") {
+                    Some(e) => Err(entry_error(e, &overflow.under("/error"))),
+                    None => slopvac_plugin::checked(entry, &overflow, per_entry)
+                        .map_err(|_| OUTPUT_INVALID.to_owned()),
+                };
+                (id.clone(), outcome)
+            })
+            .collect::<Vec<_>>(),
+    )
+}
+
+/// A provider's `result`: every item answered once, in sent order, each an answer or an error.
+fn core_completions(case: &Case, result: &Value, overflow: &slopvac_plugin::Overflow) -> Outcome {
+    let ids = sent(case, "items", "i1");
+    let id_refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let read = |v: &Value| hooks::parse_completions(v, &id_refs);
+    if overflow.first_read_by(result, read).is_some() {
+        return Outcome::Refuse(OUTPUT_INVALID.into());
+    }
+    match read(result) {
+        Ok(entries) => rows(
+            &entries
+                .into_iter()
+                .enumerate()
+                .map(|(i, e)| {
+                    let outcome = e
+                        .map(drop)
+                        .map_err(|e| slopvac_plugin::rpc_code_name(e.code).to_owned());
+                    (format!("i{}", i + 1), outcome)
+                })
+                .collect::<Vec<_>>(),
+        ),
+        Err(_) => Outcome::Refuse(OUTPUT_INVALID.into()),
+    }
+}
+
+/// A binary extractor's `result` for one document of `byte_length` bytes: the entry read, a
+/// failure checked against its budget, and a read outcome through the core's rules.
+fn core_binary(case: &Case, result: &Value, overflow: &slopvac_plugin::Overflow) -> Outcome {
+    use slopvac_plugin::binary::{
+        EntryError, ExtractionError, WireEntry, WireFailure, check_extraction, decode_entry,
+    };
+    let length = case.request()["byte_length"].as_u64().unwrap_or(100);
+    let invalid = || Outcome::Refuse(OUTPUT_INVALID.into());
+    let Ok(entries) = slopvac_plugin::match_entries(result, "document", &["d1"]) else {
+        return invalid();
+    };
+    let Some(entry) = entries.first() else {
+        return invalid();
+    };
+    let entry = match slopvac_plugin::checked(entry, &overflow.under("/results/0"), decode_entry) {
+        Ok(entry) => entry,
+        Err(EntryError::Plugin(e)) => {
+            return Outcome::Refuse(slopvac_plugin::rpc_code_name(e.code).to_owned());
+        }
+        Err(_) => return invalid(),
+    };
+    match entry {
+        WireEntry::Read(read) => {
+            match check_extraction(length, read.outcome, &read.segments, &read.unsupported) {
+                Ok(()) => Outcome::Accept(None),
+                Err(ExtractionError::Budget { .. }) => Outcome::Refuse("extract-budget".into()),
+                Err(ExtractionError::Invalid(_)) => invalid(),
+            }
+        }
+        WireEntry::Failed(failure) => Outcome::Refuse(
+            match failure {
+                WireFailure::Declined(_) => "binary-input-declined",
+                WireFailure::Encrypted => "binary-encrypted",
+                WireFailure::Malformed => "extract-malformed",
+                WireFailure::Budget { budget, limit } if budget.accepts(limit) => "extract-budget",
+                _ => OUTPUT_INVALID,
+            }
+            .into(),
+        ),
+        _ => invalid(),
     }
 }
 
@@ -198,7 +436,7 @@ fn spec_matches(outcome: &Outcome, spec: &Value) -> bool {
 #[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
 fn run_areas(areas: &[&str]) {
     let mut host = HostReader::default();
-    let mut core = CoreReader;
+    let mut core = CoreReader::default();
     let mut failures = Vec::new();
     for area in areas {
         let cases = load(area);

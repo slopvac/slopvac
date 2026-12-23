@@ -5,6 +5,7 @@
 //! the bounded Content-Length frame codec, the strict JSON reader with its out-of-range number
 //! side-channel ([`Overflow`]), the typed object-only decode, the JSON-RPC envelope, the checks
 //! every reply shares, the hook wire types with their per-hook validators ([`hooks`]), the
+//! binary extractor contract ([`binary`]), the lifecycle names ([`protocol`]), the
 //! shared limits and the in-flight table with the cancel rules of section 6. It owns no
 //! thread, no descriptor and no prose: each error is a typed value that the caller renders. It
 //! depends on no other slopvac crate, and has no `unsafe`. The optional `schema` feature
@@ -23,6 +24,7 @@
 //! `slopvac-plugins/tests/core_driver_edge.rs` checks that the features Cargo resolves for this
 //! crate in the `slopvac` binary's normal and build graph are empty.
 
+pub mod binary;
 mod codes;
 #[cfg(feature = "driver")]
 mod driver;
@@ -31,6 +33,7 @@ pub mod hooks;
 mod in_flight;
 mod limits;
 mod output_rule;
+pub mod protocol;
 mod reply;
 #[cfg(feature = "schema")]
 pub mod schema;

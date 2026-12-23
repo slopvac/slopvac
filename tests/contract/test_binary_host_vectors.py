@@ -236,7 +236,7 @@ def test_role_and_media_type_are_capped(
 
 # The schema caps and the shared validator's constants hold one number each.
 
-BUDGET_RS = Path(__file__).resolve().parents[2] / "crates/slopvac-extract/src/budget.rs"
+BUDGET_RS = Path(__file__).resolve().parents[2] / "crates/slopvac-plugin/src/binary/budget.rs"
 
 
 def _constant(name: str) -> int:

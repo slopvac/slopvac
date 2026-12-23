@@ -9,18 +9,16 @@
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use serde::Deserialize;
 use serde_json::Value;
 use slopvac_extract::{
-    BinaryFormat, BudgetName, ByteSpan, DeclineReason, Extraction, Extractor, Failure, FieldFault,
-    InvalidReason, ReadOutcome, Reply, Segment, Unsupported, ValidationError, validate,
+    BinaryFormat, BudgetName, ByteSpan, Extraction, Extractor, Failure, FieldFault,
+    InvalidReason, Reply, Segment, Unsupported, ValidationError, validate,
 };
+use slopvac_plugin::binary::{EntryError, WireEntry, WireFailure, WireRead};
 
 use crate::error::{PluginError, Refusal, RpcError};
-use crate::error_codes::{
-    BINARY_ENCRYPTED, BINARY_INPUT_DECLINED, EXTRACT_BUDGET, EXTRACT_MALFORMED, EXTRACT_UNSUPPORTED,
-};
-use crate::hooks::{self, from, match_entries, parse_error_object};
+use crate::error_codes::EXTRACT_BUDGET;
+use crate::hooks::{self, match_entries};
 use crate::host::{Outgoing, Plugin};
 use crate::messages::host::{HostPhrase, HostText};
 use crate::protocol::{
@@ -29,9 +27,6 @@ use crate::protocol::{
 
 /// The id of the one document of each request.
 pub(crate) const DOCUMENT_ID: &str = "d1";
-
-/// The keys of a result entry for a document the extractor read.
-const READ_KEYS: [&str; 3] = ["outcome", "segments", "unsupported"];
 
 /// The sizes of one request, worked out from the file length before any byte is encoded
 /// (section 5.5.6, steps 1 and 2).
@@ -66,173 +61,50 @@ fn wide(n: usize) -> u64 {
     u64::try_from(n).unwrap_or(u64::MAX)
 }
 
-/// A segment as the wire carries it (`BinarySegment`).
-///
-/// The `Wire*` types are written by hand, not generated from the schema. The schema is generated
-/// from Rust (`slopvac-schemas` reads the schema-only twins in `protocol/schema.rs`), so no
-/// generated Rust type exists to use. They only decode: the rules beyond the shape, such as span
-/// bounds and the caps, belong to the shared validator of `slopvac-extract`, which the native
-/// adapter runs too.
-#[derive(Deserialize)]
-struct WireSegment {
-    part: String,
-    locator: String,
-    span: WireSpan,
-    text: String,
-    context: String,
-    role: String,
-    /// A present key holds a string; the shared validator checks the value.
-    #[serde(default, deserialize_with = "present_string")]
-    kind: Option<String>,
+/// The host's form of one read entry: the segments and skipped content as the shared
+/// validator of `slopvac-extract` takes them.
+fn extraction(read: WireRead) -> Extraction {
+    let segments = read
+        .segments
+        .into_iter()
+        .map(|s| {
+            let span = ByteSpan::new(s.span.start, s.span.end);
+            let segment = Segment::new(s.part, s.locator, span, s.text, s.context, s.role);
+            match s.kind {
+                Some(kind) => segment.with_kind(kind),
+                None => segment,
+            }
+        })
+        .collect();
+    let unsupported = read
+        .unsupported
+        .into_iter()
+        .map(|u| {
+            let entry = Unsupported::new(u.part);
+            let entry = match u.locator {
+                Some(l) => entry.with_locator(l),
+                None => entry,
+            };
+            match u.media_type {
+                Some(m) => entry.with_media_type(m),
+                None => entry,
+            }
+        })
+        .collect();
+    Extraction::new(read.outcome, segments, unsupported)
 }
 
-/// A byte range as the wire carries it (`BinarySpan`).
-#[derive(Deserialize)]
-struct WireSpan {
-    start: u64,
-    end: u64,
-}
-
-/// Skipped content as the wire carries it (`BinaryUnsupported`). `locator` and `media_type` may
-/// be left out, but a present key must hold a string: `null` is malformed output.
-#[derive(Deserialize)]
-struct WireUnsupported {
-    part: String,
-    #[serde(default, deserialize_with = "present_string")]
-    locator: Option<String>,
-    #[serde(default, deserialize_with = "present_string")]
-    media_type: Option<String>,
-}
-
-/// A key that is present holds a string. Only a missing key, through `#[serde(default)]`,
-/// gives `None`.
-fn present_string<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    String::deserialize(d).map(Some)
-}
-
-/// The outcome of a document the extractor read.
-#[derive(Deserialize)]
-#[serde(rename_all = "kebab-case")]
-enum WireOutcome {
-    Extracted,
-    Empty,
-    NoSource,
-}
-
-/// A result entry for a document the extractor read.
-#[derive(Deserialize)]
-struct WireRead {
-    outcome: WireOutcome,
-    #[serde(default)]
-    segments: Vec<WireSegment>,
-    #[serde(default, deserialize_with = "present_nonempty")]
-    unsupported: Vec<WireUnsupported>,
-}
-
-/// A present `unsupported` key holds at least one entry (`minItems: 1` in the published
-/// `BinaryExtractResult`). Only a missing key, through `#[serde(default)]`, gives an empty list.
-fn present_nonempty<'de, D: serde::Deserializer<'de>>(
-    d: D,
-) -> Result<Vec<WireUnsupported>, D::Error> {
-    let entries = Vec::<WireUnsupported>::deserialize(d)?;
-    if entries.is_empty() {
-        return Err(serde::de::Error::invalid_length(0, &"at least one entry"));
-    }
-    Ok(entries)
-}
-
-impl From<WireRead> for Extraction {
-    fn from(read: WireRead) -> Self {
-        let outcome = match read.outcome {
-            WireOutcome::Extracted => ReadOutcome::Extracted,
-            WireOutcome::Empty => ReadOutcome::Empty,
-            WireOutcome::NoSource => ReadOutcome::NoSource,
-        };
-        let segments = read
-            .segments
-            .into_iter()
-            .map(|s| {
-                let span = ByteSpan::new(s.span.start, s.span.end);
-                let segment = Segment::new(s.part, s.locator, span, s.text, s.context, s.role);
-                match s.kind {
-                    Some(kind) => segment.with_kind(kind),
-                    None => segment,
-                }
-            })
-            .collect();
-        let unsupported = read
-            .unsupported
-            .into_iter()
-            .map(|u| {
-                let entry = Unsupported::new(u.part);
-                let entry = match u.locator {
-                    Some(l) => entry.with_locator(l),
-                    None => entry,
-                };
-                match u.media_type {
-                    Some(m) => entry.with_media_type(m),
-                    None => entry,
-                }
-            })
-            .collect();
-        Self::new(outcome, segments, unsupported)
-    }
-}
-
-/// The failure that a per-document error stands for, or `None` for a code outside the four
-/// of section 5.5.4.
-///
-/// # Errors
-/// [`PluginError::OutputInvalid`] when the error lacks the data its code requires: a decline
-/// reason in the closed list, or a budget name and limit.
-fn failure_of(error: &RpcError) -> Option<Result<Failure, PluginError>> {
-    let data = |key: &str| error.data.get(key);
-    // The place of a missing or mistyped `data` member: the member when `data` holds it, else
-    // `data`, the object that lacks it.
-    let place = |key: &str| match data(key) {
-        Some(_) => format!("/error/data/{key}"),
-        None => "/error/data".to_owned(),
-    };
-    let failure = match error.code_name() {
-        BINARY_INPUT_DECLINED => data("reason")
-            .and_then(Value::as_str)
-            .and_then(DeclineReason::from_wire)
-            .map(Failure::Declined)
-            .ok_or_else(|| {
-                output_invalid(&ValidationError::invalid(
-                    Extractor::Plugin,
-                    InvalidReason::DeclineReason,
-                ))
-                .under(&place("reason"))
-            }),
-        EXTRACT_MALFORMED => Ok(Failure::Malformed),
-        BINARY_ENCRYPTED => Ok(Failure::Encrypted),
-        EXTRACT_BUDGET => data("budget")
-            .and_then(Value::as_str)
-            .zip(data("limit").and_then(Value::as_u64))
-            .map(|(budget, limit)| Failure::Budget {
-                budget: BudgetName::parse(budget),
-                limit,
-            })
-            .ok_or_else(|| {
-                let field = if data("budget").and_then(Value::as_str).is_none() {
-                    "budget"
-                } else {
-                    "limit"
-                };
-                PluginError::OutputInvalid(
-                    Refusal::new(
-                        HostText::BinaryErrorData {
-                            code: EXTRACT_BUDGET.to_owned(),
-                        }
-                        .to_string(),
-                    )
-                    .at(place(field)),
-                )
-            }),
-        _ => return None,
-    };
-    Some(failure)
+/// The host's failure for a per-document error of section 5.5.4.
+fn failure(failure: WireFailure) -> Result<Failure, PluginError> {
+    Ok(match failure {
+        WireFailure::Declined(reason) => Failure::Declined(reason),
+        WireFailure::Encrypted => Failure::Encrypted,
+        WireFailure::Malformed => Failure::Malformed,
+        WireFailure::Budget { budget, limit } => Failure::Budget { budget, limit },
+        other => {
+            return Err(PluginError::OutputInvalid(Refusal::new(format!("{other:?}"))));
+        }
+    })
 }
 
 fn output_invalid(error: &ValidationError) -> PluginError {
@@ -278,32 +150,73 @@ fn invalid_place(entry: &Value, reason: &InvalidReason) -> String {
     }
 }
 
-/// The reply that one result entry holds, before validation.
+/// The reply that one result entry holds, before validation. The core reads the entry
+/// ([`decode_entry`]); the host renders a refusal through its registry.
 ///
 /// # Errors
 /// [`PluginError::OutputInvalid`] for an entry that breaks the result shape, and the
 /// plugin's [`PluginError::Rpc`] for a per-document error outside section 5.5.4, such as
 /// `message-too-large` for a reply that would not fit.
 pub(crate) fn decode_entry(entry: &Value) -> Result<Reply, PluginError> {
-    let Some(error) = entry.get("error") else {
-        return from::<WireRead>(entry, "binary result").map(|r| Reply::Read(r.into()));
+    match slopvac_plugin::binary::decode_entry(entry) {
+        Ok(WireEntry::Read(read)) => Ok(Reply::Read(extraction(read))),
+        Ok(WireEntry::Failed(f)) => failure(f).map(Reply::Failed),
+        Ok(other) => Err(PluginError::OutputInvalid(Refusal::new(format!("{other:?}")))),
+        Err(e) => Err(entry_error(entry, e)),
+    }
+}
+
+/// The host's error for a result entry the core refused, at the place in `entry` of the value
+/// it refused.
+fn entry_error(entry: &Value, e: EntryError) -> PluginError {
+    // The place of a missing or mistyped `data` member: the member when `data` holds it, else
+    // `data`, the object that lacks it.
+    let place = |key: &str| {
+        if entry.pointer(&format!("/error/data/{key}")).is_some() {
+            format!("/error/data/{key}")
+        } else {
+            "/error/data".to_owned()
+        }
     };
-    if READ_KEYS.iter().any(|k| entry.get(k).is_some()) {
-        return Err(PluginError::OutputInvalid(Refusal::new(
-            HostPhrase::BinaryEntryMixed.as_static(),
-        )));
-    }
-    let error = parse_error_object(error).map_err(|e| e.under("/error"))?;
-    // Section 5.5.4: `extract-unsupported` is a host notice, never a per-document error. The
-    // label is refused before the number is mapped, whatever the number is.
-    if error.plugin_code == EXTRACT_UNSUPPORTED {
-        return Err(PluginError::OutputInvalid(
+    match e {
+        EntryError::Reply(e) => e.into(),
+        EntryError::Mixed => {
+            PluginError::OutputInvalid(Refusal::new(HostPhrase::BinaryEntryMixed.as_static()))
+        }
+        EntryError::Notice => PluginError::OutputInvalid(
             Refusal::new(HostPhrase::BinaryErrorNotice.as_static()).at("/error/data/slopvac_code"),
-        ));
-    }
-    match failure_of(&error) {
-        Some(failure) => failure.map(Reply::Failed),
-        None => Err(PluginError::Rpc(error)),
+        ),
+        EntryError::DeclineReason => output_invalid(&ValidationError::invalid(
+            Extractor::Plugin,
+            InvalidReason::DeclineReason,
+        ))
+        .under(&place("reason")),
+        EntryError::BudgetData => {
+            let field = if entry
+                .pointer("/error/data/budget")
+                .is_some_and(Value::is_string)
+            {
+                "limit"
+            } else {
+                "budget"
+            };
+            PluginError::OutputInvalid(
+                Refusal::new(
+                    HostText::BinaryErrorData {
+                        code: EXTRACT_BUDGET.to_owned(),
+                    }
+                    .to_string(),
+                )
+                .at(place(field)),
+            )
+        }
+        EntryError::Plugin(e) => PluginError::Rpc(RpcError {
+            code: e.code,
+            message: e.message,
+            plugin_code: e.slopvac_code,
+            data: e.data,
+        }),
+        other => PluginError::OutputInvalid(Refusal::new(other.to_string())),
     }
 }
 
@@ -471,9 +384,12 @@ mod tests {
 
     use rstest::rstest;
     use serde_json::json;
-    use slopvac_extract::{Disposition, MAX_ESCAPED_LOCATOR_CHARS, MAX_IN_FLIGHT_BYTES};
+    use slopvac_extract::{
+        DeclineReason, Disposition, MAX_ESCAPED_LOCATOR_CHARS, MAX_IN_FLIGHT_BYTES, ReadOutcome,
+    };
 
     use super::*;
+    use crate::error_codes::BINARY_INPUT_DECLINED;
     use crate::protocol::RequestId;
 
     /// The message as serialized, with no limit.

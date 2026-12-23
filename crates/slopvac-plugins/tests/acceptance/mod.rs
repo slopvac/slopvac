@@ -75,28 +75,31 @@ pub trait ProtocolReader {
 }
 
 /// The case kinds that the core reads, and so both readers read.
-pub const SHARED_KINDS: &[&str] = &["frame", "message", "reply:error"];
-
-/// The case kinds that only the core reads: the host's own requests, which a plugin reads. The
-/// host's side of section 6 has host tests (see the map).
-pub const CORE_ONLY_KINDS: &[&str] = &["requests"];
-
-/// The case kinds whose validators stay in the host until bead `slopvac-8l4.9.216.19` moves the
-/// per-hook validators, the wire types and the manifest and path checks to the core.
-pub const HOST_ONLY_KINDS: &[&str] = &[
+pub const SHARED_KINDS: &[&str] = &[
     "declaration",
+    "frame",
+    "message",
     "path:document",
     "path:resolve",
     "reply:binary-extractor",
+    "reply:error",
     "reply:extractor",
     "reply:fixer",
-    "reply:initialize",
     "reply:provider",
     "reply:recipe",
     "reply:reporter",
     "reply:scorer",
     "reply:tagger",
 ];
+
+/// The case kinds that only the core reads: the host's own requests, which a plugin reads. The
+/// host's side of section 6 has host tests (see the map).
+pub const CORE_ONLY_KINDS: &[&str] = &["requests"];
+
+/// The case kinds that only the host reads: the `initialize` reply, which the host checks
+/// against its configuration and the manifest (`check_reply`). The shape rules of its hooks and
+/// features are the core's, and the `declaration` cases run them through both readers.
+pub const HOST_ONLY_KINDS: &[&str] = &["reply:initialize"];
 
 /// The readers a case of `kind` goes through: (host, core).
 pub fn readers_of(kind: &str) -> Option<(bool, bool)> {
