@@ -10,6 +10,7 @@ Three layers are exercised by behaviour, not by text:
 
 from __future__ import annotations
 
+import fnmatch
 import importlib.util
 import json
 import os
@@ -244,6 +245,9 @@ def test_rust_class_runs_the_user_text_literal_coverage_test(path):
         "plugins/terms/terms/vendor.toml",
         ".github/workflows/docs-site.yml",
         "docs/guides/quick-start.md",
+        "docs/landing.md",
+        "scripts/docs/landing.py",
+        "scripts/docs/landing-facts.json",
         "docs/reference/cli.md",
         "docs/contract/plugin-protocol.md",
         "slopvac.toml",
@@ -330,6 +334,27 @@ def test_every_sdk_page_input_routes_to_the_docs_site_build(path):
 def test_every_sdk_page_input_triggers_the_pages_deploy(path):
     patterns = [glob_to_regex(g) for g in load("docs-deploy.yml")["on"]["push"]["paths"]]
     assert any(rx.fullmatch(path) for rx in patterns)
+
+
+@pytest.mark.parametrize(
+    "path", ["docs/landing.md", "scripts/docs/landing.py", "scripts/docs/landing-facts.json"]
+)
+def test_the_pages_deploy_runs_on_a_push_that_changes_the_landing_page(path):
+    # A copy-only change must publish; the deploy filters by path, as ci-paths.yml does.
+    patterns = load("docs-deploy.yml")["on"]["push"]["paths"]
+    assert any(fnmatch.fnmatchcase(path, p) for p in patterns), path
+
+
+def test_the_landing_page_sources_select_the_docs_site_job_and_its_install_mode():
+    # The deploy workflow builds with the published install version; every other run
+    # is a preview.
+    steps = _docs_site_steps()
+    generate = [s for s in steps if s.get("name", "").startswith("Generate the pages")]
+    assert len(generate) == 2
+    for step in generate:
+        assert step["env"]["LANDING_INSTALL"] == "${{ inputs.upload && 'published' || 'preview' }}"
+        assert '--install "$LANDING_INSTALL"' in step["run"]
+    assert any(s.get("name") == "Check the landing page headings" for s in steps)
 
 
 def test_the_pages_deploy_runs_on_a_push_under_plugins():
@@ -1599,7 +1624,6 @@ REQUIRED_SUITES = {
     ("docs-site.yml", "build", "Test the generator"),
     ("docs-site.yml", "build", "Run the host tests that gate the recipe guide"),
     ("docs-site.yml", "build", "Run the docs scenarios"),
-    ("docs-site.yml", "build", "Test the landing page against the built site"),
 }
 
 

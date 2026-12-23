@@ -1,0 +1,50 @@
+{
+  "harnesses": [
+    {
+      "agents": false,
+      "name": "agents",
+      "skills": true,
+      "steering": true
+    },
+    {
+      "agents": false,
+      "name": "codex",
+      "skills": true,
+      "steering": true
+    },
+    {
+      "agents": false,
+      "name": "omp",
+      "skills": true,
+      "steering": true
+    },
+    {
+      "agents": false,
+      "name": "kiro",
+      "skills": true,
+      "steering": true
+    },
+    {
+      "agents": true,
+      "name": "claude",
+      "skills": true,
+      "steering": true
+    },
+    {
+      "agents": true,
+      "name": "opencode",
+      "skills": true,
+      "steering": true
+    }
+  ],
+  "hook_kinds": [
+    "tagger",
+    "extractor",
+    "reporter",
+    "fixer",
+    "scorer",
+    "provider",
+    "recipe",
+    "binary-extractor"
+  ]
+}

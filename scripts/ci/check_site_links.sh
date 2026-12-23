@@ -7,6 +7,9 @@
 #   LINK_OUT   the report path; on failure the script also prints it, and appends it to
 #              the job summary when GITHUB_STEP_SUMMARY is set
 #
+# Fragments are checked too (`--include-fragments=anchor-only`), against the ids the
+# built pages hold, so a link to a heading that Astro slugged differently fails.
+#
 # The page list comes from find and reaches lychee as an array, so no shell ever expands
 # a glob that lychee's own glob handling would treat differently. The script fails when
 # enumeration fails or finds no page below v3/, so the check cannot pass on nothing.
@@ -31,7 +34,7 @@ fi
 
 mkdir -p "$(dirname "$LINK_OUT")"
 status=0
-lychee --config .lychee.toml --offline --no-progress \
+lychee --config .lychee.toml --offline --no-progress --include-fragments=anchor-only \
   --root-dir "$LINK_ROOT" --output "$LINK_OUT" \
   "$LINK_SITE/index.html" "${pages[@]}" || status=$?
 if [[ "$status" != 0 ]]; then

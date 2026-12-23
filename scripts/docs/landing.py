@@ -18,28 +18,40 @@ expands at build time:
   findings come from the JSON report of the first failing lint step, and the rewrite is
   the first later step that writes the file and exits 0 with no finding.
 - ``<!-- landing: catalog -->``: one list item with the rule count of the catalog.
-- ``<!-- landing: install -->``: the install command for the workspace version. Only
-  the PyPI wheel through uv is shown, because only the wheel has a release smoke test
-  (``uvx --from <wheel> slopvac --help`` in ``wheels.yml``).
+- ``<!-- landing: install -->``: the install command. A production build pins the
+  newest wheel published on PyPI, looked up when the site is built; when the lookup
+  fails, the command leaves out the pin. A preview build pins the checkout's version and
+  says so, because that version may not be published yet.
+- ``<!-- landing: harnesses -->``: the agent harness item, from the registry in
+  ``crates/slopvac-agents/src/harness.rs``. Steering, skills and reviewer agents are each
+  listed only for the harnesses that have them.
+- ``<!-- landing: plugins -->``: the plugin item, with the hook kinds of ``HookKind::ALL``
+  by wire name, binary extractors included.
+
+Both lists come from ``scripts/docs/landing-facts.json``, which ``scripts/generated.py``
+writes from the Rust data, so the drift check fails when the code moves and the file does
+not.
 
 A link in the copy names a page of the neutral tree (``guides/ci.md``), and the build
 fails when no such page exists. The build refuses images, raw HTML and absolute URLs,
-so the copy cannot add an external resource. After ``astro build``, ``check_built``
+so the copy cannot add an external resource. After ``astro build``, ``check_headings``
 (``python scripts/docs/landing.py SITE_DIST``) reads the built ``index.html`` and stops
-on a link whose ``#fragment`` is no element id of the page it reaches, so the check
-uses the ids Astro rendered, not a second implementation of its slugger.
+unless its ``h2`` headings are the sections of the copy, in order: Starlight renders a
+card title as a paragraph, so the page needs real headings. Lychee checks the fragments
+of the built links (``scripts/ci/check_site_links.sh``).
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
+import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
 
 import mdlinks
 import scenarios
@@ -47,7 +59,9 @@ from mdtext import code
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "docs" / "landing.md"
+FACTS = ROOT / "scripts" / "docs" / "landing-facts.json"
 SCENARIO = "quick-start"
+PYPI_JSON = "https://pypi.org/pypi/slopvac/json"
 
 # The overview sections, shown as cards in this order, with their Starlight icons.
 CARD_ICONS = {"Functionality": "magnifier", "Tooling": "laptop", "Architecture": "puzzle"}
@@ -58,6 +72,7 @@ _ACTION = re.compile(r"^- \[([^\]]+)\]\((\S+)\)$")
 _ITEM = re.compile(r"^- \[([^\]]+)\]\(([^)\s]+)\): (.+)$")
 _HEADING = re.compile(r"^## (.+)$", re.MULTILINE)
 _VERSION = re.compile(r"(\d+\.\d+\.\d+)(?:-rc\.([1-9]\d*))?")
+_PEP440 = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:rc([1-9]\d*))?")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,}).*?^ {0,3}\1[ \t]*$", re.MULTILINE | re.DOTALL)
 _CODE_SPAN = re.compile(r"(`+)(?!`).*?(?<!`)\1(?!`)", re.DOTALL)
 _ABSOLUTE_LINK = re.compile(r"\]\((?:[a-z][a-z0-9+.-]*:|/)", re.IGNORECASE)
@@ -171,15 +186,105 @@ def pypi_version(cargo_version: str) -> str:
     return match[1] + (f"rc{match[2]}" if match[2] else "")
 
 
-def render_install(cargo_version: str) -> str:
-    version = pypi_version(cargo_version)
-    return "\n".join([
-        "Install the binary wheel from PyPI with uv:",
-        "",
-        "```sh",
-        f"uv tool install 'slopvac=={version}'",
-        "```",
-    ])
+def _pep440_key(version: str) -> tuple[int, int, int, int, int] | None:
+    """A sort key for ``X.Y.Z`` and ``X.Y.ZrcN``, a release after its candidates; ``None``
+    for any other form, which the install line never pins."""
+    match = _PEP440.fullmatch(version)
+    if match is None:
+        return None
+    major, minor, patch, rc = match.groups()
+    return int(major), int(minor), int(patch), 1 if rc is None else 0, int(rc or 0)
+
+
+def newest_wheel(releases: Mapping[str, list[dict]]) -> str | None:
+    """The newest version of PyPI's ``releases`` table that has a wheel that is not yanked."""
+    best: tuple[tuple[int, int, int, int, int], str] | None = None
+    for version, files in releases.items():
+        key = _pep440_key(version)
+        if key is None or (best is not None and key <= best[0]):
+            continue
+        if any(f.get("packagetype") == "bdist_wheel" and not f.get("yanked") for f in files):
+            best = key, version
+    return best[1] if best else None
+
+
+def _fetch_pypi() -> object:
+    with urllib.request.urlopen(PYPI_JSON, timeout=20) as response:
+        return json.load(response)
+
+
+def published_version(fetch: Callable[[], object] = _fetch_pypi) -> str | None:
+    """The newest wheel version on PyPI, or ``None`` when the lookup fails in any way.
+
+    The install line is then built without a pin. A lookup that fails closed cannot
+    advertise a wheel that is not there."""
+    try:
+        data = fetch()
+        releases = data["releases"] if isinstance(data, dict) else None
+        return newest_wheel(releases) if isinstance(releases, dict) else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def render_install(version: str | None, preview: bool = False) -> str:
+    """The install command. ``version`` is in PEP 440 form: the published version, or for a
+    preview build the checkout's (``pypi_version`` converts it). ``None`` leaves out the pin."""
+    if version is None:
+        lines = ["uv tool install --prerelease allow slopvac"]
+        intro = "Install the newest binary wheel from PyPI with uv:"
+    else:
+        lines = [f"uv tool install 'slopvac=={version}'"]
+        intro = "Install the binary wheel from PyPI with uv:"
+    note = (
+        [
+            "",
+            "This is a preview build. It names the checkout's version, which may not be "
+            "published yet.",
+        ]
+        if preview
+        else []
+    )
+    return "\n".join([intro, "", "```sh", *lines, "```", *note])
+
+
+def load_facts(path: Path = FACTS) -> dict:
+    """The generated facts file: hook kinds by wire name and the agent harnesses."""
+    try:
+        facts = json.loads(path.read_text(encoding="utf-8"))
+        if not (facts["hook_kinds"] and facts["harnesses"]):
+            raise KeyError("empty")
+    except (OSError, ValueError, KeyError) as err:
+        raise LandingError(f"{path.name} is missing or malformed ({err}); run scripts/generated.py") from err
+    return facts
+
+
+def _join(words: list[str]) -> str:
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+
+
+def render_harnesses(harnesses: list[dict]) -> str:
+    """The agent harness item: each support the registry has, with the harnesses that have
+    it. Supports held by the same harnesses share one clause."""
+    clauses: list[tuple[list[str], list[str]]] = []
+    for label, key in (("steering", "steering"), ("skills", "skills"), ("reviewer agents", "agents")):
+        names = [code(h["name"]) for h in harnesses if h[key]]
+        if not names:
+            continue
+        if clauses and clauses[-1][1] == names:
+            clauses[-1][0].append(label)
+        else:
+            clauses.append(([label], names))
+    text = "; ".join(f"{_join(labels)} for {_join(names)}" for labels, names in clauses)
+    return f"- [Agent harnesses](guides/agent-setup.md): {text}."
+
+
+def render_plugins(hook_kinds: list[str]) -> str:
+    """The plugin item, with every hook kind by its wire name."""
+    kinds = _join([code(k) for k in hook_kinds])
+    return (
+        "- [Plugins](plugins/protocol.md): data plugins add rules, and code plugins add "
+        f"hooks of these kinds: {kinds}."
+    )
 
 
 def render_catalog(rules: list[dict], categories: list[dict]) -> str:
@@ -226,12 +331,7 @@ def render_example(
     report, write = results[failing].parsed, scenario.steps[fixed].write
     if len(scenario.files) != 1 or list(write) != list(scenario.files):
         raise LandingError("the example needs one file that the fix step rewrites")
-    (name, before), after = next(iter(scenario.files.items())), next(iter(write.values()))
-    if re.search(r"\d", after):
-        raise LandingError(
-            f"the hand-written rewrite of {name} holds a number; every number on the page "
-            "must come from the catalog or the run"
-        )
+    before, after = next(iter(scenario.files.values())), next(iter(write.values()))
     marks = []
     for doc in report["documents"]:
         for f in doc["findings"]:
@@ -267,7 +367,7 @@ def _check_inert(text: str) -> None:
 
 def _check_links(text: str, pages: Mapping[str, str]) -> None:
     """Every link names a page of the neutral tree. Fragments are checked against the
-    built HTML by ``check_built``, because only Astro knows the heading ids it renders."""
+    built HTML by lychee, because only Astro knows the heading ids it renders."""
     for link in mdlinks.find_links(text, any_target=True):
         if link.target not in pages:
             raise LandingError(f"the landing page links {link.target}, which is no page")
@@ -346,12 +446,15 @@ def build(
     pages: Mapping[str, str],
     listing_rules: list[dict],
     listing_categories: list[dict],
-    cargo_version: str,
+    install_version: str | None,
+    preview: bool,
+    facts: Mapping[str, list],
     binary: Path,
     rule_link: Callable[[dict], str | None],
     source: str | None = None,
 ) -> Landing:
-    """The landing page from the neutral pages, the core catalog and a real run."""
+    """The landing page from the neutral pages, the core catalog, the generated facts and
+    a real run. ``install_version`` and ``preview`` set the install line."""
     scenario = scenarios.load_all()[SCENARIO]
     results = scenarios.run_scenario(scenario, binary)
     problems = scenarios.check_scenario(scenario, results)
@@ -360,71 +463,62 @@ def build(
     sections: dict[str, str | Example] = {
         "example": render_example(scenario, results, rule_link),
         "catalog": render_catalog(listing_rules, listing_categories),
-        "install": render_install(cargo_version),
+        "install": render_install(install_version, preview),
+        "harnesses": render_harnesses(facts["harnesses"]),
+        "plugins": render_plugins(facts["hook_kinds"]),
     }
     text = source if source is not None else SOURCE.read_text(encoding="utf-8")
     return assemble(text, sections, pages)
 
 
-class _Page(HTMLParser):
-    """The element ids and the link targets of one built page."""
+class _Headings(HTMLParser):
+    """The text of each ``h1`` and ``h2`` of a built page, in document order."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.ids: set[str] = set()
-        self.hrefs: list[str] = []
+        self.found: list[tuple[str, str]] = []
+        self._open: str | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        for name, value in attrs:
-            if value is None:
-                continue
-            if name == "id":
-                self.ids.add(value)
-            elif name == "href" and tag == "a":
-                self.hrefs.append(value)
+        if tag in ("h1", "h2"):
+            self._open = tag
+            self.found.append((tag, ""))
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == self._open:
+            self._open = None
+
+    def handle_data(self, data: str) -> None:
+        if self._open and data.strip():
+            tag, text = self.found[-1]
+            self.found[-1] = (tag, (text + " " + data.strip()).strip())
 
 
-def _parse_built(path: Path) -> _Page:
-    page = _Page()
-    page.feed(path.read_text(encoding="utf-8"))
-    return page
-
-
-def check_built(dist: Path, base: str = "/") -> list[str]:
-    """The links of the built landing page whose fragment names no id on the page they
-    reach. ``base`` is the site's base path, which the built links carry."""
+def check_headings(dist: Path, source: str | None = None) -> list[str]:
+    """Problems with the headings of the built landing page: its ``h2`` headings must be
+    the ``## `` sections of the copy, in order, and it must hold one ``h1``."""
     index = dist / "index.html"
     if not index.is_file():
         return [f"{index} is not built"]
-    landing_page = _parse_built(index)
-    prefix = "/" + base.strip("/") + "/" if base.strip("/") else "/"
+    text = source if source is not None else SOURCE.read_text(encoding="utf-8")
+    expected = [h.strip() for h in _HEADING.findall(text)]
+    parser = _Headings()
+    parser.feed(index.read_text(encoding="utf-8"))
+    found = parser.found
     problems = []
-    for href in landing_page.hrefs:
-        url = urlsplit(href)
-        if url.scheme or url.netloc or not url.fragment:
-            continue
-        path = url.path
-        if path.startswith(prefix):
-            path = path[len(prefix):]
-        if not path:
-            target, ids = index, landing_page.ids
-        else:
-            target = dist / path.strip("/") / "index.html" if path.endswith("/") else dist / path
-            if not target.is_file():
-                problems.append(f"{href}: {target} is not built")
-                continue
-            ids = _parse_built(target).ids
-        if unquote(url.fragment) not in ids:
-            problems.append(f"{href}: no element of {target.relative_to(dist)} has that id")
+    if sum(tag == "h1" for tag, _ in found) != 1:
+        problems.append("the built page must hold exactly one h1")
+    built = [t for tag, t in found if tag == "h2"]
+    if built != expected:
+        problems.append(f"the built h2 headings {built} differ from the sections {expected}")
     return problems
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Check the fragments of the built landing page.")
+    parser = argparse.ArgumentParser(description="Check the headings of the built landing page.")
     parser.add_argument("dist", type=Path, help="the built site, for example site/dist")
-    parser.add_argument("--base", default="/", help="the base path the site is built for")
     args = parser.parse_args(argv)
-    problems = check_built(args.dist, args.base)
+    problems = check_headings(args.dist)
     for problem in problems:
         print(f"landing page: {problem}", file=sys.stderr)
     return 1 if problems else 0

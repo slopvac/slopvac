@@ -38,7 +38,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -868,11 +868,19 @@ def build(
     return pages
 
 
-def landing_page(pages: Mapping[str, str], listing: dict | None = None) -> landing.Landing:
+def landing_page(
+    pages: Mapping[str, str],
+    listing: dict | None = None,
+    install: str = "preview",
+    published: Callable[[], str | None] = landing.published_version,
+) -> landing.Landing:
     """The site's landing page, from ``docs/landing.md``, the rule listing and a real run.
 
-    ``pages`` maps each neutral page path to its text, so the landing page's links and
-    their fragments can be checked against the pages they name.
+    ``pages`` maps each neutral page path to its text, so the landing page's links can be
+    checked against the pages they name. ``install`` is ``"published"`` for a production
+    build, which pins the newest wheel on PyPI (``published`` looks it up) and leaves the
+    pin out when the lookup fails, or ``"preview"``, which pins the checkout's version and
+    says so.
     """
     listing = listing if listing is not None else rules_listing()
 
@@ -882,8 +890,11 @@ def landing_page(pages: Mapping[str, str], listing: dict | None = None) -> landi
         return path if plugin == "core" and path in pages else None
 
     categories = [c for c in listing["categories"] if c["plugin"] == "core"]
+    preview = install != "published"
+    version = landing.pypi_version(CORE_VERSION) if preview else published()
     return landing.build(
-        pages, page_rules(listing), categories, CORE_VERSION, slopvac_binary(), rule_link
+        pages, page_rules(listing), categories, version, preview, landing.load_facts(),
+        slopvac_binary(), rule_link,
     )
 
 
@@ -997,6 +1008,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="with --starlight, skip the landing page (for builds from test data)",
     )
+    parser.add_argument(
+        "--install",
+        choices=("preview", "published"),
+        default="preview",
+        help="with --starlight, the landing page's install version: the checkout's, "
+        "labelled a preview, or the newest wheel on PyPI (the Pages deploy)",
+    )
     args = parser.parse_args(argv)
     site = load_site(args.config)
     # --plugins-dir selects the whole pack set, so it leaves out the core pack of this checkout.
@@ -1023,7 +1041,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             if not args.no_landing:
                 try:
-                    starlight.write_home(landing_page(pages), args.starlight, site.api_version)
+                    starlight.write_home(
+                        landing_page(pages, install=args.install), args.starlight, site.api_version
+                    )
                 except landing.LandingError as err:
                     problems.append(f"landing page: {err}")
     for problem in problems:

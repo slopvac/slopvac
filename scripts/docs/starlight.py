@@ -147,7 +147,7 @@ def home_page(landing: Landing, api_version: str) -> str:
     """The landing page as a Starlight splash page in MDX, its hero in front matter.
 
     Front matter values are JSON strings, which YAML reads as they are. The overview
-    sections become ``Card``s in one ``CardGrid``, the read-next items ``LinkCard``s,
+    sections become cards with an ``h2`` title in one ``CardGrid``, the read-next items ``LinkCard``s,
     and the example a styled panel; other sections stay Markdown.
     """
     lines = [
@@ -171,7 +171,7 @@ def home_page(landing: Landing, api_version: str) -> str:
     lines += [
         "---",
         "",
-        "import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';",
+        "import { CardGrid, Icon, LinkCard } from '@astrojs/starlight/components';",
     ]
     grid_open = False
     for section in landing.sections:
@@ -181,11 +181,17 @@ def home_page(landing: Landing, api_version: str) -> str:
                 grid_open = True
             lines += [
                 "",
-                f"<Card title={_attr(section.heading)} icon={_attr(CARD_ICONS[section.heading])}>",
+                # Starlight's Card renders its title as a paragraph, so the card is plain
+                # markup with a real heading; site/src/styles/landing.css styles it.
+                '<article class="sv-card">',
+                f'<h2 class="sv-card-title"><Icon name={_attr(CARD_ICONS[section.heading])} '
+                f'class="sv-card-icon" size="1.333em" />{_html(section.heading)}</h2>',
+                '<div class="sv-card-body">',
                 "",
                 *(_item_markdown(i, api_version) for i in section.items),
                 "",
-                "</Card>",
+                "</div>",
+                "</article>",
             ]
             continue
         if grid_open:

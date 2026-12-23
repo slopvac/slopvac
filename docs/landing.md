@@ -24,14 +24,14 @@ slopvac reads Markdown and source comments, names the rule behind each weak phra
 - [Command line](cli/index.md): one binary for lint, explain, setup and review.
 - [Language server](cli/lsp.md): `slopvac lsp` shows findings in any editor with an LSP client.
 - [GitHub Action and CI](guides/ci.md): a workflow step that fails the job on a gate.
-- [Agent harnesses](guides/agent-setup.md): steering, a skill and a reviewer agent for Claude, Codex, Kiro and others.
+<!-- landing: harnesses -->
 - [Output formats](guides/output-formats.md): text, JSON, SARIF, JUnit, Checkstyle and more.
 
 ## Architecture
 
 <!-- landing: catalog -->
 - [Engine](genres/index.md): parses each file into prose blocks, detects its genre and applies the rules for it.
-- [Plugins](plugins/protocol.md): data plugins add rules, and code plugins add taggers, extractors, fixers, scorers, reporters, model providers and harness recipes.
+<!-- landing: plugins -->
 - [SDKs](guides/writing-plugins.md): Rust, Python and TypeScript SDKs share one Rust driver for the plugin protocol.
 
 ## Install

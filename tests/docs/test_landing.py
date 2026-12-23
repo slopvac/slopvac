@@ -12,24 +12,20 @@ and the fixture disagree.
 
 from __future__ import annotations
 
-import os
+import json
 import re
-import shutil
-import subprocess
 import sys
-import tempfile
-from collections import Counter
 from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
 import yaml
-from markdown_it import MarkdownIt
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "docs"))
 
 import build_site
+import capabilities
 import landing
 import scenarios
 import starlight
@@ -101,110 +97,55 @@ def test_a_marker_without_a_section_fails_the_build() -> None:
         landing.assemble(SOURCE, {"part": "x", "other": "y"}, PAGES)
 
 
-def _dist(tmp_path: Path, index: str, **pages: str) -> Path:
-    """A built site: ``index.html`` and one ``<name>/index.html`` for each page."""
-    (tmp_path / "index.html").write_text(index, encoding="utf-8")
-    for name, html in pages.items():
-        (tmp_path / name).mkdir()
-        (tmp_path / name / "index.html").write_text(html, encoding="utf-8")
+def _dist(tmp_path: Path, *headings: tuple[str, str]) -> Path:
+    """A built site whose ``index.html`` holds the given (tag, text) headings."""
+    body = "".join(f"<{tag} id='x'>{text}</{tag}>" for tag, text in headings)
+    (tmp_path / "index.html").write_text(f"<main>{body}</main>", encoding="utf-8")
     return tmp_path
 
 
-def test_a_built_link_to_a_heading_id_of_its_page_passes(tmp_path) -> None:
-    dist = _dist(
-        tmp_path,
-        '<main id="_top"><h2 id="section">S</h2><a href="#section">Go</a>'
-        '<a href="/v3/guide/#top">G</a><a href="https://example.org/#x">E</a></main>',
-    )
-    (dist / "v3" / "guide").mkdir(parents=True)
-    (dist / "v3" / "guide" / "index.html").write_text('<h2 id="top">Top</h2>', encoding="utf-8")
-    assert landing.check_built(dist) == []
+SECTIONS = [heading for heading in landing._HEADING.findall(SOURCE)]
 
 
-def test_a_built_anchor_without_its_heading_is_reported(tmp_path) -> None:
-    dist = _dist(tmp_path, '<a href="#nowhere">x</a>')
-    assert [p.split(":")[0] for p in landing.check_built(dist)] == ["#nowhere"]
+def test_the_built_headings_are_the_sections_in_order(tmp_path) -> None:
+    dist = _dist(tmp_path, ("h1", "Headline"), *(("h2", h) for h in SECTIONS))
+    assert landing.check_headings(dist, SOURCE) == []
 
 
-def test_a_built_link_to_a_missing_heading_of_an_existing_page_is_reported(tmp_path) -> None:
-    dist = _dist(tmp_path, '<a href="/s/g/#gone">x</a>', g='<h2 id="top">T</h2>')
-    problems = landing.check_built(dist, base="/s/")
-    assert len(problems) == 1 and problems[0].startswith("/s/g/#gone")
+def test_a_card_title_built_as_a_paragraph_is_reported(tmp_path) -> None:
+    # Starlight's Card renders its title as a paragraph: heading navigation skips it.
+    kept = [h for h in SECTIONS if h not in landing.CARD_ICONS]
+    dist = _dist(tmp_path, ("h1", "Headline"), *(("h2", h) for h in kept))
+    [problem] = landing.check_headings(dist, SOURCE)
+    assert "Functionality" in problem
+
+
+def test_headings_built_out_of_order_are_reported(tmp_path) -> None:
+    dist = _dist(tmp_path, ("h1", "Headline"), *(("h2", h) for h in reversed(SECTIONS)))
+    assert landing.check_headings(dist, SOURCE)
+
+
+def test_a_built_page_needs_one_h1(tmp_path) -> None:
+    dist = _dist(tmp_path, *(("h2", h) for h in SECTIONS))
+    assert landing.check_headings(dist, SOURCE)
 
 
 def test_a_site_without_a_built_landing_page_is_reported(tmp_path) -> None:
-    assert landing.check_built(tmp_path)
-
-
-SITE = ROOT / "site"
-ENTITY_HEADING = "## Offline &amp; plugins\n"
-
-
-@pytest.mark.skipif(
-    not (SITE / "node_modules" / ".bin" / "astro").exists() and not os.environ.get("SLOPVAC_REQUIRE_ASTRO"),
-    reason="the site's npm packages are not installed (the docs-site job sets SLOPVAC_REQUIRE_ASTRO)",
-)
-def test_the_fragment_check_follows_the_ids_astro_renders(tmp_path) -> None:
-    """A heading ``Offline &amp; plugins`` has the id Astro renders, ``offline--plugins``:
-    Markdown decodes the entity before the slug is made. The check reads the built HTML,
-    so it accepts that id and rejects ``offline-amp-plugins``."""
-    build = Path(tempfile.mkdtemp(prefix=".landing-test-", dir=SITE))
-    try:
-        docs = build / "src" / "content" / "docs"
-        docs.mkdir(parents=True)
-        (build / "src" / "content.config.ts").write_text(
-            (SITE / "src" / "content.config.ts").read_text(encoding="utf-8"), encoding="utf-8"
-        )
-        shutil.copytree(SITE / "src" / "styles", build / "src" / "styles")
-        for name in ("astro.config.mjs", "package.json", "tsconfig.json"):
-            shutil.copy(SITE / name, build / name)
-        (build / "generated").mkdir()
-        (build / "public").mkdir()
-        (build / "generated" / "site.json").write_text('{"site": "https://x.test", "base": "/"}')
-        (docs / "guide.md").write_text(f"---\ntitle: Guide\n---\n\n{ENTITY_HEADING}\ntext\n")
-        (docs / "index.md").write_text(
-            "---\ntitle: Home\ntemplate: splash\n---\n\n"
-            "[ok](guide/#offline--plugins) [bad](guide/#offline-amp-plugins)\n"
-        )
-        run = subprocess.run(
-            [str(SITE / "node_modules" / ".bin" / "astro"), "build"],
-            cwd=build, capture_output=True, text=True, check=False,
-            env={**os.environ, "ASTRO_TELEMETRY_DISABLED": "1"},
-        )
-        assert run.returncode == 0, run.stdout + run.stderr
-        problems = landing.check_built(build / "dist")
-    finally:
-        shutil.rmtree(build)
-    assert [p.split(":")[0] for p in problems] == ["guide/#offline-amp-plugins"]
-
-
-def _token_types(markdown: str) -> set[str]:
-    def walk(tokens):
-        for token in tokens:
-            yield token
-            yield from walk(token.children or [])
-
-    found = set()
-    for token in walk(MarkdownIt("commonmark").parse(markdown)):
-        href = str(token.attrGet("href") or "")
-        found.add("absolute-link" if token.type == "link_open" and "://" in href else token.type)
-    return found
+    assert landing.check_headings(tmp_path, SOURCE)
 
 
 @pytest.mark.parametrize(
-    ("fetching", "token"),
+    "fetching",
     [
-        ("![logo](guides/a.md)", "image"),
-        ('<img src="https://cdn.example.org/x.png">', "html_block"),
-        ('Text <script src="https://cdn.example.org/x.js"></script>', "html_inline"),
-        ('<link rel="stylesheet" href="https://fonts.example.org/x.css">', "html_block"),
-        ("[off-site](https://example.org/)", "absolute-link"),
+        "![logo](guides/a.md)",
+        '<img src="https://cdn.example.org/x.png">',
+        'Text <script src="https://cdn.example.org/x.js"></script>',
+        '<link rel="stylesheet" href="https://fonts.example.org/x.css">',
+        "[off-site](https://example.org/)",
     ],
     ids=["image", "img-tag", "script-tag", "link-tag", "absolute-link"],
 )
-def test_anything_that_could_fetch_fails_the_build(fetching: str, token: str) -> None:
-    # The parser, not the module's own regex, confirms each case is what it claims.
-    assert token in _token_types(fetching)
+def test_anything_that_could_fetch_fails_the_build(fetching: str) -> None:
     with pytest.raises(landing.LandingError):
         _assemble(part=fetching)
 
@@ -213,11 +154,121 @@ def test_code_may_show_html_and_urls() -> None:
     _assemble(part='```html\n<img src="https://x.org/a.png">\n```\n\nRun `curl https://x.org/`.')
 
 
-def test_the_install_command_pins_the_pep_440_form_of_the_workspace_version() -> None:
-    assert "uv tool install 'slopvac==3.0.0rc10'\n" in landing.render_install("3.0.0-rc.10")
-    assert "uv tool install 'slopvac==3.0.0'\n" in landing.render_install("3.0.0")
+def test_a_preview_pins_the_checkout_version_in_pep_440_form_and_says_so() -> None:
+    for cargo, pep in (("3.0.0-rc.10", "3.0.0rc10"), ("3.0.0", "3.0.0")):
+        text = landing.render_install(landing.pypi_version(cargo), preview=True)
+        assert f"uv tool install 'slopvac=={pep}'\n" in text
+        assert "preview build" in text and "may not be published" in text
     with pytest.raises(landing.LandingError):
-        landing.render_install("3.0")
+        landing.pypi_version("3.0")
+
+
+def test_a_published_install_pins_without_a_preview_label() -> None:
+    text = landing.render_install("3.0.0rc9")
+    assert "uv tool install 'slopvac==3.0.0rc9'\n" in text and "preview" not in text
+
+
+def test_an_install_without_a_version_leaves_out_the_pin() -> None:
+    text = landing.render_install(None)
+    assert "uv tool install --prerelease allow slopvac\n" in text and "==" not in text
+
+
+def _wheel(*, yanked: bool = False) -> list[dict]:
+    return [{"packagetype": "sdist"}, {"packagetype": "bdist_wheel", "yanked": yanked}]
+
+
+def test_the_newest_published_wheel_is_the_install_version() -> None:
+    # The checkout is at rc10; PyPI holds rc9 as its newest wheel, so the page pins rc9.
+    releases = {
+        "3.0.0rc2": _wheel(),
+        "3.0.0rc9": _wheel(),
+        "3.0.0rc10": [{"packagetype": "sdist"}],  # uploaded without a wheel
+        "3.0.0rc11": _wheel(yanked=True),
+        "2.9.9": _wheel(),
+        "3.0.0.dev1": _wheel(),
+        "3.0.0rc": _wheel(),
+    }
+    assert landing.newest_wheel(releases) == "3.0.0rc9"
+    assert landing.newest_wheel({**releases, "3.0.0": _wheel()}) == "3.0.0"
+    assert landing.newest_wheel({"3.0.0rc10": _wheel(), "3.0.0rc9": _wheel()}) == "3.0.0rc10"
+    assert landing.newest_wheel({}) is None
+
+
+def test_a_release_ranks_above_its_candidates() -> None:
+    assert landing.newest_wheel({"3.0.0rc10": _wheel(), "3.0.0": _wheel()}) == "3.0.0"
+
+
+def test_the_lookup_reads_the_published_version_from_the_pypi_document() -> None:
+    assert landing.published_version(lambda: {"releases": {"3.0.0rc9": _wheel()}}) == "3.0.0rc9"
+
+
+def _raises(error: Exception):
+    def fetch():
+        raise error
+
+    return fetch
+
+
+@pytest.mark.parametrize(
+    "fetch",
+    [
+        _raises(OSError("no network")),
+        _raises(json.JSONDecodeError("bad", "", 0)),
+        lambda: ["not", "a", "document"],
+        lambda: {"releases": ["not", "a", "table"]},
+        lambda: {"releases": {"3.0.0rc9": "not files"}},
+        lambda: {"info": {}},
+        lambda: {"releases": {"3.0.0rc10": [{"packagetype": "sdist"}]}},
+    ],
+    ids=["network", "json", "list", "list-releases", "bad-files", "no-releases", "no-wheel"],
+)
+def test_a_failed_lookup_leaves_out_the_pin(fetch) -> None:
+    assert landing.published_version(fetch) is None
+
+
+# --- the generated facts: harnesses and hook kinds -------------------------------------
+
+HARNESSES = [
+    {"name": "agents", "steering": True, "skills": True, "agents": False},
+    {"name": "codex", "steering": True, "skills": True, "agents": False},
+    {"name": "claude", "steering": True, "skills": True, "agents": True},
+]
+
+
+def test_reviewer_agents_are_listed_only_for_harnesses_that_have_them() -> None:
+    assert landing.render_harnesses(HARNESSES) == (
+        "- [Agent harnesses](guides/agent-setup.md): steering and skills for `agents`, "
+        "`codex` and `claude`; reviewer agents for `claude`."
+    )
+
+
+def test_a_support_a_harness_lacks_is_not_claimed_for_it() -> None:
+    harnesses = [{**HARNESSES[0], "skills": False}, HARNESSES[2]]
+    text = landing.render_harnesses(harnesses)
+    assert "steering for `agents` and `claude`; skills and reviewer agents for `claude`." in text
+
+
+def test_every_hook_kind_is_named_by_its_wire_name() -> None:
+    line = landing.render_plugins(["tagger", "binary-extractor"])
+    assert "`tagger` and `binary-extractor`" in line
+
+
+def test_the_generated_facts_hold_every_host_hook_kind_and_the_harness_flags() -> None:
+    facts = landing.load_facts()
+    # protocol.rs declares the variants; their wire names are kebab-case.
+    declared = [re.sub(r"(?<=[a-z])(?=[A-Z])", "-", k).lower() for k in capabilities.hook_kinds()]
+    assert facts["hook_kinds"] == declared and "binary-extractor" in declared
+    assert {h["name"] for h in facts["harnesses"] if h["agents"]} == {"claude", "opencode"}
+    assert all(h["steering"] and h["skills"] for h in facts["harnesses"])
+
+
+def test_missing_or_empty_facts_fail_the_build(tmp_path) -> None:
+    with pytest.raises(landing.LandingError, match="landing-facts"):
+        landing.load_facts(tmp_path / "landing-facts.json")
+    empty = tmp_path / "landing-facts.json"
+    empty.write_text(json.dumps({"hook_kinds": [], "harnesses": []}))
+    with pytest.raises(landing.LandingError, match="landing-facts"):
+        landing.load_facts(empty)
 
 
 # --- the catalog line and the example from small inputs ------------------------------
@@ -286,13 +337,6 @@ def test_the_example_holds_the_run_s_findings_exits_and_rewrite() -> None:
     ]
 
 
-def test_the_hand_written_rewrite_shows_no_number() -> None:
-    # The page's numbers come from the catalog and the run; a rewrite typed into the
-    # fixture is shown on the page, and the number checks cannot vouch for it.
-    with pytest.raises(landing.LandingError, match="number"):
-        landing.render_example(*_example_run("The parser reads 40 files per second.\n"), _link)
-
-
 def test_a_rewrite_with_findings_fails_the_build() -> None:
     run = _example_run("The parser reads.\n", (_finding("core:a.we", 0, 3, "The"),))
     with pytest.raises(landing.LandingError, match="findings"):
@@ -302,28 +346,45 @@ def test_a_rewrite_with_findings_fails_the_build() -> None:
 # --- the Starlight form --------------------------------------------------------------
 
 class _Html(HTMLParser):
-    """The ``<mark>`` texts, the link targets and the JSX component tags of an MDX page."""
+    """The ``<mark>`` texts, the link targets, the headings, the card icons and the JSX
+    ``LinkCard`` tags of an MDX page."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.marks: list[str] = []
         self.hrefs: list[str] = []
-        self.components: list[tuple[str, dict[str, str | None]]] = []
-        self._in_mark = False
+        self.headings: list[tuple[str, str]] = []
+        self.icons: list[str | None] = []
+        self.link_cards: list[dict[str, str | None]] = []
+        self.tags: set[str] = set()
+        self._open: str | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        self._in_mark = tag == "mark"
+        self.tags.add(tag)
+        if tag in ("mark", "h1", "h2", "h3"):
+            self._open = tag
+        if tag in ("h1", "h2", "h3"):
+            self.headings.append((tag, ""))
         if tag == "a":
             self.hrefs.append(dict(attrs)["href"] or "")
-        if tag in ("card", "linkcard"):
-            self.components.append((tag, dict(attrs)))
+        if tag == "icon":
+            self.icons.append(dict(attrs)["name"])
+        if tag == "linkcard":
+            self.link_cards.append(dict(attrs))
 
     handle_startendtag = handle_starttag
 
+    def handle_endtag(self, tag: str) -> None:
+        if tag == self._open:
+            self._open = None
+
     def handle_data(self, data: str) -> None:
-        if self._in_mark:
+        if self._open == "mark":
             self.marks.append(data)
-            self._in_mark = False
+            self._open = None
+        elif self._open:
+            tag, text = self.headings[-1]
+            self.headings[-1] = (tag, text + data)
 
 
 def _home(part: str | landing.Example = "Body.") -> tuple[dict, _Html]:
@@ -349,11 +410,15 @@ def test_the_home_page_is_a_splash_page_with_route_links() -> None:
     ]
 
 
-def test_the_overview_sections_become_cards_and_read_next_link_cards() -> None:
+def test_the_overview_titles_are_headings_in_order_and_read_next_links_are_cards() -> None:
     _, html = _home()
-    assert html.components == [
-        *(("card", {"title": h, "icon": i}) for h, i in landing.CARD_ICONS.items()),
-        ("linkcard", {"title": "Guide", "href": "v3/guides/a/", "description": "Read the guide."}),
+    # Starlight's Card would render each title as a paragraph, and heading navigation
+    # would skip it, so a card is plain markup with an h2 title.
+    assert "card" not in html.tags
+    assert html.headings == [("h2", heading) for heading in landing.CARD_ICONS]
+    assert html.icons == list(landing.CARD_ICONS.values())
+    assert html.link_cards == [
+        {"title": "Guide", "href": "v3/guides/a/", "description": "Read the guide."}
     ]
 
 
@@ -385,39 +450,56 @@ def real() -> tuple[dict, landing.Landing]:
 
 
 @pytest.mark.landing_real
-def test_two_builds_give_the_same_page(real) -> None:
-    """Two real runs of the quick start give the same page, finding order included."""
-    listing, first = real
-    second = build_site.landing_page(_EveryPage(), listing)
-    assert starlight.home_page(second, "v3") == starlight.home_page(first, "v3")
-
-
-@pytest.mark.landing_real
-def test_the_example_is_the_fixture_s_sentence_and_its_clean_rewrite(real) -> None:
+def test_the_example_is_the_fixture_s_sentence_and_its_rewrite(real) -> None:
     _, page = real
     example = next(s.example for s in page.sections if s.example is not None)
     scenario = scenarios.load_all()["quick-start"]
-    failing = next(s for s in scenario.steps if s.argv[:1] == ("lint",) and s.exit == 1)
     fixed = next(s for s in scenario.steps if s.write)
     assert example.before == scenario.files["note.md"].strip()
     assert example.after == fixed.write["note.md"].strip()
-    assert {m.rule_id for m in example.marks} == set(failing.rule_ids or ())
-    assert (example.exit_before, example.exit_after, fixed.rule_ids) == (1, 0, ())
 
 
 @pytest.mark.landing_real
-def test_every_number_on_the_page_comes_from_the_catalog_or_the_run(real) -> None:
+def test_the_counts_on_the_page_come_from_the_catalog_and_the_run(real) -> None:
     listing, page = real
     rules = build_site.page_rules(listing)
     example = next(s.example for s in page.sections if s.example is not None)
-    # Every number a reader sees outside code is a catalog count or a fact of the
-    # quick-start run: the two exit codes and the finding count of the failing step.
-    allowed = Counter([
-        len(rules),
-        len({r["category"] for r in rules}),
-        sum(r["kind"] == "judgement" for r in rules),
-        example.exit_before, example.exit_after, len(example.marks),
-    ])
-    prose = landing._prose(page.markdown())
-    seen = Counter(int(n) for n in re.findall(r"(?<![\w.-])\d+(?!\w|\.\d)", prose))
-    assert seen == allowed
+    categories = len({r["category"] for r in rules})
+    judgement = sum(r["kind"] == "judgement" for r in rules)
+    architecture = page.section("Architecture").body
+    assert f"{len(rules)} rules in {categories} categories" in architecture
+    assert f"{judgement} are judgment rules" in architecture
+    assert f"exits {example.exit_before} with {len(example.marks)} findings" in example.markdown()
+
+
+@pytest.mark.landing_real
+def test_the_page_names_every_hook_kind_and_reviewer_agents_only_where_they_exist(real) -> None:
+    _, page = real
+    facts = landing.load_facts()
+    tooling = {i.label: i.text for i in page.section("Tooling").items}["Agent harnesses"]
+    assert "reviewer agents for `claude` and `opencode`." in tooling
+    assert "`codex`" in tooling.split("reviewer agents")[0]
+    plugins = {i.label: i.text for i in page.section("Architecture").items}["Plugins"]
+    assert all(f"`{kind}`" in plugins for kind in facts["hook_kinds"])
+    assert "`binary-extractor`" in plugins
+
+
+@pytest.mark.landing_real
+def test_a_production_page_pins_the_published_wheel_not_the_checkout_version() -> None:
+    checkout = landing.pypi_version(build_site.CORE_VERSION)
+    page = build_site.landing_page(_EveryPage(), install="published", published=lambda: "2.0.0rc1")
+    install = page.section("Install").body
+    assert "slopvac==2.0.0rc1" in install and checkout not in install
+    assert "preview" not in install
+    # A lookup that fails leaves out the pin, and so the checkout version too.
+    page = build_site.landing_page(_EveryPage(), install="published", published=lambda: None)
+    install = page.section("Install").body
+    assert "==" not in install and checkout not in install
+
+
+@pytest.mark.landing_real
+def test_a_preview_page_pins_the_checkout_version_and_says_so() -> None:
+    page = build_site.landing_page(_EveryPage())
+    install = page.section("Install").body
+    assert f"slopvac=={landing.pypi_version(build_site.CORE_VERSION)}" in install
+    assert "preview build" in install

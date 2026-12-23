@@ -332,6 +332,9 @@ docs-site:
   - 'docs/site-lint.toml'
   # The gates of the recipe guide: the host tests that open each section.
   - 'docs/host-gates.toml'
+  # The landing page's copy; scripts/docs/landing.py and its generated facts are under
+  # scripts/docs/.
+  - 'docs/landing.md'
   # The link checks read it.
   - '.lychee.toml'
   - 'scripts/docs/**'

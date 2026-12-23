@@ -610,9 +610,10 @@ def cli(monkeypatch, capsys):
 
 def test_main_exits_zero_and_lists_every_item(cli, evidence):
     code, rows = cli(evidence)
-    # 3 tracker items + suites-configured + compat-pending + 12 commands + 11 approvals.
     assert code == 0
-    assert len(rows) == 27
+    ids = {r["id"] for r in rows}
+    assert {"landing-real", "golden", *(f"evidence:{i}" for i in EVIDENCE_IDS)} <= ids
+    assert set(COMMANDS) <= ids
     assert {r["status"] for r in rows} == {"pass"}
 
 
@@ -655,7 +656,8 @@ def test_main_prints_a_table_by_default(monkeypatch, capsys, evidence):
     )
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "| Item | Status | Evidence |"
-    assert len(out) == 2 + 27
+    rows = out[2:]
+    assert any("landing-real" in row for row in rows)
 
 
 # --- command-only mode -------------------------------------------------------

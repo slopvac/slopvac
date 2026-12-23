@@ -150,6 +150,17 @@ ENTRIES: tuple[Entry, ...] = (
         ),
         outputs=("release-please-config.json", ".release-please-manifest.json"),
     ),
+    # The facts the landing page states about the code: the hook kinds by wire name and what
+    # each agent harness supports. The example reads `HookKind::ALL` and `HARNESSES`.
+    Entry(
+        "landing-facts",
+        (
+            "cargo", "run", "--quiet", "--locked", "-p", "slopvac",
+            "--example", "landing-facts", "--", "scripts/docs/landing-facts.json",
+        ),
+        inputs=("crates", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml"),
+        outputs=("scripts/docs/landing-facts.json",),
+    ),
     Entry(
         "ci-workspace",
         (*UV_PY, "scripts/ci/rust_test_filter.py", "--write-fixture", "tests/fixtures/ci-workspace.json"),

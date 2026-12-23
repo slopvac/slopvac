@@ -1,4 +1,4 @@
-"""The docs-site link gate must fail on a broken link in a nested page, at both bases."""
+"""The docs-site link gate must fail on a broken link or anchor, at both bases."""
 
 from __future__ import annotations
 
@@ -39,6 +39,8 @@ def _site(
     nested.mkdir(parents=True)
     (dist / "index.html").write_text(f'<a href="{prefix}{home}">v3</a>')
     (dist / "v3" / "index.html").write_text("<p>section index</p>")
+    (dist / "v3" / "guide").mkdir()
+    (dist / "v3" / "guide" / "index.html").write_text('<h2 id="present">Present</h2>')
     (nested / "page.html").write_text(f'<a href="{prefix}{target}">link</a>')
     root.mkdir()
     if prefix:
@@ -80,6 +82,20 @@ def test_a_broken_link_on_the_landing_page_fails_the_check(tmp_path, prefix):
     result = _check(tmp_path, prefix, "/v3/index.html", home="/v3/gone/")
     assert result.returncode != 0, result.stdout + result.stderr
     assert "gone" in result.stderr
+
+
+@pytest.mark.parametrize("prefix", ["/slopvac", ""], ids=["pages-base", "root-base"])
+def test_a_landing_link_to_a_missing_anchor_of_a_built_page_fails_the_check(tmp_path, prefix):
+    # The anchor is an id Astro would have to generate; the page is there, the id is not.
+    result = _check(tmp_path, prefix, "/v3/index.html", home="/v3/guide/index.html#absent")
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "absent" in result.stderr
+
+
+@pytest.mark.parametrize("prefix", ["/slopvac", ""], ids=["pages-base", "root-base"])
+def test_a_landing_link_to_an_anchor_of_a_built_page_passes_the_check(tmp_path, prefix):
+    result = _check(tmp_path, prefix, "/v3/index.html", home="/v3/guide/index.html#present")
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 @pytest.mark.parametrize("prefix", ["/slopvac", ""], ids=["pages-base", "root-base"])
