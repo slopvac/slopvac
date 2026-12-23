@@ -1,7 +1,7 @@
 //! Every Node-API item of the addon. The `#[napi]` macros and the thread-safe function emit
 //! `unsafe`, so this module alone allows it (docs/engineering.md, approved departures). The
 //! module writes no `unsafe` block: everything here goes through napi-rs's safe API, and its one
-//! hand-written `unsafe` is the declaration of `_exit`, the process exit of [`stdio`].
+//! hand-written `unsafe` is the declaration of `_exit`, the process exit of `stdio`.
 #![allow(
     unsafe_code,
     reason = "the napi-rs macros expand to unsafe Node-API calls, and `_exit` is a C declaration"
@@ -160,7 +160,7 @@ pub fn take_stdout() -> napi::Result<()> {
 /// for each handler call. It returns at once: the driver runs on threads of its own. When the
 /// host is done it records status 0 after `shutdown` and 1 otherwise and calls `exit` on the
 /// JavaScript thread, which must call [`exit_process`]. When that thread has not claimed the
-/// exit within [`stdio::EXIT_GRACE`], because a handler blocks it, a native thread ends the
+/// exit within `stdio::EXIT_GRACE`, because a handler blocks it, a native thread ends the
 /// process with the same status through `_exit`.
 ///
 /// # Errors
