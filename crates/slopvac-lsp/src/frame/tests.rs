@@ -49,7 +49,7 @@ impl BufRead for Counting<'_> {
 }
 
 #[rstest]
-#[case::over_the_cap("Content-Length: 67108865\r\n\r\n", FrameError::TooLarge)]
+#[case::over_the_cap("Content-Length: 68157441\r\n\r\n", FrameError::TooLarge)]
 #[case::oom("Content-Length: 3000000000\r\n\r\n", FrameError::TooLarge)]
 #[case::u64_max("Content-Length: 18446744073709551615\r\n\r\n", FrameError::TooLarge)]
 #[case::overflow(
@@ -74,9 +74,9 @@ fn a_huge_claim_is_refused_before_any_body_byte(#[case] head: &str, #[case] want
 
 #[test]
 fn exactly_the_cap_passes_the_header_check() {
-    assert_eq!(MAX_FRAME_BYTES, 64 * 1024 * 1024);
+    assert_eq!(MAX_FRAME_BYTES, 65 * 1024 * 1024);
     // The body is absent, so the frame ends short: the header check let the claim through.
-    let err = read(b"Content-Length: 67108864\r\n\r\n").unwrap_err();
+    let err = read(b"Content-Length: 68157440\r\n\r\n").unwrap_err();
     assert_eq!(err, FrameError::ShortBody);
 }
 

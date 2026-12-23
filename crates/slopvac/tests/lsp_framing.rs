@@ -134,7 +134,7 @@ fn exit_without_shutdown_still_exits_one() {
 #[test]
 fn a_hostile_length_before_the_handshake_is_a_protocol_error() {
     for length in [
-        "67108865",
+        "68157441",
         "3000000000",
         "18446744073709551615",
         "18446744073709551616",

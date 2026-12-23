@@ -20,6 +20,9 @@ so that is command injection. This script rewrites the generated text:
   script piped into a shell, and the generator fails if any such pipeline remains;
 * the binary dist builds is checked for test seams before it is attested
   (`scripts/ci/check_release_test_seams.py`);
+* the packaged binary is run before it is attested, and must link
+  `core:ai-residue.chat-leakage` to its published docs page
+  (`scripts/ci/check_release_docs_base.py`);
 * the shell installer is rewritten by `scripts/release/patch_installer.py` before it is
   uploaded: it fails closed when no checksum can be verified, takes its download location
   from `--download-url` only, and ignores the download-URL environment variables;
@@ -363,7 +366,7 @@ def harden(text: str) -> str:
     text = _add_sign_job(text)
     text = _replace_once(text, _BUILD_OLD, _BUILD_NEW, "build artifacts step")
     text = _replace_once(text, _DIST_ARGS_OLD, _DIST_ARGS_NEW, "dist_args expression")
-    text = _replace_once(text, _ATTEST_OLD, _SEAM_STEP + _ATTEST_OLD, "attest step")
+    text = _replace_once(text, _ATTEST_OLD, _SEAM_STEP + _DOCS_BASE_STEP + _ATTEST_OLD, "attest step")
     for run, what in _COMMAND_RUNS:
         first, _, rest = run.partition("\n")
         text = _replace_once(text, run, first + _ZIZMOR_WHY + rest, what)
@@ -421,6 +424,27 @@ _BUILD_NEW = (
 # dist_args is a space-separated flag list; bash splits `$DIST_ARGS` the way the inline
 # expression was split, but the value no longer sits inside the script text.
 _ATTEST_OLD = "      - name: Attest\n"
+# The binary a release ships must link each rule to its published docs page. This step runs
+# every `dist`-profile binary dist just built, before the attest, sign and upload steps, and a
+# missing binary fails the step, so the check cannot pass on nothing.
+_DOCS_BASE_STEP = """\
+      - name: Check the release binary links the published docs
+        shell: bash
+        run: |
+          set -euo pipefail
+          list="$(mktemp)"
+          find target -type f -path '*/dist/slopvac' -print0 > "$list"
+          found=0
+          while IFS= read -r -d '' binary; do
+            found=1
+            python3 scripts/ci/check_release_docs_base.py "$binary"
+          done < "$list"
+          rm -f "$list"
+          if [[ "$found" == 0 ]]; then
+            echo "::error::dist built no slopvac binary under target/" >&2
+            exit 1
+          fi
+"""
 # The binary a release ships must not carry a test seam. Each `dist`-profile binary dist just
 # built is checked, and a missing binary fails the step, so the check cannot pass on nothing.
 _SEAM_STEP = """\

@@ -478,6 +478,9 @@ pub struct Engine {
     /// Active rules the engine cannot run. Each document is told about those that apply to it.
     not_run: Vec<NotRun>,
     categories: std::collections::BTreeMap<CategoryName, CategoryInfo>,
+    /// The categories with no active rule after resolution, each with the weight it would
+    /// carry: they weigh 0 in the score. A diagram checker's active rule restores its weight.
+    idle: std::collections::BTreeMap<CategoryName, f64>,
     /// How RST files are read, and the adapter built from it. The adapter finds its
     /// interpreter on the first file.
     rst_options: RstOptions,
@@ -844,6 +847,7 @@ impl Engine {
             running: HashSet::new(),
             not_run: Vec::new(),
             categories: std::collections::BTreeMap::new(),
+            idle: std::collections::BTreeMap::new(),
             rst_options: RstOptions::from_env(),
             rst: RstAdapter::new(RstOptions::from_env()),
             binary: crate::binary::Extractors::builtin(),
@@ -1013,6 +1017,11 @@ impl Engine {
             let key = id.as_str().to_owned();
             self.catalog.insert(key.clone(), Catalog::Diagram);
             if let Level::On(severity) = level_of(&self.settings, &id, &category, severity) {
+                if let Some(weight) = self.idle.remove(&category)
+                    && let Some(info) = self.categories.get_mut(&category)
+                {
+                    info.weight = weight;
+                }
                 self.running.insert(key);
                 self.diagram_rules
                     .insert(id, ActiveDiagram { severity, at: None });
@@ -1043,10 +1052,17 @@ impl Engine {
                 owner.insert(rule.id(), s);
             }
         }
+        let mut active: HashSet<CategoryName> = HashSet::new();
+        // The categories whose weight a style or config sets: an explicit weight wins over
+        // inactivity, so the `core:legacy-*` styles keep the 2.x weights.
+        let mut weighted: HashSet<CategoryName> = HashSet::new();
         for (s, set) in self.sets.iter().enumerate() {
             for (c, category) in set.categories().iter().enumerate() {
                 let name = CategoryName::of(set.pack(), category.id());
                 let meta = self.settings.categories.get(&name);
+                if meta.is_some_and(|d| d.weight.is_some()) {
+                    weighted.insert(name.clone());
+                }
                 let info = CategoryInfo {
                     weight: match meta.and_then(|d| d.level) {
                         Some(Level::Off) => 0.0,
@@ -1079,6 +1095,9 @@ impl Engine {
                     else {
                         continue;
                     };
+                    // Active after the style, profile and per-rule levels: `applies_to`
+                    // narrows where it runs, not whether its category counts.
+                    active.insert(name.clone());
                     if let Some(applies) = &rule.applies_to {
                         let mode = self.settings.mode.apply_mode();
                         if applies.modes.as_ref().is_some_and(|m| !m.contains(&mode))
@@ -1153,10 +1172,30 @@ impl Engine {
                 }
             }
         }
+        self.weigh_idle_categories(&active, &weighted);
         for (s, set) in self.sets.iter().enumerate() {
             for rule in set.rules() {
                 self.catalog
                     .insert(rule.id().as_str().to_owned(), Catalog::Loaded(s));
+            }
+        }
+    }
+
+    /// Give each category with no rule in `active` weight 0, unless it is in `weighted`.
+    ///
+    /// A category with no active rule counts for nothing in the score, as an off category
+    /// does: it would lift every score through the denominator (docs/contract/config.md,
+    /// section 1.2). This holds for core and plugin categories alike, the generated spelling
+    /// rule's category included. A weight that a style or config sets explicitly stands.
+    fn weigh_idle_categories(
+        &mut self,
+        active: &HashSet<CategoryName>,
+        weighted: &HashSet<CategoryName>,
+    ) {
+        for (name, info) in &mut self.categories {
+            if !active.contains(name) && !weighted.contains(name) && info.weight > 0.0 {
+                self.idle.insert(name.clone(), info.weight);
+                info.weight = 0.0;
             }
         }
     }

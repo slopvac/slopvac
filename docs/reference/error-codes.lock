@@ -879,6 +879,7 @@ lock-provenance-downgrade error
 lsp-action-allow text
 lsp-action-fix text
 lsp-binary-unchecked notice
+lsp-change-ranged notice
 lsp-connection-closed error
 lsp-failed error
 lsp-help-about text

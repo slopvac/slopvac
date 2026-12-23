@@ -56,7 +56,7 @@
           "scope": "prose",
           "severity": "error",
           "text_type": "any",
-          "url": "https://slopvac.github.io/slopvac/v3/rules/ai-residue/chat-leakage/"
+          "url": "https://slopvac.dev/v3/rules/ai-residue/chat-leakage/"
         }
       ]
     }
@@ -101,7 +101,7 @@
       "scope": "prose",
       "severity": "error",
       "text_type": "any",
-      "url": "https://slopvac.github.io/slopvac/v3/rules/ai-residue/chat-leakage/"
+      "url": "https://slopvac.dev/v3/rules/ai-residue/chat-leakage/"
     }
   ]
 }

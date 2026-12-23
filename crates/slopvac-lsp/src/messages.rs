@@ -122,6 +122,11 @@ pub(crate) enum LspMessage {
     #[code("lsp-lint-incomplete")]
     #[notice("slopvac could not lint this document: {reason}")]
     LintIncomplete { reason: String },
+    /// A `didChange` event carried a `range`. The server advertises full sync only, so it
+    /// drops the document rather than apply part of an edit as the whole text.
+    #[code("lsp-change-ranged")]
+    #[notice("ranged edits are not supported; slopvac syncs whole documents, so reopen this one")]
+    ChangeRanged,
     /// The path of the document is not UTF-8, so the linter cannot be asked about it.
     #[code("lsp-path-not-utf8")]
     #[text("the document path is not valid UTF-8")]

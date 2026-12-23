@@ -120,7 +120,12 @@ impl FormatMap {
             })
             .collect();
         let hooks = plugin_host::hook_routes(config);
-        let config = (!entries.is_empty() || !hooks.is_empty()).then(|| Arc::new(config.clone()));
+        // An options-only `[hooks.options]` table keeps the config so the options check refuses it.
+        let has_options = config.files.iter().flat_map(|f| f.settings.iter()).any(|s| {
+            matches!(s.path.as_slice(), [hooks, options, ..] if hooks == "hooks" && options == "options")
+        });
+        let config = (!entries.is_empty() || !hooks.is_empty() || has_options)
+            .then(|| Arc::new(config.clone()));
         Self {
             entries,
             hooks,
