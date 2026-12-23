@@ -425,6 +425,61 @@ fn message_of(published: &Value) -> Vec<Value> {
     published["diagnostics"].as_array().unwrap().clone()
 }
 
+/// The `code` of each diagnostic in `published`.
+fn codes_of(published: &Value) -> Vec<String> {
+    message_of(published)
+        .iter()
+        .map(|d| d["code"].as_str().unwrap_or_default().to_owned())
+        .collect()
+}
+
+/// Send a `didChange` of `changes` at `version` and return its diagnostics.
+fn change(client: &mut Client, version: i32, changes: &Value) -> Value {
+    client.notify(
+        "textDocument/didChange",
+        &json!({"textDocument": {"uri": URI, "version": version}, "contentChanges": changes}),
+    );
+    client.diagnostics()
+}
+
+/// A full-text `didChange` over the cap is refused with `document-too-large` at its version,
+/// in place of the earlier findings, and the next full-text change under the cap lints again.
+#[test]
+fn a_full_change_over_the_cap_is_refused_and_the_next_full_change_lints_again() {
+    let mut client = Client::engine(None);
+    assert_eq!(
+        codes_of(&client.open("We utilize it.\n")),
+        ["core:cat.swap"]
+    );
+    let cap = usize::try_from(slopvac_fs::MAX_DOCUMENT_BYTES).unwrap();
+    let refused = change(&mut client, 2, &json!([{"text": "a".repeat(cap + 1)}]));
+    assert_eq!(refused["version"], 2);
+    assert_eq!(codes_of(&refused), ["document-too-large"]);
+    let linted = change(&mut client, 3, &json!([{"text": "We utilize it.\n"}]));
+    assert_eq!(linted["version"], 3);
+    assert_eq!(codes_of(&linted), ["core:cat.swap"]);
+    client.finish().unwrap();
+}
+
+/// The server advertises full sync only. A change event with a `range` is refused with
+/// `lsp-change-ranged`, never applied as the whole text; a later full change recovers.
+#[test]
+fn a_ranged_change_is_refused_and_a_full_change_recovers() {
+    let mut client = Client::engine(None);
+    assert_eq!(codes_of(&client.open("We use it.\n")), Vec::<String>::new());
+    // Applied as the whole text, "utilize" alone would report `core:cat.swap`.
+    let ranged = json!([{
+        "range": {"start": {"line": 0, "character": 3}, "end": {"line": 0, "character": 6}},
+        "text": "utilize"
+    }]);
+    let refused = change(&mut client, 2, &ranged);
+    assert_eq!(refused["version"], 2);
+    assert_eq!(codes_of(&refused), ["lsp-change-ranged"], "{refused}");
+    let linted = change(&mut client, 3, &json!([{"text": "We utilize it.\n"}]));
+    assert_eq!(codes_of(&linted), ["core:cat.swap"]);
+    client.finish().unwrap();
+}
+
 #[test]
 fn closing_a_document_clears_its_diagnostics() {
     let mut client = Client::engine(None);

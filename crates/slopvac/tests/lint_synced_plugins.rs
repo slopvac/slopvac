@@ -446,6 +446,80 @@ fn a_synced_data_plugin_rule_reports_its_finding() {
     );
 }
 
+/// The document score of `doc.md` in a project with plugin `acme`, whose category `c` carries
+/// weight 1000 in its own rule data and whose one rule, `acme:c.hit`, the config turns off.
+/// `tail` ends the config. The document has 70 words, so the score goes by density:
+/// `prose-craft` scores 0 under its tiny budget and weighs as much as `orwell`, and the high
+/// document budget leaves the weighted category score to decide the document score (as in
+/// `lint_category_weights`). A category at 100 with weight 1000 lifts that score to about 100.
+fn score_with_the_plugin_rule_off(tail: &str) -> f64 {
+    let heavy = format!(
+        r#"{{"schema_version":3,"id":"c","title":"T","description":"D","weight":1000.0,"rules":[{{"id":"hit","name":"N","message":"Found {{match}}.","severity":"warning","match":{{"kind":"tokens","tokens":["{WORD}"]}},"citation":{{"source":"s"}}}}]}}"#
+    );
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/c.json\"]",
+        &[("categories/c.json", heavy)],
+    );
+    fs::write(
+        sandbox.project().join("doc.md"),
+        format!(
+            "# Retries\n\nThe client utilizes exponential backoff prior to the third {WORD}.\n\n\
+             The client sends one request to the server. The server reads the request and \
+             returns a result. The client then sends the next request. When a request fails, \
+             the client waits for ten seconds and sends it again. After three failures, the \
+             client writes the error to the log and stops. This keeps the load on the server low.\n"
+        ),
+    )
+    .unwrap();
+    let config = fs::read_to_string(sandbox.project().join("slopvac.toml")).unwrap();
+    fs::write(
+        sandbox.project().join("slopvac.toml"),
+        format!(
+            "{config}\n[thresholds]\nmax_total_per_100_words = 1000\n\n\
+             [categories.prose-craft]\nweight = 50.0\nmax_per_100_words = 0.01\n\n\
+             [categories.orwell]\nweight = 50.0\n\n\
+             [rules]\n\"acme:c.hit\" = \"off\"\n{tail}"
+        ),
+    )
+    .unwrap();
+    let (code, report, stderr) = sandbox.lint();
+    assert!(
+        matches!(code, Some(0 | 1)),
+        "a complete run: {report}\n{stderr}"
+    );
+    let doc = &report["documents"][0];
+    assert!(
+        !rule_ids(&report).iter().any(|id| id == "acme:c.hit"),
+        "the plugin rule is off: {doc}"
+    );
+    doc["score"].as_f64().expect("a score")
+}
+
+/// A plugin category whose every rule the config turns off is inactive, so the weight in its
+/// rule data counts for nothing: the score equals that of a config that weighs it 0
+/// (slopvac-gjb9, maintainer ruling).
+#[test]
+fn a_plugin_category_with_every_rule_off_weighs_nothing_in_the_score() {
+    let inactive = score_with_the_plugin_rule_off("");
+    let zero = score_with_the_plugin_rule_off("\n[categories.\"acme:c\"]\nweight = 0.0\n");
+    assert!(
+        zero < 90.0,
+        "the weighted categories lower the score: {zero}"
+    );
+    assert!((inactive - zero).abs() < 1e-9, "{inactive} vs {zero}");
+}
+
+/// A weight that the config sets explicitly wins over inactivity: the same inactive category
+/// keeps it and lifts the score, as the `core:legacy-*` styles rely on for 2.x parity.
+#[test]
+fn an_explicit_weight_keeps_an_inactive_plugin_category_in_the_score() {
+    let kept = score_with_the_plugin_rule_off("\n[categories.\"acme:c\"]\nweight = 1000.0\n");
+    let zero = score_with_the_plugin_rule_off("\n[categories.\"acme:c\"]\nweight = 0.0\n");
+    assert!(kept > zero + 10.0, "{kept} vs {zero}");
+}
+
 /// A rule gated on `acme-note`, a context tag that only the plugin's tagger emits, at [`WORD`].
 fn gated_category() -> String {
     let rule = format!(

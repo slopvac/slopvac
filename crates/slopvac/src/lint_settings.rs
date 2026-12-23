@@ -1718,23 +1718,6 @@ fn build_keyed(
                 settings.named_rules.insert(id.clone());
             }
         }
-        // A category that ships off and has no rule on counts for nothing in the score, as an
-        // off category does: it must not lift every score through the denominator. The spelling
-        // category ships off too, but the locale check runs it through the spelling choice,
-        // not a rule level, so it keeps its weight.
-        let any_on = category.rules().iter().any(|rule| {
-            settings
-                .rule_levels
-                .get(rule.id())
-                .is_some_and(|l| *l != Level::Off)
-        });
-        if key.off_by_default
-            && !key.style_enables
-            && !any_on
-            && let Some(dials) = settings.categories.get_mut(&reported)
-        {
-            dials.weight = Some(0.0);
-        }
     }
 
     if let Some(words) = resolved.get(&["terms", "allow"]).and_then(Json::as_array) {

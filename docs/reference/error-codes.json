@@ -820,6 +820,14 @@
     },
     {
       "catalog": "slopvac-lsp",
+      "code": "lsp-change-ranged",
+      "kind": "notice",
+      "retired": false,
+      "source": "LspMessage",
+      "summary": "A `didChange` event carried a `range`. The server advertises full sync only, so it drops the document rather than apply part of an edit as the whole text."
+    },
+    {
+      "catalog": "slopvac-lsp",
       "code": "lsp-connection-closed",
       "kind": "error",
       "retired": false,

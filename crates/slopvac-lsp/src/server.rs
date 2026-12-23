@@ -732,6 +732,19 @@ fn handle_notification(
                     if shared.is_config(&uri) {
                         return;
                     }
+                    // Only full sync is advertised. Applying a ranged event as the whole text
+                    // would lint a fragment, so the document is refused until a full change.
+                    if change.range.is_some() {
+                        refuse(
+                            shared,
+                            out,
+                            &uri,
+                            p.text_document.version,
+                            LspMessage::ChangeRanged.code(),
+                            render(&LspMessage::ChangeRanged),
+                        );
+                        return;
+                    }
                     if refuse_oversize(shared, out, &uri, p.text_document.version, &change.text) {
                         return;
                     }
@@ -785,9 +798,30 @@ fn refuse_oversize(
     if text.len() as u64 <= cap {
         return false;
     }
-    shared.docs().remove(uri);
     let name = uri.rsplit('/').next().unwrap_or_default();
     let refusal = slopvac_config::document_size_message(slopvac_sanitize::line(name), cap);
+    refuse(
+        shared,
+        out,
+        uri,
+        version,
+        refusal.code(),
+        refusal.to_string(),
+    );
+    true
+}
+
+/// Drop the document at `uri` and publish one error diagnostic, `code` with `message`, in
+/// place of its findings. The session goes on.
+fn refuse(
+    shared: &Shared,
+    out: &Sender<Message>,
+    uri: &str,
+    version: i32,
+    code: &str,
+    message: String,
+) {
+    shared.docs().remove(uri);
     publish(
         out,
         uri,
@@ -795,13 +829,12 @@ fn refuse_oversize(
         vec![Diagnostic {
             range: Range::new(Position::new(0, 0), Position::new(0, 0)),
             severity: Some(DiagnosticSeverity::ERROR),
-            code: Some(NumberOrString::String(refusal.code().to_owned())),
+            code: Some(NumberOrString::String(code.to_owned())),
             source: Some("slopvac".to_owned()),
-            message: refusal.to_string(),
+            message,
             ..Diagnostic::default()
         }],
     );
-    true
 }
 
 fn handle_request(shared: &Shared, req: Request) -> Response {

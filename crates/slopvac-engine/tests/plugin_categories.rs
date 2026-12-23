@@ -99,3 +99,61 @@ fn a_finding_names_its_category_by_plugin_unless_the_plugin_is_core() -> Result<
     assert_eq!(doc.categories[0].category.as_str(), "cat");
     Ok(())
 }
+
+/// A checker with one active rule, `core:diagram.quiet`, that reports nothing.
+struct OneDiagramRule;
+
+impl slopvac_engine::DiagramChecker for OneDiagramRule {
+    fn rules(&self) -> Vec<slopvac_engine::DiagramRule> {
+        slopvac_model::RuleId::new("core:diagram.quiet")
+            .ok()
+            .map(|id| slopvac_engine::DiagramRule {
+                id,
+                severity: slopvac_model::Severity::Warning,
+            })
+            .into_iter()
+            .collect()
+    }
+
+    fn check(&self, _input: &slopvac_engine::DiagramInput<'_>) -> Vec<slopvac_engine::DiagramHit> {
+        Vec::new()
+    }
+}
+
+/// A category with no active rule weighs 0, so the weight of 1000 in the rule data of the
+/// empty `diagram` category leaves the score to `style`, which scores 0 over its budget. A
+/// diagram checker whose rule is active makes `diagram` active again: its clean score of 100
+/// then outweighs `style`, and the whole-document score of 95 decides
+/// (docs/contract/config.md, section 1.2).
+#[test]
+fn a_diagram_checker_with_an_active_rule_gives_its_inactive_category_back_its_weight()
+-> Result<(), Box<dyn Error>> {
+    let core = |weight: f64| -> Result<RuleSet, Box<dyn Error>> {
+        let style = json!({
+            "schema_version": 3, "id": "style", "title": "t", "description": "d",
+            "max_per_100_words": {"normal": 0.01},
+            "rules": [tokens("hit", "leverage", &json!({"severity": "warning"}))],
+        });
+        let diagram = json!({
+            "schema_version": 3, "id": "diagram", "title": "t", "description": "d",
+            "weight": weight, "rules": [],
+        });
+        Ok(RuleSet::from_sources(
+            &PackId::new("core")?,
+            vec![
+                (PathBuf::from("style.json"), style.to_string()),
+                (PathBuf::from("diagram.json"), diagram.to_string()),
+            ],
+            &CompileOptions::default(),
+        )?)
+    };
+    let text = format!("leverage {}\n", "word ".repeat(99));
+    let input = Input::markdown("doc.md", &text);
+    let inactive = Engine::new(vec![core(1000.0)?], settings())?.lint(&input)?;
+    let active = Engine::new(vec![core(1000.0)?], settings())?
+        .with_diagram_checker(Box::new(OneDiagramRule))
+        .lint(&input)?;
+    assert_eq!(inactive.score.get(), 0.0);
+    assert_eq!(active.score.get(), 95.0);
+    Ok(())
+}
