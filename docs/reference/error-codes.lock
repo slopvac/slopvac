@@ -1918,6 +1918,7 @@ plugins-pyenv-too-many-packages text
 plugins-pyenv-unknown-runtime text
 plugins-pyenv-unreadable-output text
 plugins-pyenv-unsupported-platform text
+plugins-pyenv-uv-not-found text
 plugins-pyenv-version-not-exact text
 plugins-pyenv-was-replaced text
 plugins-pyenv-was-rewritten text

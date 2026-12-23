@@ -2506,7 +2506,7 @@ mod python {
         fn build(&self) -> PythonBuild<'_> {
             PythonBuild {
                 envs: &self.envs,
-                uv: &self.uv,
+                uv: Some(&self.uv),
                 python_install_dir: Path::new("/nonexistent/uv-python"),
                 manifests: &crate::common::FixtureManifests,
             }
@@ -2573,7 +2573,7 @@ mod python {
         let c = client();
         let build = PythonBuild {
             envs: &envs,
-            uv: &uv,
+            uv: Some(&uv),
             python_install_dir: Path::new("/nonexistent/uv-python"),
             manifests: &crate::common::FixtureManifests,
         };
@@ -2863,7 +2863,7 @@ mod python {
         let err = Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs)
             .with_python(PythonBuild {
                 envs: &envs,
-                uv: &uv,
+                uv: Some(&uv),
                 python_install_dir: Path::new("/nonexistent/uv-python"),
                 manifests: &crate::common::FixtureManifests,
             })

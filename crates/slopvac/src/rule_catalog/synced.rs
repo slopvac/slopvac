@@ -221,7 +221,12 @@ impl RunPlugins {
         let trusted_env = test_trust::get().unwrap_or(trusted_env);
         // The variable is checked where the load asks a trust answer, after the install's
         // integrity pass, so a plugin that the load never asks about leaves the run unchanged.
-        let trust = RecordedTrust::new(&dirs.state_dir, revocations.clone(), trusted_env.clone());
+        let trust = RecordedTrust::new(&dirs.state_dir, revocations.clone(), trusted_env.clone())
+            .with_python_envs(
+                crate::run::PythonEnvs::new(&crate::env::SystemEnv, &dirs)
+                    .store()
+                    .clone(),
+            );
         let store = Store::new(&dirs.cache_dir);
         // The provenance floors that verified syncs recorded. The load reads the record only and
         // keys it on the same project root as the `plugins` commands.

@@ -4775,7 +4775,8 @@ mod conformance {
         fs::write(
             plugin.join("slopvac-plugin.toml"),
             "schema_version = 3\nid = \"democode\"\nversion = \"0.1.0\"\nkind = \"code\"\n\
-             slopvac_api = 1\ndescription = \"Demo\"\n\n[plugin]\ncommand = \"bin/run\"\nnetwork = false\n",
+             slopvac_api = 1\ndescription = \"Demo\"\n\n[plugin]\ncommand = \"bin/run\"\nnetwork = false\n\
+             hooks = []\nfeatures = { required = [], optional = [] }\n",
         )
         .unwrap();
         fs::write(plugin.join("bin/run"), "#!/bin/sh\nexit 0\n").unwrap();

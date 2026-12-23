@@ -59,6 +59,12 @@ pub(crate) enum PyenvText {
     #[code("plugins-pyenv-installer-refused")]
     #[text("the Python installer is refused: {detail}")]
     InstallerRefused { detail: String },
+    /// No uv to build an environment with.
+    #[code("plugins-pyenv-uv-not-found")]
+    #[text(
+        "no `uv` was found in a trusted `PATH` directory; install uv to build the plugin's Python environment"
+    )]
+    UvNotFound,
     /// Offline, and no managed interpreter matches the request.
     #[code("plugins-pyenv-offline-python-missing")]
     #[text(

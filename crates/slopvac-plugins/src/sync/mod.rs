@@ -90,7 +90,7 @@ use crate::oci::{
     Target,
 };
 use crate::pyenv::{
-    EnvStore, InstallNetwork, Installer, MANIFEST_FILE, ManifestReader, PythonRuntime,
+    EnvStore, InstallNetwork, Installer, MANIFEST_FILE, ManifestReader, PyEnvError, PythonRuntime,
 };
 use crate::revoke::{RevocationList, RevocationNotice, Revocations};
 use crate::sign::{
@@ -773,8 +773,10 @@ enum Acquired {
 pub struct PythonBuild<'a> {
     /// The store the environments go into.
     pub envs: &'a EnvStore,
-    /// Absolute path of the `uv` binary.
-    pub uv: &'a Path,
+    /// Absolute path of the `uv` binary, or `None` when the caller found none. A pack whose
+    /// manifest selects `runtime = "python"` then fails the sync: it never installs without its
+    /// environment.
+    pub uv: Option<&'a Path>,
     /// Where uv keeps managed interpreters (`UV_PYTHON_INSTALL_DIR`).
     pub python_install_dir: &'a Path,
     /// Selects each plugin's runtime from the manifest bytes that the pass that accepted its
@@ -1024,7 +1026,10 @@ impl<'a> Syncer<'a> {
             return Ok(None);
         };
         let installer = Installer {
-            uv: build.uv.to_path_buf(),
+            uv: build
+                .uv
+                .ok_or_else(|| fail(PyEnvError::uv_not_found()))?
+                .to_path_buf(),
             python_install_dir: build.python_install_dir.to_path_buf(),
             python: runtime.python,
             network: match self.network {

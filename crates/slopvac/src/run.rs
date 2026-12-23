@@ -515,6 +515,64 @@ pub(crate) fn plugin_dirs(env: &dyn Env, root: PathBuf) -> Result<slopvac_plugin
     Ok(slopvac_plugins::Dirs::new(root, store, state))
 }
 
+/// The managed Python environments of the plugins (threat model section 6.6, plugins.md section
+/// 2): the store that `sync` builds them into and that `trust` and every spawn read, and the uv
+/// that builds them. Every command that syncs, trusts, loads or runs a plugin takes them from
+/// here, so none can miss the environment of a Python plugin.
+pub(crate) struct PythonEnvs {
+    store: slopvac_plugins::pyenv::EnvStore,
+    /// uv from a trusted `PATH` directory, or `None`: a sync of a Python plugin then fails.
+    uv: Option<PathBuf>,
+    /// Where uv keeps its managed interpreters.
+    python_install_dir: PathBuf,
+}
+
+/// The directory of the environment store, inside the plugin store's data directory.
+const PYTHON_ENVS_DIR: &str = "pyenvs";
+
+impl PythonEnvs {
+    /// The environments of `dirs`. uv comes from a trusted directory of `PATH` outside the
+    /// project ([`slopvac_fs::find_trusted`]). Its interpreters are where uv keeps them: an
+    /// absolute `UV_PYTHON_INSTALL_DIR`, else `uv/python` in the per-user data directory, beside
+    /// slopvac's own.
+    pub(crate) fn new(env: &dyn Env, dirs: &slopvac_plugins::Dirs) -> Self {
+        let search = env.var_os("PATH");
+        let uv = slopvac_fs::find_trusted("uv", search.as_deref(), &dirs.project_root);
+        let data_home = dirs.cache_dir.parent().unwrap_or(&dirs.cache_dir);
+        let python_install_dir = env
+            .var_os("UV_PYTHON_INSTALL_DIR")
+            .map(PathBuf::from)
+            .filter(|dir| dir.is_absolute())
+            .unwrap_or_else(|| data_home.join("uv").join("python"));
+        Self {
+            store: slopvac_plugins::pyenv::EnvStore::open(
+                dirs.cache_dir.join(PYTHON_ENVS_DIR),
+                &dirs.project_root,
+            ),
+            uv,
+            python_install_dir,
+        }
+    }
+
+    /// The store of the environments.
+    pub(crate) fn store(&self) -> &slopvac_plugins::pyenv::EnvStore {
+        &self.store
+    }
+
+    /// What `sync` builds with, selecting each plugin's runtime through `manifests`.
+    pub(crate) fn build<'a>(
+        &'a self,
+        manifests: &'a dyn slopvac_plugins::pyenv::ManifestReader,
+    ) -> slopvac_plugins::sync::PythonBuild<'a> {
+        slopvac_plugins::sync::PythonBuild {
+            envs: &self.store,
+            uv: self.uv.as_deref(),
+            python_install_dir: &self.python_install_dir,
+            manifests,
+        }
+    }
+}
+
 /// A `[[plugins]]` entry that the config accepts but the plugins group cannot use. The message
 /// is the sentence from the plugins catalog, which names the entry and never a value. The
 /// code is the config's own, `config-invalid-value`, as contract ruled on the pull request.
@@ -804,6 +862,8 @@ pub(crate) fn with_plugin_runner<T>(
     let ci = env.var("CI").is_some();
     let loader = crate::plugin_loader::InstalledPlugins::new(&root, &store_dir, &policy)
         .with_live_pins(&dirs_state);
+    let python = PythonEnvs::new(env, &dirs);
+    let manifests = slopvac_plugin_loader::ManifestRuntimes;
     // Only `plugins search` and `plugins add` without `--source` read the index cache. The
     // runner resolves no cache directory, so no other command fails on one; `plugins_in` adds
     // the cache for `add`, and `plugin_search` builds no runner.
@@ -814,6 +874,8 @@ pub(crate) fn with_plugin_runner<T>(
         .with_loader(&loader)
         .with_inventory(&loader)
         .with_trusted_env(trusted_env)
+        .with_python(python.build(&manifests))
+        .with_envs(python.store(), &manifests)
         .with_locked(ci);
     let runner = match config.and_then(project_config) {
         Some(project) => runner.with_project_config(project),
@@ -2034,6 +2096,32 @@ mod plugin_dir_tests {
             "{:?}",
             dirs.state_dir
         );
+    }
+
+    /// uv keeps its interpreters in `UV_PYTHON_INSTALL_DIR` when that is absolute, and else in
+    /// `uv/python` of the per-user data directory, beside slopvac's own. An empty `PATH` finds no
+    /// uv, so a sync of a Python plugin fails closed.
+    #[rstest::rstest]
+    #[case::absolute(Some("/uv/pythons"), "/uv/pythons")]
+    #[case::relative(Some("pythons"), "/xdg/data/uv/python")]
+    #[case::unset(None, "/xdg/data/uv/python")]
+    fn managed_pythons_are_where_uv_keeps_them(
+        #[case] install_dir: Option<&str>,
+        #[case] want: &str,
+    ) {
+        let mut vars = vec![
+            ("XDG_DATA_HOME", "/xdg/data"),
+            ("XDG_STATE_HOME", "/xdg/state"),
+            ("PATH", ""),
+        ];
+        vars.extend(install_dir.map(|dir| ("UV_PYTHON_INSTALL_DIR", dir)));
+        let env = MapEnv::new(&vars, false);
+        let dirs = plugin_dirs(&env, PathBuf::from("/project")).unwrap();
+
+        let envs = PythonEnvs::new(&env, &dirs);
+
+        assert_eq!(envs.python_install_dir, Path::new(want));
+        assert_eq!(envs.uv, None);
     }
 
     /// The runner works from the config snapshot that the command resolved and never discovers

@@ -203,6 +203,12 @@ pub enum PyEnvError {
 }
 
 impl PyEnvError {
+    /// The installer is unusable because no `uv` was found to build with.
+    #[must_use]
+    pub fn uv_not_found() -> Self {
+        Self::Installer(PyenvText::UvNotFound.to_string())
+    }
+
     /// The message as built, before escaping. Do not print it.
     #[must_use]
     pub fn unescaped(&self) -> String {
