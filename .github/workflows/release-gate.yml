@@ -142,8 +142,9 @@ jobs:
       # (`-m conformance`, `-m compat`, tests/contract) import nothing until it exists, and only
       # `--all-packages` installs it. The sdk pytest lane of test.yml and the nextest setup script
       # build-plugin-py-env use this sync too, but leave out the `slopvac` package with
-      # `--no-install-package`. The gate keeps it: tests/test_reporting_contract.py and
-      # tests/test_style_presets.py import it, and the gate fails a marked test that skips.
+      # `--no-install-package`. The gate keeps it: the `pre30_2x` modules
+      # tests/test_reporting_contract.py and tests/test_style_presets.py import it, and without it
+      # they skip at collection; the gate counts every JUnit skip as a failure.
       - name: Build the Python SDK
         run: uv sync --locked --extra dev --all-packages
 

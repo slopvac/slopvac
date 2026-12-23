@@ -96,7 +96,8 @@ To promote `X.Y.Z`:
 
    ```sh
    git checkout rc/vX.Y.Z-rc.N
-   python3 scripts/release_gate.py --candidate rc/vX.Y.Z-rc.N
+   uv sync --locked --extra dev --all-packages
+   uv run --no-sync python scripts/release_gate.py --candidate rc/vX.Y.Z-rc.N
    ```
 
    The gate hands `--candidate` to the error-code comparison (V6) as the release identity when it has no `--tag`, so the comparison reads the lock of the tag before the candidate. That needs the earlier `rc/v3.*` and `v3.*` tags in the clone: run `git fetch --tags` first. Without a tag before it, the gate fails the comparison; it never falls back to the checked-out candidate.
