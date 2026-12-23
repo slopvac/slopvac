@@ -304,6 +304,27 @@ fn a_path_setting_through_a_link_to_an_outside_directory_shows_as_external() -> 
     Ok(())
 }
 
+/// A link whose own name holds `:?` and points outside the project shows as external: the value
+/// is resolved as a path before any URL cut, so the cut at `?` cannot make it look in-project.
+#[cfg(unix)]
+#[test]
+fn a_path_setting_naming_a_link_with_a_colon_query_in_its_name_shows_as_external() -> TestResult {
+    let outside = tempfile::tempdir()?;
+    fs::write(outside.path().join("list.toml"), "")?;
+    let dir = project_with("schema_version = 3\n[terms]\nfiles = [\"lists:?old\"]\n")?;
+    std::os::unix::fs::symlink(
+        outside.path().join("list.toml"),
+        dir.path().join("lists:?old"),
+    )?;
+    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))?;
+    assert_eq!(
+        setting(&doc, "terms.files")?["value"],
+        json!(["<external>/list.toml"]),
+        "{doc}"
+    );
+    Ok(())
+}
+
 /// A whole-value URL whose query or path holds another URL keeps its own path, and the inner
 /// URL loses its user-info.
 #[test]

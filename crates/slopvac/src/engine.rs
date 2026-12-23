@@ -495,7 +495,7 @@ fn describe_rejected(
 
 /// The text of a refused config, with `esc` applied to every untrusted part.
 fn config_message(err: &ConfigError, root: &Path, esc: &dyn Fn(&str) -> String) -> String {
-    let mut message = match err {
+    let message = match err {
         ConfigError::Rejected(rejected) => describe_rejected(rejected, root, esc),
         ConfigError::Io { path, .. } | ConfigError::TooLarge { path, .. } => {
             // The path is the label the caller gave, which may be absolute. Discovery labels
@@ -512,12 +512,6 @@ fn config_message(err: &ConfigError, root: &Path, esc: &dyn Fn(&str) -> String) 
             ))
         }
     };
-    if err.is_legacy() {
-        message.push('\n');
-        message.push_str(&slopvac_messages::render(&SeverityMessage::Help));
-        message.push(' ');
-        message.push_str(&slopvac_config::help_migrate());
-    }
     message
 }
 
@@ -760,6 +754,29 @@ const PATH_SETTINGS: [&str; 2] = ["terms.files", "terms.blocklists"];
 fn redact_value(value: &mut serde_json::Value, path: Option<(&ConfigSource, &LoadedConfig)>) {
     match value {
         serde_json::Value::String(text) => {
+            let base = path.map(|(source, config)| {
+                source.file.as_deref().map_or_else(
+                    || config.root.clone(),
+                    |file| {
+                        config
+                            .root
+                            .join(file)
+                            .parent()
+                            .map_or_else(|| config.root.clone(), Path::to_path_buf)
+                    },
+                )
+            });
+            // A path setting that names an entry on disk is a path, whatever it looks like:
+            // the URL cut below would stop a name such as `a:?b` at its `?` before the path
+            // resolved, and a link named so would show as inside the project. The text is
+            // resolved before any cut.
+            if let (Some(base), Some((_, config))) = (&base, path) {
+                let full = base.join(&*text);
+                if full.symlink_metadata().is_ok() {
+                    *text = redact::shown_path(&full, &config.root);
+                    return;
+                }
+            }
             // A value that starts with a scheme is one URL, whatever it holds after the scheme,
             // so its query and fragment always go. A value with whitespace is also a longer
             // value, so a URL inside it is shortened as well.
@@ -771,17 +788,7 @@ fn redact_value(value: &mut serde_json::Value, path: Option<(&ConfigSource, &Loa
             if !one_url || text.contains(char::is_whitespace) {
                 *text = redact::redact_embedded_urls(text);
             }
-            if let Some((source, config)) = path {
-                let base = source.file.as_deref().map_or_else(
-                    || config.root.clone(),
-                    |file| {
-                        config
-                            .root
-                            .join(file)
-                            .parent()
-                            .map_or_else(|| config.root.clone(), Path::to_path_buf)
-                    },
-                );
+            if let (Some(base), Some((_, config))) = (&base, path) {
                 *text = redact::shown_path(&base.join(&*text), &config.root);
             }
         }

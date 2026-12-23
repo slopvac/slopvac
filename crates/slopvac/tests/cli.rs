@@ -922,6 +922,29 @@ fn an_oversize_project_config_stops_a_command_with_config_too_large(#[case] args
         ));
 }
 
+/// The legacy-config refusal carries its migrate help once: the diagnostic holds it, and the
+/// engine adds none.
+#[test]
+fn the_legacy_config_refusal_prints_its_migrate_help_once() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("slopvac.toml"), "schema_version = 2\n").unwrap();
+    let out = slopvac()
+        .current_dir(dir.path())
+        .args(["--version", "--json"])
+        .assert()
+        .code(2)
+        .stdout("")
+        .get_output()
+        .stderr
+        .clone();
+    let stderr = String::from_utf8(out).unwrap();
+    assert_eq!(
+        stderr.matches(&slopvac_config::help_migrate()).count(),
+        1,
+        "{stderr}"
+    );
+}
+
 #[rstest::rstest]
 #[case::not_toml("{{{\n", "error[config-parse]")]
 #[case::unknown_key("schema_version = 3\nbogus = 1\n", "error[config-unknown-key]")]
