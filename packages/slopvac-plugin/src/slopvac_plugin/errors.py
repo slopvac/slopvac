@@ -56,3 +56,39 @@ class RequestCancelled(RpcError):
 
 class OutputInvalid(Exception):
     """A handler returned a value the contract forbids. The SDK never sends it."""
+
+
+class BinaryError(Exception):
+    """Raise from a binary extractor to fail one document; the others stand."""
+
+
+class Declined(BinaryError):
+    """``binary-input-declined``: a listed format in a variant the extractor does not read.
+
+    The SDK declines a format id the hook does not list itself.
+    """
+
+    def __init__(self, reason: str = "variant-unsupported") -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+class Encrypted(BinaryError):
+    """``binary-encrypted``: the container is encrypted or protected by a password."""
+
+
+class Malformed(BinaryError):
+    """``extract-malformed``: the bytes break the format."""
+
+
+class Budget(BinaryError):
+    """``extract-budget``: the extractor hit a limit of section 5.5.5.
+
+    ``budget`` is ``segments``, ``part``, ``locator``, ``text`` or ``in-flight``, and
+    ``limit`` its value in that budget's unit.
+    """
+
+    def __init__(self, budget: str, limit: int) -> None:
+        super().__init__(budget, limit)
+        self.budget = budget
+        self.limit = limit

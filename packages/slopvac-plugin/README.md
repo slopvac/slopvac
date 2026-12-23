@@ -2,41 +2,33 @@
 
 A Python SDK for slopvac plugin protocol v1, and a conformance suite that tests plugins written in any language. The protocol is in [`docs/contract/plugin-protocol.md`](../../docs/contract/plugin-protocol.md).
 
-The SDK uses only the standard library. The conformance suite needs `jsonschema`, which the `conformance` extra installs. The typed message models need Pydantic 2.5 or later in the 2.x line, which the `models` extra installs.
+The SDK runs on the `slopvac-plugin` Rust driver, the same protocol core as the Rust SDK, built into the native module `slopvac_plugin._core`. Each release ships one abi3 wheel per target for CPython 3.11 and later: Linux x86-64 and arm64 (manylinux), Linux x86-64 musl, and macOS arm64 and x86-64. Native Windows and free-threaded CPython are not supported. The SDK has no Python dependency. The conformance suite is pure Python and needs `jsonschema`, which the `conformance` extra installs. The typed message models need Pydantic 2.5 or later in the 2.x line, which the `models` extra installs.
+
+The API reference is generated from the package: [slopvac.dev/api/python](https://slopvac.dev/api/python/slopvac_plugin.html).
 
 ## Write a plugin
 
-Register one handler for each hook, then call `run()`:
+Register one handler for each hook, then call `run()`. [`examples/fence-tagger/plugin.py`](examples/fence-tagger/plugin.py) is a tagger, and [`examples/binary-extractor/plugin.py`](examples/binary-extractor/plugin.py) reads `.docx` and draw.io PNG files. Both pass the conformance suite in CI.
 
-```python
-from slopvac_plugin import Document, Plugin, Tag
+The decorators are `tagger`, `extractor`, `reporter`, `fixer`, `scorer`, `provider`, `recipe` and `binary_extractor`; the reference gives each handler signature. The values a handler receives and returns, such as `Document`, `Tag` and `BinarySegment`, are frozen dataclasses generated from the protocol schema. Document hooks receive one `Document` at a time; the driver batches, echoes document ids, and turns `DocumentInvalid` into a per-document error. A binary extractor returns `Extracted`, `Empty` or `NoSource`, or raises `Declined`, `Encrypted`, `Malformed` or `Budget` for one document.
 
-plugin = Plugin("my-tagger", "0.1.0")
+What the driver does for you:
 
-
-@plugin.tagger("main")
-def tag(doc: Document, ctx) -> list[Tag]:
-    return [Tag("prose", doc.span(0, len(doc.text)), 1.0, "whole document")]
-
-
-if __name__ == "__main__":
-    plugin.run()
-```
-
-The decorators are `tagger`, `extractor`, `reporter`, `fixer`, `scorer`, `provider` and `recipe`. Their docstrings give each handler signature. Document hooks receive one `Document` at a time. The SDK batches, echoes document ids, and turns `DocumentInvalid` into a per-document error.
-
-What the SDK does for you:
-
-- **Framing.** It reads and writes `Content-Length` frames. It rejects an oversized body before it reads the body, and then exits with status 1. It rejects duplicate keys, nesting over 64 levels, and integers outside ±(2^53-1).
-- **Lifecycle.** It answers `initialize`, `shutdown` and `exit`, and builds the capability reply from the registered hooks. `maxInFlight` defaults to 1.
-- **Cancellation.** The host's `$/cancelRequest` sets `ctx.cancelled`. Call `ctx.raise_if_cancelled()` in long loops.
+- **Framing and lifecycle.** It reads and writes `Content-Length` frames under the negotiated limit, answers `initialize`, `shutdown` and `exit`, and builds the capability reply from the registered hooks. `maxInFlight` defaults to 1.
+- **Threads.** The reader and the writer are native threads that never take the interpreter lock. A handler runs on a thread of its own, which takes the lock only to call the handler and convert its values. A handler that holds the lock in C code delays no cancel answer and no exit.
+- **Cancellation.** A `$/cancelRequest` for a running request is answered `request-cancelled` at once, and `ctx.cancelled` turns true. Cancellation is cooperative: call `ctx.raise_if_cancelled()` in long loops.
+- **Host faults.** A host that keeps more than `maxInFlight` requests pending ends the plugin with exit status 1, as a framing error does (section 6.1). The 0.2 SDK waited for a free slot instead.
 - **Standard output.** `run()` points `print`, logging and descriptor 1 at standard error. Only frames reach the real standard output.
-- **Offline mode.** When the host sets `offline`, the SDK answers a provider request with `offline` (-32007) and skips the handler.
-- **Output checks.** Before it sends a result, it checks that spans are in range and on character boundaries, that fixer edits lie inside the span of the finding they name, and that recipe paths are relative. A violation becomes `internal-error`, and the SDK logs the cause without document text.
+- **Offline mode.** When the host sets `offline`, the driver answers a provider request with `offline` (-32007) and skips the handler.
+- **Output checks.** Before it sends a result, it checks spans, fixer edits, scores, recipe paths and the binary budgets. Output that breaks a rule fails its document with `internal-error`. The driver then writes `slopvac-plugin: output-invalid[<code>]` to standard error, with no document text. The code is the id of the host's message for that rule. The generated Rust reference of `slopvac_plugin::OutputRule` lists the codes.
 
 Spans are UTF-8 byte offsets. `Document.span(start, end)` converts character offsets, and `Document.data` holds the bytes. It raises `ValueError` for offsets that [the position contract](../../docs/contract/positions.md) calls invalid: outside the text, a start after the end, or between the CR and LF of one CRLF.
 
 `Plugin(network=...)` must equal the `network` value in the plugin manifest. The hooks you register must be a subset of the hooks the manifest declares.
+
+## Build from source
+
+A checkout builds the native module with maturin and the Rust toolchain that `rust-toolchain.toml` pins. From the repository root, `uv sync --all-packages` installs the SDK in editable mode and rebuilds the module when the driver's sources change. The sdist holds the driver's crates, so `pip install` can build it where no wheel fits.
 
 ## Typed message models
 
@@ -54,7 +46,7 @@ reply = TagResult.model_validate(result)
 
 Without Pydantic, or with a release older than 2.5 or from 3.x, `import slopvac_plugin.models` raises an `ImportError` that names the extra. The models check the shape and the field constraints of each message. Integer, string and boolean fields are strict, as JSON types are, so `RequestId.model_validate("1")` fails instead of giving 1. They do not check the conditional rules of the schema, so the conformance suite validates against the JSON Schema itself.
 
-The models come from `schemas/v3/plugin-protocol.schema.json`, generated by `scripts/gen_sdk_models.py` with a pinned datamodel-code-generator. After a schema change, install the root `dev` extra, run the script and commit `src/slopvac_plugin/_models.py`. A test fails when the committed file differs from a fresh run.
+The models come from `schemas/v3/plugin-protocol.schema.json`, generated by `scripts/gen_sdk_models.py` with a pinned datamodel-code-generator. After a schema change, install the root `dev` extra, run the script and commit `src/slopvac_plugin/_models.py`, `_values.py` (the value dataclasses) and `schemas/` (the vendored copy of the schema files). A test fails when the committed file differs from a fresh run.
 
 ## Run the conformance suite
 

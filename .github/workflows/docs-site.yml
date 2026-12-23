@@ -152,6 +152,10 @@ jobs:
         run: |
           rm -rf site/dist/api
           cp -R target/doc site/dist/api
+      # pdoc renders the Python plugin SDK's reference from its docstrings and stubs, so the
+      # step builds the SDK's native module first (scripts/docs/python_api.sh).
+      - name: Add the Python SDK reference to the site
+        run: bash scripts/docs/python_api.sh site/dist/api/python
       # The site is served at the root of slopvac.dev. The step writes CNAME and, under
       # the old GitHub Pages base (legacy_url in docs/site.toml), byte-identical schema
       # and llms copies plus a redirect page for each page, so old links keep resolving.

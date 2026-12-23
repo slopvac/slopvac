@@ -1797,6 +1797,9 @@ BUILD_TREE_BINARIES = {
     ("slopvac-comments", "scanners"),
     ("slopvac-plugins", "core_driver_edge"),
     ("slopvac-plugin", "conformance"),
+    ("slopvac-plugin-py", "conformance"),
+    ("slopvac-plugins", "sdk_hooks"),
+    ("slopvac-plugins", "trust"),
 }
 
 RECORDING_CARGO = """#!/usr/bin/env bash
@@ -1916,6 +1919,39 @@ EXAMPLE_SETUPS = [
     ("slopvac-terms", "reference_example", None, ("slopvac_terms_reference",)),
 ]
 
+# The tests that run the Python SDK as installed: the setup script builds the repository's uv
+# environment, with the SDK's native module, before the first of them starts.
+PY_ENV_SETUP = "build-plugin-py-env"
+PY_ENV_TESTS = (
+    "binary_id(slopvac-plugin-py::conformance) | binary_id(slopvac-plugins::sdk_hooks) | "
+    "(binary_id(slopvac-plugins::trust) & "
+    "test(=unix_only::the_python_sdk_example_tags_through_the_host_behind_the_trust_gate))"
+)
+
+
+def example_assignments(config: dict) -> list[dict]:
+    """The setup assignments that build examples, in config order."""
+    return [a for a in config["profile"]["ci"]["scripts"] if a["setup"] != PY_ENV_SETUP]
+
+
+def test_the_sdk_environment_setup_runs_for_every_test_of_the_installed_sdk():
+    config = nextest_config()
+    (assignment,) = [
+        a for a in config["profile"]["ci"]["scripts"] if a["setup"] == PY_ENV_SETUP
+    ]
+    assert assignment["filter"] == PY_ENV_TESTS
+    command = shlex.split(config["scripts"]["setup"][PY_ENV_SETUP]["command"])
+    assert command == ["bash", "scripts/ci/build-plugin-py-env.sh"]
+    script = (ROOT / command[1]).read_text()
+    assert "exec uv sync --locked --extra dev --all-packages" in script
+    # Each of those tests runs where the build tree is, never in a shard.
+    build_tree = TEST["env"]["BUILD_TREE_TESTS"]
+    for term in re.findall(r"binary_id\([^)]*\)", PY_ENV_TESTS):
+        assert term in build_tree
+    trust_case = "the_python_sdk_example_tags_through_the_host_behind_the_trust_gate"
+    assert f"fn {trust_case}()" in (ROOT / "crates/slopvac-plugins/tests/trust.rs").read_text()
+    assert f"test(=unix_only::{trust_case})" in build_tree
+
 
 def test_each_example_has_its_own_binary_filtered_setup_script():
     # The shards build no example in a step; a setup script per example set builds it once per
@@ -1924,7 +1960,7 @@ def test_each_example_has_its_own_binary_filtered_setup_script():
         assert "Build the examples" not in [s.get("name") for s in JOBS[job]["steps"]]
     config = nextest_config()
     assert config["experimental"] == ["setup-scripts"]
-    assignments = config["profile"]["ci"]["scripts"]
+    assignments = example_assignments(config)
     assert len(assignments) == len(EXAMPLE_SETUPS)
     for assignment, (package, test_file, test, built) in zip(assignments, EXAMPLE_SETUPS):
         command = config["scripts"]["setup"][assignment["setup"]]["command"]
@@ -1940,8 +1976,11 @@ def test_each_example_has_its_own_binary_filtered_setup_script():
         assert list(ROOT.glob(f"crates/{package}/tests/{test_file}.rs"))
 
 
-def test_a_change_to_the_example_build_script_selects_the_rust_job():
-    assert "rust" in classes_of(["scripts/ci/build-examples.sh"])
+@pytest.mark.parametrize(
+    "script", ["scripts/ci/build-examples.sh", "scripts/ci/build-plugin-py-env.sh"]
+)
+def test_a_change_to_a_setup_script_selects_the_rust_job(script):
+    assert "rust" in classes_of([script])
 
 
 STUB_CARGO = """#!/usr/bin/env bash
@@ -2037,13 +2076,15 @@ def build_nextest_fixture(root: Path, real_cargo: str) -> NextestFixture:
             (crate / "tests" / f"{test_file}.rs").write_text(body)
     (work / "Cargo.toml").write_text('[workspace]\nresolver = "2"\nmembers = ["crates/*"]\n')
     (work / ".config").mkdir()
-    # Only the setup-script wiring of the real config: its other filters name binaries the
-    # fixture does not have, and nextest rejects a filter that matches no binary.
+    # Only the example wiring of the real config: its other filters name binaries the fixture
+    # does not have, and nextest rejects a filter that matches no binary.
     config = nextest_config()
     lines = ['experimental = ["setup-scripts"]']
     for name, script in config["scripts"]["setup"].items():
+        if name == PY_ENV_SETUP:
+            continue
         lines += [f"[scripts.setup.{name}]", f"command = {json.dumps(script['command'])}"]
-    for assignment in config["profile"]["ci"]["scripts"]:
+    for assignment in example_assignments(config):
         lines += [
             "[[profile.ci.scripts]]",
             f"filter = {json.dumps(assignment['filter'])}",

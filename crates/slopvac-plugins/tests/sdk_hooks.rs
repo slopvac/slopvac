@@ -25,7 +25,7 @@ use slopvac_plugins::hooks::{
 use slopvac_plugins::protocol::{FeatureSet, HookDecl};
 use slopvac_plugins::{Plugin, PluginDeclaration, PluginSpec};
 
-use common::{Allow, cfg, sdk_python};
+use common::{Allow, cfg, installed_sdk, sdk_python};
 
 const HOOKS: [(&str, &str); 6] = [
     ("extractor", "lines"),
@@ -54,26 +54,16 @@ fn copy_tree(from: &Path, to: &Path) {
     }
 }
 
-/// A plugin tree that holds the fixture as `plugin.py` and the SDK beside it, with the schemas
-/// a wheel vendors.
-fn install(root: &Path) {
+/// A plugin tree that holds the fixture as `plugin.py` and, beside it, a copy of the installed
+/// SDK `sdk`: its Python sources, its native module and the schemas a wheel vendors.
+fn install(root: &Path, sdk: &Path) {
     let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let repo = crate_dir.join("../..");
     fs::copy(
         crate_dir.join("tests/fixtures/sdk_hooks.py"),
         root.join("plugin.py"),
     )
     .unwrap();
-    let sdk = root.join("slopvac_plugin");
-    copy_tree(
-        &repo.join("packages/slopvac-plugin/src/slopvac_plugin"),
-        &sdk,
-    );
-    let vendored = sdk.join("schemas");
-    fs::create_dir_all(&vendored).unwrap();
-    for name in ["plugin-protocol.schema.json", "common.schema.json"] {
-        fs::copy(repo.join("schemas/v3").join(name), vendored.join(name)).unwrap();
-    }
+    copy_tree(sdk, &root.join("slopvac_plugin"));
 }
 
 fn spec(py: PathBuf, root: &Path) -> PluginSpec {
@@ -119,8 +109,11 @@ fn every_python_sdk_hook_answers_through_the_host() {
     let Some(py) = sdk_python() else {
         return;
     };
+    let Some(sdk) = installed_sdk() else {
+        return;
+    };
     let scratch = tempfile::tempdir().unwrap();
-    install(scratch.path());
+    install(scratch.path(), &sdk);
     let before = snapshot(scratch.path());
     assert!(
         before.contains_key(Path::new("plugin.py")),

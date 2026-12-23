@@ -242,9 +242,14 @@ def _load(name: str) -> dict:
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
-def wheel_rows(event: str) -> list[dict]:
-    """The wheels.yml build matrix rows that `event` runs."""
-    include = _load("wheels.yml")["jobs"]["build"]["strategy"]["matrix"]["include"]
+# The wheel jobs of wheels.yml: the CLI's and the plugin SDK's. Both split their matrix by
+# event the same way, and both build the same targets.
+WHEEL_JOBS = ["build", "plugin-sdk"]
+
+
+def wheel_rows(event: str, job: str = "build") -> list[dict]:
+    """The rows of wheels.yml job `job`'s matrix that `event` runs."""
+    include = _load("wheels.yml")["jobs"][job]["strategy"]["matrix"]["include"]
     rows = expression_value(include, {"github.event_name": event})
     assert isinstance(rows, list), rows
     return rows
@@ -259,21 +264,23 @@ FULL_WHEEL_TARGETS = {
 }
 
 
-def test_a_pull_request_builds_only_the_linux_wheels():
+@pytest.mark.parametrize("job", WHEEL_JOBS)
+def test_a_pull_request_builds_only_the_linux_wheels(job):
     # macOS runners are slow to get; a pull request builds no macOS wheel, the Intel one
     # included, and so never tests one.
-    rows = wheel_rows("pull_request")
+    rows = wheel_rows("pull_request", job)
     assert {row["target"] for row in rows} == {
         t for t in FULL_WHEEL_TARGETS if t.endswith(("-linux-gnu", "-linux-musl"))
     }
     assert not [row for row in rows if not row["os"].startswith("ubuntu-")]
 
 
+@pytest.mark.parametrize("job", WHEEL_JOBS)
 @pytest.mark.parametrize("event", ["push", "schedule", "workflow_dispatch"])
-def test_a_release_the_schedule_and_a_dispatch_build_every_wheel(event):
+def test_a_release_the_schedule_and_a_dispatch_build_every_wheel(event, job):
     # A release candidate or release calls wheels.yml from its push run (workflow_call
     # keeps the caller's event name).
-    rows = wheel_rows(event)
+    rows = wheel_rows(event, job)
     assert sorted(row["target"] for row in rows) == sorted(FULL_WHEEL_TARGETS)
     triggers = _load("wheels.yml")[True]  # YAML reads a bare `on` as true
     assert set(triggers) == {"workflow_call", "workflow_dispatch", "schedule", "pull_request"}
@@ -294,8 +301,22 @@ def test_no_test_matrix_runs_on_an_intel_macos_runner():
         for step in wheels["jobs"]["build"]["steps"]
         if "uvx" in step.get("run", "")
     )
-    for row in wheel_rows("schedule"):
-        if _is_intel_macos(row["os"]):
-            assert not row.get("smoke"), row
-            assert row["target"] == "x86_64-apple-darwin"
+    for job in WHEEL_JOBS:
+        for row in wheel_rows("schedule", job):
+            if _is_intel_macos(row["os"]):
+                # The CLI wheel's smoke is a flag; the SDK wheel's names where it runs.
+                assert row.get("smoke") in (False, "none"), (job, row)
+                assert row["target"] == "x86_64-apple-darwin"
+            # By target too, so a move of the Intel row to another runner keeps it untested.
+            if row["target"] == "x86_64-apple-darwin":
+                assert row.get("smoke") in (False, "none"), (job, row)
     assert "matrix.target != 'x86_64-apple-darwin'" in smoke["if"]
+    sdk_smokes = [
+        step["if"]
+        for step in wheels["jobs"]["plugin-sdk"]["steps"]
+        if "plugin-sdk-smoke.sh" in step.get("run", "")
+    ]
+    assert sdk_smokes == [
+        "${{ matrix.smoke == 'native' }}",
+        "${{ matrix.smoke == 'alpine' }}",
+    ]

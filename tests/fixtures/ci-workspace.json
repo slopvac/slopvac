@@ -21,6 +21,7 @@
     "slopvac-plugin": "crates/slopvac-plugin",
     "slopvac-plugin-loader": "crates/slopvac-plugin-loader",
     "slopvac-plugin-node": "crates/slopvac-plugin-node",
+    "slopvac-plugin-py": "crates/slopvac-plugin-py",
     "slopvac-plugins": "crates/slopvac-plugins",
     "slopvac-pos": "crates/slopvac-pos",
     "slopvac-report": "crates/slopvac-report",
@@ -179,6 +180,9 @@
       "slopvac-styles"
     ],
     "slopvac-plugin-node": [
+      "slopvac-plugin"
+    ],
+    "slopvac-plugin-py": [
       "slopvac-plugin"
     ],
     "slopvac-plugins": [

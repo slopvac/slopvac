@@ -2335,28 +2335,32 @@ mod unix_only {
         assert!(matches!(err, PluginError::HashMismatch(_)), "{err:?}");
     }
 
-    /// The fence-tagger example from the Python SDK, with the SDK vendored
-    /// beside it as a plugin tree would carry it, extracted like a synced plugin.
-    fn install_sdk_example(s: &Scratch) -> VerifiedPlugin {
+    /// The fence-tagger example from the Python SDK, with a copy of the installed SDK `sdk` (its
+    /// Python sources, native module and vendored schemas) beside it as a plugin tree would
+    /// carry it, extracted like a synced plugin.
+    fn install_sdk_example(s: &Scratch, sdk: &Path) -> VerifiedPlugin {
+        fn walk(dir: &Path, prefix: &str, files: &mut Vec<(String, Vec<u8>)>) {
+            for entry in fs::read_dir(dir).unwrap() {
+                let entry = entry.unwrap();
+                let name = entry.file_name().into_string().unwrap();
+                if name == "__pycache__" {
+                    continue;
+                }
+                let path = entry.path();
+                let rel = format!("{prefix}/{name}");
+                if entry.file_type().unwrap().is_dir() {
+                    walk(&path, &rel, files);
+                } else {
+                    files.push((rel, fs::read(&path).unwrap()));
+                }
+            }
+        }
         let pkg = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/slopvac-plugin");
         let mut files = vec![(
             "plugin.py".to_owned(),
             fs::read(pkg.join("examples/fence-tagger/plugin.py")).unwrap(),
         )];
-        let sdk = pkg.join("src/slopvac_plugin");
-        for entry in fs::read_dir(&sdk).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().is_some_and(|e| e == "py") {
-                let name = path.file_name().unwrap().to_str().unwrap();
-                let data = fs::read(&path).unwrap();
-                files.push((format!("slopvac_plugin/{name}"), data));
-            }
-        }
-        // A wheel vendors these, and an installed SDK without them refuses to import.
-        for name in ["plugin-protocol.schema.json", "common.schema.json"] {
-            let data = fs::read(pkg.join("../../schemas/v3").join(name)).unwrap();
-            files.push((format!("slopvac_plugin/schemas/{name}"), data));
-        }
+        walk(sdk, "slopvac_plugin", &mut files);
         let refs: Vec<(&str, &[u8])> = files
             .iter()
             .map(|(n, d)| (n.as_str(), d.as_slice()))
@@ -2384,8 +2388,11 @@ mod unix_only {
         let Some(py) = crate::common::sdk_python() else {
             return;
         };
+        let Some(sdk) = crate::common::installed_sdk() else {
+            return;
+        };
         let s = Scratch::new("u-sdk");
-        let vp = install_sdk_example(&s);
+        let vp = install_sdk_example(&s, &sdk);
         let spec = PluginSpec {
             name: vp.name.clone(),
             program: py.clone(),

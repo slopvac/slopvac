@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -85,10 +87,35 @@ def test_every_leg_tests_the_whole_workspace():
     words = [w for w in steps["Test"]["run"].split() if not w.startswith("#")]
     cargo = words[words.index("cargo") :]
     # The whole workspace in the `ci` selection runs here, not the PR tier's `ci-pr`.
-    assert cargo[:6] == ["cargo", "nextest", "run", "--workspace", "--locked", "--profile"]
-    assert cargo[6] == "ci"
-    assert steps["Doctests"]["run"] == "cargo test --workspace --doc --locked"
+    assert cargo[:7] == [
+        "cargo",
+        "nextest",
+        "run",
+        "--workspace",
+        "$EXCLUDE",
+        "--locked",
+        "--profile",
+    ]
+    assert cargo[7] == "ci"
+    doctests = [w for w in steps["Doctests"]["run"].split() if not w.startswith("#")]
+    assert doctests[doctests.index("cargo") :] == [
+        "cargo",
+        "test",
+        "--workspace",
+        "$EXCLUDE",
+        "--doc",
+        "--locked",
+    ]
     assert "RUST_AFFECTED" not in json.dumps(RUST)
+
+
+@pytest.mark.parametrize("row", ROWS, ids=lambda r: f"{r['name']}-{r.get('part', '')}")
+def test_only_the_musl_legs_leave_out_the_python_binding(row):
+    """The binding is a cdylib, which a musl target cannot build; wheels.yml covers musl."""
+    context = {f"matrix.{key}": item for key, item in row.items()}
+    want = "--exclude slopvac-plugin-py" if row.get("musl") else ""
+    for name in ("Test", "Doctests"):
+        assert expression_value(step_named(name)["env"]["EXCLUDE"], context) == want
 
 
 def step_named(name: str) -> dict:
@@ -188,3 +215,49 @@ def test_the_nightly_run_reads_the_last_green_nightly_first():
 def test_the_nightly_heavy_tier_skips_only_a_schedule_with_no_new_commit(event, changed, runs):
     context = {"github.event_name": event, "needs.since.outputs.changed": changed}
     assert evaluate(NIGHTLY["heavy"]["if"], context) is runs
+
+
+FAKE_UV = """#!/usr/bin/env bash
+{ printf '%s\\n' "$@"; echo ---; env; } > "$UV_RECORD"
+"""
+
+
+def test_the_sdk_setup_builds_for_the_host_on_a_musl_leg(tmp_path):
+    """A musl leg exports CARGO_BUILD_TARGET for the Rust tests; maturin must not inherit it.
+
+    The tests of the installed SDK import `_core` with the host Python, so the setup script
+    builds for the host: it drops the target and any target linker before `uv sync`.
+    """
+    (musl,) = [s for s in RUST["steps"] if s["name"] == "Add the musl target"]
+    assert 'echo "CARGO_BUILD_TARGET=$TARGET" >> "$GITHUB_ENV"' in musl["run"]
+    config = tomllib.loads((ROOT / ".config" / "nextest.toml").read_text())
+    command = shlex.split(config["scripts"]["setup"]["build-plugin-py-env"]["command"])
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "uv").write_text(FAKE_UV)
+    (bin_dir / "uv").chmod(0o755)
+    record = tmp_path / "record"
+    env = {
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "UV_RECORD": str(record),
+        "CARGO_BUILD_TARGET": "x86_64-unknown-linux-musl",
+        "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER": "musl-gcc",
+        "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER": "musl-gcc",
+        "CARGO_BUILD_JOBS": "2",
+    }
+    subprocess.run(command, cwd=ROOT, env=env, check=True, timeout=30)
+    argv, _, environment = record.read_text().partition("---\n")
+    assert argv.split() == [
+        "sync",
+        "--locked",
+        "--extra",
+        "dev",
+        "--all-packages",
+        "--no-install-package",
+        "slopvac",
+    ]
+    names = {line.split("=", 1)[0] for line in environment.splitlines() if "=" in line}
+    assert "CARGO_BUILD_TARGET" not in names
+    assert not [n for n in names if n.startswith("CARGO_TARGET_") and n.endswith("_LINKER")]
+    # Only the target goes: the rest of the build environment still reaches maturin.
+    assert "CARGO_BUILD_JOBS=2" in environment.splitlines()

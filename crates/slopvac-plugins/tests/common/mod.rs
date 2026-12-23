@@ -169,6 +169,59 @@ pub fn sdk_python() -> Option<PathBuf> {
     None
 }
 
+/// The Python SDK package as installed in the repository's uv environment: the directory that
+/// `import slopvac_plugin` resolves to, with the native module `_core` the build put beside the
+/// Python sources and the schemas a wheel vendors. A plugin tree carries a copy of it.
+///
+/// In CI (`CI` set) the nextest setup script `build-plugin-py-env` has built that environment
+/// (`.config/nextest.toml`), so this reads `.venv` and panics when the build left no importable
+/// SDK. Outside CI it asks `uv run`, which builds the native module when it is stale, and a
+/// machine without uv skips with a note.
+pub fn installed_sdk() -> Option<PathBuf> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let probe = "import os, slopvac_plugin._core as c; print(os.path.dirname(c.__file__))";
+    let found = if std::env::var_os("CI").is_some() {
+        let venv = root.join(".venv/bin/python");
+        let out = Command::new(&venv)
+            .args(["-c", probe])
+            .output()
+            .unwrap_or_else(|e| panic!("the setup script built no {}: {e}", venv.display()));
+        assert!(
+            out.status.success(),
+            "{} has no importable SDK: {}",
+            venv.display(),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out
+    } else {
+        let out = Command::new("uv")
+            .args(["run", "-q", "--locked", "--extra", "dev", "--all-packages"])
+            .args(["python", "-c", probe])
+            .current_dir(&root)
+            .output()
+            .ok()
+            .filter(|o| o.status.success());
+        let Some(out) = out else {
+            #[expect(
+                clippy::print_stderr,
+                reason = "a local skip must say why on the test output"
+            )]
+            {
+                eprintln!("skipped: no uv environment with the SDK's native module");
+            }
+            return None;
+        };
+        out
+    };
+    let dir = PathBuf::from(String::from_utf8(found.stdout).unwrap().trim());
+    assert!(
+        dir.join("schemas/plugin-protocol.schema.json").is_file(),
+        "{}",
+        dir.display()
+    );
+    Some(dir)
+}
+
 pub fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake_plugin.py")
 }

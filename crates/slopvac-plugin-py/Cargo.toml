@@ -1,0 +1,27 @@
+[package]
+name = "slopvac-plugin-py"
+description = "The Python binding of the slopvac plugin SDK: the slopvac-plugin driver behind the slopvac_plugin package, built as an abi3 extension module with maturin."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# maturin builds this crate from packages/slopvac-plugin/pyproject.toml into
+# `slopvac_plugin._core`. The library has no Rust tests: a test binary would need libpython,
+# and the package's pytest suite and the conformance referee drive the module instead.
+[lib]
+name = "_core"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[dependencies]
+pyo3.workspace = true
+serde_json.workspace = true
+# The binding wraps the driver, so it turns on the feature the host leaves off.
+slopvac-plugin = { workspace = true, features = ["driver"] }
+
+[lints]
+workspace = true

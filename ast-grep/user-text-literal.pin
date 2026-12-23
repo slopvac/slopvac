@@ -10,6 +10,7 @@ crates/slopvac-messages/src/typescript.rs 4f47215364dfaec8 # let _ = writeln!(ou
 crates/slopvac-messages/src/typescript.rs 51969a4ad9ac680d # out.push(format!("{{ param: {} }}",
 crates/slopvac-migrate/src/backup.rs 0e39bfd6775fc926 # format!( "entry {} {} {} {:o} {} {}\n",
 crates/slopvac-migrate/src/backup.rs d2446851bb8bb3f1 # let head = format!(
+crates/slopvac-plugin/src/driver/hooks.rs f324e5a2fd5d46c3 # let line = format!("slopvac-plugin:
 crates/slopvac-plugin/src/frame.rs e3e771a5dcef2061 # format!("Content-Length:
 crates/slopvac-plugins/src/index/model.rs e4c211d65ccf6bb5 # write!(f, "{} (fingerprint {})",
 crates/slopvac-plugins/src/oci/auth.rs 441cc169d238ae9d # format!( "Basic {}",

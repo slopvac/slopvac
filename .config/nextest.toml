@@ -90,6 +90,15 @@ slow-timeout = { period = "120s", terminate-after = 3 }
 command = "bash scripts/ci/build-examples.sh slopvac-plugin extractor fixer provider recipe reporter scorer tagger"
 slow-timeout = { period = "120s", terminate-after = 3 }
 
+# The repository's uv environment, with the Python SDK as an editable install, so maturin builds
+# its native module from crates/slopvac-plugin-py. The tests that run the SDK as installed use
+# it: the Python conformance referee, and the host tests that copy the installed SDK into a
+# plugin tree (sdk_hooks, and the trust-gate case of trust). Those tests import the module with
+# the host Python, so the script builds for the host even on a musl leg.
+[scripts.setup.build-plugin-py-env]
+command = "bash scripts/ci/build-plugin-py-env.sh"
+slow-timeout = { period = "300s", terminate-after = 2 }
+
 [[profile.ci.scripts]]
 filter = "binary_id(slopvac-plugin::conformance) & test(=the_binary_extractor_example_passes_the_referee)"
 setup = "build-plugin-binary-extractor-example"
@@ -105,6 +114,10 @@ setup = "build-diagram-eval-example"
 [[profile.ci.scripts]]
 filter = "binary_id(slopvac-terms::reference_example)"
 setup = "build-terms-reference-example"
+
+[[profile.ci.scripts]]
+filter = "binary_id(slopvac-plugin-py::conformance) | binary_id(slopvac-plugins::sdk_hooks) | (binary_id(slopvac-plugins::trust) & test(=unix_only::the_python_sdk_example_tags_through_the_host_behind_the_trust_gate))"
+setup = "build-plugin-py-env"
 
 [profile.ci.junit]
 path = "junit.xml"
@@ -186,6 +199,7 @@ not test(/^perf_budget::/) & not (
   binary_id(slopvac-engine::budget_messages) |
   (binary_id(slopvac-plugin::conformance) & test(=every_other_example_passes_the_referee)) |
   binary_id(slopvac-plugin-node::conformance) |
+  binary_id(slopvac-plugin-py::conformance) |
   (binary_id(slopvac-engine::golden) & test(/^golden::(stacklok_pages|corpus_documents)::/)) |
   binary_id(slopvac-engine::tag_build_budget) |
   binary_id(slopvac-rules::core_rules) |

@@ -1,5 +1,7 @@
 """SDK behaviour, seen from the wire."""
 
+import time
+
 import pytest
 from conftest import script
 from slopvac_plugin.conformance.cases import error_of, handshake, host_params, result_of
@@ -135,24 +137,106 @@ def test_granted_features_reach_the_hook(start):
     assert result["results"][0]["tags"][0]["evidence"] == "document-path"
 
 
+def document_error(reply, code, slopvac_code):
+    """The error of the first document of a batch reply, whose second document, SIBLING,
+    still gets its valid tag: the request itself succeeds."""
+    first, sibling = result_of(reply)["results"]
+    assert first["document"] == DOC["id"], first
+    assert first["error"]["code"] == code, first
+    assert first["error"]["data"]["slopvac_code"] == slopvac_code, first
+    assert sibling == {
+        "document": SIBLING["id"],
+        "tags": [
+            {
+                "kind": "prose",
+                "span": {"start": 0, "end": 0},
+                "confidence": 1.0,
+                "evidence": "sibling",
+            }
+        ],
+    }, sibling
+    return first["error"]
+
+
+# The document the misbehaving hooks of behaviour_plugin.py answer correctly.
+SIBLING = {"id": "sibling", "text": "ok"}
+
+
+def mixed_batch(hook: str) -> dict:
+    return {"tagger": hook, "documents": [DOC, SIBLING]}
+
+
 def test_span_past_the_end_is_never_sent(start):
     s = start(script("behaviour_plugin.py"))
     handshake(s)
-    reply = s.request("tagger/tag", tag_params("bad-span"))
-    error_of(reply, -32603, "internal-error")
+    reply = s.request("tagger/tag", mixed_batch("bad-span"))
+    # Section 5.3: output that breaks a rule fails its document; the others stand.
+    document_error(reply, -32603, "internal-error")
+    result_of(s.request("shutdown"))
+    s.notify("exit")
+    assert s.wait(5) == 0
+    # The log names the broken rule by its registry id, once, and carries no document data.
+    lines = s.stderr_after_exit(5).splitlines()
+    rule = "slopvac-plugin: output-invalid[plugins-hooks-tag-span]"
+    assert [line for line in lines if "output-invalid" in line] == [rule]
+    assert not [line for line in lines if "past the end" in line or "héllo" in line]
 
 
 def test_crash_in_a_hook_is_internal_error_and_the_log_omits_the_message(start):
     s = start(script("behaviour_plugin.py"))
     handshake(s)
-    error_of(s.request("tagger/tag", tag_params("crash")), -32603, "internal-error")
-    result_of(s.request("tagger/tag", tag_params("features")))  # still alive
+    reply = s.request("tagger/tag", mixed_batch("crash"))
+    document_error(reply, -32603, "internal-error")
     result_of(s.request("shutdown"))
     s.notify("exit")
     assert s.wait(5) == 0
     tail = s.stderr_after_exit(5)
     assert "secret document text" not in tail
     assert "RuntimeError" in tail
+
+
+def test_a_plugin_error_reaches_the_wire_with_its_data(start):
+    """RpcError's data goes out as 0.2 sent it: every extension key, under the kind's
+    own slopvac_code, in the failed document's entry only."""
+    s = start(script("behaviour_plugin.py"))
+    handshake(s)
+    error = document_error(
+        s.request("tagger/tag", mixed_batch("custom-error")), -32050, "quota-exceeded"
+    )
+    assert error == {
+        "code": -32050,
+        "message": "quota exceeded",
+        "data": {
+            "retry_after": 3,
+            "detail": {"at": [1, 2]},
+            "slopvac_code": "quota-exceeded",
+        },
+    }
+
+
+def plan(start, *files: list) -> dict:
+    s = start(script("behaviour_plugin.py"))
+    handshake(s)
+    params = {"harness": "h", "recipe": "planned", "options": {"files": list(files)}}
+    return s.request("recipe/plan", params)
+
+
+def test_a_remove_with_content_is_planned_as_a_remove(start):
+    """0.2 accepted content on a remove, and the schema allows it: the plan stands."""
+    reply = plan(start, ["old.md", "remove", ""], ["new.md", "write", "x"])
+    assert result_of(reply) == {
+        "files": [
+            {"path": "old.md", "action": "remove"},
+            {"path": "new.md", "action": "write", "content": "x"},
+        ]
+    }
+
+
+@pytest.mark.parametrize("terminator", ["\n", "\r", "\u2028", "\u2029"])
+def test_a_recipe_path_with_a_line_terminator_is_never_sent(start, terminator):
+    """The schema's ECMAScript `.` matches no line terminator, so the path breaks it."""
+    reply = plan(start, [f"a{terminator}b", "write", "x"])
+    error_of(reply, -32603, "internal-error")
 
 
 def test_reply_over_the_limit_becomes_message_too_large(start):
@@ -200,9 +284,15 @@ def test_a_request_while_not_initialized_is_not_a_hang(start):
 
 @pytest.mark.parametrize("ending", ["end of input", "framing error"])
 def test_a_plugin_with_a_busy_hook_still_ends_at_once(start, ending):
+    """The handler holds the GIL (time.sleep would release it), and the input ends only
+    once it has started, so the driver must end the plugin without taking the GIL."""
     s = start(script("behaviour_plugin.py"))
     handshake(s)
-    s.start_request("tagger/tag", tag_params("stuck"))  # busy for 30 s, maxInFlight 1
+    s.start_request("tagger/tag", tag_params("gil"))  # holds the GIL for minutes
+    deadline = time.monotonic() + 10
+    while "gil-held" not in s.stderr_tail():
+        assert time.monotonic() < deadline, s.stderr_tail()
+        time.sleep(0.01)
     if ending == "end of input":
         s.close_stdin()
     else:
@@ -210,18 +300,17 @@ def test_a_plugin_with_a_busy_hook_still_ends_at_once(start, ending):
     assert s.wait(10) == 1
 
 
-def test_a_peer_that_floods_while_a_hook_stalls_is_not_read_without_bound(start):
-    """Section 6.1: the plugin never holds more than maxInFlight requests at once."""
+def test_a_request_over_max_in_flight_ends_the_plugin_with_status_1(start):
+    """Section 6.1: a host that keeps more than maxInFlight requests pending is at fault.
+
+    The 0.2 SDK stopped reading until a slot freed; a core-based SDK exits with status 1,
+    as for a framing error, and does not wait for the stuck handler.
+    """
     s = start(script("behaviour_plugin.py"))  # maxInFlight 1
     handshake(s)
-    padding = {"id": "d1", "text": "x" * 10_000}
-    params = {"tagger": "stuck", "documents": [padding]}
-    s.start_request("tagger/tag", params)  # the hook stalls for 30 s
-    # 300 requests are 3 MB. An unbounded inbox takes them all; a bounded one stops
-    # reading after the pipe buffer and a few frames, and a write blocks.
-    with pytest.raises(CaseFailure, match="did not read its input"):
-        for _ in range(300):
-            s.start_request("tagger/tag", params, timeout=1)
+    s.start_request("tagger/tag", tag_params("stuck"))  # the hook stalls for 30 s
+    s.start_request("tagger/tag", tag_params("features"))
+    assert s.wait(10) == 1
 
 
 @pytest.mark.parametrize(

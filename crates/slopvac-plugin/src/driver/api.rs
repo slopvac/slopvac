@@ -501,6 +501,10 @@ pub enum BinaryError {
         /// Its value, in the unit of section 5.5.5.
         limit: u64,
     },
+    /// The handler failed for a reason of its own, such as an exception in a binding. The
+    /// document gets `internal-error`, and the other documents of the request stand.
+    #[error("hook failed")]
+    Failed,
     /// The handler stopped after a cancel. The request is answered `request-cancelled`.
     #[error("request cancelled")]
     Cancelled,
@@ -531,6 +535,9 @@ pub enum HookError {
         slopvac_code: String,
         /// The message on the wire.
         message: String,
+        /// The other members of `error.data`, sent as given. A `slopvac_code` member here
+        /// gives way to [`slopvac_code`](Self::Plugin::slopvac_code).
+        data: Map<String, Value>,
     },
     /// The handler stopped after a cancel. The request is answered `request-cancelled`.
     #[error("request cancelled")]
@@ -549,10 +556,22 @@ impl HookError {
     /// A plugin-defined error.
     #[must_use]
     pub fn plugin(code: i64, slopvac_code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::plugin_with_data(code, slopvac_code, message, Map::new())
+    }
+
+    /// A plugin-defined error with more members of `error.data` beside `slopvac_code`.
+    #[must_use]
+    pub fn plugin_with_data(
+        code: i64,
+        slopvac_code: impl Into<String>,
+        message: impl Into<String>,
+        data: Map<String, Value>,
+    ) -> Self {
         Self::Plugin {
             code,
             slopvac_code: slopvac_code.into(),
             message: message.into(),
+            data,
         }
     }
 }

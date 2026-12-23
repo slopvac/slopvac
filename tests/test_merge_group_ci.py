@@ -754,6 +754,8 @@ ROOT_JOBS = [
     ("ts-sdk.yml", "check"),
     ("ts-sdk.yml", "plan"),
     ("wheels.yml", "build"),
+    ("wheels.yml", "plugin-sdk"),
+    ("wheels.yml", "plugin-sdk-sdist"),
 ]
 
 # Root jobs that run on the schedule and a dispatch only, so no pull request runs them.

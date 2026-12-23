@@ -85,7 +85,11 @@ ENTRIES: tuple[Entry, ...] = (
             "uv.lock",
             "pyproject.toml",
         ),
-        outputs=("packages/slopvac-plugin/src/slopvac_plugin/_models.py",),
+        outputs=(
+            "packages/slopvac-plugin/src/slopvac_plugin/_models.py",
+            "packages/slopvac-plugin/src/slopvac_plugin/_values.py",
+            "packages/slopvac-plugin/src/slopvac_plugin/schemas",
+        ),
         needs=("schemas",),
     ),
     # The TypeScript SDK's wire types. The generator is the package's pinned

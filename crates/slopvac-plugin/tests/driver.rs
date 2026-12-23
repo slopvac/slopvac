@@ -8,8 +8,8 @@ use std::sync::{Arc, Condvar, Mutex};
 
 use serde_json::{Value, json};
 use slopvac_plugin::{
-    BinaryDocument, BinaryOutcome, BinarySegment, Context, Document, HookError, Plugin, Segment,
-    Span, Tag, encode_frame, read_frame,
+    BinaryDocument, BinaryError, BinaryOutcome, BinarySegment, Context, Document, HookError,
+    Plugin, RecipeFile, Segment, Span, Tag, encode_frame, read_frame,
 };
 
 #[cfg(test)]
@@ -163,7 +163,7 @@ mod host {
             self.send(
                 &json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
                 "protocolVersion": 1, "hostInfo": {"name": "t", "version": "1"},
-                "capabilities": {"hooks": ["tagger", "extractor", "binary-extractor"], "features": []},
+                "capabilities": {"hooks": ["tagger", "extractor", "binary-extractor", "recipe"], "features": []},
                 "offline": false,
                 "limits": {"maxMessageBytes": max_message_bytes, "maxBatchDocuments": 64}}}),
             );
@@ -543,4 +543,165 @@ fn the_257th_reader_answer_the_host_does_not_read_ends_serve_before_end_of_input
         "the 257th queued answer ends serve with the host-fault status, input still open"
     );
     drop(chunks);
+}
+
+/// The `initialize` reply of `plugin`.
+fn capabilities(plugin: Plugin) -> Value {
+    let mut host = Host::start(plugin);
+    host.send(
+        &json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": 1, "hostInfo": {"name": "t", "version": "1"},
+        "capabilities": {"hooks": ["tagger"], "features": ["x-a"]},
+        "offline": false,
+        "limits": {"maxMessageBytes": 1 << 20, "maxBatchDocuments": 64}}}),
+    );
+    host.recv()["result"]["capabilities"].clone()
+}
+
+/// The manifest lists a hook's tags, suffixes and harnesses (section 4), so a hook may leave
+/// them out of the reply, as the Python SDK's decorators do.
+#[test]
+fn a_hook_registered_without_tags_suffixes_or_harnesses_leaves_them_out_of_the_reply() {
+    let tag = |_: &Document, _: &Context| -> Result<Vec<Tag>, HookError> { Ok(Vec::new()) };
+    let extract = |_: &Document, _: &Context| -> Result<Vec<Segment>, HookError> { Ok(Vec::new()) };
+    let plan = |_: &str,
+                _: &serde_json::Map<String, Value>,
+                _: &Context|
+     -> Result<Vec<slopvac_plugin::RecipeFile>, HookError> { Ok(Vec::new()) };
+    let plugin = Plugin::new("test", "1")
+        .unwrap()
+        .tagger("t", &[], tag)
+        .unwrap()
+        .extractor("e", &[], extract)
+        .unwrap()
+        .recipe("r", &[], plan)
+        .unwrap();
+    assert_eq!(
+        capabilities(plugin)["hooks"],
+        json!([
+            {"kind": "tagger", "id": "t"},
+            {"kind": "extractor", "id": "e"},
+            {"kind": "recipe", "id": "r"}
+        ])
+    );
+}
+
+/// The host checks the required and the optional list each on its own (`FeatureSet`).
+#[test]
+fn a_feature_may_be_both_required_and_optional() {
+    let plugin = Plugin::new("test", "1")
+        .unwrap()
+        .require_feature("x-a")
+        .unwrap()
+        .optional_feature("x-a")
+        .unwrap();
+    assert_eq!(
+        capabilities(plugin)["features"],
+        json!({"required": ["x-a"], "optional": ["x-a"]})
+    );
+}
+
+#[test]
+fn a_failed_binary_document_gets_internal_error_and_the_others_stand() {
+    let extract = |doc: &BinaryDocument, _ctx: &Context| {
+        if doc.id == "bad" {
+            return Err(BinaryError::Failed);
+        }
+        Ok(BinaryOutcome::NoSource)
+    };
+    let plugin = Plugin::new("test", "1")
+        .unwrap()
+        .binary_extractor("b", &["docx"], extract)
+        .unwrap();
+    let mut host = Host::start(plugin);
+    host.initialize(1 << 24);
+    let doc = |id: &str| json!({"id": id, "format": "docx", "byte_length": 0, "bytes": ""});
+    host.send(
+        &json!({"jsonrpc": "2.0", "id": 2, "method": "binary-extractor/extract",
+        "params": {"extractor": "b", "documents": [doc("good"), doc("bad")]}}),
+    );
+    let reply = host.recv();
+    assert_eq!(entry(&reply, "bad")["error"]["code"], -32603);
+    assert_eq!(
+        entry(&reply, "bad")["error"]["data"]["slopvac_code"],
+        "internal-error"
+    );
+    assert_eq!(entry(&reply, "good")["outcome"], "no-source");
+}
+
+/// A plugin error goes out whole: its code, its message and every member of its data, under
+/// its own `slopvac_code`, which a `slopvac_code` member of the data does not replace.
+#[test]
+fn a_plugin_error_keeps_its_data_and_the_others_stand() {
+    let tag = |doc: &Document, _: &Context| -> Result<Vec<Tag>, HookError> {
+        if doc.id == "good" {
+            return Ok(Vec::new());
+        }
+        let data = json!({"retry_after": 3, "detail": {"at": [1, 2]}, "slopvac_code": "x"});
+        let data = data.as_object().unwrap().clone();
+        Err(HookError::plugin_with_data(
+            -32050,
+            "quota-exceeded",
+            "quota exceeded",
+            data,
+        ))
+    };
+    let plugin = Plugin::new("test", "1")
+        .unwrap()
+        .tagger("t", &[], tag)
+        .unwrap();
+    let mut host = Host::start(plugin);
+    host.initialize(1 << 24);
+    host.send(&json!({"jsonrpc": "2.0", "id": 2, "method": "tagger/tag",
+        "params": {"tagger": "t", "documents": [
+            {"id": "bad", "text": "abc"}, {"id": "good", "text": "abc"}]}}));
+    let reply = host.recv();
+    assert_eq!(
+        entry(&reply, "bad")["error"],
+        json!({"code": -32050, "message": "quota exceeded", "data": {
+            "retry_after": 3, "detail": {"at": [1, 2]}, "slopvac_code": "quota-exceeded"}})
+    );
+    assert_eq!(entry(&reply, "good")["tags"], json!([]));
+}
+
+/// The plan of a recipe that writes one file at the path the `path` option names.
+#[cfg(test)]
+fn plan_at(path: &str) -> Value {
+    let plan = |_: &str, options: &serde_json::Map<String, Value>, _: &Context| {
+        Ok(vec![RecipeFile::write(
+            options["path"].as_str().unwrap(),
+            "x",
+        )])
+    };
+    let plugin = Plugin::new("test", "1")
+        .unwrap()
+        .recipe("r", &["h"], plan)
+        .unwrap();
+    let mut host = Host::start(plugin);
+    host.initialize(1 << 24);
+    host.send(&json!({"jsonrpc": "2.0", "id": 2, "method": "recipe/plan",
+        "params": {"harness": "h", "recipe": "r", "options": {"path": path}}}));
+    host.recv()
+}
+
+/// `RecipeFile.path` matches with ECMAScript `.`, which no line terminator matches, so a path
+/// with any of the four is output the schema refuses.
+#[rstest::rstest]
+#[case::line_feed("a\nb")]
+#[case::carriage_return("a\rb")]
+#[case::line_separator("a\u{2028}b")]
+#[case::paragraph_separator("a\u{2029}b")]
+fn a_recipe_path_with_a_line_terminator_is_invalid_output(#[case] path: &str) {
+    let reply = plan_at(path);
+    assert_eq!(reply["error"]["code"], -32603, "{reply}");
+    assert_eq!(reply["error"]["data"]["slopvac_code"], "internal-error");
+}
+
+#[test]
+fn a_recipe_path_with_other_whitespace_is_planned() {
+    let reply = plan_at("a b\tc\u{85}d");
+    assert_eq!(
+        reply["result"]["files"],
+        json!([{"path": "a b\tc\u{85}d", "action": "write", "content": "x"}])
+    );
 }

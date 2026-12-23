@@ -51,10 +51,21 @@ pub(crate) struct Range {
 #[serde(untagged)]
 pub(crate) enum Extra {
     None {},
-    Supported { supported: Range },
-    Feature { feature: String },
-    Reason { reason: &'static str },
-    Budget { budget: BinaryBudget, limit: u64 },
+    Supported {
+        supported: Range,
+    },
+    Feature {
+        feature: String,
+    },
+    Reason {
+        reason: &'static str,
+    },
+    Budget {
+        budget: BinaryBudget,
+        limit: u64,
+    },
+    /// A plugin error's own members, `slopvac_code` removed.
+    Fields(serde_json::Map<String, serde_json::Value>),
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -149,14 +160,17 @@ impl ErrorObject {
                 code,
                 slopvac_code,
                 message,
+                data,
             } => Some(
                 if (-32099..=-32050).contains(code) && is_slopvac_code(slopvac_code) {
+                    let mut fields = data.clone();
+                    fields.remove("slopvac_code");
                     Self {
                         code: *code,
                         message: message.clone(),
                         data: ErrorData {
                             slopvac_code: slopvac_code.clone(),
-                            extra: Extra::None {},
+                            extra: Extra::Fields(fields),
                         },
                     }
                 } else {
@@ -180,6 +194,7 @@ impl ErrorObject {
             BinaryError::Encrypted => Self::new(BINARY_ENCRYPTED, ENCRYPTED),
             BinaryError::Malformed => Self::new(EXTRACT_MALFORMED, MALFORMED),
             BinaryError::Budget { budget, limit } => Self::budget(*budget, *limit),
+            BinaryError::Failed => Self::internal(HOOK_FAILED),
             BinaryError::Cancelled => return None,
         })
     }

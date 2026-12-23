@@ -62,12 +62,17 @@ code:
 # `code` reaches at least one lane. A lane may overlap another: the lanes run side by side,
 # so a wider class costs runner minutes and no wall time.
 #
-# The SDK lane: the plugin SDK package and what its tests read from the repository.
+# The SDK lane: the plugin SDK package, the crates of its native module, and what its tests
+# read from the repository.
 py-sdk:
   - '.github/workflows/test.yml'
   - 'packages/slopvac-plugin/**'
   - 'schemas/**'
   - 'crates/slopvac-sanitize/**'
+  # The SDK's native module: the binding and the driver it wraps.
+  - 'crates/slopvac-plugin/**'
+  - 'crates/slopvac-plugin-py/**'
+  - 'Cargo.lock'
   - 'scripts/gen_sdk_models.py'
   - 'pyproject.toml'
   - 'uv.lock'
@@ -184,6 +189,7 @@ rust:
   # slopvac-plugin-node::conformance compiles the TypeScript SDK's examples with this script.
   - 'scripts/ci/build-ts-examples.sh'
   - 'packages/slopvac-plugin-ts/**'
+  - 'scripts/ci/build-plugin-py-env.sh'
   - 'scripts/ci/build-tree-tests.sh'
   - 'scripts/install_cargo_delta.sh'
   - 'scripts/install_release_archive.sh'
